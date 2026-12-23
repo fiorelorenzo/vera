@@ -42,6 +42,7 @@ const {
   resolveUploadFallbackText,
   UPLOAD_EXTRACTED_TEXT_PLANS,
   MAX_STORED_EXTRACTED_TEXT_BYTES,
+  STORED_TEXT_HEAD_CHARS,
   inspectContent,
   extractFileContent,
   hasActiveFileFieldPolicy,
@@ -988,12 +989,9 @@ const processAgentFileUpload = async ({ req, res, metadata, sseStream }) => {
           text,
         });
       }
-      const textBytes = Buffer.byteLength(text, 'utf8');
-      if (textBytes > MAX_STORED_EXTRACTED_TEXT_BYTES) {
-        throw new Error(
-          `Extracted text from "${file.originalname}" exceeds the ${MAX_STORED_EXTRACTED_TEXT_BYTES / megabyte}MB storage limit (${Math.round(textBytes / megabyte)}MB). Try a shorter document.`,
-        );
-      }
+      /* Product patch (docs/head/tool-files.md, "A text file longer than the conversation takes"): over the storage limit the file is
+       * still kept, with the head of its text only, and the model is told it reads a part. */
+      const textPartial = Buffer.byteLength(text, 'utf8') > MAX_STORED_EXTRACTED_TEXT_BYTES;
       if (
         hasActiveFileFieldPolicy(appConfig?.filters, [
           isTranscript ? 'transcript' : 'extracted_text',
@@ -1056,7 +1054,7 @@ const processAgentFileUpload = async ({ req, res, metadata, sseStream }) => {
       );
       const fileInfo = {
         ...removeNullishValues({
-          text,
+          text: textPartial ? text.slice(0, STORED_TEXT_HEAD_CHARS) : text,
           bytes,
           file_id,
           temp_file_id,
@@ -1073,7 +1071,9 @@ const processAgentFileUpload = async ({ req, res, metadata, sseStream }) => {
           width,
           llmDeliveryPath: 'text',
         }),
-        metadata: uploadChoiceMetadata,
+        metadata: textPartial
+          ? { ...uploadChoiceMetadata, textPartial: true }
+          : uploadChoiceMetadata,
         ...retentionExpiry,
       };
 

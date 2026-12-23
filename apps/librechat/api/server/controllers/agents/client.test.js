@@ -7038,38 +7038,6 @@ describe('AgentClient - titleConvo', () => {
       ).resolves.toEqual(expect.objectContaining({ prompt: expect.any(Array) }));
     });
 
-    it('enforces extracted-text limits on retained history when file replay is disabled', async () => {
-      client.options.resendFiles = false;
-      mockReq.config.fileConfig = { fileContextCharLimit: 10 };
-
-      await expect(
-        client.buildMessages(
-          [
-            {
-              messageId: 'historical-context',
-              parentMessageId: null,
-              sender: 'User',
-              text: 'Inspect the retained context.',
-              isCreatedByUser: true,
-              fileContext: 'this retained context is over the configured limit',
-            },
-            {
-              messageId: 'msg-1',
-              parentMessageId: 'historical-context',
-              sender: 'User',
-              text: 'Continue.',
-              isCreatedByUser: true,
-            },
-          ],
-          'msg-1',
-          {},
-        ),
-      ).rejects.toMatchObject({
-        code: 'AGENT_ATTACHMENT_LIMIT_EXCEEDED',
-        limitType: 'extracted_text',
-      });
-    });
-
     it('does not count retained text-only history against endpoint file limits', async () => {
       client.options.resendFiles = false;
       mockReq.config.fileConfig = {
@@ -7504,19 +7472,20 @@ describe('AgentClient - titleConvo', () => {
         expect(sent.length).toBeGreaterThan(0);
       });
 
-      it('still drops the oldest history files that exceed the extracted-text limit', async () => {
+      it('names the oldest history files that exceed the extracted-text limit, and drops none', async () => {
         mockReq.config.fileConfig = { fileContextCharLimit: 25 };
         const texts = images.map((file, index) =>
           makeTextFile(file.file_id, file.filename, `text-${index % 10}-`.padEnd(10, 'x')),
         );
         require('~/models').getFiles.mockResolvedValue(texts);
 
-        await client.addPreviousAttachments(history);
+        const messages = await client.addPreviousAttachments(history);
 
-        const sent = Object.values(client.message_file_map)
-          .flat()
-          .map(({ file_id }) => file_id);
-        expect(sent).toEqual(['shot-9', 'shot-10']);
+        const contexts = messages.map((message) => message.fileContext).filter(Boolean);
+        const named = contexts.filter((context) => context.includes('too long to be read here'));
+        expect(contexts).toHaveLength(11);
+        expect(named).toHaveLength(9);
+        expect(contexts.slice(-2).join('\n')).not.toContain('too long to be read here');
       });
 
       it('still rejects a new turn that attaches more files than the limit', async () => {
@@ -7707,21 +7676,6 @@ describe('AgentClient - titleConvo', () => {
 
       expect(client.shouldDeferUserMessagePersistence()).toBe(true);
       expect(client.shouldSeedDeferredConversation()).toBe(false);
-    });
-
-    it('keeps repeated lazy scoped-text admission cumulative across resolutions', () => {
-      mockReq.config.fileConfig = { fileContextCharLimit: 1_000_000 };
-      const repeated = makeTextFile('lazy-context', 'lazy.txt', 'x'.repeat(600_000));
-      const cumulativeInjections = [repeated];
-
-      expect(() => client.assertTurnAttachmentLimits([], cumulativeInjections)).not.toThrow();
-      cumulativeInjections.push(repeated);
-      expect(() => client.assertTurnAttachmentLimits([], cumulativeInjections)).toThrow(
-        expect.objectContaining({
-          code: 'AGENT_ATTACHMENT_LIMIT_EXCEEDED',
-          limitType: 'extracted_text',
-        }),
-      );
     });
 
     it('keeps live steer attachments cumulative with the initial turn', () => {

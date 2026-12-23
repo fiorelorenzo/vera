@@ -23,6 +23,8 @@ import {
 } from '../attachments';
 import { assertModelBoundContent } from '~/middleware/modelBoundContent';
 import { filterFilesByEndpointRuntimeConfig } from '~/files/filter';
+import { hasWorkspaceTools } from '~/files/textBudget';
+import type { ToolHolder } from '~/files/textBudget';
 import { countTokens } from '~/utils/tokenizer';
 
 type ContentBlock = Exclude<BaseMessage['content'], string>[number];
@@ -34,6 +36,10 @@ export interface RunFileEncodingAgent {
   model_parameters?: { model?: string };
   imageDetail?: ImageDetail;
   agentContextAttachments?: readonly TFile[];
+  /** The child's tools, which say whether it can open a file in its workspace. */
+  tools?: ToolHolder['tools'];
+  toolDefinitions?: ToolHolder['toolDefinitions'];
+  toolRegistry?: ToolHolder['toolRegistry'];
   /** How the child receives attachments, settled when its configuration was initialized. */
   deliveryRouting: TurnDeliveryRouting;
   fileConsumers?: TurnFileConsumers;
@@ -67,6 +73,7 @@ export interface RunFileMessageEncoderDeps {
     attachments: TFile[];
     req: ServerRequest;
     tokenCountFn: TokenCountFn;
+    hasWorkspace?: boolean;
   }) => Promise<string | undefined>;
 }
 
@@ -193,7 +200,12 @@ export function createRunFileMessageEncoder(
       encodeMedia(deps.encodeAudios, audios, { audios: [] }),
       encodeMedia(deps.encodeVideos, videos, { videos: [] }),
       textFiles.length > 0
-        ? deps.extractText({ attachments: textFiles, req: deps.req, tokenCountFn: countTokens })
+        ? deps.extractText({
+            attachments: textFiles,
+            req: deps.req,
+            tokenCountFn: countTokens,
+            hasWorkspace: hasWorkspaceTools(agent),
+          })
         : Promise.resolve(undefined),
     ]);
     if (

@@ -133,6 +133,7 @@ jest.mock('@librechat/api', () => {
     /** Stores no fallback text unless a test opts in; its own rules are covered in packages/api. */
     resolveUploadFallbackText: jest.fn(async () => undefined),
     MAX_STORED_EXTRACTED_TEXT_BYTES: 15 * 1024 * 1024,
+    STORED_TEXT_HEAD_CHARS: 8_000,
     processAudioFile: jest.fn(),
     extractInspectableFileText: jest.fn(async ({ extract }) => extract()),
     assertExtractedTextInspectable: jest.fn(),
@@ -1107,7 +1108,7 @@ describe('processAgentFileUpload', () => {
   });
 
   describe('text size guard', () => {
-    test('throws before writing to MongoDB when extracted text exceeds 15MB', async () => {
+    test('keeps a file whose text exceeds 15MB, storing the head of it and saying so', async () => {
       const oversizedText = 'x'.repeat(15 * 1024 * 1024 + 1);
       getStrategyFunctions.mockReturnValue({
         handleFileUpload: jest.fn().mockResolvedValue({
@@ -1119,11 +1120,11 @@ describe('processAgentFileUpload', () => {
       const req = makeReq({ mimetype: PDF_MIME, ocrConfig: null });
       const { createFile } = require('~/models');
 
-      await expect(
-        processAgentFileUpload({ req, res: mockRes, metadata: makeMetadata() }),
-      ).rejects.toThrow(/exceeds the 15MB storage limit/);
+      await processAgentFileUpload({ req, res: mockRes, metadata: makeMetadata() });
 
-      expect(createFile).not.toHaveBeenCalled();
+      const [stored] = createFile.mock.calls[createFile.mock.calls.length - 1];
+      expect(stored.text).toHaveLength(8_000);
+      expect(stored.metadata).toMatchObject({ textPartial: true });
     });
 
     test('succeeds when extracted text is within the 15MB limit', async () => {

@@ -167,6 +167,7 @@ const {
   processTextWithTokenLimit,
   logAgentMemorySnapshot,
   createAgentMemoryCallback,
+  admitFileTexts,
   assertAgentAttachmentLimits,
   assertAgentAttachmentTopology,
   collectHistoricalAttachmentIds,
@@ -689,6 +690,11 @@ class AgentClient extends BaseClient {
       historicalAttachments,
       currentAttachments,
     );
+    /* The turn's text budget: this message's files first, then the resent ones from the newest, so the oldest are the ones named only. */
+    admitFileTexts(this.options.req, [
+      ...compatibleCurrentAttachments,
+      ...[...compatibleHistoricalAttachments].reverse(),
+    ]);
     const agents = collectReachableAgents([
       this.options.agent,
       ...(this.agentConfigs?.values() ?? []),
