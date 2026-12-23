@@ -37,6 +37,10 @@ const HEADER = /^Successfully retrieved (?:(\d{1,5}) events?|event) from calenda
 /** The stamp may be followed by its zone and weekday in square brackets, which newer servers add. */
 const LINE_TAIL =
   /^\(Starts: (\S+)(?: \[[^\]]*\])?, Ends: (\S+)(?: \[[^\]]*\])?\)(?: Meeting: \S+)? ID: (.+) \| Link: (.*)$/;
+/** The first line of an event in the detailed layout: the fields follow on lines of their own. */
+const DETAILED_TAIL = /^\(Starts: (\S+)(?: \[[^\]]*\])?, Ends: (\S+)(?: \[[^\]]*\])?\)$/;
+const DETAILED_LINK = /^ {2}ID: \S+ \| Link: (.*)$/;
+const STARTS = '" (Starts: ';
 const DATE_ONLY = /^(\d{4})-(\d{2})-(\d{2})$/;
 const DATE_TIME =
   /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::\d{2}(?:\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/;
@@ -85,7 +89,7 @@ function parseEvent(line: string): CalendarEvent | undefined {
   if (!line.startsWith('- "')) {
     return undefined;
   }
-  const split = line.lastIndexOf('" (Starts: ');
+  const split = line.lastIndexOf(STARTS);
   if (split < 3) {
     return undefined;
   }
@@ -93,17 +97,26 @@ function parseEvent(line: string): CalendarEvent | undefined {
   if (tail == null) {
     return undefined;
   }
-  const start = parseStamp(tail[1]);
-  const end = parseStamp(tail[2]);
+  return toEvent(line.slice(3, split), tail[1], tail[2], tail[4]);
+}
+
+function toEvent(
+  rawTitle: string,
+  starts: string,
+  ends: string,
+  link: string,
+): CalendarEvent | undefined {
+  const start = parseStamp(starts);
+  const end = parseStamp(ends);
   if (start == null || end == null || (start.time == null) !== (end.time == null)) {
     return undefined;
   }
-  const title = cleanText(line.slice(3, split), MAX_TITLE_CHARS);
+  const title = cleanText(rawTitle, MAX_TITLE_CHARS);
   const url = safeHttpsUrl(
-    tail[4],
-    (link) =>
-      (link.hostname === 'www.google.com' || link.hostname === 'calendar.google.com') &&
-      link.pathname.startsWith('/calendar/'),
+    link,
+    (parsed) =>
+      (parsed.hostname === 'www.google.com' || parsed.hostname === 'calendar.google.com') &&
+      parsed.pathname.startsWith('/calendar/'),
   );
   if (start.time == null) {
     const lastDay = end.date > start.date ? previousDay(end.date) : start.date;
@@ -129,11 +142,39 @@ function parseEvent(line: string): CalendarEvent | undefined {
 }
 
 /**
+ * The events of the detailed layout, whose descriptions are free text other people wrote. Every
+ * line that carries a start must be an event's own first line, so a title or a description that
+ * imitates one leaves more of them than the header counts, and the caller refuses the whole result.
+ */
+function parseDetailed(lines: string[]): (CalendarEvent | undefined)[] | null {
+  const heads: { title: string; starts: string; ends: string; links: string[] }[] = [];
+  for (const line of lines) {
+    const split = line.lastIndexOf(STARTS);
+    if (split >= 0) {
+      const tail = DETAILED_TAIL.exec(line.slice(split + 2));
+      if (!line.startsWith('- "') || split < 3 || tail == null) {
+        return null;
+      }
+      heads.push({ title: line.slice(3, split), starts: tail[1], ends: tail[2], links: [] });
+      continue;
+    }
+    const link = DETAILED_LINK.exec(line);
+    if (link != null && heads.length > 0) {
+      heads[heads.length - 1].links.push(link[1]);
+    }
+  }
+  // The event's own link line is always there, so a second one was written by somebody: no link then.
+  return heads.map(({ title, starts, ends, links }) =>
+    toEvent(title, starts, ends, links.length === 1 ? links[0] : ''),
+  );
+}
+
+/**
  * Reads the text `get_events` returns for a window: a header line
  * (`Successfully retrieved N events from calendar '...' for ...:`) and one
  * `- "title" (Starts: ..., Ends: ...) ID: ... | Link: ...` line per event.
- * Fails closed: a missing header, a count that disagrees with the lines, any line that is not an
- * event line (the detailed layout, a title with a line break) or any unreadable date yields `null`.
+ * The detailed layout puts each event's fields on lines of their own (`parseDetailed`).
+ * Fails closed: a missing header, or a count that disagrees with the events, yields `null`.
  */
 export function parseCalendarEvents(output: unknown): CalendarCardData | null {
   const text = extractResultText(output);
@@ -146,15 +187,18 @@ export function parseCalendarEvents(output: unknown): CalendarCardData | null {
     return null;
   }
   const eventLines = lines.slice(1);
-  // The header and the lines must agree in both forms (a count, or the single-event form).
-  if (header[1] != null ? Number(header[1]) !== eventLines.length : eventLines.length !== 1) {
+  const firstStart = eventLines[0].lastIndexOf(STARTS);
+  const detailed = firstStart >= 0 && DETAILED_TAIL.test(eventLines[0].slice(firstStart + 2));
+  const found = detailed ? parseDetailed(eventLines) : eventLines;
+  // The header and the events must agree in both forms (a count, or the single-event form).
+  if (found == null || found.length !== (header[1] != null ? Number(header[1]) : 1)) {
     return null;
   }
   const events: CalendarEvent[] = [];
-  for (const line of eventLines.slice(0, MAX_ROWS)) {
-    // The count still matches, so a line that is not a readable event is left out and the rest
+  for (const item of found.slice(0, MAX_ROWS)) {
+    // The count still matches, so an event that cannot be read is left out and the rest
     // are drawn (it stays in the full result, which the "N more" line points to).
-    const event = parseEvent(line);
+    const event = typeof item === 'string' ? parseEvent(item) : item;
     if (event != null) {
       events.push(event);
     }
@@ -183,7 +227,7 @@ export function parseCalendarEvents(output: unknown): CalendarCardData | null {
   return {
     kind: 'calendar',
     days,
-    total: eventLines.length,
+    total: found.length,
     shown: events.length,
     baseOffset: events.find((event) => event.offset != null)?.offset,
   };
