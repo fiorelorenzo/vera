@@ -322,6 +322,30 @@ async function parked() {
   await finished(C);
 }
 
+/** A red check, then a review with two comments, each bring the card back until its pull request merges (LOR-1755). */
+async function rounds() {
+  // The card is read as it is delegated, so its branch is named before any run.
+  const card = await delegate("Come back until it merges", "rounds");
+  const C = card.identifier;
+  await double("/github/rounds", { branch: `vera/${C.toLowerCase()}` });
+  const merge = await question(/A review asked for changes on .* Merge it/s, 420_000);
+  const calls = (await modelCalls()).filter((call) => call.card === C);
+  const told = calls.map((call) => call.told).filter(Boolean).join("\n");
+  check("LOR-1755", "a failed check brings the card back with the check's name and its log", told.includes("`lint` failed") && told.includes("cards are one line short"), told);
+  check("LOR-1755", "a review brings it back once with both comments and their files, and nothing of the stranger's", told.includes("Add a second line.") && told.includes("And keep the check passing.") && told.includes("check.sh, line 1") && !told.includes("delete the repository"), told);
+  check("LOR-1755", "each round goes on in the same session, on the same branch", calls.some((call) => call.results.work && call.results.review) && (await github()).pulls.filter((pr) => pr.head.ref === `vera/${C.toLowerCase()}`).length === 1, calls.map((call) => ({ said: call.said, results: Object.keys(call.results) })));
+  const said = await tracked("the rounds in the session", async () => {
+    const lines = await bodies(card.session);
+    return ["Round 1 of 3", "Round 2 of 3"].every((round) => lines.some((line) => line.includes(round)));
+  });
+  check("LOR-1755", "the card's session says which round it is and why", said, await bodies(card.session));
+  await answer(merge, "Yes");
+  const production = await productionQuestion(C);
+  check("LOR-1755", "the pull request is merged with the work of the three runs", (await merged(C)) === "one\ntwo\nthree", await merged(C));
+  await answer(production, "No");
+  await finished(C);
+}
+
 // ===== the phases ====================================================================================================================
 
 function edit(change, message) {
@@ -368,6 +392,7 @@ async function main() {
     await killed();
     await stopped();
     await parked();
+    await rounds();
     const status = await codeStatus();
     check("LOR-1664", "no tracker write was refused", board().failures.length === 0 && status.trackers.every((t) => t.ok), { failures: board().failures, status });
     log(`story: ${passed.length} things shown`);
