@@ -346,6 +346,8 @@ export function createBoard({ store, tracker, projects = [], architectures = ARC
           const resume = card.holder === runner;
           if (!resume) card.session = randomUUID();
           card.holder = runner;
+          // Kept beside the runner's id: a person knows a machine by its name, which a runner that stopped no longer says.
+          card.machine = state.reports[runner]?.name;
           card.title = card.words?.title ?? fresh.title ?? card.title;
           delete card.pinned;
           delete card.waits;

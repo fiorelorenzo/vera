@@ -80,6 +80,25 @@ describe('a run’s card', () => {
     expect(screen.getByTestId('code-run-note').textContent).toContain('has changed');
     expect(screen.queryByTestId('code-run-stop')).toBeNull();
   });
+
+  it('says why a queued card waits, and the machine it waits for by name', async () => {
+    const waits = 'This card waits for the machine that has its session.';
+    global.fetch = jest.fn(
+      async () =>
+        reply(200, {
+          ...view,
+          state: 'queued',
+          runner: 'u1/64f0',
+          machine: 'laptop',
+          waits,
+        }) as never,
+    ) as never;
+    show(<SurfaceView document={surface} testId="surface" onPress={jest.fn()} />);
+    expect((await screen.findByTestId('code-run-waits')).textContent).toBe(waits);
+    const facts = screen.getByTestId('code-run-facts').textContent;
+    expect(facts).toContain('laptop');
+    expect(facts).not.toContain('64f0');
+  });
 });
 
 describe('the cards filed for a person', () => {

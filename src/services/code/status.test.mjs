@@ -4,6 +4,7 @@ import { serveCode } from "./http.mjs";
 import { codeMcp } from "./mcp.mjs";
 import { chatStrings } from "../../render/chat-strings.mjs";
 import { find, overview } from "./status.mjs";
+import { statusSurface } from "./surfaces.mjs";
 
 const trackerDown = chatStrings("en").code.surface.trackerDown;
 const NOW = Date.parse("2026-01-10T12:00:00Z");
@@ -44,6 +45,25 @@ test("a claimed card with a question out waits for the person, and its long ques
   assert.equal(told.cards[0].state, "waiting-for-you");
   assert.equal(told.cards[0].runAsks.length, 500);
   assert.equal(told.runners[0].running, 1);
+});
+
+test("a card says its machine by name, and why it waits, in the table as in what is told", () => {
+  const why = "No machine of yours that is online can run this card, so it waits.\n- laptop: takes no card that needs a browser, and this project does";
+  const two = {
+    cards: {
+      a: { person: "ada@example.com", identifier: "APP-1", state: "claimed", claim: { runner: "u1/64f0" }, machine: "old name" },
+      b: { person: "ada@example.com", identifier: "APP-2", state: "queued", pinned: "u1/77aa", machine: "desk" },
+      c: { person: "ada@example.com", identifier: "APP-3", state: "queued", waits: { since: 0, why } },
+    },
+    // The first machine says its name now; the second has stopped and says nothing.
+    reports: { "u1/64f0": { name: "laptop" } },
+  };
+  const told = overview({ trackerDown, board: two, status, email: "ada@example.com", now: NOW });
+  assert.deepEqual(told.cards.map((card) => [card.card, card.machine, card.waits]), [["APP-1", "laptop", undefined], ["APP-2", "desk", undefined], ["APP-3", undefined, why]]);
+  assert.equal(find({ board: two, email: "ada@example.com", card: "APP-3", now: NOW }).told.waits, why);
+  const drawn = statusSurface(told, chatStrings("en").code.surface);
+  assert.deepEqual(drawn.messages[0].createSurface.dataModel.cards.map((row) => row.runner), ["laptop", "desk", ""]);
+  assert.ok(drawn.messages[1].updateComponents.components.some((part) => part.text === `APP-3: ${why}`));
 });
 
 test("a card with nobody's name on it is the owner's", () => {

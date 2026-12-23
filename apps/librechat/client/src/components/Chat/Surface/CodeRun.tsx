@@ -58,7 +58,7 @@ export function CodeRun({ component, scope }: NodeProps): ReactNode {
     ? (
         [
           ['com_ui_code_fact_project', run.project],
-          ['com_ui_code_fact_runner', run.runner?.slice(run.runner.lastIndexOf('/') + 1)],
+          ['com_ui_code_fact_runner', run.machine ?? run.runner?.slice(run.runner.lastIndexOf('/') + 1)],
           ['com_ui_code_fact_delivery', run.delivery],
           [
             'com_ui_code_fact_finished',
@@ -94,6 +94,14 @@ export function CodeRun({ component, scope }: NodeProps): ReactNode {
       {loading ? <p className="text-text-secondary text-sm">{localize('com_ui_loading')}</p> : null}
       {run?.runAsks ? (
         <p className="text-text-primary text-sm whitespace-pre-wrap">{run.runAsks}</p>
+      ) : null}
+      {run?.waits ? (
+        <p
+          className="text-text-secondary text-sm [overflow-wrap:anywhere] whitespace-pre-wrap"
+          data-testid="code-run-waits"
+        >
+          {run.waits}
+        </p>
       ) : null}
       {facts.length > 0 ? <CardFacts facts={facts} testId="code-run-facts" /> : null}
       {note ? (
