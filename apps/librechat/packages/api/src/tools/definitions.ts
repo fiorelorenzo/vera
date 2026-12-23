@@ -1,4 +1,4 @@
-import { bindToolApproval, bindToolApprovalIdentity, getToolApprovalIdentity } from './approval';
+import { bindToolApproval, bindToolApprovalDigest, getToolApprovalIdentity } from './approval';
 /**
  * @fileoverview Tool definitions loader for event-driven mode.
  * Loads tool definitions without creating tool instances for efficient initialization.
@@ -20,10 +20,10 @@ import type { AgentToolOptions } from 'librechat-data-provider';
 import type { CodeEnvironmentConfig, CodeExecutionContext } from '~/agents/execution';
 import type { CodeCapabilityConfigLoader } from '~/code/capabilities';
 import type { MCPToolAlias, ToolDefinition } from './classification';
-import { resolveJsonSchemaRefs, normalizeJsonSchema, sanitizeGeminiSchema } from '~/mcp/zod';
 import { DEFAULT_LOOKUP_CONCURRENCY } from '~/utils/concurrency';
 import { mapWithConcurrency } from '~/utils/promise';
 import { buildToolClassification } from './classification';
+import { describeMCPTool } from './mcpSchema';
 import { getToolDefinition } from './registry/definitions';
 import { toolkitExpansion } from './toolkits/mapping';
 import { isMCPAllPlaceholder } from '~/mcp/utils';
@@ -253,15 +253,6 @@ export async function loadToolDefinitions(
 
   const isGoogle = provider === Providers.GOOGLE || provider === Providers.VERTEXAI;
 
-  /** Normalizes MCP tool params, additionally union-flattening for the Gemini/Vertex path. */
-  const buildMcpParameters = (mcpParams?: JsonSchemaType): JsonSchemaType | undefined => {
-    if (!mcpParams) {
-      return undefined;
-    }
-    const normalized = normalizeJsonSchema(resolveJsonSchemaRefs(mcpParams));
-    return isGoogle ? sanitizeGeminiSchema(normalized) : normalized;
-  };
-
   const emptyResult: LoadToolDefinitionsResult = {
     toolDefinitions: [],
     toolRegistry: new Map(),
@@ -450,26 +441,27 @@ export async function loadToolDefinitions(
     if (isMCPAllPlaceholder(toolName)) {
       for (const [actualToolName, toolDef] of Object.entries(serverTools)) {
         if (toolDef?.function) {
+          const described = describeMCPTool({
+            upstreamName:
+              toolDef.serverToolName ??
+              actualToolName.slice(
+                0,
+                -`${Constants.mcp_delimiter}${normalizeServerName(serverName)}`.length,
+              ),
+            rawParameters: toolDef.function.parameters,
+            description: toolDef.function.description || undefined,
+            isGoogle,
+          });
           mcpToolDefs.push(
-            bindToolApprovalIdentity(
+            bindToolApprovalDigest(
               {
                 name: actualToolName,
                 description: toolDef.function.description || `${actualToolName} tool`,
-                parameters: buildMcpParameters(toolDef.function.parameters),
+                parameters: described.parameters,
                 serverName,
                 serverToolName: toolDef.serverToolName,
               },
-              toolDef.serverToolName ??
-                actualToolName.slice(
-                  0,
-                  -`${Constants.mcp_delimiter}${normalizeServerName(serverName)}`.length,
-                ),
-              normalizeJsonSchema(
-                resolveJsonSchemaRefs(
-                  toolDef.function.parameters ?? { type: 'object', properties: {} },
-                ),
-              ),
-              toolDef.function.description || undefined,
+              described.identity,
             ),
           );
           resolvedMCPToolCount++;
@@ -480,27 +472,25 @@ export async function loadToolDefinitions(
 
     const toolMatch = findToolMatch(serverTools);
     if (toolMatch?.def.function) {
+      const described = describeMCPTool({
+        upstreamName:
+          toolMatch.def.serverToolName ??
+          toolName.slice(0, -`${Constants.mcp_delimiter}${normalizeServerName(serverName)}`.length),
+        rawParameters: toolMatch.def.function.parameters,
+        description: toolMatch.def.function.description || undefined,
+        isGoogle,
+      });
       mcpToolDefs.push(
-        bindToolApprovalIdentity(
+        bindToolApprovalDigest(
           {
             name: toolName,
             description: toolMatch.def.function.description || `${toolName} tool`,
-            parameters: buildMcpParameters(toolMatch.def.function.parameters),
+            parameters: described.parameters,
             serverName,
             serverToolName: toolMatch.def.serverToolName,
             currentToolName: toolMatch.currentToolName,
           },
-          toolMatch.def.serverToolName ??
-            toolName.slice(
-              0,
-              -`${Constants.mcp_delimiter}${normalizeServerName(serverName)}`.length,
-            ),
-          normalizeJsonSchema(
-            resolveJsonSchemaRefs(
-              toolMatch.def.function.parameters ?? { type: 'object', properties: {} },
-            ),
-          ),
-          toolMatch.def.function.description || undefined,
+          described.identity,
         ),
       );
       resolvedMCPToolCount++;

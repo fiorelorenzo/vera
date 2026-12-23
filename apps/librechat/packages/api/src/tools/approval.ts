@@ -51,11 +51,15 @@ export function bindToolApprovalIdentity<T extends object>(
   parameters?: object,
   description?: string,
 ): T {
-  (tool as BoundTool)[identityKey] = digestMCPAuthorityValue({
-    upstreamName,
-    parameters,
-    description,
-  });
+  return bindToolApprovalDigest(
+    tool,
+    digestMCPAuthorityValue({ upstreamName, parameters, description }),
+  );
+}
+
+/** TENANT-ONLY (LOR-1704): the identity of a tool whose digest is already worked out (`tools/mcpSchema.ts`). */
+export function bindToolApprovalDigest<T extends object>(tool: T, digest: string): T {
+  (tool as BoundTool)[identityKey] = digest;
   return tool;
 }
 
