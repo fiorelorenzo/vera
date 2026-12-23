@@ -45,7 +45,7 @@ export async function checkOpenIdConfig(tenant, fetchFn = fetch, { clientsDir = 
       unreadable.push(`${ref} has no readable file (${err.code ?? err.message})`);
     }
   }
-  if (unreadable.length > 0) return { name: "openid", status: "fail", reason: `${[...unreadable, ...notSet.map((ref) => `${ref} is not set yet`)].join("; ")}: the head shows no sign-in button until all three are set` };
+  if (unreadable.length > 0) return { name: "openid", status: "fail", code: "credentials", reason: `${[...unreadable, ...notSet.map((ref) => `${ref} is not set yet`)].join("; ")}: the head shows no sign-in button until all three are set` };
   // An installation made before the person had the OAuth client keeps a marker for it (`install.mjs`) and is finished in Settings: that is a state to report, not a failed install.
   if (notSet.length > 0) return { name: "openid", status: "skipped", reason: `${notSet.join(" and ")} not set yet: add ${notSet.length > 1 ? "them" : "it"} in Settings, where the OAuth client's redirect address is ${redirect}` };
   const issuer = oidcIssuer(tenant.auth);
@@ -55,10 +55,10 @@ export async function checkOpenIdConfig(tenant, fetchFn = fetch, { clientsDir = 
     const config = await res.json();
     if (!config.authorization_endpoint) return { name: "openid", status: "skipped", reason: "discovery document has no authorization_endpoint" };
     if (typeof config.issuer === "string" && config.issuer.replace(/\/+$/, "") !== issuer.replace(/\/+$/, "")) {
-      return { name: "openid", status: "fail", reason: `the provider's discovery document names the issuer ${config.issuer}, not ${issuer}: the head refuses it; set auth.issuer (or tenantId) to what the provider says` };
+      return { name: "openid", status: "fail", code: "issuer", reason: `the provider's discovery document names the issuer ${config.issuer}, not ${issuer}: the head refuses it; set auth.issuer (or tenantId) to what the provider says` };
     }
     if (tenant.auth.provider === "entra" && config.token_endpoint && !(await entraSecretHolds(tenant, config.token_endpoint, fetchFn, { clientsDir, env }))) {
-      return { name: "openid", status: "fail", reason: "Microsoft Entra refuses the client secret: it is wrong or has expired. Make a new one under Certificates and secrets and set it in Settings" };
+      return { name: "openid", status: "fail", code: "secret", reason: "Microsoft Entra refuses the client secret: it is wrong or has expired. Make a new one under Certificates and secrets and set it in Settings" };
     }
     return { name: "openid", status: "pass", reason: `${config.authorization_endpoint}; the OAuth client must list the redirect address ${redirect}` };
   } catch (err) {

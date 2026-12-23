@@ -497,7 +497,7 @@ export function FormRow({
  * Copies a sign-in link, so the person can open it in another browser or Chrome profile than this one. Where the page has no
  * clipboard, or the browser refuses the copy, the link is shown in a field to copy by hand.
  */
-export function CopyLink({ link }: { link: string }) {
+export function CopyLink({ link, label }: { link: string; label?: string }) {
   const localize = useLocalize();
   const [state, setState] = useState<'idle' | 'copied' | 'manual'>('idle');
   useEffect(() => setState('idle'), [link]);
@@ -518,7 +518,7 @@ export function CopyLink({ link }: { link: string }) {
         ) : (
           <Copy className="mr-1.5 h-4 w-4" aria-hidden="true" />
         )}
-        {copied ? localize('com_ui_copied') : localize('com_ui_copy_link')}
+        {copied ? localize('com_ui_copied') : (label ?? localize('com_ui_copy_link'))}
       </Button>
       {state === 'manual' ? (
         <Input

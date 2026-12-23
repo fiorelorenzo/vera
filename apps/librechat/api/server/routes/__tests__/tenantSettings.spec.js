@@ -21,9 +21,23 @@ jest.mock('~/server/services/tenantFileCounts', () => ({
 }));
 
 const router = require('../tenantSettings');
+const { signInTestCallback } = require('~/server/services/tenantSignInTest');
+const tenantSignInTestLimiter = require('~/server/middleware/limiters/tenantSignInTestLimiter');
 
 const app = express();
 app.use('/api/tenant/settings', router);
+app.get(
+  '/oauth/openid/callback',
+  (req, _res, next) => {
+    req.cookies = req.headers['x-test-cookie']
+      ? { vera_signin_test: req.headers['x-test-cookie'] }
+      : {};
+    next();
+  },
+  tenantSignInTestLimiter,
+  signInTestCallback,
+  (_req, res) => res.status(418).send('the sign-in strategy'),
+);
 
 const KEY = 'settings-key-0001';
 const IDENTITY_KEY = 'i'.repeat(40);
@@ -85,6 +99,53 @@ describe('/api/tenant/settings', () => {
     process.env.TENANT_SETTINGS_URL = upstream.url;
     delete process.env.TENANT_SETTINGS_API_KEY;
     await request(app).get('/api/tenant/settings/state').expect(404);
+  });
+
+  it("keeps what ties a sign-in test to the browser in a cookie of the callback's alone", async () => {
+    upstream.behaviour.body = {
+      id: 'a'.repeat(24),
+      url: 'https://idp.example.com/a',
+      binding: 'tie',
+    };
+    const res = await request(app).post('/api/tenant/settings/sign-in/test').send({}).expect(200);
+    expect(res.body).toEqual({ id: 'a'.repeat(24), url: 'https://idp.example.com/a' });
+    const [cookie] = res.headers['set-cookie'];
+    expect(cookie).toMatch(/^vera_signin_test=tie;/);
+    expect(cookie).toContain('Path=/oauth/openid/callback');
+    expect(cookie).toContain('HttpOnly');
+    expect(cookie).toContain('SameSite=Lax');
+  });
+
+  it('hands a callback with a test state to the Settings service, and lets every other one sign in', async () => {
+    await request(app).get('/oauth/openid/callback?state=of-a-sign-in&code=c').expect(418);
+    expect(upstream.seen).toHaveLength(0);
+
+    await request(app)
+      .get('/oauth/openid/callback?state=vera-test.abc&code=c&iss=https%3A%2F%2Fidp.example.com')
+      .set('x-test-cookie', 'tie')
+      .expect(200);
+    const [call] = upstream.seen;
+    expect(call.url).toBe('/v1/sign-in/callback');
+    expect(call.headers.authorization).toBe(`Bearer ${KEY}`);
+    expect(JSON.parse(call.body)).toEqual({
+      state: 'vera-test.abc',
+      code: 'c',
+      iss: 'https://idp.example.com',
+      binding: 'tie',
+    });
+
+    upstream.behaviour.status = 403;
+    await request(app).get('/oauth/openid/callback?state=vera-test.abc&code=c').expect(403);
+  });
+
+  it('limits the test callbacks of one address, and never a sign-in', async () => {
+    let last;
+    for (let i = 0; i < 31; i += 1) {
+      last = await request(app).get('/oauth/openid/callback?state=vera-test.abc&code=c');
+    }
+    expect(last.status).toBe(429);
+    expect(upstream.seen.length).toBeLessThanOrEqual(30);
+    await request(app).get('/oauth/openid/callback?state=of-a-sign-in&code=c').expect(418);
   });
 
   it('needs a session', async () => {

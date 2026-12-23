@@ -90,6 +90,12 @@ export function SaveBar({
           <p data-testid="save-bar-who" className="text-text-secondary text-xs">
             {who}
           </p>
+          {staged.signIn !== undefined ||
+          Object.values(staged.edits).some(({ path }) => path[0] === 'auth') ? (
+            <p data-testid="save-bar-check" className="text-text-secondary text-xs">
+              {localize('com_tenant_settings_login_bar_check')}
+            </p>
+          ) : null}
         </div>
         {reviewing ? (
           <>

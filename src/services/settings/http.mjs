@@ -9,6 +9,10 @@
 //   GET    /v1/image?path=brand/...      { path, exists, type, base64 } a picture of the tenant's brand folder, for a voice's avatar
 //   GET    /v1/tools                     per server, its tools and their eager-budget cost (read only)
 //   GET    /v1/schema                    the tenant JSON Schema with label, help, group, restart class and `editable` per field
+//   GET    /v1/sign-in                   { owner } and, for the owner of an installation with company sign-in, { redirectUri, clientId, secretSet }; needs settings.read
+//   POST   /v1/sign-in/test              { clientId?, clientSecret?, allowedDomains? } starts a test of the sign-in (`sign-in.mjs`): { id, url, binding }; the owner alone
+//   GET    /v1/sign-in/test/:id          { status: "waiting" | "done", result? } of a test the caller started
+//   POST   /v1/sign-in/callback          { state, code?, error?, iss?, binding } the provider's answer as the head received it: the bearer alone, no identity, since the binding is what ties it to the browser that started the test
 //   POST   /v1/changes                   { ops, files, credentials, expectedRevision, note }
 //   GET    /v1/storage                   who may change where the files are kept, what of the key is saved (the id masked), and how many files each store holds
 //   POST   /v1/storage/test              { kind, bucket, region, endpoint, account, container, auth, accessKeyId?, secretAccessKey?, connectionString? } writes, reads, deletes and asks without a credential; the owner's
@@ -224,6 +228,7 @@ export function createServer({ settings, accounts, linkedAccounts, googleAccount
         }
         throw new HttpError(401, "the key is wrong", "unauthorized");
       }
+      if (req.method === "POST" && url.pathname === "/v1/sign-in/callback") return send(200, await settings.signIn.finish(await readJson(req)));
       const identity = identify(req.headers);
       if (!identity.ok) throw new HttpError(identity.status, identity.reason, identity.status === 401 ? "unauthorized" : "forbidden");
       const fileCounts = readFileCounts(req.headers["x-vera-files"]);
@@ -243,6 +248,11 @@ export function createServer({ settings, accounts, linkedAccounts, googleAccount
       if (req.method === "GET" && seg[0] === "state" && seg.length === 1) return send(200, await settings.state(caller));
       if (req.method === "GET" && seg[0] === "schema" && seg.length === 1) return send(200, await settings.schema(caller));
       if (req.method === "GET" && seg[0] === "tools" && seg.length === 1) return send(200, await settings.tools(caller));
+      if (seg[0] === "sign-in") {
+        if (req.method === "GET" && seg.length === 1) return send(200, await settings.signIn.view(caller));
+        if (req.method === "POST" && seg.length === 2 && seg[1] === "test") return send(200, await settings.signIn.start(caller, await readJson(req)));
+        if (req.method === "GET" && seg.length === 3 && seg[1] === "test" && ID.test(seg[2])) return send(200, await settings.signIn.result(caller, seg[2]));
+      }
       if (req.method === "GET" && seg[0] === "file" && seg.length === 1) return send(200, await settings.textFile(caller, url.searchParams.get("path")));
       if (req.method === "GET" && seg[0] === "image" && seg.length === 1) return send(200, await settings.imageFile(caller, url.searchParams.get("path")), IMAGE_HEADERS(url.searchParams.get("path")));
       if (req.method === "POST" && seg[0] === "changes" && seg.length === 1) return send(200, await settings.change(caller, await readJson(req)));
