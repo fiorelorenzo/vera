@@ -21,7 +21,7 @@ import { dirname, join } from "node:path";
 import { ALL_MODELS, MAX_ACCOUNT_NAME, grantsToNote, normalizeGrants } from "./model-grants.mjs";
 
 /** The image, pinned by tag and by the digest of its manifest list (both arches). `deploy/compose/compose.yml` carries the same string; a test keeps them equal. */
-export const SUBSCRIPTION_PROXY_IMAGE = "eceasy/cli-proxy-api:v8.0.40@sha256:0a0ed62b20fa48ad9a5321cef1fbe98a6c02237827b04ee30ecceb8fb39b36e0";
+export const SUBSCRIPTION_PROXY_IMAGE = "eceasy/cli-proxy-api:v8.1.36@sha256:cc04dd9b0833ab67d6648d460adf6d8d8258aba7f13f86bf28df6e20bfa81417";
 
 /** The loopback port of the proxy when the install does not set `VERA_SUBSCRIPTION_PROXY_PORT`. */
 export const DEFAULT_SUBSCRIPTION_PROXY_PORT = 8331;
