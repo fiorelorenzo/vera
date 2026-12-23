@@ -11,6 +11,7 @@ import { startGate } from "./gate.mjs";
 import { confirmMemory, createConflictStore, listOpenConflicts } from "./conflicts.mjs";
 import { personActor } from "../skills/store.mjs";
 import { PERSON, POSTS_MEMORY, withWorld } from "./library-world.fixture.mjs";
+import { refusingForcedTools } from "./forced-tool.fixture.mjs";
 
 const DAY = 86_400_000;
 const NOW = Date.parse("2026-11-17T12:00:00Z");
@@ -288,10 +289,10 @@ test("a run over an archive with a confirmed memory leaves it valid (also as the
   const store = createConflictStore(dir);
   confirmMemory(store, "sam", "c-old", { now: () => NOW });
   confirmMemory(store, "sam", "dup-old", { now: () => NOW });
-  const callModel = async (request) => ({
+  const callModel = refusingForcedTools(async (request) => ({
     stopReason: "tool_use",
     content: [{ type: "tool_use", name: request.toolChoice, input: request.toolChoice === "record_conflict_verdicts" ? { verdicts: [{ pair: "P1", olderId: "c-old", newerId: "c-new", class: "superseded", sameSubject: true, bothCanHold: false, newerReplaces: true, clearFromText: true, reason: "a newer day" }] } : request.toolChoice === "confirm_contradiction" ? { attribute: "posting day", valueA: "Monday", valueB: "Friday", quoteA: "channel posts every week on Monday", quoteB: "channel posts every week on Friday now" } : request.toolChoice === "record_merges" ? { merges: [] } : { verdicts: [] } }],
-  });
+  }));
   try {
     const report = await cleanBank({ hindsightUrl: fake.url, hindsightKey: KEY, bank: "sam", trigger: "manual", staleExperienceDays: 180, callModel, conflicts: store, now: () => NOW });
     assert.equal(report.outcome, "done", report.errors.join("; "));
@@ -308,7 +309,7 @@ test("a run with the skills service compares the memories with the person's rule
   const facts = [{ ...POSTS_MEMORY }];
   const fake = await fakeHindsight({ facts });
   const asked = [];
-  const callModel = async (request) => {
+  const callModel = refusingForcedTools(async (request) => {
     asked.push(request.toolChoice);
     const text = request.messages[0].content;
     const input = request.toolChoice === "record_library_verdicts"
@@ -316,7 +317,7 @@ test("a run with the skills service compares the memories with the person's rule
       : request.toolChoice === "confirm_contradiction" ? { attribute: "posting days", valueA: "Tuesday and Thursday", valueB: "Monday and Friday", quoteA: "to Tuesday and Thursday at 18:30", quoteB: "on Monday and Friday at 18:30" }
       : request.toolChoice === "record_merges" ? { merges: [] } : { verdicts: [] };
     return { stopReason: "tool_use", content: [{ type: "tool_use", name: request.toolChoice, input }], text };
-  };
+  });
   try {
     await withWorld({ bank: "sam", skill: null, team: null }, async (env) => {
       const run = () => cleanBank({ hindsightUrl: fake.url, hindsightKey: KEY, bank: "sam", trigger: "manual", staleExperienceDays: 180, callModel, conflicts: env.conflicts, library: env.library, now: () => NOW });

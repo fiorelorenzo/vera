@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { cleanBank } from "./cleanup.mjs";
 import { startGate } from "./gate.mjs";
 import { PLACE_TOOL, THEME_LIMITS, THEME_MERGE_TOOL, createThemeStore, entityKey, mapThemes, mapThemesOffThread, namesASubject, renameTheme } from "./themes.mjs";
+import { refusingForcedTools } from "./forced-tool.fixture.mjs";
 
 const NOW = Date.parse("2026-12-01T12:00:00Z");
 const DAY = 86_400_000;
@@ -341,7 +342,7 @@ test("the cleanup pass keeps the catalogue, reports its counts, and writes nothi
   await withStore(async (store) => {
     try {
       const model = memoryModelDouble();
-      const report = await cleanBank({ hindsightUrl: fake.url, hindsightKey: KEY, bank: "sam", trigger: "manual", staleExperienceDays: 180, callModel: model.callModel, themes: store, now: () => NOW });
+      const report = await cleanBank({ hindsightUrl: fake.url, hindsightKey: KEY, bank: "sam", trigger: "manual", staleExperienceDays: 180, callModel: refusingForcedTools(model.callModel), themes: store, now: () => NOW });
       assert.equal(report.outcome, "done", report.errors.join("; "));
       assert.equal(report.counts.themes, 4);
       assert.equal(report.counts.themesMerged, 1);

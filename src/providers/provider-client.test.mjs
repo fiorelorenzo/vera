@@ -304,3 +304,30 @@ test("another 400 is not retried", async () => {
   await assert.rejects(client.call({ model: "m", messages: [{ role: "user", content: "hi" }] }), /400/);
   assert.equal(calls, 1);
 });
+
+test("a model that refuses a forced tool is asked for it in the last user turn, asked once more when it answers without it, and then the call fails", async () => {
+  const prose = { body: { content: [{ type: "text", text: "Nothing to merge." }], stop_reason: "end_turn", usage: { input_tokens: 1, output_tokens: 1 } } };
+  const called = { body: { content: [{ type: "tool_use", id: "t1", name: "read_file", input: { path: "x" } }], stop_reason: "tool_use", usage: { input_tokens: 5, output_tokens: 2 } } };
+  const request = { messages: TOOL_ROUND, tools: [TOOL], toolChoice: "read_file", maxTokens: 100 };
+  for (const model of ["claude-opus-5-5", "claude-sonnet-5-6", "eu.anthropic.claude-sonnet-5-5-v1:0", "anthropic/claude-opus-5.6", "claude-fable-5-1"]) {
+    const f = fakeFetch(prose, called);
+    const out = await client("anthropic", f).call({ ...request, model });
+    assert.equal(f.calls.length, 2, model);
+    for (const { body } of f.calls) {
+      assert.equal(body.tool_choice, undefined, model);
+      assert.ok(body.max_tokens > 100, "the thinking these models always do has room beside the answer");
+      assert.match(body.messages.at(-1).content.at(-1).text, /"read_file" tool/);
+      assert.equal(body.messages.at(-1).content[0].type, "tool_result", "what the turn carried is kept");
+    }
+    assert.deepEqual(out.content.map((b) => b.name), ["read_file"]);
+    assert.deepEqual(out.usage, { inputTokens: 6, outputTokens: 3 });
+  }
+  const never = fakeFetch(prose);
+  await assert.rejects(client("anthropic", never).call({ ...request, model: "claude-opus-5-6" }), /answered twice without calling the "read_file" tool/);
+  assert.equal(never.calls.length, 2);
+  for (const model of ["claude-opus-5", "claude-sonnet-5-20261001", "claude-haiku-5-5", "claude-fable-5", "claude-3-opus-20240229", "claude-opus-4-8"]) {
+    const f = fakeFetch(called);
+    await client("anthropic", f).call({ ...request, model });
+    assert.deepEqual(f.calls[0].body.tool_choice, { type: "tool", name: "read_file" }, model);
+  }
+});
