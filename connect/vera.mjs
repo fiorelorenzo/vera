@@ -2534,21 +2534,31 @@ function leftOut({ browser, nested }) {
   return out.length ? `, none that needs ${out.join(" or ")}` : "";
 }
 
-/** How each engine is asked what its containers run on. */
-const ENGINE_FACTS = Object.freeze({ docker: "{{.MemTotal}} {{.Architecture}}", podman: "{{.Host.MemTotal}} {{.Host.Arch}}" });
+/** How an engine names an architecture, where it is not as an image does. */
 const ARCHITECTURES = Object.freeze({ x86_64: "amd64", aarch64: "arm64" });
 
 /** How long what the engine said is taken as still so: an engine that stopped answering is noticed within it. */
 const ENGINE_FACTS_MS = 60_000;
 
-/** The memory and architecture of the engine, which on a Mac are its virtual machine's and not the Mac's; null while it does not answer. */
+/**
+ * The memory and architecture of the engine, which on a Mac are its virtual machine's and not the Mac's; null while it does not answer.
+ * Either shape is read whatever the command is called, since `docker` may be podman.
+ */
 function engineFacts(ctx, engine) {
   if (ctx.engineFacts && ctx.now() - ctx.engineFacts.at < ENGINE_FACTS_MS) return ctx.engineFacts.facts;
-  const asked = ctx.run(engine, ["info", "--format", ENGINE_FACTS[engine]], { timeout: 10_000 });
   ctx.engineFacts = null;
+  const asked = ctx.run(engine, ["info", "--format", "{{json .}}"], { timeout: 10_000 });
   if (asked.status !== 0) return null;
-  const [memory, arch] = (asked.stdout ?? "").trim().split(" ");
-  ctx.engineFacts = { at: ctx.now(), facts: { memoryMb: Math.floor(Number(memory) / 1048576) || undefined, arch: ARCHITECTURES[arch] ?? (arch || undefined) } };
+  let info = {};
+  try {
+    info = JSON.parse(asked.stdout) ?? {};
+  } catch {
+    // An engine that says nothing that can be read of itself is taken as it is.
+  }
+  // docker answers for itself when its daemon does not.
+  if (info.ServerErrors?.length) return null;
+  const arch = info.Architecture ?? info.host?.arch;
+  ctx.engineFacts = { at: ctx.now(), facts: { memoryMb: Math.floor((info.MemTotal ?? info.host?.memTotal ?? 0) / 1048576) || undefined, arch: ARCHITECTURES[arch] ?? arch } };
   return ctx.engineFacts.facts;
 }
 

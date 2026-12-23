@@ -120,7 +120,8 @@ test("a runner reports itself, takes a queued card, keeps its claim and gives it
 test("a runner says what its engine has, what the machine leaves out, and removes only its own runs' containers", async (t) => {
   const { head, ctx, calls, out, ops } = await setup(t);
   const run = ctx.run;
-  ctx.run = (cmd, args, options) => (args[0] === "info" ? { status: 0, stdout: `${8 * 1024 ** 3} aarch64\n`, stderr: "" } : run(cmd, args, options));
+  // As podman answers, under whatever name it is run.
+  ctx.run = (cmd, args, options) => (args[0] === "info" ? { status: 0, stdout: JSON.stringify({ host: { memTotal: 8 * 1024 ** 3, arch: "arm64" } }), stderr: "" } : run(cmd, args, options));
   await codeEnable(ctx, { capacity: "1", browser: false, nested: false });
   assert.match(out.join("\n"), /none that needs a browser or containers inside a run/);
   const stop = new AbortController();
@@ -138,7 +139,7 @@ test("a runner whose engine does not answer takes no card and says so", async (t
   const { head, ctx, ops } = await setup(t);
   const run = ctx.run;
   await codeEnable(ctx);
-  ctx.run = (cmd, args, options) => (args[0] === "info" ? { status: 1, stdout: "", stderr: "no daemon" } : run(cmd, args, options));
+  ctx.run = (cmd, args, options) => (args[0] === "info" ? { status: 0, stdout: JSON.stringify({ MemTotal: 0, ServerErrors: ["Cannot connect to the Docker daemon"] }), stderr: "" } : run(cmd, args, options));
   const stop = new AbortController();
   const running = runRunner(ctx, { signal: stop.signal, execute: async () => {} });
   await until(() => ops().includes("poll"));
