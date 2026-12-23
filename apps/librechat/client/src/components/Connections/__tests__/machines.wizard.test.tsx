@@ -167,12 +167,12 @@ describe('step 1: a name and what it receives', () => {
     ).toBeInTheDocument();
     const boxes = screen.getAllByRole('checkbox');
     expect(boxes.map((box) => (box as HTMLInputElement).checked)).toEqual([true, true, true, true]);
-    expect(screen.getByText('Its agents read and write your archive.')).toBeInTheDocument();
+    expect(screen.getByText('Its coding tools read and write your archive.')).toBeInTheDocument();
     expect(
       screen.getByText(/get the connectors you have in the assistant, under the same names/),
     ).toBeInTheDocument();
     expect(
-      screen.getByText(/Changes its agents suggest come to you as proposals/),
+      screen.getByText(/Changes its coding tools suggest come to you as proposals/),
     ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
   });
@@ -465,7 +465,7 @@ describe('step 4: the result per agent', () => {
     await tick(31_000);
     expect(
       await screen.findByText(
-        /workstation is connected\. It will show its agents after its first sync/,
+        /workstation is connected\. It will show its coding tools after its first sync/,
       ),
     ).toBeInTheDocument();
     expect(screen.queryByTestId('loading')).toBeNull();

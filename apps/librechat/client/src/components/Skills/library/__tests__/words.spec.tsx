@@ -22,6 +22,7 @@ const directoryOf = (
     ready: true,
     voices: [],
     machines: named,
+    machinesKnown: true,
     voiceName: (id) => id,
     machineName: (id) => named.find((machine) => machine.id === id)?.name ?? id,
   };
@@ -30,19 +31,43 @@ const directoryOf = (
 const reach = (machines: string[]) => ({ voices: [], agents: true, machines });
 
 describe('the machines a skill reaches', () => {
-  it('names a machine listed twice once', () => {
-    const directory = directoryOf([{ id: 'homebase', name: 'homebase' }]);
+  const two = [
+    { id: 'homebase', name: 'homebase' },
+    { id: 'attic', name: 'attic' },
+  ];
 
-    expect(reachWords(translate, reach(['homebase', 'homebase']), directory)).toBe(
-      'Machine agents · only on homebase',
+  it('names a machine listed twice once', () => {
+    expect(reachWords(translate, reach(['homebase', 'homebase']), directoryOf(two))).toBe(
+      'Coding tools · only on homebase',
     );
   });
 
-  it('names once a machine reached by an earlier id and by its current one', () => {
-    const directory = directoryOf([{ id: 'homebase-2', name: 'homebase' }]);
+  it('calls a skill narrowed to the only computer there is just coding tools', () => {
+    const directory = directoryOf([{ id: 'homebase', name: 'homebase' }]);
 
-    expect(reachWords(translate, reach(['homebase', 'homebase-2']), directory)).toBe(
-      'Machine agents · only on homebase',
+    expect(reachWords(translate, reach(['homebase']), directory)).toBe('Coding tools');
+    expect(reachWords(translate, reach(['old-attic', 'homebase']), directory)).toBe('Coding tools');
+  });
+
+  it('never shows the id of a disconnected computer, and says when nobody is left', () => {
+    const directory = directoryOf(two);
+
+    expect(reachWords(translate, reach(['old-attic', 'attic']), directory)).toBe(
+      'Coding tools · only on attic',
+    );
+    expect(reachWords(translate, reach(['old-attic']), directory)).toBe(
+      'Reaches nobody now: only on a disconnected computer',
+    );
+    expect(reachWords(translate, { ...reach(['old-attic']), voices: 'all' }, directory)).toBe(
+      'Voices · Coding tools only on a disconnected computer',
+    );
+  });
+
+  it('claims nothing is disconnected while the computers cannot be read', () => {
+    const directory = { ...directoryOf([]), machinesKnown: false };
+
+    expect(reachWords(translate, reach(['old-attic']), directory)).toBe(
+      'Coding tools · only on some computers',
     );
   });
 
@@ -53,7 +78,7 @@ describe('the machines a skill reaches', () => {
     ]);
 
     expect(reachWords(translate, reach(['homebase', 'homebase-2']), directory)).toBe(
-      'Machine agents · only on homebase (attic), homebase (cellar)',
+      'Coding tools · only on homebase (attic), homebase (cellar)',
     );
   });
 });
@@ -81,7 +106,7 @@ describe('a change by an agent with no known name', () => {
       />,
     );
 
-    expect(container).toHaveTextContent('written by an agent on homebase');
-    expect(container).toHaveTextContent('last changed by an agent on homebase');
+    expect(container).toHaveTextContent('written by a coding tool on homebase');
+    expect(container).toHaveTextContent('last changed by a coding tool on homebase');
   });
 });

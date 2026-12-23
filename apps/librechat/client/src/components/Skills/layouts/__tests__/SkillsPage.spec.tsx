@@ -86,7 +86,11 @@ jest.mock('../../library/directory', () => ({
   useDirectory: () => ({
     ready: true,
     voices: [{ id: 'chat', label: 'Chat' }],
-    machines: [{ id: 'devbox', name: 'Devbox' }],
+    machines: [
+      { id: 'devbox', name: 'Devbox' },
+      { id: 'attic', name: 'Attic' },
+    ],
+    machinesKnown: true,
     voiceName: (id: string) => id,
     machineName: (id: string) => id,
   }),

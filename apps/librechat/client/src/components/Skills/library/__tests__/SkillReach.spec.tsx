@@ -146,7 +146,7 @@ describe('a skill’s line, "Arriva a" and "Storia"', () => {
     const second = show(full({ _id: 'l-2', name: 'speeding-up-slow-ci' }));
     expect(
       await screen.findByText(
-        /^Your agents' · written by omp on devbox, .+ · last changed by an assignment, /,
+        /^From your coding tools · written by omp on devbox, .+ · last changed by an assignment, /,
       ),
     ).toBeInTheDocument();
     second.unmount();
@@ -262,6 +262,29 @@ describe('a skill’s line, "Arriva a" and "Storia"', () => {
     );
   });
 
+  it('offers no choice of computers when one is connected and the skill is on all', async () => {
+    world.machines.machines = world.machines.machines.slice(0, 1);
+    show(full({ _id: 'l-4', name: 'wrangler' }));
+    const reach = await reachBox();
+    expect(within(reach).getByRole('checkbox', { name: 'Yes' })).toBeChecked();
+    expect(
+      within(reach).queryByRole('radio', { name: 'On every machine' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('keeps the choice for a narrowed skill, and removes a disconnected computer without its id', async () => {
+    world.machines.machines = world.machines.machines.slice(0, 1);
+    world.library.skills[0].audience = { voices: ['chat'], agents: true, machines: ['old-attic'] };
+    show(full());
+    const reach = await reachBox();
+    expect(reach).toHaveTextContent('Coding tools only on a disconnected computer');
+    expect(reach).not.toHaveTextContent('old-attic');
+
+    fireEvent.click(within(reach).getByRole('checkbox', { name: 'A disconnected computer' }));
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    expect(posts()[0].body).toEqual({ machines: null, why: 'Chosen on the Skills page' });
+  });
+
   it('takes the change back and says why when the service refuses it', async () => {
     world.failures['POST /api/tenant/library/skills/paying-f24-from-fiscozen/audience'] = {
       status: 400,
@@ -295,7 +318,7 @@ describe('a skill’s line, "Arriva a" and "Storia"', () => {
       }),
     );
     const reach = await reachBox();
-    expect(reach).toHaveTextContent('Voices and machine agents');
+    expect(reach).toHaveTextContent('Voices and coding tools');
     expect(within(reach).queryByRole('checkbox')).not.toBeInTheDocument();
     expect(
       screen.getByText(/^Product · built into the product, for everyone$/),

@@ -9,8 +9,10 @@ export type Directory = {
   ready: boolean;
   /** The voices a person may give a skill to, with the names they read. */
   voices: Array<{ id: string; label: string }>;
-  /** The person's connected machines: where a coding agent runs. */
+  /** The person's connected computers: where their coding tools run. */
   machines: Array<{ id: string; name: string }>;
+  /** `machines` is the whole list: an id that is not in it is a disconnected computer's. False where the list could not be read. */
+  machinesKnown: boolean;
   voiceName: (id: string) => string;
   machineName: (id: string) => string;
 };
@@ -60,8 +62,9 @@ export function useDirectory(): Directory {
       ready,
       voices,
       machines: machineList,
+      machinesKnown: machines.isSuccess,
       voiceName: (id: string) => voices.find((voice) => voice.id === id)?.label ?? id,
       machineName: (id: string) => machineList.find((machine) => machine.id === id)?.name ?? id,
     };
-  }, [labelled.data, library.data, machines.data, ready, lang]);
+  }, [labelled.data, library.data, machines.data, machines.isSuccess, ready, lang]);
 }

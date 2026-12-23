@@ -131,7 +131,7 @@ export default function RulesView() {
       ...RULE_FILES.map((file) => ({ id: file, label: localize(FILE_TAB[file]) })),
       ...directory.machines.map((machine) => ({
         id: `machine:${machine.id}`,
-        label: machine.name,
+        label: localize('com_skills_rules_notes_of', { machine: machine.name }),
       })),
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps

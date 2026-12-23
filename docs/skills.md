@@ -193,11 +193,11 @@ A person's skill is resolved and readable by its author alone, everywhere the he
 ### Every skill in one place
 
 The Settings area's **Skills** lists every skill Vera has, in four sections in the order of who writes them: **Product**
-(the two trees under `skills/`, each row saying "for voices and agents", "for voices" or "for agents"), **Team** (the only section
+(the two trees under `skills/`, each row saying "for voices and coding tools", "for voices" or "for coding tools"), **Team** (the only section
 with Write a skill, Edit and Remove), **People's libraries** (one closed line: how many people have a library and how many skills they hold, never a name) and **Personal**, one closed line: how many
 personal skills there are and how many people wrote them, never a list, a title or a name (nobody but the author reads one).
 Each row carries the **Used by** pair, a mark for the voices and one for the machines, filled when the skill reaches that reader,
-followed by the words (a voice-only skill that names voices says which). A name search and a Voices / Agents filter cut across the
+followed by the words (a voice-only skill that names voices says which). A name search and a Voices / Coding tools filter cut across the
 sections. It answers "does a machine use this skill?" without leaving Settings.
 
 | Origin | Voices get it | Machines get it |
@@ -217,9 +217,9 @@ count, never a name, `owner` is read from the head's `users` collection (`null` 
 the catalog) and `status` is only how the last fetch went. A team skill cannot be named `catalog` (nor `history` or `undo`): they are
 pages of that API.
 
-The head's own **Skills page** lists everything that reaches the person: each row has an origin tag (Yours, Your agents', Learned
+The head's own **Skills page** lists everything that reaches the person: each row has an origin tag (Yours, From your coding tools, Learned
 from a chat, External, Team, Product) and where the skill arrives in words, and a search, an origin filter and a destination filter (Everywhere,
-Voices, Machine agents, one per machine) narrow it. The always-on rules and the agents' proposals are the pinned first entry, with a badge counting
+Voices, Coding tools, one per computer when two or more are connected) narrow it. The always-on rules and the agents' proposals are the pinned first entry, with a badge counting
 the open proposals. A skill's detail says who wrote it and who changed it last, has an "Arriva a" box that writes the audience route, and "Storia" with an
 undo for each change of the person's library (`docs/head/skills.md`, "The Skills page: everything that reaches the person"). A person never sees another person's skill. A **personal skill cannot take the name of a built-in or team skill**: the product's and the team's directories load
 first, so it would sit next to the other and be read as either; the head refuses it at create, import and rename, with the team's own
