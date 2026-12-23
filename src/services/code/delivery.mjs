@@ -73,7 +73,7 @@ export function createDelivery({ store, board, projects, github, gate, questions
     const { gates } = await questions.list({});
     const asked = delivery.question ? gates.find((g) => g.id === delivery.question) : gates.find((g) => g.question === question && Date.parse(g.createdAt) >= delivery.startedAt);
     if (!asked) {
-      const { gateId } = await questions.create({ question, options: [strings.yes, strings.no], ...(userId ? { userId } : {}) });
+      const { gateId } = await questions.create({ question, options: [strings.yes, strings.no], form: { code: true }, ...(userId ? { userId } : {}) });
       record(key, (stored) => (stored.question = gateId));
       return null;
     }
@@ -137,8 +137,9 @@ export function createDelivery({ store, board, projects, github, gate, questions
         let question = strings.question[step](name, delivery.url);
         if (risky) question = strings.question.workflows(name, delivery.url);
         else if (step === "production" && kind === "workflow") question = strings.question.deploysBase(name, delivery.url, target, delivery.base);
-        // Releasing to production, or merging what could release by itself, is for who may publish.
-        const said = await answer(key, delivery, question, { publishing: step === "production" || risky });
+        // With production automatic, a yes to any step before it releases: those are for who may publish, as a release is.
+        const released = project.delivery.production.mode === "auto" && project.delivery.production.trigger !== "none";
+        const said = await answer(key, delivery, question, { publishing: released || step === "production" || risky });
         if (said === null) {
           if (step === "merge" && now() - (delivery.lookedAt ?? 0) >= LOOK_MS) {
             record(key, (stored) => (stored.lookedAt = now()));

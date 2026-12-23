@@ -71,7 +71,7 @@ export function createPlans({ store, tracker, questions, strings, notify = () =>
       const cards = (Array.isArray(input.cards) ? input.cards : []).map((card) => ({ title: text(card?.title, 200), description: text(card?.description, 4000) })).filter((card) => card.title);
       if (!title || !cards.length || cards.length > MAX_PLAN_CARDS) return { ok: false, say: `A plan has a title and from 1 to ${MAX_PLAN_CARDS} cards, each with a title.` };
       const options = [strings.plan.create, strings.plan.drop];
-      const { gateId } = await questions.create({ question: strings.plan.question(title, listed(cards)), options, ...(caller.userId ? { userId: caller.userId } : {}) });
+      const { gateId } = await questions.create({ question: strings.plan.question(title, listed(cards)), options, form: { code: true }, ...(caller.userId ? { userId: caller.userId } : {}) });
       const plan = { gate: gateId, installation: found.installation, beside: found.id, title, cards, person: who, at: now(), status: "asking" };
       store.update((state) => {
         state.plans ??= {};

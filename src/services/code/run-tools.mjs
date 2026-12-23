@@ -41,7 +41,7 @@ export function createRunTools({ store, board, handoff, tracker, questions, aske
       asking.add(claim.key);
       let gateId;
       try {
-        ({ gateId } = await questions.create({ question: body, options: list(input.options).map((option) => option.slice(0, 200)).slice(0, MAX_OPTIONS), ...askee.of(card) }));
+        ({ gateId } = await questions.create({ question: body, options: list(input.options).map((option) => option.slice(0, 200)).slice(0, MAX_OPTIONS), ...askee.of(card), form: { code: true } }));
       } finally {
         asking.delete(claim.key);
       }
