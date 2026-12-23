@@ -82,7 +82,9 @@ export function freshReasons({ counts, artifactEntries = 0, workspaceEntries = 0
 
 const mongoEnv = (ctx, extra = {}) => ({ MDB: ctx.mongo.db, MUSER: ctx.mongo.user ?? "", MPASS: ctx.mongo.password ?? "", ...extra });
 const MONGO_ENV_FLAGS = ["-e", "MDB", "-e", "MUSER", "-e", "MPASS"];
-const MONGOSH_COUNTS = 'exec mongosh --quiet --host 127.0.0.1 ${MUSER:+--username "$MUSER" --password "$MPASS" --authenticationDatabase admin} "$MDB" --eval \'JSON.stringify({ conversations: db.conversations.countDocuments({}), messages: db.messages.countDocuments({}), files: db.files.countDocuments({}), users: db.users.countDocuments({}) })\'';
+// Asked on the container's own address, never the loopback: a data directory with no database yet is first served by a temporary mongod that listens on the loopback alone, makes the user and stops,
+// and a dump loaded into that one is cut off half way.
+const MONGOSH_COUNTS = 'exec mongosh --quiet --host "$(hostname -i | cut -d" " -f1)" ${MUSER:+--username "$MUSER" --password "$MPASS" --authenticationDatabase admin} "$MDB" --eval \'JSON.stringify({ conversations: db.conversations.countDocuments({}), messages: db.messages.countDocuments({}), files: db.files.countDocuments({}), users: db.users.countDocuments({}) })\'';
 
 /** The number of conversations, messages, files and accounts the head's database holds. */
 export async function mongoCounts(ctx, docker) {
