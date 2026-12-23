@@ -67,7 +67,7 @@ const TOOLS = [
   {
     name: "web_fetch",
     description:
-      "Read one web page (GET) and get back its text. Public internet only: loopback, private, tailnet and link-local addresses, localhost names, URLs with credentials and non-http(s) schemes are refused, redirects are re-checked at every hop, and size and time are capped. Text, JSON and XML only. An HTML page's `Main picture`, when it names one, is the address to put in a card: never open the page in the browser only to find it.",
+      "Read one web page (GET) and get back its text; a picture's address (jpeg, png, webp, gif, avif) gets back the picture, made small, to look at. Public internet only: loopback, private, tailnet and link-local addresses, localhost names, URLs with credentials and non-http(s) schemes are refused, redirects are re-checked at every hop, and size and time are capped. An HTML page's `Main picture`, when it names one, is the address to put in a card: never open the page in the browser only to find it.",
     inputSchema: {
       type: "object",
       properties: { url: { type: "string", description: "Absolute http(s) URL of the page to read" } },
@@ -165,8 +165,8 @@ async function handleMessage(msg, headers) {
   }
   if (method === "tools/call") {
     const { name, arguments: args } = params ?? {};
-    const { isError, text } = await callTool(name, args ?? {}, headers);
-    return { body: rpcResult(id, { content: [{ type: "text", text }], isError }) };
+    const { isError, text, image } = await callTool(name, args ?? {}, headers);
+    return { body: rpcResult(id, { content: [{ type: "text", text }, ...(image ? [{ type: "image", ...image }] : [])], isError }) };
   }
   if (method === "ping") {
     return { body: rpcResult(id, {}) };
