@@ -11,7 +11,7 @@ const API = "https://api.atlassian.com/ex/jira";
 const STATUS = "vera.status";
 const COMMENT = "vera.comment";
 const PRIORITIES = { Highest: 1, High: 2, Medium: 3, Low: 4, Lowest: 4 };
-const FIELDS = "assignee,status,resolution,project,summary,priority,created,creator";
+const FIELDS = "assignee,status,resolution,project,summary,description,priority,created,creator";
 const MAX_PAGES = 20;
 const PAGE = 100;
 
@@ -64,6 +64,8 @@ export function createJira({ site, token, projects, delegators = [], words, tell
   const call = jiraCall({ api, authorization: () => `Bearer ${token()}`, fetch: send, now });
   const issues = jiraIssues({ site: home, call });
   const listed = new Set(delegators);
+  /** A comment of a listed person that nobody else has edited since. */
+  const trusted = (comment) => listed.has(comment.author?.accountId) && listed.has((comment.updateAuthor ?? comment.author).accountId);
   let self = null;
   const me = async () => (self ??= (await call("GET", "/rest/api/3/myself")).accountId);
 
@@ -106,6 +108,21 @@ export function createJira({ site, token, projects, delegators = [], words, tell
 
   /** Whether an address is a pull request's or a branch's of a repository this site's projects work: nothing else is linked on a client's card. */
   const ofARepo = (url) => projects.some((project) => project.repos.some(({ repo }) => url.toLowerCase().startsWith(`https://github.com/${repo.toLowerCase()}/`)));
+
+  /** The latest entry of an issue's changelog with an item that `matches`, or undefined. */
+  async function latestChange(card, matches) {
+    const path = `${issuePath(card)}/changelog?maxResults=${PAGE}`;
+    let page = await call("GET", path);
+    // Oldest first: the latest changes are on the last page.
+    let start = Math.max(0, (page.total ?? 0) - PAGE);
+    if (start) page = await call("GET", `${path}&startAt=${start}`);
+    for (let pages = 0; ; pages += 1) {
+      const change = page.values.findLast((history) => history.items.some(matches));
+      if (change || !start || pages >= MAX_PAGES) return change;
+      start = Math.max(0, start - PAGE);
+      page = await call("GET", `${path}&startAt=${start}`);
+    }
+  }
 
   return {
     ...issues,
@@ -155,25 +172,21 @@ export function createJira({ site, token, projects, delegators = [], words, tell
     /** The last change that gave the issue to the account: `{ id, by }`. One created already assigned is its creator's. */
     async delegationOf(issue) {
       const id = await me();
-      const path = `${issuePath(issue.id)}/changelog?maxResults=${PAGE}`;
-      let page = await call("GET", path);
-      // Oldest first: the latest changes are on the last page.
-      let start = Math.max(0, (page.total ?? 0) - PAGE);
-      if (start) page = await call("GET", `${path}&startAt=${start}`);
-      for (let read = 0; ; read += 1) {
-        const change = page.values.findLast((history) => history.items.some((item) => (item.fieldId ?? item.field) === "assignee" && item.to === id));
-        if (change) return { id: change.id, by: change.author?.accountId };
-        if (!start || read >= MAX_PAGES) return { id: `created-${issue.id}`, by: issue.fields.creator?.accountId };
-        start = Math.max(0, start - PAGE);
-        page = await call("GET", `${path}&startAt=${start}`);
-      }
+      const change = await latestChange(issue.id, (item) => (item.fieldId ?? item.field) === "assignee" && item.to === id);
+      return change ? { id: change.id, by: change.author?.accountId } : { id: `created-${issue.id}`, by: issue.fields.creator?.accountId };
+    },
+
+    /** Who last changed this field of the issue: `{ id, by }`, or null. */
+    async changeOf(card, field) {
+      const change = await latestChange(card, (item) => (item.fieldId ?? item.field) === field);
+      return change ? { id: change.id, by: change.author?.accountId } : null;
     },
 
     /** The comments that mention the account and are not its own, oldest first: `{ id, by, at, text }`, the mention itself taken out. */
     async mentions(card) {
       const id = await me();
       return (await comments(card))
-        .filter((comment) => comment.author?.accountId !== id && mentionsOf(comment.body).includes(id))
+        .filter((comment) => comment.author?.accountId !== id && mentionsOf(comment.body).includes(id) && (!comment.updateAuthor || comment.updateAuthor.accountId === comment.author?.accountId || listed.has(comment.updateAuthor.accountId)))
         .map((comment) => ({ id: comment.id, by: comment.author?.accountId, at: Date.parse(comment.created), text: textOfAdf(withoutMention(comment.body, id)).trim() }))
         .reverse();
     },
@@ -187,6 +200,7 @@ export function createJira({ site, token, projects, delegators = [], words, tell
         id: issue.id,
         identifier: issue.key,
         title: fields.summary,
+        words: { title: fields.summary, description: textOfAdf(fields.description) },
         team: fields.project.key,
         delegated: fields.assignee?.accountId === account,
         closed,
@@ -211,7 +225,7 @@ export function createJira({ site, token, projects, delegators = [], words, tell
 
     async describeCard(card) {
       const issue = await read(card, "summary,description,status");
-      const said = (await comments(card)).filter((comment) => listed.has(comment.author?.accountId)).slice(0, 30).reverse();
+      const said = (await comments(card)).filter(trusted).slice(0, 30).reverse();
       return { id: issue.key, title: issue.fields.summary, description: textOfAdf(issue.fields.description), url: `${home}/browse/${issue.key}`, state: issue.fields.status.name, comments: said.map((comment) => ({ body: textOfAdf(comment.body), createdAt: comment.created, by: comment.author?.displayName ?? null })) };
     },
 

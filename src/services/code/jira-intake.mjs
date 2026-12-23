@@ -1,6 +1,7 @@
 // How a Jira card reaches Vera Code (docs/servers/code.md, "Cards of Jira"): Jira is asked at intervals, so the installation needs no public address.
 // Each poll reads the issues the service account has or had that changed since the last one, with an overlap, and what was already acted on is in the
 // board's file, so neither two polls seeing one change nor a restart does anything twice. It also writes where each card stands, from the board.
+import { MAX_RESOLUTION } from "../escalation/gate-store.mjs";
 import { add } from "./outbox.mjs";
 
 export const POLL_MS = 60_000;
@@ -17,8 +18,9 @@ const KEPT_MS = 400 * 24 * 3600_000;
  * @param {{ id: string, tracker?: string, delegators?: { accountId?: string, person?: string }[] }[]} deps.installations - all of them; the Jira ones are polled.
  * @param {{ id: string, installation: string, team?: string }[]} deps.projects
  * @param {Pick<ReturnType<typeof import("../escalation/gate-store.mjs").createGateBroker>, "resolve">} deps.questions
+ * @param {(tell: "edited", card: string) => void} [deps.tellOwner]
  */
-export function createJiraIntake({ store, board, tracker, installations, projects, questions, now = Date.now, log = () => {} }) {
+export function createJiraIntake({ store, board, tracker, installations, projects, questions, tellOwner = () => {}, now = Date.now, log = () => {} }) {
   const sites = installations.filter((each) => each.tracker === "jira");
   const isJira = (id) => sites.some((each) => each.id === id);
   const jira = () => (store.state.jira ??= { polls: {}, cards: {} });
@@ -41,7 +43,10 @@ export function createJiraIntake({ store, board, tracker, installations, project
   async function mention(installation, issue, card, comment, person) {
     const key = `${installation.id}:${issue.id}`;
     const held = store.state.cards[key];
-    if (held?.ask && held.ask.answer === undefined) return questions.resolve({ gateId: held.ask.gate, resolution: comment.text });
+    if (held?.ask && held.ask.answer === undefined) {
+      // Answered on the phone in the meantime, or otherwise refused: that answer stands.
+      return questions.resolve({ gateId: held.ask.gate, resolution: comment.text.slice(0, MAX_RESOLUTION) }).catch((error) => log({ level: "warn", msg: "jira answer not taken", card: key, error: error.message }));
+    }
     // With a run in hand, the run reads the comment with the card (`describeCard`).
     if (held && held.state !== "done") return;
     delegate(installation, card, `jira-comment:${comment.id}`, person);
@@ -50,8 +55,24 @@ export function createJiraIntake({ store, board, tracker, installations, project
   function delegate(installation, card, delivery, person) {
     const project = projects.find((each) => each.installation === installation.id && each.team?.toLowerCase() === card.team.toLowerCase());
     if (!project) return say(installation.id, card.id, "noProject");
-    const { queued } = board.enqueue({ installation: installation.id, project: project.id, delivery, person, card: { id: card.id, identifier: card.identifier, title: card.title, priority: card.priority, createdAt: card.createdAt, team: card.team } });
+    const { queued } = board.enqueue({ installation: installation.id, project: project.id, delivery, person, card: { id: card.id, identifier: card.identifier, title: card.title, words: card.words, priority: card.priority, createdAt: card.createdAt, team: card.team } });
     if (queued) say(installation.id, card.id, "queued");
+  }
+
+  /** The words of a card in hand are its delegation's. A later change by a listed person counts; anybody else's is the owner's to hear of. */
+  async function reword(installation, to, card, key) {
+    const held = store.state.cards[key];
+    const words = { ...held.words };
+    for (const [part, field] of [["title", "summary"], ["description", "description"]]) {
+      if (card.words[part] === words[part]) continue;
+      const change = await to.changeOf(card.id, field);
+      if (personOf(installation, change?.by)) words[part] = card.words[part];
+      else if (change && !store.state.jira.polls[installation.id].edits[change.id]) {
+        tellOwner("edited", card.identifier);
+        store.update((state) => (state.jira.polls[installation.id].edits[change.id] = now()));
+      }
+    }
+    if (words.title !== held.words.title || words.description !== held.words.description) board.reword(key, words);
   }
 
   const personOf = (installation, accountId) => installation.delegators?.find((each) => each.accountId === accountId)?.person?.toLowerCase() ?? null;
@@ -65,6 +86,7 @@ export function createJiraIntake({ store, board, tracker, installations, project
       const stopped = !card.delegated ? "unassigned" : moved ? "moved" : card.closed ? "closed" : null;
       // A card being delivered stays with the delivery, which reads it before it merges.
       if (stopped && board.cancel(key) === "cancelled") say(installation.id, issue.id, stopped);
+      else if (!stopped && held.words) await reword(installation, to, card, key);
     }
     const { delegations } = store.state.jira.polls[installation.id];
     if (card.delegated && !card.closed) {
@@ -91,7 +113,7 @@ export function createJiraIntake({ store, board, tracker, installations, project
     const to = tracker(id);
     const me = await to.me();
     const started = now();
-    if (!jira().polls[id]) store.update((state) => (state.jira.polls[id] = { since: null, delegations: {}, comments: {} }));
+    if (!jira().polls[id]) store.update((state) => (state.jira.polls[id] = { since: null, delegations: {}, comments: {}, edits: {} }));
     const { since } = store.state.jira.polls[id];
     const cutoff = (since ?? started) - OVERLAP_MS;
     // `was` takes in who has it now, and whoever it was taken from. The window is relative, so no time zone enters it.
@@ -101,8 +123,8 @@ export function createJiraIntake({ store, board, tracker, installations, project
       try {
         await handle(installation, to, issue, me, cutoff);
       } catch (error) {
-        // One issue the account may not read in full must not hold back the others.
-        if (error.kind !== "permanent") throw error;
+        // What is wrong with one issue must not hold back the others; a site that does not answer is asked again for all.
+        if (["rate-limited", "auth", "transient"].includes(error.kind)) throw error;
         log({ level: "warn", msg: "jira issue not handled", installation: id, card: issue.key, error: error.message });
       }
     }
@@ -111,6 +133,7 @@ export function createJiraIntake({ store, board, tracker, installations, project
       // With more than one go reads, the next starts from the last one read.
       kept.since = complete ? started : Date.parse(issues.at(-1).fields.updated);
       for (const [comment, at] of Object.entries(kept.comments)) if (at < cutoff) delete kept.comments[comment];
+      for (const [change, at] of Object.entries(kept.edits)) if (started - at > KEPT_MS) delete kept.edits[change];
       for (const [issue, { at }] of Object.entries(kept.delegations)) if (started - at > KEPT_MS) delete kept.delegations[issue];
     });
   }

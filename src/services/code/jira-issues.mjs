@@ -40,7 +40,8 @@ export function jiraIssues({ api, site, authorization, fetch: send = fetch, call
       });
       // The new issue joins the source's epic; a sub-task's parent is no place for it.
       const parent = fields.parent?.fields?.issuetype?.hierarchyLevel > 0 ? fields.parent.key : null;
-      return { identifier: name, url: `${site}/browse/${name}`, teamId: project, estimates: false, projectId: parent, milestoneId: null, labels: [], teamLabels };
+      // A client reads what is filed on their site, so a run's words go there only on a yes, unless the project says `auto` (`findings.mjs`).
+      return { identifier: name, url: `${site}/browse/${name}`, public: true, teamId: project, estimates: false, projectId: parent, milestoneId: null, labels: [], teamLabels };
     },
 
     searchIssues: ({ teamId, title }) => search(`project = ${quoted(teamId)} AND statusCategory != Done AND summary ~ ${quoted(title.replace(/[^\p{L}\p{N} ]+/gu, " ").trim())}`),

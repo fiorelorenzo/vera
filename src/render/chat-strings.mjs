@@ -294,6 +294,7 @@ const STRINGS = {
         owner: {
           noTransition: (card, name) => `${card} was not moved: it has no transition called "${name}". Check the states of its project in Vera Code.`,
           failed: (card, reason) => `The run could not finish ${card}: ${reason}.`,
+          edited: (card) => `The title or description of ${card} was changed by somebody who may not give work. The run keeps the words it was delegated with.`,
         },
       },
       merged: (url) => `Merged ${url}.`,
@@ -580,6 +581,7 @@ const STRINGS = {
         owner: {
           noTransition: (card, name) => `${card} non è stata spostata: non ha una transizione "${name}". Controlla gli stati del progetto in Vera Code.`,
           failed: (card, reason) => `Il lavoro non è riuscito a completare ${card}: ${reason}.`,
+          edited: (card) => `Titolo o descrizione di ${card} sono stati cambiati da chi non può affidare lavoro. Il lavoro tiene le parole della delega.`,
         },
       },
       merged: (url) => `Ho unito ${url}.`,

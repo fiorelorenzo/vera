@@ -36,7 +36,7 @@ function fakeJira() {
   return { made, links, issues: jiraIssues({ api: "https://api.test", site: "https://acme.atlassian.net", authorization: () => "Bearer t", fetch }) };
 }
 
-async function running(t) {
+async function running(t, findings = { bug: "auto" }) {
   const dir = mkdtempSync(join(tmpdir(), "code-jira-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const jira = fakeJira();
@@ -44,7 +44,7 @@ async function running(t) {
   const said = [];
   // What the rest of the adapter will answer, for a card already claimed.
   const tracker = { ...jira.issues, check: async () => {}, readCard: async () => ({ delegated: true, closed: false, priority: 2, createdAt: "2026-01-01T00:00:00Z" }), exists: async () => false, write: (entry) => (entry.kind === "relate" ? jira.issues.relate(entry) : said.push(entry.body)) };
-  const service = createCodeService({ stateDir: dir, owner: "ada@example.com", installations: [{ id: "shop" }], trackers: new Map([["shop", tracker]]), projects: [{ id: "app", installation: "shop", repos: [{ repo: "example/app" }], delivery: {} }], questions: createGateBroker({ dir: () => join(dir, "gates"), now }), strings: chatStrings("en").code, notify: () => {}, now });
+  const service = createCodeService({ stateDir: dir, owner: "ada@example.com", installations: [{ id: "shop" }], trackers: new Map([["shop", tracker]]), projects: [{ id: "app", installation: "shop", repos: [{ repo: "example/app" }], delivery: {}, findings }], questions: createGateBroker({ dir: () => join(dir, "gates"), now }), strings: chatStrings("en").code, notify: () => {}, now });
   service.board.enqueue({ installation: "shop", project: "app", delivery: "d1", card: { id: "SHOP-1", identifier: "SHOP-1", priority: 2, createdAt: "2026-01-01T00:00:00Z" } });
   const claim = await service.board.assign({ runner: "box", capacity: 1 });
   const report = (finding) => service.findings.report(claim, { kind: "bug", severity: "high", basis: "ran", observed: "o", needed: "n", doneWhen: "d", ...finding });
@@ -61,6 +61,12 @@ test("a finding becomes a linked issue of the type of its kind, once", async (t)
   assert.deepEqual(links.map((link) => [link.inwardIssue.key, link.outwardIssue.key]), [["SHOP-1", "SHOP-2"]]);
   const again = await issues.createIssue({ id: fields.labels[0].slice("vera-".length), teamId: "SHOP", title: "x", description: "y" });
   assert.deepEqual([again.id, made.length], ["SHOP-2", 1]);
+});
+
+test("on a client's site even a blocking bug is asked unless the project says auto", async (t) => {
+  const { report, made } = await running(t, {});
+  assert.match((await report({ severity: "blocking", title: "Anyone can read another basket" })).say, /owner is asked/);
+  assert.equal(made.length, 0);
 });
 
 test("a proposal waits for the yes, and a site's refusal is said with the field", async (t) => {

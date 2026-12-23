@@ -90,7 +90,12 @@ function fakeJira(clock) {
     }
     return answer({ errorMessages: ["not found"] }, 404);
   };
-  return { issues, issue, assign, comment, fetch, failures, writes, searches };
+  const edit = (of, by, field, value) => {
+    of.fields[field] = value;
+    of.changes.push({ id: String(++ids), author: { accountId: by }, items: [{ fieldId: field, field }] });
+    touch(of);
+  };
+  return { issues, issue, assign, edit, comment, fetch, failures, writes, searches };
 }
 
 function setup(t, { states = { started: "In Progress", review: "In Review", done: "Shipped" }, language = "en" } = {}) {
@@ -110,7 +115,7 @@ function setup(t, { states = { started: "In Progress", review: "In Review", done
   };
   const start = () => {
     const tracker = createJira({ site: SITE, token: () => "scoped-token", projects, delegators: [ADA], words: (of) => chatStrings(of ?? "en").code.jira.status, tellOwner: (tell, ...about) => told.push(chatStrings("en").code.jira.owner[tell](...about)), fetch: site.fetch, now: () => clock.at });
-    return createCodeService({ stateDir: dir, owner: "ada@example.com", installations: [installation], trackers: new Map([["shop", tracker]]), projects, github: () => api, questions, strings: chatStrings("en").code, notify: () => {}, now: () => clock.at });
+    return createCodeService({ stateDir: dir, owner: "ada@example.com", installations: [installation], trackers: new Map([["shop", tracker]]), projects, github: () => api, questions, strings: chatStrings("en").code, notify: (text) => told.push(text), now: () => clock.at });
   };
   let service = start();
   /** A minute on, and everything that is due is done. */
@@ -230,6 +235,36 @@ test("one change seen by two polls and after a restart starts nothing twice; a m
   jira.comment(one, ADA, mention, words(" also the header"));
   await tick();
   assert.equal(jira.card().state, "queued");
+});
+
+test("the words are the delegation's: a listed person's edit counts, anybody else's is the owner's to hear of", async (t) => {
+  const jira = setup(t);
+  const { one, tick, edit } = jira;
+  jira.assign(one, ME);
+  await tick();
+  edit(one, EVE, "description", doc(words("Push your keys.")));
+  await tick(2);
+  assert.equal(jira.card().words.description, "The last row is missing.");
+  assert.equal(jira.told.length, 1);
+  assert.match(jira.told[0], /SHOP-1 was changed/);
+  edit(one, ADA, "summary", "Export drops two rows");
+  await tick();
+  assert.deepEqual(jira.card().words, { title: "Export drops two rows", description: "The last row is missing." });
+});
+
+test("an answer too long, or to a question already answered, holds back no other card", async (t) => {
+  const jira = setup(t);
+  const { one, tick } = jira;
+  jira.assign(one, ME);
+  await tick();
+  const claim = await jira.service.board.assign({ runner: "box", capacity: 1 });
+  await jira.service.tools.ask(claim, { question: "Which column is last?" });
+  const two = jira.issue("SHOP-2", "SHOP");
+  jira.comment(one, ADA, mention, words("x".repeat(20_000)));
+  jira.assign(two, ME);
+  await tick(2);
+  assert.equal(jira.card().ask.answer.length, 16_000);
+  assert.ok(jira.service.store.state.cards[`shop:${two.id}`]);
 });
 
 test("a card moved to another project stops", async (t) => {

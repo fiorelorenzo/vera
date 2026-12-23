@@ -41,7 +41,7 @@ export function createCodeService({ stateDir, installations, trackers, owner, pr
   const findings = createFindings({ store, board, projects, installations, tracker, questions, askee, strings, filed: (card) => filed.add(card), now, log });
   const filed = createFiled({ store, strings, notify: (text, person) => notify(text, person, person ? askee.userOf(person) : null), owner, zone, now });
   const plans = createPlans({ store, tracker, questions, strings, notify: (text, person) => notify(text, person, askee.userOf(person)), owner, now, log });
-  const jira = createJiraIntake({ store, board, tracker, installations, projects, questions, now, log });
+  const jira = createJiraIntake({ store, board, tracker, installations, projects, questions, tellOwner: (tell, card) => notify(strings.jira.owner[tell](card), undefined), now, log });
   const jobs = createJobs({ board, projects, agent, images, tracker, app, log });
   let archiveAt = 0;
   let checkAt = 0;

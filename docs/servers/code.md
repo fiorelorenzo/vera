@@ -179,10 +179,12 @@ Jira is asked every minute, so the installation needs no public address; there i
 | A listed person mentions the account while a question is open | the comment, without the mention, is the answer |
 | A listed person mentions the account on a finished or stopped card still assigned to it | the card is queued again |
 | Anybody else comments, mention or not | nothing, and no run reads it |
+| A listed person changes the title or description of a card in hand | the run reads the new words the next time it reads the card |
+| Anybody else changes them | the run keeps the words of the delegation, and the owner is told |
 
 A mention made while a run works is not sent to it: the run sees it only if it reads its card again.
 
-A client reads these cards, so nothing of a run's words is written on them. An issue has one status comment, rewritten as the card moves (received, working, waiting for an answer, ready or merged with the pull request, stopped and why, could not finish), in the project's language; the pull request is also a [remote link](https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-issue-remote-links/). Questions are asked in Vera. Why a run failed, and a transition the project does not have from the issue's status, are pushed to the owner. The project's [transitions](https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-issues/#api-rest-api-3-issue-issueidorkey-transitions-post) are taken when a run starts, at the handoff and after the merge. What a run finds is filed as a linked issue under the project's policy, in the run's own words; a repeat adds a comment to the open one.
+A client reads these cards, so nothing of a run's words is written on them. An issue has one status comment, rewritten as the card moves (received, working, waiting for an answer, ready or merged with the pull request, stopped and why, could not finish), in the project's language; the pull request is also a [remote link](https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-issue-remote-links/). Questions are asked in Vera. Why a run failed, and a transition the project does not have from the issue's status, are pushed to the owner. The project's [transitions](https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-issues/#api-rest-api-3-issue-issueidorkey-transitions-post) are taken when a run starts, at the handoff and after the merge. What a run finds is in the run's own words and the client reads it, so it is asked first, whatever its severity, unless the project sets `findings.<kind>: auto`; it is then filed as a linked issue, and a repeat adds a comment to the open one.
 
 ## State
 
