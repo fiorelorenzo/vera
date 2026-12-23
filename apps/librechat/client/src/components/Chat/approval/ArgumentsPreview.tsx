@@ -1962,6 +1962,17 @@ export const MessagePreview = memo(function MessagePreview({
 const isMessageKind = (kind: ApprovalPreview['kind']): kind is MessageToolKind =>
   kind === 'email' || kind === 'whatsapp' || kind === 'message';
 
+/** Whether a call is a message the draft can show whole: what cannot be read keeps the card's own band. */
+export function readsAsMessage(
+  request: Agents.ToolApprovalRequest,
+  preview: ApprovalPreview,
+): boolean {
+  return (
+    isMessageKind(preview.kind) &&
+    parseMessagePreview(preview.kind, parseArguments(request.arguments), request.name) !== null
+  );
+}
+
 /**
  * What one approval card shows of its proposed arguments. It follows the edit text while Edit is
  * the active decision, so the block is always the object Continue would run; invalid edit JSON

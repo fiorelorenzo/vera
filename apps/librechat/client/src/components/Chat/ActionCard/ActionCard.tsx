@@ -1,6 +1,7 @@
 /**
  * TENANT-ONLY. The one card an approval is drawn in (docs/decisions.md, the 2026-12-01 action card rows): a header
- * (the connector's logo, the title a model wrote, a status chip), the facts band code drew from the call's arguments, the model's
+ * (the connector's logo, the title a model wrote, a status chip), the facts band code drew from the call's arguments (for a message,
+ * the draft itself instead), the model's
  * note (collapsible), the buttons with the effect of each written under it, and a footer naming the model. After the decision it
  * folds to one line with the outcome and the time. Presentational: the thread, the composer's pointer and the browser band all draw
  * this and nothing else.
@@ -74,6 +75,8 @@ export interface ActionCardProps<B extends ActionCardButton = ActionCardButton> 
   logo?: ReactNode;
   /** The call's arguments drawn by code, shown on demand: nobody decides a call whose arguments cannot be read. */
   details?: ReactNode;
+  /** The message the call would send, drawn open in place of the facts band; its raw arguments are behind its own fold. */
+  draft?: ReactNode;
   /** A line the card opens with, above the facts: what a second model made of a payment or a deletion. */
   notice?: ReactNode;
   /** When the person answered, for the folded line. */
@@ -136,6 +139,7 @@ export default function ActionCard<B extends ActionCardButton = ActionCardButton
   pressedId = null,
   logo,
   details,
+  draft,
   notice,
   decidedAt,
   failure,
@@ -204,7 +208,11 @@ export default function ActionCard<B extends ActionCardButton = ActionCardButton
 
           {notice}
 
-          <CardFacts facts={facts} testId="action-card-facts" />
+          {draft != null ? (
+            <div className="mt-3">{draft}</div>
+          ) : (
+            <CardFacts facts={facts} testId="action-card-facts" />
+          )}
 
           {hasNote && (
             <Disclosure
@@ -217,7 +225,7 @@ export default function ActionCard<B extends ActionCardButton = ActionCardButton
             </Disclosure>
           )}
 
-          {details != null && (
+          {draft == null && details != null && (
             <Disclosure
               showKey="com_ui_action_card_details_show"
               hideKey="com_ui_action_card_details_hide"
