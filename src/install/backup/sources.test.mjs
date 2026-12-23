@@ -27,6 +27,25 @@ test("with a list of what the service has mounted, a tree under it is read here 
   await assert.rejects(treeStep({ key: "data", base: `${root}-sibling`, whole: true }, deps), /outside the directories/, "a sibling that shares a prefix");
 });
 
+test("a backup carries the subscription proxy's sign-ins and none of the refused requests an earlier config wrote beside them", async () => {
+  const root = mkdtempSync(join(tmpdir(), "sources-proxy-"));
+  const data = join(root, "data");
+  mkdirSync(join(data, "subscription-proxy/logs"), { recursive: true });
+  writeFileSync(join(data, "subscription-proxy/claude-ann.json"), "{}");
+  writeFileSync(join(data, "subscription-proxy/logs/error-v1-messages.log"), "=== REQUEST BODY ===");
+  const ctx = {
+    tenantId: "vera", tenant: { credentials: {} }, helperImage: "none:test", tenantsRoot: join(root, "tenants"), configHome: join(root, "config"), credentialRoot: join(root, "cred"), clientsDir: join(root, "clients"),
+    skillsDir: null, svcSkillsDir: null, artifactsDir: null, pushDir: join(root, "push"), stateDir: join(root, "state"), svcState: join(root, "svc"), dataDir: data,
+    mongo: { container: "vera-mongo", db: "LibreChat" }, composeVolumes: [], project: "vera",
+  };
+  const docker = { ...createDocker(), listVolumes: async () => [], volumeLabels: async () => null };
+  const step = (await installPlan(ctx, { docker, visible: [root] })).find((s) => s.meta.key === "data");
+  const chunks = [];
+  for await (const chunk of step.open(() => {})) chunks.push(chunk);
+  assert.deepEqual(execFileSync("tar", ["-tf", "-"], { input: Buffer.concat(chunks), encoding: "utf8" }).trim().split("\n").sort(), ["subscription-proxy/", "subscription-proxy/claude-ann.json"]);
+  rmSync(root, { recursive: true, force: true });
+});
+
 test("a backup of an installation carries the hosted Google accounts' sign-ins with the head's data, also for a service that may only read what it has mounted", async () => {
   const root = mkdtempSync(join(tmpdir(), "sources-gws-"));
   const data = join(root, "state/data");

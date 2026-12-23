@@ -14,7 +14,7 @@
 // call, not this module's.
 import { delegatedRuns, strongestFirst } from "../providers/model-jobs.mjs";
 import { randomBytes } from "node:crypto";
-import { readFileSync, mkdirSync, writeFileSync, existsSync, chmodSync } from "node:fs";
+import { readFileSync, mkdirSync, writeFileSync, existsSync, chmodSync, rmSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { normalizeClientLocale } from "./client-locales.mjs";
@@ -569,7 +569,9 @@ export const subscriptionProxyAuthDir = (data) => join(data, "subscription-proxy
 /**
  * With `features.subscriptionProxy`: makes the proxy's two keys under the tenant's credential root (never rotated), writes its
  * `config.yaml` (0600, it holds both keys) and creates the directory its sign-ins persist in (0700; the container runs as uid 1000,
- * so the render user is expected to be 1000, docs/servers/subscription-proxy.md). Returns the paths written, none when the feature is off.
+ * so the render user is expected to be 1000, docs/servers/subscription-proxy.md). Removes `logs/` from that directory: the files of
+ * refused requests, conversation included, that a proxy rendered before `commercial-mode` wrote there. Returns the paths written, none
+ * when the feature is off.
  */
 export function renderSubscriptionProxy(tenant, { clientsDir = installClientsDir(), outDir, data }) {
   if (!tenant.features.subscriptionProxy) return [];
@@ -583,6 +585,7 @@ export function renderSubscriptionProxy(tenant, { clientsDir = installClientsDir
   chmodSync(auths, 0o700);
   // An account removed by any other way than Settings (which sweeps at once) leaves its renewals behind until here.
   sweepRefreshReceipts(auths);
+  rmSync(join(auths, "logs"), { recursive: true, force: true });
   return [config, auths];
 }
 

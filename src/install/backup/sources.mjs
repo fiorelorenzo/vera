@@ -183,7 +183,7 @@ export async function installPlan(ctx, { docker, visible }) {
   add(await treeStep({ key: "svc-state", base: ctx.svcState, whole: true, excludes: [...BACKUP_LEFT_OUT["svc-state"]] }, deps));
 
   // The head's files and its database, read while the head runs: the database is dumped by its own server, the files are copied as they are.
-  add(await treeStep({ key: "data", base: ctx.dataDir, paths: ["images", "uploads", "gws", "gws-accounts", "subscription-proxy"] }, deps));
+  add(await treeStep({ key: "data", base: ctx.dataDir, paths: ["images", "uploads", "gws", "gws-accounts", "subscription-proxy"], excludes: [...BACKUP_LEFT_OUT.data] }, deps));
   add(mongoStep({ ...ctx.mongo }, deps));
   const own = new Map(COMPOSE_VOLUMES.map((v) => [v.name, v]));
   for (const logical of ctx.composeVolumes) {

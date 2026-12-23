@@ -12,10 +12,11 @@ export const RUNS_DIR = "agent-pickup";
 export const RUNS_EXPORT_EXCLUDE = `${RUNS_DIR}/worktrees`;
 
 /**
- * What a backup leaves out of the trees it carries, by tree key, because the coding work that wrote it is gone: the run records live in the services' state (`svc-state`) and the sealed GitHub App records
+ * What a backup leaves out of the trees it carries, by tree key. Under the head's data (`data`), the subscription proxy's `logs/`: files of refused requests, conversation included, that an
+ * earlier config let it write beside the sign-ins. The rest is left out because the coding work that wrote it is gone: the run records live in the services' state (`svc-state`) and the sealed GitHub App records
  * under the Settings service's state (`state`, as `settings/github`). The clones (`home/projects`) were never in a copy. A restore of an older backup that still has them skips them with the same list.
  */
-export const BACKUP_LEFT_OUT = Object.freeze({ "svc-state": Object.freeze([`./${RUNS_DIR}`]), state: Object.freeze(["settings/github"]) });
+export const BACKUP_LEFT_OUT = Object.freeze({ "svc-state": Object.freeze([`./${RUNS_DIR}`]), state: Object.freeze(["settings/github"]), data: Object.freeze(["subscription-proxy/logs"]) });
 
 /**
  * The three places, in the order they are shown and removed.

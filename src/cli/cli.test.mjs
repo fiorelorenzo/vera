@@ -409,6 +409,11 @@ test("render with features.subscriptionProxy: the profile, the port, the proxy's
     assert.ok(!existsSync(join(outOff, "subscription-proxy.yaml")));
     assert.ok(!existsSync(join(data, "subscription-proxy")));
     writeFileSync(yamlPath, readFileSync(yamlPath, "utf8").replace(/^(\s*)meilisearch:.*$/m, "$1meilisearch: false\n$1subscriptionProxy: true"));
+    // What an installation that ran an earlier proxy has: refused requests, conversation included, beside a sign-in.
+    const logs = join(data, "subscription-proxy", "logs");
+    mkdirSync(logs, { recursive: true });
+    writeFileSync(join(logs, "error-v1-messages-x.log"), "=== REQUEST BODY ===\nhello\n");
+    writeFileSync(join(data, "subscription-proxy", "claude-ann@example.com.json"), "{}");
     await withEnvOverride({ VERA_TENANT_DIR: dir, VERA_CLIENTS_DIR: clientsDir, VERA_DATA: data, VERA_SUBSCRIPTION_PROXY_PORT: "18333" }, () =>
       runRender({ repoRoot: "/nonexistent", tenant: "homebase", target: "compose", out }, () => {}),
     );
@@ -417,6 +422,8 @@ test("render with features.subscriptionProxy: the profile, the port, the proxy's
     assert.match(config, /host: "127\.0\.0\.1"/);
     assert.match(config, /port: 18333/);
     assert.match(config, /force-model-prefix: true/);
+    assert.ok(!existsSync(logs), "the earlier refused requests are deleted");
+    assert.ok(existsSync(join(data, "subscription-proxy", "claude-ann@example.com.json")), "the sign-ins are not");
     assert.equal(statSync(join(out, "subscription-proxy.yaml")).mode & 0o777, 0o600);
     assert.equal(statSync(join(data, "subscription-proxy")).mode & 0o777, 0o700);
     const root = join(clientsDir, "homebase");

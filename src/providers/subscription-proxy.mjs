@@ -152,6 +152,8 @@ const q = (value) => JSON.stringify(String(value));
  * every account is stamped with a prefix of its own (`accountPrefix`) and the head names one per attempt. The management panel, its downloads and its updates are off.
  * So are two things newer proxies turn on by default: compression of its answers (the callers are on the loopback) and the on-disk
  * key-value store (`kv.db` in the sign-ins directory, which would then be written beside the tokens and backed up with them).
+ * `commercial-mode` is the proxy's only switch for its request-logging middleware: without it every refused request is written whole,
+ * the conversation included, to `logs/error-*.log` beside the sign-ins, whatever `request-log` says.
  * A Claude sign-in asks for the person's `user:*` scopes only, never `org:create_api_key`, which a newer proxy adds unless told not to.
  */
 export function proxyConfig({ port = DEFAULT_SUBSCRIPTION_PROXY_PORT, apiKey, managementKey, authDir = PROXY_AUTH_DIR }) {
@@ -162,6 +164,7 @@ export function proxyConfig({ port = DEFAULT_SUBSCRIPTION_PROXY_PORT, apiKey, ma
     "server:",
     '  host: "127.0.0.1"',
     `  port: ${Number(port)}`,
+    "  commercial-mode: true",
     "  response-compression:",
     "    enabled: false",
     "  kv-store:",

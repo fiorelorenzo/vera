@@ -47,7 +47,7 @@ A `subscription` provider requires `features.subscriptionProxy` and `features.se
 
 | Path | What | Made by |
 | --- | --- | --- |
-| `<state>/subscription-proxy.yaml` (0600) | the proxy's config (`proxyConfig()`): loopback host and port, both keys, `force-model-prefix: true`; panel, usage statistics, response compression and the on-disk key-value store off; a Claude sign-in asks for the `user:*` scopes only. Mounted read-only at `/CLIProxyAPI/config.yaml`. | `veractl render` |
+| `<state>/subscription-proxy.yaml` (0600) | the proxy's config (`proxyConfig()`): loopback host and port, both keys, `force-model-prefix: true`; `commercial-mode: true` (below, "What is not written down"); panel, usage statistics, response compression and the on-disk key-value store off; a Claude sign-in asks for the `user:*` scopes only. Mounted read-only at `/CLIProxyAPI/config.yaml`. | `veractl render` |
 | `<data>/subscription-proxy` (0700) | the persisted sign-ins (`/auths`, one file per account, holding the upstream tokens; after a ChatGPT renewal also `.codex-refresh/`, the proxy's receipts, which hold tokens too: the proxy never deletes them, so Vera deletes those of an account that is gone, when Settings removes one and at every render). The render user must be uid 1000, like the container: docker would make a missing source root-owned and the container could not write a sign-in. | `veractl render` |
 | `<credential root>/subscription-proxy-api.key` (0600) | the client key the head presents, and each service whose model is on a plan. Reaches the head as `SUBSCRIPTION_PROXY_API_KEY` in `secrets.env`, only when a `subscription` provider exists. | `ensureProxyKeys` at render, never rotated |
 | `<credential root>/subscription-proxy-management.key` (0600) | the management key: Settings (which reads the real credentials directory), the budget guard and each service whose model is on a plan (its own copy under `<state>/svc/<service>/credentials`, through `SERVICE_CREDENTIALS`) present it to `/v8/management/*`, which also needs a loopback client. The head never has it. | `ensureProxyKeys` at render, never rotated |
@@ -60,6 +60,10 @@ entries named by the provider's id and keyed by the client key (`${SUBSCRIPTION_
 with `provider: anthropic`, so the head speaks Anthropic Messages to it (the Anthropic client appends `/v1/messages` itself, and the proxy takes the
 key as `x-api-key` there). A Claude plan therefore sets no `ANTHROPIC_*` variable, and an Anthropic key or Vertex, which render
 LibreChat's built-in `anthropic` endpoint, can sit beside it (`docs/decisions.md`).
+
+## What is not written down
+
+With `commercial-mode: false` the proxy writes each refused request whole, the conversation included, to `logs/error-<route>-<time>.log` in the sign-ins directory, readable by every user of the host; `request-log: false` does not stop that, and no narrower option does (read in v8.1.36 source). So the rendered config turns `commercial-mode` on, which leaves the request-logging middleware out altogether. The proxy's own output (`docker logs vera-subscription-proxy`) still has the status, route and time of a refused request, never its text; the reason is in the answer, which the head logs. Every render deletes a `logs/` an earlier config left, and a backup leaves it out. The container carries a digest of the config, so `up` starts it again when the config changes.
 
 ## Web search through the proxy
 

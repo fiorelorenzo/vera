@@ -376,6 +376,9 @@ services:
     image: eceasy/cli-proxy-api:v8.1.36@sha256:cc04dd9b0833ab67d6648d460adf6d8d8258aba7f13f86bf28df6e20bfa81417
     container_name: vera-subscription-proxy
     profiles: [subscription-proxy]
+    # The proxy reads part of its mounted config only when it starts: a change of the config starts it again.
+    labels:
+      com.vera.subscription-proxy: ${VERA_SUBSCRIPTION_PROXY_DIGEST:-none}
     restart: ${COMPOSE_RESTART_POLICY:-unless-stopped}
     # Host networking like `gws`: the head and the host services reach it at 127.0.0.1. Loopback-only is a socket fact: the rendered config
     # (`server.host: 127.0.0.1`, port `VERA_SUBSCRIPTION_PROXY_PORT`) makes the app bind it itself, and `doctor` probes every other
