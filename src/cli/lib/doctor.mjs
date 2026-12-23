@@ -72,7 +72,7 @@ import { checkMetadataReach, checkSocketPaths } from "../../install/doctor-socke
 import { currentRecord } from "../../install/update/state.mjs";
 import { leftoverLocalAccounts, leftoverMessage } from "../../install/oidc-accounts.mjs";
 import { defaultStateDir } from "../../secrets/browser-gate-key.mjs";
-import { installEnvFile } from "../../tenant/install.mjs";
+import { installEnvFile, loadInstallEnv } from "../../tenant/install.mjs";
 import { checkInstallReach } from "../../tenant/install-reach.mjs";
 import { liveServers } from "../../tenant/assignment-tools.mjs";
 
@@ -526,18 +526,20 @@ export function checkBedrockCredential(tenant, { clientsDir, svcHome = process.e
 }
 
 /**
- * The image sandbox runs execute in: the administrator's own (`sandbox.image`), else the release's, the Chrome variant when `sandbox.chrome` asks for it. A row, never a failure
- * for an installation that predates the image: it says which digest runs, or that the release names none.
+ * The image sandbox runs execute in: the administrator's own (`sandbox.image`), else the release's, the Chrome variant when `sandbox.chrome` asks for it, else the one loaded on this
+ * machine (the order of `sandboxImageOf`). A row, never a failure for an installation that predates the image: it says which image runs, or that there is none.
  * @param {{ sandbox?: { image?: string, chrome?: boolean } }} tenant
  * @param {{ images?: Record<string, string>, version?: string | null } | null} record - the release record of the installation, when it has one
+ * @param {string} [loaded] - the image the installer found `docker load`ed (`VERA_LOADED_SANDBOX_IMAGE`); there is no Chrome variant of it
  */
-export function checkSandboxImage(tenant, record) {
+export function checkSandboxImage(tenant, record, loaded) {
   const name = "sandbox-image";
   const override = tenant.sandbox?.image;
   if (override) return { name, status: "pass", reason: `${override} (administrator's override of the release's image)${/@sha256:[0-9a-f]{64}$/.test(override) ? "" : "; not pinned by digest"}` };
   const kind = tenant.sandbox?.chrome ? "sandbox-chrome" : "sandbox";
   const ref = record?.images?.[kind];
   if (ref) return { name, status: "pass", reason: `${ref}${record.version ? ` (release ${record.version})` : ""}` };
+  if (loaded && kind === "sandbox") return { name, status: "pass", reason: `${loaded} (loaded on this machine, not pinned by digest)` };
   return { name, status: "skipped", reason: record ? `the installation's release names no ${kind} image` : "no release recorded for this installation" };
 }
 
@@ -615,7 +617,9 @@ export async function runDoctor({ repoRoot, tenant: tenantId, compose: composeAr
     : [];
   const subscriptionProxy = tenant.features.subscriptionProxy ? [offline ? skip("subscription-proxy") : await checkSubscriptionProxy(tenant, { compose, clientsDir })] : [];
   const installServers = checkInstallServers(tenant);
-  const sandboxImage = checkSandboxImage(tenant, installedRecord(tenant.id));
+  const installEnv = { ...process.env };
+  loadInstallEnv(installEnv);
+  const sandboxImage = checkSandboxImage(tenant, installedRecord(tenant.id), installEnv.VERA_LOADED_SANDBOX_IMAGE);
   const workspaceRunTimeout = checkWorkspaceRunTimeout(tenant);
   // After the servers' rows, and awaited on its own: a run takes seconds, and nothing else in the report waits on it.
   const sandboxRun = await checkSandboxRun(tenant, { clientsDir, offline });
