@@ -23,12 +23,13 @@ export function find({ board, email, owner, card: wanted, now }) {
   if (!found) return null;
   const [key, card] = found;
   // What a stop is checked against: the delegation it was, and whether there is still something to stop.
-  return { key, told: { ...told(card, now), run: card.run, canStop: card.state !== "done" && card.state !== "delivering" } };
+  return { key, told: { ...told(card, now, board.reports), run: card.run, canStop: card.state !== "done" && card.state !== "delivering" } };
 }
 
-function told(card, at) {
+function told(card, at, reports) {
   const state = stateOf(card);
   const runner = card.claim?.runner ?? card.pinned;
+  const machine = runner && (reports?.[runner]?.name ?? card.machine);
   const question = asked(card);
   return {
     card: card.identifier ?? card.id,
@@ -36,6 +37,7 @@ function told(card, at) {
     project: card.project,
     state,
     ...(runner ? { runner } : {}),
+    ...(machine ? { machine } : {}),
     ...(question ? { runAsks: String(question).slice(0, QUESTION_CHARS) } : {}),
     ...(card.delivery ? { delivery: card.delivery.step, pullRequest: card.delivery.url } : {}),
     ...(card.delivery?.revert?.url ? { revert: card.delivery.revert.url } : {}),
@@ -62,7 +64,7 @@ export function overview({ board, status, email, owner, project, now, trackerDow
   const mine = (person) => (person ?? owner)?.toLowerCase() === who;
   const all = Object.values(board.cards)
     .filter((card) => mine(card.person) && (!project || card.project === project))
-    .map((card) => told(card, now))
+    .map((card) => told(card, now, board.reports))
     .sort((a, b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state) || String(b.finishedAt ?? "").localeCompare(String(a.finishedAt ?? "")));
   const done = all.filter((card) => card.state === "done");
   const cards = [...all.filter((card) => card.state !== "done"), ...done.slice(0, DONE_SHOWN)];
