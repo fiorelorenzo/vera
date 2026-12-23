@@ -5,7 +5,7 @@ import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { platform } from "node:os";
 import { join } from "node:path";
-import { codeDisable, codeEnable, loadConfig, main, runRunner, runnerCode } from "./vera.mjs";
+import { codeDisable, codeEnable, holdRunner, loadConfig, main, runRunner, runnerCode } from "./vera.mjs";
 import { KEY, makeRun, makeTestContext, put, tempHome } from "./testkit.mjs";
 
 /** A head that answers the runner's relay: `answers` by operation, `requests` as they came. */
@@ -70,6 +70,22 @@ test("a runner is installed only where the head's switch is on, and removed whol
   assert.equal(loadConfig(ctx).code, undefined);
   assert.equal(ops().at(-1), "forget");
   assert.ok(calls.some((call) => JSON.stringify(call).includes(platform() === "darwin" ? "bootout" : "disable")), "the service is stopped");
+});
+
+test("a second runner of a machine is told one is running, and one left by a runner that is gone is taken over", { timeout: 20_000 }, async (t) => {
+  const { ctx, err, calls, ops } = await setup(t);
+  const lock = ".local/share/vera/code.lock";
+  put(ctx.home, lock, `${process.ppid} ${Date.now()}`);
+  assert.equal(await main(["code", "run"], ctx), 1);
+  assert.match(err.join("\n"), /already running/);
+  assert.deepEqual([calls.length, ops()], [0, []], "nothing of the running one is touched");
+  for (const left of [`999999999 ${Date.now()}`, `${process.ppid} ${Date.now() - 3600_000}`, `${process.pid} ${Date.now()}`]) {
+    put(ctx.home, lock, left);
+    const release = holdRunner(ctx);
+    assert.ok(release, left);
+    release();
+    assert.equal(existsSync(join(ctx.home, lock)), false);
+  }
 });
 
 test("a runner reports itself, takes a queued card, keeps its claim and gives it back when it stops", async (t) => {

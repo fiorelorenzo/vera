@@ -1903,6 +1903,35 @@ export async function withLock(ctx, fn, { waitMs = 0 } = {}) {
   }
 }
 
+/**
+ * The one code runner of this machine: a second would remove the first one's run containers and end its requests for work. Its own lock
+ * (`code.lock`), kept fresh while the runner lives, so one left by a runner that was killed is taken over. The function that lets it go, or null
+ * while another runner holds it.
+ */
+export function holdRunner(ctx) {
+  const lock = join(ctx.paths.clientHome, "code.lock");
+  const held = () => writeFileSync(lock, `${process.pid} ${ctx.now()}`, { mode: 0o600 });
+  ensureDir(ctx.paths.clientHome);
+  for (let tries = 0; tries < 2; tries += 1) {
+    try {
+      writeFileSync(lock, `${process.pid} ${ctx.now()}`, { flag: "wx", mode: 0o600 });
+      const fresh = setInterval(held, LOCK_STALE_MS / 4);
+      fresh.unref();
+      return () => {
+        clearInterval(fresh);
+        if (readText(lock)?.startsWith(`${process.pid} `)) rmSync(lock, { force: true });
+      };
+    } catch (error) {
+      if (error.code !== "EEXIST") throw error;
+      // This very process id in the file is a runner of an earlier life (a container started again is process 1 again).
+      if (readText(lock)?.startsWith(`${process.pid} `)) rmSync(lock, { force: true });
+      else if (lockState(ctx, lock) === "held") return null;
+      else takeOver(ctx, lock);
+    }
+  }
+  return null;
+}
+
 const lockWait = (ctx) => ctx.lockWaitMs ?? DEFAULT_LOCK_WAIT_MS;
 const busyError = () => new Error("Another vera command is running on this machine. Try again in a moment.");
 
@@ -2333,7 +2362,7 @@ export async function disconnectLocal(ctx, { keepClient = false } = {}) {
     const wrapper = readText(ctx.paths.wrapper);
     if (wrapper !== null && wrapper.includes(".local/share/vera/vera.mjs")) rmSync(ctx.paths.wrapper, { force: true });
     rmSync(ctx.paths.script, { force: true });
-    for (const lock of ["lock", "lock.takeover"]) rmSync(join(ctx.paths.clientHome, lock), { force: true });
+    for (const lock of ["lock", "lock.takeover", "code.lock", "code.lock.takeover"]) rmSync(join(ctx.paths.clientHome, lock), { force: true });
     try {
       rmdirSync(ctx.paths.clientHome); // made by connect.sh when this client was installed, so not in the manifest
     } catch {
@@ -2686,6 +2715,11 @@ export async function runRunner(ctx, { signal, execute, heartbeatMs = HEARTBEAT_
 }
 
 async function codeRun(ctx) {
+  const release = holdRunner(ctx);
+  if (!release) {
+    ctx.err("vera: a code runner is already running on this machine (`vera code status`).");
+    return 1;
+  }
   const stop = new AbortController();
   for (const name of ["SIGTERM", "SIGINT"]) process.once(name, () => stop.abort());
   // A newer client on disk: end, and the service starts that one.
@@ -2694,15 +2728,20 @@ async function codeRun(ctx) {
   const watch = setInterval(() => started !== null && fingerprint() !== started && stop.abort(), DOOR_UPDATE_CHECK_MS);
   watch.unref();
   const engine = engineOf(ctx);
-  if (engine) await removeRunContainers(ctx, engine);
-  await runRunner(ctx, { signal: stop.signal, execute: engine ? cardExecutor(ctx, engine) : undefined });
+  try {
+    if (engine) await removeRunContainers(ctx, engine);
+    await runRunner(ctx, { signal: stop.signal, execute: engine ? cardExecutor(ctx, engine) : undefined });
+  } finally {
+    release();
+  }
+  return 0;
 }
 
 async function codeCommand(ctx, [sub], flags) {
   if (sub === "enable") await codeEnable(ctx, { capacity: flags.capacity ?? 1 });
   else if (sub === "disable") await codeDisable(ctx);
   else if (sub === "status") codeStatus(ctx);
-  else if (sub === "run") await codeRun(ctx);
+  else if (sub === "run") return codeRun(ctx);
   else {
     ctx.out(HELP);
     return sub === undefined || sub === "help" ? 0 : 2;
