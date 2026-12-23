@@ -3,7 +3,7 @@ import { mergeFileConfig } from 'librechat-data-provider';
 import type { TFile } from 'librechat-data-provider';
 import type { TokenCountFn } from '~/utils/text';
 import type { ServerRequest } from '~/types';
-import { admitFileTexts, fileTextPreview, isTextDelivered } from './textBudget';
+import { admitFileTexts, cutFileNote, fileTextPreview, isTextDelivered } from './textBudget';
 import type { BudgetFile } from './textBudget';
 import { processTextWithTokenLimit } from '~/utils/text';
 
@@ -70,7 +70,7 @@ export async function extractFileContext({
   }
 
   let resultText = '';
-  const whole = admitFileTexts(req, attachments);
+  const admissions = admitFileTexts(req, attachments);
 
   for (const [index, file] of attachments.entries()) {
     if (!isTextDelivered(file) || !file.text) {
@@ -78,7 +78,8 @@ export async function extractFileContext({
     }
 
     let shownText: string;
-    if (whole[index]) {
+    const { whole, previewChars } = admissions[index];
+    if (whole) {
       const { text: limitedText, wasTruncated } = await processTextWithTokenLimit({
         text: file.text,
         tokenLimit: fileTokenLimit,
@@ -90,9 +91,11 @@ export async function extractFileContext({
           `[extractFileContext] Text content truncated for file: ${file.filename} due to token limits`,
         );
       }
-      shownText = limitedText;
+      shownText = wasTruncated
+        ? `${limitedText}\n${cutFileNote(req, file, hasWorkspace)}`
+        : limitedText;
     } else {
-      shownText = fileTextPreview(file, hasWorkspace);
+      shownText = fileTextPreview(file, hasWorkspace, previewChars);
     }
 
     resultText += `${!resultText ? 'Attached document(s):\n```md' : '\n\n---\n\n'}# "${file.filename}"\n${shownText}\n`;

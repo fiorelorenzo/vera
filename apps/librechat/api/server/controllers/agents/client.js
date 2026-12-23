@@ -690,14 +690,22 @@ class AgentClient extends BaseClient {
       historicalAttachments,
       currentAttachments,
     );
-    /* The turn's text budget: this message's files first, then the resent ones from the newest, so the oldest are the ones named only. */
-    admitFileTexts(this.options.req, [
-      ...compatibleCurrentAttachments,
-      ...[...compatibleHistoricalAttachments].reverse(),
-    ]);
     const agents = collectReachableAgents([
       this.options.agent,
       ...(this.agentConfigs?.values() ?? []),
+    ]);
+    /* The turn's text budget, in its one order: this message's files, the agents' context, then the resent ones from the newest, so
+     * the oldest of the conversation are the first to be named only. */
+    admitFileTexts(this.options.req, [
+      ...compatibleCurrentAttachments,
+      ...[
+        ...this.getFilteredScopedAttachmentMap(
+          collectFileIds(compatibleCurrentAttachments),
+          this.options.agentContextAttachmentsByAgentId,
+          agents,
+        ).values(),
+      ].flat(),
+      ...[...compatibleHistoricalAttachments].reverse(),
     ]);
     const endpointsByAgentId = new Map(
       agents
@@ -2761,6 +2769,12 @@ class AgentClient extends BaseClient {
       endpointsByAgentId,
     });
     const attachmentContextInjections = [...scopedAttachmentMap.values()].flat();
+    /* The same order when no history was admitted first (a chat's first message, or files not resent): decided here, before the
+     * agents' context is extracted, which would otherwise charge its files ahead of the person's. */
+    admitFileTexts(this.options.req, [
+      ...modelBoundRequestAttachments,
+      ...attachmentContextInjections,
+    ]);
     this.assertTurnAttachmentLimits(
       [...sharedAttachmentFiles, ...retainedHistoricalFileContexts],
       attachmentContextInjections,

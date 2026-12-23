@@ -6389,6 +6389,29 @@ describe('AgentClient - titleConvo', () => {
       client.useMemory = jest.fn().mockResolvedValue(undefined);
     });
 
+    it('gives this message its file whole before the agent context, on the first message of a chat', async () => {
+      mockReq.config.fileConfig = { fileContextCharLimit: 1_000 };
+      const knowledge = makeTextFile('knowledge', 'knowledge.txt', 'k'.repeat(900));
+      const attached = makeTextFile('attached', 'attached.txt', 'a'.repeat(400));
+      client.options.attachments = Promise.resolve([attached]);
+      client.options.agentContextAttachmentsByAgentId = new Map([[mockAgent.id, [knowledge]]]);
+      const messages = [
+        {
+          messageId: 'msg-1',
+          parentMessageId: null,
+          sender: 'User',
+          text: 'Read this.',
+          isCreatedByUser: true,
+        },
+      ];
+
+      await client.buildMessages(messages, 'msg-1', {});
+
+      expect(messages[0].fileContext).toContain('a'.repeat(400));
+      expect(messages[0].fileContext).not.toContain('too long to be read here');
+      expect(client.options.agent.additional_instructions).toContain('too long to be read here');
+    });
+
     it.each(['primary', 'handoff'])(
       'blocks %s agent dynamic tool context before it becomes model-bound',
       async (agentScope) => {

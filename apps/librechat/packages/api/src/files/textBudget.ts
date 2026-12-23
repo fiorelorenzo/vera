@@ -10,6 +10,8 @@ import type { ServerRequest } from '~/types';
 export const STORED_TEXT_HEAD_CHARS = 8_000;
 
 const PREVIEW_CHARS = 2_000;
+/** The first lines of all the files that do not fit share this much: past it, a file is named without them. */
+const PREVIEWS_TOTAL_CHARS = 8_000;
 const PREVIEW_LINE_CHARS = 400;
 /** The header and a handful of rows of a table. */
 const TABLE_LINES = 6;
@@ -33,11 +35,28 @@ interface TextBudget {
   used: number;
   /** By `file_id`: whether the turn carries the file's whole text. Decided once, so one file is charged once and read the same way everywhere. */
   whole: Map<string, boolean>;
+  /** By `file_id`: how many characters of first lines a file that does not fit may show. */
+  lines: Map<string, number>;
+  linesUsed: number;
+  /** Files admitted whole whose text the per-file token limit then cut. */
+  cut: Set<string>;
 }
 
 const budgets = new WeakMap<object, TextBudget>();
 
-const newBudget = (): TextBudget => ({ used: 0, whole: new Map() });
+const newBudget = (): TextBudget => ({
+  used: 0,
+  whole: new Map(),
+  lines: new Map(),
+  linesUsed: 0,
+  cut: new Set(),
+});
+
+export interface FileAdmission {
+  whole: boolean;
+  /** For a file that does not fit: the most its first lines may take. */
+  previewChars: number;
+}
 
 function budgetFor(req: ServerRequest | undefined): TextBudget {
   if (!req) {
@@ -60,34 +79,40 @@ export function isTextDelivered(file: BudgetFile): boolean {
 }
 
 /**
- * Charges the files to the turn's budget in the order given and returns, for each, whether it goes in whole. A file already decided
- * keeps its answer. Synchronous on purpose: the first caller of a turn decides, before anything is awaited.
+ * Charges the files to the turn's budget in the order given and returns, for each, whether it goes in whole and, when it does not, how
+ * much of its first lines. A file already decided keeps its answer, so the caller that knows the turn's order goes first: this message's
+ * files, then the agent's context, then the resent ones from the newest. Synchronous on purpose.
  */
 export function admitFileTexts(
   req: ServerRequest | undefined,
   files: readonly BudgetFile[],
-): boolean[] {
+): FileAdmission[] {
   const budget = budgetFor(req);
   const limit = mergeFileConfig(req?.config?.fileConfig).fileContextCharLimit;
 
   return files.map((file) => {
     if (!isTextDelivered(file)) {
-      return true;
+      return { whole: true, previewChars: 0 };
     }
     const decided = file.file_id == null ? undefined : budget.whole.get(file.file_id);
     if (decided != null) {
-      return decided;
+      return { whole: decided, previewChars: budget.lines.get(file.file_id as string) ?? 0 };
     }
     const length = file.text?.length ?? 0;
     const fits = !limit || limit <= 0 || budget.used + length <= limit;
     const whole = file.metadata?.textPartial !== true && fits;
+    const previewChars = whole
+      ? 0
+      : Math.min(PREVIEW_CHARS, PREVIEWS_TOTAL_CHARS - budget.linesUsed, length);
     if (whole) {
       budget.used += length;
     }
+    budget.linesUsed += previewChars;
     if (file.file_id != null) {
       budget.whole.set(file.file_id, whole);
+      budget.lines.set(file.file_id, previewChars);
     }
-    return whole;
+    return { whole, previewChars };
   });
 }
 
@@ -98,7 +123,8 @@ export function markFilesReadInPart<T extends { file_id?: string }>(
 ): Array<T & { readInPart?: boolean }> {
   const budget = budgets.get(req);
   return files.map((file) =>
-    file.file_id != null && budget?.whole.get(file.file_id) === false
+    file.file_id != null &&
+    (budget?.whole.get(file.file_id) === false || budget?.cut.has(file.file_id))
       ? { ...file, readInPart: true }
       : file,
   );
@@ -111,9 +137,9 @@ function formatSize(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-function firstLines(file: BudgetFile): string {
+function firstLines(file: BudgetFile, chars: number): string {
   const text = file.text ?? '';
-  const head = text.slice(0, PREVIEW_CHARS);
+  const head = text.slice(0, chars);
   const isTable =
     /csv|tab-separated/.test(file.type ?? '') || /\.(csv|tsv)$/i.test(file.filename ?? '');
   const lines = head.split('\n');
@@ -127,24 +153,50 @@ function firstLines(file: BudgetFile): string {
     .join('\n');
 }
 
-/** What the model reads in place of the text of a file that does not fit. */
-export function fileTextPreview(file: BudgetFile, hasWorkspace: boolean): string {
+function fileFacts(file: BudgetFile): string {
   const bytes = file.bytes ?? 0;
-  const facts = [file.type, bytes > 0 ? formatSize(bytes) : null, `file_id: ${file.file_id}`]
+  return [file.type, bytes > 0 ? formatSize(bytes) : null, `file_id: ${file.file_id}`]
     .filter(Boolean)
     .join(', ');
-  let how: string;
+}
+
+/** What the model can do about the part it was not shown. */
+function readTheRest(file: BudgetFile, hasWorkspace: boolean): string {
   if (!hasWorkspace) {
-    how =
-      'You cannot open the rest from here: answer only from these lines, say so, and ask for the part that matters.';
-  } else if (bytes > MAX_WORKSPACE_FILE_BYTES) {
-    how =
-      'It is over the 25 MB a workspace file can be, so you cannot open the rest: say so, and ask for a smaller file or the part that matters.';
-  } else {
-    how =
-      'To work on the whole of it, save it into your workspace folder with `workspace_save_attachment` and process it there with `workspace_run` (look for the tools with `tool_search` when they are not loaded); do not draw conclusions about the whole file from these lines.';
+    return 'You cannot open the rest from here: answer only from what is shown, say so, and ask for the part that matters.';
   }
-  return `[This file is too long to be read here in full (${facts}). Only its first lines follow.]\n${firstLines(file)}\n[${how}]`;
+  if ((file.bytes ?? 0) > MAX_WORKSPACE_FILE_BYTES) {
+    return 'It is over the 25 MB a workspace file can be, so you cannot open the rest: say so, and ask for a smaller file or the part that matters.';
+  }
+  return 'To work on the whole of it, save it into your workspace folder with `workspace_save_attachment` and process it there with `workspace_run` (look for the tools with `tool_search` when they are not loaded); do not draw conclusions about the whole file from what is shown.';
+}
+
+/** What the model reads in place of the text of a file that does not fit. */
+export function fileTextPreview(
+  file: BudgetFile,
+  hasWorkspace: boolean,
+  previewChars: number,
+): string {
+  const news = `This file is too long to be read here in full (${fileFacts(file)}).`;
+  const shown =
+    previewChars > 0
+      ? `[${news} Only its first lines follow.]\n${firstLines(file, previewChars)}`
+      : `[${news} None of it is shown here.]`;
+  return `${shown}\n[${readTheRest(file, hasWorkspace)}]`;
+}
+
+/**
+ * What follows a text the per-file token limit cut: the same news for the model, and the file is remembered for the note on its chip.
+ */
+export function cutFileNote(
+  req: ServerRequest | undefined,
+  file: BudgetFile,
+  hasWorkspace: boolean,
+): string {
+  if (file.file_id != null) {
+    budgetFor(req).cut.add(file.file_id);
+  }
+  return `[This file is too long to be read here in full (${fileFacts(file)}). Only its beginning is above.]\n[${readTheRest(file, hasWorkspace)}]`;
 }
 
 /** An agent as much as this needs of it: the names of its tools, however the run holds them. */

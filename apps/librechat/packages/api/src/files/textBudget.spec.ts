@@ -63,8 +63,8 @@ describe('a file whose text does not fit the turn', () => {
   });
 
   it('shares the budget between two files in order, naming the one that does not fit', async () => {
-    const req = turn();
-    const context = (await read(req, [csv('first', 700_000), csv('second', 700_000)])) as string;
+    const req = { config: { fileConfig: { fileContextCharLimit: 10_000 } } } as ServerRequest;
+    const context = (await read(req, [csv('first', 7_000), csv('second', 7_000)])) as string;
     const [first, second] = context.split('# "second.csv"');
 
     expect(first).toContain('100,homebase item 100,');
@@ -74,6 +74,16 @@ describe('a file whose text does not fit the turn', () => {
       { file_id: 'first' },
       { file_id: 'second', readInPart: true },
     ]);
+  });
+
+  it('bounds the first lines of many files that do not fit, and still names each', async () => {
+    const files = Array.from({ length: 12 }, (_, index) => csv(`wide-${index}`, 1_000_001));
+    files.forEach((file) => (file.text = file.text.replace(/item/g, 'x'.repeat(390))));
+    const context = (await read(turn(), files)) as string;
+
+    expect(context.length).toBeLessThan(8_000 + 12 * 700);
+    expect(context).toContain('file_id: wide-11');
+    expect(context).toContain('None of it is shown here');
   });
 
   it('keeps naming it on the next message of the chat, whose files still go in', async () => {
@@ -104,6 +114,19 @@ describe('a file whose text does not fit the turn', () => {
     expect(context).toContain('Clause 1 of the lease.');
     expect(context).toContain('Clause 20 of the lease.');
     expect(context).not.toContain('Clause 21 of the lease.');
+  });
+
+  it('says the same of a file that fits the turn but is cut at the token limit', async () => {
+    const req = { config: {}, body: { fileTokenLimit: 200 } } as ServerRequest;
+    const context = (await read(req, [csv('long', 20_000)])) as string;
+
+    expect(context).toContain('Only its beginning is above');
+    expect(context).toContain('file_id: long');
+    expect(context).toContain('workspace_save_attachment');
+    expect(context).not.toContain('500,homebase item 500,');
+    expect(markFilesReadInPart(req, [{ file_id: 'long' }])).toEqual([
+      { file_id: 'long', readInPart: true },
+    ]);
   });
 
   it('tells a voice with no workspace that it cannot open the rest', async () => {
