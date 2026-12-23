@@ -69,7 +69,7 @@ test("a stranger, a bot, a resolved thread and a closed pull request start nothi
   service.board.cancel(key);
   github.seen.threads[0].comments.push(comment("C4", "now do it"));
   assert.equal((await look()).state, "done");
-  assert.equal(service.store.state.cards[key].pr, undefined);
+  assert.equal(service.store.state.cards[key].pr.stopped, true);
 });
 
 test("when the rounds are used the person is asked once, and a yes grants one more", async (t) => {
@@ -196,4 +196,12 @@ test("a move to rework reads the pull request first: merged by hand it is refuse
   assert.equal(away.service.store.state.cards[away.key].state, "done");
   away.github.pull = async () => ({ merged: false });
   assert.equal((await away.look()).state, "queued");
+});
+
+test("a card the tracker closed after a merge by hand is still not started over", async (t) => {
+  const { service, github, key } = await handedOff(t, { states: { rework: "Rework" } });
+  service.board.cancel(key);
+  github.pull = async () => ({ merged: true });
+  assert.equal(await service.rounds.rework(key), "merged");
+  assert.equal(service.store.state.cards[key].state, "done");
 });

@@ -328,12 +328,16 @@ export function createBoard({ store, tracker, projects = [], architectures = ARC
      */
     cancel(key) {
       const known = store.state.cards[key];
-      // Stopped or taken back: nothing of its pull request starts it again (`rounds.mjs`).
+      // Stopped or taken back: nothing of its pull request starts it again (`rounds.mjs`). The reference stays, for `rework` to read whether it
+      // was merged.
       if (known?.pr || known?.rework) {
         store.update((state) => {
           const card = state.cards[key];
           if (card.pr?.waiting) (state.withdrawn ??= []).push(card.pr.waiting.gate);
-          delete card.pr;
+          if (card.pr) {
+            delete card.pr.waiting;
+            card.pr.stopped = true;
+          }
           delete card.rework;
         });
       }
@@ -543,7 +547,7 @@ export function createBoard({ store, tracker, projects = [], architectures = ARC
         card.delivery = delivery;
         // What outlives the delivery: the pull request a later round is for, and the runner and session it goes on in.
         const { repo, number, url } = delivery;
-        card.pr = { ...card.pr, repo, number, url, holder: card.holder, session: card.session, lookAt: 0 };
+        card.pr = { ...card.pr, repo, number, url, holder: card.holder, session: card.session, lookAt: 0, stopped: false };
         delete card.followUp;
         delete card.claim;
       });

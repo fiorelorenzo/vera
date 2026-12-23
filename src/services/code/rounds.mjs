@@ -225,7 +225,7 @@ export function createRounds({ store, board, projects, github, tracker, question
     /** The person's reply in the card's session: a round, when the card has a pull request waiting. False where it has none. */
     async reply(key, id, text) {
       const card = store.state.cards[key];
-      if (!card?.pr || !waiting(card) || card.pr.waiting || (card.pr.seen ?? []).includes(`reply:${id}`)) return false;
+      if (!card?.pr || card.pr.stopped || !waiting(card) || card.pr.waiting || (card.pr.seen ?? []).includes(`reply:${id}`)) return false;
       const project = projects.find((each) => each.id === card.project);
       if (!project) return false;
       const pull = await github(project).watch(card.pr.repo, card.pr.number);
@@ -247,7 +247,7 @@ export function createRounds({ store, board, projects, github, tracker, question
           continue;
         }
         if (card.replaced?.some((old) => !old.closed || !old.linked)) await replaced(key);
-        if (!card.pr || !waiting(card) || card.pr.lookAt > now()) continue;
+        if (!card.pr || card.pr.stopped || !waiting(card) || card.pr.lookAt > now()) continue;
         try {
           if (card.pr.waiting) await answered(key);
           else {
