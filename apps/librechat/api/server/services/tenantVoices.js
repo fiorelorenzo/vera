@@ -368,12 +368,10 @@ function createScheduleVoiceGate(getSchedule) {
         // an unreadable schedule is no schedule that already has the voice
       }
     }
-    return res
-      .status(403)
-      .json({
-        error: 'tenant_voice_picker_off',
-        message: SCHEDULE_PICKER_OFF[personLanguage(req.headers)],
-      });
+    return res.status(403).json({
+      error: 'tenant_voice_picker_off',
+      message: SCHEDULE_PICKER_OFF[personLanguage(req.headers)],
+    });
   };
 }
 
