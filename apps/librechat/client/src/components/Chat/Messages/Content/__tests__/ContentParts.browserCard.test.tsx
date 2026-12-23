@@ -396,6 +396,7 @@ it('draws the issue card and the browser card of a stored transcript', () => {
         isLast={true}
         isLatestMessage={false}
         isSubmitting={false}
+        showThinking={false}
       />
     </Providers>,
   );
