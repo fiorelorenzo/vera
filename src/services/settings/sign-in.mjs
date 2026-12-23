@@ -230,14 +230,15 @@ export function createSignIn({ current, readSecret, checkValue, can, audit, fetc
 
   /**
    * What a change of `tenant.yaml` or of the OAuth client must satisfy when it touches how people sign in: the owner makes it, and a client set is one a test
-   * passed with. Returns null for a change that touches neither, else the client values it replaces (`ref -> { was, set }`), read before they are written.
+   * passed with. Returns null for a change that touches neither, else the values it replaces (`ref -> { was, set }`), read before they are written.
    */
   function guard(caller, tenant, paths, credentials) {
     const client = tenant.auth.kind === "oidc" ? credentials.filter((c) => OIDC_CREDENTIAL_REFS.includes(c.ref)) : [];
     if (client.length === 0 && !paths.some((path) => path[0] === "auth")) return null;
     if (!isOwner(tenant, caller)) throw new ChangeError("only the installation's owner changes how people sign in", { code: "forbidden", status: 403 });
-    const replaced = new Map(client.filter((c) => c.action === "set").map((c) => [c.ref, { was: readSecret(tenant, c.ref), set: oneLine(c.value) }]));
-    if (replaced.size > 0) {
+    // Every value this save writes is put back with it: the client's, and any other key typed beside it.
+    const replaced = new Map(credentials.filter((c) => c.action === "set").map((c) => [c.ref, { was: readSecret(tenant, c.ref), set: oneLine(c.value) }]));
+    if (client.some((c) => c.action === "set")) {
       prune();
       const next = (ref) => replaced.get(ref)?.set.trim() ?? savedValue(tenant, ref);
       const secret = replaced.get(SECRET_REF)?.set ?? savedValue(tenant, SECRET_REF);

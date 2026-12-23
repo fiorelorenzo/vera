@@ -10,6 +10,7 @@ import {
   History as HistoryIcon,
   KeyRound,
   Palette,
+  HardDrive,
   Plug,
   SlidersHorizontal,
   Sparkles,
@@ -56,6 +57,7 @@ import People from './areas/People';
 import Skills from './areas/Skills';
 import Voices from './areas/Voices';
 import Backup from './areas/Backup';
+import Storage from './areas/Storage';
 import Updates from './areas/Updates';
 import SignIn from './areas/SignIn';
 import type { AreaProps } from './areas/types';
@@ -66,6 +68,7 @@ import { PERSON_AREAS } from './person/areas';
 import type { PersonArea } from './person/areas';
 import { AreaLoading, Callout, ENTER } from './ui';
 import {
+  errorCode,
   errorStatus,
   problemText,
   useSaveChange,
@@ -153,6 +156,13 @@ const AREAS: Area[] = [
     title: 'com_tenant_settings_area_features',
     text: 'com_tenant_settings_area_features_text',
     View: Features,
+  },
+  {
+    id: 'storage',
+    icon: HardDrive,
+    title: 'com_tenant_settings_area_storage',
+    text: 'com_tenant_settings_area_storage_text',
+    View: Storage,
   },
   {
     id: 'history',
@@ -523,6 +533,13 @@ export default function SettingsView() {
     );
 
   const failure = save.error ?? saveBackup.error;
+  /** A change of file store the service refused, in the person's language. */
+  const storageRefusal = (error: unknown): string | null => {
+    const code = errorCode(error);
+    if (code === 'files_on_host') return localize('com_tenant_settings_storage_refused_host');
+    if (code === 'files_in_store') return localize('com_tenant_settings_storage_refused_store');
+    return null;
+  };
   const footer =
     count > 0 ? (
       <SaveBar
@@ -548,7 +565,9 @@ export default function SettingsView() {
             ) : null}
             {failure ? (
               <p role="alert" className="text-status-error text-sm">
-                {conflict ? localize('com_tenant_settings_conflict') : problemText(failure)}
+                {conflict
+                  ? localize('com_tenant_settings_conflict')
+                  : (storageRefusal(failure) ?? problemText(failure))}
               </p>
             ) : null}
           </>

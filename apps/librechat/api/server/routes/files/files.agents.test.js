@@ -221,6 +221,15 @@ describe('File Routes - Agent Files Endpoint', () => {
     });
   });
 
+  it('answers 400 to an upload that carries no file', async () => {
+    const response = await request(app)
+      .post('/files')
+      .set('content-type', 'application/octet-stream')
+      .send(Buffer.from('raw bytes'));
+
+    expect(response.status).toBe(400);
+  });
+
   describe('GET /files/agent/:agent_id', () => {
     it('should return files accessible through the agent for non-author with EDIT permission', async () => {
       // Create an agent with files attached

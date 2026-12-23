@@ -113,6 +113,9 @@ const RULES = [
   ["secrets", CAPABILITY.secrets],
   // Vera Code. A name of `credentials` is a key, so it takes what keys take; the port and the run images stay the operator's, since an image is
   // code that runs on the paired machines. Publishing to production by itself takes more, judged by the value (`code.mjs`).
+  // Where the files are kept and the store's key, the installation's owner's alone (`storage.mjs`); how long a signed link lives stays the operator's.
+  ["storage", CAPABILITY.write],
+  ["storage.files.urlExpirySeconds", null],
   ["code", CAPABILITY.write],
   ["code.port", null],
   ["code.image", null],

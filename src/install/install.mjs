@@ -90,6 +90,13 @@ export function installEnvText(existing, given) {
 /** The browser image of an installation that names none. */
 const BROWSER_IMAGE = "vera-browser:158.0.8127.36-mcp1.10.1";
 
+/** The third-party images compose starts for these features, as the product's compose file pins them: a host with no internet must have loaded them, since `up` has nowhere to pull from. */
+function composeImages(imageRepo, features, env) {
+  const { services } = parseYaml(readFileSync(join(imageRepo, "deploy/compose/compose.yml"), "utf8"), { merge: true });
+  const names = ["mongodb", "head-switch", ...(features.memory ? ["hindsight"] : []), ...(features.meilisearch ? ["meilisearch"] : [])];
+  return names.map((name) => services[name].image.replace(/\$\{(\w+):-([^}]*)\}/g, (_, key, fallback) => env[key] || fallback));
+}
+
 /** The name a `docker load`ed sandbox image goes by, with no release to name it by digest: `vera-sandbox` with the tag of the services image. */
 export const sandboxTagFor = (services) => `vera-sandbox:${/^[^@]*:([\w.-]+)$/.exec(services ?? "")?.[1] ?? "latest"}`;
 
@@ -166,21 +173,29 @@ export async function runInstall({ parsed, opts, io }) {
   const known = existsSync(tenantFile) ? parseYaml(readFileSync(tenantFile, "utf8")) : null;
   const features = known?.features ?? { ...presetFeatures(parsed.answers.features ?? "standard"), ...(parsed.answers.memory === false ? { memory: false } : {}) };
   if (modelDir && !features.memory) throw new Error("install: --embedding-model is memory's model, and this installation has memory off");
-  // An install from `docker load`ed images has nothing to fetch from: every image of the product it lacks is named here, before anything is written.
-  const loadedSandbox = opts.env.VERA_IMAGES_PRELOADED === "1" && !opts.env.VERA_SANDBOX_IMAGE_REF && features.workspace && !known?.sandbox?.image ? sandboxTagFor(opts.env.VERA_SERVICES_IMAGE) : null;
-  if (opts.env.VERA_IMAGES_PRELOADED === "1") {
+  // An install from `docker load`ed images has nothing to fetch from: every image it lacks is named here, before anything is written.
+  const preloaded = opts.env.VERA_IMAGES_PRELOADED === "1";
+  // Images that were `docker load`ed may be on a host with no internet at all: asked once.
+  const offline = preloaded && !(await io.fetch("https://example.com/", { method: "HEAD" }).then(() => true, () => false));
+  const loadedSandbox = preloaded && !opts.env.VERA_SANDBOX_IMAGE_REF && features.workspace && !known?.sandbox?.image ? sandboxTagFor(opts.env.VERA_SERVICES_IMAGE) : null;
+  if (preloaded) {
     const headRef = parsed.headImage ?? opts.env.VERA_HEAD_IMAGE;
-    const wanted = [
-      ...(headRef && !existsSync(join(L.state, "image")) ? [headRef] : []),
+    // Only these two can be done without, by installing without what runs them.
+    const optional = [
       ...(features.browser && !opts.env.VERA_BROWSER_IMAGE_REF ? [known?.containerBrowser?.image ?? BROWSER_IMAGE] : []),
       ...(loadedSandbox ? [loadedSandbox] : []),
+    ];
+    const wanted = [
+      ...(headRef && !existsSync(join(L.state, "image")) ? [headRef] : []),
+      ...optional,
+      // A host that reaches the internet lets compose pull these.
+      ...(offline ? composeImages(opts.imageRepo, features, opts.env) : []),
     ];
     const missing = [];
     for (const image of wanted) if ((await io.exec("docker", ["image", "inspect", image])).code !== 0) missing.push(image);
     if (missing.length > 0) {
       const them = missing.length === 1 ? "it" : "them";
-      // Only the browser's and the sandbox's images can be done without, by installing without what runs them; the head's cannot.
-      const without = missing.includes(headRef) ? "" : `, or turn off what needs ${them} with --features standard`;
+      const without = missing.every((image) => optional.includes(image)) ? `, or turn off what needs ${them} with --features standard` : "";
       throw new Error(`install: ${missing.join(", ")} ${missing.length === 1 ? "is" : "are"} not on this machine: docker load ${them} first (docs/install.md, "A host with no internet")${without}`);
     }
   }
@@ -218,8 +233,7 @@ export async function runInstall({ parsed, opts, io }) {
     log(`tenant ${id} exists at ${L.tenantDir}: kept as it is`);
     tenant = parseYaml(readFileSync(tenantFile, "utf8"));
   } else {
-    // Images that were `docker load`ed may be on a host with no internet at all: asked once, so its tenant file holds no check only the internet can answer.
-    const offline = opts.env.VERA_IMAGES_PRELOADED === "1" && !(await io.fetch("https://example.com/", { method: "HEAD" }).then(() => true, () => false));
+    // A host with no internet gets a tenant file that holds no check only the internet can answer.
     if (offline) log("this host reaches no internet: the web search server is given no healthcheck (add one in tenant.yaml if that changes)");
     tenant = buildTenant({ ...parsed.answers, adminEmail: parsed.admin.email, id, ...(offline ? { offline } : {}) });
     for (const [rel, text] of Object.entries(tenantFiles(tenant))) {

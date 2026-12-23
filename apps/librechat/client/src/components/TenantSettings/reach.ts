@@ -74,6 +74,10 @@ export function reachOf(
   let everyone = (staged.backup !== undefined && Object.keys(staged.backup).length > 0) as boolean;
   const roles = new Set<string>();
   const voices = new Set<string>();
+  if (staged.secrets) {
+    restart = broader(restart, 'render');
+    everyone = true;
+  }
   for (const { path } of Object.values(staged.edits)) {
     restart = broader(restart, pathClass(schema, path));
     const [list, index] = path;

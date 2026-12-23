@@ -13,6 +13,9 @@
  * exception is `GET /image` (a picture of the brand folder): the service's `X-Content-Type-Options`,
  * `Content-Security-Policy` and `Content-Disposition` for it are passed on, so the picture stays inert wherever it is shown.
  *
+ * The one thing the head adds to a request is `x-vera-files`, how many files each store holds (`tenantFileCounts.js`), which the service cannot count and
+ * needs before it lets where they are kept change.
+ *
  * What is proxied (the exact shapes are `ROUTES` below; `docs/servers/settings.md`, "API", has what each does): the state, schema,
  * tools, a prompt or legal file and a brand image (reads); how people sign in and the owner's test of it; changes, undo, history, the audit trail and jobs (with a job's retry);
  * credentials (set, remove); the browser profiles and their cookie import; the connector and model
@@ -36,6 +39,7 @@ const {
   settingsUpstream: upstream,
   bindSignInTest,
 } = require('~/server/services/tenantSignInTest');
+const { countFiles } = require('~/server/services/tenantFileCounts');
 
 const router = express.Router();
 
@@ -68,6 +72,9 @@ const ROUTES = [
   ['POST', /^\/sign-in\/test$/],
   ['GET', /^\/sign-in\/test\/[0-9a-f]{24}$/],
   ['POST', /^\/changes$/],
+  // Where the files are kept and the test of a bucket or container (the service answers the test to the owner alone).
+  ['GET', /^\/storage$/],
+  ['POST', /^\/storage\/test$/],
   ['PUT', new RegExp(`^/credentials/${REF}$`)],
   ['DELETE', new RegExp(`^/credentials/${REF}$`)],
   ['POST', /^\/undo$/],
@@ -149,6 +156,18 @@ const FILTER_QUERY = {
   since: /^\d{4}-\d{2}-\d{2}(T[0-9:.]{1,16}Z)?$/,
   state: /^[a-z]{1,16}$/,
 };
+
+/**
+ * The requests that can change where the files are kept, or ask about it: the service needs to know how many files each store holds. A credential is one of
+ * them on its own, since a connection string names the account the files are in and may be kept under any name.
+ */
+const needsFileCounts = (req) =>
+  req.path === '/storage' ||
+  req.path === '/undo' ||
+  (req.method === 'PUT' && req.path.startsWith('/credentials/')) ||
+  (req.path === '/changes' &&
+    ((Array.isArray(req.body?.ops) && req.body.ops.some((op) => op?.path?.[0] === 'storage')) ||
+      (Array.isArray(req.body?.credentials) && req.body.credentials.length > 0)));
 
 /** What the service says about how a picture may be shown; passed on for `GET /image` and nothing else. */
 const IMAGE_HEADERS = ['x-content-type-options', 'content-security-policy', 'content-disposition'];
@@ -244,6 +263,7 @@ router.use(async (req, res) => {
           authorization: `Bearer ${target.key}`,
           ...identityHeaders(req.user, { aud: AUDIENCE }),
           ...(hasBody ? { 'content-type': 'application/json' } : {}),
+          ...(needsFileCounts(req) ? { 'x-vera-files': JSON.stringify(await countFiles()) } : {}),
         },
         body: hasBody ? JSON.stringify(req.body ?? {}) : undefined,
         signal: AbortSignal.timeout(TIMEOUT_MS),

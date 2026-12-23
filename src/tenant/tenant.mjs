@@ -2079,7 +2079,7 @@ const ArtifactsSchema = z
 // AWS SDK finds the instance or pod role itself.
 export const S3_BUCKET_NAME = /^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/;
 const FILE_TYPES = ["image", "document", "skills"];
-const FilesStorageSchema = z
+export const FilesStorageSchema = z
   .object({
     kind: z.enum(["local", "s3", "azure-blob"]).default("local").describe("`local`: the files stay on the host. `s3`: they go to the bucket below. `azure-blob`: to a private container of an Azure storage account."),
     account: z.string().regex(/^[a-z0-9]{3,24}$/, "a storage account name is 3 to 24 lowercase letters and digits").optional().describe("Azure: the storage account, reached with the machine's Managed Identity."),
