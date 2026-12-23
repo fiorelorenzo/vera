@@ -12,7 +12,7 @@ export const ARGS_CARD_TOOLS: ReadonlySet<string> = new Set([PRESENT_TOOL_NAME, 
 /** Cards drawn from a call's result, by mounted tool name (`<tool>_mcp_<server>`): the result goes whole. */
 export const RESULT_CARD_TOOLS = {
   linearIssues: /^(ListIssues|list_issues|list_my_issues)_mcp_linear(-.+)?$/,
-  calendarEvents: /^get_events_mcp_gws(-.+)?$/,
+  calendarEvents: /^get_events_mcp_(gws|google)(-.+)?$/,
   stripeList: /^(stripe_api_read|stripe_api_search)_mcp_stripe(-.+)?$/,
 } as const;
 
