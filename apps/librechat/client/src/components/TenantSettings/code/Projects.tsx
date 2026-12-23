@@ -1,0 +1,440 @@
+import { useState } from 'react';
+import { Button } from '@librechat/client';
+import type { TranslationKeys } from '~/hooks';
+import { useLocalize } from '~/hooks';
+import { cn } from '~/utils';
+import { readableName } from '../labels';
+import { Block, SELECT, card } from '../ui';
+import { addProject, idFor, nameOf, parseTrigger, publishesItself, stageCode } from './model';
+import { Chips, Pick, Row, SwitchRow } from './parts';
+import type { AreaProps } from '../areas/types';
+import type { CodeConfig, CodeProject, Delivery, TriggerKind } from './model';
+import type { Path } from '../types';
+
+const DELIVERY: Delivery[] = ['auto', 'ask', 'never'];
+const TRIGGERS: TriggerKind[] = ['none', 'workflow', 'branch', 'tag'];
+
+type Props = AreaProps & {
+  draft: CodeConfig;
+  /** Where the value at a path comes from, in words. */
+  source: (path: Path) => string;
+};
+
+/** The line under a project's name. */
+function useSummary() {
+  const localize = useLocalize();
+  return (project: CodeProject, open: boolean) => {
+    const repos = project.repos.map(({ repo }) => repo).join(', ');
+    if (open) {
+      const where = project.repos
+        .map(({ repo, branch }) =>
+          localize('com_tenant_settings_code_on_branch', { repo, branch: branch ?? 'main' }),
+        )
+        .join(', ');
+      return project.team
+        ? `${where} · ${localize('com_tenant_settings_code_linear_team', { team: project.team })}`
+        : where;
+    }
+    const production = project.delivery?.production;
+    const none =
+      !production?.trigger || production.trigger === 'none' || production.mode === 'never';
+    let what: TranslationKeys = 'com_tenant_settings_code_publishes_asks';
+    if (publishesItself(project)) {
+      what = 'com_tenant_settings_code_publishes_itself';
+    } else if (none) {
+      what = 'com_tenant_settings_code_publishes_never';
+    }
+    return `${repos} · ${localize(what)}`;
+  };
+}
+
+function Header({
+  project,
+  open,
+  onToggle,
+}: {
+  project: CodeProject;
+  open: boolean;
+  onToggle?: () => void;
+}) {
+  const localize = useLocalize();
+  const summary = useSummary();
+  return (
+    <div className="bg-surface-secondary -mx-4 flex items-center justify-between gap-3 px-4 py-3">
+      <div className="min-w-0">
+        <h4 className="text-sm font-medium">{nameOf(project.id)}</h4>
+        <p className="text-text-secondary text-xs break-words">{summary(project, open)}</p>
+      </div>
+      {onToggle ? (
+        <Button variant="outline" className="min-h-11" aria-expanded={open} onClick={onToggle}>
+          {localize(open ? 'com_tenant_settings_code_close' : 'com_tenant_settings_code_open')}
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
+function Project({ project, index, ...p }: Props & { project: CodeProject; index: number }) {
+  const localize = useLocalize();
+  const may = (capability: string) => p.state.capabilities.includes(capability);
+  const at = (...rest: Path): Path => ['code', 'projects', index, ...rest];
+  const set = (path: Path, value: unknown) =>
+    p.onFile((staged) => stageCode(staged, p.state.config, path, value));
+  /** A value put back to the default on a project that does not say it is no change. */
+  const setOr = (path: Path, value: unknown, fallback: unknown) => {
+    const held = path.reduce<any>((node, key) => node?.[key], p.state.config);
+    set(path, value === fallback && held === undefined ? undefined : value);
+  };
+  const modes = DELIVERY.map((value) => ({
+    value,
+    label: localize(`com_tenant_settings_code_mode_${value}` as TranslationKeys),
+  }));
+  const production = project.delivery?.production;
+  const trigger = parseTrigger(production?.trigger);
+  const publishes = publishesItself(project);
+  const credentials = [
+    ...new Set([...p.state.credentials.map((row) => row.ref), project.credential]),
+  ];
+  const setTrigger = (kind: TriggerKind, name: string) =>
+    setOr(
+      at('delivery', 'production', 'trigger'),
+      kind === 'none' ? 'none' : `${kind}:${name}`,
+      'none',
+    );
+  const warning = localize('com_tenant_settings_code_warn_text', { name: '\u0000' }).split(
+    '\u0000',
+  );
+  return (
+    <>
+      <Row label={localize('com_tenant_settings_code_repos')} source={p.source(at('repos'))}>
+        <Chips
+          disabled={!p.canWrite}
+          items={project.repos.map(({ repo, branch }) => ({
+            key: repo,
+            text: `${repo} · ${branch ?? 'main'}`,
+            fixed: project.repos.length === 1,
+          }))}
+          fields={[
+            localize('com_tenant_settings_code_repo_field'),
+            localize('com_tenant_settings_code_branch_field'),
+          ]}
+          onRemove={(i) =>
+            set(
+              at('repos'),
+              project.repos.filter((_, n) => n !== i),
+            )
+          }
+          onAdd={([repo, branch]) =>
+            set(at('repos'), [...project.repos, { repo, branch: branch || 'main' }])
+          }
+        />
+      </Row>
+      <Row
+        label={localize('com_tenant_settings_code_token')}
+        help={localize('com_tenant_settings_code_token_help')}
+        source={p.source(at('credential'))}
+      >
+        {(labelId) => (
+          <Pick
+            labelId={labelId}
+            value={project.credential}
+            disabled={!p.canWrite || !may('credentials.write')}
+            options={credentials.map((ref) => ({ value: ref, label: readableName(ref) }))}
+            onChange={(value) => set(at('credential'), value)}
+          />
+        )}
+      </Row>
+      <Row
+        label={localize('com_tenant_settings_code_checks')}
+        help={localize('com_tenant_settings_code_checks_help')}
+        source={p.source(at('checks'))}
+      >
+        <Chips
+          disabled={!p.canWrite}
+          items={(project.checks ?? []).map((command) => ({ key: command, text: command }))}
+          fields={[localize('com_tenant_settings_code_check_field')]}
+          onRemove={(i) =>
+            set(
+              at('checks'),
+              (project.checks ?? []).filter((_, n) => n !== i),
+            )
+          }
+          onAdd={([command]) => set(at('checks'), [...(project.checks ?? []), command])}
+        />
+      </Row>
+      <SwitchRow
+        label={localize('com_tenant_settings_code_screenshots')}
+        source={p.source(at('proofs', 'ui'))}
+        checked={project.proofs?.ui === 'screenshots'}
+        disabled={!p.canWrite}
+        onChange={(on) => set(at('proofs', 'ui'), on ? 'screenshots' : undefined)}
+      />
+      <Row
+        label={localize('com_tenant_settings_code_merge')}
+        source={p.source(at('delivery', 'merge'))}
+      >
+        {(labelId) => (
+          <Pick
+            labelId={labelId}
+            value={project.delivery?.merge ?? 'auto'}
+            options={modes}
+            disabled={!p.canWrite}
+            onChange={(value) => setOr(at('delivery', 'merge'), value, 'auto')}
+          />
+        )}
+      </Row>
+      <Row
+        label={localize('com_tenant_settings_code_preview')}
+        source={p.source(at('delivery', 'preview', 'mode'))}
+      >
+        {(labelId) => (
+          <Pick
+            labelId={labelId}
+            value={project.delivery?.preview?.mode ?? 'auto'}
+            options={modes}
+            disabled={!p.canWrite}
+            onChange={(value) => setOr(at('delivery', 'preview', 'mode'), value, 'auto')}
+          />
+        )}
+      </Row>
+      <Row
+        label={localize('com_tenant_settings_code_production')}
+        source={p.source(at('delivery', 'production', 'mode'))}
+      >
+        {(labelId) => (
+          <Pick
+            labelId={labelId}
+            value={production?.mode ?? 'ask'}
+            disabled={!p.canWrite}
+            options={modes.map((mode) => ({
+              ...mode,
+              disabled: mode.value === 'auto' && !may('users.manage'),
+            }))}
+            onChange={(value) => setOr(at('delivery', 'production', 'mode'), value, 'ask')}
+          />
+        )}
+      </Row>
+      {publishes ? (
+        <div className="bg-status-warning-subtle -mx-4 px-4 py-3">
+          <p className="text-status-warning text-sm font-semibold">
+            {localize('com_tenant_settings_code_warn', { name: nameOf(project.id) })}
+          </p>
+          <p className="mt-1 text-xs">
+            {warning[0]}
+            <code className="bg-surface-tertiary rounded px-1 font-mono break-all">
+              {trigger.name}
+            </code>
+            {warning[1]}
+          </p>
+        </div>
+      ) : null}
+      <Row
+        label={localize('com_tenant_settings_code_released_by')}
+        source={p.source(at('delivery', 'production', 'trigger'))}
+      >
+        {(labelId) => (
+          <>
+            <Pick
+              labelId={labelId}
+              value={trigger.kind}
+              disabled={!p.canWrite}
+              options={TRIGGERS.map((value) => ({
+                value,
+                label: localize(`com_tenant_settings_code_trigger_${value}` as TranslationKeys),
+              }))}
+              onChange={(kind) => setTrigger(kind as TriggerKind, trigger.name)}
+            />
+            {trigger.kind === 'none' ? null : (
+              <input
+                aria-label={localize(
+                  `com_tenant_settings_code_trigger_name_${trigger.kind}` as TranslationKeys,
+                )}
+                placeholder={localize(
+                  `com_tenant_settings_code_trigger_name_${trigger.kind}` as TranslationKeys,
+                )}
+                className={SELECT}
+                value={trigger.name}
+                disabled={!p.canWrite}
+                onChange={(event) => setTrigger(trigger.kind, event.target.value)}
+              />
+            )}
+          </>
+        )}
+      </Row>
+      <SwitchRow
+        label={localize('com_tenant_settings_code_containers')}
+        help={localize('com_tenant_settings_code_containers_help')}
+        source={p.source(at('nestedContainers'))}
+        checked={project.nestedContainers === true}
+        disabled={!p.canWrite || !may('users.manage')}
+        onChange={(on) => setOr(at('nestedContainers'), on, false)}
+      />
+      <SwitchRow
+        label={localize('com_tenant_settings_code_browser')}
+        source={p.source(at('chrome'))}
+        checked={project.chrome === true}
+        disabled={!p.canWrite}
+        onChange={(on) => setOr(at('chrome'), on, false)}
+      />
+    </>
+  );
+}
+
+function AddProject({ onDone, ...p }: Props & { onDone: (id: string | null) => void }) {
+  const localize = useLocalize();
+  const installations = p.draft.installations ?? [];
+  const [form, setForm] = useState({
+    name: '',
+    installation: installations[0]?.id ?? '',
+    team: '',
+    repo: '',
+    branch: '',
+    credential: p.state.credentials[0]?.ref ?? '',
+  });
+  const linear = installations.find(({ id }) => id === form.installation)?.tracker === 'linear';
+  const text = (key: keyof typeof form, label: TranslationKeys, required = false) => (
+    <label className="flex flex-col gap-1.5 text-sm font-medium">
+      {localize(label)}
+      <input
+        required={required}
+        className={SELECT}
+        value={form[key]}
+        onChange={(event) => setForm({ ...form, [key]: event.target.value })}
+      />
+    </label>
+  );
+  const select = (
+    key: 'installation' | 'credential',
+    label: TranslationKeys,
+    options: { value: string; label: string }[],
+  ) => (
+    <label className="flex flex-col gap-1.5 text-sm font-medium">
+      {localize(label)}
+      <select
+        required
+        className={SELECT}
+        value={form[key]}
+        onChange={(event) => setForm({ ...form, [key]: event.target.value })}
+      >
+        {options.map((option) => (
+          <option key={option.value} value={option.value}>
+            {option.label}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+  return (
+    <form
+      className="grid gap-3 py-3 md:grid-cols-2"
+      onSubmit={(event) => {
+        event.preventDefault();
+        const id = idFor(
+          form.name,
+          (p.draft.projects ?? []).map((project) => project.id),
+        );
+        const team = linear ? form.team.trim() : '';
+        p.onFile((staged) =>
+          addProject(staged, p.state.config, {
+            id,
+            installation: form.installation,
+            ...(team ? { team } : {}),
+            repos: [{ repo: form.repo.trim(), branch: form.branch.trim() || 'main' }],
+            credential: form.credential,
+          }),
+        );
+        onDone(id);
+      }}
+    >
+      {text('name', 'com_tenant_settings_code_name_field', true)}
+      {installations.length > 1
+        ? select(
+            'installation',
+            'com_tenant_settings_code_trackers',
+            installations.map(({ id, tracker }) => ({
+              value: id,
+              label: `${nameOf(tracker)}, ${id}`,
+            })),
+          )
+        : null}
+      {linear ? text('team', 'com_tenant_settings_code_team_field') : null}
+      {text('repo', 'com_tenant_settings_code_repo_field', true)}
+      {text('branch', 'com_tenant_settings_code_branch_field')}
+      {select(
+        'credential',
+        'com_tenant_settings_code_token',
+        p.state.credentials.map(({ ref }) => ({ value: ref, label: readableName(ref) })),
+      )}
+      <div className="flex gap-2 md:col-span-2">
+        <Button type="submit" variant="outline" className="min-h-11">
+          {localize('com_tenant_settings_code_add_project')}
+        </Button>
+        <Button type="button" variant="outline" className="min-h-11" onClick={() => onDone(null)}>
+          {localize('com_ui_cancel')}
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+export default function Projects(p: Props) {
+  const localize = useLocalize();
+  const projects = p.draft.projects ?? [];
+  const [open, setOpen] = useState<string | null>(projects[0]?.id ?? null);
+  const [adding, setAdding] = useState(false);
+  /** A new project names a tracker and a token, and choosing a token takes the right to manage credentials. */
+  const mayAdd =
+    (p.draft.installations?.length ?? 0) > 0 &&
+    p.state.credentials.length > 0 &&
+    p.state.capabilities.includes('credentials.write');
+  return (
+    <Block
+      title={localize('com_tenant_settings_code_projects')}
+      help={p.canWrite ? localize('com_tenant_settings_code_projects_help') : undefined}
+    >
+      <div className={cn(card, 'overflow-hidden')}>
+        {projects.map((project, index) => {
+          const shown = p.canWrite && open === project.id;
+          return (
+            <div key={project.id} className="divide-border-light divide-y">
+              <Header
+                project={project}
+                open={shown}
+                onToggle={p.canWrite ? () => setOpen(shown ? null : project.id) : undefined}
+              />
+              {shown ? <Project {...p} project={project} index={index} /> : null}
+            </div>
+          );
+        })}
+        {p.canWrite && adding ? (
+          <AddProject
+            {...p}
+            onDone={(id) => {
+              setAdding(false);
+              if (id !== null) {
+                setOpen(id);
+              }
+            }}
+          />
+        ) : null}
+        {p.canWrite && !adding ? (
+          <div className="py-3">
+            <Button
+              variant="outline"
+              className="min-h-11"
+              disabled={!mayAdd}
+              onClick={() => setAdding(true)}
+            >
+              + {localize('com_tenant_settings_code_add_project')}
+            </Button>
+          </div>
+        ) : null}
+        {!p.canWrite && projects.length === 0 ? (
+          <p className="text-text-secondary py-3 text-sm">
+            {localize('com_tenant_settings_code_no_projects')}
+          </p>
+        ) : null}
+      </div>
+    </Block>
+  );
+}
