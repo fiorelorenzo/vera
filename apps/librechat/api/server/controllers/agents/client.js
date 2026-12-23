@@ -236,6 +236,7 @@ const {
   restoreGoogleThoughtSignatures,
   getGoogleHistoryFormatOptions,
   personLanguage,
+  noteGroupMemory,
 } = require('@librechat/api');
 const {
   Run,
@@ -4847,21 +4848,24 @@ class AgentClient extends BaseClient {
             },
           )
         : { ...interrupt.payload, ...(askedBy && { from: askedBy }) };
+    const getServerConfigs = async () =>
+      getMCPServersRegistry().getAllServerConfigs(
+        this.options.req?.user?.id,
+        await resolveConfigServers(this.options.req),
+        this.options.req?.user?.role,
+      );
     /** A call that hands a workspace file to a tool names the file and its size on the card, never the bytes (docs/head/tool-files.md, "A workspace file handed to a tool"). */
-    const interruptPayload = await describeApprovalFiles({
+    const filedPayload = await describeApprovalFiles({
       payload: reviewedPayload,
       user: this.options.req?.user,
       agents: reachableAgents,
       delimiter: Constants.mcp_delimiter,
       wholeServerPrefix: `${Constants.mcp_all}${Constants.mcp_delimiter}`,
       normalizeServerName,
-      getServerConfigs: async () =>
-        getMCPServersRegistry().getAllServerConfigs(
-          this.options.req?.user?.id,
-          await resolveConfigServers(this.options.req),
-          this.options.req?.user?.role,
-        ),
+      getServerConfigs,
     });
+    /** TENANT-ONLY: a call on the group memory says on its card who reads what it saves; the gate's reason says it of no other. */
+    const interruptPayload = await noteGroupMemory(filedPayload, getServerConfigs);
     const codeExecutionBinding =
       interrupt.payload?.type === 'tool_approval' &&
       interrupt.payload.action_requests.some(

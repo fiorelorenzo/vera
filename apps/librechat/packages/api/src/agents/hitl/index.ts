@@ -19,6 +19,7 @@ export * from './metadata';
 export * from './capture';
 export * from './context';
 export * from './card';
+export * from './groupMemory';
 export * from './secondRead';
 export * from './approvalSummary';
 export * from './unsaved';

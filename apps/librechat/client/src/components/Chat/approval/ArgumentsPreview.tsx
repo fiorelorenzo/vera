@@ -533,9 +533,10 @@ function formatValue(value: unknown): string {
   );
 }
 
+/** `intent` is Vera's own field, said in words above the card: the raw arguments keep it, no list of what a tool receives. */
 function otherParams(args: Record<string, unknown>, drawn: Set<string>): OtherParam[] {
   return Object.keys(args)
-    .filter((key) => !drawn.has(key))
+    .filter((key) => key !== 'intent' && !drawn.has(key))
     .map((key) => ({ key: visible(key), value: formatValue(args[key]) }));
 }
 
