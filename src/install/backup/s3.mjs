@@ -5,7 +5,7 @@
 import { createHash } from "node:crypto";
 import { PassThrough, Readable } from "node:stream";
 import { awsCredentialSource } from "../../providers/aws-credentials.mjs";
-import { encode, signV4 } from "../../services/secrets-broker/sts.mjs";
+import { encode, presignGet, signV4 } from "../../services/secrets-broker/sts.mjs";
 import { resolveCredentialPath } from "../../render/render-env.mjs";
 import { credentialAad, readCredential } from "../../secrets/vault.mjs";
 import { ARCHIVE_NAME } from "./manifest.mjs";
@@ -60,7 +60,14 @@ const xmlText = (text) => text.replace(/&lt;/g, "<").replace(/&gt;/g, ">").repla
 const tagsOf = (xml, name) => [...xml.matchAll(new RegExp(`<${name}>([\\s\\S]*?)</${name}>`, "g"))].map((m) => m[1]);
 const tagOf = (xml, name) => tagsOf(xml, name)[0];
 
-export class S3Error extends Error {}
+/** `status` and `code` are the bucket's own answer, absent when it did not answer. */
+export class S3Error extends Error {
+  constructor(message, { status, code } = {}) {
+    super(message);
+    this.status = status;
+    this.code = code;
+  }
+}
 
 /** The requests a copy needs, to one bucket. @param {{ bucket: string, region: string, endpoint?: string, forcePathStyle?: boolean, credentials: () => Promise<object>, fetch?: typeof fetch }} where */
 export function s3Bucket({ bucket, region, endpoint, forcePathStyle, credentials, fetch: fetchImpl = (...args) => globalThis.fetch(...args), now = Date.now }) {
@@ -68,8 +75,10 @@ export function s3Bucket({ bucket, region, endpoint, forcePathStyle, credentials
   const pathStyle = forcePathStyle === true || Boolean(endpoint) || bucket.includes(".");
   const host = pathStyle ? base.host : `${bucket}.${base.host}`;
 
+  const pathOf = (key) => `/${[...(pathStyle ? [bucket] : []), ...key.split("/")].map(encode).join("/")}`;
+
   async function request(method, key, { query = {}, body, what, ok = [200] } = {}) {
-    const path = `/${[...(pathStyle ? [bucket] : []), ...key.split("/")].map(encode).join("/")}`;
+    const path = pathOf(key);
     const search = Object.keys(query).sort().map((k) => `${encode(k)}=${encode(String(query[k]))}`).join("&");
     const payload = body ?? "";
     const { headers } = signV4({ method, host, path, query: search, headers: { "x-amz-content-sha256": createHash("sha256").update(payload).digest("hex") }, body: payload, region, service: "s3", ...(await credentials()), date: new Date(now()) });
@@ -82,7 +91,8 @@ export function s3Bucket({ bucket, region, endpoint, forcePathStyle, credentials
     }
     if (!ok.includes(res.status)) {
       const answer = await res.text().catch(() => "");
-      throw new S3Error(`${what}: the bucket ${bucket} answered ${res.status} ${tagOf(answer, "Code") ?? ""}`.trim());
+      const code = tagOf(answer, "Code");
+      throw new S3Error(`${what}: the bucket ${bucket} answered ${res.status} ${code ?? ""}`.trim(), { status: res.status, code });
     }
     return res;
   }
@@ -102,6 +112,15 @@ export function s3Bucket({ bucket, region, endpoint, forcePathStyle, credentials
   return {
     bucket,
     list,
+    /** A small object in one request. */
+    async put(key, body) {
+      await request("PUT", key, { body, what: `writing s3://${bucket}/${key}` });
+    },
+    /** A link that reads `key` with no other credential for `seconds`, and the address of the object with none. */
+    async links(key, seconds) {
+      const url = new URL(`${base.protocol}//${host}${pathOf(key)}`);
+      return { signed: presignGet({ url, region, ...(await credentials()), expiresSeconds: seconds, date: new Date(now()) }), unsigned: url.href };
+    },
     async get(key) {
       const res = await request("GET", key, { what: `reading s3://${bucket}/${key}` });
       return Readable.fromWeb(res.body);

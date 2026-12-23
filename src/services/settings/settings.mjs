@@ -57,6 +57,7 @@ import { loginFileOf, readLogin } from "../../install/oidc-accounts.mjs";
 import { listProxyModels, readApiKey } from "../../providers/subscription-proxy.mjs";
 import { isOwnService } from "../../tenant/service-servers.mjs";
 import { notEnabled } from "../../shared/not-enabled.mjs";
+import { checkStorageChange, completeStorageOps, createStorage } from "./storage.mjs";
 
 const MAX_NOTE = 300;
 
@@ -108,7 +109,7 @@ const maxClass = (a, b) => (CLASS_ORDER.indexOf(a) >= CLASS_ORDER.indexOf(b) ? a
  *   in the service, `wire.mjs`); without it there is none and the browser flow answers "not enabled". `connectorCatalog` is the catalog of supported connectors, `connector-catalog/index.mjs`'s `catalog` unless a test stands in its own: `{ match(server) }` is what `connector-adds.mjs` needs to tell a supported addition from a custom one, and the wizards' doors also use `entries()`, `get(id)` and `logo(id)`. `connectorTransport` and `modelTransport`
  *   stand in for `https.request` in a test (the connector test, the discovery probe and the logo lookup; the model providers' test call and list); `proxyFetch` stands in for `fetch` toward the subscription proxy's model list, `openidFetch` for the one toward a sign-in provider's discovery document (the check after a change to the OAuth client).
  */
-export function createSettings({ tenantId, tenantDir, store, audit, jobs, executor, scratchDir, stateDir = dirname(scratchDir), can, env = process.env, resolveHost, browserProfilesFor = () => ({ list: async () => notEnabled("Browser profiles are not available here.") }), connectorCatalog = shippedCatalog, connectorTransport, modelTransport, proxyFetch, openidFetch = (url) => fetch(url, { signal: AbortSignal.timeout(5000) }), broker = createBrokerClient({ env }), challengeCounts = () => ({}) }) {
+export function createSettings({ tenantId, tenantDir, store, audit, jobs, executor, scratchDir, stateDir = dirname(scratchDir), can, env = process.env, resolveHost, browserProfilesFor = () => ({ list: async () => notEnabled("Browser profiles are not available here.") }), connectorCatalog = shippedCatalog, connectorTransport, modelTransport, proxyFetch, openidFetch = (url) => fetch(url, { signal: AbortSignal.timeout(5000) }), storageFetch, broker = createBrokerClient({ env }), challengeCounts = () => ({}) }) {
   const lock = new Mutex();
   const credentials = createCredentials({ env });
   const testLog = openTestLog({ file: join(scratchDir, "model-tests.json") });
@@ -399,6 +400,7 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
         if (beyond.length > 0) throw new ChangeError(`you can only give what you hold yourself; this change would give ${beyond.join(", ")}`, { code: "forbidden", status: 403, problems: beyond.map((cap) => ({ path: "roles", message: `${cap} is not yours to give` })) });
       }
     }
+    if (!trusted) checkStorageChange({ caller, before: tenantNow, after: verdict.tenant, paths: verdict.paths, creds });
     const caps = new Set(verdict.capabilities);
     if (creds.length > 0) caps.add(CAPABILITY.credentials);
     if (!trusted) for (const cap of caps) need(caller, tenantNow, cap, action);
@@ -514,7 +516,7 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
           const foreign = refsOfPersonal(cur.config, caller.email, { others: true });
           if (creds.some((c) => foreign.has(c.ref))) throw new ChangeError("that key belongs to another person's own connector: only its owner changes it", { code: "forbidden", status: 403 });
         }
-        const ops = personal ? personal.plan(cur, request) : internal?.plan ? internal.plan(cur, request) : request.ops ?? [];
+        const ops = personal ? personal.plan(cur, request) : internal?.plan ? internal.plan(cur, request) : completeStorageOps(cur.config, request.ops ?? [], creds);
         const verdict = await prepareChange({ text: cur.text, ops, afterText: trusted ? request.afterText : undefined, files: request.files ?? [], replacedRefs: creds.filter((c) => c.action === "set").map((c) => c.ref), trusted: trusted || internal !== null, actor: caller.email, personal: personal !== null, authorize: (caps) => authorizeChange(caller, cur.tenant, caps, creds.length > 0, action), ...(connectorCatalog ? { catalog: connectorCatalog } : {}), ...(resolveHost ? { resolve: resolveHost } : {}) });
         internal?.guard?.(cur, verdict);
         if (personal) {
@@ -608,6 +610,7 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
   const connections = createConnections({ current, can, change, undo, head: () => store.head(), toolWatch: (names) => changesOf(stateDir, names), credentials, connectorChecks, jobs, browsers, record: recordConnectorCheck, audit, history: () => store.history({ limit: 500 }) });
   // The connectors a connected machine of a person receives, asked by the head's relay (`machine-connectors.mjs`).
   const machineConnectors = createMachineConnectors({ current });
+  const storage = createStorage({ current, need, credentials, audit, ...(storageFetch ? { fetch: storageFetch } : {}) });
   const secrets = createSecrets({ current, can, audit, credentials, change, stateFile: join(scratchDir, "secret-reads.json"), broker, reindex: async () => { const { tenant } = await current(); if (tenant) reconcileIndex({ tenant, env, settingsDir: scratchDir }); }, env });
   const connectorTest = createConnectorTest({ ...(resolveHost ? { resolveHost } : {}), ...(connectorTransport ? { transport: connectorTransport } : {}) });
   const discover = createDiscover({ ...(resolveHost ? { resolveHost } : {}), ...(connectorTransport ? { transport: connectorTransport } : {}) });
@@ -1230,5 +1233,5 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
     });
   }
 
-  return { state, schema, textFile, imageFile, tools, history, diff, audit: auditLog, jobs: jobList, job, change, undo, importText, retry, browsers, connections, machineConnectors, secrets, connectorLogo, connectorCatalogView, connectorCatalogLogo, discoverConnector, proposeTools, classifyConnector, endAccess, changeAddress, recordGuestEvent, recordConnectorCheck, markToolsSeen, keepCheck: (name, body) => connectorChecks.record(name, body), testConnector, testModel, refreshModels, listPlanModels, catalogAction, scheduleModelRefresh, stopModelRefresh: () => catalog.stop(), scheduleBrowserAccounts: (options) => browsers.start(options), stopBrowserAccounts: () => browsers.stop() };
+  return { state, schema, textFile, imageFile, tools, history, diff, audit: auditLog, jobs: jobList, job, change, undo, importText, retry, browsers, connections, machineConnectors, secrets, storage, connectorLogo, connectorCatalogView, connectorCatalogLogo, discoverConnector, proposeTools, classifyConnector, endAccess, changeAddress, recordGuestEvent, recordConnectorCheck, markToolsSeen, keepCheck: (name, body) => connectorChecks.record(name, body), testConnector, testModel, refreshModels, listPlanModels, catalogAction, scheduleModelRefresh, stopModelRefresh: () => catalog.stop(), scheduleBrowserAccounts: (options) => browsers.start(options), stopBrowserAccounts: () => browsers.stop() };
 }

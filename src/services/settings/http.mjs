@@ -10,6 +10,8 @@
 //   GET    /v1/tools                     per server, its tools and their eager-budget cost (read only)
 //   GET    /v1/schema                    the tenant JSON Schema with label, help, group, restart class and `editable` per field
 //   POST   /v1/changes                   { ops, files, credentials, expectedRevision, note }
+//   GET    /v1/storage                   who may change where the files are kept, what of the key is saved (the id masked), and how many files each store holds
+//   POST   /v1/storage/test              { kind, bucket, region, endpoint, account, container, auth, accessKeyId?, secretAccessKey?, connectionString? } writes, reads, deletes and asks without a credential; the owner's
 //   PUT    /v1/credentials/:ref          { value }       set or replace one credential
 //   DELETE /v1/credentials/:ref                          remove one credential and its entry in the configuration
 //   POST   /v1/undo                      { commit, expectedRevision }
@@ -164,6 +166,17 @@ const LOGO_HEADERS = {
   "cache-control": "private, max-age=300",
 };
 
+/** How many files the head holds in each store, as it says with a request that can change where they are kept (`x-vera-files`), or null. */
+function readFileCounts(header) {
+  if (typeof header !== "string") return null;
+  try {
+    const counts = JSON.parse(header);
+    return ["local", "s3", "azure_blob"].every((key) => Number.isSafeInteger(counts?.[key]) && counts[key] >= 0) ? counts : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * @param {{
  *   settings: ReturnType<import("./settings.mjs").createSettings>,
@@ -213,7 +226,8 @@ export function createServer({ settings, accounts, linkedAccounts, googleAccount
       }
       const identity = identify(req.headers);
       if (!identity.ok) throw new HttpError(identity.status, identity.reason, identity.status === 401 ? "unauthorized" : "forbidden");
-      const caller = identity.caller;
+      const fileCounts = readFileCounts(req.headers["x-vera-files"]);
+      const caller = fileCounts ? { ...identity.caller, fileCounts } : identity.caller;
       who = caller.email ?? null;
       const seg = url.pathname.split("/").slice(2); // after /v1
 
@@ -233,6 +247,11 @@ export function createServer({ settings, accounts, linkedAccounts, googleAccount
       if (req.method === "GET" && seg[0] === "image" && seg.length === 1) return send(200, await settings.imageFile(caller, url.searchParams.get("path")), IMAGE_HEADERS(url.searchParams.get("path")));
       if (req.method === "POST" && seg[0] === "changes" && seg.length === 1) return send(200, await settings.change(caller, await readJson(req)));
       if (req.method === "POST" && seg[0] === "undo" && seg.length === 1) return send(200, await settings.undo(caller, await readJson(req)));
+      // Where the files are kept, and the test of a bucket or container before it is saved (`storage.mjs`, the owner's to run).
+      if (seg[0] === "storage") {
+        if (req.method === "GET" && seg.length === 1) return send(200, await settings.storage.view(caller));
+        if (req.method === "POST" && seg.length === 2 && seg[1] === "test") return send(200, await settings.storage.test(caller, await readJson(req)));
+      }
 
       if (seg[0] === "credentials" && seg.length === 2) {
         if (!REF.test(seg[1])) throw new HttpError(400, "that is not a credential name");

@@ -13,6 +13,9 @@
  * exception is `GET /image` (a picture of the brand folder): the service's `X-Content-Type-Options`,
  * `Content-Security-Policy` and `Content-Disposition` for it are passed on, so the picture stays inert wherever it is shown.
  *
+ * The one thing the head adds to a request is `x-vera-files`, how many files each store holds (`tenantFileCounts.js`), which the service cannot count and
+ * needs before it lets where they are kept change.
+ *
  * What is proxied (the exact shapes are `ROUTES` below; `docs/servers/settings.md`, "API", has what each does): the state, schema,
  * tools, a prompt or legal file and a brand image (reads); changes, undo, history, the audit trail and jobs (with a job's retry);
  * credentials (set, remove); the browser profiles and their cookie import; the connector and model
@@ -32,6 +35,7 @@ const { requireJwtAuth } = require('~/server/middleware');
 const { identityHeaders } = require('~/server/services/tenantIdentity');
 const { requireSection } = require('~/server/services/tenantAccess');
 const { sendLogo } = require('~/server/services/tenantLogo');
+const { countFiles } = require('~/server/services/tenantFileCounts');
 
 const router = express.Router();
 
@@ -60,6 +64,9 @@ const ROUTES = [
   ['GET', /^\/image$/],
   ['GET', /^\/tools$/],
   ['POST', /^\/changes$/],
+  // Where the files are kept and the test of a bucket or container (the service answers the test to the owner alone).
+  ['GET', /^\/storage$/],
+  ['POST', /^\/storage\/test$/],
   ['PUT', new RegExp(`^/credentials/${REF}$`)],
   ['DELETE', new RegExp(`^/credentials/${REF}$`)],
   ['POST', /^\/undo$/],
@@ -141,6 +148,14 @@ const FILTER_QUERY = {
   since: /^\d{4}-\d{2}-\d{2}(T[0-9:.]{1,16}Z)?$/,
   state: /^[a-z]{1,16}$/,
 };
+
+/** The requests that can change where the files are kept, or ask about it: the service needs to know how many files each store holds. */
+const needsFileCounts = (req) =>
+  req.path === '/storage' ||
+  req.path === '/undo' ||
+  (req.path === '/changes' &&
+    Array.isArray(req.body?.ops) &&
+    req.body.ops.some((op) => op?.path?.[0] === 'storage'));
 
 /** Read per request: the deployment's env, and a test flips it. */
 function upstream() {
@@ -243,6 +258,7 @@ router.use(async (req, res) => {
           authorization: `Bearer ${target.key}`,
           ...identityHeaders(req.user, { aud: AUDIENCE }),
           ...(hasBody ? { 'content-type': 'application/json' } : {}),
+          ...(needsFileCounts(req) ? { 'x-vera-files': JSON.stringify(await countFiles()) } : {}),
         },
         body: hasBody ? JSON.stringify(req.body ?? {}) : undefined,
         signal: AbortSignal.timeout(TIMEOUT_MS),

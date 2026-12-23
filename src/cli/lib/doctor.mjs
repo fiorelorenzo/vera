@@ -66,6 +66,7 @@ import { serverProbeHeaders } from "./probe-headers.mjs";
 import { checkSandboxRun } from "./doctor-sandbox.mjs";
 import { checkComposeServices, checkIngress, expectedServices } from "../../install/doctor-compose.mjs";
 import { checkCode } from "../../install/doctor-code.mjs";
+import { checkFileStorage } from "../../install/files-probe.mjs";
 import { readActivatorStatus } from "../../install/lazy-services.mjs";
 import { checkMetadataReach, checkSocketPaths } from "../../install/doctor-sockets.mjs";
 import { currentRecord } from "../../install/update/state.mjs";
@@ -605,6 +606,7 @@ export async function runDoctor({ repoRoot, tenant: tenantId, compose: composeAr
   const peopleAddresses = offline ? skip("people-addresses") : await checkPeopleAddresses(tenant, { clientsDir });
 
   const code = offline ? [] : await checkCode(tenant);
+  const fileStorage = offline ? skip("file-storage") : await checkFileStorage(tenant, { clientsDir });
   const search = tenant.features.meilisearch ? [offline ? skip("meilisearch") : checkMeilisearch(compose, undefined, tenant.id)] : [];
   // gated by the server list, not a feature flag (see `checkGws`). Its own key, not
   // folded into `search`: a different service with a different reason to exist.
@@ -619,8 +621,8 @@ export async function runDoctor({ repoRoot, tenant: tenantId, compose: composeAr
   const sandboxRun = await checkSandboxRun(tenant, { clientsDir, offline });
   // The paths a host firewall cuts, each asked from inside a container, the way an agent and Hindsight reach it.
   const paths = offline ? [{ name: "paths", status: "skipped", reason: "offline" }] : [...(await checkSocketPaths(tenant)), ...(await checkMetadataReach(tenant))];
-  const anyFail = [...features, ...servers, tunnel, ...services, gates, handoffs, ...access, ...skills, ...search, ...gws, ...subscriptionProxy, ...installServers, ...paths, ...code, openid, sharepoint, openidAccounts, peopleAddresses, awsStaticKey, bedrockCredential, residency, sandboxImage, sandboxRun].some((c) => c.status === "fail");
-  const report = { features, servers, tunnel: { name: tenant.domain, ...tunnel }, services, gates, handoffs, access, skills, search, gws, subscriptionProxy, installServers, paths, openid, sharepoint, openidAccounts, peopleAddresses, awsStaticKey, bedrockCredential, residency, sandboxImage, sandboxRun, workspaceRunTimeout, code };
+  const anyFail = [...features, ...servers, tunnel, ...services, gates, handoffs, ...access, ...skills, ...search, ...gws, ...subscriptionProxy, ...installServers, ...paths, ...code, openid, sharepoint, openidAccounts, peopleAddresses, awsStaticKey, bedrockCredential, residency, sandboxImage, sandboxRun, fileStorage].some((c) => c.status === "fail");
+  const report = { features, servers, tunnel: { name: tenant.domain, ...tunnel }, services, gates, handoffs, access, skills, search, gws, subscriptionProxy, installServers, paths, openid, sharepoint, openidAccounts, peopleAddresses, awsStaticKey, bedrockCredential, residency, sandboxImage, sandboxRun, workspaceRunTimeout, code, fileStorage };
   if (json) {
     log(JSON.stringify(report, null, 2));
   } else {
@@ -647,6 +649,7 @@ export async function runDoctor({ repoRoot, tenant: tenantId, compose: composeAr
     log(`workspace-run-timeout: ${workspaceRunTimeout.status}${workspaceRunTimeout.reason ? ` (${workspaceRunTimeout.reason})` : ""}`);
     log(`aws-static-key: ${awsStaticKey.status}${awsStaticKey.reason ? ` (${awsStaticKey.reason})` : ""}`);
     log(`bedrock-credential: ${bedrockCredential.status}${bedrockCredential.reason ? ` (${bedrockCredential.reason})` : ""}`);
+    log(`file-storage: ${fileStorage.status}${fileStorage.reason ? ` (${fileStorage.reason})` : ""}`);
     log(`residency: ${residency.status}${residency.reason ? ` (${residency.reason})` : ""}`);
   }
 

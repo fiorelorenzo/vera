@@ -10,6 +10,7 @@ import { lookup } from "node:dns/promises";
 import { BlockedTargetError, parseTarget, resolvePublic } from "../websearch/url-guard.mjs";
 import { parse as parseYaml } from "yaml";
 import { OIDC_CREDENTIAL_REFS, parseTenantText } from "../../tenant/tenant.mjs";
+import { FILES_CREDENTIAL_REFS, fileCredentialRefs } from "../../tenant/file-storage.mjs";
 import { KIND_SPEC, credentialOf } from "../../providers/model-providers.mjs";
 import { contrastRatio } from "../../render/brand/contrast.mjs";
 import { svgProblem } from "../../render/brand/svg-safety.mjs";
@@ -92,6 +93,8 @@ export function editableRefs(tenant) {
  */
 export function writableRefs(tenant) {
   const refs = editableRefs(tenant);
+  // The key of the file store (`storage.mjs`, the owner's alone): what `storage.files` names and the names Settings gives it.
+  for (const ref of [...fileCredentialRefs(tenant), ...Object.values(FILES_CREDENTIAL_REFS)]) if (!managedRefs(tenant).has(ref) && Object.hasOwn(tenant?.credentials ?? {}, ref)) refs.add(ref);
   if (tenant?.auth?.kind === "oidc") for (const ref of OIDC_CREDENTIAL_REFS) if (!managedRefs(tenant).has(ref) && Object.hasOwn(tenant.credentials ?? {}, ref)) refs.add(ref);
   return refs;
 }
@@ -247,7 +250,7 @@ function credentialProblems(before, after, managed) {
     } else if (was !== undefined && now !== undefined) {
       problems.push({ path: at, message: `the file of the credential ${ref} is not changed from the head: replace its value instead` });
     } else if (now !== undefined) {
-      if (!NEW_REF.test(ref)) problems.push({ path: at, message: `a new credential is named CONN_ followed by capitals, digits or _ (not ${ref}): its name becomes a variable of the head` });
+      if (!NEW_REF.test(ref) && !Object.values(FILES_CREDENTIAL_REFS).includes(ref)) problems.push({ path: at, message: `a new credential is named CONN_ followed by capitals, digits or _ (not ${ref}): its name becomes a variable of the head` });
       else if (typeof now !== "string" || !CREDENTIAL_FILE.test(now)) problems.push({ path: at, message: `a credential is a plain name and a plain file name (letters, digits, . _ -), not a path` });
       else {
         const mine = fileKey(now);

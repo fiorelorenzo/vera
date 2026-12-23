@@ -16,6 +16,10 @@ jest.mock('@librechat/data-schemas', () => ({
   logger: { warn: jest.fn(), error: jest.fn(), info: jest.fn(), debug: jest.fn() },
 }));
 
+jest.mock('~/server/services/tenantFileCounts', () => ({
+  countFiles: jest.fn(async () => ({ local: 3, s3: 0, azure_blob: 0 })),
+}));
+
 const router = require('../tenantSettings');
 
 const app = express();
@@ -144,6 +148,29 @@ describe('/api/tenant/settings', () => {
       ops: [{ op: 'set', path: ['welcome'], value: 'x' }],
     });
     expect(upstream.seen[0].headers['content-type']).toBe('application/json');
+  });
+
+  it('says how many files each store holds with a request that can change where they are kept, and with no other', async () => {
+    const counts = JSON.stringify({ local: 3, s3: 0, azure_blob: 0 });
+    await request(app).get('/api/tenant/settings/storage').expect(200);
+    await request(app)
+      .post('/api/tenant/settings/changes')
+      .send({ ops: [{ op: 'set', path: ['storage', 'files', 'kind'], value: 's3' }] })
+      .expect(200);
+    await request(app).post('/api/tenant/settings/undo').send({ commit: 'abcdefg' }).expect(200);
+    await request(app)
+      .post('/api/tenant/settings/changes')
+      .set('x-vera-files', '{"local":0}')
+      .send({ ops: [{ op: 'set', path: ['welcome'], value: 'hi' }] })
+      .expect(200);
+    await request(app).post('/api/tenant/settings/storage/test').send({}).expect(200);
+    expect(upstream.seen.map((r) => r.headers['x-vera-files'])).toEqual([
+      counts,
+      counts,
+      counts,
+      undefined,
+      undefined,
+    ]);
   });
 
   it("forwards only the service's routes, by method and shape", async () => {
