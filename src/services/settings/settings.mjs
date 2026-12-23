@@ -501,11 +501,11 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
         audit.record({ actor: caller, action: was === null ? "credential.remove" : "credential.set", target: ref, outcome: "ok", detail: {} });
       }
     });
-    audit.record({ actor: caller, action: "sign_in.reverted", target: commit, outcome: "ok", detail: { code, reason: String(reason).slice(0, 300) } });
     const lang = await langNow();
     // The undo applies what it puts back, the earlier client with it; a change of the client alone left no commit to undo.
     if (commit) await undo(caller, { commit, note: say(lang, "sign_in_put_back", { reason }) });
     else jobs.enqueue({ restart: "render", actor: caller, summary: say(lang, "sign_in_put_back", { reason }) });
+    audit.record({ actor: caller, action: "sign_in.reverted", target: commit, outcome: "ok", detail: { code, reason: String(reason).slice(0, 300) } });
   }
 
   function refuse(caller, action, err) {
