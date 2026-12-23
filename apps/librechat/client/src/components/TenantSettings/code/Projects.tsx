@@ -5,10 +5,21 @@ import { useLocalize } from '~/hooks';
 import { cn } from '~/utils';
 import { readableName } from '../labels';
 import { Block, SELECT, card } from '../ui';
-import { addProject, idFor, nameOf, parseTrigger, publishing, stageCode } from './model';
-import { Chips, Pick, Row, SwitchRow } from './parts';
+import {
+  addProject,
+  amountOf,
+  idFor,
+  nameOf,
+  parseTrigger,
+  publishing,
+  stageCode,
+  unsetCode,
+  webAddress,
+  wholeIn,
+} from './model';
+import { Chips, Pick, Row, SwitchRow, TypedRow } from './parts';
 import type { AreaProps } from '../areas/types';
-import type { CodeConfig, CodeProject, Delivery, TriggerKind } from './model';
+import type { CodeConfig, CodeProject, Delivery, TriggerKind, Verify } from './model';
 import type { Path } from '../types';
 
 const DELIVERY: Delivery[] = ['auto', 'ask', 'never'];
@@ -72,6 +83,97 @@ function Header({
   );
 }
 
+/** What says a release of a step is up: nothing until an address is written, and then the rest of it. */
+function Verification({
+  step,
+  project,
+  index,
+  ...p
+}: Props & { step: 'preview' | 'production'; project: CodeProject; index: number }) {
+  const localize = useLocalize();
+  const block: Path = ['code', 'projects', index, 'delivery', step, 'verify'];
+  const at = (key: string): Path => [...block, key];
+  const set = (path: Path, value: unknown) =>
+    p.onFile((staged) => stageCode(staged, p.state.config, path, value));
+  const held = (p.state.config as { code?: CodeConfig }).code?.projects?.[index]?.delivery?.[step]
+    ?.verify;
+  /** A value put back to the default where the file does not say it is no change. */
+  const setOr = (key: keyof Verify, value: unknown, fallback: unknown) =>
+    set(at(key), value === fallback && held?.[key] === undefined ? undefined : value);
+  const verify = project.delivery?.[step]?.verify;
+  const typed = (key: 'status' | 'withinMin', least: number, most: number, fallback: number) => (
+    <TypedRow
+      label={localize(`com_tenant_settings_code_verify_${key}`)}
+      value={verify?.[key]}
+      stored={held?.[key]}
+      parse={amountOf}
+      valid={wholeIn(least, most)}
+      problem={localize(`com_tenant_settings_code_verify_${key}_wrong`)}
+      placeholder={String(fallback)}
+      source={p.source(at(key))}
+      disabled={!p.canWrite}
+      inputMode="numeric"
+      onChange={(value) => set(at(key), value)}
+    />
+  );
+  return (
+    <>
+      <TypedRow
+        label={localize(`com_tenant_settings_code_verify_${step}`)}
+        value={verify?.check}
+        stored={held?.check}
+        parse={(text) => text.trim() || undefined}
+        valid={webAddress}
+        problem={localize('com_tenant_settings_code_verify_address_wrong')}
+        placeholder={localize('com_tenant_settings_code_verify_none')}
+        source={p.source(at('check'))}
+        disabled={!p.canWrite}
+        inputMode="url"
+        onChange={(value) => {
+          if (value === undefined) {
+            p.onFile((staged) => unsetCode(staged, p.state.config, block));
+          } else {
+            set(at('check'), value);
+          }
+        }}
+      />
+      {verify?.check === undefined ? null : (
+        <>
+          {typed('status', 100, 599, 200)}
+          <SwitchRow
+            label={localize('com_tenant_settings_code_verify_version')}
+            source={p.source(at('version'))}
+            checked={verify.version === true}
+            disabled={!p.canWrite}
+            onChange={(on) => setOr('version', on, false)}
+          />
+          {typed('withinMin', 1, 120, 10)}
+          <Row
+            label={localize('com_tenant_settings_code_verify_onfail')}
+            source={p.source(at('onFail'))}
+          >
+            {(labelId) => (
+              <Pick
+                labelId={labelId}
+                value={verify.onFail ?? 'revert-pr'}
+                disabled={!p.canWrite}
+                options={[
+                  {
+                    value: 'revert-pr',
+                    label: localize('com_tenant_settings_code_verify_revert'),
+                  },
+                  { value: 'notify', label: localize('com_tenant_settings_code_verify_notify') },
+                ]}
+                onChange={(value) => setOr('onFail', value, 'revert-pr')}
+              />
+            )}
+          </Row>
+        </>
+      )}
+    </>
+  );
+}
+
 function Project({ project, index, ...p }: Props & { project: CodeProject; index: number }) {
   const localize = useLocalize();
   const may = (capability: string) => p.state.capabilities.includes(capability);
@@ -87,6 +189,8 @@ function Project({ project, index, ...p }: Props & { project: CodeProject; index
     value,
     label: localize(`com_tenant_settings_code_mode_${value}` as TranslationKeys),
   }));
+  const stored = (p.state.config as { code?: CodeConfig }).code?.projects?.[index];
+  const preview = parseTrigger(project.delivery?.preview?.trigger).kind;
   const production = project.delivery?.production;
   const trigger = parseTrigger(production?.trigger);
   const does = publishing(project);
@@ -168,6 +272,19 @@ function Project({ project, index, ...p }: Props & { project: CodeProject; index
         disabled={!p.canWrite}
         onChange={(on) => set(at('proofs', 'ui'), on ? 'screenshots' : undefined)}
       />
+      <TypedRow
+        label={localize('com_tenant_settings_code_rounds')}
+        value={project.rounds}
+        stored={stored?.rounds}
+        parse={amountOf}
+        valid={wholeIn(0, 20)}
+        problem={localize('com_tenant_settings_code_rounds_wrong')}
+        placeholder="3"
+        source={p.source(at('rounds'))}
+        disabled={!p.canWrite}
+        inputMode="numeric"
+        onChange={(value) => set(at('rounds'), value)}
+      />
       <Row
         label={localize('com_tenant_settings_code_merge')}
         source={p.source(at('delivery', 'merge'))}
@@ -196,6 +313,9 @@ function Project({ project, index, ...p }: Props & { project: CodeProject; index
           />
         )}
       </Row>
+      {preview === 'branch' || preview === 'workflow' ? (
+        <Verification {...p} step="preview" project={project} index={index} />
+      ) : null}
       <Row
         label={localize('com_tenant_settings_code_production')}
         source={p.source(at('delivery', 'production', 'mode'))}
@@ -262,6 +382,9 @@ function Project({ project, index, ...p }: Props & { project: CodeProject; index
           </>
         )}
       </Row>
+      {trigger.kind === 'none' ? null : (
+        <Verification {...p} step="production" project={project} index={index} />
+      )}
       <SwitchRow
         label={localize('com_tenant_settings_code_containers')}
         help={localize('com_tenant_settings_code_containers_help')}
@@ -276,6 +399,37 @@ function Project({ project, index, ...p }: Props & { project: CodeProject; index
         checked={project.chrome === true}
         disabled={!p.canWrite}
         onChange={(on) => setOr(at('chrome'), on, false)}
+      />
+      <Row label={localize('com_tenant_settings_code_runners')} source={p.source(at('runners'))}>
+        <Chips
+          disabled={!p.canWrite}
+          items={
+            project.runners?.length
+              ? project.runners.map((name) => ({ key: name, text: name }))
+              : [{ key: '', text: localize('com_tenant_settings_code_any_machine'), fixed: true }]
+          }
+          fields={[localize('com_tenant_settings_code_runner_field')]}
+          onRemove={(i) =>
+            set(
+              at('runners'),
+              (project.runners ?? []).filter((_, n) => n !== i),
+            )
+          }
+          onAdd={([name]) => set(at('runners'), [...(project.runners ?? []), name])}
+        />
+      </Row>
+      <TypedRow
+        label={localize('com_tenant_settings_code_memory')}
+        value={project.memoryMb}
+        stored={stored?.memoryMb}
+        parse={amountOf}
+        valid={wholeIn(512)}
+        problem={localize('com_tenant_settings_code_memory_wrong')}
+        placeholder={localize('com_tenant_settings_code_memory_none')}
+        source={p.source(at('memoryMb'))}
+        disabled={!p.canWrite}
+        inputMode="numeric"
+        onChange={(value) => set(at('memoryMb'), value)}
       />
     </>
   );

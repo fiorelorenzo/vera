@@ -1,5 +1,13 @@
 import { EMPTY_STAGED, buildRequest } from '../ops';
-import { addProject, draftOf, idFor, minutesOf, publishing, stageCode } from '../code/model';
+import {
+  addProject,
+  draftOf,
+  idFor,
+  minutesOf,
+  publishing,
+  stageCode,
+  unsetCode,
+} from '../code/model';
 
 const config = {
   code: {
@@ -36,5 +44,12 @@ describe('the Code area’s staged changes', () => {
     const of = (merge: 'auto' | 'ask' | 'never') =>
       publishing({ ...config.code.projects[0], delivery: { merge, production } });
     expect([of('auto'), of('ask'), of('never')]).toEqual(['itself', 'after_merge', 'never']);
+  });
+
+  it('takes a check away with everything staged inside it, so it is not written back without its address', () => {
+    const block = ['code', 'projects', 0, 'delivery', 'production', 'verify'];
+    let staged = stageCode(EMPTY_STAGED, config, [...block, 'check'], 'https://example.com/up');
+    staged = stageCode(staged, config, [...block, 'status'], 204);
+    expect(buildRequest(unsetCode(staged, config, block), 'r').ops).toEqual([]);
   });
 });

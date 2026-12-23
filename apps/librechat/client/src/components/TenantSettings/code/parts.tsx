@@ -191,3 +191,61 @@ export function Chips({
     </>
   );
 }
+
+/** A value typed as text: what is typed stays on screen, whatever it reads as, with why a run would refuse it under it. */
+export function TypedRow({
+  label,
+  value,
+  stored,
+  parse,
+  format = (held) => (held === undefined ? '' : String(held)),
+  valid,
+  problem,
+  placeholder,
+  source,
+  disabled,
+  inputMode = 'decimal',
+  onChange,
+}: {
+  label: string;
+  value: unknown;
+  /** What the file holds now, so only what this person changed is said to be unsaved. */
+  stored: unknown;
+  parse: (text: string) => unknown;
+  format?: (value: unknown) => string;
+  valid: (value: unknown) => boolean;
+  problem: string;
+  placeholder: string;
+  source: string;
+  disabled?: boolean;
+  inputMode?: 'decimal' | 'numeric' | 'url';
+  onChange: (value: unknown) => void;
+}) {
+  const localize = useLocalize();
+  const [typed, setTyped] = useState<string | null>(null);
+  const text = typed !== null && parse(typed) === value ? typed : format(value);
+  const wrong = !valid(value) && value !== stored;
+  return (
+    <Row
+      label={label}
+      problem={wrong ? problem : null}
+      source={wrong ? localize('com_tenant_settings_code_source_unsaved') : source}
+    >
+      {(labelId) => (
+        <input
+          aria-labelledby={labelId}
+          aria-invalid={wrong}
+          className={cn(SELECT, wrong && 'border-status-error')}
+          inputMode={inputMode}
+          placeholder={placeholder}
+          value={text}
+          disabled={disabled}
+          onChange={(event) => {
+            setTyped(event.target.value);
+            onChange(parse(event.target.value));
+          }}
+        />
+      )}
+    </Row>
+  );
+}

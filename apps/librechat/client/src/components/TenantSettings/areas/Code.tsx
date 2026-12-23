@@ -3,14 +3,13 @@ import { useTranslation } from 'react-i18next';
 import { Button } from '@librechat/client';
 import { useAuthContext } from '~/hooks/AuthContext';
 import { useLocalize } from '~/hooks';
-import { cn, formatWhen } from '~/utils';
+import { formatWhen } from '~/utils';
 import { CredentialRow } from '../CredentialRow';
-import { AreaIntro, Block, ENTER, SELECT, card } from '../ui';
+import { AreaIntro, Block, ENTER, card } from '../ui';
 import { aboveZero, amountOf, draftOf, minutesOf, nameOf, stageCode } from '../code/model';
-import { Chips, Pick, Row } from '../code/parts';
+import { Chips, Pick, Row, TypedRow } from '../code/parts';
 import { useCodeSetup } from '../code/useCodeSetup';
 import Projects from '../code/Projects';
-import { pathKey } from '../ops';
 import type { CodeConfig, CodeInstallation } from '../code/model';
 import type { CodeSetup, PairedMachine } from '../code/useCodeSetup';
 import type { AreaProps } from './types';
@@ -149,56 +148,11 @@ function Tracker({
   );
 }
 
-/** A limit typed as text: what is typed stays on screen, whatever it reads as. */
-function Limit({
-  label,
-  path,
-  value,
-  format,
-  parse,
-  problem,
-  ...p
-}: Props & {
-  label: string;
-  path: Path;
-  value: unknown;
-  format: (value: unknown) => string;
-  parse: (text: string) => unknown;
-  problem: string;
-}) {
-  const localize = useLocalize();
-  const [typed, setTyped] = useState<string | null>(null);
-  const text = typed !== null && parse(typed) === value ? typed : format(value);
-  const wrong = !aboveZero(value) && pathKey(path) in p.staged.edits;
-  return (
-    <Row
-      label={label}
-      problem={wrong ? problem : null}
-      source={wrong ? localize('com_tenant_settings_code_source_unsaved') : p.source(path)}
-    >
-      {(labelId) => (
-        <input
-          aria-labelledby={labelId}
-          aria-invalid={wrong}
-          className={cn(SELECT, wrong && 'border-status-error')}
-          inputMode="decimal"
-          placeholder={localize('com_tenant_settings_code_no_limit')}
-          value={text}
-          disabled={!p.canWrite}
-          onChange={(event) => {
-            setTyped(event.target.value);
-            p.set(path, parse(event.target.value));
-          }}
-        />
-      )}
-    </Row>
-  );
-}
-
 function Runs(p: Props) {
   const localize = useLocalize();
   const [replacing, setReplacing] = useState(false);
   const agent = p.draft.agent ?? {};
+  const stored = (p.state.config as { code?: CodeConfig }).code?.agent?.limits;
   const roles = agent.models?.roles ?? {};
   const models = (p.state.modelCatalog?.providers ?? []).flatMap((provider) =>
     provider.models
@@ -282,23 +236,30 @@ function Runs(p: Props) {
             />
           )}
         </Row>
-        <Limit
-          {...p}
+        <TypedRow
           label={localize('com_tenant_settings_code_max_cost')}
-          path={['code', 'agent', 'limits', 'maxCostUsd']}
           value={agent.limits?.maxCostUsd}
-          format={(value) => (value === undefined ? '' : String(value))}
+          stored={stored?.maxCostUsd}
           parse={amountOf}
+          valid={aboveZero}
           problem={localize('com_tenant_settings_code_max_cost_wrong')}
+          placeholder={localize('com_tenant_settings_code_no_limit')}
+          source={p.source(['code', 'agent', 'limits', 'maxCostUsd'])}
+          disabled={!p.canWrite}
+          onChange={(value) => p.set(['code', 'agent', 'limits', 'maxCostUsd'], value)}
         />
-        <Limit
-          {...p}
+        <TypedRow
           label={localize('com_tenant_settings_code_longest')}
-          path={['code', 'agent', 'limits', 'wallClockMin']}
           value={agent.limits?.wallClockMin}
-          format={duration}
+          stored={stored?.wallClockMin}
           parse={minutesOf}
+          format={duration}
+          valid={aboveZero}
           problem={localize('com_tenant_settings_code_longest_wrong')}
+          placeholder={localize('com_tenant_settings_code_no_limit')}
+          source={p.source(['code', 'agent', 'limits', 'wallClockMin'])}
+          disabled={!p.canWrite}
+          onChange={(value) => p.set(['code', 'agent', 'limits', 'wallClockMin'], value)}
         />
         <Row
           label={localize('com_tenant_settings_code_github_app')}
