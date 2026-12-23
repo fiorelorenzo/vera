@@ -173,7 +173,7 @@ export default function SkillsPage({ skillId }: { skillId?: string }) {
                     options={destinationOptions(localize, directory)}
                   />
                 )}
-                <label className="relative ml-auto min-w-0 flex-1 sm:max-w-xs">
+                <label className="relative ml-auto min-w-48 flex-1 sm:max-w-xs">
                   <span className="sr-only">{localize('com_ui_filter_skills_name')}</span>
                   <Search
                     className="text-text-tertiary pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2"
