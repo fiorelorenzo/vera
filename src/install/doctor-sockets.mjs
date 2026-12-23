@@ -103,16 +103,26 @@ export async function checkMemoryRoundTrip(tenant, { execFn = dockerExec } = {})
 export const METADATA_FIREWALL_RULE = `iptables -I DOCKER-USER -d ${new URL(IMDS_URL).hostname} -j DROP`;
 
 /**
- * The GET of `checkMetadataReach`, run by the python of Hindsight's image with no proxy: prints the HTTP status whatever it is (an IMDSv2 service answers a request with no token 401, which is still
- * an answer), and raises when nothing answers (a timeout is what an instance with hop limit 1 and a host firewall both look like from here), which is the exit code the caller reads.
+ * What `checkMetadataReach` asks, run by the python of Hindsight's image with no proxy: the GET, and, when it is refused for want of a token (401), the PUT that would give one (IMDSv2). Prints the
+ * GET's status and the PUT's (`none` when nothing answers it, which is what a hop limit of 1 does to a token on its way to a bridge container), and raises when nothing answers the GET
+ * (a host firewall, or no metadata service), which is the exit code the caller reads.
  */
-const METADATA_GET = [
+const METADATA_PROBE = [
   "import sys, urllib.error, urllib.request",
   "opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))",
-  "try:",
-  "    print(opener.open(sys.argv[1], timeout=3).status)",
-  "except urllib.error.HTTPError as error:",
-  "    print(error.code)",
+  "def ask(url, **request):",
+  "    try:",
+  "        return opener.open(urllib.request.Request(url, **request), timeout=3).status",
+  "    except urllib.error.HTTPError as error:",
+  "        return error.code",
+  "status = ask(sys.argv[1])",
+  "token = ''",
+  "if status == 401:",
+  "    try:",
+  "        token = ask(sys.argv[2], method='PUT', headers={'x-aws-ec2-metadata-token-ttl-seconds': '60'})",
+  "    except OSError:",
+  "        token = 'none'",
+  "print(status, token)",
 ].join("\n");
 
 /**
@@ -126,11 +136,13 @@ const METADATA_GET = [
 export async function checkMetadataReach(tenant, { execFn = dockerExec } = {}) {
   const name = "metadata address from a bridge container";
   if (!runsHindsight(tenant)) return [];
-  const r = await execFn(HINDSIGHT_CONTAINER, ["python3", "-c", METADATA_GET, `${IMDS_URL}/latest/meta-data/`], { timeoutMs: 15_000 });
+  const r = await execFn(HINDSIGHT_CONTAINER, ["python3", "-c", METADATA_PROBE, `${IMDS_URL}/latest/meta-data/`, `${IMDS_URL}/latest/api/token`], { timeoutMs: 15_000 });
   // Not asked: the container is not there (its service row says so), or `docker` could not be started (127), which says nothing of the metadata address.
   if (notRunning(r) || r.code === 127) return [];
-  const status = Number(r.stdout.trim());
+  const [code, token] = r.stdout.trim().split(" ");
+  const status = Number(code);
   if (r.code !== 0 || !(status >= 100)) return [{ name, status: "pass", reason: `${HINDSIGHT_CONTAINER}, on the bridge vera-memory, gets no answer from ${IMDS_URL}` }];
+  if (status === 401 && token === "none") return [{ name, status: "pass", reason: `${HINDSIGHT_CONTAINER}, on the bridge vera-memory, is refused by ${IMDS_URL} (401) and is given no token: IMDSv2 is required and its hop limit keeps the role from a bridge` }];
   return [{ name, status: "warn", reason: `${HINDSIGHT_CONTAINER}, on the bridge vera-memory, reached ${IMDS_URL} (it answered ${status}): a container on a bridge can ask the cloud's metadata service for this host's instance-role credentials. Block the address for bridge containers at the host firewall (\`${METADATA_FIREWALL_RULE}\`, made persistent the way the host keeps its rules; the services on the host's network, the head included, are not affected) or set the instance's metadata hop limit to 1 (IMDSv2: \`aws ec2 modify-instance-metadata-options --instance-id <id> --http-tokens required --http-put-response-hop-limit 1\`)` }];
 }
 

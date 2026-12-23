@@ -4,7 +4,7 @@ import { signV4 } from "../../services/secrets-broker/sts.mjs";
 
 export const KEYS = { accessKeyId: "AKIAEXAMPLE", secretAccessKey: "example-secret" };
 
-export function fakeS3({ bucket = "copies", region = "eu-central-1" } = {}) {
+export function fakeS3({ bucket = "copies", region = "eu-central-1", objectLock = false } = {}) {
   const objects = new Map();
   const uploads = new Map();
   const fail = (status, code) => new Response(`<Error><Code>${code}</Code></Error>`, { status });
@@ -12,8 +12,10 @@ export function fakeS3({ bucket = "copies", region = "eu-central-1" } = {}) {
     const at = new URL(url);
     const payload = body === undefined ? Buffer.alloc(0) : Buffer.from(body);
     const date = headers["x-amz-date"].replace(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/, "$1-$2-$3T$4:$5:$6Z");
-    const again = signV4({ method, host: at.host, path: at.pathname, query: at.search.slice(1), headers: { "x-amz-content-sha256": createHash("sha256").update(payload).digest("hex") }, body: payload, region, service: "s3", ...KEYS, date: new Date(date) });
+    const again = signV4({ method, host: at.host, path: at.pathname, query: at.search.slice(1), headers: { "x-amz-content-sha256": createHash("sha256").update(payload).digest("hex"), ...(headers["content-md5"] ? { "content-md5": headers["content-md5"] } : {}) }, body: payload, region, service: "s3", ...KEYS, date: new Date(date) });
     if (again.headers.authorization !== headers.authorization) return fail(403, "SignatureDoesNotMatch");
+    if (headers["content-md5"] && headers["content-md5"] !== createHash("md5").update(payload).digest("base64")) return fail(400, "BadDigest");
+    if (objectLock && method === "PUT" && !headers["content-md5"]) return fail(400, "InvalidRequest");
     const [, name, ...rest] = at.pathname.split("/").map(decodeURIComponent);
     if (name !== bucket) return fail(404, "NoSuchBucket");
     const key = rest.join("/");

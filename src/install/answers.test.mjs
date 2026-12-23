@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { UsageError, answersFromOptions, askMissing, parseInstallArgs, requireComplete } from "./answers.mjs";
+import { readFileSync } from "node:fs";
+import { INSTALL_USAGE, UsageError, answersFromOptions, askMissing, parseInstallArgs, requireComplete } from "./answers.mjs";
 
 const files = { "/k": "sk-key\n", "/g": "gw-token\n", "/t": "tunnel-token\n", "/p": "pw\n" };
 const readFile = (p) => files[p];
@@ -97,4 +98,11 @@ test("company sign-in is refused, each problem named, when the provider is incom
 test("--ingress private takes the address, the port and each --trusted-proxy", () => {
   const parsed = parseInstallArgs(["--domain", "vera.example.test", "--ingress", "private", "--listen-address", "10.0.1.5", "--listen-port", "8080", "--trusted-proxy", "10.0.0.0/24", "--trusted-proxy", "10.0.2.0/24", "--admin-email", "a@example.test"], {});
   assert.deepEqual(answersFromOptions(parsed, {}, () => "").answers.ingress, { kind: "private", address: "10.0.1.5", port: 8080, trustedProxies: ["10.0.0.0/24", "10.0.2.0/24"] });
+});
+
+test("the CLI page names every option `veractl install --help` does", () => {
+  const page = readFileSync(new URL("../../docs/cli.md", import.meta.url), "utf8");
+  const section = page.slice(page.indexOf("## `install`"), page.indexOf("## `render"));
+  const named = new Set(section.match(/--[a-z][a-z-]*/g));
+  assert.deepEqual([...new Set(INSTALL_USAGE.match(/--[a-z][a-z-]*/g))].filter((option) => !named.has(option)), []);
 });

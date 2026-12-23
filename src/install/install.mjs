@@ -28,7 +28,8 @@ import { ensureCredentials, generate, vapidKeyPair, writeSecretFile } from "./se
 import { ensureBanks, installBanks } from "../services/memory-gate/banks.mjs";
 import { embeddingOf, hindsightUrlFor, runsHindsight } from "../services/memory-gate/hindsight-compose.mjs";
 import { REGISTRY_LOGIN } from "./update/login.mjs";
-import { updatePaths, writeJson } from "./update/state.mjs";
+import { compareVersions, isVersion } from "./update/release.mjs";
+import { readJson, updatePaths, writeJson } from "./update/state.mjs";
 import { HINDSIGHT_CONTAINER, readStamp, renderedEmbedding } from "./update/reembed.mjs";
 import { embeddingIsLocal, markEmbeddingLocal, seedArgs, verifyEmbeddingModel } from "../services/memory-gate/embedding-model.mjs";
 import { runPreflight } from "./preflight.mjs";
@@ -161,6 +162,13 @@ export async function runInstall({ parsed, opts, io }) {
   // Local model files are checked before anything is written: a wrong or partial copy stops here.
   const modelDir = parsed.embeddingModel ? resolve(parsed.embeddingModel) : null;
   if (modelDir) await verifyEmbeddingModel(modelDir, opts.embeddingFiles);
+  // Run again over an installation, an older version would put old images over data the newer release has migrated: refused before anything is written.
+  // `install.sh` refuses it too, before it pulls; this is the guard when the script is an older copy than the one that would have.
+  const running = readJson(updatePaths(L.state).release)?.version;
+  const wanted = opts.env.VERA_RELEASE_VERSION || /(?:^|\/)vera-services:([^@/]+)$/.exec(opts.env.VERA_SERVICES_IMAGE ?? "")?.[1];
+  if (isVersion(running) && isVersion(wanted) && compareVersions(wanted, running) < 0) {
+    throw new Error(`install: this installation runs ${running} and this command names ${wanted}, which is older. Nothing was changed. Run it with ${running}, or go back with \`veractl rollback\` (\`install.sh rollback\`)`);
+  }
   // A tenant that is already there says what it runs; otherwise the answers do (the same preset and `--no-memory` that `buildTenant` reads).
   const tenantFile = join(L.tenantDir, "tenant.yaml");
   const known = existsSync(tenantFile) ? parseYaml(readFileSync(tenantFile, "utf8")) : null;
