@@ -6,16 +6,17 @@ describe('personLanguage', () => {
     expect(personLanguage(headers, 'en')).toBe('it');
   });
 
-  it('takes the browser’s when none was chosen', () => {
-    expect(personLanguage({ 'accept-language': 'it-IT,it;q=0.9' }, 'en')).toBe('it');
-    expect(personLanguage({ 'accept-language': 'fr-FR' }, 'it')).toBe('en');
-  });
-
-  it('takes the installation’s where no browser asked', () => {
+  it('takes the installation’s over the browser’s when none was chosen, as the page does', () => {
+    expect(personLanguage({ 'accept-language': 'en-US,en;q=0.9' }, 'it')).toBe('it');
+    expect(personLanguage({ 'accept-language': 'it-IT' }, 'en')).toBe('en');
     expect(personLanguage({}, 'it')).toBe('it');
     expect(personLanguage(undefined, 'it')).toBe('it');
-    expect(personLanguage({ 'accept-language': '*' }, 'it')).toBe('it');
-    expect(personLanguage({}, undefined)).toBe('en');
+  });
+
+  it('takes the browser’s where the installation names no language', () => {
+    expect(personLanguage({ 'accept-language': 'it-IT,it;q=0.9' }, undefined)).toBe('it');
+    expect(personLanguage({ 'accept-language': 'fr-FR' }, '')).toBe('en');
+    expect(personLanguage({ 'accept-language': '*' }, undefined)).toBe('en');
   });
 
   it('does not read another cookie whose name ends in lang', () => {

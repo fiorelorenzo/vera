@@ -1,9 +1,10 @@
 /**
  * TENANT-ONLY. The language the server writes to a person in (approval cards, the second reader's line, the push that goes with
- * a pause, a refusal): the one they chose in the head, else their browser's, else the installation's.
+ * a pause, a refusal) is the page's, in the page's order (`client/src/store/language.ts`): the one they chose, else the
+ * installation's, else their browser's.
  *
  * The chosen language is kept by the browser alone (the `lang` cookie the head's language setting writes), so a run no browser
- * started (a scheduled chat, a connected machine) has neither of the first two and reads `TENANT_DEFAULT_LOCALE`.
+ * started (a scheduled chat, a connected machine) reads `TENANT_DEFAULT_LOCALE` whatever the person chose.
  */
 export type ServerLanguage = 'en' | 'it';
 
@@ -27,7 +28,7 @@ export function personLanguage(
 ): ServerLanguage {
   const tag =
     primaryTag(CHOSEN_COOKIE.exec(headers?.cookie ?? '')?.[1]) ??
-    primaryTag(headers?.['accept-language']) ??
-    primaryTag(installation);
+    primaryTag(installation) ??
+    primaryTag(headers?.['accept-language']);
   return tag === 'it' ? 'it' : 'en';
 }

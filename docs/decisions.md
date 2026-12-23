@@ -86,7 +86,7 @@ matched loosely would widen on somebody else's rename. What is new and unsorted 
 because a warning nobody reads and a green check let deletions run; a read that both says and calls itself one is let through, so that a maker
 adding reads costs no card. "Looked at" is a button, not a timeout.
 
-**The server writes to a person in the language they chose, else their browser's, else the installation's.** An approval card, the second reader's line, a paused chat's push and a refusal all ask one function. The head keeps no copy of the chosen language (the browser's `lang` cookie is its only record), so a run with no browser, a scheduled chat or a connected machine, is written in the installation's language: before, it was English on every installation.
+**The server writes to a person in the page's language: the one they chose, else the installation's, else their browser's.** A card that speaks another language than the page around it reads as broken, so the server follows the head's own order. An approval card, the second reader's line, a paused chat's push and a refusal all ask one function. The head keeps no copy of the chosen language (the browser's `lang` cookie is its only record), so a run with no browser, a scheduled chat or a connected machine, is written in the installation's language: before, it was English on every installation.
 
 ## Browsers
 
