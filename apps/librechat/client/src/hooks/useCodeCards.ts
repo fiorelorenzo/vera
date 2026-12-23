@@ -14,6 +14,10 @@ export interface CodeRunView {
   project?: string;
   state: 'waiting-for-you' | 'running' | 'delivering' | 'queued' | 'done';
   runner?: string;
+  /** The name of the machine `runner` is, when it is known. */
+  machine?: string;
+  /** Why a queued card waits for more than its turn: the sentence said on it in the tracker. */
+  waits?: string;
   runAsks?: string;
   delivery?: string;
   pullRequest?: string;

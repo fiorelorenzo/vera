@@ -42,7 +42,7 @@ const offline = (runner, strings) => (runner.online ? strings.runnerOnline(runne
 /** Where a person's cards stand (`status.mjs`, `overview`): what waits for them first, then the rest, and the runners. */
 export function statusSurface(told, strings) {
   const counted = Object.entries(told.counts).map(([state, count]) => ({ label: strings.states[state], value: String(count) }));
-  const rows = told.cards.slice(0, ROWS).map((card) => ({ card: named(card), state: strings.states[card.state], project: card.project ?? "", runner: card.runner?.slice(card.runner.lastIndexOf("/") + 1) ?? "" }));
+  const rows = told.cards.slice(0, ROWS).map((card) => ({ card: named(card), state: strings.states[card.state], project: card.project ?? "", runner: card.machine ?? card.runner?.slice(card.runner.lastIndexOf("/") + 1) ?? "" }));
   const waiting = told.cards.filter((card) => card.state === "waiting-for-you" && card.runAsks);
   const blocked = told.cards.filter((card) => card.waits);
   const parts = [
