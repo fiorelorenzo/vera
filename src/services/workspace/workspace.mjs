@@ -15,6 +15,7 @@ import { constants as fsc } from "node:fs";
 import { dirname, join } from "node:path";
 import { readNoFollow, settleSnapshot, takeSnapshot } from "./run-snapshot.mjs";
 import { SANDBOX_PERSON, SANDBOX_VOICE } from "./sandbox-shape.mjs";
+import { imageTypeOf } from "./image.mjs";
 
 export const DEFAULTS = {
   quotaBytes: 5 * 1024 ** 3,
@@ -62,15 +63,6 @@ async function usedBytes(dir) {
   return total;
 }
 
-const startsWith = (buffer, bytes, at = 0) => buffer.length >= at + bytes.length && bytes.every((b, i) => buffer[at + i] === b);
-/** The media type of an image by its magic bytes, or null. */
-function imageTypeOf(buffer) {
-  if (startsWith(buffer, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) return "image/png";
-  if (startsWith(buffer, [0xff, 0xd8, 0xff])) return "image/jpeg";
-  if (startsWith(buffer, [0x47, 0x49, 0x46, 0x38]) && (buffer[4] === 0x37 || buffer[4] === 0x39) && buffer[5] === 0x61) return "image/gif";
-  if (startsWith(buffer, [0x52, 0x49, 0x46, 0x46]) && startsWith(buffer, [0x57, 0x45, 0x42, 0x50], 8)) return "image/webp";
-  return null;
-}
 const looksBinary = (buffer) => buffer.includes(0);
 /**
  * A file with a second name on disk (a hard link). The service never makes one in a folder and a run cannot link across its two mounts, so one that is there was put there from outside the folder
