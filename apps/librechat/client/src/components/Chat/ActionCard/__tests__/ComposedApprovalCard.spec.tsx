@@ -34,6 +34,8 @@ jest.mock('~/hooks/MCP', () => ({
   }),
 }));
 jest.mock('~/components/Chat/approval/ArgumentsPreview', () => ({
+  /* A call the draft cannot read: the band and the fold, which is what this file is about. */
+  readsAsMessage: () => false,
   ArgumentsPreview: () => (
     <div data-testid="arguments-preview">{'the arguments, as the panel draws them'}</div>
   ),
