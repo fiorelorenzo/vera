@@ -72,7 +72,7 @@ export function createGitHubDouble({ root, appPublicKey, appId, deliveryToken })
 
   const publicPull = async (pr) => {
     const head = pr.merged ? pr.headSha : await sha(`refs/heads/${pr.head}`);
-    return { number: pr.number, node_id: `PR_${pr.number}`, html_url: `https://github.com/${REPO}/pull/${pr.number}`, url: `https://github.com/${REPO}/pull/${pr.number}`, state: pr.state, merged: pr.merged, merge_commit_sha: pr.mergeSha, head: { ref: pr.head, sha: head }, base: { ref: pr.base }, title: pr.title };
+    return { number: pr.number, node_id: `PR_${pr.number}`, html_url: `https://github.com/${REPO}/pull/${pr.number}`, url: `https://github.com/${REPO}/pull/${pr.number}`, state: pr.state, merged: pr.merged, merge_commit_sha: pr.mergeSha, comments: pr.comments ?? [], head: { ref: pr.head, sha: head }, base: { ref: pr.base }, title: pr.title };
   };
 
   /** How many commits the pull request of a scripted branch has been at; 0 for any other. */
@@ -180,10 +180,19 @@ export function createGitHubDouble({ root, appPublicKey, appId, deliveryToken })
       return [201, await publicPull(pr)];
     }
     if (/^actions\/jobs\/7\/logs$/.test(rest)) return [200, { log: "lint: cards are one line short" }];
+    const said = /^issues\/(\d+)\/comments$/.exec(rest);
+    if (method === "POST" && said) {
+      (pulls[Number(said[1]) - 1].comments ??= []).push(body.body);
+      return [201, {}];
+    }
     let found = /^pulls\/(\d+)(\/files|\/merge)?$/.exec(rest);
     if (found) {
       const pr = pulls[Number(found[1]) - 1];
       if (!pr) return [404, { message: "Not Found" }];
+      if (method === "PATCH") {
+        if (identity.identity !== "delivery") return [403, { message: "Resource not accessible by integration" }];
+        pr.state = body.state;
+      }
       if (!found[2]) return [200, await publicPull(pr)];
       if (found[2] === "/files") {
         const names = (await git("diff", "--name-only", `${await sha(`refs/heads/${pr.base}`)}...${await sha(`refs/heads/${pr.head}`)}`)).split("\n").filter(Boolean);

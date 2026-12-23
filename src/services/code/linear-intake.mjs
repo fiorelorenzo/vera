@@ -43,7 +43,7 @@ function eventOf(body) {
     // A delegation by API, or of a card that had a session before, makes no session and sends no session event: this is all that says it.
     if (action === "issueAssignedToYou") return { type: "assigned", email: notification.actor?.email, since: Date.parse(notification.createdAt), ...about };
     if (action === "issueUnassignedFromYou") return { type: "unassigned", ...about };
-    if (action === "issueStatusChanged") return { type: "status", ...about };
+    if (action === "issueStatusChanged") return { type: "status", email: notification.actor?.email, ...about };
     return null;
   }
   if (type === "PermissionChange" && body.removedTeamIds?.length) return { type: "teams", teamIds: body.removedTeamIds };
@@ -54,7 +54,7 @@ function eventOf(body) {
  * @param {{ store: object, board: object, tracker: (id: string) => object, secretOf: (id: string) => string, installations: { id: string, delegators?: { email: string, person?: string }[] }[], projects: { id: string, installation: string, team?: string }[], owner: string, strings: object, flush: () => Promise<void>, now?: () => number, log?: (event: object) => void }} args
  *   `tracker` gives an installation's adapter, `secretOf` its webhook signing secret, `flush` sends what was just written for the tracker.
  */
-export function createLinearIntake({ store, board, tracker, secretOf, installations, projects, owner, strings, reply = async () => false, flush, now = Date.now, log = () => {} }) {
+export function createLinearIntake({ store, board, tracker, secretOf, installations, projects, owner, strings, reply = async () => false, rework = async (key) => board.rework(key), flush, now = Date.now, log = () => {} }) {
   const isGitHub = (installation) => installation.tracker === "github";
 
   const signedBy = (raw, header, github) => {
@@ -146,6 +146,19 @@ export function createLinearIntake({ store, board, tracker, secretOf, installati
     const linear = tracker(installation.id);
     // The card as it is now decides, not what an event said of it a moment or an hour ago.
     const card = await linear.readCard(cardId);
+    if (event.type === "status") {
+      const held = store.state.cards[key];
+      const named = projects.find(({ id }) => id === held?.project)?.states?.rework;
+      if (named) {
+        const there = card.state?.toLowerCase() === named.toLowerCase() && card.delegated && !card.closed;
+        const moved = there && !held.inRework && Boolean(personOf(installation, event.email));
+        // Moved there by somebody who may not delegate: seen, and nothing starts.
+        const outcome = moved ? await rework(key) : null;
+        board.seenInRework(key, there);
+        if ((outcome === "restarted" || outcome === "merged") && held.sessionId) say(held.sessionId, outcome === "merged" ? "response" : "thought", outcome === "merged" ? says.tooLate : says.restarted, event.id);
+        if (there) return;
+      }
+    }
     if (event.type === "unassigned" || event.type === "status") {
       if (event.type === "unassigned" ? card.delegated : !card.closed) return;
       const session = store.state.cards[key]?.sessionId;
@@ -175,6 +188,9 @@ export function createLinearIntake({ store, board, tracker, secretOf, installati
     const held = store.state.cards[key];
     if (event.mention && held && held.state !== "done") return answer(kindIn(sessionId), says.already);
     const { queued } = board.enqueue({ installation: installation.id, project: project.id, delivery: event.id, sessionId, person, card: { id: cardId, identifier: event.identifier, title: card.title, words: event.words, priority: card.priority, createdAt: card.createdAt, team: event.teamId } });
+    // Delegated while already in its rework state: this delegation is the new start.
+    const inRework = project.states?.rework;
+    if (inRework) board.seenInRework(key, card.state?.toLowerCase() === inRework.toLowerCase());
     return answer(kindIn(sessionId), queued ? says.queued : says.already);
   }
 

@@ -70,6 +70,14 @@ export function createModelScript({ retryAfterSeconds }) {
       if (!results.has("pull")) return pull();
       return handoff();
     }
+    if (scenario === "rework") {
+      // Started over, the run is told so by its brief; the first one waits to be moved.
+      const again = brief.includes("The card is started over");
+      if (!results.has("work")) return work("work", again ? "again" : "wrong");
+      if (!results.has("pull")) return pull();
+      if (!again) return bash("sleep", "sleep 600");
+      return handoff();
+    }
     if (scenario === "happy") {
       if (!results.has("work")) return work("work", "hello");
       if (!results.has("pull")) return pull();

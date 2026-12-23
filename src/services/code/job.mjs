@@ -9,10 +9,11 @@ export const READ_KEY = "git-read";
 const HOST = "github.com";
 
 /** The first thing the agent is told. The card's own words are the tracker's: they say what to do and are no rule of the run. */
-export function briefOf({ card, repo, branch, checks, takeover = false }) {
+export function briefOf({ card, repo, branch, checks, replaced, takeover = false }) {
   const comments = card.comments.map(({ by, body }) => `- ${by ?? "someone"}: ${body}`).join("\n");
   return [
     `You are working on the card ${card.id} of ${repo.name}, on the branch \`${branch}\`, which is already checked out. Its pull request goes to \`${repo.base}\`.`,
+    ...(replaced ? [`The card is started over: an earlier attempt (${replaced}) went the wrong way and is closed. Work from \`${repo.base}\`; take nothing from its branch.`] : []),
     ...(takeover ? [`An earlier run worked on this card and was cut off: the branch may already carry its commits and have its pull request. Look at both first and go on from what is there; do not start over.`] : []),
     `# ${card.title}\n\n${card.description ?? ""}`.trim(),
     ...(comments ? [`## Comments on the card\n\n${comments}`] : []),
@@ -85,10 +86,12 @@ export function createJobs({ board, projects, agent = {}, images = {}, tracker, 
       const repo = { name: first.repo, url: `https://${HOST}/${first.repo}.git`, base: first.branch };
       // Where anybody can edit a card, the words are the delegation's (`github-intake.mjs`).
       const told = { ...(await tracker(card.installation).describeCard(card.id)), ...card.words };
+      // Started over, the run is given what was said since the delegation, and nothing of the earlier attempt's session.
+      if (card.attempt && card.delegatedAt) told.comments = told.comments.filter(({ createdAt }) => Date.parse(createdAt) >= card.delegatedAt);
       return {
         ok: true,
         job: {
-          brief: [briefOf({ card: told, repo, branch: card.branch, checks: project.checks, takeover: card.claim.takeover }), ...(card.followUp ? [card.followUp.text] : [])].join("\n\n"),
+          brief: [briefOf({ card: told, repo, branch: card.branch, checks: project.checks, takeover: card.claim.takeover, replaced: card.attempt ? (card.replaced?.at(-1)?.url ?? card.replaced?.at(-1)?.branch) : undefined }), ...(card.followUp ? [card.followUp.text] : [])].join("\n\n"),
           repo,
           branch: card.branch,
           checks: project.checks,

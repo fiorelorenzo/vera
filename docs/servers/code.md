@@ -160,6 +160,10 @@ The service looks at a pull request every five minutes while it waits (the card 
 
 A run cannot withdraw a review that asked for changes, so a round made for one may hand off with it standing, and the merge is then asked.
 
+## Starting over
+
+A project may name a rework state of its tracker (`code.projects[].states.rework`, Linear or Jira). When somebody who may delegate moves a delegated card there, the run in hand ends, its pull request is closed with a sentence and later told where the new one is, and the card is queued on a new branch (`vera/app-1-r2`) with a new session, given the card and what was said on it since the delegation. A card whose work is already merged is not started over. Without the state, a move changes nothing.
+
 ## Cards of Jira
 
 A project tracked in Jira Cloud is an installation with `tracker: jira`, through a [service account](https://support.atlassian.com/user-management/docs/understand-service-accounts/) the site's administrator creates:

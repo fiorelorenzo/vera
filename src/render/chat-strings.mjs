@@ -234,6 +234,8 @@ const STRINGS = {
         failed: (title, error) => `Found beside this card, but the card was refused (${error}): ${title}`,
       },
       rounds: {
+        replaced: "Closed: the card was moved to rework, so the work starts over on a new branch. This branch is kept.",
+        replacedBy: (url) => `The new attempt is ${url}.`,
         failedCheck: (name) => `The check \`${name}\` failed. Its last lines:`,
         changesAsked: (who, body) => `${who} asks for changes.${body ? ` They wrote:\n\n${body}` : ""}`,
         comment: (who, path, line, body) => `${who} on ${path}${line ? `, line ${line}` : ""}:\n\n${body}`,
@@ -295,6 +297,8 @@ const STRINGS = {
         stopped: "Stopped.",
         delivering: "The work on this card is already being delivered, so I cannot stop it from here.",
         reply: "I do not read replies here yet. If I asked you something, answer it in Vera.",
+        restarted: "Starting over: a new branch and a new session. The earlier pull request is closed.",
+        tooLate: "This work is already merged, so it is not started over.",
         github: {
           notDelegated: "Add the `vera` label to the issue and I will take it.",
           noProject: "No project of mine works this repository, so I cannot work on this issue.",
@@ -551,6 +555,8 @@ const STRINGS = {
         failed: (title, error) => `Emerso accanto a questa scheda, ma la nuova scheda è stata rifiutata (${error}): ${title}`,
       },
       rounds: {
+        replaced: "Chiusa: la scheda è stata rimandata indietro, quindi il lavoro ricomincia su un nuovo ramo. Questo ramo resta.",
+        replacedBy: (url) => `Il nuovo tentativo è ${url}.`,
         failedCheck: (name) => `Il controllo \`${name}\` è fallito. Le sue ultime righe:`,
         changesAsked: (who, body) => `${who} chiede modifiche.${body ? ` Ha scritto:\n\n${body}` : ""}`,
         comment: (who, path, line, body) => `${who} su ${path}${line ? `, riga ${line}` : ""}:\n\n${body}`,
@@ -610,6 +616,8 @@ const STRINGS = {
         stopped: "Mi sono fermata.",
         delivering: "Il lavoro su questa scheda è già in consegna, quindi da qui non posso fermarlo.",
         reply: "Qui non leggo ancora le risposte. Se ti ho chiesto qualcosa, rispondi in Vera.",
+        restarted: "Ricomincio da capo: un nuovo ramo e una nuova sessione. La pull request precedente è chiusa.",
+        tooLate: "Questo lavoro è già stato unito, quindi non ricomincio.",
         github: {
           notDelegated: "Aggiungi l'etichetta `vera` alla issue e la prendo in carico.",
           noProject: "Nessun mio progetto lavora su questo repository, quindi non posso lavorare a questa issue.",

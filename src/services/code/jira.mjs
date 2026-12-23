@@ -202,6 +202,7 @@ export function createJira({ site, token, projects, delegators = [], words, tell
         title: fields.summary,
         words: { title: fields.summary, description: textOfAdf(fields.description) },
         team: fields.project.key,
+        state: fields.status.name,
         delegated: fields.assignee?.accountId === account,
         closed,
         // Jira has no status of its own for a cancelled card: closed, and not as this project's finished work.

@@ -108,6 +108,7 @@ export function createGitHub({ token, fetch: send = fetch, url = GITHUB_URL }) {
       const contexts = pull.commits.nodes[0]?.commit.statusCheckRollup?.contexts.nodes ?? [];
       return {
         open: pull.state === "OPEN",
+        merged: pull.state === "MERGED",
         head: pull.headRefOid,
         checks: contexts.map((node) => {
           const { name: check, state } = checkOf(node);
@@ -116,6 +117,19 @@ export function createGitHub({ token, fetch: send = fetch, url = GITHUB_URL }) {
         reviews: pull.latestReviews.nodes,
         threads: pull.reviewThreads.nodes.map(({ isResolved, comments }) => ({ resolved: isResolved, comments: comments.nodes })),
       };
+    },
+
+    async comment(repo, number, body) {
+      await call("POST", `/repos/${repo}/issues/${number}/comments`, { body });
+    },
+
+    /** Closes an open pull request, saying why first. False where it was merged or closed already, and nothing is said. */
+    async close(repo, number, body) {
+      const { data } = await call("GET", `/repos/${repo}/pulls/${number}`);
+      if (data.state !== "open") return false;
+      await this.comment(repo, number, body);
+      await call("PATCH", `/repos/${repo}/pulls/${number}`, { state: "closed" });
+      return true;
     },
 
     /** The log of a job of Actions, by the id of its check run; a token that may not read it is refused. */

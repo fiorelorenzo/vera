@@ -1375,9 +1375,9 @@ const CodeProjectSchema = z
     // The key of the tracker's team whose cards are this project's. Unset: the installation's cards that no other project names. In Jira it is
     // the project's key, and required.
     team: nonEmpty().optional(),
-    // Jira only: the project's own transitions (or the statuses they lead to) by name, taken when a run starts, at the handoff and after the
-    // merge; and the language of what is written on its cards, unset the installation's.
-    states: z.object({ started: nonEmpty().optional(), review: nonEmpty().optional(), done: nonEmpty().optional() }).strict().optional(),
+    // The tracker's own names. `rework`, in Linear or Jira: a card moved there starts over. The others are Jira's transitions (or the statuses they
+    // lead to), taken when a run starts, at the handoff and after the merge. And, in Jira only, the language of what is written on its cards, unset the installation's.
+    states: z.object({ started: nonEmpty().optional(), review: nonEmpty().optional(), done: nonEmpty().optional(), rework: nonEmpty().optional() }).strict().optional(),
     language: z.enum(["en", "it"]).optional(),
     repos: z
       .array(z.object({ repo: z.string().regex(/^[\w.-]+\/[\w.-]+$/, "a GitHub repository is `owner/name`"), branch: nonEmpty().default("main") }).strict())
@@ -2818,7 +2818,9 @@ export const TenantSchema = z
         const kind = tenant.code.installations.find(({ id }) => id === project.installation)?.tracker;
         const github = kind === "github";
         if (kind === "jira" && !project.team) ctx.addIssue({ code: "custom", path: at("team"), message: `project "${project.id}" is in Jira: name its project key in team` });
-        if (kind !== "jira") for (const key of ["states", "language"]) if (project[key] !== undefined) ctx.addIssue({ code: "custom", path: at(key), message: `project "${project.id}" sets ${key}, which only a Jira project has` });
+        if (kind !== "jira" && project.language !== undefined) ctx.addIssue({ code: "custom", path: at("language"), message: `project "${project.id}" sets language, which only a Jira project has` });
+        const jiraOnly = kind === "jira" ? [] : Object.keys(project.states ?? {}).filter((key) => kind === "github" || key !== "rework");
+        if (jiraOnly.length) ctx.addIssue({ code: "custom", path: at("states"), message: `project "${project.id}" sets states.${jiraOnly[0]}, which its tracker does not have` });
         if (github && project.team) ctx.addIssue({ code: "custom", path: at("team"), message: `project "${project.id}" names a team, which GitHub has not: its repositories say which issues are its own` });
         const taken = github ? project.repos.map(({ repo }) => repo.toLowerCase()) : [];
         for (const repo of taken) {
