@@ -164,7 +164,7 @@ Later updates get their own token with the instance role.
 
 ## 7. Backups and snapshots
 
-1. First copy, to the bucket. Keep the key file somewhere that is not this host; without it no copy opens.
+1. First copy, to the bucket. Keep the key file somewhere that is not this host; without it no copy opens. The key file is written and read by uid 1000 inside the installer: if `id -u` says another, make its folder first with `sudo install -d -o 1000 -g 1000 ~/keys`.
 
    ```sh
    ./deploy/install/install.sh backup --out 's3://acme-vera-backups/prod?region=eu-central-1' --new-key-file ~/keys/vera.key

@@ -65,7 +65,7 @@ The options of `install.sh` itself go first: `--root`, `--registry`, `--version`
 
 **Starting on Bedrock or on a compatible endpoint.** Before anything is written the installer asks each of the two models for an answer; a wrong region, address, key or model id stops it with a sentence. With memory on, the address has to be one a container on a bridge reaches (not `127.0.0.1`), and on Bedrock the second model has to be an Anthropic one.
 
-**A secret is never an argument.** The model key, the tunnel token, the admin's password and the OAuth client's id and secret come from a file, from the environment (passed to the installer by name, so the value is on no command line) or from a prompt that does not echo. No flag takes one.
+**A secret is never an argument.** A file that holds one is read by uid 1000 inside the installer's container: a 0600 file of an operator with another uid cannot be read, so give it to that uid (`sudo chown 1000 <file>`) or pass the value in the environment. A folder a key file is made in (`--new-key-file`) has to be writable by uid 1000 too (`sudo install -d -o 1000 -g 1000 <dir>`). The model key, the tunnel token, the admin's password and the OAuth client's id and secret come from a file, from the environment (passed to the installer by name, so the value is on no command line) or from a prompt that does not echo. No flag takes one.
 
 The presets are a starting point for the Settings area:
 

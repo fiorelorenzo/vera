@@ -121,13 +121,12 @@ Do this on a connected machine of the **same architecture** as the server, with 
 Run a server that speaks the OpenAI API (vLLM, Ollama and the like) with models that can call tools. Vera's quality and speed with a local model have not been tried.
 
 1. Give it an address that both the head (on the host's network) and memory's container (on a bridge) can reach: a private address of another machine, or of this one. `127.0.0.1` does not work for memory. On the same machine, a host firewall that drops traffic from containers must allow `172.30.6.0/24` to that port. Prompts travel unencrypted over `http`.
-2. Put the key in a file (any text if the server asks for none) and add the provider to your install command:
+2. Add the provider to your install command, with the key in `MODEL_API_KEY` (any text if the server asks for none):
 
    ```sh
-   (umask 077; printf 'local' > ~/model.key)
-   ./deploy/install/install.sh --registry <prefix> --release <version> --ingress internal \
+   MODEL_API_KEY=local ./deploy/install/install.sh --registry <prefix> --release <version> --ingress internal \
      --domain vera.example.com --admin-email you@example.com \
-     --provider openai-compatible --base-url http://10.0.0.20:8000/v1 --model-api-key-file ~/model.key \
+     --provider openai-compatible --base-url http://10.0.0.20:8000/v1 \
      --chat-model my-model --titles-model my-small-model \
      --max-context-tokens 32000 --max-output-tokens 8000        # what your server serves
    ```
@@ -141,4 +140,4 @@ sudo install -d -o 1000 -g 1000 /mnt/offsite
 ./deploy/install/install.sh backup --out /mnt/offsite --new-key-file ~/keys/vera.key
 ```
 
-Keep the key file off this server. On a second one, install the same release with the same `--id` and `--skip-up`, then `./deploy/install/install.sh restore /mnt/offsite/<file>.asbk --key-file ~/keys/vera.key` ([install.md](install.md#backup-and-restore)).
+Keep the key file off this server. The key file is written and read by uid 1000 inside the installer: if `id -u` says another, make its folder first with `sudo install -d -o 1000 -g 1000 ~/keys`. On a second one, install the same release with the same `--id` and `--skip-up`, then `./deploy/install/install.sh restore /mnt/offsite/<file>.asbk --key-file ~/keys/vera.key` ([install.md](install.md#backup-and-restore)).

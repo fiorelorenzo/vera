@@ -20,7 +20,7 @@ Not proven: an Azure VM, a network security group, Managed Identity, a real stor
 | --- | --- |
 | Inbound | TCP 80 and 443 from anywhere (`acme`); UDP 443 optional (HTTP/3); TCP 22 from your own address only |
 | Outbound | TCP 443 (registry, Azure OpenAI, Blob Storage, Let's Encrypt, `huggingface.co` once when memory is on, web push) |
-| Azure OpenAI | an API key, given to the installer as a file (section 4) |
+| Azure OpenAI | an API key, given to the installer in `MODEL_API_KEY` (section 4) |
 | Blob Storage | no key: the VM's Managed Identity with the role **Storage Blob Data Contributor** |
 | Registry | a login in `VERA_REGISTRY_USER` and `VERA_REGISTRY_TOKEN` when it is private |
 | DNS | an `A` record of your domain at the VM's static public IP, before the install |
@@ -78,25 +78,25 @@ The estimates of the installer's preflight, not measurements (the table in [inst
 ## 4. Install on Azure OpenAI
 
 1. In your Azure OpenAI resource, deploy a chat model and a small model. Vera uses the **deployment names** as model ids, at `https://<resource>.openai.azure.com/openai/v1` ([the v1 API](https://learn.microsoft.com/en-us/azure/foundry/openai/api-version-lifecycle)).
-2. Put the key in a file (you are asked for it, nothing is echoed) and install:
+2. Install, with the key in the environment (you are asked for it, nothing is echoed):
 
    ```sh
-   read -rs KEY; (umask 077; printf '%s' "$KEY" > ~/keys/azure-openai.key); unset KEY
+   read -rs MODEL_API_KEY && export MODEL_API_KEY
    ./deploy/install/install.sh --registry <prefix> --release <version> \
      --domain vera.example.com --admin-email you@example.com --features standard \
      --provider openai-compatible --base-url https://<resource>.openai.azure.com/openai/v1 \
-     --model-api-key-file ~/keys/azure-openai.key \
      --chat-model chat-deployment --titles-model small-deployment \
      --max-context-tokens 128000 --max-output-tokens 16000      # your deployment's limits
+   unset MODEL_API_KEY
    ```
 
-   The installer copies the key into the tenant's credentials; delete your file afterwards. It asks both deployments for an answer before it writes anything, then ends with `doctor`. Company sign-in with Microsoft Entra ID: [sign-in.md](sign-in.md).
+   The installer keeps the key among the tenant's credentials. It asks both deployments for an answer before it writes anything, then ends with `doctor`. Company sign-in with Microsoft Entra ID: [sign-in.md](sign-in.md).
 3. Open `https://vera.example.com`, sign in and send a message.
 4. In Settings, Storage, choose Azure Blob with the account `acmeverafiles` and the machine's identity, test it and save, before people upload anything.
 
 ## 5. Backup and a second host
 
-A backup goes to a directory or to an S3-compatible store, **not to Blob Storage**. Write it to a directory, then copy it off the VM, for example with [AzCopy](https://learn.microsoft.com/en-us/azure/storage/common/storage-use-azcopy-v10) into another storage account. Keep the key file somewhere else.
+A backup goes to a directory or to an S3-compatible store, **not to Blob Storage**. Write it to a directory, then copy it off the VM, for example with [AzCopy](https://learn.microsoft.com/en-us/azure/storage/common/storage-use-azcopy-v10) into another storage account. Keep the key file somewhere else. The key file is written and read by uid 1000 inside the installer: if `id -u` says another, make its folder first with `sudo install -d -o 1000 -g 1000 ~/keys`.
 
 ```sh
 sudo install -d -o 1000 -g 1000 /mnt/backups
