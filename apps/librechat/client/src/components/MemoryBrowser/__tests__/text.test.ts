@@ -63,7 +63,7 @@ it('trims the spaces around the parts', () => {
 
 it('drops the unfinished end of a text the server cut inside the tail, and only of a cut one', () => {
   const long = 'The kettle is descaled every month, in the kitchen, by whoever is in. '
-    .repeat(3)
+    .repeat(2)
     .trim();
   const cut = (tail: string) => (long + tail).padEnd(200, ' ').slice(0, 200);
   for (const tail of [' | ', ' | Wh', ' | When:', ' | Invol']) {
