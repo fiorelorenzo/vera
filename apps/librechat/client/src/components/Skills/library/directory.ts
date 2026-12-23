@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useMachines } from '~/components/Connections/machines/api';
 import { voiceLabel } from '~/components/TenantSettings/labels';
+import { useLocalize } from '~/hooks';
 import { useLibrary, useVoiceLabels } from './api';
 
 export type Directory = {
@@ -11,9 +12,10 @@ export type Directory = {
   voices: Array<{ id: string; label: string }>;
   /** The person's connected computers: where their coding tools run. */
   machines: Array<{ id: string; name: string }>;
-  /** `machines` is the whole list: an id that is not in it is a disconnected computer's. False where the list could not be read. */
+  /** `machines` is the list as last read, so an id that is not in it is a disconnected computer's. False where it was never read. */
   machinesKnown: boolean;
   voiceName: (id: string) => string;
+  /** A connected computer's name; one that is not connected is said to be so, never by its id. */
   machineName: (id: string) => string;
 };
 
@@ -38,6 +40,7 @@ export function namedApart(
  */
 export function useDirectory(): Directory {
   const { i18n } = useTranslation();
+  const localize = useLocalize();
   const lang = i18n?.language ?? 'en';
   const library = useLibrary();
   const enabled = library.isSuccess;
@@ -62,9 +65,15 @@ export function useDirectory(): Directory {
       ready,
       voices,
       machines: machineList,
-      machinesKnown: machines.isSuccess,
+      // A failed refresh keeps the list on screen: what it lacks must stay visible as disconnected, never be written unseen.
+      machinesKnown: machines.data !== undefined,
       voiceName: (id: string) => voices.find((voice) => voice.id === id)?.label ?? id,
-      machineName: (id: string) => machineList.find((machine) => machine.id === id)?.name ?? id,
+      machineName: (id: string) =>
+        machineList.find((machine) => machine.id === id)?.name ??
+        localize(
+          machines.data ? 'com_skills_computer_disconnected' : 'com_skills_computer_unnamed',
+        ),
     };
-  }, [labelled.data, library.data, machines.data, machines.isSuccess, ready, lang]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `localize` changes with `lang`
+  }, [labelled.data, library.data, machines.data, ready, lang]);
 }

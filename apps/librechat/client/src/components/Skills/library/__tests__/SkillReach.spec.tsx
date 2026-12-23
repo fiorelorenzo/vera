@@ -279,10 +279,47 @@ describe('a skill’s line, "Arriva a" and "Storia"', () => {
     const reach = await reachBox();
     expect(reach).toHaveTextContent('Coding tools only on a disconnected computer');
     expect(reach).not.toHaveTextContent('old-attic');
+    // What unticking does is said before the click.
+    expect(reach).toHaveTextContent(
+      'Unticking it sends the skill to your coding tools on every computer.',
+    );
 
     fireEvent.click(within(reach).getByRole('checkbox', { name: 'A disconnected computer' }));
     await waitFor(() => expect(posts()).toHaveLength(1));
     expect(posts()[0].body).toEqual({ machines: null, why: 'Chosen on the Skills page' });
+  });
+
+  it('keeps a hidden id in sight when a refresh of the computers fails', async () => {
+    world.library.skills[0].audience = {
+      voices: ['chat'],
+      agents: true,
+      machines: ['devbox', 'old-attic'],
+    };
+    const { client } = show(full());
+    const reach = await reachBox();
+    world.failures['GET /api/machines'] = { status: 502, message: 'down' };
+    await client.refetchQueries();
+
+    fireEvent.click(within(reach).getByRole('checkbox', { name: 'devbox' }));
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    expect(posts()[0].body).toMatchObject({ machines: ['old-attic'] });
+    expect(within(reach).getByRole('checkbox', { name: 'A disconnected computer' })).toBeChecked();
+  });
+
+  it('says a change came from a disconnected computer, never its id', async () => {
+    world.history['paying-f24-from-fiscozen'] = [
+      entry({ commit: '1'.repeat(40), actor: 'agent:u1/old-attic/omp', op: 'update' }),
+      entry({ commit: '2'.repeat(40), actor: 'agent:u1/old-attic/omp', op: 'create' }),
+    ];
+    show(full());
+    expect(
+      await screen.findByText(
+        /written by omp on a disconnected computer, .+ · last changed by omp on a disconnected computer/,
+      ),
+    ).toBeInTheDocument();
+    const history = await screen.findByRole('region', { name: 'History' });
+    expect(history).toHaveTextContent('Changed by omp on a disconnected computer');
+    expect(document.body).not.toHaveTextContent('old-attic');
   });
 
   it('takes the change back and says why when the service refuses it', async () => {

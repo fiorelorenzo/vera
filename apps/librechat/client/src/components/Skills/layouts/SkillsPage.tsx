@@ -106,7 +106,7 @@ export default function SkillsPage({ skillId }: { skillId?: string }) {
   );
   const inTab = rows
     .filter((row) => unreachable || tabOfOrigin(row.origin) === tab)
-    .filter((row) => reaches(row.reach, unreachable ? 'everywhere' : destination));
+    .filter((row) => reaches(row.reach, unreachable ? 'everywhere' : destination, directory));
   const closeDetail = useCallback(
     () => navigate({ pathname: '/skills', search: `?tab=${tab}` }),
     [navigate, tab],

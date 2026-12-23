@@ -39,7 +39,7 @@ export default function SkillsSidePanel({ className }: SkillsSidePanelProps) {
   const destination = unreachable ? 'everywhere' : shownDestination(chosenDestination, directory);
   // Where a skill comes from is the library's word: until it has spoken, no row is put in a section it might leave.
   const read = !isLoading && state !== 'loading';
-  const shown = read ? rows.filter((row) => reaches(row.reach, destination)) : [];
+  const shown = read ? rows.filter((row) => reaches(row.reach, destination, directory)) : [];
   const counted = read && !isReading && !isError;
   const filtering = search !== '' || destination !== 'everywhere';
 

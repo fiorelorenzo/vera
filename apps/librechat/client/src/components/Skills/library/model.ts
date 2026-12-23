@@ -171,8 +171,15 @@ export function reachOf(skill: Listed, entry: LibrarySkill | undefined): Reach {
 
 export type Destination = 'everywhere' | 'voices' | 'agents' | `machine:${string}`;
 
-/** Whether a skill with this reach arrives where the person filters for ('everywhere' is no filter). */
-export function reaches(reach: Reach, destination: Destination): boolean {
+/**
+ * Whether a skill with this reach arrives where the person filters for ('everywhere' is no filter). With the computers known, a skill
+ * narrowed to disconnected ones alone does not arrive at the coding tools.
+ */
+export function reaches(
+  reach: Reach,
+  destination: Destination,
+  directory?: { machines: Array<{ id: string }>; machinesKnown: boolean },
+): boolean {
   if (destination === 'everywhere') {
     return true;
   }
@@ -180,7 +187,13 @@ export function reaches(reach: Reach, destination: Destination): boolean {
     return reach.voices === 'all' || reach.voices.length > 0;
   }
   if (destination === 'agents') {
-    return reach.agents;
+    const { machines } = reach;
+    return (
+      reach.agents &&
+      (machines === null ||
+        !directory?.machinesKnown ||
+        directory.machines.some((machine) => machines.includes(machine.id)))
+    );
   }
   const machine = destination.slice('machine:'.length);
   return reach.agents && (reach.machines === null || reach.machines.includes(machine));

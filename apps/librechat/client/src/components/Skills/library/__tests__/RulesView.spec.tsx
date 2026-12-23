@@ -337,6 +337,20 @@ describe('the always-on rules in the Skills page', () => {
     ).toBeInTheDocument();
   });
 
+  it('names a proposal from and for a disconnected computer without its id', async () => {
+    world.proposals[0] = {
+      ...world.proposals[0],
+      target: 'machines/old-attic/notes.md',
+      by: 'agent:u1/old-attic/omp',
+    } as never;
+    show();
+    const card = await screen.findByRole('article', {
+      name: 'Proposal for Notes of a disconnected computer',
+    });
+    expect(card).toHaveTextContent('Proposed by omp on a disconnected computer');
+    expect(card).not.toHaveTextContent('old-attic');
+  });
+
   it('chooses a tab and keeps it in the address', async () => {
     show();
     await screen.findByRole('tablist');

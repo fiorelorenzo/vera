@@ -84,6 +84,11 @@ describe('where a skill comes from and who gets it', () => {
     const onDevbox = { voices: [], agents: true, machines: ['devbox'] };
     const everywhere = { voices: 'all', agents: true, machines: null } as const;
     const voiceOnly = { voices: ['chat'], agents: false, machines: null };
+    const listed = { machines: [{ id: 'devbox' }], machinesKnown: true };
+    const gone = { voices: [], agents: true, machines: ['old-attic'] };
+    expect(reaches(gone, 'agents', listed)).toBe(false);
+    expect(reaches(gone, 'everywhere', listed)).toBe(true);
+    expect(reaches(gone, 'agents', { machines: [], machinesKnown: false })).toBe(true);
     expect(reaches(voiceOnly, 'everywhere')).toBe(true);
     expect(reaches(voiceOnly, 'voices')).toBe(true);
     expect(reaches(voiceOnly, 'agents')).toBe(false);

@@ -242,7 +242,9 @@ export function AudienceBox({
             </div>
           ) : null}
           {audience.agents && gone.length > 0 && gone.length === machines?.length ? (
-            <p className="text-status-warning text-xs">{localize('com_skills_to_agents_gone')}</p>
+            <p className="text-status-warning text-xs">
+              {localize('com_skills_to_agents_gone')}. {localize('com_skills_reach_widens')}
+            </p>
           ) : null}
         </div>
       </fieldset>
