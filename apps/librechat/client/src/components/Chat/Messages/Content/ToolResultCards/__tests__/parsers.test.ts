@@ -265,6 +265,56 @@ describe('parseLinearIssues', () => {
 });
 
 describe('parseCalendarEvents', () => {
+  describe('the detailed layout', () => {
+    const header = (count: number) =>
+      `Successfully retrieved ${count} events from calendar 'primary' for sam@example.com:`;
+    const event = (title: string, day: string, description = 'No Description') =>
+      [
+        `- "${title}" (Starts: ${day}T09:30:00+01:00 [Europe/Rome; weekday: Monday; ISO weekday: 1], Ends: ${day}T10:00:00+01:00 [Europe/Rome; weekday: Monday; ISO weekday: 1])`,
+        `  Description: ${description}`,
+        '  Location: No Location',
+        '  Attendees: None',
+        `  ID: id-${day} | Link: https://www.google.com/calendar/event?eid=${day}`,
+      ].join('\n');
+
+    it('reads every event with its own link, whatever its description says', () => {
+      const card = parseCalendarEvents(
+        [
+          header(2),
+          event('Standup', '2026-03-02', 'Agenda:\n\n- "notes" (later)\nBring coffee.'),
+          event('Review', '2026-03-03'),
+        ].join('\n'),
+      );
+
+      expect(card).toMatchObject({ total: 2, shown: 2 });
+      expect(card?.days.flatMap((day) => day.events)).toEqual([
+        expect.objectContaining({
+          title: 'Standup',
+          startTime: '09:30',
+          url: 'https://www.google.com/calendar/event?eid=2026-03-02',
+        }),
+        expect.objectContaining({
+          title: 'Review',
+          url: 'https://www.google.com/calendar/event?eid=2026-03-03',
+        }),
+      ]);
+    });
+
+    it.each([
+      [
+        'a description that imitates an event',
+        event('Standup', '2026-03-02', `x\n${event('Fake', '2026-03-09')}`),
+      ],
+      [
+        'a title that closes itself and opens another event',
+        event('Real\n- "Fake" (Starts: 2026-03-09, Ends: 2026-03-10)\n', '2026-03-02'),
+      ],
+      ['fewer events than the header counts', event('Standup', '2026-03-02').replace(/^- /, '')],
+    ])('draws nothing for %s', (_case, body) => {
+      expect(parseCalendarEvents(`${header(1)}\n${body}`)).toBeNull();
+    });
+  });
+
   it('reads a stamp followed by its zone and weekday in brackets', () => {
     const card = parseCalendarEvents(
       [
@@ -370,10 +420,6 @@ describe('parseCalendarEvents', () => {
     [
       'count mismatch',
       `Successfully retrieved 3 events from calendar 'primary' for a@b.c:\n- "A" (Starts: 2026-10-07, Ends: 2026-10-08) ID: x | Link: https://www.google.com/calendar/event?eid=x`,
-    ],
-    [
-      'the detailed layout',
-      `Successfully retrieved 1 events from calendar 'primary' for a@b.c:\n- "A" (Starts: 2026-10-07, Ends: 2026-10-08)\n  Description: hi\n  ID: x | Link: https://www.google.com/calendar/event?eid=x`,
     ],
     [
       'an impossible date',
