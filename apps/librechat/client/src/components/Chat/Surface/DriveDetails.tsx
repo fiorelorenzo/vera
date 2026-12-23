@@ -9,8 +9,7 @@ import { File, FileSpreadsheet, FileText, Folder, Image, Presentation } from 'lu
 import type { LucideIcon } from 'lucide-react';
 import type { TranslationKeys } from '~/hooks';
 import { useLocalize } from '~/hooks';
-import { formatBytes } from '~/utils';
-import { formatDay } from '~/utils/format';
+import { formatDay, formatSize } from '~/utils/format';
 import { Table } from './vera';
 
 interface Drive {
@@ -48,7 +47,7 @@ export default function DriveDetails({ file }: { file: unknown }): ReactNode {
     localize(kind),
     drive.owner,
     formatDay(drive.modified, i18n.language),
-    drive.size != null ? formatBytes(drive.size) : undefined,
+    drive.size != null ? formatSize(drive.size, i18n.language) : undefined,
   ].filter(Boolean);
   const [header, ...rows] = drive.table?.rows ?? [];
   /** A title alone in the first row is not the width of the sheet. */

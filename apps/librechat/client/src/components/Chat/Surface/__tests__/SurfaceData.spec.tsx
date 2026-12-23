@@ -224,6 +224,7 @@ it.each(['/f/name', '/f'])(
           name: 'Budget',
           mimeType: 'application/vnd.google-apps.spreadsheet',
           owner: 'Sam',
+          size: 8580,
           url: 'https://docs.google.com/spreadsheets/d/f1/edit',
           table: { tab: 'Q4', rows: [['Item'], ['Desk']] },
         },
@@ -249,6 +250,7 @@ it.each(['/f/name', '/f'])(
       'https://docs.google.com/spreadsheets/d/f1/edit',
     );
     expect(screen.getByText('Budget')).toBeInTheDocument();
+    expect(screen.getByText(/Sam · 8.6 kB$/)).toBeInTheDocument();
     expect(screen.getByRole('columnheader', { name: 'Item' })).toBeInTheDocument();
     expect(screen.getByRole('cell', { name: 'Desk' })).toBeInTheDocument();
   },
