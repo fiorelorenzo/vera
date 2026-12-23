@@ -30,6 +30,7 @@ export function endCard(card, at) {
   if (card.again) {
     Object.assign(card, card.again, { state: "queued" });
     delete card.again;
+    delete card.checked;
   } else {
     card.state = "done";
     card.doneAt = at;
