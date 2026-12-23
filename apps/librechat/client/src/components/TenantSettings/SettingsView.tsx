@@ -8,6 +8,7 @@ import {
   ChevronRight,
   CodeXml,
   History as HistoryIcon,
+  KeyRound,
   Palette,
   HardDrive,
   Plug,
@@ -39,7 +40,7 @@ import {
   paletteProblems,
   stage,
   barCount,
-  stagedCount,
+  signInUntested,
 } from './ops';
 import Settled from '~/components/Boot/Settled';
 import { LeaveGuard } from './LeaveGuard';
@@ -58,6 +59,7 @@ import Voices from './areas/Voices';
 import Backup from './areas/Backup';
 import Storage from './areas/Storage';
 import Updates from './areas/Updates';
+import SignIn from './areas/SignIn';
 import type { AreaProps } from './areas/types';
 import { JobStatus } from './JobStatus';
 import SettingsSearch from './SettingsSearch';
@@ -140,6 +142,13 @@ const AREAS: Area[] = [
     text: 'com_tenant_settings_area_people_text',
     wide: true,
     View: People,
+  },
+  {
+    id: 'login',
+    icon: KeyRound,
+    title: 'com_tenant_settings_area_login',
+    text: 'com_tenant_settings_area_login_text',
+    View: SignIn,
   },
   {
     id: 'features',
@@ -350,6 +359,7 @@ export default function SettingsView() {
   const count = barCount(staged);
   const canWrite = state.data?.capabilities.includes('settings.write') === true;
   const lowContrast = state.data ? paletteProblems(state.data.config, staged) : [];
+  const untested = signInUntested(staged);
 
   const body = () => {
     if (ownArea) return <ownArea.View />;
@@ -421,7 +431,7 @@ export default function SettingsView() {
     };
     const sendChange = () => {
       const { backup: _held, ...tenant } = staged;
-      if (stagedCount(tenant) === 0) return done();
+      if (barCount(tenant) === 0) return done();
       save.mutate(buildRequest(tenant, state.data!.revision, note), {
         onSuccess: (result) => {
           done();
@@ -539,13 +549,18 @@ export default function SettingsView() {
         lang={lang}
         backup={backups.data}
         canWrite={canWrite}
-        blocked={lowContrast.length > 0}
+        blocked={lowContrast.length > 0 || untested}
         saving={save.isLoading || saveBackup.isLoading}
         error={
           <>
             {lowContrast.length > 0 ? (
               <p role="alert" className="text-status-error text-sm">
                 {localize('com_tenant_settings_palette_blocked')}
+              </p>
+            ) : null}
+            {untested ? (
+              <p role="alert" className="text-status-error text-sm">
+                {localize('com_tenant_settings_login_untested')}
               </p>
             ) : null}
             {failure ? (

@@ -17,7 +17,7 @@
  * needs before it lets where they are kept change.
  *
  * What is proxied (the exact shapes are `ROUTES` below; `docs/servers/settings.md`, "API", has what each does): the state, schema,
- * tools, a prompt or legal file and a brand image (reads); changes, undo, history, the audit trail and jobs (with a job's retry);
+ * tools, a prompt or legal file and a brand image (reads); how people sign in and the owner's test of it; changes, undo, history, the audit trail and jobs (with a job's retry);
  * credentials (set, remove); the browser profiles and their cookie import; the connector and model
  * tests, the model refresh, plan list and catalog; the connector wizards' catalog of supported connectors, probe by address, default proposal for a
  * connector's tools and classification of a custom connector's tools; the owner's
@@ -35,6 +35,10 @@ const { requireJwtAuth } = require('~/server/middleware');
 const { identityHeaders } = require('~/server/services/tenantIdentity');
 const { requireSection } = require('~/server/services/tenantAccess');
 const { sendLogo } = require('~/server/services/tenantLogo');
+const {
+  settingsUpstream: upstream,
+  bindSignInTest,
+} = require('~/server/services/tenantSignInTest');
 const { countFiles } = require('~/server/services/tenantFileCounts');
 
 const router = express.Router();
@@ -63,6 +67,10 @@ const ROUTES = [
   ['GET', /^\/file$/],
   ['GET', /^\/image$/],
   ['GET', /^\/tools$/],
+  // How people sign in, and the owner's test of it (the answer of the provider comes back on the sign-in's own callback, `tenantSignInTest.js`, not here).
+  ['GET', /^\/sign-in$/],
+  ['POST', /^\/sign-in\/test$/],
+  ['GET', /^\/sign-in\/test\/[0-9a-f]{24}$/],
   ['POST', /^\/changes$/],
   // Where the files are kept and the test of a bucket or container (the service answers the test to the owner alone).
   ['GET', /^\/storage$/],
@@ -160,13 +168,6 @@ const needsFileCounts = (req) =>
   (req.path === '/changes' &&
     ((Array.isArray(req.body?.ops) && req.body.ops.some((op) => op?.path?.[0] === 'storage')) ||
       (Array.isArray(req.body?.credentials) && req.body.credentials.length > 0)));
-
-/** Read per request: the deployment's env, and a test flips it. */
-function upstream() {
-  const base = (process.env.TENANT_SETTINGS_URL ?? '').trim().replace(/\/+$/, '');
-  const key = (process.env.TENANT_SETTINGS_API_KEY ?? '').trim();
-  return base === '' || key === '' ? null : { base, key };
-}
 
 /** What the service says about how a picture may be shown; passed on for `GET /image` and nothing else. */
 const IMAGE_HEADERS = ['x-content-type-options', 'content-security-policy', 'content-disposition'];
@@ -278,6 +279,11 @@ router.use(async (req, res) => {
         code: 'bad_gateway',
         message: 'the Settings service answered something unreadable',
       };
+    }
+    // The value that ties a sign-in test to this browser goes into a cookie the callback receives, never to the page.
+    if (req.path === '/sign-in/test' && typeof body?.binding === 'string') {
+      bindSignInTest(res, body.binding);
+      delete body.binding;
     }
     if (req.method === 'GET' && req.path === '/image') {
       for (const name of IMAGE_HEADERS) {

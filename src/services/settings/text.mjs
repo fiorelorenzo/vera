@@ -13,6 +13,7 @@ const STRINGS = {
     imported: "Imported from a file",
     access_ended: "Access ended: {email}",
     address_changed: "Address changed: {from} to {to}",
+    sign_in_put_back: "Put back: the sign-in check failed after applying ({reason})",
   },
   it: {
     change_one: "Modifica {name}",
@@ -23,6 +24,7 @@ const STRINGS = {
     imported: "Importato da un file",
     access_ended: "Accesso terminato: {email}",
     address_changed: "Indirizzo cambiato: {from} in {to}",
+    sign_in_put_back: "Rimesso com'era: il controllo dell'accesso dopo l'applicazione è fallito ({reason})",
   },
 };
 

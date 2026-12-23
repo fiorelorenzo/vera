@@ -68,6 +68,7 @@ docs/                this documentation
 ## Documentation
 
 - [docs/install.md](docs/install.md): installing, presets, public access, backup and restore, updates, pins, operating it.
+- Runbooks: [AWS EC2](docs/install-aws.md), [Azure VM](docs/install-azure.md), [a server of your own](docs/install-own-server.md).
 - [docs/architecture.md](docs/architecture.md): the layers, what talks to what, and where state lives.
 - [docs/tenants.md](docs/tenants.md): the reference for `tenant.yaml`, the file that describes one deployment. [examples/tenants/example/](examples/tenants/example/) is a complete invented one to copy.
 - [docs/cli.md](docs/cli.md): `veractl`, the command line that installs, renders, syncs, checks, backs up and updates a deployment.

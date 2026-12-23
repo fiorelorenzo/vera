@@ -25,6 +25,7 @@ const ACTIONS = [
   'browser.import',
   'connector.test',
   'model.test',
+  'sign_in.reverted',
 ];
 const OUTCOMES = ['ok', 'denied', 'refused', 'failed'];
 

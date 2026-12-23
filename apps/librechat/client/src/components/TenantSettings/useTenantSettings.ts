@@ -107,6 +107,7 @@ const isRunning = (job: Job | undefined) =>
 export function useJob(id: string | null) {
   const personal = usePersonalScope();
   const refreshHead = useRefreshHead();
+  const queryClient = useQueryClient();
   const path = personal ? `/connections/jobs/${id}` : `/jobs/${id}`;
   return useQuery<Job>([...KEY, 'job', id], () => request.get(url(path)), {
     enabled: id !== null,
@@ -115,7 +116,11 @@ export function useJob(id: string | null) {
     cacheTime: 0,
     refetchInterval: (job) => (isRunning(job) ? 1500 : false),
     onSuccess: (job) => {
-      if (!isRunning(job)) void refreshHead();
+      if (isRunning(job)) return;
+      void refreshHead();
+      // A check after the apply may have put the settings back since the page read them.
+      if (job.guard)
+        void queryClient.invalidateQueries(KEY, { predicate: (q) => q.queryKey[1] === 'state' });
     },
   });
 }

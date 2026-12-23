@@ -68,6 +68,8 @@ const label = (step) => (step.kind === "apply" ? `apply:${step.class}${step.role
 export function createJobs({ dir, executor, now = () => new Date(), rebuild = "queue" }) {
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   let chain = Promise.resolve();
+  /** By job id: what checks a job's change once it is applied (`enqueue`'s `after`). In memory only: it holds what the check puts back. */
+  const checks = new Map();
 
   const fileOf = (id) => join(dir, `${id}.json`);
   const save = (job) => {
@@ -93,6 +95,23 @@ export function createJobs({ dir, executor, now = () => new Date(), rebuild = "q
     for (const name of names.slice(0, Math.max(0, names.length - KEEP))) rmSync(join(dir, name), { force: true });
   }
 
+  /**
+   * A guarded job's check, after its steps. `applied` is false when a step before the closing doctor failed. A check that answers something put the earlier
+   * settings back: the job failed, and `guard` says why.
+   */
+  async function verify(job, check, failed) {
+    let outcome;
+    try {
+      outcome = await check({ applied: failed === undefined || failed.spec.class === "doctor" });
+    } catch (err) {
+      outcome = { code: "apply", reason: String(err.message ?? err).slice(0, 300), reverted: false };
+    }
+    job.guard = outcome ?? { reverted: false };
+    if (!outcome) return;
+    job.status = "failed";
+    job.message = `${outcome.reverted ? "The earlier settings were put back" : "The earlier settings could not be put back"}: ${outcome.reason}`;
+  }
+
   async function execute(job) {
     job.status = "running";
     job.startedAt = now().toISOString();
@@ -115,23 +134,30 @@ export function createJobs({ dir, executor, now = () => new Date(), rebuild = "q
         job.status = "failed";
         job.message = `${step.label} failed${result.code === null ? "" : ` (exit ${result.code})`}; the change is saved. Fix the cause and apply it again, or undo the change.`;
         for (const rest of job.steps) if (rest.status === "pending") rest.status = "skipped";
-        job.finishedAt = now().toISOString();
-        save(job);
-        return;
+        break;
       }
     }
-    job.status = job.needsRebuild ? "needs-rebuild" : "done";
-    job.message = job.needsRebuild ? "Saved and applied as far as it goes: this change is part of the head's image, which an operator must rebuild (several minutes)." : job.steps.length === 0 ? "Saved. It takes effect the next time it is used." : "Applied.";
-    if (job.services.includes(OWN_SERVICE)) job.message += ` The Settings service itself reads this at start: an operator restarts it.`;
+    const failed = job.steps.find((step) => step.status === "failed");
+    const check = checks.get(job.id);
+    checks.delete(job.id);
+    // The status is said only once the check is over: a poll must not read "done" of a change that is about to be put back.
+    const status = failed ? "failed" : job.needsRebuild ? "needs-rebuild" : "done";
+    if (!failed) {
+      job.message = job.needsRebuild ? "Saved and applied as far as it goes: this change is part of the head's image, which an operator must rebuild (several minutes)." : job.steps.length === 0 ? "Saved. It takes effect the next time it is used." : "Applied.";
+      if (job.services.includes(OWN_SERVICE)) job.message += ` The Settings service itself reads this at start: an operator restarts it.`;
+    }
+    if (check) await verify(job, check, failed);
+    if (job.status === "running") job.status = status;
     job.finishedAt = now().toISOString();
     save(job);
   }
 
   /**
    * Queues a job for a restart class. Returns the job (status `queued`, or already `done` when there is nothing to run).
-   * @param {{ restart: string, services?: string[], roles?: boolean, enable?: string[], disable?: string[], commit?: string|null, actor?: object, summary?: string, doctor?: boolean }} request
+   * @param {{ restart: string, services?: string[], roles?: boolean, enable?: string[], disable?: string[], commit?: string|null, actor?: object, summary?: string, doctor?: boolean,
+   *   after?: (result: { applied: boolean }) => Promise<null | { code: string, reason: string, reverted: boolean }> }} request
    */
-  function enqueue({ restart, services = [], roles = false, enable = [], disable = [], commit = null, actor = null, summary = "", doctor = true }) {
+  function enqueue({ restart, services = [], roles = false, enable = [], disable = [], commit = null, actor = null, summary = "", doctor = true, after }) {
     const id = `${now().toISOString().replace(/[-:.TZ]/g, "").slice(0, 14)}-${randomBytes(3).toString("hex")}`;
     const steps = planFor({ restart, services, roles, rebuild, enable, disable, doctor }).map((spec) => ({ label: label(spec), spec, status: "pending" }));
     const job = {
@@ -153,6 +179,7 @@ export function createJobs({ dir, executor, now = () => new Date(), rebuild = "q
     };
     save(job);
     prune();
+    if (after) checks.set(id, after);
     chain = chain.then(() => execute(job)).catch(() => {});
     return structuredClone(job);
   }

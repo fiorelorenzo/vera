@@ -2,7 +2,6 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
@@ -852,27 +851,15 @@ const oidcTenantText = (text) => {
   return stringifyYaml(doc);
 };
 
-test("the OAuth client of company sign-in is written from Settings, the session secret is not, and the result says when the sign-in is not set up", async (t) => {
+test("the session secret of company sign-in is the operator's, never written from Settings", async (t) => {
   const s = await makeSettings({ tenantText: oidcTenantText });
   t.after(s.cleanup);
-  const first = await s.settings.change(ADMIN, { credentials: [{ ref: "OIDC_CLIENT_ID", action: "set", value: "client-id.apps.example.test" }] });
-  assert.equal(first.openid.status, "fail", "the secret and the session secret are still missing");
-  assert.match(first.openid.reason, /OIDC_CLIENT_SECRET has no readable file/);
-  assert.match(first.openid.reason, /OPENID_SESSION_SECRET has no readable file/);
-  assert.doesNotMatch(first.openid.reason, /OIDC_CLIENT_ID/);
-  // The operator's side (the installer, a render) made the session secret; the secret is typed here.
-  mkdirSync(join(s.clients, "homebase"), { recursive: true });
-  writeFileSync(join(s.clients, "homebase", "openid-session-secret.secret"), "a-session-secret\n");
-  const second = await s.settings.change(ADMIN, { credentials: [{ ref: "OIDC_CLIENT_SECRET", action: "set", value: "client-secret-value" }] });
-  assert.notEqual(second.openid.status, "fail", second.openid.reason);
   await rejects(s.settings.change(ADMIN, { credentials: [{ ref: "OPENID_SESSION_SECRET", action: "set", value: "another-session-secret" }] }), { status: 422, match: /is not the key of a connector, so it is the operator's/ });
-  assert.equal((await s.settings.change(ADMIN, { ops: [{ op: "set", path: ["voices", 0, "label"], value: "Aria Three" }] })).openid, undefined, "a change that touches no client says nothing of it");
 });
 
 test("the OAuth client of company sign-in is replaced, never deleted from Settings: nobody could sign in without it", async (t) => {
   const s = await makeSettings({ tenantText: oidcTenantText });
   t.after(s.cleanup);
-  await s.settings.change(ADMIN, { credentials: [{ ref: "OIDC_CLIENT_SECRET", action: "set", value: "client-secret-value" }] });
   await rejects(s.settings.change(ADMIN, { credentials: [{ ref: "OIDC_CLIENT_SECRET", action: "remove" }] }), { status: 422, match: /replace its value, it is not deleted from here/ });
   await rejects(s.settings.change(ADMIN, { ops: [{ op: "unset", path: ["credentials", "OIDC_CLIENT_SECRET"] }], credentials: [{ ref: "OIDC_CLIENT_SECRET", action: "remove" }] }), { status: 422, match: /OIDC_CLIENT_SECRET/ });
 });

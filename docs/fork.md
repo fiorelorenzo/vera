@@ -151,6 +151,23 @@ there and delete it in the same PR, together with whatever of the kept tree read
 Then push the branch and open a PR into `main`; the PR's own CI runs the cheap gate, the trunk runs
 the suite after the merge.
 
+## Advisories the lockfile still carries
+
+`npm audit --package-lock-only` in `apps/librechat` reports these (read 2026-12-23). A finding with no entry here is new: read it before anything else.
+
+**The MongoDB driver (`mongodb` 6.22.0, rated critical), and with it `mongoose` and `@langchain/langgraph-checkpoint-mongodb`**, which are flagged only for depending on it. The fixes are in the driver's 7.8.0 and 7.9.0 alone. Moving the head to driver 7 means Mongoose 9, which is upstream's migration to make: the fork takes it with the upstream release that has it (the owner's call of 2026-12-19, also the text of the dismissed Dependabot alerts).
+
+- [GHSA-qmhq-mh7j-xr7c](https://github.com/advisories/GHSA-qmhq-mh7j-xr7c) (critical): whoever controls the DNS answers can redirect a `mongodb+srv://` connection to their own host. A `mongodb://` address does no SRV lookup. An installation's head only ever gets `mongodb://127.0.0.1:27018`: the render writes `VERA_DB_URI` itself (`src/install/render-compose.mjs`, `mongoAuthLines`). **A head pointed by hand at a `mongodb+srv://` address is exposed.**
+- [GHSA-c5cf-gf4q-92vj](https://github.com/advisories/GHSA-c5cf-gf4q-92vj) (moderate): needs an application that passes an OIDC callback to the driver and takes a connection string from someone less trusted. The head does neither.
+- The high one, [GHSA-77w5-j825-v4qm](https://github.com/advisories/GHSA-77w5-j825-v4qm), is fixed in the installed 6.22.0. Keep the `mongodb@6` override at `^6.22.0` or above.
+
+**The test server's driver: `mongodb` 7.5.0 under `mongodb-memory-server-core` (critical and high), and with it `mongodb-memory-server`.** A development dependency, in no image's running code: it starts a throwaway `mongod` for the specs and talks to it on `mongodb://127.0.0.1`, so neither the SRV flaw nor [the timeout one](https://github.com/advisories/GHSA-77w5-j825-v4qm) (which needs `timeoutMS`, set nowhere in it) is reached. Do not override it to 7.8 or later: that driver loads `os` with a dynamic `import()`, which jest refuses, and every spec with an in-memory database fails at the handshake ("Missing required sub-document 'driver'"). It moves with a release of `mongodb-memory-server` that runs under jest on a patched driver.
+
+**Moderate and low, none of them high:**
+
+- `rrweb-snapshot`, under `@hyperdx/otel-web-session-recorder` (session replay): the flaw is in rebuilding a recorded page, which a replay viewer does and the head does not. The recorder starts only with `RUM_ENABLED` and `RUM_SESSION_REPLAY_ENABLED`, which nothing the product renders sets. The fix is in the recorder's next major.
+- `elliptic`, under `vite-plugin-node-polyfills` (the client's build): no fixed release exists. It reaches the bundle only through an import of `crypto` in client code, and there is none.
+
 ## The chat package, the host's slots and what a merge must keep
 
 Upstream no longer keeps the chat in `client/`: the message list and rows, the parts of a turn, the composer with its steering queue and during-run send menu, the subagent thread panel, the approval review and the stream, steering and turn state live in **`packages/chat`** (`@librechat/chat`, built with tsdown, entry points `@librechat/chat` for the framework-free `core/`, `@librechat/chat/react` for state and host contexts, `@librechat/chat/components`). `client/` wires it. The fork's own behaviour is added in two ways, and both have to survive the next merge: as **edits to the package's files** (listed below) and as **the host's slots**, which the app fills so the package never imports the app.
