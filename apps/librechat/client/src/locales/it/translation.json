@@ -8351,5 +8351,6 @@
   "com_tenant_settings_code_delegators_nobody": "Nessuno può ancora avviare una scheda. Aggiungi chi può.",
   "com_tenant_settings_code_token_choose": "Scegli un token",
   "com_tenant_settings_code_warn_merge": "Vera pubblicherà {{name}} in produzione quando approvi l'unione.",
-  "com_tenant_settings_code_warn_text_merge": "Vera chiede prima di unire una scheda che passa, poi la rilascia con {{name}} senza chiedere di nuovo. Attivarlo, o cambiare cosa pubblica, richiede il diritto di gestire le persone. Finisce nella Cronologia con il tuo nome."
+  "com_tenant_settings_code_warn_text_merge": "Vera chiede prima di unire una scheda che passa, poi la rilascia con {{name}} senza chiedere di nuovo. Attivarlo, o cambiare cosa pubblica, richiede il diritto di gestire le persone. Finisce nella Cronologia con il tuo nome.",
+  "com_ui_tool_name_tool_search": "Ricerca strumenti"
 }
