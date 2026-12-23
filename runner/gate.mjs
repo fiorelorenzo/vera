@@ -241,7 +241,8 @@ function commandRefusal(line, cwd, policy, depth = 0) {
       }
     }
     if (name === "gh") {
-      const text = args.join(" ");
+      // What a here-string or a file hands the call is part of what it asks.
+      const text = [...args, ...targets].join(" ");
       if (args[0] === "pr" && args[1] === "merge") return "gh pr merge: a run opens a pull request and the installation merges it";
       if (args[0] === "api" && (/\b(mergePullRequest|enablePullRequestAutoMerge|createRef|updateRef|deleteRef)\b/.test(text) || (/\/(merges?|git\/refs)(?=[/?\s]|$)/.test(text) && /(^|\s)(-X|--method|-f|-F|--field|--raw-field|--input)/.test(text)))) {
         return "a GitHub call that merges or moves a branch: a run does not merge";

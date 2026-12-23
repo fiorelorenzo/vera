@@ -70,6 +70,8 @@ test("a run does not merge and does not update omp", () => {
   assert.match(bash("gh pr merge 12 --merge"), /merge/);
   assert.match(bash("gh api -X PUT repos/acme/homebase/pulls/12/merge"), /merge/);
   assert.match(bash("gh api graphql -f query='mutation { mergePullRequest(input: {}) { clientMutationId } }'"), /merge/);
+  assert.match(bash("gh api graphql -F query=@- <<< 'mutation{mergePullRequest(input:{pullRequestId:1}){clientMutationId}}'"), /merge/);
+  assert.match(bash(`gh api graphql --input - <<<'{"query":"mutation{updateRef}"}'`), /merge/);
   assert.match(bash("omp update"), /pinned/);
   assert.equal(bash("gh pr create --fill && gh pr view 12 && git merge origin/main"), null);
 });
