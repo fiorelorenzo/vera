@@ -11,6 +11,7 @@ import { createHeadApi } from "./head-api.mjs";
 import { createPlans } from "./plans.mjs";
 import { find } from "./status.mjs";
 import { createHandoffGate } from "./handoff.mjs";
+import { createJiraIntake } from "./jira-intake.mjs";
 import { createJobs } from "./job.mjs";
 import { createLinearIntake } from "./linear-intake.mjs";
 import { createOutbox } from "./outbox.mjs";
@@ -36,10 +37,11 @@ export function createCodeService({ stateDir, installations, trackers, owner, pr
   const outbox = createOutbox({ store, tracker, now, log });
   const delivery = createDelivery({ store, board, projects, github, gate: createHandoffGate({ github, artifactExists }), questions, askee, strings, tracker, notify: (text, person) => notify?.(text, person, person ? askee.userOf(person) : null), fetching, now, log });
   const tools = createRunTools({ store, board, handoff: delivery.handoff, tracker, questions, askee, strings, now });
-  const intake = createLinearIntake({ store, board, tracker, secretOf: webhookSecret, installations, projects, owner, strings: strings?.intake, flush: () => outbox.flush(), now, log });
+  const intake = createLinearIntake({ store, board, tracker, secretOf: webhookSecret, installations: installations.filter((each) => each.tracker !== "jira"), projects, owner, strings: strings?.intake, flush: () => outbox.flush(), now, log });
   const findings = createFindings({ store, board, projects, installations, tracker, questions, askee, strings, filed: (card) => filed.add(card), now, log });
   const filed = createFiled({ store, strings, notify: (text, person) => notify(text, person, person ? askee.userOf(person) : null), owner, zone, now });
   const plans = createPlans({ store, tracker, questions, strings, notify: (text, person) => notify(text, person, askee.userOf(person)), owner, now, log });
+  const jira = createJiraIntake({ store, board, tracker, installations, projects, questions, tellOwner: (tell, card) => notify(strings.jira.owner[tell](card), undefined), now, log });
   const jobs = createJobs({ board, projects, agent, images, tracker, app, log });
   let archiveAt = 0;
   let checkAt = 0;
@@ -132,7 +134,11 @@ export function createCodeService({ stateDir, installations, trackers, owner, pr
         board.expire();
         await tools.collectAnswers();
         await intake.process();
+        await jira.poll();
+        // Before and after: a delivery can end in the pass that first finds it.
+        jira.reconcile();
         await delivery.advance();
+        jira.reconcile();
         await findings.advance();
         await plans.advance();
         filed.send();

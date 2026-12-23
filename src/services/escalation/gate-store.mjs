@@ -33,7 +33,7 @@ const GATE_ID = /^gate-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{
 const MAX_QUESTION = 20_000;
 const MAX_OPTIONS = 12;
 const MAX_OPTION = 200;
-const MAX_RESOLUTION = 16_000;
+export const MAX_RESOLUTION = 16_000;
 /** A `plan` or an `ask` gate carries what the person is shown as structured data (`form`): the plan, or the agent's form. */
 const MAX_FORM = 80_000;
 

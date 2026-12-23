@@ -145,7 +145,7 @@ export function createFindings({ store, board, projects, installations, tracker,
     async new(key, finding) {
       const to = tracker(finding.installation);
       const source = await to.readSource(finding.card);
-      // Where anybody reads what is filed, a run's account of a flaw leaves only on the owner's yes, unless the project says `auto` for its kind.
+      // Where others read what is filed (a public repository, a client's Jira), a run's account of a flaw leaves only on the owner's yes, unless the project says `auto` for its kind.
       if (source.public && projects.find(({ id }) => id === finding.project)?.findings?.[finding.kind] !== "auto") {
         record(key, { status: "asking", mode: "ask", auto: false, why: "public" });
         return true;
