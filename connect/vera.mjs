@@ -32,7 +32,7 @@ import { constants as osConstants, freemem, homedir, hostname, platform, release
 import { basename, delimiter, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-export const CLIENT_VERSION = "1.18.0";
+export const CLIENT_VERSION = "1.18.1";
 export const BLOCK_BEGIN = "<!-- vera:begin -->";
 export const BLOCK_END = "<!-- vera:end -->";
 const AGENT_NAMES = ["omp"];
@@ -2080,8 +2080,10 @@ async function syncLocked(ctx, { quiet = false, force = false }) {
   let counts = state.skills ?? countByOrigin([]);
   let revision = state.revision ?? null;
   let library = state.library ?? null;
-  if (answer.status === 403) {
-    say("This machine was not given skills or rules, so there is nothing to sync.");
+  // An installation with no skills service has no library to give any machine: that is not a failed sync.
+  const noLibrary = answer.status === 404 && answer.json?.code === "SKILLS_NOT_CONFIGURED";
+  if (answer.status === 403 || noLibrary) {
+    say(noLibrary ? "This Vera keeps no skills or rules, so there is nothing to sync." : "This machine was not given skills or rules, so there is nothing to sync.");
   } else if (answer.status === 304) {
     say(`Already in step (revision ${state.revision}).`);
   } else if (answer.status === 200 && answer.json && REVISION.test(answer.json.revision) && Array.isArray(answer.json.skills)) {

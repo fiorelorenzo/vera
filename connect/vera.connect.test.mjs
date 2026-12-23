@@ -116,6 +116,17 @@ test("connecting again on a connected machine removes the old setup first", asyn
   });
 });
 
+test("an installation that keeps no skills still connects the machine and sets up its agents", async () => {
+  await withRelay(async ({ t, relay }) => {
+    mkdirSync(join(t.home, ".omp/agent"), { recursive: true });
+    const ctx = makeTestContext({ home: t.home, bin: t.bin });
+    relay.state.noLibrary = true;
+    await connect(ctx, { origin: relay.origin, ticket: TICKET });
+    assert.match(ctx.lines.join("\n"), /keeps no skills or rules/);
+    assert.equal(JSON.parse(readFileSync(join(t.home, ".local/share/vera/manifest.json"), "utf8")).entries.some((entry) => entry.agent === "omp"), true, "the agent was set up after the sync");
+  });
+});
+
 test("connecting again keeps the wrapper and the client connect.sh just wrote, and revokes the old key", async () => {
   await withRelay(async ({ t, relay }) => {
     mkdirSync(join(t.home, ".omp/agent"), { recursive: true });
