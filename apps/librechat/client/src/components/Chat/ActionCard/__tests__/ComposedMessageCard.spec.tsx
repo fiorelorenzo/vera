@@ -65,13 +65,13 @@ const CARD: Agents.ApprovalCard = {
   model: 'haiku',
 };
 
-function renderCard(name: string, args: Record<string, unknown>) {
+function renderCard(name: string, args: Record<string, unknown>, card = CARD) {
   const action: Agents.PendingAction = {
     actionId: 'action-1',
     streamId: 'stream-1',
     conversationId: CONVERSATION,
     createdAt: 1000,
-    card: CARD,
+    card,
     payload: {
       type: 'tool_approval',
       action_requests: [{ name, tool_call_id: 'call-1', arguments: args }],
@@ -92,7 +92,7 @@ function renderCard(name: string, args: Record<string, unknown>) {
       <JotaiProvider store={store}>
         <ChatContext.Provider value={{ conversation: { conversationId: CONVERSATION } } as never}>
           <ApprovalProvider pendingAction={action}>
-            <ComposedApprovalCard card={CARD} actionId="action-1" toolCallId="call-1" />
+            <ComposedApprovalCard card={card} actionId="action-1" toolCallId="call-1" />
           </ApprovalProvider>
         </ChatContext.Provider>
       </JotaiProvider>
@@ -173,6 +173,28 @@ describe('a gated message on the composed card', () => {
     fireEvent.click(screen.getByTestId('action-card-button-decline'));
     expect(submitted().card).toEqual({ id: 'card-1', buttonId: 'b2' });
     expect(submitted().decisions).toEqual([{ tool_call_id: 'call-1', decision: 'reject' }]);
+  });
+
+  test('a note that quotes the text gives way once the text is edited, and another note stays', () => {
+    const args = { chat_id: 42, message: 'See you at nine.' };
+    const edit = () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Edit: Message' }));
+      fireEvent.change(screen.getByRole('textbox', { name: 'Message' }), {
+        target: { value: 'See you at ten.' },
+      });
+    };
+    renderCard('send_message_mcp_telegram', args, {
+      ...CARD,
+      note: 'It says “see you at nine” to the team.',
+    });
+    expect(screen.getByTestId('action-card-note')).toBeInTheDocument();
+    edit();
+    expect(screen.queryByTestId('action-card-note')).not.toBeInTheDocument();
+
+    cleanup();
+    renderCard('send_message_mcp_telegram', args);
+    edit();
+    expect(screen.getByTestId('action-card-note')).toHaveTextContent('One message goes out.');
   });
 
   test('a message the draft cannot read keeps the band, with its arguments behind the fold', () => {

@@ -8,7 +8,7 @@
 import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useAtomValue } from 'jotai';
 import { Constants } from 'librechat-data-provider';
-import { buildApprovalPreview, resolveEffectiveArguments } from '@librechat/chat';
+import { buildApprovalPreview, parseArguments, resolveEffectiveArguments } from '@librechat/chat';
 import { pendingApprovalActionFamily } from '@librechat/chat/react';
 import type { Agents } from 'librechat-data-provider';
 import { ArgumentsPreview, readsAsMessage } from '~/components/Chat/approval/ArgumentsPreview';
@@ -25,6 +25,31 @@ import ActionCard from './ActionCard';
 import { useDrawnCardClaim } from './drawnCards';
 import { cardState, decisionForButton } from './model';
 import type { SubmitStatus } from './model';
+
+/** How many words in a row make a quotation of a text; a shorter text is quoted whole. */
+const QUOTED_WORDS = 4;
+
+const wordsOf = (text: string): string[] => text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+
+/** Whether the note repeats words of a text the person has since changed, and so says what will no longer be sent. */
+function quotesChangedText(
+  note: string,
+  before: Record<string, unknown>,
+  after: Record<string, unknown>,
+): boolean {
+  const said = ` ${wordsOf(note).join(' ')} `;
+  return Object.entries(before).some(([key, value]) => {
+    if (typeof value !== 'string' || key === 'intent' || value === after[key]) {
+      return false;
+    }
+    const words = wordsOf(value);
+    const span = Math.min(QUOTED_WORDS, words.length);
+    return words.some(
+      (_, at) =>
+        at + span <= words.length && said.includes(` ${words.slice(at, at + span).join(' ')} `),
+    );
+  });
+}
 
 /** The server id of `<tool>_mcp_<server>`: the connector whose logo heads the card. */
 const serverIdOf = (toolName: string): string | undefined => {
@@ -100,40 +125,44 @@ export default function ComposedApprovalCard({
     decidedAt.current ??= new Date();
   }
 
+  /** What the person's draft would send in place of the voice's words, or null while it says the same. */
+  const draft = getDecisionDraft(actionId, toolCallId);
+  const changed =
+    draft != null && request != null ? resolveEffectiveArguments(request.arguments, draft) : null;
+  const edited =
+    changed?.edited === true && !changed.invalid
+      ? (changed.arguments as Record<string, unknown>)
+      : null;
+  const stale =
+    edited != null &&
+    request != null &&
+    quotesChangedText(card.note, parseArguments(request.arguments) ?? {}, edited);
+
   const press = (button: Agents.ApprovalCardButton) => {
     if (status === 'submitting' || status === 'submitted' || status === 'expired') {
       return;
     }
     setPressedId(button.id);
     /** A yes on a draft the person changed: the button's stored decision would send the voice's words, so the edit goes instead. */
-    const draft = getDecisionDraft(actionId, toolCallId);
-    const changed =
-      button.effect === 'approve' && draft != null && request != null
-        ? resolveEffectiveArguments(request.arguments, draft)
-        : null;
-    const edited = changed?.edited === true && !changed.invalid ? changed.arguments : null;
+    const editedArguments = button.effect === 'approve' ? edited : null;
     setDecision(
       actionId,
       toolCallId,
-      edited == null
+      editedArguments == null
         ? decisionForButton(button, toolCallId)
-        : {
-            tool_call_id: toolCallId,
-            decision: 'edit',
-            editedArguments: edited as Record<string, unknown>,
-          },
+        : { tool_call_id: toolCallId, decision: 'edit', editedArguments },
     );
     if (isReady(actionId)) {
       submitToolApproval(
         actionId,
-        edited == null ? { id: card.id, buttonId: button.id } : undefined,
+        editedArguments == null ? { id: card.id, buttonId: button.id } : undefined,
       );
     }
   };
 
   return (
     <ActionCard
-      card={card}
+      card={stale ? { ...card, note: '' } : card}
       state={state}
       pressedId={pressedId}
       logo={logo}

@@ -76,6 +76,7 @@ import type { SubagentCodeHostArgSpecs } from '~/code/targets';
 import type { MCPToolAlias } from '~/tools/classification';
 import type { ReviewedToolApprovals } from './hitl/modes';
 import type { TextWriter } from './writer';
+import type { EditedCall } from './hitl/edited';
 import { collectReachableAgents } from './traversal';
 import type { SubagentUsageEvent } from '~/agents/usage';
 import type { ProvisionState } from '~/agents/resources';
@@ -2454,6 +2455,7 @@ export async function createRun({
   recordScheduledMCPDenial,
   onToolCallSettled,
   textWriter,
+  edited,
   onAgent,
   toolApprovalAllows,
   toolInputValidationErrors,
@@ -2638,6 +2640,8 @@ export async function createRun({
   }) => void | Promise<void>;
   /** TENANT-ONLY: writes the texts that leave in the person's name (docs/head/approvals.md, "Text in your name"). */
   textWriter?: TextWriter;
+  /** TENANT-ONLY: the calls the person changed on their card, on the resume that runs them (`editedCalls`). */
+  edited?: ReadonlyMap<string, EditedCall>;
   /** TENANT-ONLY: told each agent of the run, and each subagent as it is resolved, with the model it runs on. */
   onAgent?: (agent: SubagentTreeNode) => void;
   /** Plugin-hook SessionStart lifecycle source: 'startup' (default) or 'resume' on HITL-rebuild paths. */
@@ -3315,6 +3319,7 @@ export async function createRun({
     nativeEditFileAgentIds,
     agents,
     textWriter,
+    edited,
   );
   /** TENANT-ONLY */
   const tellAgent = (agent: SubagentTreeNode) => {
