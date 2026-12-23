@@ -323,10 +323,6 @@ function withServerSuffix(pattern, serverName) {
 const WRITE_TOOLS_REASON =
   "`{tool}` is a write action this tenant requires you to approve before it runs. It has not happened yet: approve to let it through, edit the arguments first if they are almost right, or reject to stop it.";
 
-// Added to the card reason when the group memory is gated: its tools other than a read ask, and what they would write is
-// read by everybody on the installation.
-const GROUP_MEMORY_REASON = "If this is the group memory, what is saved there is shared with everyone on this installation, not only with you.";
-
 // The PreToolUse hook that asks a browser mount's gated calls in the chat (see
 // `guard/chat-approval-hook.mjs`, docs/servers/browser.md "Confirming a browser
 // action in the chat"). The head loads it from the same read-only mount as the shim, and reaches
@@ -419,7 +415,7 @@ function buildToolApproval(servers) {
   // existing way (writes named in `approval.ask`) keeps its
   // byte-identical block.
   if (declaresWriteTools || unclassifiedGate) {
-    policy.reason = servers.some((server) => server.gateUnclassified && server.memory === "group") ? `${WRITE_TOOLS_REASON} ${GROUP_MEMORY_REASON}` : WRITE_TOOLS_REASON;
+    policy.reason = WRITE_TOOLS_REASON;
   }
   // A connector whose maker renames or adds tools: the head reads what nobody has looked at and asks for it (`shared/tool-watch.mjs`).
   // A server that asks for every unsorted tool already needs none of it.

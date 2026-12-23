@@ -753,12 +753,12 @@ test("the group memory mount names its author by the verified user's key", () =>
   assert.equal(mcpServers["team-memory"].headers["X-Memory-Tags"], "by:{{VERA_USER_KEY}}");
 });
 
-test("the group memory goes through the unclassified gate: reads allowed, the rest asks, saying it is shared with everyone", () => {
+test("the group memory goes through the unclassified gate: reads allowed, the rest asks, with no word of who reads it in the one reason every call shares", () => {
   const approval = parseYaml(renderLibrechat(fixtureTenant())).endpoints.agents.toolApproval;
   assert.equal(approval.mode, "default");
   for (const read of ["recall", "reflect", "list_memories", "get_memory"]) assert.ok(approval.allow.includes(`${read}_mcp_team-memory`), read);
   assert.ok(!approval.allow.includes("*_mcp_team-memory"));
-  assert.match(approval.reason, /shared with everyone/);
+  assert.doesNotMatch(approval.reason, /group memory|shared with everyone/);
 });
 
 test("only the group memory mount carries `groupMemory`, which the approval card reads to say a write is shared", () => {

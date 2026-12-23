@@ -1012,6 +1012,19 @@ describe('editing the subject and the text in place', () => {
 
   const sent = () => JSON.parse(screen.getByTestId('draft').textContent ?? '');
 
+  it('lists no `intent` among what a tool receives, and keeps it in the raw arguments', () => {
+    renderArguments('send_message_mcp_telegram', {
+      chat_id: 42,
+      message: 'hi',
+      intent: 'Tell them hi',
+      silent: true,
+    });
+    expect(screen.getByTestId('other-params')).toHaveTextContent('silent');
+    expect(screen.getByTestId('other-params')).not.toHaveTextContent('intent');
+    fireEvent.click(screen.getByRole('button', { name: 'Raw arguments' }));
+    expect(screen.getByTestId('raw-arguments')).toHaveTextContent('Tell them hi');
+  });
+
   test.each([
     ['a mail', GMAIL, plainMail, 'body', 'email'],
     [
