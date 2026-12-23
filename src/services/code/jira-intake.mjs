@@ -141,8 +141,10 @@ export function createJiraIntake({ store, board, tracker, installations, project
           continue;
         }
         if (card.state === "delivering") {
-          const { url, merged } = card.delivery;
-          if (!say(installation, id, merged ? "merged" : "ready", url, run) || merged) continue;
+          const { url, merged, revert } = card.delivery;
+          // `revert`: what was released did not pass its check (`delivery.mjs`).
+          const phase = revert ? "problem" : merged ? "merged" : "ready";
+          if (!say(installation, id, phase, url, run) || phase !== "ready") continue;
           store.update((state) => add(state, { key: `${key}/${run}/pr`, installation, card: id, kind: "link", url }, now()));
           move("review");
         } else if (card.state === "awaiting-owner" || (card.ask && card.ask.answer === undefined)) say(installation, id, "waiting");

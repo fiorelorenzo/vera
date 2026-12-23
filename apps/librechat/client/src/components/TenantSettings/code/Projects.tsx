@@ -401,9 +401,11 @@ export default function Projects(p: Props) {
             <div key={project.id} className="divide-border-light divide-y">
               <Header
                 project={project}
-                jira={p.draft.installations?.some(
-                  ({ id, tracker }) => id === project.installation && tracker === 'jira',
-                ) === true}
+                jira={
+                  p.draft.installations?.some(
+                    ({ id, tracker }) => id === project.installation && tracker === 'jira',
+                  ) === true
+                }
                 open={shown}
                 onToggle={p.canWrite ? () => setOpen(shown ? null : project.id) : undefined}
               />
