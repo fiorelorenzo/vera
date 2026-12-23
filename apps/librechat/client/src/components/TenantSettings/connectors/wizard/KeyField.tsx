@@ -178,7 +178,7 @@ export function KeyField({
           id={id}
           className={CONTROL}
           type="password"
-          autoComplete="off"
+          autoComplete="new-password"
           spellCheck={false}
           value={value}
           aria-describedby={help ? `${id}-help` : undefined}

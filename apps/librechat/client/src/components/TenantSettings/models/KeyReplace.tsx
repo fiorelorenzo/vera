@@ -67,7 +67,7 @@ export function KeyReplace({
           <Input
             id={id}
             type="password"
-            autoComplete="off"
+            autoComplete="new-password"
             className={`min-w-0 flex-1 ${CONTROL}`}
             value={value}
             onChange={(e) => setValue(e.target.value)}

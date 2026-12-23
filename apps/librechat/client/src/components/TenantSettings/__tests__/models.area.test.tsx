@@ -275,7 +275,7 @@ describe('replacing a provider key', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Replace the key' }));
     const input = screen.getByLabelText('Key') as HTMLInputElement;
     expect(input.type).toBe('password');
-    expect(input.autocomplete).toBe('off');
+    expect(input.autocomplete).toBe('new-password');
     fireEvent.change(input, { target: { value: KEY } });
     fireEvent.click(screen.getByRole('button', { name: 'Save the key' }));
 

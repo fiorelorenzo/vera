@@ -569,7 +569,7 @@ export default function LangfuseConnection() {
               <SecretInput
                 ref={secretKeyInputRef}
                 id="langfuse-private-token"
-                autoComplete="off"
+                autoComplete="new-password"
                 data-lpignore="true"
                 data-1p-ignore="true"
                 data-bwignore="true"

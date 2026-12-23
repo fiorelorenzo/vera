@@ -60,7 +60,7 @@ export function PostgresFields({
           className={CONTROL}
           type={options.type ?? 'text'}
           inputMode={options.inputMode}
-          autoComplete="off"
+          autoComplete={options.type === 'password' ? 'new-password' : 'off'}
           autoCapitalize="none"
           spellCheck={false}
           value={String(form[field])}

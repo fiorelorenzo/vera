@@ -167,7 +167,7 @@ export function KeyDetails({
             id={ids.key}
             className={CONTROL}
             type="password"
-            autoComplete="off"
+            autoComplete="new-password"
             value={draft.key}
             disabled={!canKeys}
             aria-describedby={describe(ids.key, true, null)}
