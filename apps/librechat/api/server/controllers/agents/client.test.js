@@ -7479,13 +7479,16 @@ describe('AgentClient - titleConvo', () => {
         );
         require('~/models').getFiles.mockResolvedValue(texts);
 
+        delete client.addFileContextToMessage;
+
         const messages = await client.addPreviousAttachments(history);
 
-        const contexts = messages.map((message) => message.fileContext).filter(Boolean);
-        const named = contexts.filter((context) => context.includes('too long to be read here'));
-        expect(contexts).toHaveLength(11);
-        expect(named).toHaveLength(9);
-        expect(contexts.slice(-2).join('\n')).not.toContain('too long to be read here');
+        const context = messages.map((message) => message.fileContext ?? '').join('\n');
+        expect(context.split('too long to be read here')).toHaveLength(10);
+        expect(context).toContain('file_id: shot-0');
+        expect(context).not.toContain('file_id: shot-9');
+        expect(context).not.toContain('file_id: shot-10');
+        expect(Object.values(client.message_file_map).flat()).toHaveLength(11);
       });
 
       it('still rejects a new turn that attaches more files than the limit', async () => {

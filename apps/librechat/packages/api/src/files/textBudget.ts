@@ -68,9 +68,7 @@ export function admitFileTexts(
   files: readonly BudgetFile[],
 ): boolean[] {
   const budget = budgetFor(req);
-  const limit =
-    req?.config?.fileConfig?.fileContextCharLimit ??
-    mergeFileConfig(req?.config?.fileConfig).fileContextCharLimit;
+  const limit = mergeFileConfig(req?.config?.fileConfig).fileContextCharLimit;
 
   return files.map((file) => {
     if (!isTextDelivered(file)) {

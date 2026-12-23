@@ -4,6 +4,7 @@ import type { TFile } from 'librechat-data-provider';
 import type { TokenCountFn } from '~/utils/text';
 import type { ServerRequest } from '~/types';
 import { admitFileTexts, fileTextPreview, isTextDelivered } from './textBudget';
+import type { BudgetFile } from './textBudget';
 import { processTextWithTokenLimit } from '~/utils/text';
 
 /**
@@ -47,7 +48,8 @@ export async function extractFileContext({
   hasWorkspace = false,
 }: {
   attachments: readonly (Pick<TFile, 'text' | 'filename'> &
-    Partial<Pick<TFile, 'file_id' | 'type' | 'bytes' | 'metadata'>> & {
+    Partial<Pick<TFile, 'file_id' | 'type' | 'bytes'>> & {
+      metadata?: BudgetFile['metadata'];
       source?: string;
       llmDeliveryPath?: string;
     })[];
