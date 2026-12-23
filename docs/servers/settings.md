@@ -115,8 +115,9 @@ capability:
 | `code`: publishing to production by itself (`delivery.production.mode: auto` with a trigger), turned on, or with it on any change to what is published or what it passes first (delivery, checks, CI, proofs, repositories) | `users.manage` as well |
 | `credentials` (the names and file names, and the values through the vault) | `credentials.write` |
 | `roles`, `access` | `users.manage` |
+| `auth.allowedDomains`, `auth.joinPolicy`, and the OAuth client of company sign-in (`OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, the latter only after a passed test) | `settings.write` (`credentials.write` for the client), and the owner alone (`docs/sign-in.md`, "From Settings") |
 
-The operator's: `id`, `domain`, `domainAliases`, `auth`, `deploy`, `containerBrowser`, `gates`,
+The operator's: `id`, `domain`, `domainAliases`, the rest of `auth`, `deploy`, `containerBrowser`, `gates`,
 `code.port`, `code.image`, `code.imageChrome`,
 `skills`, `skillTrees`, `artifacts`, `inbox`, `retention`, `spend` (but `spend.alerts`), `settings`, `features.settings`. They decide where
 and as whom the deployment runs, who may sign in, what is spent, or name paths and commands of the host. Rules beyond the
@@ -379,7 +380,7 @@ recorded: not a credential's, not a setting's (the commit holds those).
 
 Loopback (`127.0.0.1:<settings.port>`, default 8328; any other `SETTINGS_HOST` also needs `SETTINGS_ALLOW_NON_LOOPBACK=1`),
 JSON, bodies at most 4 MB and never logged, responses never cached. `Authorization: Bearer <key>` and `x-vera-identity` on
-every `/v1` call.
+every `/v1` call, `POST /v1/sign-in/callback` excepted, which takes the bearer alone.
 
 | | |
 | --- | --- |
@@ -392,6 +393,10 @@ every `/v1` call.
 | `POST /v1/changes` | `{ ops, files, credentials, expectedRevision, note }`: ops are `{op: set\|unset\|append, path, value}`; a stale `expectedRevision` is a 409 |
 | `POST /v1/people/end-access` | `{ email }`, `users.manage`: the file's half of ending a person's access, asked by the head's `POST /api/tenant/people/end-access` once it has locked the person out (not in the head's proxy list). One change of kind `access`, made as the caller, subject "Access ended: <address>": the address leaves every `roles[].members` and the inbox senders that deliver to it (the last sender stays without the address). Refused for the owner, the caller and anyone who holds more than the caller; `{ unchanged: true }` when nothing lists the person any more. Audit action `access.end`. History shows it without an Undo (`docs/multi-user.md`, "Ending a person's access") |
 | `POST /v1/people/change-address` | `{ email, newEmail, dryRun?, vouched? }`, `users.manage`: the file's half of changing a person's address, asked twice by the head's `POST /api/tenant/people/change-address` (with `dryRun: true` first, which judges and writes nothing, then for real). One change of kind `access` made as the caller, subject "Address changed: <from> to <to>": every slot of `src/tenant/address-slots.mjs` that holds the old address moves (`access.owner`, `roles[].members`, `voices[].owner`, `servers[].owner`, `inbox.senders[].email`, `models.providers[].grants[].who`, `secrets.*.owner` and `secrets.*.grants[].person`), and the owner records of the browser profiles this service made (`browser-profiles.json`, which the broker reads too) move with it and are given back when the commit does not happen. Judged under the lock: 409 `not_listed` (the file names no one with that address), 409 `taken` (it already names the new one), 409 `sync_account` (the address of the account the syncs sign in with, kept in `librechat-login`), 422 `same_address`; 403 for the owner's address unless the caller is an administrator and for anyone who holds more than the caller. When the person owns voices, servers or keys it also needs `settings.write` and `secrets.write` (or an administrator) unless the head sends `vouched: true` (the account at the old address exists and is renamed, or the file ties the account at the new one to the person, or an earlier attempt renamed it): it fails closed. Answers the change and `userIds`, the head accounts the file ties to the person (`inbox.senders[].userId`, `access.ownerUserId`); `{ unchanged: true }` once the file has moved. Audit action `access.change_address`. History shows it without an Undo, and, because it moves what is a person's own (a voice, a key), as the author's alone to read (`docs/multi-user.md`, "A person's address changes") |
+| `GET /v1/sign-in` | `{ owner }`, and for the owner of an installation with company sign-in `redirectUri`, `clientId`, `secretSet`; needs `settings.read` |
+| `POST /v1/sign-in/test` | `{ clientId?, clientSecret?, allowedDomains? }`, the owner: starts a test of the sign-in (each value not given is the saved one): `{ id, url, binding }`, or `{ id }` when the provider did not answer. The head keeps `binding` in a cookie and never gives it to the page |
+| `GET /v1/sign-in/test/:id` | `{ status: "waiting" \| "done", result? }` of a test the caller started |
+| `POST /v1/sign-in/callback` | `{ state, code?, error?, iss?, binding }`: the provider's answer to a test, as the head received it |
 | `PUT /v1/credentials/:ref` | `{ value }` |
 | `DELETE /v1/credentials/:ref` | removes the value and the entry |
 | `POST /v1/undo` | `{ commit, expectedRevision }` |

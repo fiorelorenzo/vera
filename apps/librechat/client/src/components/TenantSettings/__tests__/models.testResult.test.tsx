@@ -38,6 +38,13 @@ const SERVICE_CODES = [
   'server',
   'not_testable',
   'no_model',
+  'wrong_region',
+  'unknown_model',
+  'access_denied',
+  'expired',
+  'bad_credential',
+  'no_credential',
+  'needs_profile',
 ];
 
 describe('a model test result is labelled by its code, in both languages', () => {

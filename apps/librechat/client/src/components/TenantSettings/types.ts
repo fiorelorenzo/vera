@@ -36,6 +36,8 @@ export type CredentialRow = {
   usedBy: string[];
   /** A file the installation keeps in another folder (a `{ path }` entry): set when it exists, never changed from the head. */
   shared?: boolean;
+  /** The OAuth client of company sign-in: changed from the Sign-in area, where the owner tests it first. */
+  signIn?: boolean;
 };
 
 export type JobStep = { label: string; status: string };
@@ -46,6 +48,8 @@ export type Job = {
   summary?: string;
   restart?: string;
   steps?: JobStep[];
+  /** A change of how people sign in, checked after it was applied: `reverted` when the earlier values were put back. */
+  guard?: { reverted: boolean; code?: string; reason?: string };
 };
 
 /** The last test call the service made for a provider (`modelTests` of the state, by provider id). */

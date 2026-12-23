@@ -56,6 +56,7 @@ import { bedrockCredentialsDir } from "../../secrets/bedrock-credentials.mjs";
 import { clientsDir as installClientsDir, subscriptionProxyPort } from "../../tenant/install.mjs";
 import { credentialRootFor } from "../../render/render-env.mjs";
 import { loginFileOf, readLogin } from "../../install/oidc-accounts.mjs";
+import { createSignIn } from "./sign-in.mjs";
 import { listProxyModels, readApiKey } from "../../providers/subscription-proxy.mjs";
 import { isOwnService } from "../../tenant/service-servers.mjs";
 import { notEnabled } from "../../shared/not-enabled.mjs";
@@ -109,11 +110,13 @@ const maxClass = (a, b) => (CLASS_ORDER.indexOf(a) >= CLASS_ORDER.indexOf(b) ? a
  *   browserProfilesFor?: (tenant: object) => object | Promise<object>, connectorTransport?: Function, modelTransport?: Function, proxyFetch?: typeof fetch,
  * }} options `browserProfilesFor` is how a tenant's browser profiles are reached (`browserProfilesFor(tenant)` of `harness-container/for-tenant.mjs`
  *   in the service, `wire.mjs`); without it there is none and the browser flow answers "not enabled". `connectorCatalog` is the catalog of supported connectors, `connector-catalog/index.mjs`'s `catalog` unless a test stands in its own: `{ match(server) }` is what `connector-adds.mjs` needs to tell a supported addition from a custom one, and the wizards' doors also use `entries()`, `get(id)` and `logo(id)`. `connectorTransport` and `modelTransport`
- *   stand in for `https.request` in a test (the connector test, the discovery probe and the logo lookup; the model providers' test call and list); `proxyFetch` stands in for `fetch` toward the subscription proxy's model list, `openidFetch` for the one toward a sign-in provider's discovery document (the check after a change to the OAuth client).
+ *   stand in for `https.request` in a test (the connector test, the discovery probe and the logo lookup; the model providers' test call and list); `proxyFetch` stands in for `fetch` toward the subscription proxy's model list, `openidFetch` for the one toward a sign-in provider's discovery document (the check after a change to the OAuth client),
+ *   `signInFetch` for the requests of a sign-in test (discovery, token, userinfo).
  */
-export function createSettings({ tenantId, tenantDir, store, audit, jobs, executor, scratchDir, stateDir = dirname(scratchDir), can, env = process.env, resolveHost, browserProfilesFor = () => ({ list: async () => notEnabled("Browser profiles are not available here.") }), connectorCatalog = shippedCatalog, connectorTransport, modelTransport, proxyFetch, openidFetch = (url) => fetch(url, { signal: AbortSignal.timeout(5000) }), storageFetch, bedrockTest = createBedrockTest(), broker = createBrokerClient({ env }), challengeCounts = () => ({}) }) {
+export function createSettings({ tenantId, tenantDir, store, audit, jobs, executor, scratchDir, stateDir = dirname(scratchDir), can, env = process.env, resolveHost, browserProfilesFor = () => ({ list: async () => notEnabled("Browser profiles are not available here.") }), connectorCatalog = shippedCatalog, connectorTransport, modelTransport, proxyFetch, openidFetch = (url) => fetch(url, { signal: AbortSignal.timeout(5000) }), signInFetch, storageFetch, bedrockTest = createBedrockTest(), broker = createBrokerClient({ env }), challengeCounts = () => ({}) }) {
   const lock = new Mutex();
   const credentials = createCredentials({ env });
+  const signIn = createSignIn({ current: () => current(), readSecret: (tenant, ref) => credentials.readValue(tenant, ref), checkValue: credentials.checkValue, can, audit, ...(signInFetch ? { fetchFn: signInFetch } : {}) });
   const testLog = openTestLog({ file: join(scratchDir, "model-tests.json") });
   const yamlFile = join(tenantDir, "tenant.yaml");
   const connectorChecks = openConnectorChecks({ file: join(scratchDir, "connector-checks.json") });
@@ -185,7 +188,7 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
         modelJobs: modelJobs(cur.config),
         // Where a voice with `pictures: true` would make one, in the order the head tries them, with the credential each key route spends.
         pictureRoutes: pictureRoutesView(cur.tenant),
-        jobs: jobs.list(5).map(({ id, status, message, summary, createdAt, finishedAt, restart }) => ({ id, status, message, summary, createdAt, finishedAt, restart })),
+        jobs: jobs.list(5).map(({ id, status, message, summary, createdAt, finishedAt, restart, guard }) => ({ id, status, message, summary, createdAt, finishedAt, restart, ...(guard ? { guard } : {}) })),
         capabilities: Object.values(CAPABILITY).filter((c) => can(cur.tenant, caller.email, c)),
         // The last check of each connector: when, whether it passed, how many tools it listed and how many of them ask first.
         connectorChecks: connectorChecks.read(connectors),
@@ -406,6 +409,8 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
     const caps = new Set(verdict.capabilities);
     if (creds.length > 0) caps.add(CAPABILITY.credentials);
     if (!trusted) for (const cap of caps) need(caller, tenantNow, cap, action);
+    // How people sign in is the owner's, and a new OAuth client is one a test passed with; read before anything is written.
+    const signInChange = trusted ? null : signIn.guard(caller, tenantNow, verdict.paths, creds);
 
     const filesChanged = [];
     for (const file of verdict.files) {
@@ -459,7 +464,9 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
     onCommitted?.();
     const summaryText = subject ?? subjectOf(verdict.summary, languageOf(tenantNow));
     const { enable, disable } = serviceChanges(tenantNow.features, verdict.tenant.features);
-    const queued = jobs.enqueue({ restart, services: verdict.services, roles, enable, disable, commit, actor: caller, summary: summaryText });
+    // An undo is not checked: it is what a failed check does.
+    const after = signInChange !== null && kind === "change" ? signInCheck(caller, commit, signInChange) : undefined;
+    const queued = jobs.enqueue({ restart, services: verdict.services, roles, enable, disable, commit, actor: caller, summary: summaryText, after });
     audit.record({
       actor: caller,
       action,
@@ -472,6 +479,37 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
     const clientChanged = verdict.tenant.auth?.kind === "oidc" && creds.some((c) => c.action === "set" && OIDC_CREDENTIAL_REFS.includes(c.ref));
     const openid = clientChanged ? await checkOpenIdConfig(verdict.tenant, openidFetch, { clientsDir: installClientsDir(env), env }) : undefined;
     return { unchanged: false, revision: commit ?? (await store.head()), commit, summary: verdict.summary, restart, services: verdict.services, job: queued, ...(openid ? { openid } : {}) };
+  }
+
+  /** What runs once a change of how people sign in is applied: the doctor's `openid` row, and the earlier values put back when it fails. */
+  const signInCheck = (caller, commit, replaced) => async ({ applied }) => {
+    let failure = { code: "apply", reason: "the change could not be applied" };
+    if (applied) {
+      const row = await checkOpenIdConfig((await current()).tenant, openidFetch, { clientsDir: installClientsDir(env), env });
+      if (row.status !== "fail") return null;
+      failure = { code: row.code ?? "check", reason: row.reason };
+    }
+    await putSignInBack(caller, commit, replaced, failure);
+    return { ...failure, reverted: true };
+  };
+
+  /** Puts back the configuration and the values as they were before a change of how people sign in, all of that save, and applies that. Signs nobody out. */
+  async function putSignInBack(caller, commit, replaced, { code, reason }) {
+    await lock.run(async () => {
+      const { tenant } = await current();
+      for (const [ref, { was, set }] of replaced) {
+        // A value somebody set since is theirs.
+        if (credentials.readValue(tenant, ref) !== set) continue;
+        if (was === null) credentials.remove(tenant, ref, { installation: true });
+        else credentials.set(tenant, ref, was);
+        audit.record({ actor: caller, action: was === null ? "credential.remove" : "credential.set", target: ref, outcome: "ok", detail: {} });
+      }
+    });
+    const lang = await langNow();
+    // The undo applies what it puts back, the earlier client with it; a change of the client alone left no commit to undo.
+    if (commit) await undo(caller, { commit, note: say(lang, "sign_in_put_back", { reason }) });
+    else jobs.enqueue({ restart: "render", actor: caller, summary: say(lang, "sign_in_put_back", { reason }) });
+    audit.record({ actor: caller, action: "sign_in.reverted", target: commit, outcome: "ok", detail: { code, reason: String(reason).slice(0, 300) } });
   }
 
   function refuse(caller, action, err) {
@@ -597,6 +635,8 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
       const old = jobs.get(id);
       if (!old) throw new ChangeError("there is no such job", { code: "not_found", status: 404 });
       if (old.status !== "failed") throw new ChangeError("only a job that failed is run again", { code: "conflict", status: 409 });
+      // A job whose change was put back has nothing left to run again.
+      if (old.guard?.reverted) throw new ChangeError("that change was put back: make it again", { code: "conflict", status: 409 });
       const queued = jobs.enqueue({ restart: old.restart, services: old.services, roles: old.roles, enable: old.enable, disable: old.disable, commit: old.commit, actor: caller, summary: old.summary, doctor: old.doctor !== false });
       audit.record({ actor: caller, action: "apply", target: old.id, outcome: "ok", detail: { restart: old.restart, job: queued.id } });
       return { job: queued };
@@ -1241,5 +1281,5 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
     });
   }
 
-  return { state, schema, textFile, imageFile, tools, history, diff, audit: auditLog, jobs: jobList, job, change, undo, importText, retry, browsers, connections, machineConnectors, secrets, storage, connectorLogo, connectorCatalogView, connectorCatalogLogo, discoverConnector, proposeTools, classifyConnector, endAccess, changeAddress, recordGuestEvent, recordConnectorCheck, markToolsSeen, keepCheck: (name, body) => connectorChecks.record(name, body), testConnector, testModel, refreshModels, listPlanModels, catalogAction, scheduleModelRefresh, stopModelRefresh: () => catalog.stop(), scheduleBrowserAccounts: (options) => browsers.start(options), stopBrowserAccounts: () => browsers.stop() };
+  return { signIn, state, schema, textFile, imageFile, tools, history, diff, audit: auditLog, jobs: jobList, job, change, undo, importText, retry, browsers, connections, machineConnectors, secrets, storage, connectorLogo, connectorCatalogView, connectorCatalogLogo, discoverConnector, proposeTools, classifyConnector, endAccess, changeAddress, recordGuestEvent, recordConnectorCheck, markToolsSeen, keepCheck: (name, body) => connectorChecks.record(name, body), testConnector, testModel, refreshModels, listPlanModels, catalogAction, scheduleModelRefresh, stopModelRefresh: () => catalog.stop(), scheduleBrowserAccounts: (options) => browsers.start(options), stopBrowserAccounts: () => browsers.stop() };
 }

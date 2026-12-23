@@ -7,7 +7,7 @@ The `websearch` service gives voices three ways to reach the public web: `web_fe
 | | |
 | --- | --- |
 | Compose service | `websearch` (container `vera-websearch`, profile `websearch`), the `services` image |
-| Code | `src/services/websearch/` (`server.mjs`, `web-fetch.mjs`, `url-guard.mjs`, `provider-search.mjs`, `research.mjs`, `research-tool.mjs`) |
+| Code | `src/services/websearch/` (`server.mjs`, `web-fetch.mjs`, `page-meta.mjs`, `entities.mjs`, `url-guard.mjs`, `provider-search.mjs`, `research.mjs`, `research-tool.mjs`) |
 | Port | 8320 on loopback (`WEBSEARCH_PORT` overrides it, for a second instance next to the service) |
 | Auth | `Authorization: Bearer` from the file the `WEBSEARCH_API_KEY` credential names (0600, 32 random bytes in hex, created at first start, never logged); `WEBSEARCH_TOKEN_FILE` overrides the path |
 
@@ -85,6 +85,23 @@ A broad or multi-source question is `web_research` (below), not a loop of `web_s
 A round starts only while under 70% of the tokens are used and with time left for the report; the last call is kept time and tokens for. A run that reaches a cap, or whose step fails after it found something, answers a report ending with `Partial report` (time, tokens, a failed step) or `Stopped: the round limit was reached` / the page limit, with what it found; a run that found nothing answers a tool error with the reason. At most three runs go at once per service. The MCP framing of this server is one JSON answer per call, so there is no progress stream: the `seconds` cap is what keeps a run under the client's timeout. The server entry's `timeout` (600,000 ms as `veractl scaffold` writes it) must stay above `seconds`; raise it with the cap.
 
 The log (stderr) names a run by a random id with the counts of each round and how it ended, never the question or a page.
+
+## A page's title and main picture
+
+Beside the text of an HTML page, `web_fetch` answers a `Title:` line and a `Main picture:` line, so a card can show a page's
+picture with no browser (`page-meta.mjs`). Both are the page's own words, so both are bounded and neither is obeyed. A line is absent when the page
+declares nothing usable, and both are when the status is 400 or above.
+
+- `Title:` is `<title>`, else `og:title`: one line, at most 200 characters.
+- `Main picture:` is one address: the first usable of `og:image` (with `og:image:url` and `og:image:secure_url`), then
+  `twitter:image`, then the `image` or `thumbnailUrl` of the page's JSON-LD (never an author's or a publisher's). A relative address
+  is resolved against the page that was read.
+- Usable means `https`, at most 2,000 characters (what the head draws) and allowed by the address policy below, the name
+  resolved and judged as for a page (3 s for all of a page's lookups, then no picture). The service never fetches the picture.
+- The head's own rules still decide whether it is shown: nothing from a web page loads until the person presses for it or has allowed
+  its site (`imageHosts`, `docs/tenants.md`; `websearch` can list none).
+
+`web_search` answers no picture: its sources are the provider's citations, and naming one would take a read of each page.
 
 ## The page reader and its address policy
 

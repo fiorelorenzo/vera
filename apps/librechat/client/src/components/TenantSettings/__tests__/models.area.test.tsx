@@ -178,8 +178,8 @@ describe('the keys of the accounts and keys table, from the service state', () =
 
     const bedrock = screen.getByTestId('provider-bedrock');
     expect(within(bedrock).getByText('No key needed')).toBeTruthy();
-    expect(bedrock.textContent).toContain('Cannot be tested from here.');
-    expect(within(bedrock).queryByRole('button', { name: 'Test Bedrock' })).toBeNull();
+    expect(bedrock.textContent).toContain('Not tested yet');
+    expect(within(bedrock).getByRole('button', { name: 'Test Bedrock' })).toBeTruthy();
   });
 
   it("names who uses a key from the roles' model lists, and gives no percentage or cost of its own", () => {

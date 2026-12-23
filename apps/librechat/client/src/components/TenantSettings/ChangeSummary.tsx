@@ -130,6 +130,24 @@ export function ChangeSummary({
             </div>
           </li>
         ))}
+        {staged.signIn?.clientId !== undefined ? (
+          <li key="sign-in-client-id">
+            <span className="font-medium">{localize('com_tenant_settings_login_client_id')}</span>
+            <div className={`rounded px-1 break-words ${TONE.add}`}>
+              {MARK.add}
+              {staged.signIn.clientId}
+            </div>
+          </li>
+        ) : null}
+        {staged.signIn?.clientSecret !== undefined ? (
+          <li key="sign-in-client-secret">
+            <span className="font-medium">{localize('com_tenant_settings_login_secret')}</span>
+            <div className={`rounded px-1 break-words ${TONE.add}`}>
+              {MARK.add}
+              {localize('com_tenant_settings_login_summary_secret')}
+            </div>
+          </li>
+        ) : null}
         {Object.entries(staged.files).map(([path, text]) => (
           <li key={path}>
             <code className="font-mono font-medium">{path}</code>
