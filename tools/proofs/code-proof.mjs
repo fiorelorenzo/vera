@@ -13,7 +13,7 @@
 // The story (`code-proof/story.mjs`), after an install with `features.code` off (no trace of it) and one with it on: the card delegated with no runner
 // is answered and queued; a machine is paired and its runner switched on; the card is run, delivered by the project's policy and priced, and what the
 // run found is filed or asked; a question is answered from the head; a runner is killed and restarted, stopped and started again; a run is stopped from
-// the head; a usage limit parks a run; then `doctor`.
+// the head; a usage limit parks a run; then `doctor`, and a backup restored over a lost state.
 //
 // Options:
 //   --head-image <ref>    the head's image (default: the one `deploy/fork/base-image.mjs` names for this source tree)
@@ -22,6 +22,7 @@
 //   --log <file>          also write the whole log there
 import { spawn } from "node:child_process";
 import { generateKeyPairSync, randomBytes } from "node:crypto";
+import { lookup } from "node:dns/promises";
 import { copyFileSync, cpSync, createWriteStream, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { homedir } from "node:os";
@@ -45,6 +46,8 @@ const MACHINE = "/srv/machine";
 const GATEWAY = "172.30.0.1";
 const DOUBLES_IP = "172.30.0.2";
 const FAKED = ["github.com", "api.github.com", "api.linear.app"];
+/** The one real host a name leads to: the head's overlay build installs from it what the head image named with `--head-image` does not carry, when it is of an older tree. */
+const NPM_REGISTRY = "registry.npmjs.org";
 const MODEL = "claude-sonnet-5";
 /** Longer than the two minutes under which a limit is the client's own retry (`codeModels.js`). */
 const RETRY_AFTER_S = 150;
@@ -152,6 +155,7 @@ async function secrets() {
   writeFileSync(at("code.token"), `${secret()}\n`);
   writeFileSync(at("anthropic-key"), `sk-${secret()}\n`);
   writeFileSync(at("admin-password"), `proof-${secret()}\n`);
+  writeFileSync(at("passphrase"), `${secret()}\n`);
 }
 
 /** The product's image with the run's authority added: its certificate is the only change. */
@@ -237,8 +241,8 @@ async function copyProof() {
   cpSync(aimock, join(doubles, "aimock"), { recursive: true, dereference: true });
   copyFileSync(join(REPO, "src/services/code/fixtures/linear/session-created-delegation.json"), join(doubles, "session-created-delegation.json"));
   for (const file of ["ca.crt", "server.crt", "server.key", "github-app.pub", "github-delivery.token", "linear-webhook.secret"]) copyFileSync(join(state.work, file), join(doubles, file));
-  writeFileSync(join(doubles, "config.json"), JSON.stringify({ ip: DOUBLES_IP, gateway: GATEWAY, domain: DOMAIN, owner: OWNER, stranger: "stranger@example.test", appId: APP_ID, retryAfterSeconds: RETRY_AFTER_S, repos: "/tmp/repos" }));
-  for (const file of [...Object.values(CREDENTIALS), "anthropic-key", "admin-password", "ca.crt", "ca.key"]) copyFileSync(join(state.work, file), join(secretsDir, file));
+  writeFileSync(join(doubles, "config.json"), JSON.stringify({ ip: DOUBLES_IP, registry: (await lookup(NPM_REGISTRY, { family: 4 })).address, gateway: GATEWAY, domain: DOMAIN, owner: OWNER, stranger: "stranger@example.test", appId: APP_ID, retryAfterSeconds: RETRY_AFTER_S, repos: "/tmp/repos" }));
+  for (const file of [...Object.values(CREDENTIALS), "anthropic-key", "admin-password", "passphrase", "ca.crt", "ca.key"]) copyFileSync(join(state.work, file), join(secretsDir, file));
   await dx(["mkdir", "-p", "/root/proof"], { must: true });
   await docker(["cp", `${stage}/.`, `${name}:/root/proof`], { must: true });
   await docker(["cp", join(REPO, "deploy/install/install.sh"), `${name}:/root/install.sh`], { must: true });
@@ -321,6 +325,27 @@ async function doctor() {
   shown("LOR-1663: doctor passes the code service, its tracker and its runner");
 }
 
+async function restore() {
+  heading("8. a backup, the code state lost, restored");
+  const board = async () => (await story("board")).split("\n").find((line) => line.includes("board: ")).split("board: ")[1];
+  // The runner is stopped first: what the board holds does not move under the copy.
+  await dx(["docker", "stop", "-t", "60", "proof-runner"], { must: true });
+  const before = await board();
+  const installer = (...args) => dx(["sh", "/root/install.sh", ...args, "--root", ROOT, "--passphrase-file", "/root/proof/secrets/passphrase"], { echo: true, must: true });
+  await dx(["mkdir", "-p", "/srv/backups"], { must: true });
+  await dx(["chown", "1000:1000", "/srv/backups"], { must: true });
+  await installer("backup", "--out", "/srv/backups");
+  const archive = (await dx(["sh", "-c", "ls /srv/backups/* | head -1"], { must: true })).stdout.trim();
+  await dx(["docker", "stop", "vera-code"], { must: true });
+  await dx(["rm", `${ROOT}/home/.local/state/vera/${TENANT}/code/board.json`], { must: true });
+  // `restore` ends as the installer does, with `doctor`: it has to pass.
+  await installer("restore", archive, "--force");
+  const after = await board();
+  must(after === before, `the restored state is not the one backed up: ${after} instead of ${before}`);
+  shown("LOR-1663: a restored backup brings the service's state back");
+  out(`restored: ${after}`);
+}
+
 async function diagnostics() {
   heading("diagnostics");
   if (!state.dind) return;
@@ -344,6 +369,7 @@ async function main() {
   heading("6. the story");
   await story("story");
   await doctor();
+  await restore();
 }
 
 let failure = null;
