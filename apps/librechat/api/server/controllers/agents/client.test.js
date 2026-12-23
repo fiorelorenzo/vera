@@ -4660,6 +4660,37 @@ describe('AgentClient - titleConvo', () => {
       );
     });
 
+    it.each([
+      ['Acme offsite in June', 'Acme offsite in June'],
+      ['Of course! When in June would you like to go?', 'Plan the offsite of the Acme'],
+    ])(
+      'titles a chat whose model answered the structured title in prose (%s)',
+      async (content, title) => {
+        /* What the structured parser does with a reply that holds no tool call. */
+        mockRun.generateTitle.mockImplementation(async ({ chainOptions }) => {
+          await chainOptions.callbacks[0].handleLLMEnd({
+            generations: [[{ message: { content } }]],
+          });
+          throw new Error('No parseable tool calls provided to AnthropicToolsOutputParser.');
+        });
+
+        await expect(
+          client.titleConvo({
+            text: 'Plan the offsite of the Acme team in June',
+            abortController: new AbortController(),
+          }),
+        ).resolves.toBe(title);
+      },
+    );
+
+    it('saves no title when the title model never answered', async () => {
+      mockRun.generateTitle.mockRejectedValue(new Error('429'));
+
+      await expect(
+        client.titleConvo({ text: 'Plan the offsite', abortController: new AbortController() }),
+      ).resolves.toBeUndefined();
+    });
+
     it('should use titlePromptTemplate from endpoint config', async () => {
       const text = 'Test conversation text';
       const abortController = new AbortController();

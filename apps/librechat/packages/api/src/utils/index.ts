@@ -30,6 +30,7 @@ export * from './proxy';
 export * from './query';
 export * from './ports';
 export * from './sanitizeTitle';
+export * from './titleFromReply';
 export * from './text';
 export * from './yaml';
 export * from './http';

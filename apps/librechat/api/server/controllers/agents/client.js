@@ -13,6 +13,7 @@ const {
   buildRunToolSet,
   logToolError,
   sanitizeTitle,
+  titleFromReply,
   payloadParser,
   createSafeUser,
   createSafeAgent,
@@ -6808,7 +6809,13 @@ class AgentClient extends BaseClient {
 
     try {
       await requirePrivateTextAdmission(req, abortController.signal);
-      const titleResult = await this.run.generateTitle({
+      /** TENANT-ONLY: the content of what the title model answered, when it answered (`titleFromReply`). */
+      let reply;
+      const structured =
+        titleConfig.titleMethod === TitleMethod.FUNCTIONS ||
+        titleConfig.titleMethod === TitleMethod.STRUCTURED;
+      let titleResult = {};
+      const request = {
         provider,
         clientOptions,
         inputText: text,
@@ -6821,7 +6828,10 @@ class AgentClient extends BaseClient {
           signal: abortController.signal,
           callbacks: [
             {
-              handleLLMEnd,
+              handleLLMEnd: (output, ...rest) => {
+                reply = output?.generations?.[0]?.[0]?.message?.content;
+                return handleLLMEnd(output, ...rest);
+              },
             },
           ],
           configurable: {
@@ -6829,7 +6839,15 @@ class AgentClient extends BaseClient {
             user_id: this.user ?? this.options.req.user?.id,
           },
         },
-      });
+      };
+      try {
+        titleResult = await this.run.generateTitle(request);
+      } catch (err) {
+        /* A call that failed has no title; a model that answered without the tool call still gets one. */
+        if (!structured || reply === undefined) {
+          throw err;
+        }
+      }
 
       const collectedUsage = collectedMetadata.map((item) => {
         let input_tokens, output_tokens;
@@ -6869,7 +6887,11 @@ class AgentClient extends BaseClient {
         );
       });
 
-      return sanitizeTitle(titleResult.title);
+      const title =
+        !titleResult.title && structured && reply !== undefined
+          ? titleFromReply(reply, text)
+          : titleResult.title;
+      return sanitizeTitle(title);
     } catch (err) {
       logger.error(
         '[api/server/controllers/agents/client.js #titleConvo] Error',
