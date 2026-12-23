@@ -36,6 +36,7 @@
  */
 import { logger } from '@librechat/data-schemas';
 import { Constants } from '@librechat/agents';
+import { SKILL_LOADED_LINE } from './deferredLoading';
 import type { BaseMessage } from '@librechat/agents/langchain/messages';
 import type { ToolCall } from '@langchain/core/messages/tool';
 import { Constants as mcpConstants } from 'librechat-data-provider';
@@ -426,7 +427,7 @@ export function createDiscoveryRestore(
       loaded.push(...names);
       return {
         ...result,
-        content: `${result.content}\nLoaded with it, call them directly: ${names.join(', ')}.`,
+        content: `${result.content}\n${SKILL_LOADED_LINE}${names.join(', ')}.`,
       };
     });
     if (loaded.length === 0) {

@@ -1,6 +1,10 @@
 /** TENANT-ONLY (LOR-1697): what the model client does with a refusal, and which addresses are sent deferred tools. */
 import type { LCTool } from '@librechat/agents';
-import { createDeferredLoadingFetch, supportsDeferredLoading } from '~/agents/deferredLoading';
+import {
+  SKILL_LOADED_LINE,
+  createDeferredLoadingFetch,
+  supportsDeferredLoading,
+} from '~/agents/deferredLoading';
 import { SUBSCRIPTION_ACCOUNT_CODE } from '~/utils/subscriptionPrefix';
 
 const definitions: LCTool[] = ['good_mcp_a', 'broken_mcp_a'].map((name) => ({
@@ -70,6 +74,44 @@ it('keeps deferring after a refusal that has nothing to do with the tools', asyn
   await tooLong.send();
   await tooLong.send();
   expect(tooLong.seen.map((names) => names.length)).toEqual([4, 1, 4, 1]);
+});
+
+it('still tells the model which tools a skill loaded, beside the references that replace its answer', async () => {
+  const line = `${SKILL_LOADED_LINE}good_mcp_a.`;
+  let messages: Array<{ content: unknown }> = [];
+  const fetch = createDeferredLoadingFetch(
+    {
+      definitions,
+      foundNames: () => [],
+      skillNames: () => ['good_mcp_a'],
+      loadedBySkillCall: new Map(),
+    },
+    async (_input, init) => {
+      ({ messages } = JSON.parse(init?.body as string));
+      return new Response('{}');
+    },
+  );
+  await fetch('https://api.anthropic.com/v1/messages', {
+    body: JSON.stringify({
+      tools: [{ name: 'tool_search' }],
+      messages: [
+        { role: 'assistant', content: [{ type: 'tool_use', id: 's1', name: 'skill' }] },
+        {
+          role: 'user',
+          content: [{ type: 'tool_result', tool_use_id: 's1', content: `Loaded.\n${line}` }],
+        },
+      ],
+    }),
+  });
+
+  expect(messages[1].content).toEqual([
+    {
+      type: 'tool_result',
+      tool_use_id: 's1',
+      content: [{ type: 'tool_reference', tool_name: 'good_mcp_a' }],
+    },
+    { type: 'text', text: line },
+  ]);
 });
 
 it('is for Anthropic and the subscription proxy, not another baseURL', () => {
