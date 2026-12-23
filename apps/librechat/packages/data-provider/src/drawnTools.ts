@@ -16,6 +16,9 @@ export const RESULT_CARD_TOOLS = {
   stripeList: /^(stripe_api_read|stripe_api_search)_mcp_stripe(-.+)?$/,
 } as const;
 
+/** The longest result a card reads; a longer one draws nothing, so it is not worth sending whole. */
+export const MAX_CARD_OUTPUT_CHARS = 1_000_000;
+
 export type ResultCardKind = keyof typeof RESULT_CARD_TOOLS;
 
 export function resultCardKind(name: unknown): ResultCardKind | null {
@@ -24,6 +27,91 @@ export function resultCardKind(name: unknown): ResultCardKind | null {
   }
   const kinds = Object.keys(RESULT_CARD_TOOLS) as ResultCardKind[];
   return kinds.find((kind) => RESULT_CARD_TOOLS[kind].test(name)) ?? null;
+}
+
+/**
+ * The text fields each card's parser reads, at any depth. Every other text of a result (a description, a body) is cut before the
+ * result is sent; `null` for a card that reads lines of plain text, which goes whole. A parser that reads a new field adds it here.
+ */
+export const RESULT_CARD_FIELDS: Record<ResultCardKind, ReadonlySet<string> | null> = {
+  linearIssues: new Set(
+    'assignee id identifier labels name priority status statusType title updatedAt url value'.split(
+      ' ',
+    ),
+  ),
+  calendarEvents: null,
+  stripeList: new Set(
+    'billing_details currency customer customer_email customer_name description discount discounts email id interval name nickname number object plan price product receipt_email status transform_quantity transform_usage usage_type'.split(
+      ' ',
+    ),
+  ),
+};
+
+/** What an unread text is cut to, as the shortest a preview leaves a string. */
+const UNREAD_CHARS = 8;
+/** A `key: value` line of the indented text some tools answer. */
+const FIELD_LINE = /^( *(?:- )?([A-Za-z_][A-Za-z0-9_]*): )(.*)$/;
+
+const cutText = (text: string): string =>
+  text.length > UNREAD_CHARS + 1 ? `${text.slice(0, UNREAD_CHARS)}…` : text;
+
+/** The text of a result stored as MCP text blocks, else the result as it is. */
+export function toolResultText(output: string): string {
+  if (!output.startsWith('[')) {
+    return output;
+  }
+  try {
+    const blocks = JSON.parse(output) as Array<{ type?: unknown; text?: unknown } | null>;
+    return blocks.every((block) => block?.type === 'text' && typeof block.text === 'string')
+      ? blocks.map((block) => block?.text as string).join('\n')
+      : output;
+  } catch {
+    return output;
+  }
+}
+
+function cutValue(value: unknown, key: string, read: ReadonlySet<string>): unknown {
+  if (typeof value === 'string') {
+    return read.has(key) ? value : cutText(value);
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => cutValue(item, key, read));
+  }
+  if (value == null || typeof value !== 'object') {
+    return value;
+  }
+  return Object.fromEntries(
+    Object.entries(value).map(([field, held]) => [field, cutValue(held, field, read)]),
+  );
+}
+
+/**
+ * A card's result with the texts no card reads cut short. The parser of the card gives the same card from it as from the whole.
+ * A result of any other shape comes back as it was.
+ */
+export function cutUnreadFields(kind: ResultCardKind, output: string): string {
+  const read = RESULT_CARD_FIELDS[kind];
+  if (read == null) {
+    return output;
+  }
+  const text = toolResultText(output).trim();
+  let cut: string;
+  if (text.startsWith('{')) {
+    try {
+      cut = JSON.stringify(cutValue(JSON.parse(text), '', read));
+    } catch {
+      return output;
+    }
+  } else {
+    cut = text
+      .split('\n')
+      .map((line) => {
+        const match = FIELD_LINE.exec(line);
+        return match == null || read.has(match[2]) ? line : `${match[1]}${cutText(match[3])}`;
+      })
+      .join('\n');
+  }
+  return cut.length < output.length ? cut : output;
 }
 
 /** Whether an MCP server name is one of the agent's Chrome profiles. */

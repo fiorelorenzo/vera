@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useStore } from 'jotai';
 import { useQueryClient } from '@tanstack/react-query';
 import { useRecoilCallback } from 'recoil';
 import { useParams, useSearchParams } from 'react-router-dom';
 import { Button, useToastContext } from '@librechat/client';
 import { Constants, isForcedTemporaryRetention } from 'librechat-data-provider';
+import { submissionByIndex } from '@librechat/chat/react';
 import type { TPreset } from 'librechat-data-provider';
 import {
   mergeQuerySettingsWithSpec,
@@ -83,6 +85,7 @@ export default function ChatRoute() {
   const { newConversation } = useNewConvo();
   /** TENANT-ONLY (components/Boot): the new chat was set up from the device's copy of the config, until the fresh one answers. */
   const setUpFromCopy = useRef<{ spec: string; setup: string } | null>(null);
+  const jotaiStore = useStore();
   const { showToast } = useToastContext();
   const localize = useLocalize();
   const projectQuery = useProjectQuery(chatProjectId, {
@@ -176,8 +179,9 @@ export default function ChatRoute() {
       : conversation?.chatProjectId != null;
     const newConvoNeedsInit =
       isNewConvo && (!conversation || (isDraftNewConvo && draftProjectMismatch));
-    /* The fresh config no longer names the voice the copy did: set the chat up again, unless the person has typed or
-     * picked in the meantime. The copy is marked as never fetched (`updatedAt` 0). */
+    /* The fresh config no longer names the voice the copy did: set the chat up again, unless the person has typed, picked
+     * or sent in the meantime. The copy is marked as never fetched (`updatedAt` 0). A sent turn leaves the composer empty
+     * and, until the router catches up, the route on `new`: it is the pane's submission that says it. */
     let defaultMoved = false;
     const copied = setUpFromCopy.current;
     if (copied != null && startupQuery.dataUpdatedAt > COPIED_AT) {
@@ -185,8 +189,10 @@ export default function ChatRoute() {
       const composer = document.getElementById(mainTextareaId) as HTMLTextAreaElement | null;
       defaultMoved =
         isNewConvo &&
+        isDraftNewConvo &&
         conversation?.spec === copied.spec &&
         !composer?.value &&
+        !jotaiStore.get(submissionByIndex(index))?.userMessage &&
         defaultSetup(startupConfig) !== copied.setup;
     }
     const shouldSetConvo =

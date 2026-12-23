@@ -1,14 +1,31 @@
 // A fetch that follows a redirect to 127.0.0.1 must go through the egress proxy, not around it. A real Chrome with the container's proxy flags, a proxy that refuses everything and
 // an internal service on loopback: the service is never reached, and the proxy is the one that answers.
-import { test } from "node:test";
+import { before, test } from "node:test";
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { createServer } from "node:http";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { promisify } from "node:util";
 import { needsBinary } from "../test-sandbox/prerequisites.mjs";
 import { proxyFlags } from "./proxy-flags.mjs";
+
+const CHROME = process.env.CHROME_BIN || "google-chrome";
+
+// The first Chrome a machine starts reads its install from disk, a few hundred MB of it as page faults: on a fresh CI runner that takes 5 to 10 s with nothing else running, and beside the
+// rest of the suite it has passed the 25 s a test gives Chrome to come up (the second start takes under half a second). So that start is made here and waited for to its end: Chrome prints
+// an empty page and exits. The deadlines below then time Chrome, not the machine's disk. The hook's own limit only ends a Chrome that hangs.
+before(async () => {
+  if (needsBinary("google-chrome")) return;
+  const dir = mkdtempSync(join(tmpdir(), "proxy-flags-first-"));
+  try {
+    // A proxy that is not there, so that nothing of this start leaves the machine.
+    await promisify(execFile)(CHROME, ["--headless=new", "--no-sandbox", "--disable-gpu", "--proxy-server=127.0.0.1:9", `--user-data-dir=${dir}`, "--dump-dom", "about:blank"]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  }
+}, { timeout: 180_000 });
 
 test("the proxy flags are none without a proxy, and take loopback off Chrome's bypass list with one", () => {
   assert.deepEqual(proxyFlags(undefined), []);
@@ -104,7 +121,7 @@ async function followRedirect(flags) {
   const dir = mkdtempSync(join(tmpdir(), "proxy-flags-"));
   // Chrome picks its debugging port itself (0) and writes it to DevToolsActivePort in its profile. A port asked for here and let go again is free for any other test file's server until Chrome
   // binds it, and a server that holds it takes the /json/list request in Chrome's place (the broker of guard/mcp-http-client.test.mjs did, threw on the empty body and never answered).
-  const chrome = spawn(process.env.CHROME_BIN || "google-chrome", ["--headless=new", "--no-sandbox", "--disable-gpu", "--remote-debugging-port=0", "--remote-debugging-address=127.0.0.1", `--user-data-dir=${dir}`, ...flags(`http://127.0.0.1:${proxy.address().port}`), "about:blank"], { stdio: ["ignore", "ignore", "pipe"] });
+  const chrome = spawn(CHROME, ["--headless=new", "--no-sandbox", "--disable-gpu", "--remote-debugging-port=0", "--remote-debugging-address=127.0.0.1", `--user-data-dir=${dir}`, ...flags(`http://127.0.0.1:${proxy.address().port}`), "about:blank"], { stdio: ["ignore", "ignore", "pipe"] });
   let log = "";
   chrome.stderr.on("data", (d) => {
     log = (log + d).slice(-2000);

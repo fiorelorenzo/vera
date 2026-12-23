@@ -13,6 +13,9 @@ import {
   ARGS_CARD_TOOLS,
   BROWSER_FRAME_LINE,
   BROWSER_PAGES_HEADER,
+  MAX_CARD_OUTPUT_CHARS,
+  cutUnreadFields,
+  toolResultText,
 } from 'librechat-data-provider';
 import type {
   Agents,
@@ -690,26 +693,12 @@ function commandTrailerLength(toolCall: StoredToolCall, output: string): number 
 /** The most lines a browser's tab list is kept to: the card draws no more tabs. */
 const MAX_PAGE_LINES = 50;
 
-/** A result's text when it was stored as MCP text blocks, else the result as it is. */
-function resultText(output: string): string {
-  const blocks = parseJsonContainer(output);
-  if (!Array.isArray(blocks)) {
-    return output;
-  }
-  const texts = blocks.flatMap((block) =>
-    block != null && typeof block === 'object' && !Array.isArray(block) && block.type === 'text'
-      ? [String(block.text)]
-      : [],
-  );
-  return texts.length === blocks.length ? texts.join('\n') : output;
-}
-
 /**
  * A browser result can be a whole page. Its card reads the start (a call that did not run), the last tab list and the last line (the
  * picture), so the preview keeps those and drops the page.
  */
 function previewBrowserOutput(output: string, maxChars: number): string {
-  const text = resultText(output);
+  const text = toolResultText(output);
   const kept = [previewOutputText(text, maxChars)];
   const lines = text.split('\n');
   const at = lines.lastIndexOf(BROWSER_PAGES_HEADER);
@@ -734,8 +723,12 @@ export function previewToolCallOutput(
   output: string,
   maxChars: number,
 ): string {
-  if (output.length <= maxChars || resultCardKind(toolCall.name) != null) {
+  if (output.length <= maxChars) {
     return output;
+  }
+  const card = resultCardKind(toolCall.name);
+  if (card != null && output.length <= MAX_CARD_OUTPUT_CHARS) {
+    return cutUnreadFields(card, output);
   }
   if (isBrowserTool(toolCall.name)) {
     return previewBrowserOutput(output, maxChars);
@@ -848,6 +841,33 @@ function previewToolCallSafely<T extends StoredToolCall>(
   }
 }
 
+/**
+ * The page snapshots that a question still waiting reads: the last one of a profile before each of its calls that has not finished.
+ * A click held for approval names the element by it.
+ */
+function snapshotsAQuestionReads(content: unknown[]): ReadonlySet<number> {
+  const latest = new Map<string, number>();
+  const read = new Set<number>();
+  for (let i = 0; i < content.length; i++) {
+    const part = content[i];
+    if (!isToolCallPart(part) || !isBrowserTool(part.tool_call.name)) {
+      continue;
+    }
+    const name = part.tool_call.name as string;
+    const at = name.lastIndexOf(Constants.mcp_delimiter);
+    const server = name.slice(at + Constants.mcp_delimiter.length);
+    if (!hasOutput(part.tool_call)) {
+      const snapshot = latest.get(server);
+      if (snapshot != null) {
+        read.add(snapshot);
+      }
+    } else if (name.slice(0, at) === 'take_snapshot') {
+      latest.set(server, i);
+    }
+  }
+  return read;
+}
+
 /** Previews every tool-call part of one content array; returns the same array when unchanged. */
 export function previewContentToolCalls(
   content: unknown[],
@@ -856,6 +876,7 @@ export function previewContentToolCalls(
   attachmentIds?: AttachmentScopes,
 ): unknown[] {
   const budget = attachmentWorkBudget(limits);
+  const whole = snapshotsAQuestionReads(content);
   let result: unknown[] | undefined;
   /** First index of each identity; a repeat sends both calls whole (see `toolCallIdentity`). */
   const firstIndex = new Map<string, number>();
@@ -877,6 +898,9 @@ export function previewContentToolCalls(
       continue;
     }
     firstIndex.set(identity, i);
+    if (whole.has(i)) {
+      continue;
+    }
     const toolCall = previewToolCallSafely(part.tool_call, limits, revision, attachmentIds, budget);
     if (toolCall === part.tool_call) {
       continue;
