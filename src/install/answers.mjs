@@ -22,6 +22,13 @@ const FLAGS = {
   "--tunnel-token-file": "tunnelTokenFile",
   "--anthropic-api-key-file": "anthropicKeyFile",
   "--anthropic-base-url": "anthropicBaseUrl",
+  "--provider": "provider",
+  "--region": "region",
+  "--base-url": "baseUrl",
+  "--model-api-key-file": "modelKeyFile",
+  "--residency": "residency",
+  "--max-context-tokens": "maxContextTokens",
+  "--max-output-tokens": "maxOutputTokens",
   "--features": "features",
   "--browser-host": "browserHost",
   "--admin-email": "adminEmail",
@@ -60,6 +67,15 @@ export const INSTALL_USAGE = `usage: veractl install [options]
   --tunnel-token-file <f>    file holding the Cloudflare tunnel token (tunnel)
   --anthropic-api-key-file <f>   file holding the Anthropic API key; or ANTHROPIC_API_KEY in the environment
   --anthropic-base-url <url>     an Anthropic-compatible endpoint in front of the key (a proxy, a test double)
+  --provider <kind>          anthropic | bedrock | openai-compatible: what the models run on (default anthropic; more are added from Settings)
+  --region <aws region>      the region Bedrock is called in (bedrock: the host's instance role is the credential)
+  --residency eu             prompts stay in the EU: the models are eu. inference profiles in an EU region (bedrock)
+  --base-url <url>           the address of the endpoint, such as http://10.0.0.20:8000/v1 (openai-compatible)
+  --model-api-key-file <f>   file holding the endpoint's key; or MODEL_API_KEY; any text if the server asks for none (openai-compatible)
+  --chat-model <id>          the chat voice's model (default claude-opus-5; required on bedrock and openai-compatible)
+  --titles-model <id>        the small model: titles and memory (default claude-sonnet-5; else the chat model)
+  --max-context-tokens <n>   what the models take (default 200000; openai-compatible 128000)
+  --max-output-tokens <n>    what they write at most (default 32000; openai-compatible 16000)
   --features <preset>        ${FEATURE_PRESETS.join(" | ")}  (default standard)
   --browser-host <host>      a host the chat voice's browser may reach (repeatable; full preset)
   --admin-email <address>    the first admin's sign-in
@@ -75,7 +91,6 @@ export const INSTALL_USAGE = `usage: veractl install [options]
   --allowed-domain <domain>  an email domain whose accounts may sign in (repeatable, at least one); the admin's domain must be one
   --join-policy <p>          roster | domain: who may join (default roster: only people a role lists; domain: everyone of the allowed domains)
   --oidc-label <text>        the sign-in button's text (default: "Sign in with <provider>" in the head's language)
-  --chat-model <id>          the chat voice's model id (default claude-opus-5); --titles-model for titles (default claude-sonnet-5)
   --id <id>                  tenant id (default vera)
   --persona <name>           Vera's name (default Vera)
   --locale <tag>             the head's default language (default en-US)
@@ -123,6 +138,9 @@ export function answersFromOptions({ opts, browserHosts }, env, readFile) {
   const ingressKind = opts.ingress ?? "acme";
   const key = opts.anthropicKeyFile ? read(opts.anthropicKeyFile) : env.ANTHROPIC_API_KEY;
   if (key) secrets.anthropicKey = key;
+  const modelKey = opts.modelKeyFile ? read(opts.modelKeyFile) : env.MODEL_API_KEY;
+  if (modelKey) secrets.modelKey = modelKey;
+  const provider = opts.provider !== undefined || opts.region !== undefined || opts.baseUrl !== undefined || opts.residency !== undefined;
   if (ingressKind === "tunnel") {
     const token = opts.tunnelTokenFile ? read(opts.tunnelTokenFile) : env.TUNNEL_TOKEN;
     if (token) secrets.tunnelToken = token;
@@ -155,6 +173,9 @@ export function answersFromOptions({ opts, browserHosts }, env, readFile) {
       ...(opts.trustedProxies ? { trustedProxies: opts.trustedProxies } : {}),
     },
     ...(opts.anthropicBaseUrl ? { anthropicBaseUrl: opts.anthropicBaseUrl } : {}),
+    ...(provider ? { provider: { kind: opts.provider ?? "anthropic", ...(opts.region ? { region: opts.region } : {}), ...(opts.baseUrl ? { baseURL: opts.baseUrl } : {}), ...(opts.residency ? { residency: opts.residency } : {}) } } : {}),
+    ...(opts.maxContextTokens ? { maxContextTokens: Number(opts.maxContextTokens) } : {}),
+    ...(opts.maxOutputTokens ? { maxOutputTokens: Number(opts.maxOutputTokens) } : {}),
     ...(opts.features ? { features: opts.features } : {}),
     ...(opts.noMemory ? { memory: false } : {}),
     browserEgress: browserHosts,

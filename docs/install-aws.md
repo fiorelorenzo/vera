@@ -9,7 +9,7 @@ One arm64 instance, Claude on Amazon Bedrock in the EU, people's files and the b
 Proven elsewhere:
 
 - A published release installs from a registry onto a Docker host that holds no image, passes `doctor`, signs the administrator in and answers a chat turn, on amd64 and arm64 (`deploy/install/registry-proof.sh` in Docker-in-Docker on CI runners, release 1.0.0-rc.30, 19 December 2026). The model was a test double, the ingress and registry were not AWS's.
-- The Bedrock client, the ECR token exchange, the S3 backup requests and the `private` proxy configuration have tests against stand-ins.
+- The Bedrock client, the installer starting on Bedrock, the ECR token exchange, the S3 backup requests and the `private` proxy configuration have tests against stand-ins.
 - The S3 policy for people's files was run against MinIO ([servers/file-storage.md](servers/file-storage.md#the-bucket-and-its-policy)), not against AWS.
 
 Not proven: an EC2 instance, an instance role, IMDSv2 with a hop limit, the IAM policy below as AWS evaluates it, a model call on Bedrock, ECR, a real S3 bucket, an Application Load Balancer, and a restore onto a second host.
@@ -148,48 +148,19 @@ Later updates get their own token with the instance role.
 
 ## 6. Install on Bedrock
 
-The installer starts a tenant on an Anthropic API key. To start on Bedrock, write it first, edit it, then start it.
-
-1. Write the tenant, start nothing. No model key is needed.
+1. Install, with the model ids step 3.3 listed. No model key: the instance role is the credential.
 
    ```sh
    ./deploy/install/install.sh --registry <prefix> --release <version> \
-     --domain vera.example.com --admin-email you@example.com --features standard --skip-up
+     --domain vera.example.com --admin-email you@example.com --features standard \
+     --provider bedrock --region eu-central-1 --residency eu \
+     --chat-model eu.anthropic.claude-sonnet-4-5-20250929-v1:0 \
+     --titles-model eu.anthropic.claude-haiku-4-5-20251001-v1:0
    ```
 
-2. Edit the tenant ([install.md](install.md#changing-the-tenant-file-by-hand) has the commands). Replace `models`, set the voice's `model`, and add `storage`. Keep everything else. Use the model ids step 3.3 listed.
-
-   ```yaml
-   models:
-     residency: eu
-     providers:
-       - id: claude
-         kind: bedrock
-         region: eu-central-1
-         label: Claude
-         models:
-           - { id: eu.anthropic.claude-sonnet-4-5-20250929-v1:0, label: Claude Sonnet }
-           - { id: eu.anthropic.claude-haiku-4-5-20251001-v1:0, label: Claude Haiku }
-     routing:
-       chat: claude/eu.anthropic.claude-sonnet-4-5-20250929-v1:0
-       memoryAgent: claude/eu.anthropic.claude-haiku-4-5-20251001-v1:0
-     titles: { language: conversation }
-     services:
-       titles: { model: claude/eu.anthropic.claude-haiku-4-5-20251001-v1:0 }
-     defaults: { maxContextTokens: 200000, maxOutputTokens: 32000 }
-
-   voices:
-     - id: chat
-       model: claude/eu.anthropic.claude-sonnet-4-5-20250929-v1:0
-       # every other line of the voice stays
-
-   storage:
-     files: { kind: s3, bucket: acme-vera-files, region: eu-central-1 }
-   ```
-
-   No `services.research`: no provider here can search, and the `websearch` server still reads pages. A provider with no `credential` uses the instance role.
-3. Start it: the command of step 1 again, without `--skip-up`. It creates the administrator, prints the password once and ends with `doctor`.
-4. Open `https://vera.example.com`, sign in and send one message. `doctor` does not call the model: this is the test of the Bedrock policy.
+   It asks both models for an answer before it writes anything: a refusal here is the Bedrock policy, the model access or the region. Then it installs, creates the administrator, prints the password once and ends with `doctor`.
+2. Open `https://vera.example.com`, sign in and send one message.
+3. In Settings, Storage, put people's files in the files bucket (`acme-vera-files`, its region), with no key: the instance role. Do this before people upload anything.
 
 ## 7. Backups and snapshots
 

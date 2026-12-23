@@ -12,9 +12,12 @@ import { stringify } from "yaml";
 import { ARTIFACTS_CREDENTIAL, ARTIFACTS_WRITE_TOOLS, FEATURE_KEYS, OIDC_CREDENTIAL_REFS, OIDC_PROVIDERS, OIDC_SESSION_SECRET_REF, WORKSPACE_CREDENTIAL } from "../tenant/tenant.mjs";
 import { MEMORY_GATE_PORT } from "../services/memory-gate/gate-key.mjs";
 import { isPrivateAddress, isProxyRange } from "../tenant/compose-profile.mjs";
+import { isAnthropicBedrockModel } from "../providers/bedrock-invoke.mjs";
 
 export const INGRESS_KINDS = ["acme", "internal", "tunnel", "private", "none"];
 export const FEATURE_PRESETS = ["minimal", "standard", "full"];
+/** The kinds of provider an installation can start on; every other is added from Settings. */
+export const START_PROVIDERS = ["anthropic", "bedrock", "openai-compatible"];
 
 /** The user id every inbox sender carries until the first admin exists and the install learns theirs. */
 export const PLACEHOLDER_USER_ID = "000000000000000000000000";
@@ -38,8 +41,11 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
  * @property {boolean} [offline] - the host reaches no internet: what only the internet can answer is not checked.
  * @property {string[]} [browserEgress] - hosts the chat voice's browser may reach (only with `full`); empty means none until the admin lists some.
  * @property {{ kind: "oidc", provider: "google"|"entra"|"generic", issuer?: string, tenantId?: string, allowedDomains: string[], joinPolicy?: "domain"|"roster", label?: string }} [auth] - company sign-in; omitted, `email-only` (the first admin gets a password).
- * @property {string} [chatModel] - the model id of the chat voice (default claude-opus-5).
- * @property {string} [titlesModel] - the cheaper model id titles and the memory agent use (default claude-sonnet-5).
+ * @property {{ kind: "anthropic"|"bedrock"|"openai-compatible", region?: string, baseURL?: string, residency?: "eu" }} [provider] - the provider the installation starts on; omitted, `anthropic`.
+ * @property {string} [chatModel] - the model id of the chat voice (default claude-opus-5; no default on another provider than anthropic).
+ * @property {string} [titlesModel] - the cheaper model id titles and the memory agent use (default claude-sonnet-5; on another provider, the chat model).
+ * @property {number} [maxContextTokens] - `models.defaults` (default 200000, 128000 on openai-compatible).
+ * @property {number} [maxOutputTokens] - `models.defaults` (default 32000, 16000 on openai-compatible).
  * @property {string} [adminUserId] - the head user the services post as; the placeholder until the admin exists.
  * @property {string} adminEmail - the first admin's sign-in: the installation's owner (`access.owner`).
  */
@@ -67,8 +73,42 @@ export function checkAnswers(a) {
     }
   }
   if (a.features !== undefined && !FEATURE_PRESETS.includes(a.features)) problems.push(`the feature preset "${a.features}" is not one of ${FEATURE_PRESETS.join(", ")}`);
+  problems.push(...checkProviderAnswers(a));
   for (const host of a.browserEgress ?? []) if (!HOSTNAME.test(host.replace(/^\*\./, ""))) problems.push(`the browser host "${host}" is not a hostname or *.suffix`);
   if (a.auth !== undefined) problems.push(...checkAuthAnswers(a.auth, a.adminEmail));
+  return problems;
+}
+
+/** Every problem with the provider the installation starts on: what its kind needs, and what belongs to another kind. */
+function checkProviderAnswers(a) {
+  const p = a.provider ?? { kind: "anthropic" };
+  const problems = [];
+  if (!START_PROVIDERS.includes(p.kind)) return [`the provider "${p.kind}" is not one of ${START_PROVIDERS.join(", ")} (others are added from Settings)`];
+  if (p.region !== undefined && p.kind !== "bedrock") problems.push("--region belongs to --provider bedrock");
+  if (p.residency !== undefined && p.kind !== "bedrock") problems.push("--residency belongs to --provider bedrock");
+  if (p.residency !== undefined && p.residency !== "eu") problems.push(`--residency ${p.residency}: the one there is, is eu`);
+  if (p.baseURL !== undefined && p.kind !== "openai-compatible") problems.push("--base-url belongs to --provider openai-compatible (an Anthropic-compatible one is --anthropic-base-url)");
+  for (const [option, value] of [["--max-context-tokens", a.maxContextTokens], ["--max-output-tokens", a.maxOutputTokens]]) {
+    if (value !== undefined && !(Number.isInteger(value) && value > 0)) problems.push(`${option} takes a whole number of tokens`);
+  }
+  if (p.kind === "anthropic") return problems;
+  if (a.anthropicBaseUrl !== undefined) problems.push(`--anthropic-base-url belongs to --provider anthropic (it is ${p.kind})`);
+  if (!a.chatModel) problems.push(`--provider ${p.kind} needs --chat-model: the ${p.kind === "bedrock" ? "model or inference profile id" : "model the endpoint serves"}`);
+  const small = a.titlesModel ?? a.chatModel;
+  const memory = presetFeatures(a.features ?? "standard").memory && a.memory !== false;
+  if (p.kind === "bedrock") {
+    if (!/^[a-z]{2}(?:-gov)?-[a-z]+-\d$/.test(p.region ?? "")) problems.push(`--provider bedrock needs --region, an AWS region such as eu-central-1, not "${p.region ?? ""}"`);
+    if (memory && small && !isAnthropicBedrockModel(small)) problems.push(`memory speaks to Anthropic models only on Bedrock, and "${small}" is not one: name one with --titles-model, or pass --no-memory`);
+    return problems;
+  }
+  let url;
+  try {
+    url = new URL(p.baseURL);
+  } catch {
+    url = null;
+  }
+  if (!url || !["http:", "https:"].includes(url.protocol)) problems.push(`--provider openai-compatible needs --base-url, an http or https address, not "${p.baseURL ?? ""}"`);
+  else if (memory && /^(localhost|127(\.\d+){3}|\[::1\])$/.test(url.hostname)) problems.push(`memory runs on a bridge of its own and cannot reach ${url.hostname}: give the model server's address on the network, or pass --no-memory`);
   return problems;
 }
 
@@ -129,6 +169,8 @@ const CREDENTIAL_FILES = {
   // Hindsight's own key: the one the memory gate presents to it, and Hindsight accepts (`hindsight.env`, `HINDSIGHT_API_TENANT_API_KEY`).
   HINDSIGHT_API_KEY: { file: "hindsight.token", recipe: "hex32" },
   MONGO_PASSWORD: { file: "mongo-password.secret", recipe: "hex32" },
+  // The key of an `openai-compatible` provider an installation starts on.
+  MODEL_API_KEY: { file: "model-api-key.secret", recipe: "given" },
   ANTHROPIC_API_KEY: { file: "anthropic-api-key.secret", recipe: "given" },
   ANTHROPIC_ENDPOINT_URL: { file: "anthropic-endpoint.secret", recipe: "given" },
   BROWSER_TOKEN_CHAT: { file: "browser-chat.token", recipe: "derived-browser-token" },
@@ -142,8 +184,9 @@ const CREDENTIAL_FILES = {
 /** The master secret of the browser containers: a file under the credential root that is NOT a `credentials:` entry (docs/servers/browser-container.md). */
 export const BROWSER_MASTER_FILE = "browser-master";
 
-// The one provider a new installation declares (an Anthropic key); more are added from Settings.
-const PROVIDER_ID = "claude";
+// The one provider a new installation declares; more are added from Settings. `bedrock` is a name the head keeps for its own endpoint.
+const PROVIDER_IDS = { anthropic: "claude", bedrock: "aws", "openai-compatible": "models" };
+const PROVIDER_LABELS = { anthropic: "Claude", bedrock: "Amazon Bedrock", "openai-compatible": "Models" };
 
 /**
  * The tenant as the object `tenant.yaml` is written from.
@@ -161,8 +204,12 @@ export function buildTenant(answers) {
   const baseUrl = answers.anthropicBaseUrl?.replace(/\/+$/, "");
   const userId = answers.adminUserId ?? PLACEHOLDER_USER_ID;
   // The model ids the head offers: whatever the endpoint behind it serves. The defaults are the ids the example tenant uses.
+  const provider = answers.provider ?? { kind: "anthropic" };
+  const own = provider.kind === "anthropic";
+  const providerId = PROVIDER_IDS[provider.kind];
   const chatModel = answers.chatModel ?? "claude-opus-5";
-  const titlesModel = answers.titlesModel ?? "claude-sonnet-5";
+  const titlesModel = answers.titlesModel ?? (own ? "claude-sonnet-5" : chatModel);
+  const compatible = provider.kind === "openai-compatible";
   const credentials = {};
   const need = (ref) => { credentials[ref] = CREDENTIAL_FILES[ref].file; };
   // MONGO_PASSWORD is not a variable the head reads: it is the password of the database's one user, which the render puts in the head's connection string
@@ -232,15 +279,24 @@ export function buildTenant(answers) {
     footer: `${persona} · a daily-driver agent platform`,
     auth: answers.auth === undefined ? { kind: "email-only" } : authBlock(answers.auth),
     models: {
-      providers: [{ id: PROVIDER_ID, kind: "anthropic", ...(baseUrl ? { baseURL: baseUrl } : {}), label: "Claude", models: [...new Set([chatModel, titlesModel])].map((id) => ({ id, label: id })) }],
-      routing: { chat: `${PROVIDER_ID}/${chatModel}`, memoryAgent: `${PROVIDER_ID}/${titlesModel}` },
+      ...(provider.residency ? { residency: provider.residency } : {}),
+      providers: [{
+        id: providerId,
+        kind: provider.kind,
+        ...(own && baseUrl ? { baseURL: baseUrl } : {}),
+        ...(provider.kind === "bedrock" ? { region: provider.region } : {}),
+        ...(compatible ? { baseURL: provider.baseURL.replace(/\/+$/, ""), credential: "MODEL_API_KEY" } : {}),
+        label: PROVIDER_LABELS[provider.kind],
+        models: [...new Set([chatModel, titlesModel])].map((id) => ({ id, label: id })),
+      }],
+      routing: { chat: `${providerId}/${chatModel}`, memoryAgent: `${providerId}/${titlesModel}` },
       titles: { language: "conversation" },
-      // The cheaper model titles; research needs a provider with a native search tool, which an endpoint in front of the key may not carry.
+      // The cheaper model titles; research needs a provider with a native search tool, which Bedrock, a compatible endpoint and an endpoint in front of a key may not carry.
       services: {
-        titles: { model: `${PROVIDER_ID}/${titlesModel}` },
-        ...(baseUrl ? {} : { research: { model: `${PROVIDER_ID}/${chatModel}` } }),
+        titles: { model: `${providerId}/${titlesModel}` },
+        ...(!own || baseUrl ? {} : { research: { model: `${providerId}/${chatModel}` } }),
       },
-      defaults: { maxContextTokens: 200000, maxOutputTokens: 32000 },
+      defaults: { maxContextTokens: answers.maxContextTokens ?? (compatible ? 128000 : 200000), maxOutputTokens: answers.maxOutputTokens ?? (compatible ? 16000 : 32000) },
     },
     servers,
     voices: [
@@ -251,7 +307,7 @@ export function buildTenant(answers) {
         softDefault: true,
         prompt: "prompts/voice/chat.md",
         avatar: { kind: "initial", hue: "graphite" },
-        model: `${PROVIDER_ID}/${chatModel}`,
+        model: `${providerId}/${chatModel}`,
         servers: mounts,
         deny: {},
         keep: features.memory ? memoryKeep() : {},
@@ -271,7 +327,8 @@ export function buildTenant(answers) {
   if (features.browser) {
     tenant.containerBrowser = { secretFile: BROWSER_MASTER_FILE, voices: { chat: { port: PORTS.browser, egress: [...(answers.browserEgress ?? [])] } } };
   }
-  need("ANTHROPIC_API_KEY");
+  if (own) need("ANTHROPIC_API_KEY");
+  if (compatible) need("MODEL_API_KEY");
   if (answers.auth !== undefined) for (const ref of [...OIDC_CREDENTIAL_REFS, OIDC_SESSION_SECRET_REF]) need(ref);
   tenant.credentials = Object.fromEntries(Object.entries(credentials).sort(([a], [b]) => a.localeCompare(b)));
   return tenant;

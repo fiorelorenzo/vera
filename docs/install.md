@@ -21,7 +21,7 @@ Runbooks for a particular place, step by step, each saying what has been tried t
   - **a registry** (`--registry <prefix>` or `VERA_REGISTRY`), either a published release (`--release <version>`) or the `vera-services` image by tag (`--version`, default `latest`) with the head's base image named by `--head-image`;
   - **a checkout** (`--source <dir>`): the installer builds `vera-services` from it, and the head's base image comes from `node deploy/fork/base-image.mjs`, which builds it from `apps/librechat`;
   - **the machine itself**: with neither a registry nor `--source`, the images must already be on the machine (`docker load`, for [a host with no internet](#a-host-with-no-internet)).
-- A model: an Anthropic API key, and optionally the address of an endpoint that speaks the Anthropic Messages API in front of it. Other providers, and each person's own Claude or ChatGPT plan, are added from Settings afterwards ([Model access](#model-access)).
+- A model: an Anthropic API key, and optionally the address of an endpoint that speaks the Anthropic Messages API in front of it; or Amazon Bedrock with the host's instance role; or an OpenAI-compatible endpoint (`--provider`, below). Other providers, and each person's own Claude or ChatGPT plan, are added from Settings afterwards ([Model access](#model-access)).
 
 **Preflight.** Before it pulls or builds anything the installer reports the host and warns, never refuses: the architecture the engine reports (the images are published for amd64 and arm64), its memory against the features the install will run (about 4 GiB for the head, its database and `minimal`, 8 with memory, 2 more for a browser and 2 for sandbox runs, so 12 for `full`; a host that reports at least 90% of that is the size meant), the disk free under `--root` (5 GiB to start) and where Docker keeps its images and volumes (about 14 GiB for `minimal`, 21 with memory, 27 for `full`, from the images' sizes at a release plus a margin; `install.sh` reads that one on the host), and whether the registry, each model endpoint of the tenant and `huggingface.co` (the embedding model, with memory) answer. A host that reports less, or that cannot reach one of them, gets a line starting `preflight warning:` naming what depends on it, and the same lines come again in the summary the installer ends with. The estimates are guidance, not measured limits: a trial on a smaller host is a choice the installer leaves to you.
 
@@ -40,6 +40,10 @@ The installer asks for what the command line left out. Everything it asks it als
 | `--tunnel-token-file` | file with the Cloudflare tunnel token (`tunnel`) | `$TUNNEL_TOKEN` |
 | `--anthropic-api-key-file` | file with the API key | `$ANTHROPIC_API_KEY` |
 | `--anthropic-base-url` | an Anthropic-compatible endpoint in front of the key (a proxy, a test double); it becomes the provider's `baseURL` | none |
+| `--provider` | what the models run on: `anthropic`, `bedrock` or `openai-compatible` (others are added from Settings, [Model access](#model-access)) | `anthropic` |
+| `--region`, `--residency` | with `--provider bedrock`: the region called, with the host's instance role; `eu` keeps prompts in the EU (the models are then `eu.` inference profiles) | none |
+| `--base-url`, `--model-api-key-file` | with `--provider openai-compatible`: the endpoint's address, and its key (any text if it asks for none) | `$MODEL_API_KEY` |
+| `--max-context-tokens`, `--max-output-tokens` | what the models take and write at most | 200000 and 32000; 128000 and 16000 on `openai-compatible` |
 | `--features` | `minimal`, `standard` or `full` (below) | `standard` |
 | `--no-memory` | the chosen preset with memory off: no Hindsight and no memory gate | |
 | `--browser-host` | a host the chat voice's browser may reach (repeatable; `full`) | none |
@@ -50,7 +54,7 @@ The installer asks for what the command line left out. Everything it asks it als
 | `--allowed-domain` | with `--auth oidc`: an email domain whose accounts may sign in (repeatable, at least one; the first admin's domain must be one) | none |
 | `--oidc-client-id-file`, `--oidc-client-secret-file` | with `--auth oidc`: the OAuth client made at the provider | `$OIDC_CLIENT_ID`, `$OIDC_CLIENT_SECRET`, else left to Settings |
 | `--oidc-label` | with `--auth oidc`: the sign-in button's text | "Sign in with Google" and the like, in the head's language |
-| `--chat-model`, `--titles-model` | the model ids the head offers (what the endpoint behind it serves) | `claude-opus-5`, `claude-sonnet-5` |
+| `--chat-model`, `--titles-model` | the model ids the head offers (what the provider serves); the second is for titles and memory | `claude-opus-5`, `claude-sonnet-5`; on another provider `--chat-model` is required and the second is the same model |
 | `--id`, `--persona`, `--locale` | tenant id, Vera's name, the head's language | `vera`, `Vera`, `en-US` |
 | `--head-image` | the head's base image | `$VERA_HEAD_IMAGE` |
 | `--root` | where the machine keeps its files | `/srv/vera` |
@@ -58,6 +62,8 @@ The installer asks for what the command line left out. Everything it asks it als
 | `--dry-run` | print the steps, change nothing | |
 
 The options of `install.sh` itself go first: `--root`, `--registry`, `--version`, `--release`, `--source`, `--head-image`. The first option it does not know starts the installer's arguments.
+
+**Starting on Bedrock or on a compatible endpoint.** Before anything is written the installer asks each of the two models for an answer; a wrong region, address, key or model id stops it with a sentence. With memory on, the address has to be one a container on a bridge reaches (not `127.0.0.1`), and on Bedrock the second model has to be an Anthropic one.
 
 **A secret is never an argument.** The model key, the tunnel token, the admin's password and the OAuth client's id and secret come from a file, from the environment (passed to the installer by name, so the value is on no command line) or from a prompt that does not echo. No flag takes one.
 
@@ -110,7 +116,7 @@ Everything stateful is in the root and in the engine's volumes. `veractl backup`
 
 ### Changing the tenant file by hand
 
-Most of it is changed from Settings. Before the first start, or for what Settings does not offer, edit the file and run the installer again (without `--skip-up`): it keeps the tenant and brings the installation to what the file says. On an installation that is running, **name the release that runs now** (`--release` or `--version` and `--head-image`, as `./deploy/install/install.sh version` says), never the older one of the first install: the installer refuses an older version, which would put old images back over data a newer release has migrated, and points at `rollback`. Take a [backup](#backup-and-restore) first. On the host, for the default `--root` and `--id`:
+Most of it is changed from Settings. For what Settings does not offer, edit the file and run the installer again (without `--skip-up`): it keeps the tenant and brings the installation to what the file says. On an installation that is running, **name the release that runs now** (`--release` or `--version` and `--head-image`, as `./deploy/install/install.sh version` says), never the older one of the first install: the installer refuses an older version, which would put old images back over data a newer release has migrated, and points at `rollback`. Take a [backup](#backup-and-restore) first. On the host, for the default `--root` and `--id`:
 
 ```sh
 sudo -u '#1000' env HOME=/tmp "${EDITOR:-vi}" /srv/vera/admin/.config/vera/tenants/vera/tenant.yaml

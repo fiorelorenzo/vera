@@ -20,7 +20,7 @@ import { browserGateKeyFile, defaultStateDir, readBrowserGateKey } from "../secr
 import { ensureSocketDirs } from "../shared/sockets.mjs";
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { parse as parseYaml, parseDocument } from "yaml";
+import { parse as parseYaml, parseDocument, stringify as stringifyYaml } from "yaml";
 import { ensureAdmin, generatePassword } from "./admin.mjs";
 import { ensureSyncAccount } from "./oidc-accounts.mjs";
 import { BROWSER_MASTER_FILE, PLACEHOLDER_USER_ID, buildTenant, credentialPlan, presetFeatures, tenantFiles } from "./scaffold.mjs";
@@ -29,6 +29,8 @@ import { ensureBanks, installBanks } from "../services/memory-gate/banks.mjs";
 import { embeddingOf, hindsightUrlFor, runsHindsight } from "../services/memory-gate/hindsight-compose.mjs";
 import { REGISTRY_LOGIN } from "./update/login.mjs";
 import { compareVersions, isVersion } from "./update/release.mjs";
+import { checkStartModels } from "./model-check.mjs";
+import { parseTenantText } from "../tenant/tenant.mjs";
 import { readJson, updatePaths, writeJson } from "./update/state.mjs";
 import { HINDSIGHT_CONTAINER, readStamp, renderedEmbedding } from "./update/reembed.mjs";
 import { embeddingIsLocal, markEmbeddingLocal, seedArgs, verifyEmbeddingModel } from "../services/memory-gate/embedding-model.mjs";
@@ -193,6 +195,15 @@ export async function runInstall({ parsed, opts, io }) {
     }
   }
 
+  // Starting on Bedrock or on a compatible endpoint: what would be written is read by the loader and each of its models is called, before anything is written.
+  const draft = known || (parsed.answers.provider?.kind ?? "anthropic") === "anthropic" ? null : buildTenant({ ...parsed.answers, adminEmail: parsed.admin.email, id });
+  if (draft) {
+    parseTenantText(stringifyYaml(draft), "the tenant these answers make");
+    if (draft.models.providers[0].kind === "openai-compatible" && !parsed.secrets.modelKey) throw new Error("install: --provider openai-compatible needs the endpoint's key (--model-api-key-file or MODEL_API_KEY; any text if the server asks for none). Nothing was written");
+    log("asking each model of the provider for an answer");
+    await checkStartModels(draft, { key: parsed.secrets.modelKey, fetchImpl: io.modelFetch });
+  }
+
   // 1. directories and the product copy ------------------------------------------------------------
   for (const dir of [L.home, L.svcHome, L.configHome, L.tenantsRoot, L.state, join(L.home, ".cache", "tmp"), join(L.svcHome, ".cache", "tmp")]) mkdirSync(dir, { recursive: true });
   mkdirSync(L.clientsDir, { recursive: true, mode: 0o700 });
@@ -217,7 +228,7 @@ export async function runInstall({ parsed, opts, io }) {
     features,
     registry: installEnv.VERA_REGISTRY ?? opts.env.VERA_REGISTRY,
     headImage: parsed.headImage ?? installEnv.VERA_HEAD_IMAGE,
-    providers: Array.isArray(known?.models?.providers) ? known.models.providers : [{ kind: "anthropic", id: "anthropic", ...(parsed.answers.anthropicBaseUrl ? { baseURL: parsed.answers.anthropicBaseUrl.replace(/\/+$/, "") } : {}) }],
+    providers: draft ? draft.models.providers : Array.isArray(known?.models?.providers) ? known.models.providers : [{ kind: "anthropic", id: "anthropic", ...(parsed.answers.anthropicBaseUrl ? { baseURL: parsed.answers.anthropicBaseUrl.replace(/\/+$/, "") } : {}) }],
   });
 
   // 3. the tenant ----------------------------------------------------------------------------------
@@ -251,7 +262,7 @@ export async function runInstall({ parsed, opts, io }) {
   const creds = ensureCredentials({
     dir: L.credentialDir,
     plan: credentialPlan(tenant),
-    given: { ANTHROPIC_API_KEY: secrets.anthropicKey, ANTHROPIC_ENDPOINT_URL: tenant.models.providers[0].baseURL, TUNNEL_TOKEN: secrets.tunnelToken, OIDC_CLIENT_ID: secrets.oidcClientId, OIDC_CLIENT_SECRET: secrets.oidcClientSecret },
+    given: { ANTHROPIC_API_KEY: secrets.anthropicKey, MODEL_API_KEY: secrets.modelKey, ANTHROPIC_ENDPOINT_URL: tenant.models.providers[0].baseURL, TUNNEL_TOKEN: secrets.tunnelToken, OIDC_CLIENT_ID: secrets.oidcClientId, OIDC_CLIENT_SECRET: secrets.oidcClientSecret },
     browser: { id, masterFile: BROWSER_MASTER_FILE },
     vapid: vapidPair.publicKey,
   });

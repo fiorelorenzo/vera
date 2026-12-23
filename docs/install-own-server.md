@@ -7,7 +7,7 @@ For a machine that is not in a public cloud: names that resolve only inside the 
 Proven:
 
 - A published release installs from a registry onto a Docker host that holds no image, passes `doctor`, signs the administrator in and answers a chat turn, on amd64 and arm64 (`deploy/install/registry-proof.sh` in Docker-in-Docker on CI runners, release 1.0.0-rc.30, 19 December 2026), with a test double as the model.
-- `internal`, `none` and `openai-compatible` tenants load, and `veractl doctor` has a check of its own for each way in (tests).
+- `internal` and `none` tenants load and `veractl doctor` has a check of its own for each way in; the installer run against a double of an OpenAI-compatible endpoint asks each model and writes a tenant that loads (tests).
 
 Not proven: any of this on a physical server, the CA installed on a client device, a reverse proxy of another kind in front, an install from `docker load`ed images with no internet, and a local model.
 
@@ -121,43 +121,18 @@ Do this on a connected machine of the **same architecture** as the server, with 
 Run a server that speaks the OpenAI API (vLLM, Ollama and the like) with models that can call tools. Vera's quality and speed with a local model have not been tried.
 
 1. Give it an address that both the head (on the host's network) and memory's container (on a bridge) can reach: a private address of another machine, or of this one. `127.0.0.1` does not work for memory. On the same machine, a host firewall that drops traffic from containers must allow `172.30.6.0/24` to that port. Prompts travel unencrypted over `http`.
-2. Write the tenant, start nothing: add `--skip-up` to your install command.
-3. Make the credential, any text if the server asks for no key:
+2. Put the key in a file (any text if the server asks for none) and add the provider to your install command:
 
    ```sh
-   printf 'local' | sudo install -o 1000 -g 1000 -m 600 /dev/stdin /srv/vera/admin/.config/vera/credentials/vera/local-model.secret
+   (umask 077; printf 'local' > ~/model.key)
+   ./deploy/install/install.sh --registry <prefix> --release <version> --ingress internal \
+     --domain vera.example.com --admin-email you@example.com \
+     --provider openai-compatible --base-url http://10.0.0.20:8000/v1 --model-api-key-file ~/model.key \
+     --chat-model my-model --titles-model my-small-model \
+     --max-context-tokens 32000 --max-output-tokens 8000        # what your server serves
    ```
 
-4. Edit the tenant ([install.md](install.md#changing-the-tenant-file-by-hand)):
-
-   ```yaml
-   models:
-     providers:
-       - id: claude                 # the id the file already uses
-         kind: openai-compatible
-         baseURL: http://10.0.0.20:8000/v1
-         credential: LOCAL_MODEL_KEY
-         label: Local
-         models:
-           - { id: my-model, label: Local }
-           - { id: my-small-model, label: Small }
-     routing: { chat: claude/my-model, memoryAgent: claude/my-small-model }
-     titles: { language: conversation }
-     services:
-       titles: { model: claude/my-small-model }
-     defaults: { maxContextTokens: 32000, maxOutputTokens: 8000 }    # what your server serves
-
-   voices:
-     - id: chat
-       model: claude/my-model
-       # every other line of the voice stays
-
-   credentials:
-     LOCAL_MODEL_KEY: local-model.secret
-     # every other line stays
-   ```
-
-5. Start it: the install command again, without `--skip-up`. Sign in and send a message: `doctor` does not call the model.
+   It asks both models for an answer before it writes anything. Then sign in and send a message.
 
 ## Backup and a second server
 
