@@ -147,6 +147,19 @@ describe('POST /images - Agent Upload Permission Check (Integration)', () => {
     return app;
   };
 
+  it('answers 400 to a body that carries no file', async () => {
+    const app = express();
+    app.use('/images', router);
+
+    const response = await request(app)
+      .post('/images')
+      .set('content-type', 'application/octet-stream')
+      .send(Buffer.from('raw bytes'));
+
+    expect(response.status).toBe(400);
+    expect(processImageFile).not.toHaveBeenCalled();
+  });
+
   it('inspects the canonical sanitized image filename used by upload processing', async () => {
     await createAgent({
       id: agentCustomId,
