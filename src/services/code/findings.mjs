@@ -50,10 +50,11 @@ const policyOf = (project, { kind, severity }) => project.findings?.[kind] ?? (k
  * @param {{ id: string, archiveDone?: { at: number, downTo: number } }[]} deps.installations
  * @param {(installation: string) => object} deps.tracker - `readSource`, `searchIssues`, `createIssue` and `unarchived` (`tracker.mjs`).
  * @param {Pick<ReturnType<typeof import("../escalation/gate-store.mjs").createGateBroker>, "create" | "list">} deps.questions
+ * @param {ReturnType<typeof import("./askee.mjs").createAskee>} deps.askee
  * @param {ReturnType<typeof import("../../render/chat-strings.mjs").chatStrings>["code"]} deps.strings
  * @param {(card: { person?: string, identifier: string, title: string, url: string, source: string }) => void} [deps.filed] - a card filed without asking (`filed.mjs`).
  */
-export function createFindings({ store, board, projects, installations, tracker, questions, strings, filed = () => {}, now = Date.now, log = () => {} }) {
+export function createFindings({ store, board, projects, installations, tracker, questions, askee, strings, filed = () => {}, now = Date.now, log = () => {} }) {
   const all = () => store.state.findings ?? {};
   const busy = new Set();
 
@@ -170,7 +171,7 @@ export function createFindings({ store, board, projects, installations, tracker,
           },
           required: ["answer"],
         };
-        const { gateId } = await questions.create({ question, options, form: { requestedSchema, source: "finding" } });
+        const { gateId } = await questions.create({ question, options, form: { requestedSchema, source: "finding" }, ...askee.of(finding) });
         record(key, { gate: gateId });
         return;
       }

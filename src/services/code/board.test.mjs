@@ -282,3 +282,46 @@ test("an answered question waits for the machine with its session until that one
     assert.deepEqual([taken.resume, taken.answer], [false, { question: "which?", answer: "that one" }], away);
   }
 });
+
+/** A card of `project` whose question was asked on `runner` and answered: queued for that machine. */
+async function answered(board, runner) {
+  const claim = await board.assign({ runner, capacity: 2 });
+  board.asked(claim, "gate", "which?");
+  board.awaitOwner(claim);
+  board.answered(claim.key, "that one");
+}
+
+test("a card that waits for one machine is not left to another, whatever ranks above it", async (t) => {
+  const { online, card, board, take } = fleet(t, { projects: [{ id: "named", runners: ["other"] }] });
+  online("mine", { capacity: 2 });
+  card("c", "named");
+  await answered(board, "mine");
+  online("other", { capacity: 2 });
+  assert.equal(await take("other", ["mine"]), null);
+  assert.equal(await take("mine", ["other"]), "c");
+});
+
+test("a machine that cannot run the card it has the session of is said to, and after a while another takes the card", async (t) => {
+  const { online, card, board, take, clock, waits, store } = fleet(t);
+  const there = () => {
+    online("broken", { canRun: false, reason: "docker does not answer" });
+    online("spare");
+  };
+  online("broken");
+  card("c", undefined, { sessionId: "s" });
+  await answered(board, "broken");
+  there();
+  board.explain();
+  assert.deepEqual(waits(), []);
+  assert.equal(await take("spare"), null);
+  clock.at += WAITS_AFTER_MS;
+  there();
+  board.explain();
+  assert.match(waits()[0], /waits for the machine that has its session.*\n- broken: docker does not answer/);
+  assert.equal(await take("spare"), null);
+  clock.at += RUNNER_OFFLINE_MS - WAITS_AFTER_MS;
+  there();
+  board.explain();
+  assert.equal(await take("spare"), "c");
+  assert.equal(store.state.cards["lin:c"].claim.takeover, true);
+});

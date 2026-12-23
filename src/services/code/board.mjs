@@ -101,15 +101,25 @@ export function createBoard({ store, tracker, projects = [], architectures = ARC
     return place(a) - place(b) || load(a) - load(b) || without(a) - without(b);
   };
 
-  /** Why no machine that is online can run a queued card, in words for the card; null when one can, or when the card only waits its turn. */
+  const nameOf = (runner, about) => about.name ?? runner.slice(runner.lastIndexOf("/") + 1);
+  const said = (runner, about, [what, ...values]) => strings.lacks[what](nameOf(runner, about), ...values);
+
+  /**
+   * Why a queued card waits, when it is not only for its turn, in words for the card: `{ why, pinned }`, with `pinned` when the machine it
+   * waits for, the one with its session, is there and cannot run it; null otherwise.
+   */
   const whyNot = (state, card) => {
-    // The machine with the card's session is waited for.
-    if (pinnedTo(state, card)) return null;
+    const pinned = pinnedTo(state, card);
+    if (pinned) {
+      const about = state.reports[pinned];
+      const lack = about && lacks(about, card);
+      return lack ? { why: strings.pinned(said(pinned, about, lack)), pinned } : null;
+    }
     const person = (card.person ?? owner)?.toLowerCase();
     const online = Object.entries(state.reports).filter(([runner, about]) => about.person?.toLowerCase() === person && now() - (state.runners[runner] ?? 0) < RUNNER_OFFLINE_MS);
-    if (!online.length) return strings.none;
-    const lacking = online.map(([runner, about]) => ({ name: about.name ?? runner.slice(runner.lastIndexOf("/") + 1), lack: lacks(about, card) }));
-    return lacking.every(({ lack }) => lack) ? strings.unable(lacking.map(({ name, lack: [what, ...values] }) => strings.lacks[what](name, ...values))) : null;
+    if (!online.length) return { why: strings.none };
+    const lacking = online.map(([runner, about]) => [runner, about, lacks(about, card)]);
+    return lacking.every(([, , lack]) => lack) ? { why: strings.unable(lacking.map((each) => said(...each))) } : null;
   };
   /** The card when `runner` still holds it under `epoch`, else null. A lease that ran out is not held, whether or not anybody noticed yet. */
   const claimed = (state, { key, runner, epoch }) => {
@@ -168,26 +178,32 @@ export function createBoard({ store, tracker, projects = [], architectures = ARC
       });
     },
 
-    /** Says on each queued card that no machine can run why, once it has been so for `WAITS_AFTER_MS`, and again when the why changes. */
+    /**
+     * Says on each queued card that no machine can run why, once it has been so for `WAITS_AFTER_MS`, and again when the why changes. A card
+     * whose own machine has not been able to run it for as long as a lost one is waited for is let go to another; that machine still has its
+     * session and goes on in it if it is the one to take it.
+     */
     explain() {
       if (!strings) return;
       const at = now();
       const changes = [];
       for (const [key, card] of Object.entries(store.state.cards)) {
-        const why = card.state === "queued" && !(card.notBefore > at) ? whyNot(store.state, card) : null;
-        if (!why) {
-          if (card.waits) changes.push([key, null]);
-        } else if (!card.waits) changes.push([key, { since: at }]);
-        else if (at - card.waits.since >= WAITS_AFTER_MS && card.waits.why !== why) changes.push([key, { since: card.waits.since, why }]);
+        const held = card.state === "queued" && !(card.notBefore > at) ? whyNot(store.state, card) : null;
+        const since = card.waits?.since ?? at;
+        if (!held) {
+          if (card.waits) changes.push({ key });
+        } else if (held.pinned && at - since >= RUNNER_OFFLINE_MS) changes.push({ key, waits: card.waits, unpin: true });
+        else if (!card.waits) changes.push({ key, waits: { since } });
+        else if (at - since >= WAITS_AFTER_MS && card.waits.why !== held.why) changes.push({ key, waits: { since, why: held.why }, say: held.why });
       }
       if (!changes.length) return;
       store.update((state) => {
-        for (const [key, waits] of changes) {
+        for (const { key, waits, say, unpin } of changes) {
           const card = state.cards[key];
-          if (!waits) delete card.waits;
-          else card.waits = waits;
-          if (!waits?.why) continue;
-          add(state, { key: `${key}/${card.run}/waits/${hashOf(waits.why)}`, installation: card.installation, card: card.id, sessionId: card.sessionId, ...(card.sessionId ? { kind: "activity", content: { type: "thought", body: waits.why } } : { kind: "comment", body: waits.why }) }, at);
+          if (unpin) delete card.pinned;
+          if (waits) card.waits = waits;
+          else delete card.waits;
+          if (say) add(state, { key: `${key}/${card.run}/waits/${hashOf(say)}`, installation: card.installation, card: card.id, sessionId: card.sessionId, ...(card.sessionId ? { kind: "activity", content: { type: "thought", body: say } } : { kind: "comment", body: say }) }, at);
         }
       });
     },
@@ -300,6 +316,8 @@ export function createBoard({ store, tracker, projects = [], architectures = ARC
       expire();
       if (heldBy(store.state, runner).length >= capacity) return null;
       const leftForAnother = (card) => {
+        // No other may take a card that waits for this machine, so there is nobody to leave it to.
+        if (pinnedTo(store.state, card)) return false;
         const { reports } = store.state;
         const me = reports[runner];
         return Boolean(me) && Object.entries(reports).some(([other, about]) => other !== runner && about.person?.toLowerCase() === me.person?.toLowerCase() && asking(other) && !lacks(about, card) && hasRoom(store.state, other, about.capacity, card) && before(store.state, card, other, runner) < 0);

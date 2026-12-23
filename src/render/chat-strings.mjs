@@ -236,6 +236,7 @@ const STRINGS = {
       yes: "Yes",
       no: "No",
       question: {
+        forOwner: (who) => `${who} delegated this card. Publishing needs a right they do not have, so you are asked.`,
         merge: (card, url) => `Merge ${url} for ${card}?`,
         preview: (card, url) => `Open the preview of ${url} for ${card}?`,
         production: (card, url) => `Release ${url} to production for ${card}?`,
@@ -247,6 +248,7 @@ const STRINGS = {
       waits: {
         none: "No machine of yours is online, so this card waits. Switch a code runner on, or check that it is running (`vera code status`).",
         unable: (lines) => `No machine of yours that is online can run this card, so it waits.\n${lines.map((line) => `- ${line}`).join("\n")}`,
+        pinned: (line) => `This card waits for the machine that has its session, which cannot run it now:\n- ${line}\nIf this lasts, another machine takes it from the pushed branch.`,
         lacks: {
           cannot: (machine, reason) => `${machine}: ${reason ?? "it cannot run cards"}`,
           arch: (machine, arch) => `${machine}: the run image is not built for its architecture (${arch})`,
@@ -494,6 +496,7 @@ const STRINGS = {
       yes: "Sì",
       no: "No",
       question: {
+        forOwner: (who) => `${who} ha delegato questa scheda. Pubblicare richiede un diritto che non ha, quindi lo chiedo a te.`,
         merge: (card, url) => `Unisco ${url} per ${card}?`,
         preview: (card, url) => `Apro l'anteprima di ${url} per ${card}?`,
         production: (card, url) => `Rilascio ${url} in produzione per ${card}?`,
@@ -504,6 +507,7 @@ const STRINGS = {
       waits: {
         none: "Nessuna tua macchina è online, quindi questa scheda aspetta. Accendi un runner, o controlla che sia in esecuzione (`vera code status`).",
         unable: (lines) => `Nessuna tua macchina online può lavorare questa scheda, quindi aspetta.\n${lines.map((line) => `- ${line}`).join("\n")}`,
+        pinned: (line) => `Questa scheda aspetta la macchina che ha la sua sessione, che ora non può lavorarla:\n- ${line}\nSe continua così, la prende un'altra macchina dal ramo pubblicato.`,
         lacks: {
           cannot: (machine, reason) => `${machine}: ${reason ?? "non può eseguire schede"}`,
           arch: (machine, arch) => `${machine}: l'immagine di esecuzione non è costruita per la sua architettura (${arch})`,

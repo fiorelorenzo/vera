@@ -138,6 +138,10 @@ An issue is named `app#12`, its branch `vera/app-12`. A run's findings become is
 
 Questions are answered in Vera, not in the issue: a comment is not read yet.
 
+## Who is asked
+
+A run's questions, a delivery's and a finding's go to the person who delegated the card, on their own devices, while the card's installation still lists them and Vera knows which user they are (a machine of theirs says it). Otherwise they go to the owner. A release to production, and a merge that changes workflows or actions, is asked of the delegator only when they hold `users.manage`; else the owner is asked and told whose card it is.
+
 ## State
 
 One file, `board.json`, replaced atomically: the cards and their claims, the writes owed to the tracker, the keys already sent, the writes the tracker refused, and the webhook deliveries seen and still to be handled. A change that touches two of these is one rename, so a crash leaves all of it or none.
@@ -170,7 +174,7 @@ A runner is not given a card that another, asking for work too (its request is o
 
 A queued card that no online machine of its person can run says why on the card, after a minute of it: which machine lacks what, or that none is online. It says it again only when the why changes, and `code_status` carries it. A card that is only waiting for a free slot says nothing.
 
-A card whose runner is lost goes to another. A lease that runs out queues the card at once. A card whose question is out, or was answered, waits for the machine that has its session while that one is heard from; three minutes without a word from it, stopped or not, and another takes it. The one that takes over starts a session of its own on the branch as it was pushed, and is told that an earlier run may have left commits and a pull request there; what the lost machine had not pushed stays on it. A machine that gets back a card another worked meanwhile does not go on in its old clone: it clones again, and keeps the old clone aside when something in it was never pushed.
+A card whose runner is lost goes to another. A lease that runs out queues the card at once. A card whose question is out, or was answered, waits for the machine that has its session while that one is heard from; three minutes without a word from it, stopped or not, and another takes it. The same when it is heard from and has been unable to run the card for three minutes (its container engine stopped answering, say): the card says so meanwhile, and that machine goes on in its session if it recovers and takes it first. The one that takes over starts a session of its own on the branch as it was pushed, and is told that an earlier run may have left commits and a pull request there; what the lost machine had not pushed stays on it. A machine that gets back a card another worked meanwhile does not go on in its old clone: it clones again, and keeps the old clone aside when something in it was never pushed.
 
 ## Tracker writes
 

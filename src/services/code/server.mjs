@@ -9,7 +9,7 @@ import { chatStrings } from "../../render/chat-strings.mjs";
 import { clientsDir } from "../../tenant/install.mjs";
 import { DEFAULT_CODE_PORT, isCodeService, loadTenant } from "../../tenant/tenant.mjs";
 import { serviceAccess } from "../../tenant/service-access.mjs";
-import { normalizeEmail } from "../../tenant/capabilities.mjs";
+import { can, normalizeEmail } from "../../tenant/capabilities.mjs";
 import { userIdOfEmail } from "../../tenant/scope.mjs";
 import { artifactsDirFor } from "../../tenant/artifacts-dir.mjs";
 import { createGateBroker } from "../escalation/gate-store.mjs";
@@ -59,8 +59,9 @@ const service = createCodeService({
   architectures: tenant.code.imageArchitectures,
   questions,
   // To the devices of the person it is for. A person the installation knows no user of is told nothing: never the owner in their place.
-  notify: (text, person) => {
-    const userId = person ? userIdOfEmail(tenant, person) : null;
+  userIdOf: (email) => userIdOfEmail(tenant, email),
+  mayPublish: (email) => can(tenant, email, "users.manage"),
+  notify: (text, person, userId) => {
     if (person && !userId && normalizeEmail(person) !== normalizeEmail(tenant.access.owner)) return;
     leaveNotice(questions.dir(), { ...(userId ? { userId } : {}), text });
   },

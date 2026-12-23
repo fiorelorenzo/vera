@@ -25,10 +25,11 @@ const isFinal = (error) => error.kind === "permanent" || (error.status >= 400 &&
  * @param {(project: object) => ReturnType<typeof import("./github.mjs").createGitHub>} deps.github
  * @param {ReturnType<typeof import("./handoff.mjs").createHandoffGate>} deps.gate
  * @param {Pick<ReturnType<typeof import("../escalation/gate-store.mjs").createGateBroker>, "create" | "list">} deps.questions
+ * @param {ReturnType<typeof import("./askee.mjs").createAskee>} deps.askee
  * @param {ReturnType<typeof import("../../render/chat-strings.mjs").chatStrings>["code"]} deps.strings
  * @param {(installation: string) => { readCard: (id: string) => Promise<{ canceled: boolean }> }} deps.tracker
  */
-export function createDelivery({ store, board, projects, github, gate, questions, strings, tracker, now = Date.now, log = () => {} }) {
+export function createDelivery({ store, board, projects, github, gate, questions, askee, strings, tracker, now = Date.now, log = () => {} }) {
   const projectOf = (id) => projects.find((project) => project.id === id);
 
   /** Changes a card's delivery and, with `say`, owes the tracker a comment about it, in one write. */
@@ -66,11 +67,13 @@ export function createDelivery({ store, board, projects, github, gate, questions
   }
 
   /** "yes", "no", or null while nobody answered. One question per step, found again by its text after a crash between asking and writing it down. */
-  async function answer(key, delivery, question) {
+  async function answer(key, delivery, text, needs) {
+    const { userId, note } = askee.of(store.state.cards[key], needs);
+    const question = note ? `${text}\n\n${note}` : text;
     const { gates } = await questions.list({});
     const asked = delivery.question ? gates.find((g) => g.id === delivery.question) : gates.find((g) => g.question === question && Date.parse(g.createdAt) >= delivery.startedAt);
     if (!asked) {
-      const { gateId } = await questions.create({ question, options: [strings.yes, strings.no] });
+      const { gateId } = await questions.create({ question, options: [strings.yes, strings.no], form: { code: true }, ...(userId ? { userId } : {}) });
       record(key, (stored) => (stored.question = gateId));
       return null;
     }
@@ -134,7 +137,9 @@ export function createDelivery({ store, board, projects, github, gate, questions
         let question = strings.question[step](name, delivery.url);
         if (risky) question = strings.question.workflows(name, delivery.url);
         else if (step === "production" && kind === "workflow") question = strings.question.deploysBase(name, delivery.url, target, delivery.base);
-        const said = await answer(key, delivery, question);
+        // With production automatic, a yes to any step before it releases: those are for who may publish, as a release is.
+        const released = project.delivery.production.mode === "auto" && project.delivery.production.trigger !== "none";
+        const said = await answer(key, delivery, question, { publishing: released || step === "production" || risky });
         if (said === null) {
           if (step === "merge" && now() - (delivery.lookedAt ?? 0) >= LOOK_MS) {
             record(key, (stored) => (stored.lookedAt = now()));
