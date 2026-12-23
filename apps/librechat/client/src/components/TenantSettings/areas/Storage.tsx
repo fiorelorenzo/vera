@@ -174,7 +174,7 @@ function SecretRows({
     <Input
       aria-labelledby={id}
       type={type}
-      autoComplete="off"
+      autoComplete={type === 'password' ? 'new-password' : 'off'}
       spellCheck={false}
       className="h-11"
       value={draft.staged.secrets?.[ref] ?? ''}
