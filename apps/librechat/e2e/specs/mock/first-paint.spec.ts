@@ -233,7 +233,11 @@ async function productHead(page: Page, agentId: string, extra: object = {}) {
   }
 }
 
-const dropBootCopy = (page: Page) => page.evaluate(() => localStorage.removeItem('boot-copy'));
+/** Removes the device's copy with the app gone from the page: one still reading writes it back. `/health` is the same origin and runs no app. */
+async function dropBootCopy(page: Page) {
+  await page.goto('/health');
+  await page.evaluate(() => localStorage.removeItem('boot-copy'));
+}
 
 /** Loads the page and reads its paint until nothing has changed for two seconds. */
 async function loadAndRead(page: Page, load: () => Promise<unknown>): Promise<PaintRecord> {
