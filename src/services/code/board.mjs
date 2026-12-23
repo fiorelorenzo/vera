@@ -38,6 +38,8 @@ export function endCard(card, at) {
 /** A card as a person is told of it: what it does, with its id beside; the id alone where the tracker's title is not known. */
 export const cardName = ({ title, identifier, id }) => (title ? `"${title.length > 60 ? `${title.slice(0, 60)}…` : title}" (${identifier ?? id})` : (identifier ?? id));
 const hashOf = (token) => createHash("sha256").update(token).digest("hex");
+/** The id a run's selector (`anthropic/claude-sonnet-5:high`) asks its provider for, which is what the head counts and limits a call by. */
+const modelId = (selector) => selector.slice(selector.indexOf("/") + 1).replace(/:(off|auto|minimal|low|medium|high|xhigh|max)$/, "");
 const order = (a, b) => rank(a.priority) - rank(b.priority) || a.createdAt.localeCompare(b.createdAt);
 
 export function createBoard({ store, tracker, now = Date.now, heartbeatMs = HEARTBEAT_MS, log = () => {} }) {
@@ -257,7 +259,7 @@ export function createBoard({ store, tracker, now = Date.now, heartbeatMs = HEAR
     /** The model the run was configured to work with, as its runner compiled it. */
     configured(claim, model) {
       if (!claimed(store.state, claim)) return false;
-      store.update((state) => (state.cards[claim.key].claim.model = model));
+      store.update((state) => (state.cards[claim.key].claim.model = modelId(model)));
       return true;
     },
 
