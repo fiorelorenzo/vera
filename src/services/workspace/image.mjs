@@ -13,22 +13,35 @@ const QUALITIES = [80, 60, 45];
 
 sharp.cache(false);
 
+const startsWith = (buffer, bytes, at = 0) => buffer.length >= at + bytes.length && bytes.every((b, i) => buffer[at + i] === b);
+/** The media type of an image by its magic bytes, or null. */
+export function imageTypeOf(buffer) {
+  if (startsWith(buffer, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) return "image/png";
+  if (startsWith(buffer, [0xff, 0xd8, 0xff])) return "image/jpeg";
+  if (startsWith(buffer, [0x47, 0x49, 0x46, 0x38]) && (buffer[4] === 0x37 || buffer[4] === 0x39) && buffer[5] === 0x61) return "image/gif";
+  if (startsWith(buffer, [0x52, 0x49, 0x46, 0x46]) && startsWith(buffer, [0x57, 0x45, 0x42, 0x50], 8)) return "image/webp";
+  return null;
+}
+
 /**
- * `buffer` is a png, jpeg, webp or gif already identified by its first bytes. Answers `{ ok, buffer, mimeType, width, height }` with the ORIGINAL
+ * `buffer` is a png, jpeg, webp, gif or avif already identified by its first bytes. Answers `{ ok, buffer, mimeType, width, height }` with the ORIGINAL
  * dimensions, or `{ ok: false }` when the bytes do not decode or cannot be brought within MAX_OUT_BYTES. A picture over either limit is scaled to fit
  * (never enlarged) as jpeg, or as png and then webp when it has transparency, which jpeg would flatten.
+ *
+ * `strip` re-encodes even a picture within both limits, so that none of its metadata is handed on; `maxPixels` refuses a larger one before it is decoded.
  */
-export async function fitForModel(buffer, mimeType) {
+export async function fitForModel(buffer, mimeType, { strip = false, maxPixels } = {}) {
+  const open = () => sharp(buffer, { failOn: "error", ...(maxPixels ? { limitInputPixels: maxPixels } : {}) });
   try {
-    const { width, height, hasAlpha } = await sharp(buffer, { failOn: "error" }).metadata();
+    const { width, height, hasAlpha } = await open().metadata();
     if (!width || !height) return { ok: false };
-    if (Math.max(width, height) <= MAX_SIDE && buffer.length <= MAX_OUT_BYTES) {
+    if (!strip && Math.max(width, height) <= MAX_SIDE && buffer.length <= MAX_OUT_BYTES) {
       // Still decode once: bytes that only look like an image by their first bytes are refused here, not by the model's provider.
-      await sharp(buffer, { failOn: "error" }).stats();
+      await open().stats();
       return { ok: true, buffer, mimeType, width, height };
     }
     // Decode once at the largest side, then try smaller encodings of those pixels.
-    const base = await sharp(buffer, { failOn: "error" })
+    const base = await open()
       .rotate()
       .resize({ width: MAX_SIDE, height: MAX_SIDE, fit: "inside", withoutEnlargement: true })
       .raw()
