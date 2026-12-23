@@ -395,26 +395,42 @@ export function createDiscoveryRestore(
     return fresh;
   };
 
-  /** Loads what each successful `skill` call of the batch names, in the registry of the agent that called it. */
+  /**
+   * Loads what each successful `skill` call of the batch names, in the registry of the agent that called it, and names those tools in
+   * the call's answer: told only that the skill loaded, a model searches for the tools it now holds. The line is stored with the
+   * answer, so later turns send the same text.
+   */
   const loadSkillNamedTools = (
     data: ToolExecuteBatchRequest,
     results: ToolExecuteResult[],
-  ): void => {
+  ): ToolExecuteResult[] => {
     const skillCallIds = new Set(
       data.toolCalls.filter((call) => call.name === Constants.SKILL_TOOL).map((call) => call.id),
     );
     if (skillCallIds.size === 0) {
-      return;
+      return results;
     }
     const registry = registryFor(data);
     if (registry == null) {
-      return;
+      return results;
     }
-    const loaded = results
-      .filter((result) => skillCallIds.has(result.toolCallId) && result.status === 'success')
-      .flatMap((result) => load(data, registry, deferredToolsNamedIn(skillText(result), registry)));
+    const loaded: string[] = [];
+    const answered = results.map((result) => {
+      if (!skillCallIds.has(result.toolCallId) || result.status !== 'success') {
+        return result;
+      }
+      const names = load(data, registry, deferredToolsNamedIn(skillText(result), registry));
+      if (names.length === 0) {
+        return result;
+      }
+      loaded.push(...names);
+      return {
+        ...result,
+        content: `${result.content}\nLoaded with it, call them directly: ${names.join(', ')}.`,
+      };
+    });
     if (loaded.length === 0) {
-      return;
+      return results;
     }
     if (!rememberExecution(data, loaded) && [...registries.agents.values()].includes(registry)) {
       loaded.forEach((name) => loadedByTopLevel.add(name));
@@ -422,26 +438,31 @@ export function createDiscoveryRestore(
     logger.debug(
       `[discoveryRestore] Loaded ${loaded.length} deferred tool(s) a skill names | Agent: ${data.agentId ?? 'unknown'} | Tools: ${loaded.join(', ')}`,
     );
+    return answered;
   };
 
-  const restore = (data: ToolExecuteBatchRequest, results: ToolExecuteResult[]): void => {
-    loadSkillNamedTools(data, results);
+  /** Restores what the batch loaded or discovered, and returns the answers to give back. */
+  const restore = (
+    data: ToolExecuteBatchRequest,
+    results: ToolExecuteResult[],
+  ): ToolExecuteResult[] => {
+    const answered = loadSkillNamedTools(data, results);
     const searchCallIds = new Set(
       data.toolCalls.filter((call) => call.name === Constants.TOOL_SEARCH).map((call) => call.id),
     );
     if (searchCallIds.size === 0) {
-      return;
+      return answered;
     }
     const names = results
       .filter((result) => searchCallIds.has(result.toolCallId))
       .flatMap(discoveredNames);
     rememberExecution(data, names);
     if (!results.some((r) => (r.injectedMessages?.length ?? 0) > 0)) {
-      return;
+      return answered;
     }
     const registry = names.length > 0 ? registryFor(data) : undefined;
     if (registry == null) {
-      return;
+      return answered;
     }
     const restored = load(data, registry, names);
     if (restored.length > 0) {
@@ -449,6 +470,7 @@ export function createDiscoveryRestore(
         `[discoveryRestore] Restored ${restored.length} discovered tool(s) the batch's injected message would have hidden | Agent: ${data.agentId ?? 'unknown'}`,
       );
     }
+    return answered;
   };
 
   /**
@@ -532,12 +554,13 @@ export function createDiscoveryRestore(
               const request: ToolExecuteBatchRequest = {
                 ...batch,
                 resolve: (results) => {
+                  let answered = results;
                   try {
-                    restore(batch, results);
+                    answered = restore(batch, results);
                   } catch (error) {
                     logger.error('[discoveryRestore] Could not restore discovered tools:', error);
                   }
-                  batch.resolve(noteUnloadedFailures(results, unloaded));
+                  batch.resolve(noteUnloadedFailures(answered, unloaded));
                 },
               };
               return handler.handle(event, request as typeof data, metadata, graph);

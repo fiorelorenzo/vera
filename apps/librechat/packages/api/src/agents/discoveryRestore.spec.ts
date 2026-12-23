@@ -196,6 +196,20 @@ describe('a deferred tool a loaded skill names', () => {
     expect(restore.loadedByTopLevelSkills().sort()).toEqual([RUN, WRITE]);
   });
 
+  it('names what it loaded in the answer of the skill call, once, and says nothing when nothing was loaded', () => {
+    const toolRegistry = registryOf(RUN, WRITE);
+    const inputs = { agentId: 'agent_voice', toolRegistry } as unknown as AgentInputs;
+    const wrapped = createDiscoveryRestore([inputs]).wrap(skillHost(`${WRITE} then \`run\``));
+    const answer = () => {
+      const { request, resolved } = batch([{ id: 's1', name: 'skill' }], undefined);
+      run(wrapped, request);
+      return resolved[0][0].content;
+    };
+
+    expect(answer()).toBe(`Skill loaded.\nLoaded with it, call them directly: ${WRITE}, ${RUN}.`);
+    expect(answer()).toBe('Skill loaded.');
+  });
+
   it('ignores a name the agent does not hold, an eager tool, a key inside a longer word and a prefix of a key', () => {
     const toolRegistry = registryOf(RUN);
     const inputs = { agentId: 'agent_voice', toolRegistry } as unknown as AgentInputs;

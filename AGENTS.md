@@ -444,7 +444,7 @@ regularly (without it the model says "I cannot do that" instead of going to look
 **several times inside one answer** so a discovery round trip is not paid repeatedly, or a
 **live process is waiting on it** (`answer_run`). Everything else is deferred behind
 `tool_search`, which does not remove the capability: only a missing door does. A tool a skill names is loaded
-when the skill is (at most 12 a skill, `docs/head/mcp-calls.md`), so a skill's tools need no place in `eager` and
+when the skill is, and the answer to the `skill` call names it (at most 12 a skill, `docs/head/mcp-calls.md`), so a skill's tools need no place in `eager` and
 count against no ceiling, which prices only what a voice carries from its first call. Per voice,
 measured against `tenant.yaml`'s own `ceiling`:
 
