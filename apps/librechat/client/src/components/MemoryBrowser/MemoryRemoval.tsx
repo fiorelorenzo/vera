@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 import { Button } from '@librechat/client';
 import { StepDialog } from '~/components/TenantSettings/ui';
 import { useLocalize } from '~/hooks';
-import { cleanMemoryText } from './text';
+import { splitMemoryText } from './text';
 import type { MemoryArchive, MemoryItem } from './types';
 
 /** How long Annulla stays: a few seconds, as the owner asked. */
@@ -64,7 +64,7 @@ export function RemoveMemoryDialog({
         dir="auto"
         className="border-border-medium text-text-secondary line-clamp-4 border-l-2 pl-3 text-sm"
       >
-        {cleanMemoryText(item.text)}
+        {splitMemoryText(item.text).sentence}
       </blockquote>
       <p className="text-text-secondary text-sm">{localize('com_memory_remove_help')}</p>
       {failed ? (

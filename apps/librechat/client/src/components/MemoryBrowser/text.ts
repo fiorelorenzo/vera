@@ -20,6 +20,56 @@ export function cleanMemoryText(value: string): string {
     .trim();
 }
 
+/** A memory's text taken apart: its sentence, and the facts the memory model writes after it, each as written. */
+export type MemoryParts = {
+  sentence: string;
+  when?: string;
+  where?: string;
+  involving?: string;
+  /** Why it matters: the last part, which carries no label. */
+  why?: string;
+};
+
+const BAR = ' | ';
+const LABELLED = /^(When|Where|Involving):\s+(\S[\s\S]*)$/;
+
+/**
+ * `sentence | When: … | Where: … | Involving: … | why` taken apart. Only a text with at least one of those three labels after a bar is split,
+ * since a person's own sentence may hold a bar. No word is ever dropped: what is not recognised (a bar inside the sentence, a label written
+ * twice) stays in the sentence as it was.
+ */
+export function splitMemoryText(value: string): MemoryParts {
+  const clean = cleanMemoryText(value);
+  const [first, ...rest] = clean.split(BAR);
+  const parts: MemoryParts = { sentence: clean };
+  const kept = [first];
+  let labelled = false;
+  rest.forEach((segment, at) => {
+    const found = LABELLED.exec(segment.trim());
+    const name = found?.[1].toLowerCase() as 'when' | 'where' | 'involving' | undefined;
+    if (found && name && parts[name] === undefined) {
+      parts[name] = found[2];
+      labelled = true;
+    } else if (!found && labelled && at === rest.length - 1) {
+      parts.why = segment.trim();
+    } else {
+      kept.push(segment);
+    }
+  });
+  if (labelled) {
+    parts.sentence = kept.join(BAR).trim();
+  }
+  return parts;
+}
+
+/**
+ * The text's own "When", where it says more than the day the record already holds: a range, "as of …", words, or another day. `undefined`
+ * when there is none, or when it is that same day written out.
+ */
+export function whenBeyond(when: string | undefined, at: string | null): string | undefined {
+  return when !== undefined && when !== at?.slice(0, 10) ? when : undefined;
+}
+
 /** The first eight characters of an id: enough to tell two notes apart, short enough for a line. */
 export function shortId(id: string): string {
   return cleanMemoryText(id).slice(0, 8);

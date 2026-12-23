@@ -8,7 +8,7 @@ import { useLocalize } from '~/hooks';
 import { formatWhen } from '~/utils/format';
 import store from '~/store';
 import { ProvenanceLine, TypeChip } from '../MemoryBrowser/MemoryCards';
-import { cleanMemoryText } from '../MemoryBrowser/text';
+import { cleanMemoryText, splitMemoryText, whenBeyond } from '../MemoryBrowser/text';
 import { tagText } from '../MemoryBrowser/tags';
 import type { MemoryItem } from '../MemoryBrowser/types';
 import { useMapMemory } from './useMemoryMap';
@@ -49,6 +49,8 @@ function Detail({
     project?.name ?? detail.tags.find((tag) => tag.startsWith(PROJECT))?.slice(PROJECT.length);
   const labels = detail.tags.filter((tag) => !tag.startsWith(PROJECT));
   const saved = detail.provenance.kind === 'none' ? null : detail.provenance.retainedAt;
+  const parts = splitMemoryText(detail.text);
+  const written = whenBeyond(parts.when, detail.at);
   return (
     <>
       <p
@@ -56,7 +58,7 @@ function Detail({
         data-testid="memory-detail-text"
         className="text-text-primary text-base leading-relaxed text-pretty break-words whitespace-pre-wrap"
       >
-        {cleanMemoryText(detail.text)}
+        {parts.sentence}
       </p>
       {projectName || detail.theme || labels.length > 0 ? (
         <Facts>
@@ -90,11 +92,16 @@ function Detail({
         </Facts>
       ) : null}
       <Facts>
-        {detail.at ? (
+        {written || detail.at ? (
           <Fact name={localize('com_memory_map_detail_when')}>
-            <time dateTime={detail.at}>{formatWhen(detail.at, lang)}</time>
+            {written ?? <time dateTime={detail.at ?? ''}>{formatWhen(detail.at ?? '', lang)}</time>}
           </Fact>
         ) : null}
+        {parts.where ? <Fact name={localize('com_memory_fact_where')}>{parts.where}</Fact> : null}
+        {parts.involving ? (
+          <Fact name={localize('com_memory_fact_involving')}>{parts.involving}</Fact>
+        ) : null}
+        {parts.why ? <Fact name={localize('com_memory_fact_why')}>{parts.why}</Fact> : null}
         {saved ? (
           <Fact name={localize('com_memory_map_detail_saved')}>
             <time dateTime={saved}>{formatWhen(saved, lang)}</time>
@@ -151,7 +158,7 @@ export default function MemoryDetailBody({
   const localize = useLocalize();
   const query = useMapMemory(id);
   const detail = query.data;
-  const words = detail ? cleanMemoryText(detail.text) : '';
+  const words = detail ? splitMemoryText(detail.text).sentence : '';
 
   let body: ReactNode;
   if (id == null || query.isLoading) {

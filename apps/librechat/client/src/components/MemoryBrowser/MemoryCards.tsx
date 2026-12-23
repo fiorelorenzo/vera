@@ -4,7 +4,8 @@ import { RowMenu } from '~/components/TenantSettings/RowMenu';
 import { useLocalize } from '~/hooks';
 import type { TranslationKeys } from '~/hooks';
 import { tagText } from './tags';
-import { cleanMemoryText, shortId } from './text';
+import { cleanMemoryText, shortId, splitMemoryText, whenBeyond } from './text';
+import type { MemoryParts } from './text';
 import { groupByPeriod } from './periods';
 import type { Period } from './periods';
 import type { MemoryItem, MemoryProvenance, MemoryType } from './types';
@@ -148,6 +149,28 @@ export function ProvenanceLine({
   );
 }
 
+/** The facts of a memory's text that belong on a card, one short piece each: not why it matters, which is the detail's. */
+export function MemoryFacts({ parts, at }: { parts: MemoryParts; at: string | null }) {
+  const localize = useLocalize();
+  const facts = (
+    [
+      ['com_memory_map_detail_when', whenBeyond(parts.when, at)],
+      ['com_memory_fact_where', parts.where],
+      ['com_memory_fact_involving', parts.involving],
+    ] as const
+  ).filter(([, value]) => value !== undefined);
+  return facts.map(([name, value]) => (
+    <span
+      key={name}
+      data-testid="memory-fact"
+      title={value}
+      className="text-text-secondary max-w-full truncate text-xs"
+    >
+      {localize(name)}: {value}
+    </span>
+  ));
+}
+
 function MemoryCard({
   item,
   group,
@@ -159,6 +182,7 @@ function MemoryCard({
 }) {
   const localize = useLocalize();
   const flagged = item.redacted || item.invalidated || item.edited;
+  const parts = splitMemoryText(item.text);
   return (
     <li
       data-testid="memory-card"
@@ -169,12 +193,12 @@ function MemoryCard({
           dir="auto"
           className="text-text-primary min-w-0 flex-1 text-base leading-relaxed text-pretty break-words whitespace-pre-wrap"
         >
-          {cleanMemoryText(item.text)}
+          {parts.sentence}
         </p>
         {item.removable && onRemove != null ? (
           <div className="-mt-2 -mr-2 shrink-0">
             <RowMenu
-              subject={cleanMemoryText(item.text).slice(0, 40)}
+              subject={parts.sentence.slice(0, 40)}
               testId="memory-menu"
               items={[
                 {
@@ -212,6 +236,7 @@ function MemoryCard({
           </span>
         ) : null}
         {item.type ? <TypeChip type={item.type} /> : null}
+        <MemoryFacts parts={parts} at={item.at} />
         <ProvenanceLine provenance={item.provenance} />
       </div>
       {flagged ? (
