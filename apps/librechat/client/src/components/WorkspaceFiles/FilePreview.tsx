@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Download, FolderInput, Trash2 } from 'lucide-react';
-import { Button } from '@librechat/client';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
+import { ArrowLeft, Download, FolderInput, Trash2, X } from 'lucide-react';
+import { Button, useMediaQuery } from '@librechat/client';
 import { useRecoilValue } from 'recoil';
 import { Loading } from '~/components/Loading';
-import { DetailPanel } from '~/components/PageShell';
+import { DETAIL_DOCKED_QUERY, escapeBelongsToPopup } from '~/components/PageShell/DetailPanel';
 import { useLocalize } from '~/hooks';
 import type { TranslationKeys } from '~/hooks';
 import { formatSize, formatWhen } from '~/utils';
@@ -78,7 +79,7 @@ function Body({ path, entry }: { path: string; entry: WorkspaceEntry }) {
   if (isLoading) {
     return (
       <Loading
-        className="min-h-48 p-6"
+        className="min-h-48 flex-1 p-6"
         label={localize('com_workspace_preview_loading')}
         testId="files-preview-loading"
       />
@@ -100,7 +101,7 @@ function Body({ path, entry }: { path: string; entry: WorkspaceEntry }) {
         aria-label={entry.name}
         data-testid="files-preview-text"
         dir="auto"
-        className="border-border-light bg-surface-secondary text-text-primary max-h-[60dvh] overflow-auto rounded-md border p-3 font-mono text-xs break-words whitespace-pre-wrap"
+        className="border-border-light bg-surface-secondary text-text-primary focus-visible:ring-text-primary min-h-0 flex-1 overflow-auto rounded-md border p-3 font-mono text-xs break-words whitespace-pre-wrap focus-visible:ring-2 focus-visible:outline-none"
       >
         {text}
       </pre>
@@ -114,22 +115,132 @@ function Body({ path, entry }: { path: string; entry: WorkspaceEntry }) {
       src={url}
       alt={entry.name}
       data-testid="files-preview-image"
-      className="border-border-light max-h-[60dvh] w-full rounded-md border object-contain"
+      className="border-border-light min-h-0 w-full flex-1 rounded-md border object-scale-down"
     />
   ) : (
     <iframe
       src={url}
       title={entry.name}
       data-testid="files-preview-pdf"
-      className="border-border-light h-[70dvh] w-full rounded-md border"
+      className="border-border-light min-h-0 w-full flex-1 rounded-md border"
     />
   );
 }
 
 /**
- * The preview of one file, docked at the right of the table from 1024px and a sheet over the page under it (`DetailPanel`): a text, a picture or a PDF drawn
- * from the bytes the head hands the signed-in person, with download, move and delete above it. A type with no preview, a file too large to draw and a
- * failed read each say so in a sentence and leave the download.
+ * The room an opened file takes: the rest of the page beside the tree from 1024px, the whole page under it, with a way back instead of a close
+ * button. Escape closes it either way. Under 1024px the focus moves in and returns to the row that opened it.
+ */
+function Shell({
+  label,
+  onClose,
+  title,
+  actions,
+  children,
+}: {
+  label: string;
+  onClose: () => void;
+  title: ReactNode;
+  actions?: ReactNode;
+  children: ReactNode;
+}) {
+  const localize = useLocalize();
+  const docked = useMediaQuery(DETAIL_DOCKED_QUERY);
+  const back = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      /* A dialog or a menu that took the key has prevented it. */
+      if (event.key === 'Escape' && !event.defaultPrevented && !escapeBelongsToPopup()) {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  useLayoutEffect(() => {
+    if (docked) {
+      return undefined;
+    }
+    const opener = document.activeElement as HTMLElement | null;
+    back.current?.focus();
+    return () => {
+      window.requestAnimationFrame(() => opener?.isConnected && opener.focus());
+    };
+  }, [docked]);
+
+  return (
+    <section
+      aria-label={label}
+      data-testid="files-preview"
+      className="flex min-h-0 flex-1 flex-col overflow-y-auto"
+    >
+      <header className="border-border-light flex flex-wrap items-center gap-x-4 gap-y-2 border-b px-4 py-2 md:px-6">
+        <div className="flex min-w-0 flex-1 basis-72 items-center gap-2">
+          {docked ? null : (
+            <Button
+              ref={back}
+              type="button"
+              variant="subtle"
+              size="icon"
+              className="-ms-3 size-11 shrink-0"
+              aria-label={localize('com_workspace_trash_back')}
+              data-testid="files-preview-back"
+              onClick={onClose}
+            >
+              <ArrowLeft aria-hidden="true" className="h-5 w-5 rtl:rotate-180" />
+            </Button>
+          )}
+          <div className="min-w-0">{title}</div>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {actions}
+          {docked ? (
+            <Button
+              type="button"
+              variant="subtle"
+              size="icon"
+              className="size-11 shrink-0"
+              aria-label={localize('com_ui_close')}
+              data-testid="files-preview-close"
+              onClick={onClose}
+            >
+              <X className="h-5 w-5" aria-hidden="true" />
+            </Button>
+          ) : null}
+        </div>
+      </header>
+      <div className="flex min-h-64 flex-1 flex-col p-4 md:px-6">{children}</div>
+    </section>
+  );
+}
+
+/** A link to a file that is not in its folder. */
+export function FileGone({ name, onClose }: { name: string; onClose: () => void }) {
+  const localize = useLocalize();
+  return (
+    <Shell
+      label={name}
+      onClose={onClose}
+      title={
+        <h2
+          className="text-text-primary text-base font-semibold [overflow-wrap:anywhere]"
+          dir="auto"
+        >
+          {name}
+        </h2>
+      }
+    >
+      <Note tone="error">{localize('com_workspace_preview_gone')}</Note>
+    </Shell>
+  );
+}
+
+/**
+ * The preview of one file: a text, a picture or a PDF drawn from the bytes the head hands the signed-in person, using all the height there is, under a
+ * compact header with download, move and delete. A type with no preview, a file too large to draw and a failed read each say so in a sentence and
+ * leave the download.
  */
 export default function FilePreview({
   path,
@@ -148,56 +259,57 @@ export default function FilePreview({
 }) {
   const localize = useLocalize();
   const lang = useRecoilValue(store.lang);
+  const action = (
+    id: string,
+    Icon: typeof Download,
+    label: string,
+    onClick: () => void,
+    labelClass?: string,
+  ): ReactNode => (
+    <Button
+      type="button"
+      variant="outline"
+      size="sm"
+      className="min-h-9"
+      onClick={onClick}
+      data-testid={`files-preview-${id}`}
+    >
+      <Icon aria-hidden="true" className="h-4 w-4" />
+      <span className={labelClass}>{label}</span>
+    </Button>
+  );
   return (
-    <DetailPanel label={entry.name} onClose={onClose} testId="files-preview">
-      <div className="flex flex-col gap-3 p-4">
-        <div className="min-w-0">
-          <h2 className="text-text-primary text-base font-semibold break-words" dir="auto">
+    <Shell
+      label={entry.name}
+      onClose={onClose}
+      title={
+        <>
+          <h2
+            className="text-text-primary line-clamp-2 text-base font-semibold [overflow-wrap:anywhere]"
+            title={entry.name}
+            dir="auto"
+          >
             {entry.name}
           </h2>
-          <p className="text-text-secondary mt-0.5 text-xs break-all">{path}</p>
-          <p className="text-text-secondary mt-0.5 text-xs tabular-nums">
-            {formatSize(entry.size, lang)}
-            {entry.modifiedAt ? ` · ${formatWhen(entry.modifiedAt, lang)}` : ''}
+          <p className="text-text-secondary text-xs [overflow-wrap:anywhere] tabular-nums">
+            {path}
+            <span className="whitespace-nowrap">{` · ${formatSize(entry.size, lang)}`}</span>
+            {entry.modifiedAt ? (
+              <span className="whitespace-nowrap">{` · ${formatWhen(entry.modifiedAt, lang)}`}</span>
+            ) : null}
           </p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="min-h-9"
-            onClick={onDownload}
-            data-testid="files-preview-download"
-          >
-            <Download aria-hidden="true" className="h-4 w-4" />
-            {localize('com_ui_download')}
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="min-h-9"
-            onClick={onMove}
-            data-testid="files-preview-move"
-          >
-            <FolderInput aria-hidden="true" className="h-4 w-4" />
-            {localize('com_workspace_move')}
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="min-h-9"
-            onClick={onDelete}
-            data-testid="files-preview-delete"
-          >
-            <Trash2 aria-hidden="true" className="h-4 w-4" />
-            {localize('com_workspace_delete')}
-          </Button>
-        </div>
-        <Body path={path} entry={entry} />
-      </div>
-    </DetailPanel>
+        </>
+      }
+      actions={
+        <>
+          {action('download', Download, localize('com_ui_download'), onDownload)}
+          {action('move', FolderInput, localize('com_workspace_move'), onMove)}
+          {/* On a phone the three words do not fit one line: the bin says the third. */}
+          {action('delete', Trash2, localize('com_workspace_delete'), onDelete, 'max-sm:sr-only')}
+        </>
+      }
+    >
+      <Body path={path} entry={entry} />
+    </Shell>
   );
 }

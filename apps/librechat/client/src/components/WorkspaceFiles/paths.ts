@@ -1,3 +1,5 @@
+import type { WorkspaceEntry } from './types';
+
 /** Paths of the Files page: relative to the workspace, `/` between names, the first name a voice's folder. */
 
 export const nameOf = (path: string): string => path.split('/').pop() ?? '';
@@ -7,15 +9,19 @@ export const parentOf = (path: string): string => path.split('/').slice(0, -1).j
 export const joinPath = (folder: string, name: string): string =>
   folder === '' ? name : `${folder}/${name}`;
 
-/** The folders from the top to `path`, each with the path that opens it. */
-export function crumbsOf(path: string): Array<{ name: string; path: string }> {
-  const names = path.split('/').filter(Boolean);
-  return names.map((name, at) => ({ name, path: names.slice(0, at + 1).join('/') }));
-}
-
 /** Whether `path` is `folder` or inside it. */
 export const isInside = (path: string, folder: string): boolean =>
   path === folder || path.startsWith(`${folder}/`);
+
+/** Folders first, then files, each by name as a person reads it (numbers by value). The service lists by code point. */
+export function sortEntries(entries: WorkspaceEntry[]): WorkspaceEntry[] {
+  return [...entries].sort((a, b) => {
+    if ((a.type === 'folder') !== (b.type === 'folder')) {
+      return a.type === 'folder' ? -1 : 1;
+    }
+    return a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
+  });
+}
 
 /** The words after the last dot, lower case; empty when the name has none or only a leading dot. */
 function extensionOf(name: string): string {
