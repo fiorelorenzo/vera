@@ -80,11 +80,21 @@ describe('the cards of Vera Code for a signed-in person', () => {
         trackers: [{ id: 'lin', ok: true }],
         runners: [{ id: 'u1/laptop', online: true, running: 1, seenAt: '2026-12-01T10:00:00Z' }],
       });
-    const all = await request(app).get('/api/tenant/code/setup').set('x-test-user', 'owner@example.com');
+    const all = await request(app)
+      .get('/api/tenant/code/setup')
+      .set('x-test-user', 'owner@example.com');
     expect(all.body.machines).toEqual([
-      { key: 'u1/laptop', name: 'Laptop', online: true, running: 1, seenAt: '2026-12-01T10:00:00Z' },
+      {
+        key: 'u1/laptop',
+        name: 'Laptop',
+        online: true,
+        running: 1,
+        seenAt: '2026-12-01T10:00:00Z',
+      },
     ]);
-    const reader = await request(app).get('/api/tenant/code/setup').set('x-test-user', 'ada@example.com');
+    const reader = await request(app)
+      .get('/api/tenant/code/setup')
+      .set('x-test-user', 'ada@example.com');
     expect(reader.body).toEqual({ trackers: [{ id: 'lin', ok: true }], machines: null });
   });
 });

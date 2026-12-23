@@ -1,5 +1,5 @@
 import { EMPTY_STAGED, buildRequest } from '../ops';
-import { addProject, draftOf, idFor, minutesOf, stageCode } from '../code/model';
+import { addProject, draftOf, idFor, minutesOf, publishing, stageCode } from '../code/model';
 
 const config = {
   code: {
@@ -29,5 +29,12 @@ describe('the Code area’s staged changes', () => {
   it('gives a new project an id no other has, and keeps what is not a time as typed', () => {
     expect(idFor('Harbor Notes!', ['harbor-notes'])).toBe('harbor-notes-2');
     expect([minutesOf('2 hours'), minutesOf('90'), minutesOf('soon')]).toEqual([120, 90, 'soon']);
+  });
+
+  it('says production is reached by itself only when the merge asks nobody either', () => {
+    const production = { mode: 'auto' as const, trigger: 'workflow:deploy.yml' };
+    const of = (merge: 'auto' | 'ask' | 'never') =>
+      publishing({ ...config.code.projects[0], delivery: { merge, production } });
+    expect([of('auto'), of('ask'), of('never')]).toEqual(['itself', 'after_merge', 'never']);
   });
 });

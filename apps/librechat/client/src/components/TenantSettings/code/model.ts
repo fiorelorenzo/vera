@@ -111,10 +111,20 @@ export const nameOf = (id: string): string =>
     .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
     .join(' ');
 
-/** Whether a passed card reaches production with nobody asked, as the service judges it (`settings/code.mjs`). */
-export function publishesItself(project: CodeProject): boolean {
-  const production = project.delivery?.production;
-  return production?.mode === 'auto' && !!production.trigger && production.trigger !== 'none';
+/**
+ * What a passed card does with production, as `delivery.mjs` runs it: the merge comes first, so one that asks is the question before
+ * production, and one left to the person ends the delivery there.
+ */
+export function publishing(project: CodeProject): 'itself' | 'after_merge' | 'asks' | 'never' {
+  const { merge = 'auto', production } = project.delivery ?? {};
+  const mode = production?.mode ?? 'ask';
+  if (merge === 'never' || mode === 'never' || (production?.trigger ?? 'none') === 'none') {
+    return 'never';
+  }
+  if (mode === 'ask') {
+    return 'asks';
+  }
+  return merge === 'ask' ? 'after_merge' : 'itself';
 }
 
 export type TriggerKind = 'none' | 'workflow' | 'branch' | 'tag';

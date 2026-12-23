@@ -5,7 +5,7 @@ import { useLocalize } from '~/hooks';
 import { cn } from '~/utils';
 import { readableName } from '../labels';
 import { Block, SELECT, card } from '../ui';
-import { addProject, idFor, nameOf, parseTrigger, publishesItself, stageCode } from './model';
+import { addProject, idFor, nameOf, parseTrigger, publishing, stageCode } from './model';
 import { Chips, Pick, Row, SwitchRow } from './parts';
 import type { AreaProps } from '../areas/types';
 import type { CodeConfig, CodeProject, Delivery, TriggerKind } from './model';
@@ -35,15 +35,8 @@ function useSummary() {
         ? `${where} · ${localize('com_tenant_settings_code_linear_team', { team: project.team })}`
         : where;
     }
-    const production = project.delivery?.production;
-    const none =
-      !production?.trigger || production.trigger === 'none' || production.mode === 'never';
-    let what: TranslationKeys = 'com_tenant_settings_code_publishes_asks';
-    if (publishesItself(project)) {
-      what = 'com_tenant_settings_code_publishes_itself';
-    } else if (none) {
-      what = 'com_tenant_settings_code_publishes_never';
-    }
+    const does = publishing(project);
+    const what: TranslationKeys = `com_tenant_settings_code_publishes_${does === 'after_merge' ? 'asks' : does}`;
     return `${repos} · ${localize(what)}`;
   };
 }
@@ -91,7 +84,8 @@ function Project({ project, index, ...p }: Props & { project: CodeProject; index
   }));
   const production = project.delivery?.production;
   const trigger = parseTrigger(production?.trigger);
-  const publishes = publishesItself(project);
+  const does = publishing(project);
+  const after = does === 'after_merge' ? '_merge' : '';
   const credentials = [
     ...new Set([...p.state.credentials.map((row) => row.ref), project.credential]),
   ];
@@ -101,9 +95,9 @@ function Project({ project, index, ...p }: Props & { project: CodeProject; index
       kind === 'none' ? 'none' : `${kind}:${name}`,
       'none',
     );
-  const warning = localize('com_tenant_settings_code_warn_text', { name: '\u0000' }).split(
-    '\u0000',
-  );
+  const warning = localize(`com_tenant_settings_code_warn_text${after}` as TranslationKeys, {
+    name: '\u0000',
+  }).split('\u0000');
   return (
     <>
       <Row label={localize('com_tenant_settings_code_repos')} source={p.source(at('repos'))}>
@@ -214,10 +208,12 @@ function Project({ project, index, ...p }: Props & { project: CodeProject; index
           />
         )}
       </Row>
-      {publishes ? (
+      {does === 'itself' || does === 'after_merge' ? (
         <div className="bg-status-warning-subtle -mx-4 px-4 py-3">
           <p className="text-status-warning text-sm font-semibold">
-            {localize('com_tenant_settings_code_warn', { name: nameOf(project.id) })}
+            {localize(`com_tenant_settings_code_warn${after}` as TranslationKeys, {
+              name: nameOf(project.id),
+            })}
           </p>
           <p className="mt-1 text-xs">
             {warning[0]}
@@ -289,7 +285,7 @@ function AddProject({ onDone, ...p }: Props & { onDone: (id: string | null) => v
     team: '',
     repo: '',
     branch: '',
-    credential: p.state.credentials[0]?.ref ?? '',
+    credential: '',
   });
   const linear = installations.find(({ id }) => id === form.installation)?.tracker === 'linear';
   const text = (key: keyof typeof form, label: TranslationKeys, required = false) => (
@@ -360,11 +356,10 @@ function AddProject({ onDone, ...p }: Props & { onDone: (id: string | null) => v
       {linear ? text('team', 'com_tenant_settings_code_team_field') : null}
       {text('repo', 'com_tenant_settings_code_repo_field', true)}
       {text('branch', 'com_tenant_settings_code_branch_field')}
-      {select(
-        'credential',
-        'com_tenant_settings_code_token',
-        p.state.credentials.map(({ ref }) => ({ value: ref, label: readableName(ref) })),
-      )}
+      {select('credential', 'com_tenant_settings_code_token', [
+        { value: '', label: localize('com_tenant_settings_code_token_choose') },
+        ...p.state.credentials.map(({ ref }) => ({ value: ref, label: readableName(ref) })),
+      ])}
       <div className="flex gap-2 md:col-span-2">
         <Button type="submit" variant="outline" className="min-h-11">
           {localize('com_tenant_settings_code_add_project')}

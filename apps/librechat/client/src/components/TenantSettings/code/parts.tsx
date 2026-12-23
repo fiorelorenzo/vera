@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { X } from 'lucide-react';
 import { Button, Switch } from '@librechat/client';
@@ -107,6 +107,20 @@ export function Chips({
 }) {
   const localize = useLocalize();
   const [typed, setTyped] = useState<string[] | null>(null);
+  /** Read by the blur that taking the form away may fire, so what was added is not added twice. */
+  const open = useRef(false);
+  /** Adds what is typed, when its first field says something, and closes the fields. */
+  const commit = () => {
+    if (!open.current || typed === null) {
+      return;
+    }
+    open.current = false;
+    const values = typed.map((text) => text.trim());
+    if (values[0]) {
+      onAdd(values);
+    }
+    setTyped(null);
+  };
   return (
     <>
       <ul className="flex flex-wrap items-center gap-1.5 md:justify-end">
@@ -133,7 +147,10 @@ export function Chips({
             <button
               type="button"
               className="border-border-medium hover:bg-surface-hover min-h-11 rounded-full border border-dashed px-3 text-xs focus-visible:outline focus-visible:outline-2"
-              onClick={() => setTyped(fields.map(() => ''))}
+              onClick={() => {
+                open.current = true;
+                setTyped(fields.map(() => ''));
+              }}
             >
               + {localize('com_tenant_settings_code_add')}
             </button>
@@ -145,11 +162,13 @@ export function Chips({
           className="flex w-full flex-wrap justify-end gap-2"
           onSubmit={(event) => {
             event.preventDefault();
-            const values = typed.map((text) => text.trim());
-            if (values[0]) {
-              onAdd(values);
+            commit();
+          }}
+          /* What is half typed is kept: leaving the fields, for Save or another area, adds it and the save bar counts it. */
+          onBlur={(event) => {
+            if (!event.currentTarget.contains(event.relatedTarget) && typed[0].trim()) {
+              commit();
             }
-            setTyped(null);
           }}
         >
           {fields.map((field, index) => (

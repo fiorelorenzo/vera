@@ -51,7 +51,9 @@ function Tracker({
     };
   });
   /** With no list only the owner may start a card (`code.installations[].delegators`). */
-  const ownerAlone = delegators.length === 0;
+  const empty = delegators.length === 0;
+  /* GitHub has no default: with no list nobody may (`linear-intake.mjs`, `personOf`). */
+  const ownerAlone = empty && !github;
   const owner = (p.state.config as { access?: { owner?: string } }).access?.owner;
   const ownerText =
     owner && owner.toLowerCase() !== me ? owner : localize('com_tenant_settings_code_you');
@@ -101,7 +103,11 @@ function Tracker({
       ) : null}
       <Row
         label={localize('com_tenant_settings_code_delegators')}
-        help={localize('com_tenant_settings_code_delegators_help')}
+        help={localize(
+          empty && github
+            ? 'com_tenant_settings_code_delegators_nobody'
+            : 'com_tenant_settings_code_delegators_help',
+        )}
         source={p.source(path)}
       >
         <Chips
@@ -124,7 +130,7 @@ function Tracker({
           onAdd={([first, person]) => {
             const added = github ? { login: first, person } : { email: first };
             /* The first name written must not take the owner's right away. */
-            const kept = ownerAlone && !github && owner ? [{ email: owner }] : delegators;
+            const kept = ownerAlone && owner ? [{ email: owner }] : delegators;
             p.set(path, [...kept, added]);
           }}
         />
