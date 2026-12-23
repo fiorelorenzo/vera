@@ -388,7 +388,8 @@ function KeyRow({
   const chip = KEY_CHIP[state];
   const row = credentialRow(provider, props.credentials);
   const changed = keyChangedSinceTest(row, lastTest);
-  const testable = kind !== null && TESTABLE_KINDS.includes(kind);
+  // Bedrock has no key to type, so only a saved provider can be tried: not in `TESTABLE_KINDS`, which also gates a draft.
+  const testable = kind !== null && (TESTABLE_KINDS.includes(kind) || kind === 'bedrock');
   const tested = lastTest ? formatAgo(lastTest.at, props.lang) : null;
   const grants = keyGrants(props.config, props.staged, index);
   const listed = providerModels(props.config, props.staged, index, provider).map((m) => m.id);

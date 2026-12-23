@@ -13,8 +13,12 @@ export type ModelVerdict =
       latencyMs?: number;
       models?: Array<{ id: string; label?: string }>;
       listed?: boolean;
+      bedrock?: BedrockTest;
     }
-  | { ok: false; code?: string; status?: number; reason?: string };
+  | { ok: false; code?: string; status?: number; reason?: string; bedrock?: BedrockTest };
+
+/** What a test of a Bedrock provider also says: where it asked, who AWS says is calling, and each model's own outcome. */
+type BedrockTest = Pick<ModelTest, 'region' | 'identity' | 'checks'>;
 
 /** The label key of a failure code the service names (`POST /models/test`, `docs/servers/settings.md`). */
 export const MODEL_TEST_CODES = {
@@ -32,18 +36,30 @@ export const MODEL_TEST_CODES = {
   server: 'com_tenant_settings_models_test_code_server',
   not_testable: 'com_tenant_settings_models_test_code_not_testable',
   no_model: 'com_tenant_settings_models_test_code_no_model',
+  wrong_region: 'com_tenant_settings_models_test_code_wrong_region',
+  unknown_model: 'com_tenant_settings_models_test_code_unknown_model',
+  access_denied: 'com_tenant_settings_models_test_code_access_denied',
+  expired: 'com_tenant_settings_models_test_code_expired',
+  bad_credential: 'com_tenant_settings_models_test_code_bad_credential',
+  no_credential: 'com_tenant_settings_models_test_code_no_credential',
+  needs_profile: 'com_tenant_settings_models_test_code_needs_profile',
 } as const satisfies Record<string, TranslationKeys>;
 
 /** The service's answer as a verdict the page words. */
-export const verdictOf = (result: ModelTest): ModelVerdict =>
-  result.ok
+export const verdictOf = (result: ModelTest): ModelVerdict => {
+  const bedrock = result.checks
+    ? { bedrock: { region: result.region, identity: result.identity, checks: result.checks } }
+    : {};
+  return result.ok
     ? {
         ok: true,
         latencyMs: result.latencyMs,
         models: result.models,
         listed: result.modelsListed,
+        ...bedrock,
       }
-    : { ok: false, code: result.code, status: result.status, reason: result.reason };
+    : { ok: false, code: result.code, status: result.status, reason: result.reason, ...bedrock };
+};
 
 /** The sentence for a failure: the code's own words, the English reason only when the code is one this page does not know. */
 export function failureText(
@@ -56,6 +72,34 @@ export function failureText(
       ? MODEL_TEST_CODES[code as keyof typeof MODEL_TEST_CODES]
       : undefined;
   return key ? localize(key) : reason || localize('com_tenant_settings_models_test_code_unknown');
+}
+
+/** One line per Bedrock model, then the region and the caller. Model ids, regions and ARNs are AWS's names, shown as they are. */
+function BedrockLines({ test }: { test: BedrockTest }) {
+  const localize = useLocalize();
+  return (
+    <ul className="mt-1 text-xs">
+      {test.checks?.map((check) => (
+        <li key={check.model} className="break-all">
+          <span className="font-mono">{check.model}</span>
+          {': '}
+          {check.ok
+            ? localize('com_tenant_settings_models_last_ms', {
+                ms: Math.round(check.latencyMs ?? 0),
+              })
+            : failureText(localize, check.code, check.reason)}
+        </li>
+      ))}
+      <li className="break-all">
+        {localize('com_tenant_settings_models_test_region', { region: test.region ?? '' })}
+      </li>
+      <li className="break-all">
+        {test.identity
+          ? localize('com_tenant_settings_models_test_identity', { identity: test.identity })
+          : localize('com_tenant_settings_models_test_identity_unknown')}
+      </li>
+    </ul>
+  );
 }
 
 /**
@@ -85,27 +129,30 @@ export function ModelTestOutcome({ verdict }: { verdict: ModelVerdict | null }) 
       )}
     >
       <Icon aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />
-      <p className="min-w-0 break-words">
-        {verdict.ok ? (
-          <>
-            {verdict.latencyMs !== undefined
-              ? localize('com_tenant_settings_models_test_ok_ms', {
-                  ms: Math.round(verdict.latencyMs),
-                })
-              : localize('com_tenant_settings_models_test_ok')}
-            {verdict.models !== undefined && verdict.models.length > 0
-              ? ` ${localize('com_tenant_settings_models_test_listed', { count: verdict.models.length })}`
-              : ''}
-            {verdict.listed === false
-              ? ` ${localize('com_tenant_settings_models_test_not_listed')}`
-              : ''}
-          </>
-        ) : (
-          localize('com_tenant_settings_models_test_fail', {
-            reason: failureText(localize, verdict.code, verdict.reason),
-          })
-        )}
-      </p>
+      <div className="min-w-0">
+        <p className="break-words">
+          {verdict.ok ? (
+            <>
+              {verdict.latencyMs !== undefined
+                ? localize('com_tenant_settings_models_test_ok_ms', {
+                    ms: Math.round(verdict.latencyMs),
+                  })
+                : localize('com_tenant_settings_models_test_ok')}
+              {verdict.models !== undefined && verdict.models.length > 0
+                ? ` ${localize('com_tenant_settings_models_test_listed', { count: verdict.models.length })}`
+                : ''}
+              {verdict.listed === false
+                ? ` ${localize('com_tenant_settings_models_test_not_listed')}`
+                : ''}
+            </>
+          ) : (
+            localize('com_tenant_settings_models_test_fail', {
+              reason: failureText(localize, verdict.code, verdict.reason),
+            })
+          )}
+        </p>
+        {verdict.bedrock ? <BedrockLines test={verdict.bedrock} /> : null}
+      </div>
     </div>
   );
 }

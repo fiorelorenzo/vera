@@ -218,6 +218,16 @@ export type ModelTest = {
   /** What the provider's own list call returned (at most 200), when it has one. */
   models?: Array<{ id: string; label?: string }>;
   modelsListed?: boolean;
+  /** A Bedrock provider's test: the region asked, who AWS says is calling, and each model's outcome. */
+  region?: string;
+  identity?: string;
+  checks?: Array<{
+    model: string;
+    ok: boolean;
+    latencyMs?: number;
+    code?: string;
+    reason?: string;
+  }>;
 };
 
 /** A saved provider (its stored key is used server side) or a draft before it is saved (the typed key is used for this call only). */

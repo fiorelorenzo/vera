@@ -18,6 +18,7 @@ import { pictureRoutesView } from "../../providers/picture-routes.mjs";
 import { cp, mkdir, mkdtemp, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { dirname, join, resolve, sep } from "node:path";
+import { homedir } from "node:os";
 import { parse as parseYaml } from "yaml";
 import { LIBRECHAT_OWN_TOOLS, loadToolCosts } from "../../shared/tool-cost.mjs";
 import { OIDC_CREDENTIAL_REFS, isTenantEmail, parseTenantText } from "../../tenant/tenant.mjs";
@@ -48,9 +49,10 @@ import { changesOf, markSeen, readWatch } from "../../shared/tool-watch.mjs";
 import { createLogos } from "../../render/logos.mjs";
 import { svgProblem } from "../../render/brand/svg-safety.mjs";
 import { canReachServer } from "../../tenant/scope.mjs";
-import { TESTABLE_KINDS, createModelLister, createModelTest, openTestLog } from "./model-test.mjs";
+import { TESTABLE_KINDS, createBedrockTest, createModelLister, createModelTest, openTestLog } from "./model-test.mjs";
 import { createCatalog } from "./catalog.mjs";
 import { credentialOf } from "../../providers/model-providers.mjs";
+import { bedrockCredentialsDir } from "../../secrets/bedrock-credentials.mjs";
 import { clientsDir as installClientsDir, subscriptionProxyPort } from "../../tenant/install.mjs";
 import { credentialRootFor } from "../../render/render-env.mjs";
 import { loginFileOf, readLogin } from "../../install/oidc-accounts.mjs";
@@ -109,7 +111,7 @@ const maxClass = (a, b) => (CLASS_ORDER.indexOf(a) >= CLASS_ORDER.indexOf(b) ? a
  *   in the service, `wire.mjs`); without it there is none and the browser flow answers "not enabled". `connectorCatalog` is the catalog of supported connectors, `connector-catalog/index.mjs`'s `catalog` unless a test stands in its own: `{ match(server) }` is what `connector-adds.mjs` needs to tell a supported addition from a custom one, and the wizards' doors also use `entries()`, `get(id)` and `logo(id)`. `connectorTransport` and `modelTransport`
  *   stand in for `https.request` in a test (the connector test, the discovery probe and the logo lookup; the model providers' test call and list); `proxyFetch` stands in for `fetch` toward the subscription proxy's model list, `openidFetch` for the one toward a sign-in provider's discovery document (the check after a change to the OAuth client).
  */
-export function createSettings({ tenantId, tenantDir, store, audit, jobs, executor, scratchDir, stateDir = dirname(scratchDir), can, env = process.env, resolveHost, browserProfilesFor = () => ({ list: async () => notEnabled("Browser profiles are not available here.") }), connectorCatalog = shippedCatalog, connectorTransport, modelTransport, proxyFetch, openidFetch = (url) => fetch(url, { signal: AbortSignal.timeout(5000) }), storageFetch, broker = createBrokerClient({ env }), challengeCounts = () => ({}) }) {
+export function createSettings({ tenantId, tenantDir, store, audit, jobs, executor, scratchDir, stateDir = dirname(scratchDir), can, env = process.env, resolveHost, browserProfilesFor = () => ({ list: async () => notEnabled("Browser profiles are not available here.") }), connectorCatalog = shippedCatalog, connectorTransport, modelTransport, proxyFetch, openidFetch = (url) => fetch(url, { signal: AbortSignal.timeout(5000) }), storageFetch, bedrockTest = createBedrockTest(), broker = createBrokerClient({ env }), challengeCounts = () => ({}) }) {
   const lock = new Mutex();
   const credentials = createCredentials({ env });
   const testLog = openTestLog({ file: join(scratchDir, "model-tests.json") });
@@ -1114,6 +1116,7 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
     need(caller, cur.tenant, CAPABILITY.write, action);
     const invalid = (message) => new ChangeError(message, { code: "invalid", status: 422 });
     let input;
+    let bedrock = null;
     let providerId = null;
     if (body.provider !== undefined) {
       if (typeof body.provider !== "string") throw invalid("send the provider's id as `provider`");
@@ -1125,6 +1128,11 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
       const ref = credentialOf(provider);
       const key = TESTABLE_KINDS.includes(provider.kind) && ref !== null ? credentials.readValue(cur.tenant, ref) : undefined;
       input = { kind: provider.kind, baseURL: provider.baseURL, model, key: key ?? undefined };
+      // No key to read: the credentials are the broker's short-lived ones under the services' home, or the instance role. With no `model` named, every model the provider lists is tried.
+      if (provider.kind === "bedrock") {
+        const svcHome = env.VERA_SVC_HOME ?? join(dirname(env.HOME ?? homedir()), "home");
+        bedrock = { provider: { ...provider, credential: ref }, modelIds: body.model === undefined ? provider.models.map((entry) => entry.id) : [model], dir: bedrockCredentialsDir(svcHome, cur.tenant.id) };
+      }
     } else {
       if (typeof body.kind !== "string") throw invalid("send the provider's kind as `kind`, or its id as `provider`");
       if (body.baseURL !== undefined && (typeof body.baseURL !== "string" || body.baseURL.length > 2048)) throw invalid("the address is text");
@@ -1137,7 +1145,7 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
     } catch {
       host = null;
     }
-    const { blocked, ...answer } = await modelTest(input);
+    const { blocked, ...answer } = bedrock ? await bedrockTest(bedrock) : await modelTest(input);
     if (providerId !== null && answer.code !== "not_testable") testLog.record(providerId, answer);
     audit.record({ actor: caller, action, target: providerId ?? host ?? String(input.kind).slice(0, 40), outcome: answer.ok ? "ok" : blocked ? "refused" : "failed", detail: { kind: String(input.kind).slice(0, 40), ...(answer.status === undefined ? {} : { status: answer.status }) } });
     return answer;
