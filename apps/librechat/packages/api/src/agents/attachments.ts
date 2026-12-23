@@ -183,7 +183,8 @@ function getExplicitEndpointFileLimit(
   );
 }
 
-export type AgentAttachmentLimit = 'count' | 'bytes' | 'extracted_text';
+/** The extracted text of a turn is not among them: a file over it is named to the model, never refused (`~/files/textBudget`). */
+export type AgentAttachmentLimit = 'count' | 'bytes';
 
 export interface AgentAttachmentStats {
   attachmentCount: number;
@@ -211,7 +212,6 @@ export class AgentAttachmentLimitError extends Error {
     const labels: Record<AgentAttachmentLimit, string> = {
       count: 'attachment count',
       bytes: 'total attachment size',
-      extracted_text: 'extracted document text',
     };
     super(
       `This turn exceeds the configured ${labels[limitType]} limit (${observed} > ${limit}). Remove some attachments or use smaller files and try again.`,
@@ -342,15 +342,9 @@ export function assertAgentAttachmentLimits({
       ? undefined
       : getExplicitEndpointAggregateLimit(dynamicFileConfig, endpoint, endpointType)) ??
     fileConfig.fileContextSizeLimit;
-  const configuredContextCharLimit = dynamicFileConfig?.fileContextCharLimit;
   const limits: Array<[AgentAttachmentLimit, number, number | undefined]> = [
     ['count', stats.attachmentCount, enforceAttachmentCount ? configuredFileLimit : undefined],
     ['bytes', stats.totalKnownBytes, configuredContextSizeLimit],
-    [
-      'extracted_text',
-      stats.extractedTextChars,
-      configuredContextCharLimit ?? fileConfig.fileContextCharLimit,
-    ],
   ];
 
   for (const [limitType, observed, limit] of limits) {

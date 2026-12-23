@@ -3,11 +3,6 @@ import type {
   ResumeContentProtectionDependencies,
   ResumeRuntimeContentProtectionDependencies,
 } from './protection';
-import {
-  assertAgentAttachmentLimits,
-  AgentAttachmentLimitError,
-  isModelBoundAttachmentFile,
-} from '../attachments';
 import { assertResumeContentAllowed, assertResumeRuntimeContentAllowed } from './protection';
 
 const user = {
@@ -136,13 +131,6 @@ describe('assertResumeRuntimeContentAllowed', () => {
     const projection = await assertResumeRuntimeContentAllowed(input, dependencies);
     expect(projection.checkpointFiles).toEqual([{ ...storedFile, llmDeliveryPath: 'text' }]);
     expect(storedFile.llmDeliveryPath).toBe('none');
-    expect(() =>
-      assertAgentAttachmentLimits({
-        attachments: projection.checkpointFiles.filter(isModelBoundAttachmentFile),
-        fileConfig: { fileContextCharLimit: 3 },
-        endpoint: 'openAI',
-      }),
-    ).toThrow(AgentAttachmentLimitError);
     expect(dependencies.getFiles).toHaveBeenCalledTimes(1);
   });
 

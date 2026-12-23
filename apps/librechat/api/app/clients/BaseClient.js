@@ -8,6 +8,7 @@ const {
   buildMessageFiles,
   sanitizeFileForTransmit,
   extractFileContext,
+  hasWorkspaceTools,
   getReferencedQuotes,
   applyTurnDelivery,
   encodeAndFormatAudios,
@@ -1794,6 +1795,7 @@ class BaseClient {
       attachments: textAttachments,
       req: this.options?.req,
       tokenCountFn: (text) => countTokens(text),
+      hasWorkspace: hasWorkspaceTools(this.options?.agent),
     });
     /** Product patch: every attached file is named with its id, so a tool call can send
      *  it on (`attachments: [{ "file_id": ... }]`, docs/head/tool-files.md, "A file of the conversation sent

@@ -2072,6 +2072,7 @@
   "com_ui_file": "File",
   "com_ui_file_attached_as_text": "Allegato come testo.",
   "com_ui_file_input_avatar_label": "Selezione file per l'avatar",
+  "com_ui_file_read_in_part": "In chat solo l'inizio",
   "com_ui_file_modified": "Modificato",
   "com_ui_file_size": "Dimensione del file",
   "com_ui_file_token_limit": "Limite di token per file",

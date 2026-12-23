@@ -203,6 +203,8 @@ export type TFile = {
   text?: string;
   /** Bounded display-only snippet, never editable source text. */
   textPreview?: string;
+  /** On a message's file: its text was too long for the turn, and the model was shown only its first lines. */
+  readInPart?: boolean;
   /**
    * Format of the `text` field. `'html'` means the backend produced
    * a sanitized full-document HTML preview the client may inject as
@@ -249,6 +251,8 @@ export type TFile = {
     codeDestination?: boolean;
     /** The user named this destination, so absent ones were declined. */
     destinationChosen?: boolean;
+    /** The stored `text` is only the head of what was extracted, the whole being over the storage limit. */
+    textPartial?: boolean;
     /** The type the delivery route was resolved against, when conversion changed it. */
     routingMimeType?: string;
     /** Copies already placed in attached workspaces; see `TFileWorkspaceImports`. */

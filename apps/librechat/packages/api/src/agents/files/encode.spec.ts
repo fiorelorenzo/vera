@@ -452,17 +452,6 @@ describe('createRunFileMessageEncoder', () => {
     expect(harness.encodeDocuments).not.toHaveBeenCalled();
   });
 
-  it('enforces the extracted-text budget before formatting the child prompt', async () => {
-    const harness = setup({ fileConfig: { fileContextCharLimit: 5 } });
-    await expect(
-      harness.encode(
-        [{ ...pdf, llmDeliveryPath: 'text', metadata: { destinationChosen: true } }],
-        'child',
-      ),
-    ).rejects.toBeInstanceOf(AgentAttachmentLimitError);
-    expect(harness.extractText).not.toHaveBeenCalled();
-  });
-
   it('propagates encoder failures rather than silently dropping a shared input', async () => {
     const harness = setup();
     const failure = new Error('The input is no longer in storage');

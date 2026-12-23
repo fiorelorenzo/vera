@@ -1,8 +1,10 @@
 import { logger } from '@librechat/data-schemas';
-import { FileSources, mergeFileConfig } from 'librechat-data-provider';
+import { mergeFileConfig } from 'librechat-data-provider';
 import type { TFile } from 'librechat-data-provider';
 import type { TokenCountFn } from '~/utils/text';
 import type { ServerRequest } from '~/types';
+import { admitFileTexts, cutFileNote, fileTextPreview, isTextDelivered } from './textBudget';
+import type { BudgetFile } from './textBudget';
 import { processTextWithTokenLimit } from '~/utils/text';
 
 /**
@@ -36,19 +38,24 @@ export function getAttachmentTitleText(files?: TFile[] | null): string {
  * @param params.attachments - Array of file attachments
  * @param params.req - Express request object for config access
  * @param params.tokenCountFn - Function to count tokens in text
+ * @param params.hasWorkspace - Whether the reader can open a file in its workspace folder
  * @returns The formatted file context text, or undefined if no text found
  */
 export async function extractFileContext({
   attachments,
   req,
   tokenCountFn,
+  hasWorkspace = false,
 }: {
-  attachments: readonly (Pick<TFile, 'text' | 'filename'> & {
-    source?: string;
-    llmDeliveryPath?: string;
-  })[];
+  attachments: readonly (Pick<TFile, 'text' | 'filename'> &
+    Partial<Pick<TFile, 'file_id' | 'type' | 'bytes'>> & {
+      metadata?: BudgetFile['metadata'];
+      source?: string;
+      llmDeliveryPath?: string;
+    })[];
   req?: ServerRequest;
   tokenCountFn: TokenCountFn;
+  hasWorkspace?: boolean;
 }): Promise<string | undefined> {
   if (!attachments || attachments.length === 0) {
     return undefined;
@@ -63,15 +70,16 @@ export async function extractFileContext({
   }
 
   let resultText = '';
+  const admissions = admitFileTexts(req, attachments);
 
-  for (const file of attachments) {
-    const source = file.source ?? FileSources.local;
-    if (file.llmDeliveryPath === 'none') {
+  for (const [index, file] of attachments.entries()) {
+    if (!isTextDelivered(file) || !file.text) {
       continue;
     }
 
-    const hasTextDelivery = file.llmDeliveryPath === 'text' || source === FileSources.text;
-    if (hasTextDelivery && file.text) {
+    let shownText: string;
+    const { whole, previewChars } = admissions[index];
+    if (whole) {
       const { text: limitedText, wasTruncated } = await processTextWithTokenLimit({
         text: file.text,
         tokenLimit: fileTokenLimit,
@@ -83,9 +91,14 @@ export async function extractFileContext({
           `[extractFileContext] Text content truncated for file: ${file.filename} due to token limits`,
         );
       }
-
-      resultText += `${!resultText ? 'Attached document(s):\n```md' : '\n\n---\n\n'}# "${file.filename}"\n${limitedText}\n`;
+      shownText = wasTruncated
+        ? `${limitedText}\n${cutFileNote(req, file, hasWorkspace)}`
+        : limitedText;
+    } else {
+      shownText = fileTextPreview(file, hasWorkspace, previewChars);
     }
+
+    resultText += `${!resultText ? 'Attached document(s):\n```md' : '\n\n---\n\n'}# "${file.filename}"\n${shownText}\n`;
   }
 
   if (resultText) {

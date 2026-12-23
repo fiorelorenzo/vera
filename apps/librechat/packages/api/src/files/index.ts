@@ -6,6 +6,7 @@ export * from './context';
 export * from './deletion';
 export * from './finalize';
 export * from './storage';
+export * from './textBudget';
 export * from './operations';
 export * from './dispatch';
 export * from './orphan';
