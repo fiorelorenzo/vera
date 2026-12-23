@@ -104,8 +104,8 @@ test("the installation's own check reads an unhealthy relay and says what it mea
 
 test("a bridge container that reaches the metadata address gets the doctor row, with the firewall line and the other way out", async () => {
   const calls = [];
-  // An IMDSv2 service answers a request with no token 401: that is reached.
-  const rows = await checkMetadataReach(composeTenant({ features: "standard" }), { execFn: asks(calls, () => ({ code: 0, stdout: "401\n", stderr: "" })) });
+  // A 401 whose token request is answered too (a hop limit of 2 or more): the role is reachable.
+  const rows = await checkMetadataReach(composeTenant({ features: "standard" }), { execFn: asks(calls, () => ({ code: 0, stdout: "401 200\n", stderr: "" })) });
   assert.equal(rows.length, 1);
   assert.equal(rows[0].name, "metadata address from a bridge container");
   assert.equal(rows[0].status, "warn", "a warning: the install is not broken, and a failed row would roll an update back");
@@ -116,6 +116,17 @@ test("a bridge container that reaches the metadata address gets the doctor row, 
   assert.deepEqual(calls.map(([container]) => container), [HINDSIGHT_CONTAINER]);
   assert.equal(calls[0][1][0], "python3", "Hindsight's image has no curl, so the probe is its own python");
   assert.ok(calls[0][1].includes("http://169.254.169.254/latest/meta-data/"));
+});
+
+test("IMDSv2 with a hop limit of 1 passes: the 401 comes back to a bridge container and the token does not; a service with no token protocol still warns", async () => {
+  const tenant = composeTenant({ features: "standard" });
+  const calls = [];
+  const limited = await checkMetadataReach(tenant, { execFn: asks(calls, () => ({ code: 0, stdout: "401 none\n", stderr: "" })) });
+  assert.deepEqual(limited.map((r) => r.status), ["pass"]);
+  assert.ok(calls[0][1].includes("http://169.254.169.254/latest/api/token"));
+  // Another cloud's service wants a header rather than a token: it answers 400 or 403, and anyone who sends the header reads the identity.
+  const other = await checkMetadataReach(tenant, { execFn: async () => ({ code: 0, stdout: "400 \n", stderr: "" }) });
+  assert.deepEqual(other.map((r) => r.status), ["warn"]);
 });
 
 test("a host where nothing answers on the metadata address passes, and with no Hindsight to ask from there is no row", async () => {

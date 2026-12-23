@@ -45,15 +45,19 @@ A tenant that cannot be loaded is reported, never a stack trace: no tenants root
 Sets up a machine as Vera: the tenant, the credentials, the head's image, every service, TLS and the first admin. It runs in a container started by `install.sh`; every option is also asked for on a terminal.
 
 ```
-veractl install [--domain <host>] [--ingress acme|internal|tunnel|none] [--acme-email <address>]
+veractl install [--domain <host>] [--ingress acme|internal|tunnel|private|none] [--acme-email <address>]
+                [--listen-address <ip>] [--listen-port <n>] [--trusted-proxy <range>]...
                 [--tunnel-token-file <f>] [--anthropic-api-key-file <f>] [--anthropic-base-url <url>]
-                [--features minimal|standard|full] [--no-memory] [--browser-host <host>]...
+                [--features minimal|standard|full] [--no-memory] [--embedding-model <dir>] [--browser-host <host>]...
                 [--admin-email <address>] [--admin-name <name>] [--admin-password-file <f>]
+                [--auth email|oidc] [--oidc-provider google|entra|generic] [--oidc-issuer <url>] [--oidc-tenant-id <id>]
+                [--oidc-client-id-file <f>] [--oidc-client-secret-file <f>] [--oidc-label <text>]
+                [--allowed-domain <domain>]... [--join-policy roster|domain]
                 [--chat-model <id>] [--titles-model <id>] [--id <id>] [--persona <name>] [--locale <tag>]
                 [--head-image <ref>] [--root <dir>] [--yes] [--skip-up] [--dry-run]
 ```
 
-[install.md](install.md#the-command) has the meaning and default of each. A secret is never an argument: `ANTHROPIC_API_KEY`, `TUNNEL_TOKEN` and `VERA_ADMIN_PASSWORD` come from the environment, or from the `--...-file` options, or from a prompt that does not echo.
+[install.md](install.md#the-command) has the meaning and default of each. Run again over an installation, it refuses a release older than the one that runs (`rollback` goes back). A secret is never an argument: `ANTHROPIC_API_KEY`, `TUNNEL_TOKEN` and `VERA_ADMIN_PASSWORD` come from the environment, or from the `--...-file` options, or from a prompt that does not echo.
 
 ## `render [librechat|env|compose|avatars|all]`
 

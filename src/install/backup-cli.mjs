@@ -2,7 +2,7 @@
 // copy goes and what opens it, and a secret (a passphrase) is never an argument: it comes from a file, from `VERA_BACKUP_PASSPHRASE` or from a prompt
 // that does not echo it.
 //
-//   veractl backup  [--tenant <id>] [--root <dir>] [--out <dir> | s3://bucket/prefix] [--passphrase-file <f> | --key-file <f> | --new-key-file <f>] [--dry-run]
+//   veractl backup  [--tenant <id>] [--root <dir>] [--out <dir> | s3://bucket/prefix[?region=<r>]] [--passphrase-file <f> | --key-file <f> | --new-key-file <f>] [--dry-run]
 //   veractl restore <archive> [--tenant <id>] [--root <dir>] [<secret flags>] [--force] [--dry-run] [--skip-up]
 import { randomBytes } from "node:crypto";
 import { createReadStream, existsSync, mkdirSync, openSync, readSync, closeSync, readFileSync, statSync, writeFileSync, chmodSync } from "node:fs";
@@ -15,7 +15,7 @@ import { ArchiveError, keyFingerprint, parseKeyText, secretKindOf } from "./back
 import { archiveName } from "./backup/manifest.mjs";
 import { restoreBackup, RestoreError } from "./backup/restore.mjs";
 import { backupDirectory, badDestination } from "./backup/sink.mjs";
-import { filesInBucket, isS3Url, s3Access, s3Archive, S3Error } from "./backup/s3.mjs";
+import { filesInBucket, isS3Url, s3Access, s3Archive, s3CopyUrl, S3Error } from "./backup/s3.mjs";
 import { BackupError, writeBackup } from "./backup/run.mjs";
 import { ContextError, installContext, readTenantFile, tenantsUnder } from "./backup/context.mjs";
 import { installPlan } from "./backup/sources.mjs";
@@ -38,7 +38,7 @@ export const BACKUP_USAGE = `usage: veractl backup [--tenant <id>] [--root <dir>
 A copy is encrypted with a passphrase (from --passphrase-file, ${PASSPHRASE_ENV}, or asked for) or with a key file you hold
 (--new-key-file makes one; --key-file uses one). The secret is never written next to the copy.
 A bucket is reached with AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY, else the tenant's storage keys, else the host's instance role;
-AWS_REGION and AWS_ENDPOINT_URL_S3 name another region or store.`;
+?region=<region> at the end of the bucket's address names its region (else AWS_REGION, else that of storage.files); AWS_ENDPOINT_URL_S3 names another store.`;
 
 export class UsageError extends Error {}
 
@@ -235,7 +235,7 @@ export async function runBackupCommand(argv, { env = process.env, log = console.
       throw err;
     }
     log("");
-    log(`Backup written: ${bucket ? `${outDir}/${name}` : join(outDir, name)} (${(bytes / 1024 / 1024).toFixed(1)} MiB, ${result.manifest.entries.length} entries).`);
+    log(`Backup written: ${bucket ? s3CopyUrl(outDir, name) : join(outDir, name)} (${(bytes / 1024 / 1024).toFixed(1)} MiB, ${result.manifest.entries.length} entries).`);
     if (storage) log(`The files of this installation are not in it: they stay in ${storage.bucket ? `the bucket ${storage.bucket}` : `the Azure container ${storage.container}`}, which a restore needs as it is now.`);
     if (result.warnings.length) log(`${result.warnings.length} part${result.warnings.length === 1 ? "" : "s"} changed while ${result.warnings.length === 1 ? "it was" : "they were"} read, since the services kept running (${result.warnings.map((w) => w.entry).join(", ")}): the copy is whole, but a file written at that moment can be torn. Take another when nobody is using them if that matters.`);
     log(secret.key ? `It is opened with the key file (fingerprint ${keyFingerprint(secret.key)}), which is not stored anywhere by this command.` : "It is opened with the passphrase you gave, which is not stored anywhere.");

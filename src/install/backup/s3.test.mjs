@@ -2,7 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { fakeS3, KEYS } from "./s3.fixture.mjs";
-import { badS3Destination, filesInBucket, parseS3Url, s3Access, s3Archive, s3Destination } from "./s3.mjs";
+import { badS3Destination, filesInBucket, parseS3Url, s3Access, s3Archive, s3Bucket, s3CopyUrl, s3Destination } from "./s3.mjs";
+import { text } from "node:stream/consumers";
 import { buildManifest, isCopyOf } from "./manifest.mjs";
 import { checkBucket } from "./restore.mjs";
 
@@ -83,4 +84,25 @@ test("files in a bucket are recorded in the manifest, without any key", () => {
   assert.deepEqual(storage, { kind: "s3", bucket: "files", region: "eu-central-1" });
   assert.deepEqual(buildManifest({ tenantId: "vera", storage, entries: [{ kind: "mongo", key: "mongo" }] }).storage, storage);
   assert.equal(filesInBucket({ storage: { files: { kind: "local" } } }), null);
+});
+
+test("a destination that names its region is signed for it, whatever the environment and the files say, and its copy's address keeps it", async () => {
+  const fake = fakeS3({ region: "eu-south-1" });
+  const access = s3Access({ env: { AWS_ACCESS_KEY_ID: KEYS.accessKeyId, AWS_SECRET_ACCESS_KEY: KEYS.secretAccessKey, AWS_ENDPOINT_URL_S3: "https://minio.example.test" }, fetch: fake.fetch });
+  const url = "s3://copies/prod?region=eu-south-1";
+  assert.equal(await s3Destination({ url, access }).probe(), null);
+  assert.match(await s3Destination({ url: "s3://copies/prod", access }).probe(), /SignatureDoesNotMatch/, "with no region named this one is signed for us-east-1");
+  assert.equal(s3CopyUrl(url, "a.asbk"), "s3://copies/prod/a.asbk?region=eu-south-1");
+  fake.objects.set("prod/a.asbk", Buffer.from("copy"));
+  assert.equal(await text(await s3Archive({ url: s3CopyUrl(url, "a.asbk"), access })()), "copy");
+  assert.equal(parseS3Url("s3://copies/prod?region=eu&x=1"), null);
+});
+
+test("a bucket with Object Lock takes a copy: each part carries its checksum", async () => {
+  const fake = fakeS3({ objectLock: true });
+  const store = s3Bucket({ bucket: "copies", region: "eu-central-1", endpoint: "https://minio.example.test", credentials: async () => KEYS, fetch: fake.fetch });
+  const upload = store.upload("a", { partBytes: 8 });
+  upload.stream.end(Buffer.from("twenty bytes of copy"));
+  await upload.finish();
+  assert.equal(fake.objects.get("a").toString(), "twenty bytes of copy");
 });

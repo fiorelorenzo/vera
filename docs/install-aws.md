@@ -123,7 +123,7 @@ The disk figures are what it takes to start. An update also keeps the previous r
 
    On an instance that exists: `aws ec2 modify-instance-metadata-options --instance-id <id> --http-endpoint enabled --http-tokens required --http-put-response-hop-limit 1` ([IMDS options](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/configuring-instance-metadata-options.html)).
 
-   Hop limit 1 keeps the role from containers on a bridge. The head and the services use the host's network, so they still read it.
+   Hop limit 1 with IMDSv2 required keeps the role from containers on a bridge. The head and the services use the host's network, so they still read it.
 3. On the instance:
 
    ```sh
@@ -131,12 +131,6 @@ The disk figures are what it takes to start. An update also keeps the previous r
    sudo systemctl enable --now docker
    sudo usermod -aG docker "$USER"      # then log out and in
    git clone https://github.com/fiorelorenzo/vera.git && cd vera && git checkout v<version>
-   ```
-
-4. Also drop what bridge containers send to the metadata address. `doctor` warns (`metadata address from a bridge container`) while Hindsight's container gets any answer there, an unauthorized one included. The rule does not survive a reboot by itself: add it to the host's firewall persistence.
-
-   ```sh
-   sudo iptables -I DOCKER-USER -d 169.254.169.254 -j DROP
    ```
 
 ## 5. The images
@@ -202,10 +196,10 @@ The installer starts a tenant on an Anthropic API key. To start on Bedrock, writ
 1. First copy, to the bucket. Keep the key file somewhere that is not this host; without it no copy opens.
 
    ```sh
-   AWS_REGION=eu-central-1 ./deploy/install/install.sh backup --out s3://acme-vera-backups/prod --new-key-file ~/keys/vera.key
+   ./deploy/install/install.sh backup --out 's3://acme-vera-backups/prod?region=eu-central-1' --new-key-file ~/keys/vera.key
    ```
 
-2. Schedule it in Settings, Backup, folder `s3://acme-vera-backups/prod`. That makes a key of its own and shows it once: save it too. The schedule reaches the bucket in the region of `storage.files`, so keep both buckets in one region.
+2. Schedule it in Settings, Backup, folder `s3://acme-vera-backups/prod?region=eu-central-1`. That makes a key of its own and shows it once: save it too.
 3. People's files are in the files bucket, not in the copy: its versioning is their backup.
 4. Volume snapshots are a second net, not a replacement: a [snapshot](https://docs.aws.amazon.com/ebs/latest/userguide/ebs-creating-snapshots.html) of a running host is only crash-consistent.
 
@@ -224,10 +218,10 @@ The installer starts a tenant on an Anthropic API key. To start on Bedrock, writ
      --id vera --domain vera.example.com --admin-email you@example.com --skip-up
    ```
 
-4. Restore. The host has no tenant of its own to read a region from, so name it:
+4. Restore. The host has no tenant of its own to read a region from, so the address names it:
 
    ```sh
-   AWS_REGION=eu-central-1 ./deploy/install/install.sh restore s3://acme-vera-backups/prod/<file>.asbk --key-file ~/keys/vera.key
+   ./deploy/install/install.sh restore 's3://acme-vera-backups/prod/<file>.asbk?region=eu-central-1' --key-file ~/keys/vera.key
    ```
 
 5. Move the Elastic IP (`aws ec2 associate-address`) or register the new target behind the balancer.

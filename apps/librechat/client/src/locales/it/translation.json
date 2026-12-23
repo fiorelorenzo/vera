@@ -6015,7 +6015,7 @@
   "com_tenant_settings_backup_key_none": "Non c'è ancora una chiave. Viene creata la prima volta che fai una copia.",
   "com_tenant_settings_backup_key_show": "Mostra la chiave",
   "com_tenant_settings_backup_dir_title": "Dove vanno le copie",
-  "com_tenant_settings_backup_dir_help": "Una cartella su questa macchina con il percorso completo, o un bucket come s3://bucket/prefisso. Lascia vuoto per usare la cartella suggerita.",
+  "com_tenant_settings_backup_dir_help": "Una cartella su questa macchina con il percorso completo, o un bucket come s3://bucket/prefisso, con ?region=eu-central-1 in fondo per indicarne la regione. Lascia vuoto per usare la cartella suggerita.",
   "com_tenant_settings_backup_files_title": "Caricamenti e immagini",
   "com_tenant_settings_backup_files_help": "Dove l'assistente tiene i file che le persone inviano e le immagini che crea. La sceglie l'operatore nel file del tenant: qui si vede, non si cambia.",
   "com_tenant_settings_backup_files_host": "Restano su questa macchina, quindi ogni copia li include.",

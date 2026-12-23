@@ -103,6 +103,33 @@ if [ -n "$REGISTRY" ] && [ -n "${VERA_REGISTRY_USER:-}" ] && [ -n "${VERA_REGIST
   DOCKER_CONFIG_MOUNT="-v $LOGIN_DIR:/run/install-docker-config:ro -e DOCKER_CONFIG=/run/install-docker-config"
 fi
 
+# Run again over an installation with an older version, this script would put old images over data the newer release has migrated: refused here, before anything is pulled.
+# The installation's own image is asked, which holds the record of what runs and knows how two versions compare. `veractl install` refuses it too.
+WANTED="$RELEASE"; [ -n "$WANTED" ] || [ -z "$VERSION_GIVEN" ] || WANTED="$VERSION"
+INSTALLED_ENV="$ROOT/admin/.config/vera/install.env"
+if [ "$SUB" = "install" ] && [ -n "$WANTED" ] && [ -f "$INSTALLED_ENV" ]; then
+  RUNNING_IMAGE="$(sed -n 's/^VERA_SERVICES_IMAGE=//p' "$INSTALLED_ENV" | tail -n 1)"
+  OLDER='
+const fs = require("node:fs");
+const [root, wanted, image] = process.argv.slice(1);
+import("./src/install/update/release.mjs").then(({ isVersion, compareVersions }) => {
+  const states = root + "/admin/.local/state/vera";
+  let running = (/(?:^|\/)vera-services:([^@\/]+)$/.exec(image) || [])[1];
+  for (const id of fs.existsSync(states) ? fs.readdirSync(states) : []) {
+    try { running = JSON.parse(fs.readFileSync(states + "/" + id + "/update/release.json", "utf8")).version; } catch {}
+  }
+  if (!isVersion(running) || !isVersion(wanted) || compareVersions(wanted, running) >= 0) return;
+  console.error("install: this installation runs " + running + " and this command names " + wanted + ", which is older. Nothing was changed. Run it with " + running + ", or go back with `veractl rollback` (`install.sh rollback`)");
+  process.exit(3);
+});
+'
+  if [ -n "$RUNNING_IMAGE" ] && docker image inspect "$RUNNING_IMAGE" >/dev/null 2>&1; then
+    guard=0
+    docker run --rm --user 1000:1000 --network none -v "$ROOT:$ROOT:ro" --entrypoint node "$RUNNING_IMAGE" -e "$OLDER" "$ROOT" "$WANTED" "$RUNNING_IMAGE" || guard=$?
+    [ "$guard" -ne 3 ] || exit 1
+  fi
+fi
+
 SERVICES_IMAGE="vera-services:$VERSION"
 PRELOADED=""
 BROWSER_REF=""

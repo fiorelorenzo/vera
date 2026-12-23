@@ -39,7 +39,7 @@ async function s3Double({ deny = [], publicRead = false, missing = false } = {})
       if (authorization) {
         const amz = req.headers["x-amz-date"];
         const date = new Date(`${amz.slice(0, 4)}-${amz.slice(4, 6)}-${amz.slice(6, 8)}T${amz.slice(9, 11)}:${amz.slice(11, 13)}:${amz.slice(13, 15)}Z`);
-        const expected = signV4({ method: req.method, host: req.headers.host, path: url.pathname, headers: { "x-amz-content-sha256": createHash("sha256").update(body).digest("hex") }, body, region: "eu-central-1", service: "s3", accessKeyId: KEY_ID, secretAccessKey: SECRET, date }).headers.authorization;
+        const expected = signV4({ method: req.method, host: req.headers.host, path: url.pathname, headers: { "x-amz-content-sha256": createHash("sha256").update(body).digest("hex"), ...(req.headers["content-md5"] ? { "content-md5": req.headers["content-md5"] } : {}) }, body, region: "eu-central-1", service: "s3", accessKeyId: KEY_ID, secretAccessKey: SECRET, date }).headers.authorization;
         if (authorization !== expected) return fail(403, "SignatureDoesNotMatch");
       } else if (signed) {
         const amz = url.searchParams.get("X-Amz-Date");

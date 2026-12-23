@@ -8,7 +8,8 @@ import { spawnSync } from "node:child_process";
 import { needs } from "../../deploy/test-sandbox/prerequisites.mjs";
 
 const SKIP_NO_SOCKET = needs("the container engine's socket path, which install.sh refuses to run without", () => existsSync("/var/run/docker.sock"));
-const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "deploy", "install", "install.sh");
+const REPO = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+const SCRIPT = join(REPO, "deploy", "install", "install.sh");
 
 /** A `docker` on PATH that records what it is asked, and answers the few calls install.sh makes. */
 function fakeDocker(dir) {
@@ -26,6 +27,7 @@ case "$1" in
   image) echo "r.example/team/vera-services@sha256:\${FAKE_DIGEST:-aaaa}"; exit 0 ;;
   run)
     case "$*" in
+      *"--entrypoint node"*) while [ "$1" != "-e" ]; do shift; done; cd "${REPO}" && exec "${process.execPath}" "$@" ;;
       *"--entrypoint sh"*) exit 0 ;;
       *) echo "RUN-SAW-DIR $(stat -c '%a' "$DOCKER_CONFIG" 2>/dev/null) FILE $(stat -c '%a' "$DOCKER_CONFIG/config.json" 2>/dev/null) PARENT $(stat -c '%a' "$(dirname "$DOCKER_CONFIG")" 2>/dev/null)" >> "${log}"; exit \${FAKE_RUN_EXIT:-0} ;;
     esac ;;
@@ -36,8 +38,9 @@ exit 0
   return { bin, log };
 }
 
-function run(env, args = []) {
+function run(env, args = [], setup = () => {}) {
   const dir = mkdtempSync(join(tmpdir(), "install-sh-"));
+  setup(join(dir, "root"));
   const d = fakeDocker(dir);
   const r = spawnSync("sh", [SCRIPT, "--root", join(dir, "root"), "--registry", "r.example/team", "--version", "9", ...args], {
     encoding: "utf8",
@@ -168,5 +171,29 @@ test("`backup` and `restore` on a tagged installation run in the image it runs, 
     }
   } finally {
     rmSync(d, { recursive: true, force: true });
+  }
+});
+
+test("run again over an installation with an older version, it refuses before anything is pulled, names both and points at rollback", { skip: SKIP_NO_SOCKET }, () => {
+  const installed = (root) => {
+    mkdirSync(join(root, "admin/.config/vera"), { recursive: true });
+    writeFileSync(join(root, "admin/.config/vera/install.env"), "VERA_SERVICES_IMAGE=r.example/team/vera-services@sha256:aaaa\n");
+    mkdirSync(join(root, "admin/.local/state/vera/vera/update"), { recursive: true });
+    writeFileSync(join(root, "admin/.local/state/vera/vera/update/release.json"), JSON.stringify({ version: "1.4.0" }));
+  };
+  for (const args of [["--release", "1.4.0-rc.2"], ["--version", "1.3.9"]]) {
+    const { dir, r, log } = run({}, args, installed);
+    try {
+      assert.equal(r.status, 1, r.stderr);
+      assert.match(r.stderr, new RegExp(`runs 1\\.4\\.0 and this command names ${args[1].replaceAll(".", "\\.")}, which is older.*veractl rollback`));
+      assert.doesNotMatch(log, /^ARGS pull/m);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  }
+  for (const version of ["1.4.0", "1.5.0"]) {
+    const { dir, r, log } = run({}, ["--version", version], installed);
+    try {
+      assert.equal(r.status, 0, r.stderr);
+      assert.match(log, new RegExp(`^ARGS pull r\\.example/team/vera-services:${version.replaceAll(".", "\\.")}$`, "m"));
+    } finally { rmSync(dir, { recursive: true, force: true }); }
   }
 });

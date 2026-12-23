@@ -15,17 +15,23 @@ const TIMEOUT_MS = 10 * 60_000;
 
 export const isS3Url = (value) => typeof value === "string" && value.startsWith("s3://");
 
-/** `s3://bucket/some/prefix` -> `{ bucket, prefix: "some/prefix/" }`, or null when it is not one. */
+/** `s3://bucket/some/prefix?region=eu-central-1` -> `{ bucket, prefix: "some/prefix/", region }` (no `region` when none is named), or null when it is not one. */
 export function parseS3Url(value) {
-  const m = /^s3:\/\/([a-z0-9][a-z0-9.-]{1,61}[a-z0-9])(?:\/([A-Za-z0-9!_.*'()/-]*))?$/.exec(value ?? "");
+  const m = /^s3:\/\/([a-z0-9][a-z0-9.-]{1,61}[a-z0-9])(?:\/([A-Za-z0-9!_.*'()/-]*))?(?:\?region=([a-z0-9-]+))?$/.exec(value ?? "");
   if (!m) return null;
   const parts = (m[2] ?? "").split("/").filter(Boolean);
   if (parts.includes("..") || parts.includes(".")) return null;
-  return { bucket: m[1], prefix: parts.length ? `${parts.join("/")}/` : "" };
+  return { bucket: m[1], prefix: parts.length ? `${parts.join("/")}/` : "", ...(m[3] ? { region: m[3] } : {}) };
+}
+
+/** The address of the object `name` under the destination `url`: the region stays at the end, where `restore` reads it. */
+export function s3CopyUrl(url, name) {
+  const [path, query] = url.split("?");
+  return `${path.replace(/\/+$/, "")}/${name}${query ? `?${query}` : ""}`;
 }
 
 /** Why `value` is not a bucket a copy may go to, or null. */
-export const badS3Destination = (value) => (parseS3Url(value) ? null : "a bucket destination is s3://<bucket>, with an optional /<prefix>");
+export const badS3Destination = (value) => (parseS3Url(value) ? null : "a bucket destination is s3://<bucket>, with an optional /<prefix> and ?region=<region>");
 
 /** Where the files of this tenant are kept when they are in a bucket (`storage.files.kind: s3`), else null: what a copy records it does not hold. */
 export function filesInBucket(tenant) {
@@ -36,7 +42,7 @@ export function filesInBucket(tenant) {
 }
 
 /**
- * How to reach a store: its region and address (the environment's, else the tenant's `storage.files`), and the credentials, asked at each request: `AWS_ACCESS_KEY_ID` and
+ * How to reach a store: its region and address (the environment's, else the tenant's `storage.files`; a region the destination itself names wins over both), and the credentials, asked at each request: `AWS_ACCESS_KEY_ID` and
  * `AWS_SECRET_ACCESS_KEY` of the environment, else the keys the tenant's `storage.files.credentials` name, else the host's instance role.
  * @param {{ env?: NodeJS.ProcessEnv, tenant?: object, clientsDir?: string, fetch?: typeof fetch }} args
  */
@@ -81,7 +87,9 @@ export function s3Bucket({ bucket, region, endpoint, forcePathStyle, credentials
     const path = pathOf(key);
     const search = Object.keys(query).sort().map((k) => `${encode(k)}=${encode(String(query[k]))}`).join("&");
     const payload = body ?? "";
-    const { headers } = signV4({ method, host, path, query: search, headers: { "x-amz-content-sha256": createHash("sha256").update(payload).digest("hex") }, body: payload, region, service: "s3", ...(await credentials()), date: new Date(now()) });
+    // A bucket with Object Lock refuses an object, and each part of one, that comes with no checksum of its own.
+    const md5 = method === "PUT" ? { "content-md5": createHash("md5").update(payload).digest("base64") } : {};
+    const { headers } = signV4({ method, host, path, query: search, headers: { "x-amz-content-sha256": createHash("sha256").update(payload).digest("hex"), ...md5 }, body: payload, region, service: "s3", ...(await credentials()), date: new Date(now()) });
     delete headers.host; // fetch sets it from the address, and refuses to be given it
     let res;
     try {
@@ -189,7 +197,7 @@ export function s3Bucket({ bucket, region, endpoint, forcePathStyle, credentials
 export function s3Destination({ url, access, partBytes }) {
   const at = parseS3Url(url);
   if (!at) throw new S3Error(badS3Destination(url));
-  const store = s3Bucket({ ...access, bucket: at.bucket });
+  const store = s3Bucket({ ...access, bucket: at.bucket, ...(at.region ? { region: at.region } : {}) });
   return {
     mode: "s3",
     async probe() {
@@ -221,5 +229,5 @@ export function s3Archive({ url, access }) {
   const at = parseS3Url(url);
   const key = at?.prefix.replace(/\/$/, "");
   if (!key) throw new S3Error(`${url} names no copy: s3://<bucket>[/<prefix>]/<file>`);
-  return () => s3Bucket({ ...access, bucket: at.bucket }).get(key);
+  return () => s3Bucket({ ...access, bucket: at.bucket, ...(at.region ? { region: at.region } : {}) }).get(key);
 }

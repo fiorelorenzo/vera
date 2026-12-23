@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, existsSync, statSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { loadTenant } from "../tenant/tenant.mjs";
 import { realExec } from "./cli.mjs";
 import { PRODUCT_PARTS, installEnvText, layoutFor, runInstall, setAdmin, startVoiceBrowsers } from "./install.mjs";
@@ -514,6 +514,30 @@ test("a full install from loaded images stops before writing anything when an im
       /vera-sandbox:1\.4\.0 is not on this machine/,
     );
     assert.ok(!existsSync(join(base, "r")));
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
+});
+
+test("an install run again with an older release or version than the running one writes nothing", async () => {
+  const base = mkdtempSync(join(tmpdir(), "install-"));
+  const root = join(base, "r");
+  const imageRepo = join(base, "image");
+  fakeImageRepo(imageRepo);
+  try {
+    const record = join(root, "admin/.local/state/vera/vera/update/release.json");
+    mkdirSync(dirname(record), { recursive: true });
+    writeFileSync(record, JSON.stringify({ version: "1.4.0" }));
+    for (const env of [{ VERA_RELEASE_VERSION: "1.3.0" }, { VERA_SERVICES_IMAGE: "vera-services:1.4.0-rc.1" }]) {
+      const m = machine();
+      await assert.rejects(runInstall({
+        parsed: { answers: { domain: "vera.example.test", features: "minimal", ingress: { kind: "none" } }, secrets: {}, admin: { email: "ada@example.test" }, headImage: "head-base:1" },
+        opts: { root, imageRepo, env, runRender: async () => {}, runUp: async () => ({ exitCode: 0 }) },
+        io: { log: () => {}, exec: m.exec, fetch: m.fetch, sleep: async () => {} },
+      }), /runs 1\.4\.0 and this command names 1\.(3\.0|4\.0-rc\.1), which is older.*veractl rollback/);
+      assert.deepEqual(m.calls, []);
+      assert.ok(!existsSync(join(root, "product")));
+    }
   } finally {
     rmSync(base, { recursive: true, force: true });
   }
