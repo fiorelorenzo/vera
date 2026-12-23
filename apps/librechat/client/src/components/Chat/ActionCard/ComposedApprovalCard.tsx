@@ -2,15 +2,16 @@
  * TENANT-ONLY. A composed approval card wired to the head's approval machinery: it declares its call to the batch the way
  * the review panel's card does, records the decision a pressed button maps to, and submits with the pressed button's name so the
  * server reads the decision from its own stored record (docs/write-approval-gate.md, rule 3). The facts band is the card's own; the
- * call's arguments, drawn by the review panel's preview, sit behind "Show the arguments".
+ * call's arguments, drawn by the review panel's preview, sit behind "Show the arguments". A message is the exception: its draft is
+ * what the card shows, open and editable where the gate allows it, and an edited one is sent as the edit it is, not as the button.
  */
 import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useAtomValue } from 'jotai';
 import { Constants } from 'librechat-data-provider';
-import { buildApprovalPreview } from '@librechat/chat';
+import { buildApprovalPreview, resolveEffectiveArguments } from '@librechat/chat';
 import { pendingApprovalActionFamily } from '@librechat/chat/react';
 import type { Agents } from 'librechat-data-provider';
-import { ArgumentsPreview } from '~/components/Chat/approval/ArgumentsPreview';
+import { ArgumentsPreview, readsAsMessage } from '~/components/Chat/approval/ArgumentsPreview';
 import SecondReadLine from '~/components/Chat/approval/SecondReadLine';
 import ToolIcon, { getToolIconType } from '~/components/Chat/Messages/Content/ToolOutput/ToolIcon';
 import {
@@ -49,8 +50,14 @@ export default function ComposedApprovalCard({
   /** The composer points to this card only while it is mounted: a card nobody can see must not hold the question. */
   useDrawnCardClaim(conversationId, card.id);
   const connectors = useMCPConnectors();
-  const { setDecision, getStatus, registerToolCall, unregisterToolCall, isReady } =
-    useApprovalContext();
+  const {
+    setDecision,
+    getDecisionDraft,
+    getStatus,
+    registerToolCall,
+    unregisterToolCall,
+    isReady,
+  } = useApprovalContext();
   const { submitToolApproval } = useResumeSubmit();
   const [pressedId, setPressedId] = useState<string | null>(null);
   const decidedAt = useRef<Date | undefined>(undefined);
@@ -68,6 +75,15 @@ export default function ComposedApprovalCard({
     () => (request != null ? buildApprovalPreview(request) : null),
     [request],
   );
+  const isMessage = useMemo(
+    () => request != null && preview != null && readsAsMessage(request, preview),
+    [request, preview],
+  );
+  const editable =
+    pendingAction?.payload.type === 'tool_approval' &&
+    pendingAction.payload.review_configs
+      .find((entry) => entry.tool_call_id === toolCallId)
+      ?.allowed_decisions.includes('edit') === true;
   const toolName = request?.name ?? '';
   const serverId = serverIdOf(toolName);
   const logo = (
@@ -89,9 +105,29 @@ export default function ComposedApprovalCard({
       return;
     }
     setPressedId(button.id);
-    setDecision(actionId, toolCallId, decisionForButton(button, toolCallId));
+    /** A yes on a draft the person changed: the button's stored decision would send the voice's words, so the edit goes instead. */
+    const draft = getDecisionDraft(actionId, toolCallId);
+    const changed =
+      button.effect === 'approve' && draft != null && request != null
+        ? resolveEffectiveArguments(request.arguments, draft)
+        : null;
+    const edited = changed?.edited === true && !changed.invalid ? changed.arguments : null;
+    setDecision(
+      actionId,
+      toolCallId,
+      edited == null
+        ? decisionForButton(button, toolCallId)
+        : {
+            tool_call_id: toolCallId,
+            decision: 'edit',
+            editedArguments: edited as Record<string, unknown>,
+          },
+    );
     if (isReady(actionId)) {
-      submitToolApproval(actionId, { id: card.id, buttonId: button.id });
+      submitToolApproval(
+        actionId,
+        edited == null ? { id: card.id, buttonId: button.id } : undefined,
+      );
     }
   };
 
@@ -105,8 +141,18 @@ export default function ComposedApprovalCard({
       failure={state === 'failed' ? localize('com_ui_approval_error') : undefined}
       compact={compact}
       notice={<SecondReadLine actionId={actionId} toolCallId={toolCallId} className="mt-3" />}
+      draft={
+        isMessage && request != null && preview != null ? (
+          <ArgumentsPreview
+            request={request}
+            preview={preview}
+            actionId={actionId}
+            editable={editable}
+          />
+        ) : undefined
+      }
       details={
-        request != null && preview != null ? (
+        !isMessage && request != null && preview != null ? (
           <ArgumentsPreview request={request} preview={preview} actionId={actionId} />
         ) : undefined
       }
