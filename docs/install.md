@@ -8,6 +8,8 @@ ANTHROPIC_API_KEY=sk-ant-... ./deploy/install/install.sh --registry ghcr.io/<own
     --domain vera.example.com --admin-email you@example.com
 ```
 
+Runbooks for a particular place, step by step, each saying what has been tried there: [an AWS EC2 host](install-aws.md), [an Azure VM](install-azure.md) and [a server of your own](install-own-server.md) (an internal certificate authority, a proxy of yours, no registry, local models).
+
 `deploy/install/install.sh` is the only part that runs on the host. It gets the product images (pulled from a registry, or built from a checkout), gives the install root to the user the services run as (uid 1000) and starts the installer, `veractl install`, in a container of its own with the Docker socket and the root mounted at the paths they have on the host. Run it from a clone of this repository or from wherever you downloaded it.
 
 ## What you need
@@ -105,6 +107,17 @@ It is idempotent. A second run keeps the tenant, every credential and the admin,
 The head's uploads, pictures and avatars are on the host (`data/uploads`, `data/images`); what keeping them in an S3 bucket does, measured, is in [docs/servers/file-storage.md](servers/file-storage.md).
 
 Everything stateful is in the root and in the engine's volumes. `veractl backup` writes all of it as one encrypted file; copying two directories is not a backup (it leaves out the volumes, the database's consistency and the meaning of the vault key). The volumes `openwa-data` and `telegram-data` hold WhatsApp and Telegram logins (a backup carries them, copied while their containers run, when the tenant hosts those servers), and `data/gws-accounts/` holds Google sign-ins: keep any copy of them as private as a credential.
+
+### Changing the tenant file by hand
+
+Most of it is changed from Settings. Before the first start, or for what Settings does not offer, edit the file and run the installer again with the same arguments (without `--skip-up`): it keeps the tenant and brings the installation to what the file says. On the host, for the default `--root` and `--id`:
+
+```sh
+sudoedit /srv/vera/admin/.config/vera/tenants/vera/tenant.yaml
+sudo -u '#1000' env HOME=/tmp git -C /srv/vera/admin/.config/vera/tenants -c user.name=operator -c user.email=operator@example.com commit -am "tenant: edited by hand"
+```
+
+The commit puts the change in the history Settings shows. A credential the file names is a file under `/srv/vera/admin/.config/vera/credentials/vera/`, owned by uid 1000, mode 0600.
 
 ## Installing a published release
 
