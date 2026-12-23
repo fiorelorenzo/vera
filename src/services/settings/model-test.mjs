@@ -1,13 +1,13 @@
 // "does this provider answer with this key?": the check a person runs from the Models area before or after saving a provider.
-// It sends ONE tiny completion with the provider's own API (Anthropic Messages, OpenAI Responses, Google generateContent, a chat completion
-// for an OpenAI-compatible service) and, when that worked or the model was not found, one request for the provider's list of models, so the
+// It sends ONE tiny completion with the client the services use (`providers/provider-client.mjs`: Anthropic Messages, OpenAI Responses, Google
+// generateContent, a chat completion for an OpenAI-compatible service, `max_completion_tokens` where a model asks for it) and, when that worked or the model was not found, one request for the provider's list of models, so the
 // person can pick from what it really serves. Fifteen seconds in all (`AbortSignal.timeout`, shared by both requests), no redirect followed, a
 // response read for at most 256 KB (a model list for at most 2 MiB).
 //
 // The key is used for these requests and nowhere else: it is not stored, logged, audited or returned, and neither is any provider text: the
 // answer is a status, a latency, the model ids the list returned and a sentence of ours. An address is judged by the connector policy
 // (`checkConnectorUrl`: public https only, a name that resolves to public addresses only) and the connection is pinned to what was judged
-// (`post`, `pinnedLookup`), the way a connector test is; the three hosted kinds go to their own fixed host through the same pinned path.
+// (`post`, `pinnedLookup`, which the client is given as its `fetch`), the way a connector test is; the three hosted kinds go to their own fixed host through the same pinned path.
 //
 // Bedrock has no key: a SAVED Bedrock provider is tried with the credentials the services sign with (`createBedrockTest`, `../../providers/bedrock-check.mjs`).
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
@@ -15,6 +15,7 @@ import { dirname } from "node:path";
 import { lookup as dnsLookup } from "node:dns/promises";
 import https from "node:https";
 import { checkBedrockModels } from "../../providers/bedrock-check.mjs";
+import { createProviderClient } from "../../providers/provider-client.mjs";
 import { BlockedTargetError, parseTarget } from "../websearch/url-guard.mjs";
 import { checkConnectorUrl } from "./changes.mjs";
 import { post } from "./connector-test.mjs";
@@ -41,11 +42,10 @@ const HOSTED = {
   google: "https://generativelanguage.googleapis.com",
 };
 
-/** What a kind sends: the key's header, the completion request, the list request and how to read the list. */
+/** What a kind's list of models takes: the key's header, the request and how to read the answer. */
 const PROTOCOLS = {
   anthropic: {
     headers: (key) => ({ "x-api-key": key, "anthropic-version": "2023-06-01" }),
-    completion: (base, model) => ({ url: `${base}/v1/messages`, body: { model, max_tokens: 1, messages: [{ role: "user", content: "ping" }] } }),
     list: (base) => `${base}/v1/models?limit=100`,
     read: (json) => (Array.isArray(json?.data) ? json.data.map((m) => ({ id: text(m?.id), label: text(m?.display_name) })) : null),
     // The catalog reads every page (the list is paged by id): the address of the next one, or null.
@@ -53,13 +53,11 @@ const PROTOCOLS = {
   },
   openai: {
     headers: (key) => ({ authorization: `Bearer ${key}` }),
-    completion: (base, model) => ({ url: `${base}/v1/responses`, body: { model, input: "ping", max_output_tokens: 16, store: false } }),
     list: (base) => `${base}/v1/models`,
     read: (json) => (Array.isArray(json?.data) ? json.data.map((m) => ({ id: text(m?.id) })) : null),
   },
   google: {
     headers: (key) => ({ "x-goog-api-key": key }),
-    completion: (base, model) => ({ url: `${base}/v1beta/models/${encodeURIComponent(model.replace(/^models\//, ""))}:generateContent`, body: { contents: [{ parts: [{ text: "ping" }] }], generationConfig: { maxOutputTokens: 16 } } }),
     list: (base) => `${base}/v1beta/models?pageSize=200`,
     read: (json) =>
       Array.isArray(json?.models)
@@ -71,7 +69,6 @@ const PROTOCOLS = {
   },
   "openai-compatible": {
     headers: (key) => ({ authorization: `Bearer ${key}` }),
-    completion: (base, model) => ({ url: `${base}/chat/completions`, body: { model, messages: [{ role: "user", content: "ping" }], max_tokens: 16 } }),
     list: (base) => `${base}/models`,
     read: (json) => (Array.isArray(json?.data) ? json.data.map((m) => ({ id: text(m?.id) })) : null),
   },
@@ -85,6 +82,9 @@ function failure(status) {
   if (status >= 500) return { code: "server", reason: `The provider had an error of its own (it replied ${status})` };
   return { code: "refused", reason: `The provider refused the request (it replied ${status})` };
 }
+
+/** The tokens a test asks for: a model of a compatible service may think before its first word. */
+const TEST_TOKENS = { anthropic: 1, openai: 16, google: 16, "openai-compatible": 512 };
 
 const NOT_TESTABLE = {
   bedrock: "Amazon Bedrock has no key to type here: save the provider, then test it",
@@ -123,10 +123,30 @@ export function createModelTest({ resolveHost = (host) => dnsLookup(host, { all:
     const signal = AbortSignal.timeout(timeoutMs);
     const call = (url, { payload, method, limit }) => post(parseTarget(url), { transport, resolver: resolveHost, signal, method, payload, limit, headers: { accept: "application/json", "user-agent": "vera-settings/1.0", ...(payload === undefined ? {} : { "content-type": "application/json" }), ...protocol.headers(key) } });
 
+    // The services' client, on this test's own transport: the address judged and pinned, no redirect, the response bounded. What the provider answered is read here, never from the client's error,
+    // which quotes the provider's text.
+    let answer;
+    let failed;
+    const fetchImpl = async (url, init) => {
+      try {
+        const got = await post(parseTarget(url), { transport, resolver: resolveHost, signal, method: init.method, payload: init.body, limit: MAX_ANSWER_BYTES, headers: { accept: "application/json", "user-agent": "vera-settings/1.0", ...init.headers } });
+        answer = got;
+        return { ok: got.status >= 200 && got.status < 300, status: got.status, text: async () => got.body, json: async () => JSON.parse(got.body) };
+      } catch (err) {
+        failed = err;
+        throw err;
+      }
+    };
+    const client = createProviderClient({ provider: { id: "test", kind, credential: "key", ...(kind === "openai-compatible" ? { baseURL: base } : {}) }, readCredential: () => key, fetchImpl });
+
     try {
-      const completion = protocol.completion(base, model);
       const started = clock();
-      const answer = await call(completion.url, { payload: JSON.stringify(completion.body), method: "POST", limit: MAX_ANSWER_BYTES });
+      try {
+        await client.call({ model: kind === "google" ? model.replace(/^models\//, "") : model, messages: [{ role: "user", content: "ping" }], maxTokens: TEST_TOKENS[kind], timeoutMs });
+      } catch (err) {
+        // An answer that came back is judged by its status below, whatever the client made of its body; no answer at all is the transport's own error.
+        if (failed || answer === undefined) throw failed ?? err;
+      }
       const latencyMs = Math.round(clock() - started);
       const ok = answer.status >= 200 && answer.status < 300;
       const bad = ok ? null : answer.status >= 300 && answer.status < 400 ? { code: "refused", reason: "The address sends you to another address; use the service's own address for its API" } : failure(answer.status);
