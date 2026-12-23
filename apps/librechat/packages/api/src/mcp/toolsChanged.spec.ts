@@ -317,3 +317,33 @@ describe('MCP tools-changed dispatch', () => {
     await expect(notifyMCPToolsChanged(createEvent())).resolves.toBeUndefined();
   });
 });
+
+/** The address a server's tool list is cached under is kept; it follows the config and the environment it names. */
+const generationConfig = (url: string): ParsedServerConfig => ({
+  type: 'streamable-http',
+  url,
+  headers: { Authorization: 'Bearer ${LOR1704_TOKEN}' },
+});
+
+describe('the kept publication generation (LOR-1704)', () => {
+  afterEach(() => {
+    delete process.env.LOR1704_TOKEN;
+  });
+
+  it('moves with the config and with a rotated environment credential', () => {
+    process.env.LOR1704_TOKEN = 'first';
+    const first = getMCPAppToolsPublicationGeneration(generationConfig('https://example.com/mcp'));
+
+    expect(getMCPAppToolsPublicationGeneration(generationConfig('https://example.com/mcp'))).toBe(
+      first,
+    );
+    expect(
+      getMCPAppToolsPublicationGeneration(generationConfig('https://example.com/other')),
+    ).not.toBe(first);
+
+    process.env.LOR1704_TOKEN = 'second';
+    expect(
+      getMCPAppToolsPublicationGeneration(generationConfig('https://example.com/mcp')),
+    ).not.toBe(first);
+  });
+});

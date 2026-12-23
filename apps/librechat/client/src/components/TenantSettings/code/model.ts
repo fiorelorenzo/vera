@@ -24,9 +24,10 @@ export type CodeProject = {
 
 export type CodeInstallation = {
   id: string;
-  tracker: 'linear' | 'github';
+  tracker: 'linear' | 'github' | 'jira';
+  site?: string;
   app: Record<string, string | number>;
-  delegators?: { email?: string; login?: string; person?: string }[];
+  delegators?: { email?: string; login?: string; accountId?: string; person?: string }[];
 };
 
 export type CodeConfig = {

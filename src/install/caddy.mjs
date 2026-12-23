@@ -23,8 +23,10 @@ const GWS = "127.0.0.1:8780";
 
 /** The paths and loopback port of Vera Code's webhooks, one per kind of tracker installed, or null when none sends one. */
 export function codeWebhook({ features, code }) {
-  if (!features?.code || !code?.installations?.length) return null;
-  const paths = new Set(code.installations.map(({ tracker }) => (tracker === "github" ? GITHUB_WEBHOOK_PATH : WEBHOOK_PATH)));
+  // Jira is polled and sends nothing.
+  const hooked = features?.code ? (code?.installations ?? []).filter(({ tracker }) => tracker !== "jira") : [];
+  if (!hooked.length) return null;
+  const paths = new Set(hooked.map(({ tracker }) => (tracker === "github" ? GITHUB_WEBHOOK_PATH : WEBHOOK_PATH)));
   return { paths: [...paths], port: code.port };
 }
 

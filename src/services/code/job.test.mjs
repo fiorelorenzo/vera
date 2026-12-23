@@ -60,6 +60,17 @@ test("a project that needs a browser or starts containers says so, and one with 
   assert.deepEqual(await none.job(), { ok: false, reason: "this installation names no run image (code.image)" });
 });
 
+test("a run is given its project's memory, and one that goes on after a lost run is told to start from the branch", async (t) => {
+  const { service, job } = await setup(t, { project: { memoryMb: 12_000 } });
+  const first = (await job()).job;
+  assert.equal(first.memory, "12000m");
+  assert.doesNotMatch(first.brief, /earlier run/);
+  service.board.stopRunner("u/laptop");
+  const claim = await service.board.assign({ runner: "u/desk", capacity: 1 });
+  const [, made] = await service.runners.handle("job", { claim, runner: "u/desk", person: "ada@example.com" });
+  assert.match(made.job.brief, /earlier run worked on this card.*do not start over/);
+});
+
 test("a run is not started where its GitHub App could write the base or a delivering branch, or where there is no App", async (t) => {
   const bare = await setup(t, { app: null });
   assert.match((await bare.job()).reason, /code\.githubApp/);

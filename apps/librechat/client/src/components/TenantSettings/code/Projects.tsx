@@ -23,7 +23,7 @@ type Props = AreaProps & {
 /** The line under a project's name. */
 function useSummary() {
   const localize = useLocalize();
-  return (project: CodeProject, open: boolean) => {
+  return (project: CodeProject, open: boolean, jira: boolean) => {
     const repos = project.repos.map(({ repo }) => repo).join(', ');
     if (open) {
       const where = project.repos
@@ -32,7 +32,10 @@ function useSummary() {
         )
         .join(', ');
       return project.team
-        ? `${where} · ${localize('com_tenant_settings_code_linear_team', { team: project.team })}`
+        ? `${where} · ${localize(
+            jira ? 'com_tenant_settings_code_jira_project' : 'com_tenant_settings_code_linear_team',
+            { team: project.team },
+          )}`
         : where;
     }
     const does = publishing(project);
@@ -43,10 +46,12 @@ function useSummary() {
 
 function Header({
   project,
+  jira,
   open,
   onToggle,
 }: {
   project: CodeProject;
+  jira: boolean;
   open: boolean;
   onToggle?: () => void;
 }) {
@@ -56,7 +61,7 @@ function Header({
     <div className="bg-surface-secondary -mx-4 flex items-center justify-between gap-3 px-4 py-3">
       <div className="min-w-0">
         <h4 className="text-sm font-medium">{nameOf(project.id)}</h4>
-        <p className="text-text-secondary text-xs break-words">{summary(project, open)}</p>
+        <p className="text-text-secondary text-xs break-words">{summary(project, open, jira)}</p>
       </div>
       {onToggle ? (
         <Button variant="outline" className="min-h-11" aria-expanded={open} onClick={onToggle}>
@@ -287,7 +292,8 @@ function AddProject({ onDone, ...p }: Props & { onDone: (id: string | null) => v
     branch: '',
     credential: '',
   });
-  const linear = installations.find(({ id }) => id === form.installation)?.tracker === 'linear';
+  const tracker = installations.find(({ id }) => id === form.installation)?.tracker;
+  const teamed = tracker === 'linear' || tracker === 'jira';
   const text = (key: keyof typeof form, label: TranslationKeys, required = false) => (
     <label className="flex flex-col gap-1.5 text-sm font-medium">
       {localize(label)}
@@ -329,7 +335,7 @@ function AddProject({ onDone, ...p }: Props & { onDone: (id: string | null) => v
           form.name,
           (p.draft.projects ?? []).map((project) => project.id),
         );
-        const team = linear ? form.team.trim() : '';
+        const team = teamed ? form.team.trim() : '';
         p.onFile((staged) =>
           addProject(staged, p.state.config, {
             id,
@@ -353,7 +359,8 @@ function AddProject({ onDone, ...p }: Props & { onDone: (id: string | null) => v
             })),
           )
         : null}
-      {linear ? text('team', 'com_tenant_settings_code_team_field') : null}
+      {tracker === 'linear' ? text('team', 'com_tenant_settings_code_team_field') : null}
+      {tracker === 'jira' ? text('team', 'com_tenant_settings_code_jira_field', true) : null}
       {text('repo', 'com_tenant_settings_code_repo_field', true)}
       {text('branch', 'com_tenant_settings_code_branch_field')}
       {select('credential', 'com_tenant_settings_code_token', [
@@ -394,6 +401,11 @@ export default function Projects(p: Props) {
             <div key={project.id} className="divide-border-light divide-y">
               <Header
                 project={project}
+                jira={
+                  p.draft.installations?.some(
+                    ({ id, tracker }) => id === project.installation && tracker === 'jira',
+                  ) === true
+                }
                 open={shown}
                 onToggle={p.canWrite ? () => setOpen(shown ? null : project.id) : undefined}
               />

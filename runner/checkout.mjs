@@ -16,6 +16,12 @@ export async function hostGit(args, { cwd, env: given = {} } = {}) {
   return stdout.trim();
 }
 
+/** Whether the checkout at `path` has what the remote's `branch` has, or the remote has no such branch. */
+async function upToDate({ git, inspect }, path, url, branch) {
+  const [tip] = (await git(["ls-remote", "--heads", url, `refs/heads/${branch}`])).split("\t");
+  return !tip || inspect(["merge-base", "--is-ancestor", tip, "HEAD"], { cwd: path }).then(() => true, () => false);
+}
+
 const KEY = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
 /** @param {{ root: string, inspect: typeof hostGit, git?: typeof hostGit }} args */
@@ -28,8 +34,11 @@ export function createCheckouts({ root, inspect, git = hostGit }) {
   /** The commits of the remote's branches and tags. */
   const remoteTips = async (url) => (await git(["ls-remote", "--heads", "--tags", url])).split("\n").filter(Boolean).map((line) => line.split("\t")[0]);
 
-  /** Why the checkout at `path` holds work the remote does not, `[]` when it holds none. */
-  async function unpushed(path, url) {
+  /**
+   * Why the checkout at `path` holds work the remote does not, `[]` when it holds none. `ancestor` says whether a commit of it is under a tip of
+   * the remote: the checkout itself does, unless it has not seen the remote's latest.
+   */
+  async function unpushed(path, url, ancestor = (commit, tip) => inspect(["merge-base", "--is-ancestor", commit, tip], { cwd: path })) {
     const reasons = [];
     const read = (...args) => inspect(args, { cwd: path });
     if (await read("status", "--porcelain", "--untracked-files=all")) reasons.push("uncommitted changes");
@@ -39,23 +48,34 @@ export function createCheckouts({ root, inspect, git = hostGit }) {
     const tips = await remoteTips(url);
     for (const [commit, name] of local) {
       let kept = tips.includes(commit);
-      for (let i = 0; !kept && i < tips.length; i += 1) kept = await read("merge-base", "--is-ancestor", commit, tips[i]).then(() => true, () => false);
+      for (let i = 0; !kept && i < tips.length; i += 1) kept = await ancestor(commit, tips[i]).then(() => true, () => false);
       if (!kept) reasons.push(`${name} has commits the remote does not`);
     }
     return reasons;
   }
 
   return {
-    /** The card's checkout on its branch: the one there is, or a new clone (from the branch on the remote when an earlier run pushed it, else from `base`). */
-    async prepare({ key, url, base, branch }) {
+    /**
+     * The card's checkout on its branch: the one there is, or a new clone (from the branch on the remote when an earlier run pushed it, else
+     * from `base`). With `fresh`, one that lacks what the remote's branch has is not used: a new clone takes its place, and it is removed, or
+     * set aside when it holds work of its own.
+     */
+    async prepare({ key, url, base, branch, fresh = false }) {
       const path = pathOf(key);
-      if (existsSync(path)) return path;
+      const found = existsSync(path);
+      if (found && (!fresh || (await upToDate({ git, inspect }, path, url, branch)))) return path;
       // Cloned aside and renamed in: a clone cut short is never taken for a checkout.
       const partial = `${path}.partial`;
       rmSync(partial, { recursive: true, force: true });
       await git(["clone", "--quiet", "--no-hardlinks", "--branch", base, url, partial]);
       const pushed = await git(["ls-remote", "--heads", url, `refs/heads/${branch}`]);
       await git(["checkout", "--quiet", "-b", branch, ...(pushed ? [`origin/${branch}`] : [])], { cwd: partial });
+      if (found) {
+        // The new clone has all the remote has, so it says what of the old one was pushed.
+        const own = await unpushed(path, url, (commit, tip) => git(["merge-base", "--is-ancestor", commit, tip], { cwd: partial })).catch(() => ["it could not be checked"]);
+        if (own.length) renameSync(path, `${path}.aside-${Date.now()}`);
+        else rmSync(path, { recursive: true, force: true });
+      }
       renameSync(partial, path);
       return path;
     },

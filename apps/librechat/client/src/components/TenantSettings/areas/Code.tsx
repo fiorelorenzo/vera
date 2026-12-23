@@ -37,23 +37,36 @@ function Tracker({
   const may = (capability: string) => p.state.capabilities.includes(capability);
   const answers = setup?.trackers.find(({ id }) => id === installation.id);
   const github = installation.tracker === 'github';
+  const jira = installation.tracker === 'jira';
+  /* Where an account is not an address, a delegator names the person in Vera too. */
+  const byAccount = github || jira;
+  let account: 'email' | 'login' | 'accountId' = github ? 'login' : 'email';
+  if (jira) {
+    account = 'accountId';
+  }
+  const accountLabel = jira
+    ? 'com_tenant_settings_code_account_field'
+    : 'com_tenant_settings_code_login_field';
   const delegators = installation.delegators ?? [];
   const me = user?.email?.toLowerCase();
   const path: Path = ['code', 'installations', index, 'delegators'];
   const refs = Object.entries(installation.app)
     .filter(([key]) => key !== 'appId')
     .map(([, ref]) => ref);
-  const items = delegators.map(({ email, login }) => {
-    const name = (github ? login : email) ?? '';
+  const items = delegators.map((delegator) => {
+    const name = delegator[account] ?? '';
+    /* A Jira account id says nothing to a person: the delegator's address in Vera does. */
+    const shown = jira ? (delegator.person ?? name) : name;
+    const address = jira ? delegator.person : delegator.email;
     return {
       key: name,
-      text: email?.toLowerCase() === me ? localize('com_tenant_settings_code_you') : name,
+      text: address?.toLowerCase() === me ? localize('com_tenant_settings_code_you') : shown,
     };
   });
   /** With no list only the owner may start a card (`code.installations[].delegators`). */
   const empty = delegators.length === 0;
-  /* GitHub has no default: with no list nobody may (`linear-intake.mjs`, `personOf`). */
-  const ownerAlone = empty && !github;
+  /* GitHub and Jira have no default: with no list nobody may (`linear-intake.mjs`, `personOf`). */
+  const ownerAlone = empty && !byAccount;
   const owner = (p.state.config as { access?: { owner?: string } }).access?.owner;
   const ownerText =
     owner && owner.toLowerCase() !== me ? owner : localize('com_tenant_settings_code_you');
@@ -104,7 +117,7 @@ function Tracker({
       <Row
         label={localize('com_tenant_settings_code_delegators')}
         help={localize(
-          empty && github
+          empty && byAccount
             ? 'com_tenant_settings_code_delegators_nobody'
             : 'com_tenant_settings_code_delegators_help',
         )}
@@ -114,11 +127,8 @@ function Tracker({
           disabled={!p.canWrite || !may('users.manage')}
           items={ownerAlone ? [{ key: 'owner', text: ownerText, fixed: true }] : items}
           fields={
-            github
-              ? [
-                  localize('com_tenant_settings_code_login_field'),
-                  localize('com_tenant_settings_code_person_field'),
-                ]
+            byAccount
+              ? [localize(accountLabel), localize('com_tenant_settings_code_person_field')]
               : [localize('com_tenant_settings_code_email_field')]
           }
           onRemove={(i) =>
@@ -128,7 +138,7 @@ function Tracker({
             )
           }
           onAdd={([first, person]) => {
-            const added = github ? { login: first, person } : { email: first };
+            const added = { [account]: first, ...(byAccount ? { person } : {}) };
             /* The first name written must not take the owner's right away. */
             const kept = ownerAlone && owner ? [{ email: owner }] : delegators;
             p.set(path, [...kept, added]);

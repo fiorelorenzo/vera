@@ -23,6 +23,7 @@
 //   - `voices[].softDefault` <- `softDefault` on the same `VOICES` entries
 //   - `models.defaults`      <- `MAX_CONTEXT`/`MAX_OUTPUT`, hardcoded before, homed here
 import { isCodeService } from "./service-servers.mjs";
+import { parseTarget } from "../services/websearch/url-guard.mjs";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
@@ -1276,15 +1277,17 @@ const CodeInstallationSchema = z
   .object({
     id: codeId(),
     // The tracker this installation of the Vera agent is in.
-    tracker: z.enum(["linear", "github"]),
+    tracker: z.enum(["linear", "github", "jira"]),
+    // A Jira site, as people open it: `https://acme.atlassian.net`.
+    site: z.url({ protocol: /^https$/ }).optional(),
     // Vera's app in that tracker. Each name is an entry of `credentials` and only the code service is given them: for Linear the OAuth app
     // (`actor=app`) with its client id and secret, for GitHub a GitHub App with its id (not a credential) and private key; both with the
-    // signing secret of its webhook.
-    app: z.object({ clientId: nonEmpty().optional(), clientSecret: nonEmpty().optional(), appId: z.union([nonEmpty(), z.number().int().positive()]).optional(), privateKey: nonEmpty().optional(), webhookSecret: nonEmpty() }).strict(),
-    // Who may start work, by the address of their tracker account, or on GitHub by their login; `person` is who they are in Vera when it differs.
+    // signing secret of its webhook. For Jira the scoped API token of a service account, and no webhook.
+    app: z.object({ token: nonEmpty().optional(), clientId: nonEmpty().optional(), clientSecret: nonEmpty().optional(), appId: z.union([nonEmpty(), z.number().int().positive()]).optional(), privateKey: nonEmpty().optional(), webhookSecret: nonEmpty().optional() }).strict(),
+    // Who may start work, by the address of their tracker account, on GitHub by their login or in Jira by their account id; `person` is who they are in Vera when it differs.
     // Unset, on Linear: the installation's owner alone.
     delegators: z
-      .array(z.object({ email: emailAddress("a delegator's email must be an email address").optional(), login: nonEmpty().optional(), person: emailAddress("a delegator's person must be an email address").optional() }).strict())
+      .array(z.object({ email: emailAddress("a delegator's email must be an email address").optional(), login: nonEmpty().optional(), accountId: nonEmpty().optional(), person: emailAddress("a delegator's person must be an email address").optional() }).strict())
       .default([]),
     // Near the plan's cap on unarchived cards: at `at` of them, archive the oldest finished ones down to `downTo`. Unset, nothing is archived.
     archiveDone: z
@@ -1295,25 +1298,49 @@ const CodeInstallationSchema = z
   })
   .strict()
   .superRefine((installation, ctx) => {
-    const github = installation.tracker === "github";
-    const wanted = github ? ["appId", "privateKey"] : ["clientId", "clientSecret"];
-    const other = github ? ["clientId", "clientSecret"] : ["appId", "privateKey"];
-    for (const key of wanted) if (installation.app[key] === undefined) ctx.addIssue({ code: "custom", path: ["app", key], message: `a ${installation.tracker} installation needs app.${key}` });
-    for (const key of other) if (installation.app[key] !== undefined) ctx.addIssue({ code: "custom", path: ["app", key], message: `app.${key} is not part of a ${installation.tracker} installation` });
+    const { tracker } = installation;
+    const parts = { linear: ["clientId", "clientSecret", "webhookSecret"], github: ["appId", "privateKey", "webhookSecret"], jira: ["token"] }[tracker];
+    for (const key of parts) if (installation.app[key] === undefined) ctx.addIssue({ code: "custom", path: ["app", key], message: `a ${tracker} installation needs app.${key}` });
+    for (const key of Object.keys(installation.app)) if (!parts.includes(key)) ctx.addIssue({ code: "custom", path: ["app", key], message: `app.${key} is not part of a ${tracker} installation` });
+    if ((tracker === "jira") !== (installation.site !== undefined)) ctx.addIssue({ code: "custom", path: ["site"], message: tracker === "jira" ? "a jira installation needs its site" : "only a jira installation has a site" });
+    const who = { linear: [["email"], "a delegator has the email of their tracker account"], github: [["login", "person"], "a GitHub delegator has a login and a person (their address in Vera)"], jira: [["accountId", "person"], "a Jira delegator has an accountId and a person (their address in Vera)"] }[tracker];
     installation.delegators.forEach((delegator, i) => {
-      if (github ? !delegator.login || !delegator.person : !delegator.email) ctx.addIssue({ code: "custom", path: ["delegators", i], message: github ? "a GitHub delegator has a login and a person (their address in Vera)" : "a delegator has the email of their tracker account" });
+      if (who[0].some((key) => !delegator[key])) ctx.addIssue({ code: "custom", path: ["delegators", i], message: who[1] });
     });
+    const github = tracker === "github";
     if (github && installation.archiveDone) ctx.addIssue({ code: "custom", path: ["archiveDone"], message: "GitHub has no cap on cards, so nothing is archived" });
+    if (tracker === "jira" && installation.archiveDone) ctx.addIssue({ code: "custom", path: ["archiveDone"], message: "Jira has no cap on cards, so nothing is archived" });
   });
 
 /** The names of `credentials` an installation's app points at: every value but the App's id. */
 export const appCredentials = (app) => Object.entries(app).filter(([key]) => key !== "appId").map(([, ref]) => ref);
 // What the service does with a card whose handoff passed. Full automation up to the preview is the default; production is asked.
 const deliveryMode = z.enum(["auto", "ask", "never"]);
+const isPublicTarget = (url) => {
+  try {
+    parseTarget(url);
+    return true;
+  } catch {
+    return false;
+  }
+};
+// How a release of a step is verified (docs/servers/code.md, "Verification"). Unset, the step ends when its trigger is accepted.
+const CodeVerifySchema = z
+  .object({
+    check: z.string().refine(isPublicTarget, "a public http(s) address, with no credentials in it"),
+    status: z.number().int().min(100).max(599).default(200),
+    // Whether the answer must contain the released version: the tag, or the released commit's first seven characters.
+    version: z.boolean().default(false),
+    withinMin: z.number().int().min(1).max(120).default(10),
+    onFail: z.enum(["revert-pr", "notify"]).default("revert-pr"),
+  })
+  .strict()
+  .optional();
 const step = (triggers, mode) =>
   z
-    .object({ trigger: z.string().regex(triggers, "not a trigger of this step").default("none"), mode: deliveryMode.default(mode) })
+    .object({ trigger: z.string().regex(triggers, "not a trigger of this step").default("none"), mode: deliveryMode.default(mode), verify: CodeVerifySchema })
     .strict()
+    .refine((s) => !(s.verify && s.trigger === "pr"), { path: ["verify"], message: "a pull request's own preview releases nothing, so there is nothing to verify" })
     .prefault({});
 const CodeDeliverySchema = z
   .object({
@@ -1345,8 +1372,13 @@ const CodeProjectSchema = z
     id: codeId(),
     // The id of the entry of `code.installations` its cards come from.
     installation: nonEmpty(),
-    // The key of the tracker's team whose cards are this project's. Unset: the installation's cards that no other project names.
+    // The key of the tracker's team whose cards are this project's. Unset: the installation's cards that no other project names. In Jira it is
+    // the project's key, and required.
     team: nonEmpty().optional(),
+    // Jira only: the project's own transitions (or the statuses they lead to) by name, taken when a run starts, at the handoff and after the
+    // merge; and the language of what is written on its cards, unset the installation's.
+    states: z.object({ started: nonEmpty().optional(), review: nonEmpty().optional(), done: nonEmpty().optional() }).strict().optional(),
+    language: z.enum(["en", "it"]).optional(),
     repos: z
       .array(z.object({ repo: z.string().regex(/^[\w.-]+\/[\w.-]+$/, "a GitHub repository is `owner/name`"), branch: nonEmpty().default("main") }).strict())
       .min(1),
@@ -1367,6 +1399,11 @@ const CodeProjectSchema = z
     nestedContainers: z.boolean().default(false),
     // The run image with headless Chromium, for a project whose work shows on screen.
     chrome: z.boolean().default(false),
+    // What a run of this project needs of memory: its container gets this limit, and only a machine whose engine has as much takes it. Unset, any
+    // machine, with the runner's own limit.
+    memoryMb: z.number().int().min(512).optional(),
+    // The names of the person's machines that take this project's cards first, in this order. Any other that can takes them when those are not asking.
+    runners: z.array(nonEmpty()).default([]),
     // Who pays for a run's model calls: one provider of `models.providers`, and on a plan optionally one account. Unset, the delegator's own grants decide.
     pays: z.object({ provider: nonEmpty(), account: nonEmpty().optional() }).strict().optional(),
   })
@@ -1383,6 +1420,8 @@ const CodeSchema = z
     // Run images other than the release's (an installation made from a checkout has no release to name one).
     image: nonEmpty().optional(),
     imageChrome: nonEmpty().optional(),
+    // What those images are built for. The release's are built for both.
+    imageArchitectures: z.array(z.enum(["amd64", "arm64"])).min(1).default(["amd64", "arm64"]),
   })
   .strict();
 
@@ -2776,7 +2815,10 @@ export const TenantSchema = z
         projects.add(project.id);
         if (!ids.has(project.installation)) ctx.addIssue({ code: "custom", path: at("installation"), message: `project "${project.id}" names the installation "${project.installation}", which \`code.installations\` does not have` });
         // An issue of GitHub says its repository and no team, so there a repository has one project.
-        const github = tenant.code.installations.find(({ id }) => id === project.installation)?.tracker === "github";
+        const kind = tenant.code.installations.find(({ id }) => id === project.installation)?.tracker;
+        const github = kind === "github";
+        if (kind === "jira" && !project.team) ctx.addIssue({ code: "custom", path: at("team"), message: `project "${project.id}" is in Jira: name its project key in team` });
+        if (kind !== "jira") for (const key of ["states", "language"]) if (project[key] !== undefined) ctx.addIssue({ code: "custom", path: at(key), message: `project "${project.id}" sets ${key}, which only a Jira project has` });
         if (github && project.team) ctx.addIssue({ code: "custom", path: at("team"), message: `project "${project.id}" names a team, which GitHub has not: its repositories say which issues are its own` });
         const taken = github ? project.repos.map(({ repo }) => repo.toLowerCase()) : [];
         for (const repo of taken) {

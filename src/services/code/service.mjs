@@ -12,6 +12,7 @@ import { createPlans } from "./plans.mjs";
 import { createRounds } from "./rounds.mjs";
 import { find } from "./status.mjs";
 import { createHandoffGate } from "./handoff.mjs";
+import { createJiraIntake } from "./jira-intake.mjs";
 import { createJobs } from "./job.mjs";
 import { createLinearIntake } from "./linear-intake.mjs";
 import { createOutbox } from "./outbox.mjs";
@@ -29,19 +30,20 @@ const RECHECK_MS = 30_000;
  *   `trackers` holds one adapter per installation id (`tracker.mjs`); `github`, `questions` (the gate store) and `strings` are what delivery needs.
  *   `webhookSecret` gives the signing secret of an installation's webhook.
  */
-export function createCodeService({ stateDir, installations, trackers, owner, projects = [], github, questions, strings, artifactExists, webhookSecret, agent, images, app, notify, zone, userIdOf, mayPublish, now = Date.now, log = () => {} }) {
+export function createCodeService({ stateDir, installations, trackers, owner, projects = [], github, questions, strings, artifactExists, webhookSecret, agent, images, architectures, app, notify, zone, userIdOf, mayPublish, fetching, now = Date.now, log = () => {} }) {
   const store = createStore(join(stateDir, "board.json"));
   const tracker = (id) => trackers.get(id);
-  const board = createBoard({ store, tracker, now, log });
+  const board = createBoard({ store, tracker, projects, architectures, owner, strings: strings?.waits, now, log });
   const askee = createAskee({ store, installations, owner, userIdOf, mayPublish, why: (who) => strings.question.forOwner(who) });
   const outbox = createOutbox({ store, tracker, now, log });
-  const delivery = createDelivery({ store, board, projects, github, gate: createHandoffGate({ github, artifactExists }), questions, askee, strings, tracker, now, log });
+  const delivery = createDelivery({ store, board, projects, github, gate: createHandoffGate({ github, artifactExists }), questions, askee, strings, tracker, notify: (text, person) => notify?.(text, person, person ? askee.userOf(person) : null), fetching, now, log });
   const tools = createRunTools({ store, board, handoff: delivery.handoff, tracker, questions, askee, strings, now });
-  const intake = createLinearIntake({ store, board, tracker, secretOf: webhookSecret, installations, projects, owner, strings: strings?.intake, reply: (key, id, text) => rounds.reply(key, id, text), flush: () => outbox.flush(), now, log });
+  const intake = createLinearIntake({ store, board, tracker, secretOf: webhookSecret, installations: installations.filter((each) => each.tracker !== "jira"), projects, owner, strings: strings?.intake, reply: (key, id, text) => rounds.reply(key, id, text), flush: () => outbox.flush(), now, log });
   const findings = createFindings({ store, board, projects, installations, tracker, questions, askee, strings, filed: (card) => filed.add(card), now, log });
   const filed = createFiled({ store, strings, notify: (text, person) => notify(text, person, person ? askee.userOf(person) : null), owner, zone, now });
   const plans = createPlans({ store, tracker, questions, strings, notify: (text, person) => notify(text, person, askee.userOf(person)), owner, now, log });
   const rounds = createRounds({ store, projects, github, tracker, questions, askee, strings, now, log });
+  const jira = createJiraIntake({ store, board, tracker, installations, projects, questions, tellOwner: (tell, card) => notify(strings.jira.owner[tell](card), undefined), now, log });
   const jobs = createJobs({ board, projects, agent, images, tracker, app, log });
   let archiveAt = 0;
   let checkAt = 0;
@@ -132,10 +134,15 @@ export function createCodeService({ stateDir, installations, trackers, owner, pr
           checkAt = now() + ([...checked.values()].some((problem) => problem.problem === "unreachable") ? RECHECK_MS : TOKEN_CHECK_EVERY_MS);
         }
         board.expire();
+        board.explain();
         await tools.collectAnswers();
         await intake.process();
+        await jira.poll();
+        // Before and after: a delivery can end in the pass that first finds it.
+        jira.reconcile();
         await delivery.advance();
         await rounds.advance();
+        jira.reconcile();
         await findings.advance();
         await plans.advance();
         filed.send();

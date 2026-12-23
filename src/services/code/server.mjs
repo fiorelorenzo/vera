@@ -19,6 +19,7 @@ import { createGitHub } from "./github.mjs";
 import { createGitHubApp } from "./github-app.mjs";
 import { createGitHubIssues } from "./github-issues.mjs";
 import { serveCode } from "./http.mjs";
+import { createJira } from "./jira.mjs";
 import { readCodeKey } from "./key.mjs";
 import { appOf, credentialReader } from "./linear-app.mjs";
 import { codeMcp } from "./mcp.mjs";
@@ -34,17 +35,28 @@ const stateDir = process.env.VERA_STATE_DIR ?? join(homedir(), ".local", "state"
 const log = (event) => process.stdout.write(`${JSON.stringify({ at: new Date().toISOString(), ...event })}\n`);
 if (!process.env.VERA_TENANT_DIR) throw new Error("code: VERA_TENANT_DIR is not set");
 const tenant = loadTenant(process.env.VERA_TENANT_DIR);
+const questions = createGateBroker();
+const jiraStrings = (language) => chatStrings(language ?? tenant.locale.default).code.jira;
+/** A Jira card is a client's to read: what goes wrong is said to the owner alone. */
+const jiraOf = ({ id, site, app, delegators }) =>
+  createJira({
+    site,
+    token: credentialReader(tenant, app.token),
+    projects: tenant.code.projects.filter((project) => project.installation === id),
+    delegators: delegators.map(({ accountId }) => accountId),
+    words: (language) => jiraStrings(language).status,
+    tellOwner: (tell, ...about) => leaveNotice(questions.dir(), { text: jiraStrings().owner[tell](...about) }),
+  });
 const trackerOf = (installation) =>
-  installation.tracker === "github"
+  installation.tracker === "jira" ? jiraOf(installation) : installation.tracker === "github"
     ? createGitHubIssues({ delegators: installation.delegators.map(({ login }) => login), app: createGitHubApp({ appId: installation.app.appId, privateKey: credentialReader(tenant, installation.app.privateKey) }) })
     : appOf(tenant, installation, stateDir).tracker;
 const trackers = new Map(tenant.code.installations.map((installation) => [installation.id, trackerOf(installation)]));
-const webhookSecrets = new Map(tenant.code.installations.map(({ id, app }) => [id, credentialReader(tenant, app.webhookSecret)]));
+const webhookSecrets = new Map(tenant.code.installations.filter(({ app }) => app.webhookSecret).map(({ id, app }) => [id, credentialReader(tenant, app.webhookSecret)]));
 const githubs = new Map(tenant.code.projects.map(({ id, credential }) => [id, createGitHub({ token: credentialReader(tenant, credential) })]));
 // What runs work GitHub with: never one of the credentials above.
 const { githubApp } = tenant.code;
 const app = githubApp ? createGitHubApp({ appId: githubApp.appId, privateKey: credentialReader(tenant, githubApp.privateKey) }) : null;
-const questions = createGateBroker();
 const service = createCodeService({
   stateDir,
   owner: tenant.access.owner,
@@ -56,6 +68,7 @@ const service = createCodeService({
   agent: tenant.code.agent,
   // The tenant's own image, else the release's (`compose.env`).
   images: { plain: tenant.code.image ?? process.env.VERA_RUNNER_IMAGE, chrome: tenant.code.imageChrome ?? process.env.VERA_RUNNER_CHROME_IMAGE },
+  architectures: tenant.code.imageArchitectures,
   questions,
   // To the devices of the person it is for. A person the installation knows no user of is told nothing: never the owner in their place.
   userIdOf: (email) => userIdOfEmail(tenant, email),

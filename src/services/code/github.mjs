@@ -165,6 +165,29 @@ export function createGitHub({ token, fetch: send = fetch, url = GITHUB_URL }) {
       await call("POST", `/repos/${repo}/actions/workflows/${workflow}/dispatches`, { ref: branch });
     },
 
+    /** The workflow runs of `event` on `branch`, newest first: of one `workflow` since `since`, or of every one on the commit `sha`. */
+    async runs(repo, { workflow, event, branch, sha, since }) {
+      const query = new URLSearchParams({ event, branch, per_page: "100", ...(sha ? { head_sha: sha } : {}), ...(since ? { created: `>=${since}` } : {}) });
+      const { data } = await call("GET", `/repos/${repo}/actions/${workflow ? `workflows/${workflow}/` : ""}runs?${query}`);
+      return data.workflow_runs.map((run) => ({ path: run.path, status: run.status, conclusion: run.conclusion, sha: run.head_sha }));
+    },
+
+    /** Opens the revert of a merged pull request, as GitHub's own button does, or finds the one opened before. */
+    async revert(repo, number) {
+      const { data: merged } = await call("GET", `/repos/${repo}/pulls/${number}`);
+      // The name GitHub gives the branch of a revert.
+      const head = `${repo.split("/")[0]}:revert-${number}-${merged.head.ref}`;
+      const { data: open } = await call("GET", `/repos/${repo}/pulls?state=all&base=${encodeURIComponent(merged.base.ref)}&head=${encodeURIComponent(head)}`);
+      if (open[0]) return { number: open[0].number, url: open[0].html_url, sha: open[0].head.sha };
+      try {
+        const made = (await graphql("mutation($id: ID!) { revertPullRequest(input: { pullRequestId: $id }) { revertPullRequest { number url headRefOid } } }", { id: merged.node_id })).revertPullRequest.revertPullRequest;
+        return { number: made.number, url: made.url, sha: made.headRefOid };
+      } catch (error) {
+        // A revert that does not apply is refused for good, though GraphQL answers 200.
+        throw error.status === 200 ? new GitHubError(422, error.message) : error;
+      }
+    },
+
     /** The branch's commit and the open pull request from it to `base`, one from a fork never counted. */
     async facts(repo, branch, base) {
       const [owner, name] = repo.split("/");

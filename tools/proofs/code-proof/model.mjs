@@ -98,6 +98,15 @@ export function createModelScript({ retryAfterSeconds }) {
       if (!restarted) return bash("sleep", "sleep 600");
       return bash("again", "sleep 600");
     }
+    // Held until stopped: a card that keeps its machine busy.
+    if (scenario === "hold") return results.has("work") ? bash("sleep", "sleep 900") : work("work", "a page");
+    // Held on the machine that starts it, finished by the one that takes it over from the pushed branch.
+    if (scenario === "takeover") {
+      if (!brief.includes("An earlier run worked on this card")) return results.has("work") ? bash("sleep", "sleep 900") : work("work", "once");
+      if (!results.has("look")) return bash("look", `cat cards/${card}.txt && git log --oneline -3`);
+      if (!results.has("pull")) return pull();
+      return handoff();
+    }
     if (scenario === "limit") {
       if (!limited.has(card)) {
         limited.add(card);
