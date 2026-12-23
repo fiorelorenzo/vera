@@ -23,6 +23,7 @@
 //   - `voices[].softDefault` <- `softDefault` on the same `VOICES` entries
 //   - `models.defaults`      <- `MAX_CONTEXT`/`MAX_OUTPUT`, hardcoded before, homed here
 import { isCodeService } from "./service-servers.mjs";
+import { parseTarget } from "../services/websearch/url-guard.mjs";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
@@ -1310,10 +1311,31 @@ const CodeInstallationSchema = z
 export const appCredentials = (app) => Object.entries(app).filter(([key]) => key !== "appId").map(([, ref]) => ref);
 // What the service does with a card whose handoff passed. Full automation up to the preview is the default; production is asked.
 const deliveryMode = z.enum(["auto", "ask", "never"]);
+const isPublicTarget = (url) => {
+  try {
+    parseTarget(url);
+    return true;
+  } catch {
+    return false;
+  }
+};
+// How a release of a step is verified (docs/servers/code.md, "Verification"). Unset, the step ends when its trigger is accepted.
+const CodeVerifySchema = z
+  .object({
+    check: z.string().refine(isPublicTarget, "a public http(s) address, with no credentials in it"),
+    status: z.number().int().min(100).max(599).default(200),
+    // Whether the answer must contain the released version: the tag, or the released commit's first seven characters.
+    version: z.boolean().default(false),
+    withinMin: z.number().int().min(1).max(120).default(10),
+    onFail: z.enum(["revert-pr", "notify"]).default("revert-pr"),
+  })
+  .strict()
+  .optional();
 const step = (triggers, mode) =>
   z
-    .object({ trigger: z.string().regex(triggers, "not a trigger of this step").default("none"), mode: deliveryMode.default(mode) })
+    .object({ trigger: z.string().regex(triggers, "not a trigger of this step").default("none"), mode: deliveryMode.default(mode), verify: CodeVerifySchema })
     .strict()
+    .refine((s) => !(s.verify && s.trigger === "pr"), { path: ["verify"], message: "a pull request's own preview releases nothing, so there is nothing to verify" })
     .prefault({});
 const CodeDeliverySchema = z
   .object({

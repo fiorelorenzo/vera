@@ -49,7 +49,10 @@ code:
         merge: auto
         method: merge
         preview: { trigger: branch:preview, mode: auto }
-        production: { trigger: workflow:deploy.yml, mode: ask }
+        production:
+          trigger: workflow:deploy.yml
+          mode: ask
+          verify: { check: "https://app.example.com/health" }   # optional: see "Verification"
 credentials:
   LINEAR_CLIENT_ID: linear.client-id
   LINEAR_CLIENT_SECRET: linear.client-secret
@@ -242,6 +245,34 @@ A handoff that passes ends the run's claim, and the service delivers with the pr
 | `tag:<pattern>` | | yes | tags the merged commit; `{sha}` and `{date}` are filled in |
 
 Only what passed the handoff is delivered: a pull request with other commits or another base, merged or not, ends the delivery, and GitHub refuses a merge whose head moved. A pull request that changes `.github/workflows/**` or `.github/actions/**` is asked about even with `merge: auto`, saying why. A card cancelled in the tracker before the merge stops it, and a card delegated again during a delivery is queued when the delivery ends. A `workflow:` production step deploys the head of the base branch, and its question says so. An `ask` is a question in Vera (yes or no), pushed like any other, so a project needs `features.escalation`; a question nobody answers before it expires counts as no. Each outcome is a comment on the card. A refusal from GitHub ends the delivery with its reason; an outage, an expired token or a base branch that moved under the merge is retried. `never` for merge stops there and leaves the pull request to you.
+
+## Verification
+
+A `preview` or a `production` step with `verify` does not end when its trigger is accepted. The service first waits for what the trigger started on GitHub, then asks the project's address.
+
+```yaml
+delivery:
+  production:
+    trigger: tag:v{date}-{sha}
+    verify:
+      check: https://app.example.com/health
+      status: 200         # default
+      version: true       # the answer must contain the tag, or the released commit's first seven characters
+      withinMin: 10       # default: how long the address is tried after the runs end
+      onFail: revert-pr   # default; `notify` only tells
+```
+
+| Trigger | The runs waited for |
+| --- | --- |
+| `workflow:<file>` | the dispatched run of that workflow |
+| `tag:<pattern>`, `branch:<name>` | the workflow runs the push of the tag or the branch started on the merged commit |
+| `none` | the workflow runs the push to the base branch started on the merged commit |
+
+A run cancelled because a newer one of the same workflow took its place is not a failure: the newer one is waited for. Any other run that ends with anything but success, neutral or skipped fails the release, as does one still running after an hour. Two minutes with no run at all means there is none to wait for, and the address is asked at once; a dispatched workflow that never started is a failure. The address is read as `web_fetch` reads a page (public addresses only, every redirect judged again, 10 seconds and 256 KiB at most) every 30 seconds until it answers `status` or `withinMin` is over. `version` is looked for in a text, JSON or XML answer. Nothing else of the answer is kept or told.
+
+With `onFail: revert-pr`, a failed release gets the revert of its merge opened as a pull request, as GitHub's own revert button does, and a question in Vera: merge it? The revert is never merged without a yes from someone who may publish (`users.manage`), and merging it releases nothing by itself unless the repository releases on merge. A yes given before the base branch's checks finished is waited on for 30 minutes. With `notify`, the person is told and nothing is opened. Either way the delivery ends there: a failed preview asks for no production. The card's comment, the question and `code_status` say what was checked and what it answered. A restart of the service goes on where it was.
+
+The project's token also needs to read Actions; opening and merging a revert needs pull requests and contents write.
 
 ## Runners
 

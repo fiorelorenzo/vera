@@ -30,7 +30,7 @@ const PICTURE_TYPE = /^image\/(jpe?g|pjpeg|png|webp|gif|avif)\b/i;
 
 const defaultTransport = { "http:": http.request, "https:": https.request };
 
-function getOnce(target, { transport, resolver, signal, maxBytes, pictures }) {
+function getOnce(target, { transport, resolver, signal, maxBytes, pictures, anyType }) {
   return new Promise((resolve, reject) => {
     const request = transport[target.url.protocol];
     const req = request(
@@ -53,6 +53,11 @@ function getOnce(target, { transport, resolver, signal, maxBytes, pictures }) {
         const picture = pictures && PICTURE_TYPE.test(type);
         if (!picture && !TEXT_TYPE.test(type)) {
           res.destroy();
+          // Who only asks for the status (a release check) takes the answer without the body.
+          if (anyType) {
+            resolve({ status, type, body: "", truncated: false });
+            return;
+          }
           reject(new Error(`unsupported content type ${type || "(none)"}; only text, JSON and XML pages${pictures ? " and jpeg, png, webp, gif and avif pictures" : ""} are read`));
           return;
         }
@@ -93,6 +98,7 @@ function getOnce(target, { transport, resolver, signal, maxBytes, pictures }) {
  * that calls itself a picture, under a cap of its own. Rejects with
  * BlockedTargetError for a refused target (first hop or any redirect), or Error for timeouts,
  * transport failures, too many redirects and non-text responses.
+ * `anyType` answers a non-text response with its status and an empty body instead of refusing it.
  * Options exist for tests: `transport` ({ "http:": fn, "https:": fn }) and `resolver`.
  */
 export async function fetchPage(rawUrl, opts = {}) {
@@ -103,6 +109,7 @@ export async function fetchPage(rawUrl, opts = {}) {
     maxRedirects = MAX_REDIRECTS,
     timeoutMs = TIMEOUT_MS,
     pictures = false,
+    anyType = false,
   } = opts;
   const signal = AbortSignal.timeout(timeoutMs);
   let current = String(rawUrl);
@@ -110,7 +117,7 @@ export async function fetchPage(rawUrl, opts = {}) {
     const target = parseTarget(current);
     let result;
     try {
-      result = await getOnce(target, { transport, resolver, signal, maxBytes, pictures });
+      result = await getOnce(target, { transport, resolver, signal, maxBytes, pictures, anyType });
     } catch (e) {
       if (signal.aborted) throw new Error(`timed out after ${timeoutMs}ms`);
       throw e;
