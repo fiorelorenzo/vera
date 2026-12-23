@@ -1,5 +1,5 @@
 /** The Code area's reading of the `code` block: the file as it would be after the staged edits, and how its values are written. */
-import { pathKey, stage } from '../ops';
+import { pathKey, stage, valueAt } from '../ops';
 import type { Staged } from '../ops';
 import type { Path } from '../types';
 
@@ -31,6 +31,7 @@ export type CodeProject = {
   runners?: string[];
   memoryMb?: unknown;
   rounds?: unknown;
+  states?: { rework?: string };
 };
 
 export type CodeInstallation = {
@@ -98,6 +99,29 @@ export function unsetCode(staged: Staged, config: unknown, path: Path): Staged {
     ),
   );
   return stageCode({ ...staged, edits }, config, path, undefined);
+}
+
+/**
+ * Stages a check's address. A removal staged while the field was empty goes first, so the rest of the check the file holds comes back
+ * with the address, and the file's own address typed again is no change.
+ */
+export function stageCheck(staged: Staged, config: unknown, block: Path, address: unknown): Staged {
+  if (address === undefined) {
+    return unsetCode(staged, config, block);
+  }
+  let next = staged;
+  const removal = staged.edits[pathKey(block)];
+  if (removal && removal.value === undefined) {
+    const { [pathKey(block)]: _gone, ...edits } = staged.edits;
+    next = { ...staged, edits };
+  }
+  const held = valueAt(config, block);
+  const gone = block.slice(1).reduce<any>((node, key) => node?.[key], draftOf(config, next));
+  if (held !== undefined && gone === undefined) {
+    /* While a project is added the removal is inside the staged list. */
+    next = stageCode(next, config, block, held);
+  }
+  return stageCode(next, config, [...block, 'check'], address);
 }
 
 /** Adds a project: the list is staged whole, taking in what was already staged of it. */

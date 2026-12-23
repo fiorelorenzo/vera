@@ -5,6 +5,7 @@ import {
   idFor,
   minutesOf,
   publishing,
+  stageCheck,
   stageCode,
   unsetCode,
 } from '../code/model';
@@ -51,5 +52,20 @@ describe('the Code area’s staged changes', () => {
     let staged = stageCode(EMPTY_STAGED, config, [...block, 'check'], 'https://example.com/up');
     staged = stageCode(staged, config, [...block, 'status'], 204);
     expect(buildRequest(unsetCode(staged, config, block), 'r').ops).toEqual([]);
+  });
+
+  it('brings the whole check back when a cleared address is typed again', () => {
+    const verify = { check: 'https://example.com/up', status: 204 };
+    const stored = {
+      code: { projects: [{ ...config.code.projects[0], delivery: { production: { verify } } }] },
+    };
+    const block = ['code', 'projects', 0, 'delivery', 'production', 'verify'];
+    const cleared = stageCheck(EMPTY_STAGED, stored, block, undefined);
+    expect(stageCheck(cleared, stored, block, verify.check).edits).toEqual({});
+    const other = stageCheck(cleared, stored, block, 'https://example.com/other');
+    expect(draftOf(stored, other).projects?.[0].delivery?.production?.verify).toEqual({
+      ...verify,
+      check: 'https://example.com/other',
+    });
   });
 });

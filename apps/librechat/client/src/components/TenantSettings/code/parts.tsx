@@ -218,7 +218,7 @@ export function TypedRow({
   placeholder: string;
   source: string;
   disabled?: boolean;
-  inputMode?: 'decimal' | 'numeric' | 'url';
+  inputMode?: 'decimal' | 'numeric' | 'url' | 'text';
   onChange: (value: unknown) => void;
 }) {
   const localize = useLocalize();

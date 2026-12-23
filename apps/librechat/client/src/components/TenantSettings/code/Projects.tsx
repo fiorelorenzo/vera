@@ -12,8 +12,8 @@ import {
   nameOf,
   parseTrigger,
   publishing,
+  stageCheck,
   stageCode,
-  unsetCode,
   webAddress,
   wholeIn,
 } from './model';
@@ -129,13 +129,7 @@ function Verification({
         source={p.source(at('check'))}
         disabled={!p.canWrite}
         inputMode="url"
-        onChange={(value) => {
-          if (value === undefined) {
-            p.onFile((staged) => unsetCode(staged, p.state.config, block));
-          } else {
-            set(at('check'), value);
-          }
-        }}
+        onChange={(value) => p.onFile((staged) => stageCheck(staged, p.state.config, block, value))}
       />
       {verify?.check === undefined ? null : (
         <>
@@ -190,6 +184,7 @@ function Project({ project, index, ...p }: Props & { project: CodeProject; index
     label: localize(`com_tenant_settings_code_mode_${value}` as TranslationKeys),
   }));
   const stored = (p.state.config as { code?: CodeConfig }).code?.projects?.[index];
+  const tracker = p.draft.installations?.find(({ id }) => id === project.installation)?.tracker;
   const preview = parseTrigger(project.delivery?.preview?.trigger).kind;
   const production = project.delivery?.production;
   const trigger = parseTrigger(production?.trigger);
@@ -285,6 +280,21 @@ function Project({ project, index, ...p }: Props & { project: CodeProject; index
         inputMode="numeric"
         onChange={(value) => set(at('rounds'), value)}
       />
+      {tracker === 'linear' || tracker === 'jira' ? (
+        <TypedRow
+          label={localize('com_tenant_settings_code_rework')}
+          value={project.states?.rework}
+          stored={stored?.states?.rework}
+          parse={(text) => text.trim() || undefined}
+          valid={() => true}
+          problem=""
+          placeholder={localize('com_tenant_settings_code_rework_none')}
+          source={p.source(at('states', 'rework'))}
+          disabled={!p.canWrite}
+          inputMode="text"
+          onChange={(value) => set(at('states', 'rework'), value)}
+        />
+      ) : null}
       <Row
         label={localize('com_tenant_settings_code_merge')}
         source={p.source(at('delivery', 'merge'))}
