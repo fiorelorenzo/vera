@@ -10,8 +10,8 @@ import { createProviderClient } from "./provider-client.mjs";
 
 export const BEDROCK_CHECK_TIMEOUT_MS = 15_000;
 
-/** The failures that are Bedrock's or the moment's, not the configuration's. */
-export const PASSING_FAILURES = ["rate_limited", "server"];
+/** The failures that are Bedrock's, the network's or the moment's, not the configuration's. */
+export const PASSING_FAILURES = ["rate_limited", "server", "timeout", "unreachable"];
 
 /** The geography an inference profile's prefix (`eu.`, `us.`, `apac.`) is served from. */
 const PROFILE_REGIONS = { eu: /^eu-/, us: /^us-(?!gov-)/, apac: /^ap-/ };
@@ -41,7 +41,8 @@ function diagnose(seen, { modelId, region, timeoutMs, error }) {
       : { code: "access_denied", reason: `The identity may not invoke "${modelId}" in ${region}: allow bedrock:InvokeModel on it in the identity's IAM policy` };
   }
   if (status === 429) return { code: "rate_limited", reason: `Bedrock in ${region} says there are too many requests` };
-  if (status >= 500) return { code: "server", reason: `Bedrock in ${region} had an error of its own (it replied ${status})` };
+  // 408 is `ModelTimeoutException` and 424 `ModelErrorException`: the model's own trouble.
+  if (status >= 500 || status === 408 || status === 424) return { code: "server", reason: `Bedrock in ${region} had an error of its own (it replied ${status})` };
   if (/on-demand throughput/i.test(message)) return { code: "needs_profile", reason: `"${modelId}" is only served through an inference profile: use the profile's id (such as eu.${modelId}) or its ARN` };
   if (/not (supported|available) in (this|the|your) region/i.test(message)) return { code: "wrong_region", reason: `"${modelId}" is not offered in ${region}: change the region or the model` };
   if (/model identifier is invalid|could not resolve the foundation model/i.test(message) || /ResourceNotFound/.test(type)) {

@@ -101,6 +101,7 @@ function fakeImageRepo(dir) {
   }
   mkdirSync(join(dir, "deploy/overlay"), { recursive: true });
   mkdirSync(join(dir, "deploy/browser-container"), { recursive: true });
+  writeFileSync(join(dir, "deploy/compose/compose.yml"), "services:\n  mongodb: { image: mongo:1 }\n  head-switch: { image: \"${VERA_PROXY_IMAGE:-caddy:1}\" }\n  hindsight: { image: hindsight:1 }\n  meilisearch: { image: meilisearch:1 }\n");
 }
 
 test("a full install, in order: layout, tenant, credentials, image, head, first admin, then every service", async () => {
@@ -472,6 +473,29 @@ test("an install with company sign-in and no OAuth client yet starts, and names 
       io: { log: () => {}, exec: m.exec, fetch: m.fetch, sleep: async () => {} },
     });
     assert.deepEqual(result.unset.sort(), ["OIDC_CLIENT_ID", "OIDC_CLIENT_SECRET"]);
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
+});
+
+test("on a host with no internet, a database or door image that was not loaded stops the install before anything is written", async () => {
+  const base = mkdtempSync(join(tmpdir(), "install-missing-"));
+  const imageRepo = join(base, "image");
+  fakeImageRepo(imageRepo);
+  const exec = async (cmd, args) => ({ code: cmd === "docker" && args[1] === "inspect" && ["mongo:1", "caddy:1"].includes(args[2]) ? 1 : 0, stdout: "", stderr: "" });
+  const run = (fetch) =>
+    runInstall({
+      parsed: { answers: { domain: "vera.example.test", features: "minimal", ingress: { kind: "none" } }, secrets: {}, admin: { email: "ada@example.test" }, headImage: "head-base:1" },
+      opts: { root: join(base, "r"), imageRepo, env: { VERA_IMAGES_PRELOADED: "1", VERA_SERVICES_IMAGE: "vera-services:1.4.0" } },
+      io: { log: () => {}, exec, fetch, sleep: async () => {} },
+    });
+  try {
+    await assert.rejects(
+      run(async () => { throw new TypeError("fetch failed"); }),
+      // Nothing of --features standard would do without them, so it is not offered.
+      (error) => /mongo:1, caddy:1 are not on this machine/.test(error.message) && !error.message.includes("--features"),
+    );
+    assert.ok(!existsSync(join(base, "r")));
   } finally {
     rmSync(base, { recursive: true, force: true });
   }

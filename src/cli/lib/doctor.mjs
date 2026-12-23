@@ -54,6 +54,7 @@ import { FEATURE_KEYS } from "../../tenant/tenant.mjs";
 import { checkOpenIdConfig } from "./doctor-openid.mjs";
 import { checkSharePoint } from "./doctor-sharepoint.mjs";
 import { credentialOf, providerOfKind } from "../../providers/model-providers.mjs";
+import { usesOfRef } from "../../services/settings/catalog.mjs";
 import { PASSING_FAILURES, checkBedrockModels } from "../../providers/bedrock-check.mjs";
 import { attestedProviders } from "../../providers/residency.mjs";
 import { BEDROCK_CREDENTIALS_FILE, FORBIDDEN_HEAD_AWS, bedrockCredentialRef, bedrockCredentialsDir } from "../../secrets/bedrock-credentials.mjs";
@@ -74,7 +75,7 @@ import { checkMetadataReach, checkSocketPaths } from "../../install/doctor-socke
 import { currentRecord } from "../../install/update/state.mjs";
 import { leftoverLocalAccounts, leftoverMessage } from "../../install/oidc-accounts.mjs";
 import { defaultStateDir } from "../../secrets/browser-gate-key.mjs";
-import { installEnvFile } from "../../tenant/install.mjs";
+import { installEnvFile, loadInstallEnv } from "../../tenant/install.mjs";
 import { checkInstallReach } from "../../tenant/install-reach.mjs";
 import { liveServers } from "../../tenant/assignment-tools.mjs";
 
@@ -528,8 +529,9 @@ export function checkBedrockCredential(tenant, { clientsDir, svcHome = process.e
 }
 
 /**
- * Each model of the bedrock provider, asked once (`../../providers/bedrock-check.mjs`): the row says the region, the latency and who is calling, or why it does not answer. Too many requests and an
- * error of Bedrock's own are warnings (they pass, and a `doctor` run also judges an update); everything a person has to fix fails. No row at all but a `skipped` one without a bedrock provider or offline.
+ * Each model of the bedrock provider, asked once (`../../providers/bedrock-check.mjs`): the row says the region, the latency and who is calling, or why it does not answer. A `doctor` run also
+ * judges an update and each Settings apply, so only what a person has to fix on a model in use fails: Bedrock being slow, down or busy, and a model no voice, route or service uses, warn.
+ * The caller is named without its account id, since these lines reach the update's log. Without a bedrock provider, or offline, the one row is `skipped`.
  * @param {{ svcHome?: string, offline?: boolean, fetchImpl?: typeof fetch, aws?: object, timeoutMs?: number }} [options]
  */
 export async function checkBedrockAnswers(tenant, { svcHome = process.env.VERA_SVC_HOME ?? join(dirname(homedir()), "home"), offline = false, fetchImpl, aws = {}, timeoutMs } = {}) {
@@ -540,32 +542,38 @@ export async function checkBedrockAnswers(tenant, { svcHome = process.env.VERA_S
   const credential = credentialOf(provider);
   if (credential !== null && !existsSync(svcHome)) return skipped("the services' home is not readable from here, and the provider's credentials are there");
   const { region, identity, models } = await checkBedrockModels({ provider: { ...provider, credential }, modelIds: provider.models.map((model) => model.id), fetchImpl, aws: { dir: bedrockCredentialsDir(svcHome, tenant.id), ...aws }, timeoutMs });
-  const caller = identity.arn ? `as ${identity.arn}` : `caller unknown: ${identity.reason}`;
+  // `arn:aws:sts::<account>:assumed-role/<role>/<session>`: what follows the account says who.
+  const who = identity.arn?.split(":").slice(5).join(":");
+  const caller = who ? `as ${who}` : `caller unknown: ${identity.reason}`;
+  // With an inference profile the one row is all the models: it is in use when any of them is.
+  const used = (row) => provider.models.some(({ id }) => (provider.inferenceProfileArn || id === row) && usesOfRef(tenant, `${provider.id}/${id}`).length > 0);
   return models.map(({ model, ok, latencyMs, code, reason }) => ({
     name: `bedrock-model ${model}`,
-    status: ok ? "pass" : PASSING_FAILURES.includes(code) ? "warn" : "fail",
+    status: ok ? "pass" : PASSING_FAILURES.includes(code) || !used(model) ? "warn" : "fail",
     reason: ok ? `${region}, ${latencyMs} ms, ${caller}` : `${reason}; ${caller}`,
     model,
     region,
     ...(latencyMs === undefined ? {} : { latencyMs }),
-    ...(identity.arn ? { identity: identity.arn } : {}),
+    ...(who ? { identity: who } : {}),
     ...(code ? { code } : {}),
   }));
 }
 
 /**
- * The image sandbox runs execute in: the administrator's own (`sandbox.image`), else the release's, the Chrome variant when `sandbox.chrome` asks for it. A row, never a failure
- * for an installation that predates the image: it says which digest runs, or that the release names none.
+ * The image sandbox runs execute in: the administrator's own (`sandbox.image`), else the release's, the Chrome variant when `sandbox.chrome` asks for it, else the one loaded on this
+ * machine (the order of `sandboxImageOf`). A row, never a failure for an installation that predates the image: it says which image runs, or that there is none.
  * @param {{ sandbox?: { image?: string, chrome?: boolean } }} tenant
  * @param {{ images?: Record<string, string>, version?: string | null } | null} record - the release record of the installation, when it has one
+ * @param {string} [loaded] - the image the installer found `docker load`ed (`VERA_LOADED_SANDBOX_IMAGE`); there is no Chrome variant of it
  */
-export function checkSandboxImage(tenant, record) {
+export function checkSandboxImage(tenant, record, loaded) {
   const name = "sandbox-image";
   const override = tenant.sandbox?.image;
   if (override) return { name, status: "pass", reason: `${override} (administrator's override of the release's image)${/@sha256:[0-9a-f]{64}$/.test(override) ? "" : "; not pinned by digest"}` };
   const kind = tenant.sandbox?.chrome ? "sandbox-chrome" : "sandbox";
   const ref = record?.images?.[kind];
   if (ref) return { name, status: "pass", reason: `${ref}${record.version ? ` (release ${record.version})` : ""}` };
+  if (loaded && kind === "sandbox") return { name, status: "pass", reason: `${loaded} (loaded on this machine, not pinned by digest)` };
   return { name, status: "skipped", reason: record ? `the installation's release names no ${kind} image` : "no release recorded for this installation" };
 }
 
@@ -643,7 +651,9 @@ export async function runDoctor({ repoRoot, tenant: tenantId, compose: composeAr
     : [];
   const subscriptionProxy = tenant.features.subscriptionProxy ? [offline ? skip("subscription-proxy") : await checkSubscriptionProxy(tenant, { compose, clientsDir })] : [];
   const installServers = checkInstallServers(tenant);
-  const sandboxImage = checkSandboxImage(tenant, installedRecord(tenant.id));
+  const installEnv = { ...process.env };
+  loadInstallEnv(installEnv);
+  const sandboxImage = checkSandboxImage(tenant, installedRecord(tenant.id), installEnv.VERA_LOADED_SANDBOX_IMAGE);
   const workspaceRunTimeout = checkWorkspaceRunTimeout(tenant);
   // After the servers' rows, and awaited on its own: a run takes seconds, and nothing else in the report waits on it.
   const sandboxRun = await checkSandboxRun(tenant, { clientsDir, offline });

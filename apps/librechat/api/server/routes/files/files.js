@@ -791,6 +791,10 @@ const assertLegacyAssistantUploadAllowed = async (req, res, metadata) => {
 };
 
 const handleFileUpload = async (req, res) => {
+  /* A body that is not multipart leaves multer with no file, and Express with no body to read. */
+  if (!req.file) {
+    return res.status(400).json({ message: 'No file provided' });
+  }
   const metadata = req.body;
   let cleanup = true;
 

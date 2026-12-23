@@ -96,16 +96,27 @@ test("credentials that cannot be had are said, and nothing is sent to Bedrock", 
   assert.equal(aws.calls.length, 0);
 });
 
-const tenant = { id: "acme", models: { providers: [{ id: "bedrock", kind: "bedrock", region: "eu-west-1", credential: "AWS_BEDROCK", models: [{ id: MODEL }, { id: "eu.example.missing-v1:0" }] }] } };
+const tenant = { id: "acme", voices: [{ id: "vera", model: `bedrock/${MODEL}` }, { id: "other", model: "bedrock/eu.example.missing-v1:0" }], models: { providers: [{ id: "bedrock", kind: "bedrock", region: "eu-west-1", credential: "AWS_BEDROCK", models: [{ id: MODEL }, { id: "eu.example.missing-v1:0" }] }] } };
 
 test("doctor has a row for each model: pass, fail, and a warning for what will pass", async () => {
   const rows = await checkBedrockAnswers(tenant, { svcHome: home, fetchImpl: double((id) => (id === MODEL ? ok() : invalidModel())).fetchImpl });
   assert.deepEqual(rows.map((r) => [r.name, r.status]), [[`bedrock-model ${MODEL}`, "pass"], ["bedrock-model eu.example.missing-v1:0", "fail"]]);
-  assert.match(rows[0].reason, /^eu-west-1, \d+ ms, as arn:aws:sts::123456789012:/);
+  assert.match(rows[0].reason, /^eu-west-1, \d+ ms, as assumed-role\/acme-bedrock\/vera$/);
+  assert.doesNotMatch(JSON.stringify(rows), /123456789012/);
   assert.equal(rows[1].code, "unknown_model");
   const busy = await checkBedrockAnswers(tenant, { svcHome: home, fetchImpl: double(awsError(429, "ThrottlingException", "slow down")).fetchImpl });
   assert.deepEqual(busy.map((r) => r.status), ["warn", "warn"]);
   assert.equal((await checkBedrockAnswers(tenant, { offline: true }))[0].status, "skipped");
+});
+
+test("doctor only warns for what passes by itself and for a model nothing uses", async () => {
+  const statuses = async (answer, over = tenant) => (await checkBedrockAnswers(over, { svcHome: home, fetchImpl: double(answer).fetchImpl, timeoutMs: 100 })).map((r) => r.status);
+  const hang = (_id, init) => new Promise((_resolve, reject) => init.signal.addEventListener("abort", () => reject(init.signal.reason)));
+  const down = () => Promise.reject(Object.assign(new TypeError("fetch failed"), { cause: { code: "ECONNREFUSED" } }));
+  for (const answer of [hang, down, awsError(408, "ModelTimeoutException", "slow"), awsError(424, "ModelErrorException", "broke")]) assert.deepEqual(await statuses(answer), ["warn", "warn"]);
+  const denied = awsError(403, "AccessDeniedException", "not authorized");
+  assert.deepEqual(await statuses(denied), ["fail", "fail"]);
+  assert.deepEqual(await statuses(denied, { ...tenant, voices: tenant.voices.slice(0, 1) }), ["fail", "warn"]);
 });
 
 test("the Settings test is ok only when every model answered, and says each one", async () => {

@@ -73,6 +73,11 @@ test("doctor names the sandbox image that runs: the override, else the release's
   const none = checkSandboxImage({ sandbox: { chrome: false } }, { version: "1.0.0", images: {} });
   assert.equal(none.status, "skipped");
   assert.match(none.reason, /names no sandbox image/);
+  // An installation from `docker load`ed images has no release naming one: the loaded image is what runs, and it has no Chrome variant.
+  const loaded = checkSandboxImage({ sandbox: { chrome: false } }, { images: {} }, "vera-sandbox:1.4.0");
+  assert.equal(loaded.status, "pass");
+  assert.match(loaded.reason, /^vera-sandbox:1\.4\.0 \(loaded/);
+  assert.equal(checkSandboxImage({ sandbox: { chrome: true } }, { images: {} }, "vera-sandbox:1.4.0").status, "skipped");
 });
 
 test("doctor warns when the workspace server gives up on a call before a run may end", async () => {
