@@ -8,9 +8,15 @@ export function mergeMessageFile(file: Partial<TFile>, stored?: TFile): Partial<
   if (!stored) return file;
   const textPreview = file.textPreview ?? stored.textPreview;
   const llmDeliveryPath = file.llmDeliveryPath ?? stored.llmDeliveryPath;
-  if (stored.textPreview === textPreview && stored.llmDeliveryPath === llmDeliveryPath)
+  /* What is true of this message's file and not of the stored record: how much of it that turn read. */
+  const { readInPart } = file;
+  if (
+    !readInPart &&
+    stored.textPreview === textPreview &&
+    stored.llmDeliveryPath === llmDeliveryPath
+  )
     return stored;
-  return { ...stored, textPreview, llmDeliveryPath };
+  return { ...stored, textPreview, llmDeliveryPath, ...(readInPart && { readInPart }) };
 }
 
 /** A generated reasoning title describes the text as it existed at generation time.
