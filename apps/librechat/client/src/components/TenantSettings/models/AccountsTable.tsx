@@ -400,7 +400,7 @@ function KeyRow({
     lastLine = (
       <>
         <CircleCheck aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
-        <span>
+        <span className="min-w-0 flex-1">
           {t('com_tenant_settings_models_last_ok', { age: tested ?? '' })}
           {lastTest.latencyMs !== undefined
             ? `, ${t('com_tenant_settings_models_last_ms', { ms: Math.round(lastTest.latencyMs) })}`
@@ -412,7 +412,7 @@ function KeyRow({
     lastLine = (
       <>
         <TriangleAlert aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
-        <span>
+        <span className="min-w-0 flex-1">
           {t('com_tenant_settings_models_last_failed', {
             age: tested ?? '',
             reason: failureText(t, lastTest.code, undefined),

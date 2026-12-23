@@ -82,6 +82,27 @@ describe('a model test result is labelled by its code, in both languages', () =>
 });
 
 describe('ModelTestOutcome', () => {
+  it('says why a Bedrock model failed once, beside that model', () => {
+    render(
+      <ModelTestOutcome
+        verdict={{
+          ok: false,
+          code: 'access_denied',
+          bedrock: {
+            region: 'eu-west-1',
+            checks: [
+              { model: 'eu.a', ok: true, latencyMs: 12 },
+              { model: 'eu.b', ok: false, code: 'access_denied' },
+            ],
+          },
+        }}
+      />,
+    );
+    const text = screen.getByRole('status').textContent ?? '';
+    expect(text).toContain('1 of 2');
+    expect(text.split(en.com_tenant_settings_models_test_code_access_denied)).toHaveLength(2);
+  });
+
   it('says how fast it worked and how many models it offered', () => {
     render(
       <ModelTestOutcome

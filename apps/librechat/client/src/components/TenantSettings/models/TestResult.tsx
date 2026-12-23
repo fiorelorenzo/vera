@@ -78,22 +78,23 @@ export function failureText(
 function BedrockLines({ test }: { test: BedrockTest }) {
   const localize = useLocalize();
   return (
-    <ul className="mt-1 text-xs">
+    <ul className="mt-1 space-y-1 text-xs">
       {test.checks?.map((check) => (
-        <li key={check.model} className="break-all">
-          <span className="font-mono">{check.model}</span>
-          {': '}
-          {check.ok
-            ? localize('com_tenant_settings_models_last_ms', {
-                ms: Math.round(check.latencyMs ?? 0),
-              })
-            : failureText(localize, check.code, check.reason)}
+        <li key={check.model}>
+          <span className="block font-mono break-all">{check.model}</span>
+          <span className="block break-words">
+            {check.ok
+              ? localize('com_tenant_settings_models_last_ms', {
+                  ms: Math.round(check.latencyMs ?? 0),
+                })
+              : failureText(localize, check.code, check.reason)}
+          </span>
         </li>
       ))}
-      <li className="break-all">
+      <li className="break-words">
         {localize('com_tenant_settings_models_test_region', { region: test.region ?? '' })}
       </li>
-      <li className="break-all">
+      <li className="break-words">
         {test.identity
           ? localize('com_tenant_settings_models_test_identity', { identity: test.identity })
           : localize('com_tenant_settings_models_test_identity_unknown')}
@@ -118,6 +119,21 @@ export function ModelTestOutcome({ verdict }: { verdict: ModelVerdict | null }) 
   } else if (note) {
     tone = 'border-status-info-border bg-status-info-subtle';
     Icon = Info;
+  }
+  // Each Bedrock model says its own failure below, so the headline only counts them.
+  const checks = verdict.bedrock?.checks;
+  const failed = checks?.filter((check) => !check.ok).length ?? 0;
+  let failure = '';
+  if (!verdict.ok) {
+    failure =
+      checks && failed > 0
+        ? localize('com_tenant_settings_models_test_models_failed', {
+            failed,
+            total: checks.length,
+          })
+        : localize('com_tenant_settings_models_test_fail', {
+            reason: failureText(localize, verdict.code, verdict.reason),
+          });
   }
   return (
     <div
@@ -146,9 +162,7 @@ export function ModelTestOutcome({ verdict }: { verdict: ModelVerdict | null }) 
                 : ''}
             </>
           ) : (
-            localize('com_tenant_settings_models_test_fail', {
-              reason: failureText(localize, verdict.code, verdict.reason),
-            })
+            failure
           )}
         </p>
         {verdict.bedrock ? <BedrockLines test={verdict.bedrock} /> : null}
