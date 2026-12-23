@@ -147,7 +147,7 @@ describe('LangfuseConnection', () => {
     );
     expect(screen.getByLabelText(/com_ui_langfuse_secret_key/)).toHaveAttribute(
       'autocomplete',
-      'off',
+      'new-password',
     );
     expect(screen.getByLabelText(/com_ui_langfuse_secret_key/)).toHaveAttribute('type', 'password');
     expect(screen.getByRole('button', { name: 'Show secret' })).toBeInTheDocument();

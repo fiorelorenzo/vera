@@ -338,7 +338,7 @@ export function LinkAccountDialog({
         label={t('com_tenant_settings_linked_tg_password_label')}
         help={t('com_tenant_settings_linked_tg_password_help')}
         type="password"
-        autoComplete="current-password"
+        autoComplete="new-password"
         action={t('com_tenant_settings_linked_tg_password_send')}
         sending={link.sending}
         requestError={link.inputError}

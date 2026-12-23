@@ -24,6 +24,17 @@ describe('SecretInput', () => {
     });
   });
 
+  it('keeps the login saved for the site out of a secret, unless the form asks for it', () => {
+    render(
+      <>
+        <SecretInput aria-label="api key" />
+        <SecretInput aria-label="password" autoComplete="current-password" />
+      </>,
+    );
+    expect(screen.getByLabelText('api key')).toHaveAttribute('autocomplete', 'new-password');
+    expect(screen.getByLabelText('password')).toHaveAttribute('autocomplete', 'current-password');
+  });
+
   it('shows eye icon when hidden and eye-off when visible', () => {
     render(<SecretInput value="secret" readOnly aria-label="token" />);
     const toggle = screen.getByRole('button', { name: 'Show secret' });

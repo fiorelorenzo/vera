@@ -94,7 +94,7 @@ export function AppGuide({
           id={ids.id}
           className={CONTROL}
           type="password"
-          autoComplete="off"
+          autoComplete="new-password"
           spellCheck={false}
           value={clientId}
           aria-describedby={`${ids.id}-help`}
@@ -106,7 +106,7 @@ export function AppGuide({
           id={ids.secret}
           className={CONTROL}
           type="password"
-          autoComplete="off"
+          autoComplete="new-password"
           spellCheck={false}
           value={clientSecret}
           onChange={(event) => onClientSecret(event.target.value)}
