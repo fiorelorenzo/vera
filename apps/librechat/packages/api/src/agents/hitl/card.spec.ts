@@ -77,7 +77,7 @@ describe('composeApprovalCard', () => {
   });
 
   it('drops an answer that does not parse, breaks a limit or has no offered button, without repairing it', async () => {
-    const input = { request: MAIL, allowedDecisions: YES_NO, model: 'p/m', language: 'en' };
+    const input = { request: MAIL, allowedDecisions: YES_NO, model: 'p/m', language: 'en' as const };
     for (const bad of [
       'sorry, I cannot',
       JSON.stringify({ ...VALID, title: 'x'.repeat(81) }),

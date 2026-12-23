@@ -313,7 +313,7 @@ export function composerRequest(input: {
   description?: string;
   args: unknown;
   allowed: readonly Effect[];
-  language: string;
+  language: ServerLanguage;
 }): { system: string; user: string } {
   const effects = input.allowed.map((effect) => EFFECT_MEANING[effect]).join(', ');
   const system = [
@@ -373,7 +373,7 @@ export interface ComposedParts {
 export function parseComposerAnswer(
   text: string,
   allowedDecisions: readonly Agents.ToolApprovalDecisionType[],
-  language: string,
+  language: ServerLanguage,
 ): ComposedParts | null {
   const parsed = jsonObjectOf(text);
   if (!isRecord(parsed)) {
@@ -410,7 +410,7 @@ export function parseComposerAnswer(
   if (buttons.length === 0) {
     return null;
   }
-  const fixed = FIXED_LABELS[language] ?? FIXED_LABELS.en;
+  const fixed = FIXED_LABELS[language];
   if (allowedDecisions.includes('approve') && !buttons.some((b) => b.effect === 'approve')) {
     buttons.unshift({ effect: 'approve', label: fixed.approve });
   }
