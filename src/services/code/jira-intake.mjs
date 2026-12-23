@@ -82,7 +82,14 @@ export function createJiraIntake({ store, board, tracker, installations, project
   async function handle(installation, to, issue, me, cutoff) {
     const card = to.cardOf(issue, me);
     const key = `${installation.id}:${issue.id}`;
-    const held = store.state.cards[key];
+    let held = store.state.cards[key];
+    const rework = held && projects.find((each) => each.id === held.project)?.states?.rework;
+    if (rework) {
+      const there = card.state.toLowerCase() === rework.toLowerCase() && card.delegated && !card.closed;
+      if (there && !held.inRework && personOf(installation, (await to.changeOf(card.id, "status"))?.by)) board.rework(key);
+      board.seenInRework(key, there);
+      held = store.state.cards[key];
+    }
     if (held && held.state !== "done") {
       const moved = held.team !== undefined && held.team.toLowerCase() !== card.team.toLowerCase();
       const stopped = !card.delegated ? "unassigned" : moved ? "moved" : card.closed ? "closed" : null;

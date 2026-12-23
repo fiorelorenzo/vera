@@ -564,6 +564,7 @@ export const FIELDS = {
   "code.projects[].states.started": f("Started", "Iniziata", "Taken when a run starts.", "Si usa quando un lavoro inizia."),
   "code.projects[].states.review": f("In review", "In revisione", "Taken when the pull request is being delivered.", "Si usa quando la pull request va in consegna."),
   "code.projects[].states.done": f("Done", "Fatta", "Taken after the merge.", "Si usa dopo il merge."),
+  "code.projects[].states.rework": f("Rework state", "Stato di rifacimento", "A card moved here starts over on a new branch (Linear and Jira).", "Una scheda spostata qui ricomincia da capo su un nuovo ramo (Linear e Jira)."),
   "code.projects[].language": f("Language of comments", "Lingua dei commenti", "The language written on this project's cards (Jira only). Empty, the installation's.", "La lingua di ciò che si scrive sulle schede di questo progetto (solo Jira). Se vuota, quella dell'installazione."),
   "code.projects[].repos": f("Repositories", "Repository", "The GitHub repositories its cards are worked in.", "I repository GitHub in cui si lavorano le schede."),
   "code.projects[].repos[].repo": f("Repository", "Repository", "As `owner/name`.", "Come `proprietario/nome`."),

@@ -128,3 +128,28 @@ test("a granted round that cannot start now is tried again", async (t) => {
   tracker.readCard = read;
   assert.equal((await look()).state, "queued");
 });
+
+test("a card moved to the rework state by who may delegate starts over, and its pull request is closed and told of the new one", async (t) => {
+  const { service, github, first, claim, key, tracker } = await handedOff(t, { states: { rework: "Rework" } });
+  const said = [];
+  Object.assign(github, { close: async (_repo, number) => said.push(["close", number]) > 0, comment: async (_repo, number, body) => said.push(["comment", number, body]) });
+  tracker.readCard = async () => ({ delegated: true, closed: false, state: "rework", priority: 1, createdAt: "2026-01-01T00:00:00Z" });
+  const moved = async (id, email) => {
+    service.store.update((state) => state.intake.inbox.push({ type: "status", installation: "lin", cardId: "c1", email, id, tries: 0, notBefore: 0 }));
+    await service.intake.process();
+    return service.store.state.cards[key];
+  };
+  assert.equal((await moved("e0", "mallory@example.com")).state, "done", "a stranger's move starts nothing");
+  service.board.seenInRework(key, false);
+  assert.equal((await moved("e1", "ada@example.com")).state, "queued");
+  assert.equal((await moved("e2", "ada@example.com")).attempt, 2, "one move, one new start");
+  await service.tick();
+  const second = await claim();
+  assert.deepEqual([second.branch, second.resume, second.attempt], [`${first.branch}-r2`, false, 2]);
+  assert.notEqual(second.session, first.session);
+  assert.ok(service.board.handOff(second, { step: "merge", repo: "example/app", base: "main", number: 8, url: "https://github.com/example/app/pull/8", sha: "a1", startedAt: 0 }));
+  await service.tick();
+  await service.tick();
+  assert.deepEqual(said.map(([kind, number]) => [kind, number]), [["close", 7], ["comment", 7]]);
+  assert.match(said[1][2], /pull\/8/);
+});

@@ -135,7 +135,8 @@ export async function executeCard({ job, claim, api, signal, origin, root, engin
     throw error;
   }
 
-  const name = claim.key.replace(/[^A-Za-z0-9._-]/g, "-");
+  // A card started over is another checkout and another session.
+  const name = `${claim.key.replace(/[^A-Za-z0-9._-]/g, "-")}${claim.attempt ? `-a${claim.attempt}` : ""}`;
   const runDir = join(root, "runs", name);
   const stateDir = join(root, "state", name);
   const checkoutsDir = join(root, "checkouts");

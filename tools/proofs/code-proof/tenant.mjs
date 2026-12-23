@@ -39,6 +39,7 @@ export function enableCode(doc, { repo, image, model }) {
           id: TRACKER_PROJECT,
           installation: INSTALLATION,
           team: "APP",
+          states: { rework: "Rework" },
           repos: [{ repo, branch: "main" }],
           credential: "GITHUB_TOKEN_APP",
           checks: ["sh check.sh"],

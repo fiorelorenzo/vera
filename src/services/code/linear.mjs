@@ -67,8 +67,8 @@ export function createLinear({ token, fetch: send = fetch, url = LINEAR_URL }) {
     },
 
     async readCard(cardId) {
-      const { issue, viewer } = await call("query($id: String!) { viewer { id } issue(id: $id) { title priority createdAt archivedAt delegate { id } state { type } } }", { id: cardId });
-      return { ...(issue.title ? { title: issue.title } : {}), delegated: issue.delegate?.id === viewer.id, closed: Boolean(issue.archivedAt) || CLOSED.has(issue.state.type), canceled: issue.state.type === "canceled" || issue.state.type === "duplicate", priority: issue.priority, createdAt: issue.createdAt };
+      const { issue, viewer } = await call("query($id: String!) { viewer { id } issue(id: $id) { title priority createdAt archivedAt delegate { id } state { type name } } }", { id: cardId });
+      return { ...(issue.title ? { title: issue.title } : {}), delegated: issue.delegate?.id === viewer.id, ...(issue.state.name ? { state: issue.state.name } : {}), closed: Boolean(issue.archivedAt) || CLOSED.has(issue.state.type), canceled: issue.state.type === "canceled" || issue.state.type === "duplicate", priority: issue.priority, createdAt: issue.createdAt };
     },
 
     /** What a run reads of its own card. */

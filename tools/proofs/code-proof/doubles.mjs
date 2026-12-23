@@ -71,6 +71,7 @@ createServer(
     if (route === "POST /card") return send(res, 200, linear.createIssue(input));
     if (route === "GET /linear") return send(res, 200, linear.state());
     if (route === "GET /github") return send(res, 200, await github.state());
+    if (route === "POST /move") return send(res, 200, await linear.move(input));
     if (route === "POST /github/rounds") return send(res, 200, github.script(input.branch) ?? {});
     if (route === "GET /model") return send(res, 200, model.calls);
     return send(res, 404, { message: "not found" });

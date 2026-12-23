@@ -10,7 +10,7 @@ export const TEAM = { id: "22222222-2222-4222-8222-222222222222", key: "APP", na
 /** The team of the proof's second project, the one that needs a browser. */
 const WEB = { id: "22222222-2222-4222-8222-000000000002", key: "WEB", name: "Web" };
 const teamOf = (id) => (id === WEB.id ? WEB : TEAM);
-const WORKFLOW = { todo: { id: "33333333-0000-4000-8000-000000000001", name: "Todo", type: "unstarted" }, canceled: { id: "33333333-0000-4000-8000-000000000002", name: "Canceled", type: "canceled" } };
+const WORKFLOW = { todo: { id: "33333333-0000-4000-8000-000000000001", name: "Todo", type: "unstarted" }, canceled: { id: "33333333-0000-4000-8000-000000000002", name: "Canceled", type: "canceled" }, rework: { id: "33333333-0000-4000-8000-000000000003", name: "Rework", type: "started" } };
 const LABELS = ["bug", "feature", "improvement", "debt"].map((name, i) => ({ id: `44444444-0000-4000-8000-00000000000${i}`, name, parent: null }));
 const OPEN = new Set(["unstarted", "started", "backlog", "triage"]);
 
@@ -168,6 +168,16 @@ export function createLinearDouble({ webhookSecret, owner, stranger, fixture, we
       deliveries.set(delivery, { bytes, signature });
       const sent = await post(delivery, bytes, signature);
       return { issue: issue.id, identifier: issue.identifier, session: session.id, delivery, sent };
+    },
+
+    /** `by` moves a card to the state of that name, and the app is notified as Linear does. */
+    async move({ issueId, state, by = owner }) {
+      const issue = card(issueId);
+      issue.state = Object.values(WORKFLOW).find((each) => each.name === state);
+      const user = users[by];
+      const body = { type: "AppUserNotification", action: "issueStatusChanged", appUserId: APP_USER, webhookTimestamp: Date.now(), createdAt: new Date().toISOString(), notification: { issueId: issue.id, actorId: user.id, actor: { id: user.id, email: user.email }, createdAt: new Date().toISOString(), issue: { id: issue.id, identifier: issue.identifier, teamId: issue.teamId, team: teamOf(issue.teamId) } } };
+      const bytes = Buffer.from(JSON.stringify(body));
+      return post(randomUUID(), bytes, createHmac("sha256", webhookSecret).update(bytes).digest("hex"));
     },
 
     /** The same bytes under the same delivery id again, as Linear retries. */

@@ -154,6 +154,43 @@ export function createRounds({ store, projects, github, tracker, questions, aske
     if (news.parts.length) await round(key, news);
   }
 
+  /** A card started over has its earlier pull request closed with a sentence, and then told where the new one is. */
+  async function replaced(key) {
+    const card = store.state.cards[key];
+    const project = projects.find(({ id }) => id === card.project);
+    if (!project) return;
+    const api = github(project);
+    const set = (index, fields) => change(key, (held) => Object.assign(held.replaced[index], fields));
+    for (const [index, old] of card.replaced.entries()) {
+      if (old.after > now() || (old.closed && old.linked)) continue;
+      try {
+        const repo = old.repo ?? project.repos[0].repo;
+        if (!old.number) {
+          const { pull } = await api.facts(repo, old.branch, project.repos[0].branch);
+          if (!pull) {
+            set(index, { closed: true, linked: true });
+            continue;
+          }
+          set(index, { repo, number: pull.number, url: pull.url });
+          Object.assign(old, { repo, number: pull.number, url: pull.url });
+        }
+        if (!old.closed) {
+          // One already merged or closed is left as it is: nothing is said on it.
+          if (!(await api.close(old.repo, old.number, words.replaced))) set(index, { linked: true });
+          set(index, { closed: true });
+        }
+        const next = card.pr?.url ?? card.delivery?.url;
+        if (next && next !== old.url && !store.state.cards[key].replaced[index].linked) {
+          await api.comment(old.repo, old.number, words.replacedBy(next));
+          set(index, { linked: true });
+        }
+      } catch (error) {
+        set(index, { after: now() + LOOK_EVERY_MS });
+        log({ level: "warn", msg: "earlier pull request not closed", card: key, error: error.message });
+      }
+    }
+  }
+
   return {
     /** The person's reply in the card's session: a round, when the card has a pull request waiting. False where it has none. */
     async reply(key, id, text) {
@@ -169,6 +206,7 @@ export function createRounds({ store, projects, github, tracker, questions, aske
     /** Each pull request that is due a look. */
     async advance() {
       for (const [key, card] of Object.entries(store.state.cards)) {
+        if (card.replaced?.some((old) => !old.closed || !old.linked)) await replaced(key);
         if (!card.pr || !waiting(card) || card.pr.lookAt > now()) continue;
         try {
           if (card.pr.waiting) await answered(key);

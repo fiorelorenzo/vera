@@ -268,11 +268,46 @@ export function createBoard({ store, tracker, projects = [], architectures = ARC
           else known.sessionId = sessionId ?? known.sessionId;
           return { key, queued: false };
         }
-        // One branch per card, the same for every run of it.
+        // One branch per card, the same for every run of it; a card that was started over keeps its later one (`rework`).
         // An issue of GitHub is `repo#12`, and a `#` in a branch is trouble in every address.
-        const branch = `vera/${(identifier ?? id).toLowerCase().replace(/[^a-z0-9._-]+/g, "-")}`;
-        state.cards[key] = { installation, project, person, id, identifier, title: words?.title ?? title, words, branch, team, priority, createdAt, sessionId, state: "queued", epoch: known?.epoch ?? 0, run: delivery, deliveries: [...(known?.deliveries ?? []), delivery] };
+        const branch = known?.attempt ? known.branch : `vera/${(identifier ?? id).toLowerCase().replace(/[^a-z0-9._-]+/g, "-")}`;
+        state.cards[key] = { installation, project, person, id, identifier, title: words?.title ?? title, words, branch, team, priority, createdAt, sessionId, attempt: known?.attempt, replaced: known?.replaced, delegatedAt: now(), state: "queued", epoch: known?.epoch ?? 0, run: delivery, deliveries: [...(known?.deliveries ?? []), delivery] };
         return { key, queued: true };
+      });
+    },
+
+    /**
+     * The card starts over (`code.projects[].states.rework`): a new branch and a new session, the run in hand ended, its questions withdrawn, and
+     * its pull request left for `rounds.mjs` to close. `"merged"` where the work is already on its base branch.
+     *
+     * @returns {"restarted" | "merged" | null}
+     */
+    rework(key) {
+      const known = store.state.cards[key];
+      if (!known) return null;
+      if (known.state === "delivering" && known.delivery.merged) return "merged";
+      return store.update((state) => {
+        const card = state.cards[key];
+        const attempt = (card.attempt ?? 1) + 1;
+        const gates = [card.ask?.answer === undefined ? card.ask?.gate : null, card.delivery?.question, card.pr?.waiting?.gate].filter(Boolean);
+        if (gates.length) (state.withdrawn ??= []).push(...gates);
+        // A run under way may have opened one the service has not been told of: the branch finds it.
+        const open = card.pr ?? card.delivery;
+        (card.replaced ??= []).push({ repo: open?.repo, number: open?.number, url: open?.url, branch: card.branch });
+        for (const field of ["claim", "delivery", "ask", "pinned", "holder", "session", "followUp", "pr", "again", "doneAt", "notBefore", "started", "waits"]) delete card[field];
+        card.branch = `${card.branch.replace(/-r\d+$/, "")}-r${attempt}`;
+        card.run = `${card.run.split("/")[0]}/a${attempt}`;
+        Object.assign(card, { attempt, state: "queued" });
+        return "restarted";
+      });
+    },
+
+    /** Whether the card is in its rework state as last seen, so one move there starts it over once. */
+    seenInRework(key, inRework) {
+      if (Boolean(store.state.cards[key]?.inRework) === inRework || !store.state.cards[key]) return;
+      store.update((state) => {
+        if (inRework) state.cards[key].inRework = true;
+        else delete state.cards[key].inRework;
       });
     },
 
@@ -366,7 +401,7 @@ export function createBoard({ store, tracker, projects = [], architectures = ARC
           card.claim = { runner, until: now() + lease, tokens: [{ hash: hashOf(token), since: now() }], calls: {}, takeover: !resume && Boolean(card.started) };
           card.started = true;
           const answer = card.ask?.answer === undefined ? undefined : { question: card.ask.question, answer: card.ask.answer };
-          return { key, runner, installation, id, identifier: card.identifier, project: card.project, branch: card.branch, epoch: card.epoch, run: card.run, sessionId: card.sessionId, session: card.session, resume, answer, followUp: card.followUp, token, leaseMs: lease };
+          return { key, runner, installation, id, identifier: card.identifier, project: card.project, branch: card.branch, epoch: card.epoch, run: card.run, sessionId: card.sessionId, session: card.session, resume, answer, followUp: card.followUp, attempt: card.attempt, token, leaseMs: lease };
         });
         if (claim) return claim;
       }

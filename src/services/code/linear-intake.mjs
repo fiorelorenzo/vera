@@ -43,7 +43,7 @@ function eventOf(body) {
     // A delegation by API, or of a card that had a session before, makes no session and sends no session event: this is all that says it.
     if (action === "issueAssignedToYou") return { type: "assigned", email: notification.actor?.email, since: Date.parse(notification.createdAt), ...about };
     if (action === "issueUnassignedFromYou") return { type: "unassigned", ...about };
-    if (action === "issueStatusChanged") return { type: "status", ...about };
+    if (action === "issueStatusChanged") return { type: "status", email: notification.actor?.email, ...about };
     return null;
   }
   if (type === "PermissionChange" && body.removedTeamIds?.length) return { type: "teams", teamIds: body.removedTeamIds };
@@ -146,6 +146,19 @@ export function createLinearIntake({ store, board, tracker, secretOf, installati
     const linear = tracker(installation.id);
     // The card as it is now decides, not what an event said of it a moment or an hour ago.
     const card = await linear.readCard(cardId);
+    if (event.type === "status") {
+      const held = store.state.cards[key];
+      const rework = projects.find(({ id }) => id === held?.project)?.states?.rework;
+      if (rework) {
+        const there = card.state?.toLowerCase() === rework.toLowerCase() && card.delegated && !card.closed;
+        const moved = there && !held.inRework && Boolean(personOf(installation, event.email));
+        // Moved there by somebody who may not delegate: seen, and nothing starts.
+        const outcome = moved ? board.rework(key) : null;
+        board.seenInRework(key, there);
+        if (outcome && held.sessionId) say(held.sessionId, outcome === "merged" ? "response" : "thought", outcome === "merged" ? says.tooLate : says.restarted, event.id);
+        if (there) return;
+      }
+    }
     if (event.type === "unassigned" || event.type === "status") {
       if (event.type === "unassigned" ? card.delegated : !card.closed) return;
       const session = store.state.cards[key]?.sessionId;

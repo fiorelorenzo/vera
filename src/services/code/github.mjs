@@ -118,6 +118,19 @@ export function createGitHub({ token, fetch: send = fetch, url = GITHUB_URL }) {
       };
     },
 
+    async comment(repo, number, body) {
+      await call("POST", `/repos/${repo}/issues/${number}/comments`, { body });
+    },
+
+    /** Closes an open pull request, saying why first. False where it was merged or closed already, and nothing is said. */
+    async close(repo, number, body) {
+      const { data } = await call("GET", `/repos/${repo}/pulls/${number}`);
+      if (data.state !== "open") return false;
+      await this.comment(repo, number, body);
+      await call("PATCH", `/repos/${repo}/pulls/${number}`, { state: "closed" });
+      return true;
+    },
+
     /** The log of a job of Actions, by the id of its check run; a token that may not read it is refused. */
     async jobLog(repo, job) {
       const res = await send(`${url}/repos/${repo}/actions/jobs/${job}/logs`, { headers: { accept: "application/vnd.github+json", authorization: `Bearer ${token()}`, "x-github-api-version": "2022-11-28" }, signal: AbortSignal.timeout(TIMEOUT_MS) });

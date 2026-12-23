@@ -398,6 +398,27 @@ async function rounds() {
   await finished(C);
 }
 
+/** A card moved to the rework state while it is worked starts over (LOR-1756). */
+async function reworked() {
+  const card = await delegate("Start this one over", "rework");
+  const C = card.identifier;
+  await modelSaid(C, "sleep");
+  const moved = await double("/move", { issueId: card.issue, state: "Rework" });
+  check("LOR-1756", "the move to the rework state is taken", moved.status === 200, moved);
+  const production = await productionQuestion(C);
+  const branch = `vera/${C.toLowerCase()}`;
+  const pulls = async () => (await github()).pulls.filter((pr) => pr.head.ref.startsWith(branch));
+  const closed = await tracked("the earlier pull request closed and told of the new one", async () => {
+    const [first, second] = await pulls();
+    return first.state === "closed" && !first.merged && second && first.comments.some((line) => line.includes(second.html_url));
+  });
+  const [first, second] = await pulls();
+  check("LOR-1756", "it ends on a second branch and a second pull request, the first closed with a link to it", closed && second.head.ref === `${branch}-r2`, [first, second]);
+  check("LOR-1756", "nothing of the first attempt is merged", (await merged(C)) === "again", await merged(C));
+  await answer(production, "No");
+  await finished(C);
+}
+
 // ===== the phases ====================================================================================================================
 
 function edit(change, message) {
@@ -446,6 +467,7 @@ async function main() {
     await parked();
     await spread();
     await rounds();
+    await reworked();
     const status = await codeStatus();
     check("LOR-1664", "no tracker write was refused", board().failures.length === 0 && status.trackers.every((t) => t.ok), { failures: board().failures, status });
     log(`story: ${passed.length} things shown`);
