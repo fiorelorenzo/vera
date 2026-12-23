@@ -15,6 +15,9 @@ import {
   subscriptionKindOf,
 } from '~/utils/subscriptionPrefix';
 
+/** What the answer of a `skill` call says before the tools it loaded (`discoveryRestore.ts`). */
+export const SKILL_LOADED_LINE = 'Loaded with it, call them directly: ';
+
 type Fetch = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 
 interface Block {
@@ -148,6 +151,8 @@ export function deferOnWire(
       }
       return message;
     }
+    /** Said beside the results, since a result that refers to tools holds no words. */
+    const said: Block[] = [];
     const content = message.content.map((block) => {
       const id = block.tool_use_id;
       const call = block.type === 'tool_result' && id != null ? calls.get(id) : undefined;
@@ -168,13 +173,22 @@ export function deferOnWire(
         return block;
       }
       known.forEach((name) => referenced.add(name));
+      const line =
+        call === Constants.SKILL_TOOL
+          ? textOf(block.content)
+              .split('\n')
+              .find((text) => text.startsWith(SKILL_LOADED_LINE))
+          : undefined;
+      if (line != null) {
+        said.push({ type: 'text', text: line });
+      }
       /** A result that refers to tools holds nothing else: the provider refuses the two together. */
       return {
         ...block,
         content: known.map((name) => ({ type: 'tool_reference', tool_name: name })),
       };
     });
-    return { ...message, content };
+    return { ...message, content: said.length > 0 ? [...content, ...said] : content };
   });
 
   const listed: Tool[] = [];
