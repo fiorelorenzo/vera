@@ -8,6 +8,7 @@
 //   enable    Vera Code turned on in the tenant file, with the credentials it names, committed
 //   connect   the workspace's app connected, as docs/servers/code.md says
 //   story     the road: delegate, pair a machine, run, deliver, ask, kill, stop, park
+//   board     the cards of the service's state, as one line of JSON (to compare a restore with)
 //
 // Each thing shown is printed as `PASS <card>: <what>`; a wait that runs out stops the story with what it saw last.
 import { execFile, execFileSync, spawn } from "node:child_process";
@@ -371,6 +372,10 @@ async function main() {
     check("LOR-1664", "no tracker write was refused", board().failures.length === 0 && status.trackers.every((t) => t.ok), { failures: board().failures, status });
     log(`story: ${passed.length} things shown`);
     return;
+  }
+  if (phase === "board") {
+    const { cards, findings } = board();
+    return log(`board: ${JSON.stringify({ cards: Object.fromEntries(Object.entries(cards).map(([k, c]) => [k, c.state])), findings: Object.keys(findings ?? {}).length })}`);
   }
   throw new Error(`no phase ${phase}`);
 }
