@@ -5454,6 +5454,7 @@
   "com_tenant_settings_models_test_code_bad_credential": "AWS non accetta queste credenziali.",
   "com_tenant_settings_models_test_code_no_credential": "Non ci sono credenziali AWS con cui firmare la chiamata.",
   "com_tenant_settings_models_test_code_needs_profile": "Questo modello è disponibile solo tramite un inference profile. Usa l'id o l'ARN del profilo.",
+  "com_tenant_settings_models_test_models_failed": "Modelli che non hanno risposto: {{failed}} su {{total}}.",
   "com_tenant_settings_models_test_region": "Regione: {{region}}",
   "com_tenant_settings_models_test_identity": "Chiamata fatta come {{identity}}",
   "com_tenant_settings_models_test_identity_unknown": "AWS non ha detto chi sta chiamando.",
