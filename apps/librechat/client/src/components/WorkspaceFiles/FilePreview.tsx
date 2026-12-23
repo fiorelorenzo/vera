@@ -8,7 +8,7 @@ import { DETAIL_DOCKED_QUERY, escapeBelongsToPopup } from '~/components/PageShel
 import { useLocalize } from '~/hooks';
 import type { TranslationKeys } from '~/hooks';
 import { formatSize, formatWhen } from '~/utils';
-import { blobTypeOf, previewKindOf, PREVIEW_LIMIT } from './paths';
+import { blobTypeOf, nameOf, previewKindOf, PREVIEW_LIMIT } from './paths';
 import { errorCode, useFileBytes } from './useWorkspaceFiles';
 import type { WorkspaceEntry } from './types';
 import store from '~/store';
@@ -132,13 +132,14 @@ function Body({ path, entry }: { path: string; entry: WorkspaceEntry }) {
  * button. Escape closes it either way. Under 1024px the focus moves in and returns to the row that opened it.
  */
 function Shell({
-  label,
+  path,
   onClose,
   title,
   actions,
   children,
 }: {
-  label: string;
+  /** The open file's whole path. */
+  path: string;
   onClose: () => void;
   title: ReactNode;
   actions?: ReactNode;
@@ -147,11 +148,17 @@ function Shell({
   const localize = useLocalize();
   const docked = useMediaQuery(DETAIL_DOCKED_QUERY);
   const back = useRef<HTMLButtonElement>(null);
+  const section = useRef<HTMLElement>(null);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       /* A dialog or a menu that took the key has prevented it. */
-      if (event.key === 'Escape' && !event.defaultPrevented && !escapeBelongsToPopup()) {
+      if (event.key !== 'Escape' || event.defaultPrevented) {
+        return;
+      }
+      /* An open folder in the tree says it is expanded too, and is no popup. */
+      const inTree = document.activeElement?.closest('[data-testid="files-tree"]') != null;
+      if (inTree || !escapeBelongsToPopup()) {
         onClose();
       }
     };
@@ -160,19 +167,33 @@ function Shell({
   }, [onClose]);
 
   useLayoutEffect(() => {
-    if (docked) {
-      return undefined;
+    if (!docked) {
+      back.current?.focus();
     }
-    const opener = document.activeElement as HTMLElement | null;
-    back.current?.focus();
-    return () => {
-      window.requestAnimationFrame(() => opener?.isConnected && opener.focus());
-    };
   }, [docked]);
+
+  /* Closed from inside, the preview takes the focus with it: it goes back to the file's row in the tree. */
+  useLayoutEffect(() => {
+    const node = section.current;
+    return () => {
+      if (!node?.contains(document.activeElement)) {
+        return;
+      }
+      window.requestAnimationFrame(() => {
+        if (document.activeElement !== document.body) {
+          return;
+        }
+        Array.from(document.querySelectorAll<HTMLElement>('[data-tree-item]'))
+          .find((row) => row.dataset.treeItem === `file:${path}`)
+          ?.focus();
+      });
+    };
+  }, [path]);
 
   return (
     <section
-      aria-label={label}
+      ref={section}
+      aria-label={nameOf(path)}
       data-testid="files-preview"
       className="flex min-h-0 flex-1 flex-col overflow-y-auto"
     >
@@ -216,23 +237,56 @@ function Shell({
   );
 }
 
+/** The name heading of a file the page cannot show. */
+function Name({ path }: { path: string }) {
+  return (
+    <h2 className="text-text-primary text-base font-semibold [overflow-wrap:anywhere]" dir="auto">
+      {nameOf(path)}
+    </h2>
+  );
+}
+
 /** A link to a file that is not in its folder. */
-export function FileGone({ name, onClose }: { name: string; onClose: () => void }) {
+export function FileGone({ path, onClose }: { path: string; onClose: () => void }) {
+  const localize = useLocalize();
+  return (
+    <Shell path={path} onClose={onClose} title={<Name path={path} />}>
+      <Note tone="error">{localize('com_workspace_preview_gone')}</Note>
+    </Shell>
+  );
+}
+
+/** A link to a file past the cut of a long folder: nothing says its size or date, so it is downloaded and not drawn. */
+export function FileUnlisted({
+  path,
+  onClose,
+  onDownload,
+}: {
+  path: string;
+  onClose: () => void;
+  onDownload: () => void;
+}) {
   const localize = useLocalize();
   return (
     <Shell
-      label={name}
+      path={path}
       onClose={onClose}
-      title={
-        <h2
-          className="text-text-primary text-base font-semibold [overflow-wrap:anywhere]"
-          dir="auto"
+      title={<Name path={path} />}
+      actions={
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="min-h-9"
+          onClick={onDownload}
+          data-testid="files-preview-download"
         >
-          {name}
-        </h2>
+          <Download aria-hidden="true" className="h-4 w-4" />
+          {localize('com_ui_download')}
+        </Button>
       }
     >
-      <Note tone="error">{localize('com_workspace_preview_gone')}</Note>
+      <Note>{localize('com_workspace_preview_unlisted')}</Note>
     </Shell>
   );
 }
@@ -280,7 +334,7 @@ export default function FilePreview({
   );
   return (
     <Shell
-      label={entry.name}
+      path={path}
       onClose={onClose}
       title={
         <>

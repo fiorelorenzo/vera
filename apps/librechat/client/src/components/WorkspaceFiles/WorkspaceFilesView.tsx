@@ -6,12 +6,12 @@ import { Button } from '@librechat/client';
 import { PageShell } from '~/components/PageShell';
 import { useLocalize } from '~/hooks';
 import { cn } from '~/utils';
-import FilePreview, { FileGone } from './FilePreview';
+import FilePreview, { FileGone, FileUnlisted } from './FilePreview';
 import FolderTree, { FolderError, prefixesOf } from './FolderTree';
 import MoveDialog from './MoveDialog';
 import TrashView from './TrashView';
 import UploadButton from './UploadButton';
-import { isInside, joinPath, parentOf } from './paths';
+import { isInside, joinPath, nameOf, parentOf } from './paths';
 import {
   downloadFile,
   errorCode,
@@ -28,6 +28,12 @@ export const NOTICE_MS = 8000;
 /** `/files/<folder>`: each name encoded, `/` between them. */
 export const folderUrl = (path: string): string =>
   `/files${path === '' ? '' : `/${path.split('/').map(encodeURIComponent).join('/')}`}`;
+
+/** The folder's address with the open file, which stays open whatever the current folder: its name when it is in that folder, else its whole path. */
+const addressOf = (folder: string, file: string | null): string =>
+  file == null
+    ? folderUrl(folder)
+    : `${folderUrl(folder)}?open=${encodeURIComponent(parentOf(file) === folder ? nameOf(file) : file)}`;
 
 type Notice = { text: string; undo?: { id: string; voice: string } };
 
@@ -99,7 +105,7 @@ function NoticeBar({
 /**
  * The Files page: the person's workspace, one folder per voice. From 1024px the tree at the left, the one place a file is picked, and the rest of the
  * page for the opened file; under it the tree is the page and a file opens over it, with a way back. Where it is: `/files/<folder>`, the open file
- * `?open=<name>`, the trash `?view=trash`. A file or a folder is downloaded, moved to another voice's folder or deleted to the trash, from which it
+ * `?open=<name>` (its whole path when it is not in that folder: choosing a folder does not close it), the trash `?view=trash`. A file or a folder is downloaded, moved to another voice's folder or deleted to the trash, from which it
  * is restored; a delete says so and offers Undo.
  */
 export default function WorkspaceFilesView() {
@@ -111,10 +117,23 @@ export default function WorkspaceFilesView() {
   const folder = useMemo(() => splat.split('/').filter(Boolean).join('/'), [splat]);
   const trashView = search.get('view') === 'trash';
   const openName = search.get('open');
+  /* A name alone is a file of the current folder; a path, which always has a voice before it, is the file wherever the person has gone since. */
+  const openPath =
+    openName == null || openName.includes('/') ? openName : joinPath(folder, openName);
+  const openDir = openPath == null ? null : parentOf(openPath);
 
   const listing = useFolder(folder, !trashView);
   const topListing = useFolder('');
-  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set(prefixesOf(folder)));
+  const fileListing = useFolder(openDir ?? '', openDir != null && !trashView);
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(
+    () => new Set([...prefixesOf(folder), ...prefixesOf(openDir ?? '')]),
+  );
+  /* The tree shows the open file when the page arrives at it; a folder closed by hand afterwards stays closed. */
+  useEffect(() => {
+    if (openDir != null) {
+      setExpanded((held) => new Set([...held, ...prefixesOf(openDir)]));
+    }
+  }, [openDir]);
   /* A folder the person chose in the tree was opened or closed by that choice; one reached by its address is opened with those above it. */
   const chosen = useRef<string | null>(null);
   useEffect(() => {
@@ -151,30 +170,41 @@ export default function WorkspaceFilesView() {
 
   const entries = listing.data?.entries;
   const selected =
-    openName == null
+    openPath == null
       ? undefined
-      : entries?.find((entry) => entry.type === 'file' && entry.name === openName);
-  const openPath = openName == null ? null : joinPath(folder, openName);
+      : fileListing.data?.entries.find(
+          (entry) => entry.type === 'file' && entry.name === nameOf(openPath),
+        );
   /* A move or a delete reads the lists again before it says it is done: the file it took away is not one that a link lost. */
   const gone =
-    openName != null &&
+    openPath != null &&
     selected == null &&
-    listing.data != null &&
-    !listing.data.truncated &&
-    !listing.isFetching &&
     !move.isLoading &&
-    !remove.isLoading;
+    !remove.isLoading &&
+    (fileListing.isError
+      ? errorCode(fileListing.error) === 'WORKSPACE_NOT_FOUND'
+      : fileListing.data != null && !fileListing.data.truncated && !fileListing.isFetching);
+
+  /* The list stops at its cap: a file past it is there for the service, which hands over its bytes, but not for the page. */
+  const unlisted =
+    openPath != null &&
+    selected == null &&
+    fileListing.data?.truncated === true &&
+    !fileListing.isFetching;
 
   const openFolder = (path: string, empty: boolean) => {
     if (!empty) {
       toggle(path);
     }
-    if (path !== folder) {
-      chosen.current = path;
+    if (path === folder) {
+      return;
     }
-    if (path !== folder || openName != null) {
-      navigate(folderUrl(path));
-    }
+    chosen.current = path;
+    /* With a file open the step is replaced, so Back still closes the file. */
+    navigate(
+      addressOf(path, openPath),
+      openPath == null ? undefined : { replace: true, state: location.state },
+    );
   };
   const openFile = (dir: string, name: string) =>
     navigate(`${folderUrl(dir)}?open=${encodeURIComponent(name)}`, {
@@ -208,9 +238,13 @@ export default function WorkspaceFilesView() {
   };
   /** Where the page stands was moved or deleted: it steps out of it. */
   const leave = (path: string) => {
+    const tookFile = openPath != null && isInside(openPath, path);
     if (folder !== '' && isInside(folder, path)) {
-      navigate(folderUrl(parentOf(path)), { replace: true });
-    } else if (path === openPath) {
+      navigate(addressOf(parentOf(path), tookFile ? null : openPath), {
+        replace: true,
+        state: location.state,
+      });
+    } else if (tookFile) {
       /* In place, not a step back: history answers late, and the preview would call the file gone meanwhile. */
       dropOpen();
     }
@@ -268,22 +302,17 @@ export default function WorkspaceFilesView() {
   );
 
   const failed = [listing, topListing].find((one) => one.isError);
+  /* The open file's folder, when it is not the current one, has nowhere else to say why it could not be listed. */
+  const fileFailed = openDir != null && openDir !== folder && fileListing.isError && !gone;
   const noFolders =
     topListing.data != null && !topListing.data.entries.some((entry) => entry.type === 'folder');
-  const covering = selected != null || gone;
+  const covering = selected != null || gone || unlisted || fileFailed;
 
-  const uploadHere =
+  const currentFolder =
     folder === '' ? null : (
-      <div className="mt-4 flex flex-col items-center gap-2">
-        <p className="text-text-secondary text-xs [overflow-wrap:anywhere]">
-          {localize('com_workspace_current_folder', { name: folder })}
-        </p>
-        <UploadButton
-          folder={folder}
-          testId="files-pane-upload"
-          onDone={(text) => setNotice({ text })}
-        />
-      </div>
+      <p className="text-text-secondary mt-3 text-xs [overflow-wrap:anywhere]">
+        {localize('com_workspace_current_folder', { name: folder })}
+      </p>
     );
 
   let pane: ReactNode = null;
@@ -299,14 +328,32 @@ export default function WorkspaceFilesView() {
         onDelete={() => handlers.onDelete(openPath, selected)}
       />
     );
-  } else if (gone && openName != null) {
-    pane = <FileGone name={openName} onClose={closePreview} />;
+  } else if (gone && openPath != null) {
+    pane = <FileGone path={openPath} onClose={closePreview} />;
+  } else if (unlisted && openPath != null) {
+    pane = (
+      <FileUnlisted
+        path={openPath}
+        onClose={closePreview}
+        onDownload={() => handlers.onDownload(openPath)}
+      />
+    );
+  } else if (fileFailed) {
+    pane = (
+      <div className="p-4">
+        <FolderError
+          error={fileListing.error}
+          onRetry={() => fileListing.refetch()}
+          onTop={closePreview}
+        />
+      </div>
+    );
   } else if (noFolders) {
     pane = <Empty top />;
   } else if (openName == null && entries != null) {
     pane =
       folder !== '' && entries.length === 0 ? (
-        <Empty top={false}>{uploadHere}</Empty>
+        <Empty top={false}>{currentFolder}</Empty>
       ) : (
         <div
           data-testid="files-pick"
@@ -315,7 +362,7 @@ export default function WorkspaceFilesView() {
           <p className="text-text-secondary max-w-sm text-base text-balance">
             {localize('com_workspace_pick_file')}
           </p>
-          {uploadHere}
+          {currentFolder}
         </div>
       );
   }
@@ -334,7 +381,7 @@ export default function WorkspaceFilesView() {
           <FolderError
             error={failed.error}
             onRetry={() => failed.refetch()}
-            onTop={() => navigate(folderUrl(''))}
+            onTop={() => openFolder('', true)}
           />
         ) : null}
         <FolderTree

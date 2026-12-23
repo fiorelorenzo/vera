@@ -19,7 +19,7 @@ import type { RowMenuItem } from '~/components/TenantSettings/RowMenu';
 import { useLocalize } from '~/hooks';
 import type { TranslationKeys } from '~/hooks';
 import { cn } from '~/utils';
-import { joinPath, previewKindOf, sortEntries } from './paths';
+import { joinPath, parentOf, previewKindOf, sortEntries } from './paths';
 import { errorCode, useFolder } from './useWorkspaceFiles';
 import type { WorkspaceEntry } from './types';
 
@@ -150,12 +150,19 @@ function EntryMenu({
 }
 
 function FileRow({ entry, path, ...tree }: NodeProps & { entry: WorkspaceEntry; path: string }) {
-  const { openPath, onOpenFile, stop, onStop } = tree;
+  const { current, openPath, onOpenFile, stop, onStop } = tree;
   const localize = useLocalize();
   const key = fileKey(path);
   const shown = openPath === path;
   const Icon = iconOf(entry.name);
   const row = useRef<HTMLDivElement>(null);
+  /* The open file of the current folder is where Tab enters the tree, once its row is read. */
+  const home = shown && parentOf(path) === current;
+  useEffect(() => {
+    if (home) {
+      onStop(key);
+    }
+  }, [home, key, onStop]);
   /* A deep link can open a file far down a long folder. */
   useEffect(() => {
     if (shown) {
@@ -200,8 +207,11 @@ function Node({ entry, path, ...tree }: NodeProps & { entry: WorkspaceEntry; pat
   const isOpen = expanded.has(path);
   const selected = current === path;
   /* A deep link reads its folders one level at a time: the tab stop goes to the current folder when its row arrives. */
+  /* Unless the open file is in it: then its row is the stop, and closing it leaves the stop there. */
+  const holdsOpen = useRef(false);
+  holdsOpen.current = openPath != null && parentOf(openPath) === path;
   useEffect(() => {
-    if (selected) {
+    if (selected && !holdsOpen.current) {
       onStop(path);
     }
   }, [selected, path, onStop]);
@@ -211,7 +221,11 @@ function Node({ entry, path, ...tree }: NodeProps & { entry: WorkspaceEntry; pat
   const Icon = isOpen && !empty ? FolderOpen : Folder;
   return (
     <li>
-      <div className={rowClass(selected && openPath == null)} onFocus={() => onStop(path)}>
+      {/* The open file's own row carries the highlight for its folder. */}
+      <div
+        className={rowClass(selected && (openPath == null || parentOf(openPath) !== path))}
+        onFocus={() => onStop(path)}
+      >
         {empty ? (
           <span className="w-9 shrink-0" />
         ) : (
@@ -347,13 +361,19 @@ function onTreeKey(event: KeyboardEvent<HTMLElement>, onToggle: (path: string) =
  * the ones above it are expanded by the page, so a linked file is visible here.
  */
 export default function FolderTree(tree: TreeProps) {
-  const { current, onOpen, onToggle } = tree;
+  const { current, openPath, onOpen, onToggle } = tree;
   const localize = useLocalize();
   const { data, isLoading } = useFolder('');
   const roots = sortEntries(data?.entries.filter((entry) => entry.type === 'folder') ?? []);
   const nav = useRef<HTMLElement>(null);
   const [stop, setStop] = useState(current);
   useEffect(() => setStop(current), [current]);
+  const openKey = openPath != null && parentOf(openPath) === current ? fileKey(openPath) : null;
+  useEffect(() => {
+    if (openKey != null) {
+      setStop(openKey);
+    }
+  }, [openKey]);
   /* The row that held the stop can be gone (moved, deleted, not read yet): the root takes it, so Tab always reaches the tree. */
   useEffect(() => {
     if (

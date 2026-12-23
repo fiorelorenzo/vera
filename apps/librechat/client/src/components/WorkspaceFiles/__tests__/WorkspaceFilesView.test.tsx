@@ -256,7 +256,7 @@ describe('WorkspaceFilesView', () => {
     fireEvent.click(treeFolder('chat/reports'));
 
     expect(where()).toBe('/files/chat/reports');
-    expect(screen.getByTestId('files-upload')).toHaveTextContent('Upload to reports');
+    expect(screen.getByTestId('files-upload')).toHaveAccessibleName('Upload to the folder reports');
     const picked = new File(['x'], 'budget.xlsx');
     fireEvent.change(screen.getByTestId('files-upload-input'), { target: { files: [picked] } });
     expect(mockUpload).toHaveBeenCalledWith(
@@ -286,11 +286,10 @@ describe('WorkspaceFilesView', () => {
   it('asks to pick a file while none is open, naming the current folder of a voice', () => {
     renderView('/files');
     expect(screen.getByTestId('files-pick')).toHaveTextContent('Pick a file in the tree');
-    expect(screen.queryByTestId('files-pane-upload')).toBeNull();
 
     fireEvent.click(treeFolder('chat'));
     expect(screen.getByTestId('files-pick')).toHaveTextContent('Current folder: chat');
-    expect(screen.getByTestId('files-pane-upload')).toBeTruthy();
+    expect(screen.getAllByRole('button', { name: /^Upload/ })).toHaveLength(1);
     expect(screen.queryByTestId('files-preview')).toBeNull();
   });
 
@@ -316,6 +315,37 @@ describe('WorkspaceFilesView', () => {
     expect(within(panel).getByText('chat/notes.txt')).toBeTruthy();
     fireEvent.click(screen.getByTestId('files-preview-close'));
     expect(where()).toBe('/files/chat');
+    expect(screen.queryByTestId('files-preview')).toBeNull();
+  });
+
+  it('keeps the file open while the person goes through other folders, and Back closes it', () => {
+    renderView('/files/chat');
+    fireEvent.click(treeFile('chat/notes.txt'));
+
+    fireEvent.click(treeFolder('research'));
+
+    expect(where()).toBe('/files/research?open=chat%2Fnotes.txt');
+    expect(screen.getByTestId('files-preview')).toHaveTextContent('hello from a voice');
+    expect(treeFile('chat/notes.txt')).toHaveAttribute('aria-current', 'true');
+    expect(treeFolder('research')).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByTestId('files-upload')).toHaveAccessibleName(
+      'Upload to the folder research',
+    );
+    fireEvent.click(screen.getByTestId('browser-back'));
+    expect(where()).toBe('/files/chat');
+    expect(screen.queryByTestId('files-preview')).toBeNull();
+  });
+
+  it('opens a linked file of another folder, and closes it when it is moved to the trash', () => {
+    mockDelete.mockImplementation((_input: unknown, options: Succeeds) =>
+      options.onSuccess({ path: 'chat/notes.txt', trashId: '2026-12-19T10-00-00-000Z-ab12cd' }),
+    );
+    renderView('/files/research?open=chat%2Fnotes.txt');
+    expect(screen.getByTestId('files-preview')).toHaveTextContent('hello from a voice');
+
+    fireEvent.click(action('chat/notes.txt', 'delete'));
+
+    expect(where()).toBe('/files/research');
     expect(screen.queryByTestId('files-preview')).toBeNull();
   });
 
@@ -349,6 +379,53 @@ describe('WorkspaceFilesView', () => {
     expect(panel).toHaveTextContent('That file is not there any more.');
     fireEvent.click(screen.getByTestId('files-preview-close'));
     expect(where()).toBe('/files/chat');
+  });
+
+  it('keeps the tab stop on the open file of the current folder, opened from another or linked', () => {
+    renderView('/files');
+    fireEvent.click(screen.getByTestId('files-tree-toggle-chat'));
+    fireEvent.click(treeFile('chat/notes.txt'));
+    expect(treeFile('chat/notes.txt')).toHaveAttribute('tabindex', '0');
+    expect(screen.getByTestId('files-menu-chat/notes.txt-trigger')).toHaveAttribute(
+      'tabindex',
+      '0',
+    );
+
+    const { container } = renderView('/files/chat?open=photo.png');
+    expect(within(container).getByTestId('files-tree-file-chat/photo.png')).toHaveAttribute(
+      'tabindex',
+      '0',
+    );
+  });
+
+  it('closes on Escape from an open folder of the tree', () => {
+    renderView('/files/chat?open=notes.txt');
+    act(() => treeFolder('chat').focus());
+    fireEvent.keyDown(treeFolder('chat'), { key: 'Escape' });
+    expect(where()).toBe('/files/chat');
+  });
+
+  it('returns the focus to the file’s row when the preview is closed from inside', () => {
+    jest.spyOn(window, 'requestAnimationFrame').mockImplementation((run) => {
+      queueMicrotask(() => run(0));
+      return 0;
+    });
+    renderView('/files/chat?open=notes.txt');
+    const close = screen.getByTestId('files-preview-close');
+    act(() => close.focus());
+    fireEvent.click(close);
+    return Promise.resolve().then(() => expect(treeFile('chat/notes.txt')).toHaveFocus());
+  });
+
+  it('offers the download of a linked file past the cut of a long folder', () => {
+    mockFolders.chat = {
+      ...mockFolders.chat,
+      data: { path: 'chat', entries: [file('notes.txt', 11)], truncated: true },
+    };
+    renderView('/files/chat?open=late.txt');
+    expect(screen.getByTestId('files-preview')).toHaveTextContent('only its first 1000 items');
+    fireEvent.click(screen.getByTestId('files-preview-download'));
+    expect(mockDownload).toHaveBeenCalledWith('chat/late.txt');
   });
 
   it('draws a PDF in a frame, and gives a type with no preview a sentence and the download', () => {
@@ -663,7 +740,7 @@ describe('WorkspaceFilesView', () => {
   it('is written in the person’s language', () => {
     renderView('/files/chat', 'it-IT');
     expect(screen.getByTestId('files-pick')).toHaveTextContent('Scegli un file');
-    expect(screen.getByTestId('files-upload')).toHaveTextContent('Carica in chat');
+    expect(screen.getByTestId('files-upload')).toHaveAccessibleName('Carica nella cartella chat');
     expect(screen.getByTestId('files-open-trash').textContent).toBe('Cestino');
   });
 });

@@ -15,19 +15,18 @@ const UPLOAD_ERROR: Partial<Record<string, TranslationKeys>> = {
   WORKSPACE_BUSY: 'com_workspace_error_busy',
 };
 
-/** Adds a file from the person's device to the current folder of a voice, naming it,, and says how it went. */
+/** Adds a file from the person's device to the current folder of a voice, naming it, and says how it went. */
 export default function UploadButton({
   folder,
   onDone,
-  testId = 'files-upload',
 }: {
   folder: string;
   onDone: (text: string) => void;
-  testId?: string;
 }) {
   const localize = useLocalize();
   const input = useRef<HTMLInputElement>(null);
   const upload = useUploadFile();
+  const label = localize('com_workspace_upload_to', { name: nameOf(folder) });
 
   const add = (file: File) => {
     if (file.size > MAX_UPLOAD_BYTES) {
@@ -56,7 +55,7 @@ export default function UploadButton({
         className="sr-only"
         tabIndex={-1}
         aria-hidden="true"
-        data-testid={`${testId}-input`}
+        data-testid="files-upload-input"
         onChange={(event) => {
           const file = event.target.files?.[0];
           /* The same file picked again, after a rename elsewhere, still raises a change. */
@@ -72,14 +71,15 @@ export default function UploadButton({
         size="sm"
         loading={upload.isLoading}
         disabled={upload.isLoading}
-        data-testid={testId}
+        data-testid="files-upload"
         title={folder}
+        aria-label={label}
         onClick={() => input.current?.click()}
       >
         <Upload aria-hidden="true" className="h-4 w-4" />
-        <span className="max-w-36 truncate md:max-w-72">
-          {localize('com_workspace_upload_to', { name: nameOf(folder) })}
-        </span>
+        {/* A phone's header has room for the verb alone; the button's name still says where. */}
+        <span className="sm:hidden">{localize('com_workspace_upload')}</span>
+        <span className="max-w-72 truncate max-sm:hidden">{label}</span>
       </Button>
     </>
   );
