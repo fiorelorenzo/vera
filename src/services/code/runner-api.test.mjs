@@ -57,6 +57,16 @@ test("a queued card is taken and given back when its runner stops, which is then
   assert.deepEqual(service.status().runners, []);
 });
 
+test("a request for work its runner left open behind a proxy ends when the runner stops: no card, and it is not seen again", async (t) => {
+  const { service, delegate, ask, report } = await setup(t, { pollMs: 5000 });
+  const left = ask("poll", { report });
+  await ask("stop", {});
+  delegate("c");
+  assert.deepEqual(await left, { claim: null });
+  assert.equal(service.store.state.cards["lin:c"].state, "queued");
+  assert.deepEqual(service.status().runners, []);
+});
+
 test("no body chooses the runner: another machine cannot touch a claim, and a lost token is asked for again", async (t) => {
   const { service, runners, delegate, ask, report } = await setup(t);
   delegate("c");

@@ -36,6 +36,13 @@ export function createRunnerApi({ board, tools, findings, jobs, owner, pollMs = 
   const stale = [409, { error: "this runner does not hold that card" }];
   const held = (ok, extra = {}) => (ok ? [200, extra] : stale);
 
+  /**
+   * The request for work each runner has open. A runner asks one at a time, and a proxy in front of the head may never say it hung up, so one left
+   * open ends when its runner stops or asks again: else it would give the next card to a runner that is gone, and report that runner as seen.
+   */
+  const polls = new Map();
+  const endPoll = (runner) => polls.get(runner)?.abort();
+
   const TOOLS = {
     ask: (claim, { input }) => tools.ask(claim, input ?? {}),
     handoff: (claim, { observed, input }) => tools.handoff(claim, observed ?? {}, input ?? {}),
@@ -55,13 +62,22 @@ export function createRunnerApi({ board, tools, findings, jobs, owner, pollMs = 
       board.report(runner, { ...about, person });
       const mine = (card) => (card.person ?? owner)?.toLowerCase() === person.toLowerCase();
       const until = Date.now() + pollMs;
-      for (;;) {
-        const claim = capacity ? await board.assign({ runner, capacity, mine }) : null;
-        // Gone while the card was being read: it goes back rather than waiting out a lease nobody holds.
-        if (claim && signal?.aborted) board.giveBack(claim);
-        if (signal?.aborted) return [200, { claim: null }];
-        if (claim || Date.now() >= until) return [200, { claim }];
-        await new Promise((resolve) => setTimeout(resolve, stepMs));
+      endPoll(runner);
+      const over = new AbortController();
+      polls.set(runner, over);
+      const gone = () => signal?.aborted || over.signal.aborted;
+      try {
+        for (;;) {
+          if (gone()) return [200, { claim: null }];
+          const claim = capacity ? await board.assign({ runner, capacity, mine }) : null;
+          // Gone while the card was being read: it goes back rather than waiting out a lease nobody holds.
+          if (claim && gone()) board.giveBack(claim);
+          if (gone()) return [200, { claim: null }];
+          if (claim || Date.now() >= until) return [200, { claim }];
+          await new Promise((resolve) => setTimeout(resolve, stepMs));
+        }
+      } finally {
+        if (polls.get(runner) === over) polls.delete(runner);
       }
     },
 
@@ -93,11 +109,13 @@ export function createRunnerApi({ board, tools, findings, jobs, owner, pollMs = 
     },
     /** The runner is stopping: what it holds goes back, and it is not missed. */
     stop({ runner }) {
+      endPoll(runner);
       board.stopRunner(runner);
       return [200, {}];
     },
     /** The runner was removed or switched off: its sessions are given up too. */
     forget({ runner }) {
+      endPoll(runner);
       board.stopRunner(runner);
       board.forget(runner);
       return [200, {}];
