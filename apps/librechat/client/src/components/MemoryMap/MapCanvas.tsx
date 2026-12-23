@@ -16,6 +16,7 @@ import {
   zoomAt,
 } from './camera';
 import type { Box, Camera, Grid, Size } from './camera';
+import { SERIES_TOKENS, TINTS } from './colours';
 import { bezierEasing } from './easing';
 import type { Layout } from './payload';
 import { POINT, createRenderer } from './renderer';
@@ -27,8 +28,8 @@ export type MapHandle = {
   zoom: (factor: number) => void;
   /** Flies to a theme's disc, or a project's cloud. */
   flyToCircle: (x: number, y: number, r: number) => void;
-  /** Flies close to a point. */
-  flyToPoint: (index: number) => void;
+  /** Flies close to a point, leaving `room` pixels free at its right when the view is wide enough. */
+  flyToPoint: (index: number, room?: number) => void;
   /** Brings a point to the middle, at the zoom in force. */
   centre: (index: number) => void;
   /** Gives the keyboard back to the map. */
@@ -51,7 +52,14 @@ type Props = {
   reducedMotion: boolean;
   projectName: (index: number) => string;
   themeName: (index: number) => string;
-  onSelect: (index: number) => void;
+  onSelect: (index: number, byKeyboard: boolean) => void;
+  /** A tap that opened no memory: empty map, or a theme or project being flown into. */
+  onBackground: () => void;
+  /**
+   * After every frame drawn: where the open point is in the view (`null` with none), the view's size, and whether a flight is under way. For
+   * what follows the point.
+   */
+  onFrame: (point: { x: number; y: number } | null, size: Size, flying: boolean) => void;
   onFocusTheme: (theme: number) => void;
   /** The view came to rest: the disc in the middle (or -1), the few points around it when close enough to read them, and, for the keyboard, the point Enter would open (or -1). */
   onSettle: (middleCell: number, near: number[], target: number) => void;
@@ -124,12 +132,14 @@ const MapCanvas = forwardRef<MapHandle, Props>(function MapCanvas(props, ref) {
     const write = (text: string, x: number, y: number, height: number) => {
       if (x < 0 || y < 0 || x > size.width || y > size.height) return;
       const width = ctx.measureText(text).width;
-      if (
-        !place(placed, { left: x - width / 2 - 4, top: y - height / 2, width: width + 8, height })
-      )
+      /** A name whose place is near an edge is drawn whole, just inside it. */
+      const half = width / 2 + 4;
+      const cx = Math.max(half, Math.min(size.width - half, x));
+      const cy = Math.max(height / 2, Math.min(size.height - height / 2, y));
+      if (!place(placed, { left: cx - half, top: cy - height / 2, width: width + 8, height }))
         return;
-      ctx.strokeText(text, x, y);
-      ctx.fillText(text, x, y);
+      ctx.strokeText(text, cx, cy);
+      ctx.fillText(text, cx, cy);
     };
     const zoom = camera.k / fitK;
     if (zoom < 6) {
@@ -201,6 +211,18 @@ const MapCanvas = forwardRef<MapHandle, Props>(function MapCanvas(props, ref) {
       focus: latest.current.focusTheme,
     });
     paintText();
+    const { selected, layout, onFrame } = latest.current;
+    if (selected >= 0 && selected < layout.count) {
+      const [x, y] = toScreen(
+        state.camera,
+        state.size,
+        layout.xy[selected * 2],
+        layout.xy[selected * 2 + 1],
+      );
+      onFrame({ x, y }, state.size, state.flight != null);
+    } else {
+      onFrame(null, state.size, state.flight != null);
+    }
     window.clearTimeout(state.settle);
     state.settle = window.setTimeout(report, 300);
     // `report` reads only refs.
@@ -312,12 +334,16 @@ const MapCanvas = forwardRef<MapHandle, Props>(function MapCanvas(props, ref) {
         const { layout } = latest.current;
         fly({ x: layout.xy[index * 2], y: layout.xy[index * 2 + 1], k: view.current.camera.k });
       },
-      flyToPoint: (index) => {
+      flyToPoint: (index, room = 0) => {
         const { layout } = latest.current;
+        const { camera, fitK, size } = view.current;
+        const k = Math.max(camera.k, fitK * 40);
+        /** Where the point lands across the view: the middle of what the room leaves, never past the middle nor against the edge. */
+        const across = Math.max(48, Math.min(size.width / 2, (size.width - room) / 2));
         fly({
-          x: layout.xy[index * 2],
+          x: layout.xy[index * 2] + (size.width / 2 - across) / k,
           y: layout.xy[index * 2 + 1],
-          k: Math.max(view.current.camera.k, view.current.fitK * 40),
+          k,
         });
       },
     }),
@@ -356,16 +382,15 @@ const MapCanvas = forwardRef<MapHandle, Props>(function MapCanvas(props, ref) {
     canvas.addEventListener('webglcontextrestored', restored);
     const readTheme = () => {
       const style = getComputedStyle(element);
-      const series = Array.from({ length: 8 }, (_, i) => rgb(style, `--series-${i + 1}`));
-      /** More projects than series: the series again, towards the text and then the ground, so that each has a colour of its own. */
-      const towards = (name: string, share: number) =>
-        series.map((from) => from.map((v, i) => v + (rgb(style, name)[i] - v) * share) as Rgb);
+      const series = Array.from({ length: SERIES_TOKENS }, (_, i) =>
+        rgb(style, `--series-${i + 1}`),
+      );
       state.colours = {
-        series: [
-          ...series,
-          ...towards('--text-primary', 0.5),
-          ...towards('--surface-secondary', 0.45),
-        ],
+        series: TINTS.flatMap(({ towards, share }) => {
+          if (towards == null) return series;
+          const to = rgb(style, towards);
+          return series.map((from) => from.map((v, i) => v + (to[i] - v) * share) as Rgb);
+        }),
         grey: rgb(style, '--text-tertiary'),
         line: rgb(style, '--text-tertiary'),
       };
@@ -466,17 +491,17 @@ const MapCanvas = forwardRef<MapHandle, Props>(function MapCanvas(props, ref) {
   useEffect(() => invalidate(), [snippets, invalidate]);
 
   /** A tap or Enter at a place of the view: into a theme or project while they are small on screen, else the point under it. */
-  const open = (sx: number, sy: number) => {
+  const open = (sx: number, sy: number, byKeyboard: boolean): 'point' | 'disc' | null => {
     const { camera, size, fitK, grid } = view.current;
-    if (!grid) return false;
+    if (!grid) return null;
     const [x, y] = toMap(camera, size, sx, sy);
     const point = nearest(layout, grid, x, y, 16 / camera.k, (p) => states[p] === POINT.shown);
     const cell = cellAt(layout, x, y);
     const short = Math.min(size.width, size.height);
     const zoomed = camera.k / fitK > 3;
     if (point >= 0 && zoomed) {
-      latest.current.onSelect(point);
-      return true;
+      latest.current.onSelect(point, byKeyboard);
+      return 'point';
     }
     const project = projectAt(layout, x, y);
     if (project >= 0 && layout.projects[project].r * camera.k < short * 0.35) {
@@ -488,11 +513,12 @@ const MapCanvas = forwardRef<MapHandle, Props>(function MapCanvas(props, ref) {
       latest.current.onFocusTheme(theme);
       flyToCircle(cx, cy, r);
     } else if (point >= 0) {
-      latest.current.onSelect(point);
+      latest.current.onSelect(point, byKeyboard);
+      return 'point';
     } else {
-      return false;
+      return null;
     }
-    return true;
+    return 'disc';
   };
 
   const at = (event: PointerEvent) => {
@@ -546,7 +572,7 @@ const MapCanvas = forwardRef<MapHandle, Props>(function MapCanvas(props, ref) {
     const press = state.press;
     state.press = null;
     if (event.type === 'pointerup' && press && !press.moved && event.timeStamp - press.at < 600) {
-      open(press.x, press.y);
+      if (open(press.x, press.y, false) !== 'point') latest.current.onBackground();
     }
   };
 
@@ -577,8 +603,8 @@ const MapCanvas = forwardRef<MapHandle, Props>(function MapCanvas(props, ref) {
     } else if (event.key === 'Enter') {
       const target = targetNow();
       if (target >= 0) {
-        latest.current.onSelect(target);
-      } else if (!open(state.size.width / 2, state.size.height / 2) && state.grid) {
+        latest.current.onSelect(target, true);
+      } else if (!open(state.size.width / 2, state.size.height / 2, true) && state.grid) {
         // Nothing in the middle: fly into the disc of the nearest point, wherever it is.
         const [first] = inView(layout.count) ?? [];
         if (first !== undefined) {
@@ -601,7 +627,7 @@ const MapCanvas = forwardRef<MapHandle, Props>(function MapCanvas(props, ref) {
       aria-describedby={hintId}
       tabIndex={0}
       data-testid="memory-map-canvas"
-      className="focus-visible:ring-text-primary absolute inset-0 cursor-grab touch-none overflow-hidden rounded-xl select-none focus-visible:ring-2 focus-visible:outline-none active:cursor-grabbing"
+      className="focus-visible:ring-text-primary absolute inset-0 cursor-grab touch-none overflow-hidden select-none focus-visible:ring-2 focus-visible:outline-none focus-visible:ring-inset active:cursor-grabbing"
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}

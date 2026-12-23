@@ -15,9 +15,10 @@ const retry = (count: number, error: unknown) => {
 };
 
 /** The whole map: one download, which the browser keeps and revalidates by its version. */
-export function useMapLayout() {
+export function useMapLayout(enabled = true) {
   return useQuery<{ layout: Layout; version: string }>({
     queryKey: [...MAP_KEY, 'layout'],
+    enabled,
     queryFn: async () => {
       const response = await request.getResponse<ArrayBuffer>(`${MAP_ROOT}/layout`, {
         responseType: 'arraybuffer',

@@ -7,7 +7,7 @@ import type { TranslationKeys } from '~/hooks';
 import { formatWhen } from '~/utils';
 import store from '~/store';
 import { CleanupPanel } from './CleanupPanel';
-import { tagText } from './TagChips';
+import { tagText } from './tags';
 import { cleanMemoryText } from './text';
 import { useAnswerQuestion, useMemoryQuestions, useUndoSettlement } from './useMaintenance';
 import type {

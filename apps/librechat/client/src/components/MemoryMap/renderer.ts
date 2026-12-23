@@ -3,6 +3,7 @@
  * (and the labels, a canvas above). No library: two programs and three buffers.
  */
 import type { Camera, Size } from './camera';
+import { PROJECT_COLOURS } from './colours';
 import type { Layout } from './payload';
 
 /** `r, g, b` from 0 to 1. */
@@ -12,8 +13,7 @@ export type Colours = { series: Rgb[]; grey: Rgb; line: Rgb };
 /** How a point is drawn: as it is, dimmed because a filter leaves it out, or not at all because it was removed. */
 export const POINT = { shown: 0, dimmed: 1, gone: 2 } as const;
 
-/** As many colours as projects are told apart by; more wrap. */
-const SERIES = 24;
+const SERIES = PROJECT_COLOURS;
 
 const POINT_VERTEX = `
 attribute vec2 a_pos;

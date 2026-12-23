@@ -74,7 +74,7 @@ export default function MapSearch({
 }: {
   value: string;
   onChange: (value: string) => void;
-  onPick: (target: FlyTarget) => void;
+  onPick: (target: FlyTarget, byKeyboard: boolean) => void;
 }) {
   const localize = useLocalize();
   const lang = useRecoilValue(store.lang);
@@ -104,8 +104,8 @@ export default function MapSearch({
   const resultIds = options.map((option) => option.id).join('|');
   useEffect(() => setActive(0), [resultIds]);
 
-  const pick = (option: Option) => {
-    onPick(option.target);
+  const pick = (option: Option, byKeyboard: boolean) => {
+    onPick(option.target, byKeyboard);
     setOpen(false);
   };
 
@@ -119,7 +119,7 @@ export default function MapSearch({
       );
     } else if (event.key === 'Enter' && shown && options.length > 0) {
       event.preventDefault();
-      pick(options[active] ?? options[0]);
+      pick(options[active] ?? options[0], true);
     } else if (event.key === 'Escape' && open) {
       event.stopPropagation();
       setOpen(false);
@@ -129,7 +129,8 @@ export default function MapSearch({
   let lastGroup = '';
   return (
     <div className="relative min-w-0">
-      <label className="relative block min-w-0">
+      {/* The shared field's edge is all but invisible in dark: here it takes the edge of the selects beside it. */}
+      <label className="[&_input]:border-border-medium! relative block min-w-0">
         <span className="sr-only">{localize('com_memory_map_search')}</span>
         <Search
           className="text-text-tertiary pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2"
@@ -155,7 +156,7 @@ export default function MapSearch({
           onKeyDown={onKeyDown}
           placeholder={localize('com_memory_map_search')}
           maxLength={100}
-          className="bg-surface-secondary h-11 rounded-xl pl-10"
+          className="h-11 rounded-lg pl-10"
         />
       </label>
       {shown ? (
@@ -192,9 +193,9 @@ export default function MapSearch({
                   data-testid="memory-map-result"
                   data-kind={option.group}
                   onMouseDown={(event) => event.preventDefault()}
-                  onClick={() => pick(option)}
+                  onClick={(event) => pick(option, event.detail === 0)}
                   onKeyDown={(event) => {
-                    if (event.key === 'Enter') pick(option);
+                    if (event.key === 'Enter') pick(option, true);
                   }}
                   className={cn(
                     'flex min-h-11 cursor-pointer flex-col justify-center rounded-lg px-3 py-1.5',

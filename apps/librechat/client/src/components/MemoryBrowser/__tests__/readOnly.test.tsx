@@ -16,6 +16,7 @@ jest.mock('librechat-data-provider', () => ({
   apiBaseUrl: () => '',
   request: {
     get: jest.fn(),
+    getResponse: jest.fn(),
     post: jest.fn(),
     put: jest.fn(),
     patch: jest.fn(),
@@ -40,7 +41,10 @@ jest.mock('@librechat/client', () => ({
   Switch: ({ checked, onCheckedChange: _change, ...props }: any) => (
     <button type="button" role="switch" aria-checked={checked} {...props} />
   ),
-  useMediaQuery: () => false,
+  useMediaQuery: (query: string) => query.includes('min-width: 1024px'),
+  Popover: ({ children }: any) => <>{children}</>,
+  PopoverTrigger: ({ children }: any) => <>{children}</>,
+  PopoverContent: ({ children }: any) => <div>{children}</div>,
   StatusBadge: ({ label, icon: _icon, tone: _tone, busy: _busy, ...props }: any) => (
     <span {...props}>{label}</span>
   ),
@@ -62,7 +66,7 @@ const PAGE: MemoryPage = {
       provenance: { kind: 'none' },
     },
   ],
-  counts: { all: 1, world: 1, experience: 0, observation: 0 },
+  counts: { all: 1 },
   nextOffset: null,
   retaining: 0,
 };
@@ -81,6 +85,8 @@ describe('browsing the memory page only reads', () => {
       }
       return Promise.resolve(at.includes('/tags?') ? { tags: [] } : PAGE);
     });
+    /** The column asks for the map's layout, for the projects' colours: there is none here. */
+    mockRequest.getResponse.mockRejectedValue({ response: { status: 404 } });
     render(
       <QueryClientProvider
         client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
@@ -94,7 +100,7 @@ describe('browsing the memory page only reads', () => {
     );
 
     await screen.findByTestId('memory-card');
-    fireEvent.click(screen.getByTestId('memory-filter-world'));
+    fireEvent.change(screen.getByTestId('memory-filter-type'), { target: { value: 'world' } });
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'memory' } });
     await waitFor(() =>
       expect(mockRequest.get.mock.calls.some(([url]) => String(url).includes('q=memory'))).toBe(
@@ -116,6 +122,9 @@ describe('browsing the memory page only reads', () => {
       true,
     );
     expect(urls).toContain('/api/memory-browser/pause');
+    expect(mockRequest.getResponse.mock.calls.map(([url]) => String(url))).toEqual([
+      '/api/memory-browser/map/layout',
+    ]);
     const listing = (one: string) =>
       one.startsWith('/api/memory-browser/items?') ||
       one.startsWith('/api/memory-browser/tags?') ||

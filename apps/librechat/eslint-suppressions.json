@@ -550,7 +550,7 @@
   },
   "client/src/components/MemoryBrowser/MemoryBrowserView.tsx": {
     "shadcn/no-restyle": {
-      "count": 3
+      "count": 2
     }
   },
   "client/src/components/MemoryBrowser/MemoryCards.tsx": {
@@ -560,7 +560,7 @@
   },
   "client/src/components/MemoryMap/MapSearch.tsx": {
     "shadcn/no-restyle": {
-      "count": 3
+      "count": 2
     }
   },
   "client/src/components/Messages/Content/Error/parts.tsx": {

@@ -106,11 +106,16 @@ function bank(
       const type = url.searchParams.get('type');
       const q = url.searchParams.get('q');
       const wanted = url.searchParams.getAll('tags');
+      /** As Hindsight reads them: `any` also lets every untagged memory through, `all_strict` asks for each tag. */
+      const carries = (i) =>
+        url.searchParams.get('tags_match') === 'all_strict'
+          ? wanted.every((tag) => i.tags.includes(tag))
+          : i.tags.length === 0 || wanted.some((tag) => i.tags.includes(tag));
       const limit = Number(url.searchParams.get('limit'));
       const offset = Number(url.searchParams.get('offset') ?? 0);
       const matching = items.filter(
         (i) =>
-          (wanted.length === 0 || i.tags.some((tag) => wanted.includes(tag))) &&
+          (wanted.length === 0 || carries(i)) &&
           (!type || i.fact_type === type) &&
           (!q || i.text.toLowerCase().includes(q.toLowerCase())),
       );
@@ -276,11 +281,11 @@ describe('listMemoryItems', () => {
     expect(lookups).toEqual([`${BANK}/memories/ok-id`]);
   });
 
-  it('counts every kind under the same search, whatever kind is filtered', async () => {
-    const page = await listMemoryItems({ type: 'observation', q: 'draft' });
+  it('counts every memory under the same search, whatever kind is filtered', async () => {
+    const page = await listMemoryItems({ type: 'world', q: 'draft' });
 
-    expect(page.counts).toEqual({ all: 1, world: 0, experience: 0, observation: 1 });
-    expect(page.items.map((i) => i.id)).toEqual(['obs-1']);
+    expect(page.counts).toEqual({ all: 1 });
+    expect(page.items).toEqual([]);
   });
 
   it('asks Hindsight for a literal substring: its LIKE wildcards and escape are escaped', async () => {
@@ -498,16 +503,20 @@ describe('the group archive and tag filters', () => {
     expect(requests.every((r) => r.method === 'GET')).toBe(true);
   });
 
-  it('passes the chosen tags as Hindsight’s tag filter, matching any, on the page and every count', async () => {
-    handler = bank([FACT, OBSERVATION, ORPHAN]);
-    const page = await listMemoryItems({ tags: ['lesson', 'client:acme'] });
+  it('lists only memories carrying every chosen tag, on the page and in every count: no untagged one slips through', async () => {
+    const both = listItem({
+      id: 'both-1',
+      text: 'Acme wants the invoice by the fifth.',
+      tags: ['project:homebase', 'client:acme'],
+    });
+    handler = bank([FACT, both, ORPHAN]);
+    const page = await listMemoryItems({ tags: ['project:homebase', 'client:acme'] });
     const listed = requests.filter((r) => r.path.endsWith('/memories/list'));
-    expect(listed.length).toBe(5);
+    expect(listed.length).toBe(1);
     for (const r of listed) {
-      expect(r.tags).toEqual(['lesson', 'client:acme']);
-      expect(r.params.tags_match).toBe('any');
+      expect(r.tags).toEqual(['project:homebase', 'client:acme']);
     }
-    expect(page.items.map((i) => i.id)).toEqual(['fact-1']);
+    expect(page.items.map((i) => i.id)).toEqual(['both-1']);
     expect(page.counts.all).toBe(1);
   });
 
@@ -586,7 +595,7 @@ describe('the group archive and tag filters', () => {
     handler = bank([FACT]);
     await listMemoryItems({ from: '2026-09-01', to: '2026-09-30' });
     const listed = requests.filter((r) => r.path.endsWith('/memories/list'));
-    expect(listed.length).toBe(5);
+    expect(listed.length).toBe(1);
     for (const r of listed) {
       expect(r.params).toMatchObject({
         time_field: 'mentioned_at',

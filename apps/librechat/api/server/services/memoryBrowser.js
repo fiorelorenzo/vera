@@ -334,10 +334,10 @@ async function listMemoryTags(archive = 'mine', user) {
 }
 
 /**
- * One page of the bank, newest first as Hindsight lists it, with the totals the filter chips show
- * under the same search and whether the bank is still retaining.
+ * One page of the bank, newest first as Hindsight lists it, with the number of memories under the
+ * same search, tags and window, and whether the bank is still retaining.
  * @param {{ type?: string, q?: string, offset?: number, limit?: number, archive?: 'mine'|'group', tags?: string[], from?: string, to?: string }} query already validated
- *   (`tags` match any: a memory with at least one of them; `from` and `to` are `YYYY-MM-DD` days, both included, UTC, a window on the day a memory is about)
+ *   (`tags` narrow: a memory carries every one of them, so a project picked and a label chosen both hold, and an untagged memory is left out; `from` and `to` are `YYYY-MM-DD` days, both included, UTC, a window on the day a memory is about)
  * @param {object} [user] the signed-in session (`req.user`): its bank when the URL names `{{VERA_USER_BANK}}`
  */
 async function listMemoryItems(
@@ -350,7 +350,7 @@ async function listMemoryItems(
   }
   const search = q ? escapeLike(q) : undefined;
   const deadline = AbortSignal.timeout(PAGE_DEADLINE_MS);
-  const tagFilter = tags.length > 0 ? { tags, tags_match: 'any' } : {};
+  const tagFilter = tags.length > 0 ? { tags, tags_match: 'all_strict' } : {};
   const window =
     from || to
       ? {
@@ -359,24 +359,12 @@ async function listMemoryItems(
           end_date: to ? `${to}T23:59:59.999Z` : undefined,
         }
       : {};
-  const count = (kind) =>
-    get(
-      target,
-      '/memories/list',
-      { limit: 0, type: kind, q: search, ...tagFilter, ...window },
-      deadline,
-    ).then((page) => page.total);
-  const [page, all, world, experience, observation, stats] = await Promise.all([
-    get(
-      target,
-      '/memories/list',
-      { limit, offset, type, q: search, ...tagFilter, ...window },
-      deadline,
-    ),
-    count(undefined),
-    count('world'),
-    count('experience'),
-    count('observation'),
+  const list = (params) =>
+    get(target, '/memories/list', { ...params, q: search, ...tagFilter, ...window }, deadline);
+  const [page, unfiltered, stats] = await Promise.all([
+    list({ limit, offset, type }),
+    /** A page of one kind totals that kind alone: the whole count, whatever the kind, is asked apart. */
+    type ? list({ limit: 0 }) : undefined,
     get(target, '/stats', {}, deadline).catch((error) => {
       logger.warn(`[memory-browser] bank stats unavailable: ${error.message}`);
       return null;
@@ -405,11 +393,10 @@ async function listMemoryItems(
       : { ...card, removable };
   });
   const total = Number.isInteger(page.total) ? page.total : items.length;
-  const counts = { all, world, experience, observation };
   return {
     bank: bankName(target.url),
     items,
-    counts,
+    counts: { all: unfiltered?.total ?? total },
     nextOffset: offset + page.items.length < total ? offset + page.items.length : null,
     retaining: Number.isInteger(stats?.pending_operations) ? stats.pending_operations : 0,
   };

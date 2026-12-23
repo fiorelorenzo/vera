@@ -2,7 +2,10 @@ import React from 'react';
 import { RecoilRoot } from 'recoil';
 import { MemoryRouter } from 'react-router-dom';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { getDefaultStore } from 'jotai';
 import MemoryBrowserView from '../MemoryBrowserView';
+import { columnHiddenAtom } from '../columnHidden';
+import { projectColour } from '../../MemoryMap/colours';
 import type { MemoryItem, MemoryPage } from '../types';
 import store from '~/store';
 import { formatWhen } from '~/utils/format';
@@ -56,8 +59,16 @@ jest.mock('@librechat/client', () => ({
       {...props}
     />
   ),
-  useMediaQuery: (query: string) =>
-    (globalThis as { __phone?: boolean }).__phone === true && query.includes('max-width: 767px'),
+  /** A wide window unless a test says phone (under 768px) or narrow (under 1024px). */
+  useMediaQuery: (query: string) => {
+    const { __phone, __narrow } = globalThis as { __phone?: boolean; __narrow?: boolean };
+    if (query.includes('max-width: 767px')) return __phone === true;
+    if (query.includes('min-width: 1024px')) return __phone !== true && __narrow !== true;
+    return false;
+  },
+  Popover: ({ children }: any) => <>{children}</>,
+  PopoverTrigger: ({ children }: any) => <>{children}</>,
+  PopoverContent: ({ children }: any) => <div>{children}</div>,
   StatusBadge: ({ label, icon: _icon, tone: _tone, busy: _busy, ...props }: any) => (
     <span {...props}>{label}</span>
   ),
@@ -114,13 +125,27 @@ jest.mock('../useMaintenance', () => ({
   useUndoSettlement: () => ({ mutate: mockUndo, isLoading: false, isError: false }),
   useMemoryPause: () => mockPause(),
 }));
+const mockLayout = jest.fn();
+jest.mock('../../MemoryMap/useMemoryMap', () => ({
+  useMapLayout: (enabled: boolean) => mockLayout(enabled),
+}));
 jest.mock('../CleanupPanel', () => ({ CleanupPanel: () => <div data-testid="cleanup-stub" /> }));
 
 jest.mock('../../MemoryMap/MemoryMapView', () => ({
   __esModule: true,
-  default: (props: { windowFrom?: string; type: string | null; search: React.ReactNode }) => (
-    <div data-testid="map-stub" data-from={props.windowFrom ?? ''} data-type={props.type ?? ''}>
-      {props.search}
+  default: (props: {
+    windowFrom?: string;
+    type: string | null;
+    project: string | null;
+    corner?: React.ReactNode;
+  }) => (
+    <div
+      data-testid="map-stub"
+      data-from={props.windowFrom ?? ''}
+      data-type={props.type ?? ''}
+      data-project={props.project ?? ''}
+    >
+      {props.corner}
     </div>
   ),
 }));
@@ -188,7 +213,7 @@ const ITEMS: MemoryItem[] = [
 const page = (over: Partial<MemoryPage> = {}): MemoryPage => ({
   bank: 'luca',
   items: ITEMS,
-  counts: { all: 3, world: 2, experience: 0, observation: 1 },
+  counts: { all: 3 },
   nextOffset: null,
   retaining: 0,
   ...over,
@@ -219,6 +244,17 @@ function renderView(lang = 'en-US', entry = '/memory?view=list') {
     </RecoilRoot>,
   );
 }
+
+const choose = (testId: string, value: string) =>
+  fireEvent.change(screen.getByTestId(testId), { target: { value } });
+
+beforeEach(() => {
+  localStorage.clear();
+  getDefaultStore().set(columnHiddenAtom, false);
+  (globalThis as { __phone?: boolean }).__phone = false;
+  (globalThis as { __narrow?: boolean }).__narrow = false;
+  mockLayout.mockReturnValue({ data: undefined });
+});
 
 /** A deployment where the gate does not answer: no Maintenance tab, no memory switch. */
 const noGate = () => {
@@ -251,7 +287,6 @@ describe('MemoryBrowserView', () => {
     expect(screen.queryByTestId('memory-readonly')).toBeNull();
     expect(screen.queryByRole('textbox')).toBeNull();
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Memory');
-    expect(screen.getByText('luca').tagName).toBe('CODE');
     expect(screen.queryByRole('table')).toBeNull();
   });
 
@@ -436,13 +471,6 @@ describe('MemoryBrowserView', () => {
     );
   });
 
-  it('shows no count on a chip before anything has loaded', () => {
-    mockUseMemoryBrowser.mockReturnValue(query({ data: undefined, isLoading: true }));
-    renderView();
-
-    expect(screen.getByTestId('memory-filter-all').textContent).toBe('All\u2013');
-  });
-
   it('puts the text in as text: markup in a memory stays inert', () => {
     mockUseMemoryBrowser.mockReturnValue(
       query({
@@ -474,25 +502,21 @@ describe('MemoryBrowserView', () => {
     expect(container.textContent).not.toMatch(/com_memory_/);
   });
 
-  it('counts each kind on its chip and asks for the kind a chip names, then clears back to all', () => {
+  it('asks for the kind and the period the two selects name, and back to all', () => {
     renderView();
 
-    expect(screen.getByTestId('memory-filter-observation').textContent).toBe('Observations1');
-    expect(screen.getByTestId('memory-filter-all').textContent).toBe('All3');
-
-    fireEvent.click(screen.getByTestId('memory-filter-observation'));
+    choose('memory-filter-type', 'observation');
+    choose('memory-filter-period', 'days30');
     expect(mockUseMemoryBrowser).toHaveBeenLastCalledWith({
       type: 'observation',
       q: '',
       archive: 'mine',
       tags: [],
-      range: 'all',
+      range: 'days30',
     });
-    expect(screen.getByTestId('memory-filter-observation').getAttribute('aria-pressed')).toBe(
-      'true',
-    );
 
-    fireEvent.click(screen.getByTestId('memory-filter-all'));
+    choose('memory-filter-type', '');
+    choose('memory-filter-period', 'all');
     expect(mockUseMemoryBrowser).toHaveBeenLastCalledWith({
       type: null,
       q: '',
@@ -530,7 +554,7 @@ describe('MemoryBrowserView', () => {
           pages: [
             page({
               items: [],
-              counts: { all: 0, world: 0, experience: 0, observation: 0 },
+              counts: { all: 0 },
             }),
           ],
         },
@@ -551,7 +575,7 @@ describe('MemoryBrowserView', () => {
             pages: [
               page({
                 items: [],
-                counts: { all: 0, world: 0, experience: 0, observation: 0 },
+                counts: { all: 0 },
               }),
             ],
           },
@@ -649,7 +673,7 @@ describe('MemoryBrowserView', () => {
     expect(fetchNextPage).toHaveBeenCalled();
   });
 
-  describe('the two archives and the tag chips', () => {
+  describe('the two archives and the other labels', () => {
     const TAGS = {
       data: {
         tags: [
@@ -660,155 +684,72 @@ describe('MemoryBrowserView', () => {
         ],
       },
     };
+    const labelNames = () => screen.getAllByTestId('memory-label').map((row) => row.textContent);
+    const openLabels = () => fireEvent.click(screen.getByTestId('memory-labels-toggle'));
 
-    it('has no tabs, and reads the personal archive, where the tenant has no group memory', () => {
+    it('has no archive choice, and reads the personal archive, where the tenant has no group memory', () => {
       renderView();
 
-      expect(screen.queryByRole('tablist', { name: /^(Which memory|Quale memoria)$/ })).toBeNull();
+      expect(screen.queryByTestId('memory-archive')).toBeNull();
       expect(mockUseMemoryBrowser).toHaveBeenLastCalledWith(
         expect.objectContaining({ archive: 'mine' }),
       );
     });
 
-    it('offers "Mia" and "Del gruppo" in Italian, and switches the archive and clears the tags', () => {
+    it('offers "Mia" and "Del gruppo" in Italian, and switching the archive clears the filters', () => {
       (globalThis as { __group?: boolean }).__group = true;
       mockUseMemoryTags.mockReturnValue(TAGS);
       renderView('it-IT');
 
-      const tabs = within(
-        screen.getByRole('tablist', { name: /^(Which memory|Quale memoria)$/ }),
-      ).getAllByRole('tab');
-      expect(tabs.map((tab) => tab.textContent)).toEqual(['Mia', 'Del gruppo']);
-      expect(tabs[0].getAttribute('aria-selected')).toBe('true');
+      const archive = screen.getByTestId('memory-archive') as HTMLSelectElement;
+      expect([...archive.options].map((one) => one.textContent)).toEqual(['Mia', 'Del gruppo']);
 
-      fireEvent.click(screen.getAllByTestId('memory-tag-chip')[0]);
+      fireEvent.click(screen.getByTestId('memory-project'));
+      openLabels();
+      fireEvent.click(screen.getByRole('button', { name: /^Acme/ }));
       expect(mockUseMemoryBrowser).toHaveBeenLastCalledWith(
-        expect.objectContaining({ archive: 'mine', tags: ['client:acme'] }),
+        expect.objectContaining({ archive: 'mine', tags: ['project:launch', 'client:acme'] }),
       );
-      fireEvent.click(tabs[1]);
+      choose('memory-archive', 'group');
       expect(mockUseMemoryBrowser).toHaveBeenLastCalledWith(
         expect.objectContaining({ archive: 'group', tags: [] }),
       );
       expect(mockUseMemoryTags).toHaveBeenLastCalledWith('group');
-      expect(screen.getByTestId('memory-archive-group').getAttribute('aria-selected')).toBe('true');
     });
 
-    it('moves between the archive tabs with the arrow keys, only the selected tab in the tab order', () => {
-      (globalThis as { __group?: boolean }).__group = true;
+    it('keeps every tag that is not a project under "Other labels", folded, grouped and never as prefix:value', () => {
       mockUseMemoryTags.mockReturnValue(TAGS);
       renderView();
 
-      const [mine, group] = within(
-        screen.getByRole('tablist', { name: /^(Which memory|Quale memoria)$/ }),
-      ).getAllByRole('tab');
-      expect([mine.tabIndex, group.tabIndex]).toEqual([0, -1]);
-      fireEvent.keyDown(mine, { key: 'ArrowRight' });
-      expect(group.getAttribute('aria-selected')).toBe('true');
-      expect(document.activeElement).toBe(group);
-      expect([mine.tabIndex, group.tabIndex]).toEqual([-1, 0]);
-      fireEvent.keyDown(group, { key: 'Home' });
-      expect(mine.getAttribute('aria-selected')).toBe('true');
-      expect(document.activeElement).toBe(mine);
+      expect(screen.queryByTestId('memory-label')).toBeNull();
+      openLabels();
+      expect(labelNames()).toEqual(['Acme3', 'Admin1', 'lesson4']);
+      expect(screen.getAllByRole('group').map((group) => group.getAttribute('aria-label'))).toEqual(
+        ['Client', 'Role', 'Other'],
+      );
+
+      const row = screen.getByRole('button', { name: /^Acme/ });
+      fireEvent.click(row);
+      openLabels();
+      /* Folded again, the chosen one stays in sight. */
+      expect(labelNames()).toEqual(['Acme3']);
+      expect(screen.getByTestId('memory-label')).toHaveAttribute('aria-pressed', 'true');
     });
 
-    it('tells two tags apart that would read the same once their prefix is dropped', () => {
-      mockUseMemoryTags.mockReturnValue({
-        data: {
-          tags: [
-            { tag: 'client:seaview', count: 9 },
-            { tag: 'project:seaview', count: 4 },
-            { tag: 'client:acme', count: 3 },
-          ],
-        },
-      });
-      renderView();
-
-      expect(screen.getAllByTestId('memory-tag-chip').map((chip) => chip.textContent)).toEqual([
-        'Client: Seaview9',
-        'Project: Seaview4',
-        'Acme3',
-      ]);
-    });
-
-    it('reads a machine tag as the machine name and a slug as a name, never as prefix:value', () => {
-      mockUseMemoryTags.mockReturnValue({
-        data: {
-          tags: [
-            { tag: 'machine:devbox-2', count: 5 },
-            { tag: 'project:rebase-hub', count: 2 },
-          ],
-        },
-      });
-      renderView();
-
-      expect(screen.getAllByTestId('memory-tag-chip').map((chip) => chip.textContent)).toEqual([
-        'devbox-25',
-        'Rebase hub2',
-      ]);
-    });
-
-    it('wraps the chips onto as many lines as they need, each pressable, with no sideways scroll', () => {
-      mockUseMemoryTags.mockReturnValue(TAGS);
-      renderView();
-
-      const row = screen.getByTestId('memory-tag-row');
-      expect(row.className).toContain('flex-wrap');
-      expect(row.className).not.toContain('overflow-x');
-      expect(screen.getAllByTestId('memory-tag-chip').map((chip) => chip.textContent)).toEqual([
-        'Acme3',
-        'Launch2',
-        'Admin1',
-        'lesson4',
-      ]);
-      expect(screen.queryByTestId('memory-tags-more')).toBeNull();
-      const chip = screen.getAllByTestId('memory-tag-chip')[1];
-      fireEvent.click(chip);
-      expect(chip.getAttribute('aria-pressed')).toBe('true');
-      fireEvent.click(chip);
-      expect(chip.getAttribute('aria-pressed')).toBe('false');
-    });
-
-    it('holds every tag past the first few under "More tags", never dropping one, and a search reaches any of them', () => {
+    it('reaches any tag of a long list through its field', () => {
       const many = Array.from({ length: 300 }, (_, at) => ({
         tag: `topic-${at}`,
         count: 300 - at,
       }));
       mockUseMemoryTags.mockReturnValue({ data: { tags: many } });
       renderView();
+      openLabels();
 
-      expect(screen.getAllByTestId('memory-tag-chip')).toHaveLength(6);
-      const more = screen.getByTestId('memory-tags-more');
-      expect(more.textContent).toContain('294');
-      expect(more.getAttribute('aria-expanded')).toBe('false');
-      fireEvent.click(more);
-      expect(more.getAttribute('aria-expanded')).toBe('true');
-      const panel = screen.getByTestId('memory-tags-panel');
-      expect(within(panel).getAllByTestId('memory-tag-chip')).toHaveLength(294);
-
-      fireEvent.change(within(panel).getByTestId('memory-tags-search'), {
+      expect(screen.getAllByTestId('memory-label')).toHaveLength(300);
+      fireEvent.change(screen.getByTestId('memory-labels-search'), {
         target: { value: 'topic-299' },
       });
-      expect(
-        within(panel)
-          .getAllByTestId('memory-tag-chip')
-          .map((c) => c.textContent),
-      ).toEqual(['topic-2991']);
-    });
-
-    it('keeps a chosen tag in sight when it came from the long list', () => {
-      const many = Array.from({ length: 30 }, (_, at) => ({ tag: `topic-${at}`, count: 30 - at }));
-      mockUseMemoryTags.mockReturnValue({ data: { tags: many } });
-      renderView();
-
-      fireEvent.click(screen.getByTestId('memory-tags-more'));
-      const panel = screen.getByTestId('memory-tags-panel');
-      fireEvent.click(within(panel).getAllByTestId('memory-tag-chip')[3]);
-
-      const row = screen.getByTestId('memory-tag-row');
-      const pressed = within(row)
-        .getAllByTestId('memory-tag-chip')
-        .filter((chip) => chip.getAttribute('aria-pressed') === 'true');
-      expect(pressed.map((chip) => chip.textContent)).toEqual(['topic-921']);
+      expect(labelNames()).toEqual(['topic-2991']);
     });
 
     it('marks a group memory as the group’s, and names who added it only when the server sent a name', () => {
@@ -823,7 +764,7 @@ describe('MemoryBrowserView', () => {
         }),
       );
       renderView('it-IT');
-      fireEvent.click(screen.getByTestId('memory-archive-group'));
+      choose('memory-archive', 'group');
 
       const origins = screen.getAllByTestId('memory-group-origin').map((o) => o.textContent);
       expect(origins).toEqual(['Del gruppo \u00b7 aggiunta da Sam Rossi', 'Del gruppo']);
@@ -843,7 +784,7 @@ describe('MemoryBrowserView', () => {
       mockUseMemoryBrowser.mockReturnValue(
         query({
           data: {
-            pages: [page({ items, counts: { all: 1, world: 1, experience: 0, observation: 0 } })],
+            pages: [page({ items, counts: { all: 1 } })],
           },
         }),
       );
@@ -918,7 +859,7 @@ describe('MemoryBrowserView', () => {
         query({ data: { pages: [page({ items: [removable()] })] } }),
       );
       renderView('it-IT');
-      fireEvent.click(screen.getByTestId('memory-archive-group'));
+      choose('memory-archive', 'group');
       fireEvent.click(screen.getByRole('button', { name: 'Rimuovi' }));
 
       expect(screen.getByText(/dalla memoria del team/)).toBeTruthy();
@@ -1033,7 +974,7 @@ describe('the Mappa and Elenco tabs', () => {
   it('opens on the map on a desktop, with Mappa the first tab and the list a click away', () => {
     renderView('en-US', '/memory');
 
-    expect(tabs()).toEqual(['Map', 'List3']);
+    expect(tabs()).toEqual(['Map', 'List']);
     expect(screen.getByRole('tab', { name: 'Map' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByTestId('map-stub')).toBeInTheDocument();
     expect(screen.queryByTestId('memory-card')).toBeNull();
@@ -1047,7 +988,7 @@ describe('the Mappa and Elenco tabs', () => {
     (globalThis as { __phone?: boolean }).__phone = true;
     renderView('en-US', '/memory');
 
-    expect(tabs()).toEqual(['List3', 'Map']);
+    expect(tabs()).toEqual(['List', 'Map']);
     expect(screen.getByRole('tab', { name: /List/ })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getAllByTestId('memory-card')).toHaveLength(3);
     expect(screen.queryByTestId('map-stub')).toBeNull();
@@ -1063,7 +1004,7 @@ describe('the Mappa and Elenco tabs', () => {
     renderView('en-US', '/memory');
     expect(screen.getByTestId('map-stub')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByTestId('memory-archive-group'));
+    choose('memory-archive', 'group');
     expect(screen.queryByTestId('map-stub')).toBeNull();
     expect(screen.queryByRole('tab', { name: 'Map' })).toBeNull();
     expect(screen.getAllByTestId('memory-card')).toHaveLength(3);
@@ -1073,8 +1014,8 @@ describe('the Mappa and Elenco tabs', () => {
     jest.useFakeTimers();
     renderView('en-US', '/memory');
 
-    fireEvent.click(screen.getByTestId('memory-filter-world'));
-    fireEvent.click(screen.getByTestId('memory-window-days30'));
+    choose('memory-filter-type', 'world');
+    choose('memory-filter-period', 'days30');
     expect(screen.getByTestId('map-stub').getAttribute('data-from')).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     expect(screen.getByTestId('map-stub')).toHaveAttribute('data-type', 'world');
 
@@ -1087,6 +1028,164 @@ describe('the Mappa and Elenco tabs', () => {
       expect.objectContaining({ q: '', type: null, range: 'all' }),
     );
     jest.useRealTimers();
+  });
+});
+
+describe('the column beside the map and the list', () => {
+  const layout = {
+    count: 1200,
+    themes: [{ id: 'th-a', name: 'Garden' }],
+    projects: [
+      { name: 'acme', count: 200 },
+      { name: '', count: 40 },
+      { name: 'homebase', count: 960 },
+    ],
+  };
+  const TAGS = {
+    data: {
+      tags: [
+        { tag: 'project:acme', count: 7 },
+        { tag: 'project:homebase', count: 31 },
+        { tag: 'client:acme', count: 3 },
+      ],
+    },
+  };
+  const projects = () => screen.getAllByTestId('memory-project');
+  const stub = () => screen.getByTestId('map-stub');
+  const goTo = (name: RegExp) => fireEvent.click(screen.getByRole('tab', { name }));
+
+  beforeEach(() => {
+    noGate();
+    (globalThis as { __group?: boolean }).__group = undefined;
+    mockUseMemoryTags.mockReturnValue(TAGS);
+    mockUseMemoryBrowser.mockReturnValue(query());
+    mockLayout.mockReturnValue({ data: { layout, version: 'v1' } });
+  });
+
+  it('lists the map’s projects, most memories first, each with its count and the colour it has on the map', () => {
+    renderView('en-US', '/memory');
+
+    expect(projects().map((row) => row.textContent)).toEqual(['homebase960', 'acme200']);
+    expect(screen.getByTestId('memory-project-all').textContent).toBe('All projects1,200');
+    expect(screen.getByTestId('memory-project-none').textContent).toBe('No project40');
+    expect(screen.getByTestId('memory-totals').textContent).toBe('1 theme, 2 projects');
+    const swatches = screen
+      .getAllByTestId('memory-swatch')
+      .map((s) => s.getAttribute('data-colour'));
+    /** The last is the grey of the memories of no project. */
+    expect(swatches).toEqual([
+      projectColour(2, 'homebase'),
+      projectColour(0, 'acme'),
+      projectColour(1, ''),
+    ]);
+  });
+
+  it('keeps the project, the kind and the period across map and list, and "All projects" clears the project', () => {
+    renderView('en-US', '/memory');
+    fireEvent.click(projects()[1]);
+    choose('memory-filter-type', 'world');
+    expect(stub()).toHaveAttribute('data-project', 'acme');
+
+    goTo(/List/);
+    expect(mockUseMemoryBrowser).toHaveBeenLastCalledWith(
+      expect.objectContaining({ type: 'world', tags: ['project:acme'] }),
+    );
+    expect(projects()[1]).toHaveAttribute('aria-pressed', 'true');
+
+    goTo(/Map/);
+    expect(stub()).toHaveAttribute('data-project', 'acme');
+    expect(stub()).toHaveAttribute('data-type', 'world');
+
+    fireEvent.click(screen.getByTestId('memory-project-all'));
+    expect(stub()).toHaveAttribute('data-project', '');
+    expect(stub()).toHaveAttribute('data-type', 'world');
+  });
+
+  it('takes the counts from the list’s tags where there is no map, and shows no number it was not given', () => {
+    mockLayout.mockReturnValue({ data: undefined, isError: true });
+    mockUseMemoryBrowser.mockReturnValue(query({ data: undefined }));
+    renderView('en-US', '/memory?view=list');
+
+    expect(projects().map((row) => row.textContent)).toEqual(['homebase31', 'acme7']);
+    expect(screen.queryByTestId('memory-swatch')).toBeNull();
+    expect(screen.getByTestId('memory-project-all').textContent).toBe('All projects');
+    expect(screen.getByTestId('memory-column').textContent).not.toContain('\u2013');
+  });
+
+  it('keeps the whole archive’s count on "All projects" while a filter narrows the list', () => {
+    mockLayout.mockReturnValue({ data: undefined });
+    renderView('en-US', '/memory?view=list');
+    mockUseMemoryBrowser.mockReturnValue(
+      query({ data: { pages: [page({ counts: { all: 1 } })] } }),
+    );
+    fireEvent.click(projects()[0]);
+
+    expect(screen.getByTestId('memory-project-all').textContent).toBe('All projects3');
+  });
+
+  it('gives the group archive the list and the same column, with no map asked for', () => {
+    (globalThis as { __group?: boolean }).__group = true;
+    renderView('en-US', '/memory');
+    choose('memory-archive', 'group');
+
+    expect(screen.queryByTestId('map-stub')).toBeNull();
+    expect(mockLayout).toHaveBeenLastCalledWith(false);
+    expect(projects().map((row) => row.textContent)).toEqual(['homebase31', 'acme7']);
+    expect(screen.queryByTestId('memory-swatch')).toBeNull();
+    fireEvent.click(projects()[0]);
+    expect(mockUseMemoryBrowser).toHaveBeenLastCalledWith(
+      expect.objectContaining({ archive: 'group', tags: ['project:homebase'] }),
+    );
+  });
+
+  it('opens the list when a label is chosen on the map, which holds none', () => {
+    renderView('en-US', '/memory');
+    fireEvent.click(screen.getByTestId('memory-labels-toggle'));
+    fireEvent.click(screen.getByTestId('memory-label'));
+
+    expect(screen.queryByTestId('map-stub')).toBeNull();
+    expect(mockUseMemoryBrowser).toHaveBeenLastCalledWith(
+      expect.objectContaining({ tags: ['client:acme'] }),
+    );
+  });
+
+  it('hides, stays hidden on this device, and comes back from the control on the view, which says how many filters are on', () => {
+    const { unmount } = renderView('en-US', '/memory');
+    fireEvent.click(projects()[0]);
+    fireEvent.click(screen.getByTestId('memory-column-hide'));
+    expect(screen.queryByTestId('memory-column')).toBeNull();
+    expect(localStorage.getItem('memoryColumnHidden')).toBe('true');
+    unmount();
+
+    renderView('en-US', '/memory');
+    expect(screen.queryByTestId('memory-column')).toBeNull();
+    fireEvent.click(screen.getByTestId('memory-column-show'));
+    expect(screen.getByTestId('memory-column')).toBeTruthy();
+    expect(localStorage.getItem('memoryColumnHidden')).toBe('false');
+  });
+
+  it('is one Filters sheet under 1024px, opened beside the search, saying how many filters are on', () => {
+    (globalThis as { __narrow?: boolean }).__narrow = true;
+    renderView('en-US', '/memory?view=list');
+
+    expect(screen.queryByTestId('memory-column')).toBeNull();
+    expect(screen.getByRole('searchbox')).toBeTruthy();
+    const open = screen.getByTestId('memory-filters-open');
+    expect(screen.queryByTestId('memory-filters-on')).toBeNull();
+
+    fireEvent.click(open);
+    const sheet = within(screen.getByRole('dialog', { name: 'Filters' }));
+    expect(sheet.queryByRole('searchbox')).toBeNull();
+    expect(sheet.queryByTestId('memory-column-hide')).toBeNull();
+    fireEvent.click(sheet.getAllByTestId('memory-project')[0]);
+    fireEvent.change(sheet.getByTestId('memory-filter-type'), { target: { value: 'world' } });
+    fireEvent.click(sheet.getByRole('button', { name: 'Done' }));
+
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByTestId('memory-filters-on').textContent).toBe('2');
+    expect(mockUseMemoryBrowser).toHaveBeenLastCalledWith(
+      expect.objectContaining({ type: 'world', tags: ['project:homebase'] }),
+    );
   });
 });
 
@@ -1151,31 +1250,26 @@ describe('the Maintenance tab', () => {
   it('is the third tab with the count of open questions on it, in both languages', () => {
     gate({ openCount: 1234 });
     renderView('en-US', '/memory');
-    expect(tabs()).toEqual(['Map', 'List3', 'Maintenance1,234']);
+    expect(tabs()).toEqual(['Map', 'List', 'Maintenance1,234']);
     cleanup();
 
     renderView('it-IT', '/memory');
-    expect(tabs()).toEqual(['Mappa', 'Elenco3', 'Manutenzione1.234']);
+    expect(tabs()).toEqual(['Mappa', 'Elenco', 'Manutenzione1.234']);
   });
 
   it('is not there where the gate does not answer, and the group archive keeps no tabs for a member', () => {
     noGate();
     renderView('en-US', '/memory');
-    expect(tabs()).toEqual(['Map', 'List3']);
+    expect(tabs()).toEqual(['Map', 'List']);
   });
 
   it('gives an administrator the group archive questions as a second tab beside the list', () => {
     (globalThis as { __group?: boolean }).__group = true;
     renderView('en-US', '/memory');
-    fireEvent.click(screen.getByTestId('memory-archive-group'));
+    choose('memory-archive', 'group');
 
     expect(mockQuestions).toHaveBeenLastCalledWith('group');
-    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual([
-      'Mine',
-      'Group',
-      'List3',
-      'Maintenance1',
-    ]);
+    expect(tabs()).toEqual(['List', 'Maintenance1']);
   });
 
   it('shows both memories with their dates and tags, in the order the gate gave, and what the cleanup did with an undo', () => {
