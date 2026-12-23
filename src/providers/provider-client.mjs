@@ -44,6 +44,21 @@ export const ANTHROPIC_API_URL = "https://api.anthropic.com";
 export const OPENAI_API_URL = "https://api.openai.com";
 export const GOOGLE_API_URL = "https://generativelanguage.googleapis.com";
 
+/**
+ * The models that answer a forced tool call with a 400, thinking on or off: Opus and Sonnet 5.5 and later, Fable and Mythos 5.1 and later
+ * (platform.claude.com, "Define tools", "Forced tool use"). Read off the model id, so a Bedrock id (`eu.anthropic.claude-sonnet-5-5-v1:0`), a gateway's
+ * (`anthropic/claude-opus-5.6`) and a dated one count too.
+ */
+const REFUSES_FORCED_TOOL = /claude-(?:(?:opus|sonnet)-(?:5[-.][5-9]|[6-9])|(?:fable|mythos)-(?:5[-.][1-9]|[6-9]))(?!\d)/;
+/** Those models always think, and what they think counts toward the output limit, which a caller sized for the tool's arguments alone. */
+const THINKING_HEADROOM = 8_000;
+
+/** `messages` with the request for the tool at the end of the last user turn: a plan's proxy puts its own system prompt in front of ours, so it is not asked there. */
+function askingFor(messages, name) {
+  const last = messages.findLastIndex((message) => message.role === "user");
+  return messages.map((message, at) => (at === last ? { ...message, content: [...asBlocks(message.content), { type: "text", text: `Answer by calling the "${name}" tool, once. Do not answer in text.` }] } : message));
+}
+
 /** The provider's kind cannot be called by a service (it has no key-over-HTTP path). */
 export class ProviderUnreachableError extends Error {
   constructor(provider) {
@@ -462,7 +477,9 @@ export function createProviderClient({ provider, readCredential, fetchImpl, subs
    * @param {Array<{name: string, description?: string, input_schema?: object}>} [request.tools]
    * @param {string} [request.toolChoice] - the name of one of `tools` the model must call: the answer is that call's arguments, never prose.
    *   A Claude plan's proxy puts its own Claude Code system prompt in front of ours, so an instruction in `system` alone can be answered
-   *   as a chat turn; a forced tool call cannot (`docs/servers/subscription-proxy.md`, "Titles, cloaking and the date").
+   *   as a chat turn; a forced tool call cannot (`docs/servers/subscription-proxy.md`, "Titles, cloaking and the date"). A model that
+   *   refuses a forced call (`REFUSES_FORCED_TOOL`) is asked for it in the last user turn with the choice left automatic, asked once more
+   *   when it answers without it, and then the call throws: an answer without the tool is never returned as if it were empty.
    * @param {number} [request.maxTokens]
    * @param {number} [request.timeoutMs]
    * @param {{ maxUses?: number }} [request.webSearch] - turn on the provider's native web search tool.
@@ -475,6 +492,20 @@ export function createProviderClient({ provider, readCredential, fetchImpl, subs
     if (webSearch && tools?.length) throw new Error("provider client: a native web search tool cannot be combined with function tools");
     if (toolChoice && !(tools ?? []).some((tool) => tool.name === toolChoice)) throw new Error(`provider client: toolChoice "${toolChoice}" names no tool of this call`);
     if ((provider.kind === "openai-compatible" || provider.kind === "bedrock") && webSearch) throw new Error(`provider "${provider.id}" (${provider.kind}) has no native web search tool`);
+    if (!toolChoice || !REFUSES_FORCED_TOOL.test(model)) return send(request);
+
+    const asked = { ...request, toolChoice: undefined, messages: askingFor(messages, toolChoice), maxTokens: (request.maxTokens ?? DEFAULT_MAX_TOKENS) + THINKING_HEADROOM };
+    const called = (answer) => answer.content.some((block) => block.type === "tool_use" && block.name === toolChoice);
+    const first = await send(asked);
+    if (called(first)) return first;
+    const second = await send(asked);
+    if (!called(second)) throw new ProviderCallError(provider, `answered twice without calling the "${toolChoice}" tool (${second.stopReason})`);
+    return { ...second, usage: { inputTokens: first.usage.inputTokens + second.usage.inputTokens, outputTokens: first.usage.outputTokens + second.usage.outputTokens } };
+  }
+
+  /** `request` as it is, to the provider: one account after the other for a plan. */
+  async function send(request) {
+    const { model } = request;
 
     // Bedrock signs with credentials, not a key: the provider's `aws` credential exchanged with STS, or the instance role (`aws-credentials.mjs`).
     if (provider.kind === "bedrock") {
@@ -493,15 +524,15 @@ export function createProviderClient({ provider, readCredential, fetchImpl, subs
 
     if (provider.kind !== "subscription") {
       const key = readCredential(provider.credential);
-      const send = () => attempt(completionLimit.has(model) ? { ...request, limitField: "max_completion_tokens" } : request, { key, secrets: [key] });
+      const once = () => attempt(completionLimit.has(model) ? { ...request, limitField: "max_completion_tokens" } : request, { key, secrets: [key] });
       try {
-        return await send();
+        return await once();
       } catch (err) {
         // Newer OpenAI and Azure models refuse `max_tokens` on Chat Completions and name its replacement: asked again once with that one, and remembered for this model.
         const renamed = provider.kind === "openai-compatible" && !completionLimit.has(model) && err instanceof ProviderCallError && err.status === 400 && err.message.includes("max_completion_tokens");
         if (!renamed) throw err;
         completionLimit.add(model);
-        return send();
+        return once();
       }
     }
     if (!plan) throw new ProviderUnreachableError(provider);
