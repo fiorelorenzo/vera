@@ -92,6 +92,11 @@ export function reachOf(
     if (path.startsWith('legal/') || owners.length === 0) everyone = true;
     for (const index of owners) voices.add(listItemName(config ?? {}, 'voices', index, lang));
   }
+  // A new sign-in client is read at start: a render, for everyone.
+  if (staged.signIn !== undefined) {
+    restart = broader(restart, 'render');
+    everyone = true;
+  }
   // A staged image is a voice's picture: it is the agent sync of the voice whose avatar points at it, whether or not that edit changed (a picture
   // replaced under the same name leaves `avatar` as it was). A picture no voice names is the installation's.
   for (const path of Object.keys(staged.images)) {

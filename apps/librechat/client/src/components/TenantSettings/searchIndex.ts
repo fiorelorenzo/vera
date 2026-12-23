@@ -23,6 +23,11 @@ export const ADMIN_TERMS: Record<string, TranslationKeys[]> = {
     'com_tenant_settings_voices_who',
     'com_tenant_settings_voices_agents_title',
   ],
+  login: [
+    'com_tenant_settings_login_company',
+    'com_tenant_settings_login_who',
+    'com_tenant_settings_login_trial',
+  ],
   skills: [
     'com_skills_tab_mine',
     'com_skills_tab_learned',

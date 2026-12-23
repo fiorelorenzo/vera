@@ -12,7 +12,12 @@ export type Staged = {
   images: Record<string, StagedImage>;
   /** The owner's Backup settings the page holds until the bar saves them: they are not in the tenant file, so they go in a call of their own. */
   backup?: StagedBackup;
+  /** A new OAuth client of company sign-in, typed in the Sign-in area and not yet saved. */
+  signIn?: StagedSignIn;
 };
+
+/** A key is present only while it was typed; `passed` is the client the last passed test was run with (`signInClient`). */
+export type StagedSignIn = { clientId?: string; clientSecret?: string; passed?: string };
 
 /** What the Backup area stages: the folder (`null` goes back to the default one) and the whole schedule. A key is present only while it differs from what the service holds. */
 export type StagedBackup = { dir?: string | null; schedule?: BackupSchedule };
@@ -78,12 +83,36 @@ export const stagedCount = (staged: Staged): number =>
   Object.keys(staged.files).length +
   Object.keys(staged.images).length;
 
+/** The new client id and secret waiting in the bar. */
+export const stagedClient = (staged: Staged): number =>
+  (staged.signIn?.clientId === undefined ? 0 : 1) +
+  (staged.signIn?.clientSecret === undefined ? 0 : 1);
+
+/** The typed client as one value, to tell whether what a test passed with is still what is in the bar. */
+export const signInClient = (signIn: StagedSignIn | undefined): string =>
+  JSON.stringify([signIn?.clientId ?? null, signIn?.clientSecret ?? null]);
+
+/** A new client waits and no test passed with exactly it: the service would refuse the save. */
+export const signInUntested = (staged: Staged): boolean =>
+  stagedClient(staged) > 0 && staged.signIn?.passed !== signInClient(staged.signIn);
+
+/** Stages (or, with `undefined`, takes away) the typed client id or secret. */
+export function stageSignIn(staged: Staged, next: StagedSignIn): Staged {
+  const merged: StagedSignIn = { ...staged.signIn, ...next };
+  if (!merged.clientId) delete merged.clientId;
+  if (!merged.clientSecret) delete merged.clientSecret;
+  const { signIn: _gone, ...rest } = staged;
+  return merged.clientId === undefined && merged.clientSecret === undefined
+    ? rest
+    : { ...rest, signIn: merged };
+}
+
 /**
- * What the bar counts: the tenant file's changes and the owner's Backup settings. The gates that refuse a dialog while something waits use `stagedCount`
- * alone, because only the tenant file's edits address list items by position.
+ * What the bar counts: the tenant file's changes, a new sign-in client and the owner's Backup settings. The gates that refuse a dialog while something waits use
+ * `stagedCount` alone, because only the tenant file's edits address list items by position.
  */
 export const barCount = (staged: Staged): number =>
-  stagedCount(staged) + Object.keys(staged.backup ?? {}).length;
+  stagedCount(staged) + stagedClient(staged) + Object.keys(staged.backup ?? {}).length;
 
 /** The folder the service holds as the person types it: empty when it is the default one. */
 export const backupDirText = (data: Pick<BackupsAnswer, 'dir' | 'defaultDir'>): string =>
@@ -118,6 +147,18 @@ export function buildRequest(staged: Staged, revision: string, note?: string): C
       ...Object.entries(staged.files).map(([path, content]) => ({ path, content })),
       ...Object.entries(staged.images).map(([path, image]) => ({ path, base64: image.base64 })),
     ],
+    ...(stagedClient(staged) > 0
+      ? {
+          credentials: (
+            [
+              ['OIDC_CLIENT_ID', staged.signIn?.clientId],
+              ['OIDC_CLIENT_SECRET', staged.signIn?.clientSecret],
+            ] as const
+          ).flatMap(([ref, value]) =>
+            value === undefined ? [] : [{ ref, action: 'set' as const, value }],
+          ),
+        }
+      : {}),
     expectedRevision: revision,
     ...(note?.trim() ? { note: note.trim() } : {}),
   };

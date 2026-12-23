@@ -40,12 +40,18 @@ export function JobStatus({
   const retry = useRetryJob();
   const status = job.data?.status ?? 'running';
   const failed = status === 'failed';
+  // A change of how people sign in that was put back has nothing to run again.
+  const putBack = job.data?.guard?.reverted === true;
   // The Connections page has no route that runs a job again: a person's failed change is undone.
   const personal = usePersonalScope();
-  const mayRetry = !personal;
+  const mayRetry = !personal && !putBack;
   return (
     <Callout icon role="status" tone={jobTone(status)} className="flex flex-col gap-2">
-      <span data-testid="settings-job">{localize(jobText(status, job.data?.restart))}</span>
+      <span data-testid="settings-job">
+        {localize(
+          putBack ? 'com_tenant_settings_login_reverted_title' : jobText(status, job.data?.restart),
+        )}
+      </span>
       {failed && (mayRetry || onUndo) ? (
         <div className="flex flex-wrap gap-2">
           {mayRetry ? (

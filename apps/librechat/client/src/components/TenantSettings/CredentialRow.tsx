@@ -112,7 +112,11 @@ export function CredentialRow({
       : readableName(row.ref));
 
   let actions: JSX.Element | null = null;
-  if (!row.editable) {
+  if (row.signIn) {
+    actions = (
+      <p className="text-text-secondary text-xs">{localize('com_tenant_settings_login_cred')}</p>
+    );
+  } else if (!row.editable) {
     // Why, in words: the installation keeps this one, in a folder of its own or among its own services; it works and is not the head's to change.
     actions = (
       <p className="text-text-secondary text-xs">
