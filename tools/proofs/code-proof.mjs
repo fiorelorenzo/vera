@@ -28,7 +28,9 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { parse as parseYaml } from "yaml";
 import { defaultBaseImage } from "../../deploy/fork/base-image.mjs";
+import { DEFAULT_IMAGES } from "../../src/install/render-compose.mjs";
 import { DIND_IMAGE, needsPull } from "./isolation-image.mjs";
 import { APP_ID, CREDENTIALS } from "./code-proof/tenant.mjs";
 
@@ -209,7 +211,15 @@ async function startHost() {
     await new Promise((r) => setTimeout(r, 1000));
   }
   for (const ref of [servicesImage, headImage, runnerImage]) await load(ref);
-  if ((await docker(["image", "inspect", "mongo:8.0.20"])).code === 0) await load("mongo:8.0.20");
+  // The installation reaches no public network, so it is a host with no internet: what compose would pull is loaded, under the names compose gives it.
+  const { services } = parseYaml(readFileSync(join(REPO, "deploy/compose/compose.yml"), "utf8"), { merge: true });
+  for (const image of [services.mongodb.image, DEFAULT_IMAGES.VERA_PROXY_IMAGE]) {
+    const ref = image.replace(/^\$\{\w+:-(.*)\}$/, "$1");
+    if ((await docker(["image", "inspect", ref])).code !== 0) await docker(["pull", "-q", ref], { must: true });
+    // Saved by its tag: an image saved by digest alone loads with no name.
+    await load(ref.split("@")[0]);
+    await dx(["docker", "image", "inspect", "--format", "{{.Id}}", ref], { must: true });
+  }
 }
 
 /** What goes into the dind: the doubles' directory, the story's copy of `tools/proofs`, and the secrets the installer reads. */
