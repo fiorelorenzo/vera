@@ -38,7 +38,7 @@ import { API_KEY_ENV, ensureProxyKeys, proxyConfig, subscriptionProxyUrl } from 
 import { PEOPLE_SKILLS_MOUNT, TEAM_SKILLS_MOUNT, containerSkillDirs } from "../tenant/skill-trees.mjs";
 import { credentialAad, readCredential } from "../secrets/vault.mjs";
 import { BEDROCK_CONFIG_PATH, BEDROCK_PROFILE, bedrockCredentialRef } from "../secrets/bedrock-credentials.mjs";
-import { FILES_ACCESS_KEY_ENV, FILES_SECRET_KEY_ENV, fileStorageOf, azureStorageOf } from "../tenant/file-storage.mjs";
+import { FILES_ACCESS_KEY_ENV, FILES_CREDENTIAL_REFS, FILES_SECRET_KEY_ENV, fileStorageOf, azureStorageOf } from "../tenant/file-storage.mjs";
 import { BANK_PLACEHOLDER, groupBank, groupServer, personalServer } from "../tenant/memory-bank.mjs";
 import { helperParent } from "../tenant/helpers.mjs";
 
@@ -630,6 +630,8 @@ export function renderSecrets(tenant, { clientsDir = installClientsDir(), outDir
   // Azure's connection string is consumed the same way, under the name the head's client reads.
   const azureRef = azureStorageOf(tenant)?.connectionString ?? null;
   if (azureRef !== null) filesRefs.add(azureRef);
+  // A key Settings keeps for the store (`FILES_CREDENTIAL_REFS`) is never a line of its own, in use or not.
+  for (const ref of Object.values(FILES_CREDENTIAL_REFS)) filesRefs.add(ref);
   const plainRefs = Object.keys(tenant.credentials).filter((ref) => !inboxTokenRefs.has(ref) && ref !== bedrockRef && !filesRefs.has(ref));
 
   for (const ref of plainRefs) {

@@ -110,6 +110,13 @@ export function ChangeSummary({
             </div>
           </li>
         ))}
+        {staged.secrets ? (
+          <li>
+            <span className="font-medium">
+              {localize('com_tenant_settings_storage_key_change')}
+            </span>
+          </li>
+        ) : null}
         {backupRows.map((row) => (
           <li key={`backup-${row.key}`}>
             <span className="font-medium">{row.label}</span>

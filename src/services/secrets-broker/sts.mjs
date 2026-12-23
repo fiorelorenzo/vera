@@ -37,6 +37,23 @@ export function signV4({ method, host, path = "/", query = "", headers = {}, bod
   return { headers: { ...all, authorization: `AWS4-HMAC-SHA256 Credential=${accessKeyId}/${scope}, SignedHeaders=${names.join(";")}, Signature=${signature}` } };
 }
 
+/**
+ * A link that reads one object with no other credential, signed in its query (Signature Version 4): what a browser is handed for a file in a bucket.
+ * @param {{ url: URL, region: string, accessKeyId: string, secretAccessKey: string, sessionToken?: string, expiresSeconds: number, date: Date }} request `url` with its path already encoded and no query.
+ * @returns {string}
+ */
+export function presignGet({ url, region, accessKeyId, secretAccessKey, sessionToken, expiresSeconds, date }) {
+  const amzDate = date.toISOString().replace(/[-:]|\.\d{3}/g, "");
+  const day = amzDate.slice(0, 8);
+  const scope = `${day}/${region}/s3/aws4_request`;
+  const params = { "X-Amz-Algorithm": "AWS4-HMAC-SHA256", "X-Amz-Credential": `${accessKeyId}/${scope}`, "X-Amz-Date": amzDate, "X-Amz-Expires": String(expiresSeconds), "X-Amz-SignedHeaders": "host", ...(sessionToken ? { "X-Amz-Security-Token": sessionToken } : {}) };
+  const query = Object.keys(params).sort().map((name) => `${encode(name)}=${encode(params[name])}`).join("&");
+  const canonical = ["GET", url.pathname, query, `host:${url.host}`, "", "host", "UNSIGNED-PAYLOAD"].join("\n");
+  const toSign = ["AWS4-HMAC-SHA256", amzDate, scope, sha256Hex(canonical)].join("\n");
+  const key = hmac(hmac(hmac(hmac(`AWS4${secretAccessKey}`, day), region), "s3"), "aws4_request");
+  return `${url.origin}${url.pathname}?${query}&X-Amz-Signature=${createHmac("sha256", key).update(toSign).digest("hex")}`;
+}
+
 const tag = (xml, name) => new RegExp(`<${name}>([^<]*)</${name}>`).exec(xml)?.[1];
 
 const stsHost = (region) => `sts.${region}.amazonaws.com${region.startsWith("cn-") ? ".cn" : ""}`;
