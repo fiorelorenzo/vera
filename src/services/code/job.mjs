@@ -9,10 +9,11 @@ export const READ_KEY = "git-read";
 const HOST = "github.com";
 
 /** The first thing the agent is told. The card's own words are the tracker's: they say what to do and are no rule of the run. */
-export function briefOf({ card, repo, branch, checks }) {
+export function briefOf({ card, repo, branch, checks, takeover = false }) {
   const comments = card.comments.map(({ by, body }) => `- ${by ?? "someone"}: ${body}`).join("\n");
   return [
     `You are working on the card ${card.id} of ${repo.name}, on the branch \`${branch}\`, which is already checked out. Its pull request goes to \`${repo.base}\`.`,
+    ...(takeover ? [`An earlier run worked on this card and was cut off: the branch may already carry its commits and have its pull request. Look at both first and go on from what is there; do not start over.`] : []),
     `# ${card.title}\n\n${card.description ?? ""}`.trim(),
     ...(comments ? [`## Comments on the card\n\n${comments}`] : []),
     "## How to finish",
@@ -87,13 +88,15 @@ export function createJobs({ board, projects, agent = {}, images = {}, tracker, 
       return {
         ok: true,
         job: {
-          brief: briefOf({ card: told, repo, branch: card.branch, checks: project.checks }),
+          brief: briefOf({ card: told, repo, branch: card.branch, checks: project.checks, takeover: card.claim.takeover }),
           repo,
           branch: card.branch,
           checks: project.checks,
           agent: { defaults: agent, project: project.agent ?? {} },
           image,
           posture: project.nestedContainers ? "nested" : "strict",
+          // Unset, the runner's own limit.
+          memory: project.memoryMb ? `${project.memoryMb}m` : undefined,
           key: PUSH_KEY,
           readKey: READ_KEY,
         },

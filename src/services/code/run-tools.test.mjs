@@ -45,6 +45,8 @@ test("a run that asked is stopped, and an hour later the answer brings the same 
   assert.deepEqual(gate.options, ["red", "blue"]);
   await questions.resolve({ gateId: gate.id, resolution: "blue" });
   await restarted.tick();
+  // The runner with the session is there, asking for work as it does.
+  restarted.board.report("laptop", { capacity: 1, canRun: true });
   assert.equal(await restarted.board.assign({ runner: "desktop", capacity: 1 }), null, "only the runner that has the session");
   const resumed = await restarted.board.assign({ runner: "laptop", capacity: 1 });
   assert.deepEqual([resumed.session, resumed.resume, resumed.answer], [claim.session, true, { question: "Which colour?", answer: "blue" }]);
@@ -108,6 +110,7 @@ test("a usage limit on the turn that ends after a question keeps the wait and th
   await service.tick();
   assert.equal(await service.board.assign({ runner: "laptop", capacity: 1 }), null, "not before the reset");
   clock.at += 3600_000;
+  service.board.report("laptop", { capacity: 1, canRun: true });
   assert.equal(await service.board.assign({ runner: "desktop", capacity: 1 }), null);
   assert.equal((await service.board.assign({ runner: "laptop", capacity: 1 })).answer.answer, "that one");
 });

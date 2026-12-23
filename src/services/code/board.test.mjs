@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { MAX_PARK_MS, MAX_RUN_CALLS, TOKEN_MAX_MS, createBoard, leaseMs } from "./board.mjs";
+import { chatStrings } from "../../render/chat-strings.mjs";
+import { MAX_PARK_MS, MAX_RUN_CALLS, RUNNER_OFFLINE_MS, TOKEN_MAX_MS, WAITS_AFTER_MS, createBoard, leaseMs } from "./board.mjs";
 import { createStore } from "./store.mjs";
 import { fakeTracker } from "./tracker.fixture.mjs";
 
@@ -16,7 +17,7 @@ function setup(t) {
     const store = createStore(join(dir, "board.json"));
     return { store, board: createBoard({ store, tracker: () => tracker, now: () => clock.at, heartbeatMs: 30_000 }) };
   };
-  return { clock, tracker, open, ...open() };
+  return { dir, clock, tracker, open, ...open() };
 }
 
 const delegate = (board, id, { priority = 0, createdAt = "2026-01-01T00:00:00Z", delivery = `d-${id}` } = {}) => board.enqueue({ installation: "lin", delivery, sessionId: `s-${id}`, card: { id, priority, createdAt } });
@@ -144,4 +145,140 @@ test("the limit that parks is the one of the model the run was configured with",
   for (const model of ["main", "advisor", "advisor"]) board.countCall(claim.token, model);
   assert.equal(board.park(claim.token, "advisor", clock.at + 1000), false);
   assert.equal(board.park(claim.token, "main", clock.at + 1000), true);
+});
+
+/** A board with projects, and runners that have said what they are. `take` asks for work as `runner` with every other one in `asking`. */
+function fleet(t, { projects = [], architectures } = {}) {
+  const base = setup(t);
+  const store = createStore(join(base.dir, "board.json"));
+  const board = createBoard({ store, tracker: () => base.tracker, projects, architectures, owner: "ada@example.com", strings: chatStrings("en").code.waits, now: () => base.clock.at });
+  const online = (runner, about = {}) => board.report(runner, { capacity: 1, canRun: true, person: "ada@example.com", name: runner, ...about });
+  const card = (id, project, { sessionId, priority = 1 } = {}) => board.enqueue({ installation: "lin", project, delivery: `d-${id}`, sessionId, card: { id, priority, createdAt: "2026-01-01T00:00:00Z" } });
+  const take = async (runner, asking = []) => (await board.assign({ runner, capacity: store.state.reports[runner]?.capacity ?? 1, asking: (other) => asking.includes(other) }))?.id ?? null;
+  const waits = () => store.state.outbox.map((entry) => entry.content?.body ?? entry.body);
+  return { clock: base.clock, store, board, online, card, take, waits };
+}
+
+test("a card goes only to a machine that can run it: browser, nested containers, memory, architecture", async (t) => {
+  const projects = [{ id: "web", chrome: true }, { id: "nested", nestedContainers: true }, { id: "big", memoryMb: 16_000 }, { id: "plain" }];
+  const { online, card, take } = fleet(t, { projects, architectures: ["amd64"] });
+  online("small", { capacity: 4, browser: false, nested: false, memoryMb: 8_000, arch: "amd64" });
+  online("arm", { capacity: 4, memoryMb: 64_000, arch: "arm64" });
+  online("full", { capacity: 4, memoryMb: 32_000, arch: "amd64" });
+  for (const project of ["web", "nested", "big", "plain"]) card(project, project, { priority: project === "plain" ? 4 : 1 });
+  assert.equal(await take("arm"), null, "the image is not built for it");
+  assert.equal(await take("small"), "plain");
+  assert.equal(await take("small"), null);
+  assert.deepEqual([await take("full"), await take("full"), await take("full")].sort(), ["big", "nested", "web"]);
+});
+
+test("a machine holds no more cards than its memory takes, whatever its capacity", async (t) => {
+  const { online, card, take } = fleet(t, { projects: [{ id: "big", memoryMb: 6_000 }, { id: "plain" }] });
+  online("box", { capacity: 4, memoryMb: 10_000 });
+  card("one", "big");
+  card("two", "big");
+  card("three", "plain", { priority: 2 });
+  assert.equal(await take("box"), "one");
+  assert.equal(await take("box"), "three");
+  assert.equal(await take("box"), null);
+});
+
+test("a card is left to a machine that is asking and should have it: the project's order, then the least loaded", async (t) => {
+  const { online, card, take } = fleet(t, { projects: [{ id: "named", runners: ["Laptop"] }, { id: "any" }] });
+  online("desk", { capacity: 2 });
+  online("laptop", { capacity: 2 });
+  card("first", "any");
+  assert.equal(await take("desk", ["laptop"]), "first", "equal: whoever asks");
+  card("second", "any");
+  assert.equal(await take("desk", ["laptop"]), null, "laptop is idle");
+  assert.equal(await take("desk"), "second", "a machine that is not asking is not waited for");
+  card("third", "named");
+  card("fourth", "any", { priority: 2 });
+  online("laptop", { capacity: 2 });
+  assert.equal(await take("desk", ["laptop"]), null, "desk is full");
+  online("desk", { capacity: 4 });
+  assert.equal(await take("desk", ["laptop"]), null, "the project names laptop, and laptop is less loaded for the other");
+  assert.equal(await take("laptop", ["desk"]), "third");
+});
+
+test("another person's machine is no reason to leave a card", async (t) => {
+  const { online, card, take } = fleet(t);
+  online("desk");
+  online("theirs", { person: "bob@example.com" });
+  card("c");
+  assert.equal(await take("desk", ["theirs"]), "c");
+});
+
+test("equally loaded, the card goes back to the machine that has its clone", async (t) => {
+  const { online, card, take, board, store } = fleet(t);
+  online("desk");
+  online("laptop");
+  card("c");
+  const claim = await board.assign({ runner: "laptop", capacity: 1 });
+  board.giveBack(claim);
+  assert.equal(await take("desk", ["laptop"]), null);
+  assert.equal(await take("desk"), "c", "but not waited for when it is away");
+  assert.equal(store.state.cards["lin:c"].claim.takeover, true);
+});
+
+test("a queued card no machine can run says why on the card, once, after a while, and again when the why changes", async (t) => {
+  const { online, card, board, clock, waits, store, take } = fleet(t, { projects: [{ id: "web", chrome: true }] });
+  card("c", "web", { sessionId: "s" });
+  board.explain();
+  assert.deepEqual(waits(), [], "a runner being started again is not news");
+  clock.at += WAITS_AFTER_MS;
+  board.explain();
+  board.explain();
+  assert.equal(waits().length, 1);
+  assert.match(waits()[0], /No machine of yours is online/);
+  online("small", { browser: false });
+  online("down", { canRun: false, reason: "docker does not answer" });
+  board.explain();
+  assert.equal(waits().length, 2);
+  assert.match(waits()[1], /- small: takes no card that needs a browser.*\n- down: docker does not answer/);
+  assert.equal(store.state.outbox[1].content.type, "thought");
+  online("full", { capacity: 1 });
+  board.explain();
+  assert.equal(store.state.cards["lin:c"].waits, undefined);
+  assert.equal(await take("full"), "c");
+  card("d", "web");
+  clock.at += WAITS_AFTER_MS;
+  online("small", { browser: false });
+  online("full", { capacity: 1 });
+  board.explain();
+  board.explain();
+  assert.equal(waits().length, 2, "a card that only waits its turn says nothing");
+});
+
+test("a card whose runner's lease ran out goes to another machine, which is told an earlier run was there", async (t) => {
+  const { online, card, board, clock, store } = fleet(t);
+  online("laptop");
+  card("c");
+  const first = await board.assign({ runner: "laptop", capacity: 1 });
+  assert.equal(store.state.cards["lin:c"].claim.takeover, false);
+  clock.at += first.leaseMs;
+  online("desk");
+  const next = await board.assign({ runner: "desk", capacity: 1 });
+  assert.deepEqual([next.epoch, next.resume, next.session === first.session], [first.epoch + 1, false, false]);
+  assert.equal(store.state.cards["lin:c"].claim.takeover, true);
+  assert.equal(board.heartbeat(first), false);
+});
+
+test("an answered question waits for the machine with its session until that one is lost, stopped or not", async (t) => {
+  for (const away of ["gone quiet", "stopped"]) {
+    const { online, card, board, clock, take } = fleet(t);
+    online("laptop");
+    card("c");
+    const claim = await board.assign({ runner: "laptop", capacity: 1 });
+    board.asked(claim, "gate", "which?");
+    board.awaitOwner(claim);
+    board.answered(claim.key, "that one");
+    if (away === "stopped") board.stopRunner("laptop");
+    clock.at += RUNNER_OFFLINE_MS - 1;
+    online("desk");
+    assert.equal(await take("desk"), null, away);
+    clock.at += 1;
+    const taken = await board.assign({ runner: "desk", capacity: 1 });
+    assert.deepEqual([taken.resume, taken.answer], [false, { question: "which?", answer: "that one" }], away);
+  }
 });

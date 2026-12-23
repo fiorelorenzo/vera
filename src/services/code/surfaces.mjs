@@ -44,14 +44,16 @@ export function statusSurface(told, strings) {
   const counted = Object.entries(told.counts).map(([state, count]) => ({ label: strings.states[state], value: String(count) }));
   const rows = told.cards.slice(0, ROWS).map((card) => ({ card: named(card), state: strings.states[card.state], project: card.project ?? "", runner: card.runner?.slice(card.runner.lastIndexOf("/") + 1) ?? "" }));
   const waiting = told.cards.filter((card) => card.state === "waiting-for-you" && card.runAsks);
+  const blocked = told.cards.filter((card) => card.waits);
   const parts = [
     counted.length ? [{ id: "counts", component: "vera.Facts", facts: counted }] : [{ id: "nothing", component: "Text", text: strings.nothing }],
     ...waiting.slice(0, BUTTONS).map((card, i) => [{ id: `asks${i}`, component: "Text", text: strings.asked(named(card), card.runAsks) }]),
+    ...blocked.slice(0, BUTTONS).map((card, i) => [{ id: `waits${i}`, component: "Text", text: `${named(card)}: ${card.waits}` }]),
     rows.length
       ? [{ id: "cards", component: "vera.Table", columns: ["card", "state", "project", "runner"].map((key) => ({ key, label: strings.columns[key] })), rows: { "@path": "/cards" } }]
       : null,
     opens(told.cards, strings),
-    told.runners.length ? [{ id: "runners", component: "vera.Facts", facts: told.runners.map((runner) => ({ label: runner.runner.slice(runner.runner.lastIndexOf("/") + 1), value: offline(runner, strings) })) }] : null,
+    told.runners.length ? [{ id: "runners", component: "vera.Facts", facts: told.runners.map((runner) => ({ label: runner.name ?? runner.runner.slice(runner.runner.lastIndexOf("/") + 1), value: offline(runner, strings) })) }] : null,
     told.problems?.length ? [{ id: "problems", component: "Text", text: told.problems.join("\n") }] : null,
   ];
   return document(strings.title, column(parts), rows.length ? { cards: rows } : undefined);

@@ -1,11 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { platform } from "node:os";
 import { join } from "node:path";
-import { codeDisable, codeEnable, holdRunner, loadConfig, main, runRunner, runnerCode } from "./vera.mjs";
+import { codeDisable, codeEnable, holdRunner, loadConfig, main, removeRunContainers, runRunner, runnerCode } from "./vera.mjs";
 import { KEY, makeRun, makeTestContext, put, tempHome } from "./testkit.mjs";
 
 /** A head that answers the runner's relay: `answers` by operation, `requests` as they came. */
@@ -113,6 +114,37 @@ test("a runner reports itself, takes a queued card, keeps its claim and gives it
   await running;
   assert.ok(ops().includes("give-back"));
   assert.equal(ops().at(-1), "stop");
+});
+
+test("a runner says what its engine has, what the machine leaves out, and removes only its own runs' containers", async (t) => {
+  const { head, ctx, calls, out, ops } = await setup(t);
+  const run = ctx.run;
+  ctx.run = (cmd, args, options) => (args[0] === "info" ? { status: 0, stdout: `${8 * 1024 ** 3} aarch64\n`, stderr: "" } : run(cmd, args, options));
+  await codeEnable(ctx, { capacity: "1", browser: false, nested: false });
+  assert.match(out.join("\n"), /none that needs a browser or containers inside a run/);
+  const stop = new AbortController();
+  const running = runRunner(ctx, { signal: stop.signal, execute: async () => {} });
+  await until(() => ops().includes("poll"));
+  stop.abort();
+  await running;
+  const { report } = head.state.requests.find((request) => request.op === "poll").body;
+  assert.deepEqual([report.canRun, report.memoryMb, report.arch, report.browser, report.nested], [true, 8192, "arm64", false, false]);
+  await removeRunContainers({ ...ctx, spawn: (cmd, args) => (calls.push([cmd, ...args]), spawn(process.execPath, ["-e", ""])) }, "docker");
+  assert.ok(calls.at(-1).includes(`label=vera.owner=${join(ctx.paths.clientHome, "code")}`), calls.at(-1));
+});
+
+test("a runner whose engine does not answer takes no card and says so", async (t) => {
+  const { head, ctx, ops } = await setup(t);
+  const run = ctx.run;
+  await codeEnable(ctx);
+  ctx.run = (cmd, args, options) => (args[0] === "info" ? { status: 1, stdout: "", stderr: "no daemon" } : run(cmd, args, options));
+  const stop = new AbortController();
+  const running = runRunner(ctx, { signal: stop.signal, execute: async () => {} });
+  await until(() => ops().includes("poll"));
+  stop.abort();
+  await running;
+  const { report } = head.state.requests.find((request) => request.op === "poll").body;
+  assert.deepEqual([report.canRun, report.reason], [false, "docker does not answer"]);
 });
 
 test("a card that is no longer the runner's is dropped, and a runner with nothing to run it says so and takes none", async (t) => {

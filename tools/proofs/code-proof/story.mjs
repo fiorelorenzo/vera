@@ -7,7 +7,7 @@
 //   off       an installation with Vera Code off has no trace of it
 //   enable    Vera Code turned on in the tenant file, with the credentials it names, committed
 //   connect   the workspace's app connected, as docs/servers/code.md says
-//   story     the road: delegate, pair a machine, run, deliver, ask, kill, stop, park
+//   story     the road: delegate, pair a machine, run, deliver, ask, kill, stop, park, spread over two machines
 //   board     the cards of the service's state, as one line of JSON (to compare a restore with)
 //
 // Each thing shown is printed as `PASS <card>: <what>`; a wait that runs out stops the story with what it saw last.
@@ -104,17 +104,21 @@ async function tokenRefused(card, token) {
   check(card, "a run token used after its run is refused", res.status === 401 && res.body.code === "RUN_TOKEN_INVALID", res);
 }
 
-// ===== the machine ===================================================================================================================
+// ===== the machines ===================================================================================================================
 
-const machineArgs = () => ["--network", "host", "--user", "1000:1000", "--group-add", config.dockerGid, "-v", "/var/run/docker.sock:/var/run/docker.sock", "-v", `${MACHINE}:${MACHINE}`, "-e", `HOME=${MACHINE}`];
-const onMachine = (command, options) => docker(["exec", "proof-machine", "sh", "-c", command], options);
-const VERA = `${MACHINE}/.local/bin/vera`;
+/** The two machines: each has its home, its client and its runner. `small` takes no card that needs a browser. */
+const BOX = { name: "proof-box", home: MACHINE, client: "proof-machine", runner: "proof-runner", flags: "--capacity 1", says: /runs a Vera code runner for up to 1/ };
+const SMALL = { name: "proof-small", home: config.secondHome, client: "proof-machine-small", runner: "proof-runner-small", flags: "--capacity 1 --without-browser", says: /up to 1 card\(s\) at once, none that needs a browser/ };
 
-async function pairMachine() {
-  await docker(["run", "-d", "--name", "proof-machine", ...machineArgs(), config.servicesImage, "sleep", "infinity"]);
-  const ticket = await head("POST", "/api/machines/tickets", { name: "proof-box", receives: { memory: false, skills: true, rules: false, connectors: false } });
-  check("LOR-1666", "the person gets a pairing ticket from the head", ticket.status === 201, ticket);
-  const connect = spawn("docker", ["exec", "proof-machine", "sh", "-c", `sh -c "$(curl -fsSL ${ORIGIN}/connect.sh)" -- ${ticket.body.ticket}`], { stdio: ["ignore", "pipe", "pipe"] });
+const machineArgs = ({ home }) => ["--network", "host", "--user", "1000:1000", "--group-add", config.dockerGid, "-v", "/var/run/docker.sock:/var/run/docker.sock", "-v", `${home}:${home}`, "-e", `HOME=${home}`];
+const onMachine = (machine, command, options) => docker(["exec", machine.client, "sh", "-c", command], options);
+const vera = (machine) => `${machine.home}/.local/bin/vera`;
+
+async function pairMachine(spec) {
+  await docker(["run", "-d", "--name", spec.client, ...machineArgs(spec), config.servicesImage, "sleep", "infinity"]);
+  const ticket = await head("POST", "/api/machines/tickets", { name: spec.name, receives: { memory: false, skills: true, rules: false, connectors: false } });
+  check("LOR-1666", `the person gets a pairing ticket from the head for ${spec.name}`, ticket.status === 201, ticket);
+  const connect = spawn("docker", ["exec", spec.client, "sh", "-c", `sh -c "$(curl -fsSL ${ORIGIN}/connect.sh)" -- ${ticket.body.ticket}`], { stdio: ["ignore", "pipe", "pipe"] });
   let said = "";
   connect.stdout.on("data", (chunk) => (said += chunk));
   connect.stderr.on("data", (chunk) => (said += chunk));
@@ -122,20 +126,20 @@ async function pairMachine() {
   const request = await until("the machine's pairing request", async () => (await head("GET", "/api/machines/requests")).body.requests?.[0], { timeoutMs: 120_000, everyMs: 1000 });
   await head("POST", `/api/machines/requests/${request.id ?? request.requestId}/approve`, {});
   const code = await done;
-  check("LOR-1666", "`connect.sh` from the head pairs the machine once the person approves it", code === 0, said);
+  check("LOR-1666", `\`connect.sh\` from the head pairs ${spec.name} once the person approves it`, code === 0, said);
   const { body } = await head("GET", "/api/machines");
-  const machine = (body.machines ?? body)[0];
-  const refused = await onMachine(`${VERA} code enable --capacity 1 2>&1; true`);
+  const machine = (body.machines ?? body).find((each) => each.name === spec.name);
+  const refused = await onMachine(spec, `${vera(spec)} code enable ${spec.flags} 2>&1; true`);
   check("LOR-1666", "`vera code enable` refuses while the person has not switched the runner on", /Switch "Code runner" on/.test(refused), refused);
   const switched = await head("PATCH", `/api/machines/${machine.id}/services`, { services: { code: true, models: true } });
   check("LOR-1666", "the person switches Code runner on for the machine", switched.status === 200, switched);
-  const enabled = await onMachine(`${VERA} code enable --capacity 1 2>&1`);
-  check("LOR-1666", "`vera code enable` accepts it", /runs a Vera code runner for up to 1/.test(enabled), enabled);
+  const enabled = await onMachine(spec, `${vera(spec)} code enable ${spec.flags} 2>&1`);
+  check("LOR-1666", "`vera code enable` accepts it", spec.says.test(enabled), enabled);
   return machine;
 }
 
-/** The runner the machine would run as a user service: `vera code run`, in a container so that it can be killed and started again. */
-const startRunner = () => docker(["run", "-d", "--name", "proof-runner", ...machineArgs(), config.servicesImage, "node", `${MACHINE}/.local/share/vera/vera.mjs`, "code", "run"]);
+/** The runner a machine would run as a user service: `vera code run`, in a container so that it can be killed and started again. */
+const startRunner = (machine) => docker(["run", "-d", "--name", machine.runner, ...machineArgs(machine), config.servicesImage, "node", `${machine.home}/.local/share/vera/vera.mjs`, "code", "run"]);
 
 async function online(card) {
   const runner = await until("the runner online with its capacity", async () => (await codeStatus()).runners.find((r) => r.online && r.capacity === 1), { timeoutMs: 120_000 });
@@ -322,6 +326,49 @@ async function parked() {
   await finished(C);
 }
 
+/** Two machines of different ability: which takes what, both at once, and one lost half way (LOR-1758). */
+async function spread() {
+  const boxId = (await codeStatus()).runners.find((r) => r.online).id;
+  await pairMachine(SMALL);
+  await startRunner(SMALL);
+  const small = await until("the second runner online", async () => (await codeStatus()).runners.find((r) => r.id !== boxId && r.online), { timeoutMs: 120_000 });
+  check("LOR-1758", "a second machine is a runner beside the first, and says what it is", small.name === SMALL.name && small.browser === false && small.memoryMb > 0 && ["amd64", "arm64"].includes(small.arch), small);
+
+  await docker(["stop", "-t", "60", BOX.runner]);
+  const page = await delegate("Draw the page", "hold", { team: "WEB" });
+  const P = page.identifier;
+  const why = await until("why the card waits, on the card", async () => (await bodies(page.session)).find((line) => line.includes("needs a browser")), { timeoutMs: 180_000, everyMs: 2000 });
+  check("LOR-1758", "a card that needs a browser is not given to the machine that takes none, and says so", why.includes(SMALL.name) && cardOf(P).state === "queued", { why, card: cardOf(P) });
+  const fix = await delegate("Fix the greeting", "takeover");
+  const F = fix.identifier;
+  await modelSaid(F, "sleep");
+  check("LOR-1758", "which takes another card meanwhile", cardOf(F).claim?.runner === small.id && cardOf(P).state === "queued", { fix: cardOf(F), page: cardOf(P) });
+
+  await onMachine(BOX, `${vera(BOX)} code enable --capacity 2 2>&1`);
+  await docker(["start", BOX.runner]);
+  await modelSaid(P, "sleep");
+  const both = [cardOf(P).claim?.runner, cardOf(F).claim?.runner];
+  check("LOR-1758", "the browser card goes to the machine that takes one: two cards run at once on two machines", both[0] === boxId && both[1] === small.id && (await runContainers()).length >= 2, { both, containers: await runContainers() });
+
+  const { epoch, session: first } = cardOf(F);
+  await docker(["kill", "--signal", "KILL", SMALL.runner]);
+  await until("the lost machine's card taken over", async () => cardOf(F)?.claim?.runner === boxId && cardOf(F).epoch > epoch, { timeoutMs: 240_000 });
+  check("LOR-1758", "a machine killed half way leaves its card to the other, past its lease, in a session of its own", cardOf(F).session !== first && cardOf(P).claim?.runner === boxId, cardOf(F));
+  const production = await productionQuestion(F);
+  const look = (await modelCalls()).find((call) => call.card === F && call.results.look);
+  check("LOR-1758", "which goes on from the pushed branch: its clone has the lost run's commit", look.results.look.includes("once") && (await merged(F)) === "once", { look, merged: await merged(F) });
+  await answer(production, "No");
+  await finished(F);
+
+  const run = await head("GET", `/api/tenant/code/runs/${P}`);
+  await head("POST", `/api/tenant/code/runs/${P}/stop`, { run: run.body.run });
+  await until("the second machine's run container left", async () => (await runContainers()).length === 1, { timeoutMs: 90_000, everyMs: 1000 });
+  await docker(["start", SMALL.runner]);
+  await until("the lost machine back, what it left removed", async () => (await runContainers()).length === 0, { timeoutMs: 90_000, everyMs: 1000 });
+  await docker(["stop", "-t", "60", SMALL.runner]);
+  await onMachine(BOX, `${vera(BOX)} code enable --capacity 1 2>&1`);
+}
+
 // ===== the phases ====================================================================================================================
 
 function edit(change, message) {
@@ -361,13 +408,14 @@ async function main() {
   }
   if (phase === "story") {
     const first = await receive();
-    await pairMachine();
-    await startRunner();
+    await pairMachine(BOX);
+    await startRunner(BOX);
     await road(first);
     await ask();
     await killed();
     await stopped();
     await parked();
+    await spread();
     const status = await codeStatus();
     check("LOR-1664", "no tracker write was refused", board().failures.length === 0 && status.trackers.every((t) => t.ok), { failures: board().failures, status });
     log(`story: ${passed.length} things shown`);

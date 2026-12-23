@@ -56,6 +56,7 @@ const service = createCodeService({
   agent: tenant.code.agent,
   // The tenant's own image, else the release's (`compose.env`).
   images: { plain: tenant.code.image ?? process.env.VERA_RUNNER_IMAGE, chrome: tenant.code.imageChrome ?? process.env.VERA_RUNNER_CHROME_IMAGE },
+  architectures: tenant.code.imageArchitectures,
   questions,
   // To the devices of the person it is for. A person the installation knows no user of is told nothing: never the owner in their place.
   notify: (text, person) => {

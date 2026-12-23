@@ -15,6 +15,10 @@ export const MAX_PARK_MS = 7 * 24 * 3600_000;
 export const leaseMs = (heartbeatMs) => Math.max(60_000, 3 * heartbeatMs);
 /** A runner not heard from for this long is offline: it asks for work or heartbeats every `HEARTBEAT_MS`. */
 export const RUNNER_OFFLINE_MS = 3 * 60_000;
+/** A card no machine can run says so once that has lasted this long, which a runner being started again does not. */
+export const WAITS_AFTER_MS = 60_000;
+/** The architectures the release's run images are published for. */
+export const ARCHITECTURES = Object.freeze(["amd64", "arm64"]);
 const DONE_TTL_MS = 30 * 24 * 3600_000;
 
 /** Linear's priority: 1 is urgent, 4 is low, 0 is none, which goes last. */
@@ -27,6 +31,8 @@ export function endCard(card, at) {
   delete card.pinned;
   delete card.holder;
   delete card.session;
+  delete card.started;
+  delete card.waits;
   if (card.again) {
     Object.assign(card, card.again, { state: "queued" });
     delete card.again;
@@ -42,9 +48,69 @@ const hashOf = (token) => createHash("sha256").update(token).digest("hex");
 const modelId = (selector) => selector.slice(selector.indexOf("/") + 1).replace(/:(off|auto|minimal|low|medium|high|xhigh|max)$/, "");
 const order = (a, b) => rank(a.priority) - rank(b.priority) || a.createdAt.localeCompare(b.createdAt);
 
-export function createBoard({ store, tracker, now = Date.now, heartbeatMs = HEARTBEAT_MS, log = () => {} }) {
+/**
+ * @param {object} args
+ * @param {object[]} [args.projects] - `code.projects`, for what a card needs of a machine and the order it names them in.
+ * @param {string[]} [args.architectures] - the architectures the run image is built for.
+ * @param {string} [args.owner] - a card with no person is theirs.
+ * @param {object} [args.strings] - what is said on a card no machine can run (`chatStrings(...).code.waits`); unset, nothing is said.
+ */
+export function createBoard({ store, tracker, projects = [], architectures = ARCHITECTURES, owner, strings, now = Date.now, heartbeatMs = HEARTBEAT_MS, log = () => {} }) {
   const lease = leaseMs(heartbeatMs);
-  const held = (state, runner) => Object.values(state.cards).filter((card) => card.claim?.runner === runner).length;
+  const heldBy = (state, runner) => Object.values(state.cards).filter((card) => card.claim?.runner === runner);
+
+  // Which machine a card goes to is decided when a runner asks for work, from what each last said of itself (`reports`). There is no
+  // scheduler: a runner is not given a card that another, asking too, should have, and that one takes it on its own request.
+  const needsOf = (card) => {
+    const project = projects.find((each) => each.id === card.project);
+    return { browser: Boolean(project?.chrome), nested: Boolean(project?.nestedContainers), memoryMb: project?.memoryMb ?? 0, order: project?.runners ?? [] };
+  };
+
+  /** What keeps the machine that said `about` from running the card, as `[what, ...values]`, or null. A machine that did not say is able. */
+  const lacks = (about = {}, card) => {
+    const need = needsOf(card);
+    if (about.canRun === false) return ["cannot", about.reason];
+    if (about.arch && !architectures.includes(about.arch)) return ["arch", about.arch];
+    if (need.browser && about.browser === false) return ["browser"];
+    if (need.nested && about.nested === false) return ["nested"];
+    if (about.memoryMb && about.memoryMb < need.memoryMb) return ["memory", about.memoryMb, need.memoryMb];
+    return null;
+  };
+
+  /** A free slot of the machine's capacity, and memory for the card beside what its cards already need. */
+  const hasRoom = (state, runner, capacity, card) => {
+    const holding = heldBy(state, runner);
+    const memory = state.reports[runner]?.memoryMb;
+    return holding.length < capacity && (!memory || holding.reduce((sum, other) => sum + needsOf(other).memoryMb, needsOf(card).memoryMb) <= memory);
+  };
+
+  /** Not heard from for so long that what only it has is not waited for. */
+  const lost = (state, runner) => now() - (state.runners[runner] ?? state.left[runner] ?? 0) >= RUNNER_OFFLINE_MS;
+  /** The one runner a card with an answered question goes to, the one with its session, while it is not lost. */
+  const pinnedTo = (state, card) => (card.pinned && !lost(state, card.pinned) ? card.pinned : null);
+
+  /** Negative when `a` is given the card before `b`: the project's order of machines, then the least loaded, then the one with the card's clone. */
+  const before = (state, card, a, b) => {
+    const order = needsOf(card).order.map((name) => name.toLowerCase());
+    const place = (runner) => {
+      const at = order.indexOf(state.reports[runner].name?.toLowerCase());
+      return at < 0 ? order.length : at;
+    };
+    const load = (runner) => heldBy(state, runner).length / state.reports[runner].capacity;
+    const without = (runner) => (card.holder === runner ? 0 : 1);
+    return place(a) - place(b) || load(a) - load(b) || without(a) - without(b);
+  };
+
+  /** Why no machine that is online can run a queued card, in words for the card; null when one can, or when the card only waits its turn. */
+  const whyNot = (state, card) => {
+    // The machine with the card's session is waited for.
+    if (pinnedTo(state, card)) return null;
+    const person = (card.person ?? owner)?.toLowerCase();
+    const online = Object.entries(state.reports).filter(([runner, about]) => about.person?.toLowerCase() === person && now() - (state.runners[runner] ?? 0) < RUNNER_OFFLINE_MS);
+    if (!online.length) return strings.none;
+    const lacking = online.map(([runner, about]) => ({ name: about.name ?? runner.slice(runner.lastIndexOf("/") + 1), lack: lacks(about, card) }));
+    return lacking.every(({ lack }) => lack) ? strings.unable(lacking.map(({ name, lack: [what, ...values] }) => strings.lacks[what](name, ...values))) : null;
+  };
   /** The card when `runner` still holds it under `epoch`, else null. A lease that ran out is not held, whether or not anybody noticed yet. */
   const claimed = (state, { key, runner, epoch }) => {
     const card = state.cards[key];
@@ -84,7 +150,11 @@ export function createBoard({ store, tracker, now = Date.now, heartbeatMs = HEAR
     });
   }
 
-  const seen = (runner) => store.update((state) => (state.runners[runner] = now()));
+  const seen = (runner) =>
+    store.update((state) => {
+      state.runners[runner] = now();
+      delete state.left[runner];
+    });
 
   return {
     expire,
@@ -94,6 +164,31 @@ export function createBoard({ store, tracker, now = Date.now, heartbeatMs = HEAR
       store.update((state) => {
         state.reports[runner] = about;
         state.runners[runner] = now();
+        delete state.left[runner];
+      });
+    },
+
+    /** Says on each queued card that no machine can run why, once it has been so for `WAITS_AFTER_MS`, and again when the why changes. */
+    explain() {
+      if (!strings) return;
+      const at = now();
+      const changes = [];
+      for (const [key, card] of Object.entries(store.state.cards)) {
+        const why = card.state === "queued" && !(card.notBefore > at) ? whyNot(store.state, card) : null;
+        if (!why) {
+          if (card.waits) changes.push([key, null]);
+        } else if (!card.waits) changes.push([key, { since: at }]);
+        else if (at - card.waits.since >= WAITS_AFTER_MS && card.waits.why !== why) changes.push([key, { since: card.waits.since, why }]);
+      }
+      if (!changes.length) return;
+      store.update((state) => {
+        for (const [key, waits] of changes) {
+          const card = state.cards[key];
+          if (!waits) delete card.waits;
+          else card.waits = waits;
+          if (!waits?.why) continue;
+          add(state, { key: `${key}/${card.run}/waits/${hashOf(waits.why)}`, installation: card.installation, card: card.id, sessionId: card.sessionId, ...(card.sessionId ? { kind: "activity", content: { type: "thought", body: waits.why } } : { kind: "comment", body: waits.why }) }, at);
+        }
       });
     },
 
@@ -108,6 +203,7 @@ export function createBoard({ store, tracker, now = Date.now, heartbeatMs = HEAR
     stopRunner(runner) {
       store.update((state) => {
         for (const card of Object.values(state.cards)) if (card.claim?.runner === runner) give(card);
+        if (state.runners[runner]) state.left[runner] = state.runners[runner];
         delete state.runners[runner];
         delete state.reports[runner];
       });
@@ -125,6 +221,7 @@ export function createBoard({ store, tracker, now = Date.now, heartbeatMs = HEAR
     forget(runner) {
       store.update((state) => {
         delete state.runners[runner];
+        delete state.left[runner];
         for (const card of Object.values(state.cards)) {
           if (card.holder !== runner) continue;
           delete card.pinned;
@@ -192,16 +289,23 @@ export function createBoard({ store, tracker, now = Date.now, heartbeatMs = HEAR
     },
 
     /**
-     * The next card for a runner with room, or null: by priority, then age, each read again from the tracker first, so a card that was
-     * closed or taken back while it waited is dropped and not worked.
+     * The next card for a runner with room that can run it, or null: by priority, then age, each read again from the tracker first, so a
+     * card that was closed or taken back while it waited is dropped and not worked. A card another machine of the same person should have,
+     * one that `asking` says is waiting for work now, is left to it.
      *
-     * @param {{ runner: string, capacity: number }} who
+     * @param {{ runner: string, capacity: number, mine?: (card: object) => boolean, asking?: (runner: string) => boolean }} who
      */
-    async assign({ runner, capacity, mine = () => true }) {
+    async assign({ runner, capacity, mine = () => true, asking = () => false }) {
       seen(runner);
       expire();
-      if (held(store.state, runner) >= capacity) return null;
-      const waiting = Object.entries(store.state.cards).filter(([, card]) => card.state === "queued" && !(card.notBefore > now()) && (card.pinned ?? runner) === runner && mine(card)).sort(([, a], [, b]) => order(a, b));
+      if (heldBy(store.state, runner).length >= capacity) return null;
+      const leftForAnother = (card) => {
+        const { reports } = store.state;
+        const me = reports[runner];
+        return Boolean(me) && Object.entries(reports).some(([other, about]) => other !== runner && about.person?.toLowerCase() === me.person?.toLowerCase() && asking(other) && !lacks(about, card) && hasRoom(store.state, other, about.capacity, card) && before(store.state, card, other, runner) < 0);
+      };
+      const takes = (card) => card.state === "queued" && !(card.notBefore > now()) && (pinnedTo(store.state, card) ?? runner) === runner && mine(card) && !lacks(store.state.reports[runner], card) && hasRoom(store.state, runner, capacity, card) && !leftForAnother(card);
+      const waiting = Object.entries(store.state.cards).filter(([, card]) => takes(card)).sort(([, a], [, b]) => order(a, b));
       for (const [key, { installation, id }] of waiting) {
         let fresh;
         try {
@@ -214,7 +318,7 @@ export function createBoard({ store, tracker, now = Date.now, heartbeatMs = HEAR
         const token = `vr_${randomBytes(32).toString("hex")}`;
         const claim = store.update((state) => {
           const card = state.cards[key];
-          if (card?.state !== "queued" || held(state, runner) >= capacity) return null;
+          if (card?.state !== "queued" || !hasRoom(state, runner, capacity, card)) return null;
           if (!fresh.delegated || fresh.closed) {
             endCard(card, now());
             return null;
@@ -225,9 +329,12 @@ export function createBoard({ store, tracker, now = Date.now, heartbeatMs = HEAR
           card.holder = runner;
           card.title = card.words?.title ?? fresh.title ?? card.title;
           delete card.pinned;
+          delete card.waits;
           card.state = "claimed";
           card.epoch += 1;
-          card.claim = { runner, until: now() + lease, tokens: [{ hash: hashOf(token), since: now() }], calls: {} };
+          // A run that does not go on in a session, after one there was: it is told the branch may hold that one's work (`job.mjs`).
+          card.claim = { runner, until: now() + lease, tokens: [{ hash: hashOf(token), since: now() }], calls: {}, takeover: !resume && Boolean(card.started) };
+          card.started = true;
           const answer = card.ask?.answer === undefined ? undefined : { question: card.ask.question, answer: card.ask.answer };
           return { key, runner, installation, id, identifier: card.identifier, project: card.project, branch: card.branch, epoch: card.epoch, run: card.run, sessionId: card.sessionId, session: card.session, resume, answer, token, leaseMs: lease };
         });

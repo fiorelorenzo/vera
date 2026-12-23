@@ -32,6 +32,7 @@ const config = () => ({
 const runnerOf = (user, machine) => ({
   runner: `${user.id}/${machine.id}`,
   person: user.email,
+  name: machine.name,
 });
 
 function ask(op, body, signal) {

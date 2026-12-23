@@ -43,6 +43,8 @@ code:
       checks: [pnpm test]        # optional: run on the last commit of a handoff
       proofs: { ui: screenshots } # optional
       ci: true                    # false for a repository with no checks on GitHub
+      memoryMb: 12000             # optional: what a run needs; only a machine with as much takes it ("Which machine takes a card")
+      runners: [desk, laptop]     # optional: the machines that take these cards first, by their name in Vera
       pays: { provider: claude }  # optional: the provider a run's calls are spent on, on a plan with `account` for one account
       findings: { feature: ask, improvement: never }   # optional: what happens to what a run finds, per kind
       delivery:                   # optional: these are the defaults, but for the triggers
@@ -146,6 +148,30 @@ A delegation is queued once: the event that said it is remembered, and a replay 
 
 A claim carries an epoch and a lease of three heartbeats (30 s each, so 90 s; never under a minute). A runner that lets it run out is presumed lost: the card is queued again, the next claim has a higher epoch, and the old runner's heartbeats, messages and release are refused. A restart of the service changes nothing: the claims are on disk.
 
+## Which machine takes a card
+
+There is no scheduler: it is decided when a runner asks for work, from what each runner last said of itself. A card goes to a machine of its person that can run it:
+
+| The card needs | A machine cannot run it when |
+| --- | --- |
+| any card | it has no container engine that answers |
+| the run image | the engine's architecture is none of `code.imageArchitectures` (the release's images are built for amd64 and arm64; say so there for an image of your own built for one) |
+| a browser (`chrome: true`) | it was enabled with `--without-browser` |
+| containers of its own (`nestedContainers: true`) | it was enabled with `--without-nested`, or its runner is not user 1000, which the run's container needs (a Mac is not) |
+| memory (`memoryMb`) | its engine has less in all. The run's container gets that limit, and a machine takes no more cards than their `memoryMb` add up to within its engine's memory |
+
+Among the ones that can and have a free slot of their capacity:
+
+1. the machines the project names in `runners`, by their name in Vera (Settings, Machines), in that order;
+2. then the least loaded, as cards held out of capacity;
+3. then, when equal, the one that had the card and has its clone and session.
+
+A runner is not given a card that another, asking for work too (its request is open, or ended less than five seconds ago), should have: that one takes it on its own request. A machine that is not asking is never waited for.
+
+A queued card that no online machine of its person can run says why on the card, after a minute of it: which machine lacks what, or that none is online. It says it again only when the why changes, and `code_status` carries it. A card that is only waiting for a free slot says nothing.
+
+A card whose runner is lost goes to another. A lease that runs out queues the card at once. A card whose question is out, or was answered, waits for the machine that has its session while that one is heard from; three minutes without a word from it, stopped or not, and another takes it. The one that takes over starts a session of its own on the branch as it was pushed, and is told that an earlier run may have left commits and a pull request there; what the lost machine had not pushed stays on it. A machine that gets back a card another worked meanwhile does not go on in its old clone: it clones again, and keeps the old clone aside when something in it was never pushed.
+
 ## Tracker writes
 
 Everything a run says is stored before the runner is answered, and leaves in order within its card. Each write has a key (the card, the delegation and the runner's name for the event); the tracker creates the comment or activity under an id derived from that key, and a write that was already tried is looked up before it is sent again, so a lost answer or a restart posts nothing twice.
@@ -199,7 +225,7 @@ A run holds no tracker token. It has five tools the runner executes (`runner/hos
 | `tracker_link` | a link on the card, once per address |
 | `report_finding` | a bug or idea found beside the card is filed by the project's policy ("What a run finds") |
 
-A project needs `features.escalation`, which pushes the question and expires it. While a question is unanswered the run cannot hand off, and a second question is refused. A run with a question out is stopped and holds no slot (a usage limit included): the card waits, with no lease to lose. When the answer is there, only the runner that has the session is given the card again, with the same session and the answer as its next message; a runner that dies with a question out leaves the card waiting the same way. A runner removed for good gives the session up, and another starts afresh with the question and its answer. A question nobody answers before it expires (`gates.pendingTtlHours`) resumes the run saying so.
+A project needs `features.escalation`, which pushes the question and expires it. While a question is unanswered the run cannot hand off, and a second question is refused. A run with a question out is stopped and holds no slot (a usage limit included): the card waits, with no lease to lose. When the answer is there, the runner that has the session is given the card again, with the same session and the answer as its next message. A runner that dies with a question out leaves the card waiting the same way; if it is not heard from for three minutes, or is removed for good, another starts afresh with the question and its answer. A question nobody answers before it expires (`gates.pendingTtlHours`) resumes the run saying so.
 
 ## What a run finds
 
@@ -241,15 +267,15 @@ Only what passed the handoff is delivered: a pull request with other commits or 
 
 ## Runners
 
-A runner is a paired machine that takes cards. It is off until asked twice: the person switches "Code runner" on for the machine (Settings, Machines, "What it can reach"), and runs `vera code enable [--capacity <n>]` on it, which installs a user service (`systemd --user` or launchd) running `vera code run`. `vera code disable` removes it.
+A runner is a paired machine that takes cards. It is off until asked twice: the person switches "Code runner" on for the machine (Settings, Machines, "What it can reach"), and runs `vera code enable [--capacity <n>] [--without-browser] [--without-nested]` on it, which installs a user service (`systemd --user` or launchd) running `vera code run`. The two `--without` flags leave cards that need a browser or containers of their own to other machines; running it again without them takes those back. `vera code disable` removes it.
 
 The runner listens on nothing. It talks to the head, `/api/machines/remote/code/<op>`, with the machine's key; the head refuses a machine whose switch is off, or whose person cannot see their machines, and passes the request to this service's `POST /runner/<op>` under a key the two share (`code-service.key`, beside the installation's other credentials). The head writes who is asking over whatever the body says, so a machine's key is good for its person's cards only; a card that names no person is the owner's.
 
-- A request for work (`poll`) says the capacity, whether the machine can run a card, why not, and its free memory, and is held for up to 25 seconds.
+- A request for work (`poll`) says the capacity, whether the machine can run a card, why not, its engine's memory and architecture, whether it takes browser and nested cards, and its free memory, and is held for up to 25 seconds. The machine's name is the head's to say.
 - A claim is kept alive by a heartbeat every 30 seconds; a run token lost with a service restart is given again.
 - A runner that stops gives its claims back. A machine whose switch is turned off, which is removed or which disconnects is forgotten, and its cards are queued again.
 
-In a run's container (`runner/container.mjs`), omp and every git that reads a checkout the run wrote are started in the runner image, with only the run's directory, the checkout and the natives directory mounted, at the same paths. The natives directory is read-only, since every run of the machine loads from it, and so is the checkout when the runner only reads it. The engine's environment files stay in a directory the run cannot write, a runner started again removes the containers of the run it left, and a link the run planted where the runner writes is removed rather than followed.
+In a run's container (`runner/container.mjs`), omp and every git that reads a checkout the run wrote are started in the runner image, with only the run's directory, the checkout and the natives directory mounted, at the same paths. The natives directory is read-only, since every run of the machine loads from it, and so is the checkout when the runner only reads it. The engine's environment files stay in a directory the run cannot write, a runner started again removes the containers of the runs it left (they carry its directory as a label, so another runner sharing the engine keeps its own), and a link the run planted where the runner writes is removed rather than followed.
 
 For each card the client takes the runner out of the job's run image (`/opt/vera/runner`, into `~/.local/share/vera/runner/`), pulling the image by its digest when the machine does not have it (with the machine's own registry login where the registry is private). That runner clones the repository under `~/.local/share/vera/code/`, runs the card in its container, runs the project's checks, each on a fresh clone of the commit in a container of its own (a check installs what it needs), and hands off. The clone is removed once all of it is on the remote; `vera code disable` leaves the clones. A run that breaks, or ends on something that may pass (the head or a provider away, GitHub not answering), gives its card back; after five times on a machine, with the waits doubling, the card fails with what broke it. A runner that hears nothing for a whole lease ends the run, and one that starts removes the run containers left behind. A project with `proofs.ui` is refused at the claim: a run publishes no screenshots yet.
 

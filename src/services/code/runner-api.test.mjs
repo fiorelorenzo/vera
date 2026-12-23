@@ -13,14 +13,14 @@ import { fakeTracker } from "./tracker.fixture.mjs";
 
 const KEY = "head-key-".repeat(4);
 
-async function setup(t, { pollMs = 60 } = {}) {
+async function setup(t, { pollMs = 60, projects } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "code-runners-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const tracker = fakeTracker();
   const questions = createGateBroker({ dir: () => join(dir, "gates") });
-  const service = createCodeService({ stateDir: dir, installations: [{ id: "lin" }], trackers: new Map([["lin", tracker]]), owner: "ada@example.com", questions, strings: chatStrings("en").code });
+  const service = createCodeService({ stateDir: dir, installations: [{ id: "lin" }], trackers: new Map([["lin", tracker]]), owner: "ada@example.com", projects, questions, strings: chatStrings("en").code });
   const runners = createRunnerApi({ board: service.board, tools: service.tools, owner: "ada@example.com", pollMs, stepMs: 20 });
-  const delegate = (id, person) => service.board.enqueue({ installation: "lin", delivery: id, person, card: { id, priority: 1, createdAt: "2026-01-01T00:00:00Z" } });
+  const delegate = (id, person, project) => service.board.enqueue({ installation: "lin", delivery: id, person, project, card: { id, priority: 1, createdAt: "2026-01-01T00:00:00Z" } });
   const ask = async (op, body, who = { runner: "u1/laptop", person: "ada@example.com" }) => (await runners.handle(op, { ...body, ...who }))[1];
   const report = { capacity: 2, canRun: true, freeMemoryMb: 4000, platform: "linux" };
   return { service, runners, delegate, ask, report, tracker };
@@ -125,4 +125,42 @@ test("a state an earlier version wrote, with no runners and no reports, is serve
   const who = { runner: "u1/laptop", person: "ada@example.com" };
   assert.deepEqual(await runners.handle("poll", { report: { capacity: 1, canRun: true }, ...who }), [200, { claim: null }]);
   assert.deepEqual(await runners.handle("stop", who), [200, {}]);
+});
+
+/** Two machines of one person, named as the head names them. */
+const DESK = { runner: "u1/desk", person: "ada@example.com", name: "desk" };
+const LAPTOP = { runner: "u1/laptop", person: "ada@example.com", name: "Laptop" };
+
+test("of two machines asking, the card goes to the less loaded one, and one that stopped is not waited for", async (t) => {
+  const { delegate, ask, report } = await setup(t);
+  delegate("first");
+  assert.equal((await ask("poll", { report }, LAPTOP)).claim.id, "first");
+  assert.equal((await ask("poll", { report }, DESK)).claim, null);
+  delegate("second");
+  assert.equal((await ask("poll", { report }, LAPTOP)).claim, null, "desk, which has nothing, asked a moment ago");
+  assert.equal((await ask("poll", { report }, DESK)).claim.id, "second");
+  await ask("stop", {}, DESK);
+  assert.equal((await ask("poll", { report }, LAPTOP)).claim.id, "second");
+});
+
+test("the project's order goes by the name the head gives a machine, not by what a runner says of itself", async (t) => {
+  const { delegate, ask, report } = await setup(t, { projects: [{ id: "app", runners: ["laptop"] }] });
+  assert.equal((await ask("poll", { report }, LAPTOP)).claim, null);
+  delegate("c", undefined, "app");
+  assert.equal((await ask("poll", { report: { ...report, name: "laptop" } }, DESK)).claim, null);
+  assert.equal((await ask("poll", { report }, LAPTOP)).claim.id, "c");
+});
+
+test("a card that needs a browser waits for the machine that has one, while the other takes other work, and nothing is said of a card that waited only a moment", async (t) => {
+  const { service, delegate, ask, report, tracker } = await setup(t, { projects: [{ id: "web", chrome: true }] });
+  const plain = { ...report, browser: false, memoryMb: 8000, arch: "amd64" };
+  delegate("page", undefined, "web");
+  delegate("fix");
+  assert.equal((await ask("poll", { report: plain }, DESK)).claim.id, "fix");
+  assert.equal((await ask("poll", { report: plain }, DESK)).claim, null);
+  await service.tick();
+  const [desk] = service.status().runners;
+  assert.deepEqual([desk.name, desk.browser, desk.memoryMb, desk.arch], ["desk", false, 8000, "amd64"]);
+  assert.equal((await ask("poll", { report }, LAPTOP)).claim.id, "page");
+  assert.equal(tracker.data.applied.length, 0, "nothing was said of a card that waited a moment");
 });

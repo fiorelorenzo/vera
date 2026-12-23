@@ -132,7 +132,7 @@ export async function executeCard({ job, claim, api, signal, origin, root, engin
   const checkoutsDir = join(root, "checkouts");
   const nativesDir = join(root, "natives");
   for (const dir of [runDir, stateDir, checkoutsDir, nativesDir]) mkdirSync(dir, { recursive: true, mode: 0o700 });
-  const containerOf = (worktree) => createRunContainer({ engine, network, image: job.image, id: claim.session, runDir, worktree, stateDir, nativesDir, posture: job.posture });
+  const containerOf = (worktree) => createRunContainer({ engine, network, image: job.image, id: claim.session, owner: root, runDir, worktree, stateDir, nativesDir, posture: job.posture, memory: job.memory });
   const inspector = containerOf(join(checkoutsDir, name));
   // The read-only token the runner clones and asks the remote with: leased while the claim holds, and again at the handoff, since the claim
   // is over when the checkout is looked at to be removed and a token lasts an hour.
@@ -141,7 +141,8 @@ export async function executeCard({ job, claim, api, signal, origin, root, engin
   const git = (args, at) => gitWithToken(readToken)(args, at);
   const checkouts = createCheckouts({ root: checkoutsDir, git, inspect: (args, at) => inspector.inspect(args, at) });
   const url = checkoutUrl(job.repo);
-  const worktree = await checkouts.prepare({ key: name, url, base: job.repo.base, branch: job.branch });
+  // A run with a session of its own goes on from the branch as the remote has it: another machine may have worked the card since this one did.
+  const worktree = await checkouts.prepare({ key: name, url, base: job.repo.base, branch: job.branch, fresh: claim.resume === false });
   const container = containerOf(worktree);
   await container.unpack();
 

@@ -243,6 +243,18 @@ const STRINGS = {
         deploysBase: (card, url, workflow, base) => `Release ${url} to production for ${card}? ${workflow} deploys the head of ${base}, with everything else that is in it.`,
       },
       asks: (card, question) => `${card}: ${question}`,
+      // Said on a queued card that no machine can run (`services/code/board.mjs`).
+      waits: {
+        none: "No machine of yours is online, so this card waits. Switch a code runner on, or check that it is running (`vera code status`).",
+        unable: (lines) => `No machine of yours that is online can run this card, so it waits.\n${lines.map((line) => `- ${line}`).join("\n")}`,
+        lacks: {
+          cannot: (machine, reason) => `${machine}: ${reason ?? "it cannot run cards"}`,
+          arch: (machine, arch) => `${machine}: the run image is not built for its architecture (${arch})`,
+          browser: (machine) => `${machine}: takes no card that needs a browser, and this project does`,
+          nested: (machine) => `${machine}: cannot start containers inside a run, which this project needs`,
+          memory: (machine, has, needs) => `${machine}: its container engine has ${has} MB of memory and a run of this project needs ${needs} MB`,
+        },
+      },
       unanswered: "Nobody answered in time.",
       withdrawn: "The run was stopped, so no answer is needed.",
       failedRun: (reason) => `The run could not finish this card: ${reason}.`,
@@ -489,6 +501,17 @@ const STRINGS = {
         deploysBase: (card, url, workflow, base) => `Rilascio ${url} in produzione per ${card}? ${workflow} distribuisce la testa di ${base}, con tutto il resto che contiene.`,
       },
       asks: (card, question) => `${card}: ${question}`,
+      waits: {
+        none: "Nessuna tua macchina è online, quindi questa scheda aspetta. Accendi un runner, o controlla che sia in esecuzione (`vera code status`).",
+        unable: (lines) => `Nessuna tua macchina online può lavorare questa scheda, quindi aspetta.\n${lines.map((line) => `- ${line}`).join("\n")}`,
+        lacks: {
+          cannot: (machine, reason) => `${machine}: ${reason ?? "non può eseguire schede"}`,
+          arch: (machine, arch) => `${machine}: l'immagine di esecuzione non è costruita per la sua architettura (${arch})`,
+          browser: (machine) => `${machine}: non prende schede che richiedono un browser, e questo progetto lo richiede`,
+          nested: (machine) => `${machine}: non può avviare container dentro un'esecuzione, e questo progetto ne ha bisogno`,
+          memory: (machine, has, needs) => `${machine}: il suo motore di container ha ${has} MB di memoria e un lavoro di questo progetto ne richiede ${needs} MB`,
+        },
+      },
       unanswered: "Nessuno ha risposto in tempo.",
       withdrawn: "Il lavoro è stato fermato, quindi non serve rispondere.",
       failedRun: (reason) => `Il lavoro non è riuscito a finire questa scheda: ${reason}.`,

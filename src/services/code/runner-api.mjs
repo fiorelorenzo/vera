@@ -5,6 +5,8 @@
 /** How long a request for work is held open while there is none, and how often the queue is looked at meanwhile. */
 export const POLL_MS = 25_000;
 const POLL_STEP_MS = 1000;
+/** A runner whose request for work just ended still counts as asking: it asks again at once. */
+export const ASKING_MS = 5000;
 const MAX_CAPACITY = 16;
 
 const count = (value, max) => (Number.isInteger(value) && value > 0 ? Math.min(value, max) : 0);
@@ -19,6 +21,10 @@ const reportOf = (report = {}) => ({
   platform: word(report.platform),
   engine: word(report.engine),
   version: word(report.version),
+  arch: word(report.arch),
+  memoryMb: count(report.memoryMb, 2 ** 31) || undefined,
+  browser: report.browser !== false,
+  nested: report.nested !== false,
 });
 
 /**
@@ -41,7 +47,13 @@ export function createRunnerApi({ board, tools, findings, jobs, owner, pollMs = 
    * open ends when its runner stops or asks again: else it would give the next card to a runner that is gone, and report that runner as seen.
    */
   const polls = new Map();
-  const endPoll = (runner) => polls.get(runner)?.abort();
+  /** When each runner's request for work last ran its course. */
+  const answered = new Map();
+  const asking = (runner) => polls.has(runner) || Date.now() - (answered.get(runner) ?? -Infinity) < ASKING_MS;
+  const endPoll = (runner) => {
+    polls.get(runner)?.abort();
+    answered.delete(runner);
+  };
 
   const TOOLS = {
     ask: (claim, { input }) => tools.ask(claim, input ?? {}),
@@ -55,11 +67,12 @@ export function createRunnerApi({ board, tools, findings, jobs, owner, pollMs = 
     /** Whether a runner is welcome, asked before one is installed: nothing changes. */
     check: () => [200, {}],
     /** The next card for this runner, held open until there is one or the wait is over. */
-    async poll({ runner, person, report }, signal) {
+    async poll({ runner, person, name, report }, signal) {
       const about = reportOf(report);
       // A runner that cannot run a card is seen and given none.
       const capacity = about.canRun ? about.capacity : 0;
-      board.report(runner, { ...about, person });
+      // The machine's name is the head's to say, never the runner's.
+      board.report(runner, { ...about, person, name: word(name) });
       const mine = (card) => (card.person ?? owner)?.toLowerCase() === person.toLowerCase();
       const until = Date.now() + pollMs;
       endPoll(runner);
@@ -69,7 +82,7 @@ export function createRunnerApi({ board, tools, findings, jobs, owner, pollMs = 
       try {
         for (;;) {
           if (gone()) return [200, { claim: null }];
-          const claim = capacity ? await board.assign({ runner, capacity, mine }) : null;
+          const claim = capacity ? await board.assign({ runner, capacity, mine, asking }) : null;
           // Gone while the card was being read: it goes back rather than waiting out a lease nobody holds.
           if (claim && gone()) board.giveBack(claim);
           if (gone()) return [200, { claim: null }];
@@ -78,6 +91,7 @@ export function createRunnerApi({ board, tools, findings, jobs, owner, pollMs = 
         }
       } finally {
         if (polls.get(runner) === over) polls.delete(runner);
+        if (!gone()) answered.set(runner, Date.now());
       }
     },
 

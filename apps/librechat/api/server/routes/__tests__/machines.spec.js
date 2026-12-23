@@ -1579,7 +1579,11 @@ describe("a machine's code runner", () => {
     expect((await poll()).body).toEqual({ claim: null });
     const who = { runner: `${ADA.id}/${machineId}`, person: ADA.email };
     expect(asked).toEqual([
-      { op: 'poll', key: 'Bearer code-head-key', body: { report: { capacity: 1 }, ...who } },
+      {
+        op: 'poll',
+        key: 'Bearer code-head-key',
+        body: { report: { capacity: 1 }, ...who, name: 'Work laptop' },
+      },
     ]);
     expect((await request(app).post('/api/machines/remote/code/assign').set(auth)).status).toBe(
       404,
