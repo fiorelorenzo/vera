@@ -265,6 +265,21 @@ describe('parseLinearIssues', () => {
 });
 
 describe('parseCalendarEvents', () => {
+  it('reads a stamp followed by its zone and weekday in brackets', () => {
+    const card = parseCalendarEvents(
+      [
+        "Successfully retrieved 2 events from calendar 'primary' for sam@example.com:",
+        '- "Standup" (Starts: 2026-03-02T09:30:00+01:00 [Europe/Rome; weekday: Monday; ISO weekday: 1], Ends: 2026-03-02T10:00:00+01:00 [Europe/Rome; weekday: Monday; ISO weekday: 1]) ID: a1 | Link: https://www.google.com/calendar/event?eid=a1',
+        '- "Holiday" (Starts: 2026-03-03 [weekday: Tuesday; ISO weekday: 2], Ends: 2026-03-04 [weekday: Wednesday; ISO weekday: 3; exclusive all-day end]) ID: b2 | Link: https://www.google.com/calendar/event?eid=b2',
+      ].join('\n'),
+    );
+
+    expect(card?.days.flatMap((day) => day.events)).toEqual([
+      expect.objectContaining({ title: 'Standup', startTime: '09:30', endTime: '10:00' }),
+      expect.objectContaining({ title: 'Holiday', allDay: true, endDate: '2026-03-03' }),
+    ]);
+  });
+
   it('reads the real get_events text and groups it by day in the events own offset', () => {
     const card = parseCalendarEvents(eventsText);
     expect(card?.total).toBe(4);
