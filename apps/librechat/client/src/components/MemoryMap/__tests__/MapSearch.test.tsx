@@ -91,15 +91,19 @@ describe('the map search', () => {
     const box = screen.getByRole('combobox');
 
     fireEvent.keyDown(box, { key: 'Enter' });
-    expect(onPick).toHaveBeenLastCalledWith({
-      kind: 'theme',
-      theme: { id: 'th-aaaaaaaaaa', name: 'Seaview', memories: 14620 },
-    });
+    expect(onPick).toHaveBeenLastCalledWith(
+      { kind: 'theme', theme: { id: 'th-aaaaaaaaaa', name: 'Seaview', memories: 14620 } },
+      true,
+    );
 
     type('mario');
     fireEvent.keyDown(box, { key: 'ArrowDown' });
     fireEvent.keyDown(box, { key: 'Enter' });
-    expect(onPick).toHaveBeenLastCalledWith({ kind: 'memory', memoryId: 'm-1' });
+    expect(onPick).toHaveBeenLastCalledWith({ kind: 'memory', memoryId: 'm-1' }, true);
+
+    fireEvent.focus(box);
+    fireEvent.click(screen.getAllByRole('option')[0], { detail: 1 });
+    expect(onPick).toHaveBeenLastCalledWith(expect.objectContaining({ kind: 'theme' }), false);
   });
 
   it('closes on Escape without picking, and says when nothing matches', () => {

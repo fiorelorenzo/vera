@@ -62,7 +62,8 @@ export type MemoryPage = {
   /** For display only: the bank is bound by the server and never sent by the page. */
   bank: string | null;
   items: MemoryItem[];
-  counts: Record<MemoryType | 'all', number>;
+  /** How many memories there are under the same search, tags and period, whatever the kind. */
+  counts: { all: number };
   nextOffset: number | null;
   /** Operations the bank is still working through (a retain takes a while). */
   retaining: number;

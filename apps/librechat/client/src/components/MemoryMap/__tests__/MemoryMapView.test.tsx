@@ -26,21 +26,45 @@ jest.mock('@librechat/client', () => {
         </button>
       ),
     ),
-    useMediaQuery: () => false,
+    /** A wide window unless a test says narrow: from 1024px the memory is a popup, under it a sheet. */
+    useMediaQuery: (query: string) =>
+      query === 'docked' && (globalThis as { __narrow?: boolean }).__narrow !== true,
+    Popover: ({ children }: React.PropsWithChildren) => <>{children}</>,
+    PopoverTrigger: ({ children }: React.PropsWithChildren) => <>{children}</>,
+    PopoverContent: ({ children }: React.PropsWithChildren) => <div>{children}</div>,
   };
 });
 jest.mock('~/components/PageShell/DetailPanel', () => ({
-  DETAIL_DOCKED_QUERY: '',
-  DetailPanel: () => null,
+  DETAIL_DOCKED_QUERY: 'docked',
   escapeBelongsToPopup: () => false,
 }));
 jest.mock('~/components/Loading', () => ({ Loading: () => <div data-testid="loading" /> }));
 jest.mock('../../MemoryBrowser/MemoryCards', () => ({ TypeChip: () => null }));
 jest.mock('../MemoryDetailBody', () => ({
   __esModule: true,
-  default: ({ id }: { id: string }) => <div data-testid="detail">{id}</div>,
+  default: ({
+    id,
+    project,
+    onClose,
+    children,
+  }: React.PropsWithChildren<{
+    id: string;
+    project: { name: string } | null;
+    onClose: () => void;
+  }>) => (
+    <div data-testid="detail" data-project={project?.name ?? ''}>
+      {id}
+      <button type="button" aria-label="Close" onClick={onClose} />
+      {children}
+    </div>
+  ),
 }));
 
+const mockLocate = jest.fn();
+jest.mock('librechat-data-provider', () => ({
+  ...jest.requireActual('librechat-data-provider'),
+  request: { get: (url: string) => mockLocate(url) },
+}));
 const mockLayout = jest.fn();
 const mockPoint = jest.fn();
 jest.mock('../useMemoryMap', () => ({
@@ -79,8 +103,21 @@ const memory = (index: number, id: string) => ({
   at: null,
 });
 
+/** jsdom lays nothing out: the popup is 400 by 300, the size a render gives it. */
+beforeAll(() => {
+  Object.defineProperty(HTMLElement.prototype, 'offsetWidth', {
+    configurable: true,
+    get: () => 400,
+  });
+  Object.defineProperty(HTMLElement.prototype, 'scrollHeight', {
+    configurable: true,
+    get: () => 300,
+  });
+});
+
 beforeEach(() => {
   jest.clearAllMocks();
+  (globalThis as { __narrow?: boolean }).__narrow = false;
   mockLayout.mockReturnValue({
     data: { layout, version: 'v1' },
     isError: false,
@@ -97,9 +134,9 @@ const view = (over: Partial<React.ComponentProps<typeof MemoryMapView>> = {}) =>
   <RecoilRoot initializeState={({ set }) => set(store.lang, 'en-US')}>
     <MemoryMapView
       type={null}
+      project={null}
       removedIds={new Set()}
       fly={null}
-      search={<span />}
       windowFrom={undefined}
       onAsk={jest.fn()}
       onShowList={jest.fn()}
@@ -109,30 +146,124 @@ const view = (over: Partial<React.ComponentProps<typeof MemoryMapView>> = {}) =>
   </RecoilRoot>
 );
 
-it('says how much the map holds, and hands the canvas what a filter dims', () => {
+const MAP = { width: 1100, height: 700 };
+const open = (byKeyboard = false) => act(() => mockCanvasProps.onSelect(0, byKeyboard));
+const frameAt = (x: number, y: number) => act(() => mockCanvasProps.onFrame({ x, y }, MAP));
+const popup = () => screen.getByTestId('memory-map-popup');
+
+it('hands the canvas what the kind and the project dim', () => {
   const { rerender } = render(view());
-  expect(screen.getByTestId('memory-map-summary')).toHaveTextContent(
-    '4 memories, 1 theme, 2 projects',
-  );
   rerender(view({ type: 'experience' }));
   expect([...mockCanvasProps.states]).toEqual([1, 0, 1, 1]);
+  rerender(view({ project: 'acme' }));
+  expect([...mockCanvasProps.states]).toEqual([1, 1, 1, 0]);
 });
 
-it('opens a point with its closest memories, and walks from one to the next without leaving the map', () => {
+it('flies to the project chosen beside the map, and back to the whole map when it is cleared', () => {
+  const { rerender } = render(view());
+  expect(mockCanvas.fit).not.toHaveBeenCalled();
+  rerender(view({ project: 'acme' }));
+  expect(mockCanvas.flyToCircle).toHaveBeenCalledWith(50000, 40000, 6000);
+  rerender(view());
+  expect(mockCanvas.fit).toHaveBeenCalledTimes(1);
+});
+
+it('goes to a project that was already chosen when the map opens', () => {
+  render(view({ project: 'acme' }));
+  expect(mockCanvas.flyToCircle).toHaveBeenCalledWith(50000, 40000, 6000);
+});
+
+it('opens a memory in a popup beside its point, which follows it, flips near an edge and waits while it is out of sight', () => {
   render(view());
-  act(() => mockCanvasProps.onSelect(0));
-  expect(screen.getByTestId('detail')).toHaveTextContent('m-0');
+  expect(screen.queryByTestId('memory-map-popup')).toBeNull();
+  open();
+  expect(screen.getByRole('dialog', { name: 'Memory' })).toBeInTheDocument();
+  expect(screen.getByTestId('detail')).toHaveAttribute('data-project', 'homebase');
+  expect(mockCanvas.centre).not.toHaveBeenCalled();
+
+  frameAt(300, 350);
+  expect(popup().style.transform).toBe('translate3d(318px, 294px, 0)');
+  expect(screen.getByTestId('memory-map-pointer')).toHaveAttribute('data-side', 'right');
+  frameAt(1000, 350);
+  expect(popup().style.transform).toBe('translate3d(582px, 294px, 0)');
+  expect(screen.getByTestId('memory-map-pointer')).toHaveAttribute('data-side', 'left');
+
+  frameAt(1300, 350);
+  expect(popup().style.opacity).toBe('0');
+  expect(popup().style.pointerEvents).toBe('none');
+  frameAt(900, 350);
+  expect(popup().style.opacity).toBe('1');
+});
+
+it('takes the focus when it was opened with the keyboard, and leaves it where it was for a click', () => {
+  render(view());
+  open(false);
+  expect(screen.getByRole('dialog')).not.toHaveFocus();
+  act(() => mockCanvasProps.onBackground());
+  open(true);
+  expect(screen.getByRole('dialog')).toHaveFocus();
+});
+
+it('closes on Escape and on its corner, giving the focus back to the map, and on a click on empty map', () => {
+  render(view());
+  open(true);
+  fireEvent.keyDown(window, { key: 'Escape' });
+  expect(screen.queryByTestId('memory-map-popup')).toBeNull();
+  expect(mockCanvas.focus).toHaveBeenCalledTimes(1);
+
+  open();
+  fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+  expect(screen.queryByTestId('memory-map-popup')).toBeNull();
+  expect(mockCanvas.focus).toHaveBeenCalledTimes(2);
+
+  open();
+  act(() => mockCanvasProps.onBackground());
+  expect(screen.queryByTestId('memory-map-popup')).toBeNull();
+});
+
+it('walks from a memory to its closest, the camera and the popup going with it and the focus staying in', () => {
+  render(view());
+  open();
   expect(mockCanvasProps.neighbours).toEqual([1]);
 
   fireEvent.click(screen.getByRole('button', { name: 'about m-1' }));
   expect(screen.getByTestId('detail')).toHaveTextContent('m-1');
-  expect(mockCanvas.flyToPoint).toHaveBeenCalledWith(1);
+  expect(mockCanvas.flyToPoint).toHaveBeenCalledWith(1, 430);
   expect(mockCanvasProps.selected).toBe(1);
+  expect(screen.getByRole('dialog')).toHaveFocus();
+});
+
+it('opens the same popup for a memory the search found, once its place is known', async () => {
+  mockLocate.mockResolvedValue({ version: 'v1', points: [{ id: 'm-1', index: 1 }] });
+  render(view({ fly: { kind: 'memory', memoryId: 'm-1', nonce: 1, byKeyboard: true } }));
+  await act(async () => {});
+
+  expect(mockCanvas.flyToPoint).toHaveBeenCalledWith(1, 430);
+  expect(mockCanvasProps.selected).toBe(1);
+  expect(screen.getByRole('dialog')).toHaveTextContent('m-1');
+  expect(screen.getByRole('dialog')).toHaveFocus();
+});
+
+it('shows a found memory the map does not hold yet in the corner, with no pointer', async () => {
+  mockLocate.mockResolvedValue({ version: 'v1', points: [] });
+  render(view({ fly: { kind: 'memory', memoryId: 'm-9', nonce: 1, byKeyboard: false } }));
+  await act(async () => {});
+
+  expect(popup().style.opacity).toBe('1');
+  expect(screen.getByTestId('memory-map-pointer')).toHaveAttribute('data-side', 'none');
+  expect(screen.getByTestId('detail')).toHaveTextContent('m-9');
 });
 
 it('flies to a theme the search found', () => {
   render(
-    view({ fly: { kind: 'theme', theme: { id: 'th-aaaaaaaaaa', name: 'Garden' }, nonce: 1 } }),
+    view({
+      fly: {
+        kind: 'theme',
+        theme: { id: 'th-aaaaaaaaaa', name: 'Garden' },
+        nonce: 1,
+        byKeyboard: false,
+      },
+    }),
   );
   expect(mockCanvas.flyToCircle).toHaveBeenCalledWith(20000, 20000, 6000);
   expect(mockCanvasProps.focusTheme).toBe(0);
@@ -142,7 +273,7 @@ it('offers the list where the browser cannot draw, and says so when there is no 
   const onShowList = jest.fn();
   const { unmount } = render(view({ onShowList }));
   act(() => mockCanvasProps.onUnsupported());
-  fireEvent.click(screen.getAllByRole('button', { name: 'Show as list' }).at(-1) as HTMLElement);
+  fireEvent.click(screen.getByRole('button', { name: 'Show as list' }));
   expect(onShowList).toHaveBeenCalled();
   unmount();
 
@@ -151,13 +282,19 @@ it('offers the list where the browser cannot draw, and says so when there is no 
     error: { response: { status: 404 } },
     refetch: jest.fn(),
   });
-  render(view());
+  render(view({ corner: <button type="button" aria-label="Show filters" /> }));
   expect(screen.getByText('The map is not ready yet')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Show filters' })).toBeInTheDocument();
 });
 
 it('takes a search result once: a refreshed map does not fly there again, and a failed refresh keeps the map', () => {
   const onFlown = jest.fn();
-  const fly = { kind: 'theme' as const, theme: { id: 'th-aaaaaaaaaa', name: 'Garden' }, nonce: 7 };
+  const fly = {
+    kind: 'theme' as const,
+    theme: { id: 'th-aaaaaaaaaa', name: 'Garden' },
+    nonce: 7,
+    byKeyboard: false,
+  };
   const { rerender } = render(view({ fly, onFlown }));
   mockLayout.mockReturnValue({
     data: { layout: decodeLayout(download()), version: 'v2' },
@@ -171,18 +308,17 @@ it('takes a search result once: a refreshed map does not fly there again, and a 
   expect(screen.getByTestId('canvas')).toBeInTheDocument();
 });
 
-it('gives the keyboard back to the map when the sheet closes, on Escape too', () => {
+it('under 1024px opens the sheet instead, brings the point to the middle and keeps the map above it', () => {
+  (globalThis as { __narrow?: boolean }).__narrow = true;
   render(view());
-  act(() => mockCanvasProps.onSelect(0));
+  expect(screen.getByTestId('memory-map-frame')).not.toHaveClass('fixed');
+  open();
+  expect(screen.queryByTestId('memory-map-popup')).toBeNull();
+  expect(screen.getByTestId('memory-map-sheet')).toBeInTheDocument();
+  expect(mockCanvas.centre).toHaveBeenCalledWith(0);
+  expect(screen.getByTestId('memory-map-frame')).toHaveClass('fixed', 'top-0');
+
   fireEvent.keyDown(window, { key: 'Escape' });
   expect(screen.queryByTestId('detail')).toBeNull();
   expect(mockCanvas.focus).toHaveBeenCalled();
-});
-
-it('on a narrow screen brings the tapped point to the middle and keeps the map above the sheet', () => {
-  render(view());
-  expect(screen.getByTestId('memory-map-frame')).not.toHaveClass('fixed');
-  act(() => mockCanvasProps.onSelect(0));
-  expect(mockCanvas.centre).toHaveBeenCalledWith(0);
-  expect(screen.getByTestId('memory-map-frame')).toHaveClass('fixed', 'top-0');
 });

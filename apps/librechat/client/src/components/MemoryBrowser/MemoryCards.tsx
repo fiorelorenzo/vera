@@ -3,7 +3,7 @@ import { Trash2 } from 'lucide-react';
 import { RowMenu } from '~/components/TenantSettings/RowMenu';
 import { useLocalize } from '~/hooks';
 import type { TranslationKeys } from '~/hooks';
-import { tagText } from './TagChips';
+import { tagText } from './tags';
 import { cleanMemoryText, shortId } from './text';
 import { groupByPeriod } from './periods';
 import type { Period } from './periods';
@@ -61,12 +61,19 @@ function Chip({
  * from, an observation the memories it was built from; an item with neither says so instead of
  * naming something.
  */
-export function ProvenanceLine({ provenance }: { provenance: MemoryProvenance }) {
+export function ProvenanceLine({
+  provenance,
+  when = true,
+}: {
+  provenance: MemoryProvenance;
+  /** Off where the moment it was saved is given a row of its own. */
+  when?: boolean;
+}) {
   const localize = useLocalize();
   const lang = useRecoilValue(store.lang);
   const pieces: React.ReactNode[] = [];
   const retained = (iso: string | null) =>
-    iso ? (
+    iso && when ? (
       <time key="when" dateTime={iso}>
         {localize('com_memory_prov_retained', { when: formatWhen(iso, lang) })}
       </time>

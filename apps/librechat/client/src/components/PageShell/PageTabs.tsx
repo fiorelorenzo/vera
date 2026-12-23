@@ -24,6 +24,7 @@ export default function PageTabs<T extends string>({
   onChange,
   label,
   idPrefix,
+  className,
 }: {
   tabs: ReadonlyArray<PageTab<T>>;
   active: T;
@@ -32,6 +33,8 @@ export default function PageTabs<T extends string>({
   label: string;
   /** Ids and test ids of the tabs and their panels are built from it, so two lists on a page never share one. */
   idPrefix: string;
+  /** Where the tabs sit somewhere else than at the top of the content, such as in the page's header. */
+  className?: string;
 }) {
   const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>, at: number) => {
     const last = tabs.length - 1;
@@ -51,7 +54,7 @@ export default function PageTabs<T extends string>({
     <div
       role="tablist"
       aria-label={label}
-      className="border-border-light mb-5 flex flex-wrap gap-x-1 border-b"
+      className={cn('border-border-light mb-5 flex flex-wrap gap-x-1 border-b', className)}
     >
       {tabs.map((tab, at) => {
         const on = tab.id === active;

@@ -1,39 +1,41 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import type { KeyboardEvent } from 'react';
-import { Brain, Search } from 'lucide-react';
-import { Button, Input } from '@librechat/client';
-import { Loading } from '~/components/Loading';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useAtom } from 'jotai';
+import { Brain, PanelLeftOpen, Search, SlidersHorizontal } from 'lucide-react';
+import { Button, Input, useMediaQuery } from '@librechat/client';
 import { useSearchParams } from 'react-router-dom';
-import { PageShell, PageTabs, pageTabPanelId, usePagePhone } from '~/components/PageShell';
+import { useRecoilValue } from 'recoil';
+import {
+  DETAIL_DOCKED_QUERY,
+  PAGE_FRAME_FULL,
+  PageShell,
+  PageSidePanel,
+  PageTabs,
+  pageTabPanelId,
+  usePagePhone,
+} from '~/components/PageShell';
 import type { PageTab } from '~/components/PageShell';
+import { Loading } from '~/components/Loading';
 import MapSearch from '../MemoryMap/MapSearch';
 import type { FlyTarget } from '../MemoryMap/MapSearch';
 import MemoryMapView from '../MemoryMap/MemoryMapView';
 import type { MapFly } from '../MemoryMap/MemoryMapView';
-import { MemoryCards, TYPE_LABEL_KEY } from './MemoryCards';
-import type { TranslationKeys } from '~/hooks';
 import { useMemoryBrowser, useMemoryRemoval, useMemoryTags, windowStart } from './useMemoryBrowser';
 import { RemoveMemoryDialog, UndoBar } from './MemoryRemoval';
 import { MaintenanceTab } from './MaintenanceTab';
-import { MemoryPause } from './MemoryPause';
+import { columnHiddenAtom } from './columnHidden';
 import { useMemoryQuestions } from './useMaintenance';
-import { TagChips } from './TagChips';
-import { MEMORY_TYPES, MEMORY_WINDOWS, WINDOW_KEY } from './types';
+import { MemoryColumn } from './MemoryColumn';
+import { MemoryCards } from './MemoryCards';
+import { MemoryPause } from './MemoryPause';
+import { PROJECT_TAG } from './tags';
 import type { MemoryArchive, MemoryItem, MemoryType, MemoryWindow } from './types';
-import { useLocalize } from '~/hooks';
+import type { TranslationKeys } from '~/hooks';
 import { useGetStartupConfig } from '~/data-provider';
-import { useRecoilValue } from 'recoil';
+import { useLocalize } from '~/hooks';
 import { cn, formatNumber } from '~/utils';
 import store from '~/store';
 
 const SEARCH_DEBOUNCE_MS = 300;
-
-const FILTER_KEY: Record<MemoryType | 'all', TranslationKeys> = {
-  all: 'com_memory_filter_all',
-  world: TYPE_LABEL_KEY.world,
-  experience: TYPE_LABEL_KEY.experience,
-  observation: TYPE_LABEL_KEY.observation,
-};
 
 /** The route answers a code, never a text: `MEMORY_NOT_CONFIGURED` is the one the page words itself. */
 function errorCode(error: unknown): string | undefined {
@@ -46,14 +48,31 @@ function errorStatus(error: unknown): number | undefined {
 
 type MemoryView = 'map' | 'list' | 'maintenance';
 
+/** The number of filters on, on the control that brings them into sight. */
+function FilterCount({ n }: { n: number }) {
+  return (
+    <span
+      data-testid="memory-filters-on"
+      className="bg-surface-active-alt ms-2 inline-flex min-w-5 items-center justify-center rounded-md px-1 text-xs font-semibold tabular-nums"
+    >
+      {n}
+    </span>
+  );
+}
+
 export default function MemoryBrowserView() {
   const localize = useLocalize();
   const phone = usePagePhone();
+  /** From 1024px the column stands beside the view; under it, it is the Filters sheet. */
+  const wide = useMediaQuery(DETAIL_DOCKED_QUERY);
   const lang = useRecoilValue(store.lang);
   const [params, setParams] = useSearchParams();
   const { data: startupConfig } = useGetStartupConfig();
+  const [columnHidden, setColumnHidden] = useAtom(columnHiddenAtom);
+  const [sheetOpen, setSheetOpen] = useState(false);
   const [archive, setArchive] = useState<MemoryArchive>('mine');
-  const [tags, setTags] = useState<string[]>([]);
+  const [project, setProject] = useState<string | null>(null);
+  const [labels, setLabels] = useState<string[]>([]);
   const [type, setType] = useState<MemoryType | null>(null);
   const [range, setRange] = useState<MemoryWindow>('all');
   /** The memory the confirmation is about, and the one just removed (Annulla). Ids removed stay out of the list until a restore. */
@@ -89,17 +108,24 @@ export default function MemoryBrowserView() {
       },
       { replace: true },
     );
-  const pick = (target: FlyTarget) => setFly({ ...target, nonce: Date.now() });
+  const pick = (target: FlyTarget, byKeyboard: boolean) =>
+    setFly({ ...target, nonce: Date.now(), byKeyboard });
 
   useEffect(() => {
     const timer = window.setTimeout(() => setQ(search.trim()), SEARCH_DEBOUNCE_MS);
     return () => window.clearTimeout(timer);
   }, [search]);
 
+  /** What the list asks for: a memory carries every one of these. */
+  const tags = useMemo(
+    () => (project == null ? labels : [`${PROJECT_TAG}${project}`, ...labels]),
+    [project, labels],
+  );
   const {
     data,
     isLoading,
     isFetching,
+    isPreviousData,
     isError,
     error,
     refetch,
@@ -112,15 +138,14 @@ export default function MemoryBrowserView() {
       ? { type: null, q: '', archive, tags: [], range: 'all' }
       : { type, q: view === 'list' ? q : '', archive, tags, range },
   );
-  /** On a phone the map takes the screen: what only introduces the page is left out and the filters are one row. */
-  const compact = phone && view === 'map';
   const { remove, restore } = useMemoryRemoval(archive);
   const { data: tagsPage } = useMemoryTags(archive);
   const hasGroup = startupConfig?.memoryGroupEnabled === true;
   const chooseArchive = (next: MemoryArchive) => {
     if (next !== archive) {
       setArchive(next);
-      setTags([]);
+      setProject(null);
+      setLabels([]);
       setType(null);
       setRange('all');
       setAsking(null);
@@ -153,28 +178,30 @@ export default function MemoryBrowserView() {
     });
   };
   const endUndo = useCallback(() => setJustRemoved(null), []);
-  /** The tab pattern: the arrows (and Home and End) move between the two tabs, selecting and focusing the one reached. */
-  const moveTab = (event: KeyboardEvent<HTMLButtonElement>) => {
-    const keys = ['ArrowLeft', 'ArrowRight', 'Home', 'End'];
-    if (!keys.includes(event.key)) {
-      return;
-    }
-    event.preventDefault();
-    const next: MemoryArchive =
-      event.key === 'ArrowLeft' || event.key === 'Home' ? 'mine' : 'group';
-    chooseArchive(next);
-    const tabs = event.currentTarget.parentElement?.querySelectorAll<HTMLElement>('[role="tab"]');
-    tabs?.[next === 'mine' ? 0 : 1]?.focus();
+  const toggleLabel = (tag: string) => {
+    setLabels((now) => (now.includes(tag) ? now.filter((one) => one !== tag) : [...now, tag]));
+    /** The map holds no tags but the project's: a label is chosen on the list. */
+    if (view === 'map') chooseView('list');
   };
-  const toggleTag = (tag: string) =>
-    setTags((now) => (now.includes(tag) ? now.filter((one) => one !== tag) : [...now, tag]));
 
   const first = data?.pages[0];
+  /** The whole archive's count, kept from the last answer that no filter had narrowed. */
+  const totals = useRef<Partial<Record<MemoryArchive, number>>>({});
+  const narrowed = view !== 'map' && (tags.length > 0 || q !== '' || range !== 'all');
+  if (first != null && !isPreviousData && !narrowed) {
+    totals.current[archive] = first.counts.all;
+  }
   /** A row can move between pages while the bank retains: one card per id. */
   const items = [
     ...new Map((data?.pages.flatMap((page) => page.items) ?? []).map((i) => [i.id, i])).values(),
   ].filter((one) => !removedIds.has(one.id));
   const filtered = type != null || q !== '' || tags.length > 0 || range !== 'all';
+  /** How many filters are on, on the view on show: the search has its own field in sight, and the map takes no labels. */
+  const filtersOn =
+    Number(type != null) +
+    Number(range !== 'all') +
+    Number(project != null) +
+    (view === 'map' ? 0 : labels.length);
   const more = useRef<HTMLButtonElement>(null);
   /** The next page loads by itself as the end of the list comes into view; the button stays for a browser that cannot say so. */
   useEffect(() => {
@@ -207,17 +234,13 @@ export default function MemoryBrowserView() {
   const clearFilters = () => {
     setType(null);
     setRange('all');
-    setTags([]);
+    setProject(null);
+    setLabels([]);
     setSearch('');
     setQ('');
   };
 
-  const listTab: PageTab<MemoryView> = {
-    id: 'list',
-    label: localize('com_memory_view_list'),
-    count: first?.counts.all ?? null,
-    countLabel: first == null ? undefined : formatNumber(first.counts.all, lang),
-  };
+  const listTab: PageTab<MemoryView> = { id: 'list', label: localize('com_memory_view_list') };
   const mapTab: PageTab<MemoryView> = { id: 'map', label: localize('com_memory_view_map') };
   /** The count is what waits for the person: the open questions, drawn once the gate has said how many. */
   const maintenanceTab: PageTab<MemoryView> = {
@@ -233,277 +256,286 @@ export default function MemoryBrowserView() {
   }
   const viewTabs = hasMaintenance ? [...contentTabs, maintenanceTab] : contentTabs;
   const showTabs = archive === 'mine' || hasMaintenance;
-
-  /** Whose memory is shown: a switch at the head of the page, where the sheet puts it, so the tabs below it start the content. */
-  const archiveSwitch = hasGroup ? (
-    <div
-      role="tablist"
-      aria-label={localize('com_memory_archive_label')}
-      className="border-border-medium inline-flex gap-0.5 rounded-lg border p-0.5"
-    >
-      {(['mine', 'group'] as const).map((name) => {
-        const on = name === archive;
-        return (
-          <button
-            key={name}
-            type="button"
-            role="tab"
-            aria-selected={on}
-            tabIndex={on ? 0 : -1}
-            data-testid={`memory-archive-${name}`}
-            onClick={() => chooseArchive(name)}
-            onKeyDown={(event) => moveTab(event)}
-            className={cn(
-              'duration-motion-fast h-10 rounded-md px-3 text-sm font-semibold transition-colors',
-              'focus-visible:ring-text-primary focus-visible:ring-2 focus-visible:outline-none',
-              on
-                ? 'bg-surface-active-alt text-text-primary'
-                : 'text-text-secondary hover:bg-surface-hover hover:text-text-primary',
-            )}
-          >
-            {localize(name === 'mine' ? 'com_memory_archive_mine' : 'com_memory_archive_group')}
-          </button>
-        );
-      })}
-    </div>
+  const tabs = showTabs ? (
+    <PageTabs
+      tabs={viewTabs}
+      active={view}
+      onChange={chooseView}
+      label={localize('com_memory_view_label')}
+      idPrefix="memory-view"
+      className={
+        wide
+          ? 'mb-0 ml-3 flex-nowrap self-stretch border-b-0 [&>button]:h-full'
+          : 'mb-0 shrink-0 px-2'
+      }
+    />
   ) : null;
+
+  const searchField =
+    view === 'map' ? (
+      <MapSearch value={search} onChange={setSearch} onPick={pick} />
+    ) : (
+      <label className="relative block min-w-0">
+        <span className="sr-only">{localize('com_memory_search')}</span>
+        <Search
+          className="text-text-tertiary pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2"
+          aria-hidden="true"
+        />
+        <Input
+          type="search"
+          value={search}
+          onChange={(event) => setSearch(event.target.value)}
+          placeholder={localize('com_memory_search')}
+          maxLength={100}
+          className="h-11 rounded-lg pl-10"
+        />
+      </label>
+    );
+
+  const columnProps = {
+    archive,
+    type,
+    onType: setType,
+    range,
+    onRange: setRange,
+    project,
+    onProject: setProject,
+    tags: tagsPage?.tags ?? [],
+    labels,
+    onLabel: toggleLabel,
+    labelsNote: view === 'map' ? localize('com_memory_other_labels_on_list') : undefined,
+    total: totals.current[archive] ?? null,
+  };
+
+  const showColumn =
+    wide && columnHidden ? (
+      <Button
+        type="button"
+        variant="outline"
+        className="h-11"
+        data-testid="memory-column-show"
+        onClick={() => setColumnHidden(false)}
+      >
+        <PanelLeftOpen className="me-2 size-4" aria-hidden="true" />
+        {localize('com_memory_column_show')}
+        {filtersOn > 0 ? <FilterCount n={filtersOn} /> : null}
+      </Button>
+    ) : null;
+
+  const errorBlock = (
+    <div
+      role="alert"
+      className="border-status-error-border bg-status-error-subtle text-status-error mt-4 flex flex-col items-start gap-3 rounded-xl border px-4 py-4 text-sm"
+    >
+      <p>{localize(errorKey)}</p>
+      {notConfigured || forbidden ? null : (
+        <Button type="button" variant="outline" size="sm" onClick={() => refetch()}>
+          {localize('com_memory_retry')}
+        </Button>
+      )}
+    </div>
+  );
+
+  let content: JSX.Element;
+  if (view === 'map') {
+    content = (
+      <MemoryMapView
+        type={type}
+        project={project}
+        removedIds={removedIds}
+        fly={fly}
+        windowFrom={windowStart(range, new Date())}
+        corner={showColumn}
+        onAsk={setAsking}
+        onShowList={() => chooseView('list')}
+        onFlown={() => setFly(null)}
+      />
+    );
+  } else {
+    content = (
+      <div
+        className="min-h-0 flex-1 [scrollbar-gutter:stable] overflow-y-auto"
+        data-testid="memory-list"
+      >
+        <div className="flex min-h-full w-full max-w-[62rem] flex-col px-4 pt-4 pb-10 md:px-6">
+          {showColumn ? <div>{showColumn}</div> : null}
+          {first != null && first.retaining > 0 ? (
+            <p
+              data-testid="memory-retaining"
+              className="border-border-light bg-surface-secondary text-text-secondary mt-4 rounded-xl border px-4 py-3 text-sm first:mt-0"
+            >
+              {localize(
+                first.retaining === 1 ? 'com_memory_retaining_one' : 'com_memory_retaining_other',
+                { count: first.retaining },
+              )}
+            </p>
+          ) : null}
+
+          {isLoading ? <Loading label={localize('com_memory_loading')} /> : null}
+
+          {isError ? errorBlock : null}
+
+          {nothingStored ? (
+            <div className="bg-surface-secondary mt-4 flex flex-1 flex-col items-center justify-center rounded-2xl px-6 py-16 text-center">
+              <span className="bg-surface-tertiary text-text-secondary flex h-14 w-14 items-center justify-center rounded-2xl">
+                <Brain className="h-7 w-7" aria-hidden="true" />
+              </span>
+              <h2 className="mt-4 text-base font-semibold text-balance">
+                {localize('com_memory_empty_title')}
+              </h2>
+              <p className="text-text-secondary mt-1 max-w-sm text-sm text-pretty">
+                {localize('com_memory_empty_body')}
+              </p>
+            </div>
+          ) : null}
+
+          {first != null && !nothingStored && items.length === 0 ? (
+            <div className="bg-surface-secondary text-text-secondary mt-4 flex flex-col items-start gap-3 rounded-xl px-4 py-6 text-sm">
+              <p>{localize('com_memory_no_match')}</p>
+              <Button type="button" variant="outline" size="sm" onClick={clearFilters}>
+                {localize('com_memory_clear')}
+              </Button>
+            </div>
+          ) : null}
+
+          <p className="sr-only" role="status" data-testid="memory-status">
+            {statusText}
+          </p>
+          {items.length > 0 ? (
+            <div
+              aria-busy={isFetching}
+              className={
+                isFetching && !isFetchingNextPage ? 'opacity-60 transition-opacity' : undefined
+              }
+            >
+              <MemoryCards items={items} group={archive === 'group'} onRemove={setAsking} />
+            </div>
+          ) : null}
+
+          {hasNextPage ? (
+            <Button
+              ref={more}
+              type="button"
+              variant="outline"
+              className="mx-auto mt-8 shrink-0"
+              onClick={() => fetchNextPage()}
+              loading={isFetchingNextPage}
+            >
+              {isFetchingNextPage ? localize('com_memory_loading') : localize('com_memory_more')}
+            </Button>
+          ) : null}
+        </div>
+      </div>
+    );
+  }
+
+  let body: JSX.Element;
+  if (view === 'maintenance') {
+    body = (
+      <div className="min-h-0 flex-1 [scrollbar-gutter:stable] overflow-y-auto">
+        <div className={cn(PAGE_FRAME_FULL, 'max-w-[78rem] pt-5 pb-10 md:pt-6')}>
+          <MaintenanceTab archive={archive} questions={questions} />
+        </div>
+      </div>
+    );
+  } else if (forbidden || notConfigured) {
+    body = <div className={PAGE_FRAME_FULL}>{errorBlock}</div>;
+  } else if (wide) {
+    body = (
+      <div className="flex min-h-0 flex-1">
+        {columnHidden ? null : (
+          <aside
+            aria-label={localize('com_memory_column_label')}
+            className="border-border-light flex w-75 shrink-0 flex-col border-r"
+          >
+            <MemoryColumn
+              {...columnProps}
+              search={searchField}
+              onHide={() => setColumnHidden(true)}
+            />
+          </aside>
+        )}
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">{content}</div>
+      </div>
+    );
+  } else {
+    body = (
+      <>
+        <div className="border-border-light flex shrink-0 items-start gap-2 border-b px-4 py-2 md:px-6">
+          <div className="min-w-0 flex-1">{searchField}</div>
+          <Button
+            type="button"
+            variant="outline"
+            className="h-11 shrink-0"
+            aria-haspopup="dialog"
+            data-testid="memory-filters-open"
+            onClick={() => setSheetOpen(true)}
+          >
+            <SlidersHorizontal className="me-2 size-4" aria-hidden="true" />
+            {localize('com_memory_filters')}
+            {filtersOn > 0 ? <FilterCount n={filtersOn} /> : null}
+          </Button>
+        </div>
+        {content}
+        <PageSidePanel
+          open={sheetOpen}
+          onOpenChange={setSheetOpen}
+          title={localize('com_memory_filters')}
+          testId="memory-filters-sheet"
+          footer={
+            <>
+              <Button type="button" variant="outline" className="min-h-11" onClick={clearFilters}>
+                {localize('com_memory_clear')}
+              </Button>
+              <Button type="button" className="min-h-11" onClick={() => setSheetOpen(false)}>
+                {localize('com_ui_done')}
+              </Button>
+            </>
+          }
+        >
+          <div className="-mx-5 -my-4 flex h-[calc(100%+2rem)] flex-col md:-mx-6">
+            <MemoryColumn {...columnProps} />
+          </div>
+        </PageSidePanel>
+      </>
+    );
+  }
 
   return (
     <PageShell
-      width="wide"
-      bodyClassName={view === 'map' ? 'pb-4 md:pb-6' : undefined}
-      actions={archiveSwitch}
+      bleed
+      fullWidth
+      meta={wide ? tabs : null}
+      actions={
+        <>
+          <MemoryPause bank={first?.bank} />
+          {hasGroup ? (
+            <select
+              aria-label={localize('com_memory_archive_label')}
+              data-testid="memory-archive"
+              value={archive}
+              onChange={(event) => chooseArchive(event.target.value as MemoryArchive)}
+              className="border-border-medium bg-presentation text-text-primary focus-visible:ring-text-primary h-11 rounded-lg border ps-3 pe-8 text-sm font-medium focus-visible:ring-2 focus-visible:outline-none md:h-10"
+            >
+              <option value="mine">{localize('com_memory_archive_mine')}</option>
+              <option value="group">{localize('com_memory_archive_group')}</option>
+            </select>
+          ) : null}
+        </>
+      }
       title={
         startupConfig?.appTitle
           ? localize('com_memory_title_named', { name: startupConfig.appTitle })
           : localize('com_memory_title')
       }
     >
-      {compact ? null : (
-        <p className="text-text-secondary text-sm">{localize('com_memory_subtitle')}</p>
-      )}
-      {first?.bank && !compact ? (
-        <p className="text-text-secondary mt-1 text-xs">
-          {localize('com_memory_bank')} <code className="font-mono">{first.bank}</code>
-        </p>
-      ) : null}
-
-      <MemoryPause />
-
-      {showTabs ? (
-        <div className="mt-5">
-          <PageTabs
-            tabs={viewTabs}
-            active={view}
-            onChange={chooseView}
-            label={localize('com_memory_view_label')}
-            idPrefix="memory-view"
-          />
-        </div>
-      ) : null}
-
+      {wide ? null : tabs}
       <div
         role={showTabs ? 'tabpanel' : undefined}
         id={showTabs ? pageTabPanelId('memory-view', view) : undefined}
-        className={cn('flex flex-col', view === 'map' && 'flex-1')}
+        className="flex min-h-0 flex-1 flex-col"
       >
-        {view === 'maintenance' ? (
-          <MaintenanceTab archive={archive} questions={questions} />
-        ) : (
-          <>
-            <div
-              className={cn(
-                'flex items-center gap-x-6 gap-y-3',
-                compact ? '-mx-4 mt-2 shrink-0 gap-x-2 overflow-x-auto px-4 py-1' : 'flex-wrap',
-                showTabs ? '' : 'mt-5',
-              )}
-            >
-              {view === 'map' ? null : (
-                <label className="relative w-full min-w-0 lg:w-72">
-                  <span className="sr-only">{localize('com_memory_search')}</span>
-                  <Search
-                    className="text-text-tertiary pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2"
-                    aria-hidden="true"
-                  />
-                  <Input
-                    type="search"
-                    value={search}
-                    onChange={(event) => setSearch(event.target.value)}
-                    placeholder={localize('com_memory_search')}
-                    maxLength={100}
-                    className="bg-surface-secondary h-11 rounded-xl pl-10"
-                  />
-                </label>
-              )}
-              <div className="contents">
-                <div
-                  role="group"
-                  aria-label={localize('com_memory_filter_label')}
-                  className={cn('flex gap-2', compact ? 'shrink-0' : 'flex-wrap')}
-                >
-                  {(['all', ...MEMORY_TYPES] as const).map((name) => {
-                    const selected = (name === 'all' ? null : name) === type;
-                    return (
-                      <button
-                        key={name}
-                        type="button"
-                        aria-pressed={selected}
-                        data-testid={`memory-filter-${name}`}
-                        onClick={() => setType(name === 'all' ? null : name)}
-                        className={cn(
-                          'text-text-primary inline-flex h-9 items-center gap-2 rounded-lg border px-3 text-sm whitespace-nowrap transition-colors',
-                          'focus-visible:ring-text-primary focus-visible:ring-2 focus-visible:outline-none',
-                          selected
-                            ? 'border-border-heavy bg-surface-active-alt'
-                            : 'border-border-medium bg-presentation hover:bg-surface-hover',
-                        )}
-                      >
-                        {localize(FILTER_KEY[name])}
-                        <span className="font-semibold tabular-nums">
-                          {first != null ? formatNumber(first.counts[name], lang) : '\u2013'}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-                <div
-                  role="group"
-                  aria-label={localize('com_memory_window_label')}
-                  className={cn('flex gap-2', compact ? 'shrink-0' : 'flex-wrap')}
-                >
-                  {MEMORY_WINDOWS.map((name) => {
-                    const selected = name === range;
-                    return (
-                      <button
-                        key={name}
-                        type="button"
-                        aria-pressed={selected}
-                        data-testid={`memory-window-${name}`}
-                        onClick={() => setRange(name)}
-                        className={cn(
-                          'text-text-primary duration-motion-fast inline-flex h-9 items-center rounded-lg border px-3 text-sm whitespace-nowrap transition-colors',
-                          'focus-visible:ring-text-primary focus-visible:ring-2 focus-visible:outline-none',
-                          selected
-                            ? 'border-border-heavy bg-surface-active-alt'
-                            : 'border-border-medium bg-presentation hover:bg-surface-hover',
-                        )}
-                      >
-                        {localize(WINDOW_KEY[name])}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
-
-            {view === 'map' ? (
-              <div className={cn('flex flex-1 flex-col', compact ? 'mt-3' : 'mt-5')}>
-                <MemoryMapView
-                  type={type}
-                  removedIds={removedIds}
-                  fly={fly}
-                  search={<MapSearch value={search} onChange={setSearch} onPick={pick} />}
-                  windowFrom={windowStart(range, new Date())}
-                  onAsk={setAsking}
-                  onShowList={() => chooseView('list')}
-                  onFlown={() => setFly(null)}
-                />
-              </div>
-            ) : (
-              <>
-                {tagsPage != null ? (
-                  <div className="mt-3">
-                    <TagChips tags={tagsPage.tags} selected={tags} onToggle={toggleTag} />
-                  </div>
-                ) : null}
-
-                {first != null && first.retaining > 0 ? (
-                  <p
-                    data-testid="memory-retaining"
-                    className="border-border-light bg-surface-secondary text-text-secondary mt-4 rounded-xl border px-4 py-3 text-sm"
-                  >
-                    {localize(
-                      first.retaining === 1
-                        ? 'com_memory_retaining_one'
-                        : 'com_memory_retaining_other',
-                      { count: first.retaining },
-                    )}
-                  </p>
-                ) : null}
-
-                {isLoading ? <Loading label={localize('com_memory_loading')} /> : null}
-
-                {isError ? (
-                  <div
-                    role="alert"
-                    className="border-status-error-border bg-status-error-subtle text-status-error mt-5 flex flex-col items-start gap-3 rounded-xl border px-4 py-4 text-sm"
-                  >
-                    <p>{localize(errorKey)}</p>
-                    {notConfigured || forbidden ? null : (
-                      <Button type="button" variant="outline" size="sm" onClick={() => refetch()}>
-                        {localize('com_memory_retry')}
-                      </Button>
-                    )}
-                  </div>
-                ) : null}
-
-                {nothingStored ? (
-                  <div className="bg-surface-secondary mt-5 flex flex-1 flex-col items-center justify-center rounded-2xl px-6 py-16 text-center">
-                    <span className="bg-surface-tertiary text-text-secondary flex h-14 w-14 items-center justify-center rounded-2xl">
-                      <Brain className="h-7 w-7" aria-hidden="true" />
-                    </span>
-                    <h2 className="mt-4 text-base font-semibold text-balance">
-                      {localize('com_memory_empty_title')}
-                    </h2>
-                    <p className="text-text-secondary mt-1 max-w-sm text-sm text-pretty">
-                      {localize('com_memory_empty_body')}
-                    </p>
-                  </div>
-                ) : null}
-
-                {first != null && !nothingStored && items.length === 0 ? (
-                  <div className="bg-surface-secondary text-text-secondary mt-5 flex flex-col items-start gap-3 rounded-xl px-4 py-6 text-sm">
-                    <p>{localize('com_memory_no_match')}</p>
-                    <Button type="button" variant="outline" size="sm" onClick={clearFilters}>
-                      {localize('com_memory_clear')}
-                    </Button>
-                  </div>
-                ) : null}
-
-                <p className="sr-only" role="status" data-testid="memory-status">
-                  {statusText}
-                </p>
-                {items.length > 0 ? (
-                  <div
-                    aria-busy={isFetching}
-                    className={
-                      isFetching && !isFetchingNextPage
-                        ? 'opacity-60 transition-opacity'
-                        : undefined
-                    }
-                  >
-                    <MemoryCards items={items} group={archive === 'group'} onRemove={setAsking} />
-                  </div>
-                ) : null}
-
-                {hasNextPage ? (
-                  <Button
-                    ref={more}
-                    type="button"
-                    variant="outline"
-                    className="mx-auto mt-8"
-                    onClick={() => fetchNextPage()}
-                    loading={isFetchingNextPage}
-                  >
-                    {isFetchingNextPage
-                      ? localize('com_memory_loading')
-                      : localize('com_memory_more')}
-                  </Button>
-                ) : null}
-              </>
-            )}
-          </>
-        )}
+        {body}
       </div>
       {asking != null ? (
         <RemoveMemoryDialog
