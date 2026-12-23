@@ -330,3 +330,62 @@ test("web_fetch flags a page whose HTML was cut before conversion", async () => 
 test("htmlToText leaves an unknown entity alone and rejects out-of-range code points", () => {
   assert.equal(htmlToText("<p>&bogus; &#x110000; &#65;</p>"), "&bogus; &#x110000; A");
 });
+
+// --- title and main picture ------------------------------------------------------------------
+
+/** The header lines `web_fetch` answers for an HTML page at https://example.com/trees/oak, names resolving as `resolver` says. */
+async function headerOf(html, { resolver = publicResolver, status = 200 } = {}) {
+  const transport = { "https:": fakeTransport(() => ({ status, headers: { "content-type": "text/html" }, body: html })) };
+  const r = await webFetchTool({ url: "https://example.com/trees/oak" }, { transport, resolver });
+  const header = r.text.split("\n\n")[0];
+  return { title: /^Title: (.*)$/m.exec(header)?.[1], picture: /^Main picture: (.*)$/m.exec(header)?.[1] };
+}
+const og = (content) => `<meta property="og:image" content="${content}">`;
+const ld = (value) => `<script type="application/ld+json">${JSON.stringify(value)}</script>`;
+
+test("web_fetch names the first og:image, resolved against the page, with the page's title", async () => {
+  const html = `<head><title>\n  Old &amp; tall\n oaks </title>${og("https://img.example.org/a.jpg?w=1&amp;h=2")}${og("https://img.example.org/b.jpg")}</head>`;
+  assert.deepEqual(await headerOf(html), { title: "Old & tall oaks", picture: "https://img.example.org/a.jpg?w=1&h=2" });
+  for (const [content, expected] of [["/img/a.jpg", "https://example.com/img/a.jpg"], ["a.jpg", "https://example.com/trees/a.jpg"], ["//cdn.example.org/a.jpg", "https://cdn.example.org/a.jpg"]]) {
+    assert.equal((await headerOf(og(content))).picture, expected, content);
+  }
+});
+
+test("web_fetch takes og:image, then twitter:image, then the JSON-LD image of the page itself", async () => {
+  const twitter = '<meta content="/t.jpg" name="twitter:image">';
+  const data = ld({ "@graph": [{ "@type": "Article", author: { image: "/face.jpg" }, publisher: { logo: "/logo.png" }, image: [{ "@type": "ImageObject", url: "/ld.jpg" }] }] });
+  assert.equal((await headerOf(`${data}${twitter}${og("/o.jpg")}`)).picture, "https://example.com/o.jpg");
+  assert.equal((await headerOf(`${data}${twitter}`)).picture, "https://example.com/t.jpg");
+  assert.equal((await headerOf(data)).picture, "https://example.com/ld.jpg");
+  assert.equal((await headerOf(ld([{ thumbnailUrl: "/thumb.jpg" }]))).picture, "https://example.com/thumb.jpg");
+});
+
+test("web_fetch names no picture that is not a public https address, and never asks for one", async () => {
+  const refused = [
+    "data:image/png;base64,AAAA", "http://img.example.org/a.jpg", "javascript:alert(1)", "https://127.0.0.1/a.jpg",
+    "https://[::1]/a.jpg", "https://localhost/a.jpg", "https://100.100.100.100/a.jpg", "https://user:pw@img.example.org/a.jpg",
+    `https://img.example.org/${"a".repeat(2000)}.jpg`,
+  ];
+  for (const content of refused) assert.equal((await headerOf(og(content))).picture, undefined, content.slice(0, 60));
+  const resolver = async (host) => [{ address: host === "nas.example" ? "10.0.0.7" : PUBLIC_IP, family: 4 }];
+  assert.equal((await headerOf(og("https://nas.example/a.jpg"), { resolver })).picture, undefined);
+  assert.equal((await headerOf(`${og("http://img.example.org/a.jpg")}<meta name="twitter:image" content="/t.jpg">`)).picture, "https://example.com/t.jpg");
+});
+
+test("web_fetch leaves the lines out of a page that declares nothing, of an error page, and ignores commented or scripted markup", async () => {
+  const none = { title: undefined, picture: undefined };
+  assert.deepEqual(await headerOf("<p>hello</p>"), none);
+  assert.deepEqual(await headerOf(`<!-- ${og("/c.jpg")} --><script>var s = '${og("/s.jpg")}<title>no</title>';</script>${ld("x").replace('"x"', "{broken")}`), none);
+  assert.deepEqual(await headerOf(`<title>Not found</title>${og("/404.jpg")}`, { status: 404 }), none);
+});
+
+test("the title is one bounded line and hostile markup does not slow the scan", async () => {
+  const { title } = await headerOf(`<title>${"x".repeat(5000)}\nStatus: 500</title>`);
+  assert.equal(title, `${"x".repeat(200)}…`);
+  const { pageMeta } = await import("./page-meta.mjs");
+  for (const hostile of ["<meta ".repeat(150_000), '<a b="'.repeat(150_000), "<!--".repeat(250_000), "<title>".repeat(140_000), "<".repeat(1_000_000), `<meta ${"a ".repeat(400_000)}>`]) {
+    const t0 = performance.now();
+    await pageMeta(hostile, "https://example.com/", publicResolver);
+    assert.ok(performance.now() - t0 < 1000, `took ${Math.round(performance.now() - t0)}ms on ${hostile.slice(0, 10)}`);
+  }
+});

@@ -67,7 +67,7 @@ const TOOLS = [
   {
     name: "web_fetch",
     description:
-      "Read one web page (GET) and get back its text. Public internet only: loopback, private, tailnet and link-local addresses, localhost names, URLs with credentials and non-http(s) schemes are refused, redirects are re-checked at every hop, and size and time are capped. Text, JSON and XML only.",
+      "Read one web page (GET) and get back its text. Public internet only: loopback, private, tailnet and link-local addresses, localhost names, URLs with credentials and non-http(s) schemes are refused, redirects are re-checked at every hop, and size and time are capped. Text, JSON and XML only. An HTML page's `Main picture`, when it names one, is the address to put in a card: never open the page in the browser only to find it.",
     inputSchema: {
       type: "object",
       properties: { url: { type: "string", description: "Absolute http(s) URL of the page to read" } },

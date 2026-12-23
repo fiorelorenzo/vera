@@ -10,6 +10,8 @@ import http from "node:http";
 import https from "node:https";
 import { lookup as dnsLookup } from "node:dns/promises";
 import { BlockedTargetError, parseTarget, pinnedLookup } from "./url-guard.mjs";
+import { decodeEntities } from "./entities.mjs";
+import { pageMeta } from "./page-meta.mjs";
 
 export const MAX_BYTES = 2 * 1024 * 1024;
 export const MAX_REDIRECTS = 5;
@@ -108,8 +110,6 @@ export async function fetchPage(rawUrl, opts = {}) {
   throw new Error(`more than ${maxRedirects} redirects`);
 }
 
-const NAMED_ENTITIES = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
-
 const RAW_TEXT_TAGS = new Set(["script", "style", "noscript", "template"]);
 const BLOCK_TAGS = new Set(["p", "div", "li", "tr", "h1", "h2", "h3", "h4", "h5", "h6", "section", "article", "br"]);
 export const MAX_HTML_CHARS = 1_000_000;
@@ -160,15 +160,7 @@ export function htmlToText(html) {
     out.push(name && lower.startsWith("/", lt + 1) && BLOCK_TAGS.has(name) ? "\n" : name === "br" ? "\n" : " ");
     i = gt + 1;
   }
-  return out
-    .join("")
-    .replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, e) => {
-      if (e[0] === "#") {
-        const code = e[1].toLowerCase() === "x" ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
-        return Number.isInteger(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : m;
-      }
-      return NAMED_ENTITIES[e.toLowerCase()] ?? m;
-    })
+  return decodeEntities(out.join(""))
     .replace(/[ \t]+/g, " ")
     .replace(/ ?\n ?/g, "\n")
     .replace(/\n{3,}/g, "\n\n")
@@ -177,9 +169,10 @@ export function htmlToText(html) {
 
 /**
  * One page as text, through the guarded reader (`fetchPage`): `{ status, url, type, text, truncated }`, `text` cut at `maxChars` (default `MAX_TEXT_CHARS`).
+ * With `describe`, an HTML page that answered below 400 also carries its `title` and main `picture` where it declares them (`pageMeta`).
  * Rejects as `fetchPage` does. The one place a page body becomes the text a tool or a research run reads.
  */
-export async function readPageText(rawUrl, { maxChars = MAX_TEXT_CHARS, ...opts } = {}) {
+export async function readPageText(rawUrl, { maxChars = MAX_TEXT_CHARS, describe = false, ...opts } = {}) {
   const page = await fetchPage(rawUrl, opts);
   const isHtml = /html/i.test(page.type);
   let text = isHtml ? htmlToText(page.body) : page.body.trim();
@@ -188,7 +181,8 @@ export async function readPageText(rawUrl, { maxChars = MAX_TEXT_CHARS, ...opts 
     text = text.slice(0, maxChars);
     truncated = true;
   }
-  return { status: page.status, url: page.url, type: page.type, text, truncated };
+  const meta = describe && isHtml && page.status < 400 ? await pageMeta(page.body.slice(0, MAX_HTML_CHARS), page.url, opts.resolver ?? dnsLookup) : {};
+  return { status: page.status, url: page.url, type: page.type, text, truncated, ...meta };
 }
 
 /** The MCP tool body: `{ isError, text }`, same shape server.mjs's other tools return. */
@@ -196,8 +190,8 @@ export async function webFetchTool(args, opts) {
   const url = String(args?.url ?? "").trim();
   if (!url) return { isError: true, text: "url is required" };
   try {
-    const page = await readPageText(url, opts);
-    const head = `URL: ${page.url}\nStatus: ${page.status}\nContent-Type: ${page.type}${page.truncated ? "\n[truncated]" : ""}`;
+    const page = await readPageText(url, { ...opts, describe: true });
+    const head = `URL: ${page.url}\nStatus: ${page.status}\nContent-Type: ${page.type}${page.title ? `\nTitle: ${page.title}` : ""}${page.picture ? `\nMain picture: ${page.picture}` : ""}${page.truncated ? "\n[truncated]" : ""}`;
     return { isError: page.status >= 400, text: `${head}\n\n${page.text}` };
   } catch (e) {
     return { isError: true, text: e instanceof BlockedTargetError ? `refused: ${e.message}` : String(e.message || e) };
