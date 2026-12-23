@@ -275,7 +275,8 @@ export default function MemoryBrowserView() {
     view === 'map' ? (
       <MapSearch value={search} onChange={setSearch} onPick={pick} />
     ) : (
-      <label className="relative block min-w-0">
+      /* The shared field's edge is all but invisible in dark: here it takes the selects' own. */
+      <label className="[&_input]:border-border-medium! relative block min-w-0">
         <span className="sr-only">{localize('com_memory_search')}</span>
         <Search
           className="text-text-tertiary pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2"
@@ -508,7 +509,8 @@ export default function MemoryBrowserView() {
       meta={wide ? tabs : null}
       actions={
         <>
-          <MemoryPause bank={first?.bank} />
+          {/* The switch is the person's own: the group's bank, or one still shown while theirs loads, is not named beside it. */}
+          <MemoryPause bank={archive === 'mine' && !isPreviousData ? first?.bank : null} />
           {hasGroup ? (
             <select
               aria-label={localize('com_memory_archive_label')}

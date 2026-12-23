@@ -5,7 +5,7 @@ import { useRecoilValue } from 'recoil';
 import { request } from 'librechat-data-provider';
 import { Button, Popover, PopoverContent, PopoverTrigger, useMediaQuery } from '@librechat/client';
 import { Loading } from '~/components/Loading';
-import { DETAIL_DOCKED_QUERY, escapeBelongsToPopup } from '~/components/PageShell/DetailPanel';
+import { DETAIL_DOCKED_QUERY } from '~/components/PageShell/DetailPanel';
 import { useLocalize } from '~/hooks';
 import { formatWhen } from '~/utils/format';
 import { cn } from '~/utils';
@@ -18,7 +18,7 @@ import type { MapHandle } from './MapCanvas';
 import type { FlyTarget } from './MapSearch';
 import { projectColour } from './colours';
 import MemoryDetailBody from './MemoryDetailBody';
-import MemoryPopup from './MemoryPopup';
+import MemoryPopup, { useEscapeToClose } from './MemoryPopup';
 import type { PopupHandle } from './MemoryPopup';
 import { POPUP_GAP, POPUP_MARGIN } from './placePopup';
 import type { Size } from './camera';
@@ -72,13 +72,7 @@ function Sheet({
 }) {
   const sheet = useRef<HTMLElement>(null);
   useEffect(() => sheet.current?.focus({ preventScroll: true }), []);
-  useEffect(() => {
-    const onKey = (event: globalThis.KeyboardEvent) => {
-      if (event.key === 'Escape' && !event.defaultPrevented && !escapeBelongsToPopup()) onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  useEscapeToClose(onClose);
   return (
     <aside
       ref={sheet}
@@ -340,9 +334,10 @@ export default function MemoryMapView({
     turns.current += 1;
     setOpen(null);
   }, []);
-  const follow = useCallback((at: { x: number; y: number } | null, size: Size) => {
-    popup.current?.follow(at, size);
+  const follow = useCallback((at: { x: number; y: number } | null, size: Size, flying: boolean) => {
+    popup.current?.follow(at, size, flying);
   }, []);
+  const takeFocusBack = useCallback(() => canvas.current?.focus(), []);
   const settle = useCallback((cell: number, points: number[], aimed: number) => {
     setMiddle(cell);
     setTarget(aimed);
@@ -537,6 +532,7 @@ export default function MemoryMapView({
             memory={openId}
             detached={open.index < 0 && !open.seeking}
             onClose={close}
+            onFocusLost={takeFocusBack}
           >
             {detail}
           </MemoryPopup>

@@ -129,7 +129,8 @@ export default function MapSearch({
   let lastGroup = '';
   return (
     <div className="relative min-w-0">
-      <label className="relative block min-w-0">
+      {/* The shared field's edge is all but invisible in dark: here it takes the edge of the selects beside it. */}
+      <label className="[&_input]:border-border-medium! relative block min-w-0">
         <span className="sr-only">{localize('com_memory_map_search')}</span>
         <Search
           className="text-text-tertiary pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2"

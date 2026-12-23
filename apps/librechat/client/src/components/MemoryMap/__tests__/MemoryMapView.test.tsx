@@ -148,7 +148,8 @@ const view = (over: Partial<React.ComponentProps<typeof MemoryMapView>> = {}) =>
 
 const MAP = { width: 1100, height: 700 };
 const open = (byKeyboard = false) => act(() => mockCanvasProps.onSelect(0, byKeyboard));
-const frameAt = (x: number, y: number) => act(() => mockCanvasProps.onFrame({ x, y }, MAP));
+const frameAt = (x: number, y: number, flying = false) =>
+  act(() => mockCanvasProps.onFrame({ x, y }, MAP, flying));
 const popup = () => screen.getByTestId('memory-map-popup');
 
 it('hands the canvas what the kind and the project dim', () => {
@@ -193,6 +194,48 @@ it('opens a memory in a popup beside its point, which follows it, flips near an 
   expect(popup().style.pointerEvents).toBe('none');
   frameAt(900, 350);
   expect(popup().style.opacity).toBe('1');
+});
+
+it('leaves the tab order and the accessibility tree while its point is out of sight, and comes back with it', () => {
+  render(view());
+  open(true);
+  frameAt(300, 350);
+  expect(screen.getByRole('dialog')).toHaveFocus();
+
+  frameAt(1300, 350);
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Close' })).toBeNull();
+  /* The focus it held is not left on something no one can see. */
+  expect(mockCanvas.focus).toHaveBeenCalledTimes(1);
+
+  frameAt(300, 350);
+  expect(screen.getByRole('dialog')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Close' })).toBeInTheDocument();
+});
+
+it('keeps the focus it was given while the camera is still flying to its point', () => {
+  render(view());
+  open(true);
+  frameAt(1300, 350, true);
+
+  expect(popup().style.opacity).toBe('0');
+  expect(screen.getByRole('dialog')).toHaveFocus();
+  expect(mockCanvas.focus).not.toHaveBeenCalled();
+});
+
+it('leaves Escape to a field elsewhere on the page, such as the map search with its results closed', () => {
+  render(
+    <>
+      <input type="search" aria-label="search" />
+      {view()}
+    </>,
+  );
+  open();
+  fireEvent.keyDown(screen.getByRole('searchbox'), { key: 'Escape' });
+  expect(screen.getByRole('dialog')).toBeInTheDocument();
+
+  fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+  expect(screen.queryByRole('dialog')).toBeNull();
 });
 
 it('takes the focus when it was opened with the keyboard, and leaves it where it was for a click', () => {

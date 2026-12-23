@@ -55,8 +55,11 @@ type Props = {
   onSelect: (index: number, byKeyboard: boolean) => void;
   /** A tap that opened no memory: empty map, or a theme or project being flown into. */
   onBackground: () => void;
-  /** After every frame drawn: where the open point is in the view (`null` with none), and the view's size. For what follows the point. */
-  onFrame: (point: { x: number; y: number } | null, size: Size) => void;
+  /**
+   * After every frame drawn: where the open point is in the view (`null` with none), the view's size, and whether a flight is under way. For
+   * what follows the point.
+   */
+  onFrame: (point: { x: number; y: number } | null, size: Size, flying: boolean) => void;
   onFocusTheme: (theme: number) => void;
   /** The view came to rest: the disc in the middle (or -1), the few points around it when close enough to read them, and, for the keyboard, the point Enter would open (or -1). */
   onSettle: (middleCell: number, near: number[], target: number) => void;
@@ -129,12 +132,14 @@ const MapCanvas = forwardRef<MapHandle, Props>(function MapCanvas(props, ref) {
     const write = (text: string, x: number, y: number, height: number) => {
       if (x < 0 || y < 0 || x > size.width || y > size.height) return;
       const width = ctx.measureText(text).width;
-      if (
-        !place(placed, { left: x - width / 2 - 4, top: y - height / 2, width: width + 8, height })
-      )
+      /** A name whose place is near an edge is drawn whole, just inside it. */
+      const half = width / 2 + 4;
+      const cx = Math.max(half, Math.min(size.width - half, x));
+      const cy = Math.max(height / 2, Math.min(size.height - height / 2, y));
+      if (!place(placed, { left: cx - half, top: cy - height / 2, width: width + 8, height }))
         return;
-      ctx.strokeText(text, x, y);
-      ctx.fillText(text, x, y);
+      ctx.strokeText(text, cx, cy);
+      ctx.fillText(text, cx, cy);
     };
     const zoom = camera.k / fitK;
     if (zoom < 6) {
@@ -214,9 +219,9 @@ const MapCanvas = forwardRef<MapHandle, Props>(function MapCanvas(props, ref) {
         layout.xy[selected * 2],
         layout.xy[selected * 2 + 1],
       );
-      onFrame({ x, y }, state.size);
+      onFrame({ x, y }, state.size, state.flight != null);
     } else {
-      onFrame(null, state.size);
+      onFrame(null, state.size, state.flight != null);
     }
     window.clearTimeout(state.settle);
     state.settle = window.setTimeout(report, 300);
