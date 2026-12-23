@@ -27,7 +27,7 @@ import { useMemoryQuestions } from './useMaintenance';
 import { MemoryColumn } from './MemoryColumn';
 import { MemoryCards } from './MemoryCards';
 import { MemoryPause } from './MemoryPause';
-import { PROJECT_TAG } from './tags';
+import { PROJECT_TAG, withLabel } from './tags';
 import type { MemoryArchive, MemoryItem, MemoryType, MemoryWindow } from './types';
 import type { TranslationKeys } from '~/hooks';
 import { useGetStartupConfig } from '~/data-provider';
@@ -179,7 +179,7 @@ export default function MemoryBrowserView() {
   };
   const endUndo = useCallback(() => setJustRemoved(null), []);
   const toggleLabel = (tag: string) => {
-    setLabels((now) => (now.includes(tag) ? now.filter((one) => one !== tag) : [...now, tag]));
+    setLabels((now) => withLabel(now, tag));
     /** The map holds no tags but the project's: a label is chosen on the list. */
     if (view === 'map') chooseView('list');
   };

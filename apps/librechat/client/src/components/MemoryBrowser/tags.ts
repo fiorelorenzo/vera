@@ -22,6 +22,18 @@ export function tagGroup(tag: string): TagGroup {
     : 'other';
 }
 
+/**
+ * The chosen labels after a click on `tag`. The list asks for every chosen label at once and a memory has one client, machine or role, so a
+ * second one of the same kind takes the first's place, as a project does; the labels of no kind add up.
+ */
+export function withLabel(chosen: string[], tag: string): string[] {
+  if (chosen.includes(tag)) {
+    return chosen.filter((one) => one !== tag);
+  }
+  const group = tagGroup(tag);
+  return [...chosen.filter((one) => group === 'other' || tagGroup(one) !== group), tag];
+}
+
 /** The tag without the prefix its group already names. */
 export const tagValue = (tag: string, group: TagGroup) => {
   if (group === 'other') {
