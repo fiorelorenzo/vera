@@ -5812,7 +5812,7 @@
   "com_tenant_settings_login_reverted_credentials": "the client cannot be read",
   "com_tenant_settings_login_reverted_issuer": "the provider's document names another address",
   "com_tenant_settings_login_reverted_secret": "the provider refuses the client secret",
-  "com_tenant_settings_login_reverted_text": "After applying, the sign-in check failed: {{reason}}. Nobody signed in was signed out. The detail is in History.",
+  "com_tenant_settings_login_reverted_text": "After applying, the sign-in check failed: {{reason}}. I undid everything that save changed in the configuration, not only the sign-in. Nobody signed in was signed out. The detail is in History.",
   "com_tenant_settings_login_reverted_title": "I put the earlier configuration back",
   "com_tenant_settings_login_role_admin": "Administrator",
   "com_tenant_settings_login_role_member": "Member",

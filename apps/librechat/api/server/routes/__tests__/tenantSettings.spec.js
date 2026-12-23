@@ -18,6 +18,7 @@ jest.mock('@librechat/data-schemas', () => ({
 
 const router = require('../tenantSettings');
 const { signInTestCallback } = require('~/server/services/tenantSignInTest');
+const tenantSignInTestLimiter = require('~/server/middleware/limiters/tenantSignInTestLimiter');
 
 const app = express();
 app.use('/api/tenant/settings', router);
@@ -29,6 +30,7 @@ app.get(
       : {};
     next();
   },
+  tenantSignInTestLimiter,
   signInTestCallback,
   (_req, res) => res.status(418).send('the sign-in strategy'),
 );
@@ -130,6 +132,16 @@ describe('/api/tenant/settings', () => {
 
     upstream.behaviour.status = 403;
     await request(app).get('/oauth/openid/callback?state=vera-test.abc&code=c').expect(403);
+  });
+
+  it('limits the test callbacks of one address, and never a sign-in', async () => {
+    let last;
+    for (let i = 0; i < 31; i += 1) {
+      last = await request(app).get('/oauth/openid/callback?state=vera-test.abc&code=c');
+    }
+    expect(last.status).toBe(429);
+    expect(upstream.seen.length).toBeLessThanOrEqual(30);
+    await request(app).get('/oauth/openid/callback?state=of-a-sign-in&code=c').expect(418);
   });
 
   it('needs a session', async () => {

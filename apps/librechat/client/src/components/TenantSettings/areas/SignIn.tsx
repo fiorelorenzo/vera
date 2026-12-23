@@ -12,7 +12,6 @@ import {
   AreaIntro,
   AreaLoading,
   Block,
-  CONTROL,
   Callout,
   CopyLink,
   ENTER,
@@ -133,7 +132,7 @@ function Domains({
               autoComplete="off"
               spellCheck={false}
               aria-label={localize('com_tenant_settings_login_domain_input')}
-              className={CONTROL}
+              className="h-11"
               value={typed}
               onChange={(event) => {
                 setTyped(event.target.value);
@@ -402,7 +401,7 @@ export default function SignIn(p: AreaProps) {
               id="login-client-id"
               autoComplete="off"
               spellCheck={false}
-              className={CONTROL}
+              className="h-11"
               value={typedId ?? savedId}
               onChange={(event) =>
                 p.onFile((staged) =>
@@ -431,7 +430,7 @@ export default function SignIn(p: AreaProps) {
                     id="login-client-secret"
                     type="password"
                     autoComplete="new-password"
-                    className={CONTROL}
+                    className="h-11"
                     value={typedSecret ?? ''}
                     onChange={(event) =>
                       p.onFile((staged) =>

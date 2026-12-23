@@ -37,11 +37,13 @@ function bindSignInTest(res, binding) {
 
 const TEXT = {
   en: {
+    limited: 'Too many answers from this address. Close this window and test again later.',
     done: 'The test is over. Close this window: Settings shows what the provider said.',
     refused:
       'This answer does not belong to a test started in this browser. Close this window and test again from Settings.',
   },
   it: {
+    limited: 'Troppe risposte da questo indirizzo. Chiudi la finestra e riprova più tardi.',
     done: 'La prova è finita. Chiudi questa finestra: in Impostazioni c’è cosa ha risposto il provider.',
     refused:
       'Questa risposta non appartiene a una prova avviata in questo browser. Chiudi la finestra e riprova da Impostazioni.',
@@ -59,12 +61,19 @@ function answer(req, res, status, key) {
     );
 }
 
+/** Whether a callback's state is a test's. */
+const isSignInTest = (req) =>
+  typeof req.query.state === 'string' && req.query.state.startsWith(STATE_PREFIX);
+
+/** What the limiter of the test callbacks answers: a page, since the provider's redirect is a navigation. */
+const refuseTooMany = (req, res) => answer(req, res, 429, 'limited');
+
 /** The sign-in callback, when its state is a test's: handed to the Settings service and answered here. Every other callback goes on to the sign-in. */
 async function signInTestCallback(req, res, next) {
-  const { state, code, error, iss } = req.query;
-  if (typeof state !== 'string' || !state.startsWith(STATE_PREFIX)) {
+  if (!isSignInTest(req)) {
     return next();
   }
+  const { state, code, error, iss } = req.query;
   const target = settingsUpstream();
   if (target == null) {
     return answer(req, res, 404, 'refused');
@@ -87,4 +96,10 @@ async function signInTestCallback(req, res, next) {
   }
 }
 
-module.exports = { settingsUpstream, bindSignInTest, signInTestCallback };
+module.exports = {
+  settingsUpstream,
+  bindSignInTest,
+  isSignInTest,
+  refuseTooMany,
+  signInTestCallback,
+};

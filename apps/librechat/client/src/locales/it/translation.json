@@ -4747,7 +4747,7 @@
   "com_tenant_settings_login_reverted_credentials": "il client non si riesce a leggere",
   "com_tenant_settings_login_reverted_issuer": "il documento del provider nomina un altro indirizzo",
   "com_tenant_settings_login_reverted_secret": "il provider rifiuta il segreto client",
-  "com_tenant_settings_login_reverted_text": "Dopo l'applicazione il controllo dell'accesso è fallito: {{reason}}. Le persone collegate non sono state scollegate. Il dettaglio è in Cronologia.",
+  "com_tenant_settings_login_reverted_text": "Dopo l'applicazione il controllo dell'accesso è fallito: {{reason}}. Ho annullato tutto quello che quel salvataggio aveva cambiato nella configurazione, non solo l'accesso. Le persone collegate non sono state scollegate. Il dettaglio è in Cronologia.",
   "com_tenant_settings_login_reverted_title": "Ho rimesso la configurazione di prima",
   "com_tenant_settings_login_role_admin": "Amministratore",
   "com_tenant_settings_login_role_member": "Membro",

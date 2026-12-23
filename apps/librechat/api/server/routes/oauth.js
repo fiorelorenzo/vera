@@ -22,6 +22,7 @@ const { createOAuthHandler } = require('~/server/controllers/auth/oauth');
 const { findBalanceByUser, upsertBalanceFields } = require('~/models');
 const { getAppConfig } = require('~/server/services/Config');
 const { signInTestCallback } = require('~/server/services/tenantSignInTest');
+const tenantSignInTestLimiter = require('~/server/middleware/limiters/tenantSignInTestLimiter');
 
 const setBalanceConfig = createSetBalanceConfig({
   getAppConfig,
@@ -42,8 +43,8 @@ const authFailureRedirectOptions = {
 };
 
 // TENANT-ONLY. A test of the sign-in from Settings comes back on the same address with a marked state: it is not a login, so it is neither counted by the
-// login limiter nor seen by the strategy.
-router.get('/openid/callback', signInTestCallback);
+// login limiter (it has its own) nor seen by the strategy.
+router.get('/openid/callback', tenantSignInTestLimiter, signInTestCallback);
 router.use(logHeaders);
 router.use(markOAuthNavigation);
 router.use(loginLimiter);
