@@ -6,6 +6,7 @@ import { mkdirSync, mkdtempSync, readFileSync, existsSync, statSync, writeFileSy
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { loadTenant } from "../tenant/tenant.mjs";
+import { stubAws } from "../providers/aws.fixture.mjs";
 import { realExec } from "./cli.mjs";
 import { PRODUCT_PARTS, installEnvText, layoutFor, runInstall, setAdmin, startVoiceBrowsers } from "./install.mjs";
 import { PLACEHOLDER_USER_ID, buildTenant } from "./scaffold.mjs";
@@ -538,6 +539,100 @@ test("an install run again with an older release or version than the running one
       assert.deepEqual(m.calls, []);
       assert.ok(!existsSync(join(root, "product")));
     }
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
+});
+
+const EU_SONNET = "eu.anthropic.claude-sonnet-4-5-20250929-v1:0";
+/** The instance role and Bedrock in eu-central-1: nothing answers in another region. */
+const awsDouble = () => {
+  const aws = stubAws({ role: { name: "vera-host", accessKeyId: "ASIAEXAMPLE", secretAccessKey: "example-secret", sessionToken: "example-token" } });
+  return { calls: aws.calls, fetch: (url, init) => (new URL(url).host.startsWith("bedrock-runtime.eu-nowhere-1.") ? Promise.reject(new TypeError("fetch failed", { cause: { code: "ENOTFOUND" } })) : aws.fetch(url, init)) };
+};
+const compatibleDouble = async (url, init) => {
+  const { model } = JSON.parse(init.body);
+  if (url !== "http://10.0.0.20:8000/v1/chat/completions" || init.headers.authorization !== "Bearer local-key") return new Response("no", { status: 401 });
+  if (model !== "my-model") return new Response('{"error":"no such model"}', { status: 404 });
+  return new Response(JSON.stringify({ choices: [{ message: { content: "pong" }, finish_reason: "stop" }] }));
+};
+const startOn = async (provider, { chatModel, modelFetch, secrets = {} }) => {
+  const base = mkdtempSync(join(tmpdir(), "install-"));
+  const root = join(base, "r");
+  fakeImageRepo(join(base, "image"));
+  const m = machine();
+  const run = () => runInstall({
+    parsed: { answers: { domain: "vera.example.test", features: "standard", ingress: { kind: "none" }, provider, chatModel }, secrets, admin: { email: "ada@example.test" }, headImage: "head-base:1" },
+    opts: { root, imageRepo: join(base, "image"), env: {}, runRender: async () => {}, runUp: async () => { writeFileSync(join(root, "admin/.local/state/vera/vera/agents.json"), JSON.stringify({ chat: "agent_abc" })); return { exitCode: 0 }; } },
+    io: { log: () => {}, exec: m.exec, fetch: m.fetch, modelFetch, sleep: async () => {} },
+  });
+  return { base, root, m, run };
+};
+
+test("an install starts on Bedrock or on a compatible endpoint in one run, each model asked first and the tenant written for it", async () => {
+  const aws = awsDouble();
+  for (const [provider, options, id] of [
+    [{ kind: "bedrock", region: "eu-central-1", residency: "eu" }, { chatModel: EU_SONNET, modelFetch: aws.fetch }, "aws"],
+    [{ kind: "openai-compatible", baseURL: "http://10.0.0.20:8000/v1" }, { chatModel: "my-model", modelFetch: compatibleDouble, secrets: { modelKey: "local-key" } }, "models"],
+  ]) {
+    const { base, root, run } = await startOn(provider, options);
+    try {
+      const result = await run();
+      const tenant = loadTenant(result.layout.tenantDir);
+      assert.equal(tenant.models.providers[0].kind, provider.kind);
+      assert.equal(tenant.models.routing.chat, `${id}/${options.chatModel}`);
+      assert.equal(tenant.models.services.research, undefined);
+      assert.equal(tenant.credentials.ANTHROPIC_API_KEY, undefined);
+      assert.deepEqual(result.unset, []);
+      if (provider.kind === "openai-compatible") assert.equal(readFileSync(join(root, "admin/.config/vera/credentials/vera/model-api-key.secret"), "utf8").trim(), "local-key");
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
+  }
+  assert.equal(aws.calls.bedrock.length, 1, "one model for the chat and the small jobs: asked once");
+});
+
+test("a wrong region, address, key or model stops the install with a sentence before anything is written", async () => {
+  const bedrock = { kind: "bedrock", region: "eu-nowhere-1" };
+  for (const [provider, options, sentence] of [
+    [bedrock, { chatModel: EU_SONNET, modelFetch: awsDouble().fetch }, /did not answer, so nothing was written.*"eu-nowhere-1" has no Bedrock endpoint/],
+    [{ kind: "openai-compatible", baseURL: "http://10.0.0.21:8000/v1" }, { chatModel: "my-model", modelFetch: compatibleDouble, secrets: { modelKey: "local-key" } }, /did not answer, so nothing was written.*--base-url/],
+    [{ kind: "openai-compatible", baseURL: "http://10.0.0.20:8000/v1" }, { chatModel: "other", modelFetch: compatibleDouble, secrets: { modelKey: "local-key" } }, /model other did not answer.*404/],
+    [{ kind: "openai-compatible", baseURL: "http://10.0.0.20:8000/v1" }, { chatModel: "my-model", modelFetch: compatibleDouble }, /needs the endpoint's key.*Nothing was written/],
+    [{ kind: "openai-compatible", baseURL: "http://127.0.0.1:8000/v1" }, { chatModel: "my-model", modelFetch: compatibleDouble, secrets: { modelKey: "k" } }, /cannot reach 127\.0\.0\.1/],
+  ]) {
+    const { base, root, m, run } = await startOn(provider, options);
+    try {
+      await assert.rejects(run(), sentence);
+      assert.ok(!existsSync(root), "nothing was written");
+      assert.deepEqual(m.calls, []);
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
+  }
+});
+
+test("a second run with a newer release rewrites the record, so that an older one is refused against what runs", async () => {
+  const base = mkdtempSync(join(tmpdir(), "install-"));
+  const root = join(base, "r");
+  const imageRepo = join(base, "image");
+  fakeImageRepo(imageRepo);
+  const record = join(root, "admin/.local/state/vera/vera/update/release.json");
+  const run = (env) => {
+    const m = machine();
+    return runInstall({
+      parsed: { answers: { domain: "vera.example.test", features: "minimal", ingress: { kind: "none" } }, secrets: {}, admin: { email: "ada@example.test" }, headImage: "head-base:1" },
+      opts: { root, imageRepo, env, skipUp: true, runRender: async () => {}, runUp: async () => ({ exitCode: 0 }) },
+      io: { log: () => {}, exec: m.exec, fetch: m.fetch, sleep: async () => {} },
+    });
+  };
+  try {
+    await run({ VERA_RELEASE_VERSION: "1.0.0" });
+    await run({ VERA_RELEASE_VERSION: "1.2.0" });
+    assert.equal(JSON.parse(readFileSync(record, "utf8")).version, "1.2.0");
+    await assert.rejects(run({ VERA_RELEASE_VERSION: "1.1.0" }), /runs 1\.2\.0 and this command names 1\.1\.0/);
+    await run({ VERA_SERVICES_IMAGE: "vera-services:1.3.0" });
+    assert.equal(JSON.parse(readFileSync(record, "utf8")).version, "1.3.0");
   } finally {
     rmSync(base, { recursive: true, force: true });
   }

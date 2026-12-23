@@ -24,6 +24,7 @@ async function provider(t, { mode = "ok", listed } = {}) {
       seen.push({ method: req.method, url: req.url, headers: req.headers, body: raw === "" ? null : JSON.parse(raw) });
       if (mode === "hang") return;
       const json = (status, body) => res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(body));
+      if (mode === "newer" && req.method === "POST" && "max_tokens" in seen.at(-1).body) return json(400, { error: { message: "Unsupported parameter: 'max_tokens'. Use 'max_completion_tokens' instead." } });
       if (mode === "auth") return json(401, { error: { message: `bad key ${KEY}` } });
       if (mode === "rate") return json(429, { error: "slow down" });
       if (mode === "down") return json(503, {});
@@ -74,7 +75,7 @@ test("OpenAI: one Responses request, a bearer key, and the list; Google: generat
   assert.equal(a.ok, true);
   assert.equal(`${openai.seen[0].method} ${openai.seen[0].url}`, "POST /v1/responses");
   assert.equal(openai.seen[0].headers.authorization, `Bearer ${KEY}`);
-  assert.deepEqual(openai.seen[0].body, { model: "gpt-x", input: "ping", max_output_tokens: 16, store: false });
+  assert.deepEqual(openai.seen[0].body, { model: "gpt-x", input: [{ role: "user", content: "ping" }], max_output_tokens: 16, store: false });
   assert.deepEqual(openai.hosts, ["api.openai.com", "api.openai.com"]);
 
   const google = await provider(t);
@@ -94,7 +95,7 @@ test("an OpenAI-compatible service: chat completions and models under its own ad
   assert.equal(answer.ok, true);
   assert.deepEqual(p.hosts, ["llm.example.com", "llm.example.com"]);
   assert.equal(`${p.seen[0].method} ${p.seen[0].url}`, "POST /v1/chat/completions");
-  assert.deepEqual(p.seen[0].body, { model: "local-1", messages: [{ role: "user", content: "ping" }], max_tokens: 16 });
+  assert.deepEqual(p.seen[0].body, { model: "local-1", messages: [{ role: "user", content: "ping" }], max_tokens: 512 });
   assert.equal(p.seen[0].headers.authorization, `Bearer ${KEY}`);
   assert.equal(p.seen[1].url, "/v1/models");
 });
@@ -290,4 +291,11 @@ test("the lister says in words what it could not read, never reads a kind with n
   assert.equal((await inside({ kind: "openai-compatible", baseURL: "https://llm.example.com/v1", key: KEY })).code, "blocked");
   const garbled = await provider(t, { mode: "garbled" });
   assert.equal((await createModelLister({ resolveHost: PUBLIC, transport: garbled.transport })({ kind: "openai", key: KEY })).code, "unreadable");
+});
+
+test("a model that refuses max_tokens passes the test, asked again with max_completion_tokens", async (t) => {
+  const p = await provider(t, { mode: "newer" });
+  const answer = await run(p, { kind: "openai-compatible", baseURL: "https://llm.example.com/v1", model: "new-model" });
+  assert.equal(answer.ok, true);
+  assert.equal(p.seen[1].body.max_completion_tokens, 512);
 });

@@ -220,14 +220,14 @@ function chatMessages(system, messages) {
 }
 
 const openaiCompatible = {
-  request({ provider, key, model, system, messages, tools, toolChoice, maxTokens }) {
+  request({ provider, key, model, system, messages, tools, toolChoice, maxTokens, limitField = "max_tokens" }) {
     return {
       url: `${String(provider.baseURL).replace(/\/+$/, "")}/chat/completions`,
       headers: { authorization: `Bearer ${key}` },
       body: {
         model,
         messages: chatMessages(system, messages),
-        max_tokens: maxTokens,
+        [limitField]: maxTokens,
         ...(tools?.length ? { tools: tools.map((tool) => ({ type: "function", function: { name: tool.name, description: tool.description ?? "", parameters: tool.input_schema ?? { type: "object", properties: {} } } })) } : {}),
         ...(toolChoice ? { tool_choice: { type: "function", function: { name: toolChoice } } } : {}),
       },
@@ -394,10 +394,12 @@ export function createProviderClient({ provider, readCredential, fetchImpl, subs
     return typeof adapter?.select === "function" ? adapter.select(provider, webSearch) : adapter;
   };
   const doFetch = (...args) => (fetchImpl ?? globalThis.fetch)(...args);
+  /** The models that take `max_completion_tokens` in place of `max_tokens`, learnt from their refusal. */
+  const completionLimit = new Set();
   const awsSource = provider.kind === "bedrock" ? awsCredentialSource({ credential: provider.credential ?? null, fetchImpl, ...(awsOptions ?? {}) }) : null;
 
   /** One request thread against one target: `key` is what is sent, `secrets` are scrubbed from an error detail, `proxyUrl` is a plan's address. */
-  async function attempt({ model, system, messages, tools, toolChoice, maxTokens, timeoutMs, webSearch }, { key, secrets, proxyUrl }) {
+  async function attempt({ model, system, messages, tools, toolChoice, maxTokens, timeoutMs, webSearch, limitField }, { key, secrets, proxyUrl }) {
     const adapter = adapterOf(webSearch);
     const deadline = Date.now() + (timeoutMs ?? DEFAULT_TIMEOUT_MS);
 
@@ -406,7 +408,7 @@ export function createProviderClient({ provider, readCredential, fetchImpl, subs
     for (let turn = 0; ; turn += 1) {
       let built;
       try {
-        built = adapter.request({ provider, key, model, system, messages: thread, tools, toolChoice, maxTokens: maxTokens ?? DEFAULT_MAX_TOKENS, webSearch, proxyUrl });
+        built = adapter.request({ provider, key, model, system, messages: thread, tools, toolChoice, maxTokens: maxTokens ?? DEFAULT_MAX_TOKENS, webSearch, proxyUrl, limitField });
       } catch (err) {
         throw new ProviderCallError(provider, err?.message ?? String(err));
       }
@@ -491,7 +493,16 @@ export function createProviderClient({ provider, readCredential, fetchImpl, subs
 
     if (provider.kind !== "subscription") {
       const key = readCredential(provider.credential);
-      return attempt(request, { key, secrets: [key] });
+      const send = () => attempt(completionLimit.has(model) ? { ...request, limitField: "max_completion_tokens" } : request, { key, secrets: [key] });
+      try {
+        return await send();
+      } catch (err) {
+        // Newer OpenAI and Azure models refuse `max_tokens` on Chat Completions and name its replacement: asked again once with that one, and remembered for this model.
+        const renamed = provider.kind === "openai-compatible" && !completionLimit.has(model) && err instanceof ProviderCallError && err.status === 400 && err.message.includes("max_completion_tokens");
+        if (!renamed) throw err;
+        completionLimit.add(model);
+        return send();
+      }
     }
     if (!plan) throw new ProviderUnreachableError(provider);
     // The plan's accounts given to the calling service, in order; the next one answers when one is at its limit or signed out. A service

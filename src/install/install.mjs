@@ -20,7 +20,7 @@ import { browserGateKeyFile, defaultStateDir, readBrowserGateKey } from "../secr
 import { ensureSocketDirs } from "../shared/sockets.mjs";
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { parse as parseYaml, parseDocument } from "yaml";
+import { parse as parseYaml, parseDocument, stringify as stringifyYaml } from "yaml";
 import { ensureAdmin, generatePassword } from "./admin.mjs";
 import { ensureSyncAccount } from "./oidc-accounts.mjs";
 import { BROWSER_MASTER_FILE, PLACEHOLDER_USER_ID, buildTenant, credentialPlan, presetFeatures, tenantFiles } from "./scaffold.mjs";
@@ -29,6 +29,8 @@ import { ensureBanks, installBanks } from "../services/memory-gate/banks.mjs";
 import { embeddingOf, hindsightUrlFor, runsHindsight } from "../services/memory-gate/hindsight-compose.mjs";
 import { REGISTRY_LOGIN } from "./update/login.mjs";
 import { compareVersions, isVersion } from "./update/release.mjs";
+import { checkStartModels } from "./model-check.mjs";
+import { parseTenantText } from "../tenant/tenant.mjs";
 import { readJson, updatePaths, writeJson } from "./update/state.mjs";
 import { HINDSIGHT_CONTAINER, readStamp, renderedEmbedding } from "./update/reembed.mjs";
 import { embeddingIsLocal, markEmbeddingLocal, seedArgs, verifyEmbeddingModel } from "../services/memory-gate/embedding-model.mjs";
@@ -208,6 +210,15 @@ export async function runInstall({ parsed, opts, io }) {
     }
   }
 
+  // Starting on Bedrock or on a compatible endpoint: what would be written is read by the loader and each of its models is called, before anything is written.
+  const draft = known || (parsed.answers.provider?.kind ?? "anthropic") === "anthropic" ? null : buildTenant({ ...parsed.answers, adminEmail: parsed.admin.email, id });
+  if (draft) {
+    parseTenantText(stringifyYaml(draft), "the tenant these answers make");
+    if (draft.models.providers[0].kind === "openai-compatible" && !parsed.secrets.modelKey) throw new Error("install: --provider openai-compatible needs the endpoint's key (--model-api-key-file or MODEL_API_KEY; any text if the server asks for none). Nothing was written");
+    log("asking each model of the provider for an answer");
+    await checkStartModels(draft, { key: parsed.secrets.modelKey, fetchImpl: io.modelFetch });
+  }
+
   // 1. directories and the product copy ------------------------------------------------------------
   for (const dir of [L.home, L.svcHome, L.configHome, L.tenantsRoot, L.state, join(L.home, ".cache", "tmp"), join(L.svcHome, ".cache", "tmp")]) mkdirSync(dir, { recursive: true });
   mkdirSync(L.clientsDir, { recursive: true, mode: 0o700 });
@@ -232,7 +243,7 @@ export async function runInstall({ parsed, opts, io }) {
     features,
     registry: installEnv.VERA_REGISTRY ?? opts.env.VERA_REGISTRY,
     headImage: parsed.headImage ?? installEnv.VERA_HEAD_IMAGE,
-    providers: Array.isArray(known?.models?.providers) ? known.models.providers : [{ kind: "anthropic", id: "anthropic", ...(parsed.answers.anthropicBaseUrl ? { baseURL: parsed.answers.anthropicBaseUrl.replace(/\/+$/, "") } : {}) }],
+    providers: draft ? draft.models.providers : Array.isArray(known?.models?.providers) ? known.models.providers : [{ kind: "anthropic", id: "anthropic", ...(parsed.answers.anthropicBaseUrl ? { baseURL: parsed.answers.anthropicBaseUrl.replace(/\/+$/, "") } : {}) }],
   });
 
   // 3. the tenant ----------------------------------------------------------------------------------
@@ -265,7 +276,7 @@ export async function runInstall({ parsed, opts, io }) {
   const creds = ensureCredentials({
     dir: L.credentialDir,
     plan: credentialPlan(tenant),
-    given: { ANTHROPIC_API_KEY: secrets.anthropicKey, ANTHROPIC_ENDPOINT_URL: tenant.models.providers[0].baseURL, TUNNEL_TOKEN: secrets.tunnelToken, OIDC_CLIENT_ID: secrets.oidcClientId, OIDC_CLIENT_SECRET: secrets.oidcClientSecret },
+    given: { ANTHROPIC_API_KEY: secrets.anthropicKey, MODEL_API_KEY: secrets.modelKey, ANTHROPIC_ENDPOINT_URL: tenant.models.providers[0].baseURL, TUNNEL_TOKEN: secrets.tunnelToken, OIDC_CLIENT_ID: secrets.oidcClientId, OIDC_CLIENT_SECRET: secrets.oidcClientSecret },
     browser: { id, masterFile: BROWSER_MASTER_FILE },
     vapid: vapidPair.publicKey,
   });
@@ -315,20 +326,21 @@ export async function runInstall({ parsed, opts, io }) {
   }
 
   // 6b. the release this installation runs, and the login it reads the next one with ----------------
-  // `install.sh --release <version>` names the release and its images by digest; an install from a checkout or from tags has no version, and says none. A record written by an
-  // earlier update is the better witness and is kept. The registry login is the pull token the person gave the script: kept in the credentials, 0600, so that `veractl update`
+  // `install.sh --release <version>` names the release and its images by digest; an install from a checkout or from tags has no version, and says none. A record of the same version,
+  // written by an earlier update, is the better witness and is kept; a run that puts another version in place rewrites it, so that the refusal of an older one compares with what runs. The registry login is the pull token the person gave the script: kept in the credentials, 0600, so that `veractl update`
   // and the Settings area can look for and pull the next release without it being given again.
   const recordFile = updatePaths(L.state).release;
-  if (opts.env.VERA_RELEASE_VERSION && !existsSync(recordFile)) {
+  const record = readJson(recordFile);
+  if (record ? isVersion(wanted) && wanted !== record.version : Boolean(opts.env.VERA_RELEASE_VERSION)) {
     writeJson(recordFile, {
-      version: opts.env.VERA_RELEASE_VERSION,
+      version: wanted,
       images: { head: headBase, services: installEnv.VERA_SERVICES_IMAGE, ...(opts.env.VERA_BROWSER_IMAGE_REF ? { browser: opts.env.VERA_BROWSER_IMAGE_REF } : {}), ...(opts.env.VERA_SANDBOX_IMAGE_REF ? { sandbox: opts.env.VERA_SANDBOX_IMAGE_REF } : {}), ...(opts.env.VERA_SANDBOX_CHROME_IMAGE_REF ? { "sandbox-chrome": opts.env.VERA_SANDBOX_CHROME_IMAGE_REF } : {}), ...(opts.env.VERA_RUNNER_IMAGE_REF ? { runner: opts.env.VERA_RUNNER_IMAGE_REF } : {}), ...(opts.env.VERA_RUNNER_CHROME_IMAGE_REF ? { "runner-chrome": opts.env.VERA_RUNNER_CHROME_IMAGE_REF } : {}) },
       overlay: existsSync(imageFile) ? readFileSync(imageFile, "utf8").trim() : null,
       installedAt: new Date().toISOString(),
       // The model Hindsight's vectors will belong to, for the rollback check (`update-cli.mjs`): what an earlier render of this installation said, else this release's.
-      embedding: readStamp(L.state) ?? embeddingOf(existsSync(join(L.state, "hindsight.env")) ? readFileSync(join(L.state, "hindsight.env"), "utf8") : null) ?? renderedEmbedding(),
+      embedding: readStamp(L.state) ?? record?.embedding ?? embeddingOf(existsSync(join(L.state, "hindsight.env")) ? readFileSync(join(L.state, "hindsight.env"), "utf8") : null) ?? renderedEmbedding(),
     });
-    log(`release ${opts.env.VERA_RELEASE_VERSION} recorded`);
+    log(`release ${wanted} recorded`);
   }
   if (opts.env.VERA_REGISTRY_USER && opts.env.VERA_REGISTRY_TOKEN) writeSecretFile(join(L.credentialDir, REGISTRY_LOGIN), `user: ${opts.env.VERA_REGISTRY_USER}\ntoken: ${opts.env.VERA_REGISTRY_TOKEN}`);
 

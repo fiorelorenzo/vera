@@ -282,3 +282,25 @@ test("a toolChoice that names no tool of the call is refused before anything is 
     assert.equal(f.calls.length, 0, kind);
   }
 });
+
+test("a model that refuses max_tokens is asked again with max_completion_tokens, once, and remembered", async () => {
+  const sent = [];
+  const fetchImpl = async (_url, init) => {
+    const body = JSON.parse(init.body);
+    sent.push(Object.keys(body).filter((key) => key.startsWith("max_")));
+    if ("max_tokens" in body) return new Response(JSON.stringify({ error: { message: "Unsupported parameter: 'max_tokens' is not supported with this model. Use 'max_completion_tokens' instead." } }), { status: 400 });
+    return new Response(JSON.stringify({ choices: [{ message: { content: "ok" }, finish_reason: "stop" }] }));
+  };
+  const client = createProviderClient({ provider: { id: "models", kind: "openai-compatible", baseURL: "http://10.0.0.20:8000/v1", credential: "K" }, readCredential: () => "local-key", fetchImpl });
+  const ask = () => client.call({ model: "new-model", messages: [{ role: "user", content: "hi" }], maxTokens: 8 });
+  assert.deepEqual((await ask()).content, [{ type: "text", text: "ok" }]);
+  await ask();
+  assert.deepEqual(sent, [["max_tokens"], ["max_completion_tokens"], ["max_completion_tokens"]]);
+});
+
+test("another 400 is not retried", async () => {
+  let calls = 0;
+  const client = createProviderClient({ provider: { id: "models", kind: "openai-compatible", baseURL: "http://10.0.0.20:8000/v1", credential: "K" }, readCredential: () => "k", fetchImpl: async () => { calls += 1; return new Response('{"error":"bad"}', { status: 400 }); } });
+  await assert.rejects(client.call({ model: "m", messages: [{ role: "user", content: "hi" }] }), /400/);
+  assert.equal(calls, 1);
+});

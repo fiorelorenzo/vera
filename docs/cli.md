@@ -53,11 +53,13 @@ veractl install [--domain <host>] [--ingress acme|internal|tunnel|private|none] 
                 [--auth email|oidc] [--oidc-provider google|entra|generic] [--oidc-issuer <url>] [--oidc-tenant-id <id>]
                 [--oidc-client-id-file <f>] [--oidc-client-secret-file <f>] [--oidc-label <text>]
                 [--allowed-domain <domain>]... [--join-policy roster|domain]
+                [--provider anthropic|bedrock|openai-compatible] [--region <aws region>] [--residency eu]
+                [--base-url <url>] [--model-api-key-file <f>] [--max-context-tokens <n>] [--max-output-tokens <n>]
                 [--chat-model <id>] [--titles-model <id>] [--id <id>] [--persona <name>] [--locale <tag>]
                 [--head-image <ref>] [--root <dir>] [--yes] [--skip-up] [--dry-run]
 ```
 
-[install.md](install.md#the-command) has the meaning and default of each. Run again over an installation, it refuses a release older than the one that runs (`rollback` goes back). A secret is never an argument: `ANTHROPIC_API_KEY`, `TUNNEL_TOKEN` and `VERA_ADMIN_PASSWORD` come from the environment, or from the `--...-file` options, or from a prompt that does not echo.
+[install.md](install.md#the-command) has the meaning and default of each. Run again over an installation, it refuses a release older than the one that runs (`rollback` goes back). A secret is never an argument: `ANTHROPIC_API_KEY`, `MODEL_API_KEY`, `TUNNEL_TOKEN` and `VERA_ADMIN_PASSWORD` come from the environment, or from the `--...-file` options, or from a prompt that does not echo.
 
 ## `render [librechat|env|compose|avatars|all]`
 
