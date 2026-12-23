@@ -232,6 +232,7 @@ const {
   resolvePersistableCodeEnvironmentDecision,
   getChatProjectContextKey,
   isTemporaryTurn,
+  recordEditedArguments,
   hasEntityEmbeddings,
   restoreGoogleThoughtSignatures,
   getGoogleHistoryFormatOptions,
