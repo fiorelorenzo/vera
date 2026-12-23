@@ -113,7 +113,7 @@ Everything stateful is in the root and in the engine's volumes. `veractl backup`
 Most of it is changed from Settings. Before the first start, or for what Settings does not offer, edit the file and run the installer again with the same arguments (without `--skip-up`): it keeps the tenant and brings the installation to what the file says. On the host, for the default `--root` and `--id`:
 
 ```sh
-sudoedit /srv/vera/admin/.config/vera/tenants/vera/tenant.yaml
+sudo -u '#1000' env HOME=/tmp "${EDITOR:-vi}" /srv/vera/admin/.config/vera/tenants/vera/tenant.yaml
 sudo -u '#1000' env HOME=/tmp git -C /srv/vera/admin/.config/vera/tenants -c user.name=operator -c user.email=operator@example.com commit -am "tenant: edited by hand"
 ```
 
