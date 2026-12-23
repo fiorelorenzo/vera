@@ -35,10 +35,11 @@ import {
   ToolGroupBody,
   isModelViewAttachment,
 } from '@librechat/chat/components';
-import type { TAttachment, TMessageContentParts } from 'librechat-data-provider';
+import type { PartMetadata, TAttachment, TMessageContentParts } from 'librechat-data-provider';
 import type { ToolMeta } from '@librechat/chat';
 import type { PartWithIndex } from './ParallelContent';
 import { useLocalize, scheduleMessageContentLayoutReconcile } from '~/hooks';
+import { useAgentsMapContext } from '~/Providers/AgentsMapContext';
 import { useMessagePartsHost } from '~/Providers/MessagePartsHostContext';
 import { useMCPConnectors, useMCPServerNames } from '~/hooks/MCP';
 import { Reveal } from '~/components/Chat/Reveal';
@@ -55,6 +56,21 @@ import { mapAttachments } from '~/utils/map';
 import { getSourceDomains } from './sources';
 import { AttachmentGroup } from './Parts';
 import SearchVerticals from './verticals';
+
+/** The name of the helper a subagent call ran, when it is an agent the person knows; a copy of itself is none. */
+function helperName(
+  part: TMessageContentParts,
+  agentsMap: ReturnType<typeof useAgentsMapContext>,
+): string | undefined {
+  const call = part.type === ContentTypes.TOOL_CALL ? part[ContentTypes.TOOL_CALL] : undefined;
+  const identity = (call as PartMetadata | undefined)?.subagentIdentity;
+  const self = /"subagent_type"\s*:\s*"self"/.test(
+    String((call as { args?: unknown } | undefined)?.args ?? ''),
+  );
+  return identity?.subagentKind === 'agent' && !self
+    ? agentsMap?.[identity.subagentAgentId]?.name || undefined
+    : undefined;
+}
 
 interface ToolCallGroupProps {
   parts: PartWithIndex[];
@@ -138,13 +154,20 @@ export default function ToolCallGroup({
   /** `parts` may include interleaved reasoning ("Thoughts") parts that render
    *  inside the body but are not actions. Count and summarize only the real
    *  tool calls so the header and stacked icons stay accurate. */
+  const agentsMap = useAgentsMapContext();
   const toolMetadata = useMemo(() => {
     const summary = summarizeSpan(
       parts.map(({ part }) => part),
       attachmentsByToolCallId,
     );
-    return parts.map(({ part }) => summary.metaOf(part)).filter((m): m is ToolMeta => m != null);
-  }, [parts, attachmentsByToolCallId]);
+    return parts
+      .map(({ part }) => {
+        const meta = summary.metaOf(part);
+        const helper = meta?.name === Constants.SUBAGENT ? helperName(part, agentsMap) : undefined;
+        return helper ? { ...meta!, helper } : meta;
+      })
+      .filter((m): m is ToolMeta & { helper?: string } => m != null);
+  }, [parts, attachmentsByToolCallId, agentsMap]);
   const count = toolMetadata.length;
   /** The calls the group gathers, so a lone step that becomes a group with the next one is not announced again. */
   const callIds = useMemo(
@@ -255,7 +278,9 @@ export default function ToolCallGroup({
       if (!tool.name) {
         continue;
       }
-      const label = getToolDisplayLabel(tool.name, localize, mcpServerNames, connectors);
+      /** A helper goes by its own name, as its row in the open list does. */
+      const label =
+        tool.helper ?? getToolDisplayLabel(tool.name, localize, mcpServerNames, connectors);
       toolLabels.add(label);
     }
 

@@ -22,6 +22,8 @@ export type ToolFriendlyNameKey =
   | 'com_ui_tool_name_edit_file'
   | 'com_ui_tool_name_delete_memory'
   | 'com_ui_skill'
+  | 'com_ui_agent'
+  | 'com_ui_tool_name_tool_search'
   | 'com_ui_tool_name_read_file';
 
 let toolFriendlyNameKeys: Readonly<Record<string, ToolFriendlyNameKey>> | undefined;
@@ -48,6 +50,9 @@ export function getToolFriendlyNameKeys(): Readonly<Record<string, ToolFriendlyN
     delete_memory: 'com_ui_tool_name_delete_memory',
     skill: 'com_ui_skill',
     read_file: 'com_ui_tool_name_read_file',
+    [Constants.SUBAGENT]: 'com_ui_agent',
+    tool_search: 'com_ui_tool_name_tool_search',
+    generate_picture: 'com_ui_tool_name_image_gen',
   };
   return toolFriendlyNameKeys;
 }

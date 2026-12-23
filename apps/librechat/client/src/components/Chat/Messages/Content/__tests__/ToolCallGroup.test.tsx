@@ -13,6 +13,7 @@ import {
 } from '@librechat/chat/components';
 import type { TAttachment, TMessageContentParts } from 'librechat-data-provider';
 import { scheduleMessageContentLayoutReconcile } from '~/hooks';
+import { AgentsMapContext } from '~/Providers/AgentsMapContext';
 import { HeaderActionSlotContext } from '../slot';
 import { ToolResultCardsHoistedContext } from '../ToolResultCards/ToolResultCard';
 import ToolCallGroup from '../ToolCallGroup';
@@ -295,6 +296,33 @@ const renderGroup = (props: React.ComponentProps<typeof ToolCallGroup>) =>
 
 const mockScheduleMessageContentLayoutReconcile =
   scheduleMessageContentLayoutReconcile as jest.Mock;
+
+describe('ToolCallGroup summary of what was used', () => {
+  it('names a helper by its own name, not by the tool that ran it', () => {
+    const helper = makePart('h1', 'done', Constants.SUBAGENT) as unknown as {
+      tool_call: Record<string, unknown>;
+    };
+    helper.tool_call.subagentIdentity = { subagentKind: 'agent', subagentAgentId: 'agent_web' };
+    render(
+      <RecoilRoot>
+        <AgentsMapContext.Provider value={{ agent_web: { name: 'Web helper' } } as never}>
+          <ToolCallGroup
+            parts={[
+              { part: helper as unknown as TMessageContentParts, idx: 0 },
+              { part: makePart('h2', 'done', 'web_search'), idx: 1 },
+            ]}
+            isSubmitting={false}
+            isLast={false}
+            showThinking={false}
+            renderPart={() => null}
+            lastContentIdx={1}
+          />
+        </AgentsMapContext.Provider>
+      </RecoilRoot>,
+    );
+    expect(screen.getByText(/Web helper, Web Search/)).toBeInTheDocument();
+  });
+});
 
 describe('ToolCallGroup folded-in thought', () => {
   const baseProps = {
