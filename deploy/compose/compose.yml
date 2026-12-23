@@ -376,6 +376,9 @@ services:
     image: eceasy/cli-proxy-api:v8.1.36@sha256:cc04dd9b0833ab67d6648d460adf6d8d8258aba7f13f86bf28df6e20bfa81417
     container_name: vera-subscription-proxy
     profiles: [subscription-proxy]
+    # The proxy reads part of its mounted config only when it starts: a change of the config starts it again.
+    labels:
+      com.vera.subscription-proxy: ${VERA_SUBSCRIPTION_PROXY_DIGEST:-none}
     restart: ${COMPOSE_RESTART_POLICY:-unless-stopped}
     # Host networking like `gws`: the head and the host services reach it at 127.0.0.1. Loopback-only is a socket fact: the rendered config
     # (`server.host: 127.0.0.1`, port `VERA_SUBSCRIPTION_PROXY_PORT`) makes the app bind it itself, and `doctor` probes every other
@@ -1243,6 +1246,9 @@ services:
       VERA_CLIENTS_DIR: ${VERA_CLIENTS_DIR:-/nonexistent}
       VERA_REPO_ROOT: ${VERA_REPO:-/nonexistent}
       VERA_SUBSCRIPTION_PROXY_PORT: ${VERA_SUBSCRIPTION_PROXY_PORT:-8331}
+      # Where this installation keeps its data, which may be a directory of the operator's own: without it the renders and the removal of a plan account
+      # would look in the default one.
+      VERA_DATA: ${VERA_DATA:-/nonexistent}
       # The docker CLI (the compose plugin and the browser harness) talks to the settings guard, never to the daemon.
       DOCKER_HOST: unix:///run/docker-guard/docker.sock
     depends_on:
@@ -1260,6 +1266,8 @@ services:
       # failed at that step. Read-only, so this service can never listen in the agents' channel.
       - ${VERA_MEMORY_SOCKETS:-/nonexistent}:${VERA_MEMORY_SOCKETS:-/nonexistent}:ro
       - ${VERA_SANDBOX_SOCKETS:-/nonexistent}:${VERA_SANDBOX_SOCKETS:-/nonexistent}:ro
+      # The data directory at its own path, for one outside the administrator's home: a removed ChatGPT account's renewal tokens are deleted from it.
+      - ${VERA_DATA:-/nonexistent}:${VERA_DATA:-/nonexistent}
 
   # Vera Code's service (src/services/code, docs/servers/code.md): the one holder of the trackers' tokens, the claims and the queue of delegated cards. Loopback only (it shares the
   # host's network and binds 127.0.0.1). Its state is under the services' home, which the backup carries.

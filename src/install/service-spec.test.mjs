@@ -259,6 +259,15 @@ test("the activator is told, for each request-only service the tenant runs, the 
   assert.deepEqual(LAZY_CONTAINERS.length, new Set(LAZY_CONTAINERS).size);
 });
 
+test("the Settings service is told where the installation keeps its data and sees it there, a directory of the operator's own too", () => {
+  const compose = parseYaml(readFileSync(new URL("../../deploy/compose/compose.yml", import.meta.url), "utf8"), { merge: true });
+  const { environment, volumes } = compose.services.settings;
+  assert.equal(environment.VERA_DATA, "${VERA_DATA:-/nonexistent}");
+  assert.ok(volumes.map(String).includes(`${environment.VERA_DATA}:${environment.VERA_DATA}`), "at the same path, writable: the sign-ins are under it");
+  // The spec of the service sets no VERA_DATA of its own, which would win over compose's.
+  assert.equal(serviceSpec("settings", serviceValues(fullTenant(), WHERE), { repo: REPO, home: "/srv/admin" }).env.VERA_DATA, undefined);
+});
+
 test("the escalation service, which counts a profile's bot challenges, and the Settings service, which shows them, resolve the same file, in the spec and in compose, whatever their homes", () => {
   const values = serviceValues(fullTenant(), WHERE);
   // The two run with different HOMEs (Settings the administrator's, escalation the services'): a path the spec built from its own home would differ and would override compose's.

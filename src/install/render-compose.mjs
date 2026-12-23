@@ -16,6 +16,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, wr
 import { dirname, join } from "node:path";
 import { resolveCredentialPath } from "../render/render-env.mjs";
 import { configHome, subscriptionProxyPort } from "../tenant/install.mjs";
+import { proxyConfig } from "../providers/subscription-proxy.mjs";
 import { MEMORY_SOCKETS_ENV, SANDBOX_SOCKETS_ENV, ensureSocketDirs, socketDirsOf } from "../shared/sockets.mjs";
 import { renderCaddyfile } from "./caddy.mjs";
 import { renderTunnelConfig, tunnelCredentialContents } from "./tunnel.mjs";
@@ -90,6 +91,9 @@ export function serviceInputsDigest(name, tenant, { clientsDir }) {
 export function telegramGateDigest(tenant) {
   return createHash("sha256").update(JSON.stringify(telegramAccounts(tenant).map(({ port, tokenVar, userTokenVar }) => [port, tokenVar, userTokenVar]))).digest("hex").slice(0, 16);
 }
+
+/** A short digest of the subscription proxy's config as this release renders it, its two keys left out (the proxy takes a new key with no restart). */
+const proxyConfigDigest = (port) => createHash("sha256").update(proxyConfig({ port, apiKey: "-", managementKey: "-" })).digest("hex").slice(0, 16);
 
 /**
  * The digest of what the public door routes: the proxy's Caddyfile, or a locally managed tunnel's table. Both are bind-mounted files, which compose does not
@@ -222,7 +226,8 @@ export function composeProfileLines(tenant, { home, tenantDir, clientsDir, env, 
   const profiles = [...profilesFor(tenant, values), "head-switch"];
   // The subscription proxy is a third party's container with no `SERVICES` row: `COMPOSE_PROFILES` gets its profile from `features.subscriptionProxy`
   // (`src/cli/lib/render.mjs`), not from here, and its port is what compose.yml interpolates.
-  if (tenant.features.subscriptionProxy) lines.push(`VERA_SUBSCRIPTION_PROXY_PORT=${subscriptionProxyPort(env)}`);
+  // The digest of its config is a label of the container: the proxy reads some of it only when it starts, and compose does not look at a mounted file.
+  if (tenant.features.subscriptionProxy) lines.push(`VERA_SUBSCRIPTION_PROXY_PORT=${subscriptionProxyPort(env)}`, `VERA_SUBSCRIPTION_PROXY_DIGEST=${proxyConfigDigest(subscriptionProxyPort(env))}`);
   // What compose.yml's healthcheck of the code service asks.
   if (tenant.features.code) lines.push(`VERA_CODE_PORT=${values.ports.code}`);
   // The services that get a credentials directory of their own: every one that runs from the services image.

@@ -69,6 +69,8 @@ test("the config is loopback only, forces the prefix, keeps the management API l
   assert.equal(config.oauth.providers.claude["oauth-include-create-api-key"], false);
   assert.equal(config.server["kv-store"].disabled, true);
   assert.equal(config.server["response-compression"].enabled, false);
+  // Without it the proxy writes each refused request, the words of the conversation included, to a file beside the sign-ins.
+  assert.equal(config.server["commercial-mode"], true);
   assert.equal(config.observability.usage["usage-statistics-enabled"], false);
   assert.throws(() => proxyConfig({ apiKey: "a" }), /both keys/);
 });
