@@ -9,6 +9,7 @@ import { createFiled } from "./filed.mjs";
 import { createFindings } from "./findings.mjs";
 import { createHeadApi } from "./head-api.mjs";
 import { createPlans } from "./plans.mjs";
+import { createRounds } from "./rounds.mjs";
 import { find } from "./status.mjs";
 import { createHandoffGate } from "./handoff.mjs";
 import { createJiraIntake } from "./jira-intake.mjs";
@@ -37,11 +38,12 @@ export function createCodeService({ stateDir, installations, trackers, owner, pr
   const outbox = createOutbox({ store, tracker, now, log });
   const delivery = createDelivery({ store, board, projects, github, gate: createHandoffGate({ github, artifactExists }), questions, askee, strings, tracker, notify: (text, person) => notify?.(text, person, person ? askee.userOf(person) : null), fetching, now, log });
   const tools = createRunTools({ store, board, handoff: delivery.handoff, tracker, questions, askee, strings, now });
-  const intake = createLinearIntake({ store, board, tracker, secretOf: webhookSecret, installations: installations.filter((each) => each.tracker !== "jira"), projects, owner, strings: strings?.intake, flush: () => outbox.flush(), now, log });
+  const intake = createLinearIntake({ store, board, tracker, secretOf: webhookSecret, installations: installations.filter((each) => each.tracker !== "jira"), projects, owner, strings: strings?.intake, reply: (key, id, text) => rounds.reply(key, id, text), flush: () => outbox.flush(), now, log });
   const findings = createFindings({ store, board, projects, installations, tracker, questions, askee, strings, filed: (card) => filed.add(card), now, log });
   const filed = createFiled({ store, strings, notify: (text, person) => notify(text, person, person ? askee.userOf(person) : null), owner, zone, now });
   const plans = createPlans({ store, tracker, questions, strings, notify: (text, person) => notify(text, person, askee.userOf(person)), owner, now, log });
-  const jira = createJiraIntake({ store, board, tracker, installations, projects, questions, tellOwner: (tell, card) => notify(strings.jira.owner[tell](card), undefined), now, log });
+  const rounds = createRounds({ store, projects, github, tracker, questions, askee, strings, now, log });
+  const jira = createJiraIntake({ store, board, tracker, installations, projects, questions, reply: (key, id, text) => rounds.reply(key, id, text), tellOwner: (tell, card) => notify(strings.jira.owner[tell](card), undefined), now, log });
   const jobs = createJobs({ board, projects, agent, images, tracker, app, log });
   let archiveAt = 0;
   let checkAt = 0;
@@ -86,6 +88,8 @@ export function createCodeService({ stateDir, installations, trackers, owner, pr
     },
     /** What a run finds beside its card (`findings.mjs`). */
     findings,
+    /** What brings a card back after its handoff (`rounds.mjs`). */
+    rounds,
     /** What the runners ask, through the head (`runner-api.mjs`). */
     runners: createRunnerApi({ board, tools, findings, jobs, owner }),
     /** What the head's model route asks about a run's token: who the run is for, on which machine, and how its project pays. */
@@ -139,6 +143,7 @@ export function createCodeService({ stateDir, installations, trackers, owner, pr
         // Before and after: a delivery can end in the pass that first finds it.
         jira.reconcile();
         await delivery.advance();
+        await rounds.advance();
         jira.reconcile();
         await findings.advance();
         await plans.advance();

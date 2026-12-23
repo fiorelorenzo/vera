@@ -14,7 +14,7 @@ const short = (sha) => sha.slice(0, 7);
  * @param {Set<string>} [args.published] - the ids of the run's proofs that exist.
  * @returns {string[]}
  */
-export function missingProof({ project, run, facts, published = new Set() }) {
+export function missingProof({ project, run, facts, published = new Set(), reviewAnswered = false }) {
   const missing = [];
   const { head, pull } = facts;
   if (!head) return ["The branch is not on GitHub: push it."];
@@ -23,7 +23,8 @@ export function missingProof({ project, run, facts, published = new Set() }) {
   else {
     if (pull.head !== head) missing.push("The pull request does not show the branch's last commit yet: try again in a moment.");
     if (pull.draft) missing.push("The pull request is a draft: mark it ready.");
-    if (pull.changesRequested) missing.push("A review asks for changes: make them and ask for the review again.");
+    // A round made for that review cannot take it back: the delivery then asks before it merges.
+    if (pull.changesRequested && !reviewAnswered) missing.push("A review asks for changes: make them and ask for the review again.");
     if (pull.unresolvedThreads > 0) missing.push(`${pull.unresolvedThreads} review thread(s) are not resolved: answer and resolve them.`);
     const named = (state) => pull.checks.filter((check) => check.state === state).map((check) => check.name);
     const failed = named("failure");
@@ -54,12 +55,12 @@ export function missingProof({ project, run, facts, published = new Set() }) {
 export function createHandoffGate({ github, artifactExists = async () => false }) {
   return {
     /** @returns {Promise<{ ok: boolean, missing: string[], pull: object | null }>} */
-    async check({ project, repo, branch, run }) {
+    async check({ project, repo, branch, run, reviewAnswered }) {
       const { repo: name, branch: base } = repo;
       const facts = await github(project).facts(name, branch, base);
       const published = new Set();
       for (const { id } of project.proofs.ui ? (run.proofs ?? []) : []) if (await artifactExists(id)) published.add(id);
-      const missing = missingProof({ project, run, facts, published });
+      const missing = missingProof({ project, run, facts, published, reviewAnswered });
       return { ok: missing.length === 0, missing, pull: facts.pull };
     },
   };

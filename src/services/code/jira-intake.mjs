@@ -20,7 +20,7 @@ const KEPT_MS = 400 * 24 * 3600_000;
  * @param {Pick<ReturnType<typeof import("../escalation/gate-store.mjs").createGateBroker>, "resolve">} deps.questions
  * @param {(tell: "edited", card: string) => void} [deps.tellOwner]
  */
-export function createJiraIntake({ store, board, tracker, installations, projects, questions, tellOwner = () => {}, now = Date.now, log = () => {} }) {
+export function createJiraIntake({ store, board, tracker, installations, projects, questions, reply = async () => false, tellOwner = () => {}, now = Date.now, log = () => {} }) {
   const sites = installations.filter((each) => each.tracker === "jira");
   const isJira = (id) => sites.some((each) => each.id === id);
   const jira = () => (store.state.jira ??= { polls: {}, cards: {} });
@@ -47,6 +47,8 @@ export function createJiraIntake({ store, board, tracker, installations, project
       // Answered on the phone in the meantime, or otherwise refused: that answer stands.
       return questions.resolve({ gateId: held.ask.gate, resolution: comment.text.slice(0, MAX_RESOLUTION) }).catch((error) => log({ level: "warn", msg: "jira answer not taken", card: key, error: error.message }));
     }
+    // A card whose pull request waits goes on with the words, on its branch.
+    if (held?.pr && (await reply(key, comment.id, comment.text))) return;
     // With a run in hand, the run reads the comment with the card (`describeCard`).
     if (held && held.state !== "done") return;
     delegate(installation, card, `jira-comment:${comment.id}`, person);

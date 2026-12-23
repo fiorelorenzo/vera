@@ -31,6 +31,7 @@ export function endCard(card, at) {
   delete card.pinned;
   delete card.holder;
   delete card.session;
+  delete card.followUp;
   delete card.started;
   delete card.waits;
   if (card.again) {
@@ -288,6 +289,14 @@ export function createBoard({ store, tracker, projects = [], architectures = ARC
      */
     cancel(key) {
       const known = store.state.cards[key];
+      // Stopped or taken back: nothing of its pull request starts it again (`rounds.mjs`).
+      if (known?.pr) {
+        store.update((state) => {
+          const card = state.cards[key];
+          if (card.pr.waiting) (state.withdrawn ??= []).push(card.pr.waiting.gate);
+          delete card.pr;
+        });
+      }
       if (!known || known.state === "done") return null;
       return store.update((state) => {
         const card = state.cards[key];
@@ -357,7 +366,7 @@ export function createBoard({ store, tracker, projects = [], architectures = ARC
           card.claim = { runner, until: now() + lease, tokens: [{ hash: hashOf(token), since: now() }], calls: {}, takeover: !resume && Boolean(card.started) };
           card.started = true;
           const answer = card.ask?.answer === undefined ? undefined : { question: card.ask.question, answer: card.ask.answer };
-          return { key, runner, installation, id, identifier: card.identifier, project: card.project, branch: card.branch, epoch: card.epoch, run: card.run, sessionId: card.sessionId, session: card.session, resume, answer, token, leaseMs: lease };
+          return { key, runner, installation, id, identifier: card.identifier, project: card.project, branch: card.branch, epoch: card.epoch, run: card.run, sessionId: card.sessionId, session: card.session, resume, answer, followUp: card.followUp, token, leaseMs: lease };
         });
         if (claim) return claim;
       }
@@ -492,6 +501,10 @@ export function createBoard({ store, tracker, projects = [], architectures = ARC
         const card = state.cards[claim.key];
         card.state = "delivering";
         card.delivery = delivery;
+        // What outlives the delivery: the pull request a later round is for, and the runner and session it goes on in.
+        const { repo, number, url } = delivery;
+        card.pr = { ...card.pr, repo, number, url, holder: card.holder, session: card.session, lookAt: 0 };
+        delete card.followUp;
         delete card.claim;
       });
       return true;

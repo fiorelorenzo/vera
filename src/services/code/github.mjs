@@ -25,6 +25,18 @@ const FACTS = `query($owner: String!, $name: String!, $ref: String!, $branch: St
   }
 }`;
 
+const WATCH = `query($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) { pullRequest(number: $number) {
+    state headRefOid
+    latestReviews(first: 30) { nodes { id state body authorAssociation author { login __typename } } }
+    reviewThreads(last: 100) { nodes { isResolved comments(last: 20) { nodes { id body path line authorAssociation author { login __typename } } } } }
+    commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100) { nodes {
+      ... on CheckRun { name status conclusion databaseId summary }
+      ... on StatusContext { context state description }
+    } } } } } }
+  } }
+}`;
+
 /** The files a run could rewrite to make its own checks pass, or to run something with the repository's secrets. */
 const AUTOMATION = /^\.github\/(workflows|actions)\//;
 /** GitHub lists no more files than this for a pull request. */
@@ -88,6 +100,31 @@ export function createGitHub({ token, fetch: send = fetch, url = GITHUB_URL }) {
   }
 
   return {
+    /** What may bring a card back to its pull request, in one request (`rounds.mjs`): whether it is open, its checks, reviews and threads. */
+    async watch(repo, number) {
+      const [owner, name] = repo.split("/");
+      const { repository } = await graphql(WATCH, { owner, name, number });
+      const pull = repository.pullRequest;
+      const contexts = pull.commits.nodes[0]?.commit.statusCheckRollup?.contexts.nodes ?? [];
+      return {
+        open: pull.state === "OPEN",
+        head: pull.headRefOid,
+        checks: contexts.map((node) => {
+          const { name: check, state } = checkOf(node);
+          return { name: check, failed: state === "failure", pending: state === "pending", job: node.databaseId, summary: node.summary ?? node.description ?? "" };
+        }),
+        reviews: pull.latestReviews.nodes,
+        threads: pull.reviewThreads.nodes.map(({ isResolved, comments }) => ({ resolved: isResolved, comments: comments.nodes })),
+      };
+    },
+
+    /** The log of a job of Actions, by the id of its check run; a token that may not read it is refused. */
+    async jobLog(repo, job) {
+      const res = await send(`${url}/repos/${repo}/actions/jobs/${job}/logs`, { headers: { accept: "application/vnd.github+json", authorization: `Bearer ${token()}`, "x-github-api-version": "2022-11-28" }, signal: AbortSignal.timeout(TIMEOUT_MS) });
+      if (!res.ok) throw new GitHubError(res.status, `GitHub answered ${res.status} to a job's log`);
+      return res.text();
+    },
+
     async pull(repo, number) {
       const { data } = await call("GET", `/repos/${repo}/pulls/${number}`);
       return { merged: data.merged, mergeSha: data.merge_commit_sha, head: data.head.sha, base: data.base.ref };

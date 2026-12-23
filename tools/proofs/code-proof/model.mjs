@@ -45,15 +45,31 @@ export function createModelScript({ retryAfterSeconds }) {
     const work = (step, line) => bash(step, `mkdir -p cards && echo '${line}' >> cards/${card}.txt && git add -A && git commit -qm 'feat: ${card}' && git push -q origin ${branch} 2>&1 && git log --oneline -1`);
     const pull = () =>
       bash("pull", `vera-lease env --as GH_TOKEN git-push -- sh -c 'curl -sS -X POST -H "authorization: Bearer $GH_TOKEN" -H "content-type: application/json" https://api.github.com/repos/example/app/pulls -d "{\\"title\\":\\"${card}\\",\\"head\\":\\"${branch}\\",\\"base\\":\\"main\\"}"' 2>&1`);
-    const handoff = () => {
-      if (results.get("handoff")?.includes("Handed off")) return say({ content: "Done." });
-      if (note.users > 4) return say({ content: "The handoff keeps being refused." });
-      return tool("handoff", "handoff_ready", { summary: `Added cards/${card}.txt.`, validation: ["sh check.sh passes"] });
+    const handoff = (step = "handoff", turns = 4) => {
+      if (results.get(step)?.includes("Handed off")) return say({ content: "Done." });
+      if (note.users > turns) return say({ content: "The handoff keeps being refused." });
+      return tool(step, "handoff_ready", { summary: `Added cards/${card}.txt.`, validation: ["sh check.sh passes"] });
     };
     const finding = (step, kind, title, severity) =>
       tool(step, "report_finding", { kind, title, severity, basis: "ran", observed: `Seen beside ${card}.`, needed: "It should not happen.", doneWhen: "It does not happen.", evidence: ["README.md"] });
     const restarted = users.some((t) => t.includes("Your process was restarted"));
 
+    if (scenario === "rounds") {
+      // What a round says is in a message of the session, or in the brief of a session started again.
+      const told = users.filter((t) => t.includes("What happened since your handoff"));
+      note.told = told.join("\n").slice(0, 2000);
+      if (told.some((t) => t.includes("asks for changes"))) {
+        if (!results.has("review")) return work("review", "three");
+        return handoff("handoff3", 9);
+      }
+      if (told.length) {
+        if (!results.has("fix")) return work("fix", "two");
+        return handoff("handoff2", 7);
+      }
+      if (!results.has("work")) return work("work", "one");
+      if (!results.has("pull")) return pull();
+      return handoff();
+    }
     if (scenario === "happy") {
       if (!results.has("work")) return work("work", "hello");
       if (!results.has("pull")) return pull();

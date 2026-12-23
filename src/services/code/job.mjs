@@ -88,7 +88,7 @@ export function createJobs({ board, projects, agent = {}, images = {}, tracker, 
       return {
         ok: true,
         job: {
-          brief: briefOf({ card: told, repo, branch: card.branch, checks: project.checks, takeover: card.claim.takeover }),
+          brief: [briefOf({ card: told, repo, branch: card.branch, checks: project.checks, takeover: card.claim.takeover }), ...(card.followUp ? [card.followUp.text] : [])].join("\n\n"),
           repo,
           branch: card.branch,
           checks: project.checks,

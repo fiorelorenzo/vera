@@ -39,7 +39,8 @@ const after = (ms) => new Promise((resolve) => setTimeout(resolve, ms).unref());
  * @param {() => Promise<{ client: import("./rpc.mjs").OmpRpcClient, session: { resumed: boolean }, stale?: Promise<void> }>} args.start - omp on the claim's session,
  *   with the host tools of `tools` set. `stale`, when it resolves, says what the process was started with is running out: it is ended and another
  *   started on the session, which does not count as a restart of a broken one.
- * @param {{ session: string, answer?: { question: string, answer: string } }} args.claim
+ * @param {{ session: string, answer?: { question: string, answer: string }, followUp?: { round: number, text: string } }} args.claim - `followUp` is
+ *   what brought the card back after its handoff: a round the session has not been told of starts with it.
  * @param {string} args.brief - the card's work, given once to a session.
  * @param {{ outcome: { asked: boolean, handedOff: boolean } }} args.tools - `hostTools`.
  * @param {string} args.stateFile
@@ -51,6 +52,9 @@ const after = (ms) => new Promise((resolve) => setTimeout(resolve, ms).unref());
  */
 export async function runCard({ start, claim, brief, tools, stateFile, heard = () => {}, wallClockMs, signal, now = Date.now, abortGraceMs = ABORT_GRACE_MS, closeGraceMs }) {
   const state = readState(stateFile, claim.session);
+  const round = claim.followUp?.round ?? 0;
+  // The limits of time and of restarts are each round's own.
+  if (round > (state.round ?? 0)) Object.assign(state, { spentMs: 0, reopens: 0 });
   writeState(stateFile, state);
   const { outcome } = tools;
   if (wallClockMs !== undefined && state.spentMs >= wallClockMs) return { status: "failed", reason: "time-limit" };
@@ -94,12 +98,14 @@ export async function runCard({ start, claim, brief, tools, stateFile, heard = (
         if (message.type === "host_tool_result" && outcome.handedOff) queueMicrotask(() => client.abort().catch(() => {}));
       });
       const resumed = session.resumed && state.briefed;
-      let message = resumed ? CONTINUE_PROMPT : brief;
+      // A new session has what happened in its brief; one that goes on is told it.
+      let message = !resumed ? brief : round > (state.round ?? 0) ? claim.followUp.text : CONTINUE_PROMPT;
       if (claim.answer && !heardNow) message = resumed ? answerPrompt(claim.answer) : `${brief}\n\n${answerPrompt(claim.answer)}`;
       for (let nudges = 0; ; ) {
         const given = () => {
-          if (!state.briefed) {
+          if (!state.briefed || round > (state.round ?? 0)) {
             state.briefed = true;
+            state.round = round;
             writeState(stateFile, state);
           }
         };

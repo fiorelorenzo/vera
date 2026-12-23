@@ -1,0 +1,185 @@
+// What brings a card back after its handoff (docs/servers/code.md, "After the handoff"): a check that fails, a review that asks for changes or
+// leaves an open thread, or the person's reply in the card's session. The service looks at each pull request it delivers, on a timer, and each
+// look that finds something new queues one round of the same card: same branch, same session, told what happened. Nothing waits inside a run.
+import { cardName } from "./board.mjs";
+import { add } from "./outbox.mjs";
+
+/** How often a pull request is looked at: one GraphQL request each. */
+export const LOOK_EVERY_MS = 5 * 60_000;
+export const ROUNDS = 3;
+const LOG_LINES = 60;
+const TEXT = 2000;
+const KEPT_SEEN = 500;
+/** Who of a repository may start a round with a comment: on a public one anybody can write one. A bot never does, the runs' App among them. */
+const TRUSTED = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
+const trusted = ({ author, authorAssociation }) => TRUSTED.has(authorAssociation) && author?.__typename !== "Bot";
+
+const cut = (value) => (value.length > TEXT ? `${value.slice(0, TEXT)}…` : value);
+const tail = (value) => value.trimEnd().split("\n").slice(-LOG_LINES).join("\n");
+
+/** Whether a card with a pull request waits for somebody, so that a look at it cannot cross a merge being done. */
+const waiting = (card) => card.state === "done" || (card.state === "delivering" && card.delivery.step === "merge" && Boolean(card.delivery.question));
+
+const standing = (pull) => pull.reviews.some((review) => review.state === "CHANGES_REQUESTED" && trusted(review));
+
+/**
+ * What is new on the pull request: `{ seen, parts, why, reviewAsked }`, `parts` empty where nothing asks for a round. Failed checks are told once
+ * every check has ended, so one push makes one round and not one for each check.
+ */
+export function newsOf(pull, known, strings) {
+  const had = new Set(known);
+  const seen = [];
+  const parts = [];
+  const why = [];
+  // A review the run cannot withdraw stands through every later round, whatever starts it: the handoff passes with it and the merge is asked.
+  const reviewAsked = standing(pull);
+  const fresh = (id) => !had.has(id) && seen.push(id) > 0;
+
+  if (!pull.checks.some((check) => check.pending)) {
+    const failed = pull.checks.filter((check) => check.failed && fresh(`check:${pull.head}:${check.name}`));
+    for (const check of failed) parts.push({ check, text: strings.failedCheck(check.name) });
+    if (failed.length) why.push(strings.whyCheck(failed.map((check) => check.name).join(", ")));
+  }
+  const reviews = pull.reviews.filter((review) => review.state === "CHANGES_REQUESTED" && trusted(review) && fresh(`review:${review.id}`));
+  for (const review of reviews) parts.push({ text: strings.changesAsked(review.author.login, cut(review.body ?? "")) });
+  if (reviews.length) {
+    why.push(strings.whyReview(reviews.map((review) => review.author.login).join(", ")));
+  }
+  let comments = 0;
+  for (const thread of pull.threads.filter((thread) => !thread.resolved)) {
+    for (const comment of thread.comments.filter((comment) => trusted(comment) && fresh(`comment:${comment.id}`))) {
+      comments += 1;
+      parts.push({ text: strings.comment(comment.author.login, comment.path, comment.line, cut(comment.body)) });
+    }
+  }
+  if (comments) why.push(strings.whyComments(comments));
+  return { seen, parts, why: why.join("; "), reviewAsked };
+}
+
+/**
+ * @param {object} deps
+ * @param {ReturnType<typeof import("./store.mjs").createStore>} deps.store
+ * @param {object[]} deps.projects - `code.projects`.
+ * @param {(project: object) => ReturnType<typeof import("./github.mjs").createGitHub>} deps.github
+ * @param {(installation: string) => { readCard: (id: string) => Promise<{ delegated: boolean, closed: boolean }> }} deps.tracker
+ * @param {Pick<ReturnType<typeof import("../escalation/gate-store.mjs").createGateBroker>, "create" | "list">} deps.questions
+ * @param {ReturnType<typeof import("./askee.mjs").createAskee>} deps.askee
+ * @param {ReturnType<typeof import("../../render/chat-strings.mjs").chatStrings>["code"]} deps.strings
+ */
+export function createRounds({ store, projects, github, tracker, questions, askee, strings, now = Date.now, log = () => {} }) {
+  const words = strings?.rounds;
+  const change = (key, make) => store.update((state) => make(state.cards[key], state));
+  /** No more rounds come from this pull request. */
+  const drop = (key) => change(key, (card) => delete card.pr);
+  const tell = (state, card, key, event, body) => add(state, { key: `${key}/${card.run}/${event}`, installation: card.installation, card: card.id, sessionId: card.sessionId, ...(card.sessionId ? { kind: "activity", content: { type: "thought", body } } : { kind: "comment", body }) }, now());
+
+  /**
+   * Queues the card again with what happened, or asks once for more when its rounds are used up; `more` is the one the person just granted, counted
+   * only when the round starts. False where the delivery has its answer and has not acted on it yet: the next look finds the same news.
+   */
+  async function round(key, news, more = 0) {
+    const card = store.state.cards[key];
+    const project = projects.find(({ id }) => id === card.project);
+    const fresh = await tracker(card.installation).readCard(card.id);
+    // Taken back or closed since: it stays so.
+    if (!project || !fresh.delegated || fresh.closed) return drop(key);
+    const limit = project.rounds ?? ROUNDS;
+    const done = card.pr.round ?? 0;
+    const seen = [...(card.pr.seen ?? []), ...news.seen].slice(-KEPT_SEEN);
+    const granted = (card.pr.granted ?? 0) + more;
+    if (done >= limit + granted) {
+      if (card.pr.asked) {
+        return change(key, (held, state) => {
+          tell(state, held, key, "rounds-used", words.used(done, news.why));
+          delete held.pr;
+        });
+      }
+      const { userId } = askee.of(card);
+      const { gateId } = await questions.create({ question: words.more(cardName(card), done, news.why), options: [strings.yes, strings.no], form: { code: true }, ...(userId ? { userId } : {}) });
+      return change(key, (held) => Object.assign(held.pr, { asked: true, seen, waiting: { gate: gateId, news: { ...news, seen: [] } } }));
+    }
+    // The question its delivery had open is about work that is changing now. One already answered is the delivery's to act on first.
+    if (card.delivery?.question) {
+      try {
+        await questions.resolve({ gateId: card.delivery.question, resolution: strings.withdrawn });
+      } catch (error) {
+        if (error.code !== "ALREADY_RESOLVED") throw error;
+        change(key, (held) => (held.pr.lookAt = 0));
+        return false;
+      }
+    }
+    const logs = await Promise.all(
+      news.parts.map(async ({ check, text }) => {
+        if (!check) return text;
+        // The end of the job's own log where the token may read it, else what the check says of itself.
+        const said = check.job ? await github(project).jobLog(card.pr.repo, check.job).catch(() => "") : "";
+        const last = tail(said || check.summary || "");
+        return last ? `${text}\n\n\`\`\`\n${last}\n\`\`\`` : text;
+      }),
+    );
+    change(key, (held, state) => {
+      const number = done + 1;
+      held.pr = { ...held.pr, round: number, seen, granted };
+      delete held.pr.waiting;
+      delete held.delivery;
+      delete held.doneAt;
+      delete held.notBefore;
+      held.state = "queued";
+      held.holder = held.pr.holder;
+      held.session = held.pr.session;
+      held.run = `${held.run.split("/r")[0]}/r${number}`;
+      held.followUp = { round: number, reviewAsked: news.reviewAsked, text: words.told(held.pr.url, logs.join("\n\n")) };
+      tell(state, held, key, "round", words.started(number, limit + granted, news.why));
+    });
+    return true;
+  }
+
+  /** The answer to "one more round?": yes grants one. */
+  async function answered(key) {
+    const { gate, news } = store.state.cards[key].pr.waiting;
+    const found = (await questions.list({})).gates.find((candidate) => candidate.id === gate);
+    if (found?.status === "pending") return;
+    if (found?.resolution !== strings.yes) return drop(key);
+    // The question stays on the card until the round starts, so one that cannot start now is tried again.
+    await round(key, news, 1);
+  }
+
+  async function look(key) {
+    const card = store.state.cards[key];
+    const project = projects.find(({ id }) => id === card.project);
+    if (!project) return drop(key);
+    const pull = await github(project).watch(card.pr.repo, card.pr.number);
+    if (!pull.open) return drop(key);
+    const news = newsOf(pull, card.pr.seen ?? [], words);
+    if (news.parts.length) await round(key, news);
+  }
+
+  return {
+    /** The person's reply in the card's session: a round, when the card has a pull request waiting. False where it has none. */
+    async reply(key, id, text) {
+      const card = store.state.cards[key];
+      if (!card?.pr || !waiting(card) || card.pr.waiting || (card.pr.seen ?? []).includes(`reply:${id}`)) return false;
+      const project = projects.find((each) => each.id === card.project);
+      if (!project) return false;
+      const pull = await github(project).watch(card.pr.repo, card.pr.number);
+      if (!pull.open) return false;
+      return (await round(key, { seen: [`reply:${id}`], parts: [{ text: words.replied(cut(text)) }], why: words.whyReply, reviewAsked: standing(pull) })) !== false;
+    },
+
+    /** Each pull request that is due a look. */
+    async advance() {
+      for (const [key, card] of Object.entries(store.state.cards)) {
+        if (!card.pr || !waiting(card) || card.pr.lookAt > now()) continue;
+        try {
+          if (card.pr.waiting) await answered(key);
+          else {
+            change(key, (held) => (held.pr.lookAt = now() + LOOK_EVERY_MS));
+            await look(key);
+          }
+        } catch (error) {
+          log({ level: "warn", msg: "pull request not looked at", card: key, error: error.message });
+        }
+      }
+    },
+  };
+}
