@@ -97,7 +97,15 @@ export function createJiraIntake({ store, board, tracker, installations, project
     // `was` takes in who has it now, and whoever it was taken from. The window is relative, so no time zone enters it.
     const jql = since === null ? "assignee = currentUser() AND statusCategory != Done ORDER BY updated ASC" : `assignee was currentUser() AND updated >= "-${Math.ceil((started - cutoff) / 60_000)}m" ORDER BY updated ASC`;
     const { issues, complete } = await to.search(jql);
-    for (const issue of issues) await handle(installation, to, issue, me, cutoff);
+    for (const issue of issues) {
+      try {
+        await handle(installation, to, issue, me, cutoff);
+      } catch (error) {
+        // One issue the account may not read in full must not hold back the others.
+        if (error.kind !== "permanent") throw error;
+        log({ level: "warn", msg: "jira issue not handled", installation: id, card: issue.key, error: error.message });
+      }
+    }
     store.update((state) => {
       const kept = state.jira.polls[id];
       // With more than one go reads, the next starts from the last one read.

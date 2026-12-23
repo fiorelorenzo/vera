@@ -71,12 +71,17 @@ export function createJira({ site, token, projects, delegators = [], words, tell
   const read = (card, fields = FIELDS) => call("GET", `${issuePath(card)}?fields=${fields}`);
   const projectOf = (issue) => projects.find((project) => same(project.team, issue.fields.project.key));
 
-  /** An issue's latest comments, newest first. */
-  const comments = async (card) => (await call("GET", `${issuePath(card)}/comment?orderBy=-created&maxResults=${PAGE}&expand=properties`)).comments;
+  /** A page of an issue's comments, newest first. */
+  const commentPage = (card, from = 0) => call("GET", `${issuePath(card)}/comment?orderBy=-created&maxResults=${PAGE}&startAt=${from}&expand=properties`);
+  const comments = async (card) => (await commentPage(card)).comments;
   /** The account's own comment with this property, or undefined: anybody else can set one too. */
   async function own(card, key, value) {
     const id = await me();
-    return (await comments(card)).find((comment) => comment.author?.accountId === id && comment.properties?.some((property) => property.key === key && (value === undefined || property.value?.id === value)));
+    for (let page = 0, from = 0; page < MAX_PAGES; page += 1, from += PAGE) {
+      const { comments: some, total = 0 } = await commentPage(card, from);
+      const found = some.find((comment) => comment.author?.accountId === id && comment.properties?.some((property) => property.key === key && (value === undefined || property.value?.id === value)));
+      if (found || from + PAGE >= total) return found;
+    }
   }
 
   /** The one status comment says the latest thing. */
