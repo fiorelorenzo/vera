@@ -45,7 +45,7 @@ A change to the installer, to egress, to the update path or to what an installat
 | `deploy/install/registry-proof.sh --registry <prefix> --release <version>` | an install from a registry on a host that holds no image: every image comes from the release's digests, then `doctor` and a sign-in with a chat turn |
 | `deploy/install/update-proof.sh` | an update, a failed update that rolls itself back, and a rollback, with a request loop and a streaming answer in flight: no request fails and the data is as it was |
 | `deploy/install/sync-proof.sh` | repeated installs and syncs with a hosted Google account, with the head not restarted for a container that had to be waited for |
-| `deploy/install/code-proof.sh` | the whole road of a delegated card (Vera Code): a double of Linear and of GitHub, a paired machine running the real client and run container, delivery, questions, a killed runner, a stop, a usage limit |
+| `deploy/install/code-proof.sh` | the whole road of a delegated card (Vera Code): a double of Linear and of GitHub, a paired machine running the real client and run container, delivery, questions, a killed runner, a stop, a usage limit, a restore |
 | `deploy/install/connector-proof.sh`, `google-proof.sh` | the connector wizards and the Google account wizard |
 | `deploy/install/browser-isolation-proof.sh` | one person's browser profiles are unreachable from another's |
 
