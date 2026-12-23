@@ -158,6 +158,7 @@ import {
   withDeferredDefinitions,
   createDeferredLoadingFetch,
 } from '~/agents/deferredLoading'; // TENANT-ONLY
+import { createStableResultFetch } from '~/agents/stableToolResults'; // TENANT-ONLY
 import type { SubagentTools } from '~/agents/discoveryRestore'; // TENANT-ONLY
 import { TURN_TIME_NOTE } from '~/agents/currentDateTime'; // TENANT-ONLY
 import { describeDeferredTools } from '~/agents/deferredToolRoster'; // TENANT-ONLY
@@ -3042,6 +3043,15 @@ export async function createRun({
       anthropicApiUrl?: string;
       clientOptions?: Record<string, unknown>;
     };
+    /** TENANT-ONLY: a text result leaves in one shape, or the request after it does not find it in the cache (LOR-1722). */
+    if (cachedPrompt && provider === Providers.ANTHROPIC) {
+      anthropic.clientOptions = {
+        ...anthropic.clientOptions,
+        fetch: createStableResultFetch(
+          anthropic.clientOptions?.fetch as Parameters<typeof createStableResultFetch>[0],
+        ),
+      };
+    }
     if (
       cachedPrompt &&
       behindSearch.length > 0 &&

@@ -162,7 +162,8 @@ const toolExecuteHandler = {
               artifact: { content: [{ type: 'text', text: 'x'.repeat(readArtifactBytes) }] },
             }),
           ...(call.name === READ_TOOL &&
-            readPicture != null && {
+            readPicture != null &&
+            call.args.key !== 'note' && {
               artifact: {
                 content: Array.from({ length: pictureCopies }, () => ({
                   type: 'image_url',
@@ -1082,8 +1083,8 @@ describe('subagent tool approval resume (full wiring)', () => {
   });
 });
 
-/** At the request the provider gets: the six picture results read the same before and after. */
-test('pictures reach Anthropic byte for byte the same across an approval and its resume', async () => {
+/** At the request the provider gets: the call after the answer starts with the paused call's request, byte for byte. */
+test('the request after an approval starts with the paused one, so the cache it wrote is read', async () => {
   const http = require('http');
   const sharp = require('sharp');
   const bodies = [];
@@ -1161,7 +1162,13 @@ test('pictures reach Anthropic byte for byte the same across an approval and its
           })),
         );
       }
+      /** The step before the gated call ends in a result of text alone. */
       if (results === 6) {
+        return sse(res, [
+          { type: 'tool_use', id: 'toolu_note', name: READ_TOOL, input: { key: 'note' } },
+        ]);
+      }
+      if (results === 7) {
         return sse(res, [
           { type: 'tool_use', id: 'toolu_write', name: GATED_TOOL, input: { key: 'w' } },
         ]);
@@ -1212,17 +1219,21 @@ test('pictures reach Anthropic byte for byte the same across an approval and its
   );
   await new Promise((r) => server.close(r));
 
-  /** The cache marker moves to the tail of each request; what it marks is what must not change. */
-  const pictureResults = (body) =>
-    body.messages
-      .flatMap((m) => (Array.isArray(m.content) ? m.content : []))
-      .filter((b) => b.type === 'tool_result' && b.tool_use_id.startsWith('toolu_read_'))
-      .map(({ cache_control: _marker, ...result }) => result);
-  const [, beforePause, afterResume] = bodies;
-  expect(bodies).toHaveLength(3);
-  expect(pictureResults(beforePause)).toHaveLength(6);
-  for (const result of pictureResults(beforePause)) {
-    expect(result.content.map((b) => b.type)).toEqual(['text', 'image']);
-  }
-  expect(pictureResults(afterResume)).toEqual(pictureResults(beforePause));
-}, 120_000);
+  /** The cache marker moves to the tail of each request: everything else of the paused request must be there again as it was. */
+  const unmarked = (value) =>
+    JSON.stringify(value, (key, field) => (key === 'cache_control' ? undefined : field));
+  const [, afterReads, paused, resumedBody] = bodies;
+  expect(bodies).toHaveLength(4);
+  const pictures = afterReads.messages
+    .flatMap((m) => (Array.isArray(m.content) ? m.content : []))
+    .filter((b) => b.type === 'tool_result');
+  expect(pictures.map((result) => result.content.map((b) => b.type))).toEqual(
+    Array.from({ length: 6 }, () => ['text', 'image']),
+  );
+  expect(unmarked([resumedBody.tools, resumedBody.system])).toBe(
+    unmarked([paused.tools, paused.system]),
+  );
+  expect(resumedBody.messages.slice(0, paused.messages.length).map(unmarked)).toEqual(
+    paused.messages.map(unmarked),
+  );
+});
