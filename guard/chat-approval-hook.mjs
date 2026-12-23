@@ -18,10 +18,10 @@
 // read, any other server), and for a gated one the verdict of `POST <gateUrl>/preflight`:
 // `allow` -> `{}`, `ask` -> `{ decision: "ask", reason, allowedDecisions: ["approve", "reject"] }`
 // (the head pauses and the card asks), `deny` -> `{ decision: "deny", reason }`. Every failure to
-// get an answer is a `deny`, never a throw: a hook that throws fails OPEN in the SDK (`ToolNode`
-// treats the error as no verdict), which would let the call through unasked. Only `approve` and
-// `reject` are offered: an edited or a free-text answer would run something nobody asked about, and
-// the approval is bound to the exact call that was asked.
+// get an answer is a `deny`, never a throw: a hook that throws is no verdict to the SDK (`ToolNode`),
+// which then asks with a card that names no reason where approval is on and lets the call through
+// unasked where it is off. Only `approve` and `reject` are offered: an edited or a free-text answer
+// would run something nobody asked about, and the approval is bound to the exact call that was asked.
 //
 // This is the question; the shim (`mcp-shim.mjs`) is still the guard that holds. A call this hook
 // lets through, or that never reached it, still meets the shim's own check, which approves a gated

@@ -69,7 +69,7 @@ Both routes need the shared key described under "Accepted residual risk" below.
    every read and for every other server; for a gated tool it posts `POST /browser-gate/preflight` (5 s) and maps
    `allow` to `{}`, `ask` to `{ decision: "ask", reason, allowedDecisions: ["approve", "reject"] }` and `deny` to
    `{ decision: "deny", reason }`. With an `ask` it tells the head the verdict's `class`, which decides whether a second model re-reads the call ([write-approval-gate.md](../write-approval-gate.md), "A second read of payments and deletions"). Any failure to get an answer is a `deny` that tells the model the guard could not
-   be asked, because a hook that throws fails open in the SDK. Edit and free-text answers are not offered: the yes is
+   be asked: of a hook that throws, the SDK makes a card that says only that the policy could not be evaluated, and nothing at all where approval is off. Edit and free-text answers are not offered: the yes is
    bound to the exact call asked about. The arguments it sends are the ones the browser server will receive: the head's
    own `intent` argument (the fork's `describeIntent`, stripped before every MCP call) is dropped first, or the yes is
    recorded against a hash the shim never computes and the approved call is refused.
