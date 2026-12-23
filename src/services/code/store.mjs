@@ -5,7 +5,7 @@
 import { closeSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 
-const empty = () => ({ version: 1, cards: {}, outbox: [], sent: {}, failures: [], trackers: {}, runners: {}, reports: {}, intake: { seen: {}, inbox: [] } });
+const empty = () => ({ version: 1, cards: {}, outbox: [], sent: {}, failures: [], trackers: {}, runners: {}, reports: {}, left: {}, intake: { seen: {}, inbox: [] } });
 
 export function createStore(path) {
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });

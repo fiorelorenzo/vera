@@ -19,7 +19,7 @@ test("the proof's tenant loads with Vera Code off and, turned on, with its insta
 
   const on = parseTenantText(String(enableCode(trimmed, { repo: "example/app", image: "vera-code-runner:proof", model: "anthropic/claude-sonnet-5" })), "tenant.yaml");
   assert.equal(on.features.code, true);
-  assert.deepEqual(on.code.projects.map((project) => [project.installation, project.delivery.merge, project.delivery.production.mode]), [["personal-linear", "auto", "ask"]]);
+  assert.deepEqual(on.code.projects.map((project) => [project.installation, project.delivery.merge, project.delivery.production.mode]), [["personal-linear", "auto", "ask"], ["personal-linear", "never", "ask"]]);
   assert.ok(on.voices[0].servers.includes("code"));
 });
 

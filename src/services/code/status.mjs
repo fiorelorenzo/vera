@@ -42,6 +42,7 @@ function told(card, at) {
     // What the check of the release last saw.
     ...(card.checked ? { checked: card.checked } : {}),
     ...(state === "queued" && card.notBefore > at ? { heldUntil: new Date(card.notBefore).toISOString(), heldFor: "a usage limit" } : {}),
+    ...(state === "queued" && card.waits?.why ? { waits: card.waits.why } : {}),
     ...(state === "done" ? { finishedAt: new Date(card.doneAt).toISOString() } : {}),
   };
 }
@@ -76,7 +77,7 @@ export function overview({ board, status, email, owner, project, now, trackerDow
     cards,
     runners: status.runners
       .filter((runner) => mine(runner.person) || cards.some((card) => card.runner === runner.id))
-      .map(({ id, online, seenAt, canRun, reason }) => ({ runner: id, online, seenAt, running: load(id), ...(canRun === false && reason ? { cannotRun: reason } : {}) })),
+      .map(({ id, name, online, seenAt, canRun, reason }) => ({ runner: id, ...(name ? { name } : {}), online, seenAt, running: load(id), ...(canRun === false && reason ? { cannotRun: reason } : {}) })),
     ...(problems.length ? { problems } : {}),
   };
 }

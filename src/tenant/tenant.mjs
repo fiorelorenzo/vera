@@ -1397,6 +1397,11 @@ const CodeProjectSchema = z
     nestedContainers: z.boolean().default(false),
     // The run image with headless Chromium, for a project whose work shows on screen.
     chrome: z.boolean().default(false),
+    // What a run of this project needs of memory: its container gets this limit, and only a machine whose engine has as much takes it. Unset, any
+    // machine, with the runner's own limit.
+    memoryMb: z.number().int().min(512).optional(),
+    // The names of the person's machines that take this project's cards first, in this order. Any other that can takes them when those are not asking.
+    runners: z.array(nonEmpty()).default([]),
     // Who pays for a run's model calls: one provider of `models.providers`, and on a plan optionally one account. Unset, the delegator's own grants decide.
     pays: z.object({ provider: nonEmpty(), account: nonEmpty().optional() }).strict().optional(),
   })
@@ -1413,6 +1418,8 @@ const CodeSchema = z
     // Run images other than the release's (an installation made from a checkout has no release to name one).
     image: nonEmpty().optional(),
     imageChrome: nonEmpty().optional(),
+    // What those images are built for. The release's are built for both.
+    imageArchitectures: z.array(z.enum(["amd64", "arm64"])).min(1).default(["amd64", "arm64"]),
   })
   .strict();
 

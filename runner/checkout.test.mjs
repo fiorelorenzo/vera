@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createCheckouts, hostGit } from "./checkout.mjs";
@@ -67,4 +67,34 @@ test("nothing the remote does not have is ever removed", async (t) => {
   assert.deepEqual((await createCheckouts({ root: join(path, ".."), inspect: async () => Promise.reject(new Error("no container")) }).remove(card)).removed, false);
   await git("push", "-q", "origin", "vera/app-1");
   assert.deepEqual(await checkouts.remove(card), { removed: true, reasons: [] });
+});
+
+test("a clone behind what another machine pushed is not gone on from: it is replaced, or set aside when it holds work of its own", async (t) => {
+  const { dir, checkouts, card, path, git, commit } = await setup(t);
+  const elsewhere = join(dir, "elsewhere");
+  const pushElsewhere = async (name) => {
+    if (!existsSync(elsewhere)) await hostGit(["clone", "-q", card.url, elsewhere]);
+    await hostGit(["fetch", "-q", "origin"], { cwd: elsewhere });
+    await hostGit(["checkout", "-q", "-B", card.branch, `origin/${card.branch}`], { cwd: elsewhere });
+    writeFileSync(join(elsewhere, name), `${name}\n`);
+    await hostGit(["add", "-A"], { cwd: elsewhere });
+    await hostGit([...AUTHOR, "commit", "-q", "-m", name], { cwd: elsewhere });
+    await hostGit(["push", "-q", "origin", card.branch], { cwd: elsewhere });
+  };
+  await commit("mine");
+  await git("push", "-q", "origin", card.branch);
+  assert.equal(await checkouts.prepare({ ...card, fresh: true }), path);
+  assert.ok(existsSync(join(path, "mine")), "one the remote has nothing over is the card's still");
+  await pushElsewhere("theirs");
+  await checkouts.prepare(card);
+  assert.ok(!existsSync(join(path, "theirs")), "a session that goes on keeps its own tree");
+  await checkouts.prepare({ ...card, fresh: true });
+  assert.ok(existsSync(join(path, "theirs")));
+  assert.deepEqual(readdirSync(join(dir, "cards")), [card.key]);
+  writeFileSync(join(path, "loose"), "x\n");
+  await pushElsewhere("more");
+  await checkouts.prepare({ ...card, fresh: true });
+  assert.ok(existsSync(join(path, "more")) && !existsSync(join(path, "loose")));
+  const aside = readdirSync(join(dir, "cards")).find((name) => name.startsWith(`${card.key}.aside-`));
+  assert.ok(existsSync(join(dir, "cards", aside, "loose")), "work that was not pushed is kept");
 });

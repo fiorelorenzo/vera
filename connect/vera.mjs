@@ -29,7 +29,7 @@ import { constants as osConstants, freemem, homedir, hostname, platform, release
 import { basename, delimiter, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-export const CLIENT_VERSION = "1.18.2";
+export const CLIENT_VERSION = "1.19.0";
 export const BLOCK_BEGIN = "<!-- vera:begin -->";
 export const BLOCK_END = "<!-- vera:end -->";
 const AGENT_NAMES = ["omp"];
@@ -2477,7 +2477,7 @@ function installRunner(ctx, manifest, notes) {
   if (enabled.status !== 0) notes.push("the runner was written but could not be started now; `systemctl --user enable --now vera-code.service` starts it");
 }
 
-export async function codeEnable(ctx, { capacity = 1 } = {}) {
+export async function codeEnable(ctx, { capacity = 1, browser = true, nested = true } = {}) {
   const wanted = Number(capacity);
   if (!Number.isInteger(wanted) || wanted < 1 || wanted > MAX_RUNNER_CAPACITY) throw new Error(`--capacity is a number of cards from 1 to ${MAX_RUNNER_CAPACITY}.`);
   await locked(ctx, async () => {
@@ -2485,12 +2485,13 @@ export async function codeEnable(ctx, { capacity = 1 } = {}) {
     // Asked of the head before anything is installed. A runner already here keeps what it holds.
     const refusal = runnerRefusal(await runnerCall(ctx, config, "check", {}));
     if (refusal) throw new Error(refusal);
-    saveJson(ctx.paths.config, { ...config, code: { capacity: wanted } });
+    // Only what the machine does not take is written.
+    saveJson(ctx.paths.config, { ...config, code: { capacity: wanted, ...(browser ? {} : { browser: false }), ...(nested ? {} : { nested: false }) } });
     const manifest = loadManifest(ctx);
     const notes = [];
     installRunner(ctx, manifest, notes);
     saveManifest(ctx, manifest);
-    ctx.out(`This machine runs a Vera code runner for up to ${wanted} card(s) at once.`);
+    ctx.out(`This machine runs a Vera code runner for up to ${wanted} card(s) at once${leftOut({ browser: browser, nested })}.`);
     if (!engineOf(ctx)) ctx.out("Note: it takes no card until a container engine (docker or podman) answers on this machine.");
     for (const note of notes) ctx.out(`Note: ${note}`);
   });
@@ -2522,15 +2523,63 @@ function codeStatus(ctx) {
   const config = configured(ctx);
   if (!config.code) return ctx.out("No code runner on this machine. `vera code enable` adds one.");
   const service = loadManifest(ctx).entries.some((entry) => entry.id === "code:service" || entry.id === "code:launchd");
-  ctx.out(`Code runner: up to ${config.code.capacity} card(s), ${service ? "running as a service" : "no service here (run `vera code run`)"}.`);
+  ctx.out(`Code runner: up to ${config.code.capacity} card(s)${leftOut(config.code)}, ${service ? "running as a service" : "no service here (run `vera code run`)"}.`);
 }
 
 const engineOf = (ctx) => ["docker", "podman"].find((name) => ctx.run(name, ["--version"], { timeout: 3000 }).status === 0);
 
-/** What the runner says of itself on each request for work. */
-function runnerReport(ctx, capacity, execute) {
+/** What `vera code enable` left out of this machine, said. */
+function leftOut({ browser, nested }) {
+  const out = [...(browser === false ? ["a browser"] : []), ...(nested === false ? ["containers inside a run"] : [])];
+  return out.length ? `, none that needs ${out.join(" or ")}` : "";
+}
+
+/** How an engine names an architecture, where it is not as an image does. */
+const ARCHITECTURES = Object.freeze({ x86_64: "amd64", aarch64: "arm64" });
+
+/** How long what the engine said is taken as still so: an engine that stopped answering is noticed within it. */
+const ENGINE_FACTS_MS = 60_000;
+
+/**
+ * The memory and architecture of the engine, which on a Mac are its virtual machine's and not the Mac's; null while it does not answer.
+ * Either shape is read whatever the command is called, since `docker` may be podman.
+ */
+function engineFacts(ctx, engine) {
+  if (ctx.engineFacts && ctx.now() - ctx.engineFacts.at < ENGINE_FACTS_MS) return ctx.engineFacts.facts;
+  ctx.engineFacts = null;
+  const asked = ctx.run(engine, ["info", "--format", "{{json .}}"], { timeout: 10_000 });
+  if (asked.status !== 0) return null;
+  let info = {};
+  try {
+    info = JSON.parse(asked.stdout) ?? {};
+  } catch {
+    // An engine that says nothing that can be read of itself is taken as it is.
+  }
+  // docker answers for itself when its daemon does not.
+  if (info.ServerErrors?.length) return null;
+  const arch = info.Architecture ?? info.host?.arch;
+  ctx.engineFacts = { at: ctx.now(), facts: { memoryMb: Math.floor((info.MemTotal ?? info.host?.memTotal ?? 0) / 1048576) || undefined, arch: ARCHITECTURES[arch] ?? arch } };
+  return ctx.engineFacts.facts;
+}
+
+/** What the runner says of itself on each request for work: what it has room for and what it can run. */
+function runnerReport(ctx, { capacity, browser, nested }, execute) {
   const engine = engineOf(ctx);
-  return { capacity, canRun: Boolean(execute && engine), reason: engine ? (execute ? undefined : NO_EXECUTOR) : "no container engine (docker or podman)", freeMemoryMb: Math.round(freemem() / 1048576), platform: platform(), engine, version: CLIENT_VERSION };
+  const facts = engine ? engineFacts(ctx, engine) : null;
+  const reason = !engine ? "no container engine (docker or podman)" : !facts ? `${engine} does not answer` : execute ? undefined : NO_EXECUTOR;
+  return {
+    capacity,
+    canRun: !reason,
+    reason,
+    ...facts,
+    browser: browser !== false,
+    // The run's container needs user 1000 for containers of its own (`runner/container.mjs`).
+    nested: nested !== false && process.getuid?.() === 1000,
+    freeMemoryMb: Math.round(freemem() / 1048576),
+    platform: platform(),
+    engine,
+    version: CLIENT_VERSION,
+  };
 }
 
 /** One command of the container engine, run to its end without holding the runner's loop. */
@@ -2554,9 +2603,9 @@ function engineRun(ctx, engine, args, timeout) {
   });
 }
 
-/** Removes what a runner that was killed left running: every container labelled as a run's (`runner/container.mjs`). */
+/** Removes what a runner that was killed left running: every container of its runs (`runner/container.mjs`), never another runner's. */
 export async function removeRunContainers(ctx, engine) {
-  const { stdout } = await engineRun(ctx, engine, ["ps", "--all", "--quiet", "--filter", "label=vera.run"], 30_000);
+  const { stdout } = await engineRun(ctx, engine, ["ps", "--all", "--quiet", "--filter", `label=vera.owner=${join(ctx.paths.clientHome, "code")}`], 30_000);
   const left = stdout.split("\n").filter(Boolean);
   if (left.length) await engineRun(ctx, engine, ["rm", "--force", ...left], 60_000);
 }
@@ -2732,7 +2781,7 @@ export async function runRunner(ctx, { signal, execute, heartbeatMs = HEARTBEAT_
     let answer;
     try {
       // At capacity the request still goes, so the runner is seen; the service gives no more than the capacity.
-      answer = await runnerCall(ctx, config, "poll", { report: runnerReport(ctx, capacity, execute) }, { timeout: POLL_TIMEOUT_MS, signal });
+      answer = await runnerCall(ctx, config, "poll", { report: runnerReport(ctx, config.code, execute) }, { timeout: POLL_TIMEOUT_MS, signal });
     } catch (error) {
       if (signal?.aborted) break;
       ctx.err(`vera: ${error.message}`);
@@ -2784,7 +2833,7 @@ async function codeRun(ctx) {
 }
 
 async function codeCommand(ctx, [sub], flags) {
-  if (sub === "enable") await codeEnable(ctx, { capacity: flags.capacity ?? 1 });
+  if (sub === "enable") await codeEnable(ctx, { capacity: flags.capacity ?? 1, browser: !flags["without-browser"], nested: !flags["without-nested"] });
   else if (sub === "disable") await codeDisable(ctx);
   else if (sub === "status") codeStatus(ctx);
   else if (sub === "run") return codeRun(ctx);
@@ -3929,7 +3978,8 @@ const HELP = `vera ${CLIENT_VERSION}
                                                                   and in the git checkouts below it (never into your user files)
   vera folders remove <client> <path>                             undo that
   vera folders list                                               the folders mapped on this machine
-  vera code enable [--capacity <n>]                               run a code runner on this machine (switch it on in Vera first)
+  vera code enable [--capacity <n>] [--without-browser] [--without-nested]
+                                                                  run a code runner on this machine (switch it on in Vera first)
   vera code disable                                               remove it
   vera code status                                                what is set up here
   vera secret list                                                the keys Vera grants this machine (names only)

@@ -48,6 +48,7 @@ function shape({ posture, memory, uid, gid }) {
  * @param {object} args
  * @param {string} args.image
  * @param {string} args.id - the run's session: what its containers are labelled with, so a runner started again removes what it left running.
+ * @param {string} [args.owner] - the runner's own directory, the other label: two runners that share an engine remove only their own.
  * @param {string} args.runDir - the run's directory, mounted and writable by the run.
  * @param {string} args.worktree - the card's checkout, mounted and writable by the run.
  * @param {string} args.stateDir - the runner's own directory for this run, never mounted: the environment files are written there.
@@ -58,7 +59,7 @@ function shape({ posture, memory, uid, gid }) {
  * @param {string} [args.network]
  * @param {string[]} [args.mounts] - further `--mount` values, the cache volumes among them.
  */
-export function createRunContainer({ engine = "docker", image, id, runDir, worktree, stateDir, nativesDir, posture = "strict", memory = "8g", network, mounts = [], uid = process.getuid(), gid = process.getgid(), env: hostEnv }) {
+export function createRunContainer({ engine = "docker", image, id, owner, runDir, worktree, stateDir, nativesDir, posture = "strict", memory = "8g", network, mounts = [], uid = process.getuid(), gid = process.getgid(), env: hostEnv }) {
   if (!Object.hasOwn(POSTURES, posture)) throw new Error(`there is no posture ${posture}`);
   // The subordinate ids of nested containers are the image's, and name the user 1000.
   if (posture === "nested" && uid !== 1000) throw new Error(`the nested posture needs the run to be user 1000, and this runner is user ${uid}`);
@@ -80,7 +81,7 @@ export function createRunContainer({ engine = "docker", image, id, runDir, workt
     names.add(name);
     return {
       command: engine,
-      args: ["run", ...(interactive ? ["-i"] : []), "--name", name, "--label", label, ...shape({ posture, memory, uid, gid }), ...(net ? ["--network", net] : []), ...mounted, "--env-file", envFile, ...(cwd ? ["--workdir", cwd] : []), image, inner, ...args],
+      args: ["run", ...(interactive ? ["-i"] : []), "--name", name, "--label", label, ...(owner ? ["--label", `vera.owner=${owner}`] : []), ...shape({ posture, memory, uid, gid }), ...(net ? ["--network", net] : []), ...mounted, "--env-file", envFile, ...(cwd ? ["--workdir", cwd] : []), image, inner, ...args],
       env: client,
       cwd: stateDir,
       cleanup: () => remove([name]),

@@ -29,10 +29,10 @@ const RECHECK_MS = 30_000;
  *   `trackers` holds one adapter per installation id (`tracker.mjs`); `github`, `questions` (the gate store) and `strings` are what delivery needs.
  *   `webhookSecret` gives the signing secret of an installation's webhook.
  */
-export function createCodeService({ stateDir, installations, trackers, owner, projects = [], github, questions, strings, artifactExists, webhookSecret, agent, images, app, notify, zone, userIdOf, mayPublish, fetching, now = Date.now, log = () => {} }) {
+export function createCodeService({ stateDir, installations, trackers, owner, projects = [], github, questions, strings, artifactExists, webhookSecret, agent, images, architectures, app, notify, zone, userIdOf, mayPublish, fetching, now = Date.now, log = () => {} }) {
   const store = createStore(join(stateDir, "board.json"));
   const tracker = (id) => trackers.get(id);
-  const board = createBoard({ store, tracker, now, log });
+  const board = createBoard({ store, tracker, projects, architectures, owner, strings: strings?.waits, now, log });
   const askee = createAskee({ store, installations, owner, userIdOf, mayPublish, why: (who) => strings.question.forOwner(who) });
   const outbox = createOutbox({ store, tracker, now, log });
   const delivery = createDelivery({ store, board, projects, github, gate: createHandoffGate({ github, artifactExists }), questions, askee, strings, tracker, notify: (text, person) => notify?.(text, person, person ? askee.userOf(person) : null), fetching, now, log });
@@ -132,6 +132,7 @@ export function createCodeService({ stateDir, installations, trackers, owner, pr
           checkAt = now() + ([...checked.values()].some((problem) => problem.problem === "unreachable") ? RECHECK_MS : TOKEN_CHECK_EVERY_MS);
         }
         board.expire();
+        board.explain();
         await tools.collectAnswers();
         await intake.process();
         await jira.poll();

@@ -8,6 +8,7 @@ export const DROPPED = ["memory", "team-memory", "watch", "pages", "artifacts"];
 
 export const INSTALLATION = "personal-linear";
 export const TRACKER_PROJECT = "app";
+const BROWSER_PROJECT = "web";
 export const APP_ID = 4242;
 
 /** The names in `credentials` and the files they are read from. */
@@ -43,10 +44,14 @@ export function enableCode(doc, { repo, image, model }) {
           checks: ["sh check.sh"],
           delivery: { preview: { trigger: "branch:preview" }, production: { trigger: "tag:release-{sha}", mode: "ask", verify: { check: "https://app.vera.example.test/health" } } },
         },
+        // The cards of this team need a browser, which only one of the proof's two machines takes.
+        { id: BROWSER_PROJECT, installation: INSTALLATION, team: "WEB", repos: [{ repo, branch: "main" }], credential: "GITHUB_TOKEN_APP", chrome: true, delivery: { merge: "never" } },
       ],
       githubApp: { appId: APP_ID, privateKey: "GITHUB_APP_KEY" },
       agent: { models: { roles: { default: model } }, limits: { wallClockMin: 20, maxCostUsd: 5 } },
       image,
+      // The proof is about which machine a card goes to, not about Chromium: the same image stands for the one with it.
+      imageChrome: image,
     }),
   );
   for (const [name, file] of Object.entries(CREDENTIALS)) doc.setIn(["credentials", name], file);

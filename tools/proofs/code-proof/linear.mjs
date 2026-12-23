@@ -7,6 +7,9 @@ import { request } from "node:https";
 
 export const APP_USER = "11111111-1111-4111-8111-111111111111";
 export const TEAM = { id: "22222222-2222-4222-8222-222222222222", key: "APP", name: "App" };
+/** The team of the proof's second project, the one that needs a browser. */
+const WEB = { id: "22222222-2222-4222-8222-000000000002", key: "WEB", name: "Web" };
+const teamOf = (id) => (id === WEB.id ? WEB : TEAM);
 const WORKFLOW = { todo: { id: "33333333-0000-4000-8000-000000000001", name: "Todo", type: "unstarted" }, canceled: { id: "33333333-0000-4000-8000-000000000002", name: "Canceled", type: "canceled" } };
 const LABELS = ["bug", "feature", "improvement", "debt"].map((name, i) => ({ id: `44444444-0000-4000-8000-00000000000${i}`, name, parent: null }));
 const OPEN = new Set(["unstarted", "started", "backlog", "triage"]);
@@ -35,7 +38,7 @@ export function createLinearDouble({ webhookSecret, owner, stranger, fixture, we
 
   function createIssue({ id = randomUUID(), title, description = "", priority = 2, teamId = TEAM.id, projectId = null, projectMilestoneId = null, labelIds = [], estimate = null }) {
     counter += 1;
-    const issue = { id, identifier: `${TEAM.key}-${counter}`, title, description, priority, teamId, projectId, projectMilestoneId, labelIds, estimate, createdAt: new Date().toISOString(), delegate: null, state: WORKFLOW.todo, archivedAt: null };
+    const issue = { id, identifier: `${teamOf(teamId).key}-${counter}`, title, description, priority, teamId, projectId, projectMilestoneId, labelIds, estimate, createdAt: new Date().toISOString(), delegate: null, state: WORKFLOW.todo, archivedAt: null };
     issues.set(id, issue);
     return issue;
   }
@@ -44,7 +47,7 @@ export function createLinearDouble({ webhookSecret, owner, stranger, fixture, we
     ...issue,
     url: urlOf(issue),
     delegate: issue.delegate,
-    team: { id: issue.teamId, key: TEAM.key, issueEstimationType: "notUsed" },
+    team: { id: issue.teamId, key: teamOf(issue.teamId).key, issueEstimationType: "notUsed" },
     project: issue.projectId ? { id: issue.projectId } : null,
     projectMilestone: issue.projectMilestoneId ? { id: issue.projectMilestoneId } : null,
     labels: { nodes: LABELS.filter((label) => issue.labelIds.includes(label.id)) },
@@ -141,8 +144,8 @@ export function createLinearDouble({ webhookSecret, owner, stranger, fixture, we
 
   return {
     /** A new card (or `issueId` of one there) delegated to the app by `by`, whose webhook is sent now. */
-    async delegate({ title, description, priority, by = owner, issueId }) {
-      const issue = issueId ? card(issueId) : createIssue({ title, description, priority });
+    async delegate({ title, description, priority, by = owner, issueId, team }) {
+      const issue = issueId ? card(issueId) : createIssue({ title, description, priority, ...(team === WEB.key ? { teamId: WEB.id } : {}) });
       issue.delegate = { id: APP_USER };
       const session = openSession(issue.id, by);
       const user = users[by];
@@ -157,7 +160,7 @@ export function createLinearDouble({ webhookSecret, owner, stranger, fixture, we
         appUserId: APP_USER,
         issueId: issue.id,
         creator: { ...body.agentSession.creator, id: user.id, name: user.name, email: user.email },
-        issue: { ...body.agentSession.issue, id: issue.id, title: issue.title, teamId: TEAM.id, team: TEAM, identifier: issue.identifier, url: urlOf(issue), description: issue.description },
+        issue: { ...body.agentSession.issue, id: issue.id, title: issue.title, teamId: issue.teamId, team: teamOf(issue.teamId), identifier: issue.identifier, url: urlOf(issue), description: issue.description },
       });
       Object.assign(body.agentActivity, { agentSessionId: session.id, userId: user.id, user: { ...body.agentActivity.user, id: user.id, email: user.email } });
       const bytes = Buffer.from(JSON.stringify(body));

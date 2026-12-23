@@ -13,7 +13,8 @@
 // The story (`code-proof/story.mjs`), after an install with `features.code` off (no trace of it) and one with it on: the card delegated with no runner
 // is answered and queued; a machine is paired and its runner switched on; the card is run, delivered by the project's policy and priced, and what the
 // run found is filed or asked; a question is answered from the head; a runner is killed and restarted, stopped and started again; a run is stopped from
-// the head; a usage limit parks a run; then `doctor`, and a backup restored over a lost state.
+// the head; a usage limit parks a run; a second machine that takes no browser card joins, two cards run on the two at once, the browser card waits
+// for the right one and one killed half way leaves its card to the other; then `doctor`, and a backup restored over a lost state.
 //
 // Options:
 //   --head-image <ref>    the head's image (default: the one `deploy/fork/base-image.mjs` names for this source tree)
@@ -42,6 +43,8 @@ const TENANT = "vera";
 const DOMAIN = "vera.example.test";
 const OWNER = "admin@example.test";
 const MACHINE = "/srv/machine";
+/** The home of the second machine: a runner holds one lock a home, so two on one host need two. */
+const SECOND = "/srv/machine-2";
 /** The dind's default bridge: its own address on it, and the doubles', the first container started there. */
 const GATEWAY = "172.30.0.1";
 const DOUBLES_IP = "172.30.0.2";
@@ -298,10 +301,10 @@ async function install(expected = []) {
 async function installation() {
   heading("4. install.sh from zero, Vera Code off");
   dockerGid = (await dx(["stat", "-c", "%g", "/var/run/docker.sock"], { must: true })).stdout.trim();
-  await dx(["mkdir", "-p", MACHINE], { must: true });
-  await dx(["chown", "1000:1000", MACHINE], { must: true });
+  await dx(["mkdir", "-p", MACHINE, SECOND], { must: true });
+  await dx(["chown", "1000:1000", MACHINE, SECOND], { must: true });
   await dx(["sh", "-c", "cat > /root/proof/secrets/config.json && chmod a+r /root/proof/secrets/config.json"], {
-    input: JSON.stringify({ root: ROOT, tenant: TENANT, domain: DOMAIN, ip: DOUBLES_IP, owner: OWNER, stranger: "stranger@example.test", repo: "example/app", modelId: MODEL, runnerImage, servicesImage, machineHome: MACHINE, secretsDir: "/run/proof", dockerGid }),
+    input: JSON.stringify({ root: ROOT, tenant: TENANT, domain: DOMAIN, ip: DOUBLES_IP, owner: OWNER, stranger: "stranger@example.test", repo: "example/app", modelId: MODEL, runnerImage, servicesImage, machineHome: MACHINE, secondHome: SECOND, secretsDir: "/run/proof", dockerGid }),
     must: true,
   });
   const skipped = await dx([...installArgs(), "--skip-up"], { echo: true });
