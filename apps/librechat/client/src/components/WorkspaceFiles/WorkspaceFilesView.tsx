@@ -1,18 +1,17 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, ChevronRight, Folder, FolderOpen, Trash2 } from 'lucide-react';
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
+import { ArrowLeft, Folder, FolderOpen, Trash2 } from 'lucide-react';
+import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Button } from '@librechat/client';
-import { Loading } from '~/components/Loading';
 import { PageShell } from '~/components/PageShell';
 import { useLocalize } from '~/hooks';
-import type { TranslationKeys } from '~/hooks';
-import FileList from './FileList';
-import FilePreview from './FilePreview';
-import FolderTree, { prefixesOf } from './FolderTree';
+import { cn } from '~/utils';
+import FilePreview, { FileGone, FileUnlisted } from './FilePreview';
+import FolderTree, { FolderError, prefixesOf } from './FolderTree';
 import MoveDialog from './MoveDialog';
 import TrashView from './TrashView';
 import UploadButton from './UploadButton';
-import { crumbsOf, joinPath, parentOf } from './paths';
+import { isInside, joinPath, nameOf, parentOf } from './paths';
 import {
   downloadFile,
   errorCode,
@@ -30,65 +29,22 @@ export const NOTICE_MS = 8000;
 export const folderUrl = (path: string): string =>
   `/files${path === '' ? '' : `/${path.split('/').map(encodeURIComponent).join('/')}`}`;
 
+/** The folder's address with the open file, which stays open whatever the current folder: its name when it is in that folder, else its whole path. */
+const addressOf = (folder: string, file: string | null): string =>
+  file == null
+    ? folderUrl(folder)
+    : `${folderUrl(folder)}?open=${encodeURIComponent(parentOf(file) === folder ? nameOf(file) : file)}`;
+
 type Notice = { text: string; undo?: { id: string; voice: string } };
 
-const LIST_ERROR: Partial<Record<string, TranslationKeys>> = {
-  WORKSPACE_BUSY: 'com_workspace_error_busy',
-  WORKSPACE_NOT_FOUND: 'com_workspace_folder_gone',
-};
-
-function Crumbs({ path, onOpen }: { path: string; onOpen: (path: string) => void }) {
-  const localize = useLocalize();
-  const crumbs = crumbsOf(path);
-  const link =
-    'text-text-secondary hover:text-text-primary focus-visible:ring-text-primary inline-flex min-h-9 items-center rounded-sm px-1 text-sm underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:outline-none';
-  return (
-    <nav aria-label={localize('com_workspace_breadcrumb')} data-testid="files-crumbs">
-      <ol className="flex flex-wrap items-center gap-x-0.5">
-        <li className="flex items-center">
-          {crumbs.length === 0 ? (
-            <span aria-current="page" className="text-text-primary px-1 text-sm font-semibold">
-              {localize('com_workspace_all_folders')}
-            </span>
-          ) : (
-            <button type="button" className={link} onClick={() => onOpen('')}>
-              {localize('com_workspace_all_folders')}
-            </button>
-          )}
-        </li>
-        {crumbs.map((crumb, at) => (
-          <li key={crumb.path} className="flex items-center">
-            <ChevronRight
-              aria-hidden="true"
-              className="text-text-tertiary h-3.5 w-3.5 shrink-0 rtl:rotate-180"
-            />
-            {at === crumbs.length - 1 ? (
-              <span
-                aria-current="page"
-                className="text-text-primary px-1 text-sm font-semibold"
-                dir="auto"
-              >
-                {crumb.name}
-              </span>
-            ) : (
-              <button type="button" className={link} onClick={() => onOpen(crumb.path)} dir="auto">
-                {crumb.name}
-              </button>
-            )}
-          </li>
-        ))}
-      </ol>
-    </nav>
-  );
-}
-
-function Empty({ top }: { top: boolean }) {
+/** An empty workspace and an empty folder, each in its own words. */
+function Empty({ top, children }: { top: boolean; children?: ReactNode }) {
   const localize = useLocalize();
   const Icon = top ? Folder : FolderOpen;
   return (
     <div
       data-testid="files-empty"
-      className="bg-surface-secondary flex flex-1 flex-col items-center justify-center rounded-2xl px-6 py-16 text-center"
+      className="flex flex-1 flex-col items-center justify-center px-6 py-10 text-center"
     >
       <span className="bg-surface-tertiary text-text-secondary flex h-14 w-14 items-center justify-center rounded-2xl">
         <Icon className="h-7 w-7" aria-hidden="true" />
@@ -99,6 +55,7 @@ function Empty({ top }: { top: boolean }) {
       <p className="text-text-secondary mt-1 max-w-sm text-sm text-pretty">
         {localize(top ? 'com_workspace_top_empty_body' : 'com_workspace_empty_body')}
       </p>
+      {children}
     </div>
   );
 }
@@ -146,26 +103,45 @@ function NoticeBar({
 }
 
 /**
- * The Files page: the person's workspace, one folder per voice. From 1280px a tree of the folders, the open folder as a gridded table and the open file's
- * preview docked at the right; under that the table and a sheet for the preview (from 1024px the preview is still docked, and the tree gives way to a path);
- * on a phone a list that drills into folders and opens a preview over the page. Where it is: `/files/<folder>`, the open file `?open=<name>`, the trash `?view=trash`.
- * A file is downloaded, moved to another voice's folder or deleted to the trash, from which it is restored; a delete says so and offers Undo.
+ * The Files page: the person's workspace, one folder per voice. From 1024px the tree at the left, the one place a file is picked, and the rest of the
+ * page for the opened file; under it the tree is the page and a file opens over it, with a way back. Where it is: `/files/<folder>`, the open file
+ * `?open=<name>` (its whole path when it is not in that folder: choosing a folder does not close it), the trash `?view=trash`. A file or a folder is downloaded, moved to another voice's folder or deleted to the trash, from which it
+ * is restored; a delete says so and offers Undo.
  */
 export default function WorkspaceFilesView() {
   const localize = useLocalize();
   const navigate = useNavigate();
+  const location = useLocation();
   const [search, setSearch] = useSearchParams();
   const splat = useParams()['*'] ?? '';
   const folder = useMemo(() => splat.split('/').filter(Boolean).join('/'), [splat]);
   const trashView = search.get('view') === 'trash';
   const openName = search.get('open');
-  const top = folder === '';
+  /* A name alone is a file of the current folder; a path, which always has a voice before it, is the file wherever the person has gone since. */
+  const openPath =
+    openName == null || openName.includes('/') ? openName : joinPath(folder, openName);
+  const openDir = openPath == null ? null : parentOf(openPath);
 
   const listing = useFolder(folder, !trashView);
   const topListing = useFolder('');
-  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set(prefixesOf(folder)));
+  const fileListing = useFolder(openDir ?? '', openDir != null && !trashView);
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(
+    () => new Set([...prefixesOf(folder), ...prefixesOf(openDir ?? '')]),
+  );
+  /* The tree shows the open file when the page arrives at it; a folder closed by hand afterwards stays closed. */
   useEffect(() => {
-    setExpanded((held) => new Set([...held, ...prefixesOf(folder)]));
+    if (openDir != null) {
+      setExpanded((held) => new Set([...held, ...prefixesOf(openDir)]));
+    }
+  }, [openDir]);
+  /* A folder the person chose in the tree was opened or closed by that choice; one reached by its address is opened with those above it. */
+  const chosen = useRef<string | null>(null);
+  useEffect(() => {
+    const byHand = chosen.current === folder;
+    chosen.current = null;
+    if (!byHand) {
+      setExpanded((held) => new Set([...held, ...prefixesOf(folder)]));
+    }
   }, [folder]);
   const toggle = useCallback(
     (path: string) =>
@@ -182,7 +158,7 @@ export default function WorkspaceFilesView() {
   const move = useMoveEntry();
   const remove = useDeleteEntry();
   const restore = useRestoreItem();
-  const [moving, setMoving] = useState<WorkspaceEntry | null>(null);
+  const [moving, setMoving] = useState<{ path: string; entry: WorkspaceEntry } | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
   const voices = useMemo(
     () =>
@@ -192,54 +168,109 @@ export default function WorkspaceFilesView() {
     [topListing.data],
   );
 
-  const entries = useMemo(() => listing.data?.entries ?? [], [listing.data]);
-  const selected = useMemo(
-    () =>
-      openName == null
-        ? undefined
-        : entries.find((entry) => entry.type === 'file' && entry.name === openName),
-    [entries, openName],
-  );
+  const entries = listing.data?.entries;
+  const selected =
+    openPath == null
+      ? undefined
+      : fileListing.data?.entries.find(
+          (entry) => entry.type === 'file' && entry.name === nameOf(openPath),
+        );
+  /* A move or a delete reads the lists again before it says it is done: the file it took away is not one that a link lost. */
+  const gone =
+    openPath != null &&
+    selected == null &&
+    !move.isLoading &&
+    !remove.isLoading &&
+    (fileListing.isError
+      ? errorCode(fileListing.error) === 'WORKSPACE_NOT_FOUND'
+      : fileListing.data != null && !fileListing.data.truncated && !fileListing.isFetching);
 
-  const openFolder = (path: string) => navigate(folderUrl(path));
-  const closePreview = useCallback(() => {
-    setSearch(
-      (params) => {
-        const next = new URLSearchParams(params);
-        next.delete('open');
-        return next;
-      },
-      { replace: true },
+  /* The list stops at its cap: a file past it is there for the service, which hands over its bytes, but not for the page. */
+  const unlisted =
+    openPath != null &&
+    selected == null &&
+    fileListing.data?.truncated === true &&
+    !fileListing.isFetching;
+
+  const openFolder = (path: string, empty: boolean) => {
+    if (!empty) {
+      toggle(path);
+    }
+    if (path === folder) {
+      return;
+    }
+    chosen.current = path;
+    /* With a file open the step is replaced, so Back still closes the file. */
+    navigate(
+      addressOf(path, openPath),
+      openPath == null ? undefined : { replace: true, state: location.state },
     );
-  }, [setSearch]);
+  };
+  const openFile = (dir: string, name: string) =>
+    navigate(`${folderUrl(dir)}?open=${encodeURIComponent(name)}`, {
+      /* One step of history per opened file, so Back closes it; picking the next one takes its place. */
+      replace: openName != null,
+      state: openName == null ? { openedOver: folder } : location.state,
+    });
+  const dropOpen = useCallback(
+    () =>
+      setSearch(
+        (params) => {
+          const next = new URLSearchParams(params);
+          next.delete('open');
+          return next;
+        },
+        { replace: true },
+      ),
+    [setSearch],
+  );
+  /* Back where the file was opened from when that was its own folder, so no dead step is left in the history. */
+  const openedOver = (location.state as { openedOver?: string } | null)?.openedOver;
+  const closePreview = useCallback(() => {
+    if (openedOver === folder) {
+      navigate(-1);
+      return;
+    }
+    dropOpen();
+  }, [openedOver, folder, navigate, dropOpen]);
   const setView = (view: 'trash' | null) => {
     setSearch(view ? { view } : {}, { replace: false });
   };
-  const pathOf = (entry: WorkspaceEntry) => joinPath(folder, entry.name);
+  /** Where the page stands was moved or deleted: it steps out of it. */
+  const leave = (path: string) => {
+    const tookFile = openPath != null && isInside(openPath, path);
+    if (folder !== '' && isInside(folder, path)) {
+      navigate(addressOf(parentOf(path), tookFile ? null : openPath), {
+        replace: true,
+        state: location.state,
+      });
+    } else if (tookFile) {
+      /* In place, not a step back: history answers late, and the preview would call the file gone meanwhile. */
+      dropOpen();
+    }
+  };
 
   const handlers = {
-    onOpen: (entry: WorkspaceEntry) =>
-      entry.type === 'folder'
-        ? openFolder(pathOf(entry))
-        : setSearch({ open: entry.name }, { replace: false }),
-    onDownload: (entry: WorkspaceEntry) => {
-      downloadFile(pathOf(entry)).catch(() =>
+    onDownload: (path: string) => {
+      downloadFile(path).catch(() =>
         setNotice({ text: localize('com_workspace_download_failed') }),
       );
     },
-    onMove: (entry: WorkspaceEntry) => {
+    onMove: (path: string, entry: WorkspaceEntry) => {
       move.reset();
-      setMoving(entry);
+      setMoving({ path, entry });
     },
-    onDelete: (entry: WorkspaceEntry) =>
+    onDelete: (path: string, entry: WorkspaceEntry) =>
       remove.mutate(
-        { path: pathOf(entry) },
+        { path },
         {
-          onSuccess: (result) =>
+          onSuccess: (result) => {
+            leave(path);
             setNotice({
               text: localize('com_workspace_deleted', { name: entry.name }),
-              undo: { id: result.trashId, voice: pathOf(entry).split('/')[0] },
-            }),
+              undo: { id: result.trashId, voice: path.split('/')[0] },
+            });
+          },
           onError: () => setNotice({ text: localize('com_workspace_delete_failed') }),
         },
       ),
@@ -254,7 +285,6 @@ export default function WorkspaceFilesView() {
     }
   };
 
-  const listCode = listing.isError ? errorCode(listing.error) : undefined;
   const dismissNotice = useCallback(() => setNotice(null), []);
 
   /** No workspace on this installation: the rail never offers the page, so this is an address typed by hand. One sentence, nothing to try again. */
@@ -271,6 +301,118 @@ export default function WorkspaceFilesView() {
     </div>
   );
 
+  const failed = [listing, topListing].find((one) => one.isError);
+  /* The open file's folder, when it is not the current one, has nowhere else to say why it could not be listed. */
+  const fileFailed = openDir != null && openDir !== folder && fileListing.isError && !gone;
+  const noFolders =
+    topListing.data != null && !topListing.data.entries.some((entry) => entry.type === 'folder');
+  const covering = selected != null || gone || unlisted || fileFailed;
+
+  const currentFolder =
+    folder === '' ? null : (
+      <p className="text-text-secondary mt-3 text-xs [overflow-wrap:anywhere]">
+        {localize('com_workspace_current_folder', { name: folder })}
+      </p>
+    );
+
+  let pane: ReactNode = null;
+  if (selected && openPath != null) {
+    pane = (
+      <FilePreview
+        key={openPath}
+        path={openPath}
+        entry={selected}
+        onClose={closePreview}
+        onDownload={() => handlers.onDownload(openPath)}
+        onMove={() => handlers.onMove(openPath, selected)}
+        onDelete={() => handlers.onDelete(openPath, selected)}
+      />
+    );
+  } else if (gone && openPath != null) {
+    pane = <FileGone path={openPath} onClose={closePreview} />;
+  } else if (unlisted && openPath != null) {
+    pane = (
+      <FileUnlisted
+        path={openPath}
+        onClose={closePreview}
+        onDownload={() => handlers.onDownload(openPath)}
+      />
+    );
+  } else if (fileFailed) {
+    pane = (
+      <div className="p-4">
+        <FolderError
+          error={fileListing.error}
+          onRetry={() => fileListing.refetch()}
+          onTop={closePreview}
+        />
+      </div>
+    );
+  } else if (noFolders) {
+    pane = <Empty top />;
+  } else if (openName == null && entries != null) {
+    pane =
+      folder !== '' && entries.length === 0 ? (
+        <Empty top={false}>{currentFolder}</Empty>
+      ) : (
+        <div
+          data-testid="files-pick"
+          className="flex flex-1 flex-col items-center justify-center px-6 py-10 text-center"
+        >
+          <p className="text-text-secondary max-w-sm text-base text-balance">
+            {localize('com_workspace_pick_file')}
+          </p>
+          {currentFolder}
+        </div>
+      );
+  }
+
+  const files = (
+    <div className="relative flex min-h-0 flex-1">
+      <div
+        data-testid="files-tree-column"
+        className={cn(
+          'border-border-light flex w-full flex-col gap-2 overflow-y-auto px-2 py-3 md:px-4 lg:w-72 lg:shrink-0 lg:border-e lg:px-3',
+          /* Hidden, not unmounted: the tree keeps its place and its open folders while a file covers it. */
+          covering && 'max-lg:invisible',
+        )}
+      >
+        {failed ? (
+          <FolderError
+            error={failed.error}
+            onRetry={() => failed.refetch()}
+            onTop={() => openFolder('', true)}
+          />
+        ) : null}
+        <FolderTree
+          current={folder}
+          openPath={openPath}
+          expanded={expanded}
+          onToggle={toggle}
+          onOpen={openFolder}
+          onOpenFile={openFile}
+          {...handlers}
+        />
+        {entries != null && entries.length > 0 ? (
+          <p className="sr-only" role="status">
+            {localize(
+              entries.length === 1 ? 'com_workspace_shown_one' : 'com_workspace_shown_other',
+              { count: entries.length },
+            )}
+          </p>
+        ) : null}
+      </div>
+      <div
+        className={cn(
+          'bg-presentation min-h-0 min-w-0 flex-1 flex-col overflow-y-auto',
+          covering || noFolders ? 'flex max-lg:absolute max-lg:inset-0' : 'hidden lg:flex',
+        )}
+      >
+        {pane}
+      </div>
+    </div>
+  );
+
   const content = trashView ? (
     <TrashView
       onRestored={(_item, path) =>
@@ -278,102 +420,9 @@ export default function WorkspaceFilesView() {
       }
     />
   ) : (
-    <div className="flex items-start gap-4">
-      <FolderTree
-        current={folder}
-        openName={openName}
-        expanded={expanded}
-        onToggle={toggle}
-        onOpen={openFolder}
-        onOpenFile={(path, name) => navigate(`${folderUrl(path)}?open=${encodeURIComponent(name)}`)}
-      />
-      <div className="flex min-w-0 flex-1 flex-col gap-3">
-        <Crumbs path={folder} onOpen={openFolder} />
-        {top ? null : (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="min-h-9 self-start min-[760px]:hidden"
-            data-testid="files-back"
-            onClick={() => openFolder(parentOf(folder))}
-          >
-            <ArrowLeft aria-hidden="true" className="h-4 w-4 rtl:rotate-180" />
-            {localize(
-              folder.includes('/') ? 'com_workspace_back_to' : 'com_workspace_back_to_all',
-              { name: parentOf(folder).split('/').pop() ?? '' },
-            )}
-          </Button>
-        )}
-
-        {listing.isLoading ? <Loading label={localize('com_workspace_loading')} /> : null}
-
-        {listing.isError ? (
-          <div
-            role="alert"
-            data-testid="files-error"
-            className="border-status-error-border bg-status-error-subtle text-status-error flex flex-col items-start gap-3 rounded-xl border px-4 py-4 text-sm"
-          >
-            <p>{localize(LIST_ERROR[listCode ?? ''] ?? 'com_workspace_error')}</p>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() =>
-                listCode === 'WORKSPACE_NOT_FOUND' ? openFolder('') : listing.refetch()
-              }
-            >
-              {localize(
-                listCode === 'WORKSPACE_NOT_FOUND'
-                  ? 'com_workspace_all_folders'
-                  : 'com_workspace_retry',
-              )}
-            </Button>
-          </div>
-        ) : null}
-
-        {listing.data != null && entries.length === 0 ? <Empty top={top} /> : null}
-
-        {entries.length > 0 ? (
-          <>
-            <p className="sr-only" role="status">
-              {localize(
-                entries.length === 1 ? 'com_workspace_shown_one' : 'com_workspace_shown_other',
-                {
-                  count: entries.length,
-                },
-              )}
-            </p>
-            <FileList
-              entries={entries}
-              top={top}
-              selectedName={selected?.name ?? null}
-              handlers={handlers}
-            />
-            {listing.data?.truncated ? (
-              <p className="text-text-secondary text-xs">{localize('com_workspace_truncated')}</p>
-            ) : null}
-          </>
-        ) : null}
-      </div>
-
-      {selected ? (
-        <FilePreview
-          path={pathOf(selected)}
-          entry={selected}
-          onClose={closePreview}
-          onDownload={() => handlers.onDownload(selected)}
-          onMove={() => handlers.onMove(selected)}
-          onDelete={() => {
-            closePreview();
-            handlers.onDelete(selected);
-          }}
-        />
-      ) : null}
-    </div>
+    files
   );
 
-  const body = notConfigured ? unavailable : content;
   const actions = trashView ? (
     <Button
       type="button"
@@ -387,7 +436,9 @@ export default function WorkspaceFilesView() {
     </Button>
   ) : (
     <div className="flex items-center gap-2">
-      {top ? null : <UploadButton folder={folder} onDone={(text) => setNotice({ text })} />}
+      {folder === '' ? null : (
+        <UploadButton folder={folder} onDone={(text) => setNotice({ text })} />
+      )}
       <Button
         type="button"
         variant="outline"
@@ -396,7 +447,7 @@ export default function WorkspaceFilesView() {
         onClick={() => setView('trash')}
       >
         <Trash2 aria-hidden="true" className="h-4 w-4" />
-        {localize('com_workspace_trash')}
+        <span className="max-sm:sr-only">{localize('com_workspace_trash')}</span>
       </Button>
     </div>
   );
@@ -405,28 +456,28 @@ export default function WorkspaceFilesView() {
     <PageShell
       title={localize('com_workspace_title')}
       width="wide"
+      fullWidth
+      bleed={!trashView && !notConfigured}
       actions={notConfigured ? undefined : actions}
     >
-      {trashView || notConfigured ? null : (
-        <p className="text-text-secondary mb-4 text-sm">{localize('com_workspace_subtitle')}</p>
-      )}
-      {body}
+      {notConfigured ? unavailable : content}
       {moving ? (
         <MoveDialog
-          entry={moving}
-          from={pathOf(moving)}
+          entry={moving.entry}
+          from={moving.path}
           voices={voices}
           busy={move.isLoading}
           error={move.isError ? move.error : null}
           onClose={() => setMoving(null)}
           onConfirm={(to) =>
             move.mutate(
-              { from: pathOf(moving), to },
+              { from: moving.path, to },
               {
                 onSuccess: () => {
                   setMoving(null);
+                  leave(moving.path);
                   setNotice({
-                    text: localize('com_workspace_moved', { name: moving.name, path: to }),
+                    text: localize('com_workspace_moved', { name: moving.entry.name, path: to }),
                   });
                 },
               },

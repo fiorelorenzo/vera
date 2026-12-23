@@ -30,11 +30,14 @@ export function RowMenu({
   subject,
   items,
   testId,
+  tabIndex,
 }: {
   /** What the row is, in a few words: "Google personale". */
   subject: string;
   items: RowMenuItem[];
   testId?: string;
+  /** For a row in a list with one tab stop (a tree): only the stop's menu is in the tab order. */
+  tabIndex?: number;
 }) {
   const localize = useLocalize();
   if (items.length === 0) return null;
@@ -47,6 +50,7 @@ export function RowMenu({
           size="icon"
           className="size-11 shrink-0"
           data-testid={testId}
+          tabIndex={tabIndex}
           aria-label={localize('com_tenant_settings_row_menu_label', { name: subject })}
         >
           <EllipsisVertical aria-hidden="true" className="h-5 w-5" />

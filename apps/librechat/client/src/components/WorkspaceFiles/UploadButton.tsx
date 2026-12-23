@@ -3,6 +3,7 @@ import { Upload } from 'lucide-react';
 import { Button } from '@librechat/client';
 import type { TranslationKeys } from '~/hooks';
 import { errorCode, useUploadFile } from './useWorkspaceFiles';
+import { nameOf } from './paths';
 import { useLocalize } from '~/hooks';
 
 /** The workspace's cap on one file, asked before the bytes are sent. */
@@ -14,7 +15,7 @@ const UPLOAD_ERROR: Partial<Record<string, TranslationKeys>> = {
   WORKSPACE_BUSY: 'com_workspace_error_busy',
 };
 
-/** Adds a file from the person's device to the open folder of a voice, and says how it went. */
+/** Adds a file from the person's device to the current folder of a voice, naming it, and says how it went. */
 export default function UploadButton({
   folder,
   onDone,
@@ -25,6 +26,7 @@ export default function UploadButton({
   const localize = useLocalize();
   const input = useRef<HTMLInputElement>(null);
   const upload = useUploadFile();
+  const label = localize('com_workspace_upload_to', { name: nameOf(folder) });
 
   const add = (file: File) => {
     if (file.size > MAX_UPLOAD_BYTES) {
@@ -70,10 +72,14 @@ export default function UploadButton({
         loading={upload.isLoading}
         disabled={upload.isLoading}
         data-testid="files-upload"
+        title={folder}
+        aria-label={label}
         onClick={() => input.current?.click()}
       >
         <Upload aria-hidden="true" className="h-4 w-4" />
-        {localize('com_workspace_upload')}
+        {/* A phone's header has room for the verb alone; the button's name still says where. */}
+        <span className="sm:hidden">{localize('com_workspace_upload')}</span>
+        <span className="max-w-72 truncate max-sm:hidden">{label}</span>
       </Button>
     </>
   );

@@ -1,7 +1,6 @@
-import { blobTypeOf, crumbsOf, joinPath, nameOf, parentOf, previewKindOf } from '../paths';
+import { blobTypeOf, joinPath, nameOf, parentOf, previewKindOf, sortEntries } from '../paths';
 import { prefixesOf } from '../FolderTree';
 import { cleanSubfolder } from '../MoveDialog';
-import { sortEntries } from '../FileList';
 import type { WorkspaceEntry } from '../types';
 
 describe('the paths of the Files page', () => {
@@ -13,13 +12,7 @@ describe('the paths of the Files page', () => {
     expect(joinPath('chat/reports', 'q3.txt')).toBe('chat/reports/q3.txt');
   });
 
-  it('draws the way down to a folder, each step with the path that opens it', () => {
-    expect(crumbsOf('')).toEqual([]);
-    expect(crumbsOf('chat/reports/2026')).toEqual([
-      { name: 'chat', path: 'chat' },
-      { name: 'reports', path: 'chat/reports' },
-      { name: '2026', path: 'chat/reports/2026' },
-    ]);
+  it('expands a folder and every one above it', () => {
     expect(prefixesOf('chat/reports')).toEqual(['chat', 'chat/reports']);
     expect(prefixesOf('')).toEqual([]);
   });
