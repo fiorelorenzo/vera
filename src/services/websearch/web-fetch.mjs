@@ -17,12 +17,20 @@ export const MAX_BYTES = 2 * 1024 * 1024;
 export const MAX_REDIRECTS = 5;
 export const TIMEOUT_MS = 15_000;
 export const MAX_TEXT_CHARS = 100_000;
+/** A picture is read whole or not at all, so its cap is its own: what a photo off a camera weighs. */
+export const MAX_PICTURE_BYTES = 10 * 1024 * 1024;
+/** Decoding costs about four bytes a pixel, in a service held to 512 MiB: one picture at a time, and none above this. */
+export const MAX_PICTURE_PIXELS = 25_000_000;
+/** An AVIF costs twice as much: decoding 25 million pixels of one peaked at 523 MiB, 12 million at 300 MiB. */
+export const MAX_AVIF_PIXELS = 12_000_000;
 
 const TEXT_TYPE = /^(text\/|application\/(json|xml|xhtml\+xml|javascript|ld\+json)|[^;]*\+(json|xml))/i;
 
+const PICTURE_TYPE = /^image\/(jpe?g|pjpeg|png|webp|gif|avif)\b/i;
+
 const defaultTransport = { "http:": http.request, "https:": https.request };
 
-function getOnce(target, { transport, resolver, signal, maxBytes }) {
+function getOnce(target, { transport, resolver, signal, maxBytes, pictures }) {
   return new Promise((resolve, reject) => {
     const request = transport[target.url.protocol];
     const req = request(
@@ -42,25 +50,30 @@ function getOnce(target, { transport, resolver, signal, maxBytes }) {
           return;
         }
         const type = String(res.headers["content-type"] || "");
-        if (!TEXT_TYPE.test(type)) {
+        const picture = pictures && PICTURE_TYPE.test(type);
+        if (!picture && !TEXT_TYPE.test(type)) {
           res.destroy();
-          reject(new Error(`unsupported content type ${type || "(none)"}; only text, JSON and XML pages are read`));
+          reject(new Error(`unsupported content type ${type || "(none)"}; only text, JSON and XML pages${pictures ? " and jpeg, png, webp, gif and avif pictures" : ""} are read`));
           return;
         }
+        const cap = picture ? MAX_PICTURE_BYTES : maxBytes;
         const chunks = [];
         let size = 0;
         let truncated = false;
         res.on("data", (chunk) => {
           size += chunk.length;
-          if (size > maxBytes) {
+          if (size > cap) {
             truncated = true;
-            chunks.push(chunk.subarray(0, chunk.length - (size - maxBytes)));
+            chunks.push(chunk.subarray(0, chunk.length - (size - cap)));
             res.destroy();
             return;
           }
           chunks.push(chunk);
         });
-        const finish = () => resolve({ status, type, body: Buffer.concat(chunks).toString("utf8"), truncated });
+        const finish = () => {
+          const body = Buffer.concat(chunks);
+          resolve({ status, type, body: picture ? body : body.toString("utf8"), truncated });
+        };
         res.on("end", finish);
         res.on("close", () => {
           if (truncated) finish();
@@ -76,7 +89,8 @@ function getOnce(target, { transport, resolver, signal, maxBytes }) {
 }
 
 /**
- * Fetches `rawUrl` and returns `{ status, url, type, body, truncated }`. Rejects with
+ * Fetches `rawUrl` and returns `{ status, url, type, body, truncated }`. `body` is text, or with `pictures` the bytes of a response
+ * that calls itself a picture, under a cap of its own. Rejects with
  * BlockedTargetError for a refused target (first hop or any redirect), or Error for timeouts,
  * transport failures, too many redirects and non-text responses.
  * Options exist for tests: `transport` ({ "http:": fn, "https:": fn }) and `resolver`.
@@ -88,6 +102,7 @@ export async function fetchPage(rawUrl, opts = {}) {
     maxBytes = MAX_BYTES,
     maxRedirects = MAX_REDIRECTS,
     timeoutMs = TIMEOUT_MS,
+    pictures = false,
   } = opts;
   const signal = AbortSignal.timeout(timeoutMs);
   let current = String(rawUrl);
@@ -95,7 +110,7 @@ export async function fetchPage(rawUrl, opts = {}) {
     const target = parseTarget(current);
     let result;
     try {
-      result = await getOnce(target, { transport, resolver, signal, maxBytes });
+      result = await getOnce(target, { transport, resolver, signal, maxBytes, pictures });
     } catch (e) {
       if (signal.aborted) throw new Error(`timed out after ${timeoutMs}ms`);
       throw e;
@@ -170,10 +185,12 @@ export function htmlToText(html) {
 /**
  * One page as text, through the guarded reader (`fetchPage`): `{ status, url, type, text, truncated }`, `text` cut at `maxChars` (default `MAX_TEXT_CHARS`).
  * With `describe`, an HTML page that answered below 400 also carries its `title` and main `picture` where it declares them (`pageMeta`).
+ * With `pictures`, a picture answers `{ status, url, type, bytes, truncated }` instead.
  * Rejects as `fetchPage` does. The one place a page body becomes the text a tool or a research run reads.
  */
 export async function readPageText(rawUrl, { maxChars = MAX_TEXT_CHARS, describe = false, ...opts } = {}) {
   const page = await fetchPage(rawUrl, opts);
+  if (Buffer.isBuffer(page.body)) return { status: page.status, url: page.url, type: page.type, bytes: page.body, truncated: page.truncated };
   const isHtml = /html/i.test(page.type);
   let text = isHtml ? htmlToText(page.body) : page.body.trim();
   let truncated = page.truncated || (isHtml && page.body.length > MAX_HTML_CHARS);
@@ -185,12 +202,36 @@ export async function readPageText(rawUrl, { maxChars = MAX_TEXT_CHARS, describe
   return { status: page.status, url: page.url, type: page.type, text, truncated, ...meta };
 }
 
-/** The MCP tool body: `{ isError, text }`, same shape server.mjs's other tools return. */
+let decoding = Promise.resolve();
+
+/** `bytes` as a picture small enough to look at (`fitForModel`: bounded side and weight, no metadata), or a sentence saying why not. */
+async function lookAt(bytes) {
+  // Loaded on the first picture: the watch service imports this file and reads no picture.
+  const { fitForModel, imageTypeOf } = await import("../workspace/image.mjs");
+  const type = imageTypeOf(bytes) ?? (/^ftypavi[fs]$/.test(bytes.toString("latin1", 4, 12)) ? "image/avif" : null);
+  if (!type) return { error: "the address calls itself a picture, but its bytes are not one" };
+  const maxPixels = type === "image/avif" ? MAX_AVIF_PIXELS : MAX_PICTURE_PIXELS;
+  const turn = decoding.then(() => fitForModel(bytes, type, { strip: true, maxPixels }));
+  decoding = turn;
+  const seen = await turn;
+  if (!seen.ok) return { error: `the picture could not be read: damaged, or over ${maxPixels / 1_000_000} million pixels` };
+  return { width: seen.width, height: seen.height, image: { data: seen.buffer.toString("base64"), mimeType: seen.mimeType } };
+}
+
+/** The MCP tool body: `{ isError, text, image? }`, same shape server.mjs's other tools return. */
 export async function webFetchTool(args, opts) {
   const url = String(args?.url ?? "").trim();
   if (!url) return { isError: true, text: "url is required" };
   try {
-    const page = await readPageText(url, { ...opts, describe: true });
+    const page = await readPageText(url, { ...opts, describe: true, pictures: true });
+    if (page.bytes) {
+      const line = `URL: ${page.url}\nStatus: ${page.status}\nContent-Type: ${page.type}`;
+      if (page.status >= 400) return { isError: true, text: line };
+      if (page.truncated) return { isError: true, text: `${line}\n\nthe picture is over ${MAX_PICTURE_BYTES / 1024 / 1024} MB and was not read` };
+      const { error, width, height, image } = await lookAt(page.bytes);
+      if (error) return { isError: true, text: `${line}\n\n${error}` };
+      return { isError: false, text: `${line}\nPicture: ${width}x${height}, shown here made small`, image };
+    }
     const head = `URL: ${page.url}\nStatus: ${page.status}\nContent-Type: ${page.type}${page.title ? `\nTitle: ${page.title}` : ""}${page.picture ? `\nMain picture: ${page.picture}` : ""}${page.truncated ? "\n[truncated]" : ""}`;
     return { isError: page.status >= 400, text: `${head}\n\n${page.text}` };
   } catch (e) {

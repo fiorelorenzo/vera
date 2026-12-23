@@ -101,6 +101,19 @@ declares nothing usable, and both are when the status is 400 or above.
 - The head's own rules still decide whether it is shown: nothing from a web page loads until the person presses for it or has allowed
   its site (`imageHosts`, `docs/tenants.md`; `websearch` can list none).
 
+## Looking at a picture
+
+`web_fetch` on the address of a picture (jpeg, png, webp, gif, avif) answers the picture itself, so a voice can check what
+a `Main picture` shows before it puts it in a card. It is the same request under the same address policy.
+
+- The bytes must be the picture the content type says (an SVG or a page calling itself a picture is refused), at most 10 MB and
+  25 million pixels (12 million for an AVIF, which costs twice as much to decode). An animation is its first frame. libvips has every
+  loader but JPEG, PNG, WebP, GIF and HEIF switched off, what it reads must be the type the bytes were taken for, and a decode
+  is given 10 s.
+- It is always re-encoded, by the code `workspace_view_image` uses (`src/services/workspace/image.mjs`): longest side 1568 px at
+  most, at most 80 KiB, turned upright, with no metadata. One picture is decoded at a time.
+- It reaches the model as an MCP image, which the head draws folded in the tool's card (`docs/head/tool-files.md`).
+
 `web_search` answers no picture: its sources are the provider's citations, and naming one would take a read of each page.
 
 ## The page reader and its address policy
@@ -138,7 +151,7 @@ How it holds:
   again. GET only; no cookies, credentials or custom headers are ever sent.
 - Caps: 15s for the whole fetch including redirects, 2 MiB of body (cut and marked
   `[truncated]`), 100,000 characters of text returned. Only `text/*`, JSON and XML bodies are
-  read; anything else is refused. HTML is reduced to text (scripts and styles dropped).
+  read, and by `web_fetch` pictures ("Looking at a picture"); anything else is refused. HTML is reduced to text (scripts and styles dropped).
 - Refusals and failures come back as an MCP tool error (`refused: ...` for the policy).
 
 Other services reuse the guarded reader with `import { fetchPage, htmlToText, readPageText } from "../websearch/web-fetch.mjs"` (`readPageText` is a page as text, cut at `maxChars`); `fetchPage(url, { maxBytes?, maxRedirects?, timeoutMs? })` resolves to `{ status, url, type, body, truncated }` or rejects with `BlockedTargetError` (`url-guard.mjs`).
