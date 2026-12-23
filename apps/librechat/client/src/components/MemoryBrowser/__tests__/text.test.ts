@@ -61,8 +61,30 @@ it('trims the spaces around the parts', () => {
   });
 });
 
+it('drops the unfinished end of a text the server cut inside the tail, and only of a cut one', () => {
+  const long = 'The kettle is descaled every month, in the kitchen, by whoever is in. '
+    .repeat(3)
+    .trim();
+  const cut = (tail: string) => (long + tail).padEnd(200, ' ').slice(0, 200);
+  for (const tail of [' | ', ' | Wh', ' | When:', ' | Invol']) {
+    expect(splitMemoryText(cut(tail)).sentence).toBe(long);
+  }
+  expect(splitMemoryText(cut(' | Where: the kitchen | Invo'))).toEqual({
+    sentence: long,
+    where: 'the kitchen',
+  });
+  expect(splitMemoryText('Type a | W').sentence).toBe('Type a | W');
+});
+
+it('compares a written day with the local day of the record, the one shown beside it', () => {
+  const justAfterMidnight = new Date(2026, 10, 17, 0, 30).toISOString();
+  const justBeforeMidnight = new Date(2026, 10, 17, 23, 30).toISOString();
+  expect(whenBeyond('2026-11-17', justAfterMidnight)).toBeUndefined();
+  expect(whenBeyond('2026-11-17', justBeforeMidnight)).toBeUndefined();
+});
+
 it('keeps the written "When" only where it says more than the day the record holds', () => {
-  const at = '2026-11-17T09:00:00.000Z';
+  const at = '2026-11-17T12:00:00.000Z';
   expect(whenBeyond('2026-11-17', at)).toBeUndefined();
   expect(whenBeyond('2026-11-17 to 2026-11-20', at)).toBe('2026-11-17 to 2026-11-20');
   expect(whenBeyond('2026-10-01', at)).toBe('2026-10-01');

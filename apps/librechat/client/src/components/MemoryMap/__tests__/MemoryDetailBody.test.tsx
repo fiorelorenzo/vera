@@ -122,10 +122,13 @@ it('shows the facts written after the sentence as rows, and drops a "When" that 
   expect(rows).not.toContain('|');
 });
 
-it('shows a "When" that says more than the record as it was written', () => {
+it('keeps the date of the record beside a "When" that says more', () => {
   const text = 'The kettle is descaled every month. | When: as of March';
   mockMemory.mockReturnValue({ data: { ...detail, text }, isLoading: false, isError: false });
   show();
 
-  expect(screen.getByTestId('memory-detail').textContent).toContain('Whenas of March');
+  const rows = screen.getByTestId('memory-detail');
+  const date = rows.querySelector(`time[dateTime="${detail.at}"]`);
+  expect(date).toBeInTheDocument();
+  expect(rows.textContent).toContain(`When${date?.textContent}as of March`);
 });

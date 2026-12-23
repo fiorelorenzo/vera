@@ -471,6 +471,19 @@ describe('MemoryBrowserView', () => {
     );
   });
 
+  it('shows on the card why a memory matters, since a listed one has no other place to say it', () => {
+    const text = 'The kettle is descaled. | Where: the kitchen | It keeps the taste';
+    mockUseMemoryBrowser.mockReturnValue(
+      query({ data: { pages: [page({ items: [item({ text })] })] } }),
+    );
+    renderView();
+
+    expect(screen.getAllByTestId('memory-fact').map((fact) => fact.textContent)).toEqual([
+      'Where: the kitchen',
+      'Why: It keeps the taste',
+    ]);
+  });
+
   it('puts the text in as text: markup in a memory stays inert', () => {
     mockUseMemoryBrowser.mockReturnValue(
       query({
@@ -1626,6 +1639,28 @@ describe('the Maintenance tab', () => {
       ).toBeTruthy();
       expect(screen.getByTestId('memory-settled-undo')).toBeTruthy();
     });
+  });
+
+  it('shows each memory of a question with why it matters', () => {
+    gate({
+      open: [
+        question({
+          a: side(
+            'a',
+            'The posts run on Monday. | When: 2026-12-01 | The office reads them',
+            '2026-12-01T12:00:00.000Z',
+            [],
+          ),
+        }),
+      ],
+      settled: [],
+    });
+    renderView('en-US', '/memory?view=maintenance');
+
+    expect(screen.getByTestId('memory-question').textContent).toContain(
+      'Why: The office reads them',
+    );
+    expect(screen.getByTestId('memory-question').textContent).not.toContain('|');
   });
 
   it('says so when nothing is open and nothing changed this week', () => {

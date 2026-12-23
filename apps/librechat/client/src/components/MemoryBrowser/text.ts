@@ -31,6 +31,9 @@ export type MemoryParts = {
 };
 
 const BAR = ' | ';
+const LABELS = ['When:', 'Where:', 'Involving:'];
+/** The server cuts a snippet or a suggestion at this many code units, one less where the cut would halve a character. */
+const SERVER_CUT = 199;
 const LABELLED = /^(When|Where|Involving):\s+(\S[\s\S]*)$/;
 
 /**
@@ -39,7 +42,13 @@ const LABELLED = /^(When|Where|Involving):\s+(\S[\s\S]*)$/;
  * twice) stays in the sentence as it was.
  */
 export function splitMemoryText(value: string): MemoryParts {
-  const clean = cleanMemoryText(value);
+  let clean = cleanMemoryText(value);
+  /** A text the server cut inside the tail ends in a bar, or in the start of a label: that unfinished end says nothing. */
+  const bar = clean.lastIndexOf(' |');
+  if (value.length >= SERVER_CUT && bar > 0) {
+    const end = clean.slice(bar + 2).trim();
+    if (LABELS.some((label) => label.startsWith(end))) clean = clean.slice(0, bar).trim();
+  }
   const [first, ...rest] = clean.split(BAR);
   const parts: MemoryParts = { sentence: clean };
   const kept = [first];
@@ -67,7 +76,13 @@ export function splitMemoryText(value: string): MemoryParts {
  * when there is none, or when it is that same day written out.
  */
 export function whenBeyond(when: string | undefined, at: string | null): string | undefined {
-  return when !== undefined && when !== at?.slice(0, 10) ? when : undefined;
+  if (when === undefined || at == null) return when;
+  /** The day as the person reads it beside this: the record's moment in local time. */
+  const day = new Date(at);
+  const local = [day.getFullYear(), day.getMonth() + 1, day.getDate()]
+    .map((part) => String(part).padStart(2, '0'))
+    .join('-');
+  return when !== local ? when : undefined;
 }
 
 /** The first eight characters of an id: enough to tell two notes apart, short enough for a line. */

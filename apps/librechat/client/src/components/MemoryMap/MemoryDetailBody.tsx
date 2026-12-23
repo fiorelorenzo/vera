@@ -94,7 +94,12 @@ function Detail({
       <Facts>
         {written || detail.at ? (
           <Fact name={localize('com_memory_map_detail_when')}>
-            {written ?? <time dateTime={detail.at ?? ''}>{formatWhen(detail.at ?? '', lang)}</time>}
+            {detail.at ? (
+              <time dateTime={detail.at} className="block">
+                {formatWhen(detail.at, lang)}
+              </time>
+            ) : null}
+            {written}
           </Fact>
         ) : null}
         {parts.where ? <Fact name={localize('com_memory_fact_where')}>{parts.where}</Fact> : null}

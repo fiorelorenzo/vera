@@ -9,7 +9,7 @@ import type { MemoryParts } from './text';
 import { groupByPeriod } from './periods';
 import type { Period } from './periods';
 import type { MemoryItem, MemoryProvenance, MemoryType } from './types';
-import { formatWhen } from '~/utils';
+import { cn, formatWhen } from '~/utils';
 import { useRecoilValue } from 'recoil';
 import store from '~/store';
 
@@ -149,7 +149,10 @@ export function ProvenanceLine({
   );
 }
 
-/** The facts of a memory's text that belong on a card, one short piece each: not why it matters, which is the detail's. */
+/**
+ * The facts of a memory's text on a card, one short piece each, then why it matters on a line of its own: a list-only or group memory has no
+ * other place to read it. Everything wraps, nothing is cut.
+ */
 export function MemoryFacts({ parts, at }: { parts: MemoryParts; at: string | null }) {
   const localize = useLocalize();
   const facts = (
@@ -157,14 +160,17 @@ export function MemoryFacts({ parts, at }: { parts: MemoryParts; at: string | nu
       ['com_memory_map_detail_when', whenBeyond(parts.when, at)],
       ['com_memory_fact_where', parts.where],
       ['com_memory_fact_involving', parts.involving],
+      ['com_memory_fact_why', parts.why],
     ] as const
   ).filter(([, value]) => value !== undefined);
   return facts.map(([name, value]) => (
     <span
       key={name}
       data-testid="memory-fact"
-      title={value}
-      className="text-text-secondary max-w-full truncate text-xs"
+      className={cn(
+        'text-text-secondary max-w-full min-w-0 text-xs break-words',
+        name === 'com_memory_fact_why' && 'basis-full',
+      )}
     >
       {localize(name)}: {value}
     </span>
