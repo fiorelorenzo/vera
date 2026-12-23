@@ -1,3 +1,4 @@
+import { createHash } from 'crypto';
 import { logger } from '@librechat/data-schemas';
 import {
   ContentTypes,
@@ -544,11 +545,12 @@ function createMessageTokenCounter(
 }
 
 /** TENANT-ONLY (LOR-1704): a run counts its instructions and every tool definition several times before the first model call, and
- * the next turn counts them again. A count follows from the encoding and the text alone, so it is kept. */
+ * the next turn counts them again. A count follows from the encoding and the text alone, so it is kept, under a hash of the text:
+ * the memo holds no message, so nothing of a deleted chat stays in it. */
 const TOKEN_MEMO_MIN_LENGTH = 128;
 const tokenCounts = {
-  o200k_base: createBoundedMemo<number>(8 * 1024 * 1024),
-  claude: createBoundedMemo<number>(8 * 1024 * 1024),
+  o200k_base: createBoundedMemo<number>(1024 * 1024),
+  claude: createBoundedMemo<number>(1024 * 1024),
 };
 
 export async function createCachedTokenCounter(
@@ -556,8 +558,13 @@ export async function createCachedTokenCounter(
 ): Promise<TokenCounter> {
   const exact = await Tokenizer.createExactTokenCounter(encoding ?? 'o200k_base');
   const counts = tokenCounts[encoding ?? 'o200k_base'];
-  const countTokens = (text: string): number =>
-    text.length < TOKEN_MEMO_MIN_LENGTH ? exact(text) : counts.get(text, () => exact(text));
+  const countTokens = (text: string): number => {
+    if (text.length < TOKEN_MEMO_MIN_LENGTH) {
+      return exact(text);
+    }
+    const key = createHash('sha256').update(text, 'utf16le').digest('base64');
+    return counts.get(key, () => exact(text));
+  };
   return markTokenCounterCacheCompatible(createMessageTokenCounter(encoding, countTokens));
 }
 
