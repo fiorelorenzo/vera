@@ -135,6 +135,14 @@ test("the pool's routes: give is an administrator's, route and next answer for t
   const preview = await call(`/v1/accounts/choices?person=${CAT.email}`, { as: "owner" });
   assert.deepEqual([preview.status, preview.json.person, preview.json.groups.filter((g) => g.kind === "subscription").map((g) => g.accountId)], [200, CAT.email, [two]]);
 
+  // The model of a job is the signed person's: nobody named in the query changes it, and an excluded one is not picked.
+  const writing = await call(`/v1/accounts/model?job=writing&person=${CAT.email}`, { as: "ann" });
+  assert.deepEqual([writing.status, writing.json], [200, { job: "writing", ref: "claude/claude-opus-4-8", source: "automatic" }]);
+  const other = await call("/v1/accounts/model?job=writing&not=claude/claude-opus-4-8", { as: "ann" });
+  assert.deepEqual(other.json, { job: "writing", ref: null, reason: "no_capable_model" });
+  assert.equal((await call("/v1/accounts/model?job=laundry", { as: "ann" })).status, 400);
+  assert.equal((await call("/v1/accounts/model", { as: "ann" })).status, 400);
+
   const route = await call("/v1/accounts/route?service=claude", { as: "ann" });
   assert.deepEqual([route.status, route.json.service, route.json.accounts.map((a) => a.id)], [200, "claude", [one]]);
   // A prefix, an id or a person named in the query or the body picks nothing: the answer is the signed identity's.

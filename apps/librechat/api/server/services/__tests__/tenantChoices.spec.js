@@ -1,4 +1,4 @@
-const { fetchChoices } = require('../tenantChoices');
+const { fetchChoices, fetchJobModel, settingsConfigured } = require('../tenantChoices');
 
 const KEY = 'k'.repeat(40);
 const SAM = { id: 'u1', email: 'sam@example.com' };
@@ -30,6 +30,25 @@ describe('fetchChoices', () => {
       Buffer.from(init.headers['x-vera-identity'].split('.')[1], 'base64url').toString(),
     );
     expect(claims).toMatchObject({ uid: 'u1', email: 'sam@example.com', aud: 'settings' });
+  });
+
+  it('asks what a job runs on, naming the turn and never a person', async () => {
+    const answer = { job: 'secondRead', ref: null, reason: 'no_capable_model' };
+    spy.mockResolvedValueOnce(new Response(JSON.stringify(answer)));
+    const turn = { chat: 'claude/opus', account: null, exclude: ['claude/opus', null, 'a/b c'] };
+    expect(await fetchJobModel(SAM, 'secondRead', turn)).toEqual(answer);
+    expect(spy.mock.calls[0][0]).toBe(
+      'http://127.0.0.1:8340/v1/accounts/model?job=secondRead&chat=claude%2Fopus&not=claude%2Fopus&not=a%2Fb+c',
+    );
+    spy.mockResolvedValueOnce(new Response(JSON.stringify({ job: 'writing', ref: 'a/b' })));
+    expect(await fetchJobModel(SAM, 'secondRead')).toBeNull();
+  });
+
+  it('is configured with an address and a key, whether or not it answers', async () => {
+    spy.mockRejectedValue(new Error('down'));
+    expect(settingsConfigured()).toBe(true);
+    process.env.TENANT_SETTINGS_API_KEY = '';
+    expect(settingsConfigured()).toBe(false);
   });
 
   it('asks every time: nothing is cached', async () => {

@@ -15,6 +15,7 @@
 // The same rule serves the model picker (`choices`: one group per account the person may use, the models granted, the pick of
 // a model naming the account) and its preview for an administrator (`choices` of a named person): `modelChoicesFor`, which also
 // reads the API keys' grants from the tenant file. `route` is asked for the model of the turn and returns only accounts that grant it.
+// `model` answers which model a job of the caller's runs on (`resolveModel`): the same accounts and grants, never another person's.
 //
 // Routing (`route`, `next`). The proxy serves an account only for its own prefix, and a model name carries one prefix, so the head asks
 // this service for the caller's accounts before every request, from the signed identity alone, and tries them in the order given (most
@@ -34,7 +35,8 @@
 // Every mutation, refused or done, is an entry in the audit trail (never an address a person pasted: it carries a one-time code).
 import { ALL, modelsOf, canUseVoice, normalizeEmail, ownerEmail, roleOf } from "../../tenant/capabilities.mjs";
 import { ALL_MODELS, MAX_ACCOUNT_NAME, normalizeGrants, normalizeModels, normalizeWho, roleNameOf, whoKind } from "../../providers/model-grants.mjs";
-import { allowsModel, modelChoicesFor, modelsGranted } from "../../providers/model-access.mjs";
+import { allowsModel, modelChoicesFor, modelsGranted, modelsHeld } from "../../providers/model-access.mjs";
+import { resolveModel } from "../../providers/model-jobs.mjs";
 import { ACCOUNT_SERVICE_IDS, RETIRED_HOLDERS, SERVICE_HOLDER_PREFIX, serviceHolder, serviceOfHolder, subscriptionProviders } from "../../providers/model-providers.mjs";
 import { PROXY_SERVICES, accountPrefix, createProxyClient, ownerOfNote, poolNote, poolOfNote, readManagementKey, createRenewalCheck, sweepRefreshReceipts } from "../../providers/subscription-proxy.mjs";
 import { ChangeError } from "./changes.mjs";
@@ -94,6 +96,7 @@ function peopleOfTenant(tenant) {
  * @param {{
  *   audit: ReturnType<import("./audit.mjs").openAudit>,
  *   tenantNow: () => Promise<object|null>,
+ *   docNow: () => Promise<object>,
  *   can: (tenant: object|null, email: string|null, capability: string) => boolean,
  *   credentialRoot: (tenant: object) => string,
  *   identityKey: () => string|null,
@@ -104,11 +107,12 @@ function peopleOfTenant(tenant) {
  *   now?: () => number,
  *   pollMs?: number, ttlMs?: number, windowsTtlMs?: number, windowsRetryMs?: number,
  *   log?: (line: object) => void,
- * }} options `credentialRoot` is where the proxy's management key file lives (the tenant's credential root); `identityKey` is read at the
+ * }} options `docNow` is the tenant file as written, without the loader's defaults; `credentialRoot` is where the proxy's management key file
+ *   lives (the tenant's credential root); `identityKey` is read at the
  *   moment it is needed. Timings are the test seams: the proxy's sign-in lasts five minutes (`ttlMs`) and is asked every two seconds
  *   (`pollMs`); an account's windows are asked of the provider at most once per `windowsTtlMs` (the usage endpoints rate limit hard).
  */
-export function createAccounts({ audit, tenantNow, can, credentialRoot, identityKey, preferencesFile, port, proxyAuthDir, fetch: fetchImpl = fetch, now = () => Date.now(), pollMs = 2000, ttlMs = 300_000, windowsTtlMs = 5 * 60_000, windowsRetryMs = 60_000, log = () => {} }) {
+export function createAccounts({ audit, tenantNow, docNow, can, credentialRoot, identityKey, preferencesFile, port, proxyAuthDir, fetch: fetchImpl = fetch, now = () => Date.now(), pollMs = 2000, ttlMs = 300_000, windowsTtlMs = 5 * 60_000, windowsRetryMs = 60_000, log = () => {} }) {
   const startLock = new Mutex();
   /** `state` -> the open or recently ended sign-in. Process memory only: a restart ends every open sign-in (the proxy's sessions are process-local too). */
   const sessions = new Map();
@@ -300,6 +304,38 @@ export function createAccounts({ audit, tenantNow, can, credentialRoot, identity
     const autoSwitch = Object.fromEntries(PROXY_SERVICES.map((service) => [service, stored === null ? true : preferenceOf(stored, userId, service).autoSwitch]));
     const groups = modelChoicesFor(tenant, email, { accounts, autoSwitch });
     return { person: email, role: roleOf(tenant, email).name, proxy: { state: proxy.state }, groups };
+  }
+
+  // ---- the model of a job --------------------------------------------------------------------------------------------
+
+  /**
+   * `{ job, ref, source }` or `{ job, ref: null, reason }`: the model a job of the caller's runs on (`resolveModel`, which says what
+   * `choice`, `chat` and `exclude` are; `own` is `modelsHeld`'s, the model of the conversation's voice). A service whose turn spends one account (`account`, the one picked with the chat's model; with the
+   * switch off, the chosen one) counts that account's models alone, as `route` will. Besides `resolveModel`'s reasons, a job that stopped
+   * says `account_unavailable` (what could do it is theirs and does not work now) or `proxy_unreachable` (their plans cannot be read).
+   */
+  async function model(caller, job, { choice, chat, own, account, exclude } = {}) {
+    const tenant = await tenantOrThrow(caller, "account.model");
+    const email = normalizeEmail(caller?.email);
+    if (email === "") throw fail("This request does not say whose it is.", "invalid", 400);
+    const proxy = await proxyOf(tenant);
+    const accounts = proxy.state === "up" ? proxy.accounts.map((entry) => ({ ...choiceAccount(entry), state: entry.state })) : [];
+    let paying = accounts.filter((entry) => entry.state === "ok");
+    const stored = caller.userId ? readPreferences() : {};
+    for (const service of PROXY_SERVICES) {
+      const preference = preferenceOf(stored, caller.userId, service);
+      const only =
+        paying.find((entry) => entry.id === account && entry.service === service && modelsGranted(tenant, email, entry.grants) !== null)?.id ??
+        (preference.autoSwitch ? null : preference.account);
+      if (only !== null) paying = paying.filter((entry) => entry.service !== service || entry.id === only);
+    }
+    const doc = await docNow();
+    const answerFor = (usable) => resolveModel(doc, job, { held: modelsHeld(tenant, email, { accounts: usable, job, own }), choice, chat, exclude });
+    const answer = answerFor(paying);
+    if (answer === null) throw fail("There is no such job.", "invalid", 400);
+    if (answer.ref !== null) return answer;
+    if (proxy.state === "down") return { ...answer, reason: "proxy_unreachable" };
+    return answerFor(accounts).ref === null ? answer : { ...answer, reason: "account_unavailable" };
   }
 
   // ---- signing in ----------------------------------------------------------------------------------------------------
@@ -804,5 +840,5 @@ export function createAccounts({ audit, tenantNow, can, credentialRoot, identity
     closed = true;
   }
 
-  return { list, choices, startSignIn, completeSignIn, confirmSignIn, signInStatus, cancelSignIn, remove, give, route, next, preferences, setPreferences, close };
+  return { list, choices, model, startSignIn, completeSignIn, confirmSignIn, signInStatus, cancelSignIn, remove, give, route, next, preferences, setPreferences, close };
 }

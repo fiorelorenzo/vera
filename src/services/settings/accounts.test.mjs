@@ -751,3 +751,39 @@ test("a person who holds an account that is not working is told so by the route,
     await r.done();
   }
 });
+
+test("the model of a job is one of the caller's own: their accounts and key grants, and why a job stopped", async (t) => {
+  const r = await rig();
+  t.after(() => r.done());
+  const model = (person, job, options) => r.accounts.model(person, job, options);
+
+  assert.deepEqual(await model(ANN, "writing"), { job: "writing", ref: null, reason: "no_model" });
+  // Bob's account is nobody else's: Ann is still answered with nothing, not with him.
+  r.proxy.add({ provider: "claude", email: "his@example.com", note: noted(BOB), prefix: prefixOf(BOB) });
+  assert.deepEqual(await model(ANN, "writing"), { job: "writing", ref: null, reason: "no_model" });
+  assert.equal((await model(BOB, "writing")).ref, "claude/claude-opus-4-8");
+
+  r.proxy.add({ provider: "codex", email: "hers@example.com", note: noted(ANN), prefix: prefixOf(ANN), status: "error" });
+  assert.deepEqual(await model(ANN, "writing"), { job: "writing", ref: null, reason: "account_unavailable" });
+  r.proxy.add({ provider: "codex", email: "works@example.com", note: noted(ANN), prefix: prefixOf(ANN) });
+  assert.deepEqual(await model(ANN, "writing"), { job: "writing", ref: "chatgpt/gpt-5-codex", source: "automatic" });
+  await assert.rejects(model(ANN, "laundry"), { code: "invalid", status: 400 });
+
+  await r.proxy.close();
+  assert.equal((await model(BOB, "writing")).ref, "openai/gpt-5-mini", "the key still pays while the proxy does not answer");
+  assert.deepEqual(await model(ANN, "writing"), { job: "writing", ref: null, reason: "proxy_unreachable" });
+});
+
+test("the account a turn spends is the only one of its plan that counts: the one picked with the chat, else the chosen one with the switch off", async (t) => {
+  const r = await rig();
+  t.after(() => r.done());
+  const opus = r.proxy.add({ provider: "claude", email: "opus@example.com", note: pooled(OWNER, [], { grants: [{ who: ANN.email, models: ["claude-opus-4-8"] }] }), prefix: accountPrefixOf("claude-opus@example.com.json") });
+  const sonnet = r.proxy.add({ provider: "claude", email: "sonnet@example.com", note: pooled(OWNER, [], { grants: [{ who: ANN.email, models: ["claude-sonnet-4-8"] }] }), prefix: accountPrefixOf("claude-sonnet@example.com.json") });
+  const writing = async (options) => (await r.accounts.model(ANN, "writing", options)).ref;
+
+  assert.equal(await writing(), "claude/claude-opus-4-8");
+  assert.equal(await writing({ account: sonnet }), "claude/claude-sonnet-4-8");
+  await r.accounts.setPreferences(ANN, { service: "claude", autoSwitch: false, account: sonnet });
+  assert.equal(await writing(), "claude/claude-sonnet-4-8");
+  assert.equal(await writing({ account: opus }), "claude/claude-opus-4-8", "a picked account goes before the chosen one");
+});
