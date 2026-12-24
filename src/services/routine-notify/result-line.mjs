@@ -1,13 +1,21 @@
 // The first line of what a scheduled run answered, for the push that tells the person it finished.
 // Pure: `store.mjs` reads the message, this says what its first line is.
+//
+// The answer is what the message says after its last step: a voice may write a sentence before its first tool call ("I'll check"), which is not the result.
 
 /** What a notification carries of the answer: enough to tell what it is about, short enough for a lock screen. */
 export const RESULT_LINE_MAX = 140;
 
-/** The text parts of a message in the order they were written; a reasoning part is the model's own thinking and is never shown. */
+/** The tool calls that draw a card for the person (`data-provider`'s `ARGS_CARD_TOOLS`): part of the answer, not a step on the way to it. */
+const CARD_TOOLS = new Set(["present", "present_card"]);
+
+const isStep = (part) => part?.type === "tool_call" && !CARD_TOOLS.has(part.tool_call?.name);
+
+/** The text parts after the last step, in the order they were written; a reasoning part is the model's own thinking and is never shown. */
 function textOf(message) {
   if (Array.isArray(message?.content)) {
     return message.content
+      .slice(message.content.findLastIndex(isStep) + 1)
       .filter((part) => part?.type === "text")
       .map((part) =>
         typeof part.text === "string" ? part.text : (part.text?.value ?? ""),
@@ -28,8 +36,8 @@ function plain(line) {
 }
 
 /**
- * The first line of the message that says something, cut at a word near `RESULT_LINE_MAX` with an ellipsis. A message with no text part, or only
- * blank lines and rules, has none: the notification then says only that the run finished.
+ * The first line of the answer that says something, cut at a word near `RESULT_LINE_MAX` with an ellipsis. A message with no text after its last
+ * step, or only blank lines and rules, has none: the notification then says only that the run finished.
  * @returns {string|null}
  */
 export function firstLineOf(message, max = RESULT_LINE_MAX) {

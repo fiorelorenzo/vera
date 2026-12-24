@@ -23,7 +23,7 @@ An account's process does not run until it is wanted. This supervisor listens on
 port itself (`lazyproxy.py`), starts that account's `guard.py` when the first request arrives,
 holds the request until the process listens and pipes it through, and stops the process once no
 connection has been open and nothing has been sent for `GWS_ACCOUNT_IDLE_SECONDS` (default 600; 0
-never stops it). The process listens on the same port on the loopback address `127.0.0.2`, so
+never stops it). The process listens on the same port on another loopback address (`free_host`), so
 every address it builds for itself (the sign-in's redirect, the attachment links) still names the
 port of the account. The process is started exactly as an always-on one was (same argv, same
 environment, same guard) apart from that bind address. A start that fails answers the client 503
@@ -39,6 +39,7 @@ import argparse
 import asyncio
 import json
 import os
+import socket
 import subprocess
 import sys
 from pathlib import Path
@@ -51,8 +52,8 @@ import lazyproxy  # noqa: E402  (the module beside this file)
 GUARD = HERE / "guard.py"
 PYTHON = os.environ.get("GWS_PYTHON", sys.executable)
 APP_DIR = os.environ.get("GWS_APP_DIR", "/app")
-# Where an account's process listens: the same port as the account's, on another loopback address, so the supervisor can own the account's own.
-CHILD_HOST = "127.0.0.2"
+# Where an account's process may listen: the same port as the account's, on another loopback address, so the supervisor can own the account's own.
+CHILD_HOSTS = tuple(f"127.0.0.{n}" for n in range(2, 255))
 
 
 class ConfigError(Exception):
@@ -109,19 +110,36 @@ def plan(config: dict) -> list[dict]:
     return out
 
 
+def free_host(port: int) -> str:
+    """The first loopback address of `CHILD_HOSTS` on which `port` can be bound now.
+
+    The image's `main.py` tries a plain bind (no SO_REUSEADDR) before it serves and exits when that fails, which it does for about a minute on the address of a process that was just
+    stopped with connections open (TIME_WAIT). The port cannot change (it is in the redirect address of a consent), so the address does.
+    """
+    for host in CHILD_HOSTS:
+        with socket.socket() as probe:
+            try:
+                probe.bind((host, port))
+            except OSError:
+                continue
+        return host
+    raise RuntimeError(f"port {port} is taken on every loopback address")
+
+
 def start(item: dict) -> "tuple[subprocess.Popen, tuple[str, int]]":
     """Start the guard of one account; the process and the address it listens on."""
     client_id, client_secret = read_client(item["client"])
     for sub in ("credentials", "logs"):
         (item["home"] / sub).mkdir(parents=True, exist_ok=True, mode=0o700)
-    env = {**os.environ, **item["env"], "WORKSPACE_MCP_HOST": CHILD_HOST, "GOOGLE_OAUTH_CLIENT_ID": client_id, "GOOGLE_OAUTH_CLIENT_SECRET": client_secret}
+    host = free_host(item["port"])
+    env = {**os.environ, **item["env"], "WORKSPACE_MCP_HOST": host, "GOOGLE_OAUTH_CLIENT_ID": client_id, "GOOGLE_OAUTH_CLIENT_SECRET": client_secret}
     # The image's own `PORT` would win over WORKSPACE_MCP_PORT for a process that reads it first.
     env.pop("PORT", None)
     # What this supervisor is configured with is not the process's business.
     env.pop("GWS_ACCOUNT_IDLE_SECONDS", None)
     env.pop("GWS_ACCOUNT_START_TIMEOUT", None)
     env["PYTHONPATH"] = os.pathsep.join(filter(None, [APP_DIR, env.get("PYTHONPATH")]))
-    return subprocess.Popen(item["argv"], env=env, cwd=APP_DIR), (CHILD_HOST, item["port"])
+    return subprocess.Popen(item["argv"], env=env, cwd=APP_DIR), (host, item["port"])
 
 
 def log(text: str) -> None:
