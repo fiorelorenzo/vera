@@ -137,21 +137,36 @@ print(json.dumps({"refused": refused, "kept": kept, "files": sorted(os.listdir(o
 
 test("a thumbnail is read from Google's own https addresses only, asked at the card's size, and left out when too large or refused", { skip }, () => {
   const r = run(`import thumbnail
-class R:
-    def __init__(self, status): self.status = status
+class R(dict):
+    def __init__(self, status, location=None):
+        super().__init__({"location": location} if location else {})
+        self.status = status
 class Http:
     asked = []
-    def __init__(self, status=200, size=3): self.status, self.size = status, size
+    follow_redirects = True
+    def __init__(self, status=200, size=3, moved=()): self.status, self.size, self.moved = status, size, dict(moved)
     def request(self, url, method):
+        assert not self.follow_redirects, "a redirect the client follows itself is never checked"
         self.asked.append(url)
+        if url in self.moved:
+            return R(302, self.moved[url]), b""
         return R(self.status), b"x" * self.size
+def hops(location):
+    Http.asked = []
+    return [read("https://drive.google.com/a", moved={"https://drive.google.com/a": location}), Http.asked]
 read = lambda link, **kw: (thumbnail.fetch(Http(**kw), link) or b"").decode()
-print(json.dumps({
+first = {
     "read": read("https://lh3.googleusercontent.com/abc=s220"),
     "others": [read(link) for link in ["http://lh3.googleusercontent.com/a", "https://googleusercontent.com.example.net/a", "https://evil.example/a"]],
     "missing": read("https://drive.google.com/a", status=404),
     "large": read("https://drive.google.com/a", size=thumbnail.MAX_BYTES + 1),
     "asked": Http.asked,
+}
+print(json.dumps({**first,
+    "google": hops("https://lh3.googleusercontent.com/b"),
+    "elsewhere": hops("https://evil.example/b"),
+    "plain": hops("http://lh3.googleusercontent.com/b"),
+    "loop": hops("/a"),
 }))`);
   assert.equal(r.status, 0, r.stderr);
   assert.deepEqual(JSON.parse(r.stdout), {
@@ -160,6 +175,10 @@ print(json.dumps({
     missing: "",
     large: "",
     asked: ["https://lh3.googleusercontent.com/abc=s800", "https://drive.google.com/a", "https://drive.google.com/a"],
+    google: ["xxx", ["https://drive.google.com/a", "https://lh3.googleusercontent.com/b"]],
+    elsewhere: ["", ["https://drive.google.com/a"]],
+    plain: ["", ["https://drive.google.com/a"]],
+    loop: ["", Array(4).fill("https://drive.google.com/a")],
   });
 });
 

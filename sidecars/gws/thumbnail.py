@@ -12,24 +12,40 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import os
 import re
-from urllib.parse import urlsplit
+import sys
+from urllib.parse import urljoin, urlsplit
 
 TOOL = "get_drive_file_thumbnail"
 MAX_BYTES = 5 * 1024 * 1024
 # The longest side asked of Google, in pixels: a card shows the picture as wide as itself on a phone's screen.
 SIZE = 800
 _HOSTS = (".googleusercontent.com", ".google.com")
+_REDIRECTS = (301, 302, 303, 307, 308)
+MAX_REDIRECTS = 3
 
 
 def fetch(http, link: str) -> "bytes | None":
-    """The bytes behind a `thumbnailLink`, read with the account's own token; only Google's `https` addresses are asked."""
+    """The bytes behind a `thumbnailLink`, read with the account's own token; only Google's `https` addresses are asked.
+
+    Redirects are followed here and not by `http`, so that every address, not only the first, is held to that rule before a request
+    (and the token with it) goes to it.
+    """
     link = re.sub(r"=s\d+$", f"=s{SIZE}", link)
-    address = urlsplit(link)
-    if address.scheme != "https" or not (address.hostname or "").endswith(_HOSTS):
-        return None
-    response, content = http.request(link, "GET")
-    return content if response.status == 200 and 0 < len(content) <= MAX_BYTES else None
+    http.follow_redirects = False
+    for _ in range(MAX_REDIRECTS + 1):
+        address = urlsplit(link)
+        if address.scheme != "https" or not (address.hostname or "").endswith(_HOSTS):
+            return None
+        response, content = http.request(link, "GET")
+        if response.status not in _REDIRECTS:
+            return content if response.status == 200 and 0 < len(content) <= MAX_BYTES else None
+        location = response.get("location")
+        if not location:
+            return None
+        link = urljoin(link, location)
+    return None
 
 
 def register() -> None:
@@ -68,5 +84,10 @@ def register() -> None:
 if __name__ == "__main__":
     from main import main
 
+    # What the image's own command does with these two before it runs `main.py`.
+    if os.environ.get("TOOL_TIER"):
+        sys.argv += ["--tool-tier", os.environ["TOOL_TIER"]]
+    if os.environ.get("TOOLS"):
+        sys.argv += ["--tools", *os.environ["TOOLS"].split()]
     register()
     main()
