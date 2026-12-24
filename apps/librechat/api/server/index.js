@@ -34,6 +34,7 @@ const {
   agentStartupIngressMiddleware,
   agentStartupTelemetryMiddleware,
   initializeFileStorage,
+  Tokenizer,
   initializeDeploymentSkills,
   startDeploymentSkillsWatch,
   initializeDeploymentPlugins,
@@ -277,6 +278,11 @@ const startServer = async () => {
   configureAgentEventRuntime(appConfig?.endpoints?.agents?.eventDriven);
   warnOnUnreachableDeliveryPaths(appConfig);
   initializeFileStorage(appConfig);
+  /** TENANT-ONLY (LOR-1704): loading a token encoding holds the main thread for about a quarter of a second, which the first chat
+   * after a start would otherwise wait for. */
+  Promise.all([Tokenizer.initEncoding('claude'), Tokenizer.initEncoding('o200k_base')]).catch(
+    (err) => logger.error('[Tokenizer] Failed to load the encodings at start:', err),
+  );
   const projectRoot = path.resolve(__dirname, '../..');
   // Plugin hooks execute only when the operator opts in via DEPLOYMENT_PLUGIN_HOOKS;
   // without it, declared hook documents load as parsed-but-inert with a warning.
