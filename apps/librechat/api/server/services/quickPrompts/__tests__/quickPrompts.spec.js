@@ -247,6 +247,7 @@ describe('the digest', () => {
       message('c-0', ALICE, true, 8 * MINUTE, { text: 'Make it shorter' }),
       message('c-0', ALICE, false, 7 * MINUTE, {
         text: '',
+        tokenCount: 90,
         content: [
           { type: 'think', think: 'private reasoning' },
           { type: 'tool_call', tool_call: { name: 'x' } },
@@ -277,6 +278,43 @@ describe('the digest', () => {
     expect(items.filter((item) => item.asked != null || item.ended != null)).toHaveLength(1);
     // A reply carrying a redaction mark is left out whole.
     expect(items.find((item) => item.ref === 'c-1')).not.toHaveProperty('ended');
+  });
+
+  it('gives a chat that ends with a note the system posted the same state as without it', async () => {
+    await db.conversations.insertOne({
+      ...convo(ALICE, 'Invoice', MINUTE, now),
+      conversationId: 'c-note',
+    });
+    const message = (at, fields) => ({
+      conversationId: 'c-note',
+      user: String(ALICE),
+      isCreatedByUser: false,
+      createdAt: new Date(now - at),
+      ...fields,
+    });
+    const part = (text) => ({ text: '', content: [{ type: 'text', text }] });
+    await db.messages.insertMany([
+      message(10 * MINUTE, { isCreatedByUser: true, text: 'Get the invoice' }),
+      message(9 * MINUTE, { ...part('The invoice is ready to send'), tokenCount: 12 }),
+    ]);
+    const state = async () => {
+      const { items } = await buildDigest({
+        ...base,
+        user: { id: String(ALICE) },
+        db,
+        sources: sources(),
+      });
+      const { asked, ended } = items[0];
+      return { asked, ended };
+    };
+    const without = await state();
+    expect(without.ended).toBe('The invoice is ready to send');
+    await db.messages.insertMany([
+      // One posted before the mark existed, one posted with it.
+      message(8 * MINUTE, part('Handoff on `work` closed: done. Resuming.')),
+      message(7 * MINUTE, { ...part('Handoff su `work` chiuso.'), metadata: { note: true } }),
+    ]);
+    expect(await state()).toEqual(without);
   });
 });
 
