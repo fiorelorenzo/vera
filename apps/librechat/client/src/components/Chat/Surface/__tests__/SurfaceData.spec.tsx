@@ -8,10 +8,15 @@ const mockResolve = jest.fn();
 const mockImage = jest.fn();
 const mockSites = jest.fn();
 const mockKeepSite = jest.fn();
+const mockHeadFile = jest.fn();
 jest.mock('librechat-data-provider', () => {
   const actual = jest.requireActual('librechat-data-provider');
   return {
     ...actual,
+    request: {
+      ...actual.request,
+      getResponse: (...args: unknown[]) => mockHeadFile(...args),
+    },
     dataService: {
       ...actual.dataService,
       resolveSurfaceRefs: (...args: unknown[]) => mockResolve(...args),
@@ -255,6 +260,58 @@ it.each(['/f/name', '/f'])(
     expect(screen.getByRole('cell', { name: 'Desk' })).toBeInTheDocument();
   },
 );
+
+const DRIVE_PREVIEW = {
+  fallback: 'x',
+  messages: [
+    {
+      version: '1.0',
+      createSurface: {
+        surfaceId: 's',
+        metadata: { extensions: { vera_refs: { '/f': { drive: 'd1', account: 'gws-x' } } } },
+        components: [{ id: 'root', component: 'vera.ObjectPreview', title: { '@path': '/f' } }],
+      },
+    },
+  ],
+};
+const PLAN = { name: 'Plan', mimeType: 'application/pdf' };
+
+it('draws the card first, then the thumbnail the head offered, read from the head', async () => {
+  mockResolve.mockResolvedValue({ values: { '/f': { ...PLAN, thumbnail: true } } });
+  const read = Promise.withResolvers<{ data: Blob }>();
+  mockHeadFile.mockReturnValue(read.promise);
+  const { container } = inConversation(DRIVE_PREVIEW);
+  expect(await screen.findByText('Plan')).toBeInTheDocument();
+  expect(container.querySelector('img')).toBeNull();
+  await waitFor(() =>
+    expect(mockHeadFile).toHaveBeenCalledWith(
+      expect.stringMatching(/\/api\/surfaces\/drive\/thumbnail\?account=gws-x&file=d1$/),
+      { responseType: 'blob' },
+    ),
+  );
+  read.resolve({ data: new Blob(['x']) });
+  expect(await screen.findByRole('img', { name: 'com_ui_surface_picture' })).toHaveAttribute(
+    'src',
+    'blob:picture',
+  );
+});
+
+it('keeps the card as it was, with no picture, when the head has none or offered none', async () => {
+  mockResolve.mockResolvedValue({ values: { '/f': { ...PLAN, thumbnail: true } } });
+  mockHeadFile.mockRejectedValue(new Error('404'));
+  const { container } = inConversation(DRIVE_PREVIEW);
+  expect(await screen.findByText('Plan')).toBeInTheDocument();
+  await waitFor(() => expect(mockHeadFile).toHaveBeenCalled());
+  await waitFor(() => expect(container.querySelector('img, [aria-busy]')).toBeNull());
+
+  cleanup();
+  mockHeadFile.mockClear();
+  mockResolve.mockResolvedValue({ values: { '/f': PLAN } });
+  const again = inConversation(DRIVE_PREVIEW);
+  expect(await screen.findByText('Plan')).toBeInTheDocument();
+  expect(again.container.querySelector('img, [aria-busy]')).toBeNull();
+  expect(mockHeadFile).not.toHaveBeenCalled();
+});
 
 const THREE = {
   fallback: 'x',

@@ -11,7 +11,7 @@ Google Workspace over MCP: Gmail, Drive, Calendar, Docs, Sheets, Slides and Form
 | --- | --- | --- |
 | Compose service | `gws` (container `vera-gws`, profile `gws`) | `gws-accounts` (container `vera-gws-accounts`, profile `gws-accounts`) |
 | Port | 8780 on loopback (host network) | one loopback port per account, 8771 to 8779 from the Settings wizard |
-| Code | the upstream image; routes in `src/install/caddy.mjs` | `sidecars/gws/accounts.py` (supervisor), `sidecars/gws/lazyproxy.py` (the listener that starts a process on the first call), `sidecars/gws/guard.py`, `sidecars/gws/healthcheck.py` |
+| Code | the upstream image, started through `sidecars/gws/thumbnail.py`; routes in `src/install/caddy.mjs` | `sidecars/gws/accounts.py` (supervisor), `sidecars/gws/lazyproxy.py` (the listener that starts a process on the first call), `sidecars/gws/guard.py`, `sidecars/gws/thumbnail.py`, `sidecars/gws/healthcheck.py` |
 | State | `<VERA_DATA>/gws`, owned by uid 1000 | `<data dir>/gws-accounts/<server name>/{credentials,logs}` |
 | Turned on by | any server with `auth.kind: oauth-user` (no `features` flag) | any server with `hosted: { kind: google-workspace }` |
 
@@ -271,6 +271,12 @@ A mounted tool arrives with its schema loaded only if the voice's `eager` list n
 
 The decision (`docs/decisions.md`) is that a voice a company uses to find its documents lists `search_drive_files` and `get_drive_file_content` as eager (about 2,700 tokens, 13 percent of a 20,000 ceiling, before LibreChat's own two tools) and leaves the download and the folder listing deferred behind `tool_search`, which a scan or a folder walk pays once. Nothing else changes: the catalog's Google account and every existing tenant keep Drive deferred until a tenant names the two keys (`search_drive_files_mcp_<server>`, `get_drive_file_content_mcp_<server>`). A per-user `gws` server answers `invalid_token` to the sync's own probe, so its tools have no schema to price: a tenant that makes them eager first adds each one's measured cost (`node src/shared/tool-cost.mjs --budget` reads it from a real message) to `tool-costs.json`, as for any server of that shape, and `veractl sync` then checks the voice against its ceiling.
 
+## A file's thumbnail
+
+A preview of a Drive file in the chat shows the picture Google keeps of it, and no tool of the pinned server returns it (`thumbnailLink` is in none of their answers). `sidecars/gws/thumbnail.py` adds one, `get_drive_file_thumbnail(file_id)`, to both shapes: `guard.py` registers it in each hosted account's process, and the `gws` service runs that file in place of the image's `main.py`. It goes through the server's own sign-in (and, for a hosted account, its pin), so a file the account cannot see is Google's "not found". It reads the bytes behind the link with that account's token, only from Google's own `https` hosts, and answers them as base64 text, or `No thumbnail`.
+
+The tool is the head's and no model's: its `_meta.ui.visibility` is `app`, so it is in no voice's tool list and no connected machine's, and a tenant classifies nothing. The head calls it where it may read the file's metadata without asking, unless `approval.deny` names it (`docs/head/mcp-calls.md`).
+
 ## Checking it
 
 `veractl doctor` shows `gws gws: pass` (the container's own health check; the per-user isolation is the runbook above) and, for `gws-accounts`, the container running and healthy plus one `server <name>` row per hosted account that answers `tools/list`. A call that reaches Google needs the account's own sign-in, so `doctor` makes none.
@@ -283,4 +289,4 @@ The decision (`docs/decisions.md`) is that a voice a company uses to find its do
 
 ## Upgrade procedure
 
-Move the tag and the digest together in `deploy/compose/compose.yml` (the `gws` and `gws-accounts` image lines), re-run `src/cli/compose.test.mjs`, and repeat runbook steps 4, 7 and 8 before pushing the tenant's stack: those three catch a session-store regression, the only class of upstream change that can silently undo isolation. For `gws-accounts` add one step: start it, call a tool with another address, and expect the guard's refusal.
+Move the tag and the digest together in `deploy/compose/compose.yml` (the `gws` and `gws-accounts` image lines), re-run `src/cli/compose.test.mjs`, and repeat runbook steps 4, 7 and 8 before pushing the tenant's stack: those three catch a session-store regression, the only class of upstream change that can silently undo isolation. For `gws-accounts` add one step: start it, call a tool with another address, and expect the guard's refusal. `thumbnail.py` builds on the image's `require_google_service`, `handle_http_errors`, `resolve_drive_item` and the service's `_http`: after a move, draw a preview of a document and expect its picture.

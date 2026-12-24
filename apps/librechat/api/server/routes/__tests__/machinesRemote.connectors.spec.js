@@ -178,6 +178,12 @@ const TOOLS = [
     annotations: { readOnlyHint: false },
   },
   { name: 'delete_issue', description: 'Delete', inputSchema: { type: 'object' } },
+  /** A server's tool for the application alone: in no list an agent reads. */
+  {
+    name: 'issue_picture',
+    inputSchema: { type: 'object' },
+    _meta: { ui: { visibility: ['app'] } },
+  },
 ];
 const connected = {
   connectionState: 'connected',
