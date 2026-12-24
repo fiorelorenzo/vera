@@ -24,7 +24,7 @@ import { BrowserSessionOfProfile } from '~/components/Chat/Messages/Content/Tool
 import { GalleryContext, useSurface } from './context';
 import { ActionButton } from './layout';
 import SurfaceImage from './SurfaceImage';
-import DriveDetails from './DriveDetails';
+import DriveDetails, { DriveThumbnail } from './DriveDetails';
 import LinkedText from './addresses';
 import { Children, Node } from './Node';
 import { useInput } from './inputs';
@@ -101,14 +101,28 @@ export function ObjectPreview({ component, scope }: NodeProps): ReactNode {
   const checked = selectable && choice.selected.includes(value);
   const large = component.variant === 'large';
   const radioId = useId();
-  const picture = component.image !== undefined && (
-    <SurfaceImage
-      source={component.image}
-      scope={scope}
-      alt={resolveText(component.imageDescription, data, scope)}
-      className={large ? 'h-32 w-full' : 'h-12 w-16 shrink-0'}
-    />
-  );
+  const pictureAlt = resolveText(component.imageDescription, data, scope);
+  const pictureSize = large ? 'h-32 w-full' : 'h-12 w-16 shrink-0';
+  /** The surface's own picture wins; a Drive file without one shows the thumbnail Google keeps of it. */
+  const picture =
+    component.image !== undefined ? (
+      <SurfaceImage
+        source={component.image}
+        scope={scope}
+        alt={pictureAlt}
+        className={pictureSize}
+      />
+    ) : (
+      drive != null &&
+      reference != null && (
+        <DriveThumbnail
+          file={drive}
+          reference={reference}
+          alt={pictureAlt}
+          className={pictureSize}
+        />
+      )
+    );
   const openLabel = localize('com_ui_surface_open');
   const open = !missing && component.action !== undefined && (
     <ActionButton component={component} scope={scope} caption={openLabel} describedBy={titleId}>

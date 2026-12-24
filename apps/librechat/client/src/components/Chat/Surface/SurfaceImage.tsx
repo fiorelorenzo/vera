@@ -2,8 +2,8 @@
  * TENANT-ONLY. A picture of a surface. The browser loads no remote address a surface names: an `https` picture is asked from the head,
  * which fetches by itself only one bound to the result of a connector that lists its host, or from a site the person keeps always
  * shown; any other shows its text alternative and a button to fetch it, so no address is called without a person's press or standing
- * choice. One press shows every picture of that site in the card. An artifact's thumbnail is read with the person's session,
- * and one of the person's own files comes from the head's own path. Outside a conversation there is nobody to ask.
+ * choice. One press shows every picture of that site in the card. An artifact's thumbnail, like a Drive file's, is read with the
+ * person's session, and one of the person's own files comes from the head's own path. Outside a conversation there is nobody to ask.
  */
 import { useContext, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
@@ -74,7 +74,16 @@ const loading = (className?: string) => (
   <span aria-busy="true" className={cn('bg-surface-tertiary block rounded-md', className)} />
 );
 
-function Thumbnail({ url, alt, className }: { url: string; alt: string; className?: string }) {
+/** A picture the head serves to the person's session, loaded on its own; nothing where there is none. */
+export function Thumbnail({
+  url,
+  alt,
+  className,
+}: {
+  url: string;
+  alt: string;
+  className?: string;
+}): ReactNode {
   const { data, isError } = useQuery({
     queryKey: ['surfaceThumbnail', url],
     queryFn: async () => {

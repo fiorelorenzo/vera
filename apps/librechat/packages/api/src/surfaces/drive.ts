@@ -2,7 +2,13 @@
  * A Google Drive file by reference (LOR-1585): what a preview shows of it, read as the signed-in person with the read tools of their
  * own Google server. The tools answer in words, so each is read by the lines they write (`google_workspace_mcp` 1.28). A file the
  * person cannot open, or an answer not in that shape, is nothing: the preview says "not found".
+ *
+ * The thumbnail is read apart, when the drawn card asks for it, with the one tool Vera adds to that server
+ * (`sidecars/gws/thumbnail.py`): the bytes come back to the head, so no Google address reaches the browser.
  */
+import type { SurfaceRef } from 'librechat-data-provider';
+import { surfaceImageOf, SURFACE_IMAGE_MAX_BYTES } from './image';
+import type { SurfaceImage } from './image';
 
 /** One read of the Google server, as the person; its text, or null when the call fails or may not run without asking. */
 export type DriveCall = (tool: string, args: Record<string, unknown>) => Promise<string | null>;
@@ -30,6 +36,12 @@ const CELL_CHARS = 200;
 const GOOGLE_HOSTS: ReadonlySet<string> = new Set(['drive.google.com', 'docs.google.com']);
 const SHEET = 'application/vnd.google-apps.spreadsheet';
 const DOC = 'application/vnd.google-apps.document';
+const FOLDER = 'application/vnd.google-apps.folder';
+
+export const DRIVE_THUMBNAIL_TOOL = 'get_drive_file_thumbnail';
+const THUMBNAIL_PREFIX = 'Thumbnail: ';
+/** The longest answer a picture within the cap can be: four base64 characters for every three bytes. */
+const MAX_THUMBNAIL_CHARS = THUMBNAIL_PREFIX.length + Math.ceil(SURFACE_IMAGE_MAX_BYTES / 3) * 4;
 
 function googleUrl(value: string | undefined): string | undefined {
   if (value == null) {
@@ -132,6 +144,32 @@ export function readOutline(markdown: string): Array<{ level: number; text: stri
     }
   }
   return outline;
+}
+
+/** The picture the thumbnail tool wrote, under the caps of a surface's picture; anything else, "No thumbnail" included, is none. */
+export function readThumbnail(text: string): SurfaceImage | null {
+  return text.startsWith(THUMBNAIL_PREFIX) && text.length <= MAX_THUMBNAIL_CHARS
+    ? surfaceImageOf(Buffer.from(text.slice(THUMBNAIL_PREFIX.length), 'base64'))
+    : null;
+}
+
+/**
+ * After a drawing's reads: what is left of its budget of extra calls goes to pictures, one for each Drive file that can have one. The
+ * card asks for each after it is drawn, so no picture delays it.
+ */
+export function offerThumbnails(
+  drawing: { extra: number },
+  refs: readonly SurfaceRef[],
+  values: Record<string, unknown>,
+): Record<string, unknown> {
+  for (const { kind, target } of refs) {
+    const file = values[target] as DriveFile | undefined;
+    if (kind === 'drive' && file != null && file.mimeType !== FOLDER && drawing.extra-- > 0) {
+      /** A copy: the reader holds the file itself for the next drawing, which has a budget of its own. */
+      values[target] = { ...file, thumbnail: true };
+    }
+  }
+  return values;
 }
 
 export async function readDriveFile(fileId: string, call: DriveCall): Promise<DriveFile | null> {

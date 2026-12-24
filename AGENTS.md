@@ -119,7 +119,7 @@ runner/           the machine side of delegated work, not used by an installatio
                   refuses (`run.mjs`) and the contract lane (`contract.test.mjs` with the recorded transcripts in `contract/transcripts/` and the fake omp that plays them back,
                   `hostile-repo.test.mjs`); plain Node, no dependency and no import from `src/`; image under `deploy/runner/`. The lane needs the pinned binary and runs where there is
                   no network: `runner/contract/lane.sh "$(node runner/fetch-omp.mjs <dir>)"`; `node runner/contract/record.mjs <omp>` records after a bump
-sidecars/         what runs inside the images of the hosted accounts: `gws/` (the Google Workspace supervisor, the account-pinning guard, docs/servers/gws.md), `telegram/`
+sidecars/         what runs inside the images of the hosted accounts: `gws/` (the Google Workspace supervisor, the account-pinning guard, and the one tool Vera adds to that server, a file's thumbnail, which the per-user `gws` service runs too; docs/servers/gws.md), `telegram/`
                   (the supervisor, `pair.py` and `unlink.py` that Connections signs an account in and out with, docs/servers/telegram.md) and `openwa/` (the WhatsApp gateway's env, docs/install.md)
 skills/           the product's own skills, two trees by audience: `shared` (the head's voices and a person's machines), `head` (the head only); one lint
                   (`src/services/skills/lint-trees.mjs`, run by `pnpm run check`); docs/skills.md
