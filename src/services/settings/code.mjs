@@ -35,9 +35,9 @@ const refsOf = (config) =>
  *
  * @param {object} before - the parsed tenant file as it is.
  * @param {object} after - as it would be.
- * @param {Set<string>} managed - the credentials that are the installation's own.
+ * @param {Set<string>} own - the credentials that are the installation's own (`installationRefs`).
  */
-export function codeChange(before, after, paths, managed) {
+export function codeChange(before, after, paths, own) {
   const capabilities = new Set();
   const problems = [];
   const refused = new Set();
@@ -53,7 +53,7 @@ export function codeChange(before, after, paths, managed) {
 
   const had = new Set(refsOf(before));
   for (const ref of refsOf(after)) {
-    if (managed.has(ref) && !had.has(ref)) problems.push({ path: "code", message: `the credential ${ref} belongs to the installation and Vera Code is not pointed at it from the head` });
+    if (own.has(ref) && !had.has(ref)) problems.push({ path: "code", message: `the credential ${ref} belongs to the installation and Vera Code is not pointed at it from the head` });
   }
 
   const published = new Map((before.code?.projects ?? []).map((project) => [project.id, publishing(project)]));

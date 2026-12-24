@@ -9,7 +9,7 @@
 import { lookup } from "node:dns/promises";
 import { BlockedTargetError, parseTarget, resolvePublic } from "../websearch/url-guard.mjs";
 import { parse as parseYaml } from "yaml";
-import { OIDC_CREDENTIAL_REFS, parseTenantText } from "../../tenant/tenant.mjs";
+import { OIDC_CREDENTIAL_REFS, OIDC_SESSION_SECRET_REF, parseTenantText } from "../../tenant/tenant.mjs";
 import { FILES_CREDENTIAL_REFS, fileCredentialRefs } from "../../tenant/file-storage.mjs";
 import { KIND_SPEC, credentialOf } from "../../providers/model-providers.mjs";
 import { contrastRatio } from "../../render/brand/contrast.mjs";
@@ -67,6 +67,14 @@ export function managedRefs(tenant) {
   for (const sender of tenant?.inbox?.senders ?? []) refs.add(sender.tokenRef);
   for (const server of tenant?.servers ?? []) if (isInstallServer(server)) for (const ref of refsOfServer(server)) refs.add(ref);
   return refs;
+}
+
+/** The head's own secrets, under the names an install gives them: its sign-in, sessions, stored keys, database, push and tunnel. */
+const HEAD_SECRETS = ["CREDS_KEY", "CREDS_IV", "JWT_SECRET", "JWT_REFRESH_SECRET", "MONGO_PASSWORD", "TENANT_PUSH_PUBLIC_KEY", "TUNNEL_TOKEN", ...OIDC_CREDENTIAL_REFS, OIDC_SESSION_SECRET_REF];
+
+/** Every credential that is the installation's own, so none that Vera Code is pointed at (and sends to a tracker or a code host). */
+export function installationRefs(tenant) {
+  return new Set([...managedRefs(tenant), ...HEAD_SECRETS]);
 }
 
 /**
@@ -389,7 +397,7 @@ export async function prepareChange({ text, ops = [], afterText: given, files = 
     const own = personal ? personalVerdict(before, after, actor, catalog) : null;
     // The paths that add a connector (and mount it) are judged by the kind of the connector, not by `settings.write`.
     const additions = additionsOf(before, after, catalog);
-    const code = codeChange(before, after, paths.filter((path) => path[0] === "code"), new Set(managedRefs(before)));
+    const code = codeChange(before, after, paths.filter((path) => path[0] === "code"), installationRefs(before));
     for (const capability of code.capabilities) capabilities.add(capability);
     problems.push(...code.problems);
     for (const path of paths.filter((path) => path[0] !== "code")) {

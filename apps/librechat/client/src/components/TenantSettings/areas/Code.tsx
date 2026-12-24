@@ -6,7 +6,16 @@ import { useLocalize } from '~/hooks';
 import { formatWhen } from '~/utils';
 import { CredentialRow } from '../CredentialRow';
 import { AreaIntro, Block, ENTER, card } from '../ui';
-import { aboveZero, amountOf, draftOf, minutesOf, nameOf, stageCode } from '../code/model';
+import {
+  aboveZero,
+  amountOf,
+  draftOf,
+  minutesOf,
+  nameOf,
+  roleChoices,
+  runModels,
+  stageCode,
+} from '../code/model';
 import { Chips, Pick, Row, TypedRow } from '../code/parts';
 import { useCodeSetup } from '../code/useCodeSetup';
 import Projects from '../code/Projects';
@@ -154,18 +163,10 @@ function Runs(p: Props) {
   const agent = p.draft.agent ?? {};
   const stored = (p.state.config as { code?: CodeConfig }).code?.agent?.limits;
   const roles = agent.models?.roles ?? {};
-  const models = (p.state.modelCatalog?.providers ?? []).flatMap((provider) =>
-    provider.models
-      .filter((model) => model.enabled)
-      .map((model) => ({ value: `${provider.id}/${model.id}`, label: model.label })),
+  const models = runModels(
+    p.state.modelCatalog?.providers ?? [],
+    p.state.config.models?.providers ?? [],
   );
-  const options = (current: string | undefined, empty: string) => [
-    { value: '', label: empty },
-    ...models,
-    ...(current && !models.some(({ value }) => value === current)
-      ? [{ value: current, label: current }]
-      : []),
-  ];
   const role = (name: 'default' | 'smol'): Path => ['code', 'agent', 'models', 'roles', name];
   const reviewing = agent.advisor?.enabled === true;
   const reviewerPath: Path = ['code', 'agent', 'models', 'roles', 'advisor'];
@@ -207,7 +208,11 @@ function Runs(p: Props) {
               <Pick
                 labelId={labelId}
                 value={roles[name] ?? ''}
-                options={options(roles[name], localize('com_tenant_settings_code_not_chosen'))}
+                options={roleChoices(
+                  models,
+                  roles[name],
+                  localize('com_tenant_settings_code_not_chosen'),
+                )}
                 disabled={!p.canWrite}
                 onChange={(value) => p.set(role(name), value || undefined)}
               />
@@ -223,7 +228,11 @@ function Runs(p: Props) {
             <Pick
               labelId={labelId}
               value={reviewing ? (roles.advisor ?? '') : ''}
-              options={options(roles.advisor, localize('com_tenant_settings_code_reviewer_off'))}
+              options={roleChoices(
+                models,
+                roles.advisor,
+                localize('com_tenant_settings_code_reviewer_off'),
+              )}
               disabled={!p.canWrite}
               onChange={(value) => {
                 if (value) {

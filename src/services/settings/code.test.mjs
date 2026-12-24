@@ -59,6 +59,23 @@ test("an agent setting a run would refuse, and a value that is not one, are refu
   await refused(s.settings.change(EDITOR, set(["code", "projects", 0, "delivery", "merge"], "sometimes")), 422, /not a valid configuration/);
 });
 
+test("the installation's own keys are never a project's token, and are marked so the head does not offer them", async (t) => {
+  const own = ["SETTINGS_API_KEY", "JWT_SECRET", "CREDS_KEY", "MONGO_PASSWORD", "OPENID_SESSION_SECRET"];
+  const s = await makeSettings({
+    tenantText: (text) => {
+      const tenant = parse(withCode(text));
+      for (const ref of own) tenant.credentials[ref] ??= `${ref.toLowerCase()}.secret`;
+      return stringify(tenant);
+    },
+  });
+  t.after(s.cleanup);
+  const credential = ["code", "projects", 0, "credential"];
+  for (const ref of own) await refused(s.settings.change(ADMIN, set(credential, ref)), 403, new RegExp(`${ref} belongs to the installation`));
+  const marked = new Set((await s.settings.state(ADMIN)).credentials.filter((row) => row.installation).map((row) => row.ref));
+  for (const ref of own) assert.ok(marked.has(ref), ref);
+  assert.ok(!marked.has("GH") && !marked.has("GH_OTHER"), "a token of the operator's is still offered");
+});
+
 test("who may start work, and nested containers, take users.manage", async (t) => {
   const s = await makeSettings({ tenantText: withCode });
   t.after(s.cleanup);

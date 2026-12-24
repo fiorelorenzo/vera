@@ -38,6 +38,8 @@ export type CredentialRow = {
   shared?: boolean;
   /** The OAuth client of company sign-in: changed from the Sign-in area, where the owner tests it first. */
   signIn?: boolean;
+  /** The installation's own, which the service does not let Vera Code be pointed at. */
+  installation?: boolean;
 };
 
 export type JobStep = { label: string; status: string };
