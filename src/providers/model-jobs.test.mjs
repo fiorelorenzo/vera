@@ -11,7 +11,8 @@ import { loadTenant } from "../tenant/tenant.mjs";
 import { renderEnv } from "../render/render-env.mjs";
 import { renderLibrechat } from "../render/render-librechat.mjs";
 import { extractionTarget } from "../services/memory-gate/hindsight-compose.mjs";
-import { modelJobs, strongestFirst } from "./model-jobs.mjs";
+import { modelJobs, resolveModel } from "./model-jobs.mjs";
+import { modelsHeld } from "./model-access.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -43,13 +44,6 @@ test("an installation with only an OpenAI key has a listed model for every job: 
   assert.equal(models.summaries, "openai/gpt-5", "unset, a conversation is summarised by its own model");
   assert.equal(models.writing, "openai/gpt-5", "what leaves in a person's name is written by the strongest");
   assert.equal(models.secondRead, "openai/gpt-5-mini", "another model than the voice re-reads a payment");
-});
-
-test("who may not use the writing model is given the next strongest: every full model first, the chat's provider before the others", () => {
-  const order = strongestFirst(installation([OPENAI, CLAUDE]), "claude-plan");
-  assert.equal(order[0], "claude-plan/claude-opus-5-5");
-  assert.ok(order.indexOf("openai/gpt-5") < order.indexOf("claude-plan/claude-sonnet-5"), "another provider's full model before a smaller one");
-  assert.ok(order.indexOf("claude-plan/claude-sonnet-5") < order.indexOf("claude-plan/claude-haiku-4-5-20251001"));
 });
 
 test("with a Claude and a ChatGPT plan every job stays on the chat's provider: newest Opus, Sonnet for delegated work, Haiku for titles", () => {

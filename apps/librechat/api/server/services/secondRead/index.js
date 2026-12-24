@@ -1,18 +1,13 @@
 /**
  * TENANT-ONLY. Never goes upstream: see docs/write-approval-gate.md, "A second read of payments and deletions".
  *
- * The head's half of the second read: which model reads (`TENANT_SECOND_READ`, rendered from `models.services.secondRead`), another
- * one than made the call, within the person's grants, and the one bounded call to it before the card is published. The pure part
+ * The head's half of the second read: which model reads (the `secondRead` job, on where `TENANT_SECOND_READ` names its model), another
+ * one than made the call, among the person's, and the one bounded call to it before the card is published. The pure part
  * (which calls pay or delete, the request, what the answer may say) is `packages/api/src/agents/hitl/secondRead.ts`.
  */
 const { logger } = require('@librechat/data-schemas');
 const { callsToRead, readSecond } = require('@librechat/api');
-const {
-  candidatesFor,
-  jobSetting,
-  refOfRun,
-  usableBy,
-} = require('~/server/services/tenantJobModel');
+const { jobModel, jobNamed, refOfRun } = require('~/server/services/tenantJobModel');
 const { branchOf } = require('~/server/services/textWriter');
 const db = require('~/models');
 
@@ -21,19 +16,15 @@ const completeForPerson = (...args) =>
   require('~/server/services/quickPrompts/model').completeForPerson(...args);
 
 /**
- * The model that re-reads for this person: the job's own, else the strongest one of their chat's provider they may use, never a
- * model that made the call, which is the voice's or, for a call of a subagent or a helper, its own. Null where they may use no other.
+ * The model that re-reads for this person, never one that made the call, which is the voice's or, for a call of a subagent or a
+ * helper, its own. Null where they have no other.
  */
-async function readerFor({ user, voice, caller, setting }) {
-  const made = new Set([refOfRun(voice), refOfRun(caller ?? voice)]);
-  const usable = usableBy(user, voice);
-  for (const ref of candidatesFor(voice, setting)) {
-    if (!made.has(ref) && (await usable(ref))) {
-      return ref;
-    }
-  }
-  return null;
-}
+const readerFor = ({ user, voice, caller }) =>
+  jobModel(user, 'secondRead', {
+    voice,
+    caller,
+    exclude: [refOfRun(voice), refOfRun(caller ?? voice)],
+  });
 
 /**
  * What a second model made of the payments and deletions of a pause, by tool call id, or undefined when there is nothing to say:
@@ -68,8 +59,7 @@ async function secondReadFor({
   budgetMs,
   complete = completeForPerson,
 }) {
-  const setting = jobSetting('TENANT_SECOND_READ');
-  if (setting == null || user == null) {
+  if (!jobNamed('TENANT_SECOND_READ') || user == null) {
     return undefined;
   }
   const calls = callsToRead(payload, guardClass);
@@ -89,7 +79,7 @@ async function secondReadFor({
       return [...branchOf(stored ?? [], leaves), ...turn()];
     },
     complete: async (request, signal) => {
-      const model = await readerFor({ user, voice, caller, setting });
+      const model = await readerFor({ user, voice, caller });
       if (model == null) {
         throw new Error('this person may use no other model to re-read with');
       }

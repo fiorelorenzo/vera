@@ -56,6 +56,7 @@ test("the first line of a result is read for the owner's own messages only, as t
     { conversationId: "c1", content: [{ type: "text", text: "# Newest answer\nbody" }] },
     { conversationId: "c1", content: [{ type: "text", text: "Older answer" }] },
     { conversationId: "c2", content: [{ type: "think", think: "x" }] },
+    { conversationId: "c2", content: [{ type: "text", text: "An earlier check's answer" }] },
   ];
   const { finds, mongo } = recordingMongo(rows);
   const lines = await createStore({ mongo, ownerUserId: OWNER }).resultLines(["c1", "c2"]);
