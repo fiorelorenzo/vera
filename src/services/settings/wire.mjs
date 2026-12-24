@@ -7,7 +7,7 @@ import { identityKeyFile, readIdentityKey, IDENTITY_KEY_FILE_ENV } from "../../s
 import { clientsDir, configHome, subscriptionProxyPort } from "../../tenant/install.mjs";
 import { credentialRootFor, subscriptionProxyAuthDir } from "../../render/render-env.mjs";
 import { defaultDataDir } from "../../cli/lib/render.mjs";
-import { parseTenantText } from "../../tenant/tenant.mjs";
+import { keptTenant } from "./tenant-read.mjs";
 import { createAccounts } from "./accounts.mjs";
 import { createBackups } from "./backups.mjs";
 import { createUpdates } from "./updates.mjs";
@@ -44,7 +44,7 @@ export async function wireSettings({ tenant, tenantDir, can, env = process.env, 
     can,
     tenantNow: async () => {
       try {
-        return parseTenantText(await readFile(join(tenantDir, "tenant.yaml"), "utf8"), "tenant.yaml");
+        return keptTenant(await readFile(join(tenantDir, "tenant.yaml"), "utf8"));
       } catch {
         return null;
       }
@@ -59,7 +59,7 @@ export async function wireSettings({ tenant, tenantDir, can, env = process.env, 
   // The tenant file, read fresh by the services below like the accounts' is.
   const tenantNow = async () => {
     try {
-      return parseTenantText(await readFile(join(tenantDir, "tenant.yaml"), "utf8"), "tenant.yaml");
+      return keptTenant(await readFile(join(tenantDir, "tenant.yaml"), "utf8"));
     } catch {
       return null;
     }
