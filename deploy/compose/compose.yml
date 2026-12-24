@@ -308,6 +308,10 @@ services:
     # the digest must move together, docs/servers/gws.md owns the upgrade procedure.
     image: ghcr.io/taylorwilsdon/google_workspace_mcp:1.28.0@sha256:56f120ec6d04bcf70176ebd2515572cffd00f3359955d2b0a5ef7437fc0c8856
     container_name: vera-gws
+    # `sidecars/gws/thumbnail.py` adds the one tool of Vera's own (a Drive file's thumbnail, for the head's previews) and then
+    # runs the image's own `main.py`, which keeps every other tool and the whole of the authorization server.
+    entrypoint: ["/app/.venv/bin/python", "/opt/gws/thumbnail.py"]
+    command: ["--transport", "streamable-http"]
     restart: ${COMPOSE_RESTART_POLICY:-unless-stopped}
     user: "1000:1000"
     profiles:
@@ -354,7 +358,11 @@ services:
       - WORKSPACE_MCP_OAUTH_PROXY_STORAGE_BACKEND=disk
       - WORKSPACE_MCP_OAUTH_PROXY_DISK_DIRECTORY=/app/store_creds/oauth-proxy
       - WORKSPACE_MCP_CREDENTIALS_DIR=/app/store_creds/credentials
+      # The script's own directory is `/opt/gws`, so the image's package is named here.
+      - PYTHONPATH=/app
+      - PYTHONDONTWRITEBYTECODE=1
     volumes:
+      - ${VERA_REPO:?set by veractl render}/sidecars/gws:/opt/gws:ro
       # The tenant's data volume, mirroring the meilisearch/mongo subdirectory shape. Docker
       # creates a missing bind source as root:root 755, and this container runs as uid 1000, so
       # the ec2 provisioning step (docs/servers/gws.md) creates it first:
