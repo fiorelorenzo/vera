@@ -156,7 +156,7 @@ const MemoryPopup = forwardRef<
     <div
       ref={root}
       data-testid="memory-map-popup"
-      className="pointer-events-none absolute top-0 left-0 z-20 w-100 max-w-[calc(100%-1.5rem)] opacity-0 will-change-transform"
+      className="pointer-events-none absolute top-0 left-0 z-20 w-96 max-w-[calc(100%-1.5rem)] opacity-0 will-change-transform"
     >
       {/*
         The card paints the ground and the scrolling part inside it paints none: a scroller with a ground of its own is composited as an
