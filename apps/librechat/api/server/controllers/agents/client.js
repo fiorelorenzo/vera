@@ -2618,7 +2618,7 @@ class AgentClient extends BaseClient {
       mapCondition: (message) => message.addedConvo === true,
     });
     /**
-     * Answers the user gave to earlier `ask_user_question` calls. Read from the
+     * Answers the user gave to earlier `ask_user_question` calls and presented cards. Read from the
      * rows before `messages` is narrowed to `orderedMessages`; when those rows
      * stop short of the branch root (the history read stopped at a checkpoint
      * summary, or a warm event-actor turn holds only its new event message) the

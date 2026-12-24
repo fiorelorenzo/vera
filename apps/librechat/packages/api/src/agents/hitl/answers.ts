@@ -10,6 +10,8 @@ import type { TAskUserQuestionConfig } from 'librechat-data-provider';
 import type { TokenCounter } from '@librechat/agents';
 import type { EncodingName } from '~/utils/tokenizer';
 import { ASK_USER_QUESTION_TOOL_NAME } from './askUserQuestionTool';
+import { cardAnswerLines } from './answeredInCard';
+import { PRESENT_TOOL_NAME } from './present';
 import { CLAUDE_TOKEN_CORRECTION } from '../client';
 import { getSafeErrorMetadata } from '~/utils';
 import Tokenizer from '~/utils/tokenizer';
@@ -37,7 +39,7 @@ export interface RetainedAnswer {
   answer: string;
 }
 
-/** The answers one `ask_user_question` call received, in question order. */
+/** The answers one `ask_user_question` call, one presented card or one delegated task received, in question order. */
 export interface RetainedAnswerSet {
   toolCallId?: string;
   answers: RetainedAnswer[];
@@ -59,7 +61,7 @@ export type RetainedAnswerRowQuery = (
 const SEPARATOR = '\n\n';
 
 const RETAINED_ANSWERS_HEADER = [
-  '# Answers the user gave to questions asked earlier in this conversation',
+  '# Questions and cards of earlier turns, with what the user answered',
   'Quoted exactly as given, oldest first. They stay in force even after the messages that carried',
   'them were summarized or dropped; do not ask these questions again unless the user changes an answer.',
 ].join('\n');
@@ -171,6 +173,60 @@ function readAnswers(output: unknown, request: AskedRequest): RetainedAnswer[] {
   });
 }
 
+/** TENANT-ONLY: what became of a presented card, from the outcome `presentOutcome` stored; none for a refused surface. */
+function readCardOutcome(output: unknown): string | undefined {
+  if (output == null || output === '') {
+    return 'not answered';
+  }
+  const outcome = parseJsonObject(output);
+  if (outcome == null) {
+    return undefined;
+  }
+  const pressed = parseJsonObject(outcome.pressed);
+  if (pressed == null) {
+    return outcome.shown == null ? 'no button was pressed' : 'shown, nothing to press';
+  }
+  if (pressed.action === 'dismiss') {
+    return 'closed it without answering';
+  }
+  const filled = (['drafts', 'values', 'answers'] as const).flatMap((key) =>
+    outcome[key] == null ? [] : [`${key} ${JSON.stringify(outcome[key])}`],
+  );
+  const press = `pressed "${String(pressed.label)}"`;
+  return filled.length > 0 ? `${press}, with ${filled.join(', ')}` : press;
+}
+
+/** TENANT-ONLY: a surface a voice presented. A card left open has the pause's question as its args, not the surface. */
+function readPresentedCard(args: unknown, output: unknown): RetainedAnswer[] {
+  const answer = readCardOutcome(output);
+  if (answer == null) {
+    return [];
+  }
+  const request = parseJsonObject(args);
+  const asked = Array.isArray(request?.questions) ? parseJsonObject(request.questions[0]) : request;
+  const title =
+    parseJsonObject(output)?.surface || asked?.header || asked?.title || asked?.question || '';
+  return [{ question: `Card "${String(title)}"`, answer }];
+}
+
+function readAnswersOfCall(toolCall: NonNullable<AskToolCallPart['tool_call']>): RetainedAnswer[] {
+  if (toolCall.name === ASK_USER_QUESTION_TOOL_NAME) {
+    const request = readRequest(toolCall.args);
+    return request == null ? [] : readAnswers(toolCall.output, request);
+  }
+  if (toolCall.name === PRESENT_TOOL_NAME) {
+    return readPresentedCard(toolCall.args, toolCall.output);
+  }
+  /** TENANT-ONLY: a delegated voice's cards are in its own panel; its result says what was answered in them. */
+  if (toolCall.name === Constants.SUBAGENT) {
+    return cardAnswerLines(toolCall.output).map((answer) => ({
+      question: 'Answered in a card during a delegated task',
+      answer,
+    }));
+  }
+  return [];
+}
+
 /** A call whose input failed schema validation persisted the validation error
  *  as its `output`; that text is not an answer. */
 function readAskToolCall(part: unknown): RetainedAnswerSet | undefined {
@@ -178,13 +234,12 @@ function readAskToolCall(part: unknown): RetainedAnswerSet | undefined {
   const toolCall = candidate?.tool_call;
   if (
     candidate?.type !== ContentTypes.TOOL_CALL ||
-    toolCall?.name !== ASK_USER_QUESTION_TOOL_NAME ||
+    toolCall == null ||
     toolCall.inputValidationError === true
   ) {
     return undefined;
   }
-  const request = readRequest(toolCall.args);
-  const answers = request == null ? [] : readAnswers(toolCall.output, request);
+  const answers = readAnswersOfCall(toolCall);
   if (answers.length === 0) {
     return undefined;
   }
@@ -195,7 +250,7 @@ function readAskToolCall(part: unknown): RetainedAnswerSet | undefined {
 }
 
 /**
- * Every answered `ask_user_question` call in `sources`, in the order the sources
+ * Every answered `ask_user_question` call, presented card and delegated card answer in `sources`, in the order the sources
  * are given. Rows are already unique by message id after the branch walk, and
  * tool-call ids are not conversation-global (a provider may reuse `call_0` on
  * every turn), so nothing is merged across rows.

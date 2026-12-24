@@ -90,6 +90,7 @@ import {
   buildAuthoringSkillToolDescription,
   buildAuthoringSkillToolParameters,
 } from './tools';
+import { GRAPH_TOOL_NAMES } from './graphTools';
 
 /** Portable ceiling for OpenAI-compatible tool description validators. */
 const TOOL_DESCRIPTION_ADVISORY_MAX_LENGTH = 1024;
@@ -274,6 +275,7 @@ describe('buildRunToolSet', () => {
       new Set([
         'subagent',
         'conditional_transfer',
+        ...GRAPH_TOOL_NAMES,
         'primary_tool',
         'eager_tool',
         'lazy_tool',
@@ -299,6 +301,7 @@ describe('buildRunToolSet', () => {
       new Set([
         'subagent',
         'conditional_transfer',
+        ...GRAPH_TOOL_NAMES,
         'primary_tool',
         'disconnected_tool',
         'lc_transfer_to_writer',
@@ -310,7 +313,7 @@ describe('buildRunToolSet', () => {
 
   it('includes host-generated controls supplied by the run', () => {
     expect(buildRunToolSet(agent('primary'), null, ['check_background_task'])).toEqual(
-      new Set(['subagent', 'conditional_transfer', 'check_background_task']),
+      new Set(['subagent', 'conditional_transfer', ...GRAPH_TOOL_NAMES, 'check_background_task']),
     );
   });
 });
@@ -487,6 +490,7 @@ describe('buildHistoricalToolNames', () => {
       new Set([
         'subagent',
         'conditional_transfer',
+        ...GRAPH_TOOL_NAMES,
         `${Constants.mcp_all}${Constants.mcp_delimiter}bar`,
         `${Constants.mcp_all}${Constants.mcp_delimiter}Connector: Company`,
         'search_mcp_Connector__Company',

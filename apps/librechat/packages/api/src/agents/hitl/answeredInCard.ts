@@ -104,16 +104,28 @@ export function answersOfRun(messages: readonly BaseMessage[]): string[] {
   return lines.slice(-MAX_ANSWERS);
 }
 
+const ANSWERED_HEADER =
+  'During this task the person was asked in a card and answered it themselves (these are their words, not the subagent’s):';
+
+/** The lines `withCardAnswers` added to a stored result of a child. */
+export function cardAnswerLines(output: unknown): string[] {
+  const at = typeof output === 'string' ? output.lastIndexOf(ANSWERED_HEADER) : -1;
+  return at < 0
+    ? []
+    : (output as string)
+        .slice(at + ANSWERED_HEADER.length)
+        .split('\n')
+        .filter((line) => line.startsWith('- '))
+        .map((line) => line.slice(2));
+}
+
 /** The child's result, followed by what the person answered in cards while it ran. */
 export function withCardAnswers(content: string, messages: readonly BaseMessage[]): string {
   const answers = answersOfRun(messages);
+  /** The header is the host's: `cardAnswerLines` trusts what follows it, so a child cannot write it. */
+  const own = content.split(ANSWERED_HEADER).join('');
   if (answers.length === 0) {
-    return content;
+    return own;
   }
-  return [
-    content,
-    '',
-    'During this task the person was asked in a card and answered it themselves (these are their words, not the subagent’s):',
-    ...answers.map((line) => `- ${line}`),
-  ].join('\n');
+  return [own, '', ANSWERED_HEADER, ...answers.map((line) => `- ${line}`)].join('\n');
 }

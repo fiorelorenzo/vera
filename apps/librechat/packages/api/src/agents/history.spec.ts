@@ -61,6 +61,52 @@ describe('agent tool history formatting', () => {
     expect(toolMessages.map(({ name }) => name)).toEqual([transferName, 'research_database']);
   });
 
+  /** TENANT-ONLY: the tools `run.ts` adds beside the voice's definitions (`graphTools.ts`). */
+  it('keeps a presented card, what was pressed on it and the run file tools', () => {
+    const voice = { toolDefinitions: [{ name: 'ask_user_question' }] };
+    const pressed = JSON.stringify({
+      surface: 'Reply to the plumber',
+      pressed: { id: 'send', label: 'Send', action: 'answer' },
+      values: { draft: 'Thursday at nine works.' },
+    });
+    const call = (id: string, name: string, output: string) => ({
+      type: ContentTypes.TOOL_CALL,
+      tool_call: { id, name, args: '{"questions":[]}', output },
+    });
+    const payload: TPayload = [
+      { role: 'user', content: 'Draft a reply' },
+      {
+        role: 'assistant',
+        content: [
+          call('card-1', 'present', pressed),
+          /** A pause nobody answered: left, expired or stopped. */
+          call('card-2', 'present', ''),
+          call('files-1', 'list_run_files', '[]'),
+          call('files-2', 'publish_artifact', '{"file_id":"f","filename":"a.txt"}'),
+        ],
+      },
+      { role: 'user', content: 'What did I just send?' },
+    ];
+
+    const { messages } = formatAgentMessages(payload, undefined, buildRunToolSet(voice));
+    const results = messages.filter((message) => message instanceof ToolMessage) as ToolMessage[];
+
+    expect(results.map(({ tool_call_id }) => tool_call_id)).toEqual([
+      'card-1',
+      'card-2',
+      'files-1',
+      'files-2',
+    ]);
+    expect(results[0].content).toBe(pressed);
+    const calls = messages.flatMap((message) => (message as AIMessage).tool_calls ?? []);
+    expect(calls.map(({ name }) => name)).toEqual([
+      'present',
+      'present',
+      'list_run_files',
+      'publish_artifact',
+    ]);
+  });
+
   it('preserves an authorized MCP wildcard call without a live catalog', () => {
     const primary = {
       historicalToolNames: [`${Constants.mcp_all}${Constants.mcp_delimiter}warehouse`],
