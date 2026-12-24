@@ -186,7 +186,7 @@ print(json.dumps({**first,
 // The real `accounts.py` and the real `guard.py` run here; what stands in for the image is the package `guard.py` imports (`auth`, whose store holds no account, and `main`, a small HTTP server that
 // records that it was started and what it was given).
 const STUB_MAIN = `
-import json, os, time
+import json, os, socket, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 def main():
@@ -256,6 +256,9 @@ def main():
         def log_message(self, *args):
             pass
 
+    # As the image's main.py: a plain bind first, which fails while the address still has the connections of a stopped process (TIME_WAIT).
+    with socket.socket() as probe:
+        probe.bind((host, port))
     ThreadingHTTPServer((host, port), Handler).serve_forever()
 `;
 
@@ -527,6 +530,26 @@ test("a standing stream is not a request: it does not keep the process up, it en
   assert.equal(f.started().length, 1, "and the process is still not running");
   assert.equal((await rpc(port, sid, { id: 5, method: "tools/list" })).status, 200, "the next request starts it, on the session the client holds");
   assert.equal(f.started().length, 2);
+});
+
+test("an account stopped with a connection open is started again by a call that comes at once, and two such calls share the one start", { skip: skipLazy }, async (t) => {
+  const port = await freePort();
+  const f = lazyFixture(t, [{ name: "gws-personal", port, clientFile: "a.json" }], { "a.json": CLIENT });
+  const { log } = await supervise(t, f);
+  const { sid, pid } = await openSession(port);
+
+  // The standing stream is open when the process is stopped, so the process's end of it stays in TIME_WAIT on the address it listened on.
+  const stream = http.request({ host: "127.0.0.1", port, path: "/mcp", agent: false, headers: { accept: "text/event-stream", "mcp-session-id": sid } }, (res) => res.resume());
+  stream.on("error", () => {});
+  t.after(() => stream.destroy());
+  stream.end();
+  await until(() => !alive(pid), "the idle process is stopped");
+
+  const answers = await Promise.all([2, 3].map((id) => rpc(port, sid, { id, method: "tools/list" })));
+  assert.deepEqual(answers.map((a) => a.status), [200, 200], answers[0].text + log.text);
+  assert.equal(answers[0].json().result.pid, answers[1].json().result.pid);
+  assert.equal(f.started().length, 2, "one start for both");
+  assert.doesNotMatch(log.text, /not started/);
 });
 
 // ---- Keep-alive sockets: the client reuses one socket for its POSTs and then its standing stream ---------------------------------------------------------------------------------------------

@@ -30,7 +30,7 @@ export function createStore({ mongo, ownerUserId }) {
       return rows.map((r) => ({ id: r.id, name: r.name, disabledReason: r.disabledReason }));
     },
     /**
-     * The first line of the answer each of these conversations holds, newest answer first, by conversation id. `messages.user` is the owner's id as
+     * The first line of the newest answer each of these conversations holds, by conversation id. `messages.user` is the owner's id as
      * the head stores it, a string (unlike `scheduleruns.user`, an ObjectId), so a conversation of anybody else's is never read.
      */
     async resultLines(conversationIds) {
@@ -44,8 +44,11 @@ export function createStore({ mongo, ownerUserId }) {
         .limit(500)
         .toArray();
       const lines = {};
+      const read = new Set();
       for (const row of rows) {
-        if (lines[row.conversationId] !== undefined) continue;
+        // The newest answer alone: one with no line of its own never takes an older one's, which could be the quiet marker of an earlier check.
+        if (read.has(row.conversationId)) continue;
+        read.add(row.conversationId);
         const line = firstLineOf(row);
         if (line !== null) lines[row.conversationId] = line;
       }

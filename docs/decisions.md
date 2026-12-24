@@ -496,6 +496,8 @@ Why one language: Vera had eight ways to draw a card or ask a question, each wit
 
 **A browser handback resumes the conversation.** When a person answers a handoff Vera asked for, or ends a take-control from a conversation whose latest turn used that browser, the conversation's next turn starts by itself. The chat shows a system line, never a message in the person's name.
 
+**A scheduled check's result is what follows its last step (LOR-1834, 25 December 2026).** The notifier reads the quiet marker and the line it sends from the text after the last tool call of the answer, a presented card not counting as one. A voice may write a sentence before its first step, and reading the first line of everything sent that sentence in place of the result and notified a check that had found nothing. An answer with no text there says only that the run is done, never nothing.
+
 **A note with no conversation is a notification, never a line in another chat.** A closed handoff, a watch alert or a note sent from a command line may belong to no conversation. It is pushed to every device of its recipient with its sender as the title, and the inbox route writes only into the conversation a note names. Posting it into the most recently used chat put text about one thing inside a chat about another.
 
 ## Merging upstream
