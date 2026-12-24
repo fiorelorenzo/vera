@@ -324,6 +324,13 @@ describe('Server Configuration', () => {
     expect(response.text).toBe('OK');
   });
 
+  it('has the token encodings loaded before the first chat counts with them', () => {
+    const { Tokenizer } = require('@librechat/api');
+
+    expect(Tokenizer.countExactTokens('a first message', 'claude')).toBeGreaterThan(0);
+    expect(Tokenizer.countExactTokens('a first message', 'o200k_base')).toBeGreaterThan(0);
+  });
+
   it('should set baseline security headers on health checks', async () => {
     const response = await request(app).get('/health');
 
