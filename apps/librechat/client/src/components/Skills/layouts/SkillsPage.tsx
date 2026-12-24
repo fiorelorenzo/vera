@@ -17,8 +17,8 @@ import {
 } from '~/components/PageShell';
 import type { PageTab } from '~/components/PageShell';
 import { Loading } from '~/components/Loading';
-import { Chips } from '../library/Chips';
 import { ChangesFeed } from '../library/ChangesFeed';
+import { DestinationSelect } from '../library/DestinationSelect';
 import { LibraryNotice } from '../library/LibraryNotice';
 import { PinnedRules } from '../library/PinnedRules';
 import { SkillPanel } from '../library/SkillPanel';
@@ -29,7 +29,7 @@ import { SKILL_TABS, reaches, tabOfOrigin } from '../library/model';
 import type { Destination, SkillTab } from '../library/model';
 import { useChanges } from '../library/useChanges';
 import { useSkillRows } from '../library/useSkillRows';
-import { destinationOptions, shownDestination } from '../library/destinations';
+import { shownDestination } from '../library/destinations';
 import type { SkillRow } from '../library/useSkillRows';
 
 const TAB_LABEL = {
@@ -47,7 +47,7 @@ const tabOf = (value: string | null): SkillTab =>
 
 /**
  * The Skill page on the shared frame: title and one line, five origin tabs and Modifiche with its count of what is not seen, the
- * destinations as chips, a gridded list (cards on a phone) with the pinned rules above it, and the skill that is open in a side panel. Which tab,
+ * destinations as one select, a gridded list (cards on a phone) with the pinned rules above it, and the skill that is open in a side panel. Which tab,
  * and which skill, are in the address, so a link opens the same page.
  */
 export default function SkillsPage({ skillId }: { skillId?: string }) {
@@ -166,11 +166,11 @@ export default function SkillsPage({ skillId }: { skillId?: string }) {
             <>
               <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
                 {unreachable ? null : (
-                  <Chips<Destination>
-                    label={localize('com_skills_filter_dest_label')}
+                  <DestinationSelect
                     value={destination}
+                    directory={directory}
                     onChange={setDestination}
-                    options={destinationOptions(localize, directory)}
+                    className="sm:w-56"
                   />
                 )}
                 <label className="relative ml-auto min-w-48 flex-1 sm:max-w-xs">
