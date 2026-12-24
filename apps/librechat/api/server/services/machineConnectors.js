@@ -19,7 +19,12 @@
  * coding agent's own permission prompt confirms what it is about to do.
  */
 const { logger, getTenantId } = require('@librechat/data-schemas');
-const { getAppConfigOptionsFromUser, withTenantCall, toolWords } = require('@librechat/api');
+const {
+  getAppConfigOptionsFromUser,
+  isToolHiddenFromModel,
+  withTenantCall,
+  toolWords,
+} = require('@librechat/api');
 const { getAppConfig } = require('~/server/services/Config');
 const { getMCPSetupData } = require('~/server/services/MCP');
 const { fetchAgain } = require('~/server/services/relayPipe');
@@ -193,8 +198,10 @@ async function toolsList({ id, user, entry, context }) {
     return failure(id, RPC.unavailable, connected.reason);
   }
   const denied = deniedByPolicy(context, entry.name);
+  /** A tool a server keeps for the application (`_meta.ui.visibility`) is no agent's, on a machine as in the chat. */
   const held = connected.tools.filter(
-    (tool) => typeof tool?.name === 'string' && holdsTool(entry, tool.name),
+    (tool) =>
+      typeof tool?.name === 'string' && !isToolHiddenFromModel(tool) && holdsTool(entry, tool.name),
   );
   const refused = await Promise.all(held.map((tool) => denied(tool.name)));
   const tools = held.filter((_tool, index) => !refused[index]).map(toMcpTool);

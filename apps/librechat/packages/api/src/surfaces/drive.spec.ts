@@ -1,5 +1,23 @@
-import { createDriveReader, readDriveFile, readRows } from './drive';
+import {
+  createDriveReader,
+  offerThumbnails,
+  readDriveFile,
+  readRows,
+  readThumbnail,
+} from './drive';
+import { SURFACE_IMAGE_MAX_BYTES } from './image';
 import type { DriveCall } from './drive';
+
+/** A PNG as far as its header goes: the signature and the size `IHDR` states. */
+const png = (width: number, height: number, bytes = 64): Buffer => {
+  const data = Buffer.alloc(bytes);
+  data.writeUInt32BE(0x89504e47, 0);
+  data.write('IHDR', 12, 'latin1');
+  data.writeUInt32BE(width, 16);
+  data.writeUInt32BE(height, 20);
+  return data;
+};
+const answer = (data: Buffer) => `Thumbnail: ${data.toString('base64')}`;
 
 const metadata = (mimeType: string, extra = '') => `File: Budget
 ID: f1
@@ -91,6 +109,52 @@ Row  2: ["Sam's desk", '1.200,50 €']`,
     clock = 61_000;
     await read({ extra: 1 }, 'u1:a', 'a', call);
     expect(call).toHaveBeenCalledTimes(5);
+  });
+
+  it('takes a thumbnail only when its bytes are a picture within the caps', () => {
+    expect(readThumbnail(answer(png(640, 800)))).toEqual({
+      type: 'image/png',
+      data: png(640, 800),
+    });
+    for (const refused of [
+      'No thumbnail',
+      answer(Buffer.from('<html><body>Sign in</body></html>')),
+      answer(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>')),
+      answer(png(10_000, 10_000)),
+      answer(png(10, 10, SURFACE_IMAGE_MAX_BYTES + 1)),
+      `Error: ${answer(png(1, 1))}`,
+    ]) {
+      expect(readThumbnail(refused)).toBeNull();
+    }
+  });
+
+  it('gives pictures what a drawing’s budget has left, to a file that can have one', () => {
+    const doc = { name: 'a', mimeType: 'application/vnd.google-apps.document' };
+    const values = offerThumbnails(
+      { extra: 2 },
+      [
+        { kind: 'drive', target: '/folder', id: 'f', account: 'gws' },
+        { kind: 'artifact', target: '/other', id: 'x' },
+        { kind: 'drive', target: '/gone', id: 'g', account: 'gws' },
+        { kind: 'drive', target: '/a', id: 'a', account: 'gws' },
+        { kind: 'drive', target: '/b', id: 'b', account: 'gws' },
+        { kind: 'drive', target: '/c', id: 'c', account: 'gws' },
+      ],
+      {
+        '/folder': { name: 'F', mimeType: 'application/vnd.google-apps.folder' },
+        '/other': { title: 't' },
+        '/a': doc,
+        '/b': { name: 'b', mimeType: 'application/pdf' },
+        '/c': { name: 'c', mimeType: 'image/png' },
+      },
+    );
+    expect(values['/a']).toMatchObject({ thumbnail: true });
+    expect(values['/b']).toMatchObject({ thumbnail: true });
+    for (const target of ['/folder', '/other', '/c']) {
+      expect(values[target]).not.toHaveProperty('thumbnail');
+    }
+    expect(values).not.toHaveProperty('/gone');
+    expect(doc).not.toHaveProperty('thumbnail');
   });
 
   it('takes no link a file’s name wrote for itself', async () => {
