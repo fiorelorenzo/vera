@@ -6,7 +6,7 @@
 // A request with no identity is refused here even on a one-user installation: every change has an author, and the
 // history, the audit trail and an undo are only as good as that name.
 import { readFileSync } from "node:fs";
-import { parseTenantText } from "../../tenant/tenant.mjs";
+import { keptTenant } from "./tenant-read.mjs";
 
 /** The audience the head signs identities for when it calls this service. */
 export const AUDIENCE = "settings";
@@ -22,7 +22,7 @@ export async function loadAccess({ tenantFile, identityKey }) {
 
   const tenantNow = () => {
     try {
-      return parseTenantText(readFileSync(tenantFile, "utf8"), "tenant.yaml");
+      return keptTenant(readFileSync(tenantFile, "utf8"));
     } catch {
       return null;
     }
