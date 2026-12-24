@@ -93,6 +93,15 @@ export function imagePixels(data: Buffer, type: SurfaceImage['type']): number | 
   return null;
 }
 
+/** The picture of these bytes when the head serves it: a raster type of its own saying, at most 5 MB and 40 million pixels. */
+export function surfaceImageOf(data: Buffer): SurfaceImage | null {
+  const type = data.length <= SURFACE_IMAGE_MAX_BYTES ? sniffImage(data) : null;
+  const pixels = type == null ? null : imagePixels(data, type);
+  return type == null || pixels == null || pixels > SURFACE_IMAGE_MAX_PIXELS
+    ? null
+    : { type, data };
+}
+
 /** A redirect led off the addresses the caller may follow by itself: only the person's press goes there. */
 export class UnlistedRedirectError extends Error {}
 
@@ -136,12 +145,7 @@ export async function fetchSurfaceImage(
       }
       continue;
     }
-    const data = Buffer.from(response.data);
-    const type = data.length <= SURFACE_IMAGE_MAX_BYTES ? sniffImage(data) : null;
-    const pixels = type == null ? null : imagePixels(data, type);
-    return type == null || pixels == null || pixels > SURFACE_IMAGE_MAX_PIXELS
-      ? null
-      : { type, data };
+    return surfaceImageOf(Buffer.from(response.data));
   }
   return null;
 }

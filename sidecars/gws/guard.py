@@ -206,5 +206,7 @@ def install_guard() -> None:
 if __name__ == "__main__":
     install_guard()
     from main import main  # noqa: E402  (deliberately imported after the guard)
+    import thumbnail  # noqa: E402  (the module beside this file: Vera's one tool of its own)
 
+    thumbnail.register()
     main()

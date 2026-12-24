@@ -135,6 +135,53 @@ print(json.dumps({"refused": refused, "kept": kept, "files": sorted(os.listdir(o
   assert.equal(owner("lonely@example.test"), "None", "an address only the account's own store holds names no other server");
 });
 
+test("a thumbnail is read from Google's own https addresses only, asked at the card's size, and left out when too large or refused", { skip }, () => {
+  const r = run(`import thumbnail
+class R(dict):
+    def __init__(self, status, location=None):
+        super().__init__({"location": location} if location else {})
+        self.status = status
+class Http:
+    asked = []
+    follow_redirects = True
+    def __init__(self, status=200, size=3, moved=()): self.status, self.size, self.moved = status, size, dict(moved)
+    def request(self, url, method):
+        assert not self.follow_redirects, "a redirect the client follows itself is never checked"
+        self.asked.append(url)
+        if url in self.moved:
+            return R(302, self.moved[url]), b""
+        return R(self.status), b"x" * self.size
+def hops(location):
+    Http.asked = []
+    return [read("https://drive.google.com/a", moved={"https://drive.google.com/a": location}), Http.asked]
+read = lambda link, **kw: (thumbnail.fetch(Http(**kw), link) or b"").decode()
+first = {
+    "read": read("https://lh3.googleusercontent.com/abc=s220"),
+    "others": [read(link) for link in ["http://lh3.googleusercontent.com/a", "https://googleusercontent.com.example.net/a", "https://evil.example/a"]],
+    "missing": read("https://drive.google.com/a", status=404),
+    "large": read("https://drive.google.com/a", size=thumbnail.MAX_BYTES + 1),
+    "asked": Http.asked,
+}
+print(json.dumps({**first,
+    "google": hops("https://lh3.googleusercontent.com/b"),
+    "elsewhere": hops("https://evil.example/b"),
+    "plain": hops("http://lh3.googleusercontent.com/b"),
+    "loop": hops("/a"),
+}))`);
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(JSON.parse(r.stdout), {
+    read: "xxx",
+    others: ["", "", ""],
+    missing: "",
+    large: "",
+    asked: ["https://lh3.googleusercontent.com/abc=s800", "https://drive.google.com/a", "https://drive.google.com/a"],
+    google: ["xxx", ["https://drive.google.com/a", "https://lh3.googleusercontent.com/b"]],
+    elsewhere: ["", ["https://drive.google.com/a"]],
+    plain: ["", ["https://drive.google.com/a"]],
+    loop: ["", Array(4).fill("https://drive.google.com/a")],
+  });
+});
+
 // ---- Starting an account's process on its first call ------------------------------------------------------------------------------------------------------------------------------------------
 // The real `accounts.py` and the real `guard.py` run here; what stands in for the image is the package `guard.py` imports (`auth`, whose store holds no account, and `main`, a small HTTP server that
 // records that it was started and what it was given).
@@ -145,8 +192,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 def main():
     time.sleep(float(os.environ.get("STUB_START_DELAY", "0")))
     host, port = os.environ["WORKSPACE_MCP_HOST"], int(os.environ["WORKSPACE_MCP_PORT"])
+    from core.server import server
     seen = {"pid": os.getpid(), "bind": host, "port": port, "mount": os.environ.get("GWS_GUARD_MOUNT_NAME"), "hasClient": bool(os.environ.get("GOOGLE_OAUTH_CLIENT_ID")),
-            "argv": os.sys.argv[1:], "supervisorSettings": [k for k in os.environ if k.startswith("GWS_ACCOUNT_")]}
+            "argv": os.sys.argv[1:], "supervisorSettings": [k for k in os.environ if k.startswith("GWS_ACCOUNT_")], "added": server.added}
     # Written aside and renamed: the test polls for the name and must never open a file that is still being written.
     aside = os.path.join(os.environ["STUB_RECORD"], "writing.%d" % os.getpid())
     with open(aside, "w") as f:
@@ -220,6 +268,20 @@ function lazyFixture(t, accounts, clients) {
   writeFileSync(join(stub, "auth", "__init__.py"), "");
   writeFileSync(join(stub, "auth", "credential_store.py"), "class _S:\n    def list_users(self):\n        return []\ndef get_credential_store():\n    return _S()\n");
   writeFileSync(join(stub, "main.py"), STUB_MAIN);
+  // What `thumbnail.py` imports from the image to add its tool: decorators that keep the function, and a server that notes what was added.
+  for (const [file, body] of [
+    ["auth/service_decorator.py", "def require_google_service(*a):\n    return lambda f: f\n"],
+    ["core/__init__.py", ""],
+    ["core/server.py", "class _S:\n    added = []\n    def tool(self, **kw):\n        return lambda f: self.added.append([f.__name__, kw['meta']]) or f\nserver = _S()\n"],
+    ["core/utils.py", "def handle_http_errors(*a, **kw):\n    return lambda f: f\n"],
+    ["gdrive/__init__.py", ""],
+    ["gdrive/drive_helpers.py", "resolve_drive_item = None\n"],
+    ["mcp/__init__.py", ""],
+    ["mcp/types.py", "def ToolAnnotations(**kw):\n    return kw\n"],
+  ]) {
+    mkdirSync(dirname(join(stub, file)), { recursive: true });
+    writeFileSync(join(stub, file), body);
+  }
   const started = () => readdirSync(record).filter((name) => name.startsWith("started.")).map((name) => ({ file: name, ...JSON.parse(readFileSync(join(record, name), "utf8")) }));
   return { ...f, stub, record, started };
 }
@@ -295,6 +357,7 @@ test("no process exists before the first connection; the first one starts the gu
   assert.equal(body.hasClient, true);
   assert.ok(body.argv.includes("streamable-http") && body.argv.includes("gmail"));
   assert.deepEqual(body.supervisorSettings, [], "the supervisor's own settings are not the process's");
+  assert.deepEqual(body.added, [["get_drive_file_thumbnail", { ui: { visibility: ["app"] } }]], "the guard adds Vera's one tool, hidden from every model");
   assert.equal(f.started().length, 1);
 
   const second = JSON.parse((await get(port, "/mcp")).body);

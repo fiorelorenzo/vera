@@ -13,8 +13,11 @@ const {
   pictureSitesOf,
   createDriveReader,
   DRIVE_EXTRA_CALLS,
+  DRIVE_THUMBNAIL_TOOL,
   fetchSurfaceImage,
   hostListed,
+  offerThumbnails,
+  readThumbnail,
   resolveSurfaceRefs,
   UnlistedRedirectError,
   GenerationJobManager,
@@ -45,9 +48,39 @@ async function imageHostsOf(server, userId) {
   return config == null || config.source === 'user' ? undefined : config.imageHosts;
 }
 
+/**
+ * The person's Google server of that name, as they reach it: what their tool policy says of a call and the call itself, which
+ * answers the tool's text or null. Null for a connector the person's role does not reach (another person's account included), one
+ * that is not Google's, or none.
+ */
+async function googleServerOf(req, server) {
+  if (!canReachConnector(req.user, server) || !isGoogleServer(server)) {
+    return null;
+  }
+  const config = await getMCPServersRegistry().getServerConfig(server, req.user.id);
+  if (config == null) {
+    return null;
+  }
+  const appConfig = req.config ?? (await getAppConfig({ role: req.user.role }));
+  return {
+    decide: approvalOf(appConfig?.endpoints?.agents?.toolApproval, server),
+    call: async (tool, args) => {
+      const raw = await invokeTool({
+        req: { user: req.user, config: appConfig },
+        server,
+        config,
+        tool,
+        args,
+        signal: AbortSignal.timeout(DRIVE_TIMEOUT_MS),
+      }).catch(() => null);
+      const text = raw?.isError ? null : raw?.content?.find((part) => part.type === 'text')?.text;
+      return typeof text === 'string' ? text : null;
+    },
+  };
+}
+
 /** The person's own view of one conversation: its stored messages, the running turn, the held calls, their files and artifacts. */
-function sourcesFor(req, conversationId) {
-  const drawing = { extra: DRIVE_EXTRA_CALLS };
+function sourcesFor(req, conversationId, drawing = { extra: DRIVE_EXTRA_CALLS }) {
   const userId = req.user.id;
   const ownJob = async () => {
     const job = await GenerationJobManager.getJob(conversationId);
@@ -112,31 +145,13 @@ function sourcesFor(req, conversationId) {
       };
     },
     drive: async (fileId, server) => {
-      /** A connector the person's role does not reach, another person's account included, or one that is not Google's, holds nothing. */
-      if (!canReachConnector(req.user, server) || !isGoogleServer(server)) {
+      const google = await googleServerOf(req, server);
+      if (google == null) {
         return null;
       }
-      const config = await getMCPServersRegistry().getServerConfig(server, userId);
-      if (config == null) {
-        return null;
-      }
-      const appConfig = req.config ?? (await getAppConfig({ role: req.user.role }));
-      const decide = approvalOf(appConfig?.endpoints?.agents?.toolApproval, server);
-      return readDrive(drawing, `${userId}:${server}:${fileId}`, fileId, async (tool, args) => {
-        if ((await decide(tool, args)) !== 'allow') {
-          return null;
-        }
-        const raw = await invokeTool({
-          req: { user: req.user, config: appConfig },
-          server,
-          config,
-          tool,
-          args,
-          signal: AbortSignal.timeout(DRIVE_TIMEOUT_MS),
-        }).catch(() => null);
-        const text = raw?.isError ? null : raw?.content?.find((part) => part.type === 'text')?.text;
-        return typeof text === 'string' ? text : null;
-      });
+      return readDrive(drawing, `${userId}:${server}:${fileId}`, fileId, async (tool, args) =>
+        (await google.decide(tool, args)) === 'allow' ? google.call(tool, args) : null,
+      );
     },
     artifact: async (slug) => {
       const manifest = canSee(req.user, 'artifacts') ? await readManifest(slug, req.user) : null;
@@ -175,14 +190,26 @@ router.post('/resolve', requireJwtAuth, async (req, res) => {
     return res.status(400).json({ code: 'BAD_REQUEST' });
   }
   try {
-    return res.json({
-      values: await resolveSurfaceRefs(read, sourcesFor(req, conversationId)),
-    });
+    const drawing = { extra: DRIVE_EXTRA_CALLS };
+    const values = await resolveSurfaceRefs(read, sourcesFor(req, conversationId, drawing));
+    return res.json({ values: offerThumbnails(drawing, read, values) });
   } catch (error) {
     logger.error(`[surfaces] could not resolve references: ${error.message}`);
     return res.status(500).json({ code: 'SURFACE_UNAVAILABLE' });
   }
 });
+
+/** A picture's bytes, as the head serves every one: its own type as the bytes say it, and nothing it could run. */
+function sendPicture(res, image, maxAge) {
+  res.set({
+    'Content-Type': image.type,
+    'Content-Length': String(image.data.length),
+    'Cache-Control': `private, max-age=${maxAge}`,
+    'X-Content-Type-Options': 'nosniff',
+    'Content-Security-Policy': "default-src 'none'; sandbox",
+  });
+  return res.status(200).end(image.data);
+}
 
 /**
  * A remote picture. One bound to the result of a connector that lists its host, or from a site the person keeps always shown, is
@@ -227,22 +254,55 @@ router.get('/image', requireJwtAuth, async (req, res) => {
       how = { mayFollow: (next) => hostListed(next, allowed) };
     }
     const image = await fetchSurfaceImage(url, how);
-    if (image == null) {
-      return notFound();
-    }
-    res.set({
-      'Content-Type': image.type,
-      'Content-Length': String(image.data.length),
-      'Cache-Control': 'private, max-age=3600',
-      'X-Content-Type-Options': 'nosniff',
-      'Content-Security-Policy': "default-src 'none'; sandbox",
-    });
-    return res.status(200).end(image.data);
+    return image == null ? notFound() : sendPicture(res, image, 3600);
   } catch (error) {
     if (error instanceof UnlistedRedirectError) {
       return askFirst();
     }
     logger.warn(`[surfaces] could not fetch a picture: ${error.message}`);
+    return notFound();
+  } finally {
+    release();
+  }
+});
+
+/**
+ * A Drive file's thumbnail, read as the person through their own Google server: the bytes come back here, so the browser never goes
+ * to a Google address. A file they cannot open, one with no picture and a failed read are all "not found".
+ */
+router.get('/drive/thumbnail', requireJwtAuth, async (req, res) => {
+  const notFound = () => res.status(404).json({ code: 'NOT_FOUND' });
+  const { account, file } = req.query;
+  const ref = readRefs({ '/thumbnail': { drive: file, account } })?.[0];
+  if (ref == null) {
+    return notFound();
+  }
+  const release = await takePlace(req.user.id);
+  if (release == null) {
+    res.set('Retry-After', '5');
+    return res.status(429).json({ code: 'TOO_MANY' });
+  }
+  try {
+    const google = await googleServerOf(req, ref.account);
+    const args = { file_id: ref.id };
+    /** The head's own read, which no model has: it runs where the metadata's does, unless the policy refuses the tool itself. */
+    if (
+      google == null ||
+      (await google.decide('get_drive_file_permissions', args)) !== 'allow' ||
+      (await google.decide(DRIVE_THUMBNAIL_TOOL, args)) === 'deny'
+    ) {
+      return notFound();
+    }
+    const text = await google.call(DRIVE_THUMBNAIL_TOOL, args);
+    const image = text == null ? null : readThumbnail(text);
+    if (image == null) {
+      return notFound();
+    }
+    /** The address says nothing of who asked: what one person was answered is not given to the next on the same browser. */
+    res.vary('Authorization');
+    return sendPicture(res, image, 60);
+  } catch (error) {
+    logger.warn(`[surfaces] could not read a thumbnail: ${error.message}`);
     return notFound();
   } finally {
     release();
