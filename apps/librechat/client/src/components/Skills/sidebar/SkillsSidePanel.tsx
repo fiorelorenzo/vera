@@ -7,11 +7,11 @@ import FilterSkills from './FilterSkills';
 import RulesEntry from './RulesEntry';
 import { cn } from '~/utils';
 // TENANT-ONLY: everything that reaches the person, in one section per origin, under the always-on rules.
-import { SELECT } from '~/components/TenantSettings/ui';
 import { useDirectory } from '../library/directory';
+import { DestinationSelect } from '../library/DestinationSelect';
 import { LibraryNotice } from '../library/LibraryNotice';
 import { useSkillRows } from '../library/useSkillRows';
-import { destinationOptions, shownDestination } from '../library/destinations';
+import { shownDestination } from '../library/destinations';
 import { ORIGINS, RULES_PATH, reaches } from '../library/model';
 import type { Destination, OriginKey } from '../library/model';
 
@@ -67,19 +67,12 @@ export default function SkillsSidePanel({ className }: SkillsSidePanelProps) {
     >
       <FilterSkills searchTerm={searchTerm} onSearchChange={(e) => setSearchTerm(e.target.value)} />
       <div className="shrink-0 px-3 pb-2">
-        <select
-          aria-label={localize('com_skills_filter_dest_label')}
-          className={SELECT}
+        <DestinationSelect
           value={destination}
+          directory={directory}
+          onChange={setDestination}
           disabled={unreachable}
-          onChange={(event) => setDestination(event.target.value as Destination)}
-        >
-          {destinationOptions(localize, directory).map((option) => (
-            <option key={option.value} value={option.value}>
-              {option.label}
-            </option>
-          ))}
-        </select>
+        />
       </div>
 
       {/* Only the list scrolls */}

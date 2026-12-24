@@ -184,15 +184,19 @@ describe('the Skill page on the shared frame', () => {
     expect(screen.getByTestId('skill-open-id-team-a')).toBeInTheDocument();
   });
 
-  it('narrows a tab by where its skills arrive, from the chips', () => {
+  it('narrows a tab by where its skills arrive, from the select', () => {
     renderAt('/skills');
+    const choose = (option: string) =>
+      fireEvent.change(screen.getByLabelText('com_skills_filter_dest_label'), {
+        target: { value: screen.getByRole<HTMLOptionElement>('option', { name: option }).value },
+      });
 
-    fireEvent.click(screen.getByLabelText('com_skills_filter_dest_agents'));
+    choose('com_skills_filter_dest_agents');
     expect(screen.getAllByTestId(/^skill-row-/)).toHaveLength(2);
 
-    fireEvent.click(screen.getByLabelText('Devbox'));
+    choose('Devbox');
     expect(screen.getAllByTestId(/^skill-row-/)).toHaveLength(2);
-    fireEvent.click(screen.getByLabelText('com_skills_filter_dest_voices'));
+    choose('com_skills_filter_dest_voices');
     expect(screen.getAllByTestId(/^skill-row-/)).toHaveLength(1);
   });
 

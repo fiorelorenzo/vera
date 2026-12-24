@@ -7,7 +7,7 @@ type Localize = (key: TranslationKeys) => string;
 /** A computer is a destination of its own only when there is another to tell it from: with one, it is just "coding tools". */
 const listed = (directory: Directory) => (directory.machines.length > 1 ? directory.machines : []);
 
-/** Where a person may filter the skills by: the select of the side panel and the chips of the page offer these. */
+/** Where a person may filter the skills by: `DestinationSelect` offers these on the page and in the side panel. */
 export function destinationOptions(
   localize: Localize,
   directory: Directory,

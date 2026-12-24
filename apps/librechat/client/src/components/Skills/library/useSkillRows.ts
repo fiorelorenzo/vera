@@ -15,7 +15,7 @@ export type SkillRow = {
 
 /**
  * Every skill the person's head lists, with where it comes from and who gets it, in the order of the Skill page: yours first, then your agents',
- * learned, external, the team's and the product's. The tabs and the destination chips work over the whole list, so every page of it is read.
+ * learned, external, the team's and the product's. The tabs and the destination select work over the whole list, so every page of it is read.
  */
 export function useSkillRows(search: string) {
   const list = useSkillsInfiniteQuery({ search: search || undefined, limit: 50 });
