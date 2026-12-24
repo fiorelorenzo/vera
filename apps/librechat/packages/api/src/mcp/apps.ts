@@ -89,6 +89,12 @@ export function isToolHiddenFromModel(tool: ToolWithMeta): boolean {
   return Array.isArray(visibility) && !visibility.includes('model');
 }
 
+/** TENANT-ONLY: whether an App may make this call with no approval card. `toolName` is the name the agent sees. */
+export type MCPAppToolAuthorizer = (
+  toolName: string,
+  toolArguments: Record<string, unknown>,
+) => Promise<boolean>;
+
 /** Declared here rather than importing MCPManager to avoid a circular import. */
 export interface MCPAppsProxyManager {
   validateAppBinding(args: MCPAppValidationContext): Promise<{ valid: true }>;
@@ -99,6 +105,7 @@ export interface MCPAppsProxyManager {
     args: MCPAppOperationContext & {
       toolName: string;
       toolArguments: Record<string, unknown>;
+      authorize: MCPAppToolAuthorizer;
     },
   ): Promise<unknown>;
 }
@@ -370,6 +377,7 @@ export async function callAppTool(
   ctx: MCPAppRequestContext,
   toolName: unknown,
   toolArguments: unknown,
+  authorize: MCPAppToolAuthorizer,
 ): Promise<unknown> {
   if (!ctx.serverName || typeof toolName !== 'string' || toolName.length === 0) {
     throw new McpError(ErrorCode.InvalidRequest, 'serverName and toolName are required');
@@ -385,5 +393,6 @@ export async function callAppTool(
     ...ctx,
     toolName,
     toolArguments: (toolArguments as Record<string, unknown>) || {},
+    authorize,
   });
 }
