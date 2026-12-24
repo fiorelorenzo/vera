@@ -33,8 +33,8 @@ export type MapFly = FlyTarget & { nonce: number; byKeyboard: boolean };
 
 const TYPES: MemoryType[] = ['world', 'experience', 'observation'];
 const DAY_MS = 86_400_000;
-/** What a memory flown to leaves at its right for the popup: its width (`w-100`), the gap to its point and the map's margin. */
-const POPUP_ROOM = 400 + POPUP_GAP + POPUP_MARGIN;
+/** What a memory flown to leaves at its right for the popup: its width (`w-96`), the gap to its point and the map's margin. */
+const POPUP_ROOM = 384 + POPUP_GAP + POPUP_MARGIN;
 
 /** Per point, whether it is drawn, dimmed by a filter or gone: all from the download, so a filter asks nothing of the server. */
 export function statesOf(

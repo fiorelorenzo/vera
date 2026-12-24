@@ -103,11 +103,11 @@ const memory = (index: number, id: string) => ({
   at: null,
 });
 
-/** jsdom lays nothing out: the popup is 400 by 300, the size a render gives it. */
+/** jsdom lays nothing out: the popup is 384 by 300, the size a render gives it. */
 beforeAll(() => {
   Object.defineProperty(HTMLElement.prototype, 'offsetWidth', {
     configurable: true,
-    get: () => 400,
+    get: () => 384,
   });
   Object.defineProperty(HTMLElement.prototype, 'scrollHeight', {
     configurable: true,
@@ -186,7 +186,7 @@ it('opens a memory in a popup beside its point, which follows it, flips near an 
   expect(popup().style.transform).toBe('translate3d(318px, 294px, 0)');
   expect(screen.getByTestId('memory-map-pointer')).toHaveAttribute('data-side', 'right');
   frameAt(1000, 350);
-  expect(popup().style.transform).toBe('translate3d(582px, 294px, 0)');
+  expect(popup().style.transform).toBe('translate3d(598px, 294px, 0)');
   expect(screen.getByTestId('memory-map-pointer')).toHaveAttribute('data-side', 'left');
 
   frameAt(1300, 350);
@@ -271,7 +271,7 @@ it('walks from a memory to its closest, the camera and the popup going with it a
 
   fireEvent.click(screen.getByRole('button', { name: 'about m-1' }));
   expect(screen.getByTestId('detail')).toHaveTextContent('m-1');
-  expect(mockCanvas.flyToPoint).toHaveBeenCalledWith(1, 430);
+  expect(mockCanvas.flyToPoint).toHaveBeenCalledWith(1, 414);
   expect(mockCanvasProps.selected).toBe(1);
   expect(screen.getByRole('dialog')).toHaveFocus();
 });
@@ -281,7 +281,7 @@ it('opens the same popup for a memory the search found, once its place is known'
   render(view({ fly: { kind: 'memory', memoryId: 'm-1', nonce: 1, byKeyboard: true } }));
   await act(async () => {});
 
-  expect(mockCanvas.flyToPoint).toHaveBeenCalledWith(1, 430);
+  expect(mockCanvas.flyToPoint).toHaveBeenCalledWith(1, 414);
   expect(mockCanvasProps.selected).toBe(1);
   expect(screen.getByRole('dialog')).toHaveTextContent('m-1');
   expect(screen.getByRole('dialog')).toHaveFocus();
