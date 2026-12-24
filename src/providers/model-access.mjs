@@ -7,7 +7,7 @@
 //   API key        a `models.providers[]` entry of any kind but `subscription`. Its grants are `provider.grants`
 //                  PLUS what the role model lists always said (`roles[].models`, `access.member.models`: a reference `<provider id>/<model id>`
 //                  is a grant of that model on that provider to that role). An administrator may use every model of every key.
-import { roleOf, normalizeEmail } from "../tenant/capabilities.mjs";
+import { roleOf, normalizeEmail, canUseVoice } from "../tenant/capabilities.mjs";
 import { ALL_MODELS, normalizeGrants, roleNameOf, roleWho, whoKind } from "./model-grants.mjs";
 import { libreChatProviderName, splitModelRef } from "./model-providers.mjs";
 
@@ -131,6 +131,27 @@ export function modelChoicesFor(tenant, email, { accounts = [], autoSwitch = {} 
     }
   }
   return groups;
+}
+
+/**
+ * Every model reference `email` may run, what `resolveModel` picks from: each model of their picker (`modelChoicesFor`), with the account's
+ * suffix and without, and the model of each voice they may talk to that is on an API key, which needs no grant (on a plan it needs an account
+ * like any other). `tenant` is the loaded one, so a voice the file gives no model carries the one it runs on.
+ * @returns {Set<string>}
+ */
+export function modelsHeld(tenant, email, { accounts = [] } = {}) {
+  const held = new Set();
+  for (const group of modelChoicesFor(tenant, email, { accounts })) {
+    for (const model of group.models) held.add(model.ref).add(`${group.providerId}/${model.id}`);
+  }
+  const keys = new Set((tenant?.models?.providers ?? []).filter((provider) => !isPlan(provider)).map((provider) => provider.id));
+  for (const voice of tenant?.voices ?? []) {
+    if (!canUseVoice(tenant, email, voice.id)) continue;
+    for (const ref of [voice.model, voice.delegatedModel]) {
+      if (keys.has(splitModelRef(ref)?.providerId)) held.add(ref);
+    }
+  }
+  return held;
 }
 
 /** `{ providerId, modelId, accountId }` of a stored model reference (`<provider id>/<model id>` or `<provider id>/<model id>#<account id>`), or `null`. */

@@ -63,6 +63,7 @@ export async function rig({ tenant = TENANT, key = true, ...options } = {}) {
   const accounts = createAccounts({
     audit,
     tenantNow: async () => tenant,
+    docNow: async () => tenant,
     can: (t, email, capability) => t !== null && realCan(t, email, capability),
     credentialRoot: () => dir,
     identityKey: () => IDENTITY_KEY,

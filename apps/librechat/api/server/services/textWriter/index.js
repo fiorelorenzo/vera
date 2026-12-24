@@ -1,18 +1,13 @@
 /**
  * TENANT-ONLY. Never goes upstream: see docs/head/approvals.md, "Text in your name".
  *
- * The head's half of the text writer: which model writes for a person (`TENANT_WRITER`, `{ model, ranked }`, rendered from
- * `models.services.writing` and the listed models, strongest first), the one call to it, and the conversation it is told of.
+ * The head's half of the text writer: which model writes for a person (the `writing` job, on where `TENANT_WRITER` names its model),
+ * the one call to it, and the conversation it is told of.
  * The pure part (which arguments are text, what the person has read, the request) is `packages/api/src/agents/writer`.
  */
 const { logger } = require('@librechat/data-schemas');
 const { createTextWriter } = require('@librechat/api');
-const {
-  candidatesFor,
-  jobSetting,
-  refOfRun,
-  usableBy,
-} = require('~/server/services/tenantJobModel');
+const { jobModel, jobNamed, refOfRun } = require('~/server/services/tenantJobModel');
 const db = require('~/models');
 
 /**
@@ -37,24 +32,13 @@ const completeForPerson = (...args) =>
   require('~/server/services/quickPrompts/model').completeForPerson(...args);
 
 /**
- * The model that writes for a call of `caller`, or null where the caller's own text stands. The writing model of the installation,
- * else the strongest one after it among the providers of their own chat (the person's words never go to another one on a
- * fallback), as far as this person may use it: a model their grants hold, or the voice's own, which needs no grant. A caller
- * already on the best of those wrote its own text.
- * @param {{ user: object, voice?: object, caller?: object, setting: { model: string, ranked: string[] } }} params
+ * The model that writes for a call of `caller`, or null where the caller's own text stands: the `writing` job's model for this
+ * person, unless it is the one the caller already runs on.
+ * @param {{ user: object, voice?: object, caller?: object }} params
  */
-async function writingTarget({ user, voice, caller, setting }) {
-  const running = refOfRun(caller ?? voice);
-  const usable = usableBy(user, voice);
-  for (const ref of candidatesFor(voice, setting)) {
-    if (ref === running) {
-      return null;
-    }
-    if (await usable(ref)) {
-      return ref;
-    }
-  }
-  return null;
+async function writingTarget({ user, voice, caller }) {
+  const ref = await jobModel(user, 'writing', { voice });
+  return ref === refOfRun(caller ?? voice) ? null : ref;
 }
 
 /**
@@ -84,14 +68,13 @@ function textWriterFor({
   settled,
   complete = completeForPerson,
 }) {
-  const setting = jobSetting('TENANT_WRITER');
-  if (setting == null || user == null) {
+  if (!jobNamed('TENANT_WRITER') || user == null) {
     return null;
   }
   return createTextWriter({
     written,
     settled,
-    target: (caller) => writingTarget({ user, voice, caller, setting }),
+    target: (caller) => writingTarget({ user, voice, caller }),
     history: async () => {
       const stored = await db
         .getMessages(
