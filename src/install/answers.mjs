@@ -15,6 +15,7 @@ const FLAGS = {
   "--domain": "domain",
   "--locale": "locale",
   "--ingress": "ingress",
+  "--apps-host": "appsHost",
   "--listen-address": "listenAddress",
   "--listen-port": "listenPort",
   "--trusted-proxy": "trustedProxy",
@@ -60,6 +61,8 @@ export const INSTALL_USAGE = `usage: veractl install [options]
 
   --domain <host>            the hostname the head is served on
   --ingress <kind>           ${INGRESS_KINDS.join(" | ")}  (default acme)
+  --apps-host <host>         the second name MCP Apps views are served from (default apps.<domain>; private and none: passing it
+                             says your balancer or proxy serves it, and turns Apps on)
   --listen-address <ip>      the private address to listen on (private)
   --listen-port <n>          the port on it (private; default 80)
   --trusted-proxy <range>    the load balancer's addresses, such as 10.0.0.0/24 (private; repeatable)
@@ -168,6 +171,7 @@ export function answersFromOptions({ opts, browserHosts }, env, readFile) {
     ingress: {
       kind: ingressKind,
       ...(opts.acmeEmail ? { email: opts.acmeEmail } : {}),
+      ...(opts.appsHost ? { appsHost: opts.appsHost } : {}),
       ...(opts.listenAddress ? { address: opts.listenAddress } : {}),
       ...(opts.listenPort ? { port: Number(opts.listenPort) } : {}),
       ...(opts.trustedProxies ? { trustedProxies: opts.trustedProxies } : {}),

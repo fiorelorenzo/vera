@@ -82,3 +82,29 @@ test("private: plain HTTP on the one address named, only the listed proxies answ
   assert.match(text, /@stranger not remote_ip 10\.0\.0\.0\/24 10\.0\.2\.0\/24 10\.0\.1\.5$/m);
   assert.match(renderCaddyfile(tenant({ deploy: { ingress: { ...ingress, port: 8080 } } })), /^http:\/\/:8080 \{$/m);
 });
+
+/** The block of the site `address` in a rendered file. */
+const siteOf = (text, address) => text.slice(text.indexOf(`${address} {\n`), text.indexOf("\n}\n", text.indexOf(`${address} {\n`)) + 3);
+
+test("the apps name answers the sandbox page and nothing else, with no cookie in either direction and none of the head's frame headers", () => {
+  for (const ingress of [{ kind: "acme" }, { kind: "internal" }]) {
+    const site = siteOf(renderCaddyfile(tenant({ deploy: { ingress }, servers: [{ auth: { kind: "oauth-user" } }], features: { code: true }, code: { port: 8329, installations: [{ id: "lin" }] } })), "apps.vera.example.test");
+    assert.match(site, /@page \{\n\t\tmethod GET HEAD\n\t\tpath \/api\/mcp\/sandbox\n\t\}\n\thandle @page \{\n\t\trewrite \* \/api\/mcp\/sandbox\n\t\treverse_proxy 127\.0\.0\.1:3080 \{/);
+    assert.match(site, /header_up -Cookie\n\t+header_up -Authorization\n\t+header_down -Set-Cookie/);
+    assert.match(site, /\thandle \{\n\t\trespond 404\n\t\}\n\}\n$/);
+    assert.equal(site.match(/reverse_proxy/g).length, 1, "one way to the head, and none to anything else");
+    assert.doesNotMatch(site, /X-Frame-Options|Content-Security-Policy|includeSubDomains|8780|8329/);
+    assert.equal(site.includes("tls internal"), ingress.kind === "internal");
+  }
+  assert.match(renderCaddyfile(tenant({ deploy: { ingress: { kind: "acme", appsHost: "views.example.test" } } })), /^views\.example\.test \{$/m);
+  assert.doesNotMatch(renderCaddyfile(tenant({ domain: "10.0.1.5", deploy: { ingress: { kind: "internal" } } })), /apps\./);
+});
+
+test("private: the balancer is answered for the apps name too, whether or not Apps are on, and strangers are refused there as well", () => {
+  const ingress = { kind: "private", address: "10.0.1.5", trustedProxies: ["10.0.0.0/24"] };
+  const site = siteOf(renderCaddyfile(tenant({ deploy: { ingress } })), "http://apps.vera.example.test:80");
+  assert.match(site, /bind 10\.0\.1\.5\n/);
+  assert.ok(site.indexOf("respond @stranger 403") > 0 && site.indexOf("respond @stranger 403") < site.indexOf("handle @page"));
+  assert.match(site, /header_up X-Forwarded-For \{client_ip\}/);
+  assert.match(site, /respond 404/);
+});
