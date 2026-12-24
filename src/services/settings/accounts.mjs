@@ -310,11 +310,11 @@ export function createAccounts({ audit, tenantNow, docNow, can, credentialRoot, 
 
   /**
    * `{ job, ref, source }` or `{ job, ref: null, reason }`: the model a job of the caller's runs on (`resolveModel`, which says what
-   * `choice`, `chat` and `exclude` are). A service whose turn spends one account (`account`, the one picked with the chat's model; with the
+   * `choice`, `chat` and `exclude` are; `own` is `modelsHeld`'s, the model of the conversation's voice). A service whose turn spends one account (`account`, the one picked with the chat's model; with the
    * switch off, the chosen one) counts that account's models alone, as `route` will. Besides `resolveModel`'s reasons, a job that stopped
    * says `account_unavailable` (what could do it is theirs and does not work now) or `proxy_unreachable` (their plans cannot be read).
    */
-  async function model(caller, job, { choice, chat, account, exclude } = {}) {
+  async function model(caller, job, { choice, chat, own, account, exclude } = {}) {
     const tenant = await tenantOrThrow(caller, "account.model");
     const email = normalizeEmail(caller?.email);
     if (email === "") throw fail("This request does not say whose it is.", "invalid", 400);
@@ -330,7 +330,7 @@ export function createAccounts({ audit, tenantNow, docNow, can, credentialRoot, 
       if (only !== null) paying = paying.filter((entry) => entry.service !== service || entry.id === only);
     }
     const doc = await docNow();
-    const answerFor = (usable) => resolveModel(doc, job, { held: modelsHeld(tenant, email, { accounts: usable }), choice, chat, exclude });
+    const answerFor = (usable) => resolveModel(doc, job, { held: modelsHeld(tenant, email, { accounts: usable, job, own }), choice, chat, exclude });
     const answer = answerFor(paying);
     if (answer === null) throw fail("There is no such job.", "invalid", 400);
     if (answer.ref !== null) return answer;

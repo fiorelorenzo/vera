@@ -1,8 +1,11 @@
 /** TENANT-ONLY: who writes what leaves in a person's name, within their grants (docs/head/approvals.md, "Text in your name"). */
-jest.mock('~/server/services/tenantChoices', () => ({ fetchJobModel: jest.fn() }));
+jest.mock('~/server/services/tenantChoices', () => ({
+  fetchJobModel: jest.fn(),
+  settingsConfigured: jest.fn(),
+}));
 jest.mock('~/models', () => ({ getMessages: jest.fn() }));
 
-const { fetchJobModel } = require('~/server/services/tenantChoices');
+const { fetchJobModel, settingsConfigured } = require('~/server/services/tenantChoices');
 const db = require('~/models');
 const { textWriterFor, writingTarget } = require('..');
 
@@ -12,6 +15,7 @@ const PROVIDERS = {
     'claude-sonnet-5': { providerId: 'key', providerKind: 'anthropic' },
     'claude-haiku-4-5': { providerId: 'key', providerKind: 'anthropic' },
   },
+  plan: { 'claude-opus-6': { providerId: 'plan', providerKind: 'subscription' } },
 };
 const SETTING = { model: 'key/claude-opus-5' };
 const agent = (model) => ({ id: `agent-${model}`, endpoint: 'anthropic', model });
@@ -22,6 +26,7 @@ const target = (params) => writingTarget({ user, ...params });
 
 beforeEach(() => {
   jest.clearAllMocks();
+  settingsConfigured.mockReturnValue(true);
   process.env.TENANT_MODEL_PROVIDERS = JSON.stringify(PROVIDERS);
 });
 
@@ -40,7 +45,21 @@ describe('writingTarget', () => {
     await expect(writingTarget({ user: picked, voice, caller })).resolves.toBe('key/claude-opus-5');
     expect(fetchJobModel).toHaveBeenCalledWith(picked, 'writing', {
       chat: 'key/claude-sonnet-5',
+      own: 'key/claude-sonnet-5',
       account: 'claude-one.json',
+    });
+  });
+
+  it('names the voice’s own model, not the one the chat was put on', async () => {
+    resolves('key/claude-opus-5');
+    const fast = {
+      ...agent('claude-haiku-4-5'),
+      modelOverrideOrigin: { provider: 'anthropic', model: 'claude-opus-5' },
+    };
+    await target({ voice: fast, caller: fast });
+    expect(fetchJobModel.mock.calls[0][2]).toMatchObject({
+      chat: 'key/claude-haiku-4-5',
+      own: 'key/claude-opus-5',
     });
   });
 
@@ -55,6 +74,15 @@ describe('writingTarget', () => {
   ])('is nobody when %s', async (_why, answer) => {
     fetchJobModel.mockResolvedValue(answer);
     await expect(target({ voice, caller })).resolves.toBeNull();
+  });
+
+  it('is the voice’s own model for another model’s run where there is no Settings service', async () => {
+    settingsConfigured.mockReturnValue(false);
+    await expect(target({ voice, caller })).resolves.toBe('key/claude-sonnet-5');
+    await expect(target({ voice, caller: voice })).resolves.toBeNull();
+    const onPlan = { id: 'agent-plan', endpoint: 'plan', model: 'claude-opus-6' };
+    await expect(target({ voice: onPlan, caller })).resolves.toBeNull();
+    expect(fetchJobModel).not.toHaveBeenCalled();
   });
 });
 

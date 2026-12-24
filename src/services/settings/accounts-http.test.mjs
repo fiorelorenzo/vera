@@ -141,6 +141,7 @@ test("the pool's routes: give is an administrator's, route and next answer for t
   const other = await call("/v1/accounts/model?job=writing&not=claude/claude-opus-4-8", { as: "ann" });
   assert.deepEqual(other.json, { job: "writing", ref: null, reason: "no_capable_model" });
   assert.equal((await call("/v1/accounts/model?job=laundry", { as: "ann" })).status, 400);
+  assert.equal((await call("/v1/accounts/model", { as: "ann" })).status, 400);
 
   const route = await call("/v1/accounts/route?service=claude", { as: "ann" });
   assert.deepEqual([route.status, route.json.service, route.json.accounts.map((a) => a.id)], [200, "claude", [one]]);

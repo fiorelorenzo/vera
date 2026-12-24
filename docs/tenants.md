@@ -267,7 +267,13 @@ The chat's provider is the one of the voice a new conversation opens on (`softDe
 
 `services.translation` is retired (coding left Vera): a file that still has it loads, and it is ignored.
 
-**The model of a job, for one person.** Text in a person's name and the second read are asked of the Settings service per person (`GET /v1/accounts/model`), and the first of these wins: what the person chose for the job, what the file names for it if the person may use it, the best model for the job among the ones they may use. Their chat's provider comes first; another of their providers is used only when that one cannot do the job. A person may use the models their accounts and keys grant them, and the model of a voice they may talk to when it is on an API key. With none the job does not run for that person. Every other job still takes the default above.
+**The model of a job, for one person.** Text in a person's name and the second read are asked of the Settings service per person (`GET /v1/accounts/model`), and the first of these wins: what the person chose for the job, what the file names for it if the person may use it, the best model for the job among the ones they may use. Their chat's provider comes first; another of their providers is used only when that one cannot do the job. A person may use the models their accounts and keys grant them, and, on an API key, the own model of the voice of the conversation (for a delegated job, of the delegated voice), which needs no grant; no other voice's. With none the job does not run for that person. Every other job still takes the default above.
+
+What happens to the two asked jobs:
+
+- **The Settings service answers** (`features.settings`): the model above, or nothing where the job stopped.
+- **It is configured and does not answer**: the job does not run for that turn. The voice's text stands, and a payment or a deletion is marked as not re-read.
+- **There is none** (`features.settings` off, the default): there are no grants to read, so both run on the voice's own model when it is on an API key and is not the model that made the call, and otherwise not at all. That is the voice's strong model for the text of a delegated or helper run, and for re-reading its payment.
 
 A voice whose model is on `anthropic`, `openai` or a plan searches the web with its model's own tool and needs no server. A role that lists `connectors` must list `websearch` for its people to have either.
 

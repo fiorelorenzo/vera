@@ -37,7 +37,7 @@ const completeForPerson = (...args) =>
  * @param {{ user: object, voice?: object, caller?: object }} params
  */
 async function writingTarget({ user, voice, caller }) {
-  const ref = await jobModel(user, 'writing', { voice });
+  const ref = await jobModel(user, 'writing', { voice, caller });
   return ref === refOfRun(caller ?? voice) ? null : ref;
 }
 

@@ -16,11 +16,20 @@ const { identityHeaders } = require('~/server/services/tenantIdentity');
 const AUDIENCE = 'settings';
 const TIMEOUT_MS = 5000;
 
-/** The service's JSON answer to `path` asked as `user`, or null when it cannot be told. */
-async function ask(user, path) {
+/** Where the Settings service answers and the key it wants, or null on an installation that runs none (`features.settings`). */
+function settingsService() {
   const base = (process.env.TENANT_SETTINGS_URL ?? '').trim().replace(/\/+$/, '');
   const key = (process.env.TENANT_SETTINGS_API_KEY ?? '').trim();
-  if (base === '' || key === '') {
+  return base === '' || key === '' ? null : { base, key };
+}
+
+/** Whether there is a Settings service to ask at all: a service that does not answer is still configured. */
+const settingsConfigured = () => settingsService() !== null;
+
+/** The service's JSON answer to `path` asked as `user`, or null when it cannot be told. */
+async function ask(user, path) {
+  const service = settingsService();
+  if (service === null) {
     return null;
   }
   const identity = identityHeaders(user, { aud: AUDIENCE });
@@ -28,8 +37,8 @@ async function ask(user, path) {
     return null;
   }
   try {
-    const response = await fetch(`${base}${path}`, {
-      headers: { accept: 'application/json', authorization: `Bearer ${key}`, ...identity },
+    const response = await fetch(`${service.base}${path}`, {
+      headers: { accept: 'application/json', authorization: `Bearer ${service.key}`, ...identity },
       redirect: 'error',
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
@@ -62,12 +71,13 @@ async function fetchChoices(user) {
  * @param {object} [turn]
  * @param {string} [turn.choice] the model `user` chose for this job
  * @param {string | null} [turn.chat] the model the conversation runs on
+ * @param {string | null} [turn.own] the model of the conversation's voice, which needs no grant on an API key
  * @param {string | null} [turn.account] the plan account picked with it
  * @param {(string | null)[]} [turn.exclude] models that may not be picked
  */
-async function fetchJobModel(user, job, { choice, chat, account, exclude = [] } = {}) {
+async function fetchJobModel(user, job, { choice, chat, own, account, exclude = [] } = {}) {
   const query = new URLSearchParams({ job });
-  for (const [name, value] of Object.entries({ choice, chat, account })) {
+  for (const [name, value] of Object.entries({ choice, chat, own, account })) {
     if (value) {
       query.set(name, value);
     }
@@ -81,4 +91,4 @@ async function fetchJobModel(user, job, { choice, chat, account, exclude = [] } 
   return answer?.job === job ? answer : null;
 }
 
-module.exports = { fetchChoices, fetchJobModel };
+module.exports = { fetchChoices, fetchJobModel, settingsConfigured };

@@ -220,6 +220,7 @@ function jobTable(doc) {
 
 /** A reference without the account a person may have picked with it. */
 const bare = (ref) => ref.split("#")[0];
+const modelIdOf = (ref) => splitModelRef(bare(ref))?.modelId;
 
 /**
  * The model one person's job runs on, first match wins:
@@ -228,11 +229,11 @@ const bare = (ref) => ref.split("#")[0];
  *   `automatic`      the best model for the job among theirs, the chat's provider first, another only when that one cannot do it.
  *
  * `held` is every reference the person may run (`modelsHeld`), and nothing else is ever answered. The chat's provider is the one of `chat`,
- * the model the conversation the job belongs to runs on; with none, the one of the model this person's own chat voice resolves to. A model in
- * `exclude` is never picked (a second read is not made by the model that made the call).
+ * the model the conversation the job belongs to runs on; with none, the one of the model this person's own chat voice resolves to. A model of
+ * `exclude` is never picked, whichever provider serves it (a second read is not made by the model that made the call).
  *
  * `{ job, ref, source }`, or `{ job, ref: null, reason }` with `no_model` (nothing is theirs) or `no_capable_model` (nothing of theirs can do
- * it); `null` for a job there is none of. `job` is a job's id, or an entry of `modelJobs`.
+ * it); `null` for a job there is none of, or none named. `job` is a job's id, or an entry of `modelJobs`.
  *
  * @param {object} doc the tenant file as written, so that `configured` holds no default
  * @param {string|object} job
@@ -241,9 +242,9 @@ const bare = (ref) => ref.split("#")[0];
 export function resolveModel(doc, job, { held, choice, chat, exclude = [] }) {
   const table = jobTable(doc);
   const wanted = typeof job === "string" ? table.jobs.find((each) => each.id === job) : job;
-  if (wanted === undefined) return null;
-  const barred = new Set(exclude.map(bare));
-  const may = (ref) => held.has(ref) && !barred.has(bare(ref));
+  if (!wanted) return null;
+  const barred = new Set(exclude.map(modelIdOf));
+  const may = (ref) => held.has(ref) && !barred.has(modelIdOf(ref));
   const can = (each, ref) => {
     const parts = splitModelRef(bare(ref));
     const provider = providersOf(doc).find((entry) => entry.id === parts?.providerId);

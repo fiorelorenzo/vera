@@ -20,7 +20,11 @@ const completeForPerson = (...args) =>
  * helper, its own. Null where they have no other.
  */
 const readerFor = ({ user, voice, caller }) =>
-  jobModel(user, 'secondRead', { voice, exclude: [refOfRun(voice), refOfRun(caller ?? voice)] });
+  jobModel(user, 'secondRead', {
+    voice,
+    caller,
+    exclude: [refOfRun(voice), refOfRun(caller ?? voice)],
+  });
 
 /**
  * What a second model made of the payments and deletions of a pause, by tool call id, or undefined when there is nothing to say:

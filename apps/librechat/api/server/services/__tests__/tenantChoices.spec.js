@@ -1,4 +1,4 @@
-const { fetchChoices, fetchJobModel } = require('../tenantChoices');
+const { fetchChoices, fetchJobModel, settingsConfigured } = require('../tenantChoices');
 
 const KEY = 'k'.repeat(40);
 const SAM = { id: 'u1', email: 'sam@example.com' };
@@ -42,6 +42,13 @@ describe('fetchChoices', () => {
     );
     spy.mockResolvedValueOnce(new Response(JSON.stringify({ job: 'writing', ref: 'a/b' })));
     expect(await fetchJobModel(SAM, 'secondRead')).toBeNull();
+  });
+
+  it('is configured with an address and a key, whether or not it answers', async () => {
+    spy.mockRejectedValue(new Error('down'));
+    expect(settingsConfigured()).toBe(true);
+    process.env.TENANT_SETTINGS_API_KEY = '';
+    expect(settingsConfigured()).toBe(false);
   });
 
   it('asks every time: nothing is cached', async () => {
