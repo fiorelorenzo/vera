@@ -1,8 +1,9 @@
-// Every job that calls a model, and the model each one runs on: what the tenant file says, else a default worked out from the providers the installation
-// has. Pure: no I/O, and it reads a parsed tenant or the raw document of one. The loader writes the defaults into the tenant it returns
-// (`applyModelDefaults`), so every reader sees a model; the Settings service hands the same list to the head (`modelJobs`).
+// Every job that calls a model, and the model each one runs on: what the tenant file says, else a default worked out from the providers. Pure: no I/O,
+// and it reads a parsed tenant or the raw document of one. The loader writes the installation's defaults into the tenant it returns
+// (`applyModelDefaults`), so every reader sees a model; the Settings service hands the same list to the head (`modelJobs`) and answers, for one person,
+// which model a job of theirs runs on (`resolveModel`, over what `modelsHeld` says they may use).
 //
-// A default is always a model some provider lists. It comes from the provider the chat runs on, and from the next provider in the file's order only when
+// A default is always a model some provider lists. It comes from the provider the chat runs on, and from another one, in the file's order, only when
 // that one cannot do the job (research needs a search tool of its own, memory a provider Hindsight speaks to). Under `models.residency: eu` every listed
 // provider already keeps the prompts in the EU (`residency.mjs`), so nothing here widens it.
 import { HELPERS } from "../tenant/helpers.mjs";
@@ -72,19 +73,13 @@ function pick(models, want) {
 const providersOf = (doc) => (Array.isArray(doc?.models?.providers) ? doc.models.providers : []);
 const providerIdOf = (ref) => splitModelRef(ref)?.providerId;
 
-/**
- * Every listed model as a reference, strongest first: by the family word, then the models of `ownProvider` before the others, then by
- * version within a provider. What a person who may not use a job's model is given instead is the first of these they may.
- */
-export function strongestFirst(doc, ownProvider) {
-  return providersOf(doc)
-    .flatMap((provider, at) => (provider.models ?? []).map((model) => ({ ref: `${provider.id}/${model.id}`, id: model.id, at: provider.id === ownProvider ? -1 : at })))
-    .sort((a, b) => tierOf(b.id) - tierOf(a.id) || a.at - b.at || newerFirst(versionOf(a.id), versionOf(b.id)) || variantOf(a.id) - variantOf(b.id))
-    .map((model) => model.ref);
-}
+const ANY = () => true;
 
-/** The first model for `want` from the chat's provider, else from the next provider in the file's order that can do the job; `null` when none can. */
-function defaultRef(doc, chatProvider, want, fits = () => true) {
+/**
+ * The first model for `want` from the chat's provider, else from the next provider in the file's order that can do the job; `null` when none can.
+ * Over every listed model it is the installation's default; over the ones a person holds (`fits`) it is the last step of `resolveModel`.
+ */
+function defaultRef(doc, chatProvider, want, fits = ANY) {
   const providers = providersOf(doc);
   const ordered = [...providers.filter((p) => p.id === chatProvider), ...providers.filter((p) => p.id !== chatProvider)];
   for (const provider of ordered) {
@@ -117,6 +112,13 @@ const key = (name) => `com_tenant_settings_${name}`;
  * `path` is where the file names the model, `chosen` what it names there (undefined when it names none), `fallback` what Vera picks instead (null
  * when no listed model can do the job). The model that runs is `chosen ?? fallback`.
  *
+ * What `resolveModel` reads of an entry:
+ *   want       which of the four kinds of model the job takes: `strong`, `fast`, `capable` or `cheap` (`pick`).
+ *   fits       whether a provider's model can do the job at all.
+ *   configured what the administrator chose for it: `chosen`, else the choice it inherits (`routing.chat` for a voice talked to, the title model
+ *              for the cards and quick prompts); undefined when nothing was chosen.
+ *   choosable  `false` where a person's own choice is never read (the initiative engine's job); absent everywhere else.
+ *
  *   group      the table's captions: `answer` (who answers), `behind` (behind a chat), `alone` (by itself).
  *   kind       `chat` (a voice talked to), `delegated` (a voice another one hands work to; `direct` is what it answers with when talked to),
  *              else the job's own id.
@@ -130,7 +132,10 @@ const key = (name) => `com_tenant_settings_${name}`;
  *   inactive   the feature that is off and leaves the job with nothing to do.
  *   effort     `{ path, chosen, models }` for a job an agent runs: where the file names how long it thinks, and the model references that have such a setting.
  */
-export function modelJobs(doc) {
+export const modelJobs = (doc) => jobTable(doc).jobs;
+
+/** `modelJobs`, with the chat's provider and the id of the job of the voice a new chat opens on. */
+function jobTable(doc) {
   const voices = Array.isArray(doc?.voices) ? doc.voices : [];
   const delegated = delegatedIds(voices);
   const routing = doc?.models?.routing ?? {};
@@ -156,6 +161,9 @@ export function modelJobs(doc) {
       help: key(`jobs_help_${kind}`),
       path: ["voices", index, "model"],
       chosen: voice.model,
+      configured: voice.model ?? (kind === "delegated" ? undefined : routing.chat),
+      want: kind === "delegated" ? "fast" : "strong",
+      fits: ANY,
       fallback: kind === "delegated" ? defaultRef(doc, chat, "fast") : talk,
       ...(kind === "delegated" ? { direct: talk, note: key("jobs_delegated_note") } : {}),
       ...effort(["voices", index, "effort"], voice.effort),
@@ -164,32 +172,34 @@ export function modelJobs(doc) {
   // The voices a person talks to come first.
   const jobs = [...spoken.filter((job) => job.kind === "chat"), ...spoken.filter((job) => job.kind === "delegated")];
 
-  const entry = (id, group, path, chosen, fallback, extra) => ({ id, kind: id, group, name: key(`services_name_${id}`), help: key(`services_help_${id}`), path, chosen, fallback, ...extra });
-  const service = (id, group, fallback, extra = {}) => entry(id, group, ["models", "services", id, "model"], services[id]?.model, fallback, extra);
+  const entry = (id, group, want, path, chosen, fallback, extra) => ({ id, kind: id, group, name: key(`services_name_${id}`), help: key(`services_help_${id}`), path, chosen, configured: chosen, want, fits: ANY, fallback, ...extra });
+  const service = (id, group, want, fallback, extra = {}) => entry(id, group, want, ["models", "services", id, "model"], services[id]?.model, fallback, extra);
   const cheap = defaultRef(doc, chat, "cheap");
   const titles = services.titles?.model;
+  const afterTitles = (id, note) => service(id, "behind", "cheap", titles ?? cheap, { configured: services[id]?.model ?? titles, follows: "titles", note: key(note) });
   const capable = (fits) => defaultRef(doc, chat, "capable", fits);
   const searches = (doc?.servers ?? []).some((server) => server?.name === "websearch");
   // Hindsight is the memory with `features.memory`, and it cannot call every provider; the head's own memory agent can.
-  const remembers = doc?.features?.memory === true ? canRemember : undefined;
+  const remembers = doc?.features?.memory === true ? canRemember : ANY;
   jobs.push(
-    service("titles", "behind", cheap, { pays: "person" }),
-    service("cards", "behind", titles ?? cheap, { follows: "titles", note: key("services_cards_default") }),
-    service("quickPrompts", "behind", titles ?? cheap, { follows: "titles", note: key("services_quick_prompts_default") }),
-    service("summaries", "behind", chatRef, { follows: "conversation" }),
-    service("writing", "behind", defaultRef(doc, chat, "strong"), { pays: "person" }),
+    service("titles", "behind", "cheap", cheap, { pays: "person" }),
+    afterTitles("cards", "services_cards_default"),
+    afterTitles("quickPrompts", "services_quick_prompts_default"),
+    service("summaries", "behind", "strong", chatRef, { follows: "conversation" }),
+    service("writing", "behind", "strong", defaultRef(doc, chat, "strong"), { pays: "person" }),
     // A tier below the voice where there is one: another model than made the call, and quick enough to hold a card for.
-    service("secondRead", "behind", capable(canCall), { pays: "person" }),
-    service("research", "alone", capable(canSearch), {
+    service("secondRead", "behind", "capable", capable(canCall), { fits: canCall, pays: "person" }),
+    service("research", "alone", "capable", capable(canSearch), {
+      fits: canSearch,
       holder: "research",
       stops: key("services_none_research"),
       note: key("services_research_only"),
       kinds: NATIVE_SEARCH_KINDS,
       ...(searches ? {} : { inactive: "research" }),
     }),
-    service("skills", "alone", capable(canCall), { holder: "skills", stops: key("services_none_skills"), ...(doc?.features?.skills || doc?.features?.projects ? {} : { inactive: "skills" }) }),
-    entry("memory", "alone", ["models", "routing", "memoryAgent"], routing.memoryAgent, capable(remembers), { holder: "memory", stops: key("services_none_memory") }),
-    entry("schedules", "alone", ["models", "routing", "schedules"], routing.schedules, chatRef, {
+    service("skills", "alone", "capable", capable(canCall), { fits: canCall, holder: "skills", stops: key("services_none_skills"), ...(doc?.features?.skills || doc?.features?.projects ? {} : { inactive: "skills" }) }),
+    entry("memory", "alone", "capable", ["models", "routing", "memoryAgent"], routing.memoryAgent, capable(remembers), { fits: remembers, holder: "memory", stops: key("services_none_memory") }),
+    entry("schedules", "alone", "strong", ["models", "routing", "schedules"], routing.schedules, chatRef, {
       // Unset, each scheduled chat runs on its own voice's model, which `fallback` names for the chat voice.
       follows: "voice",
       pays: "person",
@@ -198,14 +208,59 @@ export function modelJobs(doc) {
     }),
     ...HELPERS.map((helper) =>
       // A helper works behind a chat, and whoever's chat it is pays.
-      entry(helper.kind, "behind", ["models", "routing", helper.routing], routing[helper.routing], defaultRef(doc, chat, "fast"), {
+      entry(helper.kind, "behind", "fast", ["models", "routing", helper.routing], routing[helper.routing], defaultRef(doc, chat, "fast"), {
         pays: "person",
         ...effort(["models", "efforts", helper.kind], doc?.models?.efforts?.[helper.kind]),
         ...(doc?.features?.[helper.feature] !== false && voices.some((voice) => helper.servers({ ...voice, servers: voice?.servers ?? [] }, doc).length > 0) ? {} : { inactive: helper.kind }),
       }),
     ),
   );
-  return jobs;
+  return { jobs, chat, talks: chatVoice === undefined ? undefined : `voice:${chatVoice.id}` };
+}
+
+/** A reference without the account a person may have picked with it. */
+const bare = (ref) => ref.split("#")[0];
+const modelIdOf = (ref) => splitModelRef(bare(ref))?.modelId;
+
+/**
+ * The model one person's job runs on, first match wins:
+ *   `person`         what they chose for it (`choice`), if they may use it and it can do the job; not read where the job is not `choosable`;
+ *   `administrator`  what the administrator chose (`configured`), if they may use it;
+ *   `automatic`      the best model for the job among theirs, the chat's provider first, another only when that one cannot do it.
+ *
+ * `held` is every reference the person may run (`modelsHeld`), and nothing else is ever answered. The chat's provider is the one of `chat`,
+ * the model the conversation the job belongs to runs on; with none, the one of the model this person's own chat voice resolves to. A model of
+ * `exclude` is never picked, whichever provider serves it (a second read is not made by the model that made the call).
+ *
+ * `{ job, ref, source }`, or `{ job, ref: null, reason }` with `no_model` (nothing is theirs) or `no_capable_model` (nothing of theirs can do
+ * it); `null` for a job there is none of, or none named. `job` is a job's id, or an entry of `modelJobs`.
+ *
+ * @param {object} doc the tenant file as written, so that `configured` holds no default
+ * @param {string|object} job
+ * @param {{ held: Set<string>, choice?: string, chat?: string, exclude?: string[] }} person
+ */
+export function resolveModel(doc, job, { held, choice, chat, exclude = [] }) {
+  const table = jobTable(doc);
+  const wanted = typeof job === "string" ? table.jobs.find((each) => each.id === job) : job;
+  if (!wanted) return null;
+  const barred = new Set(exclude.map(modelIdOf));
+  const may = (ref) => held.has(ref) && !barred.has(modelIdOf(ref));
+  const can = (each, ref) => {
+    const parts = splitModelRef(bare(ref));
+    const provider = providersOf(doc).find((entry) => entry.id === parts?.providerId);
+    const model = provider?.models?.find((entry) => entry.id === parts.modelId);
+    return model !== undefined && each.fits(provider, model);
+  };
+  const first = (each, provider) => {
+    if (each.choosable !== false && typeof choice === "string" && each === wanted && may(choice) && can(each, choice)) return { ref: choice, source: "person" };
+    if (each.configured !== undefined && may(each.configured)) return { ref: each.configured, source: "administrator" };
+    const ref = defaultRef(doc, provider, each.want, (from, model) => may(`${from.id}/${model.id}`) && each.fits(from, model));
+    return ref === null ? null : { ref, source: "automatic" };
+  };
+  const talks = table.jobs.find((each) => each.id === table.talks);
+  const near = chat ?? (talks === undefined || talks === wanted ? undefined : first(talks, table.chat)?.ref);
+  const found = first(wanted, near === undefined ? table.chat : providerIdOf(bare(near)));
+  return found === null ? { job: wanted.id, ref: null, reason: held.size === 0 ? "no_model" : "no_capable_model" } : { job: wanted.id, ...found };
 }
 
 /**

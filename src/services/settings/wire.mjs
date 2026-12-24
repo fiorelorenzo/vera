@@ -2,6 +2,7 @@
 // `veractl config` (`src/cli/lib/config.mjs`), so both go through the same store, audit trail, jobs and validation.
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { parse as parseYaml } from "yaml";
 import { defaultStateDir } from "../../secrets/browser-gate-key.mjs";
 import { identityKeyFile, readIdentityKey, IDENTITY_KEY_FILE_ENV } from "../../secrets/identity-key.mjs";
 import { clientsDir, configHome, subscriptionProxyPort } from "../../tenant/install.mjs";
@@ -49,6 +50,7 @@ export async function wireSettings({ tenant, tenantDir, can, env = process.env, 
         return null;
       }
     },
+    docNow: async () => parseYaml(await readFile(join(tenantDir, "tenant.yaml"), "utf8")),
     credentialRoot: (current) => credentialRootFor(current, clientsDir(env)),
     identityKey: () => readIdentityKey(env[IDENTITY_KEY_FILE_ENV] ?? identityKeyFile(tenant.id, configHome(env))),
     preferencesFile: join(state, "account-preferences.json"),

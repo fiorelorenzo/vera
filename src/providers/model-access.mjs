@@ -7,7 +7,7 @@
 //   API key        a `models.providers[]` entry of any kind but `subscription`. Its grants are `provider.grants`
 //                  PLUS what the role model lists always said (`roles[].models`, `access.member.models`: a reference `<provider id>/<model id>`
 //                  is a grant of that model on that provider to that role). An administrator may use every model of every key.
-import { roleOf, normalizeEmail } from "../tenant/capabilities.mjs";
+import { roleOf, normalizeEmail, canUseVoice } from "../tenant/capabilities.mjs";
 import { ALL_MODELS, normalizeGrants, roleNameOf, roleWho, whoKind } from "./model-grants.mjs";
 import { libreChatProviderName, splitModelRef } from "./model-providers.mjs";
 
@@ -131,6 +131,36 @@ export function modelChoicesFor(tenant, email, { accounts = [], autoSwitch = {} 
     }
   }
   return groups;
+}
+
+/**
+ * Every model reference `email` may run a job on, what `resolveModel` picks from: each model of their picker (`modelChoicesFor`), with the
+ * account's suffix and without, and the own model of ONE voice, which needs no grant when it is on an API key (on a plan it needs an account
+ * like any other). The voice is the one the job belongs to (`job` is `voice:<id>`: its model, and the faster one of its delegated runs), else
+ * the one of the conversation, named by the model it runs on (`own`, read only where a voice they may talk to has it). No other voice's model
+ * is theirs: a job is never billed to a shared key on a voice it has nothing to do with. `tenant` is the loaded one, so a voice the file gives
+ * no model carries the one it runs on.
+ * @param {object} tenant
+ * @param {string} email
+ * @param {{ accounts?: object[], job?: string, own?: string }} [input]
+ * @returns {Set<string>}
+ */
+export function modelsHeld(tenant, email, { accounts = [], job, own } = {}) {
+  const held = new Set();
+  for (const group of modelChoicesFor(tenant, email, { accounts })) {
+    for (const model of group.models) held.add(model.ref).add(`${group.providerId}/${model.id}`);
+  }
+  const voiceId = typeof job === "string" && job.startsWith("voice:") ? job.slice("voice:".length) : null;
+  const talked = (tenant?.voices ?? []).filter((voice) => canUseVoice(tenant, email, voice.id));
+  const free =
+    voiceId === null
+      ? talked.some((voice) => voice.model === own) ? [own] : []
+      : talked.filter((voice) => voice.id === voiceId).flatMap((voice) => [voice.model, voice.delegatedModel]);
+  const keys = new Set((tenant?.models?.providers ?? []).filter((provider) => !isPlan(provider)).map((provider) => provider.id));
+  for (const ref of free) {
+    if (keys.has(splitModelRef(ref)?.providerId)) held.add(ref);
+  }
+  return held;
 }
 
 /** `{ providerId, modelId, accountId }` of a stored model reference (`<provider id>/<model id>` or `<provider id>/<model id>#<account id>`), or `null`. */

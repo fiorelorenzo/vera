@@ -1,22 +1,20 @@
 /**
  * TENANT-ONLY. Never goes upstream: see docs/fork.md.
  *
- * The model of a job made inside a person's turn (the text writer, the second read): its setting, rendered by the host as
- * `{ model, ranked }` (the job's model and every listed model, strongest first), and which of those a person may have run for them.
+ * The model of a job made inside a person's turn (the text writer, the second read): whether the installation runs it at all, which
+ * the host renders as `{ model }`, and the model it runs on for this person, which the Settings service resolves. An installation
+ * with no Settings service has no grants to read, and the job runs on the voice's own model or not at all.
  */
-const { resolveRef, refOfAgent, mayPick } = require('~/server/services/tenantModel');
-const { fetchChoices } = require('~/server/services/tenantChoices');
-const { planServes } = require('~/server/services/tenantDelegatedModel');
+const { refOfAgent, resolveRef } = require('~/server/services/tenantModel');
+const { fetchJobModel, settingsConfigured } = require('~/server/services/tenantChoices');
 
-/** The setting in the environment variable `name`, or null when the tenant names no model for the job. */
-function jobSetting(name) {
+/** Whether the environment variable `name` names a model, so the installation runs the job. */
+function jobNamed(name) {
   try {
     const parsed = JSON.parse(process.env[name] || 'null');
-    return typeof parsed?.model === 'string' && parsed.model !== ''
-      ? { model: parsed.model, ranked: Array.isArray(parsed.ranked) ? parsed.ranked : [] }
-      : null;
+    return typeof parsed?.model === 'string' && parsed.model !== '';
   } catch {
-    return null;
+    return false;
   }
 }
 
@@ -27,42 +25,44 @@ const refOfRun = (agent) =>
     model: agent?.model_parameters?.model ?? agent?.model,
   });
 
+/** The reference of the voice's own model, a conversation's or a project's choice aside. */
+const refOfVoice = (voice) =>
+  voice?.modelOverrideOrigin == null ? refOfRun(voice) : refOfAgent(voice.modelOverrideOrigin);
+
 /**
- * Whether `user` may have a reference run for them in a turn of `voice`: a model their grants hold, or the voice's own (a
- * conversation's or a project's choice aside), which needs no grant; on a plan, one an account of theirs serves. The grants are
- * asked once, and only for a reference that needs them; grants that cannot be read hold nothing.
- * @returns {(ref: string) => Promise<boolean>}
+ * The model that stands in where there is no Settings service: the voice's own, on an API key (a plan needs the service to name an
+ * account), unless it is the model that made the call, whichever provider serves it.
  */
-function usableBy(user, voice) {
-  const origin = voice?.modelOverrideOrigin;
-  const own = origin == null ? refOfRun(voice) : refOfAgent(origin);
-  let groups;
-  return async (ref) => {
-    const target = resolveRef(ref);
-    if (target == null) {
-      return false;
-    }
-    if (ref !== own) {
-      groups ??= (await fetchChoices(user)) ?? [];
-      if (!(await mayPick(user, ref, groups))) {
-        return false;
-      }
-    }
-    return target.providerKind !== 'subscription' || planServes(user, target);
-  };
+function voiceModel(voice, caller) {
+  const own = resolveRef(refOfVoice(voice));
+  const made = resolveRef(refOfRun(caller ?? voice));
+  return own == null || own.providerKind === 'subscription' || own.modelId === made?.modelId
+    ? null
+    : own.ref;
 }
 
 /**
- * The references to try for a job in a turn of `voice`, in order: the job's own, the installation's choice, then the listed models of
- * the chat's provider, strongest first. A person who may not have the job's model never has their words sent to a provider their
- * chat does not already use.
+ * The model `job` runs on for `user` in a turn of `voice`, or null where it does not run: nothing of theirs can do it, or the
+ * Settings service does not answer. The chat's provider comes first, the account picked for the turn is the one spent, and only this
+ * voice's own model needs no grant. With no Settings service configured it is `voiceModel`.
+ * @param {object} user the verified session's user
+ * @param {string} job
+ * @param {object} turn
+ * @param {object} [turn.voice] the initialized agent of the turn
+ * @param {object} [turn.caller] the subagent or helper that made the call, where one did
+ * @param {(string | null)[]} [turn.exclude] models that may not be picked
  */
-function candidatesFor(voice, setting) {
-  const chat = resolveRef(refOfRun(voice))?.providerId;
-  return new Set([
-    setting.model,
-    ...setting.ranked.filter((ref) => resolveRef(ref)?.providerId === chat),
-  ]);
+async function jobModel(user, job, { voice, caller, exclude }) {
+  if (!settingsConfigured()) {
+    return voiceModel(voice, caller);
+  }
+  const answer = await fetchJobModel(user, job, {
+    chat: refOfRun(voice),
+    own: refOfVoice(voice),
+    account: user?.subscriptionAccount,
+    exclude,
+  });
+  return answer?.ref ?? null;
 }
 
-module.exports = { candidatesFor, jobSetting, refOfRun, usableBy };
+module.exports = { jobModel, jobNamed, refOfRun };
