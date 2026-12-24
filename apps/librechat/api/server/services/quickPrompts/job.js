@@ -12,6 +12,9 @@
  *   - not at all after the person cleared their suggestions;
  *   - and the model is called only when the digest's hash changed.
  *
+ * What it writes is recorded as matters (`services/matters`): a refused or settled one stays out of the digest, and a
+ * schedule that stopped waiting settles its matter.
+ *
  * One tick looks at a bounded number of people, one after another, so a large installation spreads its calls over the ticks. The
  * claim of a person (`attemptedAt`, written before anything is read) is the only lock: two processes cannot both compute one person
  * inside an hour, and a person who cleared in between is never written.
@@ -19,7 +22,8 @@
 const { logger } = require('@librechat/data-schemas');
 const { quickPromptsConfig } = require('./config');
 const { buildDigest, digestCollections } = require('./digest');
-const { computeSet } = require('./compute');
+const { computeSet, findingOf } = require('./compute');
+const { openFindings, noteMatter, settleGone, clearMatters } = require('~/server/services/matters');
 const { quickPromptsCollection } = require('./store');
 
 const MINUTE_MS = 60 * 1000;
@@ -36,7 +40,7 @@ const MAX_CANDIDATES = 200;
  * @param {() => Promise<import('mongodb').Collection>} [deps.getCollection]
  * @param {() => ReturnType<typeof digestCollections>} [deps.getDb]
  * @param {(userId: string) => Promise<object | null>} deps.loadUser the person as a plain object (`_id`, `email`, `role`)
- * @param {(user: object) => Promise<string | null> | string | null} deps.rootAgentOf the agent of the person's root voice
+ * @param {(user: object) => Promise<{ voice: string, agentId: string } | null>} deps.rootVoiceOf the person's root voice
  * @param {{ listMemory: Function }} deps.sources
  * @param {(request: object, user: object) => Promise<{ text: string, usage?: object }>} deps.complete
  * @param {() => number} [deps.now]
@@ -47,7 +51,7 @@ function createQuickPromptsJob({
   getCollection = quickPromptsCollection,
   getDb = digestCollections,
   loadUser,
-  rootAgentOf,
+  rootVoiceOf,
   sources,
   complete,
   now = Date.now,
@@ -100,6 +104,23 @@ function createQuickPromptsJob({
     }
   }
 
+  /** The items of a digest whose matter may still be proposed; an item that stands for no matter is kept. */
+  async function openItems(userId, voice, items, at) {
+    const findings = items.map((item) => findingOf(voice, item));
+    const open = new Set(await openFindings(userId, findings.filter(Boolean), at));
+    return items.filter((_item, index) => findings[index] == null || open.has(findings[index]));
+  }
+
+  /** Records what was written. A person who cleared their suggestions meanwhile keeps none. */
+  async function record(collection, userId, matters, at) {
+    for (const matter of matters) {
+      await noteMatter(userId, matter, at);
+    }
+    if ((await collection.findOne({ user: userId }))?.cleared === true) {
+      await clearMatters(userId);
+    }
+  }
+
   /** One person's pass; returns the outcome word the log carries. */
   async function runPerson(userId, last, config, at) {
     const collection = await getCollection();
@@ -130,16 +151,22 @@ function createQuickPromptsJob({
       if (user == null) {
         return 'no_person';
       }
+      const root = await rootVoiceOf(user);
+      const voice = root?.voice ?? null;
       const digest = await buildDigest({
         user,
-        rootAgentId: await rootAgentOf(user),
+        rootAgentId: root?.agentId ?? null,
         now: at,
         max: config.max,
         model: config.model,
         db: getDb(),
         sources,
         warn: (message) => log.warn(`[quick-prompts] ${userId}: a source was skipped (${message})`),
+        ...(voice != null ? { keep: (items) => openItems(userId, voice, items, at) } : {}),
       });
+      if (voice != null && digest.waiting != null) {
+        await settleGone(userId, voice, 'schedule', digest.waiting, at);
+      }
       const result = await computeSet({
         user,
         digest,
@@ -148,8 +175,10 @@ function createQuickPromptsJob({
         coveredUntil: last,
         now: at,
         collection,
+        voice,
         complete: (request) => complete(request, user),
       });
+      await record(collection, userId, result.matters ?? [], at);
       log.info(
         `[quick-prompts] ${userId}: ${result.outcome}, ${result.count} prompts` +
           (result.usage

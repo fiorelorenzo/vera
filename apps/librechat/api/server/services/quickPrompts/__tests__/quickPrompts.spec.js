@@ -1,5 +1,6 @@
 const mongoose = require('mongoose');
 const { MongoMemoryServer } = require('mongodb-memory-server');
+const { createModels } = require('@librechat/data-schemas');
 const {
   buildDigest,
   digestCollections,
@@ -14,6 +15,7 @@ const { createQuickPromptsJob, QUIET_MS, MIN_INTERVAL_MS } = require('../job');
 const { promptsFor, HARD_LIMIT_MS } = require('../read');
 const { quickPromptsConfig } = require('../config');
 const { clearSet } = require('../store');
+const { setMatterState } = require('~/server/services/matters');
 
 const MINUTE = 60 * 1000;
 const DAY = 24 * 60 * MINUTE;
@@ -37,6 +39,7 @@ const convo = (user, title, ageMs, now, agent = ROOT) => ({
 beforeAll(async () => {
   server = await MongoMemoryServer.create();
   await mongoose.connect(server.getUri());
+  createModels(mongoose);
   db = digestCollections(mongoose.connection);
   sets = mongoose.connection.collection('quickprompts');
   await sets.createIndex({ user: 1 }, { unique: true });
@@ -49,9 +52,14 @@ afterAll(async () => {
 
 beforeEach(async () => {
   await Promise.all(
-    [db.conversations, db.schedules, db.scheduleruns, db.messages, sets].map((c) =>
-      c.deleteMany({}),
-    ),
+    [
+      db.conversations,
+      db.schedules,
+      db.scheduleruns,
+      db.messages,
+      sets,
+      mongoose.connection.collection('matters'),
+    ].map((c) => c.deleteMany({})),
   );
 });
 
@@ -519,7 +527,7 @@ describe('the job', () => {
       getCollection: async () => sets,
       getDb: () => db,
       loadUser: async (id) => (id === String(ALICE) ? user : { ...user, _id: id, id }),
-      rootAgentOf: () => ROOT,
+      rootVoiceOf: async () => ({ voice: 'vera', agentId: ROOT }),
       sources: sources(),
       complete,
       now: () => clock.t,
@@ -591,6 +599,70 @@ describe('the job', () => {
     expect((await job.tick())[0].outcome).toBe('too_soon');
     clock.t += MIN_INTERVAL_MS;
     expect((await job.tick())[0].outcome).toBe('written');
+  });
+
+  it('does not propose a refused matter again, and settles one that stopped waiting', async () => {
+    const clock = { t: Date.now() };
+    const matters = mongoose.connection.collection('matters');
+    await db.conversations.insertOne(convo(ALICE, 'Stripe', 2 * 60 * MINUTE, clock.t));
+    await db.schedules.insertOne({
+      id: 'sa',
+      user: ALICE,
+      agent_id: ROOT,
+      name: 'Weekly report',
+      enabled: false,
+      disabledReason: 'failures',
+    });
+    const complete = jest.fn().mockResolvedValue({
+      text: JSON.stringify({
+        prompts: [
+          { item: 's1', text: 'Turn the report back on' },
+          { item: 't1', text: 'Pick up where we left' },
+        ],
+      }),
+    });
+    const job = make(clock, complete);
+    expect((await job.tick())[0].outcome).toBe('written');
+    const [schedule, topic] = (await sets.findOne({ user: String(ALICE) })).prompts;
+    await setMatterState(String(ALICE), topic.matter, 'refused');
+
+    const screen = await promptsFor({
+      user,
+      config: { max: 4, fallback: [] },
+      now: clock.t,
+      deps: {
+        getSet: async (id) => sets.findOne({ user: id }),
+        closedKeys: require('~/server/services/matters').closedKeys,
+        schedules: db.schedules,
+        conversations: db.conversations,
+      },
+    });
+    expect(screen.prompts.map((p) => p.text)).toEqual(['Turn the report back on']);
+
+    // The next day: the schedule runs again and something else moved.
+    clock.t += DAY;
+    await db.schedules.updateOne({ id: 'sa' }, { $set: { enabled: true, disabledReason: null } });
+    await db.conversations.insertOne(convo(ALICE, 'Another topic', 31 * MINUTE, clock.t));
+    complete.mockResolvedValue({ text: '{"prompts":[]}' });
+    await job.tick();
+    const shown = complete.mock.calls[1][0].user;
+    expect(shown).toContain('Another topic');
+    expect(shown).not.toContain('Stripe');
+    expect(await matters.findOne({ key: schedule.matter })).toMatchObject({
+      state: 'settled',
+      over: true,
+    });
+  });
+
+  it('keeps no matter of a person who cleared while the model was answering', async () => {
+    const clock = { t: Date.now() };
+    await db.conversations.insertOne(convo(ALICE, 'Stripe', 2 * 60 * MINUTE, clock.t));
+    const complete = jest.fn(async () => {
+      await clearSet(String(ALICE));
+      return answer;
+    });
+    await make(clock, complete).tick();
+    expect(await mongoose.connection.collection('matters').countDocuments()).toBe(0);
   });
 
   it('does nothing without a model', async () => {

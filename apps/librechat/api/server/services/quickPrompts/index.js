@@ -12,6 +12,7 @@ const { createQuickPromptsJob } = require('./job');
 const { digestCollections } = require('./digest');
 const { getSet, clearSet, deleteSet, quickPromptsCollection } = require('./store');
 const { promptsFor } = require('./read');
+const { closedKeys, clearMatters } = require('~/server/services/matters');
 
 /** The person as the host services and the bank scope know them: a plain object with a string id. */
 async function loadPerson(userId) {
@@ -28,15 +29,15 @@ async function loadPerson(userId) {
   };
 }
 
-/** The agent of the voice a new chat of `person` starts on (their root voice), from the rendered model specs. */
-async function rootAgentOf(person) {
+/** The voice a new chat of `person` starts on (their root voice) and its agent, from the rendered model specs. */
+async function rootVoiceOf(person) {
   const { getAppConfig } = require('~/server/services/Config/app');
   const { startVoice } = require('~/server/services/tenantVoices');
   const appConfig = await getAppConfig({ baseOnly: true });
   const name = startVoice(person, appConfig?.modelSpecs);
   const spec = (appConfig?.modelSpecs?.list ?? []).find((entry) => entry?.name === name);
   const agentId = spec?.preset?.agent_id;
-  return typeof agentId === 'string' && agentId !== '' ? agentId : null;
+  return typeof agentId === 'string' && agentId !== '' ? { voice: name, agentId } : null;
 }
 
 /** The person's own memory, through the same read-only bank reader as the memory page. */
@@ -53,7 +54,7 @@ function startQuickPromptsJob() {
   try {
     job = createQuickPromptsJob({
       loadUser: loadPerson,
-      rootAgentOf,
+      rootVoiceOf,
       sources: { listMemory },
       complete: (request, person) => require('./model').completeForPerson(request, person),
     });
@@ -83,6 +84,7 @@ async function readPrompts(user, now = Date.now()) {
     now,
     deps: {
       getSet,
+      closedKeys,
       hasHistory: async (userId) =>
         (await db.conversations.findOne({ user: userId }, { projection: { _id: 1 } })) != null,
       schedules: db.schedules,
@@ -91,11 +93,17 @@ async function readPrompts(user, now = Date.now()) {
   });
 }
 
+/** "Clear suggestions": the set, the job for this person, and the matters recorded for them. */
+async function clearSuggestions(userId) {
+  await clearSet(userId);
+  await clearMatters(userId);
+}
+
 module.exports = {
   startQuickPromptsJob,
   stopQuickPromptsJob,
   readPrompts,
-  clearSet,
+  clearSuggestions,
   deleteSet,
   quickPromptsCollection,
 };

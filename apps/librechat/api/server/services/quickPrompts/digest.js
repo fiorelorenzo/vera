@@ -17,6 +17,8 @@
  * email (`promptFor` strips every `ref` and `at`), and the digest is never logged: the job logs the person's id, the model, the
  * token counts and the outcome.
  *
+ * `keep` leaves out the items whose matter is closed (`services/matters`), so a refused one takes no place.
+ *
  * `hash` covers the items (a topic's last activity included), the maximum and the model: unchanged, the job stops before the model;
  * new activity in a conversation or a changed setting recomputes.
  */
@@ -247,9 +249,21 @@ async function schedulesOf(db, userId, rootAgentId, now) {
  * @param {ReturnType<typeof digestCollections>} args.db
  * @param {{ listMemory: Function }} args.sources
  * @param {(message: string) => void} [args.warn] a source that failed is skipped, never the whole digest
- * @returns {Promise<{ items: object[], hash: string }>}
+ * @param {(items: object[]) => Promise<object[]>} [args.keep] the items that may be proposed
+ * @returns {Promise<{ items: object[], hash: string, waiting: string[] | null }>} `waiting` is every schedule that waits on the
+ * person, or null when that could not be told (a failed read, or more than the digest holds)
  */
-async function buildDigest({ user, rootAgentId, now, max, model, db, sources, warn = () => {} }) {
+async function buildDigest({
+  user,
+  rootAgentId,
+  now,
+  max,
+  model,
+  db,
+  sources,
+  warn = () => {},
+  keep = async (items) => items,
+}) {
   const userId = String(user?.id ?? user?._id ?? '');
   if (userId === '') {
     throw new Error('quick prompts digest: a person is required');
@@ -259,7 +273,7 @@ async function buildDigest({ user, rootAgentId, now, max, model, db, sources, wa
       return await read();
     } catch (error) {
       warn(`${name}: ${error?.message ?? error}`);
-      return [];
+      return null;
     }
   };
   const [topics, schedules, memory] = await Promise.all([
@@ -267,17 +281,22 @@ async function buildDigest({ user, rootAgentId, now, max, model, db, sources, wa
     guarded('schedules', () => schedulesOf(db, userId, rootAgentId, now)),
     guarded('memory', () => sources.listMemory(user, { limit: MAX_MEMORY })),
   ]);
-  const items = [
-    ...schedules,
-    ...topics,
-    ...memory.slice(0, MAX_MEMORY).map((entry, index) => ({
+  const items = await keep([
+    ...(schedules ?? []),
+    ...(topics ?? []),
+    ...(memory ?? []).slice(0, MAX_MEMORY).map((entry, index) => ({
       id: `m${index + 1}`,
       kind: 'memory',
+      ref: entry.id,
       text: clean(entry.text, 200),
     })),
-  ];
+  ]);
   const hash = createHash('sha256').update(JSON.stringify({ max, model, items })).digest('hex');
-  return { items, hash };
+  const waiting =
+    rootAgentId && schedules != null && schedules.length < MAX_SCHEDULES
+      ? schedules.map((schedule) => schedule.ref)
+      : null;
+  return { items, hash, waiting };
 }
 
 module.exports = {
