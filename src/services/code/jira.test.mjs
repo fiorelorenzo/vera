@@ -177,7 +177,7 @@ test("an assigned card goes to a merged pull request with one status comment and
   assert.equal(one.fields.status.name, "In Progress");
   assert.match(said()[0], /working on this/);
 
-  const handed = await jira.service.tools.handoff(claim, { head: HEAD, checks: [], openItems: [] }, { summary: "Spent $3 on the plan in session 9" });
+  const handed = await jira.service.tools.handoff(claim, { head: HEAD, checks: [], openItems: [] }, { summary: "Spent $3 on the plan in session 9", askTitle: "The column", askSummary: "The column is added." });
   assert.equal(handed.ok, true, handed.say);
   await tick(4);
   assert.equal(jira.card().state, "done");
