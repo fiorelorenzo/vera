@@ -97,7 +97,7 @@ describe('the catalog store and the kept lists', () => {
 
   it('keeps a list the cache accepted and removes it with an invalidation', async () => {
     const { catalog, kept } = store();
-    const publicationGeneration = await catalog.getMCPToolsCacheGeneration(scope);
+    const publicationGeneration = (await catalog.getMCPToolsCacheGeneration(scope)) as string;
     await catalog.setCachedToolsIfCurrent(tools('a'), { ...scope, publicationGeneration });
     await expect(kept.load(scope)).resolves.toEqual(tools('a'));
 
