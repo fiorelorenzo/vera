@@ -1077,7 +1077,9 @@ describe('ToolCallGroup image hoisting', () => {
       lastContentIdx: 0,
     });
 
-    expect(screen.getByRole('button', { name: /^Google_mcp_Workspace · Search documents$/ })).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: /^Google_mcp_Workspace · Search documents$/ }),
+    ).toBeInTheDocument();
   });
 
   it('summarizes repeated completed web searches as an outcome and count', () => {
