@@ -22,11 +22,11 @@ Not proven: any of this on a physical server, the CA installed on a client devic
 | --- | --- | --- | --- |
 | `internal` | TCP 80, 443 from your clients | a name your clients resolve to this server | the proxy's own authority; you install it on clients |
 | `none` | none from outside | your proxy's name | your proxy's |
-| `acme` | TCP 80, 443 from the internet | a public `A` record | Let's Encrypt |
+| `acme` | TCP 80, 443 from the internet | public `A` records for the domain and `apps.<domain>` | Let's Encrypt |
 
 ## A name only inside the network: `internal`
 
-1. Point an internal DNS name (`vera.example.com` below) at the server.
+1. Point an internal DNS name (`vera.example.com` below) at the server, and `apps.vera.example.com` too (MCP Apps, [install.md](install.md#the-name-mcp-apps-are-served-from)).
 2. Install:
 
    ```sh

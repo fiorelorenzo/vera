@@ -1792,7 +1792,9 @@ async function getMCPSetupData(userId, options = {}) {
     // Use getLoaded() instead of getAll() to avoid forcing connection creation.
     // getAll() creates connections for all servers, which is problematic for servers
     // that require user context (e.g., those with {{LIBRECHAT_USER_ID}} placeholders).
-    appConnections = await mcpManager.getLoadedAppConnections(capabilityProfile);
+    /** TENANT-ONLY: whatever profile this person calls with. With Apps on a call opens their own session, but the shared
+     *  connection is still the proof the server is reachable: without it every server reads "disconnected" until first used. */
+    appConnections = await mcpManager.getLoadedAppConnections();
   } catch (error) {
     logger.error(`[MCP][User: ${userId}] Error getting app connections:`, error);
   }

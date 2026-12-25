@@ -17,6 +17,7 @@ import { hostedServices } from "../tenant/hosted-servers.mjs";
 import { isLazyComposeService } from "./lazy-services.mjs";
 import { profilesFor } from "./render-compose.mjs";
 import { serviceValues } from "./service-spec.mjs";
+import { SANDBOX_PATH, appsSandbox } from "../tenant/apps-host.mjs";
 
 /** `docker compose ps --all` as a map of service name to `{ state, health }`, or `null` when compose could not be asked. */
 export function defaultPs({ compose, outDir }) {
@@ -119,11 +120,15 @@ export function judgeComposeServices(tenant, seen, { clientsDir, lazy }) {
 }
 
 /** One HTTPS GET against this machine's own port 443 with the tenant's name as SNI and Host: the certificate is the proxy's, not a system root's. */
-export function localTlsProbe(domain, { port = 443, timeoutMs = 10_000 } = {}) {
+export function localTlsProbe(domain, { port = 443, path = "/health", timeoutMs = 10_000 } = {}) {
   return new Promise((resolve) => {
-    const req = request({ host: "127.0.0.1", port, path: "/health", method: "GET", servername: domain, headers: { host: domain }, rejectUnauthorized: false, timeout: timeoutMs }, (res) => {
-      res.resume();
-      resolve({ status: res.statusCode, issuer: res.socket.getPeerCertificate?.()?.issuer?.CN ?? null });
+    const req = request({ host: "127.0.0.1", port, path, method: "GET", servername: domain, headers: { host: domain }, rejectUnauthorized: false, timeout: timeoutMs }, (res) => {
+      const issuer = res.socket.getPeerCertificate?.()?.issuer?.CN ?? null;
+      let body = "";
+      res.setEncoding("utf8");
+      res.on("data", (chunk) => (body += chunk));
+      res.on("end", () => resolve({ status: res.statusCode, issuer, body, csp: res.headers["content-security-policy"] ?? "" }));
+      res.on("error", (err) => resolve({ error: err.message }));
     });
     req.on("timeout", () => req.destroy(new Error("timed out")));
     req.on("error", (err) => resolve({ error: err.message }));
@@ -153,6 +158,42 @@ export async function checkIngress(tenant, { probeFn = localTlsProbe, publicFn, 
     return got.status === 200 ? { status: "pass", reason: `answered through the proxy's own certificate (${got.issuer ?? "unknown authority"})` } : { status: "fail", reason: `the proxy answered ${got.status}` };
   }
   return publicFn(tenant.domain);
+}
+
+/** What a page of another name answers, its certificate checked against the system's authorities. */
+async function publicPage(host, { path }) {
+  try {
+    const res = await fetch(`https://${host}${path}`, { redirect: "manual", signal: AbortSignal.timeout(10_000) });
+    return { status: res.status, body: await res.text(), csp: res.headers.get("content-security-policy") ?? "" };
+  } catch (err) {
+    return { error: err.cause?.message ?? err.message };
+  }
+}
+
+/**
+ * The second name MCP Apps views are served from: it answers the sandbox page, framed by the head and nobody else, and nothing besides. A name that is
+ * not served, or answers something else, is a warning and never a failure: the head works without it, and an update, which runs this, must not be rolled
+ * back over a DNS record nobody has made yet.
+ *
+ * @param {import("../tenant/tenant.mjs").Tenant} tenant
+ * @param {{ probeFn?: typeof localTlsProbe, publicFn?: typeof publicPage }} [deps]
+ */
+export async function checkAppsHost(tenant, { probeFn = localTlsProbe, publicFn = publicPage } = {}) {
+  const kind = tenant.deploy.ingress?.kind ?? "acme";
+  const apps = appsSandbox(tenant);
+  if (!apps) return { status: "skipped", reason: kind === "tunnel" ? "MCP Apps are off behind a tunnel" : "MCP Apps are off: the head has no domain name to put a second name under" };
+  if (!apps.on) return { status: "skipped", reason: `MCP Apps are off: once your balancer or proxy serves ${apps.host} with a certificate, set deploy.ingress.appsHost to it` };
+  // `internal` signs its own certificate, which only the proxy on this machine can be asked with.
+  const ask = kind === "internal" ? probeFn : publicFn;
+  const page = await ask(apps.host, { path: SANDBOX_PATH });
+  const off = (why) => ({ status: "warn", reason: `${apps.host} ${why}: the views of MCP Apps will not open. ${kind === "acme" ? "Point its DNS record at this machine, as the domain's" : "Check its DNS record, certificate and route"} (docs/install.md, "The name MCP Apps are served from")` });
+  if (page.error) return off(`is not served (${page.error})`);
+  if (page.status !== 200) return off(`is not served (${SANDBOX_PATH} answered ${page.status})`);
+  if (!page.body.includes("window.__MCP_SANDBOX_CSP_APPLIED = true")) return off("serves the wrong page");
+  if (!page.csp.includes(`frame-ancestors https://${tenant.domain.replace(/\.$/, "")}`)) return off("serves a page the head may not frame");
+  const other = await ask(apps.host, { path: "/" });
+  if (other.status === 200) return off("serves more than the sandbox page, which must be all it answers");
+  return { status: "pass", reason: `${apps.host} serves the sandbox page and nothing else` };
 }
 
 const headHealth = () => httpHealth("http://127.0.0.1:3080/health");

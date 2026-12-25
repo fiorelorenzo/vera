@@ -7,6 +7,7 @@
 import { BlockList, isIP } from "node:net";
 import { z } from "zod";
 import { CLEANUP_AT, CLEANUP_DEFAULTS, CLEANUP_SCHEDULES } from "../services/memory-gate/cleanup-schedule.mjs";
+import { HOSTNAME } from "./apps-host.mjs";
 
 const TUNNEL_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -47,6 +48,7 @@ export const IngressSchema = z
     address: z.string().optional().describe("The private address of this machine the proxy listens on, such as `10.0.1.5`. Only with kind private, which needs it."),
     port: z.number().int().min(1).max(65535).optional().describe("The port on that address (80 unless set). Only with kind private."),
     trustedProxies: z.array(z.string()).min(1).optional().describe("The load balancer's address ranges, such as `10.0.0.0/24`: only they are answered, and only their `X-Forwarded-*` headers are believed. Only with kind private, which needs them."),
+    appsHost: z.string().regex(HOSTNAME, "appsHost is a hostname such as apps.vera.example.com").optional().describe("The name MCP Apps views are served from, apart from the head's (apps.<domain> unless set). With kind private or none, setting it says your balancer or proxy serves that name, and only then are Apps on. Not with kind tunnel."),
   })
   .strict();
 
@@ -80,7 +82,7 @@ export const MemorySchema = z
  * The cross-field rules of the deploy and memory blocks. Run
  * after `tenant.mjs`'s own.
  *
- * @param {{ id: string, deploy: { ingress?: { kind: string, address?: string, port?: number, trustedProxies?: string[], tunnelTokenRef?: string, tunnelCredentialsRef?: string, tunnelId?: string, email?: string } }, models: { providers: { kind: string }[] }, credentials: Record<string, unknown> }} tenant
+ * @param {{ id: string, deploy: { ingress?: { kind: string, address?: string, port?: number, trustedProxies?: string[], tunnelTokenRef?: string, tunnelCredentialsRef?: string, tunnelId?: string, email?: string, appsHost?: string } }, domain: string, domainAliases?: string[], models: { providers: { kind: string }[] }, credentials: Record<string, unknown> }} tenant
  * @param {import("zod").RefinementCtx} ctx
  */
 export function checkComposeProfile(tenant, ctx) {
@@ -109,6 +111,11 @@ export function checkComposeProfile(tenant, ctx) {
     else for (const range of ingress.trustedProxies) if (!isProxyRange(range)) issue(["deploy", "ingress", "trustedProxies"], `deploy.ingress.trustedProxies "${range}" is not a range such as 10.0.0.0/24 (at least /8, or /16 for IPv6)`);
   } else {
     for (const key of ["address", "port", "trustedProxies"]) if (ingress?.[key] !== undefined) issue(["deploy", "ingress", key], `deploy.ingress.${key} is only used with kind "private" (kind is "${ingress.kind}")`);
+  }
+  if (ingress?.appsHost) {
+    if (ingress.kind === "tunnel") issue(["deploy", "ingress", "appsHost"], 'deploy.ingress.appsHost is not used with kind "tunnel": MCP Apps are off behind a tunnel');
+    const own = [tenant.domain, ...(tenant.domainAliases ?? [])].map((name) => name.toLowerCase().replace(/\.$/, ""));
+    if (own.includes(ingress.appsHost.toLowerCase())) issue(["deploy", "ingress", "appsHost"], "deploy.ingress.appsHost is one of the head's own names: a view needs another origin than the head's");
   }
   if (ingress?.email && ingress.kind !== "acme") {
     issue(["deploy", "ingress", "email"], `deploy.ingress.email is only used with kind "acme" (kind is "${ingress.kind}")`);

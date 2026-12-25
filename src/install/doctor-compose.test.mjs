@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import { join } from "node:path";
 import assert from "node:assert/strict";
-import { checkComposeServices, checkIngress, expectedServices } from "./doctor-compose.mjs";
+import { checkAppsHost, checkComposeServices, checkIngress, expectedServices } from "./doctor-compose.mjs";
 import { LAZY_COMPOSE_SERVICES } from "./lazy-services.mjs";
 import { WHERE, composeTenant } from "./fixture.mjs";
 
@@ -101,4 +101,41 @@ test("ingress: kind private asks the proxy on the private address it listens on"
   assert.equal(ok.status, "pass");
   assert.deepEqual(asked, ["http://10.0.1.5:8080/health"]);
   assert.equal((await checkIngress(tenant, { privateFn: async () => 0, publicFn: async () => {} })).status, "fail");
+});
+
+test("the apps name is served, not served or answers the wrong page; a name not served warns and never fails", async () => {
+  const tenant = composeTenant({ features: "minimal" });
+  const page = { status: 200, body: "<script>window.__MCP_SANDBOX_CSP_APPLIED = true;</script>", csp: "frame-ancestors https://vera.example.test, default-src 'none'" };
+  const answering = (over = {}, root = { status: 404 }) => async (host, { path }) => {
+    assert.equal(host, "apps.vera.example.test");
+    return path === "/api/mcp/sandbox" ? { ...page, ...over } : root;
+  };
+  const judged = async (publicFn) => {
+    const got = await checkAppsHost(tenant, { publicFn, probeFn: async () => assert.fail("a public certificate is checked publicly") });
+    return [got.status, got.reason];
+  };
+  assert.equal((await judged(answering()))[0], "pass");
+  for (const [publicFn, why] of [
+    [async () => ({ error: "getaddrinfo ENOTFOUND" }), /is not served \(getaddrinfo ENOTFOUND\)/],
+    [answering({ status: 404 }), /answered 404/],
+    [answering({ body: "<html>another site</html>" }), /serves the wrong page/],
+    [answering({ csp: "frame-ancestors 'none'" }), /may not frame/],
+    [answering({}, { status: 200 }), /serves more than the sandbox page/],
+  ]) {
+    const [status, reason] = await judged(publicFn);
+    assert.equal(status, "warn", reason);
+    assert.match(reason, why);
+  }
+});
+
+test("the apps row: internal asks the proxy on this machine, and where Apps are off nothing is asked", async () => {
+  const none = async () => assert.fail("nothing to ask");
+  const internal = composeTenant({ features: "minimal", ingress: { kind: "internal" } });
+  const asked = [];
+  await checkAppsHost(internal, { probeFn: async (host, { path }) => (asked.push(`${host}${path}`), { error: "ECONNREFUSED" }), publicFn: none });
+  assert.deepEqual(asked, ["apps.vera.example.test/api/mcp/sandbox"]);
+  for (const ingress of [{ kind: "tunnel" }, { kind: "none" }, { kind: "private", address: "10.0.1.5", trustedProxies: ["10.0.0.0/24"] }]) {
+    const got = await checkAppsHost(composeTenant({ features: "minimal", ingress }), { probeFn: none, publicFn: none });
+    assert.equal(got.status, "skipped", ingress.kind);
+  }
 });

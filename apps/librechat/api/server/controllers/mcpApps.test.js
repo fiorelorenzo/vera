@@ -37,6 +37,7 @@ jest.mock('~/models', () => ({
   deleteTokens: jest.fn(),
 }));
 jest.mock('~/cache', () => ({ getLogStores: jest.fn() }));
+jest.mock('~/server/services/tenantMcpCall', () => ({ approvalOf: jest.fn() }));
 jest.mock('~/server/services/MCPAuthorizationFenceRetry', () => ({
   clearMCPAuthorizationFenceRetry: jest.fn(),
   persistMCPAuthorizationFenceRetry: jest.fn(),

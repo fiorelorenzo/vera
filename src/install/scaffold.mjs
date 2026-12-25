@@ -34,7 +34,7 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
  * @property {string} [persona] - Vera's name.
  * @property {string} domain - the hostname the head is served on.
  * @property {string} [locale] - BCP 47, one of the languages the head ships.
- * @property {{ kind: "acme"|"internal"|"tunnel"|"private"|"none", email?: string, address?: string, port?: number, trustedProxies?: string[] }} [ingress]
+ * @property {{ kind: "acme"|"internal"|"tunnel"|"private"|"none", email?: string, address?: string, port?: number, trustedProxies?: string[], appsHost?: string }} [ingress]
  * @property {string} [anthropicBaseUrl] - an Anthropic-compatible endpoint in front of the model (a proxy, a test double); the key itself is a credential, never an answer stored here.
  * @property {"minimal"|"standard"|"full"} [features]
  * @property {false} [memory] - `false`: the preset with memory off (no Hindsight, no memory gate); omitted, the preset decides.
@@ -58,6 +58,10 @@ export function checkAnswers(a) {
   const ingress = a.ingress ?? { kind: "acme" };
   if (!INGRESS_KINDS.includes(ingress.kind)) problems.push(`the access kind "${ingress.kind}" is not one of ${INGRESS_KINDS.join(", ")}`);
   if (ingress.email !== undefined && !EMAIL.test(ingress.email)) problems.push(`the certificate contact "${ingress.email}" is not an email address`);
+  if (ingress.appsHost !== undefined) {
+    if (!HOSTNAME.test(ingress.appsHost) || ingress.appsHost.toLowerCase() === String(a.domain).toLowerCase()) problems.push(`the apps host "${ingress.appsHost}" is not a hostname other than the domain (for example apps.vera.example.com)`);
+    if (ingress.kind === "tunnel") problems.push("--apps-host does nothing with access kind tunnel: MCP Apps are off behind a tunnel");
+  }
   if (ingress.email !== undefined && ingress.kind !== "acme") problems.push(`a certificate contact only makes sense with access kind acme (it is ${ingress.kind})`);
   if (ingress.kind === "private") {
     if (!isPrivateAddress(ingress.address ?? "")) problems.push(`access kind private needs a private address of this machine to listen on (--listen-address), not "${ingress.address ?? ""}"`);
@@ -374,6 +378,7 @@ function memoryServers(id) {
 function ingressBlock(ingress, credentials, need) {
   const block = { kind: ingress.kind };
   if (ingress.kind === "acme" && ingress.email) block.email = ingress.email;
+  if (ingress.appsHost) block.appsHost = ingress.appsHost;
   if (ingress.kind === "tunnel") { need("TUNNEL_TOKEN"); block.tunnelTokenRef = "TUNNEL_TOKEN"; }
   if (ingress.kind === "private") Object.assign(block, { address: ingress.address, ...(ingress.port === undefined ? {} : { port: ingress.port }), trustedProxies: ingress.trustedProxies });
   return block;

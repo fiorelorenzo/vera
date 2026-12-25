@@ -23,7 +23,7 @@ Not proven: an Azure VM, a network security group, Managed Identity, a real stor
 | Azure OpenAI | an API key, given to the installer in `MODEL_API_KEY` (section 4) |
 | Blob Storage | no key: the VM's Managed Identity with the role **Storage Blob Data Contributor** |
 | Registry | a login in `VERA_REGISTRY_USER` and `VERA_REGISTRY_TOKEN` when it is private |
-| DNS | an `A` record of your domain at the VM's static public IP, before the install |
+| DNS | an `A` record of your domain and one of `apps.<domain>` (MCP Apps) at the VM's static public IP, before the install |
 
 ## 1. Size
 

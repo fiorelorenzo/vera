@@ -463,6 +463,10 @@ it) are untouched. A card is a way to answer the question the gate asks, never a
    probe to yourself, confirm the pause from the tool side (a direct MCP call, not the
    chat transcript), then delete the probe conversation.
 
+## Calls from an MCP App
+
+A view of an MCP App may ask the head to call a tool of its own server (`POST /api/mcp/app-tool-call`). There is no card for such a call, so the head makes it only when the policy lets it run without one (`approvalOf` of `api/server/services/tenantMcpCall.js`, the reading every call outside a chat takes, under the name the agent sees the tool by). A tool that is denied, that asks, that nobody has classified or sorted since its connector changed, or whose arguments are not one of its listed reads is refused on the server, whatever the view's own dialog said. With the policy off every such call is refused. A call that goes through writes no receipt.
+
 ## Left to the operator: the `bypass` question
 
 Whether anyone may set `mode: bypass` with no `ask` entries at all, which turns prompting off entirely, is the operator's decision and is deliberately not answered here. The mechanism supports it (`bypass` auto-approves anything not denied); this page does not recommend it.

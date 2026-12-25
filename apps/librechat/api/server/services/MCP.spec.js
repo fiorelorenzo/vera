@@ -254,9 +254,7 @@ describe('tests for the new helper functions used by the MCP connection status e
         { idOnTheSource: undefined },
       );
       expect(mockGetMCPManager).toHaveBeenCalledWith(mockUserId);
-      expect(mockMCPManager.getLoadedAppConnections).toHaveBeenCalledWith(
-        STANDARD_MCP_CAPABILITY_PROFILE,
-      );
+      expect(mockMCPManager.getLoadedAppConnections).toHaveBeenCalledWith();
       expect(mockMCPManager.getUserConnections).toHaveBeenCalledWith(
         mockUserId,
         STANDARD_MCP_CAPABILITY_PROFILE,
@@ -298,7 +296,8 @@ describe('tests for the new helper functions used by the MCP connection status e
         appConfig: { mcpConfig: {}, mcpSettings: { apps: true } },
       });
 
-      expect(getLoadedAppConnections).toHaveBeenCalledWith(MCP_APPS_CAPABILITY_PROFILE);
+      /** The shared sessions say a server is reachable, whichever profile the person calls with. */
+      expect(getLoadedAppConnections).toHaveBeenCalledWith();
       expect(getUserConnections).toHaveBeenCalledWith(mockUserId, MCP_APPS_CAPABILITY_PROFILE);
       expect(result.appConnections).toEqual(new Map());
       expect(result.userConnections).toBe(appsConnections);

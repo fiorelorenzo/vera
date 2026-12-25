@@ -218,3 +218,43 @@ describe('configureSocialLogins OAuth state options', () => {
     });
   });
 });
+
+/** The MCP Apps sandbox is served from a name under the head's own: a session cookie with a `Domain` would reach it. */
+describe('the sign-in session cookie', () => {
+  const ORIGINAL_ENV = process.env;
+
+  afterEach(() => {
+    process.env = ORIGINAL_ENV;
+  });
+
+  it.each([
+    [
+      'OpenID',
+      {
+        OPENID_CLIENT_ID: 'id',
+        OPENID_CLIENT_SECRET: 'secret',
+        OPENID_ISSUER: 'https://issuer.example.com',
+        OPENID_SCOPE: 'openid',
+        OPENID_SESSION_SECRET: 'session-secret',
+      },
+    ],
+    [
+      'SAML',
+      {
+        SAML_ENTRY_POINT: 'https://idp.example.com/sso',
+        SAML_ISSUER: 'head',
+        SAML_CERT: 'cert',
+        SAML_SESSION_SECRET: 'session-secret',
+      },
+    ],
+  ])('is host-only for %s', async (_name, env) => {
+    jest.clearAllMocks();
+    process.env = { ...ORIGINAL_ENV, ALLOW_SOCIAL_LOGIN: 'true', ...env };
+    mockIsEnabled.mockReturnValue(false);
+
+    await configureSocialLogins({ use: jest.fn() });
+
+    expect(mockSession).toHaveBeenCalledTimes(1);
+    expect(mockSession.mock.calls[0][0].cookie).not.toHaveProperty('domain');
+  });
+});
