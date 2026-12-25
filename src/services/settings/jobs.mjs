@@ -65,7 +65,7 @@ const label = (step) => (step.kind === "apply" ? `apply:${step.class}${step.role
 /**
  * @param {{ dir: string, executor: { run(step: object): Promise<{ok: boolean, code: number|null, output: string}> }, now?: () => Date, rebuild?: "queue"|"run" }} options
  */
-export function createJobs({ dir, executor, now = () => new Date(), rebuild = "queue" }) {
+export function createJobs({ dir, executor, now = () => new Date(), rebuild = "queue", hold = () => () => {} }) {
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   let chain = Promise.resolve();
   /** By job id: what checks a job's change once it is applied (`enqueue`'s `after`). In memory only: it holds what the check puts back. */
@@ -112,7 +112,17 @@ export function createJobs({ dir, executor, now = () => new Date(), rebuild = "q
     job.message = `${outcome.reverted ? "The earlier settings were put back" : "The earlier settings could not be put back"}: ${outcome.reason}`;
   }
 
+  /** A job changes the installation from its first step to the check that follows it: `hold` says so, and takes it back. */
   async function execute(job) {
+    const done = hold();
+    try {
+      await run(job);
+    } finally {
+      done();
+    }
+  }
+
+  async function run(job) {
     job.status = "running";
     job.startedAt = now().toISOString();
     save(job);

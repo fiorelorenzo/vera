@@ -1,4 +1,4 @@
-const { fetchChoices, fetchJobModel, settingsConfigured } = require('../tenantChoices');
+const { fetchChoices, fetchJobModel, keepRoute, settingsConfigured } = require('../tenantChoices');
 
 const KEY = 'k'.repeat(40);
 const SAM = { id: 'u1', email: 'sam@example.com' };
@@ -49,6 +49,19 @@ describe('fetchChoices', () => {
     expect(settingsConfigured()).toBe(true);
     process.env.TENANT_SETTINGS_API_KEY = '';
     expect(settingsConfigured()).toBe(false);
+  });
+
+  it('keeps the accounts that came with a model where the model client looks for them', () => {
+    const user = { id: 'u1' };
+    const route = { service: 'codex', accounts: [{ id: 'a.json', prefix: 'first' }, {}] };
+    keepRoute(user, { modelId: 'gpt-5' }, route, undefined);
+    expect(user.subscriptionRoutes).toEqual({
+      'codex/gpt-5': { at: expect.any(Number), account: null, prefixes: ['first'] },
+    });
+    const none = { id: 'u2' };
+    keepRoute(none, { modelId: 'gpt-5' }, { service: 'codex', accounts: [] });
+    keepRoute(none, { modelId: 'gpt-5' }, undefined);
+    expect(none).not.toHaveProperty('subscriptionRoutes');
   });
 
   it('asks every time: nothing is cached', async () => {

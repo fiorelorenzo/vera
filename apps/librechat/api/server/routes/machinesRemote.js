@@ -34,7 +34,7 @@ const {
  *   skills/bundle                                  this machine's whole view of the library in one answer, with an ETag (a key)
  *   skills/mcp                                     the `skills` MCP server of the skills service, as this machine's agent (a key)
  *   browser, browser/<profile>/json/... and browser/<profile>/devtools/...   the person's browser profiles through the broker, HTTP and WebSocket, for the machine's coding agents (a key and `browser.use`)
- *   browser/<profile>/handoff   POST { reason, page?, timeoutMin? } asks the person to take the profile's screen (a gate, pushed to their phone), GET says whether it is still open, DELETE closes the one this machine opened (a key and `browser.use`)
+ *   browser/<profile>/handoff   POST { reason, steps?, page?, timeoutMin? } asks the person to take the profile's screen (a gate, pushed to their phone), GET says whether it is still open, DELETE closes the one this machine opened (a key and `browser.use`)
  *   connectors, connectors/<name>/mcp               the connectors the person has in Vera, listed and served as MCP servers to the machine's coding agents (a key and the `connectors` flag)
  *   ask, ask/<id>                                   POST { question, options?, context?, expiresMin? } asks the person (a gate, pushed to their phone): { id, deadline }; GET: { status, answer, deadline, now } (a key)
  *   notify                                          POST { title, class?, link? } one push to the person's devices (a key)
@@ -619,7 +619,10 @@ const HANDOFF_METHODS = new Set(['GET', 'POST', 'DELETE']);
 /** The name the escalation service's `/handoff/<profile>` takes (`handoff-mcp.mjs`): narrower than the names the broker takes. */
 const HANDOFF_PROFILE = /^[a-z0-9][a-z0-9-]{0,31}$/;
 const HANDOFF_PAGE = /^https?:\/\/\S{1,2000}$/;
-const HANDOFF_MAX_REASON = 500;
+/** What the person's phone shows: the escalation service holds the same limit. */
+const HANDOFF_MAX_REASON = 90;
+const HANDOFF_MAX_STEPS = 10;
+const HANDOFF_MAX_STEP = 200;
 const HANDOFF_MIN_MINUTES = 1;
 const HANDOFF_MAX_MINUTES = 60;
 
@@ -628,10 +631,25 @@ function handoffArguments(body) {
   const reason = typeof body?.reason === 'string' ? body.reason.trim() : '';
   if (reason === '' || reason.length > HANDOFF_MAX_REASON) {
     return {
-      reason: `reason is one line of up to ${HANDOFF_MAX_REASON} characters: what the person is to do`,
+      reason: `reason is one line of up to ${HANDOFF_MAX_REASON} characters: what site and what is needed`,
     };
   }
   const args = { reason };
+  if (body.steps !== undefined) {
+    const { steps } = body;
+    const lines =
+      Array.isArray(steps) &&
+      steps.length <= HANDOFF_MAX_STEPS &&
+      steps.every(
+        (step) => typeof step === 'string' && step.trim() !== '' && step.length <= HANDOFF_MAX_STEP,
+      );
+    if (!lines) {
+      return {
+        reason: `steps is a list of up to ${HANDOFF_MAX_STEPS} lines of up to ${HANDOFF_MAX_STEP} characters each`,
+      };
+    }
+    args.steps = steps;
+  }
   if (body.page !== undefined) {
     if (typeof body.page !== 'string' || !HANDOFF_PAGE.test(body.page)) {
       return { reason: 'page must be an http(s) URL' };

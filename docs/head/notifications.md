@@ -24,6 +24,12 @@ Presence is per device and not per chat, and a device counts as looking only whi
 
 A head with no key to the escalation service reports nothing. A device with a push subscription then gets no notification for a reply at all: the server sends none, and the page leaves it to the server.
 
+## A connected service whose sign-in ended
+
+The first time a connected service refuses because the person's sign-in to it has ended, they get one notification, the service's name and "It needs a new sign-in", which opens their connections (LOR-1862). No other follows until it has worked again, which takes it down. What was told is kept by the escalation service (`connection-route.mjs`, `sign-ins.json`), so a restart tells nobody twice.
+
+Two things say a sign-in ended (`api/server/services/tenantSignInNotify.js`): the head's own OAuth storage, when the provider refuses the refresh or an expired token has nothing to be renewed with (`MCPTokenStorage.onAuthorizationChange`), and a Google account's server, whose refusal opens its answer. A server or a network that does not answer is neither. A service signed in with a key of the installation is not told this way: the installation's own check covers it.
+
 ## The out-of-band message channel
 
 The channel is four files plus one line in each of five upstream ones:
@@ -107,6 +113,7 @@ notification once it has left (`src/shared/push-tags.mjs`, thrown on by `pushToS
 |---|---|---|
 | a chat message (`say`, routines, a handoff nobody answered) | `chat-<conversationId>`: one per conversation, the newest replaces the older | `librechat-say.mjs` |
 | a reply that ended | `chat-<conversationId>` | `chat-reply-route.mjs` |
+| a connected service whose sign-in ended | `connection-<server>` | `connection-route.mjs` |
 | a note that names no conversation (a watch, a handoff with no chat, a schedule switched off) | `note-<id>`: one each | `librechat-say.mjs` |
 | a gate's decision link | `gate-<gateId>` | `gate-delivery.mjs` (it returns the tag; `server.mjs` keeps it in `postedGates`) |
 | a browser action waiting for the person's yes in the chat | `browser-ask-<toolUseId>` | `browser-gate-route.mjs` |

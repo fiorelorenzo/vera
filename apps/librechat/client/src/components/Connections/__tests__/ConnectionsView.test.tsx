@@ -255,6 +255,16 @@ describe('a member with connectors of their own', () => {
     expect(buttons('Add a connector')).toHaveLength(1);
   });
 
+  it('brings the connection a notification speaks of into view', async () => {
+    const seen: string[] = [];
+    Element.prototype.scrollIntoView = function () {
+      seen.push(this.getAttribute('data-testid') ?? '');
+    };
+    setup(state(), '?connection=notes');
+    await screen.findByTestId('connector-notes');
+    await waitFor(() => expect(seen).toContain('connector-notes'));
+  });
+
   it('saves the actions that ask first at /connections/changes by the connector index', async () => {
     setup(state());
     const row = await screen.findByTestId('connector-notes');

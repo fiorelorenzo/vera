@@ -133,6 +133,7 @@ const JOB_NAMES: Record<string, TranslationKeys> = {
   memory: 'com_ui_usage_job_memory',
   skills: 'com_ui_usage_job_skills',
   research: 'com_ui_usage_job_research',
+  initiative: 'com_ui_usage_job_initiative',
 };
 
 function rowName(

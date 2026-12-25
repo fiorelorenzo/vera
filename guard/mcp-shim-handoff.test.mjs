@@ -99,7 +99,7 @@ test("the handoff tools are offered with --handoff-tools and by nothing else", a
     const listed = await ask(2, "tools/list", {});
     assert.deepEqual(names(listed), ["list_pages", "request_handoff", "end_handoff"]);
     const request = listed.tools.find((tool) => tool.name === "request_handoff");
-    assert.deepEqual(Object.keys(request.inputSchema.properties), ["reason", "page"], "no profile argument: the mount's profile is not the model's to name");
+    assert.deepEqual(Object.keys(request.inputSchema.properties), ["reason", "steps", "page"], "no profile argument: the mount's profile is not the model's to name");
     assert.deepEqual(request.inputSchema.required, ["reason"]);
   });
   await withShim(t, { flags: ["--secret-tools", "--page-frames"] }, async ({ ask, dispatch }) => {
