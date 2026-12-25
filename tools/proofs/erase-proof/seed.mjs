@@ -232,6 +232,9 @@ const moduleAlias = require('module-alias');
 moduleAlias.addAlias('~', '/app/api');
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
+/** A push device that takes what it is sent: real keys, or nothing can be encrypted for it and the gates stay undelivered; the endpoint is the double. */
+const device = (userId, marker) => ({ userId, endpoint: 'https://oauth2.googleapis.com/push/' + marker, keys: { p256dh: crypto.createECDH('prime256v1').generateKeys('base64url'), auth: crypto.randomBytes(16).toString('base64url') } });
 const { connectDb } = require('~/db');
 (async () => {
   const mode = process.env.PROOF_MODE;
@@ -252,7 +255,7 @@ const { connectDb } = require('~/db');
     const { id } = JSON.parse(process.env.SEED);
     const file = '/app/tenant-push/subscriptions.json';
     const subscriptions = JSON.parse(fs.readFileSync(file, 'utf8'));
-    subscriptions.push({ userId: id, endpoint: 'https://push.example.test/zzada-devices-item', keys: { p256dh: 'x', auth: 'y' } });
+    subscriptions.push(device(id, 'zzada-devices-item'));
     fs.writeFileSync(file, JSON.stringify(subscriptions));
     process.exit(0);
   }
@@ -309,7 +312,7 @@ const { connectDb } = require('~/db');
       await add('channelidentities', { tenantId: 'proof', identity: { tenantId: 'proof', channelId: 'proof', channelRevision: '1', teamId: 'team', externalUserId: 'ext-' + p.name, agentId: 'agent' }, linkId: 'link-' + p.name, revision: '1', state: 'revoked', ticketHash: 'ticket-' + p.name, ticketExpiresAtMs: 0, expiresAtMs: 0, userId: p.id, accountLabel: mark('channels') });
       const file = '/app/tenant-push/subscriptions.json';
       const subscriptions = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : [];
-      subscriptions.push({ userId: p.id, endpoint: 'https://push.example.test/' + mark('devices'), keys: { p256dh: 'x', auth: 'y' } });
+      subscriptions.push(device(p.id, mark('devices')));
       fs.writeFileSync(file, JSON.stringify(subscriptions));
       const agent = await add('agents', { id: 'agent_proof_' + p.name, name: mark('creations'), author: id(p.id), authorName: p.name, provider: 'openAI', model: 'gpt-4o', versions: [] });
       await add('aclentries', { principalType: 'user', principalModel: 'User', principalId: id(p.id), resourceType: 'agent', resourceId: agent, permBits: 15, grantedBy: id(p.id) });

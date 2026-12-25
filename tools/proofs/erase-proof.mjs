@@ -472,10 +472,15 @@ async function proof() {
     await ask("POST", "/api/tenant/invites/redeem", { body: { token: link.split("#")[1], password: `proof-${randomBytes(12).toString("hex")}` } });
     const again = after((await head("mint", { PROOF_EMAILS: ada.email })).stdout, "MINT:", "the head")[ada.email];
     expect(again.userId !== ada.id, "the address came back with the erased account's id");
-    const lists = { "/api/convos": "conversations", "/api/files": null, "/api/projects": "projects", "/api/presets": null, "/api/machines": "machines", "/api/tenant/settings/browsers": "profiles", "/api/tenant/settings/connections": null, "/api/memories": "memories" };
+    const lists = { "/api/convos": "conversations", "/api/files": null, "/api/projects": "projects", "/api/presets": null, "/api/machines": "machines", "/api/tenant/settings/connections/browsers": "profiles", "/api/tenant/settings/connections": null, "/api/memories": "memories" };
     for (const [route, field] of Object.entries(lists)) {
       const answer = await http("GET", route, { token: again.token });
       const text = JSON.stringify(answer.body);
+      // A route closed to the role shows nothing of anybody; it is closed to Bea too, or something else is wrong.
+      if (answer.status === 403 && (await http("GET", route, { token: sessions[bea.email].token })).status === 403) {
+        out(`${route} is closed to a person of this role`);
+        continue;
+      }
       if (!expect(answer.status === 200, `the new person's ${route} answered ${answer.status} ${text.slice(0, 200)}`)) continue;
       const list = field ? answer.body[field] : Array.isArray(answer.body) ? answer.body : [];
       expect((list ?? []).length === 0, `the new person sees ${list?.length} item(s) at ${route}: ${text.slice(0, 300)}`);
