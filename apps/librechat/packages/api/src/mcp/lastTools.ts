@@ -117,7 +117,8 @@ export function createMCPLastToolLists(
     },
     remove: (userId, serverNames) => methods.deleteMCPLastToolLists(userId, serverNames),
     async invalidate(userId, serverName) {
-      const held = await signIn?.(userId, serverName);
+      /** A sign-in that cannot be read keeps nothing: the list goes, and the sign-out or change that asked does not fail on it. */
+      const held = await signIn?.(userId, serverName).catch(() => null);
       if (held == null) {
         await methods.deleteMCPLastToolLists(userId, [serverName]);
         return;

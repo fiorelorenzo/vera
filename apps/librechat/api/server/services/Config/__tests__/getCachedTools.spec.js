@@ -5,6 +5,7 @@ jest.mock('~/cache/getLogStores');
 jest.mock('~/models', () => ({
   saveMCPLastToolList: jest.fn(),
   deleteMCPLastToolLists: jest.fn(),
+  findToken: jest.fn(),
 }));
 const getLogStores = require('~/cache/getLogStores');
 
