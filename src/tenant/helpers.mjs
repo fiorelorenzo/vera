@@ -19,7 +19,7 @@ const sameAddress = (a, b) => typeof a === "string" && typeof b === "string" && 
  * The catalog's connector `server` is, by what it connects to and never by its name: the hosted kind it declares (or that another mount of the
  * same address declares), or the vendor's address.
  */
-function catalogEntry(server, tenant) {
+export function catalogEntry(server, tenant) {
   const url = server.transport?.url;
   const kind = server.hosted?.kind ?? (tenant.servers ?? []).find((other) => other.hosted !== undefined && sameAddress(other.transport?.url, url))?.hosted.kind;
   return ENTRIES.find((entry) => (kind === undefined ? sameAddress(entry.url, url) : entry.auth.hosted === kind));
@@ -40,7 +40,7 @@ const serverNamed = (tenant, name) => (tenant.servers ?? []).find((server) => se
 const glob = (pattern) => new RegExp(`^${pattern.split("*").map((part) => part.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*")}$`);
 
 /** Whether `tool` of `server` only reads: among its reads, and in no list that writes, asks or refuses. */
-function isRead(server, tool, tenant) {
+export function isRead(server, tool, tenant) {
   const named = (list) => (list ?? []).some((pattern) => glob(pattern).test(tool));
   return named(readsOf(server, tenant)) && !named(server.writeTools) && !named(server.approval?.ask) && !named(server.approval?.deny);
 }

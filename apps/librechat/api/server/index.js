@@ -694,6 +694,8 @@ const startServer = async () => {
       }
       /** TENANT-ONLY: arms the quick prompts job where the tenant turned the feature on; never stops the head. */
       require('./services/quickPrompts').startQuickPromptsJob();
+      /** TENANT-ONLY: arms the check for something new, which starts Vera's rounds; never stops the head. */
+      require('./services/initiative/start').startInitiativeCheck();
       /** TENANT-ONLY: ends the guests whose days ran out (sessions, grants), once a minute; a request or a sign-in is refused from the first moment either way. */
       require('./services/tenantGuests').startGuestSweep();
       serverReady = true;

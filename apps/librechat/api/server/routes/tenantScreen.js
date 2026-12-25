@@ -91,7 +91,13 @@ router.post('/:profile/ticket', requireJwtAuth, requireIdentity('escalation'), a
       return res.status(404).json({ code: 'no-handoff' });
     }
     const { ticket, expiresInMs } = tickets.issue(req.user, profile);
-    return res.json({ ticket, wsPath: `${SCREEN_PREFIX}${profile}/ws`, expiresInMs });
+    return res.json({
+      ticket,
+      wsPath: `${SCREEN_PREFIX}${profile}/ws`,
+      expiresInMs,
+      /* Why somebody asked for this screen, and what to do in it. */
+      ...(body.asked ? { asked: body.asked } : {}),
+    });
   }
   // The host's 401/403 is about this head's key or identity, not about the person's session: never forward it as such.
   logger.warn(

@@ -827,6 +827,14 @@ test("with a window at 85% a chat is served and background work waits for the re
     r.clock.at = Date.parse("2026-10-23T18:00:01Z");
     assert.equal((await r.accounts.model(ANN, "skills", { background: true })).ref, "claude/claude-sonnet-4-8");
     assert.deepEqual((await r.accounts.route(ANN, "claude", { background: true })).accounts.map((a) => a.id), [one]);
+
+    // The route that comes with the model is background's too: it never names an account above the limit.
+    const two = r.proxy.add({ provider: "claude", email: "two@example.com" });
+    await r.accounts.give(OWNER, two, { grants: [ANN.email] });
+    r.proxy.usage.set(one, claudeUsage({ five: 0.85, week: 0.2, fiveResetsAt: "2026-10-24T18:00:00Z" }));
+    r.clock.at += 60 * 60 * 1000;
+    const picked = await r.accounts.model(ANN, "skills", { background: true, withRoute: true });
+    assert.deepEqual(picked.route.accounts.map((a) => a.id), [two]);
   } finally {
     await r.done();
   }

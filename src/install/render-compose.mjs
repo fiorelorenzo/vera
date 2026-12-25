@@ -283,7 +283,7 @@ export function renderComposeProfile(tenant, { outDir, home, svcHome = join(dirn
   // The directories compose bind-mounts are the box's, made by a real render. A preflight (the Settings service asking whether a change renders) makes none of them.
   if (!preflight) {
     // `<state>/settings` holds the Settings service's records; the settings guard mounts it read-only to read the owner's backup directory, and a bind source compose finds missing is made by the daemon, as root.
-    for (const dir of [join(data, "images"), join(data, "uploads"), join(data, "logs"), join(data, "mongo"), ...(tenant.features.workspace ? [join(data, "workspace")] : []), pushState, join(outDir, "settings"), join(outDir, "self-monitor"), join(outDir, "tool-watch")]) mkdirSync(dir, { recursive: true });
+    for (const dir of [join(data, "images"), join(data, "uploads"), join(data, "logs"), join(data, "mongo"), ...(tenant.features.workspace ? [join(data, "workspace")] : []), pushState, join(outDir, "settings"), join(outDir, "self-monitor"), join(outDir, "maintenance"), join(outDir, "tool-watch")]) mkdirSync(dir, { recursive: true });
     // The skills service, the memory gate and the projects service read the sync's voice -> agent map as one file mounted from here (compose.yml): it exists before the first `up`, or the
     // daemon makes a directory of that name, as root. `{}` is what a first render finds (`render.mjs` reads the same file); the sync fills it in place.
     if (tenant.features.skills || tenant.features.memory || tenant.features.projects) {

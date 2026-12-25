@@ -401,7 +401,7 @@ export function createAccounts({ audit, tenantNow, docNow, can, credentialRoot, 
     if (waiting) return { job: answer.job, ref: null, reason: "window", resetsAt: waiting.resetsAt };
     const parts = withRoute ? splitModelRef(answer.ref.split("#")[0]) : null;
     const plan = parts === null ? undefined : subscriptionProviders(tenant).find((provider) => provider.id === parts.providerId);
-    return plan === undefined ? answer : { ...answer, route: await route(caller, plan.service, { model: parts.modelId, account }) };
+    return plan === undefined ? answer : { ...answer, route: await route(caller, plan.service, { model: parts.modelId, account, background }) };
   }
 
   /** Why background work on `ref` waits (`{ resetsAt }`), or null: a model on an API key has no window. */
