@@ -5406,6 +5406,7 @@
   "com_who_shared_help": "What you shared with others. Closing takes it away at their next visit.",
   "com_who_shared_title": "Shared links and guests",
   "com_who_since": "since {{date}}",
+  "com_who_sign_in": "Sign in to it before apps can use it",
   "com_who_text": "The apps, programs, machines and links that can reach what is yours, and how to close them.",
   "com_who_title": "Who can get in",
   "com_who_tools_help": "What signs in as you. Each one shows when it last came, and closes in one press, from its next request.",

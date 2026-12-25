@@ -35,6 +35,9 @@ export function entryOf(server) {
 
 const listed = (rules, tool) => array(rules).some((rule) => toolPatternToRegex(rule).test(tool));
 
+/** Offered to nobody whatever else says: the tenant denies it, or its answer carries the server's links to files (`fileLinkTools`). */
+const refused = (server, tool) => array(server?.approval?.deny).some((rule) => matchesAsking(rule, tool)) || array(server?.fileLinkTools).includes(tool);
+
 /** What the catalog says, or undefined when it says nothing of the tool. `args` undefined asks for the strict answer. */
 function fromCatalog(server, tool, declared, args) {
   const entry = entryOf(server);
@@ -58,7 +61,7 @@ function fromCatalog(server, tool, declared, args) {
  * @returns {"read" | "write" | "send" | "never" | "unknown"}
  */
 export function toolLevel(server, tool, declared = {}, args) {
-  if (array(server?.approval?.deny).some((rule) => matchesAsking(rule, tool))) return "never";
+  if (refused(server, tool)) return "never";
   const known = fromCatalog(server, tool, declared, args);
   if (known !== undefined) return known;
   const asks = [...array(server?.approval?.ask), ...array(server?.writeTools)].some((rule) => matchesAsking(rule, tool)) || array(server?.askCalls).some((call) => call.tool === tool);
@@ -69,9 +72,8 @@ export function toolLevel(server, tool, declared = {}, args) {
 
 /** The lowest level at which the tool is listed at all, since some call of it is within it: `toolLevel` still judges each call. */
 export function listedFrom(server, tool, declared = {}) {
-  const denied = array(server?.approval?.deny).some((rule) => matchesAsking(rule, tool));
   const call = CATALOG_LEVELS[entryOf(server)?.id]?.calls;
-  return !denied && call && Object.hasOwn(call, tool) ? call[tool].from : toolLevel(server, tool, declared);
+  return !refused(server, tool) && call && Object.hasOwn(call, tool) ? call[tool].from : toolLevel(server, tool, declared);
 }
 
 /** Whether the connector has any tool that sends: what a `send` level would add to `write`. */
