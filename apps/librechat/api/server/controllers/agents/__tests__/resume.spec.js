@@ -1658,6 +1658,8 @@ describe('ResumeAgentController (POST /agents/chat/resume)', () => {
 
       expect(mockInitializeClient).toHaveBeenCalledTimes(1);
       expect(mockInitializeClient.mock.calls[0][0]).toMatchObject({ isResume: true });
+      /** TENANT-ONLY (LOR-1704): a resumed approval is described by no kept tool list. */
+      expect(mockInitializeClient.mock.calls[0][0].req.resumesApproval).toBe(true);
     });
 
     it('does not read the checkpoint for a source unrelated to resume content', async () => {

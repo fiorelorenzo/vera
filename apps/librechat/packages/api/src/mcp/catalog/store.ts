@@ -243,6 +243,8 @@ export interface GuardedToolsOptions extends CachedToolsOptions {
   serverName: string;
   configGeneration: string;
   publicationGeneration: string;
+  /** TENANT-ONLY: set by the writer, who knows the server's configuration (`../lastTools.ts`, `isKeptAcrossRestarts`). */
+  keepAcrossRestarts?: boolean;
 }
 
 interface GuardedEntry {
@@ -849,6 +851,9 @@ export function createMCPCatalogStore(deps: CatalogStoreDeps): MCPCatalogStore {
 
   /** A list that cannot be kept costs the next start a connection, never this turn its tools. */
   async function keepLastList(options: GuardedToolsOptions, tools: LCAvailableTools) {
+    if (!options.keepAcrossRestarts) {
+      return;
+    }
     try {
       await deps.lastToolLists?.save({ ...options, tools });
     } catch (error) {

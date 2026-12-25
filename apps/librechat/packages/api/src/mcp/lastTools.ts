@@ -1,8 +1,10 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { logger } from '@librechat/data-schemas';
-import type { MCPLastToolListMethods } from '@librechat/data-schemas';
-import type { LCAvailableTools } from './types';
+import type { MCPLastToolListHolder, MCPLastToolListMethods } from '@librechat/data-schemas';
+import type { LCAvailableTools, ParsedServerConfig } from './types';
+import { DEFAULT_LOOKUP_CONCURRENCY } from '~/utils/concurrency';
+import { requiresEphemeralUserConnection } from './utils';
 
 /**
  * TENANT-ONLY (LOR-1704). The tool list a person last got from a server, kept in the database so that the first chat after a restart
@@ -13,7 +15,8 @@ export interface MCPLastToolLists {
   load: (scope: MCPLastToolListScope) => Promise<LCAvailableTools | null>;
   save: (scope: MCPLastToolListScope & { tools: LCAvailableTools }) => Promise<void>;
   remove: (userId: string, serverNames?: readonly string[]) => Promise<void>;
-  /** Removes every list that is not of one of these servers in one of these configurations. */
+  holders: () => Promise<MCPLastToolListHolder[]>;
+  /** Removes every list that is not of one of these servers in one of these configurations, a person's own servers aside. */
   prune: (servers: Array<{ serverName: string; configGeneration: string }>) => Promise<void>;
 }
 
@@ -57,6 +60,7 @@ export function createMCPLastToolLists(
       });
     },
     remove: (userId, serverNames) => methods.deleteMCPLastToolLists(userId, serverNames),
+    holders: () => methods.findMCPLastToolListHolders(),
     prune: (servers) =>
       methods.pruneMCPLastToolLists(
         servers.map(({ serverName, configGeneration }) => ({
@@ -67,23 +71,79 @@ export function createMCPLastToolLists(
   };
 }
 
+/**
+ * Whether a server's list may be kept, and so read: never one that signs the person in as it connects (OAuth, on behalf of), whose
+ * sign-in is asked at the start of a turn, nor a request-scoped one.
+ */
+export function isKeptAcrossRestarts(config: ParsedServerConfig): boolean {
+  return !(
+    config.requiresOAuth === true ||
+    config.oauth != null ||
+    config.obo != null ||
+    requiresEphemeralUserConnection(config)
+  );
+}
+
 /** How long a refresh waits when the turn it came from reports no model call (a path with no turn timer, a turn that failed). */
 const REFRESH_WAIT_LIMIT_MS = 10_000;
+
+export interface RefreshOptions {
+  /** A server that is a process of this machine: started after those that are only dialled. */
+  stdio?: boolean;
+  /** `concurrency.mcpCatalogLookups`: the refreshes of every turn together stay within it. */
+  limit?: number;
+}
+
+interface Refresh {
+  limit: number;
+  run: () => Promise<void>;
+}
+
 const waiting = new WeakMap<object, Array<() => void>>();
 const refreshing = new Set<string>();
+const dialled: Refresh[] = [];
+const spawned: Refresh[] = [];
+let running = 0;
+
+function pump(): void {
+  for (;;) {
+    const queue = dialled.length > 0 ? dialled : spawned;
+    if (queue.length === 0 || running >= queue[0].limit) {
+      return;
+    }
+    const { run } = queue.shift() as Refresh;
+    running++;
+    void run().finally(() => {
+      running--;
+      pump();
+    });
+  }
+}
 
 /**
- * Queues `refresh` until `startDeferredRefreshes(turn)`, or ten seconds at the latest. One refresh per `key` runs at a time.
+ * Queues `refresh` until `startDeferredRefreshes(turn)`, or ten seconds at the latest. One refresh per `key` is queued or runs at a time.
  */
 export function refreshAfterFirstCall(
   turn: object,
   key: string,
   refresh: () => Promise<unknown>,
+  { stdio = false, limit = DEFAULT_LOOKUP_CONCURRENCY.mcpCatalogLookups }: RefreshOptions = {},
 ): void {
   if (refreshing.has(key)) {
     return;
   }
   refreshing.add(key);
+  const run = async (): Promise<void> => {
+    try {
+      await refresh();
+    } catch (error) {
+      logger.warn('[MCP] Background tool list refresh failed', {
+        error: error instanceof Error ? error.message : String(error),
+      });
+    } finally {
+      refreshing.delete(key);
+    }
+  };
   let started = false;
   const start = (): void => {
     if (started) {
@@ -91,13 +151,9 @@ export function refreshAfterFirstCall(
     }
     started = true;
     clearTimeout(timer);
-    void refresh()
-      .catch((error: unknown) => {
-        logger.warn('[MCP] Background tool list refresh failed', {
-          error: error instanceof Error ? error.message : String(error),
-        });
-      })
-      .finally(() => refreshing.delete(key));
+    (stdio ? spawned : dialled).push({ limit, run });
+    /** Once the whole batch of a turn is queued, so that its processes come after its dials. */
+    queueMicrotask(pump);
   };
   const timer = setTimeout(start, REFRESH_WAIT_LIMIT_MS);
   timer.unref?.();

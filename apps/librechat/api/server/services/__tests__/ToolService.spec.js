@@ -65,12 +65,15 @@ const mockResolveCodeExecutionWorkspaceContext = jest.fn(async ({ context }) => 
 const mockPrimeSearchFiles = jest.fn().mockResolvedValue({});
 const mockPrimeCodeFiles = jest.fn().mockResolvedValue({});
 const mockGetLastMCPServerTools = jest.fn();
+const mockRemoveLastToolLists = jest.fn().mockResolvedValue(undefined);
+const mockGetUserById = jest.fn();
 jest.mock('~/server/services/Config', () => ({
   getEndpointsConfig: (...args) => mockGetEndpointsConfig(...args),
   getAppConfig: (...args) => mockGetAppConfig(...args),
   getMCPServerTools: (...args) => mockGetMCPServerTools(...args),
   getCachedTools: (...args) => mockGetCachedTools(...args),
   getLastMCPServerTools: (...args) => mockGetLastMCPServerTools(...args),
+  lastToolLists: { remove: (...args) => mockRemoveLastToolLists(...args) },
 }));
 
 const mockLoadToolDefinitions = jest.fn();
@@ -156,6 +159,7 @@ const mockGetAgent = jest.fn();
 jest.mock('~/models', () => ({
   findPluginAuthsByKeys: jest.fn(),
   getRoleByName: (...args) => mockGetRoleByName(...args),
+  getUserById: (...args) => mockGetUserById(...args),
   getAgent: (...args) => mockGetAgent(...args),
   setConvoLaneGit: (...args) => mockSetConvoLaneGit(...args),
   getConvoLaneContext: (...args) => mockGetConvoLaneContext(...args),
@@ -1969,46 +1973,86 @@ describe('ToolService - Action Capability Gating', () => {
       expect(mockLoadToolDefinitions).toHaveBeenCalledTimes(1);
     });
 
-    it('describes a tool from the kept list and connects its server only after the model answered', async () => {
-      const req = createMockReq([AgentCapabilities.tools]);
+    describe('the kept tool list', () => {
       const serverName = 'Kept';
       const mcpTool = `search${Constants.mcp_delimiter}${serverName}`;
-      const kept = {
-        [mcpTool]: { type: 'function', function: { name: mcpTool, parameters: {} } },
+      const kept = { [mcpTool]: { type: 'function', function: { name: mcpTool, parameters: {} } } };
+
+      async function load(req = createMockReq([AgentCapabilities.tools])) {
+        const config = { type: 'streamable-http', url: 'https://mcp.example.com/kept' };
+        mockGetEndpointsConfig.mockResolvedValue(createEndpointsConfig([AgentCapabilities.tools]));
+        mockResolveConfigServers.mockResolvedValue({ [serverName]: config });
+        mockGetServerConfig.mockResolvedValue(config);
+        mockGetMCPServerTools.mockResolvedValue(null);
+        mockGetLastMCPServerTools.mockResolvedValue(kept);
+        mockGetUserById.mockResolvedValue({ _id: 'user_123' });
+        mockFlowManager.getFlowState.mockResolvedValue(null);
+        mockLoadToolDefinitions.mockImplementationOnce(async (params, deps) => {
+          await deps.getOrFetchMCPServerTools(params.userId, serverName);
+          return {
+            toolDefinitions: [],
+            toolRegistry: new Map(),
+            hasDeferredTools: false,
+            mcpResolution: { resolvedToolCount: 1 },
+          };
+        });
+        const result = await loadAgentTools({
+          req,
+          res: { writableEnded: false },
+          agent: { id: 'agent_123', tools: [mcpTool] },
+          definitionsOnly: true,
+        });
+        return { req, result };
+      }
+
+      const refreshed = async (req) => {
+        startDeferredRefreshes(req);
+        await new Promise((resolve) => setTimeout(resolve, 0));
       };
-      mockGetEndpointsConfig.mockResolvedValue(createEndpointsConfig([AgentCapabilities.tools]));
-      mockResolveConfigServers.mockResolvedValue({
-        [serverName]: { type: 'streamable-http', url: 'https://mcp.example.com/kept' },
-      });
-      mockGetServerConfig.mockResolvedValue({
-        type: 'streamable-http',
-        url: 'https://mcp.example.com/kept',
-      });
-      mockGetMCPServerTools.mockResolvedValue(null);
-      mockGetLastMCPServerTools.mockResolvedValueOnce(kept);
-      mockFlowManager.getFlowState.mockResolvedValue(null);
-      reinitMCPServer.mockResolvedValue({ availableTools: kept });
-      mockLoadToolDefinitions.mockImplementationOnce(async (params, deps) => {
-        await deps.getOrFetchMCPServerTools(params.userId, serverName);
-        return {
-          toolDefinitions: [],
-          toolRegistry: new Map(),
-          hasDeferredTools: false,
-          mcpResolution: { resolvedToolCount: 1 },
-        };
+
+      beforeEach(() => mockRemoveLastToolLists.mockClear());
+      afterEach(() => mockGetLastMCPServerTools.mockReset());
+
+      it('describes the tool and connects its server only after the model answered', async () => {
+        reinitMCPServer.mockResolvedValue({ availableTools: kept });
+
+        const { req, result } = await load();
+
+        expect(result.mcpAvailableTools).toEqual({ [serverName]: kept });
+        expect(reinitMCPServer).not.toHaveBeenCalled();
+        await refreshed(req);
+        expect(reinitMCPServer).toHaveBeenCalledWith(expect.objectContaining({ serverName }));
+        expect(mockRemoveLastToolLists).not.toHaveBeenCalled();
       });
 
-      const result = await loadAgentTools({
-        req,
-        res: { writableEnded: false },
-        agent: { id: 'agent_123', tools: [mcpTool] },
-        definitionsOnly: true,
+      it('drops the list of a server that does not answer the refresh with its tools', async () => {
+        reinitMCPServer.mockResolvedValue({ success: false, availableTools: null });
+
+        const { req } = await load();
+        await refreshed(req);
+
+        expect(mockRemoveLastToolLists).toHaveBeenCalledWith(req.user.id, [serverName]);
       });
 
-      expect(result.mcpAvailableTools).toEqual({ [serverName]: kept });
-      expect(reinitMCPServer).not.toHaveBeenCalled();
-      startDeferredRefreshes(req);
-      expect(reinitMCPServer).toHaveBeenCalledWith(expect.objectContaining({ serverName }));
+      it('connects nothing for a person whose access ended since the turn', async () => {
+        const { req } = await load();
+        mockGetUserById.mockResolvedValue({ accessEndedAt: new Date() });
+        await refreshed(req);
+
+        expect(reinitMCPServer).not.toHaveBeenCalled();
+        expect(mockRemoveLastToolLists).toHaveBeenCalledWith(req.user.id);
+      });
+
+      it('is not used to resume an approval', async () => {
+        reinitMCPServer.mockResolvedValue({ availableTools: kept });
+        const req = createMockReq([AgentCapabilities.tools]);
+        req.resumesApproval = true;
+
+        await load(req);
+
+        expect(mockGetLastMCPServerTools).not.toHaveBeenCalled();
+        expect(reinitMCPServer).toHaveBeenCalledWith(expect.objectContaining({ serverName }));
+      });
     });
 
     describe('sign-in deferred to the first tool call', () => {

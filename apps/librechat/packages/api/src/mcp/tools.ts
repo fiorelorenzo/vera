@@ -17,6 +17,7 @@ import { assertToolApprovalExecution, withToolApprovalTransport } from '~/tools/
 import { canUseAppConnection, requiresEphemeralUserConnection } from './utils';
 import { normalizeJsonSchema, resolveJsonSchemaRefs } from './zod';
 import { STANDARD_MCP_CAPABILITY_PROFILE } from './capabilities';
+import { isKeptAcrossRestarts } from './lastTools';
 import { getMCPToolCatalogGeneration } from './toolsChanged';
 import { isMCPToolResultError } from './status';
 import { isToolHiddenFromModel } from './apps';
@@ -97,6 +98,8 @@ export interface MCPToolCacheDeps {
       serverName: string;
       configGeneration: string;
       publicationGeneration: string;
+      /** TENANT-ONLY: also keep this list across restarts (`lastTools.ts`). */
+      keepAcrossRestarts?: boolean;
     },
   ) => Promise<boolean>;
   getCachedAppServerTools: (
@@ -381,6 +384,7 @@ export function createMCPToolCacheService(deps: MCPToolCacheDeps): MCPToolCacheS
             serverName,
             configGeneration,
             publicationGeneration,
+            keepAcrossRestarts: resolvedConfig != null && isKeptAcrossRestarts(resolvedConfig),
           });
           if (!current) {
             logger.debug('[MCP Cache] Ignored stale tool publication');
@@ -585,6 +589,7 @@ export function createMCPToolCacheService(deps: MCPToolCacheDeps): MCPToolCacheS
           serverName,
           configGeneration,
           publicationGeneration,
+          keepAcrossRestarts: resolvedConfig != null && isKeptAcrossRestarts(resolvedConfig),
         });
         if (!current) {
           logger.debug('[MCP Cache] Ignored stale discovered tools');
@@ -689,13 +694,7 @@ export function createMCPToolCacheService(deps: MCPToolCacheDeps): MCPToolCacheS
     serverConfig: ParsedServerConfig,
     capabilityProfile: MCPClientCapabilityProfile = STANDARD_MCP_CAPABILITY_PROFILE,
   ): Promise<LCAvailableTools | null> {
-    if (
-      !getLastTools ||
-      serverConfig.requiresOAuth === true ||
-      serverConfig.oauth != null ||
-      serverConfig.obo != null ||
-      requiresEphemeralUserConnection(serverConfig)
-    ) {
+    if (!getLastTools || !isKeptAcrossRestarts(serverConfig)) {
       return null;
     }
     try {

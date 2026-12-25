@@ -83,6 +83,7 @@ const {
   setMissingCodeFilesContext,
   getAssistantRun,
   refreshAfterFirstCall,
+  getLookupConcurrency,
 } = require('@librechat/api');
 const {
   Time,
@@ -149,7 +150,9 @@ const {
   setConvoLaneGit,
   getConvoLaneContext,
   reserveConvoLaneGitSeq,
+  getUserById,
 } = require('~/models');
+const { isAccessEnded } = require('./accessEnded');
 const { keepHeldMcpTools, keepReachableMcpTools } = require('./mcpToolHold');
 const { canReachConnector } = require('./tenantAccess');
 const { buildMcpKeyServers } = require('./mcpKeyServers');
@@ -835,6 +838,27 @@ const isBuiltInTool = (toolName) =>
   );
 
 /**
+ * TENANT-ONLY (LOR-1704): reads again a list that was served from the last time. Nothing is read for a person whose access has ended
+ * since the turn, and a server that does not answer with its tools keeps none, so the next turn connects it before the model call, as a
+ * turn with no list does.
+ */
+async function refreshKeptToolList(userId, serverName, reinitialize) {
+  const person = await getUserById(userId, 'accessEndedAt guestExpiresAt');
+  if (!person || isAccessEnded(person)) {
+    await lastToolLists.remove(userId);
+    return;
+  }
+  let result;
+  try {
+    result = await reinitialize();
+  } finally {
+    if (!result?.availableTools) {
+      await lastToolLists.remove(userId, [serverName]);
+    }
+  }
+}
+
+/**
  * Loads only tool definitions without creating tool instances.
  * This is the efficient path for event-driven mode where tools are loaded on-demand.
  *
@@ -1244,23 +1268,30 @@ async function loadToolDefinitionsWrapper({
 
     /** TENANT-ONLY (LOR-1704): after a restart the list kept from last time describes the tools, and the server is connected when one of
      * them is called, or in the background once the model has answered. */
-    const lastList = await getLastMCPServerTools?.(
-      userId,
-      serverName,
-      serverConfig,
-      capabilityProfile,
-    );
+    /** An approved call resumes against what the server lists now: the approval was bound to that definition. */
+    const lastList = req.resumesApproval
+      ? null
+      : await getLastMCPServerTools?.(userId, serverName, serverConfig, capabilityProfile);
     if (lastList) {
       rememberMCPAvailableTools(serverName, lastList);
-      refreshAfterFirstCall(req, JSON.stringify([userId, serverName, capabilityProfile]), () =>
-        reinitMCPServer({
-          user: req.user,
-          serverName,
-          configServers,
-          userMCPAuthMap,
-          recoveryPolicy: appConfig?.mcpSettings?.catalogRecovery,
-          mcpApps,
-        }),
+      refreshAfterFirstCall(
+        req,
+        JSON.stringify([userId, serverName, capabilityProfile]),
+        () =>
+          refreshKeptToolList(req.user.id, serverName, () =>
+            reinitMCPServer({
+              user: req.user,
+              serverName,
+              configServers,
+              userMCPAuthMap,
+              recoveryPolicy: appConfig?.mcpSettings?.catalogRecovery,
+              mcpApps,
+            }),
+          ),
+        {
+          stdio: serverConfig.command != null,
+          limit: getLookupConcurrency(appConfig, 'mcpCatalogLookups'),
+        },
       );
       return lastList;
     }

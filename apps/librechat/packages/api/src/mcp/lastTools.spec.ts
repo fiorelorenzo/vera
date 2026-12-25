@@ -2,7 +2,12 @@ import mongoose from 'mongoose';
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import { createMCPLastToolListMethods } from '@librechat/data-schemas';
 import type { LCAvailableTools } from './types';
-import { createMCPLastToolLists, refreshAfterFirstCall, startDeferredRefreshes } from './lastTools';
+import {
+  isKeptAcrossRestarts,
+  createMCPLastToolLists,
+  refreshAfterFirstCall,
+  startDeferredRefreshes,
+} from './lastTools';
 import { createMCPCatalogStore } from './catalog/store';
 import { createMCPToolCacheService } from './tools';
 import type { ParsedServerConfig } from './types';
@@ -23,20 +28,29 @@ afterAll(async () => {
   await mongoose.disconnect();
   await mongo.stop();
 });
+const people = {
+  u1: new mongoose.Types.ObjectId(),
+  u2: new mongoose.Types.ObjectId(),
+};
+const U1 = String(people.u1);
+const U2 = String(people.u2);
+const scope = { userId: U1, serverName: 'srv.one', configGeneration: 'g1' };
 beforeEach(async () => {
   await mongoose.connection.db?.dropDatabase();
+  await mongoose.connection
+    .collection('users')
+    .insertMany(Object.values(people).map((_id) => ({ _id, email: `${_id}@example.test` })));
 });
 
 const lists = (release = 'r1') =>
   createMCPLastToolLists(createMCPLastToolListMethods(mongoose), () => release);
-const scope = { userId: 'u1', serverName: 'srv.one', configGeneration: 'g1' };
 
 describe('kept tool lists', () => {
   it('answers only the person, server, configuration and release that wrote the list', async () => {
     await lists().save({ ...scope, tools: tools('a_mcp_srv') });
 
     await expect(lists().load(scope)).resolves.toEqual(tools('a_mcp_srv'));
-    await expect(lists().load({ ...scope, userId: 'u2' })).resolves.toBeNull();
+    await expect(lists().load({ ...scope, userId: U2 })).resolves.toBeNull();
     await expect(lists().load({ ...scope, serverName: 'other' })).resolves.toBeNull();
     await expect(lists().load({ ...scope, configGeneration: 'g2' })).resolves.toBeNull();
     await expect(lists('r2').load(scope)).resolves.toBeNull();
@@ -46,15 +60,15 @@ describe('kept tool lists', () => {
     const kept = lists();
     await kept.save({ ...scope, tools: tools('a') });
     await kept.save({ ...scope, serverName: 'two', tools: tools('b') });
-    await kept.save({ ...scope, userId: 'u2', tools: tools('c') });
+    await kept.save({ ...scope, userId: U2, tools: tools('c') });
 
-    await kept.remove('u1', ['two']);
+    await kept.remove(U1, ['two']);
     await expect(kept.load({ ...scope, serverName: 'two' })).resolves.toBeNull();
     await expect(kept.load(scope)).resolves.not.toBeNull();
 
-    await kept.remove('u1');
+    await kept.remove(U1);
     await expect(kept.load(scope)).resolves.toBeNull();
-    await expect(kept.load({ ...scope, userId: 'u2' })).resolves.not.toBeNull();
+    await expect(kept.load({ ...scope, userId: U2 })).resolves.not.toBeNull();
   });
 
   it('prunes what no configured server under its configuration would read', async () => {
@@ -72,6 +86,58 @@ describe('kept tool lists', () => {
       mongoose.connection.collection('mcp_last_tool_lists').countDocuments(),
     ).resolves.toBe(1);
     await expect(kept.load(scope)).resolves.not.toBeNull();
+  });
+});
+
+describe('who keeps a list', () => {
+  it('writes none for a person who is gone or whose access has ended', async () => {
+    const kept = lists();
+    await mongoose.connection
+      .collection('users')
+      .updateOne({ _id: people.u1 }, { $set: { accessEndedAt: new Date() } });
+
+    await kept.save({ ...scope, tools: tools('a') });
+    await kept.save({ ...scope, userId: String(new mongoose.Types.ObjectId()), tools: tools('a') });
+
+    await expect(
+      mongoose.connection.collection('mcp_last_tool_lists').countDocuments(),
+    ).resolves.toBe(0);
+  });
+
+  it('names each holder with the person, or none once their access ended', async () => {
+    const kept = lists();
+    await kept.save({ ...scope, tools: tools('a') });
+    await kept.save({ ...scope, userId: U2, tools: tools('b') });
+    await mongoose.connection
+      .collection('users')
+      .updateOne({ _id: people.u2 }, { $set: { agentTriggerDeletionStartedAt: new Date() } });
+
+    const holders = await kept.holders();
+
+    expect(holders.find(({ userId }) => userId === U1)?.person?.email).toContain(U1);
+    expect(holders.find(({ userId }) => userId === U2)?.person).toBeNull();
+  });
+
+  it('keeps through a prune the list of a server a person added', async () => {
+    const kept = lists();
+    await mongoose.connection.collection('mcpservers').insertOne({ serverName: 'mine' });
+    await kept.save({ ...scope, serverName: 'mine', tools: tools('a') });
+
+    await kept.prune([{ serverName: 'srv.one', configGeneration: 'g1' }]);
+
+    await expect(kept.load({ ...scope, serverName: 'mine' })).resolves.not.toBeNull();
+  });
+
+  it('is no server that signs the person in as it connects', () => {
+    const config = { type: 'streamable-http', url: 'https://a.example.test/mcp' };
+
+    expect(isKeptAcrossRestarts(config as ParsedServerConfig)).toBe(true);
+    expect(isKeptAcrossRestarts({ ...config, requiresOAuth: true } as ParsedServerConfig)).toBe(
+      false,
+    );
+    expect(
+      isKeptAcrossRestarts({ ...config, obo: { scopes: 'x' } } as unknown as ParsedServerConfig),
+    ).toBe(false);
   });
 });
 
@@ -98,15 +164,23 @@ describe('the catalog store and the kept lists', () => {
   it('keeps a list the cache accepted and removes it with an invalidation', async () => {
     const { catalog, kept } = store();
     const publicationGeneration = (await catalog.getMCPToolsCacheGeneration(scope)) as string;
-    await catalog.setCachedToolsIfCurrent(tools('a'), { ...scope, publicationGeneration });
+    await catalog.setCachedToolsIfCurrent(tools('a'), {
+      ...scope,
+      publicationGeneration,
+      keepAcrossRestarts: true,
+    });
     await expect(kept.load(scope)).resolves.toEqual(tools('a'));
 
-    await catalog.invalidateCachedTools({ userId: 'u1', serverName: 'srv.one' });
+    await catalog.invalidateCachedTools({ userId: U1, serverName: 'srv.one' });
     await expect(kept.load(scope)).resolves.toBeNull();
 
     /** A discovery that started before the sign-out publishes under the old generation. */
     await expect(
-      catalog.setCachedToolsIfCurrent(tools('late'), { ...scope, publicationGeneration }),
+      catalog.setCachedToolsIfCurrent(tools('late'), {
+        ...scope,
+        publicationGeneration,
+        keepAcrossRestarts: true,
+      }),
     ).resolves.toBe(false);
     await expect(kept.load(scope)).resolves.toBeNull();
   });
@@ -157,6 +231,29 @@ describe('reading a kept list', () => {
 describe('the refresh of a served list', () => {
   afterEach(() => jest.useRealTimers());
 
+  it('stays within the limit across turns and starts processes after dials', async () => {
+    const started: string[] = [];
+    const finish: Array<() => void> = [];
+    const task = (name: string) => () => {
+      started.push(name);
+      return new Promise<void>((resolve) => finish.push(resolve));
+    };
+    const turn = {};
+    refreshAfterFirstCall(turn, 'process', task('process'), { stdio: true, limit: 2 });
+    refreshAfterFirstCall(turn, 'one', task('one'), { limit: 2 });
+    refreshAfterFirstCall(turn, 'two', task('two'), { limit: 2 });
+
+    startDeferredRefreshes(turn);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(started).toEqual(['one', 'two']);
+
+    finish[0]();
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(started).toEqual(['one', 'two', 'process']);
+    finish.forEach((done) => done());
+    await new Promise((resolve) => setImmediate(resolve));
+  });
+
   it('waits for the turn to release it and runs one at a time per key', async () => {
     jest.useFakeTimers();
     const turn = {};
@@ -167,6 +264,7 @@ describe('the refresh of a served list', () => {
     expect(refresh).not.toHaveBeenCalled();
 
     startDeferredRefreshes(turn);
+    await jest.advanceTimersByTimeAsync(0);
     expect(refresh).toHaveBeenCalledTimes(1);
     await jest.advanceTimersByTimeAsync(20_000);
     expect(refresh).toHaveBeenCalledTimes(1);

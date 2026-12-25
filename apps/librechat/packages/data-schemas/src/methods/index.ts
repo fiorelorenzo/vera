@@ -44,7 +44,11 @@ export {
   createMCPAuthorizationFenceRetryStorage,
   type MCPAuthorizationFenceRetryStorage,
 } from './mcpAuthorizationFenceRetry';
-import { createMCPLastToolListMethods, type MCPLastToolListMethods } from './mcpLastToolList';
+import {
+  createMCPLastToolListMethods,
+  type MCPLastToolListHolder,
+  type MCPLastToolListMethods,
+} from './mcpLastToolList';
 import {
   createRefreshTokenBridgeMethods,
   type RefreshTokenBridgeMethods,
@@ -326,7 +330,7 @@ export {
   AgentQueuedTurnLaneRetiredError,
 };
 
-export { createMCPLastToolListMethods, type MCPLastToolListMethods };
+export { createMCPLastToolListMethods, type MCPLastToolListHolder, type MCPLastToolListMethods };
 
 export type AllMethods = PermissionPrincipalStorage &
   SubagentContentMethods &
