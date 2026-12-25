@@ -57,6 +57,7 @@ function createQuickPromptsJob({
   getCollection = quickPromptsCollection,
   getDb = digestCollections,
   loadUser,
+  engineOn = async () => false,
   rootVoiceOf,
   sources,
   complete,
@@ -187,6 +188,10 @@ function createQuickPromptsJob({
       const user = await loadUser(userId);
       if (user == null) {
         return 'no_person';
+      }
+      /** Vera's rounds look for this person: nobody pays for the same thing twice. */
+      if (await engineOn(user)) {
+        return 'rounds_on';
       }
       const root = await rootVoiceOf(user);
       const voice = root?.voice ?? null;

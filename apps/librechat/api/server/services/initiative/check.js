@@ -19,37 +19,14 @@
  */
 const { logger } = require('@librechat/data-schemas');
 const { LIMITS, MAX_MS } = require('./reader');
+const { MORNING_HOUR, localTime } = require('./timezone');
 
 const MINUTE_MS = 60 * 1000;
 const DAY_MS = 24 * 60 * MINUTE_MS;
 const TICK_MS = 5 * MINUTE_MS;
-/** The person's local hour from which their day has started. */
-const MORNING_HOUR = 6;
 const MAX_SEEN = 500;
 /** The time one person's rounds may take of a pass. */
 const PERSON_BUDGET_MS = 10 * MINUTE_MS;
-
-/** The person's local day (`YYYY-MM-DD`), hour and minute at `at`, in `zone`. */
-function localTime(zone, at) {
-  const parts = Object.fromEntries(
-    new Intl.DateTimeFormat('en-CA', {
-      timeZone: zone,
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-      hour: '2-digit',
-      minute: '2-digit',
-      hourCycle: 'h23',
-    })
-      .formatToParts(new Date(at))
-      .map((part) => [part.type, part.value]),
-  );
-  return {
-    day: `${parts.year}-${parts.month}-${parts.day}`,
-    hour: Number(parts.hour),
-    minute: Number(parts.minute),
-  };
-}
 
 /**
  * @param {object} deps

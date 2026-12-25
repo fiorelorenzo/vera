@@ -34,7 +34,7 @@ const lineClasses =
 type Phase =
   | { at: 'idle' }
   | { at: 'sending'; id: string }
-  | { at: 'sent'; label: string }
+  | { at: 'sent'; label: string; said?: string }
   | { at: 'failed'; message: string };
 
 export interface RowProps {
@@ -78,7 +78,10 @@ export default function Row({
   /** A row answered only with words shows its field at once. */
   const onlyText = textAction != null && row.actions.length === 1;
   const fieldShown = textAction != null && (onlyText || writing === textAction.id);
-  const done = phase.at === 'sent' ? localize('com_ui_row_done', { 0: phase.label }) : row.closed;
+  const done =
+    phase.at === 'sent'
+      ? (phase.said ?? localize('com_ui_row_done', { 0: phase.label }))
+      : row.closed;
   const ended = done != null;
   /** Whether the keyboard was on the row as it ended, read while its buttons are still on the page. */
   const hadFocus = useRef(false);
@@ -167,7 +170,11 @@ export default function Row({
     const held = root.current?.contains(document.activeElement) === true;
     try {
       await action.run({ ...(action.text != null && words !== '' && { text: words }), draft });
-      setPhase({ at: 'sent', label: action.text != null && onlyText ? words : action.label });
+      setPhase({
+        at: 'sent',
+        label: action.text != null && onlyText ? words : action.label,
+        said: action.said,
+      });
       setTyped('');
       setDraft({});
       if (held) {
@@ -380,16 +387,27 @@ export default function Row({
                 const pressed = phase.at === 'sending' && phase.id === action.id;
                 return (
                   <div key={action.id} className="flex flex-col gap-1 sm:max-w-48">
-                    <CardButton
-                      intent={index === 0 ? 'primary' : 'secondary'}
-                      className="w-full [overflow-wrap:anywhere] whitespace-normal sm:w-auto sm:self-start"
-                      aria-describedby={action.consequence != null ? describedBy : undefined}
-                      disabled={busy && !pressed}
-                      loading={pressed}
-                      onClick={() => void press(action)}
-                    >
-                      {action.label}
-                    </CardButton>
+                    {action.to != null ? (
+                      /** A press that only goes somewhere is a link: it can be opened in a new tab. */
+                      <Button
+                        asChild
+                        variant="primary"
+                        className="w-full [overflow-wrap:anywhere] whitespace-normal sm:w-auto sm:self-start"
+                      >
+                        <Link to={action.to}>{action.label}</Link>
+                      </Button>
+                    ) : (
+                      <CardButton
+                        intent={index === 0 ? 'primary' : 'secondary'}
+                        className="w-full [overflow-wrap:anywhere] whitespace-normal sm:w-auto sm:self-start"
+                        aria-describedby={action.consequence != null ? describedBy : undefined}
+                        disabled={busy && !pressed}
+                        loading={pressed}
+                        onClick={() => void press(action)}
+                      >
+                        {action.label}
+                      </CardButton>
+                    )}
                     {action.consequence != null && (
                       <span id={describedBy} className="text-text-secondary text-xs">
                         {action.consequence}

@@ -8,7 +8,7 @@ jest.mock('~/server/services/tenantChoices', () => ({
   fetchJobModel: (...args) => mockFetchJobModel(...args),
 }));
 
-const { initiativeFor } = require('..');
+const { initiativeFor, initiativeAvailable } = require('..');
 
 const user = { id: 'u1', email: 'a@example.com' };
 
@@ -71,5 +71,19 @@ describe('whether the rounds run for a person', () => {
       route: { accounts: [{ id: 'a', prefix: 'abc' }] },
     });
     expect(await initiativeFor(user)).toMatchObject({ runs: true, account: 'abc' });
+  });
+});
+
+describe('whether the installation has the rounds on', () => {
+  it('asks the Settings service once a minute, and remembers no answer it did not get', async () => {
+    mockFetchInitiative.mockReset().mockResolvedValueOnce(null);
+    const at = Date.now();
+    expect(await initiativeAvailable({ id: 'a' }, at)).toBe(false);
+    mockFetchInitiative.mockResolvedValue({ on: true, everyMinutes: 60 });
+    expect(await initiativeAvailable({ id: 'a' }, at)).toBe(true);
+    expect(await initiativeAvailable({ id: 'b' }, at + 30_000)).toBe(true);
+    expect(mockFetchInitiative).toHaveBeenCalledTimes(2);
+    mockFetchInitiative.mockResolvedValue({ on: false, everyMinutes: 60 });
+    expect(await initiativeAvailable({ id: 'a' }, at + 61_000)).toBe(false);
   });
 });

@@ -4,6 +4,8 @@
  * What the new chat screen is shown, from the person's one document and the tenant's fixed prompts:
  *
  *   - a person who cleared their suggestions sees none;
+ *   - where Vera's rounds are on for the person (`engineOn`), no set of the job's is shown: only the fixed prompts, to a person
+ *     with no history;
  *   - a set is shown up to 7 days after it was computed (a quiet person's last set is still right) and dropped after, with no marker
  *     at any age: the screen is the same whether it is a minute or six days old;
  *   - a prompt about a schedule that is gone or stopped is left out, from a cheap check on its id
@@ -94,7 +96,7 @@ async function stillAbout(set, user, computedAt, { schedules, conversations }) {
  * @param {{ _id?: unknown, id?: string }} args.user the signed-in person
  * @param {{ max: number, fallback: string[] }} args.config
  * @param {number} args.now
- * @param {{ getSet: Function, closedKeys: Function, hasHistory: Function, schedules: import('mongodb').Collection, conversations: import('mongodb').Collection }} args.deps
+ * @param {{ engineOn?: boolean, getSet: Function, closedKeys: Function, hasHistory: Function, schedules: import('mongodb').Collection, conversations: import('mongodb').Collection }} args.deps
  * @returns {Promise<{ prompts: Array<{ text: string, source: string | null, origin?: string, conversationId?: string }>, origin: 'person' | 'tenant' }>}
  */
 async function promptsFor({ user, config, now, deps }) {
@@ -103,7 +105,7 @@ async function promptsFor({ user, config, now, deps }) {
   if (doc?.cleared === true) {
     return { prompts: [], origin: 'person' };
   }
-  if (doc != null) {
+  if (doc != null && !deps.engineOn) {
     const age = doc.computedAt == null ? Infinity : now - new Date(doc.computedAt).getTime();
     if (age > HARD_LIMIT_MS || !Array.isArray(doc.prompts)) {
       return { prompts: [], origin: 'person' };
