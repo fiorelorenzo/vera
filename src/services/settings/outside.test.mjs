@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { parse as parseYaml, stringify } from "yaml";
 import { parseTenantText } from "../../tenant/tenant.mjs";
 import { machineConnectors } from "./machine-connectors.mjs";
+import { outsideProblems } from "./outside.mjs";
 import { ADMIN, READER, makeSettings } from "./test-support.mjs";
 
 const set = (path, value) => ({ op: "set", path, value });
@@ -60,6 +61,17 @@ test("memory cannot send, a service takes no level and nobody is let in for more
   const file = parseYaml(readFileSync(join(s.dir, "tenant.yaml"), "utf8"));
   file.servers.find((server) => server.name === "watch").outside = "read";
   assert.throws(() => parseTenantText(stringify(file), "tenant.yaml"), /not a connector of the installation/);
+});
+
+test("a connector given to a person loses its level with it", async (t) => {
+  const { s, save, connector } = await installation(t);
+  await save([set(["servers", connector, "outside"], "read")]);
+  const before = parseYaml(readFileSync(join(s.dir, "tenant.yaml"), "utf8"));
+  const after = structuredClone(before);
+  delete after.servers[connector].outside;
+  assert.equal(outsideProblems(before, after).length, 1);
+  after.servers[connector].owner = "admin@example.com";
+  assert.deepEqual(outsideProblems(before, after), []);
 });
 
 test("only who may change settings writes it", async (t) => {

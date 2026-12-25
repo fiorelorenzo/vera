@@ -2437,6 +2437,10 @@ export const TenantSchema = z
     const serverNames = new Set(tenant.servers.map((s) => s.name));
     const credentialRefs = new Set(Object.keys(tenant.credentials));
 
+    tenant.voices.forEach((voice, index) => {
+      if (voice.outside !== undefined && voice.owner !== undefined) ctx.addIssue({ code: "custom", path: ["voices", index, "outside"], message: `voice "${voice.id}" is one person's own, so it takes no \`outside\` level` });
+    });
+
     // The installation's level is for its own connectors: a service is not one, and what a person added is theirs (`outside.personalConnectors`).
     tenant.servers.forEach((server, index) => {
       if (server.outside !== undefined && (server.owner !== undefined || serviceGate(server) !== null || isBrowserMount(server.name))) {

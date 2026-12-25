@@ -86,6 +86,10 @@ export default function Outside(p: AreaProps) {
 
   const on = read(['features', 'outside']) === true;
   const days = (read(['outside', 'maxDays']) as number | undefined) ?? 90;
+  const savedDays = (currentValue(p.state.config, { ...p.staged, edits: {} }, [
+    'outside',
+    'maxDays',
+  ]) ?? 90) as number;
   const connectRoles = [
     localize('com_tenant_settings_outside_administrators'),
     ...(config.roles ?? [])
@@ -183,7 +187,7 @@ export default function Outside(p: AreaProps) {
               value={String(days)}
               disabled={!p.canWrite}
               onChange={(next) => p.onChange(['outside', 'maxDays'], Number(next))}
-              options={[...new Set([...DURATIONS, days])]
+              options={[...new Set([...DURATIONS, savedDays, days])]
                 .sort((a, b) => a - b)
                 .map((count) => ({
                   value: String(count),
