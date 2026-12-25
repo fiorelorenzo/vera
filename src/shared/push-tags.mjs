@@ -30,6 +30,9 @@ export const usageTag = (providerId, windowId, percent) => `usage-${providerId}-
 /** One tag for the weekly memory digest, so a new one replaces the last on a device. */
 export const memoryDigestTag = () => "memory-digest";
 export const browserAskTag = (toolUseId) => `browser-ask-${toolUseId}`;
+/** An ended sign-in of a connected service: one notification per service, taken down when it works again. */
+export const connectionTag = (server) => `connection-${String(server).replace(/[^A-Za-z0-9_.-]+/g, "-").slice(0, 100)}`;
+
 /** `health-<check>`: a check's break and its recovery share a tag, so the recovery replaces the break on the device. A check's name is any text; the tag keeps its letters and digits. */
 export const healthTag = (check) => `health-${String(check).replace(/[^A-Za-z0-9_.:-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 100) || "installation"}`;
 
