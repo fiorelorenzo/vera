@@ -22,14 +22,16 @@ const lower = (value) => String(value).trim().toLowerCase();
 
 /**
  * `(value) => value` with every string that is exactly their account id replaced by `opaque`, and every string that is exactly one of `addresses`
- * (case aside) by `<opaque>@erased.invalid`, object keys included. A string that merely contains one is left as it is. Answers the same object when
- * nothing in it was theirs.
- * @param {{ userId: string, addresses?: string[], opaque: string }} person
+ * (case aside) by `<opaque>@erased.invalid`, object keys included. A string that merely contains one is left as it is, unless it is exactly one of
+ * `sentences`: what the product itself composes with their address inside, each with what replaces it. Answers the same object when nothing in it was
+ * theirs.
+ * @param {{ userId: string, addresses?: string[], opaque: string, sentences?: Record<string, string> }} person
  */
-export function fieldReplacer({ userId, addresses = [], opaque }) {
+export function fieldReplacer({ userId, addresses = [], opaque, sentences = {} }) {
   const theirs = new Set(addresses.map(lower).filter(Boolean));
   const string = (value) => {
     if (userId && value === userId) return opaque;
+    if (Object.hasOwn(sentences, value)) return sentences[value];
     return theirs.has(lower(value)) ? opaqueAddress(opaque) : value;
   };
   const replace = (value) => {
@@ -55,13 +57,14 @@ export function fieldReplacer({ userId, addresses = [], opaque }) {
   return replace;
 }
 
-/** Every string of `value`, keys included, that is exactly theirs: the number of them. */
-export function countFields(value, { userId, addresses = [] }) {
+/** Every string of `value`, keys included, that is exactly theirs (or one of `sentences`): the number of them. */
+export function countFields(value, person) {
+  const { userId, addresses = [], sentences = {} } = person;
   const theirs = new Set(addresses.map(lower).filter(Boolean));
-  const mine = (text) => (userId && text === userId) || theirs.has(lower(text));
+  const mine = (text) => (userId && text === userId) || theirs.has(lower(text)) || Object.hasOwn(sentences, text);
   if (typeof value === "string") return mine(value) ? 1 : 0;
   if (value === null || typeof value !== "object") return 0;
-  return Object.entries(value).reduce((sum, [key, item]) => sum + (!Array.isArray(value) && mine(key) ? 1 : 0) + countFields(item, { userId, addresses }), 0);
+  return Object.entries(value).reduce((sum, [key, item]) => sum + (!Array.isArray(value) && mine(key) ? 1 : 0) + countFields(item, person), 0);
 }
 
 /**

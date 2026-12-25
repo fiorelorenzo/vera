@@ -13,7 +13,7 @@
 // It also answers for the services the tenant has switched off, which nobody can ask: whether what they held of this person is still on disk.
 import { existsSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { basename, join } from "node:path";
-import { countTree, fieldReplacer, redactTree } from "../../erasure/forget.mjs";
+import { countTree, fieldReplacer, opaqueAddress, redactTree } from "../../erasure/forget.mjs";
 import { ERASURE_SERVICES, erasureTargets, storesOf } from "../../erasure/registry.mjs";
 import { failed, kept, outcome } from "../../erasure/route.mjs";
 import { secretFilePath } from "../../secrets/secret-files.mjs";
@@ -22,6 +22,7 @@ import { normalizeEmail } from "../../tenant/capabilities.mjs";
 import { sandboxEgressDirName } from "../workspace/sandbox-shape.mjs";
 import { hostedOf } from "../../tenant/hosted-servers.mjs";
 import { eraseConfigOps } from "./erase-config.mjs";
+import { accessEndedSubject, addressChangedSubject } from "./text.mjs";
 
 /** Who the changes of an erasure are made as: nobody, so no record of them names a person. */
 const ERASER = Object.freeze({ email: "erasure@vera.invalid", name: "Vera" });
@@ -80,6 +81,20 @@ const LEFT_BEHIND = {
   // The archive itself is in Hindsight's volume; the gate's state says the memory was ever on.
   "memory-gate": ({ svcState, tenantId }) => existsSync(join(svcState, "vera", tenantId, "memory-cleanup")),
 };
+
+/** The subjects Settings composed with an address of theirs inside (a job keeps its subject as its summary), each as it reads without it. */
+function sentencesOf({ addresses, opaque }) {
+  const gone = opaqueAddress(opaque);
+  const sentences = {};
+  // Either language: the installation's may have changed since.
+  for (const lang of ["en", "it"]) {
+    for (const address of addresses) {
+      sentences[accessEndedSubject(lang, address)] = accessEndedSubject(lang, gone);
+      for (const other of addresses) if (other !== address) sentences[addressChangedSubject(lang, address, other)] = addressChangedSubject(lang, gone, gone);
+    }
+  }
+  return sentences;
+}
 
 /**
  * @param {{
@@ -172,7 +187,7 @@ export function createSettingsEraser({ settings, accounts, linkedAccounts, store
 
   /** Every kept record names them by the opaque id: how many places changed. */
   async function eraseRecords(person) {
-    const replace = fieldReplacer(person);
+    const replace = fieldReplacer({ ...person, sentences: sentencesOf(person) });
     return settings.exclusive(async () => {
       // The audit chain first: sealed again, the sweep of the other records finds nothing left in it to change.
       let count = audit.redact(replace) + redactTree(stateDir, replace);
@@ -258,7 +273,7 @@ export function createSettingsEraser({ settings, accounts, linkedAccounts, store
       browsers: await settings.browsers.countPerson(person.addresses),
       connectors: left.ops.length,
       roster: left.ops.length,
-      records: countTree(stateDir, person) + broken.records + broken.entries,
+      records: countTree(stateDir, { ...person, sentences: sentencesOf(person) }) + broken.records + broken.entries,
     };
   }
 

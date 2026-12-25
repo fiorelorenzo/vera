@@ -62,6 +62,16 @@ test("a record loses their id and address only where a field is exactly theirs",
   assert.equal(fieldReplacer({ ...ada, addresses: [] })(record).actor, "ADA@example.com", "an address another account holds is not theirs");
 });
 
+test("settings: the summary of the job that ended their access loses their address; another person's and what somebody wrote stay", async (t) => {
+  const r = settingsRig(t, { config: STAFF });
+  const summaries = [`Access ended: ${ada.email}`, `Accesso terminato: ${ada.email}`, "Access ended: nada@example.com", `ask ${ada.email} about it`];
+  writeFileSync(join(r.state, "jobs.json"), JSON.stringify(summaries.map((summary) => ({ summary }))));
+  assert.equal((await r.erase.erase(ada)).records.state, "done");
+  const gone = `${ada.opaque}@erased.invalid`;
+  assert.deepEqual(JSON.parse(readFileSync(join(r.state, "jobs.json"), "utf8")).map((job) => job.summary), [`Access ended: ${gone}`, `Accesso terminato: ${gone}`, summaries[2], summaries[3]]);
+  assert.equal((await r.erase.remaining(ada)).records, 0);
+});
+
 test("a history that stays loses only who made their versions: what was written, theirs and of others, is as it was", async (t) => {
   const dir = temp(t);
   const git = (...args) => execFileSync("git", args, { cwd: dir, encoding: "utf8", env: { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_AUTHOR_NAME: "x", GIT_AUTHOR_EMAIL: "x@example.com", GIT_COMMITTER_NAME: "x", GIT_COMMITTER_EMAIL: "x@example.com" } });

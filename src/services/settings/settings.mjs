@@ -39,7 +39,7 @@ import { createCredentials } from "./credentials.mjs";
 import { serviceChanges } from "./feature-services.mjs";
 import { isBearerRef } from "./browser-mounts.mjs";
 import { CODE_KEYS_KIND, CODE_TOOLS_REF, createCodeSetup } from "./code-setup.mjs";
-import { describeChange, languageOf, say, subjectFor } from "./text.mjs";
+import { accessEndedSubject, addressChangedSubject, describeChange, languageOf, say, subjectFor } from "./text.mjs";
 import { accessOf, normalizeEmail, ownerEmail } from "../../tenant/capabilities.mjs";
 import { holdingsOf, isNamed, moveOps, slotsOf } from "../../tenant/address-slots.mjs";
 import { StoreError } from "./store.mjs";
@@ -994,7 +994,7 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, erased
       }
       return ops;
     };
-    return change(caller, {}, { internal: { action, plan, kind: "access", subject: say(languageOf(cur.tenant), "access_ended", { email }).slice(0, 100) } });
+      return change(caller, {}, { internal: { action, plan, kind: "access", subject: accessEndedSubject(languageOf(cur.tenant), email) } });
   }
 
   /**
@@ -1116,9 +1116,7 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, erased
         throw err;
       }
     }
-    // The new address stays visible in History whatever the length of the old one.
-    const overflow = Math.max(0, say(languageOf(cur.tenant), "address_changed", { from, to }).length - 100);
-    const subject = say(languageOf(cur.tenant), "address_changed", { from: overflow > 0 ? `${from.slice(0, Math.max(6, from.length - overflow - 1))}…` : from, to }).slice(0, 100);
+    const subject = addressChangedSubject(languageOf(cur.tenant), from, to);
     let committed = false;
     let result;
     try {
