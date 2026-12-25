@@ -40,6 +40,7 @@ import { classifyBrowserAction, browserPolicy, matchedRules } from "./browser-ga
 import { createBrowserGateRoute, readBoundedJson } from "./browser-gate-route.mjs";
 import { createChatPauseRoute } from "./chat-pause-route.mjs";
 import { createChatReplyRoute } from "./chat-reply-route.mjs";
+import { createConnectionRoute } from "./connection-route.mjs";
 // The screen handoffs live in their own file; the only thing this
 // process does for it is close the handoffs nothing supports any more, on the same cadence it
 // already polls gates on. `pollGates` below needs no change for it: a handoff's gate is
@@ -140,6 +141,13 @@ const POLL_INTERVAL_MS = 7000;
 const GATE_CLOSE_WINDOW_MS = 24 * 60 * 60 * 1000;
 
 const STATE_DIR = join(homedir(), ".local/state/agent-escalation");
+const connection = createConnectionRoute({
+  push: pushToSubscribers,
+  close: (tags, to) => closeNotifications({ tags, ...to }),
+  locale: tenantLocale,
+  statePath: join(STATE_DIR, "sign-ins.json"),
+  log: (line) => log(line),
+});
 const STATE_FILE = join(STATE_DIR, "state.json");
 
 
@@ -438,7 +446,7 @@ const server = createServer(async (req, res) => {
   // the Host check exists: only `127.0.0.1:<port>` and `localhost:<port>` pass it, and the shim's
   // own fetch is the first of them. These are the cheap layer; the claim key is the one that holds.
   const hostOk = req.headers.host === `127.0.0.1:${PORT}` || req.headers.host === `localhost:${PORT}`;
-  if ((String(req.url).startsWith("/browser-gate") || String(req.url).startsWith("/head/") || req.url === "/mcp" || String(req.url).startsWith("/handoff/") || String(req.url).startsWith("/chat-pause/") || String(req.url).startsWith("/chat-reply/")) && (!hostOk || req.headers.origin !== undefined || req.headers["sec-fetch-site"] !== undefined)) {
+  if ((String(req.url).startsWith("/browser-gate") || String(req.url).startsWith("/head/") || req.url === "/mcp" || String(req.url).startsWith("/handoff/") || String(req.url).startsWith("/chat-pause/") || String(req.url).startsWith("/chat-reply/") || String(req.url).startsWith("/connection/")) && (!hostOk || req.headers.origin !== undefined || req.headers["sec-fetch-site"] !== undefined)) {
     res.writeHead(403, { "content-type": "application/json", "cache-control": "no-store" });
     res.end(JSON.stringify({ ok: false, approved: false, reason: "this route is for the browser guard, not for a page" }));
     return;
@@ -531,13 +539,14 @@ const server = createServer(async (req, res) => {
   // before a browser tool runs, the fork's resume path after the person answers the card). Same
   // loopback checks as every route here; they are JSON-only POSTs with the same bounded reader.
   // `/chat-pause/*` is the push of any question a chat paused on (`chat-pause-route.mjs`), `/chat-reply/ended` of a reply that ended
-  // (`chat-reply-route.mjs`): a signed person is enough for them, since they only ever reach that person's own devices.
+  // (`chat-reply-route.mjs`), `/connection/sign-in` of a sign-in that ended (`connection-route.mjs`): a signed person is enough for them, since they only ever reach that person's own devices.
   const chatRoutes = {
     "/browser-gate/preflight": browserGate.preflight,
     "/browser-gate/chat-decision": browserGate.chatDecision,
     "/chat-pause/asked": chatPause.asked,
     "/chat-pause/answered": chatPause.answered,
     "/chat-reply/ended": chatReply.ended,
+    "/connection/sign-in": connection.signIn,
   };
   const chatRoute = Object.hasOwn(chatRoutes, req.url) ? chatRoutes[req.url] : null;
   if (chatRoute && req.method === "POST") {

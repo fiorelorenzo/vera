@@ -232,6 +232,9 @@ interface MCPRefreshFlight {
 }
 
 export class MCPTokenStorage {
+  /** TENANT-ONLY: told when a person's authorization of a server ends (the provider refuses it, or nothing is left to renew it with) and when one is stored again. */
+  static onAuthorizationChange?: (userId: string, serverName: string, ended: boolean) => void;
+
   /**
    * Process-local in-flight refresh-token redemptions, keyed by
    * `tenantId:userId:serverName:bindingScope`. Every code path that redeems a refresh token
@@ -570,7 +573,9 @@ export class MCPTokenStorage {
       );
     }
     try {
-      return await this.storeTokensUnderLease(params);
+      const stored = await this.storeTokensUnderLease(params);
+      this.onAuthorizationChange?.(params.userId, params.serverName, false);
+      return stored;
     } finally {
       if (lease)
         await this.releaseRefreshFlight(lease, this.getLogPrefix(params.userId, params.serverName));
@@ -1859,10 +1864,12 @@ export class MCPTokenStorage {
         logger.info(
           `${logPrefix} Server does not support refresh tokens for this client. New authentication required.`,
         );
+        this.onAuthorizationChange?.(userId, serverName, true);
         return null;
       }
       if (normalizedErrorMessage.includes('invalid_grant')) {
         logger.info(`${logPrefix} Refresh grant is no longer valid. New authentication required.`);
+        this.onAuthorizationChange?.(userId, serverName, true);
         return null;
       }
       if (isInvalidClientMessage(errorMessage)) {
@@ -1893,6 +1900,7 @@ export class MCPTokenStorage {
             }
           }
           await publishPreparedCleanup?.();
+          this.onAuthorizationChange?.(userId, serverName, true);
           throw new ReauthenticationRequiredError(serverName, 'invalid_client');
         }
         logger.warn(
@@ -1962,6 +1970,10 @@ export class MCPTokenStorage {
           logger.info(
             `${logPrefix} Access token ${reason} and no refresh token available — re-authentication required`,
           );
+          /* A token that was never there is a service nobody signed in to, not a sign-in that ended. */
+          if (reason === 'expired') {
+            this.onAuthorizationChange?.(userId, serverName, true);
+          }
           throw new ReauthenticationRequiredError(serverName, reason);
         }
 

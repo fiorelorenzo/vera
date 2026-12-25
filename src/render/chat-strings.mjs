@@ -121,6 +121,7 @@ const STRINGS = {
         date: (date) => `on ${date}`,
       },
       signIn: { title: (service) => `${service} to reconnect`, text: "It stops answering within a few hours." },
+      signedOut: { title: (name) => `${name} disconnected`, text: "It needs a new sign-in." },
       health: {
         down: (name) => `${name} is not working`,
         disconnected: (name) => `${name} disconnected`,
@@ -590,6 +591,7 @@ const STRINGS = {
         date: (date) => `il ${date}`,
       },
       signIn: { title: (service) => `${service} da ricollegare`, text: "Tra qualche ora smette di rispondere." },
+      signedOut: { title: (name) => `${name} scollegato`, text: "Serve un nuovo accesso." },
       health: {
         down: (name) => `${name}: non funziona`,
         disconnected: (name) => `${name} scollegato`,

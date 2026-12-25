@@ -69,6 +69,7 @@ const {
   PermissionTypes,
   resolveMCPAppsPolicy,
 } = require('librechat-data-provider');
+const { noticeGoogleSignIn } = require('~/server/services/tenantSignInNotify');
 const {
   getOAuthReconnectionManager,
   getMCPServersRegistry,
@@ -1631,8 +1632,20 @@ function createToolInstance({
               toolName: serverToolName,
             })
           : answer;
+      noticeGoogleSignIn({
+        user: effectiveUser,
+        server: serverName,
+        config: capturedServerConfig,
+        answer: inlineAnswer,
+      });
       return inlineAnswer;
     } catch (error) {
+      noticeGoogleSignIn({
+        user: effectiveUser,
+        server: serverName,
+        config: capturedServerConfig,
+        answer: error?.message?.slice(error.message.indexOf('**')) ?? '',
+      });
       /** A receipt refusal is the answer, as written: the substring mapping below would read a
        *  `401` in its text as a login problem. */
       if (error instanceof WriteReceiptRefusal) {
