@@ -11,7 +11,16 @@ const load = (path) => import(SRC + "/" + path);
 const { kind, people } = JSON.parse(process.env.SEED);
 const [ada, bea] = people;
 const tenantId = process.env.VERA_TENANT ?? "vera";
-const state = (service) => process.env.VERA_STATE_DIR ?? join(homedir(), ".local", "state", "vera", service);
+// Where each service keeps its state is what it is started with (\`run-service.mjs\`), which a script run beside it is not given.
+const { loadInstallEnv } = await load("tenant/install.mjs");
+const { resolveRun } = await load("install/run-service.mjs");
+loadInstallEnv();
+const envOf = (service) => resolveRun(service).spec.env;
+const given = (service, name) => {
+  const value = envOf(service)[name];
+  if (!value) throw new Error(service + " is started with no " + name);
+  return value;
+};
 const put = (file, text) => { mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, text); };
 const read = (file, empty) => (existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : empty);
 const mark = (person, store) => (person === ada ? "zzada-" : "zzbea-") + store + "-item";
@@ -20,14 +29,14 @@ const both = { gone: true, bea: true };
 
 const kinds = {
   async pages() {
-    const file = join(state("pages"), "pages.json");
+    const file = join(given("pages", "VERA_STATE_DIR"), "pages.json");
     const doc = read(file, { version: 1, pages: [] });
     for (const p of people) doc.pages.push({ id: "page-" + p.name, userId: p.id, title: mark(p, "pages"), content: mark(p, "pages") });
     put(file, JSON.stringify(doc));
     done.pages = both;
   },
   async watch() {
-    const file = join(state("watch"), "watch.json");
+    const file = join(given("watch", "VERA_STATE_DIR"), "watch.json");
     const doc = read(file, { watches: [] });
     for (const p of people) doc.watches.push({ id: "watch-" + p.name, userId: p.id, url: "https://example.com/" + mark(p, "watches"), label: mark(p, "watches"), pending: [], createdAt: new Date().toISOString() });
     put(file, JSON.stringify(doc));
@@ -35,7 +44,7 @@ const kinds = {
   },
   async code() {
     const { createStore } = await load("services/code/store.mjs");
-    const store = createStore(join(state("code"), "board.json"));
+    const store = createStore(join(given("code", "VERA_STATE_DIR"), "board.json"));
     store.update((board) => {
       board.cards ??= {};
       board.prefs ??= {};
@@ -54,7 +63,7 @@ const kinds = {
   },
   async projects() {
     const { createStore } = await load("services/projects/store.mjs");
-    const store = createStore({ root: join(state("projects"), "repos") });
+    const store = createStore({ root: join(given("projects", "VERA_STATE_DIR"), "repos") });
     const write = (id, person, path, content) => store.write(id, [{ path, content }], { kind: "person", email: person.email });
     await write(ada.projects.alone, ada, "status.md", mark(ada, "projects") + "\\n");
     // The shared project is written by both.
@@ -76,11 +85,11 @@ const kinds = {
     done.skills = both;
   },
   async workspace() {
-    const dir = process.env.WORKSPACE_DIR ?? join(homedir(), ".local", "state", "vera", "workspace");
+    const dir = given("workspace", "WORKSPACE_DIR");
     for (const p of people) put(join(dir, "people", "u-" + p.id, "vera", "note.txt"), mark(p, "files") + "\\n");
     done.files = both;
     const { sandboxEgressDirName } = await load("services/workspace/sandbox-shape.mjs");
-    const logs = join(homedir(), ".local", "state", "vera", tenantId, "sandbox-egress", "logs");
+    const logs = join(given("sandbox-egress", "VERA_STATE_DIR"), "sandbox-egress", "logs");
     for (const p of people) put(join(logs, sandboxEgressDirName(p.id) + ".log"), mark(p, "sandbox-logs") + "\\n");
     done["sandbox-logs"] = both;
     // The notifier of a compose installation makes a pass for the owner alone, so what it would drop for another person is written for it.
@@ -88,8 +97,7 @@ const kinds = {
     done["scheduled-notices"] = both;
   },
   async artifacts() {
-    const dir = process.env.VERA_ARTIFACTS_DIR;
-    if (!dir) { done.artifacts = { unfilled: "the artifacts service names no directory" }; return; }
+    const dir = given("artifacts", "ARTIFACTS_DIR");
     const make = (slug, text, manifest) => {
       put(join(dir, slug, "index.html"), "<p>" + text + "</p>\\n");
       put(join(dir, slug, "artifact.json"), JSON.stringify({ slug, title: text, createdAt: new Date().toISOString(), expiresAt: null, ...manifest }));
