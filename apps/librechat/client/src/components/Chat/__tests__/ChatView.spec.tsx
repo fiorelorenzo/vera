@@ -8,6 +8,9 @@ const mockParams = jest.fn();
 const mockConversation = jest.fn();
 const mockChatFormProps = jest.fn();
 const mockAskHostSaveDrafts = jest.fn();
+let mockMessages: object[] | null = null;
+const mockNewChat = jest.fn();
+const mockStarted = jest.fn();
 
 jest.mock('react-router-dom', () => ({
   ...jest.requireActual('react-router-dom'),
@@ -42,10 +45,10 @@ jest.mock('@librechat/chat/react', () => {
     ChatSessionProvider: ({
       children,
     }: {
-      children: (session: { messages: null; isLoading: boolean }) => React.ReactNode;
+      children: (session: { messages: object[] | null; isLoading: boolean }) => React.ReactNode;
     }) => (
       <actual.ChatContext.Provider value={{ conversation: mockConversation() }}>
-        {children({ messages: null, isLoading: false })}
+        {children({ messages: mockMessages, isLoading: false })}
       </actual.ChatContext.Provider>
     ),
   };
@@ -58,7 +61,14 @@ jest.mock('~/hooks', () => ({
 
 jest.mock('../Presentation', () => ({
   __esModule: true,
-  default: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+  default: ({ children, newChat }: { children: React.ReactNode; newChat: boolean }) => {
+    mockNewChat(newChat);
+    return <div>{children}</div>;
+  },
+}));
+jest.mock('../Messages/load', () => ({
+  preloadMessages: async () => {},
+  renderMessages: () => <div />,
 }));
 jest.mock('../Header', () => ({ __esModule: true, default: () => <div /> }));
 let mockConfiguredFooter = false;
@@ -72,7 +82,10 @@ jest.mock('../Footer', () => ({
   useLandingFooter: () => mockLandingFooter,
 }));
 jest.mock('../Landing', () => ({ __esModule: true, default: () => <div /> }));
-jest.mock('../Asks/ChatQuestions', () => () => null);
+jest.mock('../Asks/ChatQuestions', () => (props: { started: boolean }) => {
+  mockStarted(props.started);
+  return null;
+});
 jest.mock('../Input/ChatForm', () => ({
   __esModule: true,
   default: (props: Record<string, unknown>) => {
@@ -314,5 +327,33 @@ describe('ChatView project badge', () => {
 
     expect(screen.queryByTestId(/^project-/)).not.toBeInTheDocument();
     expect(container.querySelector('[data-chat-pane="0"]')).not.toHaveClass('pt-9');
+  });
+});
+
+describe('ChatView and the new chat screen', () => {
+  beforeEach(() => {
+    mockParams.mockReturnValue({ conversationId: 'new' });
+    mockConversation.mockReturnValue({ conversationId: 'new', title: 'New Chat' });
+    mockMessages = null;
+  });
+  afterEach(() => {
+    mockMessages = null;
+  });
+
+  test('is the new chat screen at /c/new while nothing was said', () => {
+    render(<ChatView />);
+
+    expect(mockNewChat).toHaveBeenLastCalledWith(true);
+    expect(mockStarted).toHaveBeenLastCalledWith(false);
+  });
+
+  /* A chat started there changes the address without the router: it still says new. */
+  test('is a chat that has begun once it has messages, though the router still says new', () => {
+    mockMessages = [{ messageId: 'm1', parentMessageId: null, conversationId: 'convo-1' }];
+
+    render(<ChatView />);
+
+    expect(mockNewChat).toHaveBeenLastCalledWith(false);
+    expect(mockStarted).toHaveBeenLastCalledWith(true);
   });
 });

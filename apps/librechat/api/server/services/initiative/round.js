@@ -1,26 +1,187 @@
 /**
  * TENANT-ONLY. Never goes upstream: see docs/head/new-chat.md ("Initiative").
  *
- * One round of one voice for one person: the seam the round's work plugs into. Today it does no work: it only records that
- * it was asked, so no model is called and nothing is spent.
+ * One round of one voice for one person: it records that it was asked, runs the reader (`reader.js`) with the voice's own
+ * connectors, memory tags and matters, and has the maker (`maker.js`) prepare what the reader found worth preparing, on the
+ * model and account the check found.
  */
+const { logger } = require('@librechat/data-schemas');
 const db = require('~/models');
+const matters = require('~/server/services/matters');
+const {
+  keepRoute,
+  fetchJobModel,
+  fetchInitiativeReads,
+} = require('~/server/services/tenantChoices');
+const { resolveRef } = require('~/server/services/tenantModel');
+const { MAX_MS, readRound } = require('./reader');
+const { makerTools, makeWork } = require('./maker');
+const { createToolbox } = require('./toolbox');
+
+const MAX_OUTPUT_TOKENS = 8192;
+const MAX_KNOWN = 30;
+/** The most matters one round prepares, and the least time worth starting one with. */
+const MAX_MADE = 2;
+const MIN_MAKE_MS = 30 * 1000;
+
+/** Whether the account is deleted or being deleted: not one whose access only ended, whose records stay. */
+async function accountGone(userId) {
+  const found = await db.getUserById(userId, 'email +agentTriggerDeletionStartedAt');
+  return found == null || found.agentTriggerDeletionStartedAt != null;
+}
+
+/** A call of the round's model with `definitions`, on a background account, booked in the ledger as `initiative`. */
+async function modelFor({ person, ref }, definitions) {
+  const { clientFor, spend, usageOf } = require('~/server/services/quickPrompts/model');
+  const target = resolveRef(ref);
+  if (target == null) {
+    throw new Error('no_model');
+  }
+  const { model, appConfig, user } = await clientFor(
+    /**
+     * No retry of the client's own: a second try would ask for accounts again, and not as background work. A step that fails
+     * ends the round.
+     */
+    { model: ref, maxOutputTokens: MAX_OUTPUT_TOKENS, noRetry: true },
+    person,
+    target,
+  );
+  const bound = model.bindTools(
+    definitions.map(({ name, description, parameters }) => ({
+      type: 'function',
+      function: { name, description, parameters },
+    })),
+  );
+  return async (messages, signal) => {
+    if (target.providerKind === 'subscription') {
+      /** Asked at every step, so a plan that fills up while the round runs stops it. */
+      const answer = await fetchJobModel(person, 'initiative', { background: true, route: true });
+      if (answer?.ref !== ref || !(answer.route?.accounts?.length > 0)) {
+        throw new Error(answer?.reason ?? 'window');
+      }
+      keepRoute(user, target, answer.route, user.subscriptionAccount);
+    }
+    const message = await bound.invoke(messages, { signal });
+    const usage = usageOf(message);
+    await spend(person, target, usage, appConfig, 'initiative').catch((error) => {
+      logger.warn(`[initiative] a call could not be metered: ${error?.message ?? error}`);
+    });
+    return { message, used: usage.promptTokens + usage.completionTokens };
+  };
+}
+
+/** The voice's matters still to be checked, as the model is given them. */
+async function knownMatters({ person, voice }) {
+  const rows = await db.getVoiceMatters(person.id, voice);
+  const closed = await matters.closedKeys(
+    person.id,
+    rows.map((row) => row.key),
+  );
+  return rows
+    .filter((row) => !closed.has(row.key))
+    .slice(0, MAX_KNOWN)
+    .map((row) => ({
+      title: row.title,
+      sources: row.sources.map(({ kind, ref }) => ({
+        kind: kind === 'topic' ? 'chat' : kind,
+        ref,
+      })),
+      ...(row.deadline ? { deadline: row.deadline } : {}),
+    }));
+}
 
 /**
  * @param {object} round
  * @param {{ id: string, email?: string, role?: string }} round.person
- * @param {string} round.voice the voice (the model spec's name): the round may use that voice's mounts and memory, no other
+ * @param {{ id: string, servers: string[], memory: object[], web: string | null }} round.voice the voice and what it may read
+ * @param {string | undefined} round.agentId the voice's agent
  * @param {'new' | 'day'} round.reason something new was found, or the person's day started
  * @param {Array<{ kind: 'mail' | 'calendar' | 'tracker' | 'chats', count: number }>} round.news how many new items each kind of
  * source had, empty for `day`; what they are is for the round to read, since the check keeps no word of them
  * @param {string} round.ref the model, `<provider id>/<model id>[#<account id>]`
- * @param {string | null} round.account the plan account's prefix to spend (as background work), null for a model on a key;
- * whoever calls a model books it in the ledger with `context: 'initiative'`
  * @param {Date} round.at
- * @returns {Promise<void>}
+ * @param {object} deps `{ contextOf, loadPerson, initiativeFor, zoneOf }`
+ * @returns {Promise<{ ended: string, matters: number }>}
  */
-async function runRound({ person, voice, reason, news, at }) {
-  await db.addInitiativeRound(person.id, { voice, reason, news, at });
+async function runRound(round, { contextOf, loadPerson, initiativeFor, zoneOf }) {
+  const { person, voice, agentId, reason, news, at } = round;
+  await db.addInitiativeRound(person.id, { voice: voice.id, reason, news, at });
+  /** Whether the person is still here and their rounds still run: asked again before anything is written for them. */
+  const mayWrite = async () => {
+    if ((await loadPerson(person.id)) == null) {
+      return false;
+    }
+    const answer = await initiativeFor(person);
+    return answer.runs || !['off', 'person_off'].includes(answer.reason);
+  };
+  /** Reading and making share the round's minutes. */
+  const started = Date.now();
+  const signal = AbortSignal.timeout(MAX_MS);
+  const outcome = await readRound(
+    { ...round, voice: voice.id, signal },
+    {
+      toolboxFor: ({ signal }) =>
+        createToolbox({
+          signal,
+          person,
+          voice,
+          agentId,
+          contextOf,
+          fetchReads: fetchInitiativeReads,
+          now: at.getTime(),
+        }),
+      modelFor,
+      knownMatters,
+      matters,
+      mayWrite,
+      accountGone,
+      zoneOf,
+    },
+  );
+  logger.info(
+    `[initiative] ${person.id}: the round of ${voice.id} ended (${outcome.ended}, ${outcome.matters} matters)`,
+  );
+  if (!voice.workspace) {
+    return outcome;
+  }
+  /** What is not made now keeps its record: the next round that finds it still open makes it. */
+  for (const matter of outcome.toMake.slice(0, MAX_MADE)) {
+    if (MAX_MS - (Date.now() - started) < MIN_MAKE_MS || !(await mayWrite())) {
+      break;
+    }
+    let prepared = null;
+    try {
+      prepared = await makeWork({
+        person,
+        voice: voice.id,
+        workspace: voice.workspace,
+        matter,
+        call: await modelFor(round, makerTools(voice.workspace)),
+        signal,
+      });
+    } catch (error) {
+      /** The plan filling up is no fault of the matter: it keeps its tries. */
+      logger.warn(`[initiative] ${person.id}: a matter of ${voice.id} failed (${error?.message})`);
+      if (error?.message === 'window') {
+        break;
+      }
+    }
+    /**
+     * A matter that was not made counts a try and stays with its record, so the reading is not paid again for it: the round has
+     * done its own work.
+     */
+    if (await mayWrite()) {
+      await matters.prepareMatter(person.id, matter.key, [
+        { kind: 'brief', text: matter.brief },
+        ...(prepared ?? [{ kind: 'attempt', ref: String(matter.attempts + 1) }]),
+      ]);
+    }
+    if (await accountGone(person.id)) {
+      await matters.clearMatters(person.id);
+      break;
+    }
+  }
+  return outcome;
 }
 
-module.exports = { runRound };
+module.exports = { modelFor, knownMatters, runRound };

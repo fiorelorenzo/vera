@@ -1,3 +1,4 @@
+import type { StoredDecision } from './decidedCall';
 import { isAxiosError } from 'axios';
 import type { AxiosResponse } from 'axios';
 import type {
@@ -2266,6 +2267,12 @@ export function revokeScheduleMCPConsent(id: string, expectedRevision: string): 
   return request.deleteWithOptions(endpoints.scheduleMCPConsent(id), {
     data: { expectedRevision },
   });
+}
+
+export function getApprovalDecisions(
+  conversationId: string,
+): Promise<{ decisions: StoredDecision[] }> {
+  return request.get(endpoints.approvalDecisions(conversationId));
 }
 
 export function resolveSurfaceRefs(body: SurfaceResolveRequest): Promise<SurfaceResolveResponse> {

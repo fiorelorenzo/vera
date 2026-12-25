@@ -2,6 +2,8 @@
 
 The `websearch` service gives voices three ways to reach the public web: `web_fetch`, which reads one page, `web_search`, which asks a research model with a native search tool, and `web_research`, which researches a broad question over several rounds and answers a report with sources. It is always on: no `features` flag controls it, and `veractl scaffold` mounts it on every tenant.
 
+A search of one of Vera's rounds ([Initiative](../head/new-chat.md#initiative-veras-own-rounds)) is the head's own `web_search` call with `round: true`, which is not in the tool's schema: it runs as background work and its ledger row says `initiative`.
+
 ## Where it runs
 
 | | |

@@ -7,6 +7,7 @@ const mockOpenAsksStream = jest.fn();
 const mockSubmitSecret = jest.fn();
 const mockCancelSecret = jest.fn();
 const mockAnswerAsk = jest.fn();
+const mockRecordAnsweredQuestion = jest.fn();
 const mockLogger = { warn: jest.fn(), error: jest.fn(), info: jest.fn(), debug: jest.fn() };
 let mockSignedIn = true;
 let mockUnidentified = false;
@@ -32,6 +33,9 @@ jest.mock('~/server/services/TenantEscalationClient', () => ({
   submitSecret: (...args) => mockSubmitSecret(...args),
   cancelSecret: (...args) => mockCancelSecret(...args),
   answerAsk: (...args) => mockAnswerAsk(...args),
+}));
+jest.mock('~/server/services/approvalLedger', () => ({
+  recordAnsweredQuestion: (...args) => mockRecordAnsweredQuestion(...args),
 }));
 jest.mock('@librechat/data-schemas', () => ({ logger: mockLogger }));
 
@@ -237,6 +241,30 @@ describe('tenant asks: the head answers a question in its own card', () => {
         text: undefined,
         idempotencyKey: KEY,
       });
+    });
+
+    it('writes an answered question of Vera Code to the ledger and keeps that from the page', async () => {
+      const asked = { title: 'Save the model', card: 'DEMO-1', answer: 'Merge' };
+      mockAnswerAsk.mockResolvedValue({ status: 200, body: { ok: true, gateId: GATE, asked } });
+
+      const res = await post({ optionIndex: 0, idempotencyKey: KEY });
+
+      expect(res.body).toEqual({ ok: true, gateId: GATE });
+      expect(mockRecordAnsweredQuestion).toHaveBeenCalledWith({
+        userId: 'user-1',
+        gateId: GATE,
+        asked,
+      });
+    });
+
+    it('records nothing for a refused answer or a question of another kind', async () => {
+      mockAnswerAsk.mockResolvedValueOnce({ status: 400, body: { ok: false, code: 'invalid' } });
+      mockAnswerAsk.mockResolvedValueOnce({ status: 200, body: { ok: true, gateId: GATE } });
+
+      await post({ optionIndex: 0, idempotencyKey: KEY });
+      await post({ optionIndex: 0, idempotencyKey: KEY });
+
+      expect(mockRecordAnsweredQuestion).not.toHaveBeenCalled();
     });
 
     it('carries a line of text for a gate that offered no options', async () => {

@@ -1,3 +1,4 @@
+import { EDITED_SENT_MARK, EDITED_TRIED_MARK } from 'librechat-data-provider';
 import { isDeepStrictEqual } from 'util';
 import type { Agents } from 'librechat-data-provider';
 import { argumentsObject } from './card';
@@ -37,8 +38,8 @@ export function editedCalls(
 export function editedNote({ changed }: EditedCall, failed = false): string {
   const fields = JSON.stringify(changed);
   return failed
-    ? `The person edited this call on its card before it ran, and it failed. What was tried in the fields they changed: ${fields}. Use these, not what you wrote, if you try again.`
-    : `The person edited this call on its card before it ran. What was sent in the fields they changed: ${fields}. That is what exists, not what you wrote: use it when you report or remember it.`;
+    ? `The person edited this call on its card before it ran, and it failed. ${EDITED_TRIED_MARK}${fields}. Use these, not what you wrote, if you try again.`
+    : `The person edited this call on its card before it ran. ${EDITED_SENT_MARK}${fields}. That is what exists, not what you wrote: use it when you report or remember it.`;
 }
 
 /** The thread's record of each edited call holds what ran, in the form it held the voice's arguments. A subagent's calls are inside its own. */

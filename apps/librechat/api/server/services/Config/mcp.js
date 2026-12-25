@@ -9,6 +9,7 @@ const {
   getMCPToolsCacheGeneration,
   renewMCPToolsCacheGeneration,
   getNextAppToolsPublicationRevision,
+  lastToolLists,
 } = require('./getCachedTools');
 
 const {
@@ -17,7 +18,9 @@ const {
   cacheMCPServerTools,
   updateMCPServerTools,
   getMCPServerTools,
+  getLastMCPServerTools,
 } = createMCPToolCacheService({
+  getLastTools: lastToolLists?.load,
   getCachedTools,
   updateCachedGlobalTools,
   setCachedTools: setCachedToolsWithinGlobalLock,
@@ -35,6 +38,8 @@ module.exports = {
   syncStaticTools,
   mergeAppTools,
   getMCPServerTools,
+  getLastMCPServerTools,
+  lastToolLists,
   cacheMCPServerTools,
   updateMCPServerTools,
   getMCPToolsCacheGeneration,

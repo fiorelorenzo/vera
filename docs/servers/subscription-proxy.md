@@ -129,8 +129,8 @@ The skills learner, project notes and the websearch service do jobs for one pers
 ## The memory role holds an account
 
 On the compose install Hindsight runs on a bridge of its own and extracts what a retain keeps with the tenant's memory model (`models.routing.memoryAgent`). When that model is on a
-`subscription` provider, the memory role is a holder: `service:memory` sits in an account's holders (Settings, "Manage", "Memory: Hindsight inside the installation"; `ACCOUNT_SERVICE_IDS`),
-and the accounts that name it are the only ones that pay for a retain's extraction.
+`subscription` provider, the memory role is a holder: `service:memory` sits in an account's holders (Settings, "Manage", "Memory (group archive)"; `ACCOUNT_SERVICE_IDS`),
+and the accounts that name it are the only ones that pay for the work on the group's archive and any archive that is not one person's. A person's own archive spends their accounts (`docs/servers/hindsight.md`, "Who pays for memory work").
 
 - **Why a relay.** The proxy binds the host's loopback, which Hindsight cannot reach, and its config has one `host`, so it cannot also bind the bridge without leaving loopback only. `src/services/memory-gate/model-relay.mjs`, run by the memory gate's container (host network), listens on a Unix socket, `model-relay.sock` in `<root>/run/sockets/memory/`, and calls the proxy on the loopback like any service. It listens on no address of the host, since a host firewall such as `ufw` drops a container's packets to those; Hindsight reaches the socket through `hindsight-relay`, a neighbour on its bridge at `172.30.6.12:8334` that forwards to it (`docs/servers/hindsight.md`, "A plan as the extraction model").
 - **The call.** Hindsight sends its own key and the bare model id; the relay refuses any other key, any path but the plan's, and anything of `/v8/management/*`. It asks the proxy for the

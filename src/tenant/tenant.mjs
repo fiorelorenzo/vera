@@ -1264,7 +1264,7 @@ const FeaturesSchema = z
     quickPrompts: z.boolean().default(false),
     // Vera's own rounds (docs/head/new-chat.md, "Initiative"): she looks for what is new and prepares work for each person. An administrator
     // switches it for the installation, a person only for themselves; off here is off for everyone. Read live by the head, so no restart.
-    // Default false. The check for news follows these; a round does no work yet.
+    // Default false. The check for news follows these; a round records matters and prepares drafts.
     initiative: z.boolean().default(false),
     // The voices' animated faces (the head's `components/Face`). On by default, since every installation's root voice gets one
     // (`docs/decisions.md`, "The voices have faces"); off, the head draws the pictures as before and no person is offered the

@@ -145,3 +145,12 @@ An agent that wants a decision on a sketch, a set of options or a diagram publis
   the `badge` on `NavLink` and its drawing in `ExpandedPanel.tsx`, the `path` handling in `tenant-push.js`, and the `user`
   argument of `listArtifacts`, `readManifest`, `readThumb` and `markSeen` (an unscoped list on a multi-user head shows every
   person's artifacts to everyone).
+
+## In the chat
+
+Where the installation serves the sandbox origin of MCP Apps ([install.md](../install.md#the-name-mcp-apps-are-served-from)), a preview card whose button opens an artifact also has **Open here** and **Full screen** (`client/src/components/PublishedArtifacts/inline`). Elsewhere the card is as it was. The store, the page, sharing, public links, thumbnails and the answers are the same.
+
+- **The same runtime as an App view.** The head asks for a ticket, reads `index.html`, and runs it in the sandbox origin's opaque inner frame with its own bridge (`useAppBridge`, `standalone`). No MCP server stands behind it: the page is offered no tool, message or resource, and nothing it says changes anything. It can ask for a web link, which the head opens only from its own dialog showing the whole address, one at a time (an App view's links go the same way), and leave full screen (Escape).
+- **Stricter than the artifact's own page.** The view's policy blocks fetches, frames and form posts. It does not cover WebRTC or a preconnect. It loads the head's two faces and, only for a page that names files of its own, those files under the ticket. A page that fetches from the web, a CDN included, does so on its own page and not here.
+- **The head's look.** The host context carries the theme, the colour and font tokens, and the page gets the faces; its own CSS wins over all of it. Before the page's scripts the head puts in the few lines that speak the protocol for it (`artifactView.ts`): the handshake, its height, the theme, links.
+- **Room.** Inline the view is as tall as the page up to 640 px, then it scrolls. It counts among the views open at once. Full screen covers the app, keeps the questions card over the page, and is a step of the browser's history, so the phone's back gesture leaves it.

@@ -41,6 +41,7 @@ import { join } from "node:path";
 import { dewrap } from "./prompt-dewrap.mjs";
 import { PRODUCT_REPO_ROOT, skillTreeDir } from "../tenant/skill-trees.mjs";
 import { featureOf } from "../tenant/tenant.mjs";
+import { matchesAsking } from "../shared/tool-pattern.mjs";
 import { offersHandoff } from "../services/browser-broker/profile-mount.mjs";
 import { textIn } from "./tenant-text.mjs";
 import { mannerOf } from "./personality.mjs";
@@ -218,14 +219,59 @@ sign-in for the end of the job.
  */
 const ASKING = `
 
-When you have \`present\` and \`ask_user_question\`: choices, drafts and previews go to the person as a
-surface, not as prose. When you offer options, show a draft, or show things to compare or look at
+When you have \`present\` and \`ask_user_question\`: choices and previews go to the person as a
+surface, not as prose. When you offer options, or show things to compare or look at
 (listings, files, messages, rows of data), call \`present\`, and show what a tool returned by reference
-(\`refs\`) without retyping it. A draft of a message, mail or post goes in a \`vera.MessageDraft\` with
-\`editable: true\`: its words may be rewritten before the person reads them, so what you send afterwards
-is exactly what the surface answers in \`drafts\`. When you cannot go on without an answer only the person has, ask with
+(\`refs\`) without retyping it. When you cannot go on without an answer only the person has, ask with
 \`ask_user_question\`. Neither one approves anything: an action that needs a yes raises its own card
 when you call it. Without them, say in your answer what you need from the person.
+
+A \`vera.MessageDraft\` only shows a text nothing is about to send (a post they will publish
+themselves): it has no button and sends nothing.
+`;
+
+/** The tools that send a message, by the name their server gives them. */
+const SEND_TOOLS = [
+  "send_gmail_message",
+  "send_message",
+  "schedule_message",
+  "reply_to_message",
+  "forward_message",
+  "slack_send_message",
+  "slack_schedule_message",
+  "conversations_add_message",
+  "MessageSendText",
+  "MessageSendImage",
+  "MessageSendDocument",
+  "MessageReply",
+];
+
+/** The voice's sending tools that raise an approval card by the tenant's policy (docs/write-approval-gate.md), as words. */
+function askingSends(tenant, voice) {
+  return tenant.servers
+    .filter((server) => voice.servers.includes(server.name))
+    .flatMap((server) => {
+      const held = (name) =>
+        !server.approval.deny.some((pattern) => matchesAsking(pattern, name)) &&
+        !(voice.deny[server.name] ?? []).includes(name) &&
+        (voice.keep[server.name] === undefined || voice.keep[server.name].includes(`${name}_mcp_${server.name}`));
+      /** A server that asks for everything unlisted asks for its sends, whatever they are called. The product's own send nothing. */
+      if (server.gateUnclassified) return featureOf(server) === undefined && SEND_TOOLS.some(held) ? [`every sending tool of \`${server.name}\``] : [];
+      const rules = [...server.approval.ask, ...server.writeTools];
+      return SEND_TOOLS.filter((name) => held(name) && rules.some((pattern) => matchesAsking(pattern, name))).map(
+        (name) => `\`${name}\` (${server.name})`,
+      );
+    });
+}
+
+/** What a voice does before a message leaves: nothing where the send raises its own card, show and wait where it does not. */
+const sendRule = (sends) => `
+
+A message sent with one of these raises its own card, which shows it, lets the person change it and is
+their one yes: ${sends.join(", ")}. Never show such a message first: call the tool. Do not present it, ask
+about it or save it as a draft in their mailbox on the way. The card shows exactly what arrives, so write it
+that way: a mail with bold or a link on a word needs \`body_format: "html"\`. A message through any other
+sending tool raises no card: show its text in your answer and wait for a yes before you call it.
 `;
 
 /** When a voice hands work to a helper of its own, and what the helper is told. A helper is not another voice: `BRIEFING`'s "how is theirs" is not for it. */
@@ -328,6 +374,8 @@ export function renderPrompt(tenant, voiceId, { tenantDir, asks } = {}) {
   let rendered = header + rulesBlock + between + profileBlock + MID2 + memoryText + MID3 + surfacesText + MID4 + voiceText;
 
   if (asks ?? voice.asks) rendered += ASKING;
+  const sends = askingSends(tenant, voice);
+  if (sends.length > 0) rendered += sendRule(sends);
   if (voice.subagents && !voice.helperOnly) rendered += BRIEFING;
   if (voice.helpers) rendered += helperWork(voice.helpers);
   if (handsScreensOver(tenant, voice)) rendered += LOGIN_WALL;

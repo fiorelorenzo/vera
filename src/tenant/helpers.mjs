@@ -39,10 +39,18 @@ const serverNamed = (tenant, name) => (tenant.servers ?? []).find((server) => se
 
 const glob = (pattern) => new RegExp(`^${pattern.split("*").map((part) => part.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*")}$`);
 
+const namedIn = (tool, list) => (list ?? []).some((pattern) => glob(pattern).test(tool));
+
+/** The names a list may give one tool: as the server lists it, and as the head keys it, without the server's own name in front (`run` of `workspace_run`). */
+export const toolNames = (server, tool) => (tool.startsWith(`${server.name}_`) ? [tool, tool.slice(server.name.length + 1)] : [tool, `${server.name}_${tool}`]);
+
+/** Whether the tenant file lists `tool` of `server` as one that writes, asks or is refused, by any of its names. */
+export const isListedUnsafe = (server, tool) =>
+  toolNames(server, tool).some((name) => [server.writeTools, server.approval?.ask, server.approval?.deny].some((list) => namedIn(name, list)));
+
 /** Whether `tool` of `server` only reads: among its reads, and in no list that writes, asks or refuses. */
 export function isRead(server, tool, tenant) {
-  const named = (list) => (list ?? []).some((pattern) => glob(pattern).test(tool));
-  return named(readsOf(server, tenant)) && !named(server.writeTools) && !named(server.approval?.ask) && !named(server.approval?.deny);
+  return namedIn(tool, readsOf(server, tenant)) && !isListedUnsafe(server, tool);
 }
 
 /** One entry per kind of helper: the switch, the routed model, and what of a voice's servers it takes. */

@@ -9,7 +9,7 @@ import { createServer as createHttpServer } from "node:http";
 import { createServer as createHttpsServer } from "node:https";
 import { isIP } from "node:net";
 import { createSecureContext } from "node:tls";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { needs } from "../../../deploy/test-sandbox/prerequisites.mjs";
@@ -205,5 +205,90 @@ describe("a run's way out, in a real container", { skip: SKIP }, () => {
     assert.match(logOf("uB"), /allow host=public\.example\.test port=\d+/);
     assert.doesNotMatch(logOf("uB") + (existsSync(join(dir, "egress-logs", "u-uB.deny.log")) ? deniedOf("uB") : ""), /private\.example\.test|vera\.example\.test/);
     assert.match(deniedOf("uA"), /deny host=private\.example\.test/);
+  });
+
+  test("an offline run has no way to any host, the person's own socket and a key included", async () => {
+    const port = web.address().port;
+    const before = hits.web.length + hits.api.length;
+    const out = await sandbox.run(A, {
+      runtime: "shell",
+      offline: true,
+      folder: "Vera/matter",
+      code: [
+        "echo $(ls /sys/class/net)",
+        "ls /run/vera/egress 2>/dev/null | wc -l",
+        'echo "${HTTPS_PROXY:-no-proxy} ${VERA_LEASE_TOKEN:-no-token}"',
+        `curl -sS --max-time 5 http://public.example.test:${port}/ >/dev/null 2>&1 && echo worked || echo failed`,
+        `curl -sS --noproxy '*' --max-time 5 http://${PUBLIC}:${port}/ >/dev/null 2>&1 && echo worked || echo failed`,
+        `curl -sS -x http://127.0.0.1:3128 --max-time 5 http://public.example.test:${port}/ >/dev/null 2>&1 && echo worked || echo failed`,
+      ].join("\n"),
+    });
+    assert.equal(out.ok, true, out.error);
+    assert.equal(out.network, "none for this run: this run is offline");
+    assert.deepEqual(lines(out), ["lo", "0", "no-proxy no-token", "failed", "failed", "failed"]);
+    assert.equal(hits.web.length + hits.api.length, before, "no request reached a stand-in");
+    assert.deepEqual(refusals, [], "the guard refused nothing the service asked");
+    const keyed = await sandbox.run(A, { runtime: "shell", code: "true", offline: true, folder: "Vera/matter", secrets: ["linear-api"] });
+    assert.equal(keyed.ok, false);
+    assert.match(keyed.error, /offline run leases no key/);
+  });
+
+  test("an offline run sees neither the voice's folder nor its home, and what it leaves is copied only as regular files into its own folder", async () => {
+    const files = join(dir, "data", "people", "u-uA", "files", "chat");
+    mkdirSync(files, { recursive: true });
+    writeFileSync(join(files, "theirs.txt"), "the person's own");
+    writeFileSync(join(files, "facts.csv"), "total,40");
+    const out = await sandbox.run(A, {
+      runtime: "shell",
+      offline: true,
+      folder: "Vera/2026-03-02-abcdef12",
+      inputs: ["facts.csv", "not-there.csv"],
+      code: [
+        "find /work /home/sandbox -type f 2>/dev/null | sort",
+        "cat ../theirs.txt theirs.txt 2>/dev/null; rm -rf ../theirs.txt theirs.txt 2>/dev/null",
+        "echo changed > inputs/facts.csv 2>/dev/null || echo input-read-only",
+        "cp inputs/facts.csv draft.md",
+        "ln -s /etc/passwd passwd-link; ln -s ../.. up; mkfifo pipe",
+        "chmod -R a+rwX /work 2>/dev/null; true",
+      ].join("\n"),
+    });
+    assert.equal(out.ok, true, out.error);
+    assert.deepEqual(lines(out), ["/work/inputs/facts.csv", "input-read-only"], "only the copy it was given");
+    assert.deepEqual(out.files.created, ["Vera/2026-03-02-abcdef12/draft.md"]);
+    assert.deepEqual(out.files.inputsNotFound, ["not-there.csv"]);
+    assert.deepEqual([...out.files.notCopied].sort(), ["passwd-link", "pipe", "up"]);
+    assert.deepEqual(readdirSync(join(files, "Vera", "2026-03-02-abcdef12")), ["draft.md"]);
+    assert.equal(readFileSync(join(files, "theirs.txt"), "utf8"), "the person's own");
+    assert.equal(readFileSync(join(files, "facts.csv"), "utf8"), "total,40");
+    assert.deepEqual(readdirSync(join(dir, "data", "scratch")), [], "the run's directory is removed");
+    const outside = await sandbox.run(A, { runtime: "shell", code: "true", offline: true, folder: "../other" });
+    assert.equal(outside.ok, false);
+  });
+
+  // The service and the run are one user in an installation; a test run as another user cannot open what the container shut.
+  test("an offline run cannot hide what it wrote from the cap or the removal, and two inputs of one name both arrive", { skip: process.getuid() !== 1000 && "needs the test to run as the container's user, uid 1000" }, async () => {
+    const files = join(dir, "data", "people", "u-uA", "files", "chat");
+    mkdirSync(join(files, "a"), { recursive: true });
+    mkdirSync(join(files, "b"), { recursive: true });
+    writeFileSync(join(files, "a", "total.csv"), "1");
+    writeFileSync(join(files, "b", "total.csv"), "2");
+    const out = await sandbox.run(A, {
+      runtime: "shell",
+      offline: true,
+      folder: "Vera/hidden",
+      inputs: ["a/total.csv", "b/total.csv"],
+      code: [
+        "cat inputs/*total.csv",
+        "echo",
+        "mkdir shut && echo kept > shut/in.md && chmod 000 shut",
+        "echo x > run.sh; echo y > \"$(printf 'a\\342\\200\\256fdp.md')\"",
+        "chmod 300 /work",
+      ].join("\n"),
+    });
+    assert.equal(out.ok, true, out.error);
+    assert.match(out.stdout, /^(12|21)/);
+    assert.deepEqual(out.files.created, ["Vera/hidden/shut/in.md"]);
+    assert.deepEqual([...out.files.notCopied].sort(), ["a?fdp.md", "run.sh"]);
+    assert.deepEqual(readdirSync(join(dir, "data", "scratch")), [], "a shut folder is removed with the rest");
   });
 });

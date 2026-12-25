@@ -47,6 +47,19 @@ export function DecisionChip({ state }: { state: LedgerState }) {
 }
 
 function ToolName({ row }: { row: LedgerRow }) {
+  const localize = useLocalize();
+  if (row.question != null) {
+    return (
+      <>
+        <span className="text-text-primary block text-sm font-semibold">
+          {localize('com_ui_question_voice')}
+        </span>
+        {row.question.card ? (
+          <span className="text-text-secondary block text-xs break-all">{row.question.card}</span>
+        ) : null}
+      </>
+    );
+  }
   return (
     <>
       <span className="text-text-primary block text-sm font-semibold break-words">
@@ -61,6 +74,20 @@ function ToolName({ row }: { row: LedgerRow }) {
 
 function Summary({ row }: { row: LedgerRow }) {
   const localize = useLocalize();
+  if (row.question != null) {
+    return (
+      <>
+        <span className="text-text-primary block text-sm font-semibold break-words">
+          {row.question.title}
+        </span>
+        <span className="text-text-secondary block text-xs break-words">
+          {row.question.answer != null
+            ? localize('com_ui_row_done', { 0: row.question.answer })
+            : localize('com_ledger_summary_question')}
+        </span>
+      </>
+    );
+  }
   const { main, note } = summarize(row);
   const facts = factLines(row.summary);
   return (
@@ -116,6 +143,9 @@ function OpenConversation({
   compact?: boolean;
 }) {
   const localize = useLocalize();
+  if (row.question != null) {
+    return null;
+  }
   if (row.conversation == null) {
     return compact ? (
       <>
@@ -258,8 +288,12 @@ export function LedgerCards({ rows }: { rows: LedgerRow[] }) {
               {row.voice ? (
                 <span>· {localize('com_ledger_voice', { name: row.voice })}</span>
               ) : null}
-              <span aria-hidden="true">·</span>
-              <OpenConversation row={row} when={when} />
+              {row.question == null && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <OpenConversation row={row} when={when} />
+                </>
+              )}
             </div>
           </li>
         );

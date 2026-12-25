@@ -3,6 +3,8 @@
 // Reads, per start and never from argv: the real Hindsight key (the tenant's `HINDSIGHT_API_KEY` credential, through the vault
 // reader) and the head's key (`memory-gate.key` under the tenant's credential root). Hindsight's address is MEMORY_GATE_HINDSIGHT_URL, else
 // the install's own Hindsight service on the compose profile, else http://127.0.0.1:8888 (`hindsight-compose.mjs`).
+// The model work on a person's archive is theirs to pay (`payer.mjs`): Hindsight's calls reach the relay naming the bank, and the cleanup asks for the person's model
+// and account as the person jobs do (`person-jobs.mjs`, the `memory` audience). Everything else (the group's archive) is the installation's.
 // The same process runs the memory cleanup (`cleanup-runner.mjs`): on the schedule of the tenant's `memory.cleanup`, and by hand through the gate's `/cleanup/<bank>`.
 // Its state lives in MEMORY_CLEANUP_DIR (default `~/.local/state/vera/<tenant id>/memory-cleanup`). Its merge step calls the memory model (`memory-model.mjs`): the provider's
 // key through the vault reader, or, on a plan, the same accounts of the memory role the relay spends.
@@ -25,10 +27,12 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { HINDSIGHT_RELAY, MEMORY_SOCKETS_ENV } from "../../shared/sockets.mjs";
 import { MEMORY_GATE_PORT, readMemoryGateKey } from "./gate-key.mjs";
-import { hindsightUrlFor, memoryBedrock, memoryPlan } from "./hindsight-compose.mjs";
+import { hindsightUrlFor, memoryBedrock, memoryPlan, runsHindsight } from "./hindsight-compose.mjs";
 import { startModelRelay } from "./model-relay.mjs";
 import { createServiceSubscription } from "../../providers/service-subscription.mjs";
 import { createJobLedger } from "../../providers/job-ledger.mjs";
+import { createPersonJobs, JobWaitingError } from "../../providers/person-jobs.mjs";
+import { createHeadPeople, createMemoryPayer } from "./payer.mjs";
 import { providerOfRef } from "../../providers/model-providers.mjs";
 import { createBedrockMessages } from "../../providers/bedrock-invoke.mjs";
 import { credentialOf } from "../../providers/model-providers.mjs";
@@ -69,17 +73,17 @@ const library = tenant.features.skills && tenant.skills && tenant.credentials.SK
   ? createLibraryClient({ url: `http://127.0.0.1:${tenant.skills.port}`, token: () => credentialReader(loadTenant(tenantDir()))("SKILLS_API_KEY"), personKeyOf: (bank) => personKeyOfBank(loadTenant(tenantDir()), bank) })
   : null;
 const cleanupDir = process.env.MEMORY_CLEANUP_DIR ?? join(homedir(), ".local", "state", "vera", tenant.id, "memory-cleanup");
-// The memory model's calls are counted in the head's ledger. A call the gate makes for one archive is that person's row; Hindsight's own reach the relay
-// saying nothing of whose archive they serve, so their rows are the installation's. The account is the memory role's either way.
+// The memory model's calls are counted in the head's ledger: a person's under them and the account of theirs that paid, the installation's (the group's archive) under
+// nobody, on the accounts given to the memory role.
 const ledger = createJobLedger({ token: () => headKey, log });
-const personOfBank = (current, bank) => {
-  const key = personKeyOfBank(current, bank);
-  return /^[0-9a-f]{24}$/.test(key ?? "") ? key : null;
-};
-const recordRelayed = ({ model, usage, accountId }) => {
-  const provider = providerOfRef(tenant, tenant.models.routing.memoryAgent);
-  return ledger.record({ job: "memory", providerId: provider.id, providerKind: provider.kind, model, accountId, usage });
-};
+const tenantNow = () => loadTenant(tenantDir());
+const payer = createMemoryPayer({
+  tenant: tenantNow,
+  jobs: createPersonJobs({ tenant: tenantNow, aud: "memory", bearer: () => headKey, ledger }),
+  people: createHeadPeople({ token: () => headKey }),
+});
+const recordRelayed = ({ model, usage, accountId, userId, provider = providerOfRef(tenant, tenant.models.routing.memoryAgent) }) =>
+  ledger.record({ job: "memory", userId, providerId: provider.id, providerKind: provider.kind, model, accountId, usage });
 // What the map service looks at: the banks written to or cleaned.
 const marks = createMarks(join(cleanupDir, "marks"));
 const cleanup = createCleanupRunner({
@@ -88,8 +92,16 @@ const cleanup = createCleanupRunner({
   hindsightKey,
   dir: cleanupDir,
   loadTenant: () => loadTenant(tenantDir()),
-  modelFor: (current, bank) =>
-    memoryModel(current, { readCredential: credentialReader(current), subscription, record: (row) => ledger.record({ ...row, job: "memory", userId: personOfBank(current, bank) }) }),
+  modelFor: async (current, bank) => {
+    try {
+      const session = await payer.session(bank);
+      if (session) return { call: session.call };
+    } catch (err) {
+      if (!(err instanceof JobWaitingError)) throw err;
+      return { reason: err.message, resetsAt: err.reason === "window" ? err.resetsAt : null };
+    }
+    return memoryModel(current, { readCredential: credentialReader(current), subscription, record: (row) => ledger.record({ ...row, job: "memory" }) });
+  },
   library,
   log,
 });
@@ -118,12 +130,28 @@ const gate = await startGate({
 cleanup.startTimer();
 digest.startTimer(TICK_MS);
 if ((subscription || bedrock) && !process.env[MEMORY_SOCKETS_ENV]) throw new Error(`memory gate: the memory model is on a plan or on Bedrock and ${MEMORY_SOCKETS_ENV} names no directory for its relay's socket`);
-const relaySocket = process.env[MEMORY_SOCKETS_ENV] ? join(process.env[MEMORY_SOCKETS_ENV], HINDSIGHT_RELAY.socket) : null;
-const relay = subscription
-  ? await startModelRelay({ path: relaySocket, plan, key: hindsightKey, proxyUrl: subscription.url, apiKey: () => subscription.apiKey(), accounts: () => subscription.accounts(plan), record: recordRelayed })
-  : bedrock
-    ? await startModelRelay({ path: relaySocket, plan: "bedrock", key: hindsightKey, bedrock, record: recordRelayed })
-    : null;
+// The relay serves every Hindsight of the install's own: a person's archive is sent through it whatever the installation's memory model is paid with.
+const bedrockModels = new Map();
+const bedrockFor = (provider, modelId) => {
+  const id = `${provider.id}/${modelId}`;
+  if (!bedrockModels.has(id)) bedrockModels.set(id, createBedrockMessages({ provider: { ...provider, credential: credentialOf(provider) }, modelId, aws: { dir: bedrockCredentialsDir(process.env.HOME ?? homedir(), tenant.id) } }));
+  return bedrockModels.get(id);
+};
+const relay = runsHindsight(tenant) && process.env[MEMORY_SOCKETS_ENV]
+  ? await startModelRelay({
+      path: join(process.env[MEMORY_SOCKETS_ENV], HINDSIGHT_RELAY.socket),
+      plan: plan ?? (bedrock ? "bedrock" : null),
+      key: hindsightKey,
+      proxyUrl: subscription?.url,
+      apiKey: () => subscription.apiKey(),
+      accounts: () => subscription.accounts(plan),
+      bedrock,
+      payer,
+      readKey: (provider) => credentialReader(tenantNow())(credentialOf(provider)),
+      bedrockFor,
+      record: recordRelayed,
+    })
+  : null;
 process.stdout.write(`${JSON.stringify({ at: new Date().toISOString(), level: "info", msg: "memory gate listening", host: "127.0.0.1", port: gate.port })}\n`);
 
 for (const signal of ["SIGINT", "SIGTERM"]) {

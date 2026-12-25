@@ -53,6 +53,7 @@ type ErasureMethods = Pick<
   | 'deleteAllAgentQueuedTurnsForUser'
   | 'deleteMattersByUser'
   | 'deleteInitiativeCheckByUser'
+  | 'deleteMCPLastToolLists'
 >;
 
 export interface UserErasureDeps extends ErasureMethods {
@@ -383,6 +384,7 @@ export async function eraseUserData(
     deps.deleteAllUserMemories(userId),
     deps.deleteMattersByUser(userId),
     deps.deleteInitiativeCheckByUser(userId),
+    deps.deleteMCPLastToolLists(userId),
   ]);
   await deps.deleteSharedLinks(userId);
   await deps.deleteUserAgents(userId);

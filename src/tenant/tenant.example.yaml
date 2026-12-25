@@ -415,7 +415,7 @@ features:
   browserPanel: false
   # Vera's own rounds, where she looks for what is new and prepares work for each person: the switch for the whole installation,
   # which each person can turn off for themselves. Read live. How often is `initiative.every`, the model `models.services.initiative`
-  # (unset, the middle one each person has). A round does no work yet. Off by default.
+  # (unset, the middle one each person has). A round records matters and prepares drafts in the person's files; nothing shows on the new chat screen yet. Off by default.
   initiative: false
   # suggested first messages under the greeting of a new chat, written for each person in the background from their own
   # conversations, open runs, schedules and memory. The model is `models.services.quickPrompts`, by default the title model; it

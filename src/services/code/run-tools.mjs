@@ -60,7 +60,7 @@ export function createRunTools({ store, board, handoff, tracker, questions, aske
       }
       if (!board.asked(claim, gateId, question)) {
         // The claim went while the question was made: nobody would read its answer, so it leaves the phone.
-        await questions.resolve({ gateId, resolution: strings.unanswered });
+        await questions.resolve({ gateId, resolution: strings.unanswered, closed: "withdrawn" });
         return gone;
       }
       tell(claim, `ask/${gateId}`, body, "elicitation");
@@ -71,7 +71,7 @@ export function createRunTools({ store, board, handoff, tracker, questions, aske
     async collectAnswers() {
       for (const gateId of store.state.withdrawn ?? []) {
         // Answered or pruned in the meantime: there is nothing left to close either way.
-        await questions.resolve({ gateId, resolution: strings.withdrawn }).catch(() => {});
+        await questions.resolve({ gateId, resolution: strings.withdrawn, closed: "withdrawn" }).catch(() => {});
         store.update((state) => (state.withdrawn = state.withdrawn.filter((each) => each !== gateId)));
       }
       const waiting = Object.entries(store.state.cards).filter(([, card]) => card.ask && card.ask.answer === undefined);

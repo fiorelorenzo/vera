@@ -84,6 +84,7 @@ const answer: AccountsAnswer = {
   services: ['claude'],
   accounts: [],
   people: ['ada@example.com'],
+  memoryWaiting: ['ada@example.com'],
 };
 
 const setup = (over: { staged?: Staged; jobs?: ModelJob[] } = {}) => {
@@ -105,6 +106,14 @@ const setup = (over: { staged?: Staged; jobs?: ModelJob[] } = {}) => {
 const row = (id: string) => within(screen.getByTestId(`job-${id}`));
 
 describe('the table of jobs', () => {
+  it('says on the memory row that each archive is its person\u2019s and the group\u2019s is the accounts given, and who waits', () => {
+    setup();
+    expect(row('memory').getByText("Each person's archive: that person.")).toBeTruthy();
+    expect(row('memory').getByText('The group archive:')).toBeTruthy();
+    expect(row('memory').getByTestId('memory-waiting').textContent).toContain('ada@example.com');
+    expect(row('research').queryByTestId('memory-waiting')).toBeNull();
+  });
+
   it('draws the jobs the service lists under their captions, each with its model and whether it is chosen', () => {
     setup();
     expect(screen.getAllByRole('rowheader').map((header) => header.textContent)).toEqual([

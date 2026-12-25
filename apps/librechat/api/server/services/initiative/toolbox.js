@@ -1,0 +1,385 @@
+/**
+ * TENANT-ONLY. Never goes upstream: see docs/head/new-chat.md ("Initiative").
+ *
+ * Everything a round's reader can call, built here in code: the voice's tools that only read (the Settings service says which),
+ * its memory's `recall` with the voice's own tags, the person's recent chats with the voice, and the web's search and page
+ * reader. Nothing else exists for the model: no tool that writes, no browser, no sandbox.
+ *
+ * A page is opened only at an address the search provider cited, compared whole, taken from the answer's data and never from its
+ * words. No other argument of any call may carry a host, an address or a long code taken from what was read: nothing a stranger
+ * wrote decides what is opened or where words are sent. An argument that names one item (an id, a path) is how a thing that
+ * was found is opened, so it may hold a code, but never an address with a host. Words rewritten by the model are not caught.
+ */
+const mongoose = require('mongoose');
+const { createHash } = require('node:crypto');
+const { logger } = require('@librechat/data-schemas');
+const { SourceError, createSession, textOf } = require('./session');
+const { records } = require('./sources');
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const MAX_TOOLS = 100;
+const MAX_RESULT_CHARS = 20_000;
+const MAX_CHATS = 20;
+const MAX_CHAT_CHARS = 1_000;
+/** The most web searches of one round. */
+const MAX_SEARCHES = 10;
+
+/** An address that says how to get there: any scheme, or `//host`. */
+const URL_ADDRESS =
+  /(?:\b[a-z][a-z0-9+.-]*:\/\/|\b(?:https?|ftp|file|wss?):\/?(?=[\w-]+\.[\w-])|(?<![\w:/])\/\/(?=[\w-]+\.[\w-]))[^\s"'<>]*/gi;
+/**
+ * A host or an IP address alone or with a path, a query or a fragment. The domain of a mail address is the person's own kind of
+ * search term and a file name is not a host.
+ */
+const HOST_ADDRESS =
+  /(?<![\w@-])(?<![\w-][./])(?:(?:\d{1,3}\.){3}\d{1,3}|(?:[\w-]+\.)+(?!(?:pdf|docx?|xlsx?|pptx?|txt|csv|json|ya?ml|xml|html?|png|jpe?g|md)\b)(?:[a-z]{2,}|xn--[a-z0-9-]+))(?![\w-]|\.\w|@)[/?#]?[^\s"'<>]*/gi;
+/** A host anywhere, mail addresses included, and an IP address: what a search query may not hold. */
+const ANY_HOST =
+  /(?<![\w-])(?:[\w-]+\.)+(?!(?:pdf|docx?|xlsx?|pptx?|txt|csv|json|html?|png|jpe?g)\b)(?:[a-z]{2,}|xn--[a-z0-9-]+)(?![\w-])|(?<![\w.])(?:\d{1,3}\.){3}\d{1,3}(?![\w.])|(?:[0-9a-f]{1,4}:){3,}[0-9a-f:]*/i;
+/** A run that may be a code, a token or data put into one word. */
+const LONG_RUN = /[A-Za-z0-9+/_=-]{16,}/g;
+/** An argument that names one item. */
+const NAMES_AN_ITEM =
+  /(?:^|_)(?:id|ids|key|keys|identifier|token|cursor|path|file|filename)$|[a-z](?:Id|Ids|Key|Token|Cursor|Path)$/;
+
+/** Whether a run looks made rather than written: digits among letters, capitals inside, or longer than a word gets. */
+const looksRandom = (run) =>
+  (/\d/.test(run) && /[a-z]/i.test(run)) || /[a-z][A-Z]/.test(run) || run.length >= 32;
+
+/** Whether `value` holds a long random-looking run that is in what the round has read. */
+const carriesCode = (value, read) =>
+  [...value.matchAll(LONG_RUN)].some(
+    ([run]) => looksRandom(run) && read.some((text) => text.includes(run.toLowerCase())),
+  );
+
+/** Whether a search query carries a host or a code taken from what was read. */
+const carriesData = (query, read) =>
+  ANY_HOST.test(query) || query.search(URL_ADDRESS) >= 0 || carriesCode(query, read);
+
+/** Whether any argument of a connector's call carries an address the search did not cite, or a code taken from what was read. */
+function leaks(value, read, listed, name = '') {
+  if (typeof value === 'string') {
+    const item = NAMES_AN_ITEM.test(name);
+    const patterns = item ? [URL_ADDRESS] : [URL_ADDRESS, HOST_ADDRESS];
+    const addresses = patterns.flatMap((pattern) => [...value.matchAll(pattern)].map((m) => m[0]));
+    return (
+      addresses.some((address) => !listed.has(address)) ||
+      (!item && !listed.has(value) && carriesCode(value, read))
+    );
+  }
+  if (value !== null && typeof value === 'object') {
+    return Object.entries(value).some(
+      ([key, child]) =>
+        leaks(key, read, listed) || leaks(child, read, listed, Array.isArray(value) ? name : key),
+    );
+  }
+  return false;
+}
+
+/** An answer this long, once what was asked is taken out, is content and not an echo of the question. */
+const MIN_CONTENT_CHARS = 200;
+
+/** Every string in a call's arguments, lower case. */
+function stringsOf(value, found = []) {
+  if (typeof value === 'string') {
+    found.push(value.toLowerCase());
+  } else if (value !== null && typeof value === 'object') {
+    Object.values(value).forEach((child) => stringsOf(child, found));
+  }
+  return found;
+}
+
+/**
+ * Whether an answer showed the round the source `ref`: it names it, whole, in a call that did not ask for it by name, or it
+ * answered a call for it with more than the question back.
+ */
+function sawSource(answers, ref) {
+  if (ref.length < 4) {
+    return false;
+  }
+  const wanted = ref.toLowerCase();
+  const whole = new RegExp(`(?<![\\w-])${wanted.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-])`);
+  return answers.some(({ text, asked }) => {
+    if (!asked.includes(wanted)) {
+      return whole.test(text);
+    }
+    return (
+      asked.reduce((rest, value) => rest.replaceAll(value, ''), text).trim().length >=
+      MIN_CONTENT_CHARS
+    );
+  });
+}
+
+const clip = (text) =>
+  text.length > MAX_RESULT_CHARS ? `${text.slice(0, MAX_RESULT_CHARS)}\n[cut]` : text;
+
+/** A memory answer with what a client's voice wrote taken out; nothing of an answer that cannot be read that way. */
+function withoutClients(text) {
+  try {
+    const { results } = JSON.parse(text);
+    return JSON.stringify({
+      results: results.filter(
+        (entry) => !(entry.tags ?? []).some((tag) => tag.startsWith('client:')),
+      ),
+    });
+  } catch {
+    return '{"results":[]}';
+  }
+}
+
+const object = (properties, required) => ({ type: 'object', properties, required });
+const string = { type: 'string' };
+
+/** The person's own words to the voice in the last week, newest first. */
+async function recentChats(person, agentId, now) {
+  if (!agentId) {
+    return [];
+  }
+  const since = new Date(now - 7 * DAY_MS);
+  const conversations = await mongoose.connection
+    .collection('conversations')
+    .find(
+      {
+        user: person.id,
+        agent_id: agentId,
+        updatedAt: { $gte: since },
+        isTemporary: { $ne: true },
+        subagentThread: { $exists: false },
+      },
+      { projection: { conversationId: 1, title: 1 } },
+    )
+    .sort({ updatedAt: -1 })
+    .limit(MAX_CHATS)
+    .toArray();
+  const messages = await mongoose.connection
+    .collection('messages')
+    .find(
+      {
+        user: person.id,
+        conversationId: { $in: conversations.map((c) => c.conversationId) },
+        isCreatedByUser: true,
+        createdAt: { $gte: since },
+      },
+      { projection: { conversationId: 1, text: 1, createdAt: 1 } },
+    )
+    .sort({ createdAt: -1 })
+    .limit(MAX_CHATS)
+    .toArray();
+  const titles = new Map(conversations.map((c) => [c.conversationId, c.title]));
+  return messages.map((message) => ({
+    chat: message.conversationId,
+    title: titles.get(message.conversationId) ?? '',
+    at: message.createdAt,
+    said: String(message.text ?? '').slice(0, MAX_CHAT_CHARS),
+  }));
+}
+
+/**
+ * @param {object} args
+ * @param {{ id: string }} args.person
+ * @param {{ id: string, servers: string[], memory: { server: string, tags: string[] }[], web: string | null }} args.voice what
+ * the Settings service says the voice may read
+ * @param {string | undefined} args.agentId the voice's agent
+ * @param {(user: object) => Promise<object | null>} args.contextOf
+ * @param {(person: object, voice: string, tools: object) => Promise<Record<string, string[]> | null>} args.fetchReads
+ * @param {number} args.now
+ * @param {AbortSignal} [args.signal] the round's time, which connecting counts in
+ * @returns {Promise<{ definitions: object[], use: (name: string, args: object, signal?: AbortSignal) => Promise<string>,
+ *   cited: (url: string) => boolean, hasRead: (ref: string) => boolean, versionOf: (ref: string) => string | null }>}
+ */
+async function createToolbox({ person, voice, agentId, contextOf, fetchReads, now, signal }) {
+  const session = createSession({ person, contextOf });
+  /** A connector that does not answer in the round's time is left out, like one that is down. */
+  const toolsOf = (server) =>
+    new Promise((resolve) => {
+      signal?.addEventListener('abort', () => resolve(null), { once: true });
+      session.tools(server).then(resolve, () => resolve(null));
+    });
+  const tools = new Map();
+  /** The addresses the search provider cited, and everything else a tool answered, lower case. */
+  const listedPages = new Set();
+  const read = [];
+  /** What the round was told of the matters already recorded: its codes may not leave either, and it is nothing read. */
+  const recorded = [];
+  /** Each answer with what its call asked, for telling a source that was read from one only echoed back. */
+  const answers = [];
+  /** When each item a JSON answer held last changed, and each event's own line: what a matter's source said. */
+  const versions = new Map();
+  let searches = 0;
+  let cut = 0;
+  const add = (name, description, parameters, run) => {
+    const unique = name.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64);
+    if (tools.has(unique)) {
+      return;
+    }
+    if (tools.size >= MAX_TOOLS) {
+      cut += 1;
+      return;
+    }
+    tools.set(unique, { definition: { name: unique, description, parameters }, run });
+  };
+
+  add(
+    'my_chats',
+    'What the person themselves wrote to this assistant in the last seven days, newest first.',
+    object({}, []),
+    async () => {
+      return JSON.stringify(await recentChats(person, agentId, now));
+    },
+  );
+
+  if (voice.memory.length > 0) {
+    add(
+      'recall',
+      "Search what is remembered about the person, within this assistant's own reach.",
+      object({ query: string }, ['query']),
+      async ({ query }, signal) => {
+        const found = [];
+        for (const { server, tags } of voice.memory) {
+          await session.tools(server);
+          const scoped = tags.length > 0 ? { tags, tags_match: 'all_strict' } : {};
+          const text = textOf(await session.call(server, 'recall', { query, ...scoped }, signal));
+          found.push(tags.length > 0 ? text : withoutClients(text));
+        }
+        return found.join('\n\n');
+      },
+    );
+  }
+
+  if (voice.web != null) {
+    const web = new Set(((await toolsOf(voice.web)) ?? []).map((tool) => tool.name));
+    if (web.has('web_search')) {
+      add(
+        'web_search',
+        'Search the web. The only pages that can then be read are the ones listed under Sources.',
+        object({ query: string }, ['query']),
+        async ({ query }, signal) => {
+          if (typeof query !== 'string' || carriesData(query, [...read, ...recorded])) {
+            throw new SourceError('query_carries_an_address_or_a_code');
+          }
+          searches += 1;
+          if (searches > MAX_SEARCHES) {
+            throw new SourceError('no_more_searches');
+          }
+          const raw = await session.call(voice.web, 'web_search', { query, round: true }, signal);
+          /** The provider's citations as data: a list the answer's words carry is not one. */
+          for (const address of raw.structuredContent?.sources ?? []) {
+            listedPages.add(address);
+          }
+          return textOf(raw);
+        },
+      );
+    }
+    if (web.has('web_fetch')) {
+      add(
+        'web_fetch',
+        'Read one page a search listed, at exactly that address.',
+        object({ url: string }, ['url']),
+        async ({ url }, signal) => {
+          if (!listedPages.has(url)) {
+            throw new SourceError('address_not_allowed');
+          }
+          const text = textOf(await session.call(voice.web, 'web_fetch', { url }, signal));
+          read.push(url.toLowerCase());
+          answers.push({ text: url.toLowerCase(), asked: [] });
+          return text;
+        },
+      );
+    }
+  }
+
+  const listed = new Map();
+  const lists = await Promise.all(voice.servers.map(toolsOf));
+  for (const [index, server] of voice.servers.entries()) {
+    if (lists[index] != null) {
+      listed.set(server, lists[index]);
+    }
+  }
+  const reads =
+    listed.size === 0
+      ? {}
+      : await fetchReads(
+          person,
+          voice.id,
+          Object.fromEntries(
+            [...listed].map(([server, list]) => [
+              server,
+              list.map((tool) => ({
+                name: tool.name,
+                readOnly: tool.annotations?.readOnlyHint === true,
+              })),
+            ]),
+          ),
+        );
+  for (const [server, list] of listed) {
+    const may = new Set(reads?.[server] ?? []);
+    for (const tool of list.filter((entry) => may.has(entry.name))) {
+      add(
+        `${server}__${tool.name}`,
+        String(tool.description ?? '').slice(0, 1_000),
+        tool.inputSchema ?? object({}, []),
+        async (args, signal) => textOf(await session.call(server, tool.name, args, signal)),
+      );
+    }
+  }
+
+  if (cut > 0) {
+    logger.warn(
+      `[initiative] ${cut} tools of ${voice.id} are over the ${MAX_TOOLS} a round is given`,
+    );
+  }
+
+  /** Notes when the items of an answer last changed. */
+  function note(text) {
+    try {
+      for (const record of records(JSON.parse(text))) {
+        const [id, stamp] = record.split('|');
+        versions.set(id, stamp);
+      }
+    } catch {
+      for (const [line, id] of text.matchAll(/^.*\bID: ([^|\n]+?) \| Link:.*$/gm)) {
+        versions.set(id, createHash('sha256').update(line).digest('base64url').slice(0, 22));
+      }
+    }
+  }
+
+  return {
+    definitions: [...tools.values()].map((tool) => tool.definition),
+    cited: (url) => listedPages.has(url),
+    remember: (text) => recorded.push(text.toLowerCase()),
+    hasRead: (ref) => sawSource(answers, ref),
+    /** A file is opened by a call that named it and worked, however short it is, or seen in a list. */
+    opened: (ref) =>
+      answers.some(({ asked }) => asked.includes(ref.toLowerCase())) || sawSource(answers, ref),
+    versionOf: (ref) => versions.get(ref) ?? null,
+    async use(name, args, signal) {
+      const tool = tools.get(name);
+      if (!tool) {
+        return 'error: there is no such tool';
+      }
+      /** The web's two tools check their one argument themselves. */
+      if (
+        name !== 'web_fetch' &&
+        name !== 'web_search' &&
+        leaks(args, [...read, ...recorded], listedPages)
+      ) {
+        return 'error: an argument may carry no address and no code taken from what was read';
+      }
+      try {
+        const answer = await tool.run(args ?? {}, signal);
+        if (name !== 'web_search') {
+          read.push(answer.toLowerCase());
+          if (name !== 'web_fetch') {
+            answers.push({ text: answer.toLowerCase(), asked: stringsOf(args) });
+          }
+          note(answer);
+        }
+        return clip(answer);
+      } catch (error) {
+        return `error: ${error instanceof SourceError ? error.message : 'call_failed'}`;
+      }
+    },
+  };
+}
+
+module.exports = { MAX_SEARCHES, carriesData, leaks, createToolbox };
