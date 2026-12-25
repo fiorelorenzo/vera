@@ -1,8 +1,11 @@
-// What erasing a person does to text that must stay: the files and git histories in which something about them is kept for a reason (an audit
-// trail, a history that can be undone, work other people use). The person is replaced by an opaque id, never just deleted, so what
-// stays still says that one and the same person did it.
+// What erasing a person does to what must stay. Nothing here searches text for a name or an address: a person is taken out only where a field is exactly
+// theirs (their account id, or an address no other account holds or held).
 //
-// The id is derived from the person's account id with the installation's identity key, so every service writes the same one without being told it, and
+//   records        audit trails and ledgers: a field that is exactly their id or address becomes an opaque id (`fieldReplacer`, `redactTree`).
+//   histories      projects and skills that stay: only the author of a version is replaced (`rewriteAuthors`). What anyone wrote stays as written.
+//   configuration  the person's own entries leave the current state, then the history becomes one version from that moment (`shortenHistory`).
+//
+// The opaque id is derived from the account id with the installation's identity key, so every service writes the same one without being told it, and
 // nobody without the key can go from it back to the account.
 import { execFile, spawn } from "node:child_process";
 import { createHmac } from "node:crypto";
@@ -12,222 +15,365 @@ import { writeFileAtomic } from "../secrets/vault.mjs";
 
 export const opaqueIdOf = (userId, key) => `erased-${createHmac("sha256", key).update(`erasure\0${userId}`).digest("hex").slice(0, 12)}`;
 
-const escaped = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/** What stands for their address where a field held it. */
+export const opaqueAddress = (opaque) => `${opaque}@erased.invalid`;
+
+const lower = (value) => String(value).trim().toLowerCase();
 
 /**
- * `(text) => text` with the person's address replaced by `<opaque>@erased.invalid` and their account id by `<opaque>`, whole values only: an address or an
- * id that merely contains theirs (`nada@example.com` for `ada@example.com`) is another person's and stays. An empty value replaces nothing.
- * @param {{ userId?: string, email?: string, opaque: string }} person
+ * `(value) => value` with every string that is exactly their account id replaced by `opaque`, and every string that is exactly one of `addresses`
+ * (case aside) by `<opaque>@erased.invalid`, object keys included. A string that merely contains one is left as it is. Answers the same object when
+ * nothing in it was theirs.
+ * @param {{ userId: string, addresses?: string[], opaque: string }} person
  */
-export function replacerOf({ userId, email, opaque }) {
-  const rules = [];
-  if (email) rules.push([new RegExp(`(?<![A-Za-z0-9._%+-])${escaped(email)}(?![A-Za-z0-9-]|\\.[A-Za-z0-9])`, "gi"), `${opaque}@erased.invalid`]);
-  if (userId) rules.push([new RegExp(`(?<![0-9A-Za-z])${escaped(userId)}(?![0-9A-Za-z])`, "gi"), opaque]);
-  return (text) => rules.reduce((out, [pattern, to]) => out.replace(pattern, to), String(text));
+export function fieldReplacer({ userId, addresses = [], opaque }) {
+  const theirs = new Set(addresses.map(lower).filter(Boolean));
+  const string = (value) => {
+    if (userId && value === userId) return opaque;
+    return theirs.has(lower(value)) ? opaqueAddress(opaque) : value;
+  };
+  const replace = (value) => {
+    if (typeof value === "string") return string(value);
+    if (Array.isArray(value)) {
+      let changed = false;
+      const next = value.map((item) => {
+        const out = replace(item);
+        if (out !== item) changed = true;
+        return out;
+      });
+      return changed ? next : value;
+    }
+    if (value === null || typeof value !== "object") return value;
+    let changed = false;
+    const entries = Object.entries(value).map(([key, item]) => {
+      const to = [string(key), replace(item)];
+      if (to[0] !== key || to[1] !== item) changed = true;
+      return to;
+    });
+    return changed ? Object.fromEntries(entries) : value;
+  };
+  return replace;
 }
 
-/** Rewrites one file with `replace`; true when it changed. A file that is not there is nothing to change. */
-export function scrubFile(path, replace, { mode = 0o600 } = {}) {
-  let before;
-  try {
-    before = readFileSync(path, "latin1");
-  } catch (error) {
-    if (error.code === "ENOENT") return false;
-    throw error;
-  }
-  const after = replace(before);
-  if (after === before) return false;
-  writeFileAtomic(path, Buffer.from(after, "latin1"));
-  if (mode !== 0o600) chmodSync(path, mode);
-  return true;
+/** Every string of `value`, keys included, that is exactly theirs: the number of them. */
+export function countFields(value, { userId, addresses = [] }) {
+  const theirs = new Set(addresses.map(lower).filter(Boolean));
+  const mine = (text) => (userId && text === userId) || theirs.has(lower(text));
+  if (typeof value === "string") return mine(value) ? 1 : 0;
+  if (value === null || typeof value !== "object") return 0;
+  return Object.entries(value).reduce((sum, [key, item]) => sum + (!Array.isArray(value) && mine(key) ? 1 : 0) + countFields(item, { userId, addresses }), 0);
 }
 
-/** `scrubFile` on every regular file under `dir` (none when it is not there); the number that changed. */
-export function scrubTree(dir, replace) {
+/**
+ * The records of a `.json` or `.jsonl` file under `dir` (none when it is not there), each as `(records, path) => void`. A line or file that is not JSON
+ * is nothing this reads fields of.
+ */
+function eachRecordFile(dir, visit) {
   let entries;
   try {
     entries = readdirSync(dir, { withFileTypes: true });
   } catch (error) {
-    if (error.code === "ENOENT") return 0;
+    if (error.code === "ENOENT") return;
     throw error;
   }
-  let changed = 0;
   for (const entry of entries) {
     const path = join(dir, entry.name);
-    if (entry.isDirectory()) changed += scrubTree(path, replace);
-    else if (entry.isFile() && scrubFile(path, replace, { mode: statSync(path).mode & 0o777 })) changed += 1;
+    if (entry.isDirectory()) eachRecordFile(path, visit);
+    else if (entry.isFile() && /\.jsonl?$/.test(entry.name)) visit(path, entry.name.endsWith(".jsonl"));
   }
+}
+
+function parsed(text) {
+  try {
+    return { value: JSON.parse(text) };
+  } catch {
+    return null;
+  }
+}
+
+/** Rewrites the fields that are theirs in every JSON record under `dir`; the number of files that changed. */
+export function redactTree(dir, replace) {
+  let changed = 0;
+  eachRecordFile(dir, (path, lines) => {
+    const before = readFileSync(path, "utf8");
+    let after;
+    if (lines) {
+      after = before
+        .split("\n")
+        .map((line) => {
+          const record = line ? parsed(line) : null;
+          if (!record) return line;
+          const next = replace(record.value);
+          return next === record.value ? line : JSON.stringify(next);
+        })
+        .join("\n");
+    } else {
+      const record = parsed(before);
+      if (!record) return;
+      const next = replace(record.value);
+      if (next === record.value) return;
+      after = `${JSON.stringify(next, null, 2)}\n`;
+    }
+    if (after === before) return;
+    const mode = statSync(path).mode & 0o777;
+    writeFileAtomic(path, after);
+    if (mode !== 0o600) chmodSync(path, mode);
+    changed += 1;
+  });
   return changed;
 }
 
-const GIT_ENV = { GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null", GIT_TERMINAL_PROMPT: "0" };
+/** How many fields under `dir` are still exactly theirs. */
+export function countTree(dir, person) {
+  let count = 0;
+  eachRecordFile(dir, (path, lines) => {
+    const text = readFileSync(path, "utf8");
+    for (const part of lines ? text.split("\n").filter(Boolean) : [text]) {
+      const record = parsed(part);
+      if (record) count += countFields(record.value, person);
+    }
+  });
+  return count;
+}
 
-const run = (git, dir, args, input) =>
+// ---- git histories --------------------------------------------------------------------------------------------------------------------------------
+
+const GIT_ENV = { GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null", GIT_TERMINAL_PROMPT: "0" };
+const GIT_FLAGS = ["-c", "core.hooksPath=/dev/null", "-c", "safe.directory=*"];
+
+const run = (git, dir, args, { input, env } = {}) =>
   new Promise((resolve, reject) => {
-    const child = execFile(git, ["-c", "core.hooksPath=/dev/null", "-c", "safe.directory=*", ...args], { cwd: dir, env: { ...process.env, ...GIT_ENV }, maxBuffer: 256 * 1024 * 1024, encoding: "buffer" }, (error, stdout, stderr) =>
-      error ? reject(new Error(`git ${args[0]} failed: ${stderr.toString("utf8").trim() || error.message}`)) : resolve(stdout),
+    const child = execFile(git, [...GIT_FLAGS, ...args], { cwd: dir, env: { ...process.env, ...GIT_ENV, ...env }, maxBuffer: 256 * 1024 * 1024, encoding: "buffer" }, (error, stdout, stderr) =>
+      error ? reject(Object.assign(new Error(`git ${args[0]} failed: ${stderr.toString("utf8").trim() || error.message}`), { code: error.code })) : resolve(stdout),
     );
     if (input !== undefined) child.stdin.end(input);
   });
 
-/** One `git cat-file --batch` for all the reads of a rewrite. */
-function reader(git, dir) {
-  const child = spawn(git, ["-c", "safe.directory=*", "cat-file", "--batch"], { cwd: dir, env: { ...process.env, ...GIT_ENV }, stdio: ["pipe", "pipe", "ignore"] });
-  let buffer = Buffer.alloc(0);
-  let waiting = null;
-  let failed = null;
-  const pump = () => {
-    if (!waiting) return;
-    const end = buffer.indexOf(10);
-    if (end < 0) return;
-    const [, type, size] = buffer.subarray(0, end).toString("utf8").split(" ");
-    if (size === undefined) return waiting.reject(new Error(`git cat-file: ${buffer.subarray(0, end).toString("utf8")}`));
-    const total = end + 1 + Number(size) + 1;
-    if (buffer.length < total) return;
-    const body = Buffer.from(buffer.subarray(end + 1, total - 1));
-    buffer = buffer.subarray(total);
-    const { resolve } = waiting;
-    waiting = null;
-    resolve({ type, body });
-  };
-  child.stdout.on("data", (chunk) => {
-    buffer = Buffer.concat([buffer, chunk]);
-    pump();
-  });
-  child.on("close", () => {
-    failed = new Error("git cat-file ended");
-    waiting?.reject(failed);
-  });
-  return {
-    read: (oid) =>
-      new Promise((resolve, reject) => {
-        if (failed) return reject(failed);
-        waiting = { resolve, reject };
-        child.stdin.write(`${oid}\n`);
-      }),
-    close: () => child.stdin.end(),
-  };
+const gitIn = (git, dir) => async (args, options) => (await run(git, dir, args, options)).toString("utf8");
+
+/** Refuses a directory that is not the top of a repository: rewriting one further up would be rewriting somebody else's history. */
+async function assertTop(text, dir) {
+  if (realpathSync((await text(["rev-parse", "--show-toplevel"])).trim()) !== realpathSync(dir)) throw new Error(`not the top of a repository: ${dir}`);
 }
 
-/**
- * Rewrites every commit of the repository whose top is `dir`, so that no version of it holds the person: `replace` is applied to authors,
- * committers, messages and file contents, and every path `drop` names is taken out of every version. The old objects are then removed from the
- * repository. A commit that names a rewritten one (`Settings-Undoes: <id>`) names its new id. Running it again changes nothing.
- *
- * The working tree has to be clean (the caller commits first): it is put on the rewritten head. A repository with a remote is not rewritten here, since
- * what the remote holds is out of this reach: the caller says so.
- *
- * @param {{ dir: string, replace: (text: string) => string, drop?: (path: string) => boolean, within?: string, git?: string }} options `drop` is asked
- *   of every entry, directories too, by its path from the top; `within` (a directory prefix, `""` or `name/`) is where file contents are rewritten
- * @returns {Promise<{ rewritten: number, map: Map<string, string> }>} `map` is old commit id to new, for the commits that changed
- */
-export async function forgetInHistory({ dir, replace, drop = () => false, within = "", git = "git" }) {
-  const text = async (args, input) => (await run(git, dir, args, input)).toString("utf8");
-  // Never a repository further up: rewriting that one would be rewriting somebody else's history.
-  if (realpathSync((await text(["rev-parse", "--show-toplevel"])).trim()) !== realpathSync(dir)) throw new Error(`not the top of a repository: ${dir}`);
-  const commits = (await text(["rev-list", "--reverse", "--topo-order", "--all"])).split("\n").filter(Boolean);
-  const map = new Map();
-  if (commits.length === 0) return { rewritten: 0, map };
-  if ((await text(["status", "--porcelain=v1", "--untracked-files=no"])).trim() !== "") throw new Error(`the repository has changes not committed: ${dir}`);
-  const idBytes = (await text(["rev-parse", "--show-object-format"])).trim() === "sha256" ? 32 : 20;
-  const objects = reader(git, dir);
-  const write = async (type, body) => (await text(["hash-object", "-t", type, "-w", "--stdin"], body)).trim();
-  const swap = (buffer) => {
-    const before = buffer.toString("latin1");
-    const after = replace(before);
-    return after === before ? null : Buffer.from(after, "latin1");
-  };
-  const blobs = new Map();
-  const trees = new Map();
-
-  async function blob(oid) {
-    if (!blobs.has(oid)) {
-      const next = swap((await objects.read(oid)).body);
-      blobs.set(oid, next === null ? oid : await write("blob", next));
-    }
-    return blobs.get(oid);
+/** The commits of every ref, oldest first, as `{ id, headers: string, message: string }` (latin1, so bytes survive). */
+async function commitsOf(git, dir) {
+  const text = gitIn(git, dir);
+  const ids = (await text(["rev-list", "--reverse", "--topo-order", "--all"])).split("\n").filter(Boolean);
+  if (ids.length === 0) return [];
+  const out = await new Promise((resolve, reject) => {
+    const child = spawn(git, [...GIT_FLAGS, "cat-file", "--batch"], { cwd: dir, env: { ...process.env, ...GIT_ENV }, stdio: ["pipe", "pipe", "ignore"] });
+    const chunks = [];
+    child.stdout.on("data", (chunk) => chunks.push(chunk));
+    child.on("error", reject);
+    child.on("close", (code) => (code === 0 ? resolve(Buffer.concat(chunks)) : reject(new Error(`git cat-file ended with ${code}`))));
+    child.stdin.end(`${ids.join("\n")}\n`);
+  });
+  const commits = [];
+  let offset = 0;
+  for (const id of ids) {
+    const end = out.indexOf(10, offset);
+    const size = Number(out.subarray(offset, end).toString("utf8").split(" ")[2]);
+    if (!Number.isInteger(size)) throw new Error(`git cat-file: no commit ${id}`);
+    const raw = out.subarray(end + 1, end + 1 + size).toString("latin1");
+    offset = end + 1 + size + 1;
+    const split = raw.indexOf("\n\n");
+    commits.push({ id, headers: raw.slice(0, split), message: raw.slice(split + 2) });
   }
+  return commits;
+}
 
-  /** The rewritten tree of `oid`, which sits at `prefix`; null when nothing is left in it. */
-  async function tree(oid, prefix) {
-    const at = `${oid}\0${prefix}`;
-    if (trees.has(at)) return trees.get(at);
-    const { body } = await objects.read(oid);
-    const parts = [];
-    let changed = false;
-    for (let offset = 0; offset < body.length; ) {
-      const space = body.indexOf(32, offset);
-      const nul = body.indexOf(0, space);
-      const mode = body.subarray(offset, space).toString("latin1");
-      const name = body.subarray(space + 1, nul);
-      const child = body.subarray(nul + 1, nul + 1 + idBytes).toString("hex");
-      offset = nul + 1 + idBytes;
-      const path = `${prefix}${name.toString("utf8")}`;
-      if (drop(path)) {
-        changed = true;
-        continue;
-      }
-      let next = child;
-      if (mode === "40000") next = await tree(child, `${path}/`);
-      else if (mode !== "160000" && path.startsWith(within)) next = await blob(child);
-      if (next !== child) changed = true;
-      if (next !== null) parts.push(Buffer.from(`${mode} `, "latin1"), name, Buffer.from([0]), Buffer.from(next, "hex"));
-    }
-    const result = !changed ? oid : parts.length === 0 && prefix !== "" ? null : await write("tree", Buffer.concat(parts));
-    trees.set(at, result);
-    return result;
-  }
+const IDENT = /^(author|committer) (.*) <([^<>]*)> (\d+ [+-]\d{4})$/;
+/** The trailer that says who made a version, `Actor: <kind>:<identity>[/...]` (`../services/skills/store.mjs`). */
+const ACTOR = /^(Actor: [a-z]+:)([^/\n]+)(.*)$/gm;
 
-  try {
-    for (const id of commits) {
-      const { body } = await objects.read(id);
-      const raw = body.toString("latin1");
-      const split = raw.indexOf("\n\n");
-      const headers = raw.slice(0, split).split("\n");
-      let message = raw.slice(split + 2);
-      const out = [];
-      let signature = false;
-      let changed = false;
-      for (const line of headers) {
-        // A signature does not survive a rewrite, and continuation lines belong to the header above them.
-        if (signature && line.startsWith(" ")) continue;
-        signature = /^(gpgsig|mergetag)/.test(line);
-        if (signature) {
-          changed = true;
-          continue;
+/** How a commit names its author once the person is gone, or the commit as it was. */
+function unauthored({ headers, message }, { userId, addresses = [], opaque }) {
+  const theirs = new Set(addresses.map(lower).filter(Boolean));
+  const mine = (value) => value === userId || theirs.has(lower(value));
+  let changed = false;
+  const lines = headers.split("\n").map((line) => {
+    const ident = IDENT.exec(line);
+    if (!ident) return line;
+    const [, role, name, email, when] = ident;
+    // A voice or a machine that wrote for them is named `<what> for <address>` (`../services/projects/store.mjs`).
+    const [, what = "", who = name] = /^(.* for )?([^ ]+)$/.exec(name) ?? [];
+    if (!mine(email) && !mine(who) && !mine(name)) return line;
+    changed = true;
+    return `${role} ${mine(name) ? opaque : `${what}${mine(who) ? opaque : who}`} <${mine(email) ? opaqueAddress(opaque) : email}> ${when}`;
+  });
+  const said = message.replace(ACTOR, (line, head, identity, rest) => (mine(identity) ? `${head}${opaque}${rest}` : line));
+  if (said !== message) changed = true;
+  return changed ? { headers: lines.join("\n"), message: said } : null;
+}
+
+/** How many versions of the repository at `dir` still name the person as who made them. */
+export async function versionsAuthoredBy({ dir, person, git = "git" }) {
+  return (await commitsOf(git, dir)).filter((commit) => unauthored(commit, person)).length;
+}
+
+/** `(tree) => tree` without the folder `folder` (`a/b`), and without a parent folder that leaves empty. */
+function withoutFolder(git, dir, folder) {
+  const done = new Map();
+  const entries = async (tree) => (await gitIn(git, dir)(["ls-tree", "-z", tree])).split("\0").filter(Boolean);
+  const make = async (lines) => (await gitIn(git, dir)(["mktree", "-z"], { input: lines.map((line) => `${line}\0`).join("") })).trim();
+  const drop = async (tree, parts) => {
+    const at = `${tree}\0${parts.join("/")}`;
+    if (done.has(at)) return done.get(at);
+    const [name, ...rest] = parts;
+    const lines = await entries(tree);
+    const index = lines.findIndex((line) => line.slice(line.indexOf("\t") + 1) === name);
+    let result = tree;
+    if (index >= 0) {
+      const [meta] = lines[index].split("\t");
+      const [mode, type, oid] = meta.split(" ");
+      if (rest.length === 0) {
+        lines.splice(index, 1);
+        result = await make(lines);
+      } else if (type === "tree") {
+        const next = await drop(oid, rest);
+        if (next !== oid) {
+          if ((await entries(next)).length === 0) lines.splice(index, 1);
+          else lines[index] = `${mode} ${type} ${next}\t${name}`;
+          result = await make(lines);
         }
-        const [key] = line.split(" ", 1);
-        const value = line.slice(key.length + 1);
-        let next = value;
-        if (key === "tree") next = (await tree(value, "")) ?? value;
-        else if (key === "parent") next = map.get(value) ?? value;
-        else if (key === "author" || key === "committer") next = replace(value);
-        if (next !== value) changed = true;
-        out.push(`${key} ${next}`);
       }
-      let said = replace(message);
-      for (const [old, next] of map) said = said.replaceAll(old, next);
-      if (said !== message) {
-        message = said;
-        changed = true;
-      }
-      if (changed) map.set(id, await write("commit", Buffer.from(`${out.join("\n")}\n\n${message}`, "latin1")));
     }
-  } finally {
-    objects.close();
-  }
+    done.set(at, result);
+    return result;
+  };
+  return (tree) => drop(tree, folder.split("/"));
+}
 
-  if (map.size === 0) return { rewritten: 0, map };
-  const refs = (await text(["for-each-ref", "--format=%(refname) %(objectname) %(*objectname)"])).split("\n").filter(Boolean);
-  for (const line of refs) {
+/** The refs of the repository that are not the objects they were, moved onto their rewritten commits. */
+async function moveRefs(git, dir, map) {
+  const text = gitIn(git, dir);
+  for (const line of (await text(["for-each-ref", "--format=%(refname) %(objectname) %(*objectname)"])).split("\n").filter(Boolean)) {
     const [name, oid, peeled] = line.split(" ");
     const next = map.get(peeled || oid);
     if (next) await run(git, dir, ["update-ref", name, next]);
   }
-  await run(git, dir, ["reset", "-q", "--hard"]);
-  // Nothing may keep the old objects reachable: not the reflog, not a note of where a merge or a fetch was.
-  for (const name of ["ORIG_HEAD", "FETCH_HEAD", "refs/stash"]) await run(git, dir, ["update-ref", "-d", name]).catch(() => {});
-  await run(git, dir, ["reflog", "expire", "--expire=now", "--expire-unreachable=now", "--all"]);
+  const detached = await run(git, dir, ["symbolic-ref", "-q", "HEAD"]).then(() => false, () => true);
+  if (!detached) return;
+  const head = (await text(["rev-parse", "HEAD"])).trim();
+  if (map.has(head)) await run(git, dir, ["update-ref", "--no-deref", "HEAD", map.get(head)]);
+}
+
+/** Removes every object nothing refers to any more, and the notes git keeps of where a ref was. A stash keeps its own entries. */
+async function forgetUnreachable(git, dir) {
+  const text = gitIn(git, dir);
+  for (const name of ["ORIG_HEAD", "FETCH_HEAD"]) await run(git, dir, ["update-ref", "-d", name]).catch(() => {});
+  const refs = (await text(["for-each-ref", "--format=%(refname)"])).split("\n").filter((name) => name && name !== "refs/stash");
+  await run(git, dir, ["reflog", "expire", "--expire=now", "--expire-unreachable=now", "HEAD", ...refs]);
   await run(git, dir, ["gc", "-q", "--prune=now"]);
-  return { rewritten: map.size, map };
+}
+
+/**
+ * Replaces the author of every version they made, in the repository whose top is `dir`: the author and committer of a commit and its `Actor:`
+ * trailer, only where they are exactly theirs. `folder` (their own, named by their account id) leaves every version, and a version that changed
+ * nothing else goes with it. No other file, subject or line of any version changes, and the working tree is left to the caller: the index is put
+ * on the rewritten head, so changes not committed stay. A commit that names a rewritten one (`Undoes: <id>`) names its new id. Running it again
+ * changes nothing.
+ * @returns {Promise<number>} how many commits changed
+ */
+export async function rewriteAuthors({ dir, person, folder = null, git = "git" }) {
+  const text = gitIn(git, dir);
+  await assertTop(text, dir);
+  const map = new Map();
+  /** Commit id to `[its old tree, its new tree]`. */
+  const trees = new Map();
+  const strip = folder ? withoutFolder(git, dir, folder) : null;
+  for (const commit of await commitsOf(git, dir)) {
+    const next = unauthored(commit, person);
+    // A rewritten parent makes a new commit of its child too.
+    let { headers, message } = next ?? commit;
+    let moved = false;
+    const lines = headers.split("\n").filter((line) => !/^(gpgsig|mergetag| )/.test(line));
+    const oldTree = lines[0].slice("tree ".length);
+    const newTree = strip ? await strip(oldTree) : oldTree;
+    trees.set(commit.id, [oldTree, newTree]);
+    if (newTree !== oldTree) {
+      lines[0] = `tree ${newTree}`;
+      moved = true;
+    }
+    const parents = lines.filter((line) => line.startsWith("parent ")).map((line) => line.slice("parent ".length));
+    headers = lines
+      .map((line) => {
+        const parent = /^parent (\S+)$/.exec(line);
+        if (!parent || !map.has(parent[1])) return line;
+        moved = true;
+        return `parent ${map.get(parent[1])}`;
+      })
+      .join("\n");
+    // A version that changed only what has gone says nothing any more: its children hang from its parent.
+    if (strip && parents.length === 1 && trees.has(parents[0])) {
+      const [parentOld, parentNew] = trees.get(parents[0]);
+      if (newTree === parentNew && oldTree !== parentOld) {
+        map.set(commit.id, map.get(parents[0]) ?? parents[0]);
+        continue;
+      }
+    }
+    for (const [old, renamed] of map) {
+      if (message.includes(`Undoes: ${old}`)) {
+        message = message.replaceAll(`Undoes: ${old}`, `Undoes: ${renamed}`);
+        moved = true;
+      }
+    }
+    if (!next && !moved) continue;
+    map.set(commit.id, (await text(["hash-object", "-t", "commit", "-w", "--stdin"], { input: Buffer.from(`${headers}\n\n${message}`, "latin1") })).trim());
+  }
+  if (map.size === 0) return 0;
+  await moveRefs(git, dir, map);
+  if (strip) await run(git, dir, ["reset", "-q"]);
+  await forgetUnreachable(git, dir);
+  return map.size;
+}
+
+/** How many versions, over every ref and reflog, still hold a file under `folder`. */
+export async function versionsHolding({ dir, folder, git = "git" }) {
+  return Number((await gitIn(git, dir)(["rev-list", "--all", "--reflog", "--count", "--", folder])).trim());
+}
+
+const SHORTENED = "History shortened after a person was erased";
+const AUTHOR = { GIT_AUTHOR_NAME: "Vera", GIT_AUTHOR_EMAIL: "erasure@vera.invalid", GIT_COMMITTER_NAME: "Vera", GIT_COMMITTER_EMAIL: "erasure@vera.invalid" };
+
+/**
+ * Makes the history of the repository whose top is `dir` one version, the one it holds now: nothing before this moment can be undone to. The working
+ * tree and index are not touched.
+ *
+ * It is left as it is, with the reason, where the history is not only this installation's to shorten: `remote` (it is pushed somewhere), `stash`,
+ * `worktrees`, `branches` (other branches or tags hold work of their own) or `shared` (another tenant's configuration is in it, `prefix` being ours).
+ * @returns {Promise<{ kept: string | null, shortened: boolean }>}
+ */
+export async function shortenHistory({ dir, prefix = "", git = "git" }) {
+  const text = gitIn(git, dir);
+  await assertTop(text, dir);
+  const quiet = (args) => run(git, dir, args).then((out) => out.toString("utf8"), () => null);
+  const keep = (kept) => ({ kept, shortened: false });
+  const head = (await quiet(["rev-parse", "-q", "--verify", "HEAD"]))?.trim();
+  if (!head) return { kept: null, shortened: false };
+  if ((await text(["remote"])).trim() !== "") return keep("remote");
+  if ((await quiet(["rev-parse", "-q", "--verify", "refs/stash"])) !== null) return keep("stash");
+  if ((await text(["worktree", "list", "--porcelain"])).split("\n").filter((line) => line.startsWith("worktree ")).length > 1) return keep("worktrees");
+  const tenants = (await text(["ls-tree", "-r", "-z", "--name-only", "HEAD"])).split("\0").filter((path) => /(^|\/)tenant\.ya?ml$/.test(path));
+  if (prefix !== "" && tenants.some((path) => !path.startsWith(prefix))) return keep("shared");
+  const branch = (await quiet(["symbolic-ref", "-q", "HEAD"]))?.trim() ?? null;
+  const refs = (await text(["for-each-ref", "--format=%(refname) %(objectname) %(*objectname)"])).split("\n").filter(Boolean).map((line) => line.split(" "));
+  for (const [name, oid, peeled] of refs) {
+    if (name === branch) continue;
+    if ((await quiet(["merge-base", "--is-ancestor", peeled || oid, "HEAD"])) === null) return keep("branches");
+  }
+  const one = (await text(["rev-list", "--all", "--count"])).trim() === "1" && (await text(["log", "-1", "--format=%s"])).trim() === SHORTENED;
+  if (one) return { kept: null, shortened: false };
+  const tree = (await text(["rev-parse", "HEAD^{tree}"])).trim();
+  const next = (await text(["commit-tree", tree, "-m", SHORTENED], { env: AUTHOR })).trim();
+  await run(git, dir, branch ? ["update-ref", branch, next] : ["update-ref", "--no-deref", "HEAD", next]);
+  for (const [name] of refs) if (name !== branch) await run(git, dir, ["update-ref", "-d", name]);
+  await forgetUnreachable(git, dir);
+  return { kept: null, shortened: true };
+}
+
+/** How many versions the repository at `dir` holds, over every ref and reflog. */
+export async function versionCount({ dir, git = "git" }) {
+  return Number((await gitIn(git, dir)(["rev-list", "--all", "--reflog", "--count"])).trim());
 }

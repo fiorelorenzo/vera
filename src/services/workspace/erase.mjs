@@ -2,6 +2,15 @@
 // the addresses their runs reached.
 import { failed, outcome } from "../../erasure/route.mjs";
 
+/** What is still kept of them: their folders, and the egress service's logs, which forgetting again counts. */
+export async function workspaceRemaining({ workspace, egress }, { userId }) {
+  const files = (await workspace.holdsPerson(userId)) ? 1 : 0;
+  if (!egress) return { files, "sandbox-logs": 0 };
+  const again = await egress.forget({ userId });
+  if (!again.ok) throw new Error(again.error);
+  return { files, "sandbox-logs": again.removed ?? 0 };
+}
+
 /**
  * @param {{ workspace: { erasePerson: Function }, sandbox: { stopPerson: Function } | null, egress: { forget: Function } | null }} deps
  * @param {{ userId: string }} person

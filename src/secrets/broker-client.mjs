@@ -61,7 +61,7 @@ export function createBrokerClient({ env = process.env, url = brokerUrlFor(env),
     approvals: (filter = {}) => call("GET", `/v1/approvals${Object.keys(filter).length ? `?${new URLSearchParams(filter)}` : ""}`),
     withdraw: (id, by) => call("POST", `/v1/approvals/${encodeURIComponent(id)}/withdraw`, by ? { by } : {}),
     /** A person being erased: their leases end, their approvals go and the broker's records name them by `opaque`. */
-    forget: ({ person, userId, opaque }) => call("POST", "/v1/forget", { person, userId, opaque }),
+    forget: ({ addresses, userId, opaque }) => call("POST", "/v1/forget", { addresses, userId, opaque }),
     access: (filter = {}) => call("GET", `/v1/access${Object.keys(filter).length ? `?${new URLSearchParams(Object.entries(filter).map(([k, v]) => [k, String(v)]))}` : ""}`),
     mintJob: (job, by) => call("POST", "/v1/job-tokens", { ...job, ...(by ? { by } : {}) }),
     revokeJob: (job, by) => call("POST", `/v1/job-tokens/${encodeURIComponent(job)}/revoke`, by ? { by } : {}),

@@ -715,7 +715,7 @@ export function createArtifactStore({ dir, retentionDays = 14, linkDays = 90, ma
         else delete manifest.share;
         if (opened) delete manifest.seenBy[userId];
         if (theirs) {
-          for (const field of ["userId", "publicToken", "conversationId", "posted", "machine", "seenAt"]) delete manifest[field];
+          for (const field of ["userId", "publicToken", "publicExpiresAt", "conversationId", "posted", "machine", "seenAt"]) delete manifest[field];
           if (Array.isArray(manifest.questions)) manifest.questions = manifest.questions.map(({ answer: _theirs, ...question }) => question);
           await records?.settle(slug, { action: "cancel" });
           result.passedOn += 1;
@@ -724,6 +724,19 @@ export function createArtifactStore({ dir, retentionDays = 14, linkDays = 90, ma
       }
       return result;
     });
+  }
+
+  /** How many artifacts still name this account id: as their publisher, as a reader, or as someone who opened them. */
+  async function countOf(userId) {
+    let count = 0;
+    for (const { slug } of await readAll()) {
+      const d = await dirOf(slug);
+      const raw = d && (await readRegular(path.join(d, "artifact.json"), MANIFEST_MAX_BYTES));
+      if (!raw) continue;
+      const manifest = JSON.parse(raw.toString("utf8"));
+      if (manifest.userId === userId || readShare(manifest.share)?.users.includes(userId) || manifest.seenBy?.[userId] !== undefined) count += 1;
+    }
+    return count;
   }
 
   /** Remove the artifacts whose expiry has passed (one with `expiresAt: null` never; one with no `expiresAt` at all, `days` after it was created), and stale staging directories. With a `caller`, only that caller's own artifacts are considered (one shared with them is never theirs to delete); the hourly sweep names none and covers every person's. */
@@ -763,5 +776,5 @@ export function createArtifactStore({ dir, retentionDays = 14, linkDays = 90, ma
     });
   }
 
-  return { dir, retentionDays, maxBytes, list, get, thumb, publish, close, seen, answer, markPosted, share, setPublic, sweep, erase };
+  return { dir, retentionDays, maxBytes, list, get, thumb, publish, close, seen, answer, markPosted, share, setPublic, sweep, erase, countOf };
 }

@@ -56,7 +56,7 @@ const server = serveMcp({
   serverName: "pages",
   tools: tools.definitions,
   call: tools.call,
-  erase: createErasureRoute({ tenant: currentTenant, log, erase: async ({ userId }) => ({ pages: outcome(await pages.erase(userId)) }) }),
+  erase: createErasureRoute({ tenant: currentTenant, log, erase: async ({ userId }) => ({ pages: outcome(await pages.erase(userId)) }), remaining: ({ userId }) => ({ pages: pages.countOf(userId) }) }),
   status: () => pages.stats(),
   onListening: (addr) => log({ level: "info", msg: "pages MCP server listening", host: addr.address, port: addr.port }),
 });

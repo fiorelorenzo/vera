@@ -129,7 +129,7 @@ const currentTenant = () => {
     return null;
   }
 };
-const erase = createErasureRoute({ tenant: currentTenant, tenantId: tenant.id, log, erase: async (person) => service.erase(person) });
+const erase = createErasureRoute({ tenant: currentTenant, tenantId: tenant.id, log, erase: async (person) => service.erase(person), remaining: (person) => service.eraseRemaining(person), cancel: (person) => service.eraseOver(person), done: (person) => service.eraseOver(person) });
 
 const administers = administersFrom(() => loadTenant(process.env.VERA_TENANT_DIR), can);
 const setup = createSetup({ domain: tenant.domain, linear: linearApps, administers, app, projects: tenant.code.projects, tokenOf: ({ credential }) => credentialReader(tenant, credential)(), log });

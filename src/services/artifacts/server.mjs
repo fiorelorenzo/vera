@@ -107,6 +107,7 @@ const erase = createErasureRoute({
     const done = await store.erase(userId);
     return { artifacts: outcome(done.removed + done.unnamed, done.passedOn) };
   },
+  remaining: async ({ userId }) => ({ artifacts: await store.countOf(userId) }),
 });
 const server = createArtifactsServer({ store, key, operatorKey, maxBytes, retentionDays, baseUrl: process.env.ARTIFACTS_BASE_URL ?? "", access, strings: chatStrings(tenantLocale()).artifact, erase });
 

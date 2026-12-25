@@ -23,6 +23,32 @@ function removeBankFiles(dir, bank) {
   return theirs.length;
 }
 
+/** How many files of `dir` are one bank's. */
+function bankFiles(dir, bank) {
+  try {
+    return readdirSync(dir).filter((name) => name === bank || name.startsWith(`${bank}.`)).length;
+  } catch (error) {
+    if (error.code === "ENOENT") return 0;
+    throw error;
+  }
+}
+
+/**
+ * What is still kept of their archive: Hindsight's bank, its files beside the cleanup, its state and its pause.
+ * @returns {Promise<{ memory: number }>}
+ */
+export async function memoryRemaining({ tenant, hindsightUrl, hindsightKey, cleanupDir, pauses }, { userId }) {
+  const current = tenant();
+  if (!current) throw new Error("the configuration does not load");
+  if (!personalServer(current)) return { memory: 0 };
+  const bank = bankFor(current, { userId });
+  let count = (await listBanks({ hindsightUrl, hindsightKey })).includes(bank) ? 1 : 0;
+  for (const name of BANK_DIRS) count += bankFiles(join(cleanupDir, name), bank);
+  if (readState(cleanupDir).banks[bank]) count += 1;
+  if (pauses.isPaused(bank)) count += 1;
+  return { memory: count };
+}
+
 /**
  * @param {{ tenant: () => object, hindsightUrl: string, hindsightKey: string, cleanupDir: string, pauses: { isPaused: Function, set: Function }, cleanup?: { status: Function } | null }} deps
  */

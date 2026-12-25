@@ -10,6 +10,17 @@ export const MAX_PENDING = 20;
 export function createProposals({ root, now = () => new Date() }) {
   const fileOf = (id) => join(root, `${id}.json`);
   const list = (id) => (existsSync(fileOf(id)) ? JSON.parse(readFileSync(fileOf(id), "utf8")) : []);
+  /** Each project's proposals, with the ones that are not this person's. */
+  const split = ({ userId, addresses }) => {
+    if (!existsSync(root)) return [];
+    return readdirSync(root)
+      .filter((file) => file.endsWith(".json"))
+      .map((file) => {
+        const id = file.slice(0, -5);
+        const entries = list(id);
+        return [id, entries, entries.filter((entry) => entry.for !== userId && !addresses.includes(entry.actor?.email?.toLowerCase()))];
+      });
+  };
   function save(id, entries) {
     mkdirSync(root, { recursive: true, mode: 0o700 });
     const temp = `${fileOf(id)}.tmp`;
@@ -49,18 +60,16 @@ export function createProposals({ root, now = () => new Date() }) {
       rmSync(fileOf(id), { force: true });
     },
     /** Removes, in every project, what a person being erased proposed or was to be asked; the number removed. */
-    forgetPerson({ userId, email }) {
-      if (!existsSync(root)) return 0;
+    forgetPerson(person) {
       let removed = 0;
-      for (const name of readdirSync(root).filter((file) => file.endsWith(".json"))) {
-        const id = name.slice(0, -5);
-        const entries = list(id);
-        const kept = entries.filter((entry) => entry.for !== userId && entry.actor?.email?.toLowerCase() !== email);
+      for (const [id, entries, kept] of split(person)) {
         if (kept.length === entries.length) continue;
         save(id, kept);
         removed += entries.length - kept.length;
       }
       return removed;
     },
+    /** How many proposals are theirs. */
+    countOf: (person) => split(person).reduce((sum, [, entries, kept]) => sum + entries.length - kept.length, 0),
   };
 }

@@ -1,14 +1,13 @@
 // Wires the store, the learner and the chat tools for one tenant. `server.mjs` is the process
 // entry that calls this with the real gateway, Mongo and paths; the tests call it with fakes.
-import { readFileSync, unwatchFile, watchFile } from "node:fs";
+import { readFileSync, unwatchFile, watchFile, writeFileSync } from "node:fs";
 import { applyAgentScopes } from "./scope.mjs";
-import { createLearner } from "./learner.mjs";
+import { createLearner, forgetLearning, learningOf } from "./learner.mjs";
 import { createStore } from "./store.mjs";
 import { createTools } from "./tools.mjs";
 import { textIn } from "../../render/tenant-text.mjs";
 import { librarySkillsRel } from "../../tenant/library-layout.mjs";
 import { userKeyOf } from "../../tenant/memory-bank.mjs";
-import { replacerOf, scrubFile } from "../../erasure/forget.mjs";
 import { outcome } from "../../erasure/route.mjs";
 import { HEAD_TREES, PRODUCT_REPO_ROOT, MACHINE_TREES, headSkillScopes, productSkillVoices, readProductSkills } from "../../tenant/skill-trees.mjs";
 
@@ -33,8 +32,9 @@ export const AGENTS_WATCH_MS = 1000;
  * @param {(headers: Record<string, unknown>, capability?: string) => object} args.authorize  the signed identity of a call (`named` in `server.mjs`): every chat tool acts as that person
  * @param {(event: object) => void} [args.log]
  * @param {string} [args.repoRoot]    the vera checkout whose `skills/` trees the head also loads (default: this one)
+ * @param {(userKey: string) => boolean} [args.gone]  whether that person was erased: nothing is learned from or written for them
  */
-export function createService({ tenant, dir, agentsFile, learnerStatePath, learnerLogPath, sourcesStatePath = null, sourcesTmpDir, fetchSource, mongo, modelFor, authorize, log = () => {}, repoRoot = PRODUCT_REPO_ROOT }) {
+export function createService({ tenant, dir, agentsFile, learnerStatePath, learnerLogPath, sourcesStatePath = null, sourcesTmpDir, fetchSource, mongo, modelFor, authorize, log = () => {}, repoRoot = PRODUCT_REPO_ROOT, gone = () => false }) {
   const cfg = tenant.skills;
   const voices = tenant.voices.map((v) => ({ id: v.id, label: textIn(tenant, v.label) }));
   const voiceIds = voices.map((v) => v.id);
@@ -82,6 +82,7 @@ export function createService({ tenant, dir, agentsFile, learnerStatePath, learn
     onChange: syncScopes,
     reservedNames: () => readProductSkills(undefined, repoRoot).map((s) => s.name),
     productSkills: () => readProductSkills(MACHINE_TREES, repoRoot).filter((s) => !s.error).map((s) => ({ name: s.name, description: s.description })),
+    gone,
   });
 
   const learner = modelFor
@@ -95,6 +96,7 @@ export function createService({ tenant, dir, agentsFile, learnerStatePath, learn
         statePath: learnerStatePath,
         logPath: learnerLogPath,
         log,
+        gone,
       })
     : null;
 
@@ -164,19 +166,38 @@ export function createService({ tenant, dir, agentsFile, learnerStatePath, learn
     };
   }
 
-  /** Takes a person out of the skills: their library in every version, their name from team skills and the learner's notes (`../../erasure`). */
+  const chatsOf = async (userId) => (await (await mongo.db()).collection("conversations").find({ user: userId }, { projection: { conversationId: 1 } }).toArray()).map((row) => row.conversationId);
+
+  /** What an earlier learner kept, where none runs now. */
+  const storedLearning = () => {
+    try {
+      return JSON.parse(readFileSync(learnerStatePath, "utf8"));
+    } catch (error) {
+      if (error.code === "ENOENT") return {};
+      throw error;
+    }
+  };
+
+  /** Takes a person out of the skills: their library in every version, their name as an author, and the learner's notes of their chats (`../../erasure`). */
   async function erasePerson(person) {
-    const key = userKeyOf(person.userId);
-    const replace = replacerOf(person);
-    const rows = await (await mongo.db()).collection("conversations").find({ user: person.userId }, { projection: { conversationId: 1 } }).toArray();
+    const theirs = { key: userKeyOf(person.userId), chats: await chatsOf(person.userId) };
     let notes = 0;
-    if (learner) notes = learner.forget({ key, chats: rows.map((row) => row.conversationId), replace });
-    // With no learner now, what an earlier one wrote is still on disk.
-    else for (const file of [learnerStatePath, learnerLogPath]) if (scrubFile(file, replace)) notes += 1;
-    const changed = await store.forgetPerson(key, replace);
+    if (learner) notes = learner.forget(theirs);
+    else {
+      const state = storedLearning();
+      notes = forgetLearning(state, learnerLogPath, theirs);
+      if (notes > 0 && state.reflected) writeFileSync(learnerStatePath, `${JSON.stringify(state)}\n`);
+    }
+    const changed = await store.forgetPerson(theirs.key, person);
     await syncScopes();
     return { skills: outcome(notes + Number(changed)) };
   }
 
-  return { store, learner, tools, start, stop, syncScopes, status, erasePerson };
+  async function personRemaining(person) {
+    const theirs = { key: userKeyOf(person.userId), chats: await chatsOf(person.userId) };
+    const notes = learner ? learner.countOf(theirs) : learningOf(storedLearning(), learnerLogPath, theirs);
+    return { skills: notes + (await store.holdsPerson(theirs.key, person)) };
+  }
+
+  return { store, learner, tools, start, stop, syncScopes, status, erasePerson, personRemaining };
 }

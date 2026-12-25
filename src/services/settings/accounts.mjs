@@ -684,14 +684,43 @@ export function createAccounts({ audit, tenantNow, docNow, can, credentialRoot, 
 
   // ---- erasing a person ----------------------------------------------------------------------------------------------
 
+  /** Whether a note names the person: as its owner by account id, or as one it is given to by an address of theirs. */
+  const notes = (note, { userId, addresses }) => ({
+    owns: ownerOfNote(note)?.id === userId,
+    granted: (poolOfNote(note)?.grants ?? []).some((grant) => addresses.includes(normalizeEmail(grant.who))),
+  });
+
+  /** The notes of the accounts whose files are on the disk, for when the proxy that lists them is switched off. */
+  function storedNotes(tenant) {
+    const dir = proxyAuthDir(tenant);
+    let names;
+    try {
+      names = readdirSync(dir);
+    } catch (error) {
+      if (error.code === "ENOENT") return [];
+      throw error;
+    }
+    return names
+      .filter((name) => name.endsWith(".json"))
+      .flatMap((name) => {
+        try {
+          return [String(JSON.parse(readFileSync(join(dir, name), "utf8"))?.note ?? "")];
+        } catch {
+          return [];
+        }
+      });
+  }
+
   /**
-   * The plan accounts of a person being erased: the ones they signed in are removed from the proxy (their token goes with them), their address leaves the
-   * grants of the others, and their preference is dropped. An account is theirs by the account id in its note, never by the address alone. Throws
-   * when the proxy does not answer, so the caller tries again.
-   * @returns {Promise<{ removed: number, ungranted: number }>}
+   * The plan accounts of a person being erased, and their preference. An account only they use is removed from the proxy (its token goes with it).
+   * One other people, roles or services use stays theirs and passes to the installation's owner, without the person's grant. An account is theirs
+   * by the account id in its note, never by the address alone. Throws when the proxy does not answer, so the caller tries again, and `off` when the
+   * proxy is switched off with an account file of theirs on the disk.
+   * @returns {Promise<{ removed: number, passedOn: number, ungranted: number }>}
    */
-  async function erasePerson({ userId, email }) {
-    const done = { removed: 0, ungranted: 0 };
+  async function erasePerson(person) {
+    const { userId, addresses } = person;
+    const done = { removed: 0, passedOn: 0, ungranted: 0 };
     const preferences = readPreferences();
     if (Object.hasOwn(preferences, userId)) {
       delete preferences[userId];
@@ -700,26 +729,48 @@ export function createAccounts({ audit, tenantNow, docNow, can, credentialRoot, 
     const tenant = await tenantNow();
     if (tenant === null) throw new Error("the configuration does not load");
     const proxy = await proxyOf(tenant);
-    if (proxy.state === "off") return done;
+    if (proxy.state === "off") {
+      if (storedNotes(tenant).some((note) => Object.values(notes(note, person)).some(Boolean))) throw new Error("off");
+      return done;
+    }
     if (proxy.state === "down") throw new Error("the subscription proxy does not answer");
     for (const account of proxy.accounts) {
-      if (ownerOfNote(account.note)?.id === userId) {
+      const { owns, granted } = notes(account.note, person);
+      if (!owns && !granted) continue;
+      const pool = poolOfNote(account.note);
+      const grants = (pool?.grants ?? []).filter((grant) => !addresses.includes(normalizeEmail(grant.who)));
+      if (owns && grants.length === 0) {
         await proxy.client.remove(account.name);
         cache.delete(`${account.name}|${account.authIndex}`);
         done.removed += 1;
         continue;
       }
-      const pool = poolOfNote(account.note);
-      if (pool === null || !pool.grants.some((grant) => normalizeEmail(grant.who) === email)) continue;
       const key = identityKey();
       if (!key) throw new Error("this service has no identity key to write the account's note with");
-      const grants = pool.grants.filter((grant) => normalizeEmail(grant.who) !== email);
-      await proxy.client.stamp(account.name, { prefix: accountPrefix(key, account.name), note: poolNote({ uid: pool.owner.id, email: pool.owner.email, name: pool.name, grants }) });
+      let owner = { uid: pool.owner.id, email: pool.owner.email };
+      if (owns) {
+        const heir = tenant.access?.ownerUserId;
+        if (!heir || heir === userId) throw new Error("there is no owner account to pass a shared plan account to: set access.ownerUserId");
+        owner = { uid: String(heir), email: ownerEmail(tenant) };
+      }
+      const name = addresses.includes(normalizeEmail(pool.name)) ? "" : pool.name;
+      await proxy.client.stamp(account.name, { prefix: accountPrefix(key, account.name), note: poolNote({ ...owner, name, grants }) });
       cache.delete(`${account.name}|${account.authIndex}`);
-      done.ungranted += 1;
+      if (owns) done.passedOn += 1;
+      else done.ungranted += 1;
     }
     if (done.removed > 0) sweepRefreshReceipts(proxyAuthDir(tenant));
     return done;
+  }
+
+  /** How many accounts still name the person, and their preference. */
+  async function countPerson(person) {
+    const tenant = await tenantNow();
+    if (tenant === null) throw new Error("the configuration does not load");
+    const proxy = await proxyOf(tenant);
+    if (proxy.state === "down") throw new Error("the subscription proxy does not answer");
+    const listed = proxy.state === "off" ? storedNotes(tenant) : proxy.accounts.map((account) => account.note);
+    return listed.filter((note) => Object.values(notes(note, person)).some(Boolean)).length + (Object.hasOwn(readPreferences(), person.userId) ? 1 : 0);
   }
 
   // ---- removing ------------------------------------------------------------------------------------------------------

@@ -286,10 +286,15 @@ export function createSecretStore({
     return bound(e, binding) ? e : null;
   };
 
+  /** The requests waiting for this account id. */
+  function waitingFor(userId) {
+    sweep();
+    return [...entries.values()].filter((e) => e.userId === userId && LIVE.has(e.status));
+  }
+
   /** Cancels every request waiting for this account id (a person being erased); how many. */
   function cancelFor(userId) {
-    sweep();
-    const theirs = [...entries.values()].filter((e) => e.userId === userId && LIVE.has(e.status));
+    const theirs = waitingFor(userId);
     for (const e of theirs) cancel(e.id, "the person was erased");
     return theirs.length;
   }
@@ -426,5 +431,5 @@ export function createSecretStore({
     return out;
   }
 
-  return { create, bindGate, openHolds, byGate, list, submit, cancel, cancelFor, status, wait, claim, report, sweep, onChange, describe, MAX_VALUE_CHARS, MIN_VALUE_CHARS };
+  return { create, bindGate, openHolds, byGate, list, submit, cancel, cancelFor, waitingFor, status, wait, claim, report, sweep, onChange, describe, MAX_VALUE_CHARS, MIN_VALUE_CHARS };
 }

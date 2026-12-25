@@ -6,7 +6,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
-import { forgetInHistory } from "../../erasure/forget.mjs";
+import { rewriteAuthors, versionsAuthoredBy } from "../../erasure/forget.mjs";
 
 const exec = promisify(execFile);
 const MiB = 1024 * 1024;
@@ -337,13 +337,11 @@ export function createStore({ root, limits: overrides } = {}) {
       return there;
     });
 
-  /** Takes a person out of every version of a repository (`../../erasure/forget.mjs`); true when a commit changed. */
-  const forget = (id, replace) =>
-    locked(id, async () => {
-      if (!exists(id)) return false;
-      await discard(id);
-      return (await forgetInHistory({ dir: dirOf(id), replace })).rewritten > 0;
-    });
+  /** Replaces a person as the author of the versions they made (`../../erasure/forget.mjs`); true when a commit changed. */
+  const forgetAuthor = (id, person) => locked(id, async () => exists(id) && (await rewriteAuthors({ dir: dirOf(id), person })) > 0);
 
-  return { limits, exists, files, read, blob, write, history, lastChanges, undo, recover, ids, destroy, forget };
+  /** How many versions still name the person as their author. */
+  const authored = (id, person) => locked(id, async () => (exists(id) ? versionsAuthoredBy({ dir: dirOf(id), person }) : 0));
+
+  return { limits, exists, files, read, blob, write, history, lastChanges, undo, recover, ids, destroy, forgetAuthor, authored };
 }

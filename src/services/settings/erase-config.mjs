@@ -7,15 +7,15 @@ const array = (value) => (Array.isArray(value) ? value : []);
 
 /**
  * @param {object} config the parsed tenant file
- * @param {string} email
- * @returns {{ ops: object[], voiceFiles: string[], secretEntries: Array<[string, object]>, refs: string[], connectors: number, roster: number }}
+ * @param {string[]} addresses the person's, the ones that are theirs alone
+ * @returns {{ ops: object[], voiceFiles: string[], goneVoices: string[], secretEntries: Array<[string, object]>, refs: string[], connectors: number, roster: number }}
  *   `ops` in an order whose list indices stay right as they are applied; `refs` are the `credentials:` entries the change removes
  */
-export function eraseConfigOps(config, email) {
-  const wanted = normalizeEmail(email);
-  const empty = { ops: [], voiceFiles: [], secretEntries: [], refs: [], connectors: 0, roster: 0 };
-  if (!wanted) return empty;
-  const same = (value) => normalizeEmail(value) === wanted;
+export function eraseConfigOps(config, addresses) {
+  const wanted = new Set(addresses.map(normalizeEmail).filter(Boolean));
+  const empty = { ops: [], voiceFiles: [], goneVoices: [], secretEntries: [], refs: [], connectors: 0, roster: 0 };
+  if (wanted.size === 0) return empty;
+  const same = (value) => wanted.has(normalizeEmail(value));
   const after = structuredClone(config ?? {});
   const ops = [];
   let connectors = 0;
@@ -135,5 +135,5 @@ export function eraseConfigOps(config, email) {
   const still = JSON.stringify(rest);
   const unused = [...refs].filter((ref) => Object.hasOwn(config?.credentials ?? {}, ref) && !still.includes(JSON.stringify(ref)));
   for (const ref of unused) ops.push({ op: "unset", path: ["credentials", ref] });
-  return { ops, voiceFiles: voiceFiles.filter((file) => !still.includes(JSON.stringify(file))), secretEntries, refs: unused, connectors, roster };
+  return { ops, voiceFiles: voiceFiles.filter((file) => !still.includes(JSON.stringify(file))), goneVoices: [...goneVoices], secretEntries, refs: unused, connectors, roster };
 }

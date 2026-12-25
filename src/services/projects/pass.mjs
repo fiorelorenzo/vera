@@ -68,7 +68,7 @@ export function readEntries(answer, said) {
  * @param {(job: { userId: string, chat: object }) => Promise<{ call: (args: object) => Promise<{ content: Array<{ type: string, text?: string }> }> }>} deps.modelFor
  *   the model session of the person whose chat it is; throws a `JobWaitingError` when it cannot be paid for now.
  */
-export function createPass({ mongo, records, store, proposals, modelFor, statePath, config, now = () => new Date(), log = () => {} }) {
+export function createPass({ mongo, records, store, proposals, modelFor, statePath, config, now = () => new Date(), log = () => {}, gone = () => false }) {
   const cfg = { ...PASS_DEFAULTS, ...config };
   let state = existsSync(statePath) ? JSON.parse(readFileSync(statePath, "utf8")) : { done: {}, day: "", count: 0 };
   /** chat id -> `{ since, reason, first }`: what is owed a reading, the start of the window it was first due in, and why it waits. */
@@ -118,6 +118,8 @@ export function createPass({ mongo, records, store, proposals, modelFor, statePa
     const answer = (result.content ?? []).map((block) => (block.type === "text" ? block.text : "")).join("");
     let added = 0;
     for (const entry of readEntries(answer, said)) {
+      // The person may have been erased while the model answered.
+      if (gone(userId)) break;
       try {
         // Seen by the person whose chat it was and nobody else: a shared project's members do not read each other's chats.
         proposals.add(project.id, { ...entry, kind: "entry", for: userId, actor: { chat: conversationId } });
@@ -159,6 +161,7 @@ export function createPass({ mongo, records, store, proposals, modelFor, statePa
         .sort({ updatedAt: 1 })
         .toArray();
       for (const chat of chats) {
+        if (gone(String(chat.user))) continue;
         const at = chat.updatedAt.toISOString();
         const seen = state.done[chat.conversationId];
         if (seen?.updatedAt === at) continue;
@@ -188,6 +191,7 @@ export function createPass({ mongo, records, store, proposals, modelFor, statePa
           state.count += 1;
           try {
             added += await propose(session, work, chat.conversationId);
+            if (gone(work.userId)) continue;
           } catch (error) {
             const tries = (failed?.tries ?? 0) + 1;
             log({ level: "error", msg: "project pass failed", conversationId: chat.conversationId, tries, error: String(error.message) });
@@ -215,6 +219,9 @@ export function createPass({ mongo, records, store, proposals, modelFor, statePa
   /** The chats that wait, without whose they are: what the status answers. */
   const waiting = () => Object.values(state.waiting).map(({ reason, first }) => ({ reason, since: first }));
 
+  /** How many of these chats something is still kept about. */
+  const countOf = (conversationIds) => conversationIds.filter((id) => id in state.done || id in state.waiting).length;
+
   /** Drops what is kept about these chats (a person being erased): what was read of them and what still waits. */
   function forget(conversationIds) {
     let removed = 0;
@@ -229,5 +236,5 @@ export function createPass({ mongo, records, store, proposals, modelFor, statePa
     return removed;
   }
 
-  return { tick, waiting, forget };
+  return { tick, waiting, forget, countOf };
 }

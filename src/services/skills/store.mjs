@@ -18,7 +18,7 @@ import { PEOPLE_DIRNAME as PEOPLE, isPersonKey } from "../../tenant/library-layo
 import { createLibraries } from "./library.mjs";
 import { listFolder, readSkillFolder } from "./library-files.mjs";
 import { createSources } from "./sources.mjs";
-import { forgetInHistory } from "../../erasure/forget.mjs";
+import { rewriteAuthors, versionsAuthoredBy, versionsHolding } from "../../erasure/forget.mjs";
 
 const exec = promisify(execFile);
 const TEAM_ROUTE_NAMES = ["history", "undo", "catalog"];
@@ -104,6 +104,7 @@ export function createStore(config) {
     sourcesTmpDir,
     sourceBudget,
     now = Date.now,
+    gone = () => false,
   } = config;
   const limits = { ...DEFAULT_LIMITS, ...limitOverride };
   const IDENTITY_ARGS = ["-c", `user.name=${identity.name}`, "-c", `user.email=${identity.email}`];
@@ -202,6 +203,13 @@ export function createStore(config) {
   const notFound = (name, extra = []) => new SkillError(`no skill named "${name}"`, extra);
 
   async function commit(paths, subject, trailers, { imported = false } = {}) {
+    // Nothing writes an erased person's library back, whoever asks: a reflection that was still running when they were erased ends here.
+    const erased = paths.map((path) => String(path).split("/")).filter(([top, key]) => top === PEOPLE && key && gone(key));
+    if (erased.length > 0) {
+      for (const [, key] of erased) rmSync(join(dir, PEOPLE, key), { recursive: true, force: true });
+      await git(["reset", "-q", "--", ...paths]).catch(() => {});
+      throw new SkillError("that person was erased", ["nothing is written for them any more"]);
+    }
     await git(["add", "-A", "--", ...paths]);
     const staged = await git(["diff", "--cached", "--name-only", "--", ...paths]);
     if (!staged.trim()) return null; // identical content: no commit
@@ -459,26 +467,30 @@ export function createStore(config) {
   }
 
   /**
-   * Takes a person out of the working copy and every version of it (`../../erasure`): their library `people/<key>/` leaves each commit, and `replace`
-   * takes their address and id out of the authors, messages and files of the rest, so a team skill they wrote stays, without their name. True when
-   * anything changed.
+   * Takes a person's library out of the working copy and every version of it (`../../erasure`), and replaces them as the author of the versions they
+   * made, so a team skill they wrote stays as they wrote it, by an opaque id. True when anything changed.
    */
-  function forgetPerson(key, replace) {
+  function forgetPerson(key, person) {
     if (!isPersonKey(key)) return Promise.reject(new SkillError("not a person key"));
     return locked(async () => {
       const home = `${PEOPLE}/${key}`;
-      // A hand edit is committed first: the rewrite puts the working tree on the new head.
-      if ((await git(["status", "--porcelain=v1"])).trim() !== "") {
-        await git(["add", "-A"]);
-        await git(["commit", "-q", "-m", "chore: changes made outside the service"]);
-      }
       const there = existsSync(join(dir, home));
-      const { rewritten } = await forgetInHistory({ dir, replace, drop: (path) => path === home });
       rmSync(join(dir, home), { recursive: true, force: true });
+      const rewritten = existsSync(join(dir, ".git")) ? await rewriteAuthors({ dir, person, folder: home }) : 0;
       const sourcesGone = sources.forget(key);
       return there || rewritten > 0 || sourcesGone > 0;
     });
   }
 
-  return { dir, forgetPerson, teamList, teamTexts, teamGet, teamAgentSkills, teamWrite, teamRemove, teamHistory, teamRevert, init, status: statusUnlocked, limits, names, readSkillFromDisk, library: libraries.of, libraryKeys, sources: sources.of, refreshSources: sources.refreshDue, git, locked, commit, snapshot, restore, skillDir, changed, reservedNames, actorLabel, teamNames: () => names(TEAM) };
+  /** What is still kept of them: their folder, the versions that hold it, and the versions naming them as their author. */
+  function holdsPerson(key, person) {
+    return locked(async () => {
+      const home = `${PEOPLE}/${key}`;
+      const there = existsSync(join(dir, home)) ? 1 : 0;
+      if (!existsSync(join(dir, ".git"))) return there;
+      return there + (await versionsHolding({ dir, folder: home })) + (await versionsAuthoredBy({ dir, person }));
+    });
+  }
+
+  return { dir, forgetPerson, holdsPerson, teamList, teamTexts, teamGet, teamAgentSkills, teamWrite, teamRemove, teamHistory, teamRevert, init, status: statusUnlocked, limits, names, readSkillFromDisk, library: libraries.of, libraryKeys, sources: sources.of, refreshSources: sources.refreshDue, git, locked, commit, snapshot, restore, skillDir, changed, reservedNames, actorLabel, teamNames: () => names(TEAM) };
 }

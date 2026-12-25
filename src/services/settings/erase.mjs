@@ -1,19 +1,23 @@
 // The Settings service's part of erasing a person (`../../erasure`, the route in `http.mjs`): what only it manages, in this order.
 //
-//   1. accounts: their WhatsApp and Telegram are signed out, their Google accounts revoked at Google and their tokens removed, their Claude and
-//      ChatGPT plans removed from the proxy. These are read from the tenant file, so they come before it changes.
+//   1. accounts: their WhatsApp and Telegram are signed out, their Google accounts revoked at Google (unless another connection signs in as the same
+//      Google account) and their tokens removed, their own Claude and ChatGPT plans removed from the proxy (one others use passes to the owner). These
+//      are read from the tenant file, so they come before it changes.
 //   2. browsers: every profile of theirs, stopped and removed with its logins.
-//   3. the tenant file, once 1 and 2 held: their address leaves it, with their voices, connectors and keys and the credentials nothing else uses.
-//   4. records, once 3 held: the history of the tenant file, the audit trail, the jobs and the secrets broker's records name them by an opaque id.
+//   3. the tenant file, once 1 and 2 held: their entries leave it, with their voices, connectors and keys and the credentials nothing else uses.
+//   4. the configuration's history, once 3 held: it becomes the one version there is now, so nothing from before can be undone to (and no version
+//      of it holds them). Where it is pushed somewhere or holds work that is not this installation's, it is kept and the reason said.
+//   5. records, once 3 held: every field of the audit trail, the jobs and the secrets broker's records that is exactly their address or id names them
+//      by an opaque id. Text is never searched.
 //
 // It also answers for the services the tenant has switched off, which nobody can ask: whether what they held of this person is still on disk.
-import { execFile } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, rmSync } from "node:fs";
-import { join } from "node:path";
-import { forgetInHistory, replacerOf, scrubTree } from "../../erasure/forget.mjs";
+import { basename, join } from "node:path";
+import { countTree, fieldReplacer, redactTree, shortenHistory, versionCount } from "../../erasure/forget.mjs";
 import { ERASURE_SERVICES, erasureTargets, storesOf } from "../../erasure/registry.mjs";
-import { failed, outcome } from "../../erasure/route.mjs";
+import { failed, kept, outcome } from "../../erasure/route.mjs";
 import { secretFilePath } from "../../secrets/secret-files.mjs";
+import { slotsOf } from "../../tenant/address-slots.mjs";
 import { normalizeEmail } from "../../tenant/capabilities.mjs";
 import { hostedOf } from "../../tenant/hosted-servers.mjs";
 import { eraseConfigOps } from "./erase-config.mjs";
@@ -24,21 +28,23 @@ const REVOKE_URL = "https://oauth2.googleapis.com/revoke";
 
 const words = (error) => String(error?.message ?? error).slice(0, 200);
 
-/** Every `refresh_token` in the JSON files under `dir`. */
-function refreshTokens(dir) {
-  let entries;
+function entriesOf(dir) {
   try {
-    entries = readdirSync(dir, { withFileTypes: true });
+    return readdirSync(dir, { withFileTypes: true });
   } catch (error) {
     if (error.code === "ENOENT") return [];
     throw error;
   }
-  return entries.flatMap((entry) => {
+}
+
+/** Every token file under `dir`: `{ account: "<the Google address it is for>.json", token }`. */
+function tokenFiles(dir) {
+  return entriesOf(dir).flatMap((entry) => {
     const path = join(dir, entry.name);
-    if (entry.isDirectory()) return refreshTokens(path);
+    if (entry.isDirectory()) return tokenFiles(path);
     try {
       const token = JSON.parse(readFileSync(path, "utf8"))?.refresh_token;
-      return typeof token === "string" && token !== "" ? [token] : [];
+      return typeof token === "string" && token !== "" ? [{ account: basename(path).toLowerCase(), token }] : [];
     } catch {
       return [];
     }
@@ -56,59 +62,72 @@ function says(path, needles) {
   }
   return needles.some((needle) => text.includes(needle));
 }
-const filesIn = (dir) => {
-  try {
-    return readdirSync(dir).map((name) => join(dir, name));
-  } catch (error) {
-    if (error.code === "ENOENT") return [];
-    throw error;
-  }
-};
+const filesIn = (dir) => entriesOf(dir).map((entry) => join(dir, entry.name));
 
 /** What a switched-off service left of a person, by service: true when its files still hold something of theirs. */
 const LEFT_BEHIND = {
   escalation: ({ svcState }, { userId }) => filesIn(join(svcState, "agent-escalation", "gates")).some((file) => says(file, [userId])),
-  code: ({ svcState, tenantId }, { userId, email }) => says(join(svcState, "vera", tenantId, "code", "board.json"), [userId, email]),
-  workspace: ({ workspaceDir }, { userId }) => Boolean(workspaceDir) && existsSync(join(workspaceDir, "people", `u-${userId}`)),
+  code: ({ svcState, tenantId }, { userId, addresses }) => says(join(svcState, "vera", tenantId, "code", "board.json"), [userId, ...addresses]),
+  workspace: ({ workspaceDir, svcState, tenantId }, { userId }) =>
+    Boolean(workspaceDir && existsSync(join(workspaceDir, "people", `u-${userId}`))) || existsSync(join(svcState, "vera", tenantId, "sandbox-egress", "logs", `${sandboxEgressDirName(userId)}.log`)),
   artifacts: ({ artifactsDir }, { userId }) => Boolean(artifactsDir) && filesIn(artifactsDir).some((dir) => says(join(dir, "artifact.json"), [userId])),
   pages: ({ svcState, tenantId }, { userId }) => says(join(svcState, "vera", tenantId, "pages", "pages.json"), [userId]),
   watch: ({ svcState, tenantId }, { userId }) => says(join(svcState, "vera", tenantId, "watch", "watch.json"), [userId]),
   // Which repositories are theirs is the database's to say, so any repository there counts.
   projects: ({ svcState, tenantId }) => filesIn(join(svcState, "vera", tenantId, "projects", "repos")).length > 0,
-  skills: ({ skillsDir }, { userId }) => Boolean(skillsDir) && existsSync(join(skillsDir, "people", userId)),
+  skills: ({ skillsDir, svcSkillsDir }, { userId }) => [skillsDir, svcSkillsDir].some((dir) => Boolean(dir) && existsSync(join(dir, "people", userId))),
   // The archive itself is in Hindsight's volume; the gate's state says the memory was ever on.
   "memory-gate": ({ svcState, tenantId }) => existsSync(join(svcState, "vera", tenantId, "memory-cleanup")),
 };
 
 /**
  * @param {{
- *   settings: { change: Function, exclusive: Function, browsers: { erasePerson: Function } },
- *   accounts: { erasePerson: Function },
+ *   settings: { change: Function, exclusive: Function, browsers: { erasePerson: Function, countPerson: Function } },
+ *   accounts: { erasePerson: Function, countPerson: Function },
  *   linkedAccounts: { remove: Function },
  *   store: { init: Function },
  *   audit: { redact: Function, record: Function },
+ *   jobs: { forgetFinished: Function },
  *   broker?: { forget: Function } | null,
  *   tenantNow: () => Promise<object | null>,
  *   configNow: () => Promise<object>,
- *   context: () => { svcState: string, tenantId: string, workspaceDir?: string, artifactsDir?: string, skillsDir?: string },
+ *   context: () => { svcState: string, tenantId: string, workspaceDir?: string, artifactsDir?: string, skillsDir?: string, svcSkillsDir?: string },
  *   stateDir: string, dataDir: string, clientsDir: string,
  *   fileOfCredential: (tenant: object, ref: string) => string | null,
  *   fetchFn?: typeof fetch, git?: string,
  * }} deps `stateDir` is the service's own `settings/` directory
+ * @returns {{ erase: (person: object) => Promise<object>, remaining: (person: object) => Promise<Record<string, number>> }}
  */
-export function createSettingsEraser({ settings, accounts, linkedAccounts, store, audit, broker = null, tenantNow, configNow, context, stateDir, dataDir, clientsDir, fileOfCredential, fetchFn = fetch, git }) {
-  /** Signs out and removes every account of theirs: the number there were. */
+export function createSettingsEraser({ settings, accounts, linkedAccounts, store, audit, jobs, broker = null, tenantNow, configNow, context, stateDir, dataDir, clientsDir, fileOfCredential, fetchFn = fetch, git }) {
+  /** Account id to the token directories its erasure removed, so they can be looked for again. */
+  const removedHomes = new Map();
+
+  /** Signs out and removes every account of theirs: `{ count, sharedGrant }`. */
   async function eraseAccounts(tenant, person) {
-    const theirs = (kind) => hostedOf(tenant, kind).filter((server) => normalizeEmail(server.owner) === person.email);
+    const theirs = (kind) => hostedOf(tenant, kind).filter((server) => person.addresses.includes(normalizeEmail(server.owner)));
     let count = 0;
+    let sharedGrant = false;
     for (const server of [...theirs("openwa"), ...theirs("telegram")]) {
-      await linkedAccounts.remove({ email: person.email, userId: person.userId }, server.name);
+      await linkedAccounts.remove({ email: normalizeEmail(server.owner), userId: person.userId }, server.name);
       count += 1;
     }
-    for (const server of theirs("google-workspace")) {
-      if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(server.name)) throw new Error(`an account cannot be named ${server.name}`);
-      const home = join(dataDir, "gws-accounts", server.name);
-      for (const token of refreshTokens(home)) {
+    const homes = removedHomes.get(person.userId) ?? new Set();
+    removedHomes.set(person.userId, homes);
+    const gone = new Set(theirs("google-workspace").map((server) => server.name));
+    // The Google accounts somebody else's connection still signs in as: revoking one of those would sign them out too.
+    const others = new Set([
+      ...entriesOf(join(dataDir, "gws-accounts")).filter((entry) => entry.isDirectory() && !gone.has(entry.name)).flatMap((entry) => tokenFiles(join(dataDir, "gws-accounts", entry.name))),
+      ...tokenFiles(join(dataDir, "gws")),
+    ].map((file) => file.account));
+    for (const name of gone) {
+      if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(name)) throw new Error(`an account cannot be named ${name}`);
+      const home = join(dataDir, "gws-accounts", name);
+      homes.add(home);
+      for (const { account, token } of tokenFiles(home)) {
+        if (others.has(account)) {
+          sharedGrant = true;
+          continue;
+        }
         const answer = await fetchFn(REVOKE_URL, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ token }), signal: AbortSignal.timeout(20_000) });
         // 400 is Google's answer for a token that no longer stands, which is what was asked.
         if (!answer.ok && answer.status !== 400) throw new Error(`Google answered ${answer.status} to the revocation`);
@@ -117,18 +136,18 @@ export function createSettingsEraser({ settings, accounts, linkedAccounts, store
       rmSync(home, { recursive: true, force: true });
     }
     const plans = await accounts.erasePerson(person);
-    return count + plans.removed + plans.ungranted;
+    return { count: count + plans.removed + plans.passedOn + plans.ungranted, sharedGrant };
   }
 
-  /** Their address and what is theirs leave the tenant file, as one change; then the files nothing names any more. */
+  /** Their entries leave the tenant file, as one change; then the files nothing names any more. */
   async function eraseConfiguration(person) {
     const before = await tenantNow();
     let planned = null;
     const plan = (cur) => {
-      planned = eraseConfigOps(cur.config, person.email);
+      planned = eraseConfigOps(cur.config, person.addresses);
       return planned.ops;
     };
-    const current = eraseConfigOps(await configNow(), person.email);
+    const current = eraseConfigOps(await configNow(), person.addresses);
     if (current.ops.length === 0) return { connectors: 0, roster: 0 };
     const files = current.voiceFiles.filter((path) => path.startsWith("prompts/") || path.startsWith("brand/")).map((path) => ({ path, remove: true }));
     await settings.change(ERASER, { files }, { internal: { action: "access.erase", plan, kind: "access", subject: "A person was erased" } });
@@ -143,31 +162,36 @@ export function createSettingsEraser({ settings, accounts, linkedAccounts, store
       const file = secretFilePath(before, secret, clientsDir);
       if (file) rmSync(file, { force: true });
     }
+    // The pictures `render` drew for their voices.
+    const { root, prefix } = await store.init();
+    const drawn = join(root, prefix, "build", "avatars");
+    for (const entry of entriesOf(drawn)) if (done.goneVoices.some((id) => entry.name.startsWith(`${id}.`))) rmSync(join(drawn, entry.name), { force: true });
     return { connectors: done.connectors, roster: done.roster };
   }
 
-  /** Every kept record names them by the opaque id: how many places changed, and whether the history is left to the operator. */
-  async function eraseRecords(person) {
-    const replace = replacerOf(person);
-    return settings.exclusive(async () => {
+  /** One version of the configuration from now on. A finished job describes a change that can no longer be undone, so it goes with the history. */
+  const eraseHistory = () =>
+    settings.exclusive(async () => {
       const { root, prefix } = await store.init();
-      // What a remote holds is out of reach, and a rewrite here would only break the operator's next push.
-      const kept = await hasRemote(root);
-      const rewritten = kept ? { rewritten: 0, map: new Map() } : await forgetInHistory({ dir: root, replace, within: prefix, git });
-      // A job and an audit entry name a change by its commit, which the rewrite renamed.
-      const renamed = (text) => [...rewritten.map].reduce((out, [old, next]) => out.replaceAll(old, next), replace(text));
-      // The audit chain first: sealed again, it then has nothing left for the sweep of the other records to touch.
-      let count = rewritten.rewritten + audit.redact(renamed) + scrubTree(stateDir, renamed);
+      const done = await shortenHistory({ dir: root, prefix, ...(git ? { git } : {}) });
+      if (done.kept) return kept(done.kept);
+      jobs.forgetFinished();
+      return outcome(done.shortened ? 1 : 0);
+    });
+
+  /** Every kept record names them by the opaque id: how many places changed. */
+  async function eraseRecords(person) {
+    const replace = fieldReplacer(person);
+    return settings.exclusive(async () => {
+      // The audit chain first: sealed again, the sweep of the other records finds nothing left in it to change.
+      let count = audit.redact(replace) + redactTree(stateDir, replace);
       if (broker) {
-        const forgotten = await broker.forget({ person: person.email, userId: person.userId, opaque: person.opaque });
+        const forgotten = await broker.forget({ addresses: person.addresses, userId: person.userId, opaque: person.opaque });
         count += forgotten.records + forgotten.entries;
       }
-      return { count, kept };
+      return count;
     });
   }
-
-  const hasRemote = (root) =>
-    new Promise((resolve, reject) => execFile(git ?? "git", ["-c", "safe.directory=*", "remote"], { cwd: root }, (error, stdout) => (error ? reject(error) : resolve(String(stdout).trim() !== ""))));
 
   function eraseOff(tenant, person) {
     const { services } = erasureTargets(tenant);
@@ -185,39 +209,70 @@ export function createSettingsEraser({ settings, accounts, linkedAccounts, store
     return results;
   }
 
-  return async function eraseSettingsPerson(person) {
+  /** Whether the file or a browser record still names an address that is somebody else's too, which nothing here may match. */
+  async function namedBySharedAddress(person) {
+    return !person.addresses.includes(person.email) && slotsOf(await configNow(), person.email).length > 0;
+  }
+
+  async function erase(person) {
     const tenant = await tenantNow();
     if (tenant === null) return Object.fromEntries(storesOf("settings").map((id) => [id, failed("the configuration does not load")]));
     const results = eraseOff(tenant, person);
     let ready = true;
     try {
-      results["linked-accounts"] = outcome(await eraseAccounts(tenant, person));
+      const done = await eraseAccounts(tenant, person);
+      results["linked-accounts"] = { ...outcome(done.count), ...(done.sharedGrant ? { detail: "shared_provider" } : {}) };
     } catch (error) {
       results["linked-accounts"] = failed(words(error));
       ready = false;
     }
     try {
-      results.browsers = outcome(await settings.browsers.erasePerson(person.email));
+      results.browsers = outcome(await settings.browsers.erasePerson(person.addresses));
     } catch (error) {
       results.browsers = failed(words(error));
       ready = false;
     }
     const waiting = "waits for the accounts and browsers, which are found through the configuration";
-    if (!ready) return { ...results, connectors: failed(waiting), roster: failed(waiting), records: failed(waiting) };
+    const later = ["connectors", "roster", "config-history", "records"];
+    if (!ready) return { ...results, ...Object.fromEntries(later.map((id) => [id, failed(waiting)])) };
     try {
       const done = await eraseConfiguration(person);
       results.connectors = outcome(done.connectors);
       results.roster = outcome(done.roster);
     } catch (error) {
-      return { ...results, connectors: failed(words(error)), roster: failed(words(error)), records: failed("waits for the configuration") };
+      return { ...results, ...Object.fromEntries(later.map((id) => [id, failed(id === "connectors" || id === "roster" ? words(error) : "waits for the configuration")])) };
     }
     try {
-      const done = await eraseRecords(person);
-      results.records = done.kept ? { state: "kept", detail: "remote" } : outcome(done.count);
-      audit.record({ actor: ERASER, action: "access.erase", target: person.opaque, outcome: "ok", detail: {} });
+      results["config-history"] = await eraseHistory();
+    } catch (error) {
+      results["config-history"] = failed(words(error));
+    }
+    try {
+      results.records = outcome(await eraseRecords(person));
+      audit.record({ actor: ERASER, action: "access.erase", target: person.opaque, outcome: "ok", detail: { history: results["config-history"].detail ?? results["config-history"].state } });
     } catch (error) {
       results.records = failed(words(error));
     }
+    if (await namedBySharedAddress(person)) for (const id of ["linked-accounts", "browsers", "connectors", "roster"]) if (results[id].state !== "failed") results[id] = kept("shared_address", results[id].count);
     return results;
-  };
+  }
+
+  /** What is still there of them, asked of each place again. */
+  async function remaining(person) {
+    const config = await configNow();
+    const left = eraseConfigOps(config, person.addresses);
+    const homes = [...(removedHomes.get(person.userId) ?? [])].filter((home) => existsSync(home)).length;
+    const broken = broker ? await broker.forget({ addresses: person.addresses, userId: person.userId, opaque: person.opaque }) : { records: 0, entries: 0 };
+    const { root } = await store.init();
+    return {
+      "linked-accounts": homes + (await accounts.countPerson(person)),
+      browsers: await settings.browsers.countPerson(person.addresses),
+      connectors: left.ops.length,
+      roster: left.ops.length,
+      "config-history": Math.max(0, (await versionCount({ dir: root, ...(git ? { git } : {}) })) - 1),
+      records: countTree(stateDir, person) + broken.records + broken.entries,
+    };
+  }
+
+  return { erase, remaining };
 }

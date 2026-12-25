@@ -325,6 +325,9 @@ export function createWorkspace({ dir, quotaBytes = DEFAULTS.quotaBytes, maxText
       return there;
     },
 
+    /** Whether anything of this account is still here. */
+    holdsPerson: (userId) => lstat(join(root, "people", `u-${userId}`)).then(() => true, () => false),
+
     /** Waits for a run `{ ended, endsBy }` to end within the same bound as a voice's own write: null when it did, else the seconds waited. */
     waitForEnd,
 

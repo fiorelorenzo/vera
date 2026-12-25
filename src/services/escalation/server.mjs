@@ -47,7 +47,7 @@ import { createConnectionRoute } from "./connection-route.mjs";
 // delivered and resolved through the exact same generic path.
 import { createArtifactsWatch } from "./artifacts-watch.mjs";
 import { createErasureRoute } from "../../erasure/route.mjs";
-import { eraseEscalationPerson } from "./erase.mjs";
+import { eraseEscalationPerson, escalationRemaining } from "./erase.mjs";
 import { listRecords as listHandoffRecords, profileFile as handoffFile } from "./handoff-lock.mjs";
 import { notificationsIn } from "../notify/notifications.mjs";
 import { reapHandoffs, requestHandoff, listOpenHandoffs, openHandoffHolds, hasOpenHandoffIn, isHandoffOpen, openHandoffOn, openHandoffOfGate, handoffPathFor, handoffNoticeOf, endHandoff, tenantLocale, tenantText, tenantPushTitle, tenantFeature, tenantGateTtl, tenantArtifactsDir, servedTenant } from "./handoff.mjs";
@@ -444,6 +444,7 @@ const erasureRoute = createErasureRoute({
   tenantId: tenantId(),
   log: (line) => log(JSON.stringify(line)),
   erase: (person) => eraseEscalationPerson({ gates: gateBroker, secrets: secretStore, handoffs: { list: listHandoffRecords, file: handoffFile } }, person),
+  remaining: (person) => escalationRemaining({ gates: gateBroker, secrets: secretStore, handoffs: { list: listHandoffRecords, file: handoffFile } }, person),
 });
 
 const server = createServer(async (req, res) => {

@@ -26,7 +26,9 @@ import { createRecords } from "./records.mjs";
 import { createStore } from "./store.mjs";
 import { createTools } from "./tools.mjs";
 import { createErasureRoute } from "../../erasure/route.mjs";
-import { eraseProjectsPerson } from "./erase.mjs";
+import { eraseProjectsPerson, projectsRemaining } from "./erase.mjs";
+import { erasedSet } from "../../erasure/erased.mjs";
+import { readServiceIdentityKey } from "../../secrets/identity-service.mjs";
 
 const argv = process.argv.slice(2);
 const portArg = argv.indexOf("--port");
@@ -73,19 +75,22 @@ function voiceOf(agentId) {
     return undefined;
   }
 }
+// Nothing is proposed from, or for, a person who was erased (`../../erasure/erased.mjs`).
+const erased = erasedSet({ file: join(stateDir, "erased-accounts.json"), key: () => readServiceIdentityKey(tenant()?.id) });
 let pass = null;
 if (tenant()?.models?.services?.skills?.model) {
   const jobs = createPersonJobs({ tenant, aud: "projects", bearer: () => token, ledger: createJobLedger({ token: () => token, log }) });
   const modelFor = async ({ userId, chat }) =>
     jobs.open({ job: "skills", person: await personOf(mongo, userId), voice: voiceOf(chat.agent_id), chat: chat.modelOverride, projectId: String(chat.chatProjectId), background: true });
-  pass = createPass({ mongo, records, store, proposals, modelFor, statePath: join(stateDir, "pass.json"), log });
+  pass = createPass({ mongo, records, store, proposals, modelFor, statePath: join(stateDir, "pass.json"), log, gone: (userId) => erased.has(userId) });
   setInterval(() => pass.tick().catch((error) => log({ level: "error", msg: "project pass failed", error: String(error.message) })), PASS_DEFAULTS.tickSeconds * 1000).unref();
 } else {
   log({ level: "warn", msg: "no learner model is set (models.services.skills.model): quiet project chats are not read and no page updates are proposed" });
 }
 const tools = createTools({ projects, authorize: access.authorize });
 const chatsOf = async (userId) => (await (await mongo.db()).collection("conversations").find({ user: userId }, { projection: { conversationId: 1 } }).toArray()).map((chat) => chat.conversationId);
-const erase = createErasureRoute({ tenant, log, erase: (person) => eraseProjectsPerson({ records, store, proposals, pass, chatsOf }, person) });
+const erasureDeps = { records, store, proposals, pass, chatsOf };
+const erase = createErasureRoute({ tenant, log, erased, erase: (person) => eraseProjectsPerson(erasureDeps, person), remaining: (person) => projectsRemaining(erasureDeps, person) });
 
 const server = serveMcp({
   port: PORT,

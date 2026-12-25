@@ -30,7 +30,7 @@ import { createTools } from "./tools.mjs";
 import { createImporter } from "./import.mjs";
 import { createRoutes } from "./routes.mjs";
 import { createErasureRoute } from "../../erasure/route.mjs";
-import { eraseWorkspacePerson } from "./erase.mjs";
+import { eraseWorkspacePerson, workspaceRemaining } from "./erase.mjs";
 import { dockerClient, socketOf } from "./docker-api.mjs";
 import { createSandbox } from "./sandbox.mjs";
 import { controlClient } from "../sandbox-egress/control.mjs";
@@ -78,7 +78,8 @@ const freshTenant = () => {
 };
 const filesAccess = serviceAccess({ aud: "workspace-files" });
 const tools = createTools({ workspace, sandbox, authorize: access.authorize, authorizeFiles: filesAccess.authorize, importLink: createImporter({ workspace, tenant: freshTenant }) });
-const erase = createErasureRoute({ tenant: freshTenant, log, erase: (person) => eraseWorkspacePerson({ workspace, sandbox, egress: egressRoot ? controlClient({ dir: egressRoot }) : null }, person) });
+const egressControl = () => (egressRoot ? controlClient({ dir: egressRoot }) : null);
+const erase = createErasureRoute({ tenant: freshTenant, log, erase: (person) => eraseWorkspacePerson({ workspace, sandbox, egress: egressControl() }, person), remaining: (person) => workspaceRemaining({ workspace, egress: egressControl() }, person) });
 
 const server = serveMcp({
   port: PORT,

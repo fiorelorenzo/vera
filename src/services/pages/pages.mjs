@@ -121,6 +121,9 @@ export function createPages({ store, now = () => new Date().toISOString(), acces
       });
     },
 
+    /** How many pages are still stamped with this account id. */
+    countOf: (userId) => store.all().filter((p) => p.userId === userId).length,
+
     read(id, caller) {
       const page = findPage(mine(store.all(), caller), id);
       return page ? { ok: true, page } : noPage(id);

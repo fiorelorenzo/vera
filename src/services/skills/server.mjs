@@ -23,6 +23,8 @@ import { clientsDir, tenantDirFor } from "../../tenant/install.mjs";
 import { skillsDirFor } from "../../tenant/skills-dir.mjs";
 import { createMongo, personOf } from "./mongo.mjs";
 import { createErasureRoute } from "../../erasure/route.mjs";
+import { erasedSet } from "../../erasure/erased.mjs";
+import { readServiceIdentityKey } from "../../secrets/identity-service.mjs";
 import { createService } from "./service.mjs";
 import { serveMcp } from "./mcp-http.mjs";
 import { createTeamRoutes } from "./team-http.mjs";
@@ -91,7 +93,10 @@ const named = (headers, capability) => {
   return checked;
 };
 
+// Nothing is learned from, or written for, a person who was erased (`../../erasure/erased.mjs`).
+const erased = erasedSet({ file: join(stateDir, "skills", "erased-accounts.json"), key: () => readServiceIdentityKey(tenantId) });
 const service = createService({
+  gone: (key) => erased.has(key),
   tenant,
   dir,
   // The voice -> agent map `veractl sync` writes: the sync runs on the administrator's side, so compose mounts that file here and names it.
@@ -121,7 +126,7 @@ const libraryRoutes = createLibraryRoutes({ store: service.store, authorize: nam
 // What the memory gate's cleanup asks: a person's rules and skills in full, a proposal opened as the cleanup, and the edit a person's answer makes (the gate holds this service's bearer, never an identity).
 const maintenanceRoutes = createMaintenanceRoutes({ store: service.store, log });
 
-const erase = createErasureRoute({ tenant: currentTenant, tenantId, log, erase: (person) => service.erasePerson(person) });
+const erase = createErasureRoute({ tenant: currentTenant, tenantId, log, erased, erase: (person) => service.erasePerson(person), remaining: (person) => service.personRemaining(person) });
 
 const server = serveMcp({
   erase,
