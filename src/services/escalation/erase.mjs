@@ -39,18 +39,19 @@ function noticesOf(gatesDir, userId) {
     });
 }
 
-/** What still waits for them: questions, password requests, notices and handoffs. */
-export async function escalationRemaining({ gates, secrets, handoffs, signIns }, { userId }) {
+/** What still waits for them: questions, password requests, notices and handoffs, and the records of what was pushed to them. */
+export async function escalationRemaining({ gates, secrets, handoffs, signIns, ledgers = [] }, { userId }) {
   const listed = await gates.list({ userId });
-  return { questions: secrets.waitingFor(userId).length + listed.gates.length + noticesOf(gates.dir(), userId).length + handoffs.list().filter((entry) => entry.userId === userId).length + signInNotes(signIns, userId).theirs };
+  const recorded = ledgers.reduce((sum, ledger) => sum + ledger.names(userId), 0);
+  return { questions: secrets.waitingFor(userId).length + listed.gates.length + noticesOf(gates.dir(), userId).length + handoffs.list().filter((entry) => entry.userId === userId).length + signInNotes(signIns, userId).theirs + recorded };
 }
 
 /**
- * @param {{ gates: { list: Function, remove: Function, dir: () => string }, secrets: { cancelFor: Function }, handoffs: { list: () => Array<{ profile: string, userId?: string }>, file: (profile: string) => string }, signIns: string }} deps
- *   `signIns` is the connection route's state file
+ * @param {{ gates: { list: Function, remove: Function, dir: () => string }, secrets: { cancelFor: Function }, handoffs: { list: () => Array<{ profile: string, userId?: string }>, file: (profile: string) => string }, signIns: string, ledgers?: Array<{ names: (userId: string) => number, forget: (userId: string) => number }> }} deps
+ *   `signIns` is the connection route's state file; `ledgers` are what the service wrote of its pushes (gates posted, artifacts told)
  * @param {{ userId: string }} person
  */
-export async function eraseEscalationPerson({ gates, secrets, handoffs, signIns }, { userId }) {
+export async function eraseEscalationPerson({ gates, secrets, handoffs, signIns, ledgers = [] }, { userId }) {
   let count = secrets.cancelFor(userId);
   const notes = signInNotes(signIns, userId);
   if (notes.theirs > 0) {
@@ -68,5 +69,7 @@ export async function eraseEscalationPerson({ gates, secrets, handoffs, signIns 
     rmSync(handoffs.file(record.profile), { force: true });
     count += 1;
   }
+  // Last: removing their gates is what the records are about.
+  for (const ledger of ledgers) count += ledger.forget(userId);
   return { questions: outcome(count) };
 }
