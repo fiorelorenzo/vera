@@ -20,7 +20,6 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { readAccounts, readSpend } from "../../providers/spend-ledger.mjs";
-import { ACCOUNT_ID } from "../../erasure/route.mjs";
 import { notificationsIn } from "../notify/notifications.mjs";
 import { defaultStateDir } from "../../secrets/browser-gate-key.mjs";
 import { clientsDir, subscriptionProxyPort } from "../../tenant/install.mjs";
@@ -125,6 +124,9 @@ function forgetGoneAccounts({ accounts }) {
     writeJson(file, kept);
   }
 }
+
+// Not from `erasure/route.mjs`, which reads the identity key: this guard is not given it.
+const ACCOUNT_ID = /^[0-9a-f]{24}$/;
 
 /**
  * Forgets the alerts sent about people the head no longer has an account of (a person erased, `../../erasure`): each key names the account its
