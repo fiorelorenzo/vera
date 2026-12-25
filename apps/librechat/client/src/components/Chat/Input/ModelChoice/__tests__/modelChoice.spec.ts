@@ -1,5 +1,6 @@
 import type { TModelChoiceGroup } from 'librechat-data-provider';
 import {
+  answeringModel,
   groupsOf,
   labelForRef,
   missingPlan,
@@ -49,6 +50,29 @@ const groups: TModelChoiceGroup[] = [
 ];
 
 const choices = groupsOf(groups).flatMap((group) => group.models);
+
+describe('answeringModel', () => {
+  /** A voice on a plan none of the person's accounts holds. */
+  const agent = { provider: 'claude', model: 'fable' };
+  const answer = (kept?: string, resolved?: string) =>
+    answeringModel({ choices, agent, kept, resolved });
+
+  it('names the model the voice answers them with, before the first message', () => {
+    expect(answer(undefined, 'openai/gpt')).toEqual({ ref: 'openai/gpt', label: 'GPT' });
+  });
+
+  it('names the model the chat is on while they may still use it', () => {
+    expect(answer('claude/sonnet', 'openai/gpt')).toEqual({
+      ref: 'claude/sonnet',
+      label: 'Sonnet',
+    });
+    expect(answer('claude/gone', 'openai/gpt')).toEqual({ ref: 'openai/gpt', label: 'GPT' });
+  });
+
+  it('names the voice’s own where nothing else is theirs, so the chip can say it needs a plan', () => {
+    expect(answer()).toEqual({ ref: null, label: 'Fable' });
+  });
+});
 
 describe('groupsOf', () => {
   it('keeps one group per account, plan or key in the server order, with its own models, and drops an empty one', () => {

@@ -4,6 +4,7 @@
 //
 //   veractl backup  [--tenant <id>] [--root <dir>] [--out <dir> | s3://bucket/prefix[?region=<r>]] [--passphrase-file <f> | --key-file <f> | --new-key-file <f>] [--dry-run]
 //   veractl restore <archive> [--tenant <id>] [--root <dir>] [<secret flags>] [--force] [--dry-run] [--skip-up]
+import { holdMaintenance } from "../shared/maintenance.mjs";
 import { randomBytes } from "node:crypto";
 import { createReadStream, existsSync, mkdirSync, openSync, readSync, closeSync, readFileSync, statSync, writeFileSync, chmodSync } from "node:fs";
 import { createInterface } from "node:readline";
@@ -289,7 +290,9 @@ export async function runRestoreCommand(argv, { runUp, runRender, env = process.
       },
       buildHead: (c) => buildHeadImage(c, { env, log }),
     };
-    const result = await restoreBackup({ open, secret, stateDir, docker, deps, force: opts.force, dryRun: opts.dryRun, skipUp: opts.skipUp, log });
+    // A restore stops and rewrites what runs: the installation's own check is told for as long as it takes.
+    const done = opts.dryRun ? () => {} : holdMaintenance(stateDir, "restore");
+    const result = await restoreBackup({ open, secret, stateDir, docker, deps, force: opts.force, dryRun: opts.dryRun, skipUp: opts.skipUp, log }).finally(done);
     if (result.dryRun) return 0;
     log("");
     log(`Restored ${result.applied.length} parts of tenant ${id}.`);

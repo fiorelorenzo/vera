@@ -151,6 +151,30 @@ export const resolveVoiceModel = (
   return { ref: null, label: named ?? humanizeModelId(model) };
 };
 
+/**
+ * The model the voice will answer this chat with, as `tenantModel.voiceModelFor` picks it: the one Vera picked for the chat (`kept`)
+ * while the person may still use it, else the one the voice answers them with (`resolved`, `voiceModels`, said of a voice on a plan),
+ * else the voice's own.
+ */
+export const answeringModel = ({
+  choices,
+  agent,
+  labels,
+  kept,
+  resolved,
+}: {
+  choices: ModelChoice[];
+  agent: { provider?: string | null; model?: string | null } | null | undefined;
+  labels?: Record<string, Record<string, string>>;
+  kept?: string | null;
+  resolved?: string | null;
+}): { ref: string | null; label: string } | null => {
+  const theirs = findChoice(choices, kept) ?? findChoice(choices, resolved);
+  return theirs != null
+    ? { ref: baseRefOf(theirs.ref), label: theirs.label }
+    : resolveVoiceModel(choices, agent, labels);
+};
+
 const accountOf = (choices: ModelChoice[], ref: string): string | null => {
   const exact = choices.find((choice) => choice.ref === ref);
   return exact?.accountId != null ? exact.groupLabel : null;

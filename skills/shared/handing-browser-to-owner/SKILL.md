@@ -29,12 +29,12 @@ If the browser mount offers `request_secret` and `fill_secret`, use them for a p
 
 ## From the head (the conversational assistant)
 
-1. Call `request_handoff` yourself, with `profile` (exactly as the installation lists its browser profiles, never invented), `reason` (one line: what this is for and what the owner is to do) and `page` (the http(s) sign-in URL, so the window opens on it and not on a blank page).
-2. The result carries `granted` and `deadline`, and no link: there is none to give. The owner gets a notification that opens the live screen inside the app, and the screen is also in the app's browser panel. Tell them in your reply that it is waiting there (tap the notification or open the browser panel); their "I'm done" on the screen also closes it.
-3. When the owner taps "I'm done", the conversation continues by itself: your next turn starts with a note that the browser is back. If they write in the chat that they are done instead, call `end_handoff` first: it closes the screen, otherwise open until the deadline. If it answers `closed: false`, say the screen is still open.
+1. Call `request_handoff` yourself, with `profile` (exactly as the installation lists its browser profiles, never invented), `reason` (site and need, at most 90 characters: it is the notification), `steps` (one line each, shown beside the screen) and `page` (the http(s) sign-in URL, so the window opens on it and not on a blank page).
+2. The result carries `granted` and `deadline`, and no link: there is none to give. The owner gets a notification that opens the live screen, also in the app's browser panel. Say in your reply that it is waiting there; their "I'm done" closes it.
+3. On "I'm done" the conversation continues by itself, with a note that the browser is back. If they write in the chat that they are done instead, call `end_handoff` first: it closes the screen, otherwise open until the deadline. If it answers `closed: false`, say the screen is still open.
 4. Either way, call `take_snapshot` and re-read the page before acting.
 
-Only a handoff you requested can be closed with `end_handoff`. One the owner started from the browser panel ("take control") is theirs and ends by their own "I am done", the deadline or their answer. One an agent holds closes by the owner's answer.
+`end_handoff` closes only a handoff you requested. One the owner started from the browser panel ("take control") is theirs and ends by their own "I am done", the deadline or their answer. One an agent holds closes by the owner's answer.
 
 One handoff is open at a time on each profile, shared with agents; other profiles are unaffected. A refusal names the reason: tell the owner, and do not retry in a loop.
 
@@ -53,10 +53,10 @@ It blocks until the owner answers on their phone. Exit 0: resumed, their reply i
 A coding agent on the owner's own machine, driving a browser through the address the machine's connection client gave it, asks with that client:
 
 ```
-<client> browser handoff <profile> "<what the owner is to do>" --page <sign-in url>
+<client> browser handoff <profile> "<site and need>" --page <sign-in url>
 ```
 
-`<profile>` is a name `<client> browser list` shows. The owner's phone is notified and the screen opens in the app; the command waits until the handoff ends (`--timeout-min N` sets how long it stays open, 20 by default). Exit 0: it ended, the owner answered or it was closed. Exit 2: refused (the reason is printed, for instance another handoff is open) or a usage error. Exit 3: it expired with no answer. After exit 0, take a new snapshot and re-read the page before acting: the owner changed it.
+`<profile>` is a name `<client> browser list` shows. The owner's phone is notified and the screen opens in the app; the command waits until the handoff ends (`--step "<line>"`, repeatable, gives the steps; `--timeout-min N`, 20 by default). Exit 0: it ended, the owner answered or it was closed. Exit 2: refused (the reason is printed, for instance another handoff is open) or a usage error. Exit 3: it expired with no answer. After exit 0, take a new snapshot and re-read the page before acting: the owner changed it.
 
 Never print a link, a sign-in address or a password prompt in the terminal for the owner to open: they have no window onto that browser except the one the handoff opens. `<client> browser handoff --end <profile>` closes the one your machine opened. A refusal or a timeout is not a licence to guess: say what is still waiting on the owner, and stop.
 

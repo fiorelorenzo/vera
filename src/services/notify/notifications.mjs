@@ -80,7 +80,11 @@ export function notificationsIn(locale) {
     },
 
     /** A screen handed to the person: `label` is the browser, `reason` why. */
-    screen: ({ label, reason }) => notification(titled(s.screen.title, label), sentence(reason) || s.screen.waiting),
+    screen: ({ label, reason }) => {
+      const said = sentence(reason);
+      /* A reason at the limit is said whole, without the full stop that would cut its last word. */
+      return notification(titled(s.screen.title, label), (said.length > TEXT_MAX ? factOf(reason) : said) || s.screen.waiting);
+    },
 
     /** A screen closed unanswered while something still waits for it. */
     screenBlocked: ({ label, reason }) => notification(titled(s.screen.closed, label), factOf(reason) ? s.screen.blocked(factOf(reason).replace(/[.\s]+$/, "")) : s.screen.blockedBare),
@@ -145,9 +149,24 @@ export function notificationsIn(locale) {
 
     signIn: ({ service }) => notification(titled(s.signIn.title, service), s.signIn.text),
 
-    /** Parts of the installation that stopped working, by name. */
-    health: ({ names }) =>
-      names.length === 1 ? notification(titled(s.health.down, names[0]), s.health.why) : notification(s.health.many(names.length), names.join(", ")),
+    /** How each thing the installation checks is called, and what does not work without it (`part.<kind>(name)`). */
+    part: {
+      service: (id) => {
+        const [name, effect] = s.health.parts[id] ?? [id, s.health.why];
+        return { name, effect };
+      },
+      address: (product) => ({ name: s.health.address(product), effect: s.health.addressEffect }),
+      docker: (product) => ({ name: s.health.docker(product), effect: s.health.dockerEffect }),
+      connector: (name) => ({ name, effect: s.health.connectorEffect, connected: true }),
+      tracker: (name) => ({ name, effect: s.health.trackerEffect, connected: true }),
+      runner: (name) => ({ name, effect: s.health.runnerEffect, connected: true }),
+    },
+
+    /** What stopped working: one part with what it takes with it, several by name. */
+    health: ({ parts }) =>
+      parts.length === 1
+        ? notification(titled(parts[0].connected ? s.health.disconnected : s.health.down, parts[0].name), parts[0].effect)
+        : notification(s.health.many(parts.length), parts.map((part) => part.name).join(", ")),
 
     /** The weekly questions about memories that contradict each other. */
     memory: ({ open }) => notification(s.memory.title(open), s.memory.text),

@@ -347,6 +347,8 @@ export interface IConversation extends Document {
   chatProjectId?: string | null;
   /** TENANT-ONLY: the `<provider id>/<model id>` picked for this conversation. */
   modelOverride?: string | null;
+  /** TENANT-ONLY: the model Vera picked for this chat (`tenantModel.voiceModelFor`), and the agent of its voice. */
+  autoModel?: { agent_id: string; ref: string } | null;
   tools?: string[];
   maxContextTokens?: number;
   max_tokens?: number;

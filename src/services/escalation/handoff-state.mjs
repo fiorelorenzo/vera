@@ -90,3 +90,6 @@ export function ownerReplaced(record, opts) {
 export function openHandoffs(records) {
   return records.filter(isOpen);
 }
+
+/** What the panel shows of an open handoff somebody asked the person for: its reason and steps. A screen they took themselves says nothing. */
+export const askedOf = (record) => (record.requestedBy === "person" ? {} : { asked: { reason: record.reason, steps: record.steps ?? [] } });
