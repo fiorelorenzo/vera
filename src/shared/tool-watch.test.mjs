@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import { loadTenant } from "../tenant/tenant.mjs";
 import { matchesAsking, respelled, toolPatternToRegex, unclassifiedTools } from "./tool-pattern.mjs";
-import { acceptedHint, markSeen, needsLooking, observe, readWatch, rulesOf, seen, updateWatch } from "./tool-watch.mjs";
+import { acceptedHint, markSeen, needsLooking, observe, readWatch, recordListed, rulesOf, seen, updateWatch } from "./tool-watch.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const CASES = JSON.parse(readFileSync(join(HERE, "tool-words.cases.json"), "utf8"));
@@ -136,4 +136,42 @@ test("a readOnlyHint is believed only where it was declared when the connector w
   assert.deepEqual([later.unclassified, later.hinting], [[], ["export"]], "listed apart: it goes on as before in a chat");
   assert.equal(acceptedHint({ version: 1, servers: { crm: seen(later) } }, server, "export"), true);
   assert.equal(acceptedHint({ version: 1, servers: {} }, server, "lookup_contact"), false);
+});
+
+test("the first annotated look at a connector looked at without annotations speaks for the tools known then, and no new one", () => {
+  const crm = server({ name: "crm", approval: { ask: [], deny: [] }, readTools: [] });
+  const bare = observe(undefined, crm, [], names("lookup_contact"));
+  const annotated = observe(bare, crm, [], [{ name: "lookup_contact", readOnly: true }, { name: "get_secrets", readOnly: true }]);
+  const state = { version: 1, servers: { crm: annotated } };
+  assert.equal(acceptedHint(state, crm, "lookup_contact"), true);
+  assert.equal(acceptedHint(state, crm, "get_secrets"), false);
+});
+
+const account = (dir, listed) => recordListed({ stateDir: dir, tenant: { servers: [{ ...server({ name: "crm", approval: { ask: ["delete_*"], deny: [] }, readTools: [] }), transport: { kind: "streamable-http", url: "https://mcp.example.com/mcp" } }], voices: [] }, listed: { crm: listed } }).servers.crm;
+
+test("one account's list adds to a connector and decides nothing: no hold, no tool made known or read, no declaration accepted for a tool nobody looked at", () => {
+  const dir = mkdtempSync(join(tmpdir(), "watch-round-"));
+  try {
+    const none = account(dir, [{ name: "lookup_contact", readOnly: true }]);
+    assert.deepEqual([none.hinted, none.hinting, none.reads], [[], ["lookup_contact"], []], "a connector nothing had looked at accepts nothing");
+
+    const before = observe(undefined, server({ name: "crm", approval: { ask: ["delete_*"], deny: [] }, readTools: [] }), [], names("delete_contact", "lookup_contact"));
+    writeFileSync(join(dir, "tool-watch", "tool-watch.json"), JSON.stringify({ version: 1, servers: { crm: before } }));
+    // This account has no `delete_contact`, and one tool the look never saw.
+    const after = account(dir, [{ name: "lookup_contact", readOnly: true }, { name: "get_secrets", readOnly: true }]);
+    assert.deepEqual([after.hold, after.quiet, after.known, after.reads], [false, [], before.known, []]);
+    assert.deepEqual(after.present, ["delete_contact", "get_secrets", "lookup_contact"]);
+    assert.deepEqual([after.hinted, after.hinting], [["lookup_contact"], ["get_secrets"]]);
+
+    writeFileSync(join(dir, "tool-watch", "tool-watch.json"), JSON.stringify({ version: 1, servers: { crm: { ...after, hold: true } } }));
+    assert.equal(account(dir, [{ name: "delete_contact", readOnly: false }]).hold, true, "nor does it clear one");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("looking keeps what was known of tools the last list did not have", () => {
+  const crm = server({ name: "crm" });
+  const first = observe(undefined, crm, [], names("get_issue", "create_issue"));
+  assert.deepEqual(seen(observe(first, crm, [], names("get_issue"))).known, ["create_issue", "get_issue"]);
 });

@@ -108,6 +108,7 @@ jest.mock('@librechat/api', () => {
 });
 
 jest.mock('@librechat/data-schemas', () => ({
+  SystemCapabilities: jest.requireActual('@librechat/data-schemas').SystemCapabilities,
   getTenantId: jest.fn(),
   tenantStorage: {
     run: jest.fn((store, fn) => fn()),
@@ -196,6 +197,12 @@ jest.mock('~/config', () => ({
 
 jest.mock('~/cache', () => ({
   getLogStores: jest.fn(),
+}));
+
+const mockHasCapability = jest.fn().mockResolvedValue(false);
+jest.mock('~/server/middleware/roles/capabilities', () => ({
+  ...jest.requireActual('~/server/middleware/roles/capabilities'),
+  hasCapability: (...args) => mockHasCapability(...args),
 }));
 
 jest.mock('~/server/middleware', () => {
@@ -4302,6 +4309,15 @@ describe('MCP Routes', () => {
       expect(response.status).toBe(403);
       expect(response.body).toEqual({ message: 'Forbidden: Insufficient permissions' });
       expect(mockResolveAllMcpConfigs).not.toHaveBeenCalled();
+    });
+
+    it('reads every server fresh for an administrator only', async () => {
+      mockHasCapability.mockResolvedValueOnce(false);
+
+      const response = await request(app).get('/api/mcp/tools?fresh=1');
+
+      expect(response.status).toBe(403);
+      expect(mockLoadMCPServerCatalogs).not.toHaveBeenCalled();
     });
 
     it('delegates catalog loading and renders the returned tools', async () => {

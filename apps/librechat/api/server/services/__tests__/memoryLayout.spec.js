@@ -25,6 +25,7 @@ const BANK = 'luca-65f0c0ffee0123456789abce';
 const GATE_KEY = 'gate-key-not-a-secret';
 const VERSION = '0123456789abcdef';
 const DOWNLOAD = gzipSync(Buffer.from('VMAP and the columns'));
+const LINKS = gzipSync(Buffer.from('VMLK and the links'));
 
 /** The memory gate and Hindsight in one server, recording every request. */
 const requests = [];
@@ -46,6 +47,13 @@ const fake = http.createServer((req, res) => {
     }
     res.writeHead(200, { 'content-type': 'application/octet-stream', etag });
     return res.end(DOWNLOAD);
+  }
+  if (url.pathname === `/map/${BANK}/links`) {
+    if (url.searchParams.get('v') !== VERSION) {
+      return json(409, {});
+    }
+    res.writeHead(200, { 'content-type': 'application/octet-stream' });
+    return res.end(LINKS);
   }
   if (url.pathname.startsWith(`/map/${BANK}/points/`)) {
     return url.searchParams.get('v') === VERSION
@@ -114,6 +122,23 @@ it('never takes a bank from the request', async () => {
   const res = await request(app).get('/api/memory-browser/map/layout?bank=luca');
   expect(res.status).toBe(400);
   expect(requests).toEqual([]);
+});
+
+it('passes the links of a version through once, and says so when the map has moved on', async () => {
+  const url = `/api/memory-browser/map/layout/links?v=${VERSION}`;
+  const first = await request(app).get(url).buffer().parse(binary);
+  expect(first.status).toBe(200);
+  expect(first.headers['content-encoding']).toBe('gzip');
+  expect(first.body.toString()).toBe('VMLK and the links');
+
+  const again = await request(app).get(url).set('If-None-Match', first.headers.etag);
+  expect(again.status).toBe(304);
+  expect(requests).toEqual([`GET /map/${BANK}/links?v=${VERSION}`]);
+
+  const stale = await request(app).get('/api/memory-browser/map/layout/links?v=ffffffffffffffff');
+  expect(stale.status).toBe(409);
+  expect(stale.body).toEqual({ code: 'MEMORY_MAP_STALE' });
+  expect(stale.headers['cache-control']).toBe('no-store');
 });
 
 it('turns a point into its memory and its neighbours, leaving out one removed since', async () => {

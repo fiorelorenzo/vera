@@ -77,3 +77,23 @@ it('shows two rows on a phone and the rest as one line that opens them', () => {
   fireEvent.click(screen.getByRole('button', { name: '2 more questions' }));
   expect(titles()).toEqual(['a', 'b', 'c', 'd', 'filed']);
 });
+
+it('says how many wait when the number grows, and nothing when it shrinks or only reports', () => {
+  mockRows = [row('a'), row('filed', 'done')];
+  const view = draw();
+  const status = screen.getByRole('status');
+  expect(status.textContent).toBe('1 question is waiting for you');
+
+  const show = (rows: InitiativeRow[]) => {
+    mockRows = rows;
+    view.rerender(
+      <RecoilRoot>
+        <Initiative fallback={<p data-testid="suggestions" />} />
+      </RecoilRoot>,
+    );
+  };
+  show([row('a'), row('b')]);
+  expect(status.textContent).toBe('2 questions are waiting for you');
+  show([row('a'), { ...row('b'), closed: 'Answered' }]);
+  expect(status.textContent).toBe('');
+});

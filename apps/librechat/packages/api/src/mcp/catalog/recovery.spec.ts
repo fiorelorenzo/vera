@@ -2227,3 +2227,73 @@ it('recovers a catalog without loading an unused shadowed user API key', async (
   expect(loadUserMCPAuthMap).not.toHaveBeenCalled();
   expect(discoverServerTools).toHaveBeenCalledTimes(1);
 });
+
+describe('a list of tools asked twice (LOR-1881)', () => {
+  const servers = [
+    {
+      serverName: 'held',
+      serverConfig: serverConfig('held'),
+      capabilityProfile: MCP_APPS_CAPABILITY_PROFILE,
+    },
+  ];
+  const listed = (discovery: {
+    tools: Tool[] | null;
+    oauthRequired?: boolean;
+    unauthenticated?: boolean;
+  }) => {
+    const cache = new Map<string, LCAvailableTools>();
+    const discoverServerTools = jest.fn().mockResolvedValue(discovery);
+    const deps: MCPServerCatalogLoaderDeps = {
+      getCachedServerTools: async (_userId, serverName) => cache.get(serverName) ?? null,
+      getServerToolFunctionsSnapshot: async () => ({ tools: null }),
+      cacheServerTools: async ({ serverName, serverTools }) => {
+        cache.set(serverName, serverTools);
+      },
+      loadUserMCPAuthMap: jest.fn(),
+      discoverServerTools,
+      formatServerTools: () => availableTools('held-tool'),
+      getRecoveryGeneration: async () => 'generation-1',
+      recoveryTracker,
+    };
+    const ask = (fresh?: boolean) => loadMCPServerCatalogs({ user, servers, fresh }, deps);
+    return { ask, discoverServerTools, cache };
+  };
+
+  it('connects a server once and answers it from the cache afterwards', async () => {
+    const { ask, discoverServerTools } = listed({ tools: [] });
+
+    await ask();
+    const again = await ask();
+
+    expect(discoverServerTools).toHaveBeenCalledTimes(1);
+    expect(again.serverTools.get('held')).toEqual(availableTools('held-tool'));
+  });
+
+  it('reads the server again when asked fresh, and keeps that list instead', async () => {
+    const { ask, discoverServerTools, cache } = listed({ tools: [] });
+    cache.set('held', availableTools('old-tool'));
+
+    const result = await ask(true);
+
+    expect(discoverServerTools).toHaveBeenCalledTimes(1);
+    expect(result.serverTools.get('held')).toEqual(availableTools('held-tool'));
+    expect(cache.get('held')).toEqual(availableTools('held-tool'));
+  });
+
+  it('keeps nothing the unauthenticated fallback of a sign-in server listed', async () => {
+    const { ask, cache } = listed({ tools: [], unauthenticated: true });
+
+    await ask();
+
+    expect(cache.size).toBe(0);
+  });
+
+  it('does not keep what was listed without the authorization of the person', async () => {
+    const { ask, discoverServerTools } = listed({ tools: [], oauthRequired: true });
+
+    await ask();
+    await ask();
+
+    expect(discoverServerTools).toHaveBeenCalledTimes(2);
+  });
+});

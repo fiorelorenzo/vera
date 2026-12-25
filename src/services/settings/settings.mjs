@@ -28,7 +28,7 @@ import { CAPABILITY, CLASS_ORDER, annotateSchema } from "./fields.mjs";
 import { ChangeError, IMAGE_FILE, TEXT_FILE, isInstallServer, prepareChange } from "./changes.mjs";
 import { isForeignVoiceFile, isMine, isPersonal, ownerOf, refsOfPersonal, touchesOwned, withoutPersonal } from "./personal.mjs";
 import { createConnections } from "./connections.mjs";
-import { initiativeReads, initiativeSources } from "./initiative-sources.mjs";
+import { initiativeReads, initiativeSources, listedByRound, toolUse } from "./initiative-sources.mjs";
 import { createMachineConnectors } from "./machine-connectors.mjs";
 import { createBrokerClient } from "../../secrets/broker-client.mjs";
 import { createSecrets } from "./secrets.mjs";
@@ -47,7 +47,7 @@ import { catalog as shippedCatalog } from "./connector-catalog/index.mjs";
 import { isDatabaseServer } from "./connector-catalog/database.mjs";
 import { MAX_TOOLS, classifyTools, createDiscover } from "./connector-discover.mjs";
 import { checkProblem, openConnectorChecks, openConnectorPending } from "./connector-checks.mjs";
-import { changesOf, markSeen, readWatch } from "../../shared/tool-watch.mjs";
+import { changesOf, markSeen, readWatch, recordListed } from "../../shared/tool-watch.mjs";
 import { createLogos } from "../../render/logos.mjs";
 import { svgProblem } from "../../render/brand/svg-safety.mjs";
 import { canReachServer } from "../../tenant/scope.mjs";
@@ -182,7 +182,9 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
   /** Which of the listed tools a round may call (`initiative-sources.mjs`); none while the configuration does not load. */
   async function initiativeToolReads(caller, body) {
     const { tenant } = await current();
-    return tenant === null ? { reads: {} } : initiativeReads(tenant, caller, body, readWatch(stateDir));
+    if (tenant === null) return { reads: {} };
+    // What the head has just listed is the only look at a connector a person signs in to: kept before it is judged.
+    return initiativeReads(tenant, caller, body, recordListed({ stateDir, tenant, listed: listedByRound(tenant, caller, body) }));
   }
 
   /**
@@ -227,6 +229,8 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
         connectorChecks: connectorChecks.read(connectors),
         // What each connector changed since somebody last looked: the rules that match nothing and the tools nobody sorted (`shared/tool-watch.mjs`).
         toolWatch: changesOf(stateDir, (cur.tenant.servers ?? []).filter((server) => !isPersonal(server)).map((server) => server.name)),
+        // How many tools of each connector Vera's own rounds use, and why the rest are skipped.
+        toolUse: cur.tenant.features.initiative === true ? toolUse(cur.tenant, (cur.tenant.servers ?? []).filter((server) => !isPersonal(server)), readWatch(stateDir)) : {},
         // The servers that are the installation's own services or a person's browser: not connectors, so a role's picker leaves them out.
         ownServices: (cur.tenant.servers ?? []).filter((server) => isOwnService(server) || isPersonal(server)).map((server) => server.name),
       };

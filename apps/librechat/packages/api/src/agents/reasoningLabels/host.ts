@@ -24,6 +24,8 @@ interface ReasoningLabelPromptMessage {
 }
 
 interface ReasoningLabelCaptureCallback {
+  /** Run before the call returns, not in the background: the usage is billed from what it collects. */
+  awaitHandlers: true;
   handleLLMStart: (_llm: unknown, prompts: string[]) => void;
   handleChatModelStart: (_llm: unknown, messages: ReasoningLabelPromptMessage[][]) => void;
   handleLLMEnd: HandleLLMEnd;
@@ -275,6 +277,7 @@ export async function generateReasoningLabelRevision({
   let sdkPromptText: string | undefined;
   let sdkCompletionText: string | undefined;
   const capturePrompt: ReasoningLabelCaptureCallback = {
+    awaitHandlers: true,
     handleLLMStart: (_llm: unknown, prompts: string[]) => {
       sdkPromptText = Array.isArray(prompts) ? prompts.join('\n') : undefined;
     },

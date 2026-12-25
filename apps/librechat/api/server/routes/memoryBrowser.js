@@ -39,6 +39,7 @@ const {
 const {
   MemoryLayoutError,
   readLayout,
+  readLinks,
   readPoint,
   readSnippets,
   locatePoints,
@@ -240,6 +241,45 @@ router.get('/map/layout', requireJwtAuth, requireSection('memory'), async (req, 
   }
 });
 
+const VERSION = /^[0-9a-f]{16}$/;
+/** `a,b,c` as at most `max` values that match, else null. */
+const listOf = (value, pattern, max) => {
+  const all = typeof value === 'string' ? value.split(',') : [];
+  return all.length > 0 && all.length <= max && all.every((one) => pattern.test(one)) ? all : null;
+};
+/** The query holds these keys and no other. */
+const only = (query, ...keys) => Object.keys(query).every((key) => keys.includes(key));
+
+/** The links of one version of the map, which never change: a browser that holds them asks again and gets nothing back. */
+router.get('/map/layout/links', requireJwtAuth, requireSection('memory'), async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const { v } = req.query;
+  if (!VERSION.test(v) || !only(req.query, 'v')) {
+    return res.status(400).json({ code: 'INVALID_MEMORY_QUERY' });
+  }
+  if (!isMemoryMapConfigured()) {
+    return res.status(404).json({ code: 'MEMORY_NOT_CONFIGURED' });
+  }
+  try {
+    const etag = `"links-${v}"`;
+    res.set({ 'Cache-Control': 'private, no-cache', ETag: etag });
+    if (req.get('if-none-match') === etag) {
+      return res.status(304).end();
+    }
+    const body = await readLinks(req.user, v);
+    res.set({
+      'Content-Type': 'application/octet-stream',
+      'Content-Encoding': 'gzip',
+      'Content-Length': String(body.length),
+    });
+    res.end(body);
+  } catch (error) {
+    res.set('Cache-Control', 'no-store');
+    res.removeHeader('ETag');
+    layoutFailed(res, error);
+  }
+});
+
 /** One map route that answers JSON about points: the map's configuration, the answer of `read`, and a code on failure. */
 function pointRoute(parse, read) {
   return async (req, res) => {
@@ -258,15 +298,6 @@ function pointRoute(parse, read) {
     }
   };
 }
-
-const VERSION = /^[0-9a-f]{16}$/;
-/** `a,b,c` as at most `max` values that match, else null. */
-const listOf = (value, pattern, max) => {
-  const all = typeof value === 'string' ? value.split(',') : [];
-  return all.length > 0 && all.length <= max && all.every((one) => pattern.test(one)) ? all : null;
-};
-/** The query holds these keys and no other. */
-const only = (query, ...keys) => Object.keys(query).every((key) => keys.includes(key));
 
 router.get(
   '/map/layout/points/:index',
