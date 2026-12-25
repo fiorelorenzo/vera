@@ -41,7 +41,7 @@ function PayerCell({ row }: { row: JobRow }) {
 function MemoryWaiting({ people }: { people: string[] }) {
   const t = useLocalize();
   return (
-    <div data-testid="memory-waiting">
+    <div className="mt-1.5" data-testid="memory-waiting">
       <Callout tone="warn" className="flex items-start gap-1.5">
         <TriangleAlert aria-hidden="true" className="text-status-warning mt-0.5 h-4 w-4 shrink-0" />
         <span className="break-words">
