@@ -20,6 +20,14 @@ export type IInitiativePending = Pick<IInitiativeRound, 'voice' | 'reason' | 'ne
   retried?: boolean;
 };
 
+/** What the last pass made of every voice's open matters, by their keys. */
+export interface IInitiativeBrief {
+  at: Date;
+  order: string[];
+  groups: Array<{ keys: string[]; note: string }>;
+  line: { text: string; keys: string[] } | null;
+}
+
 /** Where Vera's check stands for one person. */
 export interface IInitiativeCheck {
   _id?: Types.ObjectId;
@@ -31,6 +39,8 @@ export interface IInitiativeCheck {
   cursors: IInitiativeCursor[];
   rounds: IInitiativeRound[];
   pending?: IInitiativePending[];
+  /** For the person's eyes only: no round is given it. */
+  brief?: IInitiativeBrief;
   tenantId?: string;
 }
 

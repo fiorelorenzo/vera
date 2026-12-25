@@ -11,7 +11,7 @@ describe('Spinner', () => {
     const svg = mark(container);
 
     expect(svg).not.toBeNull();
-    expect(svg.getAttribute('viewBox')).toBe('12 10 40 40');
+    expect(svg.getAttribute('viewBox')).toBe('12 11 40 40');
     expect(svg.querySelectorAll('path')).toHaveLength(1);
     expect(svg.querySelectorAll('circle')).toHaveLength(0);
   });

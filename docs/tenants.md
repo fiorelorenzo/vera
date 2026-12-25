@@ -391,7 +391,7 @@ voices:
     description: "The everyday register: asks instead of assuming, remembers, gets things done."
     softDefault: true                  # a new conversation opens here; at most one voice
     prompt: prompts/voice/chat.md
-    avatar: { kind: logo, logo: brand/logo.svg, hue: graphite }   # glyph | logo | initial
+    avatar: { kind: character, character: nora, color: plum }      # glyph | logo | initial | character
     model: claude/claude-opus-5         # optional: see `models`, "The model of every job"
     servers: [example-tracker, memory]
     deny: { example-tracker: [delete_workspace] }                 # tools this voice never gets
@@ -407,6 +407,14 @@ A voice has the tools of the servers it names and no others. `prompt` says how t
 `pictures: true` (default off) lets the voice make new pictures with `generate_picture`, the head's own tool, priced against `ceiling`. The route is picked at each picture, in this order: the person's ChatGPT plan (the accounts given to them, as for text), an `openai` key, an `openai-compatible` provider that names a `pictureModel` (an Azure deployment at `https://<resource>.openai.azure.com/openai/v1`), `vertex` (on the EU endpoint under `models.residency: eu`, else the global one), a `google` key. Under EU residency Vertex comes first. A route that gives this person no picture (no account, a limit, a refused key, a model it does not serve) passes to the next; a description the provider refuses ends there. The load refuses `pictures: true` where no provider can make one. `providers[].pictureModel` replaces a kind's default (`gpt-image-2`; `gemini-3.1-flash-image` on Vertex and Gemini).
 
 `owner: <email>` makes a voice one person's alone. It mounts only servers owned by the same person and the installation's own services; the load refuses any other, and a shared voice cannot list an owned voice among its subagents ([multi-user.md](multi-user.md)). A voice's avatar `hue` and `brand.mark.hue` must be palette entries; `kind: glyph` takes only a glyph the generator can draw (`check`); `initial` is a letter.
+
+`kind: character` gives the voice a face, drawn live by the head: `{ kind: character, character: <id>, color?, accessory?, glasses? }`, with no `hue`. One style draws them all, `brand.faceStyle`: `flat` (default), `ink`, `mini`, `line` or `duo`. The voice a new chat opens on takes only a woman, and wears `bob` when its avatar is not a character; a man or a creature there is refused. Every other voice takes any of the 63:
+
+- women: `bob`, `rossella`, `scarlett`, `carmen`, `ginevra`, `bianca`, `nora`, `livia`, `agata`, `zoe`, `amira`, `viola`, `mei`, `ines`, `greta`, `dalia`, `priya`, `aisha`, `zuri`, `naomi`, `marta`, `luna`, `kira`, `tessa`, `rosa`, `sole`, `neve`;
+- men: `teo`, `nico`, `leo`, `malik`, `ugo`, `kenji`, `elio`, `axel`, `dario`, `tobia`, `omar`, `bruno`;
+- creatures: `fox`, `owl`, `cat`, `robot`, `cloud`, `bubble`, `panda`, `rabbit`, `bear`, `lion`, `tiger`, `dog`, `frog`, `penguin`, `octopus`, `dragon`, `alien`, `ghost`, `star`, `flame`, `mushroom`, `cactus`, `sun`, `planet`.
+
+`color` is `petrol`, `blue`, `plum`, `coral`, `mustard`, `sage`, `sky` or `graphite`; `accessory` is `clip`, `flower`, `bow`, `band`, `beret`, `cap`, `headphones`, `crown`, `santa` or `none` (takes off the character's own); `glasses` is `true` or `false`. Each left out is the character's own. Where only a still picture will do (the agent's own picture, the picker's icon address), a character voice gets its initial in the mark's hue.
 
 Every `servers`, `deny`, `keep` and `childVoices` name must exist. A voice's prompt is assembled from the tenant's shared blocks and its own file; a voice's agent is created and kept in step by `veractl sync`.
 
@@ -436,7 +444,7 @@ One switch per optional part. A flag turns on a Compose service, a server mount,
 | `selfMonitor` | `self-monitor`: tells the owner when a part stops working | `access.ownerUserId`, to tell anyone |
 | `quickPrompts` | none: a background job in the head that writes suggested first messages | `models.services.quickPrompts`, or the title model |
 | `initiative` | none: Vera's own rounds: the check for what is new runs, and a round reads and records matters (`initiative.every`, `models.services.initiative`) | a Settings service to read them live |
-| `face` | none: the root voice's animated face, drawn from the palette | on by default; off, the head draws the mark |
+| `face` | none: the voices' animated faces (`voices[].avatar`, `brand.faceStyle`) | on by default; off, the head draws the mark |
 
 The proxy has no flag: the public door is not something a tenant turns off.
 

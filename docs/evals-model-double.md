@@ -106,7 +106,8 @@ deterministic scenario here: this tier reads the API, not the DOM.
 ## The payer scenarios
 
 After the scripted turns, `eval:det` boots a second stack and proves which model each job takes and who pays for it, for five
-invented people who differ only in what they may spend: a Claude plan, a ChatGPT plan, both, an Anthropic API key, nothing.
+invented people who differ only in what they may spend: a Claude plan, a ChatGPT plan, both, a key of an OpenAI-compatible
+endpoint, nothing.
 `--scenario payers` runs them alone. Everything is in `tools/evals/payers/`:
 
 - `tenant.payers.yaml`: `features.settings` and `features.subscriptionProxy` on, a Claude provider and a ChatGPT provider on the
@@ -120,7 +121,8 @@ invented people who differ only in what they may spend: a Claude plan, a ChatGPT
   quick prompts, learner, web search and research, project notes, memory (`memory-call.mjs`: the relay, the payer and the ledger
   as the memory gate wires them, and Hindsight's two requests).
 - `run.mjs`: a job passes only when the calls of every account and the ledger rows of every person are exactly the expected ones,
-  so a job that takes a model or an account outside the person's own fails whoever it was for. A person with nothing must call
+  so a job that takes a model or an account outside the person's own fails whoever it was for. Every call that writes a
+  title must have its own ledger row too. A person with nothing must call
   nothing, write no row and be told why. Then the cases: a voice with no `model:`, Claude signed out for a person with both plans,
   the proxy restarting mid-chat, Settings leaving the question of the model unanswered.
 
@@ -129,10 +131,6 @@ conversations that must be quiet are dated back in the database.
 
 What these scenarios do not cover:
 
-- **An OpenAI-compatible key.** The head does not ask such an endpoint to stream token counts, so a turn with a tool call writes no
-  ledger row and there is nothing to assert. The key here is an Anthropic one.
-- **The title of a refused turn.** With Claude signed out the chat is refused and is not moved to ChatGPT, but its title is still
-  written on the person's cheapest ChatGPT model, and no ledger row records it. The case expects that call and ignores title rows.
 - **Settings not answering at all.** The head then waits for it for 90 seconds and says that part of Vera is not answering, since it
   cannot tell which account to use. The case leaves only the question of the model unanswered.
 - **Quick prompts tell a person with nothing no reason.** The head's job writes none for them and calls no model.

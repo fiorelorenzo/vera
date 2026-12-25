@@ -24,6 +24,8 @@ export async function deleteChatMatters(
 export interface MatterMethods {
   /** The matters of one voice of a person. The voice is required: no voice reads another's. */
   getVoiceMatters: (user: string, voice: string) => Promise<IMatter[]>;
+  /** Every voice's matters of the person: for the last pass and the person's screen, never for a round. */
+  getPersonMatters: (user: string) => Promise<IMatter[]>;
   /** Where the matters under `keys` stand, without a word of them. */
   getMatterStandings: (user: string, keys: string[]) => Promise<MatterStanding[]>;
   /** Writes the person's matter under `key`, creating it when there is none. */
@@ -56,6 +58,11 @@ export function createMatterMethods(mongoose: typeof import('mongoose')): Matter
   return {
     deleteChatMatters: (user, conversationIds) =>
       deleteChatMatters(mongoose, user, conversationIds),
+    async getPersonMatters(user) {
+      return matters()
+        .find({ ...owned(user) })
+        .lean<IMatter[]>();
+    },
     async getVoiceMatters(user, voice) {
       if (!voice) {
         throw new Error('matters: a voice is required');

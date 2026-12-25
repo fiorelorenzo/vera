@@ -146,7 +146,7 @@ function prepare({ runDir, clientsDir, tenant }) {
     identity,
     gate,
     credentials: Object.fromEntries(credentials),
-    keys: { management, client, keyApi: Object.fromEntries(credentials).ANTHROPIC_API_KEY },
+    keys: { management, client, keyApi: Object.fromEntries(credentials).LLM_API_KEY },
     secrets: [`VERA_IDENTITY_KEY=${identity}`, `SUBSCRIPTION_PROXY_API_KEY=${client}`, `MEMORY_GATE_KEY=${gate}`, ...credentials.map(([ref, value]) => `${CREDENTIAL_ENV_ALIASES[ref] ?? ref}=${value}`)],
   };
 }
@@ -165,9 +165,7 @@ export async function startPayerStack({ base, apiPort, keep = false } = {}) {
     fixture: join(PAYERS_DIR, "tenant.payers.yaml"),
     people: Object.values(PEOPLE),
     // Six accounts in one run: the head's registration and sign-in limits are for strangers on the internet.
-    // `det-stack.mjs` points the head's Anthropic client at the model double; here the API key is an Anthropic one, so its calls go
-    // to the proxy double's key address instead.
-    extraEnv: { REGISTER_MAX: "100", LOGIN_MAX: "100", ANTHROPIC_REVERSE_PROXY: `http://127.0.0.1:${PROXY_PORT}/key` },
+    extraEnv: { REGISTER_MAX: "100", LOGIN_MAX: "100" },
     extend: (context) => {
       prepared = prepare(context);
       // The base image's node with git, which the skills and projects stores are kept in.
