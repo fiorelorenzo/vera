@@ -55,12 +55,12 @@ export async function memoryRemaining({ tenant, hindsightUrl, hindsightKey, clea
 export function createMemoryEraser({ tenant, hindsightUrl, hindsightKey, cleanupDir, pauses, cleanup = null }) {
   return async function eraseMemory({ userId }) {
     const current = tenant();
-    if (!current) return { memory: failed("the configuration does not load") };
+    if (!current) return { memory: failed("no_config") };
     if (!personalServer(current)) return { memory: outcome(0) };
     // Never the owner's bare bank: the route refuses the owner, and a bank named for a person always carries their id.
     const bank = bankFor(current, { userId });
     // A run in progress would write its state and themes back after they were removed.
-    if (cleanup?.status(bank).running) return { memory: failed("a cleanup of this archive is running") };
+    if (cleanup?.status(bank).running) return { memory: failed("cleanup_running") };
     let count = 0;
     if ((await listBanks({ hindsightUrl, hindsightKey })).includes(bank)) {
       const url = `${hindsightUrl.replace(/\/+$/, "")}/v1/default/banks/${encodeURIComponent(bank)}`;

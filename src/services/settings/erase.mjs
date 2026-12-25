@@ -193,7 +193,7 @@ export function createSettingsEraser({ settings, accounts, linkedAccounts, store
       try {
         if (LEFT_BEHIND[service](context(), person)) detail = "off";
       } catch (error) {
-        detail = `cannot check what a switched-off part holds: ${words(error)}`;
+        detail = `off_unchecked: ${words(error)}`;
       }
       for (const id of storesOf(service)) if (detail) results[id] = failed(detail);
     }
@@ -207,7 +207,7 @@ export function createSettingsEraser({ settings, accounts, linkedAccounts, store
 
   async function erase(person) {
     const tenant = await tenantNow();
-    if (tenant === null) return Object.fromEntries(storesOf("settings").map((id) => [id, failed("the configuration does not load")]));
+    if (tenant === null) return Object.fromEntries(storesOf("settings").map((id) => [id, failed("no_config")]));
     const results = eraseOff(tenant, person);
     let ready = true;
     try {
@@ -225,7 +225,7 @@ export function createSettingsEraser({ settings, accounts, linkedAccounts, store
       ready = false;
     }
     results["config-history"] = kept("history");
-    const waiting = "waits for the accounts and browsers, which are found through the configuration";
+    const waiting = "waits_accounts";
     const later = ["connectors", "roster", "records"];
     if (!ready) return { ...results, ...Object.fromEntries(later.map((id) => [id, failed(waiting)])) };
     try {
@@ -233,7 +233,7 @@ export function createSettingsEraser({ settings, accounts, linkedAccounts, store
       results.connectors = outcome(done.connectors);
       results.roster = outcome(done.roster);
     } catch (error) {
-      return { ...results, ...Object.fromEntries(later.map((id) => [id, failed(id === "records" ? "waits for the configuration" : words(error))])) };
+      return { ...results, ...Object.fromEntries(later.map((id) => [id, failed(id === "records" ? "waits_config" : words(error))])) };
     }
     try {
       // Before the records: from here an undo of an older change may not put their entries back.
