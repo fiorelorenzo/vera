@@ -29,11 +29,7 @@ beforeEach(() => {
   reduceMotion(false);
 });
 
-const card = (state: CardState, arrive = false) => (
-  <CardMotion state={state} arrive={arrive}>
-    {state}
-  </CardMotion>
-);
+const card = (state: CardState) => <CardMotion state={state}>{state}</CardMotion>;
 
 test('glides from the height it had to the height of its new state, and marks itself changed', () => {
   const { container, rerender } = render(card('waiting'));
@@ -53,18 +49,10 @@ test('glides from the height it had to the height of its new state, and marks it
   expect(container.firstChild).toHaveAttribute('data-changed');
 });
 
-test('grows in from nothing only when asked to arrive', () => {
-  render(card('waiting', true));
-  expect(animate).toHaveBeenCalledWith(
-    [expect.objectContaining({ height: '0px' }), expect.objectContaining({ height: '120px' })],
-    expect.anything(),
-  );
-});
-
 test('keeps still under reduced motion', () => {
   reduceMotion(true);
-  const { rerender } = render(card('waiting', true));
+  const { rerender } = render(card('waiting'));
   height = 40;
-  rerender(card('declined', true));
+  rerender(card('declined'));
   expect(animate).not.toHaveBeenCalled();
 });

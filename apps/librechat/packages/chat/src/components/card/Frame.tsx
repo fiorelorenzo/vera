@@ -36,8 +36,6 @@ export interface CardFrameProps extends Omit<HTMLAttributes<HTMLElement>, 'child
   highlighted?: boolean;
   /** A narrow surface (the browser band): the same card with a side inset and less air around it. */
   compact?: boolean;
-  /** Arrives with a fade and a rise of its own: for a card no `Reveal` brings in. */
-  enter?: boolean;
   /** Something besides the state that changes the card's shape (a sheet opening), for its height to glide. */
   motionKey?: string | number | boolean;
   children: ReactNode;
@@ -53,7 +51,6 @@ const CardFrame: ForwardRefExoticComponent<CardFrameProps & RefAttributes<HTMLEl
       cardId,
       highlighted = false,
       compact = false,
-      enter = false,
       bare = false,
       motionKey,
       tone: toneOverride,
@@ -105,12 +102,7 @@ const CardFrame: ForwardRefExoticComponent<CardFrameProps & RefAttributes<HTMLEl
       <CardMotion
         state={state}
         motionKey={motionKey}
-        arrive={enter}
-        className={cn(
-          enter &&
-            'motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-2 motion-safe:duration-motion-enter',
-          compact ? 'mx-3.5 mb-3' : 'my-2',
-        )}
+        className={compact ? 'mx-3.5 mb-3' : 'my-2'}
         data-action-card-id={cardId}
         data-state={state}
       >

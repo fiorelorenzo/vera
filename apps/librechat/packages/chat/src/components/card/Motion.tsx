@@ -23,18 +23,13 @@ export const CARD_DRAWS_IN: string =
 
 /**
  * Glides the element's height when `shape` changes (a state, or a sheet opening), from what was last painted to what it is now,
- * and marks it `data-changed`. With `arrive` it grows in from nothing when it mounts.
+ * and marks it `data-changed`. What mounts is drawn at once: arriving is the thread's `Reveal`.
  */
-export function useCardMotion(
-  ref: RefObject<HTMLElement | null>,
-  shape: string,
-  arrive = false,
-): void {
+export function useCardMotion(ref: RefObject<HTMLElement | null>, shape: string): void {
   /** The height last painted: what a change starts from. */
   const height = useRef<number | null>(null);
   const running = useRef<Animation | null>(null);
   const previous = useRef(shape);
-  const arrives = useRef(arrive);
 
   useEffect(() => {
     const element = ref.current;
@@ -53,16 +48,13 @@ export function useCardMotion(
     if (element == null) {
       return;
     }
-    const changed = previous.current !== shape;
+    if (previous.current === shape) {
+      height.current = element.offsetHeight;
+      return;
+    }
     previous.current = shape;
-    if (changed) {
-      element.dataset.changed = '';
-    }
-    let from = arrives.current ? 0 : null;
-    if (changed) {
-      from = height.current;
-    }
-    arrives.current = false;
+    element.dataset.changed = '';
+    const from = height.current;
     running.current?.cancel();
     const to = element.offsetHeight;
     height.current = to;
@@ -83,21 +75,18 @@ export interface CardMotionProps extends HTMLAttributes<HTMLDivElement> {
   state: CardState;
   /** Something besides the state that changes the card's shape. */
   motionKey?: string | number | boolean;
-  /** Grows in from nothing when it mounts: for a card no `Reveal` brings in. */
-  arrive?: boolean;
   children: ReactNode;
 }
 
 export default function CardMotion({
   state,
   motionKey = '',
-  arrive = false,
   className,
   children,
   ...rest
 }: CardMotionProps): ReactNode {
   const ref = useRef<HTMLDivElement>(null);
-  useCardMotion(ref, `${state}:${motionKey}`, arrive);
+  useCardMotion(ref, `${state}:${motionKey}`);
   return (
     <div {...rest} ref={ref} className={cn('group/card', className)}>
       {children}
