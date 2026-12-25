@@ -420,9 +420,7 @@ describe('what needs the administrator', () => {
           grants: [{ who: 'service:memory', models: ['*'] }],
         }),
       ];
-      expect(strip({ accounts: other }).map((item) => item.id)).toEqual([
-        'service:memory:account',
-      ]);
+      expect(strip({ accounts: other }).map((item) => item.id)).toEqual(['service:memory:account']);
     });
 
     it('is not judged while the accounts are unread, the proxy is down, or the caller cannot see who has an account', () => {

@@ -10,6 +10,7 @@ import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileS
 import { randomBytes } from "node:crypto";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
+import { createJobLedger } from "../../providers/job-ledger.mjs";
 import { createPersonJobs } from "../../providers/person-jobs.mjs";
 import { loadTenant } from "../../tenant/tenant.mjs";
 import { installationFrame } from "./frame.mjs";
@@ -72,8 +73,9 @@ function voiceOf(agentId) {
 }
 let pass = null;
 if (tenant()?.models?.services?.skills?.model) {
-  const jobs = createPersonJobs({ tenant, aud: "projects", bearer: () => token });
-  const modelFor = async ({ userId, chat }) => jobs.open({ job: "skills", person: await personOf(mongo, userId), voice: voiceOf(chat.agent_id), chat: chat.modelOverride, background: true });
+  const jobs = createPersonJobs({ tenant, aud: "projects", bearer: () => token, ledger: createJobLedger({ token: () => token, log }) });
+  const modelFor = async ({ userId, chat }) =>
+    jobs.open({ job: "skills", person: await personOf(mongo, userId), voice: voiceOf(chat.agent_id), chat: chat.modelOverride, projectId: String(chat.chatProjectId), background: true });
   pass = createPass({ mongo, records, store, proposals, modelFor, statePath: join(stateDir, "pass.json"), log });
   setInterval(() => pass.tick().catch((error) => log({ level: "error", msg: "project pass failed", error: String(error.message) })), PASS_DEFAULTS.tickSeconds * 1000).unref();
 } else {

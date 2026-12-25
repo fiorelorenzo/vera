@@ -1,6 +1,6 @@
 # Usage: the spend ledger, the usage API and the limit windows
 
-What was spent, by whom, on what. One place holds it: the head's own `transactions` collection (the ledger), written by the head on every model call. Nothing else keeps a second count: the Spend area of Settings and the API below all read that collection. Paths in this page are under `apps/librechat` unless they start with `src/`.
+What was spent, by whom, on what. One place holds it: the head's own `transactions` collection (the ledger), written by the head on every model call, its own and those the host services report to it. Nothing else keeps a second count: the Spend area of Settings and the API below all read that collection. Paths in this page are under `apps/librechat` unless they start with `src/`.
 
 ## The ledger
 
@@ -23,6 +23,8 @@ A picture made by `generate_picture` writes one row, `context: 'picture'`: `toke
 
 Releases that ran coding agents wrote one set of rows per finished run, with `context: 'coding-agent'` and a `runId`. They stay in the ledger and in the totals below; nothing writes a new one, and an installation that never ran one has none.
 
+**The model calls of the host services.** Memory, the skills learner and project notes, `web_search` and `web_research` call a model themselves and report each call to `POST /api/tenant/usage/jobs` (`src/providers/job-ledger.mjs`), presenting a key the head already holds (`MEMORY_GATE_KEY`, `SKILLS_API_KEY`, `PROJECTS_API_KEY`, `WEBSEARCH_API_KEY`), which says which job it may write. A row is priced like a turn's and holds the person, the job as `context` (`memory`, `skills`, `research`), the model, the provider, `accountId` (the plan account that paid; a key is named by its provider) and, for notes, the project. Hindsight's extraction reaches the model through the relay, which cannot tell whose archive a call serves, so those rows have no person and read as the installation's (`scope=all` only); a call the memory cleanup makes for one archive is that person's. A memory model on an API key is called by Hindsight itself, so its extraction leaves no row. A row that cannot be written because the head does not answer is logged and lost.
+
 ## `GET /api/tenant/usage`
 
 ```
@@ -32,7 +34,7 @@ GET /api/tenant/usage?from=2026-10-01&to=2026-10-31&groupBy=provider&scope=all
 | Query | Meaning |
 | --- | --- |
 | `from`, `to` | ISO date or datetime. `from` is inclusive; a datetime `to` is exclusive; a date-only `to` names a whole day and includes it. Default: the last 30 days. `400` when `from >= to` or either is not a date |
-| `groupBy` | `person`, `voice`, `model`, `provider`, `project`, `conversation` or `day` (UTC, `YYYY-MM-DD`). Default `day` |
+| `groupBy` | `person`, `voice`, `model`, `provider`, `project`, `conversation`, `job` or `day` (UTC, `YYYY-MM-DD`). Default `day` |
 | `scope` | `own` (default) or `all` |
 
 The person is the verified session, never a value taken from the query. Everyone gets their own rows. An administrator (the owner, or a member of the `admin` role) who sends `scope=all` gets everyone's. Anyone else who sends `scope=all` is not refused: they get their own rows and the answer's `scope` says `own`.
@@ -54,7 +56,7 @@ The person is the verified session, never a value taken from the query. Everyone
 ```
 
 - `tokens.input` is the prompt without what the cache served or stored; `cacheRead` and `cacheWrite` are those two. A model call is a prompt row and a completion row, so `rows` counts rows, not calls. Credit rows (a balance refill) never count.
-- `key` is a user id, an agent id, a model, a provider id, a project id, a conversation id or a day; `null` for rows the tag does not apply to (a row an earlier release wrote for a coding run has no voice). `label` is the person's name (`person`) or the voice's name (`voice`) when known; the other groupings carry no label, so an administrator never reads another person's conversation titles or project names here.
+- `key` is a user id, an agent id, a model, a provider id, a project id, a conversation id, a job (`chat`, `memory`, `skills`, `research`) or a day; `null` for rows the tag does not apply to (a row an earlier release wrote for a coding run has no voice). `label` is the person's name (`person`) or the voice's name (`voice`) when known; the other groupings carry no label, so an administrator never reads another person's conversation titles or project names here.
 - Groups are sorted by cost, biggest first; `day` runs oldest first. Totals cover every group.
 - `subscription: true` marks a group whose rows are all of a `subscription` provider: a plan the person already pays for, so `costUsd` is what the same tokens would have cost on an API key, and the screen says so. `subscriptionCostUsd` is that share of `costUsd` in any group, and `billableCostUsd` is the rest, what a pay-per-use key was charged. A group that mixes both has `subscription: false` and both amounts.
 - Every group and the totals also carry `agentCostUsd` and `agentSubscriptionCostUsd`: the part of `costUsd` in rows that carry a `runId` (written by earlier releases; zero otherwise), and the part of that a plan covered.
@@ -111,7 +113,7 @@ An administrator who sends `scope=all` gets every reading; anyone else gets the 
 
 **The composer's chips** (`docs/decisions.md`, "The composer has two chips"). The model chip (`Chat/Input/ModelChoice/ModelChip.tsx`) draws the next turn's plan account as concentric rings (the weekly window outside, the 5-hour window inside; each ring filled to its used share in its own state's colour, judged against the installation's alert thresholds), the tightest window's percentage only in warning or error, and its popover lists every account's windows as bars over that account's models. The chat chip (`Chat/Input/TokenUsage/`) draws the context ring and the conversation's total, and its popover holds a table of the cost, "Spent (API key)" and "Would have cost (plan)" (`Chat/Input/SpendChip/CostTable.tsx`). A model on an API key has no rings.
 
-**The Spend table** is in Settings, Models and accounts (`?area=models`, administrators), a page of four tables; the old addresses `?area=usage` and `?area=accounts` still open it and scroll to the part. Spend is the ledger of everyone with a period chooser (7 days, 30 days, this month, custom) and a grouping (person, voice, model, provider, project, conversation, day); a row that includes agents' work says how much of it they spent. Totals sit above a grid with tokens and cost side by side, and under it the alert thresholds (`spend.alerts`, `settings.write`). Money is US dollars in the locale's format, never converted; a plan's figure is labelled "would have cost".
+**The Spend table** is in Settings, Models and accounts (`?area=models`, administrators), a page of four tables; the old addresses `?area=usage` and `?area=accounts` still open it and scroll to the part. Spend is the ledger of everyone with a period chooser (7 days, 30 days, this month, custom) and a grouping (person, voice, model, provider, project, conversation, kind of work, day); a row that includes agents' work says how much of it they spent. Totals sit above a grid with tokens and cost side by side, and under it the alert thresholds (`spend.alerts`, `settings.write`). Money is US dollars in the locale's format, never converted; a plan's figure is labelled "would have cost".
 
 **A figure has one home.** A window's percentage and its time to reset are drawn in the row of the account (or the gateway, or the allowance) that has them; a cost and a count of tokens are drawn in the spend table only. Everywhere else the area says the state in words ("Ada work (Claude plan) is close to its Weekly window limit"), never a number. The bars of a plan account come from the proxy's own account list; the guard's `usage-windows.json` is read for what the proxy does not answer (the shared credential's windows and the per-person allowance) and for the alert thresholds when the installation sets none.
 

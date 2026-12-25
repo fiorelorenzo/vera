@@ -37,6 +37,7 @@ import { dirname } from "node:path";
 import { serverTokenFile, tenantDir } from "../../tenant/tenant-dir.mjs";
 import { loadTenant } from "../../tenant/tenant.mjs";
 import { credentialReader } from "../../secrets/credential-reader.mjs";
+import { createJobLedger } from "../../providers/job-ledger.mjs";
 import { createPersonJobs } from "../../providers/person-jobs.mjs";
 import { createWebSearch } from "./provider-search.mjs";
 import { createWebResearch } from "./research-tool.mjs";
@@ -108,7 +109,9 @@ const TOOLS = [
 // account (`providers/person-jobs.mjs`). The tenant is read at each call, and a tenant that cannot be loaded (or none configured at all, a
 // proof run next to the unit) answers a tool error while the service stays up: `web_fetch` needs no tenant.
 const tenantNow = () => loadTenant(tenantDir());
-const jobs = createPersonJobs({ tenant: tenantNow, aud: "websearch", bearer: (tenant) => credentialReader(tenant)("WEBSEARCH_API_KEY") });
+const serviceKey = (tenant) => credentialReader(tenant)("WEBSEARCH_API_KEY");
+const ledger = createJobLedger({ token: () => serviceKey(tenantNow()), log: (event) => process.stderr.write(`[websearch] ${JSON.stringify(event)}\n`) });
+const jobs = createPersonJobs({ tenant: tenantNow, aud: "websearch", bearer: serviceKey, ledger });
 const webSearch = createWebSearch({ jobs });
 const webResearch = createWebResearch({ tenant: tenantNow, jobs });
 

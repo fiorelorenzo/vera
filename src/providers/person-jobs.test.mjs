@@ -41,6 +41,10 @@ test("each person's job is paid by that person's account and by no other: the mo
       await session.call({ messages: ASK });
     }
     assert.deepEqual(model.calls.map((call) => call.body.model), [`${PREFIX.ada}/claude-sonnet-4-6`, `${PREFIX.grace}/gpt-5-codex`]);
+    assert.deepEqual(double.rows.map((row) => [row.userId, row.job, row.providerId, row.model, row.accountId, row.usage.inputTokens]), [
+      [ADA.userId, "skills", "claude-plan", "claude-sonnet-4-6", "claude-ada.json", 3],
+      [GRACE.userId, "skills", "chatgpt-plan", "gpt-5-codex", "codex-grace.json", 3],
+    ], "each call is a row of its own person, naming the account that paid");
     assert.deepEqual(double.asked.map((ask) => [ask.email, ask.path, ask.query.background]), [
       [ADA.email, "/v1/accounts/model", "1"],
       [ADA.email, "/v1/accounts/route", "1"],
@@ -58,6 +62,7 @@ test("the next of the person's accounts answers when one is at its limit, and th
   const double = personJobsDouble({ tenant, aud: "skills", model, people: { [ADA.email]: { ref: "claude-plan/claude-sonnet-4-6", accounts: [{ id: "one", prefix: PREFIX.ada }, { id: "two", prefix: PREFIX.spare }] } } });
   try {
     await (await double.jobs.open({ job: "skills", person: ADA })).call({ messages: ASK });
+    assert.deepEqual(double.rows.map((row) => row.accountId), ["two"], "the account that answered, not the first tried");
     assert.deepEqual(model.calls.map((call) => call.body.model), [`${PREFIX.ada}/claude-sonnet-4-6`, `${PREFIX.spare}/claude-sonnet-4-6`]);
     assert.equal(model.calls[1].headers["x-api-key"], double.apiKey);
   } finally {
@@ -97,7 +102,7 @@ test("with no Settings service the job runs on a key the tenant file grants the 
   const model = fakeModels();
   const owner = { userId: ADA.userId, email: tenant.access.owner };
   const doc = { ...tenant, models: { ...tenant.models, services: {} } };
-  const jobs = createPersonJobs({ tenant: () => tenant, aud: "skills", bearer: () => "k", identityKey: () => "k".repeat(32), document: () => doc, readCredentialFor: () => (name) => `key-of-${name}`, fetch: model });
+  const jobs = createPersonJobs({ tenant: () => tenant, aud: "skills", ledger: { record: async () => {} }, bearer: () => "k", identityKey: () => "k".repeat(32), document: () => doc, readCredentialFor: () => (name) => `key-of-${name}`, fetch: model });
   await (await jobs.open({ job: "skills", person: owner })).call({ messages: ASK });
   assert.equal(model.calls[0].url, "https://api.anthropic.com/v1/messages");
   assert.equal(model.calls[0].headers["x-api-key"], "key-of-ANTHROPIC_API_KEY");

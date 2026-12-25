@@ -121,7 +121,7 @@ export type ModelJob = {
   /** `person`: the person whose chat it is pays, whatever the provider. */
   pays?: 'person';
   /** The service whose given plan accounts pay. */
-  holder?: 'skills' | 'research' | 'memory';
+  holder?: 'memory';
   /** The provider kinds whose models it may be given; every kind when absent. */
   kinds?: string[];
   /** For a job an agent runs: where the file names its effort, and the models that have such a setting. */

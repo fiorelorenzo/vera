@@ -70,6 +70,7 @@ function unusableSentence(plan, unavailable) {
  * @param {() => import("../tenant/tenant.mjs").Tenant} deps.tenant - the loaded tenant, read at each job.
  * @param {"websearch" | "skills" | "projects"} deps.aud - the service: the audience of the identities it sends, and the one Settings knows its bearer by.
  * @param {(tenant: object) => string} deps.bearer - the service's own key, which Settings accepts for this audience.
+ * @param {{ record: (row: object) => Promise<void> }} deps.ledger - where each call is counted (`createJobLedger`).
  * @param {(tenant: object) => object} [deps.document] - the tenant file as written, without the loader's defaults (read only where there is no Settings service).
  * @param {(tenant: object) => (name: string) => string} [deps.readCredentialFor]
  * @param {typeof fetch} [deps.fetch]
@@ -80,6 +81,7 @@ export function createPersonJobs({
   tenant: tenantNow,
   aud,
   bearer,
+  ledger,
   document = () => parseYaml(readFileSync(join(tenantDir(), "tenant.yaml"), "utf8")),
   readCredentialFor = credentialReader,
   fetch: fetchImpl = globalThis.fetch,
@@ -128,7 +130,8 @@ export function createPersonJobs({
 
   /**
    * The session of `job` for one person: `{ userId, modelId, provider, call(request) }`, where `call` is the provider client's with the model
-   * set. The model and the accounts are settled here, once, so a long run stays on them. Throws `JobWaitingError`.
+   * set, and writes the call's row in the ledger under that person, with the account that paid. The model and the accounts are settled here,
+   * once, so a long run stays on them. Throws `JobWaitingError`.
    *
    * @param {object} request
    * @param {"skills" | "research"} request.job
@@ -137,8 +140,9 @@ export function createPersonJobs({
    * @param {string} [request.voice] - the voice of the conversation or library the job is about; a forwarded identity may name it itself.
    * @param {string} [request.chat] - the model the conversation runs on, when it was picked for it.
    * @param {boolean} [request.background] - nobody is waiting: held while the plan is nearly used up.
+   * @param {string} [request.projectId] - the project the rows are of.
    */
-  async function open({ job, identity, person, voice, chat, background = false }) {
+  async function open({ job, identity, person, voice, chat, background = false, projectId }) {
     const tenant = tenantNow();
     const who = identityOf(tenant, { identity, person });
     const own = tenant.voices.find((entry) => entry.id === (voice ?? who.voice))?.model;
@@ -148,8 +152,9 @@ export function createPersonJobs({
     const provider = tenant.models.providers.find((entry) => entry.id === providerId);
     if (!provider || !isClientKind(provider.kind)) throw new JobWaitingError("no_capable_model");
     let subscription;
+    let accounts = [];
     if (provider.kind === "subscription") {
-      const accounts = await accountsOf(tenant, who, { service: provider.service, model: modelId, account: accountId, background });
+      accounts = await accountsOf(tenant, who, { service: provider.service, model: modelId, account: accountId, background });
       subscription = {
         url: subscriptionProxyUrl(subscriptionProxyPort(env)),
         apiKey() {
@@ -161,7 +166,13 @@ export function createPersonJobs({
       };
     }
     const client = providerClientFor(provider, { readCredential: readCredentialFor(tenant), fetchImpl, subscription, aws: { dir: bedrockCredentialsDir(env.HOME ?? homedir(), tenant.id) } });
-    return { userId: who.userId, modelId, provider, call: (request) => client.call({ ...request, model: modelId }) };
+    async function call(request) {
+      const out = await client.call({ ...request, model: modelId });
+      const accountId = accounts.find((entry) => entry.prefix === out.accountPrefix)?.id;
+      await ledger.record({ job, userId: who.userId, projectId, providerId: provider.id, providerKind: provider.kind, model: modelId, accountId, usage: out.usage });
+      return out;
+    }
+    return { userId: who.userId, modelId, provider, call };
   }
 
   return { open };

@@ -76,7 +76,11 @@ async function fetchChoices(user) {
  * @param {(string | null)[]} [turn.exclude] models that may not be picked
  * @param {boolean} [turn.background] nobody is waiting for the job: it answers `window` while the plan is nearly used up
  */
-async function fetchJobModel(user, job, { choice, chat, own, account, exclude = [], background } = {}) {
+async function fetchJobModel(
+  user,
+  job,
+  { choice, chat, own, account, exclude = [], background } = {},
+) {
   const query = new URLSearchParams({ job });
   if (background) {
     query.set('background', '1');

@@ -259,9 +259,7 @@ describe("a plan account's access grid", () => {
   });
 
   it('gives a service every model only, and cannot be changed without users.manage', () => {
-    setup(
-      answer({ accounts: [account({ grants: [{ who: 'service:memory', models: ['*'] }] })] }),
-    );
+    setup(answer({ accounts: [account({ grants: [{ who: 'service:memory', models: ['*'] }] })] }));
     open();
     expect(box('Memory: all models')).toBeDisabled();
     expect(box('Memory: Plan Opus')).toBeDisabled();

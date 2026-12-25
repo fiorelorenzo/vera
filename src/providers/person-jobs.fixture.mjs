@@ -25,7 +25,8 @@ const json = (status, body) => ({ ok: status < 400, status, json: async () => bo
  * @param {Record<string, object>} options.people - by email, what Settings answers for them: `{ ref, accounts?: [{ id, prefix }], reason?, resetsAt?, waiting?, unavailable? }`.
  * @param {typeof fetch} options.model - what answers every other request (the providers and the proxy).
  * @param {(name: string) => string} [options.readCredential]
- * @returns {{ jobs: object, asked: Array<{ path: string, email: string, query: object }>, done: () => void }}
+ * @returns {{ jobs: object, asked: Array<{ path: string, email: string, query: object }>, rows: object[], done: () => void }}
+ *   `rows` are what the ledger was given.
  */
 export function personJobsDouble({ tenant, aud, people, model, readCredential = (name) => `key-of-${name}` }) {
   tenant.features.settings = true;
@@ -34,6 +35,7 @@ export function personJobsDouble({ tenant, aud, people, model, readCredential = 
   mkdirSync(credentialRootFor(tenant, clients), { recursive: true });
   const { apiKey } = ensureProxyKeys(credentialRootFor(tenant, clients));
   const asked = [];
+  const rows = [];
   const fetch = async (url, init) => {
     const { pathname, searchParams } = new URL(url);
     if (!pathname.startsWith("/v1/accounts/")) return model(url, init);
@@ -46,6 +48,7 @@ export function personJobsDouble({ tenant, aud, people, model, readCredential = 
     if (pathname === "/v1/accounts/model") return json(200, person.ref ? { job: searchParams.get("job"), ref: person.ref, source: "automatic" } : { job: searchParams.get("job"), ref: null, reason: person.reason, resetsAt: person.resetsAt });
     return json(200, { accounts: person.accounts ?? [], waiting: person.waiting, unavailable: person.unavailable });
   };
-  const jobs = createPersonJobs({ tenant: () => tenant, aud, bearer: () => SERVICE_KEY, identityKey: () => IDENTITY_KEY, readCredentialFor: () => readCredential, fetch, env });
-  return { jobs, asked, apiKey, fetch, env, done: () => rmSync(clients, { recursive: true, force: true }) };
+  const ledger = { record: async (row) => void rows.push(row) };
+  const jobs = createPersonJobs({ tenant: () => tenant, aud, ledger, bearer: () => SERVICE_KEY, identityKey: () => IDENTITY_KEY, readCredentialFor: () => readCredential, fetch, env });
+  return { jobs, asked, rows, apiKey, fetch, env, done: () => rmSync(clients, { recursive: true, force: true }) };
 }
