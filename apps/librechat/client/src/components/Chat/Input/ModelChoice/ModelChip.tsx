@@ -28,6 +28,7 @@ import {
   rowClasses,
 } from './ModelChoiceParts';
 import useModelChoice from './useModelChoice';
+import { shortModelName } from './modelChoice';
 import type { TranslationKeys } from '~/hooks';
 import { useLocalize } from '~/hooks';
 import { cn } from '~/utils';
@@ -171,7 +172,7 @@ export default function ModelChip({
     <div className="flex max-w-full min-w-0 flex-wrap items-center gap-2" data-testid="model-chip">
       <Ariakit.MenuProvider store={menuStore}>
         <TooltipAnchor
-          description={[title, accountSummary].filter(Boolean).join('. ')}
+          description={[title, inUse.label, accountSummary].filter(Boolean).join('. ')}
           disabled={isOpen}
           render={
             <Ariakit.MenuButton
@@ -194,7 +195,9 @@ export default function ModelChip({
             <CircleAlert className="text-status-warning size-3.5 shrink-0" aria-hidden="true" />
           )}
           {!saving && needsPlan == null && <ProviderGlyph className="size-3.5" choice={current} />}
-          <span className="max-w-[7rem] min-w-0 truncate sm:max-w-[12rem]">{inUse.label}</span>
+          <span className="max-w-[7rem] min-w-0 truncate sm:max-w-[12rem]">
+            {shortModelName(inUse.label)}
+          </span>
           {service != null && next.isLoading && <InlineMark className="size-3.5" />}
           {rings.length > 0 && <UsageRings windows={rings} />}
           {loud != null && (
