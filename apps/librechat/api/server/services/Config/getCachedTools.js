@@ -25,6 +25,7 @@ const lastToolLists = createMCPLastToolLists(
     saveMCPServerHold: (...args) => db().saveMCPServerHold(...args),
     deleteMCPServerHold: (...args) => db().deleteMCPServerHold(...args),
     deleteMCPKeptList: (...args) => db().deleteMCPKeptList(...args),
+    deleteMCPListUnlessUnder: (...args) => db().deleteMCPListUnlessUnder(...args),
   },
   undefined,
   (userId, serverName) =>

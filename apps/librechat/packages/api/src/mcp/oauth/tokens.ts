@@ -206,6 +206,12 @@ function getCredentialSetId(tokenData: IToken | null | undefined): string | unde
   return typeof value === 'string' && value.length > 0 ? value : undefined;
 }
 
+/** TENANT-ONLY: see `sign_in_id` in `types.ts`. */
+function getSignInId(tokenData: IToken | null | undefined): string | undefined {
+  const value = (getTokenMetadata(tokenData) as { sign_in_id?: unknown }).sign_in_id;
+  return typeof value === 'string' && value.length > 0 ? value : undefined;
+}
+
 function cloneTokenMetadata(tokenData: IToken): Record<string, unknown> | Map<string, unknown> {
   if (tokenData.metadata instanceof Map) {
     return new Map(tokenData.metadata);
@@ -376,6 +382,7 @@ export class MCPTokenStorage {
     updateToken,
     flowManager,
     persistenceWaitTimeoutMs,
+    field = 'rejected_credential_set_id',
   }: {
     userId: string;
     serverName: string;
@@ -384,6 +391,7 @@ export class MCPTokenStorage {
     updateToken: TokenMethods['updateToken'];
     flowManager?: Pick<FlowStateManager, 'acquireLease'>;
     persistenceWaitTimeoutMs?: number;
+    field?: 'rejected_credential_set_id' | 'refused_refresh_set_id';
   }): Promise<void> {
     const lease = flowManager
       ? await flowManager.acquireLease(getMCPOAuthLeaseId(userId, serverName), {
@@ -404,12 +412,12 @@ export class MCPTokenStorage {
     };
     try {
       const client = await findToken(scope);
-      if (!client || getTokenMetadata(client).rejected_credential_set_id === credentialSetId) {
+      if (!client || getTokenMetadata(client)[field] === credentialSetId) {
         return;
       }
       await updateToken(
         { ...scope, token: client.token },
-        { metadata: { ...getTokenMetadata(client), rejected_credential_set_id: credentialSetId } },
+        { metadata: { ...getTokenMetadata(client), [field]: credentialSetId } },
       );
     } finally {
       if (lease) await this.releaseRefreshFlight(lease, this.getLogPrefix(userId, serverName));
@@ -631,7 +639,9 @@ export class MCPTokenStorage {
          */
         credentialSetId = validTokenCredentialSetId ?? randomUUID();
       }
-      const tokenMetadata = { credential_set_id: credentialSetId };
+      const tokenMetadata: { credential_set_id: string; sign_in_id?: string } = {
+        credential_set_id: credentialSetId,
+      };
 
       /**
        * Snapshot every record before the first write. Conditional updates below use these
@@ -694,6 +704,23 @@ export class MCPTokenStorage {
          * access-token CAS operations and make a later rollback resurrect a failed generation.
          */
         throw new ReauthenticationRequiredError(serverName, 'binding');
+      }
+
+      /**
+       * TENANT-ONLY: the sign-in's identity. A refresh carries the one of the record it renews (none for a record older than it), and
+       * only an interactive authorization makes one. The same exchange stored twice keeps its first.
+       */
+      let signInId: string | undefined;
+      if (expectedCredentialSetId) {
+        signInId = getSignInId(existingRefreshToken);
+      } else {
+        signInId =
+          (getCredentialSetId(existingAccessToken) === credentialSetId
+            ? getSignInId(existingAccessToken)
+            : undefined) ?? randomUUID();
+      }
+      if (signInId) {
+        tokenMetadata.sign_in_id = signInId;
       }
 
       const updateIfCurrent = async (
@@ -971,6 +998,7 @@ export class MCPTokenStorage {
       const storedTokens: MCPOAuthTokens = {
         ...tokens,
         credential_set_id: credentialSetId,
+        sign_in_id: signInId,
         obtained_at:
           'obtained_at' in tokens && typeof tokens.obtained_at === 'number'
             ? tokens.obtained_at
@@ -1869,6 +1897,19 @@ export class MCPTokenStorage {
       }
       if (normalizedErrorMessage.includes('invalid_grant')) {
         logger.info(`${logPrefix} Refresh grant is no longer valid. New authentication required.`);
+        /** TENANT-ONLY: remembered so no kept tool list is offered under this credential set (`../lastTools.ts`). */
+        if (refreshCredentialSetId && updateToken) {
+          await this.markAuthorizationRejected({
+            userId,
+            serverName,
+            credentialSetId: refreshCredentialSetId,
+            findToken,
+            updateToken,
+            field: 'refused_refresh_set_id',
+          }).catch((error) =>
+            logger.warn(`${logPrefix} Failed to record the refused refresh grant`, error),
+          );
+        }
         this.onAuthorizationChange?.(userId, serverName, true);
         return null;
       }
@@ -2079,6 +2120,7 @@ export class MCPTokenStorage {
       access_token: decryptedAccessToken,
       token_type: 'Bearer',
       credential_set_id: credentialSetId,
+      sign_in_id: getSignInId(accessTokenData),
       obtained_at: accessTokenData.createdAt.getTime(),
       expires_at: accessTokenData.expiresAt?.getTime(),
     };

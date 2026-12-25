@@ -40,6 +40,8 @@ export interface MCPLastToolListMethods {
     key: string,
     credential?: string,
   ) => Promise<string | null>;
+  /** Removes the row unless it is a list kept under this sign-in. */
+  deleteMCPListUnlessUnder: (scope: MCPLastToolListScope, credential: string) => Promise<void>;
   /** Removes a kept list and never a note. */
   deleteMCPKeptList: (scope: MCPLastToolListScope) => Promise<void>;
   /** Keeps nothing for a person whose access has ended or whose account is gone or being deleted. */
@@ -151,6 +153,12 @@ export function createMCPLastToolListMethods(
       await collection().deleteOne({
         _id: listId(userId, serverName),
         retryAt: { $exists: true },
+      });
+    },
+    async deleteMCPListUnlessUnder({ userId, serverName }, credential) {
+      await collection().deleteOne({
+        _id: listId(userId, serverName),
+        credential: { $ne: credential },
       });
     },
     async deleteMCPKeptList({ userId, serverName }) {

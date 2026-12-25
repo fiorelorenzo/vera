@@ -424,6 +424,8 @@ async function reinitMCPServer({
         ...(publicationGeneration && { publicationGeneration }),
         ...(publicationRevision && { publicationRevision }),
         capabilityProfile,
+        /** TENANT-ONLY: only a list read by an authorized connection is kept, under its sign-in. */
+        ...(!oauthRequired && { signInId: connection?.getSignInId?.() }),
       });
       if (availableTools == null) {
         tools = null;

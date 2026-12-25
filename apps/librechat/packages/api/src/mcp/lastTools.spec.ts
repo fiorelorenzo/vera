@@ -1,6 +1,6 @@
 import mongoose from 'mongoose';
 import { MongoMemoryServer } from 'mongodb-memory-server';
-import { createMCPLastToolListMethods } from '@librechat/data-schemas';
+import { createModels, createMethods, createMCPLastToolListMethods } from '@librechat/data-schemas';
 import type { LCAvailableTools } from './types';
 import {
   isKeptAcrossRestarts,
@@ -10,8 +10,16 @@ import {
   startDeferredRefreshes,
 } from './lastTools';
 import { createMCPCatalogStore } from './catalog/store';
+import { MCPTokenStorage } from './oauth/tokens';
 import { createMCPToolCacheService } from './tools';
 import type { ParsedServerConfig } from './types';
+
+/** The token records hold their secrets encrypted with the installation's key, which no spec has. */
+jest.mock('@librechat/data-schemas', () => ({
+  ...jest.requireActual('@librechat/data-schemas'),
+  encryptV2: async (value: string) => value,
+  decryptV2: async (value: string) => value,
+}));
 
 const tools = (name: string): LCAvailableTools => ({
   [name]: {
@@ -159,34 +167,97 @@ describe('the note of a server that did not answer', () => {
 describe('the list of a server that signs the person in', () => {
   const under = { ...scope, underSignIn: true };
   const count = () => mongoose.connection.collection('mcp_last_tool_lists').countDocuments();
-  let held: string | null = 'set-1';
-  const signedIn = () =>
+  const identifier = `mcp:${scope.serverName}`;
+  let methods: ReturnType<typeof createMethods>;
+  beforeAll(() => {
+    createModels(mongoose);
+    methods = createMethods(mongoose);
+  });
+
+  /** What a sign-in, or a refresh of `set`, leaves in the token records. */
+  const store = async (expectedCredentialSetId?: string, expires_in = 3600) =>
+    MCPTokenStorage.storeTokens({
+      userId: scope.userId,
+      serverName: scope.serverName,
+      tokens: { access_token: 'a', refresh_token: 'r', token_type: 'Bearer', expires_in },
+      createToken: methods.createToken,
+      updateToken: methods.updateToken,
+      findToken: methods.findToken,
+      deleteTokens: methods.deleteTokens,
+      clientInfo: { client_id: 'c' },
+      expectedCredentialSetId,
+    });
+  /** A new process: nothing of the last one but what the database holds. */
+  const restarted = () =>
     createMCPLastToolLists(
       createMCPLastToolListMethods(mongoose),
-      () => 'r1',
-      async () => held,
+      () => 'r2',
+      (userId, serverName) => readMCPSignIn({ userId, serverName, findToken: methods.findToken }),
     );
-  beforeEach(() => {
-    held = 'set-1';
+  const listed = async () => {
+    const signedIn = await store();
+    await restarted().save({ ...under, tools: tools('a'), signInId: signedIn.sign_in_id });
+    return signedIn;
+  };
+
+  it('outlives a token refresh and a restart, so the next message connects nothing', async () => {
+    const signedIn = await listed();
+
+    /** As a refresh does it: the cached list is invalidated, then the new tokens are stored. */
+    await restarted().invalidate(scope.userId, scope.serverName);
+    const refreshed = await store(signedIn.credential_set_id);
+
+    expect(refreshed.credential_set_id).not.toBe(signedIn.credential_set_id);
+    expect(refreshed.sign_in_id).toBe(signedIn.sign_in_id);
+    await expect(restarted().load(under)).resolves.toEqual(tools('a'));
   });
 
-  it('is read only under the sign-in that read it', async () => {
-    await signedIn().save({ ...under, tools: tools('a') });
-    await expect(signedIn().load(under)).resolves.toEqual(tools('a'));
+  it("is nobody else's after another interactive sign-in", async () => {
+    await listed();
+    await store();
 
-    held = 'set-2';
-    await expect(signedIn().load(under)).resolves.toBeNull();
+    await expect(restarted().load(under)).resolves.toBeNull();
+    await expect(count()).resolves.toBe(0);
   });
 
-  it('is removed once the sign-in ended, and never written without one', async () => {
-    await signedIn().save({ ...under, tools: tools('a') });
-    held = null;
+  it('is written only by a connection that used the sign-in the person holds', async () => {
+    const before = await store();
+    await store();
 
-    await expect(signedIn().load(under)).resolves.toBeNull();
+    await restarted().save({ ...under, tools: tools('a'), signInId: before.sign_in_id });
+    await restarted().save({ ...under, tools: tools('a') });
+
     await expect(count()).resolves.toBe(0);
-    await signedIn().save({ ...under, tools: tools('a') });
-    await lists().save({ ...under, tools: tools('a') });
+  });
+
+  it('is offered no more once the refresh was refused, the credential rejected or it expired', async () => {
+    for (const field of ['refused_refresh_set_id', 'rejected_credential_set_id'] as const) {
+      const signedIn = await listed();
+      await MCPTokenStorage.markAuthorizationRejected({
+        userId: scope.userId,
+        serverName: scope.serverName,
+        credentialSetId: signedIn.credential_set_id as string,
+        findToken: methods.findToken,
+        updateToken: methods.updateToken,
+        field,
+      });
+      await expect(restarted().load(under)).resolves.toBeNull();
+      await expect(count()).resolves.toBe(0);
+    }
+    await listed();
+    await methods.deleteTokens({ userId: scope.userId, identifier });
+    await methods.deleteTokens({ userId: scope.userId, identifier: `${identifier}:refresh` });
+    await expect(restarted().load(under)).resolves.toBeNull();
     await expect(count()).resolves.toBe(0);
+  });
+
+  it('is none for records older than the identity', async () => {
+    await listed();
+    await mongoose.connection
+      .collection('tokens')
+      .updateMany({}, { $unset: { 'metadata.sign_in_id': '' } });
+
+    await expect(restarted().load(under)).resolves.toBeNull();
   });
 
   it('leaves the note of a refused server when it finds no sign-in', async () => {
@@ -196,37 +267,11 @@ describe('the list of a server that signs the person in', () => {
       retryAt: Date.now(),
       expireAt: Date.now() + 60_000,
     };
-    await signedIn().saveHold({ ...scope, hold });
-    held = null;
+    await restarted().saveHold({ ...scope, hold });
 
-    await signedIn().load(under);
+    await restarted().load(under);
 
-    await expect(signedIn().loadHold(scope)).resolves.toEqual(hold);
-  });
-});
-
-describe('the sign-in a person holds for a server', () => {
-  const token = (expiresAt: number, set?: string) => ({
-    expiresAt: new Date(expiresAt),
-    metadata: new Map(set ? [['credential_set_id', set]] : []),
-  });
-  const read = (access: object | null, refresh: object | null) =>
-    readMCPSignIn({
-      userId: 'u',
-      serverName: 'srv',
-      findToken: (async ({ type }: { type: string }) =>
-        type === 'mcp_oauth' ? access : refresh) as never,
-    });
-
-  it('holds while a token, or the one that renews it, has not expired', async () => {
-    const later = Date.now() + 60_000;
-    const before = Date.now() - 60_000;
-
-    await expect(read(token(later, 'a'), null)).resolves.toBe('a');
-    await expect(read(token(before, 'a'), token(later, 'b'))).resolves.toBe('b');
-    await expect(read(token(later), null)).resolves.toBe('');
-    await expect(read(token(before, 'a'), token(before, 'a'))).resolves.toBeNull();
-    await expect(read(null, null)).resolves.toBeNull();
+    await expect(restarted().loadHold(scope)).resolves.toEqual(hold);
   });
 });
 

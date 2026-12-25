@@ -19,6 +19,12 @@ export interface MCPLastToolLists {
   load: (scope: MCPLastToolListScope) => Promise<LCAvailableTools | null>;
   save: (scope: MCPLastToolListScope & { tools: LCAvailableTools }) => Promise<void>;
   remove: (userId: string, serverNames?: readonly string[]) => Promise<void>;
+  /**
+   * What a change of the person's credential for a server removes (`store.ts`, `invalidateCachedTools`): the note, and the list
+   * unless it stands under the sign-in the person holds now, so that a token refresh keeps it. A list whose sign-in ended or changed
+   * after this goes at the next read.
+   */
+  invalidate: (userId: string, serverName: string) => Promise<void>;
   holders: () => Promise<MCPLastToolListHolder[]>;
   /** The note that a server did not answer (`holds.ts`): in place of the list and removed with it, under the configuration and no
    * release. */
@@ -45,6 +51,8 @@ export interface MCPLastToolListScope {
   configGeneration: string;
   /** The server signs the person in (`signsInByOAuth`): its list stands only under the sign-in that read it, while that holds. */
   underSignIn?: boolean;
+  /** Of a list being saved: the sign-in of the connection that read it (`MCPConnection.getSignInId`). */
+  signInId?: string;
 }
 
 let builtRelease: string | undefined;
@@ -87,12 +95,16 @@ export function createMCPLastToolLists(
         keyOf(configGeneration),
         credential,
       );
+      /** Read under another sign-in, or under none that is told apart: nobody's now. */
+      if (tools == null && underSignIn) {
+        await methods.deleteMCPKeptList({ userId, serverName });
+      }
       return tools == null ? null : (JSON.parse(tools) as LCAvailableTools);
     },
-    async save({ userId, serverName, configGeneration, tools, underSignIn }) {
+    async save({ userId, serverName, configGeneration, tools, underSignIn, signInId }) {
       const credential = underSignIn ? await signIn?.(userId, serverName) : undefined;
-      /** A list read with no sign-in that holds is nobody's to keep. */
-      if (underSignIn && credential == null) {
+      /** A list is kept only when the connection that read it used the sign-in the person holds. */
+      if (underSignIn && (credential == null || credential !== signInId)) {
         return;
       }
       await methods.saveMCPLastToolList({
@@ -104,6 +116,14 @@ export function createMCPLastToolLists(
       });
     },
     remove: (userId, serverNames) => methods.deleteMCPLastToolLists(userId, serverNames),
+    async invalidate(userId, serverName) {
+      const held = await signIn?.(userId, serverName);
+      if (held == null) {
+        await methods.deleteMCPLastToolLists(userId, [serverName]);
+        return;
+      }
+      await methods.deleteMCPListUnlessUnder({ userId, serverName }, held);
+    },
     holders: () => methods.findMCPLastToolListHolders(),
     async loadHold({ userId, serverName, configGeneration }) {
       const found = await methods.findMCPServerHold(
@@ -154,9 +174,9 @@ export function isKeptAcrossRestarts(config: ParsedServerConfig): boolean {
 }
 
 /**
- * Which sign-in a person holds for a server: the credential set of an access token that has not expired, or of a refresh token that can
- * still mint one. Null once neither is there, when the sign-in has ended. Signing in again, as another account or the same, is another
- * set; a refresh keeps it.
+ * Which sign-in a person holds for a server (`sign_in_id`), while it holds: an access token that has not expired, or a refresh token
+ * that can still mint one. Null once neither is there, when the server refused the credential set or its refresh, and for records older
+ * than the identity.
  */
 export async function readMCPSignIn({
   userId,
@@ -168,9 +188,10 @@ export async function readMCPSignIn({
   findToken: TokenMethods['findToken'];
 }): Promise<string | null> {
   const identifier = `mcp:${serverName}`;
-  const [access, refresh] = await Promise.all([
+  const [access, refresh, client] = await Promise.all([
     findToken({ userId, type: 'mcp_oauth', identifier }),
     findToken({ userId, type: 'mcp_oauth_refresh', identifier: `${identifier}:refresh` }),
+    findToken({ userId, type: 'mcp_oauth_client', identifier: `${identifier}:client` }),
   ]);
   const held = [access, refresh].find(
     (token) => token != null && (!token.expiresAt || token.expiresAt > new Date()),
@@ -178,10 +199,20 @@ export async function readMCPSignIn({
   if (!held) {
     return null;
   }
-  const metadata = held.metadata as Map<string, unknown> | Record<string, unknown> | undefined;
-  const set =
-    metadata instanceof Map ? metadata.get('credential_set_id') : metadata?.credential_set_id;
-  return typeof set === 'string' ? set : '';
+  const read = (token: typeof held | null, name: string): string | undefined => {
+    const metadata = token?.metadata as Map<string, unknown> | Record<string, unknown> | undefined;
+    const value = metadata instanceof Map ? metadata.get(name) : metadata?.[name];
+    return typeof value === 'string' && value.length > 0 ? value : undefined;
+  };
+  const set = read(client, 'credential_set_id');
+  if (
+    set != null &&
+    (read(client, 'rejected_credential_set_id') === set ||
+      read(client, 'refused_refresh_set_id') === set)
+  ) {
+    return null;
+  }
+  return read(held, 'sign_in_id') ?? null;
 }
 
 /** How long a refresh waits when the turn it came from reports no model call (a path with no turn timer, a turn that failed). */

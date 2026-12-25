@@ -101,6 +101,7 @@ export interface MCPToolCacheDeps {
       /** TENANT-ONLY: also keep this list across restarts (`lastTools.ts`). */
       keepAcrossRestarts?: boolean;
       underSignIn?: boolean;
+      signInId?: string;
     },
   ) => Promise<boolean>;
   getCachedAppServerTools: (
@@ -127,6 +128,7 @@ export interface MCPToolCacheDeps {
 
 export interface MCPToolCacheService {
   updateMCPServerTools: (params: {
+    signInId?: string;
     userId?: string;
     serverName: string;
     tools: MCPToolInput[] | null;
@@ -343,6 +345,8 @@ export function createMCPToolCacheService(deps: MCPToolCacheDeps): MCPToolCacheS
   }
 
   async function updateMCPServerTools(params: {
+    /** TENANT-ONLY: the sign-in of the connection that read the list (`lastTools.ts`). */
+    signInId?: string;
     userId?: string;
     serverName: string;
     tools: MCPToolInput[] | null;
@@ -388,6 +392,7 @@ export function createMCPToolCacheService(deps: MCPToolCacheDeps): MCPToolCacheS
             publicationGeneration,
             keepAcrossRestarts: resolvedConfig != null && isKeptAcrossRestarts(resolvedConfig),
             underSignIn: resolvedConfig != null && signsInByOAuth(resolvedConfig),
+            signInId: params.signInId,
           });
           if (!current) {
             logger.debug('[MCP Cache] Ignored stale tool publication');
@@ -535,6 +540,8 @@ export function createMCPToolCacheService(deps: MCPToolCacheDeps): MCPToolCacheS
   }
 
   async function cacheMCPServerTools(params: {
+    /** TENANT-ONLY: the sign-in of the connection that read the list (`lastTools.ts`). */
+    signInId?: string;
     userId: string;
     serverName: string;
     serverTools: LCAvailableTools;
@@ -599,6 +606,7 @@ export function createMCPToolCacheService(deps: MCPToolCacheDeps): MCPToolCacheS
           publicationGeneration,
           keepAcrossRestarts: resolvedConfig != null && isKeptAcrossRestarts(resolvedConfig),
           underSignIn: resolvedConfig != null && signsInByOAuth(resolvedConfig),
+          signInId: params.signInId,
         });
         if (!current) {
           logger.debug('[MCP Cache] Ignored stale discovered tools');
