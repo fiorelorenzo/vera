@@ -180,7 +180,7 @@ const MAX_TITLE = 120;
 
 /** Words that end in a stop and no sentence, in the languages a matter is written in. */
 const ABBREVIATIONS = new Set(
-  'sig sigra sig.ra dott dr ing avv prof geom rag art artt n nr num es ecc pag cfr tel mr mrs ms no vs st fig approx'.split(
+  'sig sigra sig.ra dott dott.ssa dr ing avv prof prof.ssa spett geom rag art artt n nr num es ecc pag cfr tel mr mrs ms no vs st fig approx'.split(
     ' ',
   ),
 );

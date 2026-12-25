@@ -701,7 +701,23 @@ describe('a round of reading', () => {
     expect(box.hasRead('hidden-ref-77')).toBe(true);
   });
 
+  it('reads on in a web page without taking it for having read a source', async () => {
+    mockInvoke.mockImplementation(async ({ tool }) =>
+      tool === 'web_fetch'
+        ? text(`${'a'.repeat(4_000)} page-ref-55 ${'b'.repeat(4_000)}`)
+        : ANSWER(tool),
+    );
+    const box = await toolbox();
+    await box.use('web_search', { query: 'shop hours' });
+    await box.use('web_fetch', { url: 'https://shop.example/hours' });
+    expect(await box.use('read_more', { answer: 1, offset: 3_000 })).toContain('page-ref-55');
+    expect(box.hasRead('page-ref-55')).toBe(false);
+  });
+
   it('takes no abbreviation for the end of a sentence', () => {
+    expect(shortened('Per la dott.ssa Bianchi e la spett. Ditta Verdi scrivi subito', 40)).toBe(
+      'Per la dott.ssa Bianchi e la spett…',
+    );
     expect(shortened('Il conto di sig. Rossi va pagato subito entro venerdì prossimo', 40)).toBe(
       'Il conto di sig. Rossi va pagato subito…',
     );

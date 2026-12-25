@@ -15,6 +15,9 @@ function refsOfLink(url) {
 
 const SOURCES = {
   async questions(person) {
+    if (process.env.TENANT_ESCALATION_ENABLED !== 'true') {
+      return [];
+    }
     const { listAsks } = require('~/server/services/TenantEscalationClient');
     const { body } = await listAsks(person);
     return (body?.asks ?? [])

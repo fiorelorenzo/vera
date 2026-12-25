@@ -304,14 +304,14 @@ async function createToolbox({
   const versions = new Map();
   let searches = 0;
   let cut = 0;
-  /** The answers that were cut, whole, for `read_more`. */
+  /** The answers that were cut, whole, for `read_more`, with whether what is read of one counts as having read a source. */
   const long = [];
   /** What of an answer the model is shown, which is all a source can have been read from. */
-  const shown = (text) => {
+  const shown = (text, counts, asked) => {
     if (text.length <= MAX_RESULT_CHARS) {
       return { parts: [text], text };
     }
-    long.push(text);
+    long.push({ text, counts, asked });
     const head = text.slice(0, HEAD_CHARS);
     const tail = text.slice(-TAIL_CHARS);
     const missing = text.length - MAX_RESULT_CHARS;
@@ -403,6 +403,12 @@ async function createToolbox({
     }
   }
 
+  add(
+    'read_more',
+    'Read what was cut out of a long answer, from an offset.',
+    object({ answer: { type: 'integer' }, offset: { type: 'integer' } }, ['answer', 'offset']),
+    async () => '',
+  );
   const listed = new Map();
   const lists = await Promise.all(voice.servers.map(toolsOf));
   for (const [index, server] of voice.servers.entries()) {
@@ -468,12 +474,6 @@ async function createToolbox({
     }
   }
 
-  add(
-    'read_more',
-    'Read what was cut out of a long answer, from an offset.',
-    object({ answer: { type: 'integer' }, offset: { type: 'integer' } }, ['answer', 'offset']),
-    async () => '',
-  );
   const connectors = deferred.filter((name) => tools.has(name));
   const definitions = [...tools.values()]
     .map((tool) => tool.definition)
@@ -525,13 +525,15 @@ async function createToolbox({
           : 'error: there is no such tool';
       }
       if (name === 'read_more') {
-        const whole = long[args?.answer - 1];
+        const { text: whole, counts, asked } = long[args?.answer - 1] ?? {};
         const from = Math.max(Number(args?.offset) || 0, 0);
         const part = whole?.slice(from, from + MAX_RESULT_CHARS);
         if (!part) {
           return 'error: nothing was cut there';
         }
-        answers.push({ text: part.toLowerCase(), asked: [] });
+        if (counts) {
+          answers.push({ text: part.toLowerCase(), asked });
+        }
         const left = whole.length - from - part.length;
         return left > 0 ? `${part}\n[${left} more characters: offset ${from + part.length}]` : part;
       }
@@ -549,11 +551,13 @@ async function createToolbox({
       }
       try {
         const answer = await tool.run(args ?? {}, signal);
-        const seen = shown(answer);
+        /** A page is read for what it says, never as proof of a source: only its address is. */
+        const counts = name !== 'web_search' && name !== 'web_fetch';
+        const asked = counts ? stringsOf(args) : [];
+        const seen = shown(answer, counts, asked);
         if (name !== 'web_search') {
           read.push(answer.toLowerCase());
-          if (name !== 'web_fetch') {
-            const asked = stringsOf(args);
+          if (counts) {
             answers.push(...seen.parts.map((part) => ({ text: part.toLowerCase(), asked })));
           }
           note(answer);
