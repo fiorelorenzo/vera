@@ -402,6 +402,29 @@ describe('useReplyAlerts', () => {
     expect(claims.some(([id]) => id === 'convo-b')).toBe(false);
   });
 
+  it.each([
+    ['takes pushes, which already tell it', { endpoint: 'https://push/this' }, 0],
+    ['takes none', null, 1],
+  ])('tells a reply once on a device that %s', async (_case, subscription, expected) => {
+    const getSubscription = jest.fn().mockResolvedValue(subscription);
+    Object.defineProperty(navigator, 'serviceWorker', {
+      configurable: true,
+      value: { getRegistration: async () => ({ pushManager: { getSubscription } }) },
+    });
+    try {
+      const { rerender } = setup({ notifications: true });
+
+      await act(async () => {
+        rerender(stateOf([row('convo-b', 'Beta')]));
+      });
+
+      expect(getSubscription).toHaveBeenCalled();
+      expect(createdNotifications).toHaveLength(expected);
+    } finally {
+      Reflect.deleteProperty(navigator, 'serviceWorker');
+    }
+  });
+
   it('notifies for arrivals while the user is away', async () => {
     const { rerender } = setup({ notifications: true });
 

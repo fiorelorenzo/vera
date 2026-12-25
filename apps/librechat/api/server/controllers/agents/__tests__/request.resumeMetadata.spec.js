@@ -466,6 +466,11 @@ jest.mock('~/server/services/Agents/triggers', () => ({
     mockVerifyAgentQueuedTurnExecutionAdmission(...args),
 }));
 
+const mockNotifyReplyEnded = jest.fn();
+jest.mock('~/server/services/tenantReplyNotify', () => ({
+  notifyReplyEnded: (...args) => mockNotifyReplyEnded(...args),
+}));
+
 const AgentController = require('../request');
 const { AttachmentStorageError, encodeAndFormatImages } = require('@librechat/api');
 const { ErrorTypes } = require('librechat-data-provider');
@@ -3002,6 +3007,9 @@ describe('ResumableAgentController resume metadata', () => {
       privateValue,
     );
     expect(JSON.stringify(mockSaveMessage.mock.calls)).not.toContain(privateValue);
+    expect(mockNotifyReplyEnded).toHaveBeenCalledWith(
+      expect.objectContaining({ conversationId: 'conversation-123', failed: true }),
+    );
   });
 
   it('redacts credentials and emails from a generation error published and persisted without a content policy', async () => {
@@ -4025,6 +4033,7 @@ describe('ResumableAgentController resume metadata', () => {
       mockGenerationJobManager.approvals.finishPausePersistence.mock.invocationCallOrder[0],
     );
     expect(mockGenerationJobManager.claimTerminalJob).not.toHaveBeenCalled();
+    expect(mockNotifyReplyEnded).not.toHaveBeenCalled();
   });
 
   describe('failed-turn persistence', () => {
@@ -5292,6 +5301,13 @@ describe('ResumableAgentController resume metadata', () => {
     );
     expect(mockGenerationJobManager.completeJob).not.toHaveBeenCalled();
     expect(mockGenerationJobManager.steering.closeAndDrain).not.toHaveBeenCalled();
+    expect(mockNotifyReplyEnded).toHaveBeenCalledTimes(1);
+    expect(mockNotifyReplyEnded).toHaveBeenCalledWith(
+      expect.objectContaining({
+        conversationId: 'conversation-123',
+        content: [{ type: 'text', text: 'Done.' }],
+      }),
+    );
   });
 
   it.each([
@@ -5617,6 +5633,7 @@ describe('ResumableAgentController resume metadata', () => {
     expect(mockSaveMessage).not.toHaveBeenCalled();
     expect(mockGenerationJobManager.publishTerminalClaim).not.toHaveBeenCalled();
     expect(mockGenerationJobManager.finishTerminalJob).not.toHaveBeenCalled();
+    expect(mockNotifyReplyEnded).not.toHaveBeenCalled();
   });
 
   it('finishes a claimed request job when FINAL publication throws', async () => {
@@ -7655,6 +7672,8 @@ describe('ResumableAgentController resume metadata', () => {
 
       expect(terminalCalls()).toEqual([expect.objectContaining({ status: 'success' })]);
       expect(terminalCalls()[0].error).toBeUndefined();
+      /** The routine notifier tells a scheduled run's result. */
+      expect(mockNotifyReplyEnded).not.toHaveBeenCalled();
     });
 
     it('keeps a step-limited turn interrupted even when it carries an error part', async () => {
