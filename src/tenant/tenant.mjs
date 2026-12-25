@@ -2325,7 +2325,7 @@ export const TenantSchema = z
     // deleted after `resolvedTtlDays`.
     gates: z
       .object({
-        pendingTtlHours: z.number().int().min(1).max(720).default(48).describe("Hours before an unanswered question is closed as expired."),
+        pendingTtlHours: z.number().int().min(1).max(720).default(48).describe("Hours before an unanswered question is closed as expired. Vera Code's questions do not expire."),
         resolvedTtlDays: z.number().int().min(1).max(365).default(7).describe("Days an answered question is kept before it is deleted."),
       })
       .strict()

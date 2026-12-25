@@ -83,7 +83,7 @@ test("when the rounds are used the person is asked once, and a yes grants one mo
   const open = async () => (await questions.list({})).gates.filter((gate) => gate.status === "pending");
   const [asked] = await open();
   assert.match(asked.question, /has had 1 rounds/);
-  await questions.resolve({ gateId: asked.id, resolution: "Yes" });
+  await questions.resolve({ gateId: asked.id, resolution: "One more round" });
   assert.equal((await look()).state, "queued");
   await deliver(await claim());
   github.seen = red("c3");
@@ -106,20 +106,45 @@ test("a review that still stands is passed by every later round, whatever starts
 test("a yes to the merge that came in meanwhile is not withdrawn by a round", async (t) => {
   const { service, github, questions, key } = await handedOff(t, { delivery: { merge: "ask", preview: { trigger: "none" }, production: { trigger: "none", mode: "ask" } } });
   const [gate] = (await questions.list({})).gates;
-  await questions.resolve({ gateId: gate.id, resolution: "Yes" });
+  await questions.resolve({ gateId: gate.id, resolution: "Merge" });
   github.seen = { ...quiet(), checks: [{ name: "test", failed: true, pending: false, summary: "boom" }] };
   service.store.update((state) => (state.cards[key].pr.lookAt = 0));
   await service.rounds.advance();
   assert.equal(service.store.state.cards[key].state, "delivering");
-  assert.equal((await questions.list({})).gates[0].resolution, "Yes");
+  assert.equal((await questions.list({})).gates[0].resolution, "Merge");
   });
+
+const asking = { delivery: { merge: "ask", preview: { trigger: "none" }, production: { trigger: "none", mode: "ask" } }, rounds: 0 };
+const failing = { ...quiet(), checks: [{ name: "test", failed: true, pending: false, summary: "boom" }] };
+
+test("a correction, and a pull request closed by hand, take \"one more round?\" away", async (t) => {
+  for (const how of ["correction", "closed"]) {
+    const { service, github, questions, key, look } = await handedOff(t, asking);
+    github.seen = failing;
+    await look();
+    const pending = async () => (await questions.list({ status: "pending" })).gates;
+    assert.equal((await pending()).length, 2);
+    if (how === "correction") {
+      const merge = (await pending()).find((gate) => gate.form.about.kind === "merge");
+      const content = { answer: "Ask for a correction", text: "Rename it." };
+      await questions.resolve({ gateId: merge.id, resolution: JSON.stringify(content), answer: { action: "accept", content } });
+    } else {
+      github.seen = { ...failing, open: false };
+      github.pull = async () => ({ merged: false, closed: true });
+    }
+    await look();
+    await service.tick();
+    assert.deepEqual(await pending(), [], how);
+    assert.equal(service.store.state.cards[key].pr?.waiting, undefined, how);
+  }
+});
 
 test("a granted round that cannot start now is tried again", async (t) => {
   const { github, questions, look, tracker } = await handedOff(t, { rounds: 0 });
   github.seen = { ...quiet(), checks: [{ name: "test", failed: true, pending: false, summary: "boom" }] };
   await look();
   const [asked] = (await questions.list({})).gates.filter((gate) => gate.status === "pending");
-  await questions.resolve({ gateId: asked.id, resolution: "Yes" });
+  await questions.resolve({ gateId: asked.id, resolution: "One more round" });
   const read = tracker.readCard;
   tracker.readCard = async () => {
     throw new Error("the tracker is away");

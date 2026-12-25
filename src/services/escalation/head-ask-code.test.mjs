@@ -18,3 +18,28 @@ test("a member without settings.write lists and answers their own Vera Code ques
   assert.equal((await answer("theirs")).status, 404);
   assert.deepEqual(resolved, ["code"]);
 });
+
+test("a question of Vera Code carries what it is about, another asker's stays as it was, and a correction without words leaves it open", async () => {
+  const answers = [{ value: "Merge", label: "Merge" }, { value: "Ask for a correction", label: "Ask for a correction", text: { name: "text", label: "What should change?", required: true, maxLength: 2000 } }];
+  const about = { v: 1, kind: "merge", title: "Keep the chosen model", facts: [], links: [{ type: "change", url: "https://github.com/acme/app/pull/7" }], answers };
+  const requestedSchema = { type: "object", properties: { answer: { type: "string", enum: ["Merge", "Ask for a correction"] }, text: { type: "string", maxLength: 2000, default: "" } }, required: ["answer"] };
+  const gates = [
+    { ...gate("code", "u-bo", { code: true, about, requestedSchema }), options: ["Merge", "Ask for a correction"] },
+    gate("plain", "u-bo"),
+    gate("future", "u-bo", { code: true, about: { ...about, v: 2 } }),
+  ];
+  const resolved = [];
+  const asks = createHeadAsks({ tenant: () => tenant, secrets: { list: () => [] }, listGates: async () => gates, getGate: async (id) => gates.find((each) => each.id === id), resolveGate: async (...args) => void resolved.push(args), state: { postedGates: {} }, claims: new Set(), save: () => {} });
+  const listed = Object.fromEntries((await asks.list(member)).body.asks.map((ask) => [ask.id, ask]));
+  assert.deepEqual(listed.code.about, about);
+  assert.deepEqual(Object.keys(listed.plain), ["id", "kind", "status", "question", "options", "profile", "requestedSchema", "createdAt"]);
+  assert.equal(listed.future.about, undefined);
+  const answer = (content) => asks.answerGate({ gateId: "code", action: "accept", content }, member);
+  assert.equal((await asks.answerGate({ gateId: "code", optionIndex: 1 }, member)).status, 400);
+  assert.equal((await answer({ answer: "Ask for a correction", text: "  " })).status, 400);
+  // Words typed, then the yes tapped: they are not dropped with it.
+  assert.equal((await answer({ answer: "Merge", text: "rename it first" })).status, 400);
+  assert.deepEqual(resolved, []);
+  assert.equal((await answer({ answer: "Ask for a correction", text: "Keep the old default" })).status, 200);
+  assert.deepEqual(resolved[0][2].content, { answer: "Ask for a correction", text: "Keep the old default" });
+});

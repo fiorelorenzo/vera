@@ -36,7 +36,7 @@ export function createCodeService({ stateDir, installations, trackers, owner, pr
   const board = createBoard({ store, tracker, projects, architectures, owner, strings: strings?.waits, now, log });
   const askee = createAskee({ store, installations, owner, userIdOf, mayPublish, why: (who) => strings.question.forOwner(who) });
   const outbox = createOutbox({ store, tracker, now, log });
-  const delivery = createDelivery({ store, board, projects, github, gate: createHandoffGate({ github, artifactExists }), questions, askee, strings, tracker, notify: (text, person) => notify?.(text, person, person ? askee.userOf(person) : null), fetching, now, log });
+  const delivery = createDelivery({ store, board, projects, github, gate: createHandoffGate({ github, artifactExists }), questions, askee, strings, tracker, correct: (key, gate, text) => rounds.correct(key, gate, text), notify: (text, person) => notify?.(text, person, person ? askee.userOf(person) : null), fetching, now, log });
   const tools = createRunTools({ store, board, handoff: delivery.handoff, tracker, questions, askee, strings, now });
   const intake = createLinearIntake({ store, board, tracker, secretOf: webhookSecret, installations: installations.filter((each) => each.tracker !== "jira"), projects, owner, strings: strings?.intake, reply: (key, id, text) => rounds.reply(key, id, text), rework: (key) => rounds.rework(key), flush: () => outbox.flush(), now, log });
   const findings = createFindings({ store, board, projects, installations, tracker, questions, askee, strings, filed: (card) => filed.add(card), now, log });
@@ -44,7 +44,7 @@ export function createCodeService({ stateDir, installations, trackers, owner, pr
   const plans = createPlans({ store, tracker, questions, strings, notify: (text, person) => notify(text, person, askee.userOf(person)), owner, now, log });
   const rounds = createRounds({ store, board, projects, github, tracker, questions, askee, strings, now, log });
   const jira = createJiraIntake({ store, board, tracker, installations, projects, questions, reply: (key, id, text) => rounds.reply(key, id, text), rework: (key) => rounds.rework(key), tellOwner: (tell, card) => notify(strings.jira.owner[tell](card), undefined), now, log });
-  const jobs = createJobs({ board, projects, agent, images, tracker, app, log });
+  const jobs = createJobs({ board, projects, agent, images, tracker, app, language: strings?.languageName, log });
   let archiveAt = 0;
   let checkAt = 0;
   /** What the last check of each installation's token said. */
