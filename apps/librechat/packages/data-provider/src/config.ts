@@ -4231,6 +4231,11 @@ export type TStartupConfig = {
    * the composer's model chip and a project's default model. Empty: the voice's own model only.
    */
   modelChoices?: TModelChoiceGroup[];
+  /**
+   * Product patch: the model each voice on a plan answers the signed-in person with where they chose none, `<provider id>/<model id>`
+   * by agent id: the voice's own while it is theirs, else the best they have.
+   */
+  voiceModels?: Record<string, string>;
   /** TENANT-ONLY: the model scheduled chats run on, when one is chosen, and the models that have an effort setting. */
   scheduleModels?: { model: string | null; effort: string[] };
   /**

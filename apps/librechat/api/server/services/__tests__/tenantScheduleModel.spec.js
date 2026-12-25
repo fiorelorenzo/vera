@@ -2,6 +2,7 @@ const mockApply = jest.fn();
 jest.mock('@librechat/data-schemas', () => ({ logger: { warn: jest.fn() } }));
 jest.mock('@librechat/api', () => ({ isScheduleFireRequest: (req) => req.scheduled === true }));
 jest.mock('../tenantModel', () => ({
+  onModel: (agent, target) => ({ ...agent, provider: target.providerId, model: target.modelId }),
   EFFORT_KEYS: ['effort', 'reasoning_effort', 'thinkingLevel'],
   effortModels: () => ({ 'a/cheap': { quick: { effort: 'low' }, deep: { effort: 'xhigh' } } }),
   applyModelOverride: (params) => mockApply(params),
@@ -14,10 +15,7 @@ jest.mock('../tenantModel', () => ({
     return { ref, providerId, modelId, providerKind: 'anthropic' };
   },
 }));
-jest.mock('../tenantDelegatedModel', () => ({
-  planServes: async () => true,
-  onModel: (agent, target) => ({ ...agent, provider: target.providerId, model: target.modelId }),
-}));
+jest.mock('../tenantDelegatedModel', () => ({ planServes: async () => true }));
 
 const { scheduledAgent, scheduleModelsOf } = require('../tenantScheduleModel');
 

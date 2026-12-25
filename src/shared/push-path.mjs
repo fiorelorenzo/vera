@@ -61,7 +61,6 @@ export const usagePath = () => "/settings?area=usage";
 export const healthPath = () => "/settings?area=features";
 
 /** The path a push about a connector's changed tools opens: the Connectors area, where they are looked at. */
-export const connectorsPath = () => "/settings?area=connectors";
 
 /** The path the weekly memory digest opens: the Maintenance tab of the Memory page. */
 export const memoryMaintenancePath = () => "/memory?view=maintenance";

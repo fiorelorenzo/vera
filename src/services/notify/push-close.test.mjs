@@ -19,6 +19,7 @@ import {
   TMP_MAX_AGE_MS,
   CLOSED_KEEP_MS,
   CLOSED_MAX_ENTRIES,
+  PENDING_KEEP_MS,
   PENDING_MAX_ENTRIES,
   DRAIN_MAX,
 } from "./push-close.mjs";
@@ -241,9 +242,9 @@ test("the pending ledger: an old entry is forgotten, the count is capped, a miss
   try {
     assert.deepEqual(takePending(dir, { tags: ["chat-c1"] }), []);
     recordPending(dir, { tag: "chat-old", at: NOW }, ["https://p/a"], NOW);
-    recordPending(dir, { tag: "chat-new", at: NOW + CLOSED_KEEP_MS + 1 }, ["https://p/a"], NOW + CLOSED_KEEP_MS + 1);
+    recordPending(dir, { tag: "chat-new", at: NOW + PENDING_KEEP_MS + 1 }, ["https://p/a"], NOW + PENDING_KEEP_MS + 1);
     assert.deepEqual(readdirSync(dir), ["chat-new.json"]);
-    for (let i = 0; i < PENDING_MAX_ENTRIES + 10; i += 1) recordPending(dir, { tag: `chat-n${i}`, at: NOW + CLOSED_KEEP_MS + 10 + i }, ["https://p/a"], NOW + CLOSED_KEEP_MS + 10 + i);
+    for (let i = 0; i < PENDING_MAX_ENTRIES + 10; i += 1) recordPending(dir, { tag: `chat-n${i}`, at: NOW + PENDING_KEEP_MS + 10 + i }, ["https://p/a"], NOW + PENDING_KEEP_MS + 10 + i);
     assert.equal(readdirSync(dir).length, PENDING_MAX_ENTRIES);
     assert.ok(!existsSync(join(dir, "chat-n0.json")) && existsSync(join(dir, `chat-n${PENDING_MAX_ENTRIES + 9}.json`)));
   } finally {

@@ -59,7 +59,11 @@ function startQuickPromptsJob() {
       loadUser: loadPerson,
       rootVoiceOf,
       sources: { listMemory },
-      complete: (request, person) => require('./model').completeForPerson(request, person),
+      complete: async (request, person) => {
+        const { modelForPerson } = require('~/server/services/tenantJobModel');
+        const model = await modelForPerson(person, 'quickPrompts', request.model);
+        return require('./model').completeForPerson({ ...request, model }, person);
+      },
     });
     const started = job.start();
     if (started) {

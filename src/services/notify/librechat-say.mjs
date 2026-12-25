@@ -49,8 +49,9 @@ import { clientsDir } from "../../tenant/install.mjs";
 import { sendPush } from "./web-push.mjs";
 import { planPush, shouldEscalate, DEFAULT_MOBILE_DELAY_MS } from "./push-routing.mjs";
 import { randomUUID } from "node:crypto";
-import { chatTag, runTag, noteTag, NO_DEVICE, closePayload, cleanTags, isTag } from "../../shared/push-tags.mjs";
+import { chatTag, runTag, noteTag, NO_DEVICE, closePayload, isTag } from "../../shared/push-tags.mjs";
 import { appPath, isAppPath } from "../../shared/push-path.mjs";
+import { clipLine, TEXT_MAX, TITLE_MAX } from "./notifications.mjs";
 import { parseCloseRequest, drainCloseRequests, recordClosed, recordPending, takePending, readClosed, wasClosedSince } from "./push-close.mjs";
 
 /** The inbox route declares `express.json({ limit: '256kb' })` (`api/server/routes/tenant.js` in
@@ -198,9 +199,12 @@ function parseArgs(argv) {
  * `preview` is the plain text a toast and a system notification show, for a caller whose message does not lead with what the person came for (a finished research run's note leads
  * with its heading and the question; its preview leads with the answer, `finish-notice.mjs`). Given none, it is the message reduced to plain text.
  *
+ * `notification` (`{ from, text }`, from `notifications.mjs`) is what the system notification says when it is not the message's own
+ * preview: the chat keeps the whole note, the lock screen its subject and one fact.
+ *
  * Exported so the dispatch layer posts through one implementation instead of two.
  */
-export async function say({ text, from, conversationId, run, push = true, userId, preview: given } = {}, pushDeps = {}) {
+export async function say({ text, from, conversationId, run, push = true, userId, preview: given, notification } = {}, pushDeps = {}) {
   const tenant = routingTenant(pushDeps);
   const full = String(text ?? "").trim();
   if (!full) throw new Error("say: a message needs text");
@@ -208,6 +212,7 @@ export async function say({ text, from, conversationId, run, push = true, userId
    * notification) is given this one reduction instead of reducing it on its own. */
   const preview = typeof given === "string" && given.trim() ? given.trim() : plainPreview(full);
   const envelope = { from, conversationId, ...(run ? { run } : {}) };
+  const words = () => notification ?? { from: from ?? fallbackTitle(), text: preview };
   const body = clipToBytes(
     full,
     INBOX_BODY_LIMIT_BYTES - Buffer.byteLength(JSON.stringify({ text: "", preview, ...envelope })),
@@ -218,9 +223,8 @@ export async function say({ text, from, conversationId, run, push = true, userId
     const task = run && isTag(runTag(run)) ? run : null;
     const outcome = push
       ? await pushToEveryDevice({
-        from: from ?? fallbackTitle(),
+        ...words(),
         path: appPath({ task }),
-        text: preview,
         tag: task ? runTag(task) : noteTag(randomUUID()),
       }, { ...pushDeps, tenant, userId })
       : { sent: 0, reason: "the push was turned off" };
@@ -251,10 +255,9 @@ export async function say({ text, from, conversationId, run, push = true, userId
   if (push) {
     try {
       result.push = await pushToSubscribers({
-        from: from ?? fallbackTitle(),
+        ...words(),
         conversationId: result.conversationId,
         path: appPath({ conversationId: result.conversationId }),
-        text: preview,
         /** One notification per conversation, the newest replacing the older (a run's own words:
          * one per run), so a handled one can be closed on every device by this name. */
         tag: run && isTag(runTag(run)) ? runTag(run) : chatTag(result.conversationId),
@@ -426,27 +429,23 @@ export async function escalate(job, { now = () => Date.now(), sleep = (ms) => ne
  * What was never pushed (nothing in the ledger) sends nothing. The close is remembered in
  * `closed-tags.json` first, so a delayed second wave scheduled earlier never fires for it.
  *
- * `force` is for a caller that knows the push reached every device (a gate, pushed with
- * `pushToEveryDevice` and recorded with its `decisionId`): its tags go to every device whether or
- * not the ledger has them, so a lost ledger entry cannot leave an answered question on a phone.
+ * With no record of who took a tag, nothing is sent: a close shows nothing, and Chromium may answer
+ * one that found nothing with its own "updated in the background" notice.
  *
  * `deps.send` is the test seam, `deps.now` the clock.
  */
-export async function closeNotifications({ tags = [], conversationId, exceptEndpoint, at, force = false, userId } = {}, { send = sendPush, now = Date.now(), tenant: given } = {}) {
+export async function closeNotifications({ tags = [], conversationId, exceptEndpoint, at, userId } = {}, { send = sendPush, now = Date.now(), tenant: given } = {}) {
   const request = parseCloseRequest({ tags, conversationId, exceptEndpoint, at: at ?? now }, now);
   if (!request) return { sent: 0, failed: [], dropped: 0, reason: "nothing to close" };
-  /** A close is scoped to its recipient when it names one (`userId`, null = the owner's) or is forced (a forced close
-   * reaches devices the ledger does not vouch for, so it must not leave the recipient). One without either: only the
+  /** A close that names its recipient (`userId`, null = the owner's) reaches only that person's devices; one that does not, only the
    * devices the ledger says took the push. */
-  const scope = forRecipient(routingTenant({ tenant: given }), userId ?? null);
-  const keep = force || userId !== undefined ? scope.keep : () => true;
+  const keep = userId === undefined ? () => true : forRecipient(routingTenant({ tenant: given }), userId).keep;
   recordClosed(closedFile(), request, request.at, now);
   const stored = readJson(subscriptionFile(), []);
   const subscriptions = Array.isArray(stored) ? stored.filter(keep) : [];
   const mine = new Set(subscriptions.map((s) => s.endpoint));
-  /** tag -> the endpoints that hold it, or null for every device. A close naming its user leaves another user's ledger entries in place. */
-  const wanted = new Map(takePending(sentDir(), request, force || userId !== undefined ? { owns: (endpoint) => mine.has(endpoint) } : {}).map(({ tag, endpoints }) => [tag, endpoints ? new Set(endpoints) : null]));
-  if (force) for (const tag of cleanTags(tags)) wanted.set(tag, null);
+  /** tag -> the endpoints that hold it. A close naming its user leaves another user's ledger entries in place. */
+  const wanted = new Map(takePending(sentDir(), request, userId === undefined ? {} : { owns: (endpoint) => mine.has(endpoint) }).map(({ tag, endpoints }) => [tag, new Set(endpoints)]));
   if (wanted.size === 0) return { sent: 0, failed: [], dropped: 0, reason: "nothing pending under those tags" };
   if (subscriptions.length === 0) {
     return { sent: 0, failed: [], dropped: 0, reason: "no subscriptions recorded" };
@@ -455,7 +454,7 @@ export async function closeNotifications({ tags = [], conversationId, exceptEndp
   const groups = new Map();
   for (const subscription of subscriptions) {
     if (subscription.endpoint === request.exceptEndpoint) continue;
-    const held = [...wanted].filter(([, endpoints]) => endpoints === null || endpoints.has(subscription.endpoint)).map(([tag]) => tag);
+    const held = [...wanted].filter(([, endpoints]) => endpoints.has(subscription.endpoint)).map(([tag]) => tag);
     if (!held.length) continue;
     const key = held.join("\n");
     if (!groups.has(key)) groups.set(key, { tags: held, subscriptions: [] });
@@ -471,6 +470,9 @@ export async function closeNotifications({ tags = [], conversationId, exceptEndp
   logPush(`close ${[...wanted.keys()].join(",")}: sent ${outcome.sent}, failed ${outcome.failed.length}, dropped ${outcome.dropped}`);
   return outcome;
 }
+
+/** Whether what was pushed under `tag` still stands on a device: the ledger holds it until something closes it. */
+export const notificationStanding = (tag) => fs.existsSync(path.join(sentDir(), `${tag}.json`));
 
 /** Sends the closes the head asked for (its route cannot: the VAPID key is on this side). Run on
  * a timer by the escalation service, the one long-lived process on the host that already holds
@@ -489,12 +491,18 @@ export function drainClosures(deps = {}) {
  * a late close can tell it from a newer one.
  *
  * Where the tap lands is a path of this app (`path`, `push-path.mjs`), never an address: a payload with a
- * `url`, or a `path` that leaves this origin, is refused here, once, for every sender. */
+ * `url`, or a `path` that leaves this origin, is refused here, once, for every sender. The limits of a notification's
+ * title and text (`notifications.mjs`) are held here too, for whatever a sender was handed in words of its own. */
 function stamped(payload, now) {
   if (!isTag(payload?.tag)) throw new Error("a push needs a tag: chat-<conversation>, run-<run>, gate-<gate> or browser-ask-<tool use>");
   if (payload.url !== undefined) throw new Error("a push opens a path of the app (`path`), never an address (`url`)");
   if (payload.path !== undefined && !isAppPath(payload.path)) throw new Error("a push's path must be a path of this app, not an address of another origin");
-  return { ...payload, at: payload.at ?? now };
+  return {
+    ...payload,
+    ...(payload.from === undefined ? {} : { from: clipLine(payload.from, TITLE_MAX) }),
+    ...(payload.text === undefined ? {} : { text: clipLine(payload.text, TEXT_MAX) }),
+    at: payload.at ?? now,
+  };
 }
 
 /**

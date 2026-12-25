@@ -2247,6 +2247,7 @@ class AgentClient extends BaseClient {
           iconURL: this.options.iconURL,
           chatProjectId: this.options.req?.chatProjectContext?.projectId,
           modelOverride: this.options.modelOverride,
+          autoModel: this.options.autoModel,
           endpoint: this.options.endpoint,
           agent_id: this.options.agent.id,
           modelLabel: this.options.modelLabel,
@@ -4672,33 +4673,46 @@ class AgentClient extends BaseClient {
       { expectedCreatedAt: this.jobCreatedAt },
     );
     this.exposedApprovalActionId = staged.pendingAction.actionId;
-    /** A scheduled run announces its first pause itself; one after an answer is pushed here. */
-    if (this.options.req?._isScheduledFire !== true || this.options.req?._pushesOwnPause === true) {
-      void notifyPauseAsked({
-        user: this.options.req?.user,
-        conversationId: this.conversationId,
-        pendingAction: staged.pendingAction,
-        language: personLanguage(this.options.req?.headers),
-      });
-    }
     logger.debug(
       `[AgentClient] Paused ${staged.streamId} for ${staged.interruptType} (action ${staged.pendingAction.actionId})`,
     );
+    let composed = null;
+    let cardTitle;
     if (staged.cardWords != null) {
       // The words of the card on screen: asked after the pause is exposed, never before it, and never awaited by it.
-      this.cardFinished = finishCard({
+      composed = this.cardFinished = finishCard({
         ...staged.cardWords,
         streamId: staged.streamId,
         pendingAction: staged.pendingAction,
         approvals: GenerationJobManager.approvals,
         expectedCreatedAt: this.jobCreatedAt,
-        emit: (data) =>
-          GenerationJobManager.emitChunk(
+        emit: (data) => {
+          cardTitle = data.card?.title;
+          return GenerationJobManager.emitChunk(
             staged.streamId,
             { event: ApprovalEvents.ON_PENDING_ACTION, data },
             { expectedCreatedAt: this.jobCreatedAt },
-          ),
+          );
+        },
       });
+    }
+    /** A scheduled run announces its first pause itself; one after an answer is pushed here. An approval's push says what is approved,
+     * so it waits for the card's words (a few seconds at most); a question is its own words and is recorded at once. */
+    if (this.options.req?._isScheduledFire !== true || this.options.req?._pushesOwnPause === true) {
+      const words = staged.pendingAction.payload?.type === 'tool_approval' ? composed : null;
+      /** A card that could not be written still leaves the push to go. */
+      void Promise.resolve(words)
+        .catch(() => null)
+        .then(() =>
+          notifyPauseAsked({
+            user: this.options.req?.user,
+            conversationId: this.conversationId,
+            pendingAction: staged.pendingAction,
+            language: personLanguage(this.options.req?.headers),
+            req: this.options.req,
+            cardTitle,
+          }),
+        );
     }
     return true;
   }
@@ -6732,14 +6746,22 @@ class AgentClient extends BaseClient {
       }
     }
 
-    if (titleConfig.titleModel && titleConfig.titleModel !== Constants.CURRENT_MODEL) {
-      /** TENANT-ONLY: a title model on a plan this person cannot be routed to leaves the title on the conversation's own. */
-      clientOptions.model = await titleModelFor({
+    /** TENANT-ONLY: whether Vera moved this run to a model of the person's (`autoModel`). */
+    const moved = this.options.autoModel != null;
+    if (moved || (titleConfig.titleModel && titleConfig.titleModel !== Constants.CURRENT_MODEL)) {
+      /** TENANT-ONLY: a title model on a plan this person cannot be routed to is one they have instead (`titleModelFor`). */
+      const title = await titleModelFor({
         user: req?.user,
         endpoint,
         model: titleConfig.titleModel,
-        own: clientOptions.model,
+        own: { endpoint: agent.endpoint, model: clientOptions.model },
+        moved,
       });
+      clientOptions.model = title.model;
+      if (title.endpoint !== endpoint) {
+        endpoint = title.endpoint;
+        titleProviderConfig = getProviderConfig({ provider: endpoint, appConfig });
+      }
     }
 
     const options = await titleProviderConfig.getOptions({
