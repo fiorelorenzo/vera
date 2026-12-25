@@ -121,17 +121,11 @@ describe('agent tool history formatting', () => {
     const written = {
       title: 'Reply',
       components: [
-        { id: 'root', component: 'Column', children: ['draft'] },
-        {
-          id: 'draft',
-          component: 'vera.MessageDraft',
-          channel: 'mail',
-          to: 'a@example.com',
-          body: { '@path': '/body' },
-          editable: true,
-        },
+        { id: 'root', component: 'Column', children: ['note', 'draft'] },
+        { id: 'note', component: 'Text', text: { '@path': '/note' } },
+        { id: 'draft', component: 'TextField', label: 'Note', value: '' },
       ],
-      data: { body: 'Nine works for me. '.repeat(20) },
+      data: { note: 'Nine works for me. '.repeat(20) },
       questions: [{ label: 'When?', options: ['Now', 'Later'] }],
     };
     const checked = checkPresented(written, new Set());
