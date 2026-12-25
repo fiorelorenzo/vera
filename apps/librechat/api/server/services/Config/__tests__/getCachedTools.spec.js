@@ -2,12 +2,9 @@ const { CacheKeys, Time } = require('librechat-data-provider');
 
 jest.mock('~/cache/getLogStores');
 /** No database here; what is kept in it is covered by `packages/api/src/mcp/lastTools.spec.ts`. */
-jest.mock('@librechat/data-schemas', () => ({
-  ...jest.requireActual('@librechat/data-schemas'),
-  createMCPLastToolListMethods: () => ({
-    saveMCPLastToolList: jest.fn(),
-    deleteMCPLastToolLists: jest.fn(),
-  }),
+jest.mock('~/models', () => ({
+  saveMCPLastToolList: jest.fn(),
+  deleteMCPLastToolLists: jest.fn(),
 }));
 const getLogStores = require('~/cache/getLogStores');
 

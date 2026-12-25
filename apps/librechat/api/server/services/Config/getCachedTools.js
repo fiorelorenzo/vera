@@ -1,6 +1,4 @@
-const mongoose = require('mongoose');
 const { CacheKeys } = require('librechat-data-provider');
-const { createMCPLastToolListMethods } = require('@librechat/data-schemas');
 const {
   cacheConfig,
   evalKeyvRedisScript,
@@ -14,8 +12,14 @@ const {
 } = require('@librechat/api');
 const getLogStores = require('~/cache/getLogStores');
 
-/** TENANT-ONLY (LOR-1704): the lists a restart does not lose. */
-const lastToolLists = createMCPLastToolLists(createMCPLastToolListMethods(mongoose));
+/** TENANT-ONLY (LOR-1704): the lists a restart does not lose. The models are asked for when used: they load through this file. */
+const db = () => require('~/models');
+const lastToolLists = createMCPLastToolLists({
+  findMCPLastToolList: (...args) => db().findMCPLastToolList(...args),
+  saveMCPLastToolList: (...args) => db().saveMCPLastToolList(...args),
+  deleteMCPLastToolLists: (...args) => db().deleteMCPLastToolLists(...args),
+  pruneMCPLastToolLists: (...args) => db().pruneMCPLastToolLists(...args),
+});
 
 const store = createMCPCatalogStore({
   lastToolLists,
