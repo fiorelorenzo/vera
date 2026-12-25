@@ -51,7 +51,8 @@ export function createRunTools({ store, board, handoff, tracker, questions, aske
           card: refOf(card),
           facts: [{ type: "run-stopped" }],
           links: [["card", await cardLink(tracker, card)]],
-          answers: options.map((value) => ({ value, label: plainText(value, 200) ?? value })),
+          // Each is its own label: made plain, `> 10` and `< 10` would read the same.
+          answers: options.map((value) => ({ value })),
         });
         ({ gateId } = await questions.create({ question: body, options, ...askee.of(card), form: { code: true, about } }));
       } finally {

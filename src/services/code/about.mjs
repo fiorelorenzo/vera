@@ -23,7 +23,7 @@ export const cardLink = (tracker, card) =>
     );
 
 /** The same question, put again: for one that expired while questions of Vera Code still did. */
-export const askAgain = (questions, { question, options, form, userId }) => questions.create({ question, options, ...(form ? { form } : {}), ...(userId ? { userId } : {}) });
+export const askAgain = (questions, { question, options, form, userId }) => questions.create({ question, options, form: form ?? { code: true }, ...(userId ? { userId } : {}) });
 
 /** What was recorded of the change at its handoff, as facts. */
 export function changeFacts(change) {

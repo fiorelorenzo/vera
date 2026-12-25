@@ -41,6 +41,8 @@ function fakeGitHub() {
   const done = [];
   let merged = false;
   const fake = {
+    /** What a person did on GitHub: the number of the pull request and `merged` or `closed`. */
+    byHand: {},
     changesWorkflows: false,
     pushed: HEAD,
     done,
@@ -52,7 +54,8 @@ function fakeGitHub() {
     },
     facts: async () => ({ head: HEAD, pull: { number: 7, url: URL_OF_PULL, head: HEAD, draft: false, changesRequested: false, unresolvedThreads: 0, checks: [{ name: "ci", state: "success" }], required: [], changesWorkflows: fake.changesWorkflows } }),
     workflowRuns: [],
-    pull: async (_repo, number) => ({ merged: number === 7 ? merged : false, mergeSha: MERGED, head: fake.pushed, base: "main" }),
+    pull: async (_repo, number) => ({ merged: (number === 7 && merged) || fake.byHand[number] === "merged", closed: Boolean(fake.byHand[number]), mergeSha: MERGED, head: fake.pushed, base: "main" }),
+    watch: async () => ({ open: true, head: HEAD, checks: [], reviews: [], threads: [] }),
     merge: async (_repo, number, sha, method) => (fake.act("merge", number, sha, method), (merged = true), MERGED),
     runs: async () => fake.workflowRuns,
     revert: async (_repo, number) => (fake.act("revert", number), { number: 8, url: URL_OF_REVERT, sha: REVERT_HEAD }),
@@ -77,7 +80,7 @@ async function setup(t, delivery = {}, address = fakeAddress([200]), who = {}) {
     delivery: { merge: "auto", method: "squash", preview: { trigger: "branch:preview", mode: "auto" }, production: { trigger: "workflow:deploy.yml", mode: "ask" }, ...delivery },
   };
   const notices = [];
-  const open = () => createCodeService({ notify: (text, _person, userId) => notices.push(userId ? `${userId}: ${text}` : text), fetching: address.fetching, userIdOf: () => who.userId ?? null, stateDir: dir, installations: [{ id: "lin", delegators: who.person ? [{ email: who.person }] : [] }], trackers: new Map([["lin", tracker]]), projects: [project], github: () => github, questions, strings: chatStrings("en").code, now });
+  const open = (locale = "en") => createCodeService({ notify: (text, _person, userId) => notices.push(userId ? `${userId}: ${text}` : text), fetching: address.fetching, userIdOf: () => who.userId ?? null, stateDir: dir, installations: [{ id: "lin", delegators: who.person ? [{ email: who.person }] : [] }], trackers: new Map([["lin", tracker]]), projects: [project], github: () => github, questions, strings: chatStrings(locale).code, now });
   const service = open();
   service.board.enqueue({ installation: "lin", project: "app", delivery: "d1", person: who.person, card: { id: "c1", identifier: "APP-1", priority: 1, createdAt: "2026-01-01T00:00:00Z" } });
   const claim = await service.board.assign({ runner: "r", capacity: 1 });
@@ -158,6 +161,50 @@ test("a merge question that had already expired is asked again once, and is not 
   await answer("Merge");
   await ticks();
   assert.equal(github.done[0][0], "merge");
+});
+
+test("a merge made by hand takes the question away and the delivery goes on, and a closed pull request ends it", async (t) => {
+  for (const [what, pushed, state, done_, said] of [
+    ["merged", HEAD, "delivering", [["branch", "preview", MERGED]], /^Merged /],
+    ["merged", "d".repeat(40), "done", [], /no longer what passed the handoff/],
+    ["closed", HEAD, "done", [], /closed without being merged/],
+  ]) {
+    const { service, claim, github, questions, comments, card, ticks, clock } = await setup(t, { merge: "ask" });
+    await service.handoff(claim, done);
+    await ticks();
+    const [merge] = (await questions.list({})).gates;
+    github.byHand[7] = what;
+    github.pushed = pushed;
+    clock.at += 60_000;
+    await ticks();
+    const { gates } = await questions.list({});
+    assert.equal(gates.find((gate) => gate.id === merge.id).status, "resolved", what);
+    assert.deepEqual([github.done, card().state], [done_, state], what);
+    assert.match(comments()[0], said);
+  }
+});
+
+test("a correction is read from the words its question was made with, whatever language is spoken since", async (t) => {
+  const { service, open, claim, github, questions, card, ticks } = await setup(t, { merge: "ask" });
+  await service.handoff(claim, done);
+  await ticks();
+  const [gate] = (await questions.list({})).gates;
+  const content = { answer: "Ask for a correction", text: "Rename it." };
+  await questions.resolve({ gateId: gate.id, resolution: JSON.stringify(content), answer: { action: "accept", content } });
+  const italian = open("it");
+  await ticks(italian);
+  assert.deepEqual([github.done, card(italian).state], [[], "queued"]);
+  assert.match(card(italian).followUp.text, /Rename it\./);
+});
+
+test("a yes given to another change that reads the same merges nothing", async (t) => {
+  const { service, claim, github, questions, ticks, clock } = await setup(t, { merge: "ask" });
+  const about = { v: 1, kind: "merge", title: "APP-1", facts: [], links: [{ type: "change", url: "https://github.com/other/app/pull/7" }], answers: [] };
+  const { gateId } = await questions.create({ question: "APP-1\nMerge it for APP-1?", options: ["Merge", "Do not merge"], form: { code: true, about } });
+  await questions.resolve({ gateId, resolution: "Merge" });
+  await service.handoff(claim, done);
+  await ticks();
+  assert.deepEqual([github.done, (await questions.list({ status: "pending" })).gates.length], [[], 1]);
 });
 
 test("a project that never merges leaves the pull request, and a tag names the merged commit", async (t) => {
@@ -271,6 +318,18 @@ test("a release whose address keeps answering 500 ends with its revert open and 
   assert.deepEqual(run.github.done.at(-1), ["merge", 8, REVERT_HEAD, "squash"]);
   assert.equal(run.card().state, "done");
   assert.equal(run.card().checked, `${HEALTH} answered 500`);
+});
+
+test("a revert merged by hand takes its question away and ends the delivery", async (t) => {
+  const run = await setup(t, released(), fakeAddress([500]));
+  run.github.workflowRuns = ran("failure");
+  await run.service.handoff(run.claim, done);
+  await run.ticks();
+  run.github.byHand[8] = "merged";
+  run.clock.at += 60_000;
+  await run.ticks();
+  assert.deepEqual([run.card().state, (await run.questions.list({ status: "pending" })).gates], ["done", []]);
+  assert.match(run.comments().at(-1), /revert .* was merged/);
 });
 
 test("a release that recovers inside its time is delivered, with no revert", async (t) => {

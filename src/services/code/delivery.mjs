@@ -78,15 +78,18 @@ export function createDelivery({ store, board, projects, github, gate, questions
   }
 
   /**
-   * "yes", "no", `{ gate, text }` for a correction asked, or null while nobody answered. One question per step, found again by its text after a
-   * crash between asking and writing it down. The first option a gate was made with is its yes, whatever words it was made with.
+   * "yes", "no", `{ gate, text }` for a correction asked, or null while nobody answered. One question per step, found again by its text and
+   * change after a crash between asking and writing it down. The first option a gate was made with is its yes, whatever words it was made with.
    */
   async function answer(key, delivery, sentence, needs, about) {
     const { userId, note } = askee.of(store.state.cards[key], needs);
     const question = [`${about.title}\n${sentence}`, note].filter(Boolean).join("\n\n");
     // One that expired said nothing: it is asked again, never read as a no.
     const gates = (await questions.list({})).gates.filter((g) => g.resolution !== EXPIRED_RESOLUTION);
-    const asked = delivery.question ? gates.find((g) => g.id === delivery.question) : gates.find((g) => g.question === question && Date.parse(g.createdAt) >= delivery.startedAt);
+    // Two cards may read the same: only the question about this very change is this delivery's.
+    const change = about.links.find((link) => link.type === "change")?.url;
+    const same = (g) => g.question === question && Date.parse(g.createdAt) >= delivery.startedAt && g.form?.about?.links.some((link) => link.type === "change" && link.url === change);
+    const asked = gates.find(delivery.question ? (g) => g.id === delivery.question : same);
     if (!asked) {
       const options = about.answers.map((each) => each.value);
       const text = about.answers.find((each) => each.text)?.text;
@@ -106,6 +109,7 @@ export function createDelivery({ store, board, projects, github, gate, questions
       if (now() - (delivery.lookedAt ?? 0) >= LOOK_MS) {
         record(key, (stored) => (stored.lookedAt = now()));
         if (await cancelled(store.state.cards[key])) await abandon(key, store.state.cards[key].delivery);
+        else await byHand(key);
       }
       return null;
     }
@@ -113,7 +117,33 @@ export function createDelivery({ store, board, projects, github, gate, questions
     const said = content?.answer ?? asked.resolution;
     if (said === asked.options[0]) return "yes";
     const text = typeof content?.text === "string" ? content.text.trim() : "";
-    return text && said === strings.answers.correct ? { gate: asked.id, text } : "no";
+    // The gate's own words, which another language of the installation may have made since.
+    return text && said === asked.form?.about?.answers.find((each) => each.text)?.value ? { gate: asked.id, text } : "no";
+  }
+
+  /**
+   * A pull request merged or closed by a person leaves nothing to ask. Its question is withdrawn in the write that says what follows: a merge
+   * goes on to the merge step, which holds it to the commit that passed the handoff; a closed one ends the delivery.
+   */
+  async function byHand(key) {
+    const { delivery, project } = store.state.cards[key];
+    const { revert: opened, step } = delivery;
+    const number = opened ? opened.number : step === "merge" ? delivery.number : null;
+    if (number === null) return;
+    const pull = await github(projectOf(project)).pull(delivery.repo, number);
+    if (!pull.merged && !pull.closed) return;
+    const withdraw = (state) => (state.withdrawn ??= []).push(delivery.question);
+    if (!opened && pull.merged) {
+      return store.update((state) => {
+        withdraw(state);
+        delete state.cards[key].delivery.question;
+        state.cards[key].delivery.byHand = true;
+      });
+    }
+    let body = strings.closedByHand(delivery.url);
+    if (opened) body = pull.merged ? strings.verify.revertedByHand(opened.url) : strings.verify.revertClosed(opened.url);
+    store.update(withdraw);
+    stop(key, { about: opened ? "revert-answer" : "merge", body });
   }
 
   /** What a step's question is about, from what the handoff recorded and what the project says happens next. */
@@ -310,7 +340,7 @@ export function createDelivery({ store, board, projects, github, gate, questions
     if (kind === "none" || kind === "pr") return verified && kind === "none" ? startVerify(key) : next(key, step);
     if (mode === "never") return step === "merge" ? stop(key, { about: "merge", body: strings.leftToMerge(delivery.url) }) : next(key, step, undefined, step === "preview" ? "skipped" : undefined);
     try {
-      if (mode === "ask") {
+      if (mode === "ask" && !(step === "merge" && delivery.byHand)) {
         const name = refOf(card);
         let sentence = strings.question[step](name);
         if (delivery.changesWorkflows && step === "merge") sentence = strings.question.workflows(name);

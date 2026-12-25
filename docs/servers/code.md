@@ -149,7 +149,7 @@ A run's questions, a delivery's and a finding's go to the person who delegated t
 
 Every question Vera Code asks has its plain `question` and, beside it, `about`: the same question as data, which `GET /api/tenant/asks` returns for a surface to draw. The plain text stands on its own for who reads only that (the push, an older app): its first paragraph, which is all a push shows, is the title, then one sentence that names the card and asks, with no address. Under it a plan lists its cards, and a finding has what was observed, what is needed and when it is done, as the run wrote them. A run's own question is as the run wrote it.
 
-No question of Vera Code expires (`gates.pendingTtlHours` is not theirs): it stays until it is answered, or withdrawn with what it asked about, as when its card is cancelled in the tracker or its run stopped. One that expired before this was so is asked again.
+No question of Vera Code expires (`gates.pendingTtlHours` is not theirs): it stays until it is answered, or withdrawn with what it asked about, as when its card is cancelled in the tracker or its run stopped. One that expired before this was so is asked again. A pull request merged or closed by hand takes its question away too, looked at every minute for a delivery and every five for another round: merged, the delivery goes on, still only with the commit that passed the handoff; closed, it stops.
 
 | Field of `about` | What it is |
 | --- | --- |
@@ -162,7 +162,7 @@ No question of Vera Code expires (`gates.pendingTtlHours` is not theirs): it sta
 | `links` | `{ type, url }`, `type` one of `change` (the pull request, or the revert's), `card`, `preview` (a preview that passed its check); https only |
 | `answers` | `{ value, label, consequence?, text? }` in the order to offer them |
 
-`value` is what is sent back as `content.answer`, one of the gate's options, and the first is the yes. `label` says the action. `consequence` is what follows: `merged`, `merged-and-released`, `left-open`, `new-round`, `preview-made`, `no-preview`, `released`, `not-released`, `reverted`, `revert-left-open`, `cards-created`, `nothing-created`, `filed`, `discarded`. `text` (`{ name, label, required, maxLength }`) is a field that goes with that answer, as `content.text`; a required one left empty is refused and the question stays open. A `choice` with no `answers` is answered with a line of text.
+`value` is what is sent back as `content.answer`, one of the gate's options, and the first is the yes. `label` says the action. `consequence` is what follows: `merged`, `merged-and-released`, `left-open`, `new-round`, `preview-made`, `no-preview`, `released`, `not-released`, `reverted`, `revert-left-open`, `cards-created`, `nothing-created`, `filed`, `discarded`. `text` (`{ name, label, required, maxLength }`) is a field that goes with that answer, as `content.text`; a required one left empty is refused, as are words sent with an answer that takes none, and the question stays open. A `choice` with no `answers` is answered with a line of text.
 
 | `facts[].type` | Its other fields |
 | --- | --- |

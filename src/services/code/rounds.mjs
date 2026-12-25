@@ -72,8 +72,14 @@ export function newsOf(pull, known, strings) {
 export function createRounds({ store, board, projects, github, tracker, questions, askee, strings, now = Date.now, log = () => {} }) {
   const words = strings?.rounds;
   const change = (key, make) => store.update((state) => make(state.cards[key], state));
+  /** A "one more round?" that is moot leaves the phone, in the same write that forgets it. */
+  const withdraw = (state, card) => card.pr?.waiting && (state.withdrawn ??= []).push(card.pr.waiting.gate);
   /** No more rounds come from this pull request. */
-  const drop = (key) => change(key, (card) => delete card.pr);
+  const drop = (key) =>
+    change(key, (card, state) => {
+      withdraw(state, card);
+      delete card.pr;
+    });
   const tell = (state, card, key, event, body) => add(state, { key: `${key}/${card.run}/${event}`, installation: card.installation, card: card.id, sessionId: card.sessionId, ...(card.sessionId ? { kind: "activity", content: { type: "thought", body } } : { kind: "comment", body }) }, now());
 
   /**
@@ -94,6 +100,7 @@ export function createRounds({ store, board, projects, github, tracker, question
       if (card.pr.asked) {
         return change(key, (held, state) => {
           tell(state, held, key, "rounds-used", words.used(done, news.why));
+          withdraw(state, held);
           delete held.pr;
         });
       }
@@ -133,7 +140,10 @@ export function createRounds({ store, board, projects, github, tracker, question
     );
     change(key, (held, state) => {
       const number = done + 1;
+      withdraw(state, held);
       held.pr = { ...held.pr, round: number, seen, granted };
+      // Asked for a correction while "one more round?" was out: nobody answered that, so it may be asked again.
+      if (news.answered && held.pr.waiting) delete held.pr.asked;
       delete held.pr.waiting;
       delete held.delivery;
       delete held.doneAt;
@@ -150,9 +160,19 @@ export function createRounds({ store, board, projects, github, tracker, question
 
   /** The answer to "one more round?": yes grants one. */
   async function answered(key) {
-    const { gate, news } = store.state.cards[key].pr.waiting;
+    const { gate, news, lookAt } = store.state.cards[key].pr.waiting;
     const found = (await questions.list({})).gates.find((candidate) => candidate.id === gate);
-    if (found?.status === "pending") return;
+    if (found?.status === "pending") {
+      // It has no end of its own: a pull request merged or closed by a person takes it away.
+      if (lookAt > now()) return;
+      change(key, (held) => (held.pr.waiting.lookAt = now() + LOOK_EVERY_MS));
+      const card = store.state.cards[key];
+      const project = projects.find(({ id }) => id === card.project);
+      const pull = project && (await github(project).watch(card.pr.repo, card.pr.number));
+      if (pull?.open) return;
+      if (pull?.merged) change(key, (held) => (held.merged = true));
+      return drop(key);
+    }
     if (!found || found.resolution === EXPIRED_RESOLUTION) {
       // Nobody said no: it is asked again.
       change(key, (held) => delete held.pr.asked);

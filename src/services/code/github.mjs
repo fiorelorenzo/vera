@@ -141,7 +141,7 @@ export function createGitHub({ token, fetch: send = fetch, url = GITHUB_URL }) {
 
     async pull(repo, number) {
       const { data } = await call("GET", `/repos/${repo}/pulls/${number}`);
-      return { merged: data.merged, mergeSha: data.merge_commit_sha, head: data.head.sha, base: data.base.ref };
+      return { merged: data.merged, closed: data.state === "closed", mergeSha: data.merge_commit_sha, head: data.head.sha, base: data.base.ref };
     },
 
     /** Merges the pull request only while its head is `sha`, the commit that was checked. */
