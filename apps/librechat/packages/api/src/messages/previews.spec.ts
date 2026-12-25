@@ -155,6 +155,29 @@ describe('previewToolCallArgs', () => {
 });
 
 describe('previewToolCall', () => {
+  it('keeps the repository and file lines a code answer links from, wherever the cut falls', () => {
+    const repository = `acme/app@${'a'.repeat(40)} (branch main)`;
+    const body = Array.from({ length: 200 }, (_, i) => `${i + 1}\tconst line = ${i};`).join('\n');
+    const output = [
+      repository,
+      '== src/first.ts',
+      body,
+      '== src/middle.ts',
+      body,
+      '== src/last.ts',
+    ].join('\n');
+    const preview = previewToolCall(
+      toolPart({ name: 'repo_read_mcp_code-reader', output }).tool_call,
+      limits,
+    );
+
+    expect(preview.outputTruncated).toBe(true);
+    expect((preview.output as string).length).toBeLessThan(2_048);
+    for (const line of [repository, '== src/first.ts', '== src/middle.ts', '== src/last.ts']) {
+      expect(preview.output).toContain(`\n${line}`);
+    }
+  });
+
   it('shortens a settled call and records what it shortened', () => {
     const output = longOutput('Error: failed', '\n Please fix your mistakes.');
     const args = JSON.stringify({ command: 'run', content: 'a'.repeat(5_000) });

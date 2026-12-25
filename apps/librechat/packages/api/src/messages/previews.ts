@@ -717,6 +717,19 @@ function previewBrowserOutput(output: string, maxChars: number): string {
   return preview.length < output.length ? preview : output;
 }
 
+/** TENANT-ONLY: the lines of a code reader's answer that name a repository at a commit, and the files under it. */
+const CODE_SOURCE_LINE = /^(== |[A-Za-z0-9][A-Za-z0-9-]*\/[A-Za-z0-9._-]+@[0-9a-f]{40}( \(|$))/;
+
+/**
+ * TENANT-ONLY: the app links a cited `path:line` from those lines (`client/src/utils/codeCalls.ts`), so a shortened answer keeps them.
+ */
+function previewCodeOutput(output: string, maxChars: number): string {
+  const text = toolResultText(output);
+  const named = text.split('\n').filter((line) => CODE_SOURCE_LINE.test(line));
+  const preview = [previewOutputText(text, maxChars), ...named].join('\n');
+  return preview.length < output.length ? preview : output;
+}
+
 /** JSON output stays parseable (background-task results, handles); other text keeps both ends. */
 export function previewToolCallOutput(
   toolCall: StoredToolCall,
@@ -732,6 +745,9 @@ export function previewToolCallOutput(
   }
   if (isBrowserTool(toolCall.name)) {
     return previewBrowserOutput(output, maxChars);
+  }
+  if (typeof toolCall.name === 'string' && toolCall.name.endsWith('_mcp_code-reader')) {
+    return previewCodeOutput(output, maxChars);
   }
   const parsed = parseJsonContainer(output);
   const shrunk = parsed === undefined ? undefined : shrinkJsonText(output, parsed, maxChars);

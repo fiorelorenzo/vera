@@ -59,6 +59,7 @@ import EditContentParts from './EditContentParts';
 import { EmptyText, AgentUpdate } from './Parts';
 import ApprovalProvider from './ApprovalContext';
 import { AnswerSourcesProvider, SourcesList } from '~/components/Web/AnswerSources';
+import { CodeSourcesProvider } from './CodeSources';
 import Sources from '~/components/Web/Sources';
 import { collectToolResultCards } from './ToolResultCards';
 import { BrowserSessionsProvider } from './ToolResultCards/BrowserSessions';
@@ -1672,16 +1673,18 @@ const ContentParts = memo(function ContentParts(props: ContentPartsProps) {
                       isSubmitting={props.isLatestMessage === true && props.isSubmitting}
                     >
                       <ArrivalProvider live={props.isLatestMessage === true && props.isSubmitting}>
-                        <AnswerSourcesProvider
-                          content={props.content}
-                          searchResults={props.searchResults}
-                        >
-                          <ContentPartsBody
-                            {...props}
-                            resumeAuthors={props.resumeAuthors ?? messageContent.resumeAuthors}
-                          />
-                          <SourcesList />
-                        </AnswerSourcesProvider>
+                        <CodeSourcesProvider content={props.content}>
+                          <AnswerSourcesProvider
+                            content={props.content}
+                            searchResults={props.searchResults}
+                          >
+                            <ContentPartsBody
+                              {...props}
+                              resumeAuthors={props.resumeAuthors ?? messageContent.resumeAuthors}
+                            />
+                            <SourcesList />
+                          </AnswerSourcesProvider>
+                        </CodeSourcesProvider>
                       </ArrivalProvider>
                     </BrowserSessionsProvider>
                   </SoleToolContext.Provider>
