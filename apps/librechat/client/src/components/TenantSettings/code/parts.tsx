@@ -12,12 +12,15 @@ export function Row({
   help,
   source,
   problem,
+  note,
   children,
 }: {
   label: string;
   help?: string;
   source: string;
   problem?: string | null;
+  /** A warning about a value that is fine to write: said, and not as an error. */
+  note?: string | null;
   children: ReactNode | ((labelId: string) => ReactNode);
 }) {
   const labelId = useId();
@@ -26,6 +29,11 @@ export function Row({
       <div className="flex flex-col items-start gap-1 md:items-end">
         {typeof children === 'function' ? children(labelId) : children}
         <span className="text-text-secondary text-xs">{source}</span>
+        {note ? (
+          <p role="status" className="text-status-warning mt-0.5 text-xs md:text-right">
+            {note}
+          </p>
+        ) : null}
       </div>
     </SettingRow>
   );
@@ -234,7 +242,8 @@ export function TypedRow({
     <Row
       label={label}
       help={help}
-      problem={wrong ? problem : note}
+      problem={wrong ? problem : null}
+      note={wrong ? null : note}
       source={wrong ? localize('com_tenant_settings_code_source_unsaved') : source}
     >
       {(labelId) => (

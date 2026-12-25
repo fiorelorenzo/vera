@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Button } from '@librechat/client';
 import { useAuthContext } from '~/hooks/AuthContext';
 import { useLocalize } from '~/hooks';
+import type { TranslationKeys } from '~/hooks';
 import { formatWhen } from '~/utils';
 import { CredentialRow } from '../CredentialRow';
 import { AreaIntro, Block, ENTER, card } from '../ui';
@@ -179,6 +180,22 @@ function AtOnce({ setup, ...p }: Props & { setup: CodeSetup | undefined }) {
   const path: Path = ['code', 'limits', 'machines'];
   const numberOf = (list: CodeConfig['limits'], name: string) =>
     list?.machines?.find((entry) => sameMachine(entry.name, name))?.atOnce;
+  const gigabytes = (mb: number) =>
+    new Intl.NumberFormat(p.lang, { maximumFractionDigits: 1 }).format(mb / 1024);
+  /** What a machine's memory does to the number asked of it, when it holds fewer. */
+  const shortOf = (memoryMb: number | null, asked: number) => {
+    const held = memoryFits(memoryMb, p.draft.projects);
+    if (!held || held.fits >= asked) {
+      return null;
+    }
+    let key: TranslationKeys = 'com_tenant_settings_code_limit_machine_fewer_other';
+    if (held.fits === 0) {
+      key = 'com_tenant_settings_code_limit_machine_fewer_none';
+    } else if (held.fits === 1) {
+      key = 'com_tenant_settings_code_limit_machine_fewer_one';
+    }
+    return localize(key, { count: held.fits, asked, gb: gigabytes(held.needs) });
+  };
   return (
     <Block
       title={localize('com_tenant_settings_code_limits')}
@@ -202,11 +219,10 @@ function AtOnce({ setup, ...p }: Props & { setup: CodeSetup | undefined }) {
         {machines.map(({ name, memoryMb, ceiling }) => {
           const own = numberOf(limits, name);
           const asked = typeof own === 'number' ? own : total;
-          const held = memoryFits(memoryMb, p.draft.projects);
           const about = [
             memoryMb
               ? localize('com_tenant_settings_code_limit_machine_memory', {
-                  gb: Math.round(memoryMb / 102.4) / 10,
+                  gb: gigabytes(memoryMb),
                 })
               : null,
             ceiling
@@ -218,18 +234,18 @@ function AtOnce({ setup, ...p }: Props & { setup: CodeSetup | undefined }) {
               key={name.toLowerCase()}
               label={localize('com_tenant_settings_code_limit_machine', { name })}
               help={about.filter(Boolean).join(' ') || undefined}
-              note={
-                held && held.fits < asked
-                  ? localize('com_tenant_settings_code_limit_machine_fewer', { ...held, asked })
-                  : null
-              }
+              note={shortOf(memoryMb, asked)}
               value={own}
               stored={numberOf(stored, name)}
               parse={amountOf}
               valid={wholeIn(1, 16)}
               problem={localize('com_tenant_settings_code_limit_wrong', { most: 16 })}
               placeholder={String(total)}
-              source={p.source(path)}
+              source={localize(
+                own === undefined
+                  ? 'com_tenant_settings_code_source_default'
+                  : 'com_tenant_settings_code_source_here',
+              )}
               disabled={!p.canWrite}
               inputMode="numeric"
               onChange={(value) => p.set(path, withMachineLimit(named, name, value))}
