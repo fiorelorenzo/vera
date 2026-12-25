@@ -193,7 +193,7 @@ function ChatViewPane({
                             renderComposer={({ isLanding, footerBelow, project, placeholder }) => (
                               /* Typing a first message is the cue that the list is next. */
                               <div className="contents" onFocusCapture={warmMessages}>
-                                <ChatQuestions />
+                                <ChatQuestions started={!isLanding} />
                                 <BrowserStrip />
                                 <ChatForm
                                   index={index}

@@ -1,13 +1,17 @@
 /**
- * TENANT-ONLY. What waits for the person and belongs to no browser profile (a run's question, a drafted card, a plan), with the cards filed for
- * them, above the composer of whatever chat is open. A push opens the app with `?ask=<id>`, which brings that question into view.
+ * TENANT-ONLY. What waits for the person and belongs to no browser profile (a run's question, a drafted card, a plan) above the composer.
+ * In a chat that has begun it is one line that opens them in the right panel; on the new chat screen they are drawn here, with the
+ * cards filed for the person. A push opens the app with `?ask=<id>`, which brings that question into view (`store.askFocus`).
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { useLocation } from 'react-router-dom';
+import { useRecoilState } from 'recoil';
+import { useBrowserPanelEnabled } from '~/hooks/useBrowserLive';
 import FiledCards from '../Code/FiledCards';
 import { useLocalize } from '~/hooks';
+import WaitingLine from './WaitingLine';
 import AskStack from './AskStack';
+import store from '~/store';
 
 /** Whether the stack holds more below what is seen: it is capped, and a phone cuts a card with nothing else to say so. */
 function useMoreBelow() {
@@ -35,10 +39,26 @@ function useMoreBelow() {
   return { ref, more, measure };
 }
 
-export default function ChatQuestions(): ReactNode {
+/** A password request has a clock and belongs to the browser the chat drives: with no browser panel to show it in, it stays a card. */
+function StartedChat(): ReactNode {
+  const browserPanel = useBrowserPanelEnabled();
+  return (
+    <>
+      {!browserPanel && (
+        <AskStack
+          scope="passwords"
+          className="mx-auto max-h-[45vh] w-full max-w-3xl shrink-0 overflow-y-auto px-3 xl:max-w-4xl"
+        />
+      )}
+      <WaitingLine />
+    </>
+  );
+}
+
+function NewChat(): ReactNode {
   const localize = useLocalize();
   const { ref, more, measure } = useMoreBelow();
-  const params = new URLSearchParams(useLocation().search);
+  const [focus, setFocus] = useRecoilState(store.askFocus);
   return (
     <div
       ref={ref}
@@ -46,7 +66,7 @@ export default function ChatQuestions(): ReactNode {
       className="mx-auto flex max-h-[45vh] w-full max-w-3xl shrink-0 flex-col overflow-y-auto px-3 empty:hidden xl:max-w-4xl"
       data-testid="chat-questions"
     >
-      <AskStack scope="unscoped" focusId={params.get('browser') ? null : params.get('ask')} />
+      <AskStack scope="unscoped" focusId={focus} onFocused={() => setFocus(null)} />
       <FiledCards />
       {more ? (
         <p
@@ -59,4 +79,8 @@ export default function ChatQuestions(): ReactNode {
       ) : null}
     </div>
   );
+}
+
+export default function ChatQuestions({ started = false }: { started?: boolean }): ReactNode {
+  return started ? <StartedChat /> : <NewChat />;
 }

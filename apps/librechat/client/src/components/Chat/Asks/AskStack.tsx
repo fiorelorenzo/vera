@@ -26,12 +26,20 @@ export interface AskStackProps {
   scope: AskScope;
   /** The `ask` of a deep link: this card is brought into view and focused once. */
   focusId?: string | null;
+  /** The card of `focusId` was brought into view. */
+  onFocused?: () => void;
   /** Questions of the scope another list draws are left out. */
   filter?: (ask: TenantAsk) => boolean;
   className?: string;
 }
 
-export default function AskStack({ scope, focusId = null, filter, className }: AskStackProps) {
+export default function AskStack({
+  scope,
+  focusId = null,
+  onFocused,
+  filter,
+  className,
+}: AskStackProps) {
   const localize = useLocalize();
   const { asks, submitSecret, cancelSecret, answerGate } = useTenantAsks();
   const browserPanel = useBrowserPanelEnabled();
@@ -58,6 +66,9 @@ export default function AskStack({ scope, focusId = null, filter, className }: A
     const card = root.current?.querySelector(`[data-ask-id="${target}"]`);
     const calm = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true;
     card?.scrollIntoView?.({ block: 'nearest', behavior: calm ? 'auto' : 'smooth' });
+    onFocused?.();
+    // Only a new target moves the stack: `onFocused` is a new function at each render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [target]);
 
   const dismiss = useCallback((id: string) => setClosing((current) => [...current, id]), []);

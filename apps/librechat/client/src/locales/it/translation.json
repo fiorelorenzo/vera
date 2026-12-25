@@ -8509,5 +8509,14 @@
   "com_ui_question_then_cards_created": "Creo le schede",
   "com_ui_question_then_nothing_created": "Non creo niente",
   "com_ui_question_then_filed": "Apro la scheda",
-  "com_ui_question_then_discarded": "Non apro niente"
+  "com_ui_question_then_discarded": "Non apro niente",
+  "com_ui_question_line_one": "{{count}} domanda aspetta te",
+  "com_ui_question_line_other": "{{count}} domande aspettano te",
+  "com_ui_question_line_code_one": "{{count}} domanda di Vera Code",
+  "com_ui_question_line_code_other": "{{count}} domande di Vera Code",
+  "com_ui_question_line_show": "Apri",
+  "com_ui_question_line_hide": "Chiudi",
+  "com_ui_question_line_open": "Apri: {{0}}",
+  "com_ui_question_line_close": "Chiudi: {{0}}",
+  "com_ui_question_panel_close": "Chiudi le domande"
 }

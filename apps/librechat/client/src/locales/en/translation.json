@@ -8462,5 +8462,14 @@
   "com_ui_question_then_cards_created": "The cards are created",
   "com_ui_question_then_nothing_created": "Nothing is created",
   "com_ui_question_then_filed": "The card is filed",
-  "com_ui_question_then_discarded": "Nothing is filed"
+  "com_ui_question_then_discarded": "Nothing is filed",
+  "com_ui_question_line_one": "{{count}} question is waiting for you",
+  "com_ui_question_line_other": "{{count}} questions are waiting for you",
+  "com_ui_question_line_code_one": "{{count}} question from Vera Code",
+  "com_ui_question_line_code_other": "{{count}} questions from Vera Code",
+  "com_ui_question_line_show": "Open",
+  "com_ui_question_line_hide": "Close",
+  "com_ui_question_line_open": "Open: {{0}}",
+  "com_ui_question_line_close": "Close: {{0}}",
+  "com_ui_question_panel_close": "Close the questions"
 }
