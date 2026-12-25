@@ -67,6 +67,7 @@ const mockPrimeCodeFiles = jest.fn().mockResolvedValue({});
 const mockGetLastMCPServerTools = jest.fn();
 const mockRemoveLastToolLists = jest.fn().mockResolvedValue(undefined);
 const mockGetUserById = jest.fn();
+const mockGetMCPToolsCacheGeneration = jest.fn();
 jest.mock('~/server/services/Config', () => ({
   getEndpointsConfig: (...args) => mockGetEndpointsConfig(...args),
   getAppConfig: (...args) => mockGetAppConfig(...args),
@@ -74,6 +75,7 @@ jest.mock('~/server/services/Config', () => ({
   getCachedTools: (...args) => mockGetCachedTools(...args),
   getLastMCPServerTools: (...args) => mockGetLastMCPServerTools(...args),
   lastToolLists: { remove: (...args) => mockRemoveLastToolLists(...args) },
+  getMCPToolsCacheGeneration: (...args) => mockGetMCPToolsCacheGeneration(...args),
 }));
 
 const mockLoadToolDefinitions = jest.fn();
@@ -208,6 +210,7 @@ const {
   PENDING_STALE_MS,
   ToolInputError,
   startDeferredRefreshes,
+  releaseMCPServer,
 } = require('@librechat/api');
 
 /** Role document shape `checkAccess` reads; all three role-gated tools granted. */
@@ -245,6 +248,10 @@ function createEndpointsConfig(capabilities) {
 beforeAll(() => {
   process.env.GITHUB_TOKEN = process.env.GITHUB_TOKEN || 'ghp_test';
 });
+
+/** A held server (`mcp/holds.ts`) stands for one credential generation: each case gets its own, so none inherits another's. */
+let generations = 0;
+beforeEach(() => mockGetMCPToolsCacheGeneration.mockResolvedValue(`case-${(generations += 1)}`));
 
 describe('ToolService - Action Capability Gating', () => {
   beforeEach(() => {
@@ -2052,6 +2059,95 @@ describe('ToolService - Action Capability Gating', () => {
 
         expect(mockGetLastMCPServerTools).not.toHaveBeenCalled();
         expect(reinitMCPServer).toHaveBeenCalledWith(expect.objectContaining({ serverName }));
+      });
+    });
+
+    describe('a server that failed', () => {
+      const serverName = 'Broken';
+      const mcpTool = `search${Constants.mcp_delimiter}${serverName}`;
+
+      async function load({ req = createMockReq([AgentCapabilities.tools]), ...params } = {}) {
+        const config = { type: 'streamable-http', url: 'https://mcp.example.com/broken' };
+        mockGetEndpointsConfig.mockResolvedValue(createEndpointsConfig([AgentCapabilities.tools]));
+        mockResolveConfigServers.mockResolvedValue({ [serverName]: config });
+        mockGetServerConfig.mockResolvedValue(config);
+        mockGetMCPServerTools.mockResolvedValue(null);
+        mockFlowManager.getFlowState.mockResolvedValue(null);
+        mockLoadToolDefinitions.mockImplementationOnce(async (loadParams, deps) => {
+          /** As the real loader does: what the list lacks is asked again, of a new connection. */
+          if (!(await deps.getOrFetchMCPServerTools(loadParams.userId, serverName))) {
+            await deps.refreshMCPServerTools(loadParams.userId, serverName);
+          }
+          return {
+            toolDefinitions: [],
+            toolRegistry: new Map(),
+            hasDeferredTools: false,
+            mcpResolution: { resolvedToolCount: 1 },
+          };
+        });
+        const res = { writableEnded: false };
+        await loadAgentTools({
+          req,
+          res,
+          agent: { id: 'agent_123', tools: [mcpTool] },
+          definitionsOnly: true,
+          ...params,
+        });
+        return { req };
+      }
+
+      const answered = async (req) => {
+        startDeferredRefreshes(req);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      };
+
+      beforeEach(() => {
+        releaseMCPServer('user_123', serverName);
+        mockGetUserById.mockResolvedValue({ _id: 'user_123' });
+        mockGetMCPToolsCacheGeneration.mockResolvedValue('g1');
+        reinitMCPServer.mockResolvedValue({ success: false, availableTools: null });
+      });
+      it('does not hold the next message up for it', async () => {
+        await load();
+        const tried = reinitMCPServer.mock.calls.length;
+        const { req } = await load();
+        await answered(req);
+
+        expect(reinitMCPServer).toHaveBeenCalledTimes(tried);
+      });
+
+      it('tries it behind the answer once its back-off is over', async () => {
+        await load();
+        const later = jest.spyOn(Date, 'now').mockReturnValue(Date.now() + 60 * 60_000);
+
+        const tried = reinitMCPServer.mock.calls.length;
+        const { req } = await load();
+
+        expect(reinitMCPServer).toHaveBeenCalledTimes(tried);
+        await answered(req);
+        expect(reinitMCPServer).toHaveBeenCalledTimes(tried + 1);
+        later.mockRestore();
+      });
+
+      it('tries it on the next message once the person signed in again', async () => {
+        await load();
+        const tried = reinitMCPServer.mock.calls.length;
+        mockGetMCPToolsCacheGeneration.mockResolvedValue('g2');
+
+        await load();
+
+        expect(reinitMCPServer.mock.calls.length).toBeGreaterThan(tried);
+      });
+
+      it('tries it for a run nobody waits on', async () => {
+        await load();
+        const tried = reinitMCPServer.mock.calls.length;
+        const req = createMockReq([AgentCapabilities.tools]);
+        req.resumesApproval = true;
+
+        await load({ req });
+
+        expect(reinitMCPServer.mock.calls.length).toBeGreaterThan(tried);
       });
     });
 

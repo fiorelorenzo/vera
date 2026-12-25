@@ -84,6 +84,9 @@ const {
   getAssistantRun,
   refreshAfterFirstCall,
   getLookupConcurrency,
+  getMCPTurnHold,
+  holdMCPServer,
+  releaseMCPServer,
 } = require('@librechat/api');
 const {
   Time,
@@ -124,6 +127,7 @@ const {
   getMCPServerTools,
   getCachedTools,
   getLastMCPServerTools,
+  getMCPToolsCacheGeneration,
   lastToolLists,
 } = require('~/server/services/Config');
 const { processFileURL, uploadImageBuffer } = require('~/server/services/Files/process');
@@ -838,22 +842,65 @@ const isBuiltInTool = (toolName) =>
   );
 
 /**
- * TENANT-ONLY (LOR-1704): reads again a list that was served from the last time. Nothing is read for a person whose access has ended
- * since the turn, and a server that does not answer with its tools keeps none, so the next turn connects it before the model call, as a
- * turn with no list does.
+ * TENANT-ONLY (LOR-1704): what an attempt on a server says of it, kept for the next turn (`mcp/holds.ts`): one that gave no tools or
+ * asked for a sign-in holds no message up again until it is due or the person signs in.
  */
-async function refreshKeptToolList(userId, serverName, reinitialize) {
+async function noteServerAttempt({
+  userId,
+  serverName,
+  serverConfig,
+  result,
+  signIn,
+  recoveryPolicy,
+}) {
+  if (result?.connectionDeferred || result?.missingUserVars) {
+    return;
+  }
+  if (result?.availableTools && !result.oauthRequired) {
+    releaseMCPServer(userId, serverName);
+    return;
+  }
+  const generation = await getMCPToolsCacheGeneration?.({ userId, serverName });
+  holdMCPServer(
+    { userId, serverName, serverConfig, generation },
+    {
+      availableTools: result?.availableTools ?? null,
+      needsSignIn: result?.oauthRequired === true || signIn != null,
+      signIn,
+    },
+    recoveryPolicy,
+  );
+}
+
+/**
+ * TENANT-ONLY (LOR-1704): reads a server again behind the answer: one whose list was served from the last time, or one that is held and
+ * due. Nothing is read for a person whose access has ended since the turn, and a server that does not answer with its tools keeps no
+ * list.
+ */
+async function readServerAgain({ userId, serverName, serverConfig, reinitialize, recoveryPolicy }) {
   const person = await getUserById(userId, 'accessEndedAt guestExpiresAt');
   if (!person || isAccessEnded(person)) {
-    await lastToolLists.remove(userId);
+    releaseMCPServer(userId, serverName);
+    await lastToolLists?.remove(userId);
     return;
   }
   let result;
+  let signIn;
   try {
-    result = await reinitialize();
+    result = await reinitialize(async (authURL, options) => {
+      signIn = { authURL, options };
+    });
   } finally {
+    await noteServerAttempt({
+      userId,
+      serverName,
+      serverConfig,
+      result,
+      signIn,
+      recoveryPolicy,
+    });
     if (!result?.availableTools) {
-      await lastToolLists.remove(userId, [serverName]);
+      await lastToolLists?.remove(userId, [serverName]);
     }
   }
 }
@@ -1128,6 +1175,8 @@ async function loadToolDefinitionsWrapper({
     unattended,
     logger,
   });
+  /** TENANT-ONLY (LOR-1704): servers this turn does not try, whose sign-in it offers without waiting for it. */
+  const heldServers = new Set();
   /** @type {Record<string, import('@librechat/api').LCAvailableTools>} */
   const mcpAvailableTools = {};
   const requestScopedConnections = getMCPRequestContext(req, res);
@@ -1262,6 +1311,65 @@ async function loadToolDefinitionsWrapper({
       return cached;
     }
 
+    const recoveryPolicy = appConfig?.mcpSettings?.catalogRecovery;
+    const refreshKey = JSON.stringify([userId, serverName, capabilityProfile]);
+    const refreshOptions = {
+      stdio: serverConfig.command != null,
+      limit: getLookupConcurrency(appConfig, 'mcpCatalogLookups'),
+    };
+    /** A turn behind it is read with no request of its own: no signal, and its sign-in kept for the next message. */
+    const readLater = () =>
+      refreshAfterFirstCall(
+        req,
+        refreshKey,
+        () =>
+          readServerAgain({
+            userId,
+            serverName,
+            serverConfig,
+            recoveryPolicy,
+            reinitialize: (oauthStart) =>
+              reinitMCPServer({
+                user: req.user,
+                serverName,
+                configServers,
+                userMCPAuthMap,
+                flowManager,
+                oauthStart,
+                recoveryPolicy,
+                mcpApps,
+              }),
+          }),
+        refreshOptions,
+      );
+
+    /** TENANT-ONLY (LOR-1704): a server known broken holds no message up. An unattended run, which nobody waits on and which fails
+     * with its reason when its servers do, and a resumed approval try it as before. */
+    const held =
+      unattended || req.resumesApproval
+        ? undefined
+        : getMCPTurnHold({
+            userId,
+            serverName,
+            serverConfig,
+            generation: await getMCPToolsCacheGeneration?.({ userId, serverName }),
+          });
+    if (held) {
+      heldServers.add(serverName);
+      if (held.due) {
+        readLater();
+      }
+      /** The person and the model are told what they were told when it was last tried, and no more. */
+      if (held.needsSignIn && !(await addPendingOAuthServer()) && held.signIn) {
+        pendingOAuthServers.add(serverName);
+        if (held.signIn.authURL) {
+          pendingOAuthStarts.set(serverName, held.signIn);
+        }
+      }
+      rememberMCPAvailableTools(serverName, held.availableTools);
+      return oauthDeferral.resolveReconnectTools(serverName, serverConfig, held.availableTools);
+    }
+
     if (await addPendingOAuthServer()) {
       return oauthDeferral.deferSignIn(serverName, serverConfig);
     }
@@ -1274,31 +1382,15 @@ async function loadToolDefinitionsWrapper({
       : await getLastMCPServerTools?.(userId, serverName, serverConfig, capabilityProfile);
     if (lastList) {
       rememberMCPAvailableTools(serverName, lastList);
-      refreshAfterFirstCall(
-        req,
-        JSON.stringify([userId, serverName, capabilityProfile]),
-        () =>
-          refreshKeptToolList(req.user.id, serverName, () =>
-            reinitMCPServer({
-              user: req.user,
-              serverName,
-              configServers,
-              userMCPAuthMap,
-              recoveryPolicy: appConfig?.mcpSettings?.catalogRecovery,
-              mcpApps,
-            }),
-          ),
-        {
-          stdio: serverConfig.command != null,
-          limit: getLookupConcurrency(appConfig, 'mcpCatalogLookups'),
-        },
-      );
+      readLater();
       return lastList;
     }
 
+    let signIn;
     const oauthStart = async (authURL, options) => {
       pendingOAuthServers.add(serverName);
       if (typeof authURL === 'string' && authURL.length > 0) {
+        signIn = { authURL, options };
         pendingOAuthStarts.set(serverName, { authURL, options });
       }
     };
@@ -1323,12 +1415,23 @@ async function loadToolDefinitionsWrapper({
       mcpApps,
     });
 
+    if (!signal?.aborted) {
+      await noteServerAttempt({
+        userId,
+        serverName,
+        serverConfig,
+        result,
+        signIn,
+        recoveryPolicy,
+      });
+    }
     rememberMCPAvailableTools(serverName, result?.availableTools);
     return oauthDeferral.resolveReconnectTools(serverName, serverConfig, result?.availableTools);
   };
 
   const refreshMCPServerTools = async (_userId, serverName) => {
-    if (oauthDeferral.hasSignInDecision(serverName)) {
+    /** A held server is not connected for the tool its list lacks either. */
+    if (oauthDeferral.hasSignInDecision(serverName) || heldServers.has(serverName)) {
       return null;
     }
 
@@ -1487,13 +1590,22 @@ async function loadToolDefinitionsWrapper({
   });
   /** Servers the run goes without because their sign-in has not happened. */
   const signedInServers = new Set();
-  if (awaitsSignIn && !waitForOAuthSignIn) {
-    const serverNames = orderMCPServerNames(pendingOAuthServers, mcpServerLookupOrder);
+  /** A held server's sign-in is offered and not waited for, like every sign-in of a run nobody is held up by. */
+  const signInOrder = awaitsSignIn
+    ? orderMCPServerNames(pendingOAuthServers, mcpServerLookupOrder)
+    : [];
+  const offeredOnly = new Set(
+    signInOrder.filter((serverName) => !waitForOAuthSignIn || heldServers.has(serverName)),
+  );
+  if (offeredOnly.size > 0) {
     logger.info(
-      `[Tool Definitions] MCP OAuth required for ${serverNames.length} server(s); offering sign-in and leaving them out of this run`,
+      `[Tool Definitions] MCP OAuth required for ${offeredOnly.size} server(s); offering sign-in and leaving them out of this run`,
     );
     await Promise.all(
-      serverNames.map(async (serverName, index) => {
+      signInOrder.map(async (serverName, index) => {
+        if (!offeredOnly.has(serverName)) {
+          return;
+        }
         try {
           const pendingOAuthStart = await getPendingOAuthStartForEmit(serverName);
           if (pendingOAuthStart) {
@@ -1509,13 +1621,16 @@ async function loadToolDefinitionsWrapper({
         }
       }),
     );
-  } else if (awaitsSignIn) {
-    const serverNames = orderMCPServerNames(pendingOAuthServers, mcpServerLookupOrder);
+  }
+  if (signInOrder.length > offeredOnly.size) {
     logger.info(
-      `[Tool Definitions] MCP OAuth required for ${serverNames.length} server(s); emitting events and waiting`,
+      `[Tool Definitions] MCP OAuth required for ${signInOrder.length - offeredOnly.size} server(s); emitting events and waiting`,
     );
 
-    const oauthWaitPromises = serverNames.map((serverName, index) => {
+    const oauthWaitPromises = signInOrder.map((serverName, index) => {
+      if (offeredOnly.has(serverName)) {
+        return { serverName, success: false };
+      }
       const oauthPrompt = initializationOAuth.forServer(serverName, index);
       return oauthPrompt.run(async () => {
         try {
@@ -1548,6 +1663,7 @@ async function loadToolDefinitionsWrapper({
 
           if (result?.availableTools && Object.keys(result.availableTools).length > 0) {
             rememberMCPAvailableTools(serverName, result.availableTools);
+            releaseMCPServer(req.user.id, serverName);
             logger.info('[Tool Definitions] MCP OAuth completed; tools available');
             return { serverName, success: true };
           }
