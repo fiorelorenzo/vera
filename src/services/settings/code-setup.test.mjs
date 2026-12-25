@@ -166,6 +166,10 @@ test("replacing the App takes the old key's entry with it, and two long projects
   t.after(s.cleanup);
   await s.settings.codeSetup.githubApp(ADMIN, { appId: "123", privateKey: PEM });
   assert.equal(file(s).credentials.OLD_APP_KEY, undefined);
+  // The old key's value is not kept by the file: the history says the change is not undone, rather than failing on it.
+  const [latest] = await s.store.history({ limit: 1 });
+  assert.equal(latest.kind, "code-keys");
+  await refused(s.settings.undo(ADMIN, { commit: latest.id }), 409, /old value is not kept/);
   for (const { id } of file(s).code.projects) await s.settings.codeSetup.projectToken(ADMIN, id, { value: "github_pat_0123456789" });
   const [one, two] = file(s).code.projects.map((project) => project.credential);
   assert.notEqual(one, two);
@@ -179,4 +183,29 @@ test("a key of Vera Code is lent to no machine or run, also where a hand edit ma
   assert.match(withheldReason(config, config, { credential: "CONN_HELD" }), /not given to a machine/);
   config.code.projects[0].credential = "GH";
   assert.equal(withheldReason(config, config, { credential: "CONN_HELD" }), null);
+});
+
+test("a project's token replaces a hand-named one without leaving its entry behind, and one shared stays", async (t) => {
+  const shared = (text) => {
+    const tenant = parse(withProject(text));
+    tenant.credentials.CONN_SHARED = "shared.token";
+    tenant.credentials.CONN_OWN = "own.token";
+    tenant.code.projects = [
+      { id: "app", installation: "lin", team: "A", repos: [{ repo: "example/app" }], credential: "CONN_OWN" },
+      { id: "site", installation: "lin", team: "B", repos: [{ repo: "example/site" }], credential: "CONN_SHARED" },
+      { id: "docs", installation: "lin", team: "C", repos: [{ repo: "example/docs" }], credential: "CONN_SHARED" },
+    ];
+    return stringify(tenant);
+  };
+  const s = await makeSettings({ tenantText: shared, codeFetch: github().fetch });
+  t.after(s.cleanup);
+  for (const id of ["app", "site"]) await s.settings.codeSetup.projectToken(ADMIN, id, { value: "github_pat_0123456789" });
+  assert.equal(file(s).credentials.CONN_OWN, undefined);
+  assert.equal(file(s).credentials.CONN_SHARED, "shared.token");
+});
+
+test("a provider of a kind nobody knows is refused as a bad configuration, not as a fault", async (t) => {
+  const s = await makeSettings({ tenantText: on() });
+  t.after(s.cleanup);
+  await assert.rejects(s.settings.change(ADMIN, { ops: [{ op: "append", path: ["models", "providers"], value: { id: "odd", kind: "nope", label: "Odd", models: [] } }] }), (error) => error.status >= 400 && error.status < 500);
 });

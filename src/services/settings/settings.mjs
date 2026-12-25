@@ -38,7 +38,7 @@ import { reconcileIndex } from "./secret-census.mjs";
 import { createCredentials } from "./credentials.mjs";
 import { serviceChanges } from "./feature-services.mjs";
 import { isBearerRef } from "./browser-mounts.mjs";
-import { CODE_TOOLS_REF, createCodeSetup } from "./code-setup.mjs";
+import { CODE_KEYS_KIND, CODE_TOOLS_REF, createCodeSetup } from "./code-setup.mjs";
 import { describeChange, languageOf, say, subjectFor } from "./text.mjs";
 import { accessOf, normalizeEmail, ownerEmail } from "../../tenant/capabilities.mjs";
 import { holdingsOf, isNamed, moveOps, slotsOf } from "../../tenant/address-slots.mjs";
@@ -656,6 +656,7 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
         if (!entry || (personal && !(entry.personal && theirs))) throw new ChangeError("there is no such change in this tenant's history", { code: "not_found", status: 404 });
         if (!trusted && !personal && entry.personal && !theirs) throw new ChangeError("that change made another person's own connector: only its owner undoes it", { code: "forbidden", status: 403 });
         if (entry.undone) throw new ChangeError("that change was already undone", { code: "conflict", status: 409 });
+        if (entry.kind === CODE_KEYS_KIND) throw new ChangeError("that change replaced a key of Vera Code whose old value is not kept: set it up again in Settings, Code", { code: "conflict", status: 409 });
         if (entry.kind === "access") throw new ChangeError("ending a person's access or changing their address is not undone here: add the person again, or change the address back, from People and roles", { code: "conflict", status: 409 });
         const plan = await store.planUndo(entry.id);
         if (plan.conflicts.length > 0) throw new ChangeError(`later changes touch the same settings as this one (${plan.conflicts.join(", ")}); undo the later ones first`, { code: "conflict", status: 409 });
