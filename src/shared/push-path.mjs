@@ -60,7 +60,8 @@ export const usagePath = () => "/settings?area=usage";
 /** The path an installation-check push opens: the Features area of Settings, which shows the check's last result. */
 export const healthPath = () => "/settings?area=features";
 
-/** The path a push about a connector's changed tools opens: the Connectors area, where they are looked at. */
+/** The path a push about an ended sign-in opens: the person's own connections, at that one. */
+export const connectionsPath = (server) => withQuery("/settings", { area: "my-connections", tab: "connectors", connection: server });
 
 /** The path the weekly memory digest opens: the Maintenance tab of the Memory page. */
 export const memoryMaintenancePath = () => "/memory?view=maintenance";

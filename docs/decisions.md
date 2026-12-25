@@ -525,6 +525,10 @@ Why one language: Vera had eight ways to draw a card or ask a question, each wit
 
 **A fault is told when it lasts, and never while the installation is being changed (LOR-1860, 25 December 2026).** Five minutes from the first failure or from the end of the last change, whichever is later. Whatever changes the installation (the updater, `veractl up` and `apply`, a restore, a Settings job) says so with a heartbeat file the check reads, rather than the check guessing from containers that come and go; a dead holder expires, so silence cannot outlive it. The push names the part as a person does and what stops with it; commands and reasons stay in Settings.
 
+**A screen request is one short sentence, and its steps are read beside the screen (LOR-1859, 25 December 2026).** The reason is at most 90 characters, because it is the whole notification; a longer one is refused rather than cut, so whoever writes it says what matters. The steps go in their own field and the panel shows them with the reason until the person is done.
+
+**An ended sign-in is told once, from the refusal itself (LOR-1862, 25 December 2026).** The head says so where a sign-in is known to be over (a refused refresh, nothing left to renew with, a Google account's own refusal), never from a call that failed: a server that is down needs no new sign-in. No poll of the services: the notification is about a refusal somebody met.
+
 ## Merging upstream
 
 **The head keeps LibreChat's behaviour where a merge offered a choice.** On taking in upstream, these were kept as upstream has them: the during-run send controls ("Send now" on a queued message), no Files side panel and no agents marketplace, the approval mode selector beside the send button, an "MCP consent" item in a scheduled chat's menu, "support agent" wording for subagents, and an MCP UI resource rendered as an MCP App in the message. Files already sent earlier in a thread are resent in full and are not charged against the file count; only the turn's own files count.

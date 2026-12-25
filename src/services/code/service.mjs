@@ -38,7 +38,7 @@ export function createCodeService({ stateDir, installations, trackers, owner, pr
   const board = createBoard({ store, tracker, projects, limits, architectures, owner, strings: strings?.waits, now, log });
   const askee = createAskee({ store, installations, owner, userIdOf, mayPublish, why: (who) => strings.question.forOwner(who) });
   const outbox = createOutbox({ store, tracker, now, log });
-  const delivery = createDelivery({ store, board, projects, github, gate: createHandoffGate({ github, artifactExists }), questions, askee, strings, words, tracker, correct: (key, gate, text) => rounds.correct(key, gate, text), notify: (notice, person) => notify?.(notice, person, person ? askee.userOf(person) : null), fetching, now, log });
+  const delivery = createDelivery({ store, board, projects, github, gate: createHandoffGate({ github, artifactExists }), questions, askee, strings, words, tracker, correct: (key, gate, text) => rounds.correct(key, gate, text), back: (key, news) => rounds.back(key, news), notify: (notice, person) => notify?.(notice, person, person ? askee.userOf(person) : null), fetching, now, log });
   const tools = createRunTools({ store, board, handoff: delivery.handoff, tracker, questions, askee, strings, now });
   const intake = createLinearIntake({ store, board, tracker, secretOf: webhookSecret, installations: installations.filter((each) => each.tracker !== "jira"), projects, owner, strings: strings?.intake, reply: (key, id, text) => rounds.reply(key, id, text), rework: (key) => rounds.rework(key), flush: () => outbox.flush(), now, log });
   const findings = createFindings({ store, board, projects, installations, tracker, questions, askee, strings, filed: (card) => filed.add(card), now, log });

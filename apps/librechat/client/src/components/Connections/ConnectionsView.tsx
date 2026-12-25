@@ -115,6 +115,18 @@ function ConnectionsBody({ state, lang, onJob }: BodyProps) {
     'access',
   ];
   const tab = tabFrom(params.get('tab'), offeredTabs);
+  /* A notification opens the one connection it speaks of: its row is brought into view. */
+  const wanted = params.get('connection');
+  useEffect(() => {
+    if (wanted == null || !/^[\w.-]+$/.test(wanted) || tab !== 'connectors') {
+      return;
+    }
+    const row = document.querySelector<HTMLElement>(
+      [`connector-${wanted}`, `signin-${wanted}`].map((id) => `[data-testid="${id}"]`).join(','),
+    );
+    row?.scrollIntoView?.({ block: 'center' });
+    row?.querySelector<HTMLElement>('button, a[href]')?.focus({ preventScroll: true });
+  }, [wanted, tab, connectionStatus]);
   const connect = params.get('connect');
   const access = useAccess();
   const machines = useMachines(

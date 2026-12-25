@@ -8420,7 +8420,7 @@
   "com_tenant_settings_code_limits": "Schede insieme",
   "com_tenant_settings_code_limits_help": "Vale il numero più basso, dalla scheda successiva. Abbassare un numero non ferma le schede in corso.",
   "com_tenant_settings_code_limit_total": "In tutto, al massimo",
-  "com_tenant_settings_code_limit_total_help": "Per ora lascialo a 1: con di più, due schede che cambiano gli stessi file si fermano al momento di unire.",
+  "com_tenant_settings_code_limit_total_help": "Le schede di uno stesso repository si uniscono comunque una alla volta, ognuna sopra la precedente.",
   "com_tenant_settings_code_limit_wrong": "Scrivi un numero intero da 1 a {{most}}.",
   "com_tenant_settings_code_limit_machine": "Su {{name}}, al massimo",
   "com_tenant_settings_code_limit_machine_memory": "{{gb}} GB di memoria.",
