@@ -18,6 +18,7 @@ interface ConvoIconURLProps {
   agentId?: string | null;
   /** The newest answer of the open chat, whose face moves. */
   answer?: boolean;
+  branch?: string;
   faceConversationId?: string | null;
   faceWorking?: boolean;
 }
@@ -45,6 +46,7 @@ const ConvoIconURL: React.FC<ConvoIconURLProps> = ({
   context,
   agentId,
   answer,
+  branch,
   faceConversationId,
   faceWorking,
 }) => {
@@ -59,6 +61,7 @@ const ConvoIconURL: React.FC<ConvoIconURLProps> = ({
         imageStyle={styleImageMap[context ?? 'default'] ?? styleImageMap.default}
         agentId={agentId}
         answer={answer}
+        branch={branch}
         faceConversationId={faceConversationId}
         faceWorking={faceWorking}
       />
@@ -69,6 +72,7 @@ const ConvoIconURL: React.FC<ConvoIconURLProps> = ({
     <VoiceAvatar
       agentId={agentId}
       motion={answer ? 'answer' : undefined}
+      branch={branch}
       running={faceWorking}
       conversationId={faceConversationId}
       frame={(face) => (

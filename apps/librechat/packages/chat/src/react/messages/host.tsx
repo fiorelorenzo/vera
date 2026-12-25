@@ -163,6 +163,8 @@ export type MessageIconData = {
   isCreatedByUser?: boolean;
   /** The newest message of the thread, for an icon that follows the run (the answer in progress). */
   isLatest?: boolean;
+  /** Which branch of the thread the row shows: a row is reused when another sibling is opened. */
+  branch?: string;
 } & Pick<TConversation, 'modelLabel'> &
   Pick<TMessage, 'model' | 'iconURL'>;
 

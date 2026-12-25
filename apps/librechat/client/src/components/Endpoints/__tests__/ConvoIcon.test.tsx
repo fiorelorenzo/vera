@@ -12,7 +12,7 @@ import type {
 } from 'librechat-data-provider';
 import ConvoIcon from '../ConvoIcon';
 
-/** These specs pin the avatar's own markup; the face that may stand in for it is covered by `Face/__tests__/RootAvatar.spec.tsx`. */
+/** These specs pin the avatar's own markup; the face that may stand in for it is covered by `Face/__tests__/VoiceAvatar.spec.tsx`. */
 jest.mock('~/components/Face', () => ({
   VoiceAvatar: ({ fallback }: { fallback: React.ReactNode }) => fallback,
 }));

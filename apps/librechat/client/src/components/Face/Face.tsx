@@ -80,7 +80,7 @@ export const Face = forwardRef<FaceRef, FaceProps>(function Face(
     if (rig) {
       mount(rig);
     } else {
-      /* A chunk that does not load leaves the plain disc. */
+      /* A chunk that does not load is reported: the voices go back to their pictures. */
       loadRig().then(mount, () => undefined);
     }
     return () => {

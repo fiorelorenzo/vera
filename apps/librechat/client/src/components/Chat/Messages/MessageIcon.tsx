@@ -21,6 +21,7 @@ export function arePropsEqual(prev: MessageIconProps, next: MessageIconProps): b
     [prev.iconData?.modelLabel, next.iconData?.modelLabel],
     [prev.iconData?.isCreatedByUser, next.iconData?.isCreatedByUser],
     [prev.iconData?.isLatest, next.iconData?.isLatest],
+    [prev.iconData?.branch, next.iconData?.branch],
     [prev.agent?.name, next.agent?.name],
     [prev.agent?.avatar?.filepath, next.agent?.avatar?.filepath],
     [prev.assistant?.name, next.assistant?.name],
@@ -77,6 +78,7 @@ const MessageIcon = memo(({ iconData, assistant, agent }: MessageIconProps) => {
         agentName={agentName}
         agentId={agentId}
         answer={answer}
+        branch={iconData?.branch}
       />
     );
   }
@@ -92,6 +94,7 @@ const MessageIcon = memo(({ iconData, assistant, agent }: MessageIconProps) => {
       agentName={agentName}
       agentId={agentId}
       answer={answer}
+        branch={iconData?.branch}
       size={28.8}
     />
   );

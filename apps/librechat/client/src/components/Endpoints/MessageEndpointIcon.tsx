@@ -57,8 +57,9 @@ const MessageEndpointIcon: React.FC<IconProps> = (props) => {
         agentId={agentId}
         iconURL={iconURL}
         motion={answer ? 'answer' : undefined}
+        branch={props.branch}
         frame={(face) => (
-          <div className={cn('size-10 shrink-0', props.className ?? '')}>{face}</div>
+          <div className={cn('size-full', props.className ?? '')}>{face}</div>
         )}
         fallback={
           iconURL ? (

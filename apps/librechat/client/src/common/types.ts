@@ -384,6 +384,7 @@ export type IconProps = Pick<t.TMessage, 'isCreatedByUser' | 'model'> &
     agentId?: string;
     /** The newest answer of the open chat, whose face moves. */
     answer?: boolean;
+    branch?: string;
   };
 
 export type Option = Record<string, unknown> & {

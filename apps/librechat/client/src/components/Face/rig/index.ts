@@ -8,6 +8,7 @@
  * - a change of the theme, of the pixel ratio, of a face's size or of the motion setting is drawn again;
  * - on the first send the empty page's face flies to the face of the answer (`depart`).
  */
+import { breakRig } from '../loadRig';
 import type { FaceExpression, FaceStyle } from '../ids';
 import type { Character } from './types';
 import type { FaceLook } from '../look';
@@ -63,6 +64,8 @@ interface Flight {
   from: Member;
   puppet: Puppet;
   target: Member | null;
+  /** The words of the answer the face lands on, unseen until it has: it flies across them. */
+  veiled: HTMLElement[];
   /** Left, top and side, in viewport pixels. */
   at: [number, number, number];
   since: number;
@@ -94,7 +97,10 @@ function paint(m: Member) {
   if (m.size <= 0) {
     return;
   }
-  m.puppet.paint(m.canvas, m.size, ratio(), dark, m.mate);
+  if (!m.puppet.paint(m.canvas, m.size, ratio(), dark, m.mate)) {
+    breakRig();
+    return;
+  }
   m.canvas.dataset.ready = 'true';
 }
 
@@ -166,7 +172,8 @@ function tick(now: number) {
       m.puppet.step(dt);
     } else {
       m.puppet.step(dt);
-      if (m.puppet.state === 'idle' && m.size < SMALL_REST_PX && (m.drawn = !m.drawn)) {
+      const resting = m.puppet.state === 'idle' || m.puppet.state === 'asleep';
+      if (resting && m.size < SMALL_REST_PX && (m.drawn = !m.drawn)) {
         continue;
       }
     }
@@ -222,6 +229,7 @@ function land(f: Flight, target: Member) {
   target.puppet.rest(target.options.expression);
   target.cold = false;
   target.canvas.style.visibility = '';
+  unveil(f);
   if (isStill(target)) {
     drawStill(target);
   } else {
@@ -233,6 +241,27 @@ function abandon(f: Flight) {
   flight = null;
   f.canvas.remove();
   f.from.canvas.style.visibility = '';
+  unveil(f);
+}
+
+/** Hides what stands with the face's slot: the voice's name and what is under it. */
+function veil(f: Flight, canvas: HTMLCanvasElement) {
+  const header = canvas.closest('h2');
+  const words = header?.parentElement?.querySelectorAll<HTMLElement>(
+    ':scope > h2 > :not([data-author-icon]), :scope > :not(h2)',
+  );
+  f.veiled = words ? Array.from(words) : [];
+  for (const element of f.veiled) {
+    element.style.opacity = '0';
+  }
+}
+
+function unveil(f: Flight) {
+  for (const element of f.veiled) {
+    element.style.transition = 'opacity 200ms';
+    element.style.opacity = '';
+  }
+  f.veiled = [];
 }
 
 /** Sends the empty page's face towards the answer about to be written. It measures and returns: the send never waits for it. */
@@ -258,6 +287,7 @@ export function depart() {
     from,
     puppet,
     target: null,
+    veiled: [],
     at: [box.left, box.top, box.width],
     since: performance.now(),
   };
@@ -273,6 +303,7 @@ function landingOn(m: Member) {
   flight.target = m;
   flight.puppet.rest(m.options.expression);
   m.canvas.style.visibility = 'hidden';
+  veil(flight, m.canvas);
 }
 
 function puppetFor({ look, faceStyle, expression }: FaceOptions): Puppet {
@@ -440,6 +471,7 @@ export function mountFace(canvas: HTMLCanvasElement, options: FaceOptions): Face
       }
       if (flight?.target === m) {
         flight.target = null;
+        unveil(flight);
         flight.since = performance.now();
       }
       if (!moving()) {

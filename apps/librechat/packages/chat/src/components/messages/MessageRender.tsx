@@ -125,9 +125,12 @@ const MessageRender: NamedExoticComponent<MessageRenderProps> = memo(function Me
       modelLabel: messageLabel,
       isCreatedByUser: msg?.isCreatedByUser,
       isLatest: isLatestMessage,
+      branch: `${msg?.parentMessageId}:${siblingIdx}`,
     }),
     [
       isLatestMessage,
+      siblingIdx,
+      msg?.parentMessageId,
       messageLabel,
       conversation?.endpoint,
       conversation?.model,

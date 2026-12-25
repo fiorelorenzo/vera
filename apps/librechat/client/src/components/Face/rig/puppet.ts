@@ -264,10 +264,11 @@ export class Puppet {
    * Paints the face on `canvas`, a square of `size` CSS pixels at `ratio`. `dark` dims the disc on a dark theme; `mate` is the
    * voice the work is handed to, shown beside the face while it asks.
    */
+  /** False where the canvas gives no context to draw with. */
   paint(canvas: HTMLCanvasElement, size: number, ratio: number, dark: boolean, mate?: Character) {
     const c = canvas.getContext('2d');
     if (!c) {
-      return;
+      return false;
     }
     const W = Math.round(size * ratio);
     if (canvas.width !== W) {
@@ -338,6 +339,7 @@ export class Puppet {
       props(c, k, p, this.kind, this.since, small, mate);
     }
     c.restore();
+    return true;
   }
 
   /** The style's repaints for this character, before anything is drawn. */

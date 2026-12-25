@@ -69,8 +69,11 @@ function MessageParts(props: TMessageProps): ReactElement | null {
       modelLabel: name,
       isCreatedByUser: message?.isCreatedByUser,
       isLatest: messageId === latestMessageId,
+      branch: `${message?.parentMessageId}:${siblingIdx}`,
     }),
     [
+      siblingIdx,
+      message?.parentMessageId,
       messageId,
       latestMessageId,
       name,

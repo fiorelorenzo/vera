@@ -7,21 +7,32 @@
  * chat's row wears the pose of waiting or of work.
  */
 import { Suspense, lazy } from 'react';
-import type { ReactNode } from 'react';
+import type { ComponentType, ReactNode } from 'react';
 import { useVoiceLook } from './useFace';
 import type { VoiceRef } from './useFace';
+import type { VoiceProps } from './LiveFace';
+import { useRigBroken } from './loadRig';
 import { cn } from '~/utils';
 import { Face } from './Face';
 
 const bare = (face: ReactNode) => face;
 
-const HomeFace = lazy(() => import('./LiveFace').then((module) => ({ default: module.HomeFace })));
-const AnswerFace = lazy(() =>
-  import('./LiveFace').then((module) => ({ default: module.AnswerFace })),
+/* A chunk that does not arrive (an old tab after an update, a network gone) leaves the still face, never the error page. */
+const still = ({ voice, className }: VoiceProps) => (
+  <Face still look={voice.look} faceStyle={voice.faceStyle} className={className} />
 );
-const ListedFace = lazy(() =>
-  import('./LiveFace').then((module) => ({ default: module.ListedFace })),
-);
+type Live = typeof import('./LiveFace');
+const live = <P extends VoiceProps>(pick: (module: Live) => ComponentType<P>) =>
+  lazy(() =>
+    import('./LiveFace').then(
+      (module) => ({ default: pick(module) }),
+      () => ({ default: still as ComponentType<P> }),
+    ),
+  );
+
+const HomeFace = live((module) => module.HomeFace);
+const AnswerFace = live((module) => module.AnswerFace);
+const ListedFace = live((module) => module.ListedFace);
 
 export function VoiceAvatar({
   voiceId,
@@ -33,7 +44,10 @@ export function VoiceAvatar({
   conversationId,
   className,
   frame = bare,
+  branch = '',
 }: VoiceRef & {
+  /** Which branch of the thread an answer's face stands on. */
+  branch?: string;
   fallback: ReactNode;
   /** The box the face is drawn in, where the surface sizes its picture with one; the fallback brings its own. */
   frame?: (face: ReactNode) => ReactNode;
@@ -44,7 +58,8 @@ export function VoiceAvatar({
   className?: string;
 }) {
   const voice = useVoiceLook({ voiceId, agentId, iconURL });
-  if (voice == null) {
+  const broken = useRigBroken();
+  if (voice == null || broken) {
     return <>{fallback}</>;
   }
   const classes = cn('size-full', className);
@@ -53,7 +68,7 @@ export function VoiceAvatar({
   if (motion === 'home') {
     live = <HomeFace voice={voice} className={classes} />;
   } else if (motion === 'answer') {
-    live = <AnswerFace voice={voice} className={classes} />;
+    live = <AnswerFace voice={voice} branch={branch} className={classes} />;
   } else if (running && conversationId) {
     live = <ListedFace voice={voice} conversationId={conversationId} className={classes} />;
   } else {

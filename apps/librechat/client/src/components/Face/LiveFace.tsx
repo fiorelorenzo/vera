@@ -38,7 +38,7 @@ export function restingAt(hour: number): FaceExpression {
   return hour < 11 ? 'morning' : 'idle';
 }
 
-interface VoiceProps {
+export interface VoiceProps {
   voice: VoiceFace;
   className?: string;
 }
@@ -64,6 +64,19 @@ export function HomeFace({ voice, className }: VoiceProps) {
     ? localize(`com_face_name_${character as CreatureId}`)
     : voice.label;
 
+  const drawn = (
+    <Face
+      ref={face}
+      home
+      look={voice.look}
+      faceStyle={voice.faceStyle}
+      expression={raw === 'idle' ? greeting : raw}
+    />
+  );
+  /* Nothing moves under reduced motion, so there is nothing to tap for. */
+  if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+    return <div className={className}>{drawn}</div>;
+  }
   return (
     <button
       type="button"
@@ -75,13 +88,7 @@ export function HomeFace({ voice, className }: VoiceProps) {
         className,
       )}
     >
-      <Face
-        ref={face}
-        home
-        look={voice.look}
-        faceStyle={voice.faceStyle}
-        expression={raw === 'idle' ? greeting : raw}
-      />
+      {drawn}
     </button>
   );
 }
@@ -92,8 +99,21 @@ export function HomeFace({ voice, className }: VoiceProps) {
  * the same at-work expression the row's words say: the activity store is written a render late, so the raw value could still read
  * done or idle while the row says what the assistant is doing.
  */
-export function AnswerFace({ voice, className }: VoiceProps) {
+export function AnswerFace({ voice, branch = '', className }: VoiceProps & { branch?: string }) {
   const open = useRecoilValue(store.conversationIdByIndex(0)) ?? Constants.NEW_CONVO;
+  /* The thread's rows have no key, so this one is reused when another chat or branch is opened: what it was doing is not carried
+     over. The first message giving a new chat its id is the same scene. */
+  const [scene, setScene] = useState({ open, branch, n: 0 });
+  if (scene.open !== open || scene.branch !== branch) {
+    const named = scene.open === Constants.NEW_CONVO && scene.branch === branch;
+    setScene({ open, branch, n: named ? scene.n : scene.n + 1 });
+  }
+  return (
+    <AnswerScene key={scene.n} open={open} voice={voice} className={className} />
+  );
+}
+
+function AnswerScene({ open, voice, className }: VoiceProps & { open: string }) {
   const { activity } = useActivity(open);
   const raw = useFaceExpression();
   const submitting = useAtomValue(isSubmittingFamily(0));

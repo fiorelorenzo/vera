@@ -129,9 +129,12 @@ const ContentRender: NamedExoticComponent<ContentRenderProps> = memo(function Co
       modelLabel: messageLabel,
       isCreatedByUser: msg?.isCreatedByUser,
       isLatest: isLatestMessage,
+      branch: `${msg?.parentMessageId}:${siblingIdx}`,
     }),
     [
       isLatestMessage,
+      siblingIdx,
+      msg?.parentMessageId,
       messageLabel,
       conversation?.endpoint,
       conversation?.model,
