@@ -139,7 +139,8 @@ export function modelChoicesFor(tenant, email, { accounts = [], autoSwitch = {} 
  * account's suffix and without, and the own model of ONE voice, which needs no grant when it is on an API key (on a plan it needs an account
  * like any other). The voice is the one the job belongs to (`job` is `voice:<id>`: its model, and the faster one of its delegated runs), else
  * the one of the conversation, named by the model it runs on (`own`, read only where a voice they may talk to has it). No other voice's model
- * is theirs: a job is never billed to a shared key on a voice it has nothing to do with. A job the head runs on the installation's model
+ * is theirs: a job is never billed to a shared key on a voice it has nothing to do with. The model of a delegated run is theirs too where a
+ * voice they may talk to hands work to it, whether or not they may talk to it themselves. A job the head runs on the installation's model
  * (`modelJobs`, `free`) has that model too, on the same terms, for a person who may talk to some voice. `tenant` is the loaded one, so a voice
  * or a job the file gives no model carries the one it runs on.
  * @param {object} tenant
@@ -155,10 +156,11 @@ export function modelsHeld(tenant, email, { accounts = [], job, own } = {}) {
   const voiceId = typeof job === "string" && job.startsWith("voice:") ? job.slice("voice:".length) : null;
   const talked = (tenant?.voices ?? []).filter((voice) => canUseVoice(tenant, email, voice.id));
   const installed = voiceId === null && job !== undefined && talked.length > 0 ? modelJobs(tenant).find((each) => each.id === job && each.free)?.chosen : undefined;
+  const handed = talked.some((voice) => voice.subagents?.childVoices?.includes(voiceId)) ? tenant.voices.find((voice) => voice.id === voiceId) : undefined;
   const free =
     voiceId === null
       ? [...(talked.some((voice) => voice.model === own) ? [own] : []), installed]
-      : talked.filter((voice) => voice.id === voiceId).flatMap((voice) => [voice.model, voice.delegatedModel]);
+      : [...talked.filter((voice) => voice.id === voiceId).flatMap((voice) => [voice.model, voice.delegatedModel]), handed?.delegatedModel ?? handed?.model];
   const keys = new Set((tenant?.models?.providers ?? []).filter((provider) => !isPlan(provider)).map((provider) => provider.id));
   for (const ref of free) {
     if (keys.has(splitModelRef(ref)?.providerId)) held.add(ref);

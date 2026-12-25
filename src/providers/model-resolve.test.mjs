@@ -166,6 +166,14 @@ test("a job the head runs on the installation's key model has that model without
   assert.equal(run(doc, "nothing@example.com", "writing", { accounts: [] }), "no_model");
 });
 
+test("a delegated run keeps its key model for a person who may talk to the voice handing the work, not to the one doing it", () => {
+  const doc = {
+    ...tenant({ voices: [{ id: "chat", softDefault: true, model: "key/gpt-4", subagents: { childVoices: ["posts"] } }, { id: "posts", model: "key/gpt-4", delegatedModel: "key/gpt-4-mini" }] }),
+    access: { owner: "owner@example.com", member: { voices: ["chat"] } },
+  };
+  assert.equal(run(doc, "nothing@example.com", "voice:posts", { accounts: [] }), "key/gpt-4-mini");
+});
+
 test("there is no answer for a job there is none of", () => {
   assert.equal(resolveModel(tenant(), "laundry", { held: new Set() }), null);
   assert.equal(resolveModel(tenant(), null, { held: new Set() }), null);
