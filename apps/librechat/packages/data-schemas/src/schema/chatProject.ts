@@ -86,6 +86,8 @@ const chatProjectSchema: Schema<IChatProjectDocument> = new Schema<IChatProjectD
           linkedByGithubId: { type: Number },
           linkedByLogin: { type: String },
           linkedAt: { type: Date, required: true },
+          /** When GitHub last confirmed the link reads. */
+          checkedAt: { type: Date },
           state: { type: String, required: true },
           reason: { type: String },
         },

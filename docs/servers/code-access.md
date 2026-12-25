@@ -63,13 +63,13 @@ account, not an organisation, is not offered: GitHub gives an App no access to i
 
 ## The interface
 
-Loopback, on the Settings service's port. The head presents `SETTINGS_API_KEY` and an identity of audience `settings`; the
+Loopback, on the Settings service's port. The identity of the projects service and of the code reader is a chat's: it must name the project, or the answer is "not found". The head presents `SETTINGS_API_KEY` and an identity of audience `settings`; the
 projects service presents its own key with audience `projects`, for the list alone; the code reader presents
 `CODE_READER_API_KEY` with audience `code-read`, for the list and the token.
 
 | Call | Answers |
 | -- | -- |
-| `GET /v1/repositories?project=<id>` | `{ repositories: [{ id, repositoryId, fullName, private, branch, folder, state, reason?, checked?, lastCommit? }], canLink }`. `checked: false` marks a state GitHub could not be asked about |
+| `GET /v1/repositories?project=<id>` | `{ repositories: [{ id, repositoryId, fullName, private, branch, folder, state, reason?, checked?, checkedAt, lastCommit? }], canLink }`. `checked: false` marks a state GitHub could not be asked about; `checkedAt` is when it last confirmed the link reads |
 | `POST /v1/repositories/<id>/token { project }` | `{ token, expiresAt, fullName, repositoryId, branch, folder }`; `409 { code: "paused", reason }`; `502 { code: "unavailable" }` |
 
 `src/services/code/access-client.mjs` is the two calls as the code reader makes them. When a link is removed, or a project
@@ -82,7 +82,7 @@ A project chat's block names the linked repositories with branch and folder, and
 
 | Where | What | Whose |
 | -- | -- | -- |
-| `chatprojects.repositories` (head's database) | the links: repository, branch, folder, state, and who linked it (user id, GitHub account id and login) | the project's; the linker's id and login are theirs |
+| `chatprojects.repositories` (head's database) | the links: repository, branch, folder, state, when GitHub last confirmed it, and who linked it (user id, GitHub account id and login) | the project's; the linker's id and login are theirs |
 | `veragithubaccounts` (head's database) | one person's GitHub id, login and sealed user token | the person's |
 | `veragithubflows` (head's database) | a sign-in or an App's creation in progress, at most an hour | the person who started it |
 | tenant file and vault | the App's id, client id, private key and client secret | the installation's |

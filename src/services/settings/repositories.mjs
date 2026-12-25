@@ -152,7 +152,7 @@ export function createRepositories({ tenantNow, credential, mongo, accounts, per
     if (link.state === "paused") return { state: "paused", reason: link.reason };
     const key = `${project.id}/${link.id}/${new Date(link.linkedAt).getTime()}`;
     const kept = looked.get(key);
-    if (!fresh && kept && now() - kept.at < CHECK_KEPT_MS) return kept.result;
+    if (!fresh && kept && now() - kept.at < CHECK_KEPT_MS) return { ...kept.result, checkedAt: new Date(kept.at) };
     let result;
     try {
       result = await judge(link);
@@ -168,11 +168,10 @@ export function createRepositories({ tenantNow, credential, mongo, accounts, per
       audit.record({ actor: {}, action: "code.link_paused", target: link.fullName, outcome: "ok", detail: { reason: result.reason } });
       return result;
     }
-    if (result.fullName !== link.fullName || result.private !== link.private || result.linkedByLogin !== link.linkedByLogin) {
-      await (await projects()).updateOne(same, { $set: { "repositories.$.fullName": result.fullName, "repositories.$.private": result.private, "repositories.$.linkedByLogin": result.linkedByLogin } });
-    }
-    looked.set(key, { at: now(), result });
-    return result;
+    const checkedAt = new Date(now());
+    await (await projects()).updateOne(same, { $set: { "repositories.$.fullName": result.fullName, "repositories.$.private": result.private, "repositories.$.linkedByLogin": result.linkedByLogin, "repositories.$.checkedAt": checkedAt } });
+    looked.set(key, { at: checkedAt.getTime(), result });
+    return { ...result, checkedAt };
   }
 
   async function lastCommit(token, fullName, branch, folder) {
@@ -189,11 +188,11 @@ export function createRepositories({ tenantNow, credential, mongo, accounts, per
     } catch (error) {
       if (error.code !== "unavailable") throw error;
       // Shown as it was, and said so: nothing is read through a link that could not be looked at.
-      return { ...base, state: link.state, checked: false };
+      return { ...base, state: link.state, checked: false, checkedAt: link.checkedAt ?? null };
     }
     if (checked.state === "paused") return { ...base, state: "paused", reason: checked.reason };
     const latest = await lastCommit(checked.token, checked.fullName, link.branch, link.folder).catch(() => null);
-    return { ...base, fullName: checked.fullName, private: checked.private, state: "ok", lastCommit: latest };
+    return { ...base, fullName: checked.fullName, private: checked.private, state: "ok", checkedAt: checked.checkedAt, lastCommit: latest };
   }
 
   /** The signed-in person's GitHub account, or `sign_in`. */
@@ -220,6 +219,12 @@ export function createRepositories({ tenantNow, credential, mongo, accounts, per
       throw unreachable();
     }
   }
+
+  /** `run` as the App: a refusal or an outage there is said as GitHub not answering. */
+  const asApp = (run) =>
+    run().catch((error) => {
+      throw error instanceof ChangeError ? error : unreachable();
+    });
 
   const installationsOf = async (token) => (await github.get(token, `/user/installations?per_page=${MAX_INSTALLATIONS}`)).installations;
 
@@ -277,9 +282,10 @@ export function createRepositories({ tenantNow, credential, mongo, accounts, per
       const existing = project.repositories.find((each) => each.repositoryId === repositoryId);
       if (!existing && project.repositories.length >= MAX_REPOSITORIES) throw fail(`A project links at most ${MAX_REPOSITORIES} repositories.`, "too_many");
       const app = await githubApp();
-      const entry = await asPerson(caller, async (account) => {
-        // Read with the person's own token: who GitHub does not show it to is told it is not there.
-        const repo = await github.get(account.token, `/repositories/${repositoryId}`);
+      // Read with the person's own token: who GitHub does not show it to is told it is not there.
+      const { account, repo } = await asPerson(caller, async (own) => ({ account: own, repo: await github.get(own.token, `/repositories/${repositoryId}`) }));
+      // Everything after is read as the App: what GitHub refuses there is the installation's to mend, and ends nobody's sign-in.
+      const entry = await asApp(async () => {
         const notInstalled = () => fail(`The GitHub App is not installed on ${repo.full_name}. Add it on GitHub, then link again.`, "not_installed");
         const installation = await app.installationOf(repo.full_name);
         if (!installation) throw notInstalled();
@@ -314,6 +320,7 @@ export function createRepositories({ tenantNow, credential, mongo, accounts, per
           linkedByGithubId: account.githubId,
           linkedByLogin: linker.login,
           linkedAt: new Date(now()),
+          checkedAt: new Date(now()),
           state: "ok",
         };
       });

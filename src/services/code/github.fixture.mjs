@@ -215,6 +215,8 @@ export function fakeGitHub() {
     issues: { 10: [{ number: 7, title: "Login fails on a phone", assignees: [{ login: "ada" }] }, { number: 8, title: "A change", pull_request: {} }] },
     boards: [{ id: "PVT_kwDOABCDEF", title: "Roadmap", closed: false, items: [{ number: 3, title: "Ship it", state: "OPEN", status: "In progress" }, { number: 2, title: "Done already", state: "CLOSED", status: "Done" }] }],
     down: null,
+    /** A status GitHub answers the App's own token with: a bad or rotated key. */
+    appRefused: null,
   };
   /** What was asked, for a test that looks at what a token was asked to hold. */
   const asked = [];
@@ -284,6 +286,7 @@ export function fakeGitHub() {
     const bearer = (headers.authorization ?? "").replace(/^(Bearer|Basic) /, "");
     if (bearer.split(".").length === 3) {
       // The App's own token.
+      if (world.appRefused) return [world.appRefused, { message: "A JSON web token could not be decoded" }];
       if (pathname === "/app") return [200, { id: 1, slug: "vera-test" }];
       if ((match = /^\/repos\/([^/]+\/[^/]+)\/installation$/.exec(pathname))) {
         const repo = repoByName(match[1]);

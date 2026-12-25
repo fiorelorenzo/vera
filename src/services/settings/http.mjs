@@ -240,6 +240,8 @@ export function createServer({ settings, accounts, linkedAccounts, googleAccount
   async function repositoryCall(req, url, service) {
     const forwarded = identify(req.headers, service.aud);
     if (!forwarded.ok) throw new HttpError(forwarded.status, forwarded.reason, forwarded.status === 401 ? "unauthorized" : "forbidden");
+    // Such a call is a chat's: one whose identity names no project reaches none, whatever the argument says.
+    if (!forwarded.caller.project) throw new HttpError(404, "not found", "not_found");
     if (req.method === "GET" && url.pathname === "/v1/repositories") return { who: forwarded.caller.email, body: await repositories.list(forwarded.caller, url.searchParams.get("project")) };
     const id = url.pathname.split("/")[3];
     const { project } = await readJson(req);

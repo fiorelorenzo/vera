@@ -32,6 +32,7 @@ export interface IChatProject {
     linkedByGithubId?: number;
     linkedByLogin?: string;
     linkedAt: Date;
+    checkedAt?: Date;
     state: 'ok' | 'paused';
     reason?: 'lost-access' | 'gone' | 'archived' | 'not-installed';
   }>;

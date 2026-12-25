@@ -12,6 +12,8 @@ const INDEX_PAGES = new Set(["brief.md", "status.md"]);
 const cut = (text, limit) => (text.length <= limit ? text : `${text.slice(0, Math.max(0, limit - CUT.length))}${CUT}`);
 
 const trackerName = (name) => name.replace(/\s+/g, " ").trim().slice(0, 80);
+/** A name somebody chose (a branch, a folder), as a quoted string it cannot leave: it is data, not a sentence of the block. */
+const quoted = (name) => JSON.stringify(trackerName(name));
 
 /** Why a linked repository cannot be read (`../settings/repositories.mjs`), in the words the model may repeat. */
 const PAUSED = {
@@ -32,7 +34,7 @@ function codeSection(repositories, tools) {
   const named = (link) => `"${trackerName(link.fullName)}"`;
   const readable = repositories.filter((link) => link.state !== "paused");
   const parts = [];
-  if (readable.length) parts.push(`The code of this project is in the GitHub ${readable.length === 1 ? "repository" : "repositories"} ${listed(readable.map((link) => `${named(link)} (branch ${trackerName(link.branch)}${link.folder ? `, folder ${trackerName(link.folder)}` : ""})`))}.${tools ? " project_repositories says when each last changed." : ""}`);
+  if (readable.length) parts.push(`The code of this project is in the GitHub ${readable.length === 1 ? "repository" : "repositories"} ${listed(readable.map((link) => `${named(link)} (branch ${quoted(link.branch)}${link.folder ? `, folder ${quoted(link.folder)}` : ""})`))}.${tools ? " project_repositories says when each last changed." : ""}`);
   for (const link of repositories.filter((each) => each.state === "paused")) parts.push(`${named(link)} is linked and paused, so it cannot be read: ${PAUSED[link.reason] ?? PAUSED["lost-access"]}. Somebody with access can link it again on the project page.`);
   return parts.join("\n");
 }
