@@ -1,4 +1,4 @@
-import { aboutTitles, chatOf, promptOf, rowOfChecked, rowOfMatter } from '../matterRows';
+import { chatOf, promptOf, rowOfChecked, rowOfMatter, spokenFirst } from '../matterRows';
 import { localize as strings } from '../localize.fixture';
 import type { MatterRow } from '~/data-provider/Initiative/matters';
 
@@ -73,9 +73,11 @@ it('makes one quiet line of what was checked, and none when nothing was', () => 
   expect(row).toMatchObject({ state: 'done', items: [{ title: 'Invoice paid', note: 'Acme' }] });
 });
 
-it('names the matters the opening line speaks of, those grouped under a row too', () => {
-  const line = { text: 'Two places at eleven', about: ['b', 'a'] };
-  expect(aboutTitles({ line, rows: [matter], checked: [] })).toBe(
-    'Interview at eleven, Call at eleven',
-  );
+it('puts the rows the opening line speaks of first, those that hold one grouped under them too', () => {
+  const other = { ...matter, id: 'z', also: undefined };
+  const grouped = matter.also![0].id;
+  const line = { text: 'Two places at eleven', about: [grouped] };
+
+  expect(spokenFirst({ line, rows: [other, matter], checked: [] })).toEqual([matter, other]);
+  expect(spokenFirst({ line: null, rows: [other, matter], checked: [] })).toEqual([other, matter]);
 });
