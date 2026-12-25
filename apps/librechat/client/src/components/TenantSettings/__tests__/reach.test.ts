@@ -101,29 +101,52 @@ describe('what saving what is staged will do', () => {
     expect(reach(staged)).toMatchObject({ restart: 'sync', everyone: false, voices: ['Vera'] });
   });
 
-  it('classes a whole block by the fields that changed in it, as the service does', () => {
-    const faces: SchemaNode = {
-      properties: {
-        voices: {
-          items: {
-            properties: {
-              avatar: {
-                'x-vera': { restart: 'sync' },
-                anyOf: [
-                  { properties: { kind: node('sync'), hue: node('sync') } },
-                  { properties: { kind: node('sync'), character: node('render') } },
-                ],
-              } as unknown as SchemaNode,
-            },
+  const faces: SchemaNode = {
+    properties: {
+      voices: {
+        items: {
+          properties: {
+            label: node('sync'),
+            avatar: {
+              'x-vera': { restart: 'sync' },
+              anyOf: [
+                { properties: { kind: node('sync'), hue: node('sync') } },
+                { properties: { kind: node('sync'), character: node('live') } },
+              ],
+            } as unknown as SchemaNode,
           },
         },
       },
-    };
-    const held = { voices: [{ id: 'main', avatar: { kind: 'initial', hue: 'a' } }] };
-    const next = (value: Record<string, string>) =>
-      reachOf(stage(EMPTY_STAGED, held, ['voices', 0, 'avatar'], value), held, faces, 'en').restart;
-    expect(next({ kind: 'initial', hue: 'b' })).toBe('sync');
-    expect(next({ kind: 'character', character: 'nora' })).toBe('render');
+    },
+  };
+  const held = { voices: [{ id: 'main', avatar: { kind: 'initial', hue: 'a' } }] };
+  const wear = (value: Record<string, string>) =>
+    stage(EMPTY_STAGED, held, ['voices', 0, 'avatar'], value);
+
+  it('restarts nothing for a voice that takes or gives up a face, and does for another mark', () => {
+    const restart = (staged: ReturnType<typeof stage>, from: unknown = held) =>
+      reachOf(staged, from as typeof held, faces, 'en').restart;
+    expect(restart(wear({ kind: 'initial', hue: 'b' }))).toBe('sync');
+    expect(restart(wear({ kind: 'character', character: 'nora' }))).toBe('live');
+
+    const worn = { voices: [{ id: 'main', avatar: { kind: 'character', character: 'owl' } }] };
+    const image = 'brand/avatars/main.png';
+    const off = stageImage(
+      stage(EMPTY_STAGED, worn, ['voices', 0, 'avatar'], { kind: 'logo', logo: image, hue: 'a' }),
+      image,
+      { base64: 'AAAA', dataUrl: 'data:image/png;base64,AAAA' },
+    );
+    expect(restart(off, worn)).toBe('live');
+  });
+
+  it('takes the heavier class when a face is saved with a change that restarts', () => {
+    const both = stage(
+      wear({ kind: 'character', character: 'nora' }),
+      held,
+      ['voices', 0, 'label'],
+      'V',
+    );
+    expect(reachOf(both, held, faces, 'en').restart).toBe('sync');
   });
 
   it('reaches only the roles named when every change is to a role, and everyone once one is not', () => {

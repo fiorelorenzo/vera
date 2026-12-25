@@ -789,13 +789,6 @@ test("a picture set from the head lands in the tenant folder, the voice points a
   assert.equal((await s.settings.state(ADMIN)).config.voices[1].avatar.logo, "brand/logos/acme.svg");
 });
 
-test("another character is rendered again, since the head reads who wears what from its environment", async (t) => {
-  const s = await makeSettings();
-  t.after(s.cleanup);
-  const result = await s.settings.change(ADMIN, { ops: [{ op: "set", path: ["voices", 0, "avatar"], value: { kind: "character", character: "nora" } }] });
-  assert.equal(result.restart, "render");
-});
-
 test("a picture of every accepted kind is accepted, and one that is too small, too large, unreadable or an SVG with no viewBox is refused in words", async (t) => {
   const s = await makeSettings();
   t.after(s.cleanup);
@@ -920,32 +913,61 @@ test("a voice's pictures cannot be turned on where no provider makes one", async
 
 const face = (index, character, more = {}) => ({ op: "set", path: ["voices", index, "avatar"], value: { kind: "character", character, ...more } });
 const looksOf = (s) => faceConfigOf(loadTenant(s.dir));
+const stepsOf = (result) => result.job.steps.map((x) => x.spec);
+const PICTURES = [{ kind: "apply", class: "pictures" }];
 
-test("a voice is given a face and the style changes: applied by a render with no rebuild, carried to the head, and undone", async (t) => {
+test("a voice is given a face and the style changes: nothing restarts, only a changed still picture is drawn, and it is undone the same way", async (t) => {
   const s = await makeSettings();
   t.after(s.cleanup);
   const original = readFileSync(join(s.dir, "tenant.yaml"), "utf8");
   const before = await s.settings.state(ADMIN);
+  // `chat` changes one character for another (the same still picture), `acme` gives up its logo for a face.
   const result = await s.settings.change(ADMIN, {
     ops: [face(0, "nora", { color: "plum", glasses: true }), face(1, "fox", { accessory: "none" }), { op: "set", path: ["brand", "faceStyle"], value: "ink" }],
     expectedRevision: before.revision,
   });
-  assert.equal(result.restart, "render");
-  await s.jobs.idle();
-  assert.equal(s.jobs.get(result.job.id).status, "done");
-  assert.ok(s.executor.steps.some((step) => step.kind === "apply" && step.class === "render"), "the head is recreated on what was rendered");
-  assert.ok(!s.executor.steps.some((step) => step.kind === "rebuild"), "no image is built");
+  assert.equal(result.restart, "live");
+  assert.deepEqual(stepsOf(result), PICTURES, "no render, no restart: only the pictures");
 
-  const head = looksOf(s);
-  assert.equal(head.style, "ink");
-  assert.deepEqual(head.looks.chat, { character: "nora", color: "plum", glasses: true });
-  assert.deepEqual(head.looks.acme, { character: "fox", accessory: "none" });
+  const served = await s.settings.face();
+  assert.equal(served.style, "ink");
+  assert.deepEqual(served.looks.chat, { character: "nora", color: "plum", glasses: true });
+  assert.deepEqual(served.looks.acme, { character: "fox", accessory: "none" });
+  assert.deepEqual(served, { style: looksOf(s).style, looks: looksOf(s).looks }, "what the next render writes is what is served now");
 
   const [entry] = (await s.settings.history(ADMIN)).entries;
-  await s.settings.undo(ADMIN, { commit: entry.id });
+  const undone = await s.settings.undo(ADMIN, { commit: entry.id });
+  assert.equal(undone.restart, "live");
+  assert.deepEqual(stepsOf(undone), PICTURES);
   assert.equal(readFileSync(join(s.dir, "tenant.yaml"), "utf8"), original);
+  assert.equal((await s.settings.face()).looks.acme, undefined, "the voice is back to its own mark");
+});
+
+test("a change between characters or of the style has nothing to apply at all", async (t) => {
+  const s = await makeSettings();
+  t.after(s.cleanup);
+  const result = await s.settings.change(ADMIN, { ops: [face(0, "zoe"), face(2, "cat", { color: "sky" }), { op: "set", path: ["brand", "faceStyle"], value: "duo" }] });
+  assert.equal(result.restart, "live");
+  assert.deepEqual(stepsOf(result), []);
   await s.jobs.idle();
-  assert.equal(looksOf(s).looks.acme, undefined, "the voice is back to its own mark");
+  assert.equal(s.jobs.get(result.job.id).status, "done");
+  assert.equal(s.executor.steps.filter((step) => step.kind !== "preflight").length, 0);
+});
+
+test("a face saved with a change that needs a restart is applied by the heavier of the two", async (t) => {
+  const s = await makeSettings();
+  t.after(s.cleanup);
+  const synced = await s.settings.change(ADMIN, { ops: [face(1, "owl"), { op: "set", path: ["voices", 0, "label"], value: "Aria Two" }] });
+  assert.equal(synced.restart, "sync");
+  assert.deepEqual(stepsOf(synced), [{ kind: "apply", class: "sync", roles: false }], "the sync draws the picture on its way");
+  const rendered = await s.settings.change(ADMIN, { ops: [face(1, "bear"), { op: "set", path: ["welcome"], value: "Ciao" }] });
+  assert.equal(rendered.restart, "render");
+});
+
+test("the faces the head is told are none where the tenant turned them off", async (t) => {
+  const s = await makeSettings({ tenantText: (text) => text.replace(/^features:\n/m, "features:\n  face: false\n") });
+  t.after(s.cleanup);
+  assert.deepEqual(await s.settings.face(), {});
 });
 
 test("the main voice takes only a woman: a man or a creature is refused, however it gets there, and nothing is saved", async (t) => {

@@ -142,17 +142,22 @@ export type ChoiceOption = {
 const LAYOUTS = {
   cards: 'grid grid-cols-3 gap-2',
   chips: 'flex flex-wrap gap-2',
+  swatches: 'grid grid-cols-5 gap-1 @md:grid-cols-9',
   tiles: 'grid max-h-96 grid-cols-3 gap-2 overflow-y-auto p-px @md:grid-cols-4 @xl:grid-cols-6',
 } as const;
 
 const PILL = {
   box: 'border-border-light flex w-full rounded-lg border bg-transparent text-sm hover:bg-surface-hover peer-checked:border-text-primary peer-checked:bg-surface-tertiary motion-safe:transition-colors motion-safe:duration-150',
-  chip: 'min-h-11 items-center gap-2 px-3 py-1.5',
+  chips: 'min-h-11 items-center gap-2 px-3 py-1.5',
+  swatches: 'min-h-11 items-center justify-center text-center',
+  cards: 'min-h-11 flex-col items-center gap-2 px-2 py-3 text-center',
+  tiles: 'min-h-11 flex-col items-center gap-2 px-2 py-3 text-center',
 } as const;
 
 /**
  * A few choices that are better seen than named, each with a preview of what it gives. `cards` stack the preview over the words;
- * `chips` put a small preview beside them, for a longer list (the colours); `tiles` are cards in a scrolling grid (the faces).
+ * `chips` put a small preview beside them, for a longer list; `swatches` are nine colours on one row where the container is wide
+ * enough; `tiles` are cards in a scrolling grid (the faces).
  */
 export function ChoiceList({
   label,
@@ -173,7 +178,6 @@ export function ChoiceList({
   variant?: keyof typeof LAYOUTS;
 }) {
   const name = useId();
-  const chips = variant === 'chips';
   return (
     <div
       role="radiogroup"
@@ -201,12 +205,7 @@ export function ChoiceList({
           />
           <span
             title={option.hideLabel ? option.label : undefined}
-            className={cn(
-              PILL.box,
-              FOCUS,
-              chips ? PILL.chip : 'min-h-11 flex-col items-center gap-2 px-2 py-3 text-center',
-              option.hideLabel && 'min-w-11 justify-center px-2',
-            )}
+            className={cn(PILL.box, FOCUS, PILL[variant])}
           >
             {option.preview}
             <span className={cn('min-w-0', option.hideLabel && 'sr-only')}>
@@ -249,7 +248,7 @@ export function ToggleChip({
         className="peer sr-only"
         onChange={(e) => onChange(e.target.checked)}
       />
-      <span className={cn(PILL.box, PILL.chip, FOCUS, 'font-medium')}>{label}</span>
+      <span className={cn(PILL.box, PILL.chips, FOCUS, 'font-medium')}>{label}</span>
     </label>
   );
 }

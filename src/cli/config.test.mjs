@@ -44,8 +44,8 @@ const collect = () => {
 
 test("parseArgs: apply needs a class, config needs a subcommand and its flags, render takes --preflight", () => {
   assert.equal(parseArgs(["apply", "--tenant", "t", "--class", "sync", "--roles"]).roles, true);
-  assert.throws(() => parseArgs(["apply", "--tenant", "t"]), /--class must be sync, render or doctor/);
-  assert.throws(() => parseArgs(["apply", "--tenant", "t", "--class", "rebuild"]), /--class must be sync, render or doctor/);
+  assert.throws(() => parseArgs(["apply", "--tenant", "t"]), /--class must be sync, pictures, render or doctor/);
+  assert.throws(() => parseArgs(["apply", "--tenant", "t", "--class", "rebuild"]), /--class must be sync, pictures, render or doctor/);
   assert.equal(parseArgs(["config", "export", "--tenant", "t"]).subcommand, "export");
   assert.throws(() => parseArgs(["config", "import", "--tenant", "t"]), /--file/);
   assert.throws(() => parseArgs(["config", "undo", "--tenant", "t"]), /--commit/);
@@ -74,7 +74,7 @@ test("apply --dry-run prints the steps of each class and runs none", async (t) =
   const doctor = collect();
   await runApply({ repoRoot: "/repo", tenant: "homebase", class: "doctor", dryRun: true }, doctor.log);
   assert.match(doctor.lines[0], /^\[dry-run\] doctor --tenant homebase/);
-  await assert.rejects(runApply({ repoRoot: "/repo", tenant: "homebase", class: "rebuild", dryRun: true }), /--class must be sync, render or doctor/);
+  await assert.rejects(runApply({ repoRoot: "/repo", tenant: "homebase", class: "rebuild", dryRun: true }), /--class must be sync, pictures, render or doctor/);
 });
 
 test("export prints the file, import validates, applies and credits the operator, history and undo read the same commits", async (t) => {

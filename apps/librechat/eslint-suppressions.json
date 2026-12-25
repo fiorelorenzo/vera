@@ -1231,11 +1231,6 @@
       "count": 1
     }
   },
-  "client/src/components/TenantSettings/Choices.tsx": {
-    "design/disabled-recipe": {
-      "count": 1
-    }
-  },
   "client/src/components/TenantSettings/CredentialRow.tsx": {
     "shadcn/no-restyle": {
       "count": 4

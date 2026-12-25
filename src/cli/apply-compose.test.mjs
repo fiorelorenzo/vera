@@ -71,3 +71,36 @@ test("a picture a render drew before leaving its sync to the next step is upload
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("apply --class pictures uploads a voice's picture only when it changed, and never restarts the head", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "apply-pictures-"));
+  const stateDir = join(dir, "state");
+  const saved = process.env.VERA_TENANT_DIR;
+  try {
+    for (const [rel, text] of Object.entries(tenantFiles(buildTenant({ domain: "vera.example.test", adminEmail: "admin@vera.example.test" })))) {
+      mkdirSync(dirname(join(dir, "tenant", rel)), { recursive: true });
+      writeFileSync(join(dir, "tenant", rel), text);
+    }
+    mkdirSync(stateDir);
+    process.env.VERA_TENANT_DIR = join(dir, "tenant");
+    const restarts = [];
+    const restart = { run: (cmd, args) => (restarts.push(args), { status: 0 }), wait: async () => true };
+    const synced = [];
+    // The stand-in for the drawing: `picture` is what the voice's PNG holds after it.
+    const apply = (picture) => {
+      const render = async () => {
+        mkdirSync(join(dir, "tenant", "build", "avatars"), { recursive: true });
+        writeFileSync(join(dir, "tenant", "build", "avatars", "chat.png"), picture);
+      };
+      return runApply({ repoRoot: PRODUCT, tenant: "vera", class: "pictures" }, () => {}, { stateDir, render, sync: (a) => (synced.push(a.avatars), { exitCode: 0 }), restart });
+    };
+    assert.equal((await apply("an initial")).exitCode, 0);
+    assert.equal((await apply("an initial")).exitCode, 0, "the same picture again");
+    assert.equal((await apply("a logo")).exitCode, 0);
+    assert.deepEqual(synced, [true, true], "no sync for an unchanged picture");
+    assert.deepEqual(restarts, []);
+  } finally {
+    saved === undefined ? delete process.env.VERA_TENANT_DIR : (process.env.VERA_TENANT_DIR = saved);
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

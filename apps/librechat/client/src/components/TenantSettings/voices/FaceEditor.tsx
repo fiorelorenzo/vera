@@ -235,7 +235,7 @@ export function FaceEditor({
             <div>
               <p className={sectionTitle}>{localize('com_tenant_settings_face_color')}</p>
               <ChoiceList
-                variant="chips"
+                variant="swatches"
                 label={localize('com_tenant_settings_face_color')}
                 value={look.color ?? OWN}
                 disabled={!p.canWrite}
