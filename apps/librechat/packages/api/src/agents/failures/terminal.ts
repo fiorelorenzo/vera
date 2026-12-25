@@ -15,8 +15,8 @@ import { hasModelBoundContentProtection } from '../../middleware/modelBoundConte
 import { getContentFilterError } from '../../middleware/contentFilter';
 import { traceIdForMessage } from '../../langfuse/trace';
 import {
-  SUBSCRIPTION_AWAY_CODE,
-  SUBSCRIPTION_AWAY_MESSAGE,
+  SUBSCRIPTION_ACCOUNT_CODE,
+  SUBSCRIPTION_REFUSALS,
   subscriptionRefusalCode,
 } from '../../utils/subscriptionPrefix';
 import { createModelErrorTracker } from './tracker';
@@ -124,9 +124,9 @@ export function createTerminalRunErrorObserver({
       const refused = subscriptionRefusalCode(upstreamModelError);
       if (refused != null) {
         const text =
-          refused === SUBSCRIPTION_AWAY_CODE
-            ? SUBSCRIPTION_AWAY_MESSAGE
-            : SUBSCRIPTION_ACCOUNT_FALLBACK;
+          refused === SUBSCRIPTION_ACCOUNT_CODE
+            ? SUBSCRIPTION_ACCOUNT_FALLBACK
+            : SUBSCRIPTION_REFUSALS[refused];
         return `${text}\n${JSON.stringify({ type: refused })}`;
       }
 

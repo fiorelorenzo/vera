@@ -13,6 +13,7 @@ import MCPConfigDialog from '~/components/MCP/MCPConfigDialog';
 import useToolFavorites from '~/hooks/Input/useToolFavorites';
 import useChipPacking from '~/hooks/Input/useChipPacking';
 import { useBadgeRowContext } from '~/Providers';
+import useComposerFit from './useComposerFit';
 import TokenUsage from '../TokenUsage';
 import { useLocalize } from '~/hooks';
 import Thinking from './Thinking';
@@ -279,14 +280,25 @@ function Bar({
   const { ref: rowRef, width: rowWidth } = useElementSize<HTMLDivElement>();
   const { ref: plusRef, width: plusWidth } = useElementSize<HTMLSpanElement>();
   const { ref: controlsRef, width: controlsWidth } = useElementSize<HTMLDivElement>();
+  /* On a phone the controls give way in turn rather than being cut or covering one another. */
+  const { ref: fitRef, wrapped } = useComposerFit();
+  const actionRowRef = useCallback(
+    (node: HTMLDivElement | null) => {
+      rowRef(node);
+      fitRef(node);
+    },
+    [rowRef, fitRef],
+  );
 
   /* A row of their own once they need one, and it runs the full width of the
      composer (the `+` corner included), since the buttons are on the row below
      it rather than in the flow. */
   const inlineChips = useMemo(
     () =>
-      chipsFitInline(packedEntries, widths, rowWidth - plusWidth - controlsWidth - CHIP_GAP * 2),
-    [packedEntries, widths, rowWidth, plusWidth, controlsWidth],
+      packedEntries.length === 0 ||
+      (!wrapped &&
+        chipsFitInline(packedEntries, widths, rowWidth - plusWidth - controlsWidth - CHIP_GAP * 2)),
+    [packedEntries, widths, rowWidth, plusWidth, controlsWidth, wrapped],
   );
   const dictating = dictation.active || dictation.transcribing;
 
@@ -394,7 +406,7 @@ function Bar({
           </div>
         </div>
       </div>
-      <div ref={rowRef} className={rowClass}>
+      <div ref={actionRowRef} className={cn(rowClass, 'group/composer gap-y-2.5')}>
         {/* Never unmounted, so its glyph can turn into the close mark rather
             than one icon being swapped for another. */}
         <span ref={plusRef} className="shrink-0">
@@ -445,7 +457,11 @@ function Bar({
             each takes over the job next to it (stop, and stop-and-send) rather
             than being replaced by a control that slides in somewhere else. Only
             what has no job during a recording actually moves. */}
-        <div ref={controlsRef} className="ms-auto flex max-w-full min-w-0 items-center gap-1.5">
+        <div
+          ref={controlsRef}
+          data-composer-controls=""
+          className="ms-auto flex max-w-full min-w-0 flex-wrap items-center justify-end gap-x-1.5 gap-y-2.5 group-data-[wrapped]/composer:contents"
+        >
           {/* One cell holding both: the settled controls drop out of it as the
               elapsed time rises into their place, and the row keeps one width
               throughout so nothing beside it shifts. */}
@@ -491,39 +507,42 @@ function Bar({
           <span role="status" aria-live="polite" className="sr-only">
             {dictationStatus}
           </span>
-          {showSpeech && (
-            <RoundButton
-              label={dictating ? localize('com_ui_stop') : localize('com_ui_use_micrphone')}
-              onClick={dictating ? dictation.stopToComposer : dictation.start}
-              /* Once the take is handed to the transcriber there is nothing left
-                 to stop, and pressing either of these again would only rewrite
-                 how a take that has already been committed gets spent. Cancel,
-                 on the `+`, stays live: an external transcription in flight can
-                 still be thrown away. */
-              disabled={
-                dictation.transcribing ||
-                (!dictating && (speechDisabled || dictation.startDisabled))
-              }
-            >
-              {dictating ? (
-                <Square className="size-4 fill-current" aria-hidden="true" />
-              ) : (
-                <Mic className="size-5" aria-hidden="true" />
-              )}
-            </RoundButton>
-          )}
-          {dictating ? (
-            <RoundButton
-              primary
-              label={localize('com_nav_send_message')}
-              onClick={dictation.stopAndSend}
-              disabled={speechDisabled || dictation.transcribing}
-            >
-              <SendIcon size={18} />
-            </RoundButton>
-          ) : (
-            actionSlot
-          )}
+          {/* One unit, so the microphone and Send stay together at the end of whichever line they are on. */}
+          <div className="ms-auto flex shrink-0 items-center gap-1.5">
+            {showSpeech && (
+              <RoundButton
+                label={dictating ? localize('com_ui_stop') : localize('com_ui_use_micrphone')}
+                onClick={dictating ? dictation.stopToComposer : dictation.start}
+                /* Once the take is handed to the transcriber there is nothing left
+                   to stop, and pressing either of these again would only rewrite
+                   how a take that has already been committed gets spent. Cancel,
+                   on the `+`, stays live: an external transcription in flight can
+                   still be thrown away. */
+                disabled={
+                  dictation.transcribing ||
+                  (!dictating && (speechDisabled || dictation.startDisabled))
+                }
+              >
+                {dictating ? (
+                  <Square className="size-4 fill-current" aria-hidden="true" />
+                ) : (
+                  <Mic className="size-5" aria-hidden="true" />
+                )}
+              </RoundButton>
+            )}
+            {dictating ? (
+              <RoundButton
+                primary
+                label={localize('com_nav_send_message')}
+                onClick={dictation.stopAndSend}
+                disabled={speechDisabled || dictation.transcribing}
+              >
+                <SendIcon size={18} />
+              </RoundButton>
+            ) : (
+              actionSlot
+            )}
+          </div>
         </div>
       </div>
       {mcpConfigProps && (

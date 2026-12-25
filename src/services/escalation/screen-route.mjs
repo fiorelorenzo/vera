@@ -18,6 +18,7 @@
 //   - an address: nothing here is ever returned that names the port, and the model has no route to this surface.
 // The VNC server takes no password: it listens on the container's own loopback, and the front asks the profile's bearer of whoever opens
 // the screen (`screenHeaders`).
+import { askedOf } from "./handoff-state.mjs";
 import { connect } from "node:net";
 import { ownsRecord } from "../../tenant/scope.mjs";
 import { mayUseProfileNamed, profileRecordsFile, readProfileRecords } from "../browser-broker/profile-access.mjs";
@@ -73,7 +74,7 @@ export function createScreenRoute({ tenant, keyRefusal, authorize, openHandoffOn
     const profile = payload?.profile;
     if (typeof profile !== "string" || !PROFILE.test(profile)) return refuse(400, "invalid", "malformed profile");
     const record = handoffOf(profile, caller);
-    return { status: 200, body: { ok: true, open: Boolean(record), heldBy: record ? heldBy(record) : null, deadline: record?.deadline ?? null } };
+    return { status: 200, body: { ok: true, open: Boolean(record), heldBy: record ? heldBy(record) : null, deadline: record?.deadline ?? null, ...(record ? askedOf(record) : {}) } };
   }
 
   /** Full screen: the profile's desktop and Chrome window take the size of the head's layer (`screen-fit.mjs`). */

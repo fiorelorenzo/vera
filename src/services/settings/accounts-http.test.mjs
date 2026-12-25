@@ -7,7 +7,7 @@ import { claudeUsage } from "../../providers/fake-subscription-proxy.fixture.mjs
 import { loadAccess } from "./access.mjs";
 import { createServer } from "./http.mjs";
 import { makeTenantDir } from "./test-support.mjs";
-import { ANN, BOB, CAT, IDENTITY_KEY, OWNER, callbackFor, noted, prefixOf, rig, until } from "./accounts-test-support.mjs";
+import { ANN, BOB, DAN, CAT, IDENTITY_KEY, OWNER, callbackFor, noted, prefixOf, rig, until } from "./accounts-test-support.mjs";
 import { join } from "node:path";
 
 const KEY = "k".repeat(40);
@@ -135,6 +135,14 @@ test("the pool's routes: give is an administrator's, route and next answer for t
   const preview = await call(`/v1/accounts/choices?person=${CAT.email}`, { as: "owner" });
   assert.deepEqual([preview.status, preview.json.person, preview.json.groups.filter((g) => g.kind === "subscription").map((g) => g.accountId)], [200, CAT.email, [two]]);
 
+  // The model of a job is the signed person's: nobody named in the query changes it, and an excluded one is not picked.
+  const writing = await call(`/v1/accounts/model?job=writing&person=${CAT.email}`, { as: "ann" });
+  assert.deepEqual([writing.status, writing.json], [200, { job: "writing", ref: "claude/claude-opus-4-8", source: "automatic" }]);
+  const other = await call("/v1/accounts/model?job=writing&not=claude/claude-opus-4-8", { as: "ann" });
+  assert.deepEqual(other.json, { job: "writing", ref: null, reason: "no_capable_model" });
+  assert.equal((await call("/v1/accounts/model?job=laundry", { as: "ann" })).status, 400);
+  assert.equal((await call("/v1/accounts/model", { as: "ann" })).status, 400);
+
   const route = await call("/v1/accounts/route?service=claude", { as: "ann" });
   assert.deepEqual([route.status, route.json.service, route.json.accounts.map((a) => a.id)], [200, "claude", [one]]);
   // A prefix, an id or a person named in the query or the body picks nothing: the answer is the signed identity's.
@@ -160,12 +168,14 @@ test("the pool's routes: give is an administrator's, route and next answer for t
   assert.equal((await call("/v1/accounts/preferences", { as: null })).status, 401);
 });
 
-test("the websearch service's own bearer opens the accounts route and nothing else, for the identity the head signed for `websearch` and the service forwards; no other identity opens it", async (t) => {
+test("a service's own bearer opens the model of its job and the accounts route, for an identity signed for that service; no other identity or route opens", async (t) => {
   const tenant = makeTenantDir();
   const r = await rig();
   const access = await loadAccess({ tenantFile: join(tenant.dir, "tenant.yaml"), identityKey: IDENTITY_KEY });
   const WS = "w".repeat(40);
-  const server = createServer({ settings: {}, accounts: r.accounts, bearer: () => KEY, websearchBearer: () => WS, identifyWebsearch: (headers) => access.identify(headers, "websearch"), identify: access.identify });
+  const SK = "s".repeat(40);
+  const GK = "g".repeat(40);
+  const server = createServer({ settings: {}, accounts: r.accounts, bearer: () => KEY, serviceKey: (credential) => ({ WEBSEARCH_API_KEY: WS, SKILLS_API_KEY: SK, MEMORY_GATE_KEY: GK })[credential] ?? "", identify: access.identify });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   t.after(async () => {
     server.close();
@@ -191,6 +201,16 @@ test("the websearch service's own bearer opens the accounts route and nothing el
   assert.deepEqual([bob.status, bob.json.accounts], [200, []]);
   assert.deepEqual((await send(`${route}&account=nothing-like-it`, { bearer: WS, aud: "websearch" })).json.accounts.map((a) => a.id), [one], "an account named in the query is not honoured under this bearer");
 
+  // The model is the one of the service's own job, for the person named, whatever job the query asks about.
+  const research = await send("/v1/accounts/model?job=writing&person=nobody", { bearer: WS, aud: "websearch" });
+  assert.deepEqual([research.status, research.json.job, research.json.ref], [200, "research", "claude/claude-sonnet-4-8"]);
+  const learning = await send("/v1/accounts/model", { bearer: SK, aud: "skills" });
+  assert.deepEqual([learning.status, learning.json.job, learning.json.ref], [200, "skills", "claude/claude-sonnet-4-8"]);
+  assert.equal((await send("/v1/accounts/model", { bearer: SK, aud: "skills", as: DAN })).json.ref, null, "somebody given nothing has no model");
+  assert.equal((await send("/v1/accounts/model", { bearer: SK, aud: "websearch" })).status, 401, "one service's identity does not go with another's bearer");
+  const memory = await send("/v1/accounts/model?background=1", { bearer: GK, aud: "memory" });
+  assert.deepEqual([memory.status, memory.json.job, typeof memory.json.ref], [200, "memory", "string"], "the gate's key opens the memory job of the archive's person");
+
   // An identity the service could not have been given: signed for the Settings service, another audience, forged, absent, or signed with another key.
   for (const [what, options] of [["a Settings identity", { aud: "settings" }], ["a dispatch identity", { aud: "dispatch" }], ["a forged one", { identity: "forged" }], ["none", {}], ["another key", { identity: signIdentity({ uid: ANN.userId, email: ANN.email, aud: "websearch" }, "z".repeat(32)) }]]) {
     assert.equal((await send(route, { bearer: WS, ...options })).status, 401, what);
@@ -202,9 +222,9 @@ test("the websearch service's own bearer opens the accounts route and nothing el
     assert.equal((await send(path, { bearer: WS, aud: "websearch", as: OWNER, method, body })).status, 401, `${method} ${path}`);
     assert.equal((await send(path, { bearer: WS, aud: "settings", as: OWNER, method, body })).status, 401, `${method} ${path} with a Settings identity`);
   }
-  const none = createServer({ settings: {}, accounts: r.accounts, bearer: () => KEY, websearchBearer: () => "", identify: access.identify });
+  const none = createServer({ settings: {}, accounts: r.accounts, bearer: () => KEY, identify: access.identify });
   await new Promise((resolve) => none.listen(0, "127.0.0.1", resolve));
   t.after(() => none.close());
   const res = await fetch(`http://127.0.0.1:${none.address().port}${route}`, { headers: { authorization: "Bearer ", "x-vera-identity": signIdentity({ uid: ANN.userId, email: ANN.email, aud: "websearch" }, IDENTITY_KEY) } });
-  assert.equal(res.status, 401, "with no websearch key held, nothing opens it");
+  assert.equal(res.status, 401, "with no service key held, nothing opens it");
 });

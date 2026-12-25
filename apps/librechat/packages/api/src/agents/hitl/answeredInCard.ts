@@ -104,16 +104,32 @@ export function answersOfRun(messages: readonly BaseMessage[]): string[] {
   return lines.slice(-MAX_ANSWERS);
 }
 
+const ANSWERED_HEADER =
+  'During this task the person was asked in a card and answered it themselves (these are their words, not the subagent’s):';
+
+/** The lines `withCardAnswers` added to a stored result of a child. */
+export function cardAnswerLines(output: unknown): string[] {
+  const at = typeof output === 'string' ? output.lastIndexOf(ANSWERED_HEADER) : -1;
+  return at < 0
+    ? []
+    : (output as string)
+        .slice(at + ANSWERED_HEADER.length)
+        .split('\n')
+        .filter((line) => line.startsWith('- '))
+        .map((line) => line.slice(2));
+}
+
 /** The child's result, followed by what the person answered in cards while it ran. */
 export function withCardAnswers(content: string, messages: readonly BaseMessage[]): string {
   const answers = answersOfRun(messages);
-  if (answers.length === 0) {
-    return content;
+  /** The header is the host's: `cardAnswerLines` trusts what follows it, so a child cannot write it. */
+  let own = content;
+  /** Again until none is left: taking one out can put the halves of another together. */
+  while (own.includes(ANSWERED_HEADER)) {
+    own = own.split(ANSWERED_HEADER).join('');
   }
-  return [
-    content,
-    '',
-    'During this task the person was asked in a card and answered it themselves (these are their words, not the subagent’s):',
-    ...answers.map((line) => `- ${line}`),
-  ].join('\n');
+  if (answers.length === 0) {
+    return own;
+  }
+  return [own, '', ANSWERED_HEADER, ...answers.map((line) => `- ${line}`)].join('\n');
 }

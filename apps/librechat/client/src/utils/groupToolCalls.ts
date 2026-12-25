@@ -29,7 +29,10 @@ export function hasPendingAuthInPart(part: TMessageContentParts): boolean {
   );
 }
 
-function isGroupableToolCall(part: TMessageContentParts): boolean {
+function isGroupableToolCall(
+  part: TMessageContentParts,
+  keepsOwnLine?: (toolCallId: string) => boolean,
+): boolean {
   if (part.type !== ContentTypes.TOOL_CALL) {
     return false;
   }
@@ -39,6 +42,10 @@ function isGroupableToolCall(part: TMessageContentParts): boolean {
   }
   const isStandardToolCall =
     'args' in toolCall && (!toolCall.type || toolCall.type === ToolCallTypes.TOOL_CALL);
+  /** TENANT-ONLY: nor does a call the person decided on a card: its line must stay in sight. */
+  if (toolCall.id != null && keepsOwnLine?.(toolCall.id) === true) {
+    return false;
+  }
   if (isStandardToolCall && toolCall.name?.startsWith(Constants.LC_TRANSFER_TO_)) {
     return false;
   }
@@ -122,7 +129,10 @@ function coversTransferCall(labelPart: TMessageContentParts, allParts: PartWithI
  * block still groups: reasoning stays folded in with its tool calls, and a
  * run groups at >= 2 tool calls or a single call accompanied by reasoning.
  */
-export function groupSequentialToolCalls(parts: PartWithIndex[]): GroupedPart[] {
+export function groupSequentialToolCalls(
+  parts: PartWithIndex[],
+  keepsOwnLine?: (toolCallId: string) => boolean,
+): GroupedPart[] {
   const result: GroupedPart[] = [];
   let currentBlock: PartWithIndex[] = [];
   /** Position in `currentBlock` just past the most recent BLANK label. A
@@ -172,7 +182,7 @@ export function groupSequentialToolCalls(parts: PartWithIndex[]): GroupedPart[] 
       continue;
     }
     if (
-      isGroupableToolCall(item.part) ||
+      isGroupableToolCall(item.part, keepsOwnLine) ||
       item.part.type === ContentTypes.THINK ||
       isCommentaryPart(item.part)
     ) {

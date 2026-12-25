@@ -11,7 +11,8 @@ import { loadTenant } from "../tenant/tenant.mjs";
 import { renderEnv } from "../render/render-env.mjs";
 import { renderLibrechat } from "../render/render-librechat.mjs";
 import { extractionTarget } from "../services/memory-gate/hindsight-compose.mjs";
-import { modelJobs, strongestFirst } from "./model-jobs.mjs";
+import { modelJobs, resolveModel } from "./model-jobs.mjs";
+import { modelsHeld } from "./model-access.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -29,7 +30,7 @@ const installation = (providers, { models = {}, voices } = {}) => ({
 });
 const resolved = (doc) => Object.fromEntries(modelJobs(doc).map((job) => [job.id, job.chosen ?? job.fallback]));
 const listedIn = (doc) => new Set(doc.models.providers.flatMap((p) => p.models.map((m) => `${p.id}/${m.id}`)));
-const JOBS = ["voice:chat", "voice:posts", "titles", "cards", "quickPrompts", "summaries", "writing", "secondRead", "research", "skills", "memory", "schedules", "browser", "reading"];
+const JOBS = ["voice:chat", "voice:posts", "titles", "cards", "quickPrompts", "summaries", "writing", "secondRead", "research", "initiative", "skills", "memory", "schedules", "browser", "reading"];
 
 test("an installation with only an OpenAI key has a listed model for every job: the full one to talk to, smaller ones behind", () => {
   const doc = installation([OPENAI]);
@@ -43,13 +44,6 @@ test("an installation with only an OpenAI key has a listed model for every job: 
   assert.equal(models.summaries, "openai/gpt-5", "unset, a conversation is summarised by its own model");
   assert.equal(models.writing, "openai/gpt-5", "what leaves in a person's name is written by the strongest");
   assert.equal(models.secondRead, "openai/gpt-5-mini", "another model than the voice re-reads a payment");
-});
-
-test("who may not use the writing model is given the next strongest: every full model first, the chat's provider before the others", () => {
-  const order = strongestFirst(installation([OPENAI, CLAUDE]), "claude-plan");
-  assert.equal(order[0], "claude-plan/claude-opus-5-5");
-  assert.ok(order.indexOf("openai/gpt-5") < order.indexOf("claude-plan/claude-sonnet-5"), "another provider's full model before a smaller one");
-  assert.ok(order.indexOf("claude-plan/claude-sonnet-5") < order.indexOf("claude-plan/claude-haiku-4-5-20251001"));
 });
 
 test("with a Claude and a ChatGPT plan every job stays on the chat's provider: newest Opus, Sonnet for delegated work, Haiku for titles", () => {
@@ -80,6 +74,21 @@ test("a chosen model wins, and taking it out of the file puts the default back",
   delete doc.models.services.titles.model;
   assert.equal(resolved(doc)["voice:posts"], "claude-plan/claude-sonnet-5");
   assert.equal(resolved(doc).cards, "claude-plan/claude-haiku-4-5-20251001");
+});
+
+test("Vera's own rounds run on the middle model each person has, which no person chooses, and are a row that does not run while the feature is off", () => {
+  const doc = installation([CLAUDE, CHATGPT]);
+  doc.features.initiative = true;
+  const only = (p) => new Set(p.models.map((m) => `${p.id}/${m.id}`));
+  assert.deepEqual(resolveModel(doc, "initiative", { held: only(CLAUDE) }), { job: "initiative", ref: "claude-plan/claude-sonnet-5", source: "automatic" });
+  assert.equal(resolveModel(doc, "initiative", { held: only(CHATGPT) }).ref, "chatgpt-plan/gpt-5", "no middle model among theirs: the full one");
+  const chosen = "claude-plan/claude-opus-5-5";
+  assert.equal(resolveModel(doc, "initiative", { held: only(CLAUDE), choice: chosen }).ref, "claude-plan/claude-sonnet-5", "a person's choice is not read");
+  doc.models.services = { initiative: { model: chosen } };
+  assert.deepEqual(resolveModel(doc, "initiative", { held: only(CLAUDE) }), { job: "initiative", ref: chosen, source: "administrator" });
+  assert.equal(modelJobs(doc).find((job) => job.id === "initiative").inactive, undefined);
+  delete doc.features.initiative;
+  assert.equal(modelJobs(doc).find((job) => job.id === "initiative").inactive, "initiative");
 });
 
 test("a provider that cannot search leaves research to the next one that can, and none leaves it without a model", () => {

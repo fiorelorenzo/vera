@@ -24,7 +24,7 @@ whose composer restores the draft; any other card sets the form's `text` and foc
 (`data-provider/QuickPrompts`), one request that never waits the screen: no answer yet draws nothing, a failed read draws nothing. The device's copy of the first screen (`components/Boot/bootCopy.ts`) keeps a set only when every prompt in it is the tenant's fixed one: a prompt written from the person's chats is made of their words and names a conversation, so it is never stored.
 
 **What is stored.** One document per person in the native collection `quickprompts` (`api/server/services/quickPrompts/store.js`): `user`, `prompts[]`
-(`text`, `source`, `kind`, `ref`, `origin`), `computedAt`, `attemptedAt`, `coveredUntil`, `inputsHash`, `model`, `cleared`. No mongoose model of `data-schemas` is
+(`text`, `source`, `kind`, `ref`, `origin`, `matter`: the key of its matter, below), `computedAt`, `attemptedAt`, `coveredUntil`, `inputsHash`, `model`, `cleared`. No mongoose model of `data-schemas` is
 added, so nothing shared is rebuilt. It is deleted with the person (`UserController.deleteUserController`) and never backed up: it is rebuilt.
 
 **Reading** (`GET /api/tenant/quick-prompts`, `services/quickPrompts/read.js`). One document read. A set is shown unmarked up to 7 days after `computedAt` and dropped
@@ -32,7 +32,7 @@ after; a prompt about a schedule that is gone is
 left out, and so is a follow-up whose conversation is gone or was updated after `computedAt` (the person already took it further); a prompt of a source this version does
 not draw (`recent` and `again`, written by an earlier version) is left out until the job writes the next set; never more than `max`. A follow-up carries `origin` (the conversation's
 title) and `conversationId`. A person with no conversation at all gets the tenant's `fallback`; a person with history and no set gets none.
-`DELETE /api/tenant/quick-prompts` is "Clear suggestions" (Account settings, `SettingsTabs/Account/ClearSuggestions.tsx`): the set is deleted, `cleared: true`
+`DELETE /api/tenant/quick-prompts` is "Clear suggestions" (Account settings, `SettingsTabs/Account/ClearSuggestions.tsx`): the set and the person's matters are deleted, `cleared: true`
 stays so the job skips the person. There is no way back in this version (a later off switch needs no migration).
 
 **The job** (`services/quickPrompts/job.js`, armed by `index.js` after the schedule engine, a 5 minute tick, at most 5 people per tick). A person is looked at only with a
@@ -53,7 +53,128 @@ last activity and where it stands, so a changed setting or new activity in a con
 
 **The model** (`model.js`): one short completion, `{"prompts":[{"item","text"}]}`, through the LibreChat endpoint the model reference names (`TENANT_MODEL_PROVIDERS`, `tenantModel.resolveRef`) with `getProviderConfig(...).getOptions` and a request that carries the person and the app configuration, the way a conversation's title is made. A model on a `subscription` provider is called as the person's own turn is: `model.js` first asks the Settings service for the accounts given to that person (`accountPrefixes`, their signed identity) and skips the person (`no_account`, logged, nothing shown) when there is none; the endpoint's own fetch then routes through the proxy with the person's prefix. Each prompt must name an item of the digest, fit in 120 characters on one line, carry no redaction mark and not repeat another; at most `max` are kept, and none is padded. The source word comes from the item (a run or a schedule is `Waiting`, a conversation `Follow-up`, a memory `Related`), never from the model. The call is metered under `context: 'quick-prompts'` with no conversation.
 
-**Specs.** `api/server/services/quickPrompts/__tests__/quickPrompts.spec.js` (a real Mongo in memory: the digest's bounds, the second person's rows never entering it, the
+**Notes.** A message the system posted into a conversation (a closed handoff, a schedule's notice, a watch alert, an artifact's answers: all through `routes/tenant.js`) carries `metadata.note`, and the digest's "where it stands" is the last reply that is no note (`services/tenantNotes.js`). Notes stored before the mark are told by their shape: an empty `text`, no `tokenCount` and no `metadata`.
+
+## Rows of what waits
+
+Where the quick prompts are, `Landing` mounts `Chat/Initiative/Initiative.tsx`. It draws the rows of `useInitiativeRows`
+(`data-provider/Initiative/rows.ts`) and, while there is none, the quick prompts it was given as they are. A row is an `InitiativeRow`
+(`Chat/Initiative/types.ts`): kind, voice, icon, title, note, state (`blocking`, `waiting`, `done`), summary, facts, links, items, a
+switch, draft fields, actions (each with what follows from it, and the words it takes) and how it opens (in place, or at an address).
+The list (`RowList.tsx`, `Row.tsx`) knows nothing of any source: what has such things maps them to rows.
+
+Two sources fill it today, both of Vera Code (`docs/servers/code.md`, "What a question carries"): the questions that carry `about`
+(`Chat/Asks/questionRows.ts`) and the cards filed without asking (`Chat/Code/filedRow.ts`, one `done` row). Questions without `about`
+(a connected machine's, a key's) and password requests stay the cards above the composer (`Chat/Asks/ChatQuestions.tsx`).
+
+- What stops something is first and open. A phone shows two rows and one line for the rest. `done` rows are quiet lines under the
+  list, never counted, and by themselves leave the quick prompts in place.
+- While something waits the composer band is sticky (`ChatView`, on the list's `data-initiative`).
+- Nothing moves under the person (`RowList.tsx`): order and the open row are fixed when rows first arrive, later rows come last and
+  closed, the phone's limit hides no row already shown, and an ended row (answered here or elsewhere, withdrawn, or gone from its
+  source) keeps its height until pointer and focus have left the whole list, then folds (a touch leaves when something else is
+  touched). One never drawn leaves at once, and a folded id its source dropped is new if it comes back. The line for the rest says
+  when one of them stops a job. What was typed on a row and not sent is kept in memory
+  by question id.
+- "New chat screen" is what the pane says it is (`getChatPaneView`), decided once in `ChatView` for the line and for the right panel:
+  the router stays at `/c/new` for a chat started there. The browser panel does not open over the questions on a computer.
+- A notification's `?ask=<id>` opens and focuses its row (`store.askFocus`, set by `RightPanelHost`).
+- The same rows are in the right panel of a chat that has begun, opened from one line above the composer (`WaitingLine.tsx`,
+  `QuestionsPanel.tsx`), and at the top of the Approvals page (`docs/head/approval-ledger.md`).
+
+**Specs.** `Chat/Initiative/__tests__/` (the order, the phone, the suggestions; open, answer, a refusal, words and another button,
+keyboard), `Chat/Asks/__tests__/WaitingLine.spec.tsx`, `Chat/Code/__tests__/CodeCards.spec.tsx` (the filed row).
+
+## Initiative: Vera's own rounds
+
+Vera checks for something new by herself, and a round **records matters and prepares drafts** in the person's files; nothing shows on the new chat screen yet. The settings are read live, so a change applies to the next check with no restart.
+
+| Setting | Who | Where |
+| --- | --- | --- |
+| on or off (`features.initiative`, off by default) | administrator | Settings, Features; off here is off for everyone |
+| how often (`initiative.every`: `30m`, `1h` the default, `3h`, `1d`) | administrator | under the switch |
+| model (`models.services.initiative.model`; unset, the middle one each person has) | administrator | Settings, Models and accounts, the Initiative row; no person chooses it |
+| on or off for themselves (on by default) | each person | their Account settings, Suggestions; drawn only while the installation has it on |
+
+`initiativeFor(person)` (`api/server/services/initiative`) is the one answer: `{ runs: true, ref, everyMinutes }`, or `{ runs: false, reason }` with `unavailable` (no Settings service to ask), `off`, `person_off`, or why no model of theirs runs it. The installation's part comes from the Settings service (`GET /v1/initiative`), the model from the resolver (`GET /v1/accounts/model?job=initiative`, a job nobody may choose), the person's switch from their user record (`personalization.initiative`), set by `PUT /api/tenant/initiative`. The quick prompts job does not read these: its cards are not the rounds.
+
+While the plan that would pay is above 80% of a window the answer is `runs: false, reason: "window"`, with `resetsAt` when the reset is known: the model is asked as background work, and a plan account with it.
+
+### The check for something new
+
+Every five minutes the head (`api/server/services/initiative`, `check.js`) takes the people who had a chat in the last 30 days and, for each one whose last check is older than the installation's frequency and whose rounds run, looks at what each of their voices holds. No model is called.
+
+| source | what is asked | what is new |
+| --- | --- | --- |
+| mail (Google) | the inbox of the last three days | a message not seen before |
+| calendar (Google) | the next seven days | an event not seen before, or one that changed |
+| Linear | the inbox notifications | a notification not seen before (the person's own changes make none) |
+| Jira | the issues updated in the last two days | an issue with a new time of change, whoever made it |
+| chats with the voice | the person's messages of the last two days | a message not seen before |
+
+- The Settings service names the calls (`GET /v1/initiative/sources`, `src/services/settings/initiative-sources.mjs`): per voice the person may use, the connectors it mounts, by their kind in the catalog, never by a server's name, only with tools that only read and that the voice's `deny` and `keep` leave. The head calls them over the person's own connections and skips one the tool policy would ask about or refuse.
+- What was seen is kept as hashes in `initiativechecks`, one record a person, with a cursor per voice and source: no subject, title or message. The first look at a source is its baseline, not news.
+- When the frequency is once a day, the check is the first one after 6 in the morning, local time.
+- A round is asked for each voice with something new. At the first check after 6 in the morning in the person's time zone, one is also asked for a voice with a matter still to check, or one put off that is due that day; a voice with nothing calls no model. The time zone is the person's (their browser's at their last message, else `locale.timezone`, else UTC).
+- GitHub is not checked: the catalog's server serves no notifications.
+- A source that fails or needs a sign-in is skipped and keeps its cursor; it is tried again at the next check, so a sleeping hosted account is started at most that often.
+- While the rounds do not run for a person, nothing is read and no cursor moves, so what arrived meanwhile is news afterwards.
+- A round (`round.js`) is recorded as asked (the last 50 a person) and runs the reader.
+
+### The reader
+
+A round's model looks around for one person in one voice and hands over a record. It can only call what the code builds for it (`toolbox.js`): there is no tool that writes, no browser and no sandbox in the list.
+
+| tool | what it is |
+| --- | --- |
+| the voice's connectors | the tools the Settings service says only read (`POST /v1/initiative/reads`): classified as reads by the catalog or the tenant file, or declaring `readOnlyHint` when the connector was accepted (one that declares it later is listed in Settings until somebody looks); never one listed in `writeTools`, `approval.ask` or `approval.deny`, held back by the voice's `deny` or `keep`, or that the tool policy would ask about. A public search or fetch service (marked in the catalog, or a remote server with no sign-in) is left out |
+| `recall` | the voice's memory, with the voice's own tags added by the head, whatever the model asks; a voice with no client gets nothing tagged `client:*` |
+| `my_chats` | what the person wrote to the voice in the last seven days |
+| `web_search`, `web_fetch` | where the voice mounts `websearch`; `web_fetch` opens only a page the search provider cited, compared whole, taken from the answer's data and never from its words |
+
+- **Addresses.** A search query may carry no host, address or IP, and no long random-looking run found in what the round has read. A connector's arguments are held to the same (a mail address is a search term, and an argument that names one item, such as an id or a path, may hold its code but never a URL). What a model rewrites in its own words is not caught: it can still reach a search engine as a query.
+- **The record.** `hand_over` takes up to 20 matters in a fixed shape (title, why, open or settled, sources, deadline, the work worth preparing), checked by a schema; a web source must be a page the search listed, and text is kept as plain text, without codes where it is about signing in. A matter is settled only when the round read one of its sources, with the time each source last changed where the connector says it, so a later change reopens it. They are written with `services/matters`; one the person used, refused or put off stays so. The recorded matters are given to the next round as data, apart from its instructions.
+- **Limits.** 24 model calls, 60 tool calls of which 10 web searches, 300,000 tokens and 5 minutes a round, connecting included. A round that reaches one, or fails, writes nothing and is asked once more; it stays pending until it ends. Before each round of a pass and before writing, the person and their switch are asked again.
+- **One person's share of a pass.** A person's rounds take at most 10 minutes of a pass (`check.js`); those left are kept and asked first at the next check, as is one the plan's window stopped.
+- **Cost.** Every call is booked with `context: "initiative"`, the web search included, on an account background work may spend; the window is asked again at each step, and the model client does not retry by itself, since a retry would not ask as background work.
+
+### The maker
+
+After the reader, up to two of the matters it found worth preparing are made (`maker.js`), within the same five minutes. The maker is another model run that is given one matter's record and nothing else of the reader's: no connector, no browser, no web, no memory.
+
+| tool | what it is |
+| --- | --- |
+| `write_file`, `read_file` | the folder `Vera/<date>-<matter>` of the voice's [workspace](../servers/workspace.md) |
+| `run_code` | a sandbox run that is [offline](../servers/workspace.md#offline-runs): no network, no leased key, and not the voice's folder but a copy of the matter's folder and, read-only, of the files the record names; set by the head and enforced by the service and its container guard |
+| `ask_person` | the one thing only the person knows; it ends the making |
+| `done` | the files that are the work |
+
+- The files are the person's own: nothing is shared, published or sent. They are on the Files page of the voice, and the matter's record names them (`prepared`), or holds the question.
+- A voice that does not mount the workspace, or whose `deny` or `keep` leaves out `workspace_write`, records matters and makes nothing; without `workspace_run` it writes text files only.
+- A matter that has its work keeps it when found again, until one of its sources says something else; then it is made again. One that was not finished is tried once more by a later round that finds it still open.
+
+### The last pass
+
+After a person's rounds, one call with **no tools** reads the open matters of every voice (`lastPass.js`), orders them by deadline and consequence, groups those that are one thing or that clash, and writes the opening line in the person's language (the page's at their last message, else the installation's). The answer is reduced to an order and groups of the matters it was given and short plain texts with no address, IBAN, phone number or long run of digits (such a text is dropped): it cannot make a matter or an action. With nothing open there is no call and no line.
+
+It is the only run that sees more than one voice. What it says is kept with the person's check record (`initiativechecks.brief`), not as matters, and no reader or maker is ever given it.
+
+`GET /api/tenant/initiative/matters` is what a screen reads (`feed.js`): `{ line, rows, checked }`, `line` being `{ text, about }` with the matters it speaks of. A row is `{ id, voice, voiceLabel, title, summary, deadline?, state: "blocking" | "waiting", work, sources, note?, also? }`, in the pass's order, a group as one row with its `note` and the others under `also`; `work` is files of the voice's workspace (`{ kind: "file", path }`) or the one question (`{ kind: "question", text }`, which makes the row blocking). `checked` is what was found settled in the last 48 hours. A matter closed since the pass is gone from the answer. A group's note goes when any of the group is closed or of a voice taken away; the line goes when a matter it speaks of is closed, or any matter the pass read is no longer the person's. "Clear suggestions" removes it too.
+
+
+## Matters: what Vera noticed, and what became of it
+
+One record per matter in the collection `matters` (`Matter`, `packages/data-schemas`, `createMatterMethods`; the lifecycle is `api/server/services/matters`): `user`,
+`voice` (the model spec's name), `title`, `sources[]` (`kind`, `ref`), `fingerprint`, `deadline`, `prepared[]`, `state`, `stateAt`, `returnAt`, `over`, `expiresAt`.
+
+- **Identity.** The voice and the sources' kinds and refs: the same matter found twice is one record (`key`, unique per person). A source may also say what would change the matter (`version`: where a conversation stands, a schedule's state, a memory's words); only a hash of those is kept.
+- **States.** `open`, `shown`, `used`, `put_off` (with `returnAt`), `refused`, `settled`. A used, refused or settled matter is not proposed again while its sources say the same, and a different version reopens it (what was prepared is dropped with the old one). One put off comes back at its return time and not before. A matter settled because its occasion ended (`over`: a schedule stopped waiting) is reopened by the next finding.
+- **Scope.** Every query carries the person. A voice's read (`getVoiceMatters`) requires the voice, so one client's material is not read by another voice's round.
+- **Removal.** 90 days after it was last found or acted on (a TTL index on `expiresAt`), with "Clear suggestions", with the account (`eraseUserData`, so self-deletion, an administrator and the operator's script), and, for one resting on a single chat (a source of kind `topic`), with that chat (`deleteConvos`, and the job removes what it wrote for a chat deleted during its pass; a chat the retention expires is not deleted this way, and its matter goes with the 90 days). The job reads nothing of a person whose deletion has begun, and a pass that was already running removes what it wrote. Nothing of a matter's text is logged.
+
+The quick prompts job is the one writer today. A matter that is closed leaves the digest before the model sees it; each prompt written is recorded as a matter, prepared as that prompt; a schedule that no longer waits settles its matter (only when the schedules were read and all of them fit the digest); and the screen leaves out a prompt whose matter was closed since it was written. Nothing on the screen marks a matter used or refused yet.
+
+**Specs.** `api/server/services/matters/__tests__/matters.spec.js` (the lifecycle), `api/server/services/quickPrompts/__tests__/quickPrompts.spec.js` (a real Mongo in memory: the digest's bounds, the second person's rows never entering it, the
 unchanged-hash stop, the idle-person skip, the hourly bound, the count never over `max` and never padded, the messages read and their bounds, the restatement check
 on realistic pairs, the follow-up that moved on, the tenant fallback, the stale rule) and `memoryDigest.spec.js`; client
 `Chat/Input/__tests__/ConversationStarters.spec.tsx` (a tap never submits; a follow-up opens its conversation with its words in that draft) and

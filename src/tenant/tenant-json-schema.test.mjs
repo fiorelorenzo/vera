@@ -94,7 +94,7 @@ test("the exported JSON Schema carries the metadata on every property node", () 
   assert.equal(gates.pendingTtlHours.default, 48);
   assert.equal(gates.pendingTtlHours.maximum, 720);
   assert.equal(gates.pendingTtlHours.type, "integer");
-  assert.equal(gates.pendingTtlHours["x-vera"].help.en, "Hours before an unanswered question is closed as expired.", "the zod .describe() text is the English help");
+  assert.equal(gates.pendingTtlHours["x-vera"].help.en, "Hours before an unanswered question is closed as expired. Vera Code's questions do not expire.", "the zod .describe() text is the English help");
   assert.equal(gates.pendingTtlHours.description, gates.pendingTtlHours["x-vera"].help.en);
   assert.deepEqual(schema.properties.features.properties.escalation["x-vera"].services, ["escalation"]);
   assert.ok(schema.required.includes("persona") && !schema.required.includes("owner"));

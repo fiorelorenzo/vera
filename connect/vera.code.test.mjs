@@ -63,7 +63,7 @@ test("a runner is installed only where the head's switch is on, and removed whol
   await assert.rejects(codeEnable(ctx, { capacity: "0" }), /1 to 16/);
   await codeEnable(ctx, { capacity: "3" });
   assert.match(readFileSync(join(ctx.home, unit), "utf8"), /code(<\/string><string>| )run/);
-  assert.deepEqual(loadConfig(ctx).code, { capacity: 3 });
+  assert.deepEqual(loadConfig(ctx).code, { ceiling: 3 });
   assert.equal(await main(["code", "status"], ctx), 0);
   await codeEnable(ctx, { capacity: "3" });
   assert.equal(ops().includes("stop"), false, "enabling again takes nothing back from a running runner");
@@ -115,6 +115,27 @@ test("a runner reports itself, takes a queued card, keeps its claim and gives it
   await running;
   assert.ok(ops().includes("give-back"));
   assert.equal(ops().at(-1), "stop");
+});
+
+test("a runner with no number of its own says it follows Settings, as one enabled before there was a choice does", async (t) => {
+  const { head, ctx, ops } = await setup(t);
+  const said = async () => {
+    head.state.requests.length = 0;
+    const stop = new AbortController();
+    const running = runRunner(ctx, { signal: stop.signal, execute: async () => {} });
+    await until(() => ops().includes("poll"));
+    stop.abort();
+    await running;
+    const { report } = head.state.requests.find((request) => request.op === "poll").body;
+    return [report.capacity, report.followsSettings ?? false];
+  };
+  await codeEnable(ctx);
+  assert.deepEqual(await said(), [1, true]);
+  const config = loadConfig(ctx);
+  for (const [code, report] of [[{ capacity: 1 }, [1, true]], [{ capacity: 2 }, [2, false]], [{ ceiling: 1 }, [1, false]]]) {
+    put(ctx.home, ".config/vera/machine.json", JSON.stringify({ ...config, code }));
+    assert.deepEqual(await said(), report);
+  }
 });
 
 test("a runner says what its engine has, what the machine leaves out, and removes only its own runs' containers", async (t) => {

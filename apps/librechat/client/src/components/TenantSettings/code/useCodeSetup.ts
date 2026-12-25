@@ -7,6 +7,10 @@ export type PairedMachine = {
   online: boolean;
   running: number;
   seenAt: string | null;
+  /** What its container engine has, as it last said; null while it has not. */
+  memoryMb: number | null;
+  /** The most cards its owner lets it hold (`vera code enable --capacity`); null where Settings alone says. */
+  ceiling: number | null;
 };
 
 /** What the code service says that the tenant file does not (`GET /api/tenant/code/setup`); `machines` is null for who may not see people's machines. */

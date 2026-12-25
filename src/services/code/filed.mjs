@@ -1,5 +1,5 @@
 // The cards filed without asking, as each person is told of them (docs/servers/code.md, "What a run finds"): kept a week to be drawn as ticket
-// cards in the chat, and pushed as they come, or once a day for a person who asked for that.
+// cards in the chat, and pushed only for a person who asked for that, once a day.
 
 export const FILED_KEPT_MS = 7 * 24 * 3600_000;
 const FILED_MAX = 50;
@@ -20,31 +20,28 @@ const isZone = (zone) => {
 /**
  * @param {object} deps
  * @param {ReturnType<typeof import("./store.mjs").createStore>} deps.store
- * @param {ReturnType<typeof import("../../render/chat-strings.mjs").chatStrings>["code"]} deps.strings
- * @param {(text: string, email: string) => void} deps.notify - the push, to that person's devices.
+ * @param {ReturnType<typeof import("../notify/notifications.mjs").notificationsIn>} deps.words
+ * @param {(notice: { from: string, text: string }, email: string) => void} deps.notify - the push, to that person's devices.
  * @param {string} [deps.owner]
  * @param {string} [deps.zone] - the zone of a person whose own is not known.
  */
-export function createFiled({ store, strings, notify, owner, zone = "UTC", now = Date.now }) {
+export function createFiled({ store, words, notify, owner, zone = "UTC", now = Date.now }) {
   const emailOf = (person) => (person ?? owner ?? "").toLowerCase();
   const pref = (state, email) => ((state.prefs ??= {})[email] ??= {});
   const mine = (email) => (store.state.filed ?? []).filter((card) => card.person === emailOf(email) && now() - card.at < FILED_KEPT_MS);
 
   return {
     /** A card was filed beside `source` without the person being asked. */
-    add({ person, identifier, title, url, source }) {
+    add({ person, identifier, title, url }) {
       const email = emailOf(person);
-      const line = strings.findings.notice(identifier, title, source);
-      const daily = store.update((state) => {
+      store.update((state) => {
         state.filed = [...(state.filed ?? []).filter((card) => now() - card.at < FILED_KEPT_MS), { person: email, id: identifier, title, url, at: now() }].slice(-FILED_MAX);
         const own = state.prefs?.[email];
         if (own?.digest) {
           if (!own.pending?.length) own.since = now();
-          (own.pending ??= []).push(line);
+          (own.pending ??= []).push(title);
         }
-        return own?.digest === true;
       });
-      if (!daily) notify(line, email);
     },
 
     /** `{ filed, digest }`: what the person has not put away, newest first. */
@@ -58,30 +55,27 @@ export function createFiled({ store, strings, notify, owner, zone = "UTC", now =
       });
     },
 
-    /** Once a day, or each as it comes. What waits for a digest is sent when the person stops wanting one. */
+    /** Told of filed cards once a day, or not at all. */
     digest(email, on, timeZone) {
-      const waiting = store.update((state) => {
+      store.update((state) => {
         const own = pref(state, emailOf(email));
         own.digest = on === true;
         if (isZone(timeZone)) own.zone = timeZone;
-        const left = own.digest ? [] : (own.pending ?? []);
         if (!own.digest) delete own.pending;
-        return left;
       });
-      if (waiting.length) notify(waiting.join("\n"), emailOf(email));
     },
 
     /** The tick: the digests whose hour has come. */
     send() {
       const due = Object.entries(store.state.prefs ?? {}).filter(([, own]) => own.pending?.length && slot(now(), own.zone ?? zone) !== slot(own.since, own.zone ?? zone));
       for (const [email] of due) {
-        const lines = store.update((state) => {
+        const titles = store.update((state) => {
           const own = state.prefs[email];
           const left = own.pending;
           own.pending = [];
           return left;
         });
-        notify(lines.join("\n"), email);
+        notify(words.filedDigest({ titles }), email);
       }
     },
   };

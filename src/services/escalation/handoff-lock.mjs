@@ -98,7 +98,7 @@ export function pidAlive(pid) {
  * to say to the asker (or whether it is theirs to take) is `handoff.mjs`'s.
  * @returns {{ ok: true, record: object } | { ok: false, held: object }}
  */
-export function acquireSlot({ profile, reason, requestedBy, timeoutMs, pid, userId }) {
+export function acquireSlot({ profile, reason, steps, requestedBy, timeoutMs, pid, userId }) {
   const existing = readRecord(profile);
   if (isOpen(existing)) {
     const expired = Date.now() > Date.parse(existing.deadline);
@@ -113,6 +113,7 @@ export function acquireSlot({ profile, reason, requestedBy, timeoutMs, pid, user
     id: randomUUID(),
     profile,
     reason,
+    ...(steps ? { steps } : {}),
     requestedBy,
     ...(userId ? { userId } : {}),
     pid: pid ?? null,

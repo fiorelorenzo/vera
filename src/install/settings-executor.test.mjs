@@ -12,7 +12,7 @@ function setup(profiles = "dispatch,watch,proxy") {
   writeFileSync(join(stateDir, "compose.env"), `VERA_HOME=/h\nCOMPOSE_PROFILES=${profiles}\n`);
   const calls = [];
   const run = async (file, args, opts) => { calls.push({ file, args, env: opts.env, cwd: opts.cwd }); return { ok: true, code: 0, output: "ok" }; };
-  const services = new Set(["dispatch", "watch", "budget-guard", "settings", "tunnel"]);
+  const services = new Set(["dispatch", "watch", "budget-guard", "settings", "proxy"]);
   const env = { VERA_REPO_ROOT: "/srv/vera/product", VERA_IDENTITY_KEY: "secret", SETTINGS_PORT: "8328", VERA_HEAD_IMAGE: "head:1", PATH: "/usr/bin" };
   const exec = composeExecutor({ tenantId: "vera", repoRoot: "/opt/vera", env, run, services, stateDir });
   return { dir, stateDir, calls, exec };
@@ -47,10 +47,10 @@ test("a service that is not in the allowlist, the settings service itself and an
 test("a feature switch starts the services the render enabled and stops and removes the ones it took away", async () => {
   const t = setup("dispatch,watch,proxy");
   try {
-    const r = await t.exec.run({ kind: "services", enable: ["watch", "tunnel"], disable: ["dispatch"] });
+    const r = await t.exec.run({ kind: "services", enable: ["watch", "budget-guard"], disable: ["dispatch"] });
     assert.equal(r.ok, true);
     assert.deepEqual(t.calls.map((c) => c.args.slice(composeArgs(t.stateDir).length)), [["up", "-d", "watch"], ["stop", "dispatch"], ["rm", "-f", "dispatch"]]);
-    assert.match(r.output, /tunnel is not rendered for this tenant, so it is not started/);
+    assert.match(r.output, /budget-guard is not rendered for this tenant, so it is not started/);
     assert.equal((await t.exec.run({ kind: "services", enable: ["evil"] })).ok, false);
   } finally { rmSync(t.dir, { recursive: true, force: true }); }
 });

@@ -19,7 +19,8 @@
  *   POST /api/tenant/asks/:gateId/cancel           the person declines a password request
  *   POST /api/tenant/asks/:gateId/answer           { action: 'accept', content, idempotencyKey }: a gate answered, checked by
  *                                                  the service against the gate's schema. `{ optionIndex | text }`, from a page
- *                                                  open since before that, is still taken
+ *                                                  open since before that, is still taken. An answer to a question of Vera Code is
+ *                                                  written to the approval ledger: who and when
  *
  * Every endpoint is behind the deployment's own session auth (`requireJwtAuth`: a bearer token a page on another site
  * cannot send, so a POST here is not forgeable cross-site) and every call to the escalation service carries the signed
@@ -39,6 +40,7 @@ const {
   answerAsk,
 } = require('~/server/services/TenantEscalationClient');
 const { relayStream } = require('~/server/services/tenantStreamRelay');
+const { recordAnsweredQuestion } = require('~/server/services/approvalLedger');
 
 const router = express.Router();
 
@@ -56,8 +58,11 @@ router.use((_req, res, next) => {
 
 const invalid = (res, reason) => res.status(400).json({ ok: false, code: 'invalid', reason });
 
-/** Passes the escalation service's own verdict through. A refusal is an answer; only an unreachable service is a 502. */
-async function relay(res, call, label) {
+/**
+ * Passes the escalation service's own verdict through. A refusal is an answer; only an unreachable service is a 502.
+ * `record` is given what the service says was answered, which is for the ledger and not for the page.
+ */
+async function relay(res, call, label, record) {
   let outcome;
   try {
     outcome = await call();
@@ -74,7 +79,11 @@ async function relay(res, call, label) {
       .json({ ok: false, code: 'unreachable', reason: 'escalation is unreachable' });
   }
   const status = outcome.status >= 400 || outcome.body?.ok ? outcome.status : 502;
-  return res.status(status).json(outcome.body ?? { ok: false, code: 'unreachable' });
+  const { asked, ...body } = outcome.body ?? { ok: false, code: 'unreachable' };
+  if (asked && record) {
+    await record(asked);
+  }
+  return res.status(status).json(body);
 }
 
 router.get('/', requireJwtAuth, requireIdentity('escalation'), async (req, res) =>
@@ -150,6 +159,7 @@ router.post('/:gateId/answer', requireJwtAuth, requireIdentity('escalation'), as
         idempotencyKey,
       }),
     'answer',
+    (asked) => recordAnsweredQuestion({ userId: req.user.id, gateId, asked }),
   );
 });
 

@@ -417,10 +417,10 @@ describe('app proxy input validation', () => {
     await expect(listAppResourceTemplates(manager, context, null)).rejects.toMatchObject({
       code: ErrorCode.InvalidRequest,
     });
-    await expect(callAppTool(manager, context, 42, {})).rejects.toMatchObject({
+    await expect(callAppTool(manager, context, 42, {}, jest.fn())).rejects.toMatchObject({
       code: ErrorCode.InvalidRequest,
     });
-    await expect(callAppTool(manager, context, 'tool', [])).rejects.toMatchObject({
+    await expect(callAppTool(manager, context, 'tool', [], jest.fn())).rejects.toMatchObject({
       code: ErrorCode.InvalidRequest,
     });
 

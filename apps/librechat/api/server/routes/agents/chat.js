@@ -25,6 +25,7 @@ const AgentController = require('~/server/controllers/agents/request');
 const ResumeController = require('~/server/controllers/agents/resume');
 const addTitle = require('~/server/services/Endpoints/agents/title');
 const { tenantVoiceGate } = require('~/server/services/tenantVoices');
+const { rememberLocale } = require('~/server/services/initiative/timezone');
 const { getFiles, getRoleByName } = require('~/models');
 
 const router = express.Router();
@@ -64,6 +65,8 @@ router.use(tenantVoiceGate);
 router.use(validateConvoAccess);
 router.use(guardSubagentThreadTurn);
 router.use(buildEndpointOption);
+/** TENANT-ONLY: the person's time zone and language, for the start of their day and what is written for them. */
+router.use(rememberLocale);
 
 const controller = async (req, res, next) => {
   await AgentController(req, res, next, initializeClient, addTitle);

@@ -69,7 +69,7 @@ export function managedRefs(tenant) {
   return refs;
 }
 
-/** The head's own secrets, under the names an install gives them: its sign-in, sessions, stored keys, database, push and tunnel. */
+/** The head's own secrets, under the names an install gives them: sign-in, sessions, stored keys, database, push, and the token a removed tunnel may have left. */
 const HEAD_SECRETS = ["CREDS_KEY", "CREDS_IV", "JWT_SECRET", "JWT_REFRESH_SECRET", "MONGO_PASSWORD", "TENANT_PUSH_PUBLIC_KEY", "TUNNEL_TOKEN", ...OIDC_CREDENTIAL_REFS, OIDC_SESSION_SECRET_REF];
 
 /** Every credential that is the installation's own, so none that Vera Code is pointed at (and sends to a tracker or a code host). */

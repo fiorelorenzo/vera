@@ -137,6 +137,7 @@ function ScrollingHarness({ messagesTree }: { messagesTree?: TMessage[] | null }
   return (
     <div ref={scrollableRef} onScroll={debouncedHandleScroll} data-testid="scrollable">
       <div ref={contentRef} data-testid="content">
+        <button type="button" aria-expanded="false" data-testid="disclosure" />
         <div ref={messagesEndRef} data-testid="end" />
       </div>
     </div>
@@ -180,6 +181,31 @@ describe('useMessageScrolling resize reconciliation', () => {
     (
       global as unknown as { IntersectionObserver: typeof IntersectionObserver | undefined }
     ).IntersectionObserver = originalIntersectionObserver;
+  });
+
+  it.each([
+    ['a click', (row: HTMLElement) => fireEvent.pointerDown(row)],
+    ['the keyboard', (row: HTMLElement) => fireEvent.keyDown(row, { key: 'Enter' })],
+  ])('stops following once %s opens a closed row, however slowly it rolls open', (_, press) => {
+    renderScrolling();
+    const scrollable = screen.getByTestId('scrollable');
+    let scrollHeight = 1000;
+    Object.defineProperty(scrollable, 'scrollHeight', {
+      get: () => scrollHeight,
+      configurable: true,
+    });
+    Object.defineProperty(scrollable, 'clientHeight', { value: 200, configurable: true });
+    scrollable.scrollTop = 800;
+
+    press(screen.getByTestId('disclosure'));
+    for (const height of [1010, 1080, 1180, 1250]) {
+      scrollHeight = height;
+      act(() => {
+        MockResizeObserver.last()?.trigger();
+      });
+    }
+
+    expect(scrollable.scrollTop).toBe(800);
   });
 
   it('rides the bottom when streaming content resizes and auto-scroll is active', () => {

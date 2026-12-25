@@ -69,6 +69,7 @@ const {
   PermissionTypes,
   resolveMCPAppsPolicy,
 } = require('librechat-data-provider');
+const { noticeGoogleSignIn } = require('~/server/services/tenantSignInNotify');
 const {
   getOAuthReconnectionManager,
   getMCPServersRegistry,
@@ -1631,8 +1632,21 @@ function createToolInstance({
               toolName: serverToolName,
             })
           : answer;
+      noticeGoogleSignIn({
+        user: effectiveUser,
+        server: serverName,
+        config: capturedServerConfig,
+        answer: inlineAnswer,
+      });
       return inlineAnswer;
     } catch (error) {
+      noticeGoogleSignIn({
+        user: effectiveUser,
+        server: serverName,
+        config: capturedServerConfig,
+        answer: error?.message?.slice(error.message.indexOf('**')) ?? '',
+        failed: true,
+      });
       /** A receipt refusal is the answer, as written: the substring mapping below would read a
        *  `401` in its text as a login problem. */
       if (error instanceof WriteReceiptRefusal) {
@@ -1792,7 +1806,9 @@ async function getMCPSetupData(userId, options = {}) {
     // Use getLoaded() instead of getAll() to avoid forcing connection creation.
     // getAll() creates connections for all servers, which is problematic for servers
     // that require user context (e.g., those with {{LIBRECHAT_USER_ID}} placeholders).
-    appConnections = await mcpManager.getLoadedAppConnections(capabilityProfile);
+    /** TENANT-ONLY: whatever profile this person calls with. With Apps on a call opens their own session, but the shared
+     *  connection is still the proof the server is reachable: without it every server reads "disconnected" until first used. */
+    appConnections = await mcpManager.getLoadedAppConnections();
   } catch (error) {
     logger.error(`[MCP][User: ${userId}] Error getting app connections:`, error);
   }

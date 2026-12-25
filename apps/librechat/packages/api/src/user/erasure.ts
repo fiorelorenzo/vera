@@ -51,6 +51,9 @@ type ErasureMethods = Pick<
   | 'cancelUserToolFavoriteDeletion'
   | 'deleteRefreshTokenBridges'
   | 'deleteAllAgentQueuedTurnsForUser'
+  | 'deleteMattersByUser'
+  | 'deleteInitiativeCheckByUser'
+  | 'deleteMCPLastToolLists'
 >;
 
 export interface UserErasureDeps extends ErasureMethods {
@@ -379,6 +382,9 @@ export async function eraseUserData(
       ? deps.deleteUserToolFavorites(userId)
       : deps.deleteUserToolFavorites(userId, params.deletionAttemptId),
     deps.deleteAllUserMemories(userId),
+    deps.deleteMattersByUser(userId),
+    deps.deleteInitiativeCheckByUser(userId),
+    deps.deleteMCPLastToolLists(userId),
   ]);
   await deps.deleteSharedLinks(userId);
   await deps.deleteUserAgents(userId);

@@ -11,6 +11,7 @@ jest.mock('~/utils', () => ({ logger: { error: jest.fn() } }));
 
 const DEBOUNCE_MS = 1_500;
 const REPEAT_MS = 15_000;
+const IDLE_MS = 60_000;
 
 let visibility: 'visible' | 'hidden' = 'visible';
 let focused = true;
@@ -108,6 +109,25 @@ describe('startSeen', () => {
     seen.report();
     jest.advanceTimersByTime(DEBOUNCE_MS);
     expect(fetchMock).toHaveBeenCalledTimes(3);
+    seen.stop();
+  });
+
+  it('holds the report on a focused page nobody touches, and sends it at the next touch', () => {
+    const seen = startSeen('tok');
+    jest.advanceTimersByTime(DEBOUNCE_MS);
+    fetchMock.mockClear();
+
+    /* A request sent and the desk left: the answer lands in the chat still on screen. */
+    jest.advanceTimersByTime(IDLE_MS);
+    seen.report(true);
+    window.dispatchEvent(new Event('focus'));
+    jest.advanceTimersByTime(IDLE_MS);
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    window.dispatchEvent(new Event('pointermove'));
+    window.dispatchEvent(new Event('pointermove'));
+    jest.advanceTimersByTime(DEBOUNCE_MS);
+    expect(bodies()).toEqual([{ conversationId: 'conv-1' }]);
     seen.stop();
   });
 

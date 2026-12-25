@@ -4,7 +4,8 @@
  * The model a project and a conversation pick for themselves. A model is a reference `<provider id>/<model id>`, as
  * the tenant names it, or `<provider id>/<model id>#<account id>` when the person picked that plan account's copy of it (an old
  * reference with no account means any of the person's accounts that grants the model). The head resolves a turn's model in this order: the conversation's choice, the project's, then the
- * voice's own (its stored agent), which is where the tenant's routing already put it. A choice is honoured only when the
+ * voice's: its own (its stored agent), which is where the tenant's routing already put it, or, on a plan the person has no account
+ * for, the one the Settings service finds among theirs (`voiceModelFor`). A choice is honoured only when the
  * signed-in person was granted it (the Settings service's `choices` for that person, `tenantChoices.js`): the check runs at execution on
  * every turn, so a value written straight to the database, sent by API, or left over from a grant that was taken away never runs. A Settings service
  * that cannot be asked grants nothing. A
@@ -23,9 +24,15 @@
  * server tool through the omp gateway fails every message), and absent otherwise.
  */
 const { logger } = require('@librechat/data-schemas');
-const { personLanguage } = require('@librechat/api');
-const { humanizeModelId } = require('librechat-data-provider');
-const { fetchChoices } = require('./tenantChoices');
+const { personLanguage, getModelMaxTokens } = require('@librechat/api');
+const { humanizeModelId, EModelEndpoint } = require('librechat-data-provider');
+const {
+  fetchChoices,
+  fetchPicker,
+  fetchJobModel,
+  keepRoute,
+  settingsConfigured,
+} = require('./tenantChoices');
 
 /** An account id as the proxy's credential carries it (the same rule `tenantAccounts.js` and `subscriptionPrefix.ts` apply). */
 const ACCOUNT_ID = /^[A-Za-z0-9._@+-]{1,200}$/;
@@ -78,12 +85,12 @@ const TEXTS = {
   en: {
     refusal: 'This model is not available to you.',
     note: (source) =>
-      `Model choice: the model chosen for this ${SUBJECTS.en[source] ?? 'conversation'} is not available to this person, so this turn runs on the voice's own model. Say so once, in one short sentence at the start of your reply, and do not repeat it.`,
+      `Model choice: the model chosen for this ${SUBJECTS.en[source] ?? 'conversation'} is not available to this person, so this turn runs on the default model. Say so once, in one short sentence at the start of your reply, and do not repeat it.`,
   },
   it: {
     refusal: 'Questo modello non è disponibile per te.',
     note: (source) =>
-      `Scelta del modello: il modello scelto per ${SUBJECTS.it[source] ?? 'questa conversazione'} non è disponibile per questa persona, quindi questo turno usa il modello della voce. Dillo una volta sola, in una frase breve all'inizio della risposta, e non ripeterlo.`,
+      `Scelta del modello: il modello scelto per ${SUBJECTS.it[source] ?? 'questa conversazione'} non è disponibile per questa persona, quindi questo turno usa il modello predefinito. Dillo una volta sola, in una frase breve all'inizio della risposta, e non ripeterlo.`,
   },
 };
 
@@ -199,14 +206,8 @@ async function overrideRefusal(user, ref, req) {
     : TEXTS[personLanguage(req?.headers)].refusal;
 }
 
-/**
- * The picker's groups for `user`, for `/api/config`'s `modelChoices`: the Settings service's groups for them (one per plan account
- * or key, with the models they hold on it), cut down to the models the registry lists under that provider, a group with none left
- * omitted. Empty when nothing is granted or the service cannot be asked.
- * @param {{ email?: string } | null | undefined} user
- */
-async function modelChoicesOf(user) {
-  const groups = await fetchChoices(user);
+/** The groups of `groups` cut down to the models the registry lists under their provider, a group with none left omitted. */
+function listedGroups(groups) {
   const listed = providerMap();
   return (groups ?? []).flatMap((group) => {
     const models = (Array.isArray(group?.models) ? group.models : [])
@@ -218,6 +219,38 @@ async function modelChoicesOf(user) {
       .map((model) => ({ ...model, label: displayLabel(model) }));
     return models.length > 0 ? [{ ...group, models }] : [];
   });
+}
+
+/** The voice an agent of the head is (the rendered `modelSpecs`, whose name is the voice id), or null for any other agent. */
+const voiceIdOf = (appConfig, agentId) =>
+  appConfig?.modelSpecs?.list?.find((entry) => entry?.preset?.agent_id === agentId)?.name ?? null;
+
+/**
+ * What `/api/config` says of models for `user`: `modelChoices`, the Settings service's groups for them (one per plan account or key,
+ * with the models they hold on it), cut down to what the registry lists, and `voiceModels`, `{ <agent id>: reference }`, the model
+ * each voice on a plan answers them with where they chose none. Both empty when nothing is granted or the service cannot be asked.
+ * @param {{ email?: string } | null | undefined} user
+ * @param {object} [appConfig] the app config holding `modelSpecs`
+ */
+async function pickerOf(user, appConfig) {
+  const picker = await fetchPicker(user);
+  const voices = picker?.voices ?? {};
+  const voiceModels = Object.fromEntries(
+    (appConfig?.modelSpecs?.list ?? []).flatMap((entry) =>
+      entry?.preset?.agent_id && Object.hasOwn(voices, entry.name)
+        ? [[entry.preset.agent_id, voices[entry.name]]]
+        : [],
+    ),
+  );
+  return { modelChoices: listedGroups(picker?.groups), voiceModels };
+}
+
+/**
+ * The picker's groups for `user` (`pickerOf`).
+ * @param {{ email?: string } | null | undefined} user
+ */
+async function modelChoicesOf(user) {
+  return listedGroups(await fetchChoices(user));
 }
 
 /**
@@ -286,6 +319,14 @@ function effortModels() {
   }
 }
 
+/** Which of the head's tables of context windows knows the models of `target`'s provider. */
+const windowsOf = (target) => {
+  if (speaksAnthropic(target)) {
+    return EModelEndpoint.anthropic;
+  }
+  return target.providerKind === 'bedrock' ? EModelEndpoint.bedrock : EModelEndpoint.openAI;
+};
+
 /**
  * The agent's parameters for the model it now runs on: the voice's own, with the Anthropic-only ones kept on a Claude model (an
  * Anthropic client's, or Bedrock's) and dropped on any other, and `web_search` set by what the model's provider can do, as
@@ -305,6 +346,11 @@ function parametersFor(target, parameters) {
     delete next[key];
   }
   Object.assign(next, said);
+  /** The window is the voice's, and never more than the model it now runs on takes. */
+  const window = getModelMaxTokens(target.modelId, windowsOf(target));
+  if (typeof next.maxContextTokens === 'number' && window != null) {
+    next.maxContextTokens = Math.min(next.maxContextTokens, window);
+  }
   if (speaksAnthropic(target)) {
     return { ...next, web_search: searches };
   }
@@ -314,6 +360,53 @@ function parametersFor(target, parameters) {
     }
   }
   return searches ? { ...next, web_search: true } : next;
+}
+
+/** A per-run copy of `agent` on `target`: the stored agent is never touched. */
+const onModel = (agent, target) => ({
+  ...agent,
+  provider: target.endpoint,
+  model: target.modelId,
+  model_parameters: parametersFor(target, { ...agent.model_parameters, model: target.modelId }),
+});
+
+/**
+ * The model a voice answers `user` with where nobody chose one, or null where there is nothing to ask: a voice on an API key answers on
+ * its own model, and so does everything without a Settings service. For a voice on a plan the service answers, with that plan's accounts
+ * in the same request: the model the chat is already on (`kept`), the voice's while it is theirs, else the best they have
+ * (`resolveModel`). `{ agent, ref }`: the run's copy of the agent, and the reference where it is not the voice's own, which the
+ * conversation keeps. Nothing usable leaves the voice's own, and tells the model client why (`subscriptionFetch`). With no answer (the
+ * service or the proxy away) the chat stays on `kept`: on a plan `route` still decides who pays, on a key only while it is granted.
+ * @param {object} params
+ * @param {object} params.user the verified session's user, the object the model clients are built from
+ * @param {object} params.agent the stored agent of the voice
+ * @param {object | undefined} params.appConfig the app config holding `modelSpecs`
+ * @param {string} [params.kept] the model Vera picked for this chat
+ */
+async function voiceModelFor({ user, agent, appConfig, kept }) {
+  const own = refOfAgent(agent);
+  if (resolveRef(own)?.providerKind !== 'subscription' || !settingsConfigured()) {
+    return null;
+  }
+  const voice = voiceIdOf(appConfig, agent.id);
+  if (voice == null) {
+    return null;
+  }
+  const answer = await fetchJobModel(user, `voice:${voice}`, { talking: true, kept, route: true });
+  if (answer?.reason != null) {
+    user.subscriptionRefusal = answer.reason;
+  }
+  const silent = answer == null || answer.reason === 'proxy_unreachable';
+  const ref = silent ? kept : answer.ref;
+  const target = resolveRef(ref);
+  if (
+    target == null ||
+    (silent && target.providerKind !== 'subscription' && !(await mayPick(user, ref)))
+  ) {
+    return { agent };
+  }
+  keepRoute(user, target, answer?.route);
+  return ref === own ? { agent } : { agent: onModel(agent, target), ref };
 }
 
 /**
@@ -352,15 +445,7 @@ async function applyModelOverride({ user, agent, candidates, req }) {
       continue;
     }
     return {
-      agent: {
-        ...agent,
-        provider: target.endpoint,
-        model: target.modelId,
-        model_parameters: parametersFor(target, {
-          ...agent.model_parameters,
-          model: target.modelId,
-        }),
-      },
+      agent: onModel(agent, target),
       applied: { source, ref, account: target.account },
       note: noteOf(),
       origin: { provider: agent.provider, model: agent.model },
@@ -418,9 +503,11 @@ function addModelNote(config, note) {
  * through the same checks as any choice. The project is the
  * conversation's stored project, or, for a new conversation, the one the body names; the lookup is scoped to the person.
  * `tenantModel.applyModelOverride` does the rest: the registry, the person's allowed list, the provider's own parameters.
+ * Where no choice applies, the voice answers on `voiceModelFor`'s model: `automatic` is that reference when it is not the voice's own,
+ * which the conversation records (`autoModel`) so it stays on it.
  * @param {object} params
  * @param {(user: string, projectId: string) => Promise<{ modelOverride?: string } | null>} params.getChatProject
- * @returns {Promise<{ agent: object, note: string | null, origin: object | null, applied: { source: string, ref: string, account: string | null } | null, persist: string | undefined }>}
+ * @returns {Promise<{ agent: object, note: string | null, origin: object | null, applied: { source: string, ref: string, account: string | null } | null, keptOwn: boolean, persist: string | undefined, automatic: string | undefined }>}
  */
 async function resolveTurnModel({
   req,
@@ -470,19 +557,31 @@ async function resolveTurnModel({
   /** A new conversation keeps its choice only when it is the one that ran: a refused one is not stored. */
   const persist =
     isNew && bodyChoice != null && applied?.source === 'conversation' ? bodyChoice : undefined;
-  if (result.agent !== storedAgent && endpointOption.model_parameters?.model != null) {
-    endpointOption.model_parameters = {
-      ...endpointOption.model_parameters,
-      model: result.agent.model,
-    };
-  }
   /** The voice's own model chosen by name applies nothing, and is a choice all the same. */
   const own = refOfAgent(storedAgent);
   const keptOwn =
     applied == null &&
     [turnRef, conversationRef, projectRef].some((ref) => ref?.split('#')[0] === own);
+  const auto = requestConversation?.autoModel;
+  const voice =
+    applied != null || keptOwn || req.user == null
+      ? null
+      : await voiceModelFor({
+          user: req.user,
+          agent: storedAgent,
+          appConfig: req.config,
+          kept: auto?.agent_id === storedAgent.id ? auto.ref : undefined,
+        });
+  const agent = voice?.agent ?? result.agent;
+  if (agent !== storedAgent && endpointOption.model_parameters?.model != null) {
+    endpointOption.model_parameters = {
+      ...endpointOption.model_parameters,
+      model: agent.model,
+    };
+  }
   return {
-    agent: result.agent,
+    agent,
+    automatic: voice?.ref,
     note: result.note,
     origin: result.origin,
     applied,
@@ -500,6 +599,9 @@ module.exports = {
   mayPick,
   overrideRefusal,
   modelChoicesOf,
+  pickerOf,
+  voiceIdOf,
+  onModel,
   modelLabelsOf,
   applyModelOverride,
   addModelNote,

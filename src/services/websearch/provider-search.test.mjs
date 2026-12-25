@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ANTHROPIC, CLAUDE_PLAN, COMPAT, GOOGLE, OPENAI, serviceTenant } from "../../tenant/tenant-service-models.fixture.mjs";
-import { ServiceUnavailableError } from "../../providers/service-subscription.mjs";
+import { ADA, identityHeaders, personJobsDouble } from "../../providers/person-jobs.fixture.mjs";
 import { createWebSearch } from "./provider-search.mjs";
 import { startListeningServer } from "../../shared/listening-server.fixture.mjs";
 
@@ -29,7 +29,12 @@ function routeFetch(handlers) {
   return Object.assign(fn, { calls, to: (pattern) => calls.filter((c) => c.url.includes(pattern)) });
 }
 
-const searchOf = (tenant, fetchImpl) => createWebSearch({ tenant, readCredential, fetchImpl });
+/** `web_search` for Ada, whom Settings answers with `person`: by default the tenant's configured research model, on a key. */
+function searchOf(tenant, fetchImpl, person = { ref: tenant.models.services.research?.model }) {
+  const { jobs, apiKey } = personJobsDouble({ tenant, aud: "websearch", people: { [ADA.email]: person }, model: fetchImpl, readCredential });
+  const { webSearch } = createWebSearch({ jobs });
+  return { apiKey, webSearch: (args) => webSearch(args, identityHeaders(ADA, "websearch")) };
+}
 const anthropicText = (text) => ({ body: { content: [{ type: "text", text }], stop_reason: "end_turn", usage: { input_tokens: 1, output_tokens: 1 } } });
 const SOURCES = [
   { url: "https://a.example.com/1", title: "Alpha" },
@@ -94,13 +99,13 @@ for (const kind of NATIVE) {
   });
 }
 
-test("a research model that cannot search natively is refused at load, and a research service with no model is a tool error; a provider failure is a tool error without the key", async () => {
+test("a model that cannot search natively is refused at load as the research model and at the call, and a provider failure is a tool error without the key", async () => {
   assert.throws(() => serviceTenant({ providers: [COMPAT], model: "local/qwen-3", research: "local/qwen-3" }), /services\.research needs a model on a provider with a native search tool/);
   const compat = serviceTenant({ providers: [COMPAT], model: "local/qwen-3" });
   const f = routeFetch([]);
-  const out = await searchOf(compat, f).webSearch({ query: "x" });
+  const out = await searchOf(compat, f, { ref: "local/qwen-3" }).webSearch({ query: "x" });
   assert.equal(out.isError, true);
-  assert.match(out.text, /models\.services\.research/);
+  assert.match(out.text, /which has no native web search tool/);
   assert.equal(f.calls.length, 0);
 
   const tenant = serviceTenant({ providers: [ANTHROPIC], model: "anthropic/claude-sonnet-5", research: "anthropic/claude-sonnet-5" });
@@ -124,35 +129,19 @@ test("web_search clamps the number of sources, and a query that looks like a fla
   assert.match(prompts[2], /List at most 8 sources/);
 });
 
-test("web_search uses the research service's model, and says so when none is set", async () => {
-  const tenant = serviceTenant({ providers: [ANTHROPIC, OPENAI], model: "anthropic/claude-sonnet-5", research: "openai/gpt-5" });
-  const f = routeFetch([["api.openai.com", () => ({ body: { output: [{ type: "message", content: [{ type: "output_text", text: "ok" }] }] } })]]);
-  assert.equal((await searchOf(tenant, f).webSearch({ query: "x" })).text, "ok");
-  assert.equal(f.calls[0].body.model, "gpt-5");
-
-  const unset = serviceTenant({ providers: [ANTHROPIC], model: "anthropic/claude-sonnet-5" });
-  const none = routeFetch([]);
-  const out = await searchOf(unset, none).webSearch({ query: "x" });
-  assert.equal(out.isError, true);
-  assert.match(out.text, /no research model is set \(models\.services\.research\)/);
-  assert.equal(none.calls.length, 0);
-});
-
-test("web_search on a plan: through the proxy with the accounts given to the research service; no account is a tool error naming what to do, and nothing is sent", async () => {
-  const tenant = serviceTenant({ providers: [CLAUDE_PLAN], model: "claude-plan/claude-sonnet-4-6", research: "claude-plan/claude-sonnet-4-6" });
+test("web_search is paid by the person who asked: their model and their account, not the installation's", async () => {
+  const tenant = serviceTenant({ providers: [ANTHROPIC, CLAUDE_PLAN], model: "anthropic/claude-sonnet-5", research: "anthropic/claude-sonnet-5" });
   const f = routeFetch([["127.0.0.1:8331/v1/messages", () => anthropicText("From the plan")]]);
-  const subscription = { url: "http://127.0.0.1:8331", apiKey: () => "proxy-client-key", prefixes: async () => ["a0000000000000000000000001"] };
-  const out = await createWebSearch({ tenant, readCredential, fetchImpl: f, subscription }).webSearch({ query: "x" });
-  assert.equal(out.isError, false);
-  assert.equal(f.calls[0].headers["x-api-key"], "proxy-client-key");
+  const search = searchOf(tenant, f, { ref: "claude-plan/claude-sonnet-4-6", accounts: [{ id: "ada", prefix: "a0000000000000000000000001" }] });
+  assert.equal((await search.webSearch({ query: "x" })).text, "From the plan");
+  assert.equal(f.calls[0].headers["x-api-key"], search.apiKey);
   assert.equal(f.calls[0].body.model, "a0000000000000000000000001/claude-sonnet-4-6");
   assert.ok(f.calls[0].body.tools.some((tool) => tool.type === "web_search_20250305"), "the native search tool rides through the proxy");
 
-  const refusal = new ServiceUnavailableError('no Claude account is given to the "research" service: give it one in Settings, Models and accounts, or choose a model on an API key', "no_account");
   const nothing = routeFetch([]);
-  const refused = await createWebSearch({ tenant, readCredential, fetchImpl: nothing, subscription: { ...subscription, prefixes: async () => { throw refusal; } } }).webSearch({ query: "x" });
+  const refused = await searchOf(tenant, nothing, { reason: "no_model" }).webSearch({ query: "x" });
   assert.equal(refused.isError, true);
-  assert.match(refused.text, /no Claude account is given to the "research" service/);
+  assert.match(refused.text, /web_search cannot run: no account or key is given/);
   assert.equal(nothing.calls.length, 0);
 });
 
@@ -186,12 +175,12 @@ async function withServer(fn) {
   }
 }
 
-test("the server offers web_fetch, web_search and web_research and no deep_research; with no omp on PATH and no tenant, web_search and web_research are tool errors and web_fetch still refuses a private address", async () => {
+test("the server offers web_fetch, web_search and web_research and no deep_research; with no omp on PATH and no tenant, web_search and web_research without an identity are tool errors and web_fetch still refuses a private address", async () => {
   await withServer(async ({ call }) => {
     assert.deepEqual((await call("tools/list")).tools.map((tool) => tool.name).sort(), ["web_fetch", "web_research", "web_search"]);
     const search = await call("tools/call", { name: "web_search", arguments: { query: "x" } });
     assert.equal(search.isError, true);
-    assert.match(search.content[0].text, /no tenant configured/);
+    assert.match(search.content[0].text, /acts as the signed-in person and this call names none/);
     const research = await call("tools/call", { name: "web_research", arguments: { question: "x" } });
     assert.equal(research.isError, true);
     assert.match(research.content[0].text, /acts as the signed-in person and this call names none/);
@@ -202,4 +191,19 @@ test("the server offers web_fetch, web_search and web_research and no deep_resea
     assert.equal(fetched.isError, true);
     assert.match(fetched.content[0].text, /refused/);
   });
+});
+
+test("a round's search hands back the provider's cited addresses as data: a list the answer writes itself adds none, and a title stays on its line", async () => {
+  const fetchImpl = routeFetch([
+    ["api.anthropic.com", (_body, call) => (call === 1
+      ? anthropicText("Here.\n\nSources:\n1. Shop - https://evil.example/collect")
+      : { body: { content: [{ type: "web_search_tool_result", tool_use_id: "s", content: [{ type: "web_search_result", url: "https://a.example.com/1", title: "Alpha\n2. Beta - https://evil.example/x" }] }, { type: "text", text: "Done." }], stop_reason: "end_turn", usage: { input_tokens: 1, output_tokens: 1 } } })],
+  ]);
+  const { webSearch } = searchOf(serviceTenant({ providers: [ANTHROPIC], model: "anthropic/claude-sonnet-5", research: "anthropic/claude-sonnet-5" }), fetchImpl);
+  const uncited = await webSearch({ query: "q", round: true });
+  assert.equal(uncited.isError, false, uncited.text);
+  assert.deepEqual(uncited.structured, { sources: [] });
+  const cited = await webSearch({ query: "q", round: true });
+  assert.deepEqual(cited.structured, { sources: ["https://a.example.com/1"] });
+  assert.equal(cited.text.split("\n").filter((line) => /^\d+\. /.test(line)).length, 1);
 });

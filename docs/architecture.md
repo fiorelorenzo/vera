@@ -72,7 +72,7 @@ graph TD
 
 | From | To | How |
 | --- | --- | --- |
-| a person | the head | HTTPS through the proxy or the tunnel, to the door on 3080 |
+| a person | the head | HTTPS through the proxy, to the door on 3080 |
 | the head | a voice's servers | MCP over streamable HTTP on loopback with a per-service bearer, or a `stdio` child of the head (the browser guard shim is one) |
 | the head | the person's identity, for a service | a signed header, `x-vera-identity`, made per request and verified by the service ([multi-user.md](multi-user.md)) |
 | a service | a person's chat | the head's inbox route, with a per-sender token (`inbox.senders`); a note that names no conversation is a push, written into none |
@@ -98,7 +98,7 @@ A tenant with `features.browser` off has no browser profiles and every call answ
 | `src/services/memory-gate` | Hindsight's HTTP and MCP endpoints | neutral |
 | `src/services/budget-guard`, `src/providers` | the subscription proxy's readings and the spend ledger | neutral |
 | `src/render/sync-agents.mjs` | `tenant.yaml` and the head's HTTP API | neutral |
-| `src/cli` | `docker compose`, the proxy's and tunnel's own HTTP endpoints | neutral |
+| `src/cli` | `docker compose`, the proxy's own HTTP endpoints | neutral |
 
 ## What each service can reach
 

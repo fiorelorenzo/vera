@@ -37,6 +37,7 @@ code:
     - id: app
       installation: personal-linear
       team: APP                  # optional: the Linear team key of this project's cards; unset, those no other project names
+      # label: repo/app          # optional: when several projects share a team ("Which project a card is")
       repos:
         - { repo: example/app, branch: main }
       credential: GITHUB_TOKEN_APP
@@ -64,6 +65,18 @@ credentials:
 
 The service is given a copy of the credentials its installations and projects name and no other, and the head's environment carries none of them (one that a server or a provider also names stays the head's as any other). A GitHub App's private key is its PEM file as GitHub gave it.
 
+### Which project a card is
+
+A project takes the cards of a tracker's team (`team`; the Jira project's key in Jira). A workspace with one team for several repositories tells them apart by a label: each of those projects names one with `label`, by its name, or `group/name` for a label of a group, as `repo/app`. Names are compared without regard to case. Then:
+
+| The delegated card has | What happens |
+| --- | --- |
+| the label of one project of its team | it is that project's |
+| none of them | refused in the session (in Jira, on the status comment), with the labels named; nothing is queued |
+| two or more | refused the same way |
+
+Projects that share a team need a label each, and no two the same: a configuration that leaves a card with two possible projects does not load. A project with a `label` takes only cards that carry it, also when it is alone on its team. Without labels a team has one project. The card's project is chosen when it is delegated: a label changed later moves nothing. A GitHub project takes no label, since an issue is its repository's.
+
 ## Vera's app in Linear
 
 One OAuth application per workspace, made by an administrator in Linear's settings (API, New OAuth application):
@@ -87,9 +100,9 @@ The first prints the authorization page (`actor=app`; scopes `read,write,app:ass
 
 ## Delegation
 
-A tracker's webhook is the one path of this service that the installation's proxy or tunnel passes on (one per kind of tracker installed, GitHub's below). Linear's: `POST /hooks/linear`, of at most 1 MB. A remotely managed tunnel (`deploy.ingress.tunnelTokenRef`) has its routes in Cloudflare: add the path there, to `http://127.0.0.1:<code.port>`.
+A tracker's webhook is the one path of this service that the installation's proxy passes on (one per kind of tracker installed, GitHub's below). Linear's: `POST /hooks/linear`, of at most 1 MB.
 
-The proxy and a locally managed tunnel are started again by `veractl up` when their routes change. A delivery is refused unless an installation's signing secret signed it and it was sent in the last 60 seconds. One already seen (by its `Linear-Delivery`, which a retry keeps, or by the very bytes that were signed, since that id is not signed; kept seven days) is answered and dropped. What it asks is written down, answered with 200, and only then done, so a restart loses nothing; what fails because Linear did not answer is tried again, in order for its card.
+The proxy is started again by `veractl up` when its routes change. A delivery is refused unless an installation's signing secret signed it and it was sent in the last 60 seconds. One already seen (by its `Linear-Delivery`, which a retry keeps, or by the very bytes that were signed, since that id is not signed; kept seven days) is answered and dropped. What it asks is written down, answered with 200, and only then done, so a restart loses nothing; what fails because Linear did not answer is tried again, in order for its card.
 
 | What happens | What the service does |
 | --- | --- |
@@ -97,7 +110,7 @@ The proxy and a locally managed tunnel are started again by `veractl up` when th
 | A delegation that makes no session (through the API, or of a card that had one) | only an Inbox notification arrives: the service takes the session Linear made or one still open, or creates one |
 | The delegator is not on the list, or no project takes the team | a refusal in the session; nothing is queued |
 | The card is taken back, closed or cancelled | the queued or running card is cancelled and the session told so; a running claim's next heartbeat is refused |
-| Stop, in the session | the same; a card already being delivered is left to the delivery, which checks the card before it merges |
+| Stop, in the session | the same; a delivery that has not merged yet merges nothing, and says so on the card. After the merge, the delivery goes on |
 | The app loses a team | that team's cards are cancelled |
 | A reply in the session | a note that replies are not read here yet: a question is answered in Vera |
 
@@ -125,7 +138,7 @@ code:
       credential: GITHUB_TOKEN_APP
 ```
 
-The App has the repository permission Issues (read and write), subscribes to the `Issues` event, and sends its webhook to `https://<domain>/hooks/github`, the second path the proxy or tunnel passes on. It is installed on the repositories the projects name.
+The App has the repository permission Issues (read and write), subscribes to the `Issues` event, and sends its webhook to `https://<domain>/hooks/github`, the second path the proxy passes on. It is installed on the repositories the projects name.
 
 | What happens | What the service does |
 | --- | --- |
@@ -145,6 +158,43 @@ Questions are answered in Vera, not in the issue: a comment is not read yet.
 
 A run's questions, a delivery's and a finding's go to the person who delegated the card, on their own devices, while the card's installation still lists them and Vera knows which user they are (a machine of theirs says it). Otherwise they go to the owner. A release to production, and a merge that changes workflows or actions, is asked of the delegator only when they hold `users.manage`; else the owner is asked and told whose card it is.
 
+## What a question carries
+
+Every question Vera Code asks has its plain `question` and, beside it, `about`: the same question as data, which `GET /api/tenant/asks` returns for a surface to draw (the head draws it as a row, on the Approvals page among the other places). The plain text stands on its own for who reads only that (the push, an older app): its first paragraph, which is all a push shows, is the title, then one sentence that names the card and asks, with no address. Under it a plan lists its cards, and a finding has what was observed, what is needed and when it is done, as the run wrote them. A run's own question is as the run wrote it.
+
+No question of Vera Code expires (`gates.pendingTtlHours` is not theirs): it stays until it is answered, or withdrawn with what it asked about, as when its card is cancelled in the tracker or its run stopped. A withdrawn one is closed as `withdrawn`, so the head says it is no longer needed, not that it was answered. One that expired before this was so is asked again. A pull request merged or closed by hand takes its question away too, looked at every minute for a delivery and every five for another round: merged, the delivery goes on, still only with the commit that passed the handoff; closed, it stops.
+
+| Field of `about` | What it is |
+| --- | --- |
+| `v` | the version of this shape, 1; a surface that does not know it reads `question` |
+| `kind` | `merge`, `workflows` (a merge that changes workflows or actions), `preview`, `release`, `revert`, `round`, `plan`, `finding`, `choice` (a run's own question) |
+| `title` | the run's short name of its change, else the card's or finding's whole title, else the card's id |
+| `summary` | optional: what the change does, in one or two sentences of the run's; for a finding what was observed, for a `choice` the run's question |
+| `card` | optional: the card's id |
+| `facts` | typed facts, below |
+| `links` | `{ type, url }`, `type` one of `change` (the pull request, or the revert's), `card`, `preview` (a preview that passed its check); https only |
+| `answers` | `{ value, label, consequence?, text? }` in the order to offer them |
+
+`value` is what is sent back as `content.answer`, one of the gate's options, and the first is the yes. `label` says the action. `consequence` is what follows: `merged`, `merged-and-released`, `left-open`, `new-round`, `preview-made`, `no-preview`, `released`, `not-released`, `reverted`, `revert-left-open`, `cards-created`, `nothing-created`, `filed`, `discarded`. `text` (`{ name, label, required, maxLength }`) is a field that goes with that answer, as `content.text`; a required one left empty is refused, as are words sent with an answer that takes none, and the question stays open. A `choice` with no `answers` is answered with a line of text.
+
+| `facts[].type` | Its other fields |
+| --- | --- |
+| `size` | `files`, `additions`, `deletions` |
+| `checks` | `passed`, `failed`, at the handoff |
+| `base` | `branch` |
+| `preview` | `state`: `pull-request`, `after-merge`, `started`, `ready`, `skipped` |
+| `workflows`, `review-standing` | none |
+| `deploys-base` | `workflow`, `branch` |
+| `release-failed` | `detail`: what the check found, with no address |
+| `rounds` | `done` |
+| `reason` | `text`: why another round would start |
+| `run-stopped` | none: a run waits for the answer |
+| `finding` | `kind`, `severity` |
+| `public` | none: what is filed is read by others |
+| `cards` | `titles` |
+
+The run writes `askTitle` and `askSummary` in `handoff_ready`, in the installation's language (`locale.default`), which its brief names. Every word a run or a tracker wrote is made plain text with no markup and no address, and bounded; an address in `links` is only one the service holds.
+
 ## After the handoff
 
 A pull request a run opened brings its card back, as one more round on the same branch and, on the runner that has it, the same session:
@@ -155,6 +205,8 @@ A pull request a run opened brings its card back, as one more round on the same 
 | A review of the owner, a member or a collaborator asks for changes | who, and what they wrote |
 | New comments on an open review thread, from the same people | each with its file and line |
 | A listed person replies in the card's Linear session, or mentions the account on a Jira card | their words |
+| The person asked to merge asks for a correction | their words; the merge question ends there and the next handoff asks again. It counts as one of the rounds but is never refused by the limit |
+| The merge cannot be made as it is ("Merging on top of what is there") | the files both sides changed, the checks that failed, or that the branch has to be rebased or checked again |
 
 The service looks at a pull request every five minutes while it waits (the card is done with it still open, or its merge waits for a yes): one GraphQL request each look, so ten open pull requests cost 120 requests an hour, and no webhook of GitHub is needed. What one look finds makes one round. Bots start nothing, the runs' own App among them, and neither does a stranger's comment on a public repository, a closed or merged pull request, or a card that was stopped, taken back or closed. After `rounds` rounds (`code.projects[].rounds`, 3) the person is asked once whether to have one more.
 
@@ -213,9 +265,80 @@ One file, `board.json`, replaced atomically: the cards and their claims, the wri
 
 ## Claims
 
-A delegation is queued once: the event that said it is remembered, and a replay starts nothing. A runner with room is given the next card by priority (none last) and then age, after the service reads it again: a card closed or taken back while it waited is dropped.
+A delegation is queued once: the event that said it is remembered, and a replay starts nothing. A runner with room is given the first card of the queue it can run ("The order of the queue"), after the service reads it again: a card closed or taken back while it waited is dropped.
 
 A claim carries an epoch and a lease of three heartbeats (30 s each, so 90 s; never under a minute). A runner that lets it run out is presumed lost: the card is queued again, the next claim has a higher epoch, and the old runner's heartbeats, messages and release are refused. A restart of the service changes nothing: the claims are on disk.
+
+## The order of the queue
+
+Every time a runner asks and could take a card, the waiting cards are ordered by what their trackers say then, not by what was true when they were delegated:
+
+1. the ones a person put first, the latest put first;
+2. then priority, 1 (urgent) to 4 (low), none last. A card that blocks a waiting card of a higher priority takes that one's priority, through a chain of waiting cards;
+3. then the due date, the nearest first, none last;
+4. then the order of the tracker's board, among cards of one tracker and of one priority of their own (a card raised by one it blocks has a place among others, so it takes its turn by age);
+5. then age, the oldest first.
+
+The board is followed as it is, because it is what the person sees and can change. Linear puts a new card at the top of its priority unless the team is set otherwise, so among equal cards that nobody moved, **the newest comes first**, not the oldest.
+
+A card blocked by one that is not finished is not taken, whether or not that one was delegated. It says which: on the card (as soon as the service learns it), in `code_status` and in the queue. Cards that block each other in a circle all wait until the tracker breaks it.
+
+The person of a card, or an administrator (`users.manage`), can put it first and take that back: `POST /head/first` with `{ email, card, on }` on the service's port, `card` being its identifier or the queue's `key`. No screen calls it yet.
+
+**Reading the trackers.** What an event carries of a card is kept when it arrives (in Linear every event the card is read for, in Jira every poll). Before a choice the waiting cards are read again: Linear in one query per 25 cards and Jira in one JQL search, at most 100 per tracker; GitHub one by one, at most 30, and it is asked for an issue's blockers only where the issue says it has open ones. Past those numbers the longest unread are read, so every card has its turn. The card about to be taken is then read once more on its own, and if that changes the order the choice is made again.
+
+The requests are bounded, whatever the machines ask:
+
+| | Linear and Jira | GitHub |
+| --- | --- | --- |
+| Every card the machine could take is blocked: the waiting cards are read again | every 30 seconds | every 5 minutes |
+| A card that could not be read is left where it is for | 30 seconds | 5 minutes |
+| A tracker that answers neither for one card nor for all, or refuses its token, is asked nothing for | 30 seconds | 5 minutes |
+
+A spent request budget is waited out. A tracker that does not answer leaves the last known order and every card in the queue. A card known to be blocked is never taken, and neither is one that cannot be read at that moment: a run reads its card from the tracker.
+
+| | Linear | Jira | GitHub |
+| --- | --- | --- | --- |
+| Priority | the issue's | Highest 1, High 2, Medium 3, Low and Lowest 4 | none |
+| Due date | the issue's | the issue's | none (a milestone's date is not read) |
+| Order of the board | the place within the priority (`prioritySortOrder`), which dragging in a board ordered by priority changes; not the manual order of other lists (`sortOrder`) | `Rank`, only where the site has Jira Software | none |
+| What blocks | a "blocks" relation | an "is blocked by" link | the issue's dependencies ("blocked by") |
+| A blocker is finished | completed, cancelled, duplicate or archived | a status of the done category | closed |
+
+A Jira card says nothing of its blocker, since a client reads what is written there and Jira shows the link itself. Linear's fields and the cost of the query have been measured on its API: the read of 25 cards costs 181 points, of 3,000,000 points and 2,500 requests an hour allowed. Jira's and GitHub's are taken from their documentation and not measured.
+
+`POST /head/queue` with `{ email }`, under the key the head shares with the service, answers `{ queue }`: the waiting cards in the order they are taken, the person's own, or everyone's for an administrator. Each is:
+
+```json
+{
+  "key": "personal-linear:9a1f…",
+  "card": "APP-12",
+  "title": "Export the invoices",
+  "project": "app",
+  "person": "ada@example.com",
+  "priority": 3,
+  "raisedTo": 1,
+  "raisedBy": "APP-15",
+  "due": "2026-05-01",
+  "first": true,
+  "reasons": [{ "code": "blocked", "by": ["APP-9"] }]
+}
+```
+
+`title`, `raisedTo` and `raisedBy` (the priority it has from a card it blocks), `due` and `first` are there only when there is something to say. `reasons` says why it does not start now; with none, the next machine that asks may take it.
+
+| `code` | With | The card waits for |
+| --- | --- | --- |
+| `question` | | an answer to its run's question |
+| `unread` | | its tracker to answer for it |
+| `usage-limit` | `until` | a provider's limit to reset |
+| `blocked` | `by` | those cards to be finished |
+| `no-machine` | | a machine of its person to be online |
+| `unable` | `lacks`: `{ machine, what }`, `what` one of `cannot`, `arch`, `browser`, `nested`, `memory` | a machine that can run it |
+| `pinned-unable` | `machine`, `lacks` | the machine with its session to be able to run it |
+| `total-limit`, `project-limit` | `limit` | fewer cards to be worked, in all or of its project |
+| `machine-full` | `machine` | that machine to have room |
+| `machines-full` | | any of its person's machines to have room |
 
 ## Which machine takes a card
 
@@ -229,7 +352,7 @@ There is no scheduler: it is decided when a runner asks for work, from what each
 | containers of its own (`nestedContainers: true`) | it was enabled with `--without-nested`, or its runner is not user 1000, which the run's container needs (a Mac is not) |
 | memory (`memoryMb`) | its engine has less in all. The run's container gets that limit, and a machine takes no more cards than their `memoryMb` add up to within its engine's memory |
 
-Among the ones that can and have a free slot of their capacity:
+Among the ones that can and have a free slot ("How many at once"):
 
 1. the machines the project names in `runners`, by their name in Vera (Settings, Machines), in that order;
 2. then the least loaded, as cards held out of capacity;
@@ -240,6 +363,23 @@ A runner is not given a card that another, asking for work too (its request is o
 A queued card that no online machine of its person can run says why on the card, after a minute of it: which machine lacks what, or that none is online. It says it again only when the why changes, and `code_status` carries it. A card that is only waiting for a free slot says nothing.
 
 A card whose runner is lost goes to another. A lease that runs out queues the card at once. A card whose question is out, or was answered, waits for the machine that has its session while that one is heard from; three minutes without a word from it, stopped or not, and another takes it. The same when it is heard from and has been unable to run the card for three minutes (its container engine stopped answering, say): the card says so meanwhile, and that machine goes on in its session if it recovers and takes it first. The one that takes over starts a session of its own on the branch as it was pushed, and is told that an earlier run may have left commits and a pull request there; what the lost machine had not pushed stays on it. A machine that gets back a card another worked meanwhile does not go on in its old clone: it clones again, and keeps the old clone aside when something in it was never pushed.
+
+## How many at once
+
+| Number | Where | Unset |
+| --- | --- | --- |
+| in all | `code.limits.atOnce` (Settings, Code) | 1 |
+| on a project | `code.projects[].atOnce` | only the total limits it |
+| on a machine, by its name in Vera | `code.limits.machines: [{ name, atOnce }]` | up to the total |
+| the machine's own ceiling | `vera code enable --capacity <n>` on it | none: it takes what Settings says |
+
+The lowest applies at each choice, so a new number counts at the next one, with nothing to do on a machine. Lowering a number stops no card in hand: none starts until fewer are held than it allows. A card is held while a run works on it: one waiting for an answer, or being delivered, holds no slot. Names are compared without regard to case, and two machines with the same name share the number each. Memory still limits a machine: cards of projects with `memoryMb` must fit its engine's memory together, and Settings, Code says when a machine's memory holds fewer cards than the number asked for.
+
+**The default of 1 is in all.** An installation with several machines, or several people, works one card at a time until `code.limits.atOnce` is raised, whatever each machine's `--capacity` says. With more, cards of one repository still merge one at a time, each on top of what the last one merged ("Merging on top of what is there").
+
+A machine enabled before Settings had these numbers, with no `--capacity` or `--capacity 1`, follows Settings once its client has updated; one enabled with a higher `--capacity` keeps it as its ceiling. A client that has not updated keeps its own number as its ceiling.
+
+The queue also says `total-limit` and `project-limit` (with `limit`) for a card a limit holds.
 
 ## Tracker writes
 
@@ -262,7 +402,7 @@ A voice with the `code` server reads the delegated cards of the person asking, a
 | `code_ticket` | one delegated card as the tracker has it: title, state, description, a button to the tracker |
 | `code_plan` | a plan of new cards beside a delegated one: its table, and one question (create or drop). Nothing is written to the tracker until the answer is yes |
 
-A card is named by what it does, with its id beside. The live card asks the head (`/api/tenant/code/runs/<card>`), which asks the service in the signed-in person's name; it follows the run while it is on screen. Stop names the delegation on screen: a run that changed since is left alone and the card says so. A card filed by a run without asking is a ticket card above the composer for a week, with a switch to be told at six in the evening, on your own clock, instead of each time; the push goes to the devices of the person whose card it is. A run's questions, a drafted card and a plan are answered from the same place, or from the phone.
+A card is named by what it does, with its id beside. The live card asks the head (`/api/tenant/code/runs/<card>`), which asks the service in the signed-in person's name; it follows the run while it is on screen. Stop names the delegation on screen: a run that changed since is left alone and the card says so. A card filed by a run without asking is a ticket card on the new chat screen for a week, and no push of its own; a switch, off by default, asks to be told once a day, at six in the evening on your own clock, with one push of their titles to your devices. A run's questions, a drafted card and a plan are answered on the new chat screen, on the Approvals page or from the phone; in a chat that has begun one line above the composer says how many wait and opens them in the right panel.
 
 It is optional, and needs a server entry, its bearer and a voice that mounts it:
 
@@ -294,7 +434,7 @@ A run holds no tracker token. It has five tools the runner executes (`runner/hos
 | `tracker_link` | a link on the card, once per address |
 | `report_finding` | a bug or idea found beside the card is filed by the project's policy ("What a run finds") |
 
-A project needs `features.escalation`, which pushes the question and expires it. While a question is unanswered the run cannot hand off, and a second question is refused. A run with a question out is stopped and holds no slot (a usage limit included): the card waits, with no lease to lose. When the answer is there, the runner that has the session is given the card again, with the same session and the answer as its next message. A runner that dies with a question out leaves the card waiting the same way; if it is not heard from for three minutes, or is removed for good, another starts afresh with the question and its answer. A question nobody answers before it expires (`gates.pendingTtlHours`) resumes the run saying so.
+A project needs `features.escalation`, which pushes the question. While a question is unanswered the run cannot hand off, and a second question is refused. A run with a question out is stopped and holds no slot (a usage limit included): the card waits, with no lease to lose. When the answer is there, the runner that has the session is given the card again, with the same session and the answer as its next message. A runner that dies with a question out leaves the card waiting the same way; if it is not heard from for three minutes, or is removed for good, another starts afresh with the question and its answer. The question waits as long as it takes ("What a question carries").
 
 ## What a run finds
 
@@ -302,8 +442,8 @@ A run reports a bug, a missing feature, an improvement or a debt it met beside i
 
 - An open card of the team with a near title gets a comment and a relation instead of a second card.
 - A finding is asked about, whatever the policy says, when it belongs to a repository that is not the project's, when it rests only on a note or document in the repository, or past `perRun` (3) or `perDay` (10) cards filed without asking.
-- The new card takes the source card's team, project, milestone and `repo` label, a label named after its kind and one for its area when the team has them, a priority from its severity and, where the team estimates, an estimate. It is related to the source card, which is told in a comment what became of each finding. A card filed without asking is told with a push, through a notice the code service leaves beside the gates and the escalation service sends.
-- The question has two answers, file and discard. A question nobody answers discards it.
+- The new card takes the source card's team, project, milestone, `repo` label and the label that makes it the project's (`code.projects[].label`), a label named after its kind and one for its area when the team has them, a priority from its severity and, where the team estimates, an estimate. It is related to the source card, which is told in a comment what became of each finding. A card filed without asking is told with no push of its own: it is a ticket card in the chat, and a person who asked for it gets the day's titles in one push, through a notice the code service leaves beside the gates and the escalation service sends.
+- The question has two answers, file and discard. Until it is answered nothing is filed or discarded.
 - A run reports at most 10 findings; more are refused.
 - A tracker that does not answer is asked again after 30 seconds, then twice as long each time, up to an hour; nothing is asked while its token is refused or its budget spent.
 - With `archiveDone`, a card waits while finished ones are archived to make room.
@@ -332,7 +472,34 @@ A handoff that passes ends the run's claim, and the service delivers with the pr
 | `workflow:<file>` | yes | yes | dispatches the workflow on the base branch |
 | `tag:<pattern>` | | yes | tags the merged commit; `{sha}` and `{date}` are filled in |
 
-Only what passed the handoff is delivered: a pull request with other commits or another base, merged or not, ends the delivery, and GitHub refuses a merge whose head moved. A pull request that changes `.github/workflows/**` or `.github/actions/**` is asked about even with `merge: auto`, saying why. A card cancelled in the tracker before the merge stops it, and a card delegated again during a delivery is queued when the delivery ends. A `workflow:` production step deploys the head of the base branch, and its question says so. An `ask` is a question in Vera (yes or no), pushed like any other, so a project needs `features.escalation`; a question nobody answers before it expires counts as no. Each outcome is a comment on the card. A refusal from GitHub ends the delivery with its reason; an outage, an expired token or a base branch that moved under the merge is retried. `never` for merge stops there and leaves the pull request to you.
+Only what passed the handoff is delivered, apart from the base merged into it (below): a pull request with another base, or merged with other commits, ends the delivery, and GitHub refuses a merge whose head moved. A pull request that changes `.github/workflows/**` or `.github/actions/**` is asked about even with `merge: auto`, saying why. A card cancelled in the tracker before the merge stops it, and one cancelled while a later question waits stops what is left, and a card delegated again during a delivery is queued when the delivery ends. A `workflow:` production step deploys the head of the base branch, and its question says so. An `ask` is a question in Vera ("What a question carries"), pushed like any other, so a project needs `features.escalation`; a merge can also be answered with a correction ("After the handoff"). Nobody answering is never a no ("What a question carries"). Each outcome is a comment on the card. A refusal from GitHub ends the delivery with its reason; an outage, an expired token or a base branch that moved under the merge is retried. `never` for merge stops there and leaves the pull request to you.
+
+### Merging on top of what is there
+
+A branch whose base has moved since its checks ran is brought up to date before it is merged, so a card is checked on top of the cards merged before it. The deliveries into one repository do this one at a time, in the order they got there, from the update to the merge. A `merge: ask` is asked first, and the yes is kept.
+
+1. The service merges the base's last commit into the card's branch with GitHub's merge API, with the project's `credential`. The push starts the pull request's workflows again.
+2. It waits for the checks: those the base branch requires by name, or where it requires none, those that reported at the handoff and run on a push, for ten minutes at most for one that never shows up. Every check that reports must pass, and where the handoff had checks, none at all is never enough.
+3. It merges. If the base moved again meanwhile, it starts over, five times at most.
+
+A project with `method: rebase` gets no merge commit: the run is asked to rebase its branch, and what it hands off is a new handoff, so a `merge: ask` asks again.
+
+The token needs **Contents** read and write for this, as for the merge itself, and **Workflows** read and write where the base branch may change `.github/workflows/**` while a card waits: GitHub lets no token without it write those files, and the delivery then leaves the pull request open and says so. **Actions** read, where the token has it, keeps checks of workflows that do not run on a push (on a review or a comment) from being waited for.
+
+**What a yes covers.** The commit that was asked about, or the one GitHub answered the service's own update with, checked to be that commit and the base and nothing else. Any other head (a push, the "Update branch" button, or an update the service made and was stopped before writing down) is first held to what a handoff is held to: its checks, or, where the project has `checks` or `proofs` of its own, a run that checks it and hands off again. Then a `merge: ask` asks again and says the branch changed after the approval; a `merge: auto` merges it. An approval belongs to one handoff: any new round or handoff ends it, apart from a round the service makes only to run the project's checks on its own update, when the run hands that very commit off.
+
+It also ends, and nothing is merged, when somebody who may review (the owner, a member or a collaborator, never a bot) asks for changes after the handoff or has an open comment thread they did not have at the yes (the card's next round starts as in "After the handoff"), and when the person presses Stop, at any point before the merge.
+
+| What happens | What the service does |
+| --- | --- |
+| The base conflicts with the branch | a round, with the files both sides changed; the next handoff is delivered as a new one, so a `merge: ask` asks again |
+| A check fails | a round, with the check and its log |
+| The project has `ci: false` and `checks` of its own | after an update, a round that has the run check the branch |
+| A turn has no check running and nothing new from them for 30 minutes, lasts two hours, or fails five times in a row | the card goes behind the others waiting and tries again; the person is told once |
+| The base moved under five updates, the branch kept changing, or the token lacks Workflows | the pull request stays open and the person is told |
+| Nothing got it merged in 24 hours, counted anew from each update of the branch and not while a person's answer is waited for | the pull request stays open, the delivery ends and the person is told |
+
+A round made only to rebase or to check the branch again is not one of the card's `rounds` (these and the updates are five at most), and the card keeps its repository's turn for up to 30 minutes of it. The others count, and once they are used up the person is asked for one more while the delivery ends with the pull request open. A yes to the merge while that question is open merges, and takes the question away. Every end or wait that needs the person is pushed to their devices as well as written on the card.
 
 ## Verification
 
@@ -364,11 +531,11 @@ The project's token also needs to read Actions; opening and merging a revert nee
 
 ## Runners
 
-A runner is a paired machine that takes cards. It is off until asked twice: the person switches "Code runner" on for the machine (Settings, Machines, "What it can reach"), and runs `vera code enable [--capacity <n>] [--without-browser] [--without-nested]` on it, which installs a user service (`systemd --user` or launchd) running `vera code run`. The two `--without` flags leave cards that need a browser or containers of their own to other machines; running it again without them takes those back. `vera code disable` removes it.
+A runner is a paired machine that takes cards. It is off until asked twice: the person switches "Code runner" on for the machine (Settings, Machines, "What it can reach"), and runs `vera code enable [--capacity <n>] [--without-browser] [--without-nested]` on it, which installs a user service (`systemd --user` or launchd) running `vera code run`. `--capacity` is a ceiling of the machine's own, under what Settings says ("How many at once"). The two `--without` flags leave cards that need a browser or containers of their own to other machines; running it again without them takes those back. `vera code disable` removes it.
 
 The runner listens on nothing. It talks to the head, `/api/machines/remote/code/<op>`, with the machine's key; the head refuses a machine whose switch is off, or whose person cannot see their machines, and passes the request to this service's `POST /runner/<op>` under a key the two share (`code-service.key`, beside the installation's other credentials). The head writes who is asking over whatever the body says, so a machine's key is good for its person's cards only; a card that names no person is the owner's.
 
-- A request for work (`poll`) says the capacity, whether the machine can run a card, why not, its engine's memory and architecture, whether it takes browser and nested cards, and its free memory, and is held for up to 25 seconds. The machine's name is the head's to say.
+- A request for work (`poll`) says the capacity, whether the machine can run a card, why not, its engine's memory and architecture, whether it takes browser and nested cards, and its free memory (one with no `--capacity` says it follows Settings), and is held for up to 25 seconds. The machine's name is the head's to say.
 - A claim is kept alive by a heartbeat every 30 seconds; a run token lost with a service restart is given again.
 - A runner that stops gives its claims back. A machine whose switch is turned off, which is removed or which disconnects is forgotten, and its cards are queued again.
 
@@ -422,6 +589,21 @@ Only the code service is given that key. A run holds no token when it starts: th
 The project's `credential`, which checks, merges and releases, is another identity and never reaches a run; the tenant file refuses one that is the App's key. What keeps a run from doing the service's work is the repository's rulesets, which must stop the App on:
 
 - the base branch, and a branch whose push delivers to preview or production: a ruleset that **restricts updates**, with the App in no bypass list (the delivery identity is the one that bypasses it). A required approval is not enough: the App can approve a pull request somebody else opened;
+
+  Give the bypass the mode `exempt`: with `always`, GitHub reports every pull request as blocked, so `gh pr merge` refuses even for someone who may bypass, and `--admin`, the way past it, also skips the required checks. This makes the ruleset on the default branch of `OWNER/REPO`, exempting the repository role admin (id 5), so the delivery identity has to hold that role:
+
+  ```sh
+  gh api --method POST repos/OWNER/REPO/rulesets --input - <<'JSON'
+  {
+    "name": "base branch",
+    "target": "branch",
+    "enforcement": "active",
+    "conditions": { "ref_name": { "include": ["~DEFAULT_BRANCH"], "exclude": [] } },
+    "rules": [{ "type": "update" }],
+    "bypass_actors": [{ "actor_type": "RepositoryRole", "actor_id": 5, "bypass_mode": "exempt" }]
+  }
+  JSON
+  ```
 - the tags that deliver: a tag ruleset that **restricts creation and updates**, covering the whole pattern (`refs/tags/v*` for `tag:v{date}`), and any other tag that starts a workflow of yours.
 
 A claim whose base, delivering branch or delivering tag no such ruleset covers is not run: the card says which. Classic branch protection is not read, and whether the App is a bypass actor cannot be seen from the service.

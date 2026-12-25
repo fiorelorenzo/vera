@@ -48,7 +48,7 @@ export function createTools({ store, baseUrl = "", authorize, strings = chatStri
         type: "object",
         properties: {
           slug: SLUG_FIELD,
-          title: { type: "string", description: `Up to ${LIMITS.title} characters` },
+          title: { type: "string", description: `Up to ${LIMITS.title} characters. A new page is pushed with its first 40 as the notification's title` },
           project: { type: "string", description: `The project it belongs to, up to ${LIMITS.project} characters` },
           question: { type: "string", description: "Optional one-line caption" },
           questions: {

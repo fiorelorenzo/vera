@@ -1,13 +1,14 @@
 /**
  * TENANT-ONLY. Never goes upstream: see docs/fork.md.
  *
- * What one person may pick, asked of the Settings service at the moment it matters (`GET /v1/accounts/choices`, loopback,
- * `docs/servers/settings.md`): the picker's groups, one per plan account or API key the person may use, each with the models
- * they hold on it. The person is the signed identity of the verified session (`tenantIdentity.js`, audience `settings`); nothing
- * the browser sends names them. Never cached: taking a grant away applies on the next call.
+ * What one person may pick and what a job of theirs runs on, asked of the Settings service at the moment it matters
+ * (`docs/servers/settings.md`, loopback): `GET /v1/accounts/choices`, the picker's groups, one per plan account or API key the person
+ * may use, each with the models they hold on it; `GET /v1/accounts/model`, the model of one job. The person is the signed identity of
+ * the verified session (`tenantIdentity.js`, audience `settings`); nothing the browser sends names them. Never cached: taking a grant
+ * away applies on the next call.
  *
- * Fail closed: no address, no key, no signable identity, a slow or failing service, or an answer that is not a list is `null`,
- * and `null` means nothing may be picked.
+ * Fail closed: no address, no key, no signable identity, a slow or failing service, or an answer of another shape is `null`,
+ * and `null` means nothing may be picked and no job has a model.
  */
 const { logger } = require('@librechat/data-schemas');
 const { identityHeaders } = require('~/server/services/tenantIdentity');
@@ -15,16 +16,20 @@ const { identityHeaders } = require('~/server/services/tenantIdentity');
 const AUDIENCE = 'settings';
 const TIMEOUT_MS = 5000;
 
-/**
- * The groups `user` may pick from, as `TModelChoiceGroup[]` (`packages/data-provider/src/config.ts`), or null when they cannot be
- * told.
- * @param {{ id?: string, _id?: unknown, email?: string } | null | undefined} user the verified session's user
- * @returns {Promise<object[] | null>}
- */
-async function fetchChoices(user) {
+/** Where the Settings service answers and the key it wants, or null on an installation that runs none (`features.settings`). */
+function settingsService() {
   const base = (process.env.TENANT_SETTINGS_URL ?? '').trim().replace(/\/+$/, '');
   const key = (process.env.TENANT_SETTINGS_API_KEY ?? '').trim();
-  if (base === '' || key === '') {
+  return base === '' || key === '' ? null : { base, key };
+}
+
+/** Whether there is a Settings service to ask at all: a service that does not answer is still configured. */
+const settingsConfigured = () => settingsService() !== null;
+
+/** The service's JSON answer to `path` asked as `user` (a POST of `body` where one is given), or null when it cannot be told. */
+async function ask(user, path, body) {
+  const service = settingsService();
+  if (service === null) {
     return null;
   }
   const identity = identityHeaders(user, { aud: AUDIENCE });
@@ -32,20 +37,148 @@ async function fetchChoices(user) {
     return null;
   }
   try {
-    const response = await fetch(`${base}/v1/accounts/choices`, {
-      headers: { accept: 'application/json', authorization: `Bearer ${key}`, ...identity },
+    const response = await fetch(`${service.base}${path}`, {
+      headers: {
+        accept: 'application/json',
+        authorization: `Bearer ${service.key}`,
+        ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+        ...identity,
+      },
+      ...(body === undefined ? {} : { method: 'POST', body: JSON.stringify(body) }),
       redirect: 'error',
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
     if (!response.ok) {
       return null;
     }
-    const answer = await response.json();
-    return Array.isArray(answer?.groups) ? answer.groups : null;
+    return await response.json();
   } catch (error) {
     logger.warn(`[tenantChoices] the Settings service could not be asked: ${error.message}`);
     return null;
   }
 }
 
-module.exports = { fetchChoices };
+/**
+ * The model picker of `user`: `groups`, what they may pick, as `TModelChoiceGroup[]` (`packages/data-provider/src/config.ts`), and
+ * `voices`, the model each voice on a plan answers them with where they chose none, `{ <voice id>: reference }`; null when it cannot
+ * be told.
+ * @param {{ id?: string, _id?: unknown, email?: string } | null | undefined} user the verified session's user
+ * @returns {Promise<{ groups: object[], voices: Record<string, string> } | null>}
+ */
+async function fetchPicker(user) {
+  const answer = await ask(user, '/v1/accounts/choices');
+  return Array.isArray(answer?.groups)
+    ? { groups: answer.groups, voices: answer.voices ?? {} }
+    : null;
+}
+
+/**
+ * The groups `user` may pick from, or null when they cannot be told (`fetchPicker`).
+ * @param {{ id?: string, _id?: unknown, email?: string } | null | undefined} user the verified session's user
+ * @returns {Promise<object[] | null>}
+ */
+async function fetchChoices(user) {
+  return (await fetchPicker(user))?.groups ?? null;
+}
+
+/**
+ * The model `job` of `user`'s runs on (`resolveModel`, `src/providers/model-jobs.mjs`): `{ job, ref, source }`, or
+ * `{ job, ref: null, reason }` where the job stopped, or null when it cannot be told.
+ * @param {{ id?: string, _id?: unknown, email?: string } | null | undefined} user the verified session's user
+ * @param {string} job a job's id in the table of Settings (`writing`, `voice:<id>`, ...)
+ * @param {object} [turn]
+ * @param {string} [turn.choice] the model `user` chose for this job
+ * @param {string | null} [turn.chat] the model the conversation runs on
+ * @param {string | null} [turn.own] the model of the conversation's voice, which needs no grant on an API key
+ * @param {string | null} [turn.kept] the model Vera picked for this chat, which it stays on while the person may use it
+ * @param {string | null} [turn.account] the plan account picked with it
+ * @param {(string | null)[]} [turn.exclude] models that may not be picked
+ * @param {boolean} [turn.talking] the job is a chat with the voice it names
+ * @param {boolean} [turn.route] answer the accounts a plan model may spend too (`route`)
+ * @param {boolean} [turn.background] nobody is waiting for the job: it answers `window` while the plan is nearly used up
+ */
+async function fetchJobModel(
+  user,
+  job,
+  { choice, chat, own, kept, account, exclude = [], talking, route, background } = {},
+) {
+  const query = new URLSearchParams({ job });
+  const flags = {
+    talking: talking ? '1' : '',
+    route: route ? '1' : '',
+    background: background ? '1' : '',
+  };
+  for (const [name, value] of Object.entries({ choice, chat, own, kept, account, ...flags })) {
+    if (value) {
+      query.set(name, value);
+    }
+  }
+  for (const ref of exclude) {
+    if (ref) {
+      query.append('not', ref);
+    }
+  }
+  const answer = await ask(user, `/v1/accounts/model?${query}`);
+  return answer?.job === job ? answer : null;
+}
+
+/**
+ * Keeps what `route` answered together with the model (`fetchJobModel` with `route`) for the model client's first call, which would
+ * otherwise ask for it again (`subscriptionFetch`, which takes it once and within seconds).
+ * @param {{ subscriptionRoutes?: Record<string, object> }} user the object the model clients are built from
+ * @param {{ providerKind?: string, modelId: string, account?: string | null }} target the model the run takes
+ * @param {{ service?: string, accounts?: { prefix?: string }[] } | undefined} route the answer's `route`
+ * @param {string | null | undefined} account the account the route was asked with
+ */
+function keepRoute(user, target, route, account) {
+  const prefixes = (route?.accounts ?? []).map((entry) => entry.prefix).filter(Boolean);
+  if (user == null || prefixes.length === 0) {
+    return;
+  }
+  user.subscriptionRoutes = {
+    ...user.subscriptionRoutes,
+    [`${route.service}/${target.modelId}`]: { at: Date.now(), account: account ?? null, prefixes },
+  };
+}
+
+/**
+ * Whether Vera's own rounds are on for the installation and how often she looks: `{ on, everyMinutes }`, or null when it
+ * cannot be told.
+ * @param {{ id?: string, _id?: unknown, email?: string } | null | undefined} user the verified session's user
+ */
+async function fetchInitiative(user) {
+  const answer = await ask(user, '/v1/initiative');
+  return typeof answer?.on === 'boolean' && Number.isInteger(answer.everyMinutes) ? answer : null;
+}
+
+/**
+ * The probes of the voices `user` may use (`GET /v1/initiative/sources`), or null when they cannot be told.
+ * @param {{ id?: string, _id?: unknown, email?: string }} user
+ */
+async function fetchInitiativeSources(user) {
+  const answer = await ask(user, '/v1/initiative/sources');
+  return Array.isArray(answer?.voices) ? answer.voices : null;
+}
+
+/**
+ * Of the tools the servers of a voice list, those a round of it may call (`POST /v1/initiative/reads`), by server; null when it
+ * cannot be told.
+ * @param {{ id?: string, _id?: unknown, email?: string }} user
+ * @param {string} voice
+ * @param {Record<string, { name: string, readOnly: boolean }[]>} tools
+ */
+async function fetchInitiativeReads(user, voice, tools) {
+  const answer = await ask(user, '/v1/initiative/reads', { voice, tools });
+  return answer?.reads && typeof answer.reads === 'object' ? answer.reads : null;
+}
+
+module.exports = {
+  fetchInitiativeReads,
+  fetchChoices,
+  fetchJobModel,
+  fetchPicker,
+  fetchInitiative,
+  fetchInitiativeSources,
+  keepRoute,
+  settingsConfigured,
+};

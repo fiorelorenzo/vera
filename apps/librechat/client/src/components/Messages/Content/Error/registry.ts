@@ -17,6 +17,10 @@ import AgentError from './AgentError';
  * (`SUBSCRIPTION_ACCOUNT_CODE`, packages/api/src/utils/subscriptionPrefix.ts): a code of the tenant head, not of LibreChat.
  */
 const SUBSCRIPTION_ACCOUNT_MISSING = 'subscription_account_missing';
+/** The same file's `SUBSCRIPTION_NO_MODEL_CODE`: nothing of the person's can answer the voice. */
+const SUBSCRIPTION_NO_MODEL = 'subscription_no_model';
+/** The same file's `SUBSCRIPTION_UNAVAILABLE_CODE`: what could answer it does not work now. */
+const SUBSCRIPTION_ACCOUNT_UNAVAILABLE = 'subscription_account_unavailable';
 /** The same file's `SUBSCRIPTION_AWAY_CODE`: the services that serve the subscriptions did not come back in time. */
 const SUBSCRIPTION_SERVICE_AWAY = 'subscription_service_away';
 
@@ -50,6 +54,8 @@ export const errorCopy: Record<string, TranslationKeys> = {
   [ErrorTypes.STREAM_EXPIRED]: 'com_error_stream_expired',
   [ErrorTypes.MODEL_NOT_FOUND]: 'com_error_model_not_found',
   [SUBSCRIPTION_ACCOUNT_MISSING]: 'com_error_subscription_account_missing',
+  [SUBSCRIPTION_NO_MODEL]: 'com_error_subscription_no_model',
+  [SUBSCRIPTION_ACCOUNT_UNAVAILABLE]: 'com_error_subscription_account_unavailable',
   [SUBSCRIPTION_SERVICE_AWAY]: 'com_error_subscription_service_away',
   [SCHEDULED_RUN_CANNOT_PAUSE]: 'com_error_scheduled_run_cannot_pause',
   [AGENT_STATE_NOT_SAVED]: 'com_error_agent_state_not_saved',

@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { isAgentsEndpoint } from 'librechat-data-provider';
+import { Constants, isAgentsEndpoint } from 'librechat-data-provider';
 import type { TConversation } from 'librechat-data-provider';
 import { useGetAgentByIdQuery, useGetStartupConfig, useProjectQuery } from '~/data-provider';
 import type { ModelChoice } from './modelChoice';
@@ -8,9 +8,9 @@ import {
   groupsOf,
   labelForRef,
   missingPlan,
-  resolveModelInUse,
-  resolveVoiceModel,
+  answeringModel,
   selectedRefOf,
+  resolveModelInUse,
 } from './modelChoice';
 
 const fallbackOf = (
@@ -51,9 +51,18 @@ export default function useModelChoice(conversation: TConversation | null | unde
   const { choices, groups, rawGroups } = useModelGroups();
   const { data: startupConfig } = useGetStartupConfig();
   const labels = startupConfig?.modelLabels;
+  const resolved = agentId ? startupConfig?.voiceModels?.[agentId] : undefined;
+  /* The model Vera picked for this chat; a chat not yet saved has none, whatever its state carries over. */
+  const auto = conversation?.autoModel;
+  const kept =
+    conversation?.conversationId != null &&
+    conversation.conversationId !== Constants.NEW_CONVO &&
+    auto?.agent_id === agentId
+      ? auto?.ref
+      : undefined;
 
   return useMemo(() => {
-    const voice = agentId ? resolveVoiceModel(choices, agent, labels) : null;
+    const voice = agentId ? answeringModel({ choices, agent, labels, kept, resolved }) : null;
     const conversationRef = conversation?.modelOverride ?? null;
     const projectRef = project?.modelOverride ?? null;
     const inUse = resolveModelInUse({ choices, conversationRef, projectRef, voice });
@@ -84,8 +93,10 @@ export default function useModelChoice(conversation: TConversation | null | unde
     choices,
     conversation?.modelOverride,
     groups,
+    kept,
     labels,
     project?.modelOverride,
     rawGroups,
+    resolved,
   ]);
 }

@@ -3,9 +3,16 @@
  *
  * The Usage API: what was spent, in tokens and in US dollars, grouped by what it was for. It reads the
  * fork's own `transactions` ledger (every turn of every voice, every subagent, every coding-agent run, each row tagged
- * with its voice, project, provider and run) and nothing else.
+ * with its voice, project, provider and run, and the model calls of the host services) and nothing else.
  *
- *   GET /api/tenant/usage?from=&to=&groupBy=person|voice|model|provider|project|conversation|day&scope=own|all
+ *   POST /api/tenant/usage/jobs
+ *
+ * How a host service counts a model call it made itself: memory, the skills learner and project notes, web search and research
+ * (`src/providers/job-ledger.mjs`). No session: the service presents a key the head already holds (`LEDGER_WRITERS`), which
+ * says which one job it may write. The row is priced like a turn's and carries the person (absent where it is not known: the
+ * installation's), the job as its `context`, the model, the provider and the account that paid.
+ *
+ *   GET /api/tenant/usage?from=&to=&groupBy=person|voice|model|provider|project|conversation|job|day&scope=own|all
  *
  * `from` and `to` are ISO dates or datetimes; `from` is inclusive and a datetime `to` is exclusive, while a date-only `to`
  * names a whole day, which is included. They default to the last 30 days; `groupBy` defaults to `day`.
@@ -41,11 +48,19 @@
  */
 const fs = require('fs');
 const path = require('path');
+const { createHash, timingSafeEqual } = require('node:crypto');
 const express = require('express');
 const mongoose = require('mongoose');
 const { logger, USAGE_GROUP_BY } = require('@librechat/data-schemas');
-const { modelProviderIndex, legacyChatProvider } = require('@librechat/api');
+const {
+  getBalanceConfig,
+  modelProviderIndex,
+  legacyChatProvider,
+  getTransactionsConfig,
+  customEndpointBilling,
+} = require('@librechat/api');
 const { requireJwtAuth } = require('~/server/middleware');
+const { getAppConfig } = require('~/server/services/Config/app');
 const { accessOf } = require('~/server/services/tenantAccess');
 const db = require('~/models');
 
@@ -63,6 +78,48 @@ const OBJECT_ID = /^[0-9a-f]{24}$/i;
 const CONVERSATION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** `from` of a conversation's whole history. */
 const EPOCH = new Date(0);
+
+/** The keys of the head's environment a host service writes rows with, and the job each writes. */
+const LEDGER_WRITERS = [
+  ['MEMORY_GATE_KEY', 'memory'],
+  ['SKILLS_API_KEY', 'skills'],
+  ['PROJECTS_API_KEY', 'skills'],
+  ['WEBSEARCH_API_KEY', 'research'],
+  /** A search one of Vera's rounds asked for. */
+  ['WEBSEARCH_API_KEY', 'initiative'],
+];
+const MAX_TOKENS = 1e9;
+
+const digest = (value) => createHash('sha256').update(value).digest();
+
+/** Whether the request presents a key that writes `job`'s rows. */
+function writes(req, job) {
+  const presented = /^Bearer (\S+)$/.exec(req.headers.authorization ?? '')?.[1];
+  if (presented == null) {
+    return false;
+  }
+  const given = digest(presented);
+  return LEDGER_WRITERS.some(
+    ([name, written]) =>
+      written === job && !!process.env[name] && timingSafeEqual(digest(process.env[name]), given),
+  );
+}
+
+const isText = (value) => typeof value === 'string' && value !== '' && value.length <= 300;
+const isCount = (value) => Number.isSafeInteger(value) && value >= 0 && value <= MAX_TOKENS;
+
+/** The row of a request's body, or null when a field is not of its shape. */
+function jobRow(body) {
+  const { job, userId, projectId, providerId, providerKind, model, accountId, usage } = body ?? {};
+  const counts = [usage?.input, usage?.output, usage?.cacheRead, usage?.cacheWrite];
+  const ok =
+    [job, providerId, providerKind, model].every(isText) &&
+    (userId === undefined || OBJECT_ID.test(userId)) &&
+    (projectId === undefined || OBJECT_ID.test(projectId)) &&
+    (accountId === undefined || isText(accountId)) &&
+    counts.every(isCount);
+  return ok ? { job, userId, projectId, providerId, providerKind, model, accountId, usage } : null;
+}
 
 /** A date or datetime, or null when it is neither. A bare date is the start of that UTC day. */
 function parseInstant(value) {
@@ -134,6 +191,40 @@ const readOptions = () => ({
   modelProviders: modelProviderIndex(),
   /** The one chat endpoint used to be `anthropic`: an untagged row of an unlisted model ran there. */
   legacyProvider: legacyChatProvider(),
+});
+
+router.post('/jobs', async (req, res) => {
+  const row = jobRow(req.body);
+  if (!writes(req, row?.job ?? req.body?.job)) {
+    return res.status(401).json({ code: 'unauthorized', reason: 'no key that writes this job' });
+  }
+  if (row == null) {
+    return res.status(400).json({ code: 'invalid', reason: 'not a ledger row' });
+  }
+  const { job, userId, usage, ...tags } = row;
+  try {
+    const appConfig = await getAppConfig({ baseOnly: true });
+    await db.spendStructuredTokens(
+      {
+        user: userId,
+        context: job,
+        ...tags,
+        /** A model's price override, as a turn on the same endpoint bills it (a custom endpoint carries the provider's id). */
+        endpointTokenConfig: customEndpointBilling(tags.providerId, appConfig),
+        /** A row with no person has no balance to take from. */
+        balance: userId == null ? undefined : getBalanceConfig(appConfig),
+        transactions: getTransactionsConfig(appConfig),
+      },
+      {
+        promptTokens: { input: usage.input, write: usage.cacheWrite, read: usage.cacheRead },
+        completionTokens: usage.output,
+      },
+    );
+    return res.status(204).end();
+  } catch (error) {
+    logger.error('[tenant/usage] could not write a job row', error);
+    return res.status(500).json({ code: 'unavailable', reason: 'the ledger could not be written' });
+  }
 });
 
 router.get('/', requireJwtAuth, async (req, res) => {

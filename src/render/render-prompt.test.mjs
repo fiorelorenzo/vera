@@ -66,7 +66,7 @@ else is loaded.
   tool_search and call it in the same turn.
 - A draft the person asks for lands where they asked, in their mail drafts or a document, not only
   in the chat. When an attachment does not exist yet, make the draft now and add it later.
-- A scheduled run with nothing to report answers with exactly "Nothing to report" (Italian: "Niente da segnalare") as its first line, and nothing is pushed to the phone.
+- A scheduled run answers with its result in its first line, in at most 90 characters and with no greeting: that line is the notification on the phone. One with nothing to report answers with exactly "Nothing to report" (Italian: "Niente da segnalare") as its first line, and nothing is pushed to the phone.
 - Before the first text you write in the person's name, load their writing skill when your
   catalog lists one.
 - The current date and time, with its time zone, are given to you each turn: trust them over a guess.
@@ -305,5 +305,32 @@ test("a voice is told to present choices, drafts and previews unless it may not 
     assert.match(renderPrompt(tenant, first.id, { tenantDir }), told, "on by default");
     assert.doesNotMatch(renderPrompt(tenant, second.id, { tenantDir }), told);
     assert.doesNotMatch(renderPrompt(tenant, first.id, { tenantDir, asks: false }), told);
+  });
+});
+
+test("only a send that raises its own card is called without showing it first", () => {
+  const rule = /A message sent with one of these raises its own card/;
+  for (const fixture of ["tenant.homebase.fixture.yaml", "tenant.acme.fixture.yaml"]) {
+    withTenant(fixture, {}, (tenant, tenantDir) => {
+      for (const voice of tenant.voices.filter((v) => !v.helperOf)) {
+        const prompt = renderPrompt(tenant, voice.id, { tenantDir });
+        const asks = tenant.servers.filter((s) => voice.servers.includes(s.name) && (s.approval.ask.includes("send_gmail_message") || s.gateUnclassified));
+        if (asks.some((s) => s.approval.ask.includes("send_gmail_message"))) assert.match(prompt, /`send_gmail_message` \(gws/, `${fixture} ${voice.id}`);
+        if (asks.length === 0) assert.doesNotMatch(prompt, rule, `${fixture} ${voice.id}: nothing asks, so it shows and waits`);
+      }
+    });
+  }
+  const ungated = (t) => {
+    /** A group memory server must stay gated: it has no sending tool. */
+    for (const server of t.servers.filter((s) => !s.name.includes("memory"))) {
+      delete server.approval;
+      delete server.writeTools;
+      delete server.gateUnclassified;
+      delete server.readTools;
+      delete server.readCalls;
+    }
+  };
+  withTenant("tenant.homebase.fixture.yaml", { edit: ungated }, (tenant, tenantDir) => {
+    for (const voice of tenant.voices.filter((v) => !v.helperOf)) assert.doesNotMatch(renderPrompt(tenant, voice.id, { tenantDir }), rule);
   });
 });

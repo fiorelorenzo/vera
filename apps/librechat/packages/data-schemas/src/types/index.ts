@@ -12,6 +12,8 @@ export * from './resourceLock';
 export * from './convo';
 export * from './chatProject';
 export * from './machine';
+export * from './matter';
+export * from './initiative';
 export * from './hookSettings';
 export * from './session';
 export * from './passkey';

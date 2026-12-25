@@ -60,7 +60,7 @@ test("the first line of a result is read for the owner's own messages only, as t
   ];
   const { finds, mongo } = recordingMongo(rows);
   const lines = await createStore({ mongo, ownerUserId: OWNER }).resultLines(["c1", "c2"]);
-  assert.deepEqual(lines, { c1: "Newest answer" });
+  assert.deepEqual(lines, { c1: "Newest answer", c2: null }, "c2's newest answer has nothing to read: the older one is not taken for it");
   assert.equal(finds[0].collection, "messages");
   assert.equal(finds[0].user, OWNER);
   assert.equal(finds[0].isCreatedByUser, false);

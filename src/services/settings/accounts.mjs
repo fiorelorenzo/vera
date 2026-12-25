@@ -15,6 +15,10 @@
 // The same rule serves the model picker (`choices`: one group per account the person may use, the models granted, the pick of
 // a model naming the account) and its preview for an administrator (`choices` of a named person): `modelChoicesFor`, which also
 // reads the API keys' grants from the tenant file. `route` is asked for the model of the turn and returns only accounts that grant it.
+// `model` answers which model a job of the caller's runs on (`resolveModel`): the same accounts and grants, never another person's.
+//
+// Background work (`background`) is held while every account that would pay has a window above `BACKGROUND_WINDOW_LIMIT`: `route` then names
+// no account and says when to ask again, and `model` answers `window`. The windows are the ones `route` already reads; a chat is never held.
 //
 // Routing (`route`, `next`). The proxy serves an account only for its own prefix, and a model name carries one prefix, so the head asks
 // this service for the caller's accounts before every request, from the signed identity alone, and tries them in the order given (most
@@ -34,8 +38,10 @@
 // Every mutation, refused or done, is an entry in the audit trail (never an address a person pasted: it carries a one-time code).
 import { ALL, modelsOf, canUseVoice, normalizeEmail, ownerEmail, roleOf } from "../../tenant/capabilities.mjs";
 import { ALL_MODELS, MAX_ACCOUNT_NAME, normalizeGrants, normalizeModels, normalizeWho, roleNameOf, whoKind } from "../../providers/model-grants.mjs";
-import { allowsModel, modelChoicesFor, modelsGranted } from "../../providers/model-access.mjs";
-import { ACCOUNT_SERVICE_IDS, RETIRED_HOLDERS, SERVICE_HOLDER_PREFIX, serviceHolder, serviceOfHolder, subscriptionProviders } from "../../providers/model-providers.mjs";
+import { allowsModel, modelChoicesFor, modelsGranted, modelsHeld, splitChoiceRef } from "../../providers/model-access.mjs";
+import { resolveModel } from "../../providers/model-jobs.mjs";
+import { ACCOUNT_SERVICE_IDS, RETIRED_HOLDERS, SERVICE_HOLDER_PREFIX, serviceHolder, serviceOfHolder, splitModelRef, subscriptionProviders } from "../../providers/model-providers.mjs";
+import { backgroundHold } from "../../providers/usage-windows.mjs";
 import { PROXY_SERVICES, accountPrefix, createProxyClient, ownerOfNote, poolNote, poolOfNote, readManagementKey, createRenewalCheck, sweepRefreshReceipts } from "../../providers/subscription-proxy.mjs";
 import { ChangeError } from "./changes.mjs";
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
@@ -94,6 +100,7 @@ function peopleOfTenant(tenant) {
  * @param {{
  *   audit: ReturnType<import("./audit.mjs").openAudit>,
  *   tenantNow: () => Promise<object|null>,
+ *   docNow: () => Promise<object>,
  *   can: (tenant: object|null, email: string|null, capability: string) => boolean,
  *   credentialRoot: (tenant: object) => string,
  *   identityKey: () => string|null,
@@ -104,11 +111,12 @@ function peopleOfTenant(tenant) {
  *   now?: () => number,
  *   pollMs?: number, ttlMs?: number, windowsTtlMs?: number, windowsRetryMs?: number,
  *   log?: (line: object) => void,
- * }} options `credentialRoot` is where the proxy's management key file lives (the tenant's credential root); `identityKey` is read at the
+ * }} options `docNow` is the tenant file as written, without the loader's defaults; `credentialRoot` is where the proxy's management key file
+ *   lives (the tenant's credential root); `identityKey` is read at the
  *   moment it is needed. Timings are the test seams: the proxy's sign-in lasts five minutes (`ttlMs`) and is asked every two seconds
  *   (`pollMs`); an account's windows are asked of the provider at most once per `windowsTtlMs` (the usage endpoints rate limit hard).
  */
-export function createAccounts({ audit, tenantNow, can, credentialRoot, identityKey, preferencesFile, port, proxyAuthDir, fetch: fetchImpl = fetch, now = () => Date.now(), pollMs = 2000, ttlMs = 300_000, windowsTtlMs = 5 * 60_000, windowsRetryMs = 60_000, log = () => {} }) {
+export function createAccounts({ audit, tenantNow, docNow, can, credentialRoot, identityKey, preferencesFile, port, proxyAuthDir, fetch: fetchImpl = fetch, now = () => Date.now(), pollMs = 2000, ttlMs = 300_000, windowsTtlMs = 5 * 60_000, windowsRetryMs = 60_000, log = () => {} }) {
   const startLock = new Mutex();
   /** `state` -> the open or recently ended sign-in. Process memory only: a restart ends every open sign-in (the proxy's sessions are process-local too). */
   const sessions = new Map();
@@ -234,8 +242,11 @@ export function createAccounts({ audit, tenantNow, can, credentialRoot, identity
   async function list(caller) {
     const tenant = await tenantOrThrow(caller, "account.list");
     const proxy = await proxyOf(tenant);
-    if (proxy.state !== "up") return { proxy: { state: proxy.state }, services: [], accounts: [] };
     const admin = isAdmin(tenant, caller);
+    // An administrator is told whose memory waits, also where there is no proxy (every plan is then keys'); a proxy that does not answer says nothing either way.
+    const waiting = admin && proxy.state !== "down" ? await memoryWaiting(tenant, proxy.state === "up" ? proxy.accounts : []) : null;
+    const memory = waiting === null ? {} : { memoryWaiting: waiting };
+    if (proxy.state !== "up") return { proxy: { state: proxy.state }, services: [], accounts: [], ...memory };
     const visible = proxy.accounts.filter((account) => admin || isMine(account, caller) || holds(tenant, account, caller));
     const accounts = await Promise.all(
       visible.map(async (account) => {
@@ -258,7 +269,18 @@ export function createAccounts({ audit, tenantNow, can, credentialRoot, identity
     );
     accounts.sort((a, b) => a.service.localeCompare(b.service) || String(a.addedAt).localeCompare(String(b.addedAt)) || a.id.localeCompare(b.id));
     const services = PROXY_SERVICES.filter((service) => visible.some((account) => account.service === service && account.state === "ok" && holds(tenant, account, caller)));
-    return { proxy: { state: "up" }, services, accounts, ...(admin ? { people: peopleOfTenant(tenant), roles: rolesOfTenant(tenant), serviceHolders: ACCOUNT_SERVICE_IDS.map((id) => serviceHolder(id)) } : {}) };
+    return { proxy: { state: "up" }, services, accounts, ...(admin ? { people: peopleOfTenant(tenant), roles: rolesOfTenant(tenant), serviceHolders: ACCOUNT_SERVICE_IDS.map((id) => serviceHolder(id)) } : {}), ...memory };
+  }
+
+  /**
+   * The people whose own memory archive waits because nothing of theirs can run the memory job (docs/servers/hindsight.md, "Who pays for memory work"): no account
+   * or key given, or none that can do it and works. A plan near its window is not listed, since it only waits for the reset. Null without memory.
+   */
+  async function memoryWaiting(tenant, proxyAccounts) {
+    if (!tenant.features.memory) return null;
+    const usable = proxyAccounts.filter((account) => account.state === "ok").map((account) => ({ ...choiceAccount(account), state: account.state }));
+    const doc = await docNow();
+    return peopleOfTenant(tenant).filter((email) => resolveModel(doc, "memory", { held: modelsHeld(tenant, email, { accounts: usable, job: "memory" }) })?.ref === null);
   }
 
   // ---- the picker ----------------------------------------------------------------------------------------------------
@@ -271,11 +293,14 @@ export function createAccounts({ audit, tenantNow, can, credentialRoot, identity
   }
 
   /**
-   * `{ person, role, proxy: { state }, groups }`: the model picker of the caller: one group per account, plan or key, they may use, each
+   * `{ person, role, proxy: { state }, groups, voices }`: the model picker of the caller: one group per account, plan or key, they may use, each
    * with the models granted and a `ref` that names the account when it is a plan's. With `{ person }` (an email), an administrator reads
    * the picker of that person exactly as they get it; their own switch between accounts is theirs alone, so it is read as on.
    * A plan account that does not work (signed out, an error) is not offered; `proxy.state` says when the proxy cannot be asked at all, and
    * then no plan is offered, while the keys still are.
+   * `voices` is `{ <voice id>: reference }`, the model each voice on a plan answers with where nobody chose one (`talkingModel`), which the
+   * composer names before the first message. A voice on an API key answers on its own model, so it is not there, and one with nothing
+   * usable is not either; an administrator's preview of another person has none.
    */
   async function choices(caller, { person } = {}) {
     const action = "account.choices";
@@ -293,13 +318,99 @@ export function createAccounts({ audit, tenantNow, can, credentialRoot, identity
       userId = undefined;
     }
     if (email === "") throw fail("This request does not say whose it is.", "invalid", 400);
-    const proxy = await proxyOf(tenant);
-    const asked = userId === undefined ? { email } : { email, userId };
-    const accounts = proxy.state === "up" ? proxy.accounts.filter((account) => account.state === "ok").map((account) => choiceAccount(account)) : [];
+    const holdings = await holdingsOf(tenant, email, userId);
     const stored = userId === undefined ? null : readPreferences();
     const autoSwitch = Object.fromEntries(PROXY_SERVICES.map((service) => [service, stored === null ? true : preferenceOf(stored, userId, service).autoSwitch]));
-    const groups = modelChoicesFor(tenant, email, { accounts, autoSwitch });
-    return { person: email, role: roleOf(tenant, email).name, proxy: { state: proxy.state }, groups };
+    const groups = modelChoicesFor(tenant, email, { accounts: holdings.working, autoSwitch });
+    const voices = userId === undefined || holdings.proxy.state === "down" ? {} : await voiceModels(tenant, email, holdings);
+    return { person: email, role: roleOf(tenant, email).name, proxy: { state: holdings.proxy.state }, groups, voices };
+  }
+
+  // ---- the model of a job --------------------------------------------------------------------------------------------
+
+  /**
+   * The plan accounts a job of `email`'s may count: every one the proxy holds (`accounts`), those that work (`working`), and of those the ones
+   * a turn spends (`paying`): for a plan whose account was picked with the chat's model (`account`), or whose switch is off and has a chosen
+   * one, that account alone, as `route` will.
+   */
+  async function holdingsOf(tenant, email, userId, account) {
+    const proxy = await proxyOf(tenant);
+    const accounts = proxy.state === "up" ? proxy.accounts.map((entry) => ({ ...choiceAccount(entry), state: entry.state })) : [];
+    const working = accounts.filter((entry) => entry.state === "ok");
+    const stored = userId === undefined ? {} : readPreferences();
+    let paying = working;
+    for (const service of PROXY_SERVICES) {
+      const preference = preferenceOf(stored, userId, service);
+      const only =
+        paying.find((entry) => entry.id === account && entry.service === service && modelsGranted(tenant, email, entry.grants) !== null)?.id ??
+        (preference.autoSwitch ? null : preference.account);
+      if (only !== null) paying = paying.filter((entry) => entry.service !== service || entry.id === only);
+    }
+    return { proxy, accounts, working, paying };
+  }
+
+  /**
+   * `resolveModel` for one job of `email`'s over `holdings`, with `reason` widened by what only the service knows. `talking` is a chat with a
+   * voice: what is theirs counts whether or not it works, so a signed-out account is named by the turn and not silently left, and while the
+   * proxy does not answer nothing else is picked, so the turn waits for it.
+   */
+  function resolveFor(tenant, doc, email, job, { proxy, accounts, paying }, { own, talking = false, ...options }) {
+    const held = (usable) => modelsHeld(tenant, email, { accounts: usable, job, own });
+    const granted = talking ? held(accounts) : undefined;
+    const answerFor = (usable) => resolveModel(doc, job, { ...options, held: held(usable), granted, talking });
+    const answer = answerFor(paying);
+    if (answer === null) return answer;
+    if (answer.ref !== null && !talking) return answer;
+    // A chat's model is picked from what is theirs; where no account that works holds it, the refusal of the turn says why.
+    if (answer.ref !== null && proxy.state !== "down") return held(paying).has(answer.ref) ? answer : { ...answer, reason: "account_unavailable" };
+    if (proxy.state === "down") return { job: answer.job, ref: null, reason: "proxy_unreachable" };
+    return answerFor(accounts).ref === null ? answer : { job: answer.job, ref: null, reason: "account_unavailable" };
+  }
+
+  /** `{ <voice id>: reference }` for each voice on a plan the person may talk to and has a model for (`choices`). */
+  async function voiceModels(tenant, email, holdings) {
+    const plans = new Set(subscriptionProviders(tenant).map((provider) => provider.id));
+    const onPlan = (tenant.voices ?? []).filter((voice) => plans.has(splitModelRef(voice.model)?.providerId) && canUseVoice(tenant, email, voice.id));
+    if (onPlan.length === 0) return {};
+    const doc = await docNow();
+    return Object.fromEntries(
+      onPlan.flatMap((voice) => {
+        const ref = resolveFor(tenant, doc, email, `voice:${voice.id}`, holdings, { talking: true })?.ref;
+        return ref ? [[voice.id, ref]] : [];
+      }),
+    );
+  }
+
+  /**
+   * `{ job, ref, source }` or `{ job, ref: null, reason }`: the model a job of the caller's runs on (`resolveModel`, which says what
+   * `choice`, `chat`, `kept`, `exclude` and `talking` are; `own` is `modelsHeld`'s, the model of the conversation's voice; `account` is the one
+   * picked with the chat's model). Besides `resolveModel`'s reasons, a job that stopped says `account_unavailable` (what could do it is theirs
+   * and does not work now) or `proxy_unreachable` (their plans cannot be read). With `withRoute`, an answer on a plan carries `route`, what
+   * `route` answers for its first call, so that asking for the model and for its accounts is one request. With `background`, a job whose plan
+   * accounts are all above the window limit says `window` and, when known, `resetsAt`.
+   */
+  async function model(caller, job, { account, withRoute = false, background = false, ...options } = {}) {
+    const tenant = await tenantOrThrow(caller, "account.model");
+    const email = normalizeEmail(caller?.email);
+    if (email === "") throw fail("This request does not say whose it is.", "invalid", 400);
+    const holdings = await holdingsOf(tenant, email, caller.userId, account);
+    const answer = resolveFor(tenant, await docNow(), email, job, holdings, options);
+    if (answer === null) throw fail("There is no such job.", "invalid", 400);
+    if (answer.ref === null) return answer;
+    const waiting = background ? await heldFor(tenant, caller, answer.ref, account) : null;
+    if (waiting) return { job: answer.job, ref: null, reason: "window", resetsAt: waiting.resetsAt };
+    const parts = withRoute ? splitModelRef(answer.ref.split("#")[0]) : null;
+    const plan = parts === null ? undefined : subscriptionProviders(tenant).find((provider) => provider.id === parts.providerId);
+    return plan === undefined ? answer : { ...answer, route: await route(caller, plan.service, { model: parts.modelId, account, background }) };
+  }
+
+  /** Why background work on `ref` waits (`{ resetsAt }`), or null: a model on an API key has no window. */
+  async function heldFor(tenant, caller, ref, account) {
+    const parts = splitChoiceRef(ref);
+    const provider = subscriptionProviders(tenant).find((entry) => entry.id === parts.providerId);
+    if (provider === undefined) return null;
+    const { waiting } = await candidates(tenant, caller, provider.service, "account.model", { model: parts.modelId, account: parts.accountId ?? account, background: true });
+    return waiting ?? null;
   }
 
   // ---- signing in ----------------------------------------------------------------------------------------------------
@@ -697,7 +808,7 @@ export function createAccounts({ audit, tenantNow, can, credentialRoot, identity
    * headroom first. With it off, exactly one: the chosen account (else the earliest-added usable one), even at its limit; none when the
    * chosen account is not usable or not the caller's.
    */
-  async function candidates(tenant, caller, service, action, { wait, model, account, only }) {
+  async function chosen(tenant, caller, service, action, { wait, model, account, only }) {
     const usable = await usableFor(tenant, caller, service, action, { wait, model });
     const preference = preferenceOf(readPreferences(), caller.userId, service);
     // An account the person picked with the model (`<provider>/<model>#<account>`) goes first; with the switch off it is the only one. One that does not grant the model is not there to be picked.
@@ -712,16 +823,30 @@ export function createAccounts({ audit, tenantNow, can, credentialRoot, identity
   }
 
   /**
+   * `chosen`'s accounts, without the ones background work may not spend now. When that leaves none of them, `waiting` is `{ resetsAt }`, the
+   * first moment one is free again (null when no window names a time).
+   */
+  async function candidates(tenant, caller, service, action, { background, ...options }) {
+    const picked = await chosen(tenant, caller, service, action, { ...options, wait: background || options.wait });
+    if (!background) return picked;
+    const holds = picked.usable.map((entry) => backgroundHold(entry.windows, now()));
+    const usable = picked.usable.filter((_, index) => holds[index] === null);
+    if (usable.length > 0 || picked.usable.length === 0) return { ...picked, usable };
+    return { ...picked, usable, waiting: { resetsAt: holds.map((hold) => hold.resetsAt).filter(Boolean).sort()[0] ?? null } };
+  }
+
+  /**
    * `{ service, autoSwitch, accounts: [{ id, prefix }] }`: what the head asks before every request of the caller's turn on a service, in the order to try
    * them (a limit error on one makes it try the next). The caller is the signed identity of the session, never a field of the request; the
    * prefixes go to the head alone (the head's own read, not a route a browser reaches).
    */
-  async function route(caller, service, { model, account, only } = {}) {
+  async function route(caller, service, { model, account, only, background } = {}) {
     const tenant = await tenantOrThrow(caller, "account.route");
     const key = identityKey();
     if (!key) throw fail("This installation has no identity key to name an account with.", "not_configured", 409);
-    const { autoSwitch, usable } = await candidates(tenant, caller, service, "account.route", { wait: false, model, account, only });
+    const { autoSwitch, usable, waiting } = await candidates(tenant, caller, service, "account.route", { wait: false, model, account, only, background });
     const answer = { service, autoSwitch, accounts: usable.map((entry) => ({ id: entry.account.name, prefix: prefixOf(key, entry.account) })) };
+    if (waiting) return { ...answer, waiting };
     // Nothing usable: say whether the caller holds an account that is not working right now, so a refusal can name it instead of saying none is given.
     if (answer.accounts.length === 0) answer.unavailable = await unavailableFor(tenant, caller, service, model);
     return answer;
@@ -804,5 +929,5 @@ export function createAccounts({ audit, tenantNow, can, credentialRoot, identity
     closed = true;
   }
 
-  return { list, choices, startSignIn, completeSignIn, confirmSignIn, signInStatus, cancelSignIn, remove, give, route, next, preferences, setPreferences, close };
+  return { list, choices, model, startSignIn, completeSignIn, confirmSignIn, signInStatus, cancelSignIn, remove, give, route, next, preferences, setPreferences, close };
 }

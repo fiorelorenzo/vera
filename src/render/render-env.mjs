@@ -12,7 +12,7 @@
 // Neither function shells out to docker, matching every other renderer here
 // (`render-librechat.mjs`): deciding to restart anything is the CLI's
 // call, not this module's.
-import { delegatedRuns, strongestFirst } from "../providers/model-jobs.mjs";
+import { delegatedRuns } from "../providers/model-jobs.mjs";
 import { randomBytes } from "node:crypto";
 import { readFileSync, mkdirSync, writeFileSync, existsSync, chmodSync, rmSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -20,6 +20,7 @@ import { fileURLToPath } from "node:url";
 import { normalizeClientLocale } from "./client-locales.mjs";
 import { textIn, tenantTextsOf } from "./tenant-text.mjs";
 import { faceConfigOf } from "../tenant/face-config.mjs";
+import { appsSandbox } from "../tenant/apps-host.mjs";
 import { DEFAULT_SESSION_DAYS, OIDC_SESSION_SECRET_REF, SETTINGS_CREDENTIAL, appCredentials, oidcIssuer, loopbackServerPort } from "../tenant/tenant.mjs";
 import { oidcButtonLabel } from "./oidc-label.mjs";
 import { isBrowserMount } from "../../guard/gated-tools.mjs";
@@ -136,6 +137,7 @@ export function groupMemoryBank(tenant, env = process.env) {
  */
 function blockFlags(tenant) {
   return {
+    apps: appsSandbox(tenant)?.on === true,
     ...tenant.features,
     // ANTHROPIC_MODELS restricts the built-in "anthropic" provider's own catalog
     // (`getAnthropicModels`, `packages/api/src/endpoints/models.ts`), which direct
@@ -178,7 +180,7 @@ function blockFlags(tenant) {
     secondRead: serviceModelRef(tenant, "secondRead") !== undefined,
     // Each voice another one hands work to, and the model such a run takes.
     delegatedModels: Object.keys(delegatedRuns(tenant)).length > 0,
-    helperModels: tenant.features?.browserHelper !== false || tenant.features?.readingHelper !== false,
+    helperJobs: tenant.features?.browserHelper !== false || tenant.features?.readingHelper !== false,
     timezone: tenant.locale.timezone !== undefined,
     // The head loads deployment skills when there is any directory to load (the product's trees, the learned ones, or both).
     deploymentSkills: containerSkillDirs(tenant).length > 0,
@@ -229,15 +231,11 @@ const quickPromptsValue = (tenant) => `'${JSON.stringify({ max: tenant.quickProm
 const cardComposerValue = (tenant) => `'${JSON.stringify({ model: serviceModelRef(tenant, "cards") }).replaceAll("'", "\\u0027")}'`;
 
 /**
- * The model of a job made inside a person's turn, `{ model, ranked }`: the model of `models.services.<job>` and every listed model
- * strongest first, for a person who may not use that one. `TENANT_WRITER` (who writes the text that leaves in a person's name) and
+ * `{ model }`, the model of `models.services.<job>`, for a job made inside a person's turn: it says the head runs it, and the Settings
+ * service says on which model for that person. `TENANT_WRITER` (who writes the text that leaves in a person's name) and
  * `TENANT_SECOND_READ` (who re-reads a payment or a deletion).
  */
-const rankedJobValue = (tenant, job) => {
-  const model = serviceModelRef(tenant, job);
-  const ranked = strongestFirst(tenant, splitModelRef(model)?.providerId);
-  return `'${JSON.stringify({ model, ranked }).replaceAll("'", "\\u0027")}'`;
-};
+const turnJobValue = (tenant, job) => `'${JSON.stringify({ model: serviceModelRef(tenant, job) }).replaceAll("'", "\\u0027")}'`;
 
 /**
  * `TENANT_VOICE_AGENTS`: the voice each of the head's agents is, `{ "<agent id>": "<voice id>" }`, from the voice -> agent map
@@ -255,13 +253,12 @@ const voiceAgentsValue = (tenant, agentIds) => {
   return `'${JSON.stringify(byAgent).replaceAll("'", "\\u0027")}'`;
 };
 
-/** `TENANT_HELPER_MODELS`: `{ "<helper agent id>": "<provider id>/<model id>" }`, the model of the helper's voice: what it runs on where a person's plan does not serve the helper's own. */
-const helperModelsOf = (tenant, agentIds) =>
+/** `TENANT_HELPER_JOBS`: `{ "<helper agent id>": "browser" | "reading" }`, the job of each helper agent, which the Settings service answers a model for. */
+const helperJobsOf = (tenant, agentIds) =>
   Object.fromEntries(
     Object.entries(agentIds ?? {}).flatMap(([id, agent]) => {
       const parent = helperParent(id, tenant.voices);
-      const model = tenant.voices.find((voice) => voice.id === parent)?.model;
-      return model !== undefined && typeof agent === "string" && agent ? [[agent, model]] : [];
+      return parent !== undefined && typeof agent === "string" && agent ? [[agent, id.slice(parent.length + 1)]] : [];
     }),
   );
 
@@ -329,6 +326,8 @@ function templateValues(tenant, { agentIds = {} } = {}) {
     // Only read inside the `timezone` block below, which renders only when the tenant names one.
     timezone: tenant.locale.timezone ?? "",
     domain: `https://${tenant.domain}`,
+    // Only read inside the `apps` block.
+    appsFrameAncestors: `https://${tenant.domain.replace(/\.$/, "")}`,
     // The head reads `REFRESH_TOKEN_EXPIRY` in milliseconds.
     refreshTokenExpiry: String((tenant.access.sessionDays ?? DEFAULT_SESSION_DAYS) * 24 * 60 * 60 * 1000),
     allowEmailLogin: String(emailOnly),
@@ -400,13 +399,13 @@ function templateValues(tenant, { agentIds = {} } = {}) {
     // Only read inside the `cardComposer` block, which renders with a card model (`models.services.cards`).
     cardComposerJson: cardComposerValue(tenant),
     // Only read inside the `writer` block.
-    writerJson: rankedJobValue(tenant, "writing"),
+    writerJson: turnJobValue(tenant, "writing"),
     // Only read inside the `secondRead` block.
-    secondReadJson: rankedJobValue(tenant, "secondRead"),
+    secondReadJson: turnJobValue(tenant, "secondRead"),
     delegatedModelsJson: delegatedModelsValue(tenant),
     effortModelsJson: effortModelsValue(tenant),
     scheduleJobJson: scheduleJobValue(tenant),
-    helperModelsJson: `'${JSON.stringify(helperModelsOf(tenant, agentIds)).replaceAll("'", "\\u0027")}'`,
+    helperJobsJson: `'${JSON.stringify(helperJobsOf(tenant, agentIds)).replaceAll("'", "\\u0027")}'`,
     // Only read inside the `browserPanel` block: the live browser service's loopback address (`browser-live.mjs`).
     browserLiveUrl: `http://127.0.0.1:${BROWSER_LIVE_PORT}`,
     // Only read inside the `browserPanel` block: the browser broker's loopback address, which the machine relay's raw door forwards to.

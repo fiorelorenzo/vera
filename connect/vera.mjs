@@ -29,7 +29,7 @@ import { constants as osConstants, freemem, homedir, hostname, platform, release
 import { basename, delimiter, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-export const CLIENT_VERSION = "1.19.0";
+export const CLIENT_VERSION = "1.20.0";
 export const BLOCK_BEGIN = "<!-- vera:begin -->";
 export const BLOCK_END = "<!-- vera:end -->";
 const AGENT_NAMES = ["omp"];
@@ -2477,21 +2477,28 @@ function installRunner(ctx, manifest, notes) {
   if (enabled.status !== 0) notes.push("the runner was written but could not be started now; `systemctl --user enable --now vera-code.service` starts it");
 }
 
-export async function codeEnable(ctx, { capacity = 1, browser = true, nested = true } = {}) {
-  const wanted = Number(capacity);
-  if (!Number.isInteger(wanted) || wanted < 1 || wanted > MAX_RUNNER_CAPACITY) throw new Error(`--capacity is a number of cards from 1 to ${MAX_RUNNER_CAPACITY}.`);
+/**
+ * The number of cards this machine's owner lets it hold, or undefined where Settings alone says. A runner enabled before there was a choice
+ * holds `capacity`, 1 when nothing was asked.
+ */
+const ceilingOf = ({ ceiling, capacity }) => ceiling ?? (capacity > 1 ? capacity : undefined);
+const upTo = (ceiling) => (ceiling ? `up to ${ceiling} card(s) at once` : "as many cards at once as Settings, Code says");
+
+export async function codeEnable(ctx, { capacity, browser = true, nested = true } = {}) {
+  const wanted = capacity === undefined ? undefined : Number(capacity);
+  if (wanted !== undefined && (!Number.isInteger(wanted) || wanted < 1 || wanted > MAX_RUNNER_CAPACITY)) throw new Error(`--capacity is a number of cards from 1 to ${MAX_RUNNER_CAPACITY}.`);
   await locked(ctx, async () => {
     const config = configured(ctx);
     // Asked of the head before anything is installed. A runner already here keeps what it holds.
     const refusal = runnerRefusal(await runnerCall(ctx, config, "check", {}));
     if (refusal) throw new Error(refusal);
     // Only what the machine does not take is written.
-    saveJson(ctx.paths.config, { ...config, code: { capacity: wanted, ...(browser ? {} : { browser: false }), ...(nested ? {} : { nested: false }) } });
+    saveJson(ctx.paths.config, { ...config, code: { ...(wanted ? { ceiling: wanted } : {}), ...(browser ? {} : { browser: false }), ...(nested ? {} : { nested: false }) } });
     const manifest = loadManifest(ctx);
     const notes = [];
     installRunner(ctx, manifest, notes);
     saveManifest(ctx, manifest);
-    ctx.out(`This machine runs a Vera code runner for up to ${wanted} card(s) at once${leftOut({ browser: browser, nested })}.`);
+    ctx.out(`This machine runs a Vera code runner for ${upTo(wanted)}${leftOut({ browser: browser, nested })}.`);
     if (!engineOf(ctx)) ctx.out("Note: it takes no card until a container engine (docker or podman) answers on this machine.");
     for (const note of notes) ctx.out(`Note: ${note}`);
   });
@@ -2523,7 +2530,7 @@ function codeStatus(ctx) {
   const config = configured(ctx);
   if (!config.code) return ctx.out("No code runner on this machine. `vera code enable` adds one.");
   const service = loadManifest(ctx).entries.some((entry) => entry.id === "code:service" || entry.id === "code:launchd");
-  ctx.out(`Code runner: up to ${config.code.capacity} card(s)${leftOut(config.code)}, ${service ? "running as a service" : "no service here (run `vera code run`)"}.`);
+  ctx.out(`Code runner: ${upTo(ceilingOf(config.code))}${leftOut(config.code)}, ${service ? "running as a service" : "no service here (run `vera code run`)"}.`);
 }
 
 const engineOf = (ctx) => ["docker", "podman"].find((name) => ctx.run(name, ["--version"], { timeout: 3000 }).status === 0);
@@ -2563,12 +2570,16 @@ function engineFacts(ctx, engine) {
 }
 
 /** What the runner says of itself on each request for work: what it has room for and what it can run. */
-function runnerReport(ctx, { capacity, browser, nested }, execute) {
+function runnerReport(ctx, code, execute) {
+  const { browser, nested } = code;
+  const ceiling = ceilingOf(code);
   const engine = engineOf(ctx);
   const facts = engine ? engineFacts(ctx, engine) : null;
   const reason = !engine ? "no container engine (docker or podman)" : !facts ? `${engine} does not answer` : execute ? undefined : NO_EXECUTOR;
   return {
-    capacity,
+    // With no number of its own the machine takes what Settings says; the 1 is for a service that does not know that yet.
+    capacity: ceiling ?? 1,
+    ...(ceiling ? {} : { followsSettings: true }),
     canRun: !reason,
     reason,
     ...facts,
@@ -2772,8 +2783,8 @@ export async function runRunner(ctx, { signal, execute, heartbeatMs = HEARTBEAT_
   let said = null;
   while (!signal?.aborted) {
     config = configured(ctx);
-    const capacity = config.code?.capacity;
-    if (!capacity) break;
+    // `vera code disable` takes the block away.
+    if (!config.code) break;
     if (Date.now() < cooling) {
       await pause(cooling - Date.now());
       continue;
@@ -2833,7 +2844,7 @@ async function codeRun(ctx) {
 }
 
 async function codeCommand(ctx, [sub], flags) {
-  if (sub === "enable") await codeEnable(ctx, { capacity: flags.capacity ?? 1, browser: !flags["without-browser"], nested: !flags["without-nested"] });
+  if (sub === "enable") await codeEnable(ctx, { capacity: flags.capacity, browser: !flags["without-browser"], nested: !flags["without-nested"] });
   else if (sub === "disable") await codeDisable(ctx);
   else if (sub === "status") codeStatus(ctx);
   else if (sub === "run") return codeRun(ctx);
@@ -3111,7 +3122,7 @@ export async function browserUrl(ctx, profile) {
 }
 
 const HANDOFF_USAGE = [
-  'Usage: vera browser handoff <profile> "<what the owner is to do>" [--page <url>] [--timeout-min N]',
+  'Usage: vera browser handoff <profile> "<site and what is needed, at most 90 characters>" [--step "<what to do>"]... [--page <url>] [--timeout-min N]',
   "       vera browser handoff --end <profile>",
 ];
 const HANDOFF_MIN_MINUTES = 1;
@@ -3136,7 +3147,7 @@ function handoffFailure(answer, what) {
  * Exit codes are `worker-handoff`'s: 0 the handoff ended (answered or closed), 2 refused or a usage error, 3 it expired with no answer.
  * `end` closes the one this machine opened.
  */
-export async function browserHandoff(ctx, { profile, reason, page, timeoutMin, end = false }) {
+export async function browserHandoff(ctx, { profile, reason, steps = [], page, timeoutMin, end = false }) {
   const usage = (line) => {
     if (line) ctx.err(line);
     for (const text of HANDOFF_USAGE) ctx.err(text);
@@ -3172,7 +3183,7 @@ export async function browserHandoff(ctx, { profile, reason, page, timeoutMin, e
   let asked;
   try {
     // Longer than the head gives the escalation service, which starts the profile's browser before it answers.
-    asked = await call(ctx, config.origin, path, { method: "POST", key: config.key, body: { reason, ...(page === undefined ? {} : { page }), ...(minutes === undefined ? {} : { timeoutMin: minutes }) }, timeout: 110000 });
+    asked = await call(ctx, config.origin, path, { method: "POST", key: config.key, body: { reason, ...(steps.length ? { steps } : {}), ...(page === undefined ? {} : { page }), ...(minutes === undefined ? {} : { timeoutMin: minutes }) }, timeout: 110000 });
   } catch (error) {
     asked = { status: 0, json: null, error };
   }
@@ -3524,13 +3535,13 @@ export async function artifactCommand(ctx, [sub, target], { title, slug, project
   return 0;
 }
 
-async function browserCommand(ctx, [sub, profile, ...words], flags = {}) {
+async function browserCommand(ctx, [sub, profile, ...words], flags = {}, steps = []) {
   if (sub === "list") await browserList(ctx);
   else if (sub === "url") await browserUrl(ctx, profile);
   else if (sub === "door") await runDoor(ctx);
   else if (sub === "handoff") {
     const end = flags.end !== undefined;
-    return await browserHandoff(ctx, { profile: end ? flags.end : profile, reason: words.join(" ").trim() || undefined, page: flags.page, timeoutMin: flags["timeout-min"], end });
+    return await browserHandoff(ctx, { profile: end ? flags.end : profile, reason: words.join(" ").trim() || undefined, steps, page: flags.page, timeoutMin: flags["timeout-min"], end });
   } else {
     ctx.out(HELP);
     return sub === undefined || sub === "help" ? 0 : 2;
@@ -3940,7 +3951,7 @@ function parseArgs(argv) {
     if (arg.startsWith("--")) {
       const at = arg.indexOf("=");
       const [name, inline] = at === -1 ? [arg.slice(2), undefined] : [arg.slice(2, at), arg.slice(at + 1)];
-      const takes = ["origin", "ticket", "name", "page", "timeout-min", "end", "note", "type", "path", "option", "context", "expires-min", "wait", "class", "link", "title", "slug", "project", "capacity"].includes(name);
+      const takes = ["origin", "ticket", "name", "page", "timeout-min", "end", "note", "type", "path", "option", "step", "context", "expires-min", "wait", "class", "link", "title", "slug", "project", "capacity"].includes(name);
       flags[name] = takes ? (inline ?? argv[(i += 1)]) : true;
     } else rest.push(arg);
   }
@@ -3957,7 +3968,7 @@ const HELP = `vera ${CLIENT_VERSION}
   vera browser list                                               the browsers Vera keeps for the person
   vera browser url <profile>                                      the address a coding agent uses to drive that browser
   vera browser door                                               the local door those addresses open on (installed as a service)
-  vera browser handoff <profile> "<reason>" [--page <url>] [--timeout-min N]
+  vera browser handoff <profile> "<reason>" [--step "<what to do>"]... [--page <url>] [--timeout-min N]
                                                                   ask the owner to take that browser (a login, a code, a CAPTCHA) and wait for them:
                                                                   exit 0 when it ends, 2 when it is refused, 3 when it expires with no answer
   vera browser handoff --end <profile>                            close the handoff this machine opened
@@ -3979,7 +3990,8 @@ const HELP = `vera ${CLIENT_VERSION}
   vera folders remove <client> <path>                             undo that
   vera folders list                                               the folders mapped on this machine
   vera code enable [--capacity <n>] [--without-browser] [--without-nested]
-                                                                  run a code runner on this machine (switch it on in Vera first)
+                                                                  run a code runner on this machine (switch it on in Vera first); it works
+                                                                  as many cards at once as Settings, Code says, or at most <n>
   vera code disable                                               remove it
   vera code status                                                what is set up here
   vera secret list                                                the keys Vera grants this machine (names only)
@@ -4006,7 +4018,7 @@ export async function main(argv, ctx = makeContext()) {
     else if (command === "ask") return await askCommand(ctx, rest.slice(1), { options: allOf(argv, "--option"), context: flags.context, expiresMin: flags["expires-min"], wait: flags.wait });
     else if (command === "notify") return await notifyCommand(ctx, rest.slice(1), { kind: flags.class, link: flags.link });
     else if (command === "artifact") return await artifactCommand(ctx, rest.slice(1), { title: flags.title, slug: flags.slug, project: flags.project, html: flags.html === true });
-    else if (command === "browser") return await browserCommand(ctx, rest.slice(1), flags);
+    else if (command === "browser") return await browserCommand(ctx, rest.slice(1), flags, allOf(argv, "--step"));
     else if (command === "project") return await projectCommand(ctx, rest.slice(1), { project: flags.project, dryRun: flags["dry-run"] === true, archive: flags.archive === true });
     else if (command === "folders") return await foldersCommand(ctx, rest.slice(1));
     else if (command === "code") return await codeCommand(ctx, rest.slice(1), flags);

@@ -3,18 +3,23 @@ import { useTranslation } from 'react-i18next';
 import { Button } from '@librechat/client';
 import { useAuthContext } from '~/hooks/AuthContext';
 import { useLocalize } from '~/hooks';
-import { formatWhen } from '~/utils';
+import type { TranslationKeys } from '~/hooks';
+import { formatNumber, formatWhen } from '~/utils';
 import { CredentialRow } from '../CredentialRow';
 import { AreaIntro, Block, ENTER, card } from '../ui';
 import {
   aboveZero,
   amountOf,
   draftOf,
+  memoryFits,
   minutesOf,
   nameOf,
   roleChoices,
   runModels,
+  sameMachine,
   stageCode,
+  wholeIn,
+  withMachineLimit,
 } from '../code/model';
 import { Chips, Pick, Row, TypedRow } from '../code/parts';
 import { useCodeSetup } from '../code/useCodeSetup';
@@ -154,6 +159,102 @@ function Tracker({
         />
       </Row>
     </>
+  );
+}
+
+/** How many cards are worked at once: in all, and on each machine, with what its memory holds beside it. */
+function AtOnce({ setup, ...p }: Props & { setup: CodeSetup | undefined }) {
+  const localize = useLocalize();
+  const limits = p.draft.limits ?? {};
+  /* The file as parsed, typed as the area reads it. */
+  const file = p.state.config as { code?: CodeConfig };
+  const stored = file.code?.limits;
+  const total = typeof limits.atOnce === 'number' ? limits.atOnce : 1;
+  const named = limits.machines ?? [];
+  const paired = setup?.machines ?? [];
+  /* One row a name, as the service reads them: the paired machines, then those only Settings names. */
+  const machines = [
+    ...paired,
+    ...named.map(({ name }) => ({ name, memoryMb: null, ceiling: null })),
+  ].filter(
+    (machine, i, all) => all.findIndex((other) => sameMachine(other.name, machine.name)) === i,
+  );
+  const path: Path = ['code', 'limits', 'machines'];
+  const numberOf = (list: CodeConfig['limits'], name: string) =>
+    list?.machines?.find((entry) => sameMachine(entry.name, name))?.atOnce;
+  const gigabytes = (mb: number) => formatNumber(mb / 1024, p.lang, { maximumFractionDigits: 1 });
+  /** What a machine's memory does to the number asked of it, when it holds fewer. */
+  const shortOf = (memoryMb: number | null, asked: number) => {
+    const held = memoryFits(memoryMb, p.draft.projects);
+    if (!held || held.fits >= asked) {
+      return null;
+    }
+    let key: TranslationKeys = 'com_tenant_settings_code_limit_machine_fewer_other';
+    if (held.fits === 0) {
+      key = 'com_tenant_settings_code_limit_machine_fewer_none';
+    } else if (held.fits === 1) {
+      key = 'com_tenant_settings_code_limit_machine_fewer_one';
+    }
+    return localize(key, { count: held.fits, asked, gb: gigabytes(held.needs) });
+  };
+  return (
+    <Block
+      title={localize('com_tenant_settings_code_limits')}
+      help={localize('com_tenant_settings_code_limits_help')}
+    >
+      <div className={card}>
+        <TypedRow
+          label={localize('com_tenant_settings_code_limit_total')}
+          help={localize('com_tenant_settings_code_limit_total_help')}
+          value={limits.atOnce}
+          stored={stored?.atOnce}
+          parse={amountOf}
+          valid={wholeIn(1, 64)}
+          problem={localize('com_tenant_settings_code_limit_wrong', { most: 64 })}
+          placeholder="1"
+          source={p.source(['code', 'limits', 'atOnce'])}
+          disabled={!p.canWrite}
+          inputMode="numeric"
+          onChange={(value) => p.set(['code', 'limits', 'atOnce'], value)}
+        />
+        {machines.map(({ name, memoryMb, ceiling }) => {
+          const own = numberOf(limits, name);
+          const asked = typeof own === 'number' ? own : total;
+          const about = [
+            memoryMb
+              ? localize('com_tenant_settings_code_limit_machine_memory', {
+                  gb: gigabytes(memoryMb),
+                })
+              : null,
+            ceiling
+              ? localize('com_tenant_settings_code_limit_machine_ceiling', { ceiling })
+              : null,
+          ];
+          return (
+            <TypedRow
+              key={name.toLowerCase()}
+              label={localize('com_tenant_settings_code_limit_machine', { name })}
+              help={about.filter(Boolean).join(' ') || undefined}
+              note={shortOf(memoryMb, asked)}
+              value={own}
+              stored={numberOf(stored, name)}
+              parse={amountOf}
+              valid={wholeIn(1, 16)}
+              problem={localize('com_tenant_settings_code_limit_wrong', { most: 16 })}
+              placeholder={String(total)}
+              source={localize(
+                own === undefined
+                  ? 'com_tenant_settings_code_source_default'
+                  : 'com_tenant_settings_code_source_here',
+              )}
+              disabled={!p.canWrite}
+              inputMode="numeric"
+              onChange={(value) => p.set(path, withMachineLimit(named, name, value))}
+            />
+          );
+        })}
+      </div>
+    </Block>
   );
 }
 
@@ -440,6 +541,7 @@ export default function Code(p: AreaProps) {
       <div className="mt-8">
         <Projects {...props} />
       </div>
+      {p.canWrite ? <AtOnce {...props} setup={setup.data} /> : null}
       {p.canWrite ? <Runs {...props} /> : null}
       {p.canWrite && setup.data?.machines ? <Machines machines={setup.data.machines} /> : null}
     </div>

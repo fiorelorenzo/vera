@@ -80,7 +80,8 @@ export type ModelCatalogUse =
         | 'cards'
         | 'summaries'
         | 'writing'
-        | 'secondRead';
+        | 'secondRead'
+        | 'initiative';
     };
 
 /** One place a picture can be made (`src/providers/picture-routes.mjs`); `credential` is the key it spends, none for a plan. */
@@ -123,7 +124,7 @@ export type ModelJob = {
   /** `person`: the person whose chat it is pays, whatever the provider. */
   pays?: 'person';
   /** The service whose given plan accounts pay. */
-  holder?: 'skills' | 'research' | 'memory';
+  holder?: 'memory';
   /** The provider kinds whose models it may be given; every kind when absent. */
   kinds?: string[];
   /** For a job an agent runs: where the file names its effort, and the models that have such a setting. */
@@ -222,7 +223,7 @@ export type SettingsState = {
   /** The last check of each connector that still exists; absent from a service that predates it. */
   connectorChecks?: Record<string, ConnectorCheckRecord>;
   /** The connectors whose maker renamed or added tools since somebody last looked; absent from a service that predates it. */
-  toolWatch?: Record<string, { quiet: string[]; tools: string[] }>;
+  toolWatch?: Record<string, { quiet: string[]; tools: string[]; reads?: string[] }>;
   jobs: Job[];
   capabilities: string[];
   /** The connectors people added for themselves, by name and owner only; their entries in `config.servers` are stubs flagged `personal`. Administrators only. */

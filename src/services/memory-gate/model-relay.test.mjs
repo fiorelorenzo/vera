@@ -2,7 +2,7 @@ import { test, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { createServer, request } from "node:http";
 import { ServiceUnavailableError } from "../../providers/service-subscription.mjs";
-import { startModelRelay } from "./model-relay.mjs";
+import { startModelRelay, usageOf } from "./model-relay.mjs";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -16,6 +16,7 @@ let answers;
 let relay;
 let relayPath;
 let prefixes;
+let rows;
 
 const listen = (server, host = "127.0.0.1", port = 0) => new Promise((resolve) => server.listen(port, host, () => resolve(server)));
 
@@ -33,12 +34,13 @@ async function start(plan = "claude") {
   }));
   // The relay listens on a Unix socket, as it does on the install (the `hindsight-relay` service forwards a port of Hindsight's bridge to it).
   relayPath = join(mkdtempSync(join(tmpdir(), "model-relay-")), "model-relay.sock");
-  relay = await startModelRelay({ path: relayPath, plan, key: KEY, apiKey: () => PROXY_KEY, prefixes: () => prefixes(), proxyUrl: `http://127.0.0.1:${proxy.address().port}` });
+  relay = await startModelRelay({ path: relayPath, plan, key: KEY, apiKey: () => PROXY_KEY, accounts: async () => (await prefixes()).map((prefix) => ({ id: `${prefix}.json`, prefix })), record: async (row) => void rows.push(row), proxyUrl: `http://127.0.0.1:${proxy.address().port}` });
 }
 
 beforeEach(() => {
   seen = [];
   answers = [];
+  rows = [];
   prefixes = async () => ["pfx-a"];
 });
 afterEach(async () => {
@@ -113,4 +115,20 @@ test("a wrong key, another path and a method other than POST are refused before 
   assert.equal((await post("/v1/messages", { method: "GET" })).status, 404);
   assert.equal((await post("/v1/messages", { body: { max_tokens: 1 } })).status, 400, "a request that names no model");
   assert.equal(seen.length, 0);
+});
+
+test("an answered call is counted once, with the account that answered and what the answer says it used; a refused one is not counted", async () => {
+  prefixes = async () => ["pfx-a", "pfx-b"];
+  await start();
+  answers = [{ status: 429, body: {} }, { status: 200, body: { usage: { input_tokens: 40, output_tokens: 7, cache_read_input_tokens: 5 } } }, { status: 400, body: { error: "bad" } }];
+  await post("/v1/messages");
+  await post("/v1/messages");
+  assert.deepEqual(rows, [{ model: "claude-haiku-5-5", accountId: "pfx-b.json", usage: { inputTokens: 40, outputTokens: 7, cacheReadTokens: 5, cacheWriteTokens: 0 } }]);
+});
+
+test("usage is read from a whole answer and from a stream's events, and what OpenAI counts as cached is not counted twice", () => {
+  assert.deepEqual(usageOf(JSON.stringify({ usage: { prompt_tokens: 100, completion_tokens: 9, prompt_tokens_details: { cached_tokens: 60 } } })), { inputTokens: 40, outputTokens: 9, cacheReadTokens: 60, cacheWriteTokens: 0 });
+  const stream = ['event: message_start', 'data: {"message":{"usage":{"input_tokens":12,"output_tokens":1}}}', 'event: message_delta', 'data: {"usage":{"output_tokens":30}}', "data: [DONE]", ""].join("\n");
+  assert.deepEqual(usageOf(stream), { inputTokens: 12, outputTokens: 30, cacheReadTokens: 0, cacheWriteTokens: 0 });
+  assert.equal(usageOf('{"ok":true}'), null);
 });

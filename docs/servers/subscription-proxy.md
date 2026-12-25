@@ -100,6 +100,9 @@ and taking one away stops its use on the next request. How, and why this way (`d
   (else the earliest-added usable one they hold), even when it is at its limit, so the turn fails with that account's own limit message
   instead of moving to another; it answers `[]` when that account is not usable or no longer theirs. Every caller tries only what `route`
   returns, so the head and any other caller honour it without a rule of their own.
+- **Which model, before which account.** A chat on a plan voice and a job made for a person ask the same service which
+  model of theirs they run on (`GET /v1/accounts/model`, `docs/servers/settings.md`). The head asks with `route=1`, and the
+  first call of the run takes the accounts that came with the answer instead of asking `route` again.
 - **While a service restarts.** An update or a Settings change replaces the Settings service or the proxy under chats that are running. A
   model call that finds one of them away (nothing listens at its address, or the Settings service answers with a 5xx) looks again for up
   to 90 seconds, a stop of the answer ends the wait at once, and only then the chat says that part of Vera is not answering, never that the
@@ -111,39 +114,30 @@ and taking one away stops its use on the next request. How, and why this way (`d
 - **A repeated sign-in** to an account someone else holds no longer takes it over: the service puts the credential's prefix and note back
   and asks the signer whether to move it (or, for an administrator, share it); only the confirmation changes it.
 
-## A service holds an account
+## A service spends a person's account
 
-Some services run with no person at the keyboard (`docs/tenants.md`, "The model of every job"). When `skills` or `research` has its model on a
-`subscription` provider, it spends the accounts **given to that service**, the way a person spends theirs: `service:<id>` sits in the account's holders (`g` in the
-note) next to the emails, set from the same Manage panel (`PUT /v1/accounts/:id/access`, `docs/servers/settings.md`; a service always takes every model, `{"w","m"}` is for people and roles). A title is made inside a person's own turn, so
-`titles` is never a holder: that person's accounts pay.
+The skills learner, project notes and the websearch service do jobs for one person, and spend that person's accounts (`src/providers/person-jobs.mjs`; `docs/decisions.md`, "Whose data it is decides who pays"). Each asks the Settings service, with its own bearer and the person's signed identity, which model the job runs on and which of their accounts may pay, and calls the proxy itself.
 
-- **The prefix.** The account keeps its own prefix (`accountPrefix`), stamped when it was given: the pool never made a prefix per holder, only one per account, so a
-  service does not get a prefix of its own. The service computes the prefix of each account that names it from the account's credential name and the
-  installation's identity key (the host services hold that key, as for every identified call), and never learns another's.
-- **The call** (`src/providers/provider-client.mjs`, `service-subscription.mjs`). A Claude plan: `POST <proxy>/v1/messages` with the client key as `x-api-key` and the model
+- **The call** (`src/providers/provider-client.mjs`). A Claude plan: `POST <proxy>/v1/messages` with the client key as `x-api-key` and the model
   `<prefix>/<model id>`. A ChatGPT plan: `POST <proxy>/v1/chat/completions` with the client key as a Bearer token, or `/v1/responses` for a web search. The first account answers; a
-  limit (429) or a signed-out account (401, 403) makes the service try the next one it was given, and anything else stops. An error text never carries the key or a prefix.
-- **Which files.** The service reads the proxy's credential list with the management key and presents the client key: a service whose model is on a plan is given copies of
-  both key files (`SERVICE_CREDENTIALS`, `src/install/service-spec.mjs`), as the budget guard is given the management key. A service on an API key is given that provider's key
-  and neither.
-- **No account given** is a refusal with the reason, never a fallback to another account or provider: the learner skips and reads the same
-  conversations once an account is given, research answers a tool error, and Settings shows the service in "Una cosa richiede la tua attenzione" and on its row.
-- **Web search** by a service goes the same way as by a voice: Anthropic's `web_search_20250305` server tool to `/v1/messages` for a Claude plan, `{ "type": "web_search" }` to
-  `/v1/responses` for a ChatGPT plan ("Web search through the proxy" above); that is why `research` may sit on a plan.
+  limit (429) or a signed-out account (401, 403) makes the service try the next one, and anything else stops. An error text never carries the key or a prefix.
+- **Which files.** A service is given the client key and every API provider's key (`SERVICE_CREDENTIALS`, `src/install/service-spec.mjs`), never the management key.
+- **Nothing usable** is a wait with the reason, never a fallback to another account or provider. Background work also waits while the plan is above 80% of a window.
+- **Web search** goes the same way as by a voice: Anthropic's `web_search_20250305` server tool to `/v1/messages` for a Claude plan, `{ "type": "web_search" }` to
+  `/v1/responses` for a ChatGPT plan ("Web search through the proxy" above).
 
 ## The memory role holds an account
 
 On the compose install Hindsight runs on a bridge of its own and extracts what a retain keeps with the tenant's memory model (`models.routing.memoryAgent`). When that model is on a
-`subscription` provider, the memory role is a holder like the four services above: `service:memory` sits in an account's holders (Settings, "Manage", "Memory: Hindsight inside the installation"; `ACCOUNT_SERVICE_IDS`),
-and the accounts that name it are the only ones that pay for a retain's extraction.
+`subscription` provider, the memory role is a holder: `service:memory` sits in an account's holders (Settings, "Manage", "Memory (group archive)"; `ACCOUNT_SERVICE_IDS`),
+and the accounts that name it are the only ones that pay for the work on the group's archive and any archive that is not one person's. A person's own archive spends their accounts (`docs/servers/hindsight.md`, "Who pays for memory work").
 
 - **Why a relay.** The proxy binds the host's loopback, which Hindsight cannot reach, and its config has one `host`, so it cannot also bind the bridge without leaving loopback only. `src/services/memory-gate/model-relay.mjs`, run by the memory gate's container (host network), listens on a Unix socket, `model-relay.sock` in `<root>/run/sockets/memory/`, and calls the proxy on the loopback like any service. It listens on no address of the host, since a host firewall such as `ufw` drops a container's packets to those; Hindsight reaches the socket through `hindsight-relay`, a neighbour on its bridge at `172.30.6.12:8334` that forwards to it (`docs/servers/hindsight.md`, "A plan as the extraction model").
 - **The call.** Hindsight sends its own key and the bare model id; the relay refuses any other key, any path but the plan's, and anything of `/v8/management/*`. It asks the proxy for the
   credential list with the management key, keeps the signed-in accounts of the plan whose holders name `service:memory`, computes each prefix (`accountPrefix`) and posts the request with
   `model: <prefix>/<model id>` and the client key (`x-api-key` for `/v1/messages`, a bearer otherwise). A 429, 401 or 403 tries the next account the role was given; anything else stops.
   Hindsight never holds the client key or a prefix.
-- **Which files.** The memory gate's container is given copies of both key files (`SERVICE_CREDENTIALS`, only when the memory model is on a plan) and the identity key, like a service on a plan.
+- **Which files.** The memory gate's container is given copies of both key files (`SERVICE_CREDENTIALS`, only when the memory model is on a plan) and the identity key.
 - **No account given** is a 503 whose message is the service sentence (`no Claude account is given to the "memory" service: give it one in Settings, Models and accounts, or choose a model on an API key`),
   never a fallback to another account or provider; a retain says why it failed and the next one tries again.
 - **Not here.** A memory model on Bedrock uses the same relay with no proxy and no account (`docs/servers/hindsight.md`, "Bedrock as the extraction model"); `vertex` stays refused by the render (`docs/install.md`, "Memory: Hindsight inside the installation").

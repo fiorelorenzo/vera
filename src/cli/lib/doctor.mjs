@@ -12,7 +12,7 @@
 //       A later check extends (c): a server that also sets `gateUnclassified` is then asked
 //       for `tools/list`, and its row fails naming every advertised tool that `readTools`,
 //       `writeTools` and `approval` all leave unclassified;
-//   (d) the head's public hostname answers 200 within 10s (through the proxy or the tunnel container);
+//   (d) the head's public hostname answers 200 within 10s (through the proxy);
 //   (e) every compose service this tenant's features enable runs and is healthy, and the install's own containers are the ones the project says;
 //   (f) when `features.meilisearch` is on, the compose service's own healthcheck reports
 //       "healthy". Meilisearch has no MCP server, so (c) never sees it; this reads `docker compose ps`'s own health verdict
@@ -67,7 +67,7 @@ import { checkAccess } from "./doctor-access.mjs";
 import { checkPeopleAddresses } from "./doctor-people.mjs";
 import { serverProbeHeaders } from "./probe-headers.mjs";
 import { checkSandboxRun } from "./doctor-sandbox.mjs";
-import { checkComposeServices, checkIngress, expectedServices } from "../../install/doctor-compose.mjs";
+import { checkAppsHost, checkComposeServices, checkIngress, expectedServices } from "../../install/doctor-compose.mjs";
 import { checkCode } from "../../install/doctor-code.mjs";
 import { checkFileStorage } from "../../install/files-probe.mjs";
 import { readActivatorStatus } from "../../install/lazy-services.mjs";
@@ -87,7 +87,7 @@ import { liveServers } from "../../tenant/assignment-tools.mjs";
 export function composeFileFor({ repoRoot, compose, env = process.env } = {}) {
   return compose ?? join(env.VERA_REPO_ROOT ?? repoRoot, "deploy", "compose", "compose.yml");
 }
-const TUNNEL_TIMEOUT_MS = 10000;
+const DOOR_TIMEOUT_MS = 10000;
 
 /** Pure, no docker/network call: one line per `features` flag that is off, so a
  * caller (or a test, or `doctor --json`) can see which checks below were skipped
@@ -244,7 +244,7 @@ export function checkServers({ tenant, clientsDir, compose, checkEnvVarFn = make
   return Promise.all(liveServers(tenant).map((server) => checkServer({ server, tenant, clientsDir, compose, checkEnvVarFn, probeTimeoutMs })));
 }
 
-export async function checkTunnel(domain, timeoutMs = TUNNEL_TIMEOUT_MS, fetchFn = fetch) {
+export async function checkDoor(domain, timeoutMs = DOOR_TIMEOUT_MS, fetchFn = fetch) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -619,11 +619,12 @@ export async function runDoctor({ repoRoot, tenant: tenantId, compose: composeAr
   const servers = offline
     ? liveServers(tenant).map((server) => skip(server.name))
     : await checkServers({ tenant, clientsDir, compose });
-  // The public door is the proxy (or a tunnel container) and the services are containers.
+  // The public door is the proxy, and the services are containers.
   const where = { compose, repoRoot, tenantDir: resolvedTenantDir, clientsDir, installEnv: installEnvFile() };
-  const tunnel = offline
+  const door = offline
     ? { status: "skipped", reason: "offline" }
-    : await checkIngress(tenant, { publicFn: checkTunnel });
+    : await checkIngress(tenant, { publicFn: checkDoor });
+  const apps = offline ? skip("apps") : await checkAppsHost(tenant);
   // The request-only services start on a request (`src/install/lazy-services.mjs`): the server checks above have just asked for the ones the tenant file names, and a service that is idle,
   // stopped, is healthy when the activator says so and broken when it says its last start failed.
   const services = offline
@@ -661,14 +662,15 @@ export async function runDoctor({ repoRoot, tenant: tenantId, compose: composeAr
   const bedrockModels = await checkBedrockAnswers(tenant, { offline });
   // The paths a host firewall cuts, each asked from inside a container, the way an agent and Hindsight reach it.
   const paths = offline ? [{ name: "paths", status: "skipped", reason: "offline" }] : [...(await checkSocketPaths(tenant)), ...(await checkMetadataReach(tenant))];
-  const anyFail = [...features, ...servers, tunnel, ...services, gates, handoffs, ...access, ...skills, ...search, ...gws, ...subscriptionProxy, ...installServers, ...paths, ...code, openid, sharepoint, openidAccounts, peopleAddresses, awsStaticKey, bedrockCredential, ...bedrockModels, residency, sandboxImage, sandboxRun, fileStorage].some((c) => c.status === "fail");
-  const report = { features, servers, tunnel: { name: tenant.domain, ...tunnel }, services, gates, handoffs, access, skills, search, gws, subscriptionProxy, installServers, paths, openid, sharepoint, openidAccounts, peopleAddresses, awsStaticKey, bedrockCredential, bedrockModels, residency, sandboxImage, sandboxRun, workspaceRunTimeout, code, fileStorage };
+  const anyFail = [...features, ...servers, door, apps, ...services, gates, handoffs, ...access, ...skills, ...search, ...gws, ...subscriptionProxy, ...installServers, ...paths, ...code, openid, sharepoint, openidAccounts, peopleAddresses, awsStaticKey, bedrockCredential, ...bedrockModels, residency, sandboxImage, sandboxRun, fileStorage].some((c) => c.status === "fail");
+  const report = { features, servers, door: { name: tenant.domain, ...door }, apps, services, gates, handoffs, access, skills, search, gws, subscriptionProxy, installServers, paths, openid, sharepoint, openidAccounts, peopleAddresses, awsStaticKey, bedrockCredential, bedrockModels, residency, sandboxImage, sandboxRun, workspaceRunTimeout, code, fileStorage };
   if (json) {
     log(JSON.stringify(report, null, 2));
   } else {
     for (const f of features) log(`feature ${f.name}: ${f.status} (${f.reason})`);
     for (const s of servers) log(`server ${s.name}: ${s.status}${s.reason ? ` (${s.reason})` : ""}`);
-    log(`head https://${tenant.domain}: ${tunnel.status}${tunnel.reason ? ` (${tunnel.reason})` : ""}`);
+    log(`head https://${tenant.domain}: ${door.status}${door.reason ? ` (${door.reason})` : ""}`);
+    log(`apps: ${apps.status}${apps.reason ? ` (${apps.reason})` : ""}`);
     for (const u of services) log(`service ${u.name}: ${u.status}${u.reason ? ` (${u.reason})` : ""}`);
     log(`gates ${gates.name}: ${gates.status}${gates.reason ? ` (${gates.reason})` : ""}`);
     log(`handoffs ${handoffs.name}: ${handoffs.status}${handoffs.reason ? ` (${handoffs.reason})` : ""}`);

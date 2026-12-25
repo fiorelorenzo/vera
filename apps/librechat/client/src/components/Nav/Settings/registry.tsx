@@ -63,6 +63,7 @@ import MyUsage from '../SettingsTabs/Account/MyUsage';
 import PlanAccounts from '../SettingsTabs/Account/PlanAccounts';
 import DelegatedModels from '../SettingsTabs/Account/DelegatedModels';
 import ClearSuggestions from '../SettingsTabs/Account/ClearSuggestions';
+import InitiativeSwitch from '../SettingsTabs/Account/InitiativeSwitch';
 import PictureSites from '../SettingsTabs/Data/PictureSites';
 import Avatar from '../SettingsTabs/Account/Avatar';
 import ConnectedAccounts from './ConnectedAccounts';
@@ -887,6 +888,16 @@ export const registry: SettingEntry[] = [
     keywords: ['model', 'voice', 'delegated'],
     Component: DelegatedModels,
     show: (ctx) => ctx.chatModelsEnabled,
+  },
+  // Account · Suggestions: the person's own switch for Vera's rounds, where the installation has them on
+  {
+    id: 'initiative',
+    tab: ACCOUNT,
+    section: 'suggestions',
+    labelKey: 'com_ui_initiative',
+    keywords: ['initiative', 'iniziativa', 'rounds', 'proactive', 'suggestions'],
+    show: (ctx) => ctx.initiativeAvailable,
+    Component: InitiativeSwitch,
   },
   // Account · Suggestions: the person deletes the quick prompts written for them and stops the job for them
   {

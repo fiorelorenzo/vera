@@ -1048,9 +1048,10 @@ export async function assertResumeRuntimeContentAllowed(
   const missingSourceMessageIds = [...checkpointSourceMessageIds].filter(
     (messageId) => !resolvedSourceMessageIds.has(messageId),
   );
+  /* A temporary chat's messages are stored too, until they expire, and an inspection that read no history holds only this turn's:
+   * what the checkpoint names beyond it is read here. */
   if (
-    modelBoundProjection?.historyLoaded !== true &&
-    !input.isTemporary &&
+    (modelBoundProjection?.historyLoaded !== true || input.isTemporary) &&
     missingSourceMessageIds.length > 0 &&
     input.user?.id
   ) {

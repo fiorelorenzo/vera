@@ -2,8 +2,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { INSTALL_USAGE, UsageError, answersFromOptions, askMissing, parseInstallArgs, requireComplete } from "./answers.mjs";
+import { checkAnswers } from "./scaffold.mjs";
 
-const files = { "/k": "sk-key\n", "/g": "gw-token\n", "/t": "tunnel-token\n", "/p": "pw\n" };
+const files = { "/k": "sk-key\n", "/g": "gw-token\n", "/p": "pw\n" };
 const readFile = (p) => files[p];
 
 test("flags become answers; a secret comes only from a file or the environment, never an argument", () => {
@@ -22,8 +23,7 @@ test("the environment answers what the flags do not, and an Anthropic address is
   assert.equal(parsed.answers.anthropicBaseUrl, "https://g.example.test");
   assert.equal(parsed.secrets.anthropicKey, "from-env");
   assert.equal(parsed.secrets.adminPassword, "pw-env");
-  const tunnel = answersFromOptions(parseInstallArgs(["--domain", "a.example.test", "--admin-email", "a@example.test", "--ingress", "tunnel", "--tunnel-token-file", "/t"], {}), {}, readFile);
-  assert.equal(tunnel.secrets.tunnelToken, "tunnel-token");
+  assert.throws(() => parseInstallArgs(["--domain", "a.example.test", "--ingress", "tunnel"], {}), /--ingress tunnel: the Cloudflare tunnel was removed: use deploy\.ingress\.kind acme/);
 });
 
 test("what is missing is named, and --yes-style completion refuses with every problem at once", () => {
@@ -105,4 +105,23 @@ test("the CLI page names every option `veractl install --help` does", () => {
   const section = page.slice(page.indexOf("## `install`"), page.indexOf("## `render"));
   const named = new Set(section.match(/--[a-z][a-z-]*/g));
   assert.deepEqual([...new Set(INSTALL_USAGE.match(/--[a-z][a-z-]*/g))].filter((option) => !named.has(option)), []);
+});
+
+test("--listen-address is repeatable for acme, one IPv4 and one IPv6, and refused where it means nothing", () => {
+  const parsed = parseInstallArgs(["--domain", "vera.example.test", "--admin-email", "a@example.test", "--listen-address", "203.0.113.5", "--listen-address", "2001:db8::5"], {});
+  assert.deepEqual(answersFromOptions(parsed, {}, () => "").answers.ingress, { kind: "acme", address: ["203.0.113.5", "2001:db8::5"] });
+  const problems = (ingress) => checkAnswers({ domain: "vera.example.test", adminEmail: "a@example.test", ingress }).join("\n");
+  assert.equal(problems({ kind: "acme", address: ["203.0.113.5", "2001:db8::5"] }), "");
+  assert.equal(problems({ kind: "acme", address: "10.0.1.5" }), "");
+  assert.match(problems({ kind: "acme", address: ["203.0.113.5", "203.0.113.6"] }), /one IPv4 and one IPv6/);
+  assert.match(problems({ kind: "acme", address: ["203.0.113.5", "2001:db8::5", "203.0.113.6"] }), /one address, or one IPv4/);
+  for (const address of ["0.0.0.0", "::", "vera.example.test"]) assert.match(problems({ kind: "acme", address }), /not an address of this machine/, address);
+  assert.match(problems({ kind: "internal", address: "10.0.1.5" }), /only makes sense with access kind acme or private/);
+  assert.match(problems({ kind: "private", address: ["10.0.1.5", "10.0.1.6"], trustedProxies: ["10.0.0.0/24"] }), /needs a private address/);
+});
+
+test("--apps-host names the second name, and is refused where it would do nothing", () => {
+  const parsed = parseInstallArgs(["--domain", "vera.example.test", "--admin-email", "a@example.test", "--apps-host", "views.example.test"], {});
+  assert.equal(answersFromOptions(parsed, {}, () => "").answers.ingress.appsHost, "views.example.test");
+  assert.match(checkAnswers({ domain: "vera.example.test", ingress: { kind: "acme", appsHost: "vera.example.test" } }).join("\n"), /other than the domain/);
 });

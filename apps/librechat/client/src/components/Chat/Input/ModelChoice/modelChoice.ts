@@ -51,6 +51,15 @@ export type ModelInUse = {
   account: string | null;
 };
 
+/**
+ * A model's name without its brand, for where the provider's logo already says it: 'Claude Opus 5.6' reads 'Opus 5.6'. The first
+ * word goes only when what is left is a family and its version, so 'Gemini 3 Pro', 'GPT-5.5' and 'Mistral Large' stay whole.
+ */
+export const shortModelName = (label: string): string => {
+  const rest = label.replace(/^\p{L}+\s+(?=\p{L})/u, '');
+  return /\d/.test(rest) ? rest : label;
+};
+
 /** The ref without its account: `<provider id>/<model id>`. */
 export const baseRefOf = (ref: string): string => {
   const hash = ref.indexOf('#');
@@ -149,6 +158,30 @@ export const resolveVoiceModel = (
       ? labels[provider][model]
       : null;
   return { ref: null, label: named ?? humanizeModelId(model) };
+};
+
+/**
+ * The model the voice will answer this chat with, as `tenantModel.voiceModelFor` picks it: the one Vera picked for the chat (`kept`)
+ * while the person may still use it, else the one the voice answers them with (`resolved`, `voiceModels`, said of a voice on a plan),
+ * else the voice's own.
+ */
+export const answeringModel = ({
+  choices,
+  agent,
+  labels,
+  kept,
+  resolved,
+}: {
+  choices: ModelChoice[];
+  agent: { provider?: string | null; model?: string | null } | null | undefined;
+  labels?: Record<string, Record<string, string>>;
+  kept?: string | null;
+  resolved?: string | null;
+}): { ref: string | null; label: string } | null => {
+  const theirs = findChoice(choices, kept) ?? findChoice(choices, resolved);
+  return theirs != null
+    ? { ref: baseRefOf(theirs.ref), label: theirs.label }
+    : resolveVoiceModel(choices, agent, labels);
 };
 
 const accountOf = (choices: ModelChoice[], ref: string): string | null => {

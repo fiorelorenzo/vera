@@ -150,6 +150,7 @@ describe('postNote, the in-process post the artifacts page makes', () => {
       conversationId: 'convo-1',
       isCreatedByUser: false,
       sender: 'Artifacts',
+      metadata: { note: true },
     });
   });
 

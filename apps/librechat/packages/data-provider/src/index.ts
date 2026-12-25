@@ -2,6 +2,7 @@
 export * from './azure';
 export * from './bedrock';
 export * from './approvalDecline';
+export * from './decidedCall';
 export * from './approvalUnreadable';
 export * from './approvalShared';
 export * from './cards';

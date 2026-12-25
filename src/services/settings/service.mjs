@@ -18,7 +18,8 @@ import { join } from "node:path";
 import { loadInstallEnv, clientsDir } from "../../tenant/install.mjs";
 import { loadTenant } from "../../tenant/tenant.mjs";
 import { defaultStateDir } from "../../secrets/browser-gate-key.mjs";
-import { ensureSettingsKey, resolveCredentialPath, settingsKeyPath } from "../../render/render-env.mjs";
+import { credentialRootFor, ensureSettingsKey, resolveCredentialPath, settingsKeyPath } from "../../render/render-env.mjs";
+import { readMemoryGateKey } from "../memory-gate/gate-key.mjs";
 import { tenantDir as servedTenantDir, tenantId as servedTenantId } from "../../tenant/tenant-dir.mjs";
 import { loadAccess } from "./access.mjs";
 import { createServer } from "./http.mjs";
@@ -77,16 +78,17 @@ const server = createServer({
       return "";
     }
   },
-  // The websearch service's own bearer opens one route (`GET /v1/accounts/route`) and only for an identity the head signed for the audience `websearch` and the service forwards unchanged.
-  websearchBearer: () => {
+  // The own bearer of a host service that does a job for one person (`SERVICE_CALLERS`, http.mjs) opens the model and the route of that job.
+  serviceKey: (credential) => {
     try {
-      const ref = tenant.credentials.WEBSEARCH_API_KEY;
+      // The gate's key is a file the render makes, not a declared credential.
+      if (credential === "MEMORY_GATE_KEY") return readMemoryGateKey(credentialRootFor(tenant, clientsDir())) ?? "";
+      const ref = tenant.credentials[credential];
       return ref ? readFileSync(resolveCredentialPath(clientsDir(), tenant, ref), "utf8").trim() : "";
     } catch {
       return "";
     }
   },
-  identifyWebsearch: (headers) => access.identify(headers, "websearch"),
   identify: access.identify,
   log,
 });
