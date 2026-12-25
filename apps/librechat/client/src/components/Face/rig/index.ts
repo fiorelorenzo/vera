@@ -43,6 +43,8 @@ const WARM = 6;
 const SMALL_REST_PX = 150;
 /** How long a flight waits for the answer's face before it gives up. */
 const LANDING_MS = 1500;
+/** The longest the words under a flight stay hidden, whatever the face it flies to does. */
+const VEILED_MS = 900;
 const MAX_RATIO = 3;
 
 interface Member {
@@ -69,6 +71,8 @@ interface Flight {
   /** Left, top and side, in viewport pixels. */
   at: [number, number, number];
   since: number;
+  /** When the words were first hidden; 0 before. */
+  veiledAt: number;
 }
 
 const members = new Map<HTMLCanvasElement, Member>();
@@ -212,7 +216,7 @@ function fly(f: Flight, dt: number, now: number) {
   for (let i = 0; i < 3; i++) {
     f.at[i] += (goal[i] - f.at[i]) * ease;
   }
-  if (goal.every((value, i) => Math.abs(value - f.at[i]) < 0.6)) {
+  if (now - f.veiledAt > VEILED_MS || goal.every((value, i) => Math.abs(value - f.at[i]) < 0.6)) {
     land(f, target);
     return;
   }
@@ -290,6 +294,7 @@ export function depart() {
     veiled: [],
     at: [box.left, box.top, box.width],
     since: performance.now(),
+    veiledAt: 0,
   };
   document.body.appendChild(canvas);
   place(flight);
@@ -303,6 +308,7 @@ function landingOn(m: Member) {
   flight.target = m;
   flight.puppet.rest(m.options.expression);
   m.canvas.style.visibility = 'hidden';
+  flight.veiledAt ||= performance.now();
   veil(flight, m.canvas);
 }
 

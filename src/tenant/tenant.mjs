@@ -1266,8 +1266,8 @@ const FeaturesSchema = z
     // switches it for the installation, a person only for themselves; off here is off for everyone. Read live by the head, so no restart.
     // Default false. The check for news follows these; a round does no work yet.
     initiative: z.boolean().default(false),
-    // The root voice's animated face (`brand/face.mjs`, the head's `Face`). On by default, since every installation's root
-    // voice gets one (`docs/decisions.md`, 2026-12-01); off, the head draws the mark as before and no person is offered the
+    // The voices' animated faces (the head's `components/Face`). On by default, since every installation's root voice gets one
+    // (`docs/decisions.md`, "The voices have faces"); off, the head draws the pictures as before and no person is offered the
     // face. Each person can also turn it off for themselves, in their device preferences.
     face: z.boolean().default(true),
     // The installation checks itself every minute (`doctor`'s container, ingress and connector checks) and pushes the owner once when

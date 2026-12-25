@@ -46,4 +46,17 @@ describe('the answer face when its row is reused', () => {
     view.rerender(answer('other:1'));
     expect(screen.getByTestId('face')).toHaveAttribute('data-still', 'true');
   });
+
+  it.each([
+    ['the first message of a chat', 'new', 'chat-9'],
+    ['a later message', 'chat-9', 'chat-9'],
+  ])('is not rebuilt when the server renames the message it answers: %s', (_, before, after) => {
+    mockChat = before;
+    mockSubmitting = true;
+    const view = render(answer('client-id:0'));
+    const first = screen.getByTestId('face');
+    mockChat = after;
+    view.rerender(answer('server-id:0'));
+    expect(screen.getByTestId('face')).toBe(first);
+  });
 });

@@ -102,11 +102,14 @@ export function HomeFace({ voice, className }: VoiceProps) {
 export function AnswerFace({ voice, branch = '', className }: VoiceProps & { branch?: string }) {
   const open = useRecoilValue(store.conversationIdByIndex(0)) ?? Constants.NEW_CONVO;
   /* The thread's rows have no key, so this one is reused when another chat or branch is opened: what it was doing is not carried
-     over. The first message giving a new chat its id is the same scene. */
+     over. The first message giving a new chat its id is the same scene, and so is a send: the server gives the message it answers
+     an id of its own, which changes the branch mid-run. */
+  const submitting = useAtomValue(isSubmittingFamily(0));
   const [scene, setScene] = useState({ open, branch, n: 0 });
   if (scene.open !== open || scene.branch !== branch) {
-    const named = scene.open === Constants.NEW_CONVO && scene.branch === branch;
-    setScene({ open, branch, n: named ? scene.n : scene.n + 1 });
+    const fromNew = scene.open === Constants.NEW_CONVO;
+    const same = submitting ? scene.open === open || fromNew : fromNew && scene.branch === branch;
+    setScene({ open, branch, n: same ? scene.n : scene.n + 1 });
   }
   return <AnswerScene key={scene.n} open={open} voice={voice} className={className} />;
 }
