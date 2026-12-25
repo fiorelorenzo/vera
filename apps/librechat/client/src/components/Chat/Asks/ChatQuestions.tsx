@@ -7,6 +7,7 @@
 import type { ReactNode } from 'react';
 import { useRecoilState } from 'recoil';
 import { useBrowserPanelEnabled } from '~/hooks/useBrowserLive';
+import PlanLine from '~/components/Plans/PlanLine';
 import WaitingLine from './WaitingLine';
 import AskStack from './AskStack';
 import store from '~/store';
@@ -24,6 +25,7 @@ export default function ChatQuestions({ started = false }: { started?: boolean }
           className="mx-auto max-h-[45vh] w-full max-w-3xl shrink-0 overflow-y-auto px-3 xl:max-w-4xl"
         />
       )}
+      {started && <PlanLine />}
       {started && <WaitingLine />}
     </>
   );

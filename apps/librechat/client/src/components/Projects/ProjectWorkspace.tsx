@@ -56,6 +56,7 @@ import ProjectResources from './ProjectResources';
 import ProjectChatList from './ProjectChatList';
 import { clearMessagesCache } from '~/utils';
 import ProjectEditor from './ProjectEditor';
+import ProjectPlans from '~/components/Plans/ProjectPlans';
 /** TENANT-ONLY: the project's pages, where the installation keeps them (`features.projects`). */
 import PagesPanel from './Pages/PagesPanel';
 import Proposals from './Pages/Proposals';
@@ -522,6 +523,9 @@ export default function ProjectWorkspace() {
       className="min-w-0"
     >
       <div className="flex h-full min-h-0 min-w-0 flex-col gap-3 py-6 ps-3 pe-4 md:pe-6">
+        <div className="max-h-[55%] shrink-0 overflow-y-auto empty:hidden">
+          <ProjectPlans projectId={project._id} />
+        </div>
         {pagesOn ? <Proposals projectId={project._id} /> : null}
         {pagesOn ? (
           <div className="max-h-[55%] shrink-0 overflow-y-auto">
@@ -624,6 +628,7 @@ export default function ProjectWorkspace() {
          *  layout cannot give them; scroll the column instead. */
         <div className="flex min-w-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-6">
           {detailsHeader}
+          <ProjectPlans projectId={project._id} />
           {pagesOn ? (
             <>
               <Meta project={project} />
