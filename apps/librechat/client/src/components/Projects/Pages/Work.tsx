@@ -5,7 +5,7 @@ import { Button } from '@librechat/client';
 import type { ProjectWorkLink } from '~/data-provider';
 import type { ReactNode } from 'react';
 import type { TranslationKeys } from '~/hooks';
-import { useProjectWorkQuery, useUnlinkTrackerProject } from '~/data-provider';
+import { useProjectWorkQuery, useUnlinkTrackerProject, useGithubSignIn } from '~/data-provider';
 import LinkWorkDialog from './LinkWorkDialog';
 import { formatDay } from '~/utils';
 import { useLocalize } from '~/hooks';
@@ -93,6 +93,7 @@ export default function Work({
   const [isLinking, setIsLinking] = useState(false);
   const { data, isError } = useProjectWorkQuery(projectId);
   const unlink = useUnlinkTrackerProject(projectId);
+  const signIn = useGithubSignIn();
 
   if (isError) {
     return (
@@ -158,9 +159,23 @@ export default function Work({
             </>
           ) : (
             <p className="text-text-secondary mt-1 text-xs">
-              {localize(STATE[link.state], { connector: title(link.server) })}
+              {localize(STATE[link.state], {
+                connector: link.kind === 'github' ? 'GitHub' : title(link.server),
+              })}
             </p>
           )}
+          {link.kind === 'github' && link.state === 'needs_sign_in' ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="mt-2"
+              disabled={signIn.isLoading}
+              onClick={() => signIn.mutate(`/projects/${projectId}`)}
+            >
+              {localize('com_ui_project_code_sign_in')}
+            </Button>
+          ) : null}
         </div>
       ))}
       <LinkWorkDialog
