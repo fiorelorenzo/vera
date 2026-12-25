@@ -2,6 +2,7 @@
 // asking is the head's signed identity of the request (audience `code`), never an argument.
 import { createHash, timingSafeEqual } from "node:crypto";
 import { createRpcHandler } from "../skills/mcp-http.mjs";
+import { CARD_KINDS } from "./card-labels.mjs";
 import { planSurface, runSurface, statusSurface, ticketSurface } from "./surfaces.mjs";
 
 const TOOLS = [
@@ -31,7 +32,20 @@ const TOOLS = [
       properties: {
         beside: { type: "string", description: "One of the person's delegated cards, like APP-12." },
         title: { type: "string", description: "What the plan is for." },
-        cards: { type: "array", items: { type: "object", properties: { title: { type: "string" }, description: { type: "string" } }, required: ["title", "description"], additionalProperties: false } },
+        cards: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              title: { type: "string" },
+              description: { type: "string" },
+              kind: { type: "string", enum: CARD_KINDS },
+              area: { type: "string", description: "The team's area label for the part of the product. Left out, the areas of `beside`." },
+            },
+            required: ["title", "description", "kind"],
+            additionalProperties: false,
+          },
+        },
       },
       required: ["beside", "title", "cards"],
       additionalProperties: false,
