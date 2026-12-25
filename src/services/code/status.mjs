@@ -17,6 +17,9 @@ function stateOf(card) {
   return card.state === "claimed" ? "running" : card.state;
 }
 
+/** Something to stop: a run, or a delivery that has not merged yet. */
+const stoppable = (card) => card.state !== "done" && (card.state !== "delivering" || (card.delivery.step === "merge" && !card.delivery.merged && !card.delivery.stop));
+
 /** One card of the person's by its identifier, finished long ago or not: `{ key, told }`, or null. */
 export function find({ board, email, owner, card: wanted, now }) {
   const who = email.toLowerCase();
@@ -25,7 +28,7 @@ export function find({ board, email, owner, card: wanted, now }) {
   if (!found) return null;
   const [key, card] = found;
   // What a stop is checked against: the delegation it was, and whether there is still something to stop.
-  return { key, told: { ...told(card, now, board.reports), run: card.run, canStop: card.state !== "done" && card.state !== "delivering" } };
+  return { key, told: { ...told(card, now, board.reports), run: card.run, canStop: stoppable(card) } };
 }
 
 function told(card, at, reports) {
