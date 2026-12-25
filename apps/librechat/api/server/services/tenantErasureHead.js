@@ -398,8 +398,11 @@ function createHeadEraser(deps) {
         (await deps.search.count(userId)),
       /** What others co-own stays, without their name. */
       creations: await modelOf('Agent').collection.countDocuments({
-        ...either(['author']),
-        $or: [{ authorName: { $ne: opaque } }, { 'support_contact.email': { $in: addresses } }],
+        /** `either` answers an `$or` of its own, so the two conditions are joined, not merged. */
+        $and: [
+          either(['author']),
+          { $or: [{ authorName: { $ne: opaque } }, { 'support_contact.email': { $in: addresses } }] },
+        ],
       }),
       grants:
         (await countStore('grants')) +

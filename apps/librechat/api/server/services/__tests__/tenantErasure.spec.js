@@ -582,8 +582,15 @@ describe('the head’s own records', () => {
       support_contact: { name: 'Ada', email: 'ada@example.com' },
       versions: [{ authorName: 'Ada', support_contact: { email: 'ada@example.com' } }],
     });
+    await mongoose.models.Agent.collection.insertOne({
+      id: 'agent_of_another',
+      author: new mongoose.Types.ObjectId('b'.repeat(24)),
+      authorName: 'Bea',
+    });
     /** Upstream's cascade leaves an agent others can use; this stand-in leaves every agent. */
-    await eraser()(person());
+    const results = await eraser()(person());
+    /** Another person's creation is no leftover of this one. */
+    expect(results.creations.state).toBe('done');
 
     expect(
       (await mongoose.connection.collection('verasessions').find().toArray()).map((s) => s._id),
