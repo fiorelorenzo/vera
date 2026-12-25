@@ -55,6 +55,19 @@ last activity and where it stands, so a changed setting or new activity in a con
 
 **Notes.** A message the system posted into a conversation (a closed handoff, a schedule's notice, a watch alert, an artifact's answers: all through `routes/tenant.js`) carries `metadata.note`, and the digest's "where it stands" is the last reply that is no note (`services/tenantNotes.js`). Notes stored before the mark are told by their shape: an empty `text`, no `tokenCount` and no `metadata`.
 
+## Initiative: the settings of Vera's own rounds
+
+No round runs yet; these are the settings the rounds will follow, and they are read live, so a change applies to the next check with no restart.
+
+| Setting | Who | Where |
+| --- | --- | --- |
+| on or off (`features.initiative`, off by default) | administrator | Settings, Features; off here is off for everyone |
+| how often (`initiative.every`: `30m`, `1h` the default, `3h`, `1d`) | administrator | under the switch |
+| model (`models.services.initiative.model`; unset, the middle one each person has) | administrator | Settings, Models and accounts, the Initiative row; no person chooses it |
+| on or off for themselves (on by default) | each person | their Account settings, Suggestions; drawn only while the installation has it on |
+
+`initiativeFor(person)` (`api/server/services/initiative`) is the one answer: `{ runs: true, ref, everyMinutes }`, or `{ runs: false, reason }` with `unavailable` (no Settings service to ask), `off`, `person_off`, or why no model of theirs runs it. The installation's part comes from the Settings service (`GET /v1/initiative`), the model from the resolver (`GET /v1/accounts/model?job=initiative`, a job nobody may choose), the person's switch from their user record (`personalization.initiative`), set by `PUT /api/tenant/initiative`. The quick prompts job does not read these: its cards are not the rounds.
+
 ## Matters: what Vera noticed, and what became of it
 
 One record per matter in the collection `matters` (`Matter`, `packages/data-schemas`, `createMatterMethods`; the lifecycle is `api/server/services/matters`): `user`,
