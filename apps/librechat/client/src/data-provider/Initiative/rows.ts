@@ -8,9 +8,9 @@ import { useQuestionRows } from '~/components/Chat/Asks/questionRows';
 import { useFiledRow } from '~/components/Chat/Code/filedRow';
 import { useTenantAsks } from '~/hooks/useTenantAsks';
 
-export function useInitiativeRows(): InitiativeRow[] {
+export function useInitiativeRows(focusId: string | null): InitiativeRow[] {
   const { asks, answerGate } = useTenantAsks();
-  const questions = useQuestionRows(asks, answerGate);
+  const questions = useQuestionRows(asks, answerGate, focusId);
   const filed = useFiledRow();
   return filed == null ? questions : [...questions, filed];
 }

@@ -13,9 +13,9 @@ import store from '~/store';
 export default function QuestionsPanel() {
   const localize = useLocalize();
   const { asks, answerGate } = useTenantAsks();
-  const rows = useQuestionRows(asks, answerGate);
-  const filed = useFiledRow();
   const [focus, setFocus] = useRecoilState(store.askFocus);
+  const rows = useQuestionRows(asks, answerGate, focus);
+  const filed = useFiledRow();
   return (
     <div className="min-h-0 flex-1 overflow-y-auto p-3" data-testid="questions-panel-body">
       <RowList

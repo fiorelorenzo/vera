@@ -357,7 +357,8 @@ function rowOfGate(ask: GateAsk, localize: Localize, answer: Answer): Initiative
     voice,
     icon,
     title: words.title || localize('com_ui_ask_gate_title'),
-    state: 'waiting',
+    /* A key's lease and a machine's question run against the asker's clock. */
+    state: lease || ask.from ? 'blocking' : 'waiting',
     ...(!lease && words.title !== whole && { summary: whole }),
     facts,
     links: words.links,
@@ -390,8 +391,15 @@ export function rowOfPassword(
   };
 }
 
-/** The rows of every open question, whoever asked it: one on screen open stays until it has said what became of it, one already closed is not drawn. */
-export function useQuestionRows(asks: TenantAsk[], answer: Answer): InitiativeRow[] {
+/**
+ * The rows of every open question, whoever asked it: one on screen open stays until it has said what became of it. One already
+ * closed is not drawn, unless it is `focusId`, the one a notification asked for.
+ */
+export function useQuestionRows(
+  asks: TenantAsk[],
+  answer: Answer,
+  focusId: string | null = null,
+): InitiativeRow[] {
   const localize = useLocalize();
   const seen = useRef(new Set<string>());
   const run = useCallback<Answer>((gateId, choice) => answer(gateId, choice), [answer]);
@@ -399,7 +407,7 @@ export function useQuestionRows(asks: TenantAsk[], answer: Answer): InitiativeRo
     if (ask.kind !== 'gate') {
       return [];
     }
-    if (ask.status === 'pending') {
+    if (ask.status === 'pending' || ask.id === focusId) {
       seen.current.add(ask.id);
     }
     if (!seen.current.has(ask.id)) {

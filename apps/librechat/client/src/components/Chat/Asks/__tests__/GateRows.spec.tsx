@@ -29,16 +29,22 @@ const merge = gate('merge', {
 
 const answer = jest.fn<Promise<void>, [string, GateChoice]>();
 
-function Harness({ asks }: { asks: TenantAsk[] }) {
-  const rows = useQuestionRows(asks, answer);
-  return <RowList rows={rows} label="Questions" />;
+interface Asked {
+  asks: TenantAsk[];
+  focusId?: string;
+  limit?: number;
 }
 
-const draw = (asks: TenantAsk[]) =>
+function Harness({ asks, focusId, limit }: Asked) {
+  const rows = useQuestionRows(asks, answer, focusId);
+  return <RowList rows={rows} label="Questions" focusId={focusId} limit={limit} />;
+}
+
+const draw = (asks: TenantAsk[], rest: Omit<Asked, 'asks'> = {}) =>
   render(
     <RecoilRoot>
       <MemoryRouter>
-        <Harness asks={asks} />
+        <Harness asks={asks} {...rest} />
       </MemoryRouter>
     </RecoilRoot>,
   );
@@ -74,10 +80,11 @@ it('draws every question as a row, of both kinds and a connected machine’s too
   ]);
 
   const rows = screen.getAllByTestId('row').map((row) => row.textContent);
+  /* The machine's question runs against its clock, so it comes first. */
   expect(rows).toEqual([
+    'Restart the server now?From laptop',
     'Which currency?Vera Code',
     'Do I merge #470 for "Save the model. Then load it..." (DEMO-7)?Vera Code',
-    'Restart the server now?From laptop',
     'Which account should I use?Vera',
   ]);
 });
@@ -88,7 +95,9 @@ it('keeps the whole question in the open row, names the pull request as a link a
 
   const body = screen.getByTestId('row-body');
   expect(body.textContent).toContain(merge.question);
-  expect(within(body).getByRole('link', { name: '#470 on GitHub' }).getAttribute('href')).toBe(PULL);
+  expect(within(body).getByRole('link', { name: '#470 on GitHub' }).getAttribute('href')).toBe(
+    PULL,
+  );
 
   await press('No');
   expect(answer).toHaveBeenCalledWith('merge', { action: 'accept', content: { answer: 'No' } });
@@ -164,4 +173,39 @@ it('files a drafted card with what the person changed', async () => {
     action: 'accept',
     content: { answer: 'File it', title: 'Export drops the last row' },
   });
+});
+
+it.each([
+  ['a connected machine’s question', { from: 'laptop' }],
+  [
+    'a key’s lease',
+    { lease: { secret: 'team-ssh', type: null, class: null, scope: null, asker: null } },
+  ],
+])('puts %s first, and says something is stopped when it is behind the line', (_what, over) => {
+  const waiting = [gate('a'), gate('b')];
+  const first = draw([...waiting, gate('timed', over)], { limit: 2 });
+  expect(screen.getAllByTestId('row')[0].getAttribute('data-row-id')).toBe('timed');
+  first.unmount();
+
+  const view = draw(waiting, { limit: 2 });
+  view.rerender(
+    <RecoilRoot>
+      <MemoryRouter>
+        <Harness asks={[...waiting, gate('timed', over)]} limit={2} />
+      </MemoryRouter>
+    </RecoilRoot>,
+  );
+  expect(screen.getByRole('button', { name: '1 more question, a job is stopped' })).toBeTruthy();
+});
+
+it.each([
+  ['answered', 'Already answered, on another device.'],
+  ['cancelled', 'It is no longer needed.'],
+] as const)('shows the %s question its notification asked for, closed', (status, said) => {
+  draw([gate('old', { status }), gate('other', { status })], { focusId: 'old' });
+
+  const row = screen.getByTestId('row');
+  expect(row.getAttribute('data-row-id')).toBe('old');
+  expect(row.textContent).toContain(said);
+  expect(screen.queryByRole('button', { name: 'Yes' })).toBeNull();
 });

@@ -99,7 +99,7 @@ its first sentence with no bare address (a GitHub pull request's reads `#<n>`, a
 whole and a link to each pull request it names (https only). Its second line says who asks: Vera Code (the list's `code` flag), the
 machine's name, else Vera.
 
-- What stops something is first and open. A phone shows two rows and one line for the rest. `done` rows are quiet lines under the
+- What stops something is first and open: a stopped run, a password, and a key's lease or a machine's question, which run against a clock. A phone shows two rows and one line for the rest. `done` rows are quiet lines under the
   list, never counted, and by themselves leave the quick prompts in place.
 - While something waits the composer band is sticky (`ChatView`, on the list's `data-initiative`).
 - Nothing moves under the person (`RowList.tsx`): order and the open row are fixed when rows first arrive, later rows come last and
@@ -110,7 +110,9 @@ machine's name, else Vera.
   by question id.
 - "New chat screen" is what the pane says it is (`getChatPaneView`), decided once in `ChatView` for the line and for the right panel:
   the router stays at `/c/new` for a chat started there. The browser panel does not open over the questions on a computer.
-- A notification's `?ask=<id>` opens and focuses its row (`store.askFocus`, set by `RightPanelHost`).
+- A notification's `?ask=<id>` opens and focuses its row (`store.askFocus`, set by `RightPanelHost`); one already answered or withdrawn
+  is drawn closed, saying so.
+- A hidden status line in the new chat list says how many wait each time the number grows.
 - The same rows are in the right panel of a chat that has begun, opened from one line above the composer (`WaitingLine.tsx`,
   `QuestionsPanel.tsx`), and at the top of the Approvals page (`docs/head/approval-ledger.md`).
 
