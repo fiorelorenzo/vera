@@ -335,6 +335,12 @@ test("linking the same repository again, or by two at once, is one link; a proje
   assert.deepEqual(w.forgotten, [{ project: PROJECT, repository: id }]);
   assert.equal(w.stored().length, 9);
   assert.equal((await w.token("ada", id)).status, 404);
+  // The reader is told of a whole project only once it is no more.
+  await w.head("ada", "POST", "/v1/repositories/gone", { project: PROJECT });
+  assert.equal(w.forgotten.length, 1);
+  w.mongo.data.chatprojects = w.mongo.data.chatprojects.filter((each) => String(each._id) !== PROJECT);
+  await w.head("ada", "POST", "/v1/repositories/gone", { project: PROJECT });
+  assert.deepEqual(w.forgotten[1], { project: PROJECT });
 });
 
 test("the issues and the board of a project are read as the person who asks", async (t) => {

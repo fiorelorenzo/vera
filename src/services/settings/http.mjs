@@ -409,6 +409,7 @@ export function createServer({ settings, accounts, linkedAccounts, googleAccount
           const { project, repositoryId, branch, folder } = await readJson(req);
           return send(200, await repositories.link(caller, String(project ?? ""), { repositoryId, branch, folder }));
         }
+        if (seg.length === 2 && seg[1] === "gone" && req.method === "POST") return send(200, await repositories.gone((await readJson(req)).project));
         if (seg.length === 2 && req.method === "DELETE" && LINK.test(seg[1]) && OBJECT_ID.test(url.searchParams.get("project") ?? "")) return send(200, await repositories.unlink(caller, url.searchParams.get("project"), seg[1]));
       }
       // What an administrator sets up of Vera Code (`code-setup.mjs`), and of the GitHub App, which needs no Vera Code.
@@ -416,6 +417,7 @@ export function createServer({ settings, accounts, linkedAccounts, googleAccount
         if (seg.length === 2 && seg[1] === "linear") return send(200, await settings.codeSetup.linear(caller, await readJson(req)));
         if (seg.length === 2 && seg[1] === "github-app") return send(200, await settings.codeSetup.githubApp(caller, await readJson(req)));
         if (seg.length === 2 && seg[1] === "github-sign-in") return send(200, await settings.codeSetup.githubSignIn(caller, await readJson(req)));
+        if (seg.length === 2 && seg[1] === "reading") return send(200, await settings.codeSetup.reading(caller, await readJson(req)));
         if (seg.length === 2 && seg[1] === "voices") return send(200, await settings.codeSetup.voices(caller, await readJson(req)));
         if (seg.length === 4 && seg[1] === "projects" && seg[3] === "token" && CODE_PROJECT.test(seg[2])) return send(200, await settings.codeSetup.projectToken(caller, seg[2], await readJson(req)));
       }

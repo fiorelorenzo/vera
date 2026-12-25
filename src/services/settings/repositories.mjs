@@ -423,6 +423,13 @@ export function createRepositories({ tenantNow, credential, mongo, accounts, per
 
     forgetPerson,
 
+    /** A project that is no more: the reader drops what it kept for it. Nothing for a project that still exists. */
+    async gone(projectId) {
+      if (!OBJECT_ID.test(String(projectId ?? "")) || (await (await projects()).findOne({ _id: new ObjectId(projectId) }, { projection: { _id: 1 } }))) return { forgotten: false };
+      await reader.forget({ project: projectId }).catch(() => {});
+      return { forgotten: true };
+    },
+
     /** For an address whose access was just ended (the head marks the account first). */
     async endPerson(email) {
       const user = await (await mongo.db()).collection("users").findOne({ email: String(email ?? "").trim().toLowerCase() }, { projection: { accessEndedAt: 1 } });

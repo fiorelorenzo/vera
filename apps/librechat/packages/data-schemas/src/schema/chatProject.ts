@@ -67,6 +67,31 @@ const chatProjectSchema: Schema<IChatProjectDocument> = new Schema<IChatProjectD
       ],
       default: undefined,
     },
+    /**
+     * TENANT-ONLY: the GitHub repositories the project links, read by every member's chats in it. Written only by the Settings
+     * service, which checks who may (docs/servers/code-access.md): no update of the head carries it.
+     */
+    repositories: {
+      type: [
+        {
+          _id: false,
+          id: { type: String, required: true },
+          host: { type: String, required: true },
+          repositoryId: { type: Number, required: true },
+          fullName: { type: String, required: true },
+          private: { type: Boolean },
+          branch: { type: String, required: true },
+          folder: { type: String },
+          linkedBy: { type: String, required: true },
+          linkedByGithubId: { type: Number },
+          linkedByLogin: { type: String },
+          linkedAt: { type: Date, required: true },
+          state: { type: String, required: true },
+          reason: { type: String },
+        },
+      ],
+      default: undefined,
+    },
     conversationCount: {
       type: Number,
       default: 0,

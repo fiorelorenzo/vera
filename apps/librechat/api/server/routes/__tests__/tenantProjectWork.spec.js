@@ -58,6 +58,12 @@ jest.mock('~/models', () => ({
   updateChatProject: async (_userId, id, update) => Object.assign(mockProjects.get(id), update),
 }));
 
+const mockGithub = jest.fn();
+jest.mock('~/server/services/tenantGithubCalls', () => ({
+  githubAvailable: () => true,
+  githubCall: (user, method, path) => mockGithub(user, method, path),
+}));
+
 const router = require('../tenantProjectWork');
 
 const ID = 'a'.repeat(24);
@@ -69,6 +75,28 @@ beforeEach(() => {
   mockProjects.clear();
   mockProjects.set(ID, { user: 'ada' });
   mockReads.mockReset().mockResolvedValue({ items: [{ key: 'ACME-1' }], more: false });
+  mockGithub.mockReset().mockResolvedValue({ status: 200, body: { app: null } });
+});
+
+it('links GitHub issues under the name GitHub gives them, and reads them with each person’s own sign-in', async () => {
+  mockGithub.mockImplementation(async (user, _method, path) => {
+    if (path === '/v1/github') return { status: 200, body: { app: { signIn: true } } };
+    if (path.startsWith('/v1/github/tracker')) {
+      return { status: 200, body: { id: 'r10', name: 'acme/app', url: 'https://github.com/acme' } };
+    }
+    return user.id === 'ada'
+      ? { status: 200, body: { state: 'ok', items: [{ key: '#7' }], more: false } }
+      : { status: 200, body: { state: 'needs_sign_in' } };
+  });
+  await as('ada', 'post', '/links').send({ server: 'github', id: 'r10' }).expect(200);
+  const mine = await as('ada', 'get').expect(200);
+  expect(mine.body.links).toEqual([
+    expect.objectContaining({ kind: 'github', name: 'acme/app', state: 'ok' }),
+  ]);
+  expect(mine.body.connectors.map((c) => c.server)).toContain('github');
+  mockProjects.get(ID).readers = ['grace'];
+  const theirs = await as('grace', 'get').expect(200);
+  expect(theirs.body.links).toEqual([{ server: 'github', kind: 'github', state: 'needs_sign_in' }]);
 });
 
 it('links a tracker project under the name the tracker gives it, and reads its work on every request', async () => {

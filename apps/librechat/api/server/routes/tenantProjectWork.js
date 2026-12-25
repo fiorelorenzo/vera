@@ -5,6 +5,9 @@
  * every request, and never stored. What a person sees is what their own connector answers; one whose role does not reach a link's
  * connector, or who has not signed in to it, is told so for that link. A link is part of the project's record, so only a person
  * changes it. Behind `requireJwtAuth`; answers 404 where the installation keeps no project pages.
+ *
+ * GitHub issues and Projects boards are no connector's: the Settings service reads them with the person's own sign-in to the
+ * installation's GitHub App (docs/servers/code-access.md), under the server name `github`.
  */
 const express = require('express');
 const {
@@ -19,6 +22,7 @@ const { Constants } = require('librechat-data-provider');
 const { requireJwtAuth, configMiddleware } = require('~/server/middleware');
 const { projectsService } = require('~/server/services/projectPages');
 const { canReachConnector } = require('~/server/services/tenantAccess');
+const { githubAvailable, githubCall } = require('~/server/services/tenantGithubCalls');
 const { approvalOf, connect, invokeTool } = require('~/server/services/tenantMcpCall');
 const { getMCPSetupData } = require('~/server/services/MCP');
 const { getMCPManager } = require('~/config');
@@ -30,6 +34,8 @@ const PROJECT_ID = /^[0-9a-f]{24}$/;
 const SERVER_NAME = /^[A-Za-z0-9 ._-]{1,100}$/;
 const LINK_ID = /^[A-Za-z0-9_-]{1,100}$/;
 const TIMEOUT_MS = 20_000;
+/** The server and kind of a GitHub tracker link. */
+const GITHUB = 'github';
 
 router.use((_req, res, next) => {
   res.set('Cache-Control', 'no-store');
@@ -92,6 +98,53 @@ async function connectionOf(req, setup, server) {
 
 const failure = (error) => (error?.state === 'needs_sign_in' ? 'needs_sign_in' : 'error');
 
+/** A GitHub link's open work, as the person's own sign-in answers it: what it does not show them is told like a connector's. */
+async function githubWorkOf(req, link, shown, unread) {
+  const { status, body } = await githubCall(
+    req.user,
+    'GET',
+    `/v1/github/work?id=${encodeURIComponent(link.id)}`,
+  );
+  if (status !== 200) {
+    return { ...unread, state: 'error' };
+  }
+  if (body.state !== 'ok') {
+    return { ...unread, state: body.state };
+  }
+  return { ...shown, ...body };
+}
+
+/** Whether this person may link GitHub issues or a board: the installation has an App people sign in to. */
+async function githubConnector(req) {
+  if (!githubAvailable()) {
+    return [];
+  }
+  const { status, body } = await githubCall(req.user, 'GET', '/v1/github');
+  return status === 200 && body.app?.signIn
+    ? [{ server: GITHUB, kind: GITHUB, title: 'GitHub' }]
+    : [];
+}
+
+/** What can be linked on GitHub: the issues of each repository and each board, as `{ projects: [{ id, name }] }`. */
+async function githubChoices(req, res) {
+  const [repositories, boards] = await Promise.all([
+    githubCall(req.user, 'GET', '/v1/github/choices'),
+    githubCall(req.user, 'GET', '/v1/github/boards'),
+  ]);
+  if (repositories.status !== 200) {
+    return res.status(repositories.status).json(repositories.body);
+  }
+  res.json({
+    projects: [
+      ...(boards.status === 200 ? boards.body.boards.map(({ id, name }) => ({ id, name })) : []),
+      ...repositories.body.repositories.map((each) => ({
+        id: `r${each.repositoryId}`,
+        name: each.fullName,
+      })),
+    ],
+  });
+}
+
 async function workOf(req, setup, trackers, link, member) {
   const shown = {
     server: link.server,
@@ -102,6 +155,9 @@ async function workOf(req, setup, trackers, link, member) {
   };
   /** A member is told a link's name only once their own connector has answered for it. */
   const unread = member ? { server: link.server, kind: link.kind } : shown;
+  if (link.kind === GITHUB) {
+    return githubWorkOf(req, link, shown, unread);
+  }
   if (trackers.get(link.server)?.kind !== link.kind) {
     return { ...unread, state: 'no_access' };
   }
@@ -186,7 +242,10 @@ router.get(
       links,
       connectors: project.access
         ? []
-        : [...trackers].map(([server, { kind, title }]) => ({ server, kind, title })),
+        : [
+            ...[...trackers].map(([server, { kind, title }]) => ({ server, kind, title })),
+            ...(await githubConnector(req)),
+          ],
     });
   }),
 );
@@ -199,6 +258,9 @@ router.get(
       return;
     }
     const server = String(req.query.server ?? '');
+    if (server === GITHUB) {
+      return githubChoices(req, res);
+    }
     const { setup, trackers } = await trackersOf(req);
     if (trackers.get(server)?.kind !== 'linear') {
       return res.status(404).json({ error: 'not found' });
@@ -220,8 +282,8 @@ router.post(
     if (!SERVER_NAME.test(server ?? '') || !LINK_ID.test(id ?? '')) {
       return res.status(400).json({ error: 'server and id are needed' });
     }
-    const { setup, trackers } = await trackersOf(req);
-    const kind = trackers.get(server)?.kind;
+    const { setup, trackers } = server === GITHUB ? { trackers: new Map() } : await trackersOf(req);
+    const kind = server === GITHUB ? GITHUB : trackers.get(server)?.kind;
     if (!kind) {
       return res.status(404).json({ error: 'not found' });
     }
@@ -229,11 +291,24 @@ router.post(
     if (links.length >= MAX_TRACKER_LINKS) {
       return res.status(400).json({ error: 'too many links' });
     }
-    const { tools, call } = await connectionOf(req, setup, server);
-    const found =
-      kind === 'jira'
-        ? await findJiraProject(id.toUpperCase(), call)
-        : (await listLinearProjects(tools, call)).find((candidate) => candidate.id === id);
+    let found;
+    if (kind === GITHUB) {
+      const answer = await githubCall(
+        req.user,
+        'GET',
+        `/v1/github/tracker?id=${encodeURIComponent(id)}`,
+      );
+      if (answer.status !== 200) {
+        return res.status(answer.status).json(answer.body);
+      }
+      found = answer.body;
+    } else {
+      const { tools, call } = await connectionOf(req, setup, server);
+      found =
+        kind === 'jira'
+          ? await findJiraProject(id.toUpperCase(), call)
+          : (await listLinearProjects(tools, call)).find((candidate) => candidate.id === id);
+    }
     if (!found) {
       return res.status(404).json({ error: 'the tracker has no such project', code: 'unknown' });
     }

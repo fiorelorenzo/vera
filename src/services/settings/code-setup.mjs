@@ -21,6 +21,8 @@ const LINEAR_REFS = { clientId: `${CODE_REF_PREFIX}LINEAR_CLIENT_ID`, clientSecr
 const tokenRef = (id) => `${CODE_REF_PREFIX}TOKEN_${id.toUpperCase().replaceAll("-", "_").slice(0, 30)}_${createHash("sha256").update(id).digest("hex").slice(0, 8).toUpperCase()}`;
 /** The bearer of the chat's Vera Code tools, the installation's own: made here when a voice first gets them. */
 export const CODE_TOOLS_REF = "CODE_API_KEY";
+/** The bearer of the code reader (`features.codeReader`), the installation's own: made here when reading is first turned on. */
+export const CODE_READER_REF = "CODE_READER_API_KEY";
 /** The history's kind of a change that took a replaced key's entry away. */
 export const CODE_KEYS_KIND = "code-keys";
 
@@ -200,6 +202,21 @@ export function createCodeSetup({ change, current, can, credentials, audit, fetc
       const clientSecret = key(body?.clientSecret, "Client secret");
       const slug = typeof body?.slug === "string" && /^[A-Za-z0-9-]{1,60}$/.test(body.slug.trim()) ? body.slug.trim() : undefined;
       return keepApp(caller, "code.github-sign-in", { clientId, clientSecret, slug });
+    },
+
+    /** Turns on or off the code reader, which reads the linked repositories for chats, with its bearer made the first time. */
+    async reading(caller, body) {
+      const tenant = await gate(caller, "code.reading", { code: false });
+      if (typeof body?.on !== "boolean") throw invalid("on is true or false");
+      const make = body.on && credentials.list(tenant).find((row) => row.ref === CODE_READER_REF)?.set !== true;
+      const request = make ? { credentials: [{ ref: CODE_READER_REF, action: "set", value: randomBytes(32).toString("hex") }] } : {};
+      return apply(
+        caller,
+        "code.reading",
+        request,
+        (cur) => [...(body.on ? entry(cur, CODE_READER_REF, "code-reader.token") : []), { op: "set", path: ["features", "codeReader"], value: body.on }],
+        { code: false },
+      );
     },
 
     /** The App GitHub made from this installation's manifest (`github-accounts.mjs`), as GitHub answered it. */

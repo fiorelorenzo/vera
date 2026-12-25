@@ -28,9 +28,9 @@ const VOICE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
  * The audiences whose calls depend on the voice: the signed identity names the voice the conversation runs on (the workspace and projects
  * services scope by it, web search takes the person's model for that voice's provider first).
  */
-const VOICE_AUDIENCES = new Set(['workspace', 'projects', 'websearch']);
-/** The audience whose calls also name the project of the chat that makes them. */
-const PROJECT_AUDIENCES = new Set(['projects']);
+const VOICE_AUDIENCES = new Set(['workspace', 'projects', 'websearch', 'code-read']);
+/** The audiences whose calls also name the project of the chat that makes them. */
+const PROJECT_AUDIENCES = new Set(['projects', 'code-read']);
 /** The audience a paired machine's agent reaches with no voice: the value names the machine instead. */
 const MACHINE_AUDIENCES = new Set(['projects']);
 const PROJECT = /^[0-9a-f]{24}$/;
