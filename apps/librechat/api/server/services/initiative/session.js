@@ -16,7 +16,17 @@ const {
 const CALL_TIMEOUT_MS = 30_000;
 
 /** Why something was not read, in a word of ours: nothing a connector said is ever thrown on, since it is logged. */
-class SourceError extends Error {}
+class SourceError extends Error {
+  /** @param {string} [why] more of our own words, or a status or error name; never a connector's text */
+  constructor(code, why) {
+    super(code);
+    this.why = why;
+  }
+}
+
+/** The kind of an error a tool answered, as one of these words: the rest of its text may hold what it read. */
+const KIND_OF_ERROR =
+  /\b(?:401|403|404|429|50\d)\b|rate.?limit|too complex|complexity|unauthori[sz]ed|forbidden|not found|timed? ?out|invalid|validation/i;
 
 /**
  * @param {object} args
@@ -68,8 +78,12 @@ function createSession({ person, contextOf, agentId }) {
       agentId,
       signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     });
-    if (raw == null || raw.isError === true) {
-      throw new SourceError('call_failed');
+    if (raw == null) {
+      throw new SourceError('call_failed', `${tool} gave no answer`);
+    }
+    if (raw.isError === true) {
+      const kind = KIND_OF_ERROR.exec(textOf(raw))?.[0].toLowerCase();
+      throw new SourceError('call_failed', `${tool} answered an error${kind ? ` (${kind})` : ''}`);
     }
     return raw;
   }

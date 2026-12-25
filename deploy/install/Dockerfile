@@ -114,6 +114,8 @@ RUN set -eu; \
 # Where docker-guard's socket lives (src/install/docker-guard.mjs). A named volume mounted here starts as a copy of this directory,
 # ownership included, which is what lets the guard (uid 1000) create the socket the browser broker connects to.
 RUN mkdir -p /run/docker-guard && chown 1000:1000 /run/docker-guard
+# The same for the code reader's copies (compose volume `code-reader-copies`).
+RUN mkdir -p /var/lib/vera/code-reader && chown 1000:1000 /var/lib/vera/code-reader
 
 COPY --from=install /opt/vera /opt/vera
 WORKDIR /opt/vera

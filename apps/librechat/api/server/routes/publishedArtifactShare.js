@@ -2,7 +2,7 @@ const express = require('express');
 const { logger } = require('@librechat/data-schemas');
 const { PrincipalType } = require('librechat-data-provider');
 const db = require('~/models');
-const { isArtifactsConfigured } = require('~/server/services/publishedArtifacts');
+const { listArtifacts, isArtifactsConfigured } = require('~/server/services/publishedArtifacts');
 const {
   getShare,
   shareArtifact,
@@ -23,22 +23,23 @@ const { requireSection, canSee } = require('~/server/services/tenantAccess');
  *   POST /items/:slug/share        `{ everyone?: boolean, users?: string[] }` replaces the share at the artifacts service as the signed-in
  *                                  person; answers the new share as `GET` does
  *   POST /items/:slug/public       `{ enabled: boolean }` turns the public view-only link on or off; answers `{ publicPath }`, null while off
+ *   GET  /public-links             the caller's own artifacts that have a public link, open or past its end; needs no section
+ *   DELETE /items/:slug/public     turns the owner's public link off; needs no section
  *   POST /items/:slug/close        deletes the artifact for good as the signed-in person, the owner's alone; answers `{ closed: true }`
  *   GET  /items/:slug/people?q=    the people of this installation to pick from (at most ten)
  */
 const router = express.Router();
 
-const guard = [
-  requireJwtAuth,
-  requireSection('artifacts'),
-  (_req, res, next) => {
-    res.set('Cache-Control', 'no-store');
-    if (!isArtifactsConfigured()) {
-      return res.status(404).json({ code: 'ARTIFACTS_NOT_CONFIGURED' });
-    }
-    return next();
-  },
-];
+const configured = (_req, res, next) => {
+  res.set('Cache-Control', 'no-store');
+  if (!isArtifactsConfigured()) {
+    return res.status(404).json({ code: 'ARTIFACTS_NOT_CONFIGURED' });
+  }
+  return next();
+};
+const guard = [requireJwtAuth, requireSection('artifacts'), configured];
+/** What an owner may always do, whatever sections their role has: see their public links and close them. */
+const own = [requireJwtAuth, configured];
 
 const json = express.json({ limit: '8kb' });
 const deps = {
@@ -75,6 +76,27 @@ router.post('/items/:slug/share', ...guard, json, async (req, res) => {
 router.post('/items/:slug/public', ...guard, json, async (req, res) => {
   try {
     return answer(res, await setPublicLink(req.params.slug, req.body, req.user));
+  } catch (error) {
+    return unavailable(res, req.params.slug, error);
+  }
+});
+
+router.get('/public-links', ...own, async (req, res) => {
+  try {
+    const { items } = await listArtifacts(req.user);
+    return res.json({
+      items: items.filter(
+        (item) => item.role === 'owner' && (item.public || item.publicExpiresAt != null),
+      ),
+    });
+  } catch (error) {
+    return unavailable(res, 'the public links', error);
+  }
+});
+
+router.delete('/items/:slug/public', ...own, async (req, res) => {
+  try {
+    return answer(res, await setPublicLink(req.params.slug, { enabled: false }, req.user));
   } catch (error) {
     return unavailable(res, req.params.slug, error);
   }

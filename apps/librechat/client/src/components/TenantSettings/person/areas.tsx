@@ -1,7 +1,8 @@
-import { Brain, Cpu, Database, Monitor, Plug, UserRound } from 'lucide-react';
+import { Brain, Cpu, Database, DoorOpen, Monitor, Plug, UserRound } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import ConnectionsSection from '~/components/Connections';
 import type { TranslationKeys } from '~/hooks';
+import WhoIsInPage from '~/components/WhoIsIn/WhoIsInPage';
 import RegistrySection from './RegistrySection';
 import MyModels from './MyModels';
 
@@ -11,6 +12,8 @@ export type PersonAccess = {
   settingsEnabled: boolean;
   /** The memory page is mounted. */
   memoryBrowserEnabled: boolean;
+  /** Apps outside Vera may be let in here (`features.outside`). */
+  outsideEnabled: boolean;
   sees: (section: 'connections' | 'memory') => boolean;
 };
 
@@ -69,6 +72,15 @@ export const PERSON_AREAS: PersonArea[] = [
     wide: true,
     offered: ({ settingsEnabled, sees }) => settingsEnabled && sees('connections'),
     View: ConnectionsSection,
+  },
+  {
+    id: 'who-is-in',
+    icon: DoorOpen,
+    title: 'com_who_title',
+    text: 'com_who_nav_text',
+    wide: true,
+    offered: ({ outsideEnabled }) => outsideEnabled,
+    View: WhoIsInPage,
   },
   {
     id: 'memory',

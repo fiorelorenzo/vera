@@ -338,6 +338,7 @@ export default function SettingsView() {
     a.offered({
       settingsEnabled: enabled,
       memoryBrowserEnabled: startupConfig?.memoryBrowserEnabled === true,
+      outsideEnabled: startupConfig?.outsideEnabled === true,
       sees,
     }),
   );

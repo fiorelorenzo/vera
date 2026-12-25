@@ -549,6 +549,8 @@ const startServer = async () => {
   app.use('/api/tenant/guests', routes.tenantGuests);
   /** TENANT-ONLY: the person's switches for what tools outside Vera may reach. */
   app.use('/api/tenant/outside/functions', routes.outsideFunctions);
+  /** TENANT-ONLY: the apps a person let in, and closing them. */
+  app.use('/api/tenant/outside/apps', routes.outsideApps);
   /** TENANT-ONLY: the out-of-band message channel for this deployment. */
   app.use('/api/tenant', routes.tenant);
   /** TENANT-ONLY: the live browser panel's stream, pictures and handoff (404 unless TENANT_BROWSER_PANEL). */

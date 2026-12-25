@@ -506,13 +506,7 @@ async function listArtifacts(user) {
         if (thumb != null) {
           await thumb.handle.close();
         }
-        const {
-          questions: _asked,
-          share,
-          publicToken: _secret,
-          publicExpiresAt: _end,
-          ...summary
-        } = manifest;
+        const { questions: _asked, share, publicToken: _secret, ...summary } = manifest;
         return {
           ...summary,
           ...(share == null ? {} : { shared: share.everyone || share.users.length > 0 }),
@@ -525,7 +519,8 @@ async function listArtifacts(user) {
     .sort(
       (a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt) || a.slug.localeCompare(b.slug),
     )
-    .slice(0, MAX_ITEMS);
+    /* An artifact with a public link is never cut off: its owner has to find it to close it. */
+    .filter((item, index) => index < MAX_ITEMS || (item.role === 'owner' && item.public));
   return { items, count: items.length, ...retention() };
 }
 

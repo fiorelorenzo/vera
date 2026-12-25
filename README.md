@@ -80,6 +80,7 @@ docs/                this documentation
 - [docs/write-approval-gate.md](docs/write-approval-gate.md), [docs/servers/browser.md](docs/servers/browser.md), [docs/servers/hindsight.md](docs/servers/hindsight.md) and [docs/servers/settings.md](docs/servers/settings.md): the approval gate, the browser guard, the memory gate and the Settings service.
 - [docs/servers/workspace.md](docs/servers/workspace.md): the file area and the sandbox a voice runs scripts in.
 - [docs/servers/code-access.md](docs/servers/code-access.md): linking GitHub repositories to a project, who reads them, and the GitHub App.
+- [docs/servers/code-reader.md](docs/servers/code-reader.md): the read-only copies of the repositories projects link.
 - [docs/servers/file-storage.md](docs/servers/file-storage.md): where the head keeps uploads, pictures and avatars, and what an S3 bucket does to them.
 - [docs/fork.md](docs/fork.md): the LibreChat fork and how upstream comes in, and [docs/head/](docs/head/) for the head's features.
 - [docs/decisions.md](docs/decisions.md): the design decisions, grouped by surface, each with its reason.
