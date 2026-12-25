@@ -258,7 +258,7 @@ A `subscription` provider needs `features.subscriptionProxy` and spends the Clau
 | quick prompts | `services.quickPrompts` | the title model the file names, else the cheapest |
 | web research (`web_search`, `web_research`) | `services.research` | a capable model of the chat's provider, else of the next one with a search tool; only with a `websearch` server |
 | the skills learner | `services.skills` | a capable model; only with `features.skills` |
-| memory extraction and cleanup | `routing.memoryAgent` | a capable model of the chat's provider |
+| memory extraction and cleanup (the group's archive; a person's own runs on theirs, servers/hindsight.md) | `routing.memoryAgent` | a capable model of the chat's provider |
 | summaries of a long conversation | `services.summaries` | the model the conversation runs on |
 | text that leaves in a person's name | `services.writing` | the strongest model of the chat's provider |
 | second read of payments and deletions | `services.secondRead` | a capable model of the chat's provider, never the one that made the call |

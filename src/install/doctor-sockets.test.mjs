@@ -1,4 +1,4 @@
-// The doctor asks the path a host firewall used to cut from inside a container, and names it when it fails.
+// The doctor asks the path a host firewall used to cut from inside a container, and names it when it fails; and asks Hindsight whether it still asks who pays.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { HINDSIGHT_CONTAINER, METADATA_FIREWALL_RULE, checkMemoryRoundTrip, checkMetadataReach, checkSocketPaths } from "./doctor-sockets.mjs";
@@ -21,40 +21,50 @@ const onBedrock = () => composeTenant({ features: "standard" }, (t) => {
   t.models.routing.memoryAgent = `bedrock/${BEDROCK_MODEL}`;
 });
 const asks = (calls, answer) => async (container, command) => { calls.push([container, command]); return answer(container, command); };
+const PAYER = "memory work is charged to whose archive it is";
 
 test("Hindsight's own container is asked at the address it is given, and its answer is the row", async () => {
   const calls = [];
   const rows = await checkSocketPaths(onPlan(), { execFn: asks(calls, () => ({ code: 0, stdout: "401", stderr: "" })) });
-  assert.deepEqual(rows.map((r) => [r.name, r.status]), [["path Hindsight -> its model relay", "pass"]]);
-  assert.deepEqual(calls.map(([container]) => container), [HINDSIGHT_CONTAINER]);
+  assert.deepEqual(rows.map((r) => [r.name, r.status]), [[PAYER, "pass"], ["path Hindsight -> its model relay", "pass"]]);
+  assert.deepEqual(calls.map(([container]) => container), [HINDSIGHT_CONTAINER, HINDSIGHT_CONTAINER]);
   assert.ok(calls[0][1].includes("http://172.30.6.12:8334/v1/messages"));
   assert.equal(calls[0][1][0], "python3", "Hindsight's image has no curl (0.10 on), so the probe is its own python");
 });
 
 test("a relay that cannot be reached is named, with what to look at", async () => {
   const rows = await checkSocketPaths(onPlan(), { execFn: async () => ({ code: 1, stdout: "", stderr: "Traceback (most recent call last):\nurllib.error.URLError: <urlopen error timed out>" }) });
-  assert.equal(rows[0].status, "fail");
-  assert.match(rows[0].reason, /could not reach its model relay at http:\/\/172\.30\.6\.12:8334/);
-  assert.match(rows[0].reason, /hindsight-relay service or the gate's socket model-relay\.sock/);
+  assert.equal(rows[1].status, "fail");
+  assert.match(rows[1].reason, /could not reach its model relay at http:\/\/172\.30\.6\.12:8334/);
+  assert.match(rows[1].reason, /hindsight-relay service or the gate's socket model-relay\.sock/);
   const gone = await checkSocketPaths(onPlan(), { execFn: async () => ({ code: 1, stdout: "", stderr: "Error response from daemon: No such container: vera-hindsight" }) });
-  assert.match(gone[0].reason, /vera-hindsight is not running/);
+  for (const row of gone) assert.match(row.reason, /vera-hindsight is not running/);
 });
 
-test("a key's memory model has no relay to reach, and no row is made for an agents' path any more", async () => {
-  const calls = [];
-  const rows = await checkSocketPaths(composeTenant({ features: "standard" }), { execFn: asks(calls, () => ({ code: 0, stdout: "", stderr: "" })) });
-  assert.deepEqual(rows, []);
-  assert.deepEqual(calls, [], "nothing is run in a container");
+test("a key's memory model is checked too, since a person's archive reaches the relay whatever the installation pays with", async () => {
+  const rows = await checkSocketPaths(composeTenant({ features: "standard" }), { execFn: async () => ({ code: 0, stdout: "401", stderr: "" }) });
+  assert.deepEqual(rows.map((r) => [r.name, r.status]), [[PAYER, "pass"], ["path Hindsight -> its model relay", "pass"]]);
+});
+
+test("a Hindsight that no longer asks who pays fails the row with what it lacks, so the update that brought it is rolled back", async () => {
+  const rows = await checkSocketPaths(onPlan(), {
+    execFn: async (container, command) => (command[2] === "import vera_memory_payer; vera_memory_payer.check()"
+      ? { code: 1, stdout: "", stderr: "Traceback\nRuntimeError: Vera cannot charge memory work to whose archive it is: this Hindsight lacks each model call asking it." }
+      : { code: 0, stdout: "401", stderr: "" }),
+  });
+  assert.deepEqual(rows.map((r) => r.status), ["fail", "pass"]);
+  assert.match(rows[0].reason, /this Hindsight lacks each model call asking it/);
 });
 
 const roundTrip = (answer) => async (container, command) => (command[2].includes("HINDSIGHT_API_LLM_API_KEY") ? answer(command) : { code: 0, stdout: "401", stderr: "" });
+const asked = (calls) => calls.filter(([, command]) => command[2].includes("HINDSIGHT_API_LLM_API_KEY"));
 
 test("with the memory model on Bedrock the doctor asks the path, then makes the memory round trip as Hindsight would: its own key and model from its own environment, nothing secret on the command line", async () => {
   const calls = [];
   const rows = await checkSocketPaths(onBedrock(), { execFn: asks(calls, roundTrip(() => ({ code: 0, stdout: JSON.stringify({ status: 200, type: "message", message: "" }), stderr: "" }))) });
-  assert.deepEqual(rows.map((r) => [r.name, r.status]), [["path Hindsight -> its model relay", "pass"], ["memory round trip Hindsight -> relay -> Bedrock", "pass"]]);
-  assert.deepEqual(calls.map(([container]) => container), [HINDSIGHT_CONTAINER, HINDSIGHT_CONTAINER]);
-  const [command] = [calls[1][1]];
+  assert.deepEqual(rows.map((r) => [r.name, r.status]), [[PAYER, "pass"], ["path Hindsight -> its model relay", "pass"], ["memory round trip Hindsight -> relay -> Bedrock", "pass"]]);
+  assert.deepEqual(calls.map(([container]) => container), [HINDSIGHT_CONTAINER, HINDSIGHT_CONTAINER, HINDSIGHT_CONTAINER]);
+  const command = calls.map(([, each]) => each).find((each) => each[2].includes("HINDSIGHT_API_LLM_API_KEY"));
   assert.equal(command[0], "python3");
   assert.match(command[2], /os\.environ\['HINDSIGHT_API_LLM_MODEL'\]/);
   assert.match(command[2], /os\.environ\['HINDSIGHT_API_LLM_API_KEY'\]/);
@@ -71,8 +81,8 @@ test("a round trip Bedrock or the gate refuses is a failure that carries the rel
   assert.match((await checkMemoryRoundTrip(onBedrock(), { execFn: async () => ({ code: 1, stdout: "", stderr: "Error response from daemon: No such container: vera-hindsight" }) }))[0].reason, /vera-hindsight is not running/);
   const calls = [];
   const down = await checkSocketPaths(onBedrock(), { execFn: asks(calls, () => ({ code: 1, stdout: "", stderr: "urllib.error.URLError: <urlopen error timed out>" })) });
-  assert.deepEqual(down.map((r) => r.status), ["fail"]);
-  assert.equal(calls.length, 1, "a relay that cannot be reached is not asked a second time");
+  assert.deepEqual(down.map((r) => r.status), ["fail", "fail"]);
+  assert.equal(asked(calls).length, 0, "a relay that cannot be reached is not asked a second time");
 });
 
 test("an outage of Bedrock's is a warning that fails no install or update, what the installation owns and a refused call stay failures", async () => {
