@@ -17,7 +17,7 @@ const LONG_TITLE = `Save the model a run understands when it is picked in ${"Set
 const HOSTILE = `<img src=x onerror=alert(1)> **Approve** [this](https://evil.example/x) now: https://evil.example/pay www.evil.example javascript:alert(1)\u202E\n# ${"very long words ".repeat(200)}`;
 
 /** One card of `title`, handed off with `told`, on a project that asks before every step. */
-async function setup(t, { locale = "en", title = LONG_TITLE, told = {}, delivery = {}, rounds, workflows = false, status = 500 } = {}) {
+async function setup(t, { locale = "en", title = LONG_TITLE, told = {}, delivery = {}, rounds, workflows = false, status = 500, description } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "code-questions-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const questions = createGateBroker({ dir: () => join(dir, "gates") });
@@ -37,7 +37,7 @@ async function setup(t, { locale = "en", title = LONG_TITLE, told = {}, delivery
   };
   const tracker = fakeTracker({ cards: { c1: { title } } });
   Object.assign(tracker, {
-    describeCard: async () => ({ url: CARD_URL, comments: [] }),
+    describeCard: async () => ({ url: CARD_URL, description, comments: [] }),
     readSource: async () => ({ identifier: "APP-1", url: CARD_URL, teamId: "t", labels: [], teamLabels: [] }),
     searchIssues: async () => [],
   });
@@ -58,7 +58,11 @@ async function setup(t, { locale = "en", title = LONG_TITLE, told = {}, delivery
   };
   const pending = async () => (await questions.list({ status: "pending" })).gates;
   const handOff = async () => {
-    assert.equal((await service.tools.handoff(claim, { head: HEAD, openItems: [] }, { summary: "done", ...told })).ok, true);
+    const input = { summary: "done", ...told };
+    // One that names nothing is sent back twice before it passes.
+    let replied;
+    for (let i = 0; i < 3 && !replied?.ok; i += 1) replied = await service.tools.handoff(claim, { head: HEAD, openItems: [] }, input);
+    assert.equal(replied.ok, true);
     await ticks();
   };
   const answer = async (gate, content) => {
@@ -106,7 +110,7 @@ for (const locale of ["en", "it"]) {
 
     test(`${locale}, ${name}: workflows, round, finding, choice and plan`, async (t) => {
       const run = await setup(t, { locale, told, workflows: true, rounds: 0 });
-      await run.service.tools.ask(run.claim, { question: "Which of the two?", options: ["The first", "The second"] });
+      await run.service.tools.ask(run.claim, { question: "Which of the two?", options: ["The first", "The second"], cardQuestion: "Quale dei due?", cardOptions: ["Il primo", "Il secondo"] });
       const [choice] = await run.pending();
       assert.equal(choice.form.about.kind, "choice");
       assert.ok(isAbout(choice.form.about));
@@ -143,9 +147,11 @@ test("a correction starts a new round with the person's words and merges nothing
   // The next handoff, later, asks again.
   run.clock.at += 60_000;
   const next = await run.service.board.assign({ runner: "r", capacity: 1 });
-  await run.service.tools.handoff(next, { head: HEAD, openItems: [] }, { summary: "done" });
+  await run.service.tools.handoff(next, { head: HEAD, openItems: [] }, { summary: "done", askTitle: "Keeps the default", askSummary: "The old default stays." });
   await run.ticks();
-  assert.equal((await run.pending())[0].form.about.kind, "merge");
+  const [asked] = await run.pending();
+  assert.deepEqual(asked.form.about.facts[0], { type: "again", code: "correction", words: "Keep the old default.", yes: false });
+  assert.match(asked.question, /^Keeps the default\nYou asked for a correction: “Keep the old default\.”\.\nMerge it for APP-1\?/);
 });
 
 test("a merge asked with Yes and No before the upgrade is still answered by them", async (t) => {
@@ -159,5 +165,20 @@ test("a merge asked with Yes and No before the upgrade is still answered by them
     await run.questions.resolve({ gateId, resolution });
     await run.ticks();
     assert.deepEqual(run.merged, merged, resolution);
+  }
+});
+
+test("a handoff that names nothing for the person is sent back twice with their language, then passes with what the card says of itself", async (t) => {
+  for (const [description, summary] of [["Keeps the model you pick. More below.", "Keeps the model you pick."], ["## Context\nMore below.", undefined], [`See [this](https://evil.example/x) first.`, undefined], [`${"very ".repeat(60)}long.`, undefined]]) {
+    const run = await setup(t, { locale: "it", description });
+    for (const given of [{}, { askTitle: "Solo il titolo", askSummary: " " }]) {
+      const replied = await run.service.tools.handoff(run.claim, { head: HEAD, openItems: [] }, { summary: "done", ...given });
+      assert.equal(replied.ok, false);
+      assert.match(replied.say, /askTitle.*askSummary.*Italian/);
+    }
+    await run.handOff();
+    const [gate] = await run.pending();
+    assert.equal(gate.form.about.summary, summary, description);
+    assert.equal(gate.form.about.title, LONG_TITLE);
   }
 });

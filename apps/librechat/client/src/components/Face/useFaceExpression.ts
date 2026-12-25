@@ -1,9 +1,9 @@
 /**
- * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
+ * TENANT-ONLY. Never goes upstream: see docs/head/new-chat.md.
  *
- * The expression the face wears in one conversation: the activity store's value (`useActivity`) through the hold rules of
- * `faceModel`. It owns the one timer the rules need, the wait until a held expression may change or `done` may end, and nothing
- * else: a conversation that is idle sets no timer.
+ * The expression a face wears in one conversation: the activity store's value (`useActivity`) through the hold rules of
+ * `faceModel`. It owns the one timer the rules need (a held expression may change, `done` ends, a wait grows long, a rest turns to
+ * sleep).
  */
 import { useEffect, useState } from 'react';
 import { useRecoilValue } from 'recoil';
@@ -12,11 +12,11 @@ import { useActivity } from '~/hooks/Activity';
 import store from '~/store';
 import { INITIAL_FACE, reduceFace } from './faceModel';
 import type { FaceState } from './faceModel';
-import type { FaceExpression } from './Face';
+import type { FaceExpression } from './ids';
 
 /**
- * `conversationId` is the conversation the face stands for (a sidebar row passes its own); unset, the open conversation. The face
- * listens (the eyes follow the writing) only for the open conversation, where the composer is.
+ * `conversationId` is the conversation the face stands for; unset, the open conversation. The face listens (the eyes follow the
+ * writing) only for the open conversation, where the composer is.
  */
 export function useFaceExpression(conversationId?: string | null): FaceExpression {
   const open = useRecoilValue(store.conversationIdByIndex(0)) ?? Constants.NEW_CONVO;

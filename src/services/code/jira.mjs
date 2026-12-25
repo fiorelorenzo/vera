@@ -1,6 +1,6 @@
 // Jira Cloud as a tracker (`tracker.mjs` is the contract), through a service account the site's administrator made (docs/servers/code.md, "Cards of
 // Jira"). A card is an issue, known by its number. A client reads what is written here, so nothing of a run's own words is: the issue has one status
-// comment, made of the service's sentences in the project's language (`jira-status.mjs`), and the project's transitions. How a delegation is learned
+// comment, made of the service's sentences in the card's language (`language.mjs`), and the project's transitions. How a delegation is learned
 // is `jira-intake.mjs`.
 import { jiraCall } from "./jira-api.mjs";
 import { jiraIssues, wiki } from "./jira-issues.mjs";
@@ -55,7 +55,7 @@ const adf = (text, url) => ({
  * @param {() => string} args.token - the service account's scoped API token, read on every request.
  * @param {{ team: string, repos: { repo: string }[], states?: { started?: string, review?: string, done?: string }, language?: string }[]} args.projects - this installation's.
  * @param {string[]} [args.delegators] - the account ids of who may start work: only their comments reach a run.
- * @param {(language?: string) => Record<string, (url?: string) => string>} args.words - the status sentences of a language.
+ * @param {(language?: string) => Record<string, (url?: string) => string>} args.words - the status sentences of a language tag, English where it has none.
  * @param {(tell: "noTransition" | "failed", subject: string) => void} [args.tellOwner] - what the client is not to read, with what it is about.
  * @param {typeof fetch} [args.fetch]
  */
@@ -134,9 +134,10 @@ export function createJira({ site, token, projects, delegators = [], words, tell
   }
 
   /** The one status comment says the latest thing. */
-  async function status({ card, say, url, about }) {
+  async function status({ card, say, url, about, language }) {
     const project = projectOf(await read(card, "project,labels"));
-    const body = adf(words(project?.language)[say](about), url);
+    const set = project?.language === "auto" ? undefined : project?.language;
+    const body = adf(words(language ?? set)[say](about), url);
     const kept = await own(card, STATUS);
     if (kept) await call("PUT", `${issuePath(card)}/comment/${kept.id}`, { body });
     else await call("POST", `${issuePath(card)}/comment`, { body, properties: [{ key: STATUS, value: {} }] });
@@ -189,7 +190,7 @@ export function createJira({ site, token, projects, delegators = [], words, tell
       if (key.endsWith("/same") && !(await own(card, COMMENT, entry.id))) return call("POST", `/rest/api/2/issue/${encodeURIComponent(card)}/comment`, { body: wiki(entry.body), properties: [{ key: COMMENT, value: { id: entry.id } }] });
       if (key.endsWith("/failed")) {
         tellOwner("failed", entry.content?.body ?? entry.body);
-        return status({ card, say: "failed" });
+        return status({ card, say: "failed", language: entry.language });
       }
     },
 

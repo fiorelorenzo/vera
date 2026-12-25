@@ -17,6 +17,7 @@ jest.mock('~/hooks', () => {
 jest.mock('~/components/Logo', () => ({ Logo: () => null }));
 // The editor's other parts have their own tests; here only which servers a voice is offered, and in which group.
 jest.mock('../AvatarEditor', () => ({ AvatarEditor: () => null }));
+jest.mock('../voices/FaceEditor', () => ({ FaceEditor: () => null }));
 jest.mock('../Editors', () => ({ TextFileEditor: () => null }));
 jest.mock('../ToolsEditor', () => ({ ToolsEditor: () => null }));
 jest.mock('../VoiceAvatar', () => ({ VoiceAvatar: () => null }));

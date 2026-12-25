@@ -1,7 +1,8 @@
 // What Vera's check is allowed to ask, on an invented tenant: each voice its own mounts, only tools known to read and that the voice holds.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { initiativeReads, initiativeSources } from "./initiative-sources.mjs";
+import { initiativeReads, initiativeSources, listedByRound, toolUse } from "./initiative-sources.mjs";
+import { observe } from "../../shared/tool-watch.mjs";
 
 const google = { name: "post", hosted: { kind: "google-workspace" }, transport: { url: "http://127.0.0.1:9001/mcp" } };
 const tracker = { name: "board", transport: { url: "https://mcp.linear.app/mcp" } };
@@ -76,4 +77,21 @@ test("the maker obeys a list that names a workspace tool with or without the ser
     assert.equal(maker(workspace(), { deny: { workspace: [name] } }), null, name);
   }
   assert.equal(maker(workspace(), { keep: { workspace: ["write_mcp_workspace"] } }).run, false);
+});
+
+const own = { name: "board", transport: { url: "https://mcp.example.com/mcp", kind: "streamable-http" }, auth: { kind: "oauth" }, approval: { ask: ["send_note"], deny: [] }, writeTools: [], readTools: [] };
+
+test("what a round listed is kept only for the connectors its voice mounts, so a declaration is known for one only the head can list", () => {
+  const doc = tenant([{ id: "chat", servers: ["board"] }], [own, { name: "other", transport: { url: "https://mcp.example.org/mcp" } }]);
+  const body = { voice: "chat", tools: { board: [{ name: "declared", readOnly: true }, { name: "silent" }, { name: 7 }], other: [{ name: "not_mounted", readOnly: true }] } };
+  assert.deepEqual(listedByRound(doc, { email: "owner@example.com" }, body), { board: [{ name: "declared", readOnly: true }, { name: "silent", readOnly: false }] });
+});
+
+test("a connector's tools are counted as used or skipped, each skipped one for one reason", () => {
+  const doc = tenant([{ id: "chat", servers: ["board"], deny: { board: ["kept_from_it"] } }], [own]);
+  const first = observe(undefined, own, doc.voices, ["declared", "unsaid", "send_note", "silent", "kept_from_it", "later"].map((name) => ({ name, readOnly: name === "declared" })));
+  const entry = observe(first, own, doc.voices, ["declared", "unsaid", "send_note", "silent", "kept_from_it", "later"].map((name) => ({ name, readOnly: name === "declared" || name === "later" })));
+  const watch = { version: 1, servers: { board: entry } };
+  assert.deepEqual(toolUse(doc, [own], watch), { board: { used: 1, writes: 1, unheld: 1, undeclared: 2, unaccepted: 1 } });
+  assert.deepEqual(toolUse(doc, [own]), { board: { listed: false } });
 });

@@ -388,6 +388,7 @@ every `/v1` call, `POST /v1/sign-in/callback` excepted, which takes the bearer a
 | `GET /v1/state` | `{ revision, config, credentials[], jobs[], capabilities[] }` |
 | `GET /v1/file?path=` | `{ path, exists, content }` of a `prompts/` or `legal/` markdown file, for the editor |
 | `GET /v1/image?path=` | `{ path, exists, type?, base64? }` of a `brand/` image, for a voice's picture; answered with `X-Content-Type-Options: nosniff`, `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; sandbox` and `Content-Disposition: inline; filename="<basename>"` (the head's proxy passes those three on for this route only) |
+| `GET /v1/face` | `{ style, looks }`: how the faces are drawn and what each voice wears, by voice id, for any signed-in person; `{}` where the file has none (`features.face` off) |
 | `GET /v1/tools` | per server, its tools and each one's cost in the eager budget (from the tenant's `tool-costs.json`), plus LibreChat's own two; read only |
 | `GET /v1/initiative` | `{ on, everyMinutes }`: whether Vera's own rounds are on and how often she looks, for any signed-in person |
 | `GET /v1/schema` | the tenant JSON Schema (`tenantJsonSchema()`) with `x-vera.{label,help,group,restart,services,editable,capability}` on every property |
@@ -864,6 +865,8 @@ character. The change it makes is `servers[i].readTools` and nothing else (the p
 409), rendered in a scratch copy first and applied by a job like any change: the answer is a change's (`{ revision, job, ... }`). It skips only the capability a `servers` edit would need; nothing
 else is skipped. An empty list keeps every tool asking and closes the record.
 
+**What Vera's own checks use.** `GET /v1/state` has `toolUse: { [server]: { used, writes, unheld, undeclared, unaccepted } | { public: true } | { listed: false } }` for every shared connector, from its last listing in the tool watch (`docs/write-approval-gate.md`): the tools a round of the initiative engine uses, and why it skips each other one. `listed: false` is a connector nothing has listed yet. `toolUse` is empty while `features.initiative` is off. `POST /v1/initiative/reads` keeps what a round listed, the only listing with `readOnlyHint` there is of a connector a person signs in to: it adds tools and declarations, accepts one only for a tool somebody has looked at, and never raises or clears a hold.
+
 **The last check** (`connector-checks.json`, the same scratch folder). `GET /v1/state` has `connectorChecks: { [server]: { at, ok, tools?, asks?, code?, reason?, call?: { ok, count? } } }` for the
 connectors that exist (a removed one is dropped on read; at most 200 are kept, atomically written). Every outcome of `POST /v1/connectors/test { server }` is recorded, `no_key` included. The head's own check
 route records the rest with `POST /v1/connectors/<name>/check`: the body is validated strictly (booleans, whole numbers, short strings; a wrong kind is a 422, an unknown key is dropped).
@@ -1016,6 +1019,27 @@ enables it (a staged edit of the provider's `models` from the Models table of th
 models[] }` (`settings.write`) is what an administrator does with the others: `hide` (out of the way and out of *new*), `show`, `seen` (clears
 *new* only). `GET /v1/state` carries `modelCatalog`: per provider `{ id, label, kind, listable, checkedAt, ok, code?, counts, models[] }` and
 per model `{ id, label, enabled, upstream, new, hidden, retired, goneAt?, uses[], givenTo[] }`.
+
+## A voice's face
+
+With `features.face` on, a voice's page in Settings is where its face is chosen: the characters by group (the main voice is offered only
+the women's, the others also keep a logo, glyph or initial), the colour, the accessory, the glasses and `brand.faceStyle`, one style for
+all the voices, with a preview that moves and can be tried in each state. It is the same change as any other: `voices[].avatar` set to
+`{ kind: character, character, color?, accessory?, glasses? }` (a field left at the character's own is left out) and `brand.faceStyle`,
+validated by the tenant schema, which refuses a man or a creature on the voice a new chat opens on whoever asks, committed, audited and
+undone from the history. Without `settings.write` the page shows the choices and changes nothing; with `features.face` off it offers
+only the picture below.
+
+**Nothing restarts.** These fields are of class `live`, and so is the whole avatar of a voice that wears a face or wore one. The head
+asks this service for the faces (`GET /v1/face`) as it serves its startup config, keeps the answer 5 seconds and drops it when a
+change goes through it, so the page that saved reads the new faces at once and every other at its next config read. When the service
+does not answer, the head serves what it last answered. `TENANT_FACE`, which a render writes, is what the head serves when there is
+no Settings service or it has not answered since it started: it holds the faces of the last render. So without `features.settings`,
+where a file changes by `veractl config import` or `undo`, a face or the style is of class `render`. Either way a person is sent the
+looks of the voices they may use and no other, and a guest the main voice's. A voice still has a still picture (the agent's own, the picker's icon address), which for every character is its initial, so
+only a voice that takes or gives up a face has a picture to draw: `veractl apply --class pictures` draws the avatars and syncs the
+agents with `--avatars` when a PNG differs, with no restart. The head serves the picture each agent has now, in the picker and on
+the messages sent from then on. A sync that fails leaves the upload recorded, so trying again uploads it.
 
 ## A voice's picture
 

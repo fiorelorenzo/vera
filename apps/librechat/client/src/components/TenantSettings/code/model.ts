@@ -1,7 +1,7 @@
 /** The Code area's reading of the `code` block: the file as it would be after the staged edits, and how its values are written. */
 import { pathKey, stage, valueAt } from '../ops';
 import type { Staged } from '../ops';
-import type { Path } from '../types';
+import type { CredentialRow, ModelCatalogProvider, Path } from '../types';
 
 export type Delivery = 'auto' | 'ask' | 'never';
 
@@ -28,6 +28,7 @@ export type CodeProject = {
     production?: { trigger?: string; mode?: Delivery; verify?: Verify };
   };
   nestedContainers?: boolean;
+  language?: string;
   chrome?: boolean;
   runners?: string[];
   atOnce?: unknown;
@@ -156,6 +157,70 @@ export function idFor(name: string, taken: string[]): string {
     id = `${base}-${n}`;
   }
   return id;
+}
+
+/** The protocol a run calls a provider by, by the provider's kind or its plan's service; a provider with none here a run cannot call. */
+const PROTOCOLS: Partial<Record<string, 'anthropic' | 'openai'>> = {
+  anthropic: 'anthropic',
+  claude: 'anthropic',
+  openai: 'openai',
+  codex: 'openai',
+};
+
+/**
+ * The models a run can be given, each as a run writes it, `<protocol>/<model id>` (`docs/servers/code.md`, "What a run is given").
+ * One model that both a plan and a key serve is one choice. `configured` is `models.providers` of the file, which says a plan's service.
+ */
+export function runModels(
+  catalog: ModelCatalogProvider[],
+  configured: { id: string; service?: string }[],
+): { value: string; label: string }[] {
+  const models = new Map<string, string>();
+  for (const provider of catalog) {
+    const kind =
+      provider.kind === 'subscription'
+        ? configured.find(({ id }) => id === provider.id)?.service
+        : provider.kind;
+    const protocol = PROTOCOLS[kind ?? ''];
+    if (!protocol) {
+      continue;
+    }
+    for (const model of provider.models) {
+      const value = `${protocol}/${model.id}`;
+      if (model.enabled && !models.has(value)) {
+        models.set(value, model.label);
+      }
+    }
+  }
+  return [...models].map(([value, label]) => ({ value, label }));
+}
+
+/** How long a model is to think, which a run's model may end with (`anthropic/claude-sonnet-5:high`). */
+const EFFORT = /:(off|auto|minimal|low|medium|high|xhigh|max)$/;
+
+/** A role's choices with the saved one among them: under its model's name when it is one of them, its effort kept. */
+export function roleChoices(
+  models: { value: string; label: string }[],
+  saved: string | undefined,
+  empty: string,
+): { value: string; label: string }[] {
+  const base = saved?.replace(EFFORT, '');
+  const known = models.some(({ value }) => value === base);
+  return [
+    { value: '', label: empty },
+    ...models.map(({ value, label }) => ({
+      value: saved && value === base ? saved : value,
+      label,
+    })),
+    ...(saved && !known ? [{ value: saved, label: saved }] : []),
+  ];
+}
+
+/** The keys the service would accept as a project's token: not the installation's own, nor the one the runs push with. */
+export function tokenRefs(credentials: CredentialRow[], code: CodeConfig): string[] {
+  return credentials
+    .filter((row) => !row.installation && row.ref !== code.githubApp?.privateKey)
+    .map((row) => row.ref);
 }
 
 export const nameOf = (id: string): string =>

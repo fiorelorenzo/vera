@@ -3,8 +3,11 @@
 // is measured in docs/servers/linear-agent-sessions.md.
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { GITHUB_WEBHOOK_PATH, githubEventOf, signsGitHub } from "./github-intake.mjs";
+import { chatStrings } from "../../render/chat-strings.mjs";
+import { MAX_RESOLUTION } from "../escalation/gate-store.mjs";
 import { OPEN_SESSIONS } from "./linear.mjs";
 import { add } from "./outbox.mjs";
+import { mayAnswer, replyTo } from "./run-tools.mjs";
 import { byLabel } from "./project-of.mjs";
 import { pendingReady } from "./queue.mjs";
 
@@ -35,7 +38,7 @@ function eventOf(body) {
     const about = { sessionId: session.id, cardId: session.issueId, identifier: session.issue?.identifier, team: session.issue?.team?.key, teamId: session.issue?.teamId };
     // A session the app made itself says so here too: it was made by what is already being handled.
     if (action === "created") return activity?.userId === appUserId || session.creatorId === appUserId ? null : { type: "session", mention: Boolean(session.commentId), email: session.creator?.email, ...about };
-    if (action === "prompted") return { type: activity?.signal === "stop" ? "stop" : "reply", ...(activity?.signal === "stop" ? {} : { userId: activity?.userId, text: activity?.content?.body }), ...about };
+    if (action === "prompted") return { type: activity?.signal === "stop" ? "stop" : "reply", ...(activity?.signal === "stop" ? {} : { userId: activity?.userId, text: activity?.content?.body, at: Date.parse(activity?.createdAt) || undefined }), ...about };
     return null;
   }
   if (type === "AppUserNotification") {
@@ -58,10 +61,10 @@ function eventOf(body) {
 }
 
 /**
- * @param {{ store: object, board: object, tracker: (id: string) => object, secretOf: (id: string) => string, installations: { id: string, delegators?: { email: string, person?: string }[] }[], projects: { id: string, installation: string, team?: string }[], owner: string, strings: object, flush: () => Promise<void>, now?: () => number, log?: (event: object) => void }} args
+ * @param {{ store: object, board: object, tracker: (id: string) => object, secretOf: (id: string) => string, installations: { id: string, delegators?: { email: string, person?: string }[] }[], projects: { id: string, installation: string, team?: string }[], owner: string, languages: object, flush: () => Promise<void>, now?: () => number, log?: (event: object) => void }} args
  *   `tracker` gives an installation's adapter, `secretOf` its webhook signing secret, `flush` sends what was just written for the tracker.
  */
-export function createLinearIntake({ store, board, tracker, secretOf, installations, projects, owner, strings, reply = async () => false, rework = async (key) => board.rework(key), ready, flush, now = Date.now, log = () => {} }) {
+export function createLinearIntake({ languages, questions, store, board, tracker, secretOf, installations, projects, owner, reply = async () => false, rework = async (key) => board.rework(key), ready, flush, now = Date.now, log = () => {} }) {
   const isGitHub = (installation) => installation.tracker === "github";
 
   const signedBy = (raw, header, github) => {
@@ -117,7 +120,6 @@ export function createLinearIntake({ store, board, tracker, secretOf, installati
     if (!installation) return;
     if (event.type === "teams") return board.cancelTeams(installation.id, event.teamIds);
     const { cardId } = event;
-    const says = isGitHub(installation) ? { ...strings, ...strings.github } : strings;
     const key = `${installation.id}:${cardId}`;
     /** One activity in a session, once for each `name`. It goes ahead of what else waits to be written: Linear shows a session with none as lost. */
     const say = (sessionId, type, body, name) => store.update((state) => add(state, { key: `${key}/session/${sessionId}/${name}`, installation: installation.id, card: cardId, kind: "activity", sessionId, content: { type, body }, urgent: true }, now()));
@@ -129,6 +131,13 @@ export function createLinearIntake({ store, board, tracker, secretOf, installati
       const held = store.state.cards[key];
       return held && held.state !== "done" && (held.sessionId === sessionId || held.again?.sessionId === sessionId) ? "thought" : "response";
     };
+
+    /** The intake's sentences in a language: what is written in the card's session is in the card's. */
+    const sentences = (tag) => {
+      const { intake } = chatStrings(tag).code;
+      return isGitHub(installation) ? { ...intake, ...intake.github } : intake;
+    };
+    let says = sentences(languages.of(store.state.cards[key]));
 
     if (event.type === "stop") {
       const delivering = board.stop(key) === "delivering";
@@ -147,10 +156,31 @@ export function createLinearIntake({ store, board, tracker, secretOf, installati
       return;
     }
     if (event.type === "reply") {
-      // From somebody who may delegate, on a card whose pull request waits: one more round with their words.
-      if (event.userId && event.text && store.state.cards[key]?.pr) {
+      // From somebody who may delegate. In the session the run asked in, and written after it asked: the answer to that question. Else, on a
+      // card whose pull request waits, one more round.
+      const held = store.state.cards[key];
+      const ask = held?.ask;
+      const answers = ask && event.sessionId === (ask.sessionId ?? held.sessionId) && !(event.at < ask.at);
+      const after = !ask && held?.answeredIn === event.sessionId;
+      if (event.userId && event.text && (answers || after || held?.pr)) {
         const { user } = await tracker(installation.id).call("query($id: String!) { user(id: $id) { email } }", { id: event.userId });
-        if (personOf(installation, user?.email) && (await reply(key, event.id, event.text))) return;
+        const person = personOf(installation, user?.email);
+        if (person) {
+          const told = (body) => say(event.sessionId, "thought", body, event.id);
+          if (answers) {
+            if (ask.answer !== undefined) return told(says.alreadyAnswered);
+            if (!mayAnswer(ask, person, owner)) return told(says.askedOther);
+            try {
+              await questions.resolve({ gateId: ask.gate, resolution: replyTo(ask, event.text).slice(0, MAX_RESOLUTION) });
+              return told(says.answered);
+            } catch (error) {
+              // Answered in Vera in the meantime: that answer stands.
+              if (error.code === "ALREADY_RESOLVED") return told(says.alreadyAnswered);
+              log({ level: "warn", msg: "linear answer not taken", card: key, error: error.message });
+            }
+          } else if (held.pr && (await reply(key, event.id, event.text))) return;
+          else if (after) return told(says.alreadyAnswered);
+        }
       }
       return say(event.sessionId, kindIn(event.sessionId), says.reply, event.id);
     }
@@ -191,6 +221,14 @@ export function createLinearIntake({ store, board, tracker, secretOf, installati
     if (Object.hasOwn(store.state.sent, name) || store.state.outbox.some((entry) => entry.key === name)) return;
     const answer = (type, body) => say(sessionId, type, body, first);
 
+    // A card not in hand yet is read for the language to answer in; one in hand keeps its own.
+    let spoken = null;
+    if (!store.state.cards[key]?.language) {
+      const { project } = projectOf(installation, event.team, card.labels);
+      spoken = await languages.decide({ installation: installation.id, project: project?.id, id: cardId, words: event.words });
+      if (spoken) says = sentences(spoken.language);
+    }
+
     const person = personOf(installation, event.email);
     // Vera delegating a ready card to herself may tell of itself too, with nobody's address: there is nobody to refuse.
     if (!person && !event.email && store.state.cards[key]?.taken) return;
@@ -205,7 +243,7 @@ export function createLinearIntake({ store, board, tracker, secretOf, installati
     const { project, refused, labels } = inHand ? { project: projects.find(({ id }) => id === held.project) } : projectOf(installation, event.team, card.labels);
     if (refused) return answer("response", says[refused](labels.join(", ")));
     if (!project) return answer("response", says.noProject);
-    const { queued } = board.enqueue({ installation: installation.id, project: project.id, delivery: event.id, sessionId, person, card: { id: cardId, identifier: event.identifier, title: card.title, words: event.words, priority: card.priority, createdAt: card.createdAt, team: event.teamId, due: card.due, position: card.position, blockedBy: card.blockedBy } });
+    const { queued } = board.enqueue({ installation: installation.id, project: project.id, delivery: event.id, sessionId, person, ...spoken, card: { id: cardId, identifier: event.identifier, title: card.title, words: event.words, priority: card.priority, createdAt: card.createdAt, team: event.teamId, due: card.due, position: card.position, blockedBy: card.blockedBy } });
     // Delegated while already in its rework state: this delegation is the new start.
     const inRework = project.states?.rework;
     if (inRework) board.seenInRework(key, card.state?.toLowerCase() === inRework.toLowerCase());
@@ -266,7 +304,7 @@ export function createLinearIntake({ store, board, tracker, secretOf, installati
         for (const [old, at] of Object.entries(state.intake.seen)) if (now() - at > SEEN_TTL_MS) delete state.intake.seen[old];
         state.intake.seen[seen] = now();
         state.intake.seen[bytes] = now();
-        if (event) state.intake.inbox.push({ ...event, id: delivery, installation: installation.id, tries: 0, notBefore: event.type === "assigned" && !github ? now() + SETTLE_MS : 0 });
+        if (event) state.intake.inbox.push({ ...event, at: event.at ?? now(), id: delivery, installation: installation.id, tries: 0, notBefore: event.type === "assigned" && !github ? now() + SETTLE_MS : 0 });
       });
       return [200, {}];
     },

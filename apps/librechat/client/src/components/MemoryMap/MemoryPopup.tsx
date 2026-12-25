@@ -12,6 +12,7 @@ import { cn } from '~/utils';
 import { placePopup } from './placePopup';
 import type { PopupSide } from './placePopup';
 import type { Size } from './camera';
+import type { Clear } from './links';
 
 /**
  * Escape closes the open memory, unless it belongs to something else: an open menu or list, or a field elsewhere on the page, where it closes
@@ -31,8 +32,13 @@ export function useEscapeToClose(onClose: () => void) {
 }
 
 export type PopupHandle = {
-  /** The open point is here on the map (`null`: the map holds no point for it): the popup moves beside it. */
-  follow: (point: { x: number; y: number } | null, map: Size, flying: boolean) => void;
+  /** The open point is here on the map (`null`: the map holds no point for it): the popup moves beside it, clear of its links. */
+  follow: (
+    point: { x: number; y: number } | null,
+    map: Size,
+    flying: boolean,
+    clear: Clear | null,
+  ) => void;
   focus: () => void;
 };
 
@@ -69,6 +75,7 @@ const MemoryPopup = forwardRef<
     point: { x: number; y: number } | null;
     map: Size;
     flying: boolean;
+    clear: Clear | null;
   } | null>(null);
   const side = useRef<PopupSide | null>(null);
   const alone = useRef(detached);
@@ -82,14 +89,14 @@ const MemoryPopup = forwardRef<
     const scroller = panel.current;
     const pointer = arrow.current;
     if (!box || !frame || !scroller || !pointer || !last.current) return;
-    const { point, map, flying } = last.current;
+    const { point, map, flying, clear } = last.current;
     /** With no point to stand by yet (the map is still finding it) there is nowhere to put it. */
     const waiting = point == null && !alone.current;
     /** The height the card would have if nothing capped it: what it holds, plus its border. */
     const natural = scroller.scrollHeight + frame.offsetHeight - scroller.clientHeight;
     const at = waiting
       ? null
-      : placePopup(point, { width: box.offsetWidth, height: natural }, map, side.current);
+      : placePopup(point, { width: box.offsetWidth, height: natural }, map, side.current, clear);
     if (at == null) {
       box.style.opacity = '0';
       box.style.pointerEvents = 'none';
@@ -116,8 +123,8 @@ const MemoryPopup = forwardRef<
   useImperativeHandle(
     ref,
     () => ({
-      follow: (point, map, flying) => {
-        last.current = { point, map, flying };
+      follow: (point, map, flying, clear) => {
+        last.current = { point, map, flying, clear };
         place();
       },
       focus: () => {
@@ -133,7 +140,7 @@ const MemoryPopup = forwardRef<
     const map = root.current?.parentElement;
     if (!detached || !map) return;
     const size = { width: map.clientWidth, height: map.clientHeight };
-    last.current = { point: null, map: size, flying: false };
+    last.current = { point: null, map: size, flying: false, clear: null };
     place();
   }, [detached, place]);
 

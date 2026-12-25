@@ -298,6 +298,19 @@ test("what was put first stays first when a person delegates it", async (t) => {
   assert.deepEqual(w.queue().map(({ card, first }) => [card, Boolean(first)]), [["APP-2", true], ["APP-1", false]]);
 });
 
+test("what is said on a card Vera took is in the card's language, and nothing is read for it before", async (t) => {
+  const w = world(t);
+  let read = 0;
+  w.tracker.describeCard = async () => ((read += 1), { title: "Le fatture non si esportano", description: "Il pulsante non fa niente quando la lista è vuota e non dice che cosa manca." });
+  w.card("APP-1");
+  await w.pass();
+  await w.pass();
+  assert.equal(read, 0);
+  await w.ask();
+  await w.service.tick();
+  assert.deepEqual(w.said(), [chatStrings("it").code.intake.taken]);
+});
+
 test("a card its tracker will not mark stays in the queue and is not tried at every poll", async (t) => {
   const w = world(t);
   w.card("APP-1");

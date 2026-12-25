@@ -64,6 +64,7 @@ async function loadMCPServerCatalogs({
   signal,
   recoveryPolicy,
   mcpApps,
+  fresh,
 }) {
   const capabilityProfile = resolveMCPClientCapabilityProfile(mcpApps);
   const flowManager = getFlowStateManager(getLogStores(CacheKeys.FLOWS));
@@ -85,6 +86,7 @@ async function loadMCPServerCatalogs({
       servers: servers.map((server) => ({ ...server, capabilityProfile })),
       signal,
       recoveryPolicy,
+      fresh,
     },
     {
       loadUserMCPAuthMap: (userId, serverNames) =>

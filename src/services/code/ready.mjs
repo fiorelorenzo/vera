@@ -20,9 +20,10 @@ const same = (a, b) => (a ?? "").toLowerCase() === (b ?? "").toLowerCase();
  * @param {object} args
  * @param {object[]} args.installations - `code.installations`.
  * @param {object[]} args.projects - `code.projects`.
- * @param {ReturnType<typeof import("../../render/chat-strings.mjs").chatStrings>["code"]} [args.strings]
+ * @param {(card: object) => ReturnType<typeof import("../../render/chat-strings.mjs").chatStrings>["code"]} args.place - the sentences of a card's language.
+ * @param {Pick<ReturnType<typeof import("./language.mjs").createLanguages>, "ensure">} args.languages
  */
-export function createReady({ store, board, tracker, installations, projects, owner, strings, now = Date.now, log = () => {} }) {
+export function createReady({ place, languages, store, board, tracker, installations, projects, owner, now = Date.now, log = () => {} }) {
   const taking = projects.filter((project) => project.takeReady);
   const installationOf = (id) => installations.find((each) => each.id === id);
   const kindOf = (installation) => installationOf(installation)?.tracker ?? "linear";
@@ -222,6 +223,9 @@ export function createReady({ store, board, tracker, installations, projects, ow
           }
           if (facts.words) store.update((state) => Object.assign(state.cards[key], { words: facts.words, title: facts.words.title }));
         }
+        // What is written on it is in its own language, decided now that something is to be.
+        await languages.ensure(key);
+        if (gone()) return false;
         store.update((state) => (state.cards[key].marking = true));
         const { sessionId, previous } = await from.take(id);
         store.update((state) => {
@@ -232,7 +236,8 @@ export function createReady({ store, board, tracker, installations, projects, ow
           marked.marked = true;
           if (!sessionId || marked.state !== "claimed") return;
           marked.sessionId = sessionId;
-          const body = kindOf(installation) === "github" ? strings.intake.github.taken : strings.intake.taken;
+          const { intake } = place(marked);
+          const body = kindOf(installation) === "github" ? intake.github.taken : intake.taken;
           add(state, { key: `${key}/${marked.run}/taken`, installation, card: id, kind: "activity", sessionId, content: { type: "thought", body }, urgent: true }, now());
         });
         return true;
@@ -261,7 +266,7 @@ export function createReady({ store, board, tracker, installations, projects, ow
           const kind = kindOf(installation);
           // A client's card is told by its one status comment, a Linear session by its closing answer; a GitHub issue has the stop's comment.
           if (kind === "jira") add(state, { key: `${key}/${run}/given-back`, installation, card: id, kind: "comment", say: "stopped" }, now());
-          else if (kind === "linear" && sessionId) add(state, { key: `${key}/${run}/given-back`, installation, card: id, kind: "activity", sessionId, content: { type: "response", body: strings.intake.stopped } }, now());
+          else if (kind === "linear" && sessionId) add(state, { key: `${key}/${run}/given-back`, installation, card: id, kind: "activity", sessionId, content: { type: "response", body: place(state.cards[key]).intake.stopped } }, now());
         });
       }
     },

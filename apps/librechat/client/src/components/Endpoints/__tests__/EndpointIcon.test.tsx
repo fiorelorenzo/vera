@@ -5,6 +5,11 @@ import { EModelEndpoint } from 'librechat-data-provider';
 import type { Agent, TConversation, TEndpointsConfig } from 'librechat-data-provider';
 import EndpointIcon from '../EndpointIcon';
 
+/* A surface's picture outside the app's providers: no voice has a face here. */
+jest.mock('~/components/Face', () => ({
+  VoiceAvatar: ({ fallback }: { fallback: React.ReactNode }) => fallback,
+}));
+
 jest.mock('~/components/Endpoints/ConvoIconURL', () => ({
   __esModule: true,
   default: ({

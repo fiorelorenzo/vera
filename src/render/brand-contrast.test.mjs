@@ -42,6 +42,7 @@ test("every hue in the homebase fixture clears 4.5:1, fg on bg, in both themes",
   // one missing a hue a voice references) would make the loop above pass vacuously.
   assert.ok(checked.includes(tenant.brand.mark.hue), "brand.mark's hue is not in brand.palette");
   for (const voice of tenant.voices) {
+    if (voice.avatar.kind === "character") continue; // a face in colours of its own
     assert.ok(checked.includes(voice.avatar.hue), `voice "${voice.id}"'s avatar hue is not in brand.palette`);
   }
 });

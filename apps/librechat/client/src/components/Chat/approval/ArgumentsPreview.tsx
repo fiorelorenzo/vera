@@ -1,5 +1,6 @@
 import { memo, useContext, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, ChevronUp, EyeOff, TriangleAlert } from 'lucide-react';
+import { Constants } from 'librechat-data-provider';
 import type { Agents } from 'librechat-data-provider';
 import type { TranslationKeys } from '~/hooks';
 import type { ApprovalPreview, MessageToolKind } from '@librechat/chat';
@@ -10,6 +11,7 @@ import {
   resolveEffectiveArguments,
   revealControlCharacters,
 } from '@librechat/chat';
+import { useMCPServerTitles } from '~/hooks/MCP/useMCPConnectors';
 import { useApprovalContext } from '~/components/Chat/Messages/Content/ApprovalContext';
 import { ChatContext } from '~/Providers/ChatContext';
 import { useLocalize } from '~/hooks';
@@ -1684,10 +1686,13 @@ function SubjectRow({
 
 function EmailLedger({
   model,
+  connection,
   localize,
   onEdit,
 }: {
   model: EmailModel;
+  /** The configured name of the server the call runs on: whose account sends when the arguments name none. */
+  connection?: string;
   localize: Localize;
   onEdit?: (key: string, value: string) => void;
 }) {
@@ -1707,7 +1712,9 @@ function EmailLedger({
             </ul>
           ) : (
             <span className="text-text-secondary text-xs leading-5">
-              {localize('com_ui_message_not_in_arguments')}
+              {connection != null
+                ? localize('com_ui_message_from_connection', { 0: connection })
+                : localize('com_ui_message_not_in_arguments')}
             </span>
           )}
         </Row>
@@ -1806,9 +1813,11 @@ export const MessagePreview = memo(function MessagePreview({
   model,
   raw,
   rawTruncated,
+  connection,
   onEdit,
 }: {
   model: MessageModel;
+  connection?: string;
   raw: string;
   rawTruncated: boolean;
   /** Changes one text argument of the call that will run; absent where nothing can be edited. */
@@ -1823,7 +1832,7 @@ export const MessagePreview = memo(function MessagePreview({
       data-message-kind={model.kind}
     >
       {model.kind === 'email' ? (
-        <EmailLedger model={model} localize={localize} onEdit={onEdit} />
+        <EmailLedger model={model} connection={connection} localize={localize} onEdit={onEdit} />
       ) : (
         <ChatLedger model={model} localize={localize} />
       )}
@@ -1859,6 +1868,12 @@ export const MessagePreview = memo(function MessagePreview({
   );
 });
 
+/** The configured name of an MCP call's server, or its id when it gives itself none. */
+function connectionOf(toolName: string, titles: Map<string, string>): string | undefined {
+  const [, server] = toolName.split(Constants.mcp_delimiter);
+  return server == null ? undefined : (titles.get(server) ?? server);
+}
+
 const isMessageKind = (kind: ApprovalPreview['kind']): kind is MessageToolKind =>
   kind === 'email' || kind === 'whatsapp' || kind === 'message';
 
@@ -1891,6 +1906,7 @@ export const ArgumentsPreview = memo(function ArgumentsPreview({
   editable?: boolean;
 }) {
   const localize = useLocalize();
+  const serverTitles = useMCPServerTitles();
   const { getDecisionDraft, setDecisionDraft, getStatus } = useApprovalContext();
   const draft = getDecisionDraft(actionId, request.tool_call_id);
   const active = draft?.active ?? null;
@@ -1963,6 +1979,7 @@ export const ArgumentsPreview = memo(function ArgumentsPreview({
       {model !== null ? (
         <MessagePreview
           model={model}
+          connection={connectionOf(request.name, serverTitles)}
           raw={shown.body}
           rawTruncated={shown.truncated}
           onEdit={editable && !locked ? onEdit : undefined}

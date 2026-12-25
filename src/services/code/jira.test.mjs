@@ -107,7 +107,7 @@ function fakeJira(clock) {
   return { issues, issue, assign, edit, comment, fetch, failures, writes, searches, hooks };
 }
 
-function setup(t, { states = { started: "In Progress", review: "In Review", done: "Shipped" }, language = "en", label, takeReady } = {}) {
+function setup(t, { states = { started: "In Progress", review: "In Review", done: "Shipped" }, language = "en", label, takeReady, owner = "ada@example.com" } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "code-jira-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const clock = { at: Date.parse("2026-03-04T10:00:00Z") };
@@ -126,7 +126,7 @@ function setup(t, { states = { started: "In Progress", review: "In Review", done
   };
   const start = () => {
     const tracker = createJira({ site: SITE, token: () => "scoped-token", projects, delegators: [ADA], words: (of) => chatStrings(of ?? "en").code.jira.status, tellOwner: (tell, subject) => told.push(`${tell}: ${subject}`), fetch: site.fetch, now: () => clock.at });
-    return createCodeService({ stateDir: dir, owner: "ada@example.com", installations: [installation], trackers: new Map([["shop", tracker]]), projects, github: () => api, questions, strings: chatStrings("en").code, notify: ({ from, text }) => told.push(`${from}: ${text}`), now: () => clock.at });
+    return createCodeService({ stateDir: dir, owner, installations: [installation], trackers: new Map([["shop", tracker]]), projects, github: () => api, questions, strings: chatStrings("en").code, notify: ({ from, text }) => told.push(`${from}: ${text}`), now: () => clock.at });
   };
   let service = start();
   /** A minute on, and everything that is due is done. */
@@ -186,7 +186,7 @@ test("an assigned card goes to a merged pull request with one status comment and
   assert.equal(one.fields.status.name, "In Progress");
   assert.match(said()[0], /working on this/);
 
-  const handed = await jira.service.tools.handoff(claim, { head: HEAD, checks: [], openItems: [] }, { summary: "Spent $3 on the plan in session 9" });
+  const handed = await jira.service.tools.handoff(claim, { head: HEAD, checks: [], openItems: [] }, { summary: "Spent $3 on the plan in session 9", askTitle: "The column", askSummary: "The column is added." });
   assert.equal(handed.ok, true, handed.say);
   await tick(4);
   assert.equal(jira.card().state, "done");
@@ -211,12 +211,12 @@ test("a card in hand assigned again after losing its label is not refused", asyn
 });
 
 test("a question is asked on the phone and not in the card, and a mention answers it", async (t) => {
-  const jira = setup(t, { language: "it" });
+  const jira = setup(t, { language: "it", owner: "boss@example.com" });
   const { one, tick, said } = jira;
   jira.assign(one, ME);
   await tick();
   const claim = await jira.service.board.assign({ runner: "box", capacity: 1 });
-  await jira.service.tools.ask(claim, { question: "Which column is last?" });
+  await jira.service.tools.ask(claim, { question: "Which column is last?", cardQuestion: "Quale colonna è l'ultima?" });
   await tick();
   assert.equal((await jira.questions.list({})).gates.length, 1);
   assert.deepEqual(said(), ["Aspetto una risposta prima di proseguire."]);
@@ -224,6 +224,13 @@ test("a question is asked on the phone and not in the card, and a mention answer
   jira.comment(one, EVE, mention, words(" delete it all"));
   await tick();
   assert.equal(jira.card().ask.answer, undefined);
+  jira.card().ask.to = "bo@example.com";
+  jira.comment(one, ADA, mention, words(" the first"));
+  await tick(3);
+  assert.equal(jira.card().ask.answer, undefined, "another delegator was asked");
+  assert.match(said()[0], /Aspetto la risposta di un.altra persona/);
+  delete jira.card().ask.to;
+
   jira.comment(one, ADA, mention, words(" the total"));
   await tick(2);
   assert.equal(jira.card().ask.answer, "the total");

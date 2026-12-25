@@ -36,6 +36,8 @@ import { RETIRED_FIELDS, dropIgnored, findRetired, retiredMessage } from "./reti
 import { CLIENT_LOCALES, normalizeClientLocale } from "../render/client-locales.mjs";
 import { checkTextMap, textsOf } from "../render/tenant-text.mjs";
 import { FACE_EXPRESSIONS } from "../render/brand/face.mjs";
+import { CHARACTERS, CHARACTER_ACCESSORIES, CHARACTER_COLORS, CHARACTER_IDS, FACE_STYLES, ROOT_CHARACTER_IDS } from "./characters.mjs";
+import { rootVoiceOf } from "./face-config.mjs";
 import { DEFAULT_PERSONALITY, PERSONALITY_TRAITS_MAX } from "../render/personality.mjs";
 import { DEFAULT_NEVER_PICTURE_HOSTS, DEFAULT_NEVER_PICTURE_WORDS, HOST_PATTERN } from "./browser-live.mjs";
 import { isBrowserMount } from "../../guard/gated-tools.mjs";
@@ -186,12 +188,14 @@ const BrandMarkSchema = z.discriminatedUnion("kind", [
 ]);
 
 // A voice's own avatar: a hand-drawn glyph, a client's logo (SVG or, for a client with no
-// vector art, a raster the generator embeds with `<image>`), or the bare `initial` fallback
-// for a voice with neither yet. `logo` is a path relative to the tenant directory.
+// vector art, a raster the generator embeds with `<image>`), the bare `initial` fallback
+// for a voice with neither yet, or a `character` face (`characters.mjs`; its values are checked
+// below, where the voice can be named). `logo` is a path relative to the tenant directory.
 const VoiceAvatarSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("glyph"), glyph: z.enum(KNOWN_GLYPHS), hue: nonEmpty() }).strict(),
   z.object({ kind: z.literal("logo"), logo: nonEmpty(), hue: nonEmpty() }).strict(),
   z.object({ kind: z.literal("initial"), hue: nonEmpty() }).strict(),
+  z.object({ kind: z.literal("character"), character: nonEmpty(), color: nonEmpty().optional(), accessory: nonEmpty().optional(), glasses: z.boolean().optional() }).strict(),
 ]);
 
 const BrandSchema = z
@@ -200,6 +204,8 @@ const BrandSchema = z
     // hex outside this map.
     palette: z.record(nonEmpty(), PaletteEntrySchema),
     mark: BrandMarkSchema,
+    // How the faces of every voice are drawn (`characters.mjs`), one style for the whole tenant.
+    faceStyle: z.enum(FACE_STYLES).default(FACE_STYLES[0]),
     // The PWA manifest needs real values (a manifest cannot resolve a token), so these are
     // literal, not tokens.
     pwa: PwaSchema,
@@ -1260,8 +1266,8 @@ const FeaturesSchema = z
     // switches it for the installation, a person only for themselves; off here is off for everyone. Read live by the head, so no restart.
     // Default false. The check for news follows these; a round records matters and prepares drafts.
     initiative: z.boolean().default(false),
-    // The root voice's animated face (`brand/face.mjs`, the head's `Face`). On by default, since every installation's root
-    // voice gets one (`docs/decisions.md`, 2026-12-01); off, the head draws the mark as before and no person is offered the
+    // The voices' animated faces (the head's `components/Face`). On by default, since every installation's root voice gets one
+    // (`docs/decisions.md`, "The voices have faces"); off, the head draws the pictures as before and no person is offered the
     // face. Each person can also turn it off for themselves, in their device preferences.
     face: z.boolean().default(true),
     // The installation checks itself every minute (`doctor`'s container, ingress and connector checks) and pushes the owner once when
@@ -1385,9 +1391,10 @@ const CodeProjectSchema = z
     // projects share a team. Where one is set, a card without it is refused. Linear and Jira only.
     label: nonEmpty().optional(),
     // The tracker's own names. `rework`, in Linear or Jira: a card moved there starts over. The others are Jira's transitions (or the statuses they
-    // lead to), taken when a run starts, at the handoff and after the merge. And, in Jira only, the language of what is written on its cards, unset the installation's.
+    // lead to), taken when a run starts, at the handoff and after the merge.
     states: z.object({ started: nonEmpty().optional(), review: nonEmpty().optional(), done: nonEmpty().optional(), rework: nonEmpty().optional(), ready: nonEmpty().optional() }).strict().optional(),
-    language: z.enum(["en", "it"]).optional(),
+    // The language of what is written on its cards, pull requests and commits; `auto` reads it from each card (`services/code/language.mjs`).
+    language: z.enum(["auto", "en", "it"]).default("auto"),
     // Whether Vera takes the project's ready cards by herself, as if the installation's person had delegated them (`services/code/ready.mjs`).
     // Ready is Linear's state type "unstarted", in Jira `states.ready` or else the To Do category without the backlog, on GitHub the label below.
     takeReady: z.boolean().default(false),
@@ -2687,12 +2694,28 @@ export const TenantSchema = z
       }
     }
 
+    const rootVoice = rootVoiceOf(tenant);
     for (const [index, voice] of tenant.voices.entries()) {
-      if (!paletteHues.has(voice.avatar.hue)) {
+      const { avatar } = voice;
+      if (avatar.kind === "character") {
+        const refuse = (field, message) => ctx.addIssue({ code: "custom", path: ["voices", index, "avatar", field], message: `voice "${voice.id}" avatar ${message}` });
+        const chosen = CHARACTERS.find(({ id }) => id === avatar.character);
+        if (!chosen) {
+          refuse("character", `names unknown character "${avatar.character}" (allowed: ${(voice === rootVoice ? ROOT_CHARACTER_IDS : CHARACTER_IDS).join(", ")})`);
+        } else if (voice === rootVoice && chosen.kind !== "woman") {
+          refuse("character", `names "${chosen.id}", a ${chosen.kind}: the root voice takes only a woman (allowed: ${ROOT_CHARACTER_IDS.join(", ")})`);
+        }
+        if (avatar.color !== undefined && !CHARACTER_COLORS.includes(avatar.color)) {
+          refuse("color", `names unknown color "${avatar.color}" (allowed: ${CHARACTER_COLORS.join(", ")})`);
+        }
+        if (avatar.accessory !== undefined && !CHARACTER_ACCESSORIES.includes(avatar.accessory)) {
+          refuse("accessory", `names unknown accessory "${avatar.accessory}" (allowed: ${CHARACTER_ACCESSORIES.join(", ")})`);
+        }
+      } else if (!paletteHues.has(avatar.hue)) {
         ctx.addIssue({
           code: "custom",
           path: ["voices", index, "avatar", "hue"],
-          message: `voice "${voice.id}" avatar references undefined palette hue "${voice.avatar.hue}"`,
+          message: `voice "${voice.id}" avatar references undefined palette hue "${avatar.hue}"`,
         });
       }
       for (const name of voice.servers) {
@@ -2853,7 +2876,6 @@ export const TenantSchema = z
         const kind = tenant.code.installations.find(({ id }) => id === project.installation)?.tracker;
         const github = kind === "github";
         if (kind === "jira" && !project.team) ctx.addIssue({ code: "custom", path: at("team"), message: `project "${project.id}" is in Jira: name its project key in team` });
-        if (kind !== "jira" && project.language !== undefined) ctx.addIssue({ code: "custom", path: at("language"), message: `project "${project.id}" sets language, which only a Jira project has` });
         const jiraOnly = kind === "jira" ? [] : Object.keys(project.states ?? {}).filter((key) => kind === "github" || key !== "rework");
         if (jiraOnly.length) ctx.addIssue({ code: "custom", path: at("states"), message: `project "${project.id}" sets states.${jiraOnly[0]}, which its tracker does not have` });
         if (github && project.team) ctx.addIssue({ code: "custom", path: at("team"), message: `project "${project.id}" names a team, which GitHub has not: its repositories say which issues are its own` });

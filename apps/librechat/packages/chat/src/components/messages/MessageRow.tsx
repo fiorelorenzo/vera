@@ -75,9 +75,12 @@ function renderAuthorHeader({
       {align === 'end' && (
         <MessageTimestamp value={timestamp} className="me-auto shrink-0 font-normal" />
       )}
+      {/* A voice's drawn face (a canvas) stands in a column of its own beside the answer (the turn below makes room for it), large
+          enough to read what it does, and uncut: its hair rises over the disc. */}
       <span
         aria-hidden="true"
-        className="flex size-6 shrink-0 items-center justify-center overflow-hidden rounded-full"
+        data-author-icon=""
+        className="flex size-6 shrink-0 items-center justify-center overflow-hidden rounded-full has-[canvas]:absolute has-[canvas]:start-0 has-[canvas]:top-0 has-[canvas]:size-11 has-[canvas]:overflow-visible sm:has-[canvas]:size-[54px]"
       >
         {icon}
       </span>
@@ -159,6 +162,8 @@ export default function MessageRow({
           data-system-turn={isSystem || undefined}
           className={cn(
             'relative flex min-w-0 flex-col',
+            'has-[[data-author-icon]_canvas]:min-h-11 has-[[data-author-icon]_canvas]:ps-14',
+            'sm:has-[[data-author-icon]_canvas]:min-h-[54px] sm:has-[[data-author-icon]_canvas]:ps-16.5',
             isUserSide && 'user-turn',
             !isUserSide && !isSystem && 'agent-turn',
             (hasParallelContent || isEditing) && 'w-full',

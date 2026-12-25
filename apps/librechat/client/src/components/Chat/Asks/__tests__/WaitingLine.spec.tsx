@@ -82,15 +82,26 @@ it('names no asker when not every question is Vera Code’s, and shows no line w
   expect(screen.queryByRole('button')).toBeNull();
 });
 
-it('keeps a password request a card where there is no browser panel to show it', () => {
-  mockBrowserPanel = false;
+it('counts an older question of Vera Code as one of hers', () => {
+  mockAsks = [gate('a', { about }), gate('older', { code: true })];
   draw(true);
-  expect(screen.getByTestId('stack-passwords')).toBeTruthy();
+  expect(screen.getByRole('status').textContent).toBe('2 questions from Vera Code');
 });
 
-it('leaves the new chat screen as it was', () => {
-  mockAsks = [gate('a', { about })];
+it.each([true, false])(
+  'keeps a password request a card where there is no browser panel to show it (chat begun: %s)',
+  (started) => {
+    mockBrowserPanel = false;
+    draw(started);
+    expect(screen.getByTestId('stack-passwords')).toBeTruthy();
+  },
+);
+
+it('draws nothing above the composer of a new chat, whatever waits: its list has the rows', () => {
+  mockAsks = [gate('a', { about }), gate('machine', { from: 'laptop' }), gate('older')];
   draw(false);
-  expect(screen.getByTestId('stack-unscoped')).toBeTruthy();
+  expect(screen.queryByTestId('stack-unscoped')).toBeNull();
+  expect(screen.queryByTestId('stack-passwords')).toBeNull();
+  expect(screen.queryByRole('status')).toBeNull();
   expect(screen.queryByRole('button')).toBeNull();
 });
