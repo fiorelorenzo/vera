@@ -1086,6 +1086,26 @@ services:
       - *identity-mount
       - ${VERA_STATE:-/nonexistent}/agents.json:/run/vera/agents.json:ro
 
+  # A read-only copy of each repository a project links (docs/servers/code-reader.md): loopback only. Its copies are on a volume nothing else
+  # mounts and no backup carries (they are made again); it is given no home. More memory than the others: git unpacks what it fetches.
+  code-reader:
+    <<: *service
+    container_name: vera-code-reader
+    labels:
+      com.vera.inputs: ${VERA_INPUTS_CODE_READER:-none}
+    profiles: [code-reader]
+    command: ["node", "src/install/run-service.mjs", "code-reader"]
+    environment:
+      <<: *service-env
+      HOME: /tmp
+      TMPDIR: /tmp
+    mem_limit: 1g
+    volumes:
+      - *tenant-mount
+      - ${VERA_STATE:-/nonexistent}/svc/code-reader/credentials:/run/vera/credentials:ro
+      - *identity-mount
+      - code-reader-copies:/var/lib/vera/code-reader
+
   # Every person's files, one folder per voice (docs/servers/workspace.md): loopback only, no port is published (the service shares the
   # host's network and binds 127.0.0.1), and its data is the data directory's `workspace` folder, which the backup carries as its own tree.
   workspace:
@@ -1444,6 +1464,8 @@ volumes:
   # update makes such a volume again with them (docs/install.md, "How an update keeps the head answering").
   openwa-data:
   telegram-data:
+  # The code reader's copies of the linked repositories: a cache, in no backup.
+  code-reader-copies:
 
 networks:
   # A private bridge for `api` -> `meilisearch` reachability only. `internal: true` gives it no
