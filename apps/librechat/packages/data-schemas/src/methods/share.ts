@@ -14,7 +14,7 @@ import {
   sanitizeUIResourceContent,
   stripMessageUIResourceMarkers,
 } from '~/utils/stripUIResourceMarkers';
-import { activeExpirationFilter } from '~/utils/retention';
+import { activeExpirationFilter, openSharedLinkFilter } from '~/utils/retention';
 import { isValidObjectIdString } from '~/utils/objectId';
 import { MEILI_SEARCH_LIMIT } from '~/common/search';
 import { CLIENT_MESSAGE_SELECT } from './message';
@@ -910,14 +910,6 @@ export interface SharedLinkAccessRecord {
   closesAt?: Date;
 }
 
-/** What a reader may be served: a link neither removed by retention nor closed by its own end. Its owner still finds a closed one. */
-const servedFilter = (): FilterQuery<t.ISharedLink> => ({
-  $and: [
-    activeExpirationFilter<t.ISharedLink>(),
-    { $or: [{ closesAt: null }, { closesAt: { $gt: new Date() } }] },
-  ],
-});
-
 /** When a link stops being served, as its owner is told: its own end, else the retention it was stamped with. */
 const endOf = (link: { closesAt?: Date; expiredAt?: Date }): Date | undefined =>
   link.closesAt ?? link.expiredAt;
@@ -1016,7 +1008,7 @@ export function createShareMethods(mongoose: typeof import('mongoose')): {
   async function findActiveSharedLink(shareId: string): Promise<SharedLinkAccessRecord | null> {
     const SharedLink = mongoose.models.SharedLink as Model<t.ISharedLink>;
     return accessRecord(
-      await SharedLink.findOne({ shareId, ...servedFilter() })
+      await SharedLink.findOne({ shareId, ...openSharedLinkFilter<t.ISharedLink>() })
         .select('_id conversationId user shareId tenantId expiredAt closesAt isPublic')
         .lean(),
     );
@@ -1065,8 +1057,8 @@ export function createShareMethods(mongoose: typeof import('mongoose')): {
     try {
       const SharedLink = mongoose.models.SharedLink as Model<t.ISharedLink>;
       const query = shareObjectId
-        ? SharedLink.findOne({ _id: shareObjectId, ...servedFilter() })
-        : SharedLink.findOne({ shareId, ...servedFilter() });
+        ? SharedLink.findOne({ _id: shareObjectId, ...openSharedLinkFilter<t.ISharedLink>() })
+        : SharedLink.findOne({ shareId, ...openSharedLinkFilter<t.ISharedLink>() });
 
       const share = (await query
         .populate({
@@ -1286,6 +1278,7 @@ export function createShareMethods(mongoose: typeof import('mongoose')): {
 
       return {
         links: links.map((link) => ({
+          _id: String(link._id),
           shareId: link.shareId || '',
           title: link?.title || 'Untitled',
           createdAt: link.createdAt || new Date(),
@@ -1748,7 +1741,7 @@ export function createShareMethods(mongoose: typeof import('mongoose')): {
     const SharedLink = mongoose.models.SharedLink as Model<t.ISharedLink>;
     const share = (await SharedLink.findOne({
       shareId,
-      ...servedFilter(),
+      ...openSharedLinkFilter<t.ISharedLink>(),
     })
       .select('fileSnapshots snapshotFiles')
       .lean()) as Pick<t.ISharedLink, 'fileSnapshots' | 'snapshotFiles'> | null;
@@ -1776,7 +1769,7 @@ export function createShareMethods(mongoose: typeof import('mongoose')): {
       const SharedLink = mongoose.models.SharedLink as Model<t.ISharedLink>;
       const share = (await SharedLink.findOne({
         shareId,
-        ...servedFilter(),
+        ...openSharedLinkFilter<t.ISharedLink>(),
       })
         .populate({ path: 'messages', select: '-_id -__v -user' })
         .lean()) as (t.ISharedLink & { messages: t.IMessage[] }) | null;

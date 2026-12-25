@@ -544,7 +544,9 @@ test("a public link ends 90 days after it is made, unless its owner removes the 
   const kept = await (await setPublic(s, A, "a-share", { enabled: true, expires: false })).json();
   assert.equal("publicExpiresAt" in kept, false);
   assert.equal(kept.publicToken, on.publicToken, "the address does not change");
+  await setPublic(s, A, "a-share", { enabled: true, expires: true });
   now = Date.parse("2027-06-01T00:00:00Z");
+  assert.equal((await (await s.rest(A, "GET", "/artifacts/a-share")).json()).public, false, "a link past its end is not public");
   const renewed = await (await setPublic(s, A, "a-share", { enabled: true, expires: true })).json();
   assert.equal(renewed.publicExpiresAt, "2027-08-30T00:00:00Z");
   await setPublic(s, A, "a-share", { enabled: false });

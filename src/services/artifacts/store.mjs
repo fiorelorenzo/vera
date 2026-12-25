@@ -321,14 +321,17 @@ export function createArtifactStore({ dir, retentionDays = 14, linkDays = 90, ma
   }
 
   /** What a caller is shown: the manifest without the stamp, with its `role`. The owner also sees `share` (always) and `seenBy`; a reader sees neither, nor the conversation it was made from, and `seen`/`seenAt` are the reader's own. */
+  /** Whether the public link opens now: on, and not past its own end. */
+  const opens = (token, end) => Boolean(token) && !(end && !(Date.parse(end) > now()));
+
   function viewFor({ userId: _userId, share: shared, seenBy, publicToken, publicExpiresAt, legacyExpiry: _legacy, ...rest }, caller) {
     if (roleOf({ userId: _userId, share: shared }, caller) === "owner") {
-      return { ...rest, role: "owner", public: Boolean(publicToken), ...(publicToken ? { publicToken, ...(publicExpiresAt ? { publicExpiresAt } : {}) } : {}), share: shared ?? { everyone: false, users: [] }, ...(seenBy ? { seenBy } : {}) };
+      return { ...rest, role: "owner", public: opens(publicToken, publicExpiresAt), ...(publicToken ? { publicToken, ...(publicExpiresAt ? { publicExpiresAt } : {}) } : {}), share: shared ?? { everyone: false, users: [] }, ...(seenBy ? { seenBy } : {}) };
     }
     // The owner's conversation is theirs: a reader gets the artifact, not where it came from.
     const { conversationId: _conversation, postDue: _due, ...visible } = rest;
     const mine = typeof caller?.userId === "string" ? seenBy?.[caller.userId] : undefined;
-    return { ...visible, role: "reader", public: Boolean(publicToken), seen: Boolean(mine), seenAt: mine ?? null };
+    return { ...visible, role: "reader", public: opens(publicToken, publicExpiresAt), seen: Boolean(mine), seenAt: mine ?? null };
   }
 
   /** `{ manifest, role }` of `slug` when `caller` may read it (every artifact when no caller is named), else null: "not found". */

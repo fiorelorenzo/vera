@@ -309,6 +309,10 @@ export default function ChatShare({
     setBusy(true);
     setFailed(false);
     try {
+      /* A link anyone can open has an end: one whose end was removed gets a new one before it is opened to all. */
+      if (anyone && linkId != null && share?.expiredAt == null) {
+        await expiry.mutateAsync({ shareId, expires: true });
+      }
       let id = linkId;
       if (id == null) {
         const made = await publishWithTailRetry(resolveTarget, (target) =>
@@ -577,6 +581,7 @@ export default function ChatShare({
             until={share.expiredAt}
             days={expiryDays}
             busy={busy || expiry.isLoading}
+            removable={!heldPublic && !anyone}
             onChange={(expires) => expiry.mutate({ shareId, expires }, { onError: fail })}
           />
         ) : (

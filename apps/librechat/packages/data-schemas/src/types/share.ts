@@ -111,6 +111,8 @@ export interface SharedLinksResult {
     title: string;
     createdAt: Date;
     conversationId: string;
+    /** The record's id, for the server's own questions about the link; it is not sent. */
+    _id?: string;
     /** When the link stops working, if it expires. */
     expiredAt?: Date;
   }>;

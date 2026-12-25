@@ -363,6 +363,24 @@ describe('ChatShare', () => {
     ]);
   });
 
+  it('offers no removing of the end of a link anyone can open', () => {
+    mockShare = {
+      success: true,
+      shareId: 'share-1',
+      _id: 'link-1',
+      expiredAt: '2031-01-15T12:00:00.000Z',
+    };
+    mockPublic = true;
+    mockStartup = { ...mockStartup, sharedLinksPublic: true };
+    renderDialog();
+    expect(
+      screen.queryByRole('button', { name: 'com_link_expiry_remove' }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'com_link_expiry_renew {"days":30}' }),
+    ).toBeInTheDocument();
+  });
+
   it('says a link with no end has none, and offers to give it one', () => {
     mockShare = { success: true, shareId: 'share-1', _id: 'link-1' };
     renderDialog();

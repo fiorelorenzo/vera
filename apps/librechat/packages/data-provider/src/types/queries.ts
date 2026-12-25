@@ -168,6 +168,8 @@ export interface SharedLinksListParams {
 }
 
 export type SharedLinkItem = {
+  /** TENANT-ONLY: anyone with the link reads it, so its end cannot be removed. */
+  public?: boolean;
   shareId: string;
   title: string;
   createdAt: string;

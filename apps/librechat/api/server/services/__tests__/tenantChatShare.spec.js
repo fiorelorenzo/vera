@@ -244,15 +244,15 @@ describe('guardSharedLinkAccess', () => {
       expect((await run(ann, asOwner)).res.status).toHaveBeenCalledWith(400);
     });
 
-    it('is not granted to a link that has expired', async () => {
+    it('is not granted to a link with no end ahead of it', async () => {
       process.env.ALLOW_SHARED_LINKS_PUBLIC = 'true';
       process.env.TENANT_ACCESS = JSON.stringify(granted);
       const past = new Date(Date.now() - 1000);
-      for (const stored of [{ expiredAt: past }, { closesAt: past }, null]) {
+      for (const stored of [{}, { expiredAt: past }, { closesAt: past }, null]) {
         link = stored;
         const { res, next } = await run(ann, body);
         expect(next).not.toHaveBeenCalled();
-        expect(res.json).toHaveBeenCalledWith({ error: 'Bad Request', code: 'LINK_EXPIRED' });
+        expect(res.json).toHaveBeenCalledWith({ error: 'Bad Request', code: 'NO_EXPIRY' });
       }
     });
 

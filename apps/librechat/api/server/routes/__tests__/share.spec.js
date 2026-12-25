@@ -2313,6 +2313,32 @@ describe('share routes with the tenant layer', () => {
       expect(setSharedLinkEnd).toHaveBeenCalledWith('user-ann', 'share-123', null);
     });
 
+    it('cannot be removed from a link anyone can open, which can still be renewed', async () => {
+      mockHasPublicPermission.mockResolvedValue(true);
+      process.env.TENANT_ACCESS = JSON.stringify({
+        ...access,
+        roles: [{ ...access.roles[0], grants: ['sharing', 'sharing.public'] }, access.roles[1]],
+      });
+      const publicLinks = process.env.ALLOW_SHARED_LINKS_PUBLIC;
+      process.env.ALLOW_SHARED_LINKS_PUBLIC = 'true';
+      const removed = await request(buildApp({ user: ann }))
+        .put('/api/share/share-123/expiry')
+        .send({ expires: false });
+      expect(removed.status).toBe(400);
+      expect(removed.body.code).toBe('PUBLIC_LINK_NEEDS_END');
+      expect(setSharedLinkEnd).not.toHaveBeenCalled();
+
+      const renewed = await request(buildApp({ user: ann }))
+        .put('/api/share/share-123/expiry')
+        .send({ expires: true });
+      expect(renewed.status).toBe(200);
+      if (publicLinks === undefined) {
+        delete process.env.ALLOW_SHARED_LINKS_PUBLIC;
+      } else {
+        process.env.ALLOW_SHARED_LINKS_PUBLIC = publicLinks;
+      }
+    });
+
     it('is changed by its owner alone, who holds sharing', async () => {
       findOwnedSharedLink.mockResolvedValue(null);
       const stranger = await request(buildApp({ user: ann }))

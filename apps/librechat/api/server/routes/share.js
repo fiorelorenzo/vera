@@ -155,17 +155,20 @@ const resolveUpstreamExpiration = (req, conversationId) =>
 const resolveSharedLinkExpiration = (req, conversationId) =>
   tenantActive() ? undefined : resolveUpstreamExpiration(req, conversationId);
 
+/** Required here: the service's own imports reach the caches, which the route does not otherwise load. */
+const isPublicLinkGrant = (resourceId) =>
+  require('~/server/services/PermissionService').hasPublicPermission({
+    resourceType: ResourceType.SHARED_LINK,
+    resourceId,
+    requiredPermissions: PermissionBits.VIEW,
+  });
+
 /** TENANT-ONLY: changing a public link republishes it, so it takes what making it public takes. */
 const mayNotRepublish = async (req, link) =>
   Boolean(link?._id) &&
   tenantActive() &&
   !canSharePublicly(req.user) &&
-  /* Required here: the service's own imports reach the caches, which the route does not otherwise load. */
-  (await require('~/server/services/PermissionService').hasPublicPermission({
-    resourceType: ResourceType.SHARED_LINK,
-    resourceId: link._id,
-    requiredPermissions: PermissionBits.VIEW,
-  }));
+  (await isPublicLinkGrant(link._id));
 const PUBLIC_REFUSAL = { code: 'CAPABILITY_NOT_GRANTED', capability: 'sharing.public' };
 
 /**
@@ -603,6 +606,26 @@ if (allowSharedLinks) {
 /**
  * Shared links
  */
+/**
+ * TENANT-ONLY: each row says whether anyone can open it (the list then offers no removing of its end). The record's id, which the
+ * question takes, does not leave the server.
+ */
+const markPublicLinks = async (links) => {
+  if (!tenantActive() || links.length === 0) {
+    return links.map(({ _id, ...link }) => link);
+  }
+  const { findPubliclyAccessibleResources } = require('~/server/services/PermissionService');
+  const open = new Set(
+    (
+      await findPubliclyAccessibleResources({
+        resourceType: ResourceType.SHARED_LINK,
+        requiredPermissions: PermissionBits.VIEW,
+      })
+    ).map(String),
+  );
+  return links.map(({ _id, ...link }) => (open.has(_id) ? { ...link, public: true } : link));
+};
+
 router.get('/', requireJwtAuth, async (req, res) => {
   try {
     const sortBy =
@@ -642,7 +665,7 @@ router.get('/', requireJwtAuth, async (req, res) => {
     );
 
     res.status(200).send({
-      links: result.links,
+      links: await markPublicLinks(result.links),
       nextCursor: result.nextCursor,
       hasNextPage: result.hasNextPage,
     });
@@ -849,6 +872,10 @@ router.put(
       }
       if (await mayNotRepublish(req, existing)) {
         return res.status(403).json(PUBLIC_REFUSAL);
+      }
+      /* A link anyone can open always ends: the installation's lifetime is its cap. */
+      if (!expires && (await isPublicLinkGrant(existing._id))) {
+        return res.status(400).json({ error: 'Bad Request', code: 'PUBLIC_LINK_NEEDS_END' });
       }
       const closesAt = expires ? newEnd() : null;
       /* The grants carried the old end, and would be removed when it came. */

@@ -7,11 +7,14 @@ import useLang from '~/hooks/useLang';
 import { useLocalize } from '~/hooks';
 import { formatDay } from '~/utils';
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
 export default function LinkExpiry({
   until,
   pageUntil,
   days,
   busy = false,
+  removable = true,
   onChange,
   testId,
 }: {
@@ -22,6 +25,8 @@ export default function LinkExpiry({
   /** The lifetime a renewal gives. */
   days: number;
   busy?: boolean;
+  /** False for a link that always has an end (a chat anyone can open). */
+  removable?: boolean;
   /** `true` renews, `false` removes the end. */
   onChange: (expires: boolean) => void;
   testId: string;
@@ -29,20 +34,30 @@ export default function LinkExpiry({
   const localize = useLocalize();
   const lang = useLang();
   const ends = until != null;
+  /* The page's own retention ends the link with it, and no renewal of the link moves that date. */
+  const pageFirst =
+    until == null || (pageUntil != null && Date.parse(pageUntil) < Date.parse(until));
+  const fixed = pageUntil != null && Date.parse(pageUntil) <= Date.now() + days * DAY_MS;
   let line = localize('com_link_expiry_none');
-  if (ends) {
-    const past = Date.parse(until) <= Date.now();
-    line = localize(past ? 'com_link_expiry_past' : 'com_link_expiry_on', {
-      date: formatDay(until, lang),
+  if (until != null && Date.parse(until) <= Date.now()) {
+    line = localize('com_link_expiry_past', { date: formatDay(until, lang) });
+  } else if (pageUntil != null && pageFirst) {
+    line = localize(ends ? 'com_link_expiry_page' : 'com_link_expiry_page_only', {
+      date: formatDay(pageUntil, lang),
     });
-  } else if (pageUntil != null) {
-    line = localize('com_link_expiry_page', { date: formatDay(pageUntil, lang) });
+  } else if (until != null) {
+    line = localize('com_link_expiry_on', { date: formatDay(until, lang) });
   }
   return (
     <div className="flex flex-col items-start gap-2">
       <p data-testid={testId} className="text-text-secondary text-xs">
         {line}
       </p>
+      {fixed && (
+        <p data-testid={`${testId}-fixed`} className="text-text-secondary text-xs">
+          {localize('com_link_expiry_page_fixed')}
+        </p>
+      )}
       <div className="flex flex-wrap gap-2">
         <Button
           type="button"
@@ -53,7 +68,7 @@ export default function LinkExpiry({
         >
           {localize(ends ? 'com_link_expiry_renew' : 'com_link_expiry_set', { days })}
         </Button>
-        {ends && (
+        {ends && removable && (
           <Button
             type="button"
             variant="ghost"

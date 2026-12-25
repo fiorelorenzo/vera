@@ -312,7 +312,7 @@ export default function SharedLinks() {
                 >
                   <RefreshCw className="size-4" aria-hidden="true" />
                 </ExpiryAction>
-                {row.original.expiredAt && (
+                {row.original.expiredAt && row.original.public !== true && (
                   <ExpiryAction
                     label={localize('com_link_expiry_remove')}
                     title={row.original.title}
