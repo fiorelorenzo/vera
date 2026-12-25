@@ -21,6 +21,23 @@ import ApprovalPointer from '~/components/Chat/ActionCard/ApprovalPointer';
 import { drawnCardIdsFamily } from '~/components/Chat/ActionCard/drawnCards';
 import { useLocalize } from '~/hooks';
 
+/** The composed card the thread is showing for this conversation's pause, if any: it is answered there, not in the panel. */
+function useCardInThread(conversationId: string) {
+  const card = useAtomValue(pendingApprovalActionFamily(conversationId))?.card;
+  const drawn = useAtomValue(drawnCardIdsFamily(conversationId));
+  return card != null && drawn.includes(card.id) ? card : undefined;
+}
+
+/** The composer's line that points to the card waiting in the thread. */
+export const ApprovalPointerLine = memo(function ApprovalPointerLine({
+  conversationId,
+}: {
+  conversationId: string;
+}) {
+  const card = useCardInThread(conversationId);
+  return card != null ? <ApprovalPointer card={card} /> : null;
+});
+
 /**
  * The app's review panel: package chrome, with this app's approval card in each row. The
  * panel's Continue button resumes through the host, which only this app can build from
@@ -36,8 +53,7 @@ export const PendingToolApprovalPanel = memo(function PendingToolApprovalPanel({
 }) {
   const localize = useLocalize();
   const host = useChatApprovalHost();
-  const composedCard = useAtomValue(pendingApprovalActionFamily(conversationId))?.card;
-  const drawnCards = useAtomValue(drawnCardIdsFamily(conversationId));
+  const cardInThread = useCardInThread(conversationId);
   const { data: mcpServers } = useMCPServersQuery();
   const renderPreview = useCallback(
     ({ request, preview, actionId, editable }: ApprovalPreviewRenderProps) => (
@@ -78,11 +94,11 @@ export const PendingToolApprovalPanel = memo(function PendingToolApprovalPanel({
     [],
   );
   /**
-   * A call the card composer worded is answered on its card where the call happened, and the composer only points to it, while that
-   * card is on screen. A call the thread does not draw (one a subagent made) has no card to point to: the review panel answers it.
+   * A call with a card is answered on its card where the call happened (`ApprovalPointerLine` points to it), while that card
+   * is on screen. A call the thread does not draw (one a subagent made) has no card to point to: the review panel answers it.
    */
-  if (composedCard != null && drawnCards.includes(composedCard.id)) {
-    return <ApprovalPointer card={composedCard} />;
+  if (cardInThread != null) {
+    return null;
   }
   return (
     <ApprovalResumeHostProvider host={host}>
@@ -108,9 +124,7 @@ export const PendingToolApprovalButton = memo(function PendingToolApprovalButton
   triggerRef?: RefObject<HTMLButtonElement>;
 }) {
   const localize = useLocalize();
-  const composedCard = useAtomValue(pendingApprovalActionFamily(conversationId))?.card;
-  const drawnCards = useAtomValue(drawnCardIdsFamily(conversationId));
-  const composed = composedCard != null && drawnCards.includes(composedCard.id);
+  const composed = useCardInThread(conversationId) != null;
   const renderToggle = useCallback(
     ({
       ref,

@@ -119,10 +119,12 @@ test("Vera's rounds are switched and timed by an administrator, apply to the ver
   const s = await makeSettings();
   t.after(s.cleanup);
   assert.deepEqual(await s.settings.initiative(), { on: false, everyMinutes: 60 });
+  assert.deepEqual((await s.settings.state(ADMIN)).toolUse, {}, "nothing of what rounds use while there are none");
   const on = await s.settings.change(ADMIN, { ops: [{ op: "set", path: ["features", "initiative"], value: true }] });
   assert.equal(on.restart, "live");
   assert.deepEqual(on.job.steps, []);
   assert.deepEqual(await s.settings.initiative(), { on: true, everyMinutes: 60 });
+  assert.ok(Object.keys((await s.settings.state(ADMIN)).toolUse).length > 0, "and each connector's once they are on");
   const timed = await s.settings.change(ADMIN, { ops: [{ op: "set", path: ["initiative", "every"], value: "3h" }] });
   assert.equal(timed.restart, "live");
   assert.deepEqual(await s.settings.initiative(), { on: true, everyMinutes: 180 });

@@ -133,7 +133,8 @@ export function observe(previous, server, voices, tools) {
   const declared = annotated
     ? [...new Set(listed.filter((tool) => tool.readOnly === true).map((tool) => toolWords(tool.short)))].sort()
     : previous?.declared;
-  const hinted = previous?.hinted ?? declared;
+  // Looked at, but never with annotations (the head's list has none): the first list that has them speaks for the tools known then, and no other.
+  const hinted = previous?.hinted ?? (previous === undefined ? declared : declared?.filter((word) => previous.known.includes(word)));
   // Kept apart from the unsorted ones: a known tool goes on running in a chat as before, it is only Vera's rounds that wait for a look.
   const hinting = hinted && !server.gateUnclassified ? [...new Set(listed.filter((tool) => tool.readOnly === true && !hinted.includes(toolWords(tool.short)) && !sorted(tool) && !unsorted.includes(tool.short)).map((tool) => tool.short))].sort() : [];
   return {
@@ -153,10 +154,43 @@ export function observe(previous, server, voices, tools) {
   };
 }
 
-/** The entry after somebody looked: what is listed is known, and a rule that matches nothing is not waited for any more. */
+const union = (...lists) => [...new Set(lists.flatMap((list) => list ?? []))].sort();
+
+/**
+ * The entry after somebody looked: what is listed is known, and a rule that matches nothing is not waited for any more. What was known stays
+ * known: a list is one account's, and another may list tools this one does not.
+ */
 export function seen(entry) {
   const quiet = new Set(entry.quiet.map(({ list, rule }) => `${list}:${rule}`));
-  return { ...entry, ...(entry.declared ? { hinted: entry.declared } : {}), hinting: [], known: [...new Set(entry.present.map(toolWords))].sort(), matched: entry.matched.filter((id) => !quiet.has(id)), unmatched: [], quiet: [], hold: false, unclassified: [] };
+  return { ...entry, ...(entry.declared ? { hinted: union(entry.hinted, entry.declared) } : {}), hinting: [], known: union(entry.known, entry.present.map(toolWords)), matched: entry.matched.filter((id) => !quiet.has(id)), unmatched: [], quiet: [], hold: false, unclassified: [] };
+}
+
+/**
+ * Keeps what the servers declared in the lists a round of one person got (`initiative-sources.mjs`, `listedByRound`). One account's list is
+ * not the connector's: it adds tools and declarations to the entry and touches nothing the sync and the self check decide (the hold, the rules
+ * that match nothing, what is known, the reads accepted). It accepts a declaration only for a tool somebody has looked at; on a connector
+ * nothing had looked at, none, and every declaration waits in Settings.
+ *
+ * @param {{ stateDir: string, tenant: object, listed: Record<string, { name: string, readOnly: boolean }[]> }} args
+ */
+export function recordListed({ stateDir, tenant, listed }) {
+  const state = readWatch(stateDir);
+  for (const server of liveServers(tenant).filter(isWatchedServer)) {
+    const tools = (listed[server.name] ?? []).map((tool) => ({ ...tool, short: short(tool.name, server.name) }));
+    if (tools.length === 0) continue;
+    const previous = state.servers[server.name];
+    const entry = previous ?? { ...observe(undefined, server, tenant.voices ?? [], listed[server.name]), declared: [], reads: [], hinted: [] };
+    const silent = new Set(tools.filter((tool) => !tool.readOnly).map((tool) => toolWords(tool.short)));
+    const declared = union((entry.declared ?? []).filter((word) => !silent.has(word)), tools.filter((tool) => tool.readOnly).map((tool) => toolWords(tool.short)));
+    const hinted = entry.hinted ?? declared.filter((word) => entry.known?.includes(word));
+    const ruled = (name) => entry.classified.ask.some((pattern) => matchesAsking(pattern, name)) || entry.classified.read.some((pattern) => toolPatternToRegex(pattern).test(name));
+    const present = union(entry.present, tools.map((tool) => tool.short));
+    const hinting = server.gateUnclassified ? [] : present.filter((name) => declared.includes(toolWords(name)) && !hinted.includes(toolWords(name)) && !ruled(name) && !entry.unclassified.includes(name));
+    const { hinting: _before, ...kept } = entry;
+    state.servers[server.name] = { ...kept, present, declared, hinted, ...(hinting.length > 0 ? { hinting } : {}) };
+  }
+  writeWatch(stateDir, state);
+  return state;
 }
 
 /**
