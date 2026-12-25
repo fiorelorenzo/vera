@@ -38,6 +38,8 @@ export * from './mcp/loading';
 export * from './mcp/openid';
 export * from './mcp/cache';
 export * from './mcp/tools';
+export * from './mcp/lastTools';
+export { getLookupConcurrency } from './utils/concurrency';
 export * from './mcp/apps';
 export * from './mcp/apps/controller';
 export * from './mcp/apps/binding';
