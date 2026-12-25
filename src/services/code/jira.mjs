@@ -313,7 +313,10 @@ export function createJira({ site, token, projects, delegators = [], words, tell
       return { previous: fields.assignee?.accountId === account ? null : (fields.assignee?.accountId ?? null) };
     },
 
+    /** Gives the assignment back to who had it, where the account has it: somebody else's is left. */
     async giveBack(card, previous = null) {
+      const { fields } = await read(card, "assignee");
+      if (fields.assignee?.accountId !== (await me())) return;
       await call("PUT", `${issuePath(card)}/assignee`, { accountId: previous });
     },
 

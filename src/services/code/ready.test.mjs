@@ -311,6 +311,29 @@ test("what is said on a card Vera took is in the card's language, and nothing is
   assert.deepEqual(w.said(), [chatStrings("it").code.intake.taken]);
 });
 
+test("a mark the tracker refused leaves nothing to give back, and one that may have landed is finished", async (t) => {
+  const refused = world(t);
+  refused.card("APP-1");
+  await refused.pass();
+  refused.tracker.refuses = new TrackerError("permanent", "not allowed to delegate");
+  assert.equal(await refused.ask(), null);
+  const { run } = refused.service.head.handle("run", { email: OWNER, card: "APP-1" })[1];
+  assert.equal(refused.service.head.handle("stop", { email: OWNER, card: "APP-1", run })[0], 200);
+  await refused.service.tick();
+  assert.deepEqual([refused.given, refused.said()], [[], []]);
+
+  // No answer: the write may have landed, so the history that shows it is Vera's own and the card is taken all the same.
+  const lost = world(t);
+  lost.card("APP-1");
+  await lost.pass();
+  lost.tracker.refuses = new TrackerError("transient", "no answer");
+  assert.equal(await lost.ask(), null);
+  lost.tracker.refuses = null;
+  lost.change("APP-1", { delegated: true, hadIt: true });
+  await lost.pass(SEARCH_LAG_MS);
+  assert.equal((await lost.ask()).id, "APP-1");
+});
+
 test("a card its tracker will not mark stays in the queue and is not tried at every poll", async (t) => {
   const w = world(t);
   w.card("APP-1");

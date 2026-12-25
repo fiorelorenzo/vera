@@ -126,7 +126,8 @@ export function createReady({ place, languages, store, board, tracker, installat
       const known = store.state.cards[key];
       if (store.state.held?.[key] || (known && known.state !== "done" && !pendingReady(known))) continue;
       const project = projectFor(installation, fresh);
-      if (project && readyOf(project, fresh) === true && free(project, fresh, known?.marking) && (known?.marking || approved(project, fresh))) offers.push({ key, project: project.id, fresh });
+      // Half marked, its history is Vera's own writing; the approval of a GitHub issue is checked whatever she wrote.
+      if (project && readyOf(project, fresh) === true && free(project, fresh, known?.marking) && approved(project, known?.marking ? { ...fresh, takenBefore: false } : fresh)) offers.push({ key, project: project.id, fresh });
     }
     const keep = chosen(installation, offers);
     for (const [key, card] of Object.entries(store.state.cards)) {
@@ -212,12 +213,22 @@ export function createReady({ place, languages, store, board, tracker, installat
       const gone = () => store.state.cards[key]?.state !== "claimed";
       marking.add(key);
       try {
-        // A mark started earlier is finished: what its first half wrote is not somebody else's history.
-        if (!card.marking) {
+        // A mark started earlier is finished: what its first half wrote is not somebody else's history. A GitHub issue's approval is
+        // not of that writing, so it is checked again all the same.
+        const started = Boolean(card.marking);
+        if (!started || kindOf(installation) === "github") {
           const facts = await from.vet(id, project);
           if (gone()) return false;
-          if (!approved(project, facts)) {
-            if (facts.takenBefore) store.update((state) => holdBack(state, key, project.id, now()));
+          const takenBefore = !started && facts.takenBefore;
+          if (!approved(project, { ...facts, takenBefore })) {
+            if (takenBefore) store.update((state) => holdBack(state, key, project.id, now()));
+            // What the first half of the mark wrote is taken back with it.
+            if (started) {
+              await from.giveBack(id, card.previous).catch((error) => {
+                // A tracker that refuses for good has nothing to give back.
+                if (error.kind !== "permanent") throw error;
+              });
+            }
             board.drop(key);
             return false;
           }
@@ -227,7 +238,16 @@ export function createReady({ place, languages, store, board, tracker, installat
         await languages.ensure(key);
         if (gone()) return false;
         store.update((state) => (state.cards[key].marking = true));
-        const { sessionId, previous } = await from.take(id);
+        let sessionId;
+        let previous;
+        try {
+          ({ sessionId, previous } = await from.take(id));
+        } catch (error) {
+          // A clear refusal of the first write says nothing was written, so nothing is there to give back. Any other failure may have
+          // left the card delegated, and so does one that says it wrote (`written`).
+          if (!started && !error.written && ["permanent", "auth", "rate-limited"].includes(error.kind)) store.update((state) => delete state.cards[key]?.marking);
+          throw error;
+        }
         store.update((state) => {
           const marked = state.cards[key];
           // Stopped while it was being marked: `settle` gives it back.

@@ -124,21 +124,22 @@ export function createLinear({ token, fetch: send = fetch, url = LINEAR_URL }) {
       return { cards, complete: false };
     },
 
-    /** Whether the card was delegated to the app after it last changed state: it had it where it is, whatever became of that. */
+    /**
+     * Whether the card was delegated to the app since it last entered the state it is in: it had it there, whatever became of that. When it
+     * entered is read from its spans of state, which a move away and back starts anew; its history may fold such a move into an older entry.
+     */
     async vet(cardId) {
       // Both ends of the history, so the latest entries are among them whichever way Linear orders it.
-      const page = "nodes { createdAt toStateId toDelegate { id } }";
-      const { issue, viewer } = await call(`query($id: String!) { viewer { id } issue(id: $id) { newest: history(first: 50) { ${page} } oldest: history(last: 50) { ${page} } } }`, { id: cardId });
-      let moved = "";
-      let delegated = "";
-      for (const { createdAt, toStateId, toDelegate } of [...issue.newest.nodes, ...issue.oldest.nodes]) {
-        if (toStateId && createdAt > moved) moved = createdAt;
-        if (toDelegate?.id === viewer.id && createdAt > delegated) delegated = createdAt;
-      }
-      return { takenBefore: delegated > moved };
+      const page = "nodes { createdAt toDelegate { id } }";
+      const { issue, viewer } = await call(`query($id: String!) { viewer { id } issue(id: $id) { stateHistory(last: 1) { nodes { startedAt } } newest: history(first: 50) { ${page} } oldest: history(last: 50) { ${page} } } }`, { id: cardId });
+      const entered = issue.stateHistory.nodes.at(-1)?.startedAt ?? "";
+      return { takenBefore: [...issue.newest.nodes, ...issue.oldest.nodes].some(({ createdAt, toDelegate }) => toDelegate?.id === viewer.id && createdAt >= entered) };
     },
 
+    /** Removes the delegation, where it is the app's: somebody else's is left. */
     async giveBack(cardId) {
+      const { issue, viewer } = await call("query($id: String!) { viewer { id } issue(id: $id) { delegate { id } } }", { id: cardId });
+      if (issue.delegate?.id !== viewer.id) return;
       await call("mutation($id: String!, $input: IssueUpdateInput!) { issueUpdate(id: $id, input: $input) { success } }", { id: cardId, input: { delegateId: null } });
     },
 
@@ -146,12 +147,17 @@ export function createLinear({ token, fetch: send = fetch, url = LINEAR_URL }) {
     async take(cardId) {
       const { viewer } = await call("query { viewer { id } }");
       await call("mutation($id: String!, $input: IssueUpdateInput!) { issueUpdate(id: $id, input: $input) { success } }", { id: cardId, input: { delegateId: viewer.id } });
-      // Looked for after the delegation, so one Linear made for it is used.
-      const { agentSessions } = await call("query { agentSessions(first: 50) { nodes { id status appUser { id } issue { id } } } }");
-      const open = agentSessions.nodes.find((session) => session.appUser.id === viewer.id && session.issue?.id === cardId && OPEN_SESSIONS.has(session.status));
-      if (open) return { sessionId: open.id };
-      const data = await call("mutation($input: AgentSessionCreateOnIssue!) { agentSessionCreateOnIssue(input: $input) { agentSession { id } } }", { input: { issueId: cardId } });
-      return { sessionId: data.agentSessionCreateOnIssue.agentSession.id };
+      try {
+        // Looked for after the delegation, so one Linear made for it is used.
+        const { agentSessions } = await call("query { agentSessions(first: 50) { nodes { id status appUser { id } issue { id } } } }");
+        const open = agentSessions.nodes.find((session) => session.appUser.id === viewer.id && session.issue?.id === cardId && OPEN_SESSIONS.has(session.status));
+        if (open) return { sessionId: open.id };
+        const data = await call("mutation($input: AgentSessionCreateOnIssue!) { agentSessionCreateOnIssue(input: $input) { agentSession { id } } }", { input: { issueId: cardId } });
+        return { sessionId: data.agentSessionCreateOnIssue.agentSession.id };
+      } catch (error) {
+        // The card is delegated by now.
+        throw Object.assign(error, { written: true });
+      }
     },
 
     /** Many cards at once, by id; one Linear does not give back is left out. */

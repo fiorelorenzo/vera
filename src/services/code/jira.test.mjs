@@ -442,3 +442,12 @@ test("an issue the account was assigned since its last change of status is not t
   assert.equal(one.fields.assignee.accountId, ADA);
   assert.deepEqual(said(), ["Stopped."]);
 });
+
+test("giving an issue back leaves an assignment that is not the account's", async (t) => {
+  const jira = setup(t);
+  const { one } = jira;
+  jira.assign(one, ADA);
+  const tracker = createJira({ site: SITE, token: () => "scoped-token", projects: [], words: () => ({}), fetch: jira.fetch });
+  await tracker.giveBack(one.id);
+  assert.equal(one.fields.assignee.accountId, ADA);
+});
