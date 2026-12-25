@@ -146,7 +146,7 @@ For a tenant with `features.browser` on ([servers/browser-container.md](servers/
 
 ## `self-monitor [--json]`
 
-One pass of the installation's own check: the same checks as `doctor` on the compose profile (containers running and healthy, the way in, the connectors that declare a healthcheck). The `self-monitor` service runs it every minute with `features.selfMonitor` on and pushes the owner when a check fails twice in a row and when it recovers ([install.md](install.md#the-installation-tells-you-when-a-part-stops-working)).
+One pass of the installation's own check: the same checks as `doctor` on the compose profile (containers running and healthy, the way in, the connectors that declare a healthcheck). The `self-monitor` service runs it every minute with `features.selfMonitor` on and pushes the owner when a break has lasted five minutes, never while the installation is being changed ([install.md](install.md#the-installation-tells-you-when-a-part-stops-working)).
 
 ## `vault`
 

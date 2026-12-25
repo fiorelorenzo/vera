@@ -1225,6 +1225,7 @@ services:
       VERA_DOCKER_SOCKET: /run/docker-guard/docker.sock
       VERA_COMPOSE_PROJECT: ${COMPOSE_PROJECT_NAME:-vera}
       VERA_SELF_MONITOR_DIR: /run/vera/self-monitor
+      VERA_MAINTENANCE_DIR: /run/vera/maintenance
     depends_on:
       docker-guard-monitor:
         condition: service_started
@@ -1235,6 +1236,7 @@ services:
       - *push-mount
       - *vapid-mount
       - ${VERA_STATE:-/nonexistent}/self-monitor:/run/vera/self-monitor
+      - ${VERA_STATE:-/nonexistent}/maintenance:/run/vera/maintenance:ro
       - ${VERA_STATE:-/nonexistent}/tool-watch:/run/vera/tool-watch
       - docker-guard-monitor-socket:/run/docker-guard:ro
 
