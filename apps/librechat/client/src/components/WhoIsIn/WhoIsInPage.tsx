@@ -20,7 +20,14 @@ import {
 import type { Entry, EntryKind, Level, OutsideFunction } from './model';
 import type { TranslationKeys } from '~/hooks';
 import type { SourceName } from './api';
-import { useChooseLevel, useClose, useFunctions, useLinkExpiry, useWhoIsIn } from './api';
+import {
+  useChooseLevel,
+  useCloseAll,
+  useCloseOne,
+  useFunctions,
+  useLinkExpiry,
+  useWhoIsIn,
+} from './api';
 import { choosable, entriesOf, isOpen, isTool } from './model';
 import { formatDay, formatWhen } from '~/utils';
 import useLang from '~/hooks/useLang';
@@ -129,18 +136,21 @@ export default function WhoIsInPage() {
   const list = useWhoIsIn();
   const functions = useFunctions();
   const choose = useChooseLevel();
-  const close = useClose();
+  const closeOne = useCloseOne();
+  const closeAll = useCloseAll();
   const expiry = useLinkExpiry();
   const [opening, setOpening] = useState<{ fn: OutsideFunction; level: Level } | null>(null);
   const [closingAll, setClosingAll] = useState(false);
   const [linking, setLinking] = useState<string | null>(null);
   const [connecting, setConnecting] = useState(false);
-  const [done, setDone] = useState<{ closed: Entry[]; failed: Entry[] } | null>(null);
+  const [done, setDone] = useState<{ closed: Entry[]; failed: string[]; unread: string[] } | null>(
+    null,
+  );
 
   if (list.isLoading || functions.isLoading) {
     return <AreaLoading />;
   }
-  if (!list.data || functions.isError) {
+  if (!list.data) {
     return <Callout tone="error">{localize('com_who_failed')}</Callout>;
   }
 
@@ -164,18 +174,44 @@ export default function WhoIsInPage() {
     .join(', ');
   const day = (value: string) => formatDay(value, lang, { year: 'always' });
 
-  const run = (targets: Entry[]) => {
+  const busy = closeOne.isLoading || closeAll.isLoading;
+  const kindNames = (names: SourceName[]) => names.map((name) => localize(UNREAD[name]));
+
+  const close = (target: Entry) => {
     setDone(null);
-    close.mutate(targets, {
-      onSuccess: (failed) => {
+    closeOne.mutate(target, {
+      onSuccess: (gone) =>
+        setDone({
+          closed: gone ? [target] : [],
+          failed: gone ? [] : [target.name],
+          unread: [],
+        }),
+    });
+  };
+
+  const closeEvery = () => {
+    setDone(null);
+    closeAll.mutate(undefined, {
+      onSuccess: (result) => {
         setClosingAll(false);
-        setDone({ closed: targets.filter((each) => !failed.includes(each)), failed });
+        const names = result.failed.map((each) => each.name);
+        if (result.pairingFailed) {
+          names.push(localize('com_who_pairing'));
+        }
+        if (result.appsFailed && !result.failed.some((each) => each.kind === 'app')) {
+          names.push(localize(KIND_TITLE.app));
+        }
+        setDone({ closed: result.closed, failed: names, unread: kindNames(result.unread) });
       },
     });
   };
 
   const setLevel = (fn: OutsideFunction, level: Level) => {
-    if (level !== 'closed' && fn.level === 'closed' && apps.length > 0) {
+    if (
+      level !== 'closed' &&
+      fn.level === 'closed' &&
+      (apps.length > 0 || unread.includes('apps'))
+    ) {
       setOpening({ fn, level });
       return;
     }
@@ -183,6 +219,9 @@ export default function WhoIsInPage() {
   };
 
   const reachOf = (each: Entry) => {
+    if (each.kind === 'app' && functions.isError) {
+      return localize('com_who_not_tracked');
+    }
     if (each.kind === 'app') {
       return reached
         ? localize('com_who_reach_app', { names: reached })
@@ -252,8 +291,8 @@ export default function WhoIsInPage() {
           variant="outline"
           className="min-h-11 md:min-h-9"
           aria-label={localize('com_who_close_of', { name: each.name })}
-          disabled={close.isLoading}
-          onClick={() => run([each])}
+          disabled={busy}
+          onClick={() => close(each)}
         >
           {localize('com_who_close')}
         </Button>
@@ -298,18 +337,26 @@ export default function WhoIsInPage() {
           })}
         </Callout>
       ) : null}
-      {done && done.failed.length > 0 ? (
+      {done && (done.failed.length > 0 || done.unread.length > 0) ? (
         <Callout tone="error" className="mb-4">
-          {localize('com_who_close_failed', {
-            names: done.failed.map((each) => each.name).join(', '),
-          })}
+          {done.failed.length > 0
+            ? localize('com_who_close_failed', { names: done.failed.join(', ') })
+            : null}{' '}
+          {done.unread.length > 0
+            ? localize('com_who_unread_close', { kinds: done.unread.join(', ') })
+            : null}
         </Callout>
       ) : null}
-      {done && done.failed.length === 0 ? (
+      {done && done.failed.length === 0 && done.unread.length === 0 ? (
         <Callout tone="ok" role="status" className="mb-4" icon>
           {done.closed.length === 1
             ? localize('com_who_closed_named', { name: done.closed[0].name })
             : localize('com_who_closed_count', { count: done.closed.length })}
+        </Callout>
+      ) : null}
+      {functions.isError ? (
+        <Callout tone="error" className="mb-4">
+          {localize('com_who_open_failed')}
         </Callout>
       ) : null}
 
@@ -370,28 +417,26 @@ export default function WhoIsInPage() {
                 {localize('com_who_connect')}
               </Button>
             ) : null}
-            {open.length > 0 ? (
-              <Button
-                type="button"
-                variant="reject"
-                className="min-h-11"
-                disabled={close.isLoading}
-                onClick={() => setClosingAll(true)}
-              >
-                {localize('com_who_close_all')}
-              </Button>
-            ) : null}
+            <Button
+              type="button"
+              variant="reject"
+              className="min-h-11"
+              disabled={busy}
+              onClick={() => setClosingAll(true)}
+            >
+              {localize('com_who_close_all')}
+            </Button>
           </div>
         }
       >
-        {open.some(isTool) ? (
-          KINDS.slice(0, 3).map(group)
-        ) : (
+        {open.some(isTool) ? KINDS.slice(0, 3).map(group) : null}
+        {/* Only when every kind was read can the page say that nobody is in. */}
+        {!open.some(isTool) && unread.length === 0 ? (
           <div className="border-border-medium rounded-lg border border-dashed px-4 py-8 text-center">
             <p className="text-sm font-medium">{localize('com_who_empty_title')}</p>
             <p className="text-text-secondary mt-1 text-sm">{localize('com_who_empty')}</p>
           </div>
-        )}
+        ) : null}
       </Block>
 
       {open.some((each) => !isTool(each)) ? (
@@ -409,7 +454,7 @@ export default function WhoIsInPage() {
                 <span className="min-w-0 flex-1">
                   <span className="block text-sm font-medium break-words">{each.name}</span>
                   <span className="text-text-secondary block text-xs">
-                    {localize(ENDED[each.endedReason ?? ''] ?? 'com_who_ended_other', {
+                    {localize(ENDED[each.endedReason ?? ''] ?? 'com_who_ended_unknown', {
                       date: day(each.endedAt as string),
                     })}
                   </span>
@@ -446,13 +491,18 @@ export default function WhoIsInPage() {
                   setOpening(null);
                 }}
               >
-                {localize('com_who_opening_confirm', { count: apps.length })}
+                {unread.includes('apps')
+                  ? localize('com_who_opening_anyway')
+                  : localize('com_who_opening_confirm', { count: apps.length })}
               </Button>
             </>
           }
         >
-          <p className="text-sm">{localize('com_who_opening_who')}</p>
-          <ul className={card}>
+          {unread.includes('apps') ? (
+            <Callout tone="warn">{localize('com_who_opening_unread')}</Callout>
+          ) : null}
+          {apps.length > 0 ? <p className="text-sm">{localize('com_who_opening_who')}</p> : null}
+          <ul className={apps.length > 0 ? card : 'hidden'}>
             {apps.map((each) => (
               <li key={each.id} className="flex items-center gap-2.5 py-2 text-sm">
                 <Mark entry={each} />
@@ -468,7 +518,7 @@ export default function WhoIsInPage() {
         <StepDialog
           open
           onOpenChange={(next) => (next ? undefined : setClosingAll(false))}
-          title={localize('com_who_close_all_title', { count: open.length })}
+          title={localize('com_who_close_all_title')}
           step={0}
           steps={1}
           footer={
@@ -485,16 +535,17 @@ export default function WhoIsInPage() {
                 type="button"
                 variant="destructive"
                 className="min-h-11"
-                loading={close.isLoading}
-                disabled={close.isLoading}
-                onClick={() => run(open)}
+                loading={closeAll.isLoading}
+                disabled={busy}
+                onClick={closeEvery}
               >
-                {localize('com_who_close_all_confirm', { count: open.length })}
+                {localize('com_who_close_all')}
               </Button>
             </>
           }
         >
-          <ul className={card}>
+          <p className="text-sm">{localize('com_who_close_all_text')}</p>
+          <ul className={open.length > 0 ? card : 'hidden'}>
             {KINDS.map((kind) => {
               const rows = open.filter((each) => each.kind === kind);
               if (rows.length === 0) {

@@ -51,7 +51,7 @@ const answers = (): Record<string, unknown> => ({
     ],
   },
   '/share': { links: [{ shareId: 's1', title: 'Trip', createdAt: ago(3), closesAt: soon() }] },
-  '/artifacts/items': refused(403),
+  '/artifacts/public-links': refused(404),
   '/tenant/guests': { guests: [{ id: 'u9', email: 'guest@example.com', expiresAt: soon() }] },
 });
 
@@ -67,6 +67,26 @@ function serve(found = answers()) {
 
 describe('who is in', () => {
   afterEach(() => jest.restoreAllMocks());
+
+  /** What a delete that succeeds takes off the answers, so the last read of a close-all finds it gone. */
+  const gone = (found: Record<string, unknown>, url: string) => {
+    const lists: Array<[string, string, string]> = [
+      ['/tenant/outside/apps', '/tenant/outside/apps', 'apps'],
+      ['/api-keys/', '/api-keys', 'keys'],
+      ['/share/', '/share', 'links'],
+      ['/tenant/guests/', '/tenant/guests', 'guests'],
+    ];
+    const hit = lists.find(([prefix]) => url.includes(`/api${prefix}`));
+    if (!hit) {
+      return;
+    }
+    const [prefix, key, field] = hit;
+    const rows = (found[key] as Record<string, Array<{ id?: string; shareId?: string }>>)[field];
+    const id = url.split('/').pop();
+    found[key] = {
+      [field]: prefix.endsWith('/') ? rows.filter((row) => (row.id ?? row.shareId) !== id) : [],
+    };
+  };
 
   it('lists what is in by kind, what ended, and leaves out what is not the person’s', async () => {
     serve();
@@ -87,25 +107,85 @@ describe('who is in', () => {
   });
 
   it('closes everything by each kind’s own route, once, and names what stayed open', async () => {
-    serve();
-    const removed = jest
-      .spyOn(request, 'delete')
-      .mockImplementation((url: string) =>
-        url.includes('/machines/')
-          ? Promise.reject(refused(500))
-          : (Promise.resolve({}) as Promise<never>),
-      );
+    const found = answers();
+    serve(found);
+    const removed = jest.spyOn(request, 'delete').mockImplementation((url: string) => {
+      if (url.endsWith('/machines/m1')) {
+        return Promise.reject(refused(500));
+      }
+      gone(found, url);
+      return Promise.resolve({}) as Promise<never>;
+    });
     render(<WhoIsInPage />);
     fireEvent.click(await screen.findByRole('button', { name: 'Close everything' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Close all 5' }));
+    fireEvent.click(
+      within(await screen.findByRole('dialog')).getByRole('button', { name: 'Close everything' }),
+    );
     expect(await screen.findByText('Not closed: laptop. Try again.')).toBeInTheDocument();
     expect(removed.mock.calls.map(([url]) => url.replace(/^.*?\/api(?=\/)/, '')).sort()).toEqual([
       '/api-keys/k1',
       '/machines/m1',
+      '/machines/tickets',
       '/share/s1',
       '/tenant/guests/u9',
       '/tenant/outside/apps',
     ]);
+  });
+
+  it('names a kind it is refused rather than leave it out, and never says nobody is in', async () => {
+    serve({
+      ...answers(),
+      '/tenant/outside/apps': { apps: [] },
+      '/api-keys': { keys: [] },
+      '/machines': refused(403),
+    });
+    render(<WhoIsInPage />);
+    expect(await screen.findByText(/Could not read: Your machines/)).toBeInTheDocument();
+    expect(screen.queryByText('Nobody is in')).toBeNull();
+  });
+
+  it('closes what came in since the list was drawn, names what arrives while closing, and always closes the apps', async () => {
+    const found: Record<string, unknown> = { ...answers(), '/tenant/outside/apps': { apps: [] } };
+    serve(found);
+    const late = { id: 'k2', name: 'Late script', createdAt: ago(0) };
+    const later = { id: 'k3', name: 'Later script', createdAt: ago(0) };
+    const removed = jest.spyOn(request, 'delete').mockImplementation((url: string) => {
+      gone(found, url);
+      if (url.endsWith('/api-keys/k2')) {
+        found['/api-keys'] = { keys: [later] };
+      }
+      return Promise.resolve({}) as Promise<never>;
+    });
+    render(<WhoIsInPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Close everything' }));
+    found['/api-keys'] = { keys: [late] };
+    fireEvent.click(
+      within(await screen.findByRole('dialog')).getByRole('button', { name: 'Close everything' }),
+    );
+    expect(await screen.findByText(/Not closed: .*Later script/)).toBeInTheDocument();
+    const paths = removed.mock.calls.map(([url]) => url.replace(/^.*?\/api(?=\/)/, ''));
+    expect(paths).toContain('/api-keys/k2');
+    expect(paths).toContain('/tenant/outside/apps');
+    expect(paths[0]).toBe('/machines/tickets');
+  });
+
+  it('still lists who is in when the switches cannot be read', async () => {
+    serve({ ...answers(), '/tenant/outside/functions': refused(500) });
+    render(<WhoIsInPage />);
+    expect(await screen.findByText('Claude Code')).toBeInTheDocument();
+    expect(screen.getByText('What is open could not be read. Try again.')).toBeInTheDocument();
+  });
+
+  it('asks before opening a function when the apps could not be read, and says so', async () => {
+    serve({ ...answers(), '/tenant/outside/apps': refused(500) });
+    const put = jest.spyOn(request, 'put').mockResolvedValue({ functions: switches });
+    render(<WhoIsInPage />);
+    fireEvent.change(await screen.findByRole('combobox', { name: 'Memory' }), {
+      target: { value: 'read' },
+    });
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText(/could not be read/)).toBeInTheDocument();
+    expect(put).not.toHaveBeenCalled();
   });
 
   it('closes one in one press, and takes one already gone as closed', async () => {

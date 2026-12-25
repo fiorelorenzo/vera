@@ -15,6 +15,7 @@ import type {
   OutsideFunction,
   Sources,
 } from './model';
+import { entriesOf, isOpen } from './model';
 
 const url = (path: string) => `${apiBaseUrl()}/api${path}`;
 const KEY = 'whoIsIn';
@@ -24,12 +25,12 @@ const MAX_LINK_PAGES = 20;
 const statusOf = (error: unknown): number | undefined =>
   (error as { response?: { status?: number } } | null)?.response?.status;
 
-/** A route the person is refused, or that is not there on this installation, has nothing of theirs: any other failure is one. */
+/** A route that is not there on this installation has nothing of the person's: any other answer, a refusal included, is a failure. */
 async function unlessNotTheirs<T>(read: () => Promise<T>, none: T): Promise<T> {
   try {
     return await read();
   } catch (error) {
-    if (statusOf(error) === 403 || statusOf(error) === 404) {
+    if (statusOf(error) === 404) {
       return none;
     }
     throw error;
@@ -60,36 +61,40 @@ const READERS: { [K in keyof Sources]-?: () => Promise<NonNullable<Sources[K]>> 
   machines: async () =>
     (await request.get<{ machines: MachineRecord[] }>(url('/machines'))).machines,
   chats: chatLinks,
-  artifacts: async () => (await request.get<{ items: Artifact[] }>(url('/artifacts/items'))).items,
+  artifacts: async () =>
+    (await request.get<{ items: Artifact[] }>(url('/artifacts/public-links'))).items,
   guests: async () => (await request.get<{ guests: Guest[] }>(url('/tenant/guests'))).guests,
 };
 
 export type SourceName = keyof Sources;
 
+type Listed = { sources: Sources; unread: SourceName[] };
+
 /** Every kind read side by side; one that cannot be read is named in `unread`, never left out in silence. */
-export function useWhoIsIn() {
-  return useQuery<{ sources: Sources; unread: SourceName[] }>(
-    [KEY, 'entries'],
-    async () => {
-      const names = Object.keys(READERS) as SourceName[];
-      const settled = await Promise.allSettled(
-        names.map((name) =>
-          unlessNotTheirs(READERS[name] as () => Promise<unknown[]>, [] as unknown[]),
-        ),
-      );
-      const sources: Record<string, unknown[]> = {};
-      const unread: SourceName[] = [];
-      settled.forEach((result, index) => {
-        if (result.status === 'fulfilled') {
-          sources[names[index]] = result.value;
-        } else {
-          unread.push(names[index]);
-        }
-      });
-      return { sources: sources as Sources, unread };
-    },
-    { retry: false, refetchOnWindowFocus: true },
+async function readAll(): Promise<Listed> {
+  const names = Object.keys(READERS) as SourceName[];
+  const settled = await Promise.allSettled(
+    names.map((name) =>
+      unlessNotTheirs(READERS[name] as () => Promise<unknown[]>, [] as unknown[]),
+    ),
   );
+  const sources: Record<string, unknown[]> = {};
+  const unread: SourceName[] = [];
+  settled.forEach((result, index) => {
+    if (result.status === 'fulfilled') {
+      sources[names[index]] = result.value;
+    } else {
+      unread.push(names[index]);
+    }
+  });
+  return { sources: sources as Sources, unread };
+}
+
+export function useWhoIsIn() {
+  return useQuery<Listed>([KEY, 'entries'], readAll, {
+    retry: false,
+    refetchOnWindowFocus: true,
+  });
 }
 
 /** The person's switches; `null` when their role lets no app in. */
@@ -128,49 +133,88 @@ const CLOSE: Record<EntryKind, (id: string) => Promise<unknown>> = {
   key: (id) => request.delete(url(`/api-keys/${encodeURIComponent(id)}`)),
   machine: (id) => request.delete(url(`/machines/${encodeURIComponent(id)}`)),
   chat: (id) => request.delete(url(`/share/${encodeURIComponent(id)}`)),
-  page: (id) =>
-    request.post(url(`/artifacts/items/${encodeURIComponent(id)}/public`), { enabled: false }),
+  page: (id) => request.delete(url(`/artifacts/items/${encodeURIComponent(id)}/public`)),
   guest: (id) => request.delete(url(`/tenant/guests/${encodeURIComponent(id)}`)),
 };
 
+/** Already gone is closed. */
+const closeOne = async (entry: Entry): Promise<boolean> => {
+  try {
+    await CLOSE[entry.kind](entry.id);
+    return true;
+  } catch (error) {
+    return statusOf(error) === 404;
+  }
+};
+
+export type ClosedAll = {
+  closed: Entry[];
+  /** What was asked to close and did not, and what was found open afterwards. */
+  failed: Entry[];
+  /** Kinds that could not be read, so nothing says they are closed. */
+  unread: SourceName[];
+  /** The pairing codes and approved pairings were not cancelled. */
+  pairingFailed: boolean;
+  /** The one call that closes the apps failed. */
+  appsFailed: boolean;
+};
+
+const same = (one: Entry) => (other: Entry) => other.kind === one.kind && other.id === one.id;
+
 /**
- * Closes every open entry given, each by its own route and only once: apps in one call, the rest one by one. Answers the ones that
- * could not be closed.
+ * Closes everything there is now, not what a list drawn earlier held: pairings first, so no machine arrives meanwhile, then the
+ * lists read again, every app in one call (made even when none is listed) and the rest by their own routes, each once. A last read
+ * names what is still or newly open.
  */
-export async function closeEntries(entries: Entry[]): Promise<Entry[]> {
-  const apps = entries.filter((each) => each.kind === 'app');
-  const rest = entries.filter((each) => each.kind !== 'app');
-  const [bulk, ...singles] = await Promise.allSettled([
-    apps.length > 0 ? request.delete(url('/tenant/outside/apps')) : Promise.resolve(),
-    ...rest.map((each) => CLOSE[each.kind](each.id)),
+export async function closeEverything(): Promise<ClosedAll> {
+  const pairingFailed = await request.delete(url('/machines/tickets')).then(
+    () => false,
+    (error) => statusOf(error) !== 404,
+  );
+  const before = await readAll();
+  const targets = entriesOf(before.sources).filter(isOpen);
+  const rest = targets.filter((each) => each.kind !== 'app');
+  const [appsFailed, restClosed] = await Promise.all([
+    request.delete(url('/tenant/outside/apps')).then(
+      () => false,
+      (error) => statusOf(error) !== 404,
+    ),
+    Promise.all(rest.map(closeOne)),
   ]);
-  return [
-    ...(bulk.status === 'rejected' ? apps : []),
-    /* Already gone is closed. */
-    ...rest.filter((_each, index) => {
-      const result = singles[index];
-      return result.status === 'rejected' && statusOf(result.reason) !== 404;
-    }),
+  const failed = [
+    ...(appsFailed ? targets.filter((each) => each.kind === 'app') : []),
+    ...rest.filter((_each, index) => !restClosed[index]),
   ];
+  const after = await readAll();
+  failed.push(
+    ...entriesOf(after.sources)
+      .filter(isOpen)
+      .filter((each) => !failed.some(same(each))),
+  );
+  /* The apps closed in their one call need no list to be closed: only the last read of them matters. */
+  const unread = new Set([
+    ...before.unread.filter((name) => appsFailed || name !== 'apps'),
+    ...after.unread,
+  ]);
+  return {
+    closed: targets.filter((each) => !failed.some(same(each))),
+    failed,
+    unread: [...unread],
+    pairingFailed,
+    appsFailed,
+  };
 }
 
-export function useClose() {
+export function useCloseOne() {
   const client = useQueryClient();
-  return useMutation(
-    async (entries: Entry[]) => {
-      if (entries.length !== 1) {
-        return closeEntries(entries);
-      }
-      const [one] = entries;
-      try {
-        await CLOSE[one.kind](one.id);
-        return [];
-      } catch (error) {
-        return statusOf(error) === 404 ? [] : entries;
-      }
-    },
-    { onSettled: () => client.invalidateQueries([KEY, 'entries']) },
-  );
+  return useMutation(closeOne, { onSettled: () => client.invalidateQueries([KEY, 'entries']) });
+}
+
+export function useCloseAll() {
+  const client = useQueryClient();
+  return useMutation(closeEverything, {
+    onSettled: () => client.invalidateQueries([KEY, 'entries']),
+  });
 }
 
 /** Whether a link ends by itself: a chat's and a public page's each by their own route. */

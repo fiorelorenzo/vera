@@ -206,7 +206,7 @@ describe('tickets', () => {
     expect((await request(app).post('/api/machines/tickets').send({ name: 'x' })).status).toBe(401);
     mockSections.hidden = new Set(['connections']);
     expect((await makeTicket(ADA)).status).toBe(403);
-    expect((await request(app).get('/api/machines').set(asUser(ADA))).status).toBe(403);
+    expect((await request(app).get('/api/machines/requests').set(asUser(ADA))).status).toBe(403);
   });
 
   it('makes a ticket of ten minutes that receives everything unless told otherwise', async () => {
@@ -2008,5 +2008,34 @@ describe('the library history of a machine without rules', () => {
         .status,
     ).toBe(404);
     expect(seen).toHaveLength(0);
+  });
+});
+
+describe('closing what is yours', () => {
+  it('lists and disconnects a person’s own machines, never another’s, without the connections section', async () => {
+    const { machineId } = await connect(ADA);
+    mockSections.hidden = new Set(['connections']);
+    const listed = await request(app).get('/api/machines').set(asUser(ADA));
+    expect(listed.body.machines.map((machine) => machine.id)).toEqual([machineId]);
+    expect((await request(app).get('/api/machines').set(asUser(SAM))).body.machines).toEqual([]);
+    const close = (user) => request(app).delete(`/api/machines/${machineId}`).set(asUser(user));
+    expect((await close(SAM)).status).toBe(404);
+    expect((await close(ADA)).status).toBe(204);
+  });
+
+  it('cancels open tickets and approved requests nobody collected, of that person alone', async () => {
+    const unused = (await makeTicket(ADA)).body.ticket;
+    const approved = (await askToPair((await makeTicket(ADA)).body.ticket)).body;
+    const [waiting] = (await request(app).get('/api/machines/requests').set(asUser(ADA))).body
+      .requests;
+    await request(app).post(`/api/machines/requests/${waiting.id}/approve`).set(asUser(ADA));
+    const theirs = (await makeTicket(SAM)).body.ticket;
+    mockSections.hidden = new Set(['connections']);
+
+    expect((await request(app).delete('/api/machines/tickets').set(asUser(ADA))).status).toBe(204);
+    expect((await poll(approved.pollToken)).body.key).toBeUndefined();
+    expect((await askToPair(unused)).status).toBe(404);
+    expect(await Machine.countDocuments({})).toBe(0);
+    expect((await askToPair(theirs)).status).toBe(200);
   });
 });

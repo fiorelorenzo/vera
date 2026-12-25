@@ -27,10 +27,11 @@ const checkRemoteAgentsUse = generateCheckAccess({
 
 router.post('/', requireJwtAuth, checkRemoteAgentsUse, handlers.createApiKey);
 
-router.get('/', requireJwtAuth, checkRemoteAgentsUse, handlers.listApiKeys);
+/* TENANT: listing and deleting one's own keys needs no permission, so one made before it was taken away can always be closed. */
+router.get('/', requireJwtAuth, handlers.listApiKeys);
 
 router.get('/:id', requireJwtAuth, checkRemoteAgentsUse, handlers.getApiKey);
 
-router.delete('/:id', requireJwtAuth, checkRemoteAgentsUse, handlers.deleteApiKey);
+router.delete('/:id', requireJwtAuth, handlers.deleteApiKey);
 
 module.exports = router;
