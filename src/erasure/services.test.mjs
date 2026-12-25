@@ -7,11 +7,12 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { parse as parseYaml } from "yaml";
 import { signIdentity, IDENTITY_HEADER } from "../secrets/identity.mjs";
 import { createArtifactStore } from "../services/artifacts/store.mjs";
 import { eraseCodePerson } from "../services/code/erase.mjs";
 import { createStore as createCodeStore } from "../services/code/store.mjs";
-import { eraseEscalationPerson } from "../services/escalation/erase.mjs";
+import { eraseEscalationPerson, escalationRemaining } from "../services/escalation/erase.mjs";
 import { createGateBroker } from "../services/escalation/gate-store.mjs";
 import { createMemoryEraser } from "../services/memory-gate/erase.mjs";
 import { readState, writeState } from "../services/memory-gate/cleanup.mjs";
@@ -25,76 +26,96 @@ import { createBrowsers } from "../services/settings/browsers.mjs";
 import { eraseConfigOps } from "../services/settings/erase-config.mjs";
 import { createSettingsEraser } from "../services/settings/erase.mjs";
 import { createStore as createSkillStore } from "../services/skills/store.mjs";
-import { personActor } from "../services/skills/store.mjs";
+import { personActor, teamActor } from "../services/skills/store.mjs";
 import { openAudit } from "../services/settings/audit.mjs";
+import { ADMIN, makeSettings } from "../services/settings/test-support.mjs";
 import { createEngine } from "../services/watch/engine.mjs";
 import { createWatchStore } from "../services/watch/store.mjs";
 import { createWorkspace } from "../services/workspace/workspace.mjs";
 import { bankFor } from "../tenant/memory-bank.mjs";
-import { forgetInHistory, opaqueIdOf, replacerOf } from "./forget.mjs";
+import { fieldReplacer, opaqueIdOf, rewriteAuthors } from "./forget.mjs";
 import { createErasureRoute } from "./route.mjs";
 
 const KEY = "k".repeat(64);
 const ADA = "a".repeat(24);
 const GRACE = "b".repeat(24);
 const OWNER = "f".repeat(24);
-const ada = { userId: ADA, email: "ada@example.com", opaque: opaqueIdOf(ADA, KEY) };
+const ada = { userId: ADA, email: "ada@example.com", addresses: ["ada@example.com"], opaque: opaqueIdOf(ADA, KEY) };
+const gitLog = (cwd) => execFileSync("git", ["log", "--all", "-p", "--format=%an <%ae> %B"], { cwd, encoding: "utf8" });
 const temp = (t) => {
   const dir = mkdtempSync(join(tmpdir(), "erase-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   return dir;
 };
 
-test("the replacement takes their address and id whole, never one that contains them", () => {
-  const replace = replacerOf(ada);
-  const text = `ADA@example.com nada@example.com ada@example.com.au ${ADA} x${ADA}`;
-  assert.equal(replace(text), `${ada.opaque}@erased.invalid nada@example.com ada@example.com.au ${ada.opaque} x${ADA}`);
-  assert.equal(replacerOf({ opaque: "x" })("nothing to take"), "nothing to take");
+test("a record loses their id and address only where a field is exactly theirs", () => {
+  const replace = fieldReplacer(ada);
+  const quoted = `o'${ada.email}`;
+  const record = { actor: "ADA@example.com", target: ADA, other: ["nada@example.com", quoted, `x${ADA}`], note: `asked by ${ada.email}`, prefs: { [ada.email]: 1 } };
+  assert.deepEqual(replace(record), {
+    actor: `${ada.opaque}@erased.invalid`,
+    target: ada.opaque,
+    other: ["nada@example.com", quoted, `x${ADA}`],
+    note: `asked by ${ada.email}`,
+    prefs: { [`${ada.opaque}@erased.invalid`]: 1 },
+  });
+  assert.equal(fieldReplacer({ ...ada, addresses: [] })(record).actor, "ADA@example.com", "an address another account holds is not theirs");
 });
 
-test("a history is rewritten so no commit, message or file of any age holds their address, and the other person's stays", async (t) => {
+test("a history that stays loses only who made their versions: what was written, theirs and of others, is as it was", async (t) => {
   const dir = temp(t);
   const git = (...args) => execFileSync("git", args, { cwd: dir, encoding: "utf8", env: { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_AUTHOR_NAME: "x", GIT_AUTHOR_EMAIL: "x@example.com", GIT_COMMITTER_NAME: "x", GIT_COMMITTER_EMAIL: "x@example.com" } });
   git("init", "-q", "-b", "main");
-  const commit = (text, author) => {
+  const commit = (text, who) => {
     writeFileSync(join(dir, "people.txt"), text);
     git("add", "-A");
-    git("commit", "-q", "-m", `add ${author}`, `--author=Someone <${author}>`);
+    git("commit", "-q", "-m", "a version", `--author=${who} <${who}>`);
   };
-  commit("ada@example.com\n", "ada@example.com");
-  commit("ada@example.com\nnada@example.com\n", "nada@example.com");
-  commit("nada@example.com\n", "nada@example.com");
+  commit(`${ada.email} is the contact\n`, ada.email);
+  commit(`${ada.email} is the contact\nwritten by another\n`, "nada@example.com");
 
-  const done = await forgetInHistory({ dir, replace: replacerOf(ada) });
-  assert.ok(done.rewritten > 0);
-  const everything = git("log", "--all", "-p", "--format=%an %ae %B");
-  assert.doesNotMatch(everything, /(?<![a-z])ada@example\.com/);
-  assert.match(everything, /nada@example\.com/);
-  assert.equal(readFileSync(join(dir, "people.txt"), "utf8"), "nada@example.com\n");
+  assert.equal(await rewriteAuthors({ dir, person: ada }), 2, "her version and the one that hangs from it");
+  assert.deepEqual(git("log", "--all", "--format=%an <%ae>").trim().split("\n"), ["nada@example.com <nada@example.com>", `${ada.opaque} <${ada.opaque}@erased.invalid>`]);
+  assert.match(git("log", "--all", "-p", "--format="), /\+ada@example\.com is the contact/, "what was written is not searched or replaced");
+  assert.equal(await rewriteAuthors({ dir, person: ada }), 0);
 });
 
 test("the erasure door opens only to the head's erasure identity, for an account that is not the owner's", async (t) => {
-  const erased = [];
+  const calls = [];
   const tenant = { access: { owner: "owner@example.com", ownerUserId: OWNER } };
-  const route = createErasureRoute({ tenant: () => tenant, key: () => KEY, erase: async (person) => (erased.push(person), { memory: { state: "nothing" } }) });
+  const route = createErasureRoute({
+    tenant: () => tenant,
+    key: () => KEY,
+    erased: { add: (userId) => calls.push(`hold ${userId}`), remove: (userId) => calls.push(`release ${userId}`) },
+    erase: async (person) => (calls.push(person), { memory: { state: "done", count: 1 }, watches: { state: "nothing" } }),
+    remaining: () => ({ memory: 1, watches: 0 }),
+  });
   const server = createServer(async (req, res) => {
     if (!(await route(req, res))) res.writeHead(404).end();
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   t.after(() => server.close());
-  const ask = async (claims, key = KEY) =>
-    (await fetch(`http://127.0.0.1:${server.address().port}/erase`, { method: "POST", headers: claims ? { [IDENTITY_HEADER]: signIdentity(claims, key) } : { authorization: `Bearer ${KEY}` } })).status;
+  const ask = async (claims, key = KEY, method = "POST") =>
+    fetch(`http://127.0.0.1:${server.address().port}/erase`, { method, headers: claims ? { [IDENTITY_HEADER]: signIdentity(claims, key) } : { authorization: `Bearer ${KEY}` } });
+  const status = async (...args) => (await ask(...args)).status;
+  const identity = { uid: ADA, email: ada.email, aud: "erasure" };
 
-  assert.equal(await ask(null), 401);
-  assert.equal(await ask({ uid: ADA, email: ada.email }), 401, "an identity for no service");
-  assert.equal(await ask({ uid: ADA, email: ada.email, aud: "memory-gate" }), 401, "an identity for another service");
-  assert.equal(await ask({ uid: ADA, email: ada.email, aud: "erasure" }, "z".repeat(64)), 401);
-  assert.equal(await ask({ uid: "uA", email: ada.email, aud: "erasure" }), 400);
-  assert.equal(await ask({ uid: OWNER, email: ada.email, aud: "erasure" }), 403);
-  assert.equal(await ask({ uid: ADA, email: "Owner@example.com", aud: "erasure" }), 403);
-  assert.deepEqual(erased, []);
-  assert.equal(await ask({ uid: ADA, email: ada.email, aud: "erasure" }), 200);
-  assert.deepEqual(erased, [ada]);
+  assert.equal(await status(null), 401);
+  assert.equal(await status({ uid: ADA, email: ada.email }), 401, "an identity for no service");
+  assert.equal(await status({ ...identity, aud: "memory-gate" }), 401, "an identity for another service");
+  assert.equal(await status(identity, "z".repeat(64)), 401);
+  assert.equal(await status({ ...identity, uid: "uA" }), 400);
+  assert.equal(await status({ ...identity, uid: OWNER }), 403);
+  assert.equal(await status({ ...identity, email: "Owner@example.com" }), 403);
+  assert.deepEqual(calls, []);
+
+  const { results } = await (await ask({ ...identity, addresses: ada.addresses })).json();
+  assert.deepEqual(results, { memory: { state: "failed", detail: "remaining", count: 1 }, watches: { state: "nothing" } }, "nothing says done while something is found again");
+  assert.deepEqual(calls, [`hold ${ADA}`, ada], "held before anything is erased");
+
+  calls.length = 0;
+  assert.equal(await status(identity, KEY, "DELETE"), 200);
+  assert.deepEqual(calls, [`release ${ADA}`]);
 });
 
 test("artifacts: theirs alone goes, a shared one stays with no name, the other person's is untouched", async (t) => {
@@ -149,16 +170,18 @@ test("questions: their waiting questions and handoffs go, the other person's and
   const handoffs = [{ profile: "browser-a", userId: ADA }, { profile: "browser-g", userId: GRACE }];
   for (const record of handoffs) writeFileSync(join(dir, record.profile), "{}");
   const cancelled = [];
+  const signIns = join(dir, "sign-ins.json");
+  writeFileSync(signIns, JSON.stringify({ told: [`${ADA}|crm`, `${GRACE}|crm`] }));
+  const stores = { gates, secrets: { cancelFor: (userId) => (cancelled.push(userId), 0), waitingFor: () => [] }, handoffs: { list: () => handoffs.filter((record) => existsSync(join(dir, record.profile))), file: (profile) => join(dir, profile) }, signIns };
 
-  const result = await eraseEscalationPerson(
-    { gates, secrets: { cancelFor: (userId) => (cancelled.push(userId), 0) }, handoffs: { list: () => handoffs, file: (profile) => join(dir, profile) } },
-    ada,
-  );
+  const result = await eraseEscalationPerson(stores, ada);
   assert.equal(result.questions.state, "done");
   assert.deepEqual(cancelled, [ADA]);
   assert.deepEqual((await gates.list()).gates.map((gate) => gate.question).sort(), ["another's?", "the owner's?"]);
   assert.equal(existsSync(join(dir, "browser-a")), false);
   assert.equal(existsSync(join(dir, "browser-g")), true);
+  assert.deepEqual(JSON.parse(readFileSync(signIns, "utf8")).told, [`${GRACE}|crm`]);
+  assert.deepEqual(await escalationRemaining(stores, ada), { questions: 0 });
 });
 
 test("memory: their own archive and what the cleanup keeps of it go; the owner's, the group's and another person's stay", async (t) => {
@@ -207,6 +230,7 @@ test("the tenant file: their address, their own connector and its credential lea
   const config = {
     access: { owner: "owner@example.com", ownerUserId: OWNER, member: {} },
     roles: [{ name: "staff", members: [ada.email, "nada@example.com"] }],
+    code: { installations: [{ name: "board", delegators: [{ person: ada.email }, { person: "nada@example.com" }] }] },
     inbox: { senders: [{ name: "a", email: ada.email, tokenRef: "A_TOKEN" }, { name: "g", email: "nada@example.com", tokenRef: "G_TOKEN" }] },
     voices: [{ id: "vera", servers: ["mail-a", "mail-g"] }],
     servers: [
@@ -215,9 +239,9 @@ test("the tenant file: their address, their own connector and its credential lea
     ],
     credentials: { A_TOKEN: { path: "a" }, G_TOKEN: { path: "g" }, A_MAIL: { path: "am" }, G_MAIL: { path: "gm" } },
   };
-  const { ops, connectors, roster } = eraseConfigOps(config, "Ada@example.com");
+  const { ops, connectors, roster } = eraseConfigOps(config, ["Ada@example.com"]);
   assert.equal(connectors, 1);
-  assert.equal(roster, 2);
+  assert.equal(roster, 3);
   const after = structuredClone(config);
   for (const { op, path, value } of ops) {
     const node = path.slice(0, -1).reduce((at, key) => at[key], after);
@@ -227,10 +251,11 @@ test("the tenant file: their address, their own connector and its credential lea
   }
   assert.doesNotMatch(JSON.stringify(after), /(?<![a-z])ada@example\.com|mail-a|A_TOKEN/);
   assert.deepEqual(after.roles[0].members, ["nada@example.com"]);
+  assert.deepEqual(after.code.installations[0].delegators, [{ person: "nada@example.com" }]);
   assert.deepEqual(after.inbox.senders, [config.inbox.senders[1]]);
   assert.deepEqual(after.servers, [config.servers[1]]);
   assert.deepEqual(after.voices[0].servers, ["mail-g"]);
-  assert.deepEqual(eraseConfigOps(config, "").ops, []);
+  assert.deepEqual(eraseConfigOps(config, []).ops, []);
 });
 
 test("the settings audit trail keeps every entry, names them by the opaque id and still verifies", (t) => {
@@ -238,7 +263,7 @@ test("the settings audit trail keeps every entry, names them by the opaque id an
   writeFileSync(join(dir, "audit.key"), "s".repeat(64), { mode: 0o600 });
   const audit = openAudit({ file: join(dir, "audit.jsonl"), keyFile: join(dir, "audit.key") });
   for (const actor of [ada.email, "nada@example.com"]) audit.record({ actor: { email: actor, name: actor }, action: "tenant.change", target: actor, outcome: "ok", detail: {} });
-  assert.ok(audit.redact(replacerOf(ada)) > 0);
+  assert.ok(audit.redact(fieldReplacer(ada)) > 0);
   const text = readFileSync(join(dir, "audit.jsonl"), "utf8");
   assert.equal(text.trim().split("\n").length, 2);
   assert.doesNotMatch(text, /(?<![a-z])ada@example\.com/);
@@ -246,7 +271,7 @@ test("the settings audit trail keeps every entry, names them by the opaque id an
   assert.equal(audit.verify().ok, true);
 });
 
-test("project pages: their unshared project goes, a shared one stays with no trace of them in any version, the other person's is untouched", async (t) => {
+test("project pages: one never shared goes, one ever shared stays with their versions unnamed, another person's private one keeps its text", async (t) => {
   const dir = temp(t);
   const store = createProjectStore({ root: join(dir, "repos") });
   const proposals = createProposals({ root: join(dir, "proposals") });
@@ -254,19 +279,22 @@ test("project pages: their unshared project goes, a shared one stays with no tra
   const by = (email) => ({ kind: "person", email });
   const write = (id, content, email, base) => store.write(id, [{ path: "status.md", content, ...(base ? { base } : {}) }], by(email));
   await write(MINE, "mine\n", ada.email);
-  const first = await write(SHARED, `written by ${ada.email}\n`, ada.email);
-  await write(SHARED, "rewritten\n", "nada@example.com", first.files[0].version);
-  await write(THEIRS, "theirs\n", "nada@example.com");
-  const records = { list: async () => [{ id: MINE, userId: ADA, shared: false }, { id: SHARED, userId: ADA, shared: true }, { id: THEIRS, userId: GRACE, shared: false }] };
+  const first = await write(SHARED, `call ${ada.email}\n`, ada.email);
+  await write(SHARED, "rewritten by a colleague\n", "nada@example.com", first.files[0].version);
+  await write(THEIRS, `theirs, mentioning ${ada.email}\n`, "nada@example.com");
+  // SHARED is no longer shared: its readers lost their grants, as when an ended account's are inert, but the record says it once was.
+  const records = { list: async () => [{ id: MINE, userId: ADA, shared: false, everShared: false }, { id: SHARED, userId: ADA, shared: false, everShared: true }, { id: THEIRS, userId: GRACE, shared: false, everShared: false }] };
+  const theirs = gitLog(join(dir, "repos", THEIRS));
 
   const result = await eraseProjectsPerson({ records, store, proposals, pass: null, chatsOf: async () => [] }, ada);
   assert.equal(result.projects.state, "done");
   assert.equal(result.projects.passedOn, 1);
   assert.deepEqual(store.ids().sort(), [SHARED, THEIRS]);
-  const log = execFileSync("git", ["log", "--all", "-p", "--format=%an %ae %B"], { cwd: join(dir, "repos", SHARED), encoding: "utf8" });
-  assert.doesNotMatch(log, /(?<![a-z])ada@example\.com/);
+  const log = gitLog(join(dir, "repos", SHARED));
+  assert.doesNotMatch(log, /<ada@example\.com>/);
   assert.match(log, /nada@example\.com/);
-  assert.equal(store.ids().includes(THEIRS), true);
+  assert.match(log, /call ada@example\.com/, "what was written stays as written");
+  assert.equal(gitLog(join(dir, "repos", THEIRS)), theirs);
 });
 
 test("pages and watches: theirs go by account id, the other person's and the owner's unstamped ones stay", async (t) => {
@@ -291,76 +319,142 @@ test("the secrets broker drops their records and keeps the other person's", (t) 
   assert.deepEqual(ledger.jobs().map((job) => job.job), ["g"]);
 });
 
-test("personal skills: theirs leave the library and every version of it, the other person's stay", async (t) => {
+test("personal skills: theirs leave the library and every version of it, the other person's and the team's text stay", async (t) => {
   const dir = temp(t);
   const store = createSkillStore({ dir: join(dir, "repo"), knownVoices: ["chat"] });
   await store.init();
-  const skill = { name: "checking-ci-before-merge", description: "Use when a change is about to be merged and the CI status has not been read this turn.", body: "Read the check before saying it is green.", audience: { voices: ["chat"], agents: false } };
+  const skill = { name: "checking-ci-before-merge", description: "Use when a change is about to be merged and the CI status has not been read this turn.", body: "Ask Ada before saying it is green.", audience: { voices: ["chat"], agents: false } };
   await store.library(ADA).write(skill, personActor(ADA));
   await store.library(GRACE).write(skill, personActor(GRACE));
+  await store.teamWrite(skill, teamActor(ada.email));
+  const person = { userId: ADA, addresses: ada.addresses, opaque: ada.opaque };
 
-  assert.equal(await store.forgetPerson(ADA, replacerOf(ada)), true);
-  const log = execFileSync("git", ["log", "--all", "--name-only", "--format=%B"], { cwd: join(dir, "repo"), encoding: "utf8" });
+  assert.equal(await store.forgetPerson(ADA, person), true);
+  const log = execFileSync("git", ["log", "--all", "--name-only", "--format=%an <%ae> %B"], { cwd: join(dir, "repo"), encoding: "utf8" });
   assert.doesNotMatch(log, new RegExp(ADA));
   assert.match(log, new RegExp(`people/${GRACE}/`));
   assert.equal(existsSync(join(dir, "repo", "people", ADA)), false);
-  assert.equal(await store.forgetPerson(ADA, replacerOf(ada)), false);
+  assert.doesNotMatch(log, /ada@example\.com> /);
+  assert.match(execFileSync("git", ["grep", "-h", "Ask", "HEAD", "--", "team"], { cwd: join(dir, "repo"), encoding: "utf8" }), /Ask Ada before/);
+  assert.equal(await store.holdsPerson(ADA, person), 0);
+  assert.equal(await store.forgetPerson(ADA, person), false);
 });
 
-test("settings: accounts, then the configuration, then the records, and nothing after a part that failed", async (t) => {
+/** A Settings eraser over a real tenants repository, with everything it asks of others stood in for. */
+function settingsRig(t, { config, tenant = { servers: [], features: {}, credentials: {} }, accounts = () => ({ removed: 0, passedOn: 0, ungranted: 0 }), fetchFn } = {}) {
   const state = temp(t);
   const tenants = temp(t);
-  execFileSync("git", ["init", "-q", "-b", "main"], { cwd: tenants });
+  const dataDir = join(state, "data");
+  const git = (...args) => execFileSync("git", ["-c", "user.email=owner@example.com", "-c", "user.name=owner", ...args], { cwd: tenants, encoding: "utf8" });
+  git("init", "-q", "-b", "main");
+  writeFileSync(join(tenants, "tenant.yaml"), `members: [${ada.email}, nada@example.com]\n`);
+  git("add", "-A");
+  git("commit", "-q", "-m", `add ${ada.email}`, `--author=${ada.email} <${ada.email}>`);
   writeFileSync(join(state, "note.json"), `{"by":"${ada.email}","other":"nada@example.com"}`);
   const calls = [];
-  let proxy = () => {
-    throw new Error("the subscription proxy does not answer");
-  };
-  const config = { access: { owner: "owner@example.com" }, roles: [{ name: "staff", members: [ada.email, "nada@example.com"] }] };
+  const erasedEntries = [];
   const erase = createSettingsEraser({
-    settings: { browsers: { erasePerson: async (email) => (calls.push(`browsers ${email}`), 1) }, change: async () => calls.push("change"), exclusive: (run) => run() },
-    accounts: { erasePerson: async (person) => proxy(person) },
+    settings: { browsers: { erasePerson: async (addresses) => (calls.push(`browsers ${addresses}`), 1), countPerson: async () => 0 }, change: async () => calls.push("change"), exclusive: (run) => run() },
+    accounts: { erasePerson: async (person) => accounts(person), countPerson: async () => 0 },
     linkedAccounts: { remove: async () => calls.push("linked") },
-    store: { init: async () => ({ root: tenants, prefix: "" }) },
+    store: { init: async () => ({ root: tenants, prefix: "" }), head: async () => git("rev-parse", "HEAD").trim() },
     audit: { redact: () => 0, record: () => {} },
-    broker: { forget: async () => (calls.push("broker"), { records: 1, entries: 0 }) },
-    tenantNow: async () => ({ servers: [], features: {}, credentials: {} }),
+    erasedEntries: { add: (person, commit) => erasedEntries.push([person.opaque, commit]) },
+    broker: { forget: async () => (calls.push("broker"), { records: 0, entries: 0 }) },
+    tenantNow: async () => tenant,
     configNow: async () => config,
     context: () => ({ svcState: join(state, "svc"), tenantId: "t" }),
     stateDir: state,
-    dataDir: join(state, "data"),
+    dataDir,
     clientsDir: join(state, "clients"),
     fileOfCredential: () => null,
+    ...(fetchFn ? { fetchFn } : {}),
   });
+  return { erase, state, dataDir, git, calls, erasedEntries };
+}
 
-  const failedRun = await erase(ada);
+const STAFF = { access: { owner: "owner@example.com" }, roles: [{ name: "staff", members: [ada.email, "nada@example.com"] }] };
+
+test("settings: accounts, then the configuration, then the records, and nothing after a part that failed", async (t) => {
+  let proxy = () => {
+    throw new Error("the subscription proxy does not answer");
+  };
+  const r = settingsRig(t, { config: STAFF, accounts: () => proxy() });
+
+  const failedRun = await r.erase.erase(ada);
   assert.equal(failedRun["linked-accounts"].state, "failed");
   assert.equal(failedRun.roster.state, "failed");
-  assert.deepEqual(calls, [`browsers ${ada.email}`]);
-  assert.match(readFileSync(join(state, "note.json"), "utf8"), new RegExp(ada.email));
+  assert.deepEqual(r.calls, [`browsers ${ada.email}`]);
+  assert.match(readFileSync(join(r.state, "note.json"), "utf8"), new RegExp(ada.email));
 
-  calls.length = 0;
-  proxy = () => ({ removed: 0, ungranted: 0 });
-  const done = await erase(ada);
+  r.calls.length = 0;
+  proxy = () => ({ removed: 0, passedOn: 0, ungranted: 0 });
+  const done = await r.erase.erase(ada);
   assert.equal(done.roster.state, "done");
   assert.equal(done.records.state, "done");
-  assert.deepEqual(calls, [`browsers ${ada.email}`, "change", "broker"]);
-  const note = readFileSync(join(state, "note.json"), "utf8");
+  assert.deepEqual(r.calls, [`browsers ${ada.email}`, "change", "broker"]);
+  const note = readFileSync(join(r.state, "note.json"), "utf8");
   assert.doesNotMatch(note, /(?<![a-z])ada@example\.com/);
   assert.match(note, /nada@example\.com/);
 });
 
-test("browser profiles: theirs are removed with their logins, the other person's and a shared one stay", async (t) => {
+test("settings: the configuration's history holds the same commits after an erasure, and says it is kept", async (t) => {
+  const r = settingsRig(t, { config: STAFF });
+  const history = () => [r.git("rev-list", "--all"), r.git("reflog", "--all"), r.git("count-objects")];
+  const before = history();
+  const results = await r.erase.erase(ada);
+  assert.deepEqual(history(), before);
+  assert.deepEqual(results["config-history"], { state: "kept", detail: "history" });
+  assert.deepEqual(r.erasedEntries, [[ada.opaque, r.git("rev-parse", "HEAD").trim()]], "remembered, so an undo cannot put them back");
+});
+
+test("settings: a Google account another connection also signs in to is not revoked, and that is not reported as done", async (t) => {
+  const revoked = [];
+  const tenant = { features: {}, credentials: {}, servers: [{ name: "mail-ada", owner: ada.email, hosted: { kind: "google-workspace" } }] };
+  const r = settingsRig(t, { config: STAFF, tenant, fetchFn: async (_url, init) => (revoked.push(String(init.body)), { ok: true, status: 200 }) });
+  for (const [home, account, token] of [["mail-ada", "shared@example.com", "t-shared"], ["mail-ada", "ada@example.com", "t-own"], ["mail-team", "shared@example.com", "t-team"]]) {
+    mkdirSync(join(r.dataDir, "gws-accounts", home, "tokens"), { recursive: true });
+    writeFileSync(join(r.dataDir, "gws-accounts", home, "tokens", `${account}.json`), JSON.stringify({ refresh_token: token }));
+  }
+  const results = await r.erase.erase(ada);
+  assert.deepEqual(revoked, ["token=t-own"]);
+  assert.deepEqual(results["linked-accounts"], { state: "kept", detail: "shared_provider", count: 1 });
+  assert.equal(existsSync(join(r.dataDir, "gws-accounts", "mail-ada")), false);
+  assert.equal(existsSync(join(r.dataDir, "gws-accounts", "mail-team")), true);
+});
+
+test("an undo cannot put back the entries of an erased account, and undoes everything else", async (t) => {
+  const roles = "\nroles:\n  - { name: Administrators, admin: true, capabilities: {}, members: [admin@example.com] }\n  - { name: Support, capabilities: {}, members: [ada@example.com, sid@example.com] }\n";
+  const s = await makeSettings({ tenantText: (text) => `${text}${roles}` });
+  t.after(s.cleanup);
+  const members = () => parseYaml(readFileSync(join(s.dir, "tenant.yaml"), "utf8")).roles[1].members;
+  const set = async (value) => s.settings.change(ADMIN, { ops: [{ op: "set", path: ["roles", 1, "members"], value }], expectedRevision: (await s.settings.state(ADMIN)).revision });
+  const last = async () => (await s.settings.history(ADMIN)).entries[0].id;
+
+  await set(["sid@example.com"]);
+  const removal = await last();
+  s.erasedEntries.add({ opaque: ada.opaque, addresses: ada.addresses }, removal);
+  await assert.rejects(s.settings.undo(ADMIN, { commit: removal }), { status: 409, code: "erased" });
+  assert.deepEqual(members(), ["sid@example.com"]);
+
+  await set(["sid@example.com", "kim@example.com"]);
+  await s.settings.undo(ADMIN, { commit: await last() });
+  assert.deepEqual(members(), ["sid@example.com"]);
+});
+
+test("browser profiles: theirs are removed with their logins; one now mounted for another, and a shared one, stay", async (t) => {
   const file = join(temp(t), "browsers.json");
-  writeFileSync(file, JSON.stringify({ "browser-ada": { owner: ada.email }, "browser-nada": { owner: "nada@example.com" } }));
+  writeFileSync(file, JSON.stringify({ "browser-ada": { owner: ada.email }, "browser-nada": { owner: "nada@example.com" }, "browser-moved": { owner: ada.email } }));
   const removed = [];
+  const profiles = [["browser-ada", 9301], ["browser-nada", 9302], ["browser-team", 9303], ["browser-moved", 9304]];
   const adapter = {
-    list: async () => ({ enabled: true, profiles: ["browser-ada", "browser-nada", "browser-team"].map((name) => ({ name, cdpUrl: "http://127.0.0.1:1" })) }),
+    list: async () => ({ enabled: true, profiles: profiles.map(([name, port]) => ({ name, cdpUrl: `http://127.0.0.1:${port}` })) }),
     erase: async ({ name }) => removed.push(name),
   };
-  const browsers = createBrowsers({ file, audit: { record: () => {} }, tenantNow: async () => ({ servers: [] }), can: () => false, adapterFor: async () => adapter, current: async () => ({}), change: async () => {} });
+  const mount = { name: "browser-moved", owner: "nada@example.com", transport: { kind: "stdio", args: ["--browserUrl", "http://127.0.0.1:9304"] } };
+  const browsers = createBrowsers({ file, audit: { record: () => {} }, tenantNow: async () => ({ servers: [mount] }), can: () => false, adapterFor: async () => adapter, current: async () => ({}), change: async () => {} });
   t.after(() => browsers.stop());
-  assert.equal(await browsers.erasePerson(ada.email), 1);
+  assert.equal(await browsers.erasePerson(ada.addresses), 1);
   assert.deepEqual(removed, ["browser-ada"]);
-  assert.deepEqual(Object.keys(JSON.parse(readFileSync(file, "utf8"))), ["browser-nada"]);
+  assert.deepEqual(Object.keys(JSON.parse(readFileSync(file, "utf8"))).sort(), ["browser-moved", "browser-nada"]);
 });
