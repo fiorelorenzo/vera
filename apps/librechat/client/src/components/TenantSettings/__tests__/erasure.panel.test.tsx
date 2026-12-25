@@ -88,3 +88,30 @@ it('lists whoever can still be erased and the records, and asks a failed one aga
     expect(mockPost).toHaveBeenCalledWith('/api/tenant/people/erasures/r1/retry', {}),
   );
 });
+
+it('offers cancel only while nothing is erased, and words a detail code', async () => {
+  mockPost.mockResolvedValue({ erasure: { ...record, state: 'cancelled' } });
+  const list: ErasureList = {
+    available: true,
+    ended: [],
+    erasures: [
+      { ...record, cancellable: true },
+      {
+        ...record,
+        ref: 'r2',
+        state: 'done',
+        stores: [{ id: 'config-history', state: 'kept', detail: 'history' }],
+      },
+    ],
+  };
+  wrap(<ErasuresBlock list={list} language="en" onErase={jest.fn()} />);
+
+  expect(screen.getAllByRole('button', { name: 'Cancel erasure' })).toHaveLength(1);
+  expect(screen.getAllByRole('button', { name: 'Retry now' })).toHaveLength(1);
+  fireEvent.click(screen.getAllByRole('button', { name: 'Show details' })[1]);
+  expect(screen.getByText(/an undo cannot give their access back/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel erasure' }));
+  await waitFor(() =>
+    expect(mockPost).toHaveBeenCalledWith('/api/tenant/people/erasures/r1/cancel', {}),
+  );
+});
