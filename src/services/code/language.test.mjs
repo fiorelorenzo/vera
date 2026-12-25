@@ -6,6 +6,7 @@ import { test } from "node:test";
 import { chatStrings } from "../../render/chat-strings.mjs";
 import { createGateBroker } from "../escalation/gate-store.mjs";
 import { detectLanguage } from "./language.mjs";
+import { replyTo } from "./run-tools.mjs";
 import { createCodeService } from "./service.mjs";
 import { fakeTracker } from "./tracker.fixture.mjs";
 
@@ -35,7 +36,7 @@ async function setup(t, { language, cards = {} } = {}) {
   });
   const questions = createGateBroker({ dir: () => join(dir, "gates") });
   const project = { id: "app", installation: "lin", language, repos: [{ repo: "acme/app", branch: "main" }], delivery: {} };
-  const service = createCodeService({ stateDir: dir, owner: "ada@example.com", installations: [{ id: "lin" }], trackers: new Map([["lin", tracker]]), projects: [project], questions, strings: chatStrings("it").code, notify: () => {} });
+  const service = createCodeService({ stateDir: dir, owner: "ada@example.com", installations: [{ id: "lin" }], trackers: new Map([["lin", tracker]]), projects: [project], questions, strings: chatStrings("it").code, appUrl: (path) => `https://vera.example.com${path}`, notify: () => {} });
   /** Delegates the card, runs it and lets it fail, which says one of the service's sentences on it. */
   const failed = async (id) => {
     service.board.enqueue({ installation: "lin", project: "app", delivery: `${id}-${tracker.data.applied.length}`, card: { id, identifier: id, title: cards[id]?.title, priority: 1, createdAt: "2026-01-01T00:00:00Z" } });
@@ -93,4 +94,56 @@ test("a finding beside an English card is filed in English and asked about in It
   await run.questions.resolve({ gateId: plan.id, resolution: plan.options[0] });
   await run.service.tick();
   assert.deepEqual([run.made.at(-1).title, run.made.at(-1).description], ["Import a file", "From the same page."]);
+});
+
+const ASKED = { question: "Quale dei due?", options: ["Il primo", "Il secondo"] };
+const BOTH = { ...ASKED, cardQuestion: "Which of the two?", cardOptions: ["The first", "The second"] };
+
+/** A run on the card `c1` with its session, ready to ask. */
+async function running(t, cards = { c1: ENGLISH }) {
+  const run = await setup(t, { cards });
+  run.service.board.enqueue({ installation: "lin", project: "app", delivery: "d", sessionId: "s1", card: { id: "c1", identifier: "APP-1", priority: 1, createdAt: "2026-01-01T00:00:00Z" } });
+  await run.service.tick();
+  const claim = await run.service.board.assign({ runner: "r", capacity: 1 });
+  const shown = async () => {
+    await run.service.tick();
+    return run.tracker.data.applied.filter((entry) => entry.content?.type === "elicitation").at(-1).content.body;
+  };
+  const gates = async () => (await run.questions.list({})).gates;
+  return { ...run, claim, shown, gates };
+}
+
+test("a question is asked of the person in Italian and shown on an English card in English, and either option label answers it", async (t) => {
+  for (const reply of ["the second.", "Il secondo"]) {
+    const run = await running(t);
+    assert.equal((await run.service.tools.ask(run.claim, BOTH)).ok, true);
+    const [gate] = await run.gates();
+    assert.deepEqual([gate.question, gate.options], ["APP-1: Quale dei due?", ASKED.options]);
+    assert.equal(await run.shown(), "APP-1: Which of the two?\n\n- The first\n- The second");
+    assert.equal(replyTo(run.service.store.state.cards["lin:c1"].ask, reply), "Il secondo", reply);
+  }
+});
+
+test("answered in Vera, the run is given the person's option; a card in the person's language needs the question once", async (t) => {
+  const run = await running(t);
+  await run.service.tools.ask(run.claim, BOTH);
+  const [gate] = await run.gates();
+  await run.questions.resolve({ gateId: gate.id, resolution: "Il primo" });
+  await run.service.tick();
+  assert.equal(run.service.store.state.cards["lin:c1"].ask.answer, "Il primo");
+
+  const italian = await running(t, { c1: ITALIAN });
+  assert.equal((await italian.service.tools.ask(italian.claim, ASKED)).ok, true);
+  assert.equal(await italian.shown(), "APP-1: Quale dei due?");
+});
+
+test("a question in one language only is refused once, then the session says where to answer it, in the card's language", async (t) => {
+  const run = await running(t);
+  const refused = await run.service.tools.ask(run.claim, { ...BOTH, cardOptions: ["The first"] });
+  assert.equal(refused.ok, false);
+  assert.match(refused.say, /cardQuestion.*cardOptions.*English/);
+  assert.deepEqual(await run.gates(), []);
+  assert.equal((await run.service.tools.ask(run.claim, ASKED)).ok, true);
+  const [gate] = await run.gates();
+  assert.equal(await run.shown(), `APP-1: I have a question for you. Read and answer it in Vera: https://vera.example.com/c/new?ask=${gate.id}`);
 });

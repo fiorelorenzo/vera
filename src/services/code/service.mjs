@@ -34,7 +34,7 @@ const RECHECK_MS = 30_000;
  *   `trackers` holds one adapter per installation id (`tracker.mjs`); `github`, `questions` (the gate store) and `strings` are what delivery needs.
  *   `webhookSecret` gives the signing secret of an installation's webhook.
  */
-export function createCodeService({ stateDir, installations, trackers, owner, projects = [], limits, github, questions, strings, words = notificationsIn("en"), artifactExists, webhookSecret, agent, images, architectures, app, notify, zone, userIdOf, mayPublish, fetching, now = Date.now, log = () => {} }) {
+export function createCodeService({ appUrl, stateDir, installations, trackers, owner, projects = [], limits, github, questions, strings, words = notificationsIn("en"), artifactExists, webhookSecret, agent, images, architectures, app, notify, zone, userIdOf, mayPublish, fetching, now = Date.now, log = () => {} }) {
   const store = createStore(join(stateDir, "board.json"));
   const tracker = (id) => trackers.get(id);
   const languages = createLanguages({ store, projects, tracker, now });
@@ -44,8 +44,8 @@ export function createCodeService({ stateDir, installations, trackers, owner, pr
   const askee = createAskee({ store, installations, owner, userIdOf, mayPublish, why: (who) => strings.question.forOwner(who) });
   const outbox = createOutbox({ store, tracker, now, log });
   const delivery = createDelivery({ place, store, board, projects, github, gate: createHandoffGate({ github, artifactExists }), questions, askee, strings, words, tracker, correct: (key, gate, text) => rounds.correct(key, gate, text), back: (key, news) => rounds.back(key, news), notify: (notice, person) => notify?.(notice, person, person ? askee.userOf(person) : null), fetching, now, log });
-  const tools = createRunTools({ place, store, board, handoff: delivery.handoff, tracker, questions, askee, strings, now });
-  const intake = createLinearIntake({ languages, store, board, tracker, secretOf: webhookSecret, installations: installations.filter((each) => each.tracker !== "jira"), projects, owner, reply: (key, id, text) => rounds.reply(key, id, text), rework: (key) => rounds.rework(key), flush: () => outbox.flush(), now, log });
+  const tools = createRunTools({ place, languages, appUrl, store, board, handoff: delivery.handoff, tracker, questions, askee, strings, now });
+  const intake = createLinearIntake({ languages, questions, store, board, tracker, secretOf: webhookSecret, installations: installations.filter((each) => each.tracker !== "jira"), projects, owner, reply: (key, id, text) => rounds.reply(key, id, text), rework: (key) => rounds.rework(key), flush: () => outbox.flush(), now, log });
   const findings = createFindings({ place, store, board, projects, installations, tracker, questions, askee, strings, filed: (card) => filed.add(card), now, log });
   const filed = createFiled({ store, words, notify: (notice, person) => notify(notice, person, person ? askee.userOf(person) : null), owner, zone, now });
   const plans = createPlans({ store, tracker, projects, questions, strings, words, notify: (notice, person) => notify(notice, person, askee.userOf(person)), owner, now, log });

@@ -64,6 +64,7 @@ const { githubApp } = tenant.code;
 const app = githubApp ? createGitHubApp({ appId: githubApp.appId, privateKey: credentialReader(tenant, githubApp.privateKey) }) : null;
 const service = createCodeService({
   stateDir,
+  appUrl: (path) => `https://${tenant.domain}${path}`,
   owner: tenant.access.owner,
   installations: tenant.code.installations,
   trackers,

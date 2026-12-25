@@ -4,7 +4,9 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { GITHUB_WEBHOOK_PATH, githubEventOf, signsGitHub } from "./github-intake.mjs";
 import { chatStrings } from "../../render/chat-strings.mjs";
+import { MAX_RESOLUTION } from "../escalation/gate-store.mjs";
 import { add } from "./outbox.mjs";
+import { replyTo } from "./run-tools.mjs";
 import { byLabel } from "./project-of.mjs";
 
 export const WEBHOOK_PATH = "/hooks/linear";
@@ -56,7 +58,7 @@ function eventOf(body) {
  * @param {{ store: object, board: object, tracker: (id: string) => object, secretOf: (id: string) => string, installations: { id: string, delegators?: { email: string, person?: string }[] }[], projects: { id: string, installation: string, team?: string }[], owner: string, languages: object, flush: () => Promise<void>, now?: () => number, log?: (event: object) => void }} args
  *   `tracker` gives an installation's adapter, `secretOf` its webhook signing secret, `flush` sends what was just written for the tracker.
  */
-export function createLinearIntake({ languages, store, board, tracker, secretOf, installations, projects, owner, reply = async () => false, rework = async (key) => board.rework(key), flush, now = Date.now, log = () => {} }) {
+export function createLinearIntake({ languages, questions, store, board, tracker, secretOf, installations, projects, owner, reply = async () => false, rework = async (key) => board.rework(key), flush, now = Date.now, log = () => {} }) {
   const isGitHub = (installation) => installation.tracker === "github";
 
   const signedBy = (raw, header, github) => {
@@ -145,10 +147,21 @@ export function createLinearIntake({ languages, store, board, tracker, secretOf,
       return;
     }
     if (event.type === "reply") {
-      // From somebody who may delegate, on a card whose pull request waits: one more round with their words.
-      if (event.userId && event.text && store.state.cards[key]?.pr) {
+      // From somebody who may delegate: the answer to the run's open question, or on a card whose pull request waits, one more round.
+      const held = store.state.cards[key];
+      const open = held?.ask && held.ask.answer === undefined ? held.ask : null;
+      if (event.userId && event.text && (open || held?.pr)) {
         const { user } = await tracker(installation.id).call("query($id: String!) { user(id: $id) { email } }", { id: event.userId });
-        if (personOf(installation, user?.email) && (await reply(key, event.id, event.text))) return;
+        if (personOf(installation, user?.email)) {
+          if (open) {
+            // Answered in Vera in the meantime: that answer stands.
+            const taken = await questions.resolve({ gateId: open.gate, resolution: replyTo(open, event.text).slice(0, MAX_RESOLUTION) }).then(
+              () => true,
+              (error) => (log({ level: "warn", msg: "linear answer not taken", card: key, error: error.message }), false),
+            );
+            if (taken) return say(event.sessionId, "thought", says.answered, event.id);
+          } else if (await reply(key, event.id, event.text)) return;
+        }
       }
       return say(event.sessionId, kindIn(event.sessionId), says.reply, event.id);
     }

@@ -207,7 +207,7 @@ test("a question is asked on the phone and not in the card, and a mention answer
   jira.assign(one, ME);
   await tick();
   const claim = await jira.service.board.assign({ runner: "box", capacity: 1 });
-  await jira.service.tools.ask(claim, { question: "Which column is last?" });
+  await jira.service.tools.ask(claim, { question: "Which column is last?", cardQuestion: "Quale colonna è l'ultima?" });
   await tick();
   assert.equal((await jira.questions.list({})).gates.length, 1);
   assert.deepEqual(said(), ["Aspetto una risposta prima di proseguire."]);

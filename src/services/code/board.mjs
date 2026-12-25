@@ -532,7 +532,7 @@ export function createBoard({ store, tracker, projects = [], limits = {}, archit
         // A run cut off may open one until its claim would have lapsed: the branch is searched only then.
         const after = card.claim && !open?.number ? now() + lease : 0;
         (card.replaced ??= []).push({ repo: open?.repo, number: open?.number, url: open?.url, branch: card.branch, after });
-        for (const field of ["claim", "delivery", "ask", "pinned", "holder", "session", "followUp", "pr", "again", "doneAt", "notBefore", "started", "waits", "rework", "merged", "change", "approved", "reask", "hold", "updates", "why", "unnamed"]) delete card[field];
+        for (const field of ["claim", "delivery", "ask", "pinned", "holder", "session", "followUp", "pr", "again", "doneAt", "notBefore", "started", "waits", "rework", "merged", "change", "approved", "reask", "hold", "updates", "why", "unnamed", "unsaid"]) delete card[field];
         card.branch = `${card.branch.replace(/-r\d+$/, "")}-r${attempt}`;
         card.run = `${card.run.split("/")[0]}/a${attempt}`;
         Object.assign(card, { attempt, state: "queued" });
@@ -763,9 +763,9 @@ export function createBoard({ store, tracker, projects = [], limits = {}, archit
     },
 
     /** The run asked the owner: the question is the claim's until the run is told the answer. */
-    asked(claim, gate, question) {
+    asked(claim, gate, question, choices) {
       if (!claimed(store.state, claim)) return false;
-      store.update((state) => (state.cards[claim.key].ask = { gate, question }));
+      store.update((state) => (state.cards[claim.key].ask = { gate, question, ...choices }));
       return true;
     },
 

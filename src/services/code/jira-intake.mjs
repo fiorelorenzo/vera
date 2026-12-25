@@ -4,6 +4,7 @@
 import { MAX_RESOLUTION } from "../escalation/gate-store.mjs";
 import { add } from "./outbox.mjs";
 import { byLabel } from "./project-of.mjs";
+import { replyTo } from "./run-tools.mjs";
 
 export const POLL_MS = 60_000;
 /** Jira's search lags behind a change, and two clocks differ. */
@@ -46,7 +47,7 @@ export function createJiraIntake({ languages, store, board, tracker, installatio
     const held = store.state.cards[key];
     if (held?.ask && held.ask.answer === undefined) {
       // Answered on the phone in the meantime, or otherwise refused: that answer stands.
-      return questions.resolve({ gateId: held.ask.gate, resolution: comment.text.slice(0, MAX_RESOLUTION) }).catch((error) => log({ level: "warn", msg: "jira answer not taken", card: key, error: error.message }));
+      return questions.resolve({ gateId: held.ask.gate, resolution: replyTo(held.ask, comment.text).slice(0, MAX_RESOLUTION) }).catch((error) => log({ level: "warn", msg: "jira answer not taken", card: key, error: error.message }));
     }
     // A card whose pull request waits goes on with the words, on its branch.
     if (held?.pr && (await reply(key, comment.id, comment.text))) return;

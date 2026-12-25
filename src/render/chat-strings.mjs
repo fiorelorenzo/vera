@@ -405,6 +405,7 @@ const STRINGS = {
         revert: (card) => `The release of ${card} failed its check and the revert is open: merge the revert?`,
       },
       asks: (card, question) => `${card}: ${question}`,
+      askedInVera: (card, url) => `${card}: I have a question for you. Read and answer it in Vera${url ? `: ${url}` : "."}`,
       // Said on a queued card that no machine can run (`services/code/board.mjs`).
       waits: {
         blocked: (cards) => `This card waits for ${cards.join(", ")}, which it depends on and ${cards.length > 1 ? "which are" : "which is"} not finished.`,
@@ -459,6 +460,7 @@ const STRINGS = {
         closed: "The card was closed, so I stopped.",
         stopped: "Stopped.",
         delivering: "The work on this card is already being delivered, so I cannot stop it from here.",
+        answered: "Received. I will go on with your answer.",
         reply: "I do not read replies here yet. If I asked you something, answer it in Vera.",
         restarted: "Starting over: a new branch and a new session. The earlier pull request is closed.",
         tooLate: "This work is already merged, so it is not started over.",
@@ -890,6 +892,7 @@ const STRINGS = {
         revert: (card) => `Il rilascio di ${card} non ha superato il controllo e il revert è aperto: lo unisco?`,
       },
       asks: (card, question) => `${card}: ${question}`,
+      askedInVera: (card, url) => `${card}: ho una domanda per te. Leggila e rispondi in Vera${url ? `: ${url}` : "."}`,
       waits: {
         blocked: (cards) => `Questa scheda aspetta ${cards.join(", ")}, da cui dipende e che ${cards.length > 1 ? "non sono finite" : "non è finita"}.`,
         none: "Nessuna tua macchina è online, quindi questa scheda aspetta. Accendi un runner, o controlla che sia in esecuzione (`vera code status`).",
@@ -942,6 +945,7 @@ const STRINGS = {
         closed: "La scheda è stata chiusa, quindi mi sono fermata.",
         stopped: "Mi sono fermata.",
         delivering: "Il lavoro su questa scheda è già in consegna, quindi da qui non posso fermarlo.",
+        answered: "Ricevuto. Vado avanti con la tua risposta.",
         reply: "Qui non leggo ancora le risposte. Se ti ho chiesto qualcosa, rispondi in Vera.",
         restarted: "Ricomincio da capo: un nuovo ramo e una nuova sessione. La pull request precedente è chiusa.",
         tooLate: "Questo lavoro è già stato unito, quindi non ricomincio.",
