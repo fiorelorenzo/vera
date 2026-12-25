@@ -91,7 +91,10 @@ jest.mock('./addedConvo', () => ({
 
 /** What a person is told about the services they reach is covered by tenantReach.spec.js. */
 jest.mock('~/server/services/tenantReach', () => ({ addReachNote: jest.fn() }));
-jest.mock('~/server/services/tenantChoices', () => ({ fetchChoices: jest.fn() }));
+jest.mock('~/server/services/tenantChoices', () => ({
+  fetchChoices: jest.fn(),
+  settingsConfigured: () => false,
+}));
 
 const mockResolveLinkedInstructions = jest.fn();
 jest.mock('./linkedInstructions', () => ({

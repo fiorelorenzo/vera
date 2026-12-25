@@ -4234,10 +4234,12 @@ export type TStartupConfig = {
    */
   modelChoices?: TModelChoiceGroup[];
   /**
-   * Product patch: the model each voice on a plan answers the signed-in person with where they chose none, `<provider id>/<model id>`
-   * by agent id: the voice's own while it is theirs, else the best they have.
+   * Product patch: the model each voice on a plan, or with a model the signed-in person chose, answers them with,
+   * `<provider id>/<model id>` by agent id: their choice, else the voice's own while it is theirs, else the best they have.
    */
   voiceModels?: Record<string, string>;
+  /** Product patch: those of `voiceModels` the person chose, which go before the model a chat is already on. */
+  chosenVoiceModels?: Record<string, string>;
   /** TENANT-ONLY: the model scheduled chats run on, when one is chosen, and the models that have an effort setting. */
   scheduleModels?: { model: string | null; effort: string[] };
   /**
@@ -4245,11 +4247,6 @@ export type TStartupConfig = {
    * person's role may pick. A voice runs on a model the role does not list, and the model chip names it by its label, not its id.
    */
   modelLabels?: Record<string, Record<string, string>>;
-  /**
-   * Product patch: the delegated voices this person may talk to, with the name of the model the installation runs their delegated work
-   * on. The person's own choice for each is `user.personalization.delegatedModels`.
-   */
-  delegatedVoices?: Array<{ voice: string; label: string | null }>;
   /** Product patch: the IANA zone a new schedule starts in, when the tenant names one; absent: the browser's. */
   defaultTimezone?: string;
   /** Admin panel link, only present for users with admin access */

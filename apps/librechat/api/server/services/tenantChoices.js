@@ -29,10 +29,17 @@ function settingsService() {
 /** Whether there is a Settings service to ask at all: a service that does not answer is still configured. */
 const settingsConfigured = () => settingsService() !== null;
 
+/**
+ * When a question of a request last timed out, by its `user` object, which lives as long as it. A question asked within the next
+ * `TIMEOUT_MS` is not sent; one already in flight, or asked later, waits for a hanging service again.
+ * @type {WeakMap<object, number>}
+ */
+const timedOut = new WeakMap();
+
 /** The service's JSON answer to `path` asked as `user` (a POST of `body` where one is given), or null when it cannot be told. */
 async function ask(user, path, body, timeoutMs = TIMEOUT_MS) {
   const service = settingsService();
-  if (service === null) {
+  if (service === null || Date.now() - (timedOut.get(user) ?? -Infinity) < TIMEOUT_MS) {
     return null;
   }
   const identity = identityHeaders(user, { aud: AUDIENCE });
@@ -57,21 +64,25 @@ async function ask(user, path, body, timeoutMs = TIMEOUT_MS) {
     return await response.json();
   } catch (error) {
     logger.warn(`[tenantChoices] the Settings service could not be asked: ${error.message}`);
+    /* The faces' shorter wait says nothing of the service being too slow for a question. */
+    if (error.name === 'TimeoutError' && timeoutMs === TIMEOUT_MS && user != null) {
+      timedOut.set(user, Date.now());
+    }
     return null;
   }
 }
 
 /**
- * The model picker of `user`: `groups`, what they may pick, as `TModelChoiceGroup[]` (`packages/data-provider/src/config.ts`), and
- * `voices`, the model each voice on a plan answers them with where they chose none, `{ <voice id>: reference }`; null when it cannot
- * be told.
+ * The model picker of `user`: `groups`, what they may pick, as `TModelChoiceGroup[]` (`packages/data-provider/src/config.ts`),
+ * `voices`, the model each voice on a plan, or with a model they chose, answers them with, `{ <voice id>: reference }`, and `chosen`,
+ * those of `voices` they chose; null when it cannot be told.
  * @param {{ id?: string, _id?: unknown, email?: string } | null | undefined} user the verified session's user
- * @returns {Promise<{ groups: object[], voices: Record<string, string> } | null>}
+ * @returns {Promise<{ groups: object[], voices: Record<string, string>, chosen: string[] } | null>}
  */
 async function fetchPicker(user) {
   const answer = await ask(user, '/v1/accounts/choices');
   return Array.isArray(answer?.groups)
-    ? { groups: answer.groups, voices: answer.voices ?? {} }
+    ? { groups: answer.groups, voices: answer.voices ?? {}, chosen: answer.chosen ?? [] }
     : null;
 }
 
@@ -90,7 +101,6 @@ async function fetchChoices(user) {
  * @param {{ id?: string, _id?: unknown, email?: string } | null | undefined} user the verified session's user
  * @param {string} job a job's id in the table of Settings (`writing`, `voice:<id>`, ...)
  * @param {object} [turn]
- * @param {string} [turn.choice] the model `user` chose for this job
  * @param {string | null} [turn.chat] the model the conversation runs on
  * @param {string | null} [turn.own] the model of the conversation's voice, which needs no grant on an API key
  * @param {string | null} [turn.kept] the model Vera picked for this chat, which it stays on while the person may use it
@@ -103,7 +113,7 @@ async function fetchChoices(user) {
 async function fetchJobModel(
   user,
   job,
-  { choice, chat, own, kept, account, exclude = [], talking, route, background } = {},
+  { chat, own, kept, account, exclude = [], talking, route, background } = {},
 ) {
   const query = new URLSearchParams({ job });
   const flags = {
@@ -111,7 +121,7 @@ async function fetchJobModel(
     route: route ? '1' : '',
     background: background ? '1' : '',
   };
-  for (const [name, value] of Object.entries({ choice, chat, own, kept, account, ...flags })) {
+  for (const [name, value] of Object.entries({ chat, own, kept, account, ...flags })) {
     if (value) {
       query.set(name, value);
     }
@@ -123,6 +133,19 @@ async function fetchJobModel(
   }
   const answer = await ask(user, `/v1/accounts/model?${query}`);
   return answer?.job === job ? answer : null;
+}
+
+/**
+ * The models of several jobs of `user`'s in one question (`POST /v1/accounts/models`): an answer for each of `jobs`, as `fetchJobModel`
+ * gives it, in their order; null when it cannot be told. A job that names no `chat` after one with `talking` takes the model that voice
+ * was answered.
+ * @param {{ id?: string, _id?: unknown, email?: string } | null | undefined} user the verified session's user
+ * @param {{ job: string, chat?: string | null, own?: string | null, kept?: string | null, account?: string | null, talking?: boolean, route?: boolean }[]} jobs
+ * @returns {Promise<object[] | null>}
+ */
+async function fetchTurnModels(user, jobs) {
+  const reply = await ask(user, '/v1/accounts/models', { jobs });
+  return Array.isArray(reply?.answers) ? reply.answers : null;
 }
 
 /**
@@ -187,6 +210,7 @@ module.exports = {
   fetchInitiativeReads,
   fetchChoices,
   fetchJobModel,
+  fetchTurnModels,
   fetchPicker,
   fetchInitiative,
   fetchInitiativeSources,

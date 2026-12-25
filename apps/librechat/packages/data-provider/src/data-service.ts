@@ -609,14 +609,6 @@ export function updateUserPreferences(
   return request.patch(endpoints.userPreferences(), preferences);
 }
 
-/** Product patch: the person's model for delegated work of one voice; `null` is the installation's. */
-export function setDelegatedModel(body: {
-  voice: string;
-  model: string | null;
-}): Promise<{ delegatedModels: Array<{ voice: string; model: string }> }> {
-  return request.put(endpoints.delegatedModel(), body);
-}
-
 export function getUserBalance(): Promise<t.TBalanceResponse> {
   return request.get(endpoints.balance());
 }

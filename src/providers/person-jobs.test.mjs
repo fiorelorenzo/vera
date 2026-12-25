@@ -116,7 +116,8 @@ test("the voice of the conversation, named by the job or by the signed identity,
   try {
     await double.jobs.open({ job: "research", identity: identityHeaders(ADA, "websearch", { voice })["x-vera-identity"] });
     await double.jobs.open({ job: "research", identity: identityHeaders(ADA, "websearch")["x-vera-identity"] });
-    assert.deepEqual(double.asked.map((ask) => [ask.query.own, ask.query.chat]), [["anthropic/claude-sonnet-5", "anthropic/claude-sonnet-5"], [undefined, undefined]]);
+    // The voice's model alone: the Settings service puts the person's own model for that voice before it.
+    assert.deepEqual(double.asked.map((ask) => [ask.query.own, ask.query.chat]), [["anthropic/claude-sonnet-5", undefined], [undefined, undefined]]);
   } finally {
     double.done();
   }
