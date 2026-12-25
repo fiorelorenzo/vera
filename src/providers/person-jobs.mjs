@@ -173,7 +173,7 @@ export function createPersonJobs({
    * set, and writes the call's row in the ledger under that person, with the account that paid. The model and the accounts are settled here,
    * once, so a long run stays on them. Throws `JobWaitingError`.
    *
-   * @param {Parameters<typeof settle>[0] & { projectId?: string }} request - `projectId`: the project the rows are of.
+   * @param {Parameters<typeof settle>[0] & { projectId?: string, bookAs?: string }} request - `projectId`: the project the rows are of; `bookAs`: the job they say, where the call is made for another one (a round's search).
    */
   async function open({ projectId, ...request }) {
     const { tenant, userId, provider, modelId, accounts, subscription } = await settle(request);
@@ -181,7 +181,7 @@ export function createPersonJobs({
     async function call(payload) {
       const out = await client.call({ ...payload, model: modelId });
       const accountId = accounts.find((entry) => entry.prefix === out.accountPrefix)?.id;
-      await ledger.record({ job: request.job, userId, projectId, providerId: provider.id, providerKind: provider.kind, model: modelId, accountId, usage: out.usage });
+      await ledger.record({ job: request.bookAs ?? request.job, userId, projectId, providerId: provider.id, providerKind: provider.kind, model: modelId, accountId, usage: out.usage });
       return out;
     }
     return { userId, modelId, provider, call };

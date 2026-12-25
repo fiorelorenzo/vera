@@ -7,16 +7,8 @@
  */
 const { createHash } = require('node:crypto');
 const mongoose = require('mongoose');
-const { isHITLEnabled, toolWatchAsks, normalizeServerName } = require('@librechat/api');
-const { Constants } = require('librechat-data-provider');
-const {
-  connect,
-  invokeTool,
-  approvalOf,
-  askedByArguments,
-} = require('~/server/services/tenantMcpCall');
+const { SourceError, createSession, textOf } = require('./session');
 
-const CALL_TIMEOUT_MS = 30_000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MAX_ITEMS = 200;
 
@@ -60,15 +52,6 @@ function records(value, found = []) {
   return found;
 }
 
-const textOf = (raw) =>
-  (Array.isArray(raw?.content) ? raw.content : [])
-    .filter((part) => part?.type === 'text')
-    .map((part) => part.text)
-    .join('\n');
-
-/** Why a source was skipped, in a word of ours: nothing a connector said is ever thrown on, since it is logged. */
-class SourceError extends Error {}
-
 function parsed(text) {
   try {
     return JSON.parse(text);
@@ -97,8 +80,7 @@ function itemsOf(raw, pattern) {
  * @param {number} args.now
  */
 function createReader({ person, contextOf, agents, now }) {
-  let context = null;
-  const connections = new Map();
+  const session = createSession({ person, contextOf });
   const answers = new Map();
   const instants = {
     now: new Date(now).toISOString(),
@@ -106,72 +88,30 @@ function createReader({ person, contextOf, agents, now }) {
     since: new Date(now - 2 * DAY_MS).toISOString(),
   };
 
-  async function connectionOf(server) {
-    context ??= contextOf(person);
-    const held = await context;
-    if (held?.setup.mcpConfig?.[server] == null) {
-      throw new SourceError('not_configured');
-    }
-    if (!connections.has(server)) {
-      connections.set(server, connect({ req: held.req, server, setup: held.setup }));
-    }
-    const connected = await connections.get(server);
-    if (connected.state !== 'connected') {
-      throw new SourceError(connected.code);
-    }
-    return { held, tools: new Set(connected.tools.map((tool) => tool.name)) };
-  }
-
-  /** One call, refused where the tool policy would ask or refuse it: nothing here can answer a card. */
-  async function call(held, server, tool, args) {
-    const policy = held.req.config?.endpoints?.agents?.toolApproval;
-    const decision = await approvalOf(policy, server)(tool, args);
-    const name = `${tool}${Constants.mcp_delimiter}${normalizeServerName(server)}`;
-    if (
-      decision === 'deny' ||
-      (isHITLEnabled(policy) && (decision !== 'allow' || toolWatchAsks(policy, name))) ||
-      askedByArguments(policy, server)(tool, args) != null
-    ) {
-      throw new SourceError('tool_not_free');
-    }
+  function call(server, tool, args) {
     const key = JSON.stringify([server, tool, args]);
     if (!answers.has(key)) {
-      answers.set(
-        key,
-        invokeTool({
-          req: held.req,
-          server,
-          config: held.setup.mcpConfig[server],
-          tool,
-          args,
-          signal: AbortSignal.timeout(CALL_TIMEOUT_MS),
-        }).then((raw) => {
-          if (raw == null || raw.isError === true) {
-            throw new SourceError('call_failed');
-          }
-          return raw;
-        }),
-      );
+      answers.set(key, session.call(server, tool, args));
     }
     return answers.get(key);
   }
 
   async function connectorItems({ server, prepare, tools, pattern }) {
-    const { held, tools: listed } = await connectionOf(server);
+    const listed = new Set((await session.tools(server)).map((tool) => tool.name));
     const chosen = tools.find((candidate) => listed.has(candidate.tool));
     if (!chosen) {
       throw new SourceError('unknown_tool');
     }
     const values = { ...instants };
     if (prepare) {
-      const raw = await call(held, server, prepare.tool, prepare.args);
+      const raw = await call(server, prepare.tool, prepare.args);
       const found = new RegExp(prepare.pattern).exec(textOf(raw))?.[1];
       if (!found) {
         throw new SourceError('call_failed');
       }
       values[prepare.as] = found;
     }
-    return itemsOf(await call(held, server, chosen.tool, filled(chosen.args, values)), pattern);
+    return itemsOf(await call(server, chosen.tool, filled(chosen.args, values)), pattern);
   }
 
   /** The messages the person wrote to this voice in the last two days. */
@@ -223,4 +163,4 @@ function createReader({ person, contextOf, agents, now }) {
   };
 }
 
-module.exports = { createReader };
+module.exports = { createReader, records };

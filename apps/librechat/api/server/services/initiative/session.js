@@ -1,0 +1,84 @@
+/**
+ * TENANT-ONLY. Never goes upstream: see docs/head/new-chat.md ("Initiative").
+ *
+ * A person's own MCP connections, with nobody there to answer: each server is connected once, and a call the tool policy would
+ * ask about or refuse is not made.
+ */
+const { isHITLEnabled, toolWatchAsks, normalizeServerName } = require('@librechat/api');
+const { Constants } = require('librechat-data-provider');
+const {
+  connect,
+  invokeTool,
+  approvalOf,
+  askedByArguments,
+} = require('~/server/services/tenantMcpCall');
+
+const CALL_TIMEOUT_MS = 30_000;
+
+/** Why something was not read, in a word of ours: nothing a connector said is ever thrown on, since it is logged. */
+class SourceError extends Error {}
+
+/**
+ * @param {object} args
+ * @param {{ id: string }} args.person
+ * @param {(user: object) => Promise<object | null>} args.contextOf `{ req, setup }` of a person (`machineConnectors.contextOf`)
+ */
+function createSession({ person, contextOf }) {
+  let context = null;
+  const connections = new Map();
+
+  /** The server's tool list, as the person's connection gives it; throws when there is none. */
+  async function tools(server) {
+    context ??= contextOf(person);
+    const held = await context;
+    if (held?.setup.mcpConfig?.[server] == null) {
+      throw new SourceError('not_configured');
+    }
+    if (!connections.has(server)) {
+      connections.set(server, connect({ req: held.req, server, setup: held.setup }));
+    }
+    const connected = await connections.get(server);
+    if (connected.state !== 'connected') {
+      throw new SourceError(connected.code);
+    }
+    return connected.tools;
+  }
+
+  /** The raw result of one call on a server `tools` answered for. */
+  async function call(server, tool, args, signal) {
+    const held = await context;
+    const policy = held.req.config?.endpoints?.agents?.toolApproval;
+    const decision = await approvalOf(policy, server)(tool, args);
+    const name = `${tool}${Constants.mcp_delimiter}${normalizeServerName(server)}`;
+    if (
+      decision === 'deny' ||
+      (isHITLEnabled(policy) && (decision !== 'allow' || toolWatchAsks(policy, name))) ||
+      askedByArguments(policy, server)(tool, args) != null
+    ) {
+      throw new SourceError('tool_not_free');
+    }
+    const timeout = AbortSignal.timeout(CALL_TIMEOUT_MS);
+    const raw = await invokeTool({
+      req: held.req,
+      server,
+      config: held.setup.mcpConfig[server],
+      tool,
+      args,
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+    });
+    if (raw == null || raw.isError === true) {
+      throw new SourceError('call_failed');
+    }
+    return raw;
+  }
+
+  return { tools, call };
+}
+
+const textOf = (raw) =>
+  (Array.isArray(raw?.content) ? raw.content : [])
+    .filter((part) => part?.type === 'text')
+    .map((part) => part.text)
+    .join('\n');
+
+module.exports = { SourceError, createSession, textOf };
