@@ -34,7 +34,7 @@ function fullTenant(over = {}) {
     tenant.voices.find((v) => v.id === "chat").servers.push("projects");
     tenant.features.planning = true;
     tenant.credentials.PLANNING_API_KEY = "planning.token";
-    tenant.servers.push({ name: "planning", transport: { kind: "streamable-http", url: "http://127.0.0.1:8337/mcp" }, auth: { kind: "header", header: "Authorization", ref: "PLANNING_API_KEY", scheme: "Bearer" }, healthcheck: { tool: "plan_status", args: {} }, chatMenu: false, timeout: 60000, identity: tenant.id });
+    tenant.servers.push({ name: "planning", transport: { kind: "streamable-http", url: "http://127.0.0.1:8338/mcp" }, auth: { kind: "header", header: "Authorization", ref: "PLANNING_API_KEY", scheme: "Bearer" }, healthcheck: { tool: "plan_status", args: {} }, chatMenu: false, timeout: 60000, identity: tenant.id });
     tenant.voices.find((v) => v.id === "chat").servers.push("planning");
   }
   const dir = mkdtempSync(join(tmpdir(), "service-spec-"));

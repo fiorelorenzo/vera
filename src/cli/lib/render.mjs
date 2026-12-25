@@ -7,7 +7,7 @@ import { chmodSync, mkdirSync, writeFileSync, existsSync, readFileSync } from "n
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { renderLibrechat } from "../../render/render-librechat.mjs";
-import { renderEnv, renderSecrets, ensureSettingsKey, ensureOidcSessionSecret, renderSubscriptionProxy } from "../../render/render-env.mjs";
+import { renderEnv, renderSecrets, ensurePlanningKey, ensureSettingsKey, ensureOidcSessionSecret, renderSubscriptionProxy } from "../../render/render-env.mjs";
 import { renderAvatars } from "../../render/brand/render-avatars.mjs";
 import { resolveTenant } from "./tenant-resolve.mjs";
 import { skillsDirFor, skillsHomeFor } from "../../tenant/skills-dir.mjs";
@@ -176,6 +176,7 @@ export async function runRender({ repoRoot, tenant: tenantId, target = "all", ou
     // so it writes no credential: `secrets.env` is the one file that would hold a value in the clear.
     if (!preflight) {
       ensureSettingsKey(tenant, clientsDir);
+      ensurePlanningKey(tenant, clientsDir);
       ensureOidcSessionSecret(tenant, clientsDir);
       const { path: secretsPath } = renderSecrets(tenant, { clientsDir, outDir });
       wrote.push(secretsPath);

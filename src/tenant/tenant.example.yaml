@@ -398,7 +398,8 @@ features:
   # `projects` server entry on http://127.0.0.1:<port>/mcp and the `PROJECTS_API_KEY` credential. docs/servers/projects.md.
   projects: false
   # plans made in a project chat that last for days and go on by themselves when answered (`planning` service). Needs
-  # `escalation`, a `planning` server entry on http://127.0.0.1:8337/mcp and the `PLANNING_API_KEY` credential. docs/servers/planning.md.
+  # `escalation`, a `planning` server entry on http://127.0.0.1:8338/mcp and the `PLANNING_API_KEY` credential. Left out, with
+  # `code` and `escalation` on and a voice on the `code` server, it is on and both are added for you. docs/servers/planning.md.
   planning: false
   # a file area per person with a folder per voice (`workspace` service). Needs a `workspace` server
   # entry on http://127.0.0.1:<port>/mcp and the `WORKSPACE_API_KEY` credential. docs/servers/workspace.md.

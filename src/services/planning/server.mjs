@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Planning: the plans of each project, which last for days and go on by themselves when the person answers
 // (docs/servers/planning.md). A streamable-HTTP MCP server on 127.0.0.1 and, under `/v1/`, the HTTP API the head speaks.
-// Usage: node server.mjs [--port 8337]
+// Usage: node server.mjs [--port 8338]
 //
 // Loopback only, bearer from a 0600 file outside the repo (`PLANNING_TOKEN_FILE`, else the file the tenant's
 // `PLANNING_API_KEY` credential names; created on first start, never printed), which the head presents and which this
