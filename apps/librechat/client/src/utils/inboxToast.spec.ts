@@ -21,7 +21,7 @@ const event = (over: Partial<Parameters<typeof toastLine>[0]> = {}) => ({
 describe('toastLine', () => {
   it('names the conversation instead of the sender and drops the markup', () => {
     expect(toastLine(event(), localize)).toBe(
-      'Nuovo messaggio in «Revisione di maggio»: Handoff su main chiuso: tutto a posto',
+      'Nuovo messaggio in "Revisione di maggio": Handoff su main chiuso: tutto a posto',
     );
   });
 
@@ -44,14 +44,14 @@ describe('toastLine', () => {
     const text =
       '## Fatto\n**Pronto** il [rapporto](https://example.com/r) con _calma_ e ~~errori~~\n```js\ncode()\n```';
     expect(toastLine(event({ preview: undefined, text }), localize)).toBe(
-      'Nuovo messaggio in «Revisione di maggio»: Fatto · Pronto il rapporto con calma e errori · code() ·',
+      'Nuovo messaggio in "Revisione di maggio": Fatto · Pronto il rapporto con calma e errori · code() ·',
     );
   });
 
   it('turns list lines into separators and keeps snake_case words', () => {
     const text = 'Aperti:\n• due_pr\n- tre';
     expect(toastLine(event({ preview: text }), localize)).toBe(
-      'Nuovo messaggio in «Revisione di maggio»: Aperti: · due_pr · tre',
+      'Nuovo messaggio in "Revisione di maggio": Aperti: · due_pr · tre',
     );
   });
 
@@ -60,7 +60,7 @@ describe('toastLine', () => {
     const line = toastLine(event({ preview }), localize);
     expect(line.endsWith('…')).toBe(true);
     expect(line.length).toBeLessThanOrEqual(
-      'Nuovo messaggio in «Revisione di maggio»: '.length + 140,
+      'Nuovo messaggio in "Revisione di maggio": '.length + 140,
     );
     expect(line).not.toMatch(/parol…$/);
   });
