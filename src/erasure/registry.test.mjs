@@ -52,11 +52,34 @@ test("every database collection named in a source is in the registry", () => {
   assert.deepEqual(unlisted(collections, covered("collections")), []);
 });
 
+const STATE_FILES = [/["'`/]([A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*\.(?:json|jsonl|sealed|log))["'`]/g, /join\((?:stateDir|STATE_DIR|stateRoot|cleanupDir|scratchDir|state|settingsDir)(?:\(\))?,\s*"([^"]+)"/g];
+/** A folder or file kept beside another one: `join(dirname(…), "sent-tags")`. */
+const BESIDE = /join\((?:path\.)?dirname\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\),\s*"([A-Za-z0-9_.-]+[A-Za-z0-9_-])"\)/g;
+/** What the patterns catch that no service keeps: the way to other places, and modules. */
+const NOT_STATE = (name) => ["data", "home"].includes(name) || name.endsWith(".mjs");
+
+/** Files a service only reads, another one's to keep: `<service>/<file>`. */
+const READS = ["code/manifest.json", "escalation/artifact.json", "settings/artifact.json", "settings/board.json", "settings/pages.json", "settings/watch.json", "settings/state.json"];
+/** Folders of `src/services` that are no service, and the store that answers for what their code keeps. */
+const LIBRARIES = { notify: "devices" };
+
+// A file's name alone says nothing of whose it is: two services each keep a `state.json`, and one store listing the name once hid the other's.
+test("what a service keeps is listed under a store that names that service", () => {
+  const unheld = [];
+  /** A name no store of a person's records lists is the installation's wherever it is; any other has to be said for the service. */
+  const personal = (name) => STORES.some((store) => store.by !== "none" && store.state?.includes(name));
+  for (const service of readdirSync(join(repo, "src/services"), { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name)) {
+    for (const [name, path] of named([`src/services/${service}`], [...STATE_FILES, BESIDE])) {
+      if (NOT_STATE(name) || READS.includes(`${service}/${name}`)) continue;
+      const holds = (store) => (store.state ?? []).includes(name) && (store.id === LIBRARIES[service] || store.services?.includes(service) || store.by === service || store.by === `self:${service}` || (store.by === "none" && !personal(name)));
+      if (!STORES.some(holds)) unheld.push(`${service}/${name} (${path})`);
+    }
+  }
+  assert.deepEqual(unheld, []);
+});
+
 test("every file and folder a service keeps state in is in the registry", () => {
-  const files = named(
-    ["src/services", "src/shared", "src/providers", "src/secrets", "src/browsers"],
-    [/["'`/]([A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*\.(?:json|jsonl|sealed|log))["'`]/g, /join\((?:stateDir|STATE_DIR|stateRoot|cleanupDir|scratchDir|state|settingsDir)(?:\(\))?,\s*"([^"]+)"/g],
-  );
+  const files = named(["src/services", "src/shared", "src/providers", "src/secrets", "src/browsers"], STATE_FILES);
   assert.ok(files.has("watch.json") && files.has("proposals"), "the scan finds no state files");
   // The tenant's own file and the packages' manifests are no state of a service.
   assert.deepEqual(unlisted(files, [...covered("state"), "tenant.yaml", "package.json"]), []);

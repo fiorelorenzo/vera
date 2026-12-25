@@ -63,7 +63,7 @@ export const STORES = [
     holds: "chat channels linked to them (Slack) and their runs",
     models: ["ChannelIdentity", "ChannelRun", "ChannelLane", "ChannelReply", "ChannelFeedback", "ChannelFeedbackEvent", "SlackThreadRoute", "SlackInstall"],
   },
-  { id: "devices", by: "head", how: "erase", holds: "push subscriptions of their devices and which of them is in use", backup: ["push"], state: ["subscriptions.json", "presence.json", "closed-tags.json", "librechat-vapid.json"] },
+  { id: "devices", by: "head", how: "erase", holds: "push subscriptions of their devices and which of them is in use", backup: ["push"], state: ["subscriptions.json", "presence.json", "closed-tags.json", "sent-tags", "close-requests", "librechat-vapid.json"] },
   { id: "head-audit", by: "head", how: "pseudonymise", holds: "the head's audit log: who changed grants and roles, from where", models: ["AuditLog"], why: "an audit record that can be erased is not one; a field naming the person becomes an opaque id and the chain is sealed again" },
 
   // ---- services --------------------------------------------------------------------------------------------------
@@ -79,7 +79,7 @@ export const STORES = [
   { id: "projects", by: "projects", how: "pass-on", holds: "the pages of their projects (shared projects stay, the author of their versions an opaque id), their frame for new ones, proposals", services: ["projects"], backup: ["svc-state"], state: ["repos", "proposals", "pass.json"] },
   { id: "skills", by: "skills", how: "erase", holds: "their library (skills, rules, machine notes) in every version, the learner's notes of their conversations; team skills they wrote stay, the author an opaque id", services: ["skills"], backup: ["skills"], state: ["skills", "learner.json", "learner.log.jsonl", "sources.json"] },
   { id: "watches", by: "watch", how: "erase", holds: "their watched addresses and alerts", services: ["watch"], backup: ["svc-state"], state: ["watch.json"] },
-  { id: "questions", by: "escalation", how: "erase", holds: "questions, password requests and handoffs waiting for them, their notices, which signed-out connectors they were told of", services: ["escalation"], backup: ["svc-state"], state: ["sign-ins.json", "by-profile", "current.json", "handoff.lock", "screen-fit"] },
+  { id: "questions", by: "escalation", how: "erase", holds: "questions, password requests and handoffs waiting for them, their notices, which signed-out connectors they were told of", services: ["escalation"], backup: ["svc-state"], state: ["sign-ins.json", "by-profile", "current.json", "handoff.lock", "screen-fit", "state.json", "artifacts-pushed.json"] },
   { id: "delegated-work", by: "code", how: "erase", holds: "cards they delegated to Vera Code, their runners, their linked sessions and preferences", services: ["code"], backup: ["svc-state"], state: ["board.json"] },
 
   // ---- the Settings service: the tenant file, the accounts and browsers it manages -------------------------------
@@ -98,7 +98,7 @@ export const STORES = [
 
   // ---- dropped by their own service once the account is gone --------------------------------------------------------
   { id: "scheduled-notices", by: "self:routine-notify", how: "erase", holds: "which runs of theirs were already announced (ids only)", services: ["routine-notify"] },
-  { id: "usage-alerts", by: "self:budget-guard", how: "erase", holds: "which usage alerts were already sent, and account windows", services: ["budget-guard"], state: ["alerts.json", "windows.json", "usage-windows.json"] },
+  { id: "usage-alerts", by: "self:budget-guard", how: "erase", holds: "which usage alerts were already sent, and account windows", services: ["budget-guard"], state: ["alerts.json", "sign-ins.json", "windows.json", "usage-windows.json"] },
 
   // ---- what stays --------------------------------------------------------------------------------------------------
   { id: "shared-memory", by: "none", how: "keep", holds: "what they added to the shared memory", why: "the installation's knowledge stays; it carries only the account id, which names nobody once the account is gone" },
@@ -112,8 +112,8 @@ export const STORES = [
     why: "it is the installation's, and an account id or a fingerprint names nobody once the account is gone",
     models: ["Role", "AccessRole", "AgentCategory", "Banner", "AgentChannel", "ChannelScope", "ResponseScope", "MCPName", "ResourceLock", "OpenIDRefreshFlight", "SkillSyncCredential", "SkillSyncStatus", "SlackInstallGeneration", "SlackRoute", "SlackWorkspace", "TenantErasure", "TenantOutsideKeys"],
     collections: ["tenanterasedaccounts", "tenanterasurelocks", "keyv", "librechatCredentialMetadata", "__transaction_test__"],
-    services: ["docker-guard-sandbox", "docker-guard-settings", "docker-guard-monitor"],
-    state: ["erased-accounts.json", "erased-entries.json", "agents.json", "audit.key", "broker.key", "browser-gate.key", "sandbox-egress.key", "sandbox-jobs.key", "credentials.json", "compose.env", "config.json", "maintenance", "model-catalog.json", "model-tests.json", "preflight-", "rekey.json", "self-monitor", "status.json", "tool-costs.json", "tool-watch", "tool-watch.json", "tool-words.cases.json", "tokenizer.json", "tokenizer_config.json", "special_tokens_map.json"],
+    services: ["docker-guard-sandbox", "docker-guard-settings", "docker-guard-monitor", "self-monitor"],
+    state: ["state.json", "artifacts-operator.token", "erased-accounts.json", "erased-entries.json", "agents.json", "audit.key", "broker.key", "browser-gate.key", "sandbox-egress.key", "sandbox-jobs.key", "credentials.json", "compose.env", "config.json", "maintenance", "model-catalog.json", "model-tests.json", "preflight-", "rekey.json", "self-monitor", "status.json", "tool-costs.json", "tool-watch", "tool-watch.json", "tool-words.cases.json", "tokenizer.json", "tokenizer_config.json", "special_tokens_map.json"],
   },
 ];
 
