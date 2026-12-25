@@ -4,6 +4,7 @@ import type {
   IInitiativeCursor,
   IInitiativePending,
   IInitiativeRound,
+  IInitiativeResult,
   IInitiativeBrief,
 } from '~/types';
 
@@ -31,6 +32,12 @@ export interface InitiativeCheckMethods {
     },
   ) => Promise<void>;
   addInitiativeRound: (user: string, round: IInitiativeRound) => Promise<void>;
+  /** How the round asked for `voice` at `at` ended, and what it cost. */
+  endInitiativeRound: (
+    user: string,
+    round: Pick<IInitiativeRound, 'voice' | 'at'>,
+    result: IInitiativeResult,
+  ) => Promise<void>;
   getInitiativeCheck: (user: string) => Promise<IInitiativeCheck | null>;
   clearInitiativeBrief: (user: string) => Promise<void>;
   deleteInitiativeCheckByUser: (user: string) => Promise<void>;
@@ -78,6 +85,14 @@ export function createInitiativeCheckMethods(
         { $push: { rounds: { $each: [round], $slice: -KEPT_ROUNDS } } },
         { runValidators: true },
       );
+    },
+    async endInitiativeRound(user, { voice, at }, result) {
+      const set = Object.fromEntries(
+        Object.entries(result)
+          .filter(([, value]) => value !== undefined)
+          .map(([key, value]) => [`rounds.$.${key}`, value]),
+      );
+      await checks().updateOne({ user, rounds: { $elemMatch: { voice, at } } }, { $set: set });
     },
     async deleteInitiativeCheckByUser(user) {
       await checks().deleteMany({ user });

@@ -14,7 +14,8 @@
  *   4. the chats they shared are unshared: their shared links and the grants on them are deleted, so nobody keeps reading what a person
  *      without access shared (a link is also refused at every view while its owner's access has ended). The grants on their projects
  *      stay, and open nothing while their access is ended: they say what was shared, which decides what an erasure passes on;
- *   5. their pending invite or reset link and their company sign-in authorisation are dropped.
+ *   5. their pending invite or reset link and their company sign-in authorisation are dropped;
+ *   6. the access of every app they let in is ended and recorded (`outside/access.js`).
  *
  * Their records (conversations, voices, browser profiles, memory) stay where they are, for the owner to reassign. The tenant file (the
  * rosters and the inbox senders) is changed by the Settings service, which the route asks next, so the change has a History entry that names
@@ -52,6 +53,7 @@ function createEndAccess(deps) {
     'deleteApiKeys',
     'deleteSharedLinks',
     'deleteToolLists',
+    'endOutsideAccess',
   ]) {
     deps[optional] ??= async () => undefined;
   }
@@ -132,6 +134,7 @@ function createEndAccess(deps) {
       devices = (await step('push', () => deps.forgetPushState(userId))) ?? 0;
       await step('schedules', () => deps.pauseSchedules(account._id));
       await step('apiKeys', () => deps.deleteApiKeys(account._id));
+      await step('outside', () => deps.endOutsideAccess(userId));
       await step('sharedLinks', () => deps.deleteSharedLinks(userId));
       await step('toolLists', () => deps.deleteToolLists(userId));
     }
@@ -173,6 +176,7 @@ function defaultEndAccess() {
       pauseSchedules: (userId) =>
         Schedule.updateMany({ user: userId }, { $set: { enabled: false } }),
       deleteApiKeys: (userId) => AgentApiKey.deleteMany({ userId }),
+      endOutsideAccess: (userId) => require('./outside/access').endForUser(userId, 'person_ended'),
       deleteToolLists: (userId) => models.deleteMCPLastToolLists(userId),
       deleteSharedLinks: (userId) =>
         require('@librechat/api').deleteAllSharedLinksWithCleanup(String(userId), {
