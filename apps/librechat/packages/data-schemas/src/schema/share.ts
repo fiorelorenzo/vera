@@ -9,6 +9,8 @@ export interface ISharedLink extends Document {
   shareId?: string;
   targetMessageId?: string;
   expiredAt?: Date;
+  /** TENANT-ONLY: when the link stops being served. The record stays, so its owner can renew it; absent is a link with no end. */
+  closesAt?: Date;
   createdAt?: Date;
   updatedAt?: Date;
   tenantId?: string;
@@ -71,6 +73,10 @@ const shareSchema: Schema<ISharedLink> = new Schema(
       index: true,
     },
     expiredAt: {
+      type: Date,
+    },
+    /* No TTL index, unlike `expiredAt`: a closed link is kept and can be renewed. */
+    closesAt: {
       type: Date,
     },
     snapshotFiles: {

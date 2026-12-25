@@ -233,6 +233,10 @@ async function canRead(slug, user) {
   return raw != null && roleOf(raw, user) != null;
 }
 
+/** Whether a manifest's public link is past its own end; one with none never is. */
+const linkEnded = (raw) =>
+  raw.publicExpiresAt != null && !(Date.parse(raw.publicExpiresAt) > Date.now());
+
 /**
  * Whether `token` is the public link of artifact `slug` right now: read from the manifest on every call, so turning the
  * link off or closing the artifact ends it with the next request. The service is the only writer of the token; this compares in
@@ -248,6 +252,10 @@ async function isPublicLink(slug, token) {
     typeof raw.publicToken !== 'string' ||
     !PUBLIC_TOKEN.test(raw.publicToken)
   ) {
+    return false;
+  }
+  /* A link past its end says nothing either: the artifact and the token stay, so its owner can renew it. */
+  if (linkEnded(raw)) {
     return false;
   }
   return crypto.timingSafeEqual(Buffer.from(raw.publicToken), Buffer.from(token));
@@ -364,11 +372,17 @@ async function readManifest(slug, user) {
     /** Who else sees it: only the owner is told. */
     ...(role === 'owner' ? { share: readShare(raw.share) ?? { everyone: false, users: [] } } : {}),
     /** Whether a public view-only link is on; the owner also gets its secret, to build the address the dialog shows. */
-    public: typeof raw.publicToken === 'string' && PUBLIC_TOKEN.test(raw.publicToken),
+    public:
+      typeof raw.publicToken === 'string' && PUBLIC_TOKEN.test(raw.publicToken) && !linkEnded(raw),
     ...(role === 'owner' &&
     typeof raw.publicToken === 'string' &&
     PUBLIC_TOKEN.test(raw.publicToken)
-      ? { publicToken: raw.publicToken }
+      ? {
+          publicToken: raw.publicToken,
+          ...(typeof raw.publicExpiresAt === 'string'
+            ? { publicExpiresAt: raw.publicExpiresAt }
+            : {}),
+        }
       : {}),
     /**
      * What it asks and what was answered: `answered` of `total` count the REQUIRED questions only (the list's
@@ -492,7 +506,13 @@ async function listArtifacts(user) {
         if (thumb != null) {
           await thumb.handle.close();
         }
-        const { questions: _asked, share, publicToken: _secret, ...summary } = manifest;
+        const {
+          questions: _asked,
+          share,
+          publicToken: _secret,
+          publicExpiresAt: _end,
+          ...summary
+        } = manifest;
         return {
           ...summary,
           ...(share == null ? {} : { shared: share.everyone || share.users.length > 0 }),

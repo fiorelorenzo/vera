@@ -10,7 +10,7 @@
 //           POST /artifacts/:id/answers  the person's answers to its questions `{ answers: { <question id>: <value> } }`
 //           POST /artifacts/:id/posted   the answers were posted into the conversation `{ messageId? }`, idempotent
 //           POST /artifacts/sweep      delete the old ones (the caller's own)
-//           POST /artifacts/:id/public the public view-only link `{ enabled: boolean }`, the owner only
+//           POST /artifacts/:id/public the public view-only link `{ enabled: boolean, expires?: boolean }`, the owner only
 //           POST /artifacts/:id/share  who else may read it `{ everyone?: boolean, users?: string[] }`, the owner only; replaces the share
 //   MCP     POST /mcp                  streamable HTTP, the four tools
 //   GET /health                        `{ ok: true }`, no key: is something listening here
@@ -249,7 +249,7 @@ export function createArtifactsServer({ store, key, operatorKey = () => null, ma
       if (parts[2] === "public" && method === "POST") {
         const body = await json(req, res);
         if (body === undefined) return undefined;
-        return send(res, 200, withUrl(await store.setPublic(id, { enabled: body.enabled }, caller)));
+        return send(res, 200, withUrl(await store.setPublic(id, { enabled: body.enabled, expires: body.expires }, caller)));
       }
       if (parts[2] === "share" && method === "POST") {
         const body = await json(req, res);

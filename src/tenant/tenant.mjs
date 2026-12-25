@@ -2250,9 +2250,9 @@ const DocumentsSchema = z
   .strict();
 
 // How a shared chat behaves on this installation (`roles[].grants: [sharing]` decides who may share, `docs/multi-user.md`). `expiryDays` is
-// how long a link stays open: every link made here stops working that many days after it was made, and a person who shares again makes a new one.
+// how long a link to a chat stays open after it is made or updated; its owner can renew it, and remove that end where signed-in people alone open it.
 // The block is only written to change the default. `publicLinks` (off unless written) lets a role with `sharing.public` open a chat to anyone who has the link, without signing in,
-// until the same expiry (`docs/decisions.md`, "Chats are shared inside the installation").
+// which always ends after that long (`docs/decisions.md`, "Chats are shared inside the installation").
 // A guest (`roles[].grants: [sharing.guests]`, `docs/multi-user.md`, "Guests") is an account from outside the installation that reads what was shared with it and
 // stops working on its own: `guestDays` is how long one lasts unless its inviter picks another length, `guestMaxDays` the longest an inviter may pick, and
 // `guestsPerPerson` how many guests one person may have at a time (agreed 20 December 2026: 30, 90 and 10).

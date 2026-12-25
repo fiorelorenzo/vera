@@ -2080,9 +2080,10 @@ describe('ToolService - Action Capability Gating', () => {
         req = createMockReq([AgentCapabilities.tools]),
         config = plain,
         resolved = 1,
+        capable = [AgentCapabilities.tools],
         ...params
       } = {}) {
-        mockGetEndpointsConfig.mockResolvedValue(createEndpointsConfig([AgentCapabilities.tools]));
+        mockGetEndpointsConfig.mockResolvedValue(createEndpointsConfig(capable));
         mockResolveConfigServers.mockResolvedValue({ [serverName]: config });
         mockGetServerConfig.mockResolvedValue(config);
         mockGetMCPServerTools.mockResolvedValue(null);
@@ -2211,6 +2212,30 @@ describe('ToolService - Action Capability Gating', () => {
         await load();
 
         expect(reinitMCPServer.mock.calls.length).toBeGreaterThan(tried);
+      });
+
+      it('keeps the declared catalog of a held server that leaves its sign-in to the first call', async () => {
+        const config = {
+          ...plain,
+          requiresOAuth: true,
+          oauthPrompt: 'on_use',
+          oauthToolCatalog: [{ name: 'search', description: 'Search' }],
+        };
+        const agent = {
+          id: 'agent_123',
+          tools: [mcpTool],
+          tool_options: { [mcpTool]: { defer_loading: true } },
+        };
+        reinitMCPServer.mockResolvedValue({ oauthRequired: true, availableTools: null });
+        const req = () =>
+          createMockReq([AgentCapabilities.tools, AgentCapabilities.deferred_tools]);
+        const capable = [AgentCapabilities.tools, AgentCapabilities.deferred_tools];
+        await load({ req: req(), config, agent, capable });
+
+        const { result } = await load({ req: req(), config, agent, capable });
+
+        expect(Object.keys(result.mcpAvailableTools[serverName] ?? {})).toEqual([mcpTool]);
+        expect(result.dynamicToolContextMap.mcp_unavailable).toBeUndefined();
       });
 
       it('names a held server to the model, with no sign-in card and no wait', async () => {
