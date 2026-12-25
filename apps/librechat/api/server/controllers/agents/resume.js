@@ -2090,6 +2090,8 @@ const ResumeAgentController = async (req, res, next, initializeClient, addTitle)
         });
       /** TENANT-ONLY: a resumed scheduled run keeps the schedule's model and effort (`tenantScheduleModel.js`). */
       req.resumedScheduleId = job.metadata.scheduleId;
+      /** TENANT-ONLY (LOR-1704): no kept tool list describes a server to a resumed approval (`ToolService`). */
+      req.resumesApproval = true;
       const result = await initializeClient({
         scheduledTokenContext: restoreScheduledTokenContext(req, job.metadata),
         scheduleJobIdentity: job.metadata,
