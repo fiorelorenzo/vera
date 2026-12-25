@@ -19,6 +19,9 @@ const lastToolLists = createMCPLastToolLists({
   saveMCPLastToolList: (...args) => db().saveMCPLastToolList(...args),
   deleteMCPLastToolLists: (...args) => db().deleteMCPLastToolLists(...args),
   pruneMCPLastToolLists: (...args) => db().pruneMCPLastToolLists(...args),
+  findMCPServerHold: (...args) => db().findMCPServerHold(...args),
+  saveMCPServerHold: (...args) => db().saveMCPServerHold(...args),
+  deleteMCPServerHold: (...args) => db().deleteMCPServerHold(...args),
 });
 
 const store = createMCPCatalogStore({

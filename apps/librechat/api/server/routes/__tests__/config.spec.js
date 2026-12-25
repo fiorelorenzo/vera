@@ -5,6 +5,7 @@ const mockFetchPicker = jest.fn();
 jest.mock('~/server/services/tenantChoices', () => ({
   fetchPicker: (...args) => mockFetchPicker(...args),
   fetchFace: (...args) => mockFetchFace(...args),
+  fetchInitiative: async () => null,
   settingsConfigured: () => mockSettingsConfigured(),
 }));
 

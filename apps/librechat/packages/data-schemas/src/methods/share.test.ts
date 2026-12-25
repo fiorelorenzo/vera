@@ -42,6 +42,7 @@ describe('Share Methods', () => {
         shareId: { type: String, index: true },
         targetMessageId: { type: String, required: false, index: true },
         expiredAt: { type: Date },
+        closesAt: { type: Date },
         snapshotFiles: { type: Boolean },
         fileSnapshots: { type: [mongoose.Schema.Types.Mixed], default: undefined },
       },
@@ -3545,6 +3546,66 @@ describe('Share Methods', () => {
       );
       saved = await SharedLink.findOne({ shareId: updated.shareId }).lean();
       expect(saved?.fileSnapshots).toBeUndefined();
+    });
+  });
+
+  describe('a link with its own end', () => {
+    async function makeLink(closesAt?: Date) {
+      const userId = new mongoose.Types.ObjectId().toString();
+      const conversationId = `conv_${nanoid()}`;
+      await Conversation.create({ conversationId, title: 'Shared', user: userId });
+      await Message.create({
+        messageId: `msg_${nanoid()}`,
+        conversationId,
+        user: userId,
+        text: 'Hello',
+        isCreatedByUser: true,
+      });
+      const made = await shareMethods.createSharedLink(
+        userId,
+        conversationId,
+        undefined,
+        undefined,
+        false,
+        undefined,
+        closesAt,
+      );
+      return { userId, conversationId, shareId: made.shareId };
+    }
+
+    const past = () => new Date(Date.now() - 1000);
+    const ahead = () => new Date(Date.now() + 60_000);
+
+    test('is served to nobody once closed, and is still its owner’s to renew', async () => {
+      const { userId, conversationId, shareId } = await makeLink(past());
+
+      expect(await shareMethods.findActiveSharedLink(shareId)).toBeNull();
+      expect(await shareMethods.getSharedMessages(shareId)).toBeNull();
+      expect(await shareMethods.getSharedLink(userId, conversationId)).toMatchObject({
+        success: true,
+        shareId,
+      });
+
+      expect(await shareMethods.setSharedLinkEnd(userId, shareId, ahead())).toBe(true);
+      expect(await shareMethods.findActiveSharedLink(shareId)).not.toBeNull();
+    });
+
+    test('has none once its owner removes it, a retention stamp included', async () => {
+      const { userId, conversationId, shareId } = await makeLink(past());
+      await SharedLink.updateOne({ shareId }, { $set: { expiredAt: ahead() } });
+
+      expect(await shareMethods.setSharedLinkEnd(userId, shareId, null)).toBe(true);
+
+      expect((await shareMethods.getSharedLink(userId, conversationId)).expiredAt).toBeUndefined();
+      expect(await shareMethods.getSharedMessages(shareId)).not.toBeNull();
+    });
+
+    test('is changed by nobody else', async () => {
+      const { shareId } = await makeLink(past());
+      const other = new mongoose.Types.ObjectId().toString();
+
+      expect(await shareMethods.setSharedLinkEnd(other, shareId, null)).toBe(false);
+      expect(await shareMethods.findActiveSharedLink(shareId)).toBeNull();
     });
   });
 });

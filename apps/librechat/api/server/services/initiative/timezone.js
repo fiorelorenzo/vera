@@ -7,6 +7,31 @@
 const { logger } = require('@librechat/data-schemas');
 const { personLanguage } = require('@librechat/api');
 const db = require('~/models');
+/** The person's local hour from which their day has started. */
+const MORNING_HOUR = 6;
+
+/** The person's local day (`YYYY-MM-DD`), hour and minute at `at`, in `zone`. */
+function localTime(zone, at) {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat('en-CA', {
+      timeZone: zone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    })
+      .formatToParts(new Date(at))
+      .map((part) => [part.type, part.value]),
+  );
+  return {
+    day: `${parts.year}-${parts.month}-${parts.day}`,
+    hour: Number(parts.hour),
+    minute: Number(parts.minute),
+  };
+}
+
 /** Whether `zone` is a time zone this server knows. */
 function isZone(zone) {
   if (typeof zone !== 'string' || zone === '' || zone.length > 64) {
@@ -48,4 +73,15 @@ function rememberLocale(req, _res, next) {
   next();
 }
 
-module.exports = { isZone, rememberLocale };
+/** The person's time zone: their browser's, else the installation's, else UTC. */
+async function zoneOf(person) {
+  const found = await db.getUserById(person.id, 'personalization.timezone');
+  const own = found?.personalization?.timezone;
+  const installation = (process.env.TENANT_TIMEZONE ?? '').trim();
+  if (isZone(own)) {
+    return own;
+  }
+  return isZone(installation) ? installation : 'UTC';
+}
+
+module.exports = { MORNING_HOUR, isZone, localTime, zoneOf, rememberLocale };

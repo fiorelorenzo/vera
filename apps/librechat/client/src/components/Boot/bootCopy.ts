@@ -1,14 +1,16 @@
 /**
  * TENANT-ONLY. What the first screen is drawn from, kept on this device so a reload draws the app at
  * once and reads it again behind it: the config, the roles, the endpoints, the voices, the voice a chat
- * was set up with, the plan account the next turn uses and the quick prompts. Never a chat's title or
- * messages, nor the words of a prompt written from them: of those only how many there are, so their
- * room is held. One person and one build at a time; signing out removes it, in every tab.
+ * was set up with, the plan account the next turn uses, the quick prompts and the matters of Vera's
+ * rounds. Never a chat's title or messages, nor the words of a prompt written from them or of a matter:
+ * of those only how many there are, so their room is held. One person and one build at a time; signing out removes it, in every tab.
  */
 import { PermissionBits, QueryKeys } from 'librechat-data-provider';
 import type { QueryClient, QueryKey } from '@tanstack/react-query';
 import { QUICK_PROMPTS_KEY } from '~/data-provider/QuickPrompts';
 import type { QuickPromptsAnswer } from '~/data-provider/QuickPrompts';
+import { MATTERS_KEY } from '~/data-provider/Initiative/matters';
+import type { MattersAnswer } from '~/data-provider/Initiative/matters';
 
 export const BOOT_COPY_KEY = 'boot-copy';
 /**
@@ -37,6 +39,9 @@ const build = (): string =>
   document.querySelector('script[type="module"][src*="assets/index"]')?.getAttribute('src') ??
   'dev';
 
+const isMatters = (key: QueryKey): boolean =>
+  key.length === MATTERS_KEY.length && MATTERS_KEY.every((part, index) => key[index] === part);
+
 export function isKept(key: QueryKey): boolean {
   switch (key[0]) {
     case QueryKeys.startupConfig:
@@ -58,7 +63,7 @@ export function isKept(key: QueryKey): boolean {
       return params?.requiredPermission === PermissionBits.VIEW && Object.keys(params).length === 1;
     }
     default:
-      return key[0] === QUICK_PROMPTS_KEY[0] && key[1] === QUICK_PROMPTS_KEY[1];
+      return (key[0] === QUICK_PROMPTS_KEY[0] && key[1] === QUICK_PROMPTS_KEY[1]) || isMatters(key);
   }
 }
 
@@ -106,6 +111,15 @@ function voice(data: object): object {
 function kept(key: QueryKey, data: unknown): unknown {
   if (key[0] === QueryKeys.agent) {
     return voice(data as object);
+  }
+  if (isMatters(key)) {
+    const { line, rows, held } = data as MattersAnswer;
+    return {
+      line: line && { text: '', about: [] },
+      rows: [],
+      checked: [],
+      held: held ?? rows.length,
+    };
   }
   if (key[0] !== QUICK_PROMPTS_KEY[0]) {
     return data;

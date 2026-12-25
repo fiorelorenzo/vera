@@ -177,22 +177,26 @@ export function useDeleteArtifact(slug: string) {
   });
 }
 
+type PublicLink = Pick<ArtifactShareState, 'publicPath' | 'publicExpiresAt' | 'artifactExpiresAt'>;
+
 /**
- * Turns the public view-only link on or off. The server answers where it opens (`null` once off), which is folded into the
+ * Turns the public view-only link on or off, renews it or removes its end. The server answers where it opens (`null` once off), which is folded into the
  * share the dialog holds and into the artifact the viewer holds, so the viewer's "public" mark follows without a new ticket.
  */
 export function usePublicLink(slug: string) {
   const queryClient = useQueryClient();
-  return useMutation<{ publicPath: string | null }, unknown, boolean>({
-    mutationFn: (enabled) =>
-      request.post(`${apiBaseUrl()}/api/artifacts/items/${encodeURIComponent(slug)}/public`, {
-        enabled,
-      }) as Promise<{ publicPath: string | null }>,
-    onSuccess: ({ publicPath }) => {
+  return useMutation<PublicLink, unknown, { enabled: boolean; expires?: boolean }>({
+    mutationFn: (body) =>
+      request.post(
+        `${apiBaseUrl()}/api/artifacts/items/${encodeURIComponent(slug)}/public`,
+        body,
+      ) as Promise<PublicLink>,
+    onSuccess: (link) => {
       queryClient.setQueryData<ArtifactShareState | undefined>(
         [...SHARE_QUERY_KEY, slug],
-        (held) => (held == null ? held : { ...held, publicPath }),
+        (held) => (held == null ? held : { ...held, ...link }),
       );
+      const { publicPath } = link;
       queryClient.setQueryData<PublishedArtifactTicket | undefined>(
         [...TICKET_QUERY_KEY, slug],
         (held) => (held == null ? held : { ...held, public: publicPath != null }),

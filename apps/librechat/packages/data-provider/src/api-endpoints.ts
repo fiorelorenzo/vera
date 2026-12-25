@@ -138,6 +138,7 @@ export const getSharedLinks = (
   cursor?: string,
 ) => `${shareRoot}${buildQuery({ pageSize, sortBy, sortDirection, search, cursor })}`;
 export const createSharedLink = (conversationId: string) => `${shareRoot}/${conversationId}`;
+export const sharedLinkExpiry = (shareId: string) => `${shareRoot}/${shareId}/expiry`;
 export const updateSharedLink = (shareId: string) => `${shareRoot}/${shareId}`;
 /** Share-scoped file routes: serve snapshotted files via shared-link permission. */
 export const sharedFile = (shareId: string, fileId: string) =>

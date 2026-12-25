@@ -38,10 +38,11 @@ import { checkTextMap, textsOf } from "../render/tenant-text.mjs";
 import { FACE_EXPRESSIONS } from "../render/brand/face.mjs";
 import { CHARACTERS, CHARACTER_ACCESSORIES, CHARACTER_COLORS, CHARACTER_IDS, FACE_STYLES, ROOT_CHARACTER_IDS } from "./characters.mjs";
 import { rootVoiceOf } from "./face-config.mjs";
+import { KEPT_LEVELS, LEVELS, MAX_OUTSIDE_DAYS, VOICE_LEVELS } from "./outside.mjs";
 import { DEFAULT_PERSONALITY, PERSONALITY_TRAITS_MAX } from "../render/personality.mjs";
 import { DEFAULT_NEVER_PICTURE_HOSTS, DEFAULT_NEVER_PICTURE_WORDS, HOST_PATTERN } from "./browser-live.mjs";
 import { isBrowserMount } from "../../guard/gated-tools.mjs";
-import { serviceGate } from "./service-servers.mjs";
+import { isOwnService, serviceGate } from "./service-servers.mjs";
 import { HANDOFF_TOOLS_FLAG, WORKSPACE_TOOLS_FLAG, offersHandoff, profileOfMount, writesWorkspaceFlag } from "../services/browser-broker/profile-mount.mjs";
 import { CAPABILITIES, SECTIONS, AGENT_MODES, ALL as SCOPE_ALL } from "./capabilities.mjs";
 import { SECRET_NAME, SecretSchema, entryProblems } from "../secrets/secret-schema.mjs";
@@ -837,6 +838,8 @@ const ServerSchema = z
     // Which connected machines receive the connector: `all` of each person who reaches it, `none`, or the ones listed as
     // `<email>/<machine id>`. Absent is `all`, except for the web search (`machine-connectors.mjs`).
     machines: z.union([z.enum(["all", "none"]), z.array(z.string().regex(/^[^/\s]+@[^/\s]+\/[a-z0-9][a-z0-9-]{0,39}$/, "a machine is named <email>/<machine id>"))]).optional(),
+    // The most this connector may be opened to outside Vera (`outside.mjs`). Only on a connector of the installation; absent is "as today".
+    outside: z.enum(LEVELS).optional(),
     // `install` (the default) is one account for everyone; `user` gives each user their own, which only the
     // memory server supports: its `identity` is then the owner's bank and every other user's is `<identity>-<user id>`
     // (`memory-bank.mjs`).
@@ -1168,6 +1171,8 @@ const VoiceSchema = z
     owner: emailAddress("a voice owner must be an email address").optional(),
     // Only a voice that can spawn children sets this (today: `chat` alone).
     subagents: SubagentsSchema.optional(),
+    // Whether an outside tool may ask this voice (`outside.mjs`). Absent is closed.
+    outside: z.enum(VOICE_LEVELS).optional(),
   })
   .strict();
 
@@ -1264,7 +1269,7 @@ const FeaturesSchema = z
     quickPrompts: z.boolean().default(false),
     // Vera's own rounds (docs/head/new-chat.md, "Initiative"): she looks for what is new and prepares work for each person. An administrator
     // switches it for the installation, a person only for themselves; off here is off for everyone. Read live by the head, so no restart.
-    // Default false. The check for news follows these; a round records matters and prepares drafts.
+    // Default false. The check for news follows these; a round records matters and prepares drafts, which the new chat screen shows.
     initiative: z.boolean().default(false),
     // The voices' animated faces (the head's `components/Face`). On by default, since every installation's root voice gets one
     // (`docs/decisions.md`, "The voices have faces"); off, the head draws the pictures as before and no person is offered the
@@ -1278,6 +1283,20 @@ const FeaturesSchema = z
     // credentials, of the claims and of the queue of delegated cards. Default false; off, the compose project has
     // no trace of it. Its settings are the `code:` block.
     code: z.boolean().default(false),
+    // Apps and programs outside Vera may be let in (docs/outside-doors.md). Default false; paired machines are not touched by it. What may be
+    // opened is the `outside:` block, `servers[].outside` and `voices[].outside`.
+    outside: z.boolean().default(false),
+  })
+  .strict();
+
+// The most each function may be opened to outside Vera, and for how long (`features.outside`, `outside.mjs`). A level left out is "as today".
+const OutsideSchema = z
+  .object({
+    maxDays: z.number().int().min(1).max(MAX_OUTSIDE_DAYS).default(MAX_OUTSIDE_DAYS),
+    memory: z.enum(KEPT_LEVELS).optional(),
+    skills: z.enum(KEPT_LEVELS).optional(),
+    projects: z.enum(KEPT_LEVELS).optional(),
+    personalConnectors: z.enum(LEVELS).optional(),
   })
   .strict();
 
@@ -2231,9 +2250,9 @@ const DocumentsSchema = z
   .strict();
 
 // How a shared chat behaves on this installation (`roles[].grants: [sharing]` decides who may share, `docs/multi-user.md`). `expiryDays` is
-// how long a link stays open: every link made here stops working that many days after it was made, and a person who shares again makes a new one.
+// how long a link to a chat stays open after it is made or updated; its owner can renew it, and remove that end where signed-in people alone open it.
 // The block is only written to change the default. `publicLinks` (off unless written) lets a role with `sharing.public` open a chat to anyone who has the link, without signing in,
-// until the same expiry (`docs/decisions.md`, "Chats are shared inside the installation").
+// which always ends after that long (`docs/decisions.md`, "Chats are shared inside the installation").
 // A guest (`roles[].grants: [sharing.guests]`, `docs/multi-user.md`, "Guests") is an account from outside the installation that reads what was shared with it and
 // stops working on its own: `guestDays` is how long one lasts unless its inviter picks another length, `guestMaxDays` the longest an inviter may pick, and
 // `guestsPerPerson` how many guests one person may have at a time (agreed 20 December 2026: 30, 90 and 10).
@@ -2405,6 +2424,8 @@ export const TenantSchema = z
     skills: SkillsSchema.optional(),
     // The Artifacts page's own settings; used only with `features.artifacts`.
     artifacts: ArtifactsSchema.prefault({}),
+    // What may be opened outside Vera and for how long; read only where `features.outside` is on.
+    outside: OutsideSchema.prefault({}),
     // How long a shared chat's link stays open (`roles[].grants: [sharing]` decides who may share).
     sharing: SharingSchema.prefault({}),
     // Where the head keeps uploads, pictures and what tools hand back (`docs/servers/file-storage.md`). Unset: on the host.
@@ -2426,6 +2447,17 @@ export const TenantSchema = z
   .superRefine((tenant, ctx) => {
     const serverNames = new Set(tenant.servers.map((s) => s.name));
     const credentialRefs = new Set(Object.keys(tenant.credentials));
+
+    tenant.voices.forEach((voice, index) => {
+      if (voice.outside !== undefined && voice.owner !== undefined) ctx.addIssue({ code: "custom", path: ["voices", index, "outside"], message: `voice "${voice.id}" is one person's own, so it takes no \`outside\` level` });
+    });
+
+    // The installation's level is for its own connectors: a service is not one, and what a person added is theirs (`outside.personalConnectors`).
+    tenant.servers.forEach((server, index) => {
+      if (server.outside !== undefined && (server.owner !== undefined || isOwnService(server) || isProjectsService(server))) {
+        ctx.addIssue({ code: "custom", path: ["servers", index, "outside"], message: `"${server.name}" is not a connector of the installation, so it takes no \`outside\` level` });
+      }
+    });
 
     // A secret is one credential or one file of its own, a file stays under the credentials folder and no two share one; its class, roles and grants are consistent (`secret-schema.mjs`).
     const secretFiles = new Map();

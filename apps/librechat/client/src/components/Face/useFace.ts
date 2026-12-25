@@ -133,6 +133,12 @@ export function useVoiceLook(ref: VoiceRef): VoiceFace | undefined {
   return look && { look, faceStyle: styleOf(face), label: voice.label };
 }
 
+/** Whether `agentId` is the root voice's agent, faces on or off. */
+export function useIsRootVoice(agentId: string | null | undefined): boolean {
+  const voice = useVoice({ agentId });
+  return !!agentId && voice?.isRoot === true;
+}
+
 /** Whether `agentId` is the root voice's agent, where the tenant and this person both have faces on. */
 export function useIsRootAgent(agentId: string | null | undefined): boolean {
   const face = useShownFace();

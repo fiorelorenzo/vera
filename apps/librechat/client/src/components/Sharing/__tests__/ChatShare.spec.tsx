@@ -18,6 +18,7 @@ type Share = {
 let mockShare: Share;
 let mockPrincipals: TPrincipal[];
 let mockPublic = false;
+const mockExpiry = jest.fn();
 let mockMessages: unknown[];
 let mockStartup: Record<string, unknown>;
 const mockCreate = jest.fn();
@@ -36,6 +37,7 @@ jest.mock('~/data-provider', () => ({
   useCreateSharedLinkMutation: () => ({ mutateAsync: mockCreate }),
   useUpdateSharedLinkMutation: () => ({ mutateAsync: mockUpdate }),
   useDeleteSharedLinkMutation: () => ({ mutateAsync: mockDelete }),
+  useSharedLinkExpiryMutation: () => ({ mutate: mockExpiry, isLoading: false }),
 }));
 
 jest.mock('~/hooks/Messages/useLatestMessage', () => ({
@@ -339,7 +341,56 @@ describe('ChatShare', () => {
     };
     mockPrincipals = [OWNER, { ...mockBob, accessRoleId: AccessRoleIds.SHARED_LINK_VIEWER }];
     renderDialog();
-    expect(screen.getByTestId('chat-share-expiry')).toHaveTextContent('com_chat_share_expires_on');
+    expect(screen.getByTestId('chat-share-expiry')).toHaveTextContent('com_link_expiry_on');
+  });
+
+  it('says an expired link is one, and renews it or removes its end', () => {
+    mockShare = {
+      success: true,
+      shareId: 'share-1',
+      _id: 'link-1',
+      expiredAt: '2020-01-15T12:00:00.000Z',
+    };
+    renderDialog();
+    expect(screen.getByTestId('chat-share-expiry')).toHaveTextContent('com_link_expiry_past');
+
+    fireEvent.click(screen.getByRole('button', { name: 'com_link_expiry_renew {"days":30}' }));
+    fireEvent.click(screen.getByRole('button', { name: 'com_link_expiry_remove' }));
+
+    expect(mockExpiry.mock.calls.map(([body]) => body)).toEqual([
+      { shareId: 'share-1', expires: true },
+      { shareId: 'share-1', expires: false },
+    ]);
+  });
+
+  it('offers no removing of the end of a link anyone can open', () => {
+    mockShare = {
+      success: true,
+      shareId: 'share-1',
+      _id: 'link-1',
+      expiredAt: '2031-01-15T12:00:00.000Z',
+    };
+    mockPublic = true;
+    mockStartup = { ...mockStartup, sharedLinksPublic: true };
+    renderDialog();
+    expect(
+      screen.queryByRole('button', { name: 'com_link_expiry_remove' }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'com_link_expiry_renew {"days":30}' }),
+    ).toBeInTheDocument();
+  });
+
+  it('says a link with no end has none, and offers to give it one', () => {
+    mockShare = { success: true, shareId: 'share-1', _id: 'link-1' };
+    renderDialog();
+    expect(screen.getByTestId('chat-share-expiry')).toHaveTextContent('com_link_expiry_none');
+    expect(
+      screen.queryByRole('button', { name: 'com_link_expiry_remove' }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'com_link_expiry_set {"days":30}' }),
+    ).toBeInTheDocument();
   });
 
   it('has no public choice: general access is people and roles added only', () => {

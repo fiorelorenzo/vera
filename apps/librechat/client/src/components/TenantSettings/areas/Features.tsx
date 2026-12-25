@@ -28,6 +28,7 @@ export const FEATURE_GROUPS: Array<{
       { id: 'subscriptionProxy' },
       { id: 'usageReport', needs: ['inboxPush'] },
       { id: 'initiative' },
+      { id: 'outside' },
     ],
   },
   {

@@ -180,7 +180,7 @@ client that is still writing gets the status and not a reset. Errors are `{ "err
 | `POST /artifacts/:id/answers` | `{ answers: { <question id>: <value> } }`, one or several; all of them or none; answers the artifact as `GET` does (`answered`, `total`, `optionalAnswered`, `optionalTotal`, `complete`, `allAnswered`, `postDue`); owner only (a reader gets 403 `read_only`) |
 | `POST /artifacts/:id/posted` | `{ messageId? }` the answers were posted into the conversation; idempotent, the first time is kept; 409 until every required question is answered; owner only |
 | `POST /artifacts/sweep` | `{ days?, dryRun? }` delete the artifacts whose expiry has passed (the service also sweeps hourly); one with no expiry is never deleted, and `days` only sets the age at which one filed before `expiresAt` existed goes; with several users, the caller's own |
-| `POST /artifacts/:id/public` | `{ enabled: boolean }`, owner only: turns the public view-only link on (mints the secret the first time; asking again keeps it) or off (removes it), answers the owner's view (`public`, `publicToken`). A reader gets 403 `read_only`, another person 404, a body with no boolean 400. See "The public link" |
+| `POST /artifacts/:id/public` | `{ enabled: boolean, expires?: boolean }`, owner only: turns the public view-only link on (mints the secret the first time; asking again keeps it) or off (removes it), answers the owner's view (`public`, `publicToken`). A reader gets 403 `read_only`, another person 404, a body with no boolean 400. See "The public link" |
 | `POST /artifacts/:id/share` | `{ everyone?, users? }`, owner only: replaces who may read it, answers the owner's view (`role`, `share`). A reader gets 403 `read_only`, another person 404 |
 
 `files` is `[{ path, content }]` for text or `[{ path, contentBase64 }]` for binary; a path is relative, `/`
@@ -272,6 +272,10 @@ the address that works for the current choice: the public address when public, o
 The owner can turn on a link that anyone holding it opens with no sign-in, read only, from the viewer's Share dialog (the "Anyone with the
 link" choice of its General access select). It is separate from the share above: it does not make the artifact appear in anyone's list.
 
+- **How long.** A link turned on stops opening 90 days later (`publicExpiresAt` in `artifact.json`), with the artifact and the token
+  kept: `{ enabled: true, expires: true }` renews it, one already expired included, and `expires: false` removes the end of that link.
+  A link turned on before this has no `publicExpiresAt` and keeps no end. The head answers an expired link as one that does not exist,
+  and the artifact's own expiry still ends everything with it.
 - **The state** is `publicToken` in `artifact.json`, written only by the service (`POST /artifacts/<id>/public`, the head calls it as the
   person through `POST /api/artifacts/items/<id>/public`). It is 24 random bytes as base64url (32 characters, 192 bits) from
   `crypto.randomBytes`, kept while the link is on and removed when it is off, so the old address is dead at once and a later "on" is a new
