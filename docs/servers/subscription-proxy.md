@@ -100,8 +100,9 @@ and taking one away stops its use on the next request. How, and why this way (`d
   (else the earliest-added usable one they hold), even when it is at its limit, so the turn fails with that account's own limit message
   instead of moving to another; it answers `[]` when that account is not usable or no longer theirs. Every caller tries only what `route`
   returns, so the head and any other caller honour it without a rule of their own.
-- **Which model, before which account.** A job made for a person asks the same service which model of theirs it runs on
-  (`GET /v1/accounts/model`, `docs/servers/settings.md`), then takes its accounts from `route` as any turn does.
+- **Which model, before which account.** A chat on a plan voice and a job made for a person ask the same service which
+  model of theirs they run on (`GET /v1/accounts/model`, `docs/servers/settings.md`). The head asks with `route=1`, and the
+  first call of the run takes the accounts that came with the answer instead of asking `route` again.
 - **While a service restarts.** An update or a Settings change replaces the Settings service or the proxy under chats that are running. A
   model call that finds one of them away (nothing listens at its address, or the Settings service answers with a 5xx) looks again for up
   to 90 seconds, a stop of the answer ends the wait at once, and only then the chat says that part of Vera is not answering, never that the

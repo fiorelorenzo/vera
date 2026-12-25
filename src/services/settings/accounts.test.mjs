@@ -788,6 +788,29 @@ test("the account a turn spends is the only one of its plan that counts: the one
   assert.equal(await writing({ account: opus }), "claude/claude-opus-4-8", "a picked account goes before the chosen one");
 });
 
+test("asking for a chat's model answers its accounts too, and the picker names the model of each voice on a plan", async (t) => {
+  const r = await rig();
+  t.after(() => r.done());
+  const hers = r.proxy.add({ provider: "codex", email: "hers@example.com", note: noted(DAN), prefix: prefixOf(DAN) });
+
+  const answer = await r.accounts.model(DAN, "voice:helper", { talking: true, withRoute: true });
+  assert.deepEqual([answer.ref, answer.route.service, answer.route.accounts.map((account) => account.id)], ["chatgpt/gpt-5-codex", "codex", [hers]]);
+  assert.deepEqual((await r.accounts.choices(DAN)).voices, { helper: "chatgpt/gpt-5-codex" });
+  assert.deepEqual((await r.accounts.choices(OWNER, { person: DAN.email })).voices, {}, "a preview says nothing of what a voice would answer them with");
+
+  // Signed out: the voice's model is still theirs, and the route says which account does not work.
+  await r.proxy.close();
+  assert.deepEqual(await r.accounts.model(DAN, "voice:helper", { talking: true, withRoute: true }), { job: "voice:helper", ref: null, reason: "proxy_unreachable" });
+});
+
+test("a chat whose account is signed out is answered that model with the reason, so nothing moves it to another plan", async (t) => {
+  const r = await rig();
+  t.after(() => r.done());
+  r.proxy.add({ provider: "codex", email: "gone@example.com", note: noted(DAN), prefix: prefixOf(DAN), status: "error" });
+  const answer = await r.accounts.model(DAN, "voice:helper", { talking: true, withRoute: true });
+  assert.deepEqual([answer.ref, answer.reason, answer.route.accounts], ["chatgpt/gpt-5-codex", "account_unavailable", []]);
+});
+
 test("with a window at 85% a chat is served and background work waits for the reset, then runs", async () => {
   const r = await rig();
   try {

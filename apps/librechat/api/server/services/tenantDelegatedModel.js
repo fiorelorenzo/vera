@@ -1,24 +1,25 @@
 /**
  * TENANT-ONLY. Never goes upstream: see docs/fork.md.
  *
- * The faster model a voice runs on when another voice hands it work. A voice is one stored agent with one model, the strong one it
- * answers a person with; a voice that names no model of its own in the tenant file runs a delegated job on `TENANT_DELEGATED_MODELS`
- * (`{ "<voice id>": "<provider id>/<model id>" }`, one entry per delegated voice, rendered by the host from `src/providers/model-jobs.mjs`).
- * A person may choose their own for each of those voices (`personalization.delegatedModels`): it runs only while their role grants it, else the
- * installation's does. The voice -> agent map is
- * the rendered `modelSpecs` (the spec's `name` is the voice id). The stored agent is never touched: this is a per-run copy, made where a
- * subagent's record is read, so its description, its pricing and its run all see one model.
+ * What the runs beside a chat run on: a voice another one hands work to, its browser and reading helpers, and the title. A voice is one
+ * stored agent with one model, the strong one it answers a person with; a voice that names no model of its own in the tenant file runs a
+ * delegated job on `TENANT_DELEGATED_MODELS` (`{ "<voice id>": "<provider id>/<model id>" }`, one entry per delegated voice, rendered by
+ * the host from `src/providers/model-jobs.mjs`). A person may choose their own for each of those voices
+ * (`personalization.delegatedModels`). The voice -> agent map is the rendered `modelSpecs` (the spec's `name` is the voice id). The
+ * stored agent is never touched: this is a per-run copy, made where a subagent's record is read, so its description, its pricing and its
+ * run all see one model.
  *
- * The installation's model is its own choice, like a voice's own model, so it needs no listing in the person's role. On a plan it has to be a model
- * the person's turn could be routed to (`planServes`): where it is not, the voice keeps its own, and so does a title whose model is the
- * installation's choice (`titleModelFor`), so neither stops working for them.
+ * Off a plan, the installation's model needs no listing and nothing is asked. Where a plan is involved the Settings service answers for
+ * the person (`fetchJobModel`, the job `voice:<id>`, `browser`, `reading` or `titles`): their choice, the installation's while it is
+ * theirs, else the best they have, so a person with any single plan never has to choose. With no answer the run keeps the model it has,
+ * or the installation's where `planServes`.
  */
 const { accountPrefixes } = require('@librechat/api');
-const { fetchChoices } = require('./tenantChoices');
+const { fetchChoices, fetchJobModel, keepRoute, settingsConfigured } = require('./tenantChoices');
 const {
   resolveRef,
   refOfAgent,
-  parametersFor,
+  onModel,
   mayPick,
   overrideRefusal,
   modelLabelsOf,
@@ -48,8 +49,8 @@ function envMap(name) {
 /** `TENANT_DELEGATED_MODELS`: the model of delegated work per delegated voice. */
 const delegatedModels = () => envMap('TENANT_DELEGATED_MODELS');
 
-/** `TENANT_HELPER_MODELS`: each helper agent's voice model. */
-const helperModels = () => envMap('TENANT_HELPER_MODELS');
+/** `TENANT_HELPER_JOBS`: the job of each helper agent, `browser` or `reading`. */
+const helperJobs = () => envMap('TENANT_HELPER_JOBS');
 
 /** What was already asked for a request: its `user` object lives as long as it. */
 const asked = new WeakMap();
@@ -101,19 +102,49 @@ async function planServes(user, target) {
 }
 
 /**
- * The model `user`'s title is written with on `endpoint`: `model`, the configured title model, unless it is on a plan their turn could
- * not be routed to, then `own`, the conversation's.
- * @returns {Promise<string>}
+ * The model of `job` for `user`, its plan accounts answered in the same request and kept for the run's first call: the target, null
+ * where nothing of theirs can do the job, or undefined where the service did not answer. Asked once a request for one job.
  */
-async function titleModelFor({ user, endpoint, model, own }) {
-  if (model === own) {
-    return model;
+function targetFor(user, job, turn) {
+  return once(user, `job ${job}`, async () => {
+    const account = user.subscriptionAccount;
+    const answer = await fetchJobModel(user, job, { ...turn, account, route: true });
+    if (answer == null || answer.reason === 'proxy_unreachable') {
+      return undefined;
+    }
+    const target = resolveRef(answer.ref);
+    if (target != null) {
+      keepRoute(user, target, answer.route, account);
+    }
+    return target;
+  });
+}
+
+/**
+ * The model a title of `user`'s is written on: `model` of `endpoint`, the configured title model, while their turn could be routed to it;
+ * else the cheapest they have, the chat's provider first; else the conversation's own (`own`). A run Vera moved to another model
+ * (`moved`) asks the service at once: the configured title model sits on the voice's endpoint, not on the one the run is on.
+ * @param {object} params
+ * @param {object} params.user the verified session's user
+ * @param {string} params.endpoint the endpoint the title model runs on
+ * @param {string} [params.model] the configured title model
+ * @param {boolean} [params.moved]
+ * @param {{ endpoint: string, model: string }} params.own what the conversation runs on
+ * @returns {Promise<{ endpoint: string, model: string }>}
+ */
+async function titleModelFor({ user, endpoint, model, own, moved }) {
+  if (!moved) {
+    if (model === own.model && endpoint === own.endpoint) {
+      return own;
+    }
+    const target = resolveRef(refOfAgent({ provider: endpoint, model }));
+    if (target?.providerKind !== 'subscription' || (await planServes(user, target))) {
+      return { endpoint, model };
+    }
   }
-  const target = resolveRef(refOfAgent({ provider: endpoint, model }));
-  if (target?.providerKind !== 'subscription' || (await planServes(user, target))) {
-    return model;
-  }
-  return own;
+  const chat = refOfAgent({ provider: own.endpoint, model: own.model });
+  const theirs = settingsConfigured() ? await targetFor(user, 'titles', { chat }) : null;
+  return theirs == null ? own : { endpoint: theirs.endpoint, model: theirs.modelId };
 }
 
 /** The voice `agentId` is, when it is one another voice delegates to. */
@@ -130,21 +161,33 @@ const chosenBy = (user, voice) =>
 const reaches = async (user, target) =>
   target.providerKind !== 'subscription' || (await planServes(user, target));
 
+const onPlan = (target) => target?.providerKind === 'subscription';
+
 /**
- * Where a delegated run of `voice` goes: the person's choice while their role grants it and it can be reached, else the installation's, else
- * null (the voice keeps its own).
+ * Where a delegated run of `voice` goes: off a plan and with no choice of their own, the installation's; else what the Settings service
+ * answers for them, their choice first; null where the voice keeps its own.
  */
-async function delegatedTarget(user, voice) {
-  const own = resolveRef(chosenBy(user, voice));
-  if (own != null) {
-    const groups = await once(user, 'choices', () => fetchChoices(user));
-    if ((await mayPick(user, own.ref, groups)) && (await reaches(user, own))) {
-      return own;
+async function delegatedTarget(user, voice, agent) {
+  const choice = chosenBy(user, voice);
+  const installed = resolveRef(delegatedModels()[voice]);
+  if (
+    user != null &&
+    settingsConfigured() &&
+    (choice != null || onPlan(installed) || onPlan(resolveRef(refOfAgent(agent))))
+  ) {
+    const theirs = await targetFor(user, `voice:${voice}`, { choice });
+    if (theirs !== undefined) {
+      return theirs;
     }
   }
-  const installed = resolveRef(delegatedModels()[voice]);
   return installed != null && (await reaches(user, installed)) ? installed : null;
 }
+
+/** `agent` on `target` for this run, or `agent` itself where there is none or it is on it already. */
+const onTarget = (agent, target) =>
+  target == null || (agent.provider === target.endpoint && agent.model === target.modelId)
+    ? agent
+    : onModel(agent, target);
 
 /**
  * `agent` as a delegated run of it: the same record on the model of delegated work, or `agent` itself when it has none.
@@ -154,32 +197,16 @@ async function delegatedTarget(user, voice) {
  * @param {object | null | undefined} params.agent the stored agent of the subagent
  */
 async function delegatedAgent({ user, appConfig, agent }) {
-  const voiceRef = helperModels()[agent?.id];
-  if (voiceRef !== undefined) {
-    /** A helper's agent is stored on its own faster model; where the plan does not serve it, it runs on its voice's. */
-    const own = resolveRef(refOfAgent(agent));
-    if (own == null || (await reaches(user, own))) {
+  const job = helperJobs()[agent?.id];
+  if (job !== undefined) {
+    /** A helper's agent is stored on its own faster model: off a plan, or without a service, it runs on it. */
+    if (user == null || !settingsConfigured() || !onPlan(resolveRef(refOfAgent(agent)))) {
       return agent;
     }
-    const fallback = resolveRef(voiceRef);
-    return fallback == null ? agent : onModel(agent, fallback);
+    return onTarget(agent, await targetFor(user, job));
   }
   const voice = delegatedVoiceOf(appConfig, agent?.id);
-  const target = voice == null ? null : await delegatedTarget(user, voice);
-  if (target == null || (agent.provider === target.endpoint && agent.model === target.modelId)) {
-    return agent;
-  }
-  return onModel(agent, target);
-}
-
-/** A per-run copy of `agent` on `target`. */
-function onModel(agent, target) {
-  return {
-    ...agent,
-    provider: target.endpoint,
-    model: target.modelId,
-    model_parameters: parametersFor(target, { ...agent.model_parameters, model: target.modelId }),
-  };
+  return voice == null ? agent : onTarget(agent, await delegatedTarget(user, voice, agent));
 }
 
 /**
@@ -231,6 +258,5 @@ module.exports = {
   delegatedVoicesOf,
   createDelegatedModelHandler,
   titleModelFor,
-  onModel,
   planServes,
 };

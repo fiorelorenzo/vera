@@ -55,7 +55,7 @@ const {
   shareExpiryDays,
 } = require('~/server/services/tenantAccess');
 const { limitsFromEnv } = require('~/server/services/tenantGuests');
-const { modelChoicesOf, modelLabelsOf } = require('~/server/services/tenantModel');
+const { pickerOf, modelLabelsOf } = require('~/server/services/tenantModel');
 const { scheduleModelsOf } = require('~/server/services/tenantScheduleModel');
 const { delegatedVoicesOf } = require('~/server/services/tenantDelegatedModel');
 const { isMemoryBrowserConfigured } = require('~/server/services/memoryBrowser');
@@ -480,11 +480,11 @@ router.get('/', async function (req, res) {
        */
       voicePicker: canPickVoice(req.user),
       /**
-       * TENANT-ONLY: the providers and models this person may pick for a project or a conversation, with the names the
-       * picker shows: the Settings service's groups for them (one per plan account or key they may use); `[]` when nothing is granted or the
-       * service cannot be asked.
+       * TENANT-ONLY: `modelChoices`, the providers and models this person may pick for a project or a conversation, with the names the
+       * picker shows (the Settings service's groups for them, one per plan account or key they may use), and `voiceModels`, the model each
+       * voice on a plan answers them with where they chose none, by agent id; empty when nothing is granted or the service cannot be asked.
        */
-      modelChoices: await modelChoicesOf(req.user),
+      ...(await pickerOf(req.user, appConfig)),
       /** TENANT-ONLY: every model's label by endpoint and id, so a voice's own model reads by name, not id, whatever the role lists. */
       modelLabels: modelLabelsOf(),
       scheduleModels: scheduleModelsOf(),

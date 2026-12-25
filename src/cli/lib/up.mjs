@@ -240,7 +240,7 @@ export const AGENTS_FILE = "agents.json";
 const AGENTS_PENDING = "agents-env.pending";
 
 /**
- * The head's environment names every agent the sync knows (`TENANT_VOICE_AGENTS`, `TENANT_HELPER_MODELS`), so after a sync that made or removed one
+ * The head's environment names every agent the sync knows (`TENANT_VOICE_AGENTS`, `TENANT_HELPER_JOBS`), so after a sync that made or removed one
  * the environment is rendered again and the head brought up on it (`upServices`). `before` is the agent map as it was before the sync.
  *
  * @returns {Promise<boolean>} whether the head is a new container now, which has read what the sync wrote and answers
