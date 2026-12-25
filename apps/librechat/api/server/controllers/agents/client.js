@@ -141,6 +141,8 @@ const {
   settlePendingLabelFills,
   stripActivityLabelParts,
   stripUnusableSummaryParts,
+  withShortCards,
+  withWrittenPresentCalls,
   dropUnusableSummaryParts,
   getLatestEventActorSummary,
   createAgentEventActorSummary,
@@ -2956,6 +2958,10 @@ class AgentClient extends BaseClient {
        * canonical recount reads an unstripped surface instead.
        */
       const droppedPromptSummary = dropUnusableSummaryParts(formattedMessage);
+      /** TENANT-ONLY: a paused card goes to the model as the voice wrote it; the stored row keeps what the head draws. */
+      const writtenContent = withWrittenPresentCalls(formattedMessage.content);
+      const rewroteCards = writtenContent !== formattedMessage.content;
+      formattedMessage.content = writtenContent;
 
       const dbTokenCount = Number(orderedMessages[i].tokenCount);
       const hasDbTokenCount = Number.isFinite(dbTokenCount) && dbTokenCount > 0;
@@ -2978,7 +2984,7 @@ class AgentClient extends BaseClient {
          *  with a dropped summary), the canonical count must be taken from the
          *  message as stored. */
         let countSurface = formattedMessage;
-        if (message.fileContext || droppedPromptSummary) {
+        if (message.fileContext || droppedPromptSummary || rewroteCards) {
           memoryFormattedMessages[i] = buildMemoryFormattedMessage(message);
           countSurface = memoryFormattedMessages[i];
         }
@@ -2986,7 +2992,7 @@ class AgentClient extends BaseClient {
       }
 
       const promptMessageTokenCount =
-        message.fileContext || droppedPromptSummary
+        message.fileContext || droppedPromptSummary || rewroteCards
           ? countFormattedMessageTokens(formattedMessage, encoding)
           : canonicalTokenCount;
 
@@ -3873,7 +3879,7 @@ class AgentClient extends BaseClient {
        * pollute extracted memories with synthetic instruction content the
        * user never typed.
        */
-      const chatMessages = messages.filter((m) => !isSkillPrimeMessage(m));
+      const chatMessages = withShortCards(messages.filter((m) => !isSkillPrimeMessage(m)));
 
       let messagesToProcess = [...chatMessages];
       if (chatMessages.length > messageWindowSize) {

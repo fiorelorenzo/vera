@@ -123,7 +123,11 @@ export function cardAnswerLines(output: unknown): string[] {
 export function withCardAnswers(content: string, messages: readonly BaseMessage[]): string {
   const answers = answersOfRun(messages);
   /** The header is the host's: `cardAnswerLines` trusts what follows it, so a child cannot write it. */
-  const own = content.split(ANSWERED_HEADER).join('');
+  let own = content;
+  /** Again until none is left: taking one out can put the halves of another together. */
+  while (own.includes(ANSWERED_HEADER)) {
+    own = own.split(ANSWERED_HEADER).join('');
+  }
   if (answers.length === 0) {
     return own;
   }

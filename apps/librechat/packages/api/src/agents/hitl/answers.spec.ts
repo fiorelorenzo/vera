@@ -165,7 +165,7 @@ describe('collectRetainedAnswers', () => {
       ],
       ['closed', { question: 'Card "Pick"', answer: 'closed it without answering' }],
       ['open', { question: 'Card "Which day?"', answer: 'not answered' }],
-      ['shown', { question: 'Card "Totals"', answer: 'shown, nothing to press' }],
+      ['shown', { question: 'Card "Totals"', answer: 'shown' }],
     ]);
   });
 

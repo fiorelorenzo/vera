@@ -63,7 +63,8 @@ const SEPARATOR = '\n\n';
 const RETAINED_ANSWERS_HEADER = [
   '# Questions and cards of earlier turns, with what the user answered',
   'Quoted exactly as given, oldest first. They stay in force even after the messages that carried',
-  'them were summarized or dropped; do not ask these questions again unless the user changes an answer.',
+  'them were summarized or dropped. Do not ask again what the user answered unless they change the',
+  'answer; a question or card left unanswered may be shown again.',
 ].join('\n');
 
 interface AskToolCallPart {
@@ -184,7 +185,10 @@ function readCardOutcome(output: unknown): string | undefined {
   }
   const pressed = parseJsonObject(outcome.pressed);
   if (pressed == null) {
-    return outcome.shown == null ? 'no button was pressed' : 'shown, nothing to press';
+    if (outcome.shown === true) {
+      return 'shown';
+    }
+    return outcome.shown === 'text' ? 'shown as text only' : 'no button was pressed';
   }
   if (pressed.action === 'dismiss') {
     return 'closed it without answering';
