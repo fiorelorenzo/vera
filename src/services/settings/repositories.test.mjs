@@ -10,6 +10,9 @@ import { ObjectId } from "mongodb";
 import { IDENTITY_HEADER, signIdentity } from "../../secrets/identity.mjs";
 import { fakeGitHub } from "../code/github.fixture.mjs";
 import { createCodeAccessClient } from "../code/access-client.mjs";
+import { composeBlock } from "../projects/context.mjs";
+import { createRecords } from "../projects/records.mjs";
+import { createTools } from "../projects/tools.mjs";
 import { loadAccess } from "./access.mjs";
 import { createGitHubAccounts } from "./github-accounts.mjs";
 import { createServer } from "./http.mjs";
@@ -104,6 +107,30 @@ test("what one member links, every member's chats in the project read, with no G
     assert.equal((await w.token(outsider, linked.body.id)).status, 404, outsider);
     assert.equal((await w.link(outsider)).status, 404, outsider);
   }
+});
+
+test("a member's chat is told of the two repositories and can say when each last changed, GitHub account or not", async (t) => {
+  const w = await world(t);
+  await w.signIn("ada", 1);
+  await w.link("ada", { repositoryId: APP });
+  await w.link("ada", { repositoryId: API });
+  const [project] = (await createRecords({ mongo: w.mongo }).list(PEOPLE.bo.id)).filter((each) => each.id === PROJECT);
+  const block = (of) => composeBlock({ project: of, brief: "", status: "", parent: null, pages: [], tools: true, memory: false });
+  assert.match(block(project), /"acme\/app" \(branch main\) and "acme\/api" \(branch main\)/);
+  const identity = w.identity("bo", { aud: "projects", voice: "chat", project: PROJECT });
+  const tools = createTools({
+    projects: {},
+    authorize: () => ({ ok: true, caller: { userId: PEOPLE.bo.id, voice: "chat", project: PROJECT } }),
+    repositories: async (headers, id) => (await w.send(KEYS.projects, headers[IDENTITY_HEADER], "GET", `/v1/repositories?project=${id}`)).body.repositories,
+  });
+  const said = JSON.parse((await tools.call("project_repositories", {}, { headers: { [IDENTITY_HEADER]: identity } })).text);
+  assert.deepEqual(said.repositories.map((each) => [each.repository, each.lastCommit.date]), [["acme/app", "2026-12-20T10:00:00Z"], ["acme/api", "2026-12-01T08:00:00Z"]]);
+  w.github.world.repos[API].readers = [];
+  w.clock.at += 61_000;
+  await w.list("bo");
+  const [after] = (await createRecords({ mongo: w.mongo }).list(PEOPLE.bo.id)).filter((each) => each.id === PROJECT);
+  assert.match(block(after), /"acme\/api" is linked and paused, so it cannot be read: whoever linked it no longer has access/);
+  assert.match(block(after), /in the GitHub repository "acme\/app"/);
 });
 
 test("only who reads a repository on GitHub, and may edit the project, links it", async (t) => {
