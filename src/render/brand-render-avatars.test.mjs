@@ -8,7 +8,6 @@ import { join } from "node:path";
 import sharp from "sharp";
 import { readFileSync } from "node:fs";
 import { renderAvatars } from "./brand/render-avatars.mjs";
-import { renderFaceSvg } from "./brand/face.mjs";
 
 const PALETTE = {
   homebase: {
@@ -88,30 +87,29 @@ test("a logo voice embeds the tenant's own SVG file rather than falling back to 
   }
 });
 
-test("the app icons are the face; the maskable one is the face without its border on a full-bleed background", async () => {
+test("the app icons are the tenant's mark on its tile; the apple-touch and maskable ones fill their corners", async () => {
   const tenantDir = mkdtempSync(join(tmpdir(), "render-avatars-test-"));
   const outDir = join(tenantDir, "build");
   try {
     const tenant = makeTenant(tenantDir);
     await renderAvatars(tenant, { outDir, tenantDir });
-    const maskable = readFileSync(join(outDir, "brand", "icon-maskable-512.svg"), "utf8");
-    assert.equal((maskable.match(/<circle /g) ?? []).length, 2, "two eyes");
-    assert.equal((maskable.match(/<rect /g) ?? []).length, 1, "only the background, no tile ring");
-    assert.match(maskable, /<rect width="512" height="512" fill="#eaeef2"\/>/);
-    assert.match(maskable, /translate\(51\.2 51\.2\) scale\(6\.4\)/);
+    const brand = join(outDir, "brand");
+    const pixel = async (file, x, y) => {
+      const { data, info } = await sharp(join(brand, file)).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+      const at = (y * info.width + x) * 4;
+      return [...data.subarray(at, at + 4)];
+    };
+    const ground = [0xea, 0xee, 0xf2, 255];
 
-    // The 512 icon is the idle face on its tile: pixel-identical to rasterising the face itself.
-    const face = renderFaceSvg(PALETTE, "homebase");
-    const actual = await sharp(join(outDir, "brand", "icon-512.png")).ensureAlpha().raw().toBuffer();
-    const exp = await sharp(Buffer.from(face), { density: 72 * (512 / 64) }).resize(512, 512).ensureAlpha().raw().toBuffer();
-    assert.equal(actual.length, exp.length);
-    let diff = 0;
-    for (let i = 0; i < actual.length; i += 4) if (Math.abs(actual[i] - exp[i]) > 8) diff++;
-    assert.ok(diff < 512 * 512 * 0.01, `icon-512 differs from the face in ${diff} pixels`);
-
-    // The centre of the maskable is the background colour at the corners and ink on an eye.
-    const px = await sharp(join(outDir, "brand", "icon-maskable-512.png")).raw().toBuffer();
-    assert.deepEqual([...px.subarray(0, 3)], [0xea, 0xee, 0xf2], "corner is the full-bleed background");
+    // The V's vertex, (30.5, 46) on the 64 grid scaled 0.86 about the centre, is ink.
+    assert.deepEqual(await pixel("icon-512.png", 246, 353), [0x1f, 0x23, 0x28, 255]);
+    // No ring: the middle of the top edge is the ground itself, and the rounded corner is clear.
+    assert.deepEqual(await pixel("icon-512.png", 256, 1), ground);
+    assert.equal((await pixel("icon-512.png", 0, 0))[3], 0);
+    assert.deepEqual(await pixel("favicon-180.png", 0, 0), ground);
+    assert.deepEqual(await pixel("icon-maskable-512.png", 0, 0), ground);
+    // The badge is the V alone.
+    assert.equal((await pixel("badge-96.png", 0, 0))[3], 0);
   } finally {
     rmSync(tenantDir, { recursive: true, force: true });
   }

@@ -153,7 +153,7 @@ describe('MermaidExport', () => {
     await user.click(await screen.findByRole('menuitem', { name: 'com_ui_export_png' }));
 
     expect(trigger).toHaveAttribute('aria-busy', 'true');
-    expect(trigger.querySelector('svg path[d="M19 22 L31 44 L46 16"]')).not.toBeNull();
+    expect(trigger.querySelector('svg path[d="M17 20 L30.5 46 L47 16"]')).not.toBeNull();
     expect(screen.getByRole('status')).toHaveTextContent('com_ui_mermaid_exporting_png');
     await waitFor(() => expect(mockDownloadMermaidPng).toHaveBeenCalled());
 
@@ -165,7 +165,7 @@ describe('MermaidExport', () => {
     expect(menu.getAllByRole('menuitem')).toHaveLength(2);
     const running = menu.getByRole('menuitem', { name: 'com_ui_mermaid_exporting_png' });
     expect(running).toHaveTextContent('com_ui_loading');
-    expect(running.querySelector('svg path[d="M19 22 L31 44 L46 16"]')).not.toBeNull();
+    expect(running.querySelector('svg path[d="M17 20 L30.5 46 L47 16"]')).not.toBeNull();
     expect(running).toHaveAttribute('aria-disabled', 'true');
     expect(menu.queryByText('com_ui_export_png')).not.toBeInTheDocument();
     /* The other format cannot be started on top of the running one. */

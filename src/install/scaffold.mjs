@@ -272,8 +272,10 @@ export function buildTenant(answers) {
     brand: {
       palette: {
         graphite: { fg: "#1f2328", bg: "#eaeef2", ring: "#1f2328", dark: { fg: "#e6edf3", bg: "#2d333b", ring: "#e6edf3" } },
+        // The product's own mark: the white V on petrol, the same in light and dark.
+        petrol: { fg: "#ffffff", bg: "#0f6b59", ring: "#0f6b59", dark: { fg: "#ffffff", bg: "#0f6b59", ring: "#0f6b59" } },
       },
-      mark: { kind: "glyph", glyph: "initial", hue: "graphite" },
+      mark: { kind: "glyph", glyph: "check", hue: "petrol" },
       pwa: { name: persona, shortName: persona.slice(0, 12), themeColor: "#111111", backgroundColor: "#ffffff" },
     },
     domain: answers.domain,
