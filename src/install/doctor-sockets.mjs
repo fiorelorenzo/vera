@@ -9,7 +9,7 @@
 // argument (`execFn`), as for the other doctor checks.
 import { spawn } from "node:child_process";
 import { IMDS_URL } from "../providers/aws-credentials.mjs";
-import { HINDSIGHT_RELAY_SERVICE, memoryBedrock, memoryRelayed, runsHindsight } from "../services/memory-gate/hindsight-compose.mjs";
+import { HINDSIGHT_RELAY_SERVICE, memoryBedrock, runsHindsight } from "../services/memory-gate/hindsight-compose.mjs";
 
 export const HINDSIGHT_CONTAINER = "vera-hindsight";
 
@@ -46,13 +46,26 @@ const RELAY_POST = [
 /** Hindsight reaching its relay: any HTTP status from the relay (it refuses a call with no key) is a pass; a closed connection or none is the failure. */
 export async function checkHindsightRelay(tenant, { execFn = dockerExec } = {}) {
   const name = "path Hindsight -> its model relay";
-  if (!memoryRelayed(tenant)) return [];
+  if (!runsHindsight(tenant)) return [];
   const url = `http://${HINDSIGHT_RELAY_SERVICE.address}:${HINDSIGHT_RELAY_SERVICE.port}/v1/messages`;
   const r = await execFn(HINDSIGHT_CONTAINER, ["python3", "-c", RELAY_POST, url]);
   if (notRunning(r)) return [{ name, status: "fail", reason: `${HINDSIGHT_CONTAINER} is not running` }];
   const status = Number(r.stdout.trim());
   if (r.code === 0 && status >= 100) return [{ name, status: "pass", reason: `answered ${status} from ${url} inside Hindsight's container` }];
-  return [{ name, status: "fail", reason: `Hindsight's container could not reach its model relay at ${url} (${(r.stderr || `exit ${r.code}`).trim().split("\n").pop().slice(0, 200)}): the hindsight-relay service or the gate's socket model-relay.sock is not serving, and a memory model on a plan or on Bedrock cannot be called` }];
+  return [{ name, status: "fail", reason: `Hindsight's container could not reach its model relay at ${url} (${(r.stderr || `exit ${r.code}`).trim().split("\n").pop().slice(0, 200)}): the hindsight-relay service or the gate's socket model-relay.sock is not serving, so memory work waits` }];
+}
+
+/**
+ * Hindsight's own check that it still asks Vera who pays for each model call (`vera_memory_payer.py`, `check`): a new image that lost the request extension, or the
+ * refusal it keeps, fails here, and an update that brought it is rolled back.
+ */
+export async function checkHindsightPayer(tenant, { execFn = dockerExec } = {}) {
+  const name = "memory work is charged to whose archive it is";
+  if (!runsHindsight(tenant)) return [];
+  const r = await execFn(HINDSIGHT_CONTAINER, ["python3", "-c", "import vera_memory_payer; vera_memory_payer.check()"], { timeoutMs: 90_000 });
+  if (notRunning(r)) return [{ name, status: "fail", reason: `${HINDSIGHT_CONTAINER} is not running` }];
+  if (r.code === 0) return [{ name, status: "pass", reason: "Hindsight asks Vera's request extension before every model call" }];
+  return [{ name, status: "fail", reason: (r.stderr || `exit ${r.code}`).trim().split("\n").pop().slice(0, 400) }];
 }
 
 /**
@@ -154,5 +167,6 @@ export async function checkMetadataReach(tenant, { execFn = dockerExec } = {}) {
 export async function checkSocketPaths(tenant, { execFn = dockerExec } = {}) {
   const path = await checkHindsightRelay(tenant, { execFn });
   // The round trip is asked only when the path is there: a relay that cannot be reached has already said so.
-  return path.every((row) => row.status === "pass") ? [...path, ...(await checkMemoryRoundTrip(tenant, { execFn }))] : path;
+  const trip = path.every((row) => row.status === "pass") ? await checkMemoryRoundTrip(tenant, { execFn }) : [];
+  return [...(await checkHindsightPayer(tenant, { execFn })), ...path, ...trip];
 }

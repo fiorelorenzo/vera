@@ -23,14 +23,14 @@ test("the cleanup calls the memory model chosen in Settings with its provider's 
   assert.equal(sent[0].headers["x-api-key"], "sk-ant-x");
 });
 
-test("a memory model the cleanup cannot call is a reason, never a guess: no model, a provider kind with no adapter, a plan with no account reachable, a key the gate is not given", () => {
+test("a memory model the cleanup cannot call is a reason, never a guess: no model, a provider kind with no adapter, a plan with no account reachable, a key the gate does not have", () => {
   assert.match(memoryModel({ id: "t", models: { providers: [], routing: {} } }, { readCredential: () => null }).reason, /no memory model is set/);
   assert.match(memoryModel(tenant({ kind: "vertex" }), { readCredential: () => null }).reason, /vertex provider, which the cleanup cannot call/);
   assert.match(memoryModel(tenant({ kind: "subscription", service: "claude" }), { readCredential: () => null }).reason, /on a plan and no account of the memory role/);
   const missing = () => {
     throw new Error("no such file");
   };
-  assert.match(memoryModel(tenant({ kind: "anthropic" }), { readCredential: missing }).reason, /an API key the memory gate is not given/);
+  assert.match(memoryModel(tenant({ kind: "anthropic" }), { readCredential: missing }).reason, /an API key the memory gate does not have/);
 });
 
 test("a memory model on Bedrock is called signed with the broker's short-lived credentials, the gate reads no credential of the tenant and never the long key", async () => {

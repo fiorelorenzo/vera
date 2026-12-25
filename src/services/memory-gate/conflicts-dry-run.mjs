@@ -261,12 +261,22 @@ async function main() {
   const { hindsightUrlFor, memoryPlan } = await import("./hindsight-compose.mjs");
   const { createServiceSubscription } = await import("../../providers/service-subscription.mjs");
   const { memoryModel } = await import("./memory-model.mjs");
+  const { createPersonJobs } = await import("../../providers/person-jobs.mjs");
+  const { createJobLedger } = await import("../../providers/job-ledger.mjs");
+  const { createHeadPeople, createMemoryPayer } = await import("./payer.mjs");
+  const { readMemoryGateKey } = await import("./gate-key.mjs");
+  const { credentialRootFor } = await import("../../render/render-env.mjs");
+  const { clientsDir } = await import("../../tenant/install.mjs");
   const { cleanupSettings } = await import("./cleanup-schedule.mjs");
 
   const tenant = loadTenant(tenantDir());
   const plan = memoryPlan(tenant);
   const subscription = plan ? createServiceSubscription({ tenant, serviceId: "memory" }) : null;
-  const model = memoryModel(tenant, { readCredential: credentialReader(tenant), subscription });
+  // A person's archive is read on a model of theirs, as the cleanup reads it (`payer.mjs`); the dry run's calls are theirs in the ledger too.
+  const headKey = readMemoryGateKey(credentialRootFor(tenant, clientsDir()));
+  const jobs = createPersonJobs({ tenant: () => tenant, aud: "memory", bearer: () => headKey, ledger: createJobLedger({ token: () => headKey }) });
+  const session = await createMemoryPayer({ tenant: () => tenant, jobs, people: createHeadPeople({ token: () => headKey }) }).session(bank);
+  const model = session ? { call: session.call } : memoryModel(tenant, { readCredential: credentialReader(tenant), subscription });
   if (!model.call) {
     process.stderr.write(`dry run: the memory model cannot be called: ${model.reason}\n`);
     process.exit(1);
