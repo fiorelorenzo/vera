@@ -53,6 +53,7 @@ export interface MCPServerCatalogRecoveryDeps {
     tools: Tool[] | null;
     oauthRequired?: boolean;
     authenticationKind?: 'oauth' | 'obo' | 'server';
+    unauthenticated?: boolean;
   }>;
   formatServerTools: (
     serverName: string,
@@ -61,7 +62,8 @@ export interface MCPServerCatalogRecoveryDeps {
   ) => LCAvailableTools;
   /**
    * TENANT-ONLY (LOR-1881): keeps what a discovery listed, under the generation it ran in. Without it a server no connection of the
-   * person holds (every server with MCP Apps on, after a restart) is connected again by each request for the list.
+   * person holds (every server with MCP Apps on, after a restart) is connected again by each request for the list. A server that
+   * takes the request's own credential (on behalf of, OpenID bearer) has no generation to keep it under and is connected each time.
    */
   cacheServerTools?: (params: {
     userId: string;
@@ -764,7 +766,9 @@ async function discoverCandidate(
       serverName,
       tools,
       ...(tools == null && { state: 'backoff' as const }),
-      ...(result.oauthRequired === true && { unauthorized: true }),
+      ...((result.oauthRequired === true || result.unauthenticated === true) && {
+        unauthorized: true,
+      }),
     };
   } catch (error) {
     if (signal?.aborted) {
@@ -1090,6 +1094,8 @@ export async function loadMCPServerCatalogs(
     servers: readonly MCPServerCatalogRecoveryInput[];
     signal?: AbortSignal;
     recoveryPolicy?: Partial<MCPServerCatalogRecoveryPolicy>;
+    /** TENANT-ONLY (LOR-1881): reads no cached list, and keeps what it reads instead. */
+    fresh?: boolean;
   },
   deps: MCPServerCatalogLoaderDeps,
 ): Promise<MCPServerCatalogLoaderResult> {
@@ -1097,12 +1103,9 @@ export async function loadMCPServerCatalogs(
   const cached: MCPServerCatalogEntry[] = await Promise.all(
     servers.map(async ({ serverName, serverConfig, capabilityProfile }) => {
       try {
-        const tools = await deps.getCachedServerTools(
-          user.id,
-          serverName,
-          serverConfig,
-          capabilityProfile,
-        );
+        const tools = params.fresh
+          ? null
+          : await deps.getCachedServerTools(user.id, serverName, serverConfig, capabilityProfile);
         return { serverName, serverConfig, capabilityProfile, tools, source: 'cache' as const };
       } catch (error) {
         logger.error(`[MCP catalog loader] Failed to read cached tools for ${serverName}:`, error);

@@ -24,15 +24,33 @@ export function namesIn(inventory, server) {
 
 /**
  * A reader of the tools each server mounts, from the head at `base`. The head answers every server at once, and building that answer is
- * costly while its lists are not in memory, so it is asked once for all the servers of a sync and again only after a reinitialize.
+ * costly while its lists are not in memory, so it is asked once for all the servers of a sync and again only after a reinitialize. The
+ * first answer is read fresh from the servers (`?fresh=1`, an administrator's), since agents are written from it: a cached list may be
+ * twelve hours old. A later one is not, the reinitialize having refilled the list it was for.
  *
  * @param {{ base: string, headers: Record<string, string>, fetchImpl?: typeof fetch, sleep?: (ms: number) => Promise<void>, log?: (line: string) => void }} args
  * @returns {(server: string) => Promise<string[]>}
  */
 export function toolReader({ base, headers, fetchImpl = fetch, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), log = console.log }) {
   let held = null;
-  const inventory = () => (held ??= fetchImpl(`${base}/api/mcp/tools`, { headers }).then((res) => res.json()));
-  return (server) => toolsOf(server, { base, headers, fetchImpl, sleep, log, inventory, stale: () => (held = null) });
+  let fresh = true;
+  /** An answer that failed is not kept for the next server. */
+  const forget = () => {
+    held = null;
+  };
+  const inventory = () =>
+    (held ??= fetchImpl(`${base}/api/mcp/tools${fresh ? "?fresh=1" : ""}`, { headers })
+      .then(async (res) => {
+        const body = await res.json();
+        if (res.ok) fresh = false;
+        else forget();
+        return body;
+      })
+      .catch((err) => {
+        forget();
+        throw err;
+      }));
+  return (server) => toolsOf(server, { base, headers, fetchImpl, sleep, log, inventory, stale: forget });
 }
 
 async function toolsOf(server, { base, headers, fetchImpl, sleep, log, inventory, stale }) {

@@ -2236,7 +2236,11 @@ describe('a list of tools asked twice (LOR-1881)', () => {
       capabilityProfile: MCP_APPS_CAPABILITY_PROFILE,
     },
   ];
-  const listed = (discovery: { tools: Tool[] | null; oauthRequired?: boolean }) => {
+  const listed = (discovery: {
+    tools: Tool[] | null;
+    oauthRequired?: boolean;
+    unauthenticated?: boolean;
+  }) => {
     const cache = new Map<string, LCAvailableTools>();
     const discoverServerTools = jest.fn().mockResolvedValue(discovery);
     const deps: MCPServerCatalogLoaderDeps = {
@@ -2251,8 +2255,8 @@ describe('a list of tools asked twice (LOR-1881)', () => {
       getRecoveryGeneration: async () => 'generation-1',
       recoveryTracker,
     };
-    const ask = () => loadMCPServerCatalogs({ user, servers }, deps);
-    return { ask, discoverServerTools };
+    const ask = (fresh?: boolean) => loadMCPServerCatalogs({ user, servers, fresh }, deps);
+    return { ask, discoverServerTools, cache };
   };
 
   it('connects a server once and answers it from the cache afterwards', async () => {
@@ -2263,6 +2267,25 @@ describe('a list of tools asked twice (LOR-1881)', () => {
 
     expect(discoverServerTools).toHaveBeenCalledTimes(1);
     expect(again.serverTools.get('held')).toEqual(availableTools('held-tool'));
+  });
+
+  it('reads the server again when asked fresh, and keeps that list instead', async () => {
+    const { ask, discoverServerTools, cache } = listed({ tools: [] });
+    cache.set('held', availableTools('old-tool'));
+
+    const result = await ask(true);
+
+    expect(discoverServerTools).toHaveBeenCalledTimes(1);
+    expect(result.serverTools.get('held')).toEqual(availableTools('held-tool'));
+    expect(cache.get('held')).toEqual(availableTools('held-tool'));
+  });
+
+  it('keeps nothing the unauthenticated fallback of a sign-in server listed', async () => {
+    const { ask, cache } = listed({ tools: [], unauthenticated: true });
+
+    await ask();
+
+    expect(cache.size).toBe(0);
   });
 
   it('does not keep what was listed without the authorization of the person', async () => {
