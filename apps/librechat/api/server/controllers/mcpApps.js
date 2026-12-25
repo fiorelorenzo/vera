@@ -9,6 +9,7 @@ const {
 } = require('@librechat/api');
 const { getMCPManager, getFlowStateManager, getMCPServersRegistry } = require('~/config');
 const { getAppConfig, invalidateCachedTools } = require('~/server/services/Config');
+const { approvalOf } = require('~/server/services/tenantMcpCall');
 const { createOpenIDSessionTokenProvider } = require('~/server/services/OpenIDSessionRefresh');
 const {
   clearMCPAuthorizationFenceRetry,
@@ -29,6 +30,11 @@ module.exports = createMCPAppsController({
   sandboxFrameAncestors: process.env.MCP_SANDBOX_FRAME_ANCESTORS,
   readSandboxFile: fs.readFileSync,
   getManager: getMCPManager,
+  /** TENANT-ONLY: the reading every out-of-chat call takes. An App has no card, so what would ask is refused like what is denied. */
+  authorizeAppTool: async (req, serverName, toolName, toolArguments) => {
+    const decide = approvalOf(req.config?.endpoints?.agents?.toolApproval, serverName);
+    return (await decide(toolName, toolArguments)) === 'allow';
+  },
   getOperationBudget: () => getMCPManager().appOperationBudget,
   getFlowManager: () => getFlowStateManager(getLogStores(CacheKeys.FLOWS)),
   getAppConfig: (req) =>

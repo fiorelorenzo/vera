@@ -20,6 +20,7 @@ import { fileURLToPath } from "node:url";
 import { normalizeClientLocale } from "./client-locales.mjs";
 import { textIn, tenantTextsOf } from "./tenant-text.mjs";
 import { faceConfigOf } from "../tenant/face-config.mjs";
+import { appsSandbox } from "../tenant/apps-host.mjs";
 import { DEFAULT_SESSION_DAYS, OIDC_SESSION_SECRET_REF, SETTINGS_CREDENTIAL, appCredentials, oidcIssuer, loopbackServerPort } from "../tenant/tenant.mjs";
 import { oidcButtonLabel } from "./oidc-label.mjs";
 import { isBrowserMount } from "../../guard/gated-tools.mjs";
@@ -136,6 +137,7 @@ export function groupMemoryBank(tenant, env = process.env) {
  */
 function blockFlags(tenant) {
   return {
+    apps: appsSandbox(tenant)?.on === true,
     ...tenant.features,
     // ANTHROPIC_MODELS restricts the built-in "anthropic" provider's own catalog
     // (`getAnthropicModels`, `packages/api/src/endpoints/models.ts`), which direct
@@ -325,6 +327,8 @@ function templateValues(tenant, { agentIds = {} } = {}) {
     // Only read inside the `timezone` block below, which renders only when the tenant names one.
     timezone: tenant.locale.timezone ?? "",
     domain: `https://${tenant.domain}`,
+    // Only read inside the `apps` block.
+    appsFrameAncestors: `https://${tenant.domain.replace(/\.$/, "")}`,
     // The head reads `REFRESH_TOKEN_EXPIRY` in milliseconds.
     refreshTokenExpiry: String((tenant.access.sessionDays ?? DEFAULT_SESSION_DAYS) * 24 * 60 * 60 * 1000),
     allowEmailLogin: String(emailOnly),

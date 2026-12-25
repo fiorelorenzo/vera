@@ -6,6 +6,9 @@
 // streamed answer, and, for a tenant that runs its own OAuth 2.1 authorization server (an
 // `oauth-user` server), the same fixed paths proxied to it.
 //
+// A second site, the name MCP Apps views are served from (`src/tenant/apps-host.mjs`), answers the head's sandbox page and nothing else: no cookie or
+// credential goes through it in either direction, and the page keeps the headers the head sets, which is why it has none of the head site's frame options.
+//
 // With Vera Code installed in a tracker, the tracker's webhook is the one other thing forwarded: one path, to the code service.
 //
 // `deploy.ingress.kind` `private` is the same proxy behind somebody else's: plain HTTP on the one private address the operator names, for a load balancer that holds the
@@ -14,6 +17,7 @@
 // Pure: it returns the Caddyfile text. `render.mjs` writes it; nothing here talks to Caddy or ACME.
 import { GITHUB_WEBHOOK_PATH } from "../services/code/github-intake.mjs";
 import { WEBHOOK_PATH } from "../services/code/linear-intake.mjs";
+import { SANDBOX_PATH, appsSandbox } from "../tenant/apps-host.mjs";
 
 // The authorization server's own fixed routes (docs/servers/gws.md; the same list `site.conf.tmpl` carries).
 const GWS_PATHS = ["/.well-known/oauth-authorization-server", "/.well-known/oauth-protected-resource", "/authorize", "/token", "/register", "/consent", "/oauth2callback", "/attachments/*"];
@@ -31,7 +35,7 @@ export function codeWebhook({ features, code }) {
 }
 
 /**
- * @param {{ domain: string, deploy?: { ingress?: { kind: string, email?: string } }, servers?: { auth?: { kind?: string } }[], features?: { code?: boolean }, code?: { port: number, installations: object[] } }} tenant
+ * @param {{ domain: string, deploy?: { ingress?: { kind: string, email?: string, appsHost?: string } }, servers?: { auth?: { kind?: string } }[], features?: { code?: boolean }, code?: { port: number, installations: object[] } }} tenant
  * @returns {string}
  */
 export function renderCaddyfile(tenant) {
@@ -60,8 +64,9 @@ export function renderCaddyfile(tenant) {
     "",
   ];
 
-  const proxyHead = (indent) => [
+  const proxyHead = (indent, extra = []) => [
     `${indent}reverse_proxy ${HEAD} {`,
+    ...extra.map((line) => `${indent}\t${line}`),
     // Server-sent events and the realtime socket: flush every write, hold the connection open.
     `${indent}\tflush_interval -1`,
     // The head trusts one proxy, this one: it is told the client's address, not the balancer's.
@@ -117,22 +122,45 @@ export function renderCaddyfile(tenant) {
     "\t}",
   ];
 
-  if (!behind) return [...global, `${tenant.domain} {`, ...route, "}", ""].join("\n");
+  const apps = appsSandbox(tenant);
+  const sandbox = [
+    ...(ingress.kind === "internal" ? ["\ttls internal"] : []),
+    "\theader {",
+    "\t\tStrict-Transport-Security \"max-age=31536000\"",
+    "\t\t-Server",
+    "\t}",
+    "",
+    "\t@page {",
+    "\t\tmethod GET HEAD",
+    `\t\tpath ${SANDBOX_PATH}`,
+    "\t}",
+    "\thandle @page {",
+    // As for the webhook: the matcher reads the path tidied up, and the head is asked for this one as written. The query stays.
+    `\t\trewrite * ${SANDBOX_PATH}`,
+    ...proxyHead("\t\t", ["header_up -Cookie", "header_up -Authorization", "header_down -Set-Cookie"]),
+    "\t}",
+    "\thandle {",
+    "\t\trespond 404",
+    "\t}",
+  ];
+
+  if (!behind) return [...global, `${tenant.domain} {`, ...route, "}", "", ...(apps ? [`${apps.host} {`, ...sandbox, "}", ""] : [])].join("\n");
 
   // `route` keeps the order written: without it Caddy would answer a `handle` before the refusal. A balancer's health check carries the target's address as Host, so the site takes any.
-  const at = route.indexOf("") + 1;
-  const [head, routes] = [route.slice(0, at), route.slice(at)];
-  return [
-    ...global,
-    `http://:${behind.port ?? 80} {`,
-    `\tbind ${behind.address}`,
-    ...head,
-    "\troute {",
-    `\t\t@stranger not remote_ip ${[...behind.trustedProxies, behind.address].join(" ")}`,
-    "\t\trespond @stranger 403",
-    ...routes.map((line) => (line ? `\t${line}` : line)),
-    "\t}",
-    "}",
-    "",
-  ].join("\n");
+  const site = (name, lines) => {
+    const at = lines.indexOf("") + 1;
+    return [
+      `http://${name}:${behind.port ?? 80} {`,
+      `\tbind ${behind.address}`,
+      ...lines.slice(0, at),
+      "\troute {",
+      `\t\t@stranger not remote_ip ${[...behind.trustedProxies, behind.address].join(" ")}`,
+      "\t\trespond @stranger 403",
+      ...lines.slice(at).map((line) => (line ? `\t${line}` : line)),
+      "\t}",
+      "}",
+      "",
+    ];
+  };
+  return [...global, ...site("", route), ...(apps ? site(apps.host, sandbox) : [])].join("\n");
 }

@@ -117,6 +117,7 @@ function makeDependencies(manager: MCPAppsProxyManager) {
       updateToken: jest.fn(),
       deleteTokens: jest.fn(),
     },
+    authorizeAppTool: jest.fn(async () => true),
     createOAuthCredentialsChanging: jest.fn(() => onOAuthCredentialsChanging),
     createUpstreamTokenProvider: jest.fn(() => provider),
   } as unknown as MCPAppsControllerDependencies;

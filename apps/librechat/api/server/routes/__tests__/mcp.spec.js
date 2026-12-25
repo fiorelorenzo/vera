@@ -374,6 +374,70 @@ describe('MCP Routes', () => {
     expect(routeLayer.route.stack[1].handle).toBe(admissionLimiter);
   });
 
+  /** TENANT-ONLY: an App has no approval card, so it makes only the calls the policy lets run without one. */
+  describe('POST /app-tool-call and the approval policy', () => {
+    const config = { type: 'sse', url: 'https://mail.example.com/sse', source: 'yaml' };
+    const policy = {
+      enabled: true,
+      mode: 'default',
+      allow: ['search_mcp_mail', 'send_mcp_mail', 'delete_mcp_mail'],
+      ask: ['send_mcp_mail'],
+      deny: ['delete_mcp_mail'],
+    };
+    const sent = jest.fn(async () => ({ content: [{ type: 'text', text: 'done' }] }));
+
+    beforeEach(() => {
+      const { MCPManager } = require('@librechat/api');
+      require('~/server/services/Config').getAppConfig.mockResolvedValue({
+        mcpSettings: { apps: true },
+        mcpConfig: { mail: config },
+        endpoints: { agents: { toolApproval: policy } },
+      });
+      mockRegistryInstance.getServerConfig.mockResolvedValue(config);
+      mockRegistryInstance.isAppServerConfig = jest.fn().mockResolvedValue(true);
+      /** No custom variables of this person's: the App request reads them before it connects. */
+      require('~/models').findPluginAuthsByKeys.mockResolvedValue([]);
+      /** The manager's own `appToolCall` over a catalog that is already read, the server's prefix on one tool's name. */
+      require('~/config').getMCPManager.mockReturnValue(
+        Object.assign(Object.create(MCPManager.prototype), {
+          appOperationBudget: { run: (signal, run) => run(signal) },
+          runAppOperation: (_context, run) => run({ client: { request: sent } }, {}),
+          cacheScope: () => 'mail',
+          isToolCacheFresh: () => true,
+          knownToolNamesCache: new Map([
+            ['mail', new Set(['search', 'mail_send', 'delete', 'archive'])],
+          ]),
+          appHiddenToolCache: new Map(),
+        }),
+      );
+    });
+
+    const call = (toolName) =>
+      request(app)
+        .post('/api/mcp/app-tool-call')
+        .send({ serverName: 'mail', serverBinding: 'binding', toolName, arguments: {} });
+
+    it.each([
+      ['a denied tool', 'delete'],
+      ['a tool that asks, under the name with the server prefix', 'mail_send'],
+      ['an unclassified tool', 'archive'],
+    ])('refuses %s', async (_case, toolName) => {
+      const response = await call(toolName);
+
+      expect(response.status).toBe(400);
+      expect(response.body.error).toMatch(/asks for approval or is denied/);
+      expect(sent).not.toHaveBeenCalled();
+    });
+
+    it('makes a read the policy lets run freely', async () => {
+      const response = await call('search');
+
+      expect(response.status).toBe(200);
+      expect(response.body.content).toEqual([{ type: 'text', text: 'done' }]);
+      expect(sent).toHaveBeenCalledTimes(1);
+    });
+  });
+
   describe('OAuth diagnostic confidentiality', () => {
     const { MCPOAuthHandler } = require('@librechat/api');
     const { logger } = require('@librechat/data-schemas');
