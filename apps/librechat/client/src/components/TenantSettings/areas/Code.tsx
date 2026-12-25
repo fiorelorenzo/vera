@@ -470,6 +470,9 @@ function Settings(p: AreaProps) {
             voices={
               (p.state.config.voices ?? []) as React.ComponentProps<typeof VoiceTools>['voices']
             }
+            servers={
+              (p.state.config.servers ?? []) as React.ComponentProps<typeof VoiceTools>['servers']
+            }
             onJob={p.onJob}
           />
         </>

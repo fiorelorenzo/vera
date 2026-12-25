@@ -82,6 +82,8 @@ export default function LinearSetup({
   const localize = useLocalize();
   const outcome = useReturn();
   const [made, setMade] = useState(() => sessionStorage.getItem(MADE) === 'yes');
+  /* With a tracker already there the steps open only when asked, or when this person is half way through them. */
+  const [asked, setAsked] = useState(() => sessionStorage.getItem(MADE) === 'yes');
   const [changing, setChanging] = useState(false);
   const [typed, setTyped] = useState<Record<(typeof KEYS)[number], string>>({
     clientId: '',
@@ -95,6 +97,13 @@ export default function LinearSetup({
   let step = 1;
   if (installation && !changing) step = 3;
   else if (made || changing) step = 2;
+  useEffect(() => {
+    if (connected) sessionStorage.removeItem(MADE);
+  }, [connected]);
+  /* Keys under names Settings does not own were put there by hand: changing them is done by hand too. */
+  const byHand = Object.values(installation?.app ?? {}).some(
+    (ref) => !String(ref).startsWith('VERA_CODE_'),
+  );
   const remember = (value: boolean) => {
     sessionStorage.setItem(MADE, value ? 'yes' : 'no');
     setMade(value);
@@ -121,6 +130,29 @@ export default function LinearSetup({
         {refused}
       </div>
     ) : null;
+  }
+  if (installation && !asked) {
+    return (
+      <div className="mt-4">
+        {outcome ? <Result outcome={outcome} /> : null}
+        {refused}
+        <Callout tone="warn" icon className="mt-3">
+          {localize('com_tenant_settings_code_linear_not_connected')}
+        </Callout>
+        <div className="mt-2 flex justify-end">
+          <Button
+            variant="outline"
+            className="min-h-11"
+            onClick={() => {
+              sessionStorage.setItem(MADE, 'yes');
+              setAsked(true);
+            }}
+          >
+            {localize('com_tenant_settings_code_linear_title')}
+          </Button>
+        </div>
+      </div>
+    );
   }
   return (
     <Block
@@ -247,9 +279,11 @@ export default function LinearSetup({
             </Callout>
           ) : null}
           <div className="flex flex-wrap justify-end gap-2">
-            <Button variant="outline" className="min-h-11" onClick={() => setChanging(true)}>
-              {localize('com_tenant_settings_code_linear_change_keys')}
-            </Button>
+            {byHand ? null : (
+              <Button variant="outline" className="min-h-11" onClick={() => setChanging(true)}>
+                {localize('com_tenant_settings_code_linear_change_keys')}
+              </Button>
+            )}
             <Button
               variant="submit"
               className="min-h-11"
