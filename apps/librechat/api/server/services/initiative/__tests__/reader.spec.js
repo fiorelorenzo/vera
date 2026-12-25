@@ -13,7 +13,8 @@ jest.mock('~/server/services/tenantMcpCall', () => ({
 }));
 
 const { createToolbox } = require('../toolbox');
-const { readRound } = require('../reader');
+const { matcherOf } = require('../asked');
+const { readRound, shortened } = require('../reader');
 
 /** An invented tenant: a voice that works for a client, with mail, its memory and the web. */
 /** What a tool answers: the search's cited pages are data beside its words. */
@@ -61,8 +62,9 @@ beforeEach(() => {
   mockInvoke.mockReset().mockImplementation(async ({ tool }) => ANSWER(tool));
 });
 
-const toolbox = (mounted = voice) =>
+const toolbox = (mounted = voice, extra = {}) =>
   createToolbox({
+    ...extra,
     person,
     voice: mounted,
     agentId: 'agent_acme',
@@ -94,6 +96,7 @@ describe("what a round's reader can call", () => {
       'recall',
       'web_search',
       'web_fetch',
+      'read_more',
       'open_tools',
       'use_tool',
     ]);
@@ -582,7 +585,7 @@ describe('a round of reading', () => {
   it('cuts a long answer and says by how much', async () => {
     mockInvoke.mockImplementation(async () => text('x'.repeat(10_000)));
     const answer = await (await toolbox()).use('post__search_mail', {});
-    expect(answer).toBe(`${'x'.repeat(8_000)}\n[cut: 2000 more characters]`);
+    expect(answer).toContain('[cut: 5000 characters left out here; read them with read_more');
   });
 
   it('spends its last call on handing over, with nothing else to call, when the tokens run low', async () => {
@@ -603,7 +606,7 @@ describe('a round of reading', () => {
         toolboxFor: () => toolbox(),
         modelFor: async () => async (messages, _signal, closing) => {
           offered.push(closing === true);
-          return { message: replies.shift(), used: 100_000 };
+          return { message: replies.shift(), used: 30_000 };
         },
         knownMatters: async () => [],
         matters,
@@ -634,6 +637,132 @@ describe('a round of reading', () => {
       },
     );
     expect(offered).toEqual([true]);
+  });
+
+  it('drops a matter that rests only on what already asks the person, and says so of an answer that names it', async () => {
+    mockInvoke.mockImplementation(async () => text('mail m1 is about LOR-7, mail m2 is new'));
+    const box = () =>
+      toolbox(voice, { asked: [{ ref: 'LOR-7' }, { ref: 'https://github.com/o/r/pull/3' }] });
+    expect(await (await box()).use('post__search_mail', {})).toContain(
+      'no matter rests only on these: LOR-7]',
+    );
+    const { outcome } = await run(
+      [
+        say('hand_over', {
+          matters: [
+            { ...matter('x', 'open', 'Asked'), sources: [{ kind: 'tracker', ref: 'LOR-7' }] },
+            {
+              ...matter('y', 'open', 'Also asked'),
+              sources: [{ kind: 'tracker', ref: 'https://linear.app/t/issue/lor-7/words' }],
+            },
+            {
+              ...matter('z', 'open', 'More than it'),
+              sources: [
+                { kind: 'tracker', ref: 'LOR-7' },
+                { kind: 'mail', ref: 'm2' },
+              ],
+            },
+          ],
+        }),
+      ],
+      { toolboxFor: box },
+    );
+    expect(outcome.matters).toBe(1);
+    const kept = Object.keys(await states());
+    expect(kept).toContain('More than it');
+    expect(kept).not.toContain('Asked');
+    expect(kept).not.toContain('Also asked');
+  });
+
+  it('names an artifact by its address or id alone, and a card only whole', () => {
+    const asking = matcherOf([{ ref: 'pricing', artifact: true }, { ref: 'LOR-1' }]);
+    expect(asking.named('new pricing, see LOR-12')).toEqual([]);
+    expect(asking.named('https://head/artifacts/pricing and (LOR-1)')).toEqual([
+      'pricing',
+      'LOR-1',
+    ]);
+    expect(asking.rests({ kind: 'other', ref: 'pricing' })).toBe(true);
+    expect(asking.rests({ kind: 'mail', ref: 'pricing-2026' })).toBe(false);
+    expect(asking.rests({ kind: 'web', ref: 'https://shop.example/pricing' })).toBe(false);
+    expect(asking.rests({ kind: 'tracker', ref: 'LOR-12' })).toBe(false);
+  });
+
+  it('shows the start and the end of a long answer, reads the rest, and has not read what it did not show', async () => {
+    mockInvoke.mockImplementation(async () =>
+      text(`first ${'a'.repeat(4_000)} hidden-ref-77 ${'b'.repeat(4_000)} last-reply`),
+    );
+    const box = await toolbox();
+    const answer = await box.use('post__search_mail', {});
+    expect(answer).toContain('first ');
+    expect(answer).toContain('last-reply');
+    expect(answer).not.toContain('hidden-ref-77');
+    expect(box.hasRead('hidden-ref-77')).toBe(false);
+    expect(await box.use('read_more', { answer: 1, offset: 3_000 })).toContain('hidden-ref-77');
+    expect(box.hasRead('hidden-ref-77')).toBe(true);
+  });
+
+  it('reads on in a web page without taking it for having read a source', async () => {
+    mockInvoke.mockImplementation(async ({ tool }) =>
+      tool === 'web_fetch'
+        ? text(`${'a'.repeat(4_000)} page-ref-55 ${'b'.repeat(4_000)}`)
+        : ANSWER(tool),
+    );
+    const box = await toolbox();
+    await box.use('web_search', { query: 'shop hours' });
+    await box.use('web_fetch', { url: 'https://shop.example/hours' });
+    expect(await box.use('read_more', { answer: 1, offset: 3_000 })).toContain('page-ref-55');
+    expect(box.hasRead('page-ref-55')).toBe(false);
+  });
+
+  it('takes no abbreviation for the end of a sentence', () => {
+    expect(shortened('Per la dott.ssa Bianchi e la spett. Ditta Verdi scrivi subito', 40)).toBe(
+      'Per la dott.ssa Bianchi e la spett…',
+    );
+    expect(shortened('Il conto di sig. Rossi va pagato subito entro venerdì prossimo', 40)).toBe(
+      'Il conto di sig. Rossi va pagato subito…',
+    );
+    expect(shortened('Vedi art. 5 del contratto firmato e n. 3 allegati al fascicolo', 34)).toBe(
+      'Vedi art. 5 del contratto firmato…',
+    );
+    expect(shortened('Il conto va pagato. Poi scrivi al fornitore per la ricevuta', 30)).toBe(
+      'Il conto va pagato.',
+    );
+  });
+
+  it('keeps a long title at a whole word or sentence', async () => {
+    const first = 'A first sentence long enough to stand for the whole of it.';
+    const title = `${first} ${'And then words '.repeat(12)}`;
+    await run([say('hand_over', { matters: [matter('t', 'open', title)] })]);
+    expect(Object.keys(await states())).toContain(first);
+    expect(shortened('word '.repeat(40), 42)).toBe('word word word word word word word word…');
+  });
+
+  it('opens a schema without what a call does not need', async () => {
+    mockConnect.mockImplementation(async ({ server }) => ({
+      state: 'connected',
+      tools:
+        server === 'post'
+          ? [
+              {
+                name: 'search_mail',
+                inputSchema: {
+                  $schema: 'x',
+                  type: 'object',
+                  properties: {
+                    title: { type: 'string', description: 'd'.repeat(500), examples: ['a'] },
+                  },
+                },
+              },
+            ]
+          : LISTED[server],
+    }));
+    const opened = JSON.parse(
+      await (await toolbox()).use('open_tools', { names: ['post__search_mail'] }),
+    );
+    expect(opened[0].parameters).toEqual({
+      type: 'object',
+      properties: { title: { type: 'string', description: 'd'.repeat(80) } },
+    });
   });
 
   it('stops inside one reply at its call limit', async () => {
