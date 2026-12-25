@@ -20,17 +20,24 @@ export default function Initiative({ fallback }: { fallback: ReactNode }) {
   const phone = useMediaQuery(PHONE_QUERY);
   const [focus, setFocus] = useRecoilState(store.askFocus);
   const rows = useInitiativeRows(focus);
-  const waiting = rows.filter((row) => row.state !== 'done' && row.closed == null).length;
-  /* Filled after the region is on the page, and only as the number grows, so each arrival is read out once. */
+  const open = rows.filter((row) => row.state !== 'done' && row.closed == null);
+  const questions = open.filter((row) => row.kind === 'question').length;
+  const matters = open.filter((row) => row.kind === 'matter').length;
+  /* Filled after the region is on the page, and only as a number grows, so each arrival is read out once. */
   const [said, setSaid] = useState('');
-  const counted = useRef(0);
+  const counted = useRef({ questions: 0, matters: 0 });
   useEffect(() => {
-    if (waiting === counted.current) {
+    const before = counted.current;
+    if (questions === before.questions && matters === before.matters) {
       return;
     }
-    setSaid(waiting > counted.current ? localize('com_ui_question_line', { count: waiting }) : '');
-    counted.current = waiting;
-  }, [waiting, localize]);
+    const arrived = [
+      questions > before.questions ? localize('com_ui_question_line', { count: questions }) : '',
+      matters > before.matters ? localize('com_ui_matter_count', { count: matters }) : '',
+    ];
+    setSaid(arrived.filter((part) => part !== '').join('. '));
+    counted.current = { questions, matters };
+  }, [questions, matters, localize]);
   return (
     <>
       <p className="sr-only" role="status">

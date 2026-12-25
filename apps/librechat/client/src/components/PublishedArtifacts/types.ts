@@ -99,4 +99,7 @@ export type ArtifactShareState = {
   everyone: boolean;
   people: ArtifactSharePerson[];
   publicPath: string | null;
+  /** While the link is on: when it stops opening (`null` with no end of its own), and when the artifact itself goes. */
+  publicExpiresAt?: string | null;
+  artifactExpiresAt?: string | null;
 };

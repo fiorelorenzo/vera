@@ -33,6 +33,13 @@ export interface RowListProps {
   className?: string;
 }
 
+function moreKey(questions: boolean, stopped: boolean) {
+  if (questions) {
+    return stopped ? 'com_ui_row_more_stopped' : 'com_ui_row_more';
+  }
+  return stopped ? 'com_ui_row_more_items_stopped' : 'com_ui_row_more_items';
+}
+
 export default function RowList({
   rows,
   label,
@@ -110,7 +117,11 @@ export default function RowList({
   const asked = ordered.filter((row) => row.state !== 'done');
   const quiet = ordered.filter((row) => row.state === 'done');
   if (startsOpen.current === undefined && asked.length > 0) {
-    startsOpen.current = openBlocking && asked[0].state === 'blocking' ? asked[0].id : null;
+    /** The first thing stops something, or it is the main matter: it starts open, its work in view. */
+    startsOpen.current =
+      openBlocking && (asked[0].state === 'blocking' || asked[0].kind === 'matter')
+        ? asked[0].id
+        : null;
   }
   const target = focusId != null && ordered.some((row) => row.id === focusId) ? focusId : null;
 
@@ -121,9 +132,12 @@ export default function RowList({
   const shown: InitiativeRow[] = [];
   let hidden = 0;
   let stopped = false;
+  /** The line for the rest speaks of questions only while every row under it is one. */
+  let questions = true;
   for (const row of asked) {
     if (!drawn.current.has(row.id) && row.id !== target && row.id !== focused && room <= 0) {
       hidden += 1;
+      questions &&= row.kind === 'question';
       stopped ||= row.state === 'blocking';
       continue;
     }
@@ -228,9 +242,7 @@ export default function RowList({
                   onClick={() => setAll(true)}
                   className="text-text-primary hover:bg-surface-hover focus-visible:ring-ring-primary w-full px-3 py-3 text-center text-sm font-medium underline underline-offset-4 focus-visible:ring-2 focus-visible:outline-none focus-visible:ring-inset"
                 >
-                  {localize(stopped ? 'com_ui_row_more_stopped' : 'com_ui_row_more', {
-                    count: hidden,
-                  })}
+                  {localize(moreKey(questions, stopped), { count: hidden })}
                 </button>
               </li>
             )}

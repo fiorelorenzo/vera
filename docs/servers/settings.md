@@ -110,7 +110,7 @@ capability:
 | --- | --- |
 | `features.*` (not `features.settings`), `persona.{name,pronoun,description}`, `owner`, `welcome`, `footer`, `helpUrl`, `locale`, `brand`, `legal`, `voices`, `servers`, `models` (the providers, their model lists and prices, the routing, the defaults, the title model), `spend.alerts` (the shares of a limit window at which the administrators are told) | `settings.write` |
 | `code`: projects, the agent's settings (checked as a run would read them), delivery | `settings.write` |
-| `code`: delegators (who may start work, and as whom), a project's nested containers | `users.manage` |
+| `code`: delegators (who may start work, and as whom), a project's nested containers and its switch for taking ready cards | `users.manage` |
 | `code`: the names of credentials (a project's GitHub token, the trackers' apps, the runs' GitHub App) | `credentials.write` |
 | `code`: publishing to production by itself (`delivery.production.mode: auto` with a trigger), turned on, or with it on any change to what is published or what it passes first (delivery, checks, CI, proofs, repositories) | `users.manage` as well |
 | `credentials` (the names and file names, and the values through the vault) | `credentials.write` |
@@ -617,6 +617,30 @@ Each person's own WhatsApp and Telegram are added, linked and removed from the C
 
 **The API id and hash.** With none held (the two files `hosted.apiIdFile` and `hosted.apiHashFile` name, under the credential root), the wizard begins with a step of four lines on my.telegram.org and two fields, the person's own values (the product ships none). They are written there by `PUT /v1/linked-accounts/telegram/key` (0600, never returned, logged or audited) and the install is rendered and started with them, without the closing doctor, which would fail on the one thing that is not there yet.
 
+## Setting up Vera Code
+
+What an administrator sets up of Vera Code that is more than editing a value of `code` (`src/services/settings/code-setup.mjs`). Each takes
+`settings.write`, `credentials.write` and `users.manage` together, is asked only with `features.code` on (turned on by an ordinary change),
+and is one change of the tenant file that the service writes itself: the caller sends values, never a path, a credential's name or a file.
+The same schema and scratch render as every change run before anything is saved, so a change that would leave the file unable to load is
+refused. A value is sealed in the vault, goes to the code service's own copy of its credentials, and is never answered or audited.
+
+| `POST` | Body | Checked first | Writes |
+| --- | --- | --- | --- |
+| `/v1/code/linear` | `{ clientId, clientSecret, webhookSecret }` | each one line with no spaces | the Linear installation and its `VERA_CODE_LINEAR_*` credentials; again, only the values |
+| `/v1/code/github-app` | `{ appId, privateKey }` | an RSA PEM that GitHub takes for that App (`GET /app`) | `code.githubApp` and `VERA_CODE_GITHUB_APP_KEY` |
+| `/v1/code/projects/:id/token` | `{ value }` | the token reads each repository of the project and may write it | `VERA_CODE_TOKEN_<ID>_<hash>` and the project's `credential` |
+| `/v1/code/voices` | `{ voices }` | the voices exist | the `code` server with `CODE_API_KEY` (made once, random), mounted on those voices; with none, the server is taken out |
+
+Whether a token may write is told by asking GitHub for a branch at a commit that does not exist, which creates nothing: 422 where the token
+may write, 403 or 404 where it may not. Reading the repository would not tell, since GitHub answers a fine-grained token with its owner's
+permissions. The private key is the one credential that may have lines.
+
+Their credentials are named `VERA_CODE_...`, a family no connector or provider can create, so none of their keys is ever replaced from here.
+A change from the head that would make a connector or a model provider share a credential with `code` is refused, a key of `code` is lent to no
+machine and no run, and a `VERA_CODE_` entry nothing names is kept out of the head's environment. Removing or replacing the App takes its
+key's entry with it.
+
 ## The model of every job
 
 The Models and accounts area has one table of every job that calls a model (`docs/tenants.md`, "The model of every job"), under three captions:
@@ -864,6 +888,8 @@ forgotten as soon as the server is no longer in the configuration. `classify` ne
 character. The change it makes is `servers[i].readTools` and nothing else (the paths of the verdict are asserted), authored by the caller, under the revision they saw (a stale one is a
 409), rendered in a scratch copy first and applied by a job like any change: the answer is a change's (`{ revision, job, ... }`). It skips only the capability a `servers` edit would need; nothing
 else is skipped. An empty list keeps every tool asking and closes the record.
+
+**What Vera's own checks use.** `GET /v1/state` has `toolUse: { [server]: { used, writes, unheld, undeclared, unaccepted } | { public: true } | { listed: false } }` for every shared connector, from its last listing in the tool watch (`docs/write-approval-gate.md`): the tools a round of the initiative engine uses, and why it skips each other one. `listed: false` is a connector nothing has listed yet. `toolUse` is empty while `features.initiative` is off. `POST /v1/initiative/reads` keeps what a round listed, the only listing with `readOnlyHint` there is of a connector a person signs in to: it adds tools and declarations, accepts one only for a tool somebody has looked at, and never raises or clears a hold.
 
 **The last check** (`connector-checks.json`, the same scratch folder). `GET /v1/state` has `connectorChecks: { [server]: { at, ok, tools?, asks?, code?, reason?, call?: { ok, count? } } }` for the
 connectors that exist (a removed one is dropped on read; at most 200 are kept, atomically written). Every outcome of `POST /v1/connectors/test { server }` is recorded, `no_key` included. The head's own check

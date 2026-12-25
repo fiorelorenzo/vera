@@ -25,7 +25,7 @@ const TOOLS = [
   },
   {
     name: "code_plan",
-    description: "Propose new tracker cards to the person, who answers yes or no before anything is written. They take the team and project of the delegated card `beside`.",
+    description: "Propose new tracker cards to the person, who answers yes or no before anything is written. They take the team and project of the delegated card `beside`. Write their titles and descriptions in the language of that card and its board, whatever language the chat is in.",
     inputSchema: {
       type: "object",
       properties: {

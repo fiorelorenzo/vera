@@ -9,6 +9,7 @@ const {
   closedKeys,
   noteMatter,
   setMatterState,
+  answerMatter,
   clearMatters,
 } = require('..');
 
@@ -45,6 +46,22 @@ const finding = (version = 'as it was', voice = 'vera') => ({
 const matter = (version, voice) => ({ ...finding(version, voice), title: 'The invoice' });
 const proposable = async (found = finding(), at = NOW + DAY) =>
   (await openFindings(ALICE, [found], at)).length === 1;
+
+describe('what the person says of a matter', () => {
+  it('reopens nothing refused or settled, whatever an older list asks', async () => {
+    const key = await noteMatter(ALICE, {
+      voice: 'acme',
+      sources: [{ kind: 'mail', ref: 'm-old' }],
+      title: 'Old',
+    });
+    await answerMatter(ALICE, key, 'refused', {}, NOW);
+    expect(await answerMatter(ALICE, key, 'put_off', { returnAt: new Date(NOW + DAY) }, NOW)).toBe(
+      true,
+    );
+    expect((await closedKeys(ALICE, [key], NOW + 2 * DAY)).has(key)).toBe(true);
+    expect(await answerMatter(BOB, key, 'used', {}, NOW)).toBe(false);
+  });
+});
 
 describe('the matters of a person', () => {
   it('removes with a deleted chat what rests on it alone, and nothing of anyone else', async () => {

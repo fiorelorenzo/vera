@@ -186,7 +186,7 @@ test("endpoint bedrock with its own credential: the head gets a profile and a co
 test("renderSecrets leaves what Vera Code's service alone reads out of the head's secrets.env, a private key included, and keeps one a server also names", () => {
   const tenant = fixtureTenant();
   const pem = generateKeyPairSync("ed25519").privateKey.export({ type: "pkcs8", format: "pem" });
-  tenant.credentials = { ...tenant.credentials, GITHUB_APP_KEY: "github-app.pem", LINEAR_APP_SECRET: "linear-app.secret", SHARED_GITHUB_TOKEN: "github.token" };
+  tenant.credentials = { ...tenant.credentials, GITHUB_APP_KEY: "github-app.pem", LINEAR_APP_SECRET: "linear-app.secret", SHARED_GITHUB_TOKEN: "github.token", VERA_CODE_GITHUB_APP_KEY: "code-github-app.pem" };
   tenant.servers = [...tenant.servers, { name: "forge", transport: { kind: "stdio", command: "forge", args: [], env: { FORGE_TOKEN: "${SHARED_GITHUB_TOKEN}" } }, auth: { kind: "none" } }];
   tenant.code = {
     ...tenant.code,
@@ -197,6 +197,8 @@ test("renderSecrets leaves what Vera Code's service alone reads out of the head'
   const clientsDir = scratchClientsDir({
     ...Object.fromEntries(Object.values(tenant.credentials).map((file) => [`homebase/${file}`, "invented-value"])),
     "homebase/github-app.pem": pem,
+    // One of Settings' own that no App names any more.
+    "homebase/code-github-app.pem": pem,
   });
   const outDir = mkdtempSync(join(tmpdir(), "render-env-out-"));
   try {

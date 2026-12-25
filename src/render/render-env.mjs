@@ -21,7 +21,7 @@ import { normalizeClientLocale } from "./client-locales.mjs";
 import { textIn, tenantTextsOf } from "./tenant-text.mjs";
 import { faceConfigOf } from "../tenant/face-config.mjs";
 import { appsSandbox } from "../tenant/apps-host.mjs";
-import { DEFAULT_SESSION_DAYS, OIDC_SESSION_SECRET_REF, SETTINGS_CREDENTIAL, appCredentials, oidcIssuer, loopbackServerPort } from "../tenant/tenant.mjs";
+import { DEFAULT_SESSION_DAYS, OIDC_SESSION_SECRET_REF, SETTINGS_CREDENTIAL, CODE_REF_PREFIX, appCredentials, oidcIssuer, loopbackServerPort } from "../tenant/tenant.mjs";
 import { oidcButtonLabel } from "./oidc-label.mjs";
 import { isBrowserMount } from "../../guard/gated-tools.mjs";
 import { ensureBrowserGateKey, BROWSER_GATE_KEY_ENV } from "../secrets/browser-gate-key.mjs";
@@ -618,7 +618,9 @@ const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
  */
 function codeServiceRefs(tenant) {
   const { installations, projects, githubApp } = tenant.code;
-  const named = [...installations.flatMap(({ app }) => appCredentials(app)), ...projects.map((project) => project.credential), ...(githubApp ? [githubApp.privateKey] : [])];
+  // One of Settings' own that nothing points at any more (a removed App's key has lines) stays out as well.
+  const own = Object.keys(tenant.credentials).filter((ref) => ref.startsWith(CODE_REF_PREFIX));
+  const named = [...installations.flatMap(({ app }) => appCredentials(app)), ...projects.map((project) => project.credential), ...(githubApp ? [githubApp.privateKey] : []), ...own];
   const elsewhere = JSON.stringify({ ...tenant, code: undefined, credentials: undefined });
   return new Set(named.filter((ref) => !new RegExp(`(?<![A-Za-z0-9_])${ref.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![A-Za-z0-9_])`).test(elsewhere)));
 }

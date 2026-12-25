@@ -9,12 +9,14 @@ import Description from '~/components/ui/Description';
 import GetStarted from '~/components/Chat/GetStarted';
 import ConversationStarters from '~/components/Chat/Input/ConversationStarters';
 import Initiative from '~/components/Chat/Initiative/Initiative';
+import HeldMatters from '~/components/Chat/Initiative/HeldMatters';
+import { aboutTitles, useMatters, useOpenMatter } from '~/components/Chat/Initiative/matterRows';
 import { useGetEndpointsQuery, useGetStartupConfig } from '~/data-provider';
 import { getIconEndpoint, getEntity, getModelSpec } from '~/utils';
 import { useLocalize, useAuthContext, useGreeting } from '~/hooks';
 import { useChatSettings } from '~/Providers/ChatSettingsContext';
 import ConvoIcon from '~/components/Endpoints/ConvoIcon';
-import { VoiceAvatar, useVoiceLook } from '~/components/Face';
+import { VoiceAvatar, useIsRootVoice, useVoiceLook } from '~/components/Face';
 
 const containerClassName =
   'relative flex h-full items-center justify-center rounded-full bg-presentation text-text-primary';
@@ -79,9 +81,6 @@ export default function Landing({ centerFormOnLanding }: { centerFormOnLanding: 
     isTemporary || startupConfig?.interface?.landingHeading === 'greeting'
       ? ''
       : (entity?.name ?? brandedSpecLabel);
-  /** Only the temporary chat keeps a line under its heading. A voice's own description is no longer shown on the new chat screen:
-   * what sits under the greeting is the person's quick prompts. */
-  const description = isTemporary ? localize('com_ui_temporary_description') : '';
   /** Who is speaking is not known yet (no config, the chat not set up, or the voices not answered for the voice it names): the heading
    *  holds its place instead of showing a greeting and then swapping it for the voice's name. */
   const identityPending =
@@ -123,9 +122,25 @@ export default function Landing({ centerFormOnLanding }: { centerFormOnLanding: 
       ? customWelcome.replace(/{{user.name}}/g, user.name)
       : customWelcome;
 
+  /** What counts most now, in Vera's words, takes the greeting's place on her own new chat; with nothing to say she greets. */
+  const matters = useMatters();
+  const isRootVoice = useIsRootVoice(conversation?.agent_id);
+  const ownLine = !isTemporary && isRootVoice ? matters?.line : null;
+  const openingLine = ownLine?.text || null;
+  /** The copy kept on this device knows there is a line and not its words: the heading holds its place. */
+  const lineHeld = ownLine != null && matters?.held != null;
+  useOpenMatter();
+  /** A heading keeps a line under it in a temporary chat, and under Vera's opening line, which says which matters it speaks of.
+   *  A voice's own description is not shown on the new chat screen. */
+  let description = '';
+  if (isTemporary) {
+    description = localize('com_ui_temporary_description');
+  } else if (openingLine) {
+    description = localize('com_ui_matter_line_about', { 0: aboutTitles(matters) });
+  }
   const greetingText = isTemporary
     ? localize('com_ui_temporary')
-    : (resolvedWelcome ?? scheduledGreeting);
+    : (openingLine ?? resolvedWelcome ?? scheduledGreeting);
 
   useEffect(() => {
     const element = textRef.current;
@@ -200,9 +215,9 @@ export default function Landing({ centerFormOnLanding }: { centerFormOnLanding: 
 
   /** The heading: empty room while the voice is unknown, the voice's name, or the tenant's greeting. */
   let heading: ReactNode;
-  if (identityPending) {
+  if (identityPending || lineHeld) {
     heading = <div aria-hidden="true" className="h-9 w-28" />;
-  } else if (name) {
+  } else if (name && openingLine == null) {
     heading = (
       <div className="flex flex-col items-center gap-0 p-2">
         <p
@@ -258,13 +273,14 @@ export default function Landing({ centerFormOnLanding }: { centerFormOnLanding: 
           </div>
           {heading}
         </div>
-        {isTemporary && (
+        {description !== '' && (
           <Description
             description={description}
             className="animate-fadeIn text-text-secondary mt-4 max-w-md text-center text-sm font-normal"
           />
         )}
         <GetStarted />
+        {matters?.held ? <HeldMatters count={matters.held} /> : null}
         <Initiative fallback={<ConversationStarters />} />
       </div>
     </div>

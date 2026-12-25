@@ -114,7 +114,7 @@ An agent that wants a decision on a sketch, a set of options or a diagram publis
   (`ArtifactShare.tsx`) saves each change as it is made. The push for a share goes through the escalation service, not here
   (`docs/servers/artifacts.md`, "The push").
 - **The public link.** The Share dialog's "Anyone with the link" choice (the one General access select) calls `POST /api/artifacts/items/:slug/public
-  { enabled }` (`routes/publishedArtifactShare.js`), which asks the artifacts service, as the signed-in person, to write or remove
+  { enabled, expires? }` (`routes/publishedArtifactShare.js`; the dialog also renews the link or removes its end), which asks the artifacts service, as the signed-in person, to write or remove
   `publicToken` in the manifest (`docs/servers/artifacts.md`, "The public link"). The head only reads it: `GET /api/artifacts/public/
   <slug>/<token>/*path` (`routes/publishedArtifacts.js`) checks the token against the manifest on every request (`isPublicLink`,
   constant time, 32-character base64url shape) and then runs the same `serveArtifact` as `/view/<ticket>/`: same shell, sandbox,

@@ -19,9 +19,10 @@ const PASSED = new Set(["success", "neutral", "skipped"]);
 /**
  * What the trigger's own runs say: the workflow that was dispatched, or those the tag's or the branch's push started on the merged commit.
  *
- * @returns {Promise<{ pending: true } | { failed: string } | { released: string }>} `released` is the commit that went out.
+ * @returns {Promise<{ pending: true } | { failed: (words: object) => string } | { released: string }>} `released` is the commit that went out;
+ * a failure is put in words by whoever reads it, in their language (`strings.verify`).
  */
-export async function triggerEnd({ api, delivery, kind, target, strings, at }) {
+export async function triggerEnd({ api, delivery, kind, target, at }) {
   const waited = at - delivery.verify.startedAt;
   const branch = kind === "tag" ? delivery.tag : kind === "branch" ? target : delivery.base;
   const dispatched = kind === "workflow" ? await api.runs(delivery.repo, { workflow: target, event: "workflow_dispatch", branch: delivery.base, since: delivery.since }) : null;
@@ -40,12 +41,12 @@ export async function triggerEnd({ api, delivery, kind, target, strings, at }) {
   }
   if (!runs.length) {
     if (waited < RUN_APPEAR_MS) return { pending: true };
-    return kind === "workflow" ? { failed: strings.noRun(target) } : { released: delivery.merged };
+    return kind === "workflow" ? { failed: (words) => words.noRun(target) } : { released: delivery.merged };
   }
   const broken = runs.find((run) => run.status === "completed" && !PASSED.has(run.conclusion));
-  if (broken) return { failed: strings.workflow(broken.path, broken.conclusion) };
+  if (broken) return { failed: (words) => words.workflow(broken.path, broken.conclusion) };
   const running = runs.find((run) => run.status !== "completed");
-  if (running) return waited < RUN_MAX_MS ? { pending: true } : { failed: strings.stillRunning(running.path) };
+  if (running) return waited < RUN_MAX_MS ? { pending: true } : { failed: (words) => words.stillRunning(running.path) };
   return { released: newer ?? (dispatched ? runs[0].sha : delivery.merged) };
 }
 
@@ -55,17 +56,17 @@ export async function triggerEnd({ api, delivery, kind, target, strings, at }) {
  * @param {{ check: string, status: number }} rules
  * @param {string | null} version - what the answer must contain, when the project asks for the released version.
  * @param {object} [options] - test hooks of the web reader (`transport`, `resolver`).
- * @returns {Promise<{ ok: boolean, said: string }>}
+ * @returns {Promise<{ ok: boolean, say: (words: object) => string }>}
  */
-export async function askAddress({ check, status }, version, strings, options) {
+export async function askAddress({ check, status }, version, options) {
   let page;
   try {
     page = await fetchPage(check, { ...options, anyType: true, maxBytes: MAX_BYTES, timeoutMs: ATTEMPT_MS });
   } catch (error) {
     const { kind } = classifyFailure(error, { isBlocked: (e) => e instanceof BlockedTargetError });
-    return { ok: false, said: strings.unreachable(check, strings.why[kind] ?? strings.why.network) };
+    return { ok: false, say: (words) => words.unreachable(check, words.why[kind] ?? words.why.network) };
   }
-  if (page.status !== status) return { ok: false, said: strings.answered(check, page.status) };
-  if (version && !page.body.includes(version)) return { ok: false, said: strings.noVersion(check, page.status, version) };
-  return { ok: true, said: version ? strings.answeredVersion(check, page.status, version) : strings.answered(check, page.status) };
+  if (page.status !== status) return { ok: false, say: (words) => words.answered(check, page.status) };
+  if (version && !page.body.includes(version)) return { ok: false, say: (words) => words.noVersion(check, page.status, version) };
+  return { ok: true, say: (words) => (version ? words.answeredVersion(check, page.status, version) : words.answered(check, page.status)) };
 }

@@ -144,8 +144,8 @@ function isProjectRevocation(req) {
  * The express middleware for `PUT /api/permissions/:resourceType/:resourceId`: for a shared link, the asker holds `sharing` and every principal
  * they grant is a person of the roster whose access has not ended (never the sync account), or a head role of the tenant file, with the viewer's access; a public
  * grant takes `canSharePublicly`, read only. Any other resource passes. `findUsers` is `db.findUsers`.
- * A public grant also takes a link that still has an expiry ahead of it.
- * @param {{ findUsers: (filter: object, fields: string) => Promise<Array<{ _id: unknown }>>, findLink: (id: string) => Promise<{ expiredAt?: unknown } | null>, claimGuests?: (args: { inviter: object, ids: string[], kind: string }) => Promise<boolean> }} deps
+ * A public grant also takes a link that still has an end ahead of it: the installation's lifetime is a cap on it.
+ * @param {{ findUsers: (filter: object, fields: string) => Promise<Array<{ _id: unknown }>>, findLink: (id: string) => Promise<{ expiredAt?: unknown, closesAt?: unknown } | null>, claimGuests?: (args: { inviter: object, ids: string[], kind: string }) => Promise<boolean> }} deps
  *   `claimGuests` says whether every id is one of the asker's own active guests (`tenantGuests.js`): the one other kind of person a chat is shared with.
  */
 function createGuardSharedLinkAccess({ findUsers, findLink, claimGuests = async () => false }) {
@@ -175,7 +175,8 @@ function createGuardSharedLinkAccess({ findUsers, findLink, claimGuests = async 
         return refuse('A public link is read only');
       }
       const link = await findLink(req.params.resourceId);
-      if (!(new Date(link?.expiredAt ?? 0).getTime() > Date.now())) {
+      const end = link?.closesAt ?? link?.expiredAt;
+      if (!(new Date(end ?? 0).getTime() > Date.now())) {
         return res.status(400).json({ error: 'Bad Request', code: 'NO_EXPIRY' });
       }
     }

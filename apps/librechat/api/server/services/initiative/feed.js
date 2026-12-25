@@ -12,6 +12,9 @@ const matters = require('~/server/services/matters');
 const CHECKED_MS = 48 * 60 * 60 * 1000;
 const MAX_ROWS = 60;
 
+/** A matter of the rounds carries what they found (`brief`): the quick prompts job's records are not Vera's work. */
+const ofRounds = (row) => row.prepared?.some((entry) => entry.kind === 'brief') === true;
+
 /**
  * The person's matters still open, of the voices given.
  * @param {string} userId
@@ -19,7 +22,9 @@ const MAX_ROWS = 60;
  */
 async function openMatters(userId, voices) {
   const allowed = new Set(voices);
-  const rows = (await db.getPersonMatters(userId)).filter((row) => allowed.has(row.voice));
+  const rows = (await db.getPersonMatters(userId)).filter(
+    (row) => allowed.has(row.voice) && ofRounds(row),
+  );
   const closed = await matters.closedKeys(
     userId,
     rows.map((row) => row.key),
@@ -107,4 +112,4 @@ async function feedFor({ userId, voices, labels, now = Date.now() }) {
   };
 }
 
-module.exports = { openMatters, feedFor };
+module.exports = { ofRounds, openMatters, feedFor };

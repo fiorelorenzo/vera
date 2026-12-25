@@ -84,6 +84,8 @@ export function classify(paths) {
 // is an explicit refusal, and no match is a refusal too.
 const RULES = [
   ["features", CAPABILITY.write],
+  // What may be opened outside Vera and for how long; a level once set is never unset (`outside.mjs`).
+  ["outside", CAPABILITY.write],
   ["features.settings", null],
   // Who may sign in: a write capability here, and the owner's alone besides (`sign-in.mjs`, `guard`). The method and the provider stay a command's.
   ["auth.allowedDomains", CAPABILITY.write],
@@ -130,6 +132,11 @@ const RULES = [
   // A delegator names the person their cards run as, on that person's machine and models; nested containers widen what a run can do on it.
   ["code.installations[].delegators", CAPABILITY.users],
   ["code.projects[].nestedContainers", CAPABILITY.users],
+  // Whoever can move a card to Todo then gives Vera work, in the name of who may start it.
+  ["code.projects[].takeReady", CAPABILITY.users],
+  // What says which cards those are. Its team, label, repositories and tracker widen it too, while the switch is on (`code.mjs`).
+  ["code.projects[].readyLabel", CAPABILITY.users],
+  ["code.projects[].states.ready", CAPABILITY.users],
   ["roles", CAPABILITY.users],
   ["access", CAPABILITY.users],
 ];

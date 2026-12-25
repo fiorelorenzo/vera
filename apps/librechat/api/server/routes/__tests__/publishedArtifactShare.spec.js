@@ -209,7 +209,11 @@ describe('sharing an artifact', () => {
       const on = await link('mine-one', { enabled: true });
       expect([on.status, on.body]).toEqual([
         200,
-        { publicPath: `/api/artifacts/public/mine-one/${'p'.repeat(32)}/` },
+        {
+          publicPath: `/api/artifacts/public/mine-one/${'p'.repeat(32)}/`,
+          publicExpiresAt: null,
+          artifactExpiresAt: expect.any(String),
+        },
       ]);
       expect(serviceCalls).toEqual([
         { slug: 'mine-one', action: 'public', body: { enabled: true }, caller: OWNER.id },

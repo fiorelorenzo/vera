@@ -53,27 +53,30 @@ const isFinal = (error) => error.kind === "permanent" || (error.status >= 400 &&
  * @param {ReturnType<typeof import("./handoff.mjs").createHandoffGate>} deps.gate
  * @param {Pick<ReturnType<typeof import("../escalation/gate-store.mjs").createGateBroker>, "create" | "list">} deps.questions
  * @param {ReturnType<typeof import("./askee.mjs").createAskee>} deps.askee
- * @param {ReturnType<typeof import("../../render/chat-strings.mjs").chatStrings>["code"]} deps.strings
+ * @param {ReturnType<typeof import("../../render/chat-strings.mjs").chatStrings>["code"]} deps.strings - the person's: what they are asked.
+ * @param {(card: object) => ReturnType<typeof import("../../render/chat-strings.mjs").chatStrings>["code"]} deps.place - the card's: what is written there.
  * @param {(installation: string) => { readCard: (id: string) => Promise<{ canceled: boolean }> }} deps.tracker
  * @param {(notice: { from: string, text: string }, person?: string) => void} [deps.notify] - to the person's devices.
  * @param {(key: string, gate: string, text: string) => Promise<boolean>} deps.correct - sends a card back to its run with what the person wants changed (`rounds.mjs`).
  * @param {(key: string, news: object) => Promise<boolean>} deps.back - a round for what keeps the merge from being made; false where none starts now.
  * @param {object} [deps.fetching] - test hooks of the web reader, for the address a release is checked at.
  */
-export function createDelivery({ store, board, projects, github, gate, questions, askee, strings, words = notificationsIn("en"), tracker, correct, back, notify = () => {}, fetching, now = Date.now, log = () => {} }) {
+export function createDelivery({ place, store, board, projects, github, gate, questions, askee, strings, words = notificationsIn("en"), tracker, correct, back, notify = () => {}, fetching, now = Date.now, log = () => {} }) {
   const projectOf = (id) => projects.find((project) => project.id === id);
+  /** What is written where the card is: its comments, and the words its run is told. */
+  const on = (key) => place(store.state.cards[key]);
 
   /** Changes a card's delivery and, with `say`, owes the tracker a comment about it, in one write. */
   const record = (key, change, say) =>
     store.update((state) => {
       const card = state.cards[key];
       if (say) add(state, { key: `${key}/${card.run}/delivery/${say.about}`, installation: card.installation, card: card.id, kind: "comment", body: say.body }, now());
-      change(card.delivery, card);
+      change(card.delivery, card, state);
     });
   const next = (key, step, say, preview) =>
     record(
       key,
-      (delivery, card) => {
+      (delivery, card, state) => {
         if (preview) delivery.preview = preview;
         const following = STEPS[STEPS.indexOf(step) + 1];
         if (following) {
@@ -82,12 +85,12 @@ export function createDelivery({ store, board, projects, github, gate, questions
           delete delivery.since;
           delete delivery.verify;
         } else {
-          endCard(card, now());
+          endCard(state, key, now());
         }
       },
       say,
     );
-  const stop = (key, say) => record(key, (_delivery, card) => endCard(card, now()), say);
+  const stop = (key, say) => record(key, (_delivery, _card, state) => endCard(state, key, now()), say);
   const cancelled = async (card) => {
     const of = tracker(card.installation);
     if (!of) throw new TrackerError("permanent", `the tracker installation ${card.installation} is no longer configured`);
@@ -96,7 +99,7 @@ export function createDelivery({ store, board, projects, github, gate, questions
   /** Ends a delivery whose card was cancelled, and takes its question off the phone. */
   async function abandon(key, delivery) {
     if (delivery.question) await questions.resolve({ gateId: delivery.question, resolution: strings.no, closed: "withdrawn" }).catch(() => {});
-    stop(key, { about: delivery.revert ? "revert-answer" : delivery.step, body: delivery.merged ? strings.cancelledMerged : strings.cancelled(delivery.url) });
+    stop(key, { about: delivery.revert ? "revert-answer" : delivery.step, body: delivery.merged ? on(key).cancelledMerged : on(key).cancelled(delivery.url) });
   }
 
   /**
@@ -162,8 +165,8 @@ export function createDelivery({ store, board, projects, github, gate, questions
         state.cards[key].delivery.byHand = true;
       });
     }
-    let body = strings.closedByHand(delivery.url);
-    if (opened) body = pull.merged ? strings.verify.revertedByHand(opened.url) : strings.verify.revertClosed(opened.url);
+    let body = on(key).closedByHand(delivery.url);
+    if (opened) body = pull.merged ? on(key).verify.revertedByHand(opened.url) : on(key).verify.revertClosed(opened.url);
     store.update(withdraw);
     stop(key, { about: opened ? "revert-answer" : "merge", body });
   }
@@ -219,7 +222,7 @@ export function createDelivery({ store, board, projects, github, gate, questions
   }
 
   const later = (key, after) => record(key, (stored) => (stored.notBefore = now() + after));
-  const moved = () => Object.assign(new Error(strings.moved), { status: 409 });
+  const moved = (key) => Object.assign(new Error(on(key).moved), { status: 409 });
   /** A push that names the card; why is on the card. */
   function push(key, kind) {
     const { title, person } = store.state.cards[key];
@@ -252,7 +255,7 @@ export function createDelivery({ store, board, projects, github, gate, questions
       const pull = await github(projectOf(card.project)).pull(delivery.repo, delivery.number);
       if (pull.merged) recordMerged(key, (merged = pull.mergeSha));
     }
-    stop(key, { about: "stopped", body: merged ? strings.stoppedMerged(delivery.url) : strings.stoppedMerge(delivery.url) });
+    stop(key, { about: "stopped", body: merged ? on(key).stoppedMerged(delivery.url) : on(key).stoppedMerge(delivery.url) });
     return true;
   }
   /**
@@ -264,7 +267,7 @@ export function createDelivery({ store, board, projects, github, gate, questions
     const pull = await github(project).pull(delivery.repo, delivery.number).catch(() => null);
     if (pull?.merged) return false;
     if (delivery.question) await questions.resolve({ gateId: delivery.question, resolution: strings.no, closed: "withdrawn" }).catch(() => {});
-    leave(key, delivery.stop ? strings.stoppedMerge(delivery.url) : strings.stuck(delivery.url));
+    leave(key, delivery.stop ? on(key).stoppedMerge(delivery.url) : on(key).stuck(delivery.url));
     return true;
   }
   /** Starts the clock of `STUCK_MS` where it is not running. */
@@ -306,7 +309,7 @@ export function createDelivery({ store, board, projects, github, gate, questions
   function requeue(key, names) {
     const { delivery } = store.state.cards[key];
     const { told } = delivery;
-    const body = strings.requeued(delivery.url, names.join(", "));
+    const body = on(key).requeued(delivery.url, names.join(", "));
     record(
       key,
       (stored) => {
@@ -353,19 +356,19 @@ export function createDelivery({ store, board, projects, github, gate, questions
 
   /** A round with the checks that failed and their logs. */
   function sendFailed(key, watch, head, delivery) {
-    const words = strings.rounds;
+    const words = on(key).rounds;
     const failed = watch.checks.filter((check) => check.failed);
     const names = failed.map((check) => check.name).join(", ");
     const merged = Boolean(delivery.updated);
     const parts = [...(merged ? [{ text: words.updatedBranch(delivery.base) }] : []), ...failed.map((check) => ({ check, text: merged ? words.failedUpdated(check.name, delivery.base) : words.failedCheck(check.name) }))];
-    return sendBack(key, { seen: failed.map((check) => `check:${head}:${check.name}`), parts, why: merged ? words.whyUpdated(names, delivery.base) : words.whyChecks(names), again: { code: "checks" } }, strings.notMergedChecks(delivery.url, delivery.base));
+    return sendBack(key, { seen: failed.map((check) => `check:${head}:${check.name}`), parts, why: [merged ? ["whyUpdated", names, delivery.base] : ["whyChecks", names]], again: { code: "checks" } }, on(key).notMergedChecks(delivery.url, delivery.base));
   }
 
   /** The head is one no yes covers: it is held to what a handoff is held to before anything (`settle`). */
   function changed(key, head) {
     const { delivery } = store.state.cards[key];
     const times = (delivery.changes ?? 0) + 1;
-    if (times > MAX_UPDATES) return leave(key, strings.keepsChanging(delivery.url));
+    if (times > MAX_UPDATES) return leave(key, on(key).keepsChanging(delivery.url));
     record(
       key,
       (stored, held) => {
@@ -378,7 +381,7 @@ export function createDelivery({ store, board, projects, github, gate, questions
         if (stored.standing) stored.standing = stored.standing.filter((id) => id.startsWith("review:"));
         for (const field of ["yes", "updated", "previous", "turn", "queuedAt", "sentBack", "told", "question"]) delete stored[field];
       },
-      { about: `changed-${times}`, body: strings.changed(delivery.url) },
+      { about: `changed-${times}`, body: on(key).changed(delivery.url) },
     );
   }
 
@@ -392,25 +395,25 @@ export function createDelivery({ store, board, projects, github, gate, questions
     const api = github(project);
     if (await cancelled(card)) return abandon(key, delivery);
     const pull = await api.pull(repo, number);
-    if (pull.merged || pull.base !== base) throw moved();
-    if (pull.closed) return stop(key, { about: "merge", body: strings.closedByHand(url) });
+    if (pull.merged || pull.base !== base) throw moved(key);
+    if (pull.closed) return stop(key, { about: "merge", body: on(key).closedByHand(url) });
     const { head } = delivery.changed;
     if (pull.head !== head) return changed(key, pull.head);
     if (project.checks.length || project.proofs.ui) {
-      const words = strings.rounds;
+      const words = on(key).rounds;
       // Counted with the updates: somebody who keeps pushing does not get a run each time for ever.
       const times = card.updates ?? 0;
-      if (times >= MAX_UPDATES) return leave(key, strings.keepsChanging(url));
+      if (times >= MAX_UPDATES) return leave(key, on(key).keepsChanging(url));
       record(key, (_delivery, held) => (held.updates = times + 1));
-      return sendBack(key, { seen: [`changed:${head}`], parts: [{ text: words.changedBranch }], why: words.whyChanged, again: { code: "changed" }, free: true, reask: delivery.reask }, strings.notMergedChanged(url));
+      return sendBack(key, { seen: [`changed:${head}`], parts: [{ text: words.changedBranch }], why: [["whyChanged"]], again: { code: "changed" }, free: true, reask: delivery.reask }, on(key).notMergedChanged(url));
     }
     const at = await seen(api, card, delivery, head);
     if (!at) return later(key, RECHECK_MS);
-    if (at.objected) return leave(key, strings.objected(url));
+    if (at.objected) return leave(key, on(key).objected(url));
     const { running, failed } = read(project, delivery, at.pull, delivery.changed.at);
     if (running) {
       if (!delivery.told && now() - delivery.changed.at >= IDLE_MS) {
-        record(key, (stored) => (stored.told = true), { about: "requeued", body: strings.requeued(url, running.join(", ")) });
+        record(key, (stored) => (stored.told = true), { about: "requeued", body: on(key).requeued(url, running.join(", ")) });
         push(key, "notMerged");
       }
       return later(key, RECHECK_MS);
@@ -432,28 +435,28 @@ export function createDelivery({ store, board, projects, github, gate, questions
   /** Brings the branch up to the base, which moved: merged by GitHub, or where the project rebases, by the run. */
   async function catchUp({ key, card, delivery, api, project }, head, drift) {
     const { repo, base, number, url } = delivery;
-    const words = strings.rounds;
+    const words = on(key).rounds;
     const times = card.updates ?? 0;
-    if (times >= MAX_UPDATES) return leave(key, strings.keepsMoving(url, base));
+    if (times >= MAX_UPDATES) return leave(key, on(key).keepsMoving(url, base));
     if (await halted(key)) return;
     if (project.delivery.method === "rebase") {
       // A merge commit is nothing a rebase can merge: the run rebases, and what it hands off is asked about anew.
       record(key, (_delivery, held) => (held.updates = times + 1));
-      return sendBack(key, { seen: [`rebase:${head}:${drift.tip}`], parts: [{ text: words.rebase(base, card.branch) }], why: words.whyRebase(base), again: { code: "changed" }, free: true, reask: delivery.yes }, strings.notMergedBase(url, base));
+      return sendBack(key, { seen: [`rebase:${head}:${drift.tip}`], parts: [{ text: words.rebase(base, card.branch) }], why: [["whyRebase", base]], again: { code: "changed" }, free: true, reask: delivery.yes }, on(key).notMergedBase(url, base));
     }
     let made;
     try {
       made = await api.mergeInto(repo, card.branch, drift.tip, `Merge ${base} into ${card.branch}`);
     } catch (error) {
       // A token without the Workflows permission may not write what the base changed there.
-      if (isFinal(error) && (/workflow/i.test(error.message) || (await api.bringsWorkflows(repo, drift.fork, drift.tip)))) return leave(key, strings.needsWorkflows(url, base));
+      if (isFinal(error) && (/workflow/i.test(error.message) || (await api.bringsWorkflows(repo, drift.fork, drift.tip)))) return leave(key, on(key).needsWorkflows(url, base));
       throw error;
     }
     // The branch took it meanwhile, which the next look reads.
     if (!made) return later(key, RECHECK_MS);
     if (made.conflict) {
       const files = await api.changedByBoth(repo, number, drift.fork, drift.tip);
-      return sendBack(key, { seen: [`conflict:${head}:${drift.tip}`], parts: [{ text: words.conflict(base, files) }], why: words.whyConflict(base), again: { code: "conflict", base } }, strings.notMergedConflict(url, base));
+      return sendBack(key, { seen: [`conflict:${head}:${drift.tip}`], parts: [{ text: words.conflict(base, files) }], why: [["whyConflict", base]], again: { code: "conflict", base } }, on(key).notMergedConflict(url, base));
     }
     // Pushed to meanwhile: the merge sits on something nobody approved.
     if (made.parents[0] !== head || made.parents[1] !== drift.tip) return changed(key, made.sha);
@@ -464,7 +467,7 @@ export function createDelivery({ store, board, projects, github, gate, questions
         delete stored.signature;
         Object.assign(stored, { updated: made.sha, previous: head, updatedAt: now(), movedAt: now(), clock: now() });
       },
-      { about: `update-${times + 1}-${made.sha.slice(0, 7)}`, body: strings.updated(base) },
+      { about: `update-${times + 1}-${made.sha.slice(0, 7)}`, body: on(key).updated(base) },
     );
     later(key, RECHECK_MS);
   }
@@ -474,14 +477,14 @@ export function createDelivery({ store, board, projects, github, gate, questions
     if (delivery.updated && now() - delivery.updatedAt < RECHECK_MS) return waiting(key, []);
     const at = await seen(api, card, delivery, head);
     if (!at) return waiting(key, []);
-    if (at.objected) return leave(key, strings.objected(delivery.url)), false;
+    if (at.objected) return leave(key, on(key).objected(delivery.url)), false;
     const { running, failed } = read(project, delivery, at.pull, delivery.updatedAt ?? delivery.startedAt);
     if (running) return waiting(key, running, JSON.stringify(at.pull.checks.map((check) => `${check.name}:${check.state}`).sort()), at.pull.checks.some((check) => check.running));
     if (failed) return await sendFailed(key, at.watch, head, delivery), false;
     // With no check on GitHub, the project's own are the run's machine's to run: the run is asked to, and the yes holds for this commit alone.
     if (!project.ci && project.checks.length && delivery.updated) {
-      const words = strings.rounds;
-      await sendBack(key, { seen: [`update:${head}`], parts: [{ text: words.updatedBranch(delivery.base) }, { text: words.runChecks }], why: words.whyRunChecks(delivery.base), again: { code: "changed" }, free: true, approved: delivery.yes ? head : undefined, reask: delivery.yes }, strings.notMergedChecks(delivery.url, delivery.base));
+      const words = on(key).rounds;
+      await sendBack(key, { seen: [`update:${head}`], parts: [{ text: words.updatedBranch(delivery.base) }, { text: words.runChecks }], why: [["whyRunChecks", delivery.base]], again: { code: "changed" }, free: true, approved: delivery.yes ? head : undefined, reask: delivery.yes }, on(key).notMergedChecks(delivery.url, delivery.base));
       return false;
     }
     return true;
@@ -495,16 +498,16 @@ export function createDelivery({ store, board, projects, github, gate, questions
     const { repo, number, base, url } = delivery;
     const covered = delivery.updated ?? delivery.sha;
     const pull = await api.pull(repo, number);
-    if (pull.base !== base) throw moved();
+    if (pull.base !== base) throw moved(key);
     if (pull.head !== covered) {
       if (pull.head === delivery.previous && now() - delivery.updatedAt < LAG_MS) return later(key, RECHECK_MS), null;
       // Only what passed is released, whoever merged it.
-      if (pull.merged) throw moved();
+      if (pull.merged) throw moved(key);
       return changed(key, pull.head), null;
     }
     // Merged by an earlier life of this step, or by a person: the commit that was merged is the one to deliver.
     if (pull.merged) return pull.mergeSha;
-    if (pull.closed) return stop(key, { about: "merge", body: strings.closedByHand(url) }), null;
+    if (pull.closed) return stop(key, { about: "merge", body: on(key).closedByHand(url) }), null;
     // Sent back while the rounds were used up, and this life was cut short before the delivery ended: it waits for that answer.
     if (delivery.sentBack && card.pr?.waiting) return leave(key, delivery.sentBack), null;
     if (!takeTurn(key)) return null;
@@ -529,25 +532,25 @@ export function createDelivery({ store, board, projects, github, gate, questions
       if (merged === null) return null;
       recordMerged(key, merged);
       // Stop came while GitHub was merging: nothing more is released.
-      return (await halted(key)) ? null : strings.merged(delivery.url);
+      return (await halted(key)) ? null : on(key).merged(delivery.url);
     },
-    async branch({ delivery, api }, name) {
+    async branch({ key, delivery, api }, name) {
       await api.setBranch(delivery.repo, name, delivery.merged);
-      return strings.branchMoved(name);
+      return on(key).branchMoved(name);
     },
     async tag({ key, delivery, api }, pattern) {
       // Named once and kept: a retry on another day tags the same name.
       const name = delivery.tag ?? pattern.replace("{sha}", delivery.merged.slice(0, 7)).replace("{date}", new Date(now()).toISOString().slice(0, 10));
       record(key, (stored) => (stored.tag = name));
       await api.tag(delivery.repo, name, delivery.merged);
-      return strings.tagged(name);
+      return on(key).tagged(name);
     },
     async workflow({ key, delivery, api }, file) {
       // A dispatch has no name to repeat it under: the time it was first tried says which runs are already its own.
       const since = delivery.since;
       if (!since) record(key, (stored) => (stored.since = new Date(now()).toISOString().replace(/\.\d+Z$/, "Z")));
       if (!(since && (await api.dispatched(delivery.repo, file, delivery.base, since)))) await api.dispatch(delivery.repo, file, delivery.base);
-      return strings.dispatched(file);
+      return on(key).dispatched(file);
     },
   };
 
@@ -587,16 +590,19 @@ export function createDelivery({ store, board, projects, github, gate, questions
       say,
     );
 
-  function releaseFailed(key, rules, said) {
+  /** `say` is a check's outcome, still to be put in words (`verify.mjs`): the card's comment in its place, what a person reads in theirs. */
+  function releaseFailed(key, rules, say) {
+    const said = say(strings.verify);
+    const written = say(on(key).verify);
     saw(key, said);
     const { step } = store.state.cards[key].delivery;
     if (rules.onFail === "notify") {
-      const body = strings.verify.failed[step](said);
+      const body = on(key).verify.failed[step](written);
       const { person } = store.state.cards[key];
       stop(key, { about: `verify-${step}`, body });
       return notify(words.codeNotice({ kind: "releaseFailed", subject: store.state.cards[key].title }), person);
     }
-    record(key, (stored) => (stored.revert = { said }), { about: `verify-${step}`, body: strings.verify.failed[step](said) });
+    record(key, (stored) => (stored.revert = { said }), { about: `verify-${step}`, body: on(key).verify.failed[step](written) });
   }
 
   async function verify(key, card, project) {
@@ -608,7 +614,7 @@ export function createDelivery({ store, board, projects, github, gate, questions
     const [kind, target] = trigger.split(/:(.*)/s);
     let { until, released } = delivery.verify;
     if (until === undefined) {
-      const end = await triggerEnd({ api: github(project), delivery, kind, target, strings: strings.verify, at: now() });
+      const end = await triggerEnd({ api: github(project), delivery, kind, target, at: now() });
       if (end.pending) return later(key, POLL_MS);
       if (end.failed) return releaseFailed(key, rules, end.failed);
       until = now() + rules.withinMin * 60_000;
@@ -616,12 +622,13 @@ export function createDelivery({ store, board, projects, github, gate, questions
       record(key, (stored) => Object.assign(stored.verify, { until, released }));
     }
     const version = rules.version ? (kind === "tag" ? delivery.tag : released.slice(0, 7)) : null;
-    const { ok, said } = await askAddress(rules, version, strings.verify, fetching);
+    const { ok, say } = await askAddress(rules, version, fetching);
+    const said = say(strings.verify);
     if (ok) {
       saw(key, said);
-      return next(key, step, { about: `verify-${step}`, body: strings.verify.passed[step](said) }, step === "preview" ? "ready" : undefined);
+      return next(key, step, { about: `verify-${step}`, body: on(key).verify.passed[step](say(on(key).verify)) }, step === "preview" ? "ready" : undefined);
     }
-    if (now() >= until) return releaseFailed(key, rules, said);
+    if (now() >= until) return releaseFailed(key, rules, say);
     saw(key, said);
     later(key, POLL_MS);
   }
@@ -633,18 +640,18 @@ export function createDelivery({ store, board, projects, github, gate, questions
     let opened = delivery.revert;
     if (opened.number === undefined) {
       opened = { ...opened, ...(await api.revert(delivery.repo, delivery.number)) };
-      record(key, (stored) => (stored.revert = opened), { about: "revert", body: strings.verify.opened(opened.url) });
+      record(key, (stored) => (stored.revert = opened), { about: "revert", body: on(key).verify.opened(opened.url) });
     }
     if (opened.yesAt === undefined) {
       // Merging it releases: that yes is for who may publish.
       const held = store.state.cards[key];
       const said = await answer(key, held.delivery, strings.question.revert(refOf(card)), { publishing: true }, aboutStep(held, project, "revert"));
       if (said === null) return;
-      if (said !== "yes") return stop(key, { about: "revert-answer", body: strings.verify.kept(opened.url) });
+      if (said !== "yes") return stop(key, { about: "revert-answer", body: on(key).verify.kept(opened.url) });
       record(key, (stored) => (stored.revert.yesAt = now()));
     }
     if (!(await api.pull(delivery.repo, opened.number)).merged) await api.merge(delivery.repo, opened.number, opened.sha, project.delivery.method);
-    stop(key, { about: "revert-answer", body: strings.verify.reverted(opened.url) });
+    stop(key, { about: "revert-answer", body: on(key).verify.reverted(opened.url) });
   }
 
   /** A refusal of GitHub while a release is verified or reverted: what is told depends on how far it got. */
@@ -652,10 +659,10 @@ export function createDelivery({ store, board, projects, github, gate, questions
     const { delivery, person } = store.state.cards[key];
     const { question, step, revert: opened } = delivery;
     if (question) await questions.resolve({ gateId: question, resolution: strings.no, closed: "withdrawn" }).catch(() => {});
-    let body = strings.failed[step](error.message);
-    if (opened?.number !== undefined) body = strings.verify.revertFailed(opened.url, error.message);
-    else if (opened) body = strings.verify.noRevert(error.message);
-    else if (delivery.verify) body = strings.verify.unchecked(error.message);
+    let body = on(key).failed[step](error.message);
+    if (opened?.number !== undefined) body = on(key).verify.revertFailed(opened.url, error.message);
+    else if (opened) body = on(key).verify.noRevert(error.message);
+    else if (delivery.verify) body = on(key).verify.unchecked(error.message);
     stop(key, { about: opened ? "revert-answer" : step, body });
     if (opened || delivery.verify) notify(words.codeNotice({ kind: "stopped", subject: store.state.cards[key].title }), person);
   }
@@ -667,7 +674,7 @@ export function createDelivery({ store, board, projects, github, gate, questions
     const project = projectOf(card.project);
     if (!project) {
       if (delivery.question) await questions.resolve({ gateId: delivery.question, resolution: strings.no, closed: "withdrawn" }).catch(() => {});
-      return stop(key, { about: step, body: strings.projectGone });
+      return stop(key, { about: step, body: on(key).projectGone });
     }
     if (delivery.revert || delivery.verify) {
       try {
@@ -691,7 +698,7 @@ export function createDelivery({ store, board, projects, github, gate, questions
     const verified = step !== "merge" && project.delivery[step].verify;
     // Nothing to do at this step: no trigger, or the preview is the pull request's own. A repository that releases on merge by itself is still checked.
     if (kind === "none" || kind === "pr") return verified && kind === "none" ? startVerify(key) : next(key, step);
-    if (mode === "never") return step === "merge" ? stop(key, { about: "merge", body: strings.leftToMerge(delivery.url) }) : next(key, step, undefined, step === "preview" ? "skipped" : undefined);
+    if (mode === "never") return step === "merge" ? stop(key, { about: "merge", body: on(key).leftToMerge(delivery.url) }) : next(key, step, undefined, step === "preview" ? "skipped" : undefined);
     try {
       if (step === "merge" && delivery.stop) {
         if (delivery.question) await questions.resolve({ gateId: delivery.question, resolution: strings.no, closed: "withdrawn" }).catch(() => {});
@@ -717,12 +724,12 @@ export function createDelivery({ store, board, projects, github, gate, questions
           return;
         }
         if (said === "no") {
-          const say = { about: step, body: strings.declined[step] };
+          const say = { about: step, body: on(key).declined[step] };
           return step === "merge" ? stop(key, say) : next(key, step, say, step === "preview" ? "skipped" : undefined);
         }
         // Only the merge offers a correction: the round ends this delivery, and the next handoff asks again.
         if (said !== "yes") {
-          if (!(await correct(key, said.gate, said.text))) leave(key, strings.notCorrected(delivery.url));
+          if (!(await correct(key, said.gate, said.text))) leave(key, on(key).notCorrected(delivery.url));
           return;
         }
         if (step === "merge") {
@@ -743,7 +750,7 @@ export function createDelivery({ store, board, projects, github, gate, questions
       if (isFinal(error)) {
         const { question } = store.state.cards[key].delivery;
         if (question) await questions.resolve({ gateId: question, resolution: strings.no, closed: "withdrawn" }).catch(() => {});
-        stop(key, { about: step, body: strings.failed[step](error.message) });
+        stop(key, { about: step, body: on(key).failed[step](error.message) });
         push(key, "stopped");
       } else {
         later(key, RETRY_MS);

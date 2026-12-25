@@ -105,3 +105,55 @@ test("a filed card is a ticket until put away, and pushed only once a day to a p
   clock.at += 8 * 24 * 3600_000;
   assert.deepEqual(head("filed", {})[1].filed, []);
 });
+
+test("the page is told the cards in hand, the open question each waits on and the places taken: a person's own, everyone's to who administers", async (t) => {
+  const { service, head } = await setup(t);
+  const { board, store } = service;
+  const card = (id, identifier, person, day) => board.enqueue({ installation: "lin", project: "app", person, delivery: identifier, card: { id, identifier, priority: 2, createdAt: `2026-01-0${day}T00:00:00Z` } });
+  card("c2", "APP-2", ADA, 2);
+  card("c3", "APP-3", "bo@example.com", 3);
+  store.update((state) => {
+    Object.assign(state.cards["lin:c1"], { state: "claimed", claim: { runner: "u1/laptop", until: 1e13 }, machine: "Laptop" });
+    Object.assign(state.cards["lin:c2"], { state: "delivering", delivery: { step: "merge", url: "https://github.com/a/b/pull/2", question: "g-merge" }, pr: { url: "https://github.com/a/b/pull/2" } });
+  });
+  const [, mine] = head("queue", {});
+  assert.deepEqual(mine.queue, []);
+  assert.deepEqual(
+    mine.working.map(({ card, stage, machine, gate, pr }) => [card, stage, machine, gate, pr]),
+    [["APP-1", "running", "Laptop", undefined, undefined], ["APP-2", "merge", undefined, "g-merge", "https://github.com/a/b/pull/2"]],
+  );
+  assert.deepEqual([mine.atOnce, mine.all], [{ held: 1 }, false]);
+  const [, theirs] = service.head.handle("queue", { email: "bo@example.com" });
+  assert.deepEqual([theirs.queue.map(({ card }) => card), theirs.working], [["APP-3"], []]);
+  assert.equal(theirs.atOnce.held, 1, "the limit is everyone's, so the places taken are too");
+  const admin = createHeadApi({ store, board, owner: ADA, administers: () => true });
+  const [, all] = admin.handle("queue", { email: "cy@example.com" });
+  assert.deepEqual([all.queue.length, all.working.length, all.all], [1, 2, true]);
+
+  store.update((state) => (state.cards["lin:c1"].ask = { gate: "g-run", question: "Which?" }));
+  assert.equal(head("queue", {})[1].working[0].gate, "g-run", "a run that asked, before its turn ends");
+  board.awaitOwner({ key: "lin:c1", runner: "u1/laptop", epoch: store.state.cards["lin:c1"].epoch });
+  const [waiting] = head("queue", {})[1].queue;
+  assert.deepEqual([waiting.card, waiting.gate, waiting.reasons[0]], ["APP-1", "g-run", { code: "question" }]);
+});
+
+test("a card that started is not put first, nor taken off the top: there is no turn left to move", async (t) => {
+  const { service, head } = await setup(t);
+  for (const state of ["claimed", "delivering"]) {
+    service.store.update((board) => (board.cards["lin:c1"].state = state));
+    for (const on of [true, false]) assert.equal(head("first", { card: "APP-1", on })[0], 409, state);
+    assert.equal(service.store.state.cards["lin:c1"].first, undefined);
+  }
+  service.store.update((board) => (board.cards["lin:c1"].state = "awaiting-owner"));
+  assert.equal(head("first", { card: "APP-1", on: true })[0], 200, "one that waits for an answer still has its turn");
+});
+
+test("a card's address is asked of its tracker for who may see the card, and none is told where it does not answer", async (t) => {
+  const { service } = await setup(t);
+  let url = "https://linear.app/x/APP-1";
+  const head = createHeadApi({ store: service.store, board: service.board, owner: ADA, tracker: () => ({ describeCard: async () => (url ? { url } : Promise.reject(new Error("down"))) }) });
+  assert.deepEqual(await head.handle("link", { email: ADA, card: "lin:c1" }), [200, { url }]);
+  assert.equal((await head.handle("link", { email: "bo@example.com", card: "lin:c1" }))[0], 404);
+  url = null;
+  assert.deepEqual(await head.handle("link", { email: ADA, card: "APP-1" }), [200, {}]);
+});

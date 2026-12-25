@@ -40,6 +40,7 @@ const CAPABILITIES = Object.freeze([
   'sharing',
   'sharing.guests',
   'sharing.public',
+  'outside.connect',
 ]);
 /** What a grant holds besides itself (`IMPLIED` in `src/tenant/capabilities.mjs`). */
 const IMPLIED = Object.freeze({
@@ -311,6 +312,11 @@ function canReachConnector(user, serverName) {
     return passesGate(user, services[serverName]);
   }
   return allows(accessOf(user).connectors, String(serverName));
+}
+
+/** Whether `serverName` is a service of the installation itself (memory included) and not a connector. */
+function isServiceServer(serverName) {
+  return Object.hasOwn(tenantAccess()?.serviceServers ?? {}, serverName);
 }
 
 /** Whether `serverName` is a Google Workspace server of this installation, by what the tenant file declares of it. */
@@ -692,6 +698,7 @@ module.exports = {
   canUseVoice,
   canPickVoice,
   canReachConnector,
+  isServiceServer,
   isGoogleServer,
   reachableServers,
   settingsAccess,

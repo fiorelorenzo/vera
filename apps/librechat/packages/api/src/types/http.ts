@@ -49,6 +49,8 @@ export type ServerRequest = Request<unknown, unknown, RequestBody> & {
   turnStartedAt?: number;
   /** TENANT-ONLY: how long each step before the first model call took (`turnTiming.ts`). */
   turnStartup?: Record<string, number>;
+  /** TENANT-ONLY: how long the parts read beside each other took (`turnTiming.ts`, `timeTurnPhase`). */
+  turnPhases?: Record<string, number>;
   /** Server-captured original conversation creation timestamp. */
   conversationCreatedAt?: string;
   /** Conversation read by request middleware (`null` = looked up, absent), reused by the

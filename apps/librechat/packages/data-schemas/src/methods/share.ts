@@ -14,7 +14,7 @@ import {
   sanitizeUIResourceContent,
   stripMessageUIResourceMarkers,
 } from '~/utils/stripUIResourceMarkers';
-import { activeExpirationFilter } from '~/utils/retention';
+import { activeExpirationFilter, openSharedLinkFilter } from '~/utils/retention';
 import { isValidObjectIdString } from '~/utils/objectId';
 import { MEILI_SEARCH_LIMIT } from '~/common/search';
 import { CLIENT_MESSAGE_SELECT } from './message';
@@ -907,7 +907,12 @@ export interface SharedLinkAccessRecord {
   tenantId?: string;
   isPublic?: boolean;
   expiredAt?: Date;
+  closesAt?: Date;
 }
+
+/** When a link stops being served, as its owner is told: its own end, else the retention it was stamped with. */
+const endOf = (link: { closesAt?: Date; expiredAt?: Date }): Date | undefined =>
+  link.closesAt ?? link.expiredAt;
 
 /** Factory function that takes mongoose instance and returns the methods */
 export function createShareMethods(mongoose: typeof import('mongoose')): {
@@ -936,6 +941,7 @@ export function createShareMethods(mongoose: typeof import('mongoose')): {
     expiredAt?: Date,
     snapshotFiles?: boolean,
     preflight?: SharedLinkContentPreflight,
+    closesAt?: Date,
   ) => Promise<t.CreateShareResult>;
   updateSharedLink: (
     user: string,
@@ -945,7 +951,9 @@ export function createShareMethods(mongoose: typeof import('mongoose')): {
     snapshotFiles?: boolean,
     preflight?: SharedLinkContentPreflight,
     beforePublish?: () => void | Promise<void>,
+    closesAt?: Date,
   ) => Promise<t.UpdateShareResult>;
+  setSharedLinkEnd: (user: string, shareId: string, closesAt: Date | null) => Promise<boolean>;
   deleteSharedLink: (user: string, shareId: string) => Promise<t.DeleteShareResult | null>;
   getSharedMessages: (
     shareId: string,
@@ -980,6 +988,7 @@ export function createShareMethods(mongoose: typeof import('mongoose')): {
       shareId: share.shareId,
       tenantId: share.tenantId,
       expiredAt: share.expiredAt,
+      closesAt: share.closesAt,
       ...('isPublic' in share
         ? { isPublic: (share as t.ISharedLink & { isPublic?: boolean }).isPublic }
         : {}),
@@ -999,8 +1008,8 @@ export function createShareMethods(mongoose: typeof import('mongoose')): {
   async function findActiveSharedLink(shareId: string): Promise<SharedLinkAccessRecord | null> {
     const SharedLink = mongoose.models.SharedLink as Model<t.ISharedLink>;
     return accessRecord(
-      await SharedLink.findOne({ shareId, ...activeExpirationFilter<t.ISharedLink>() })
-        .select('_id conversationId user shareId tenantId expiredAt isPublic')
+      await SharedLink.findOne({ shareId, ...openSharedLinkFilter<t.ISharedLink>() })
+        .select('_id conversationId user shareId tenantId expiredAt closesAt isPublic')
         .lean(),
     );
   }
@@ -1009,7 +1018,7 @@ export function createShareMethods(mongoose: typeof import('mongoose')): {
     const SharedLink = mongoose.models.SharedLink as Model<t.ISharedLink>;
     return accessRecord(
       await SharedLink.findById(resourceId)
-        .select('_id conversationId user shareId tenantId expiredAt isPublic')
+        .select('_id conversationId user shareId tenantId expiredAt closesAt isPublic')
         .lean(),
     );
   }
@@ -1021,7 +1030,7 @@ export function createShareMethods(mongoose: typeof import('mongoose')): {
     const SharedLink = mongoose.models.SharedLink as Model<t.ISharedLink>;
     return accessRecord(
       await SharedLink.findOne({ user, shareId })
-        .select('_id conversationId user tenantId expiredAt')
+        .select('_id conversationId user tenantId expiredAt closesAt')
         .lean(),
     );
   }
@@ -1048,8 +1057,8 @@ export function createShareMethods(mongoose: typeof import('mongoose')): {
     try {
       const SharedLink = mongoose.models.SharedLink as Model<t.ISharedLink>;
       const query = shareObjectId
-        ? SharedLink.findOne({ _id: shareObjectId, ...activeExpirationFilter<t.ISharedLink>() })
-        : SharedLink.findOne({ shareId, ...activeExpirationFilter<t.ISharedLink>() });
+        ? SharedLink.findOne({ _id: shareObjectId, ...openSharedLinkFilter<t.ISharedLink>() })
+        : SharedLink.findOne({ shareId, ...openSharedLinkFilter<t.ISharedLink>() });
 
       const share = (await query
         .populate({
@@ -1269,11 +1278,12 @@ export function createShareMethods(mongoose: typeof import('mongoose')): {
 
       return {
         links: links.map((link) => ({
+          _id: String(link._id),
           shareId: link.shareId || '',
           title: link?.title || 'Untitled',
           createdAt: link.createdAt || new Date(),
           conversationId: link.conversationId,
-          ...(link.expiredAt ? { expiredAt: link.expiredAt } : {}),
+          ...(endOf(link) ? { expiredAt: endOf(link) } : {}),
         })),
         nextCursor,
         hasNextPage,
@@ -1364,6 +1374,7 @@ export function createShareMethods(mongoose: typeof import('mongoose')): {
     expiredAt?: Date,
     snapshotFiles: boolean = true,
     preflight?: SharedLinkContentPreflight,
+    closesAt?: Date,
   ): Promise<t.CreateShareResult> {
     if (!user || !conversationId) {
       throw new ShareServiceError('Missing required parameters', 'INVALID_PARAMS');
@@ -1448,6 +1459,7 @@ export function createShareMethods(mongoose: typeof import('mongoose')): {
         snapshotFiles,
         ...(targetMessageId && { targetMessageId }),
         ...(expiredAt && { expiredAt }),
+        ...(closesAt && { closesAt }),
         ...(snapshotFiles && { fileSnapshots }),
       });
 
@@ -1502,13 +1514,14 @@ export function createShareMethods(mongoose: typeof import('mongoose')): {
         user,
         ...activeExpirationFilter<t.ISharedLink>(),
       })
-        .select('shareId targetMessageId snapshotFiles expiredAt _id')
+        .select('shareId targetMessageId snapshotFiles expiredAt closesAt _id')
         .sort({ updatedAt: -1 })
         .lean()) as {
         shareId?: string;
         targetMessageId?: string;
         snapshotFiles?: boolean;
         expiredAt?: Date;
+        closesAt?: Date;
         _id?: import('mongoose').Types.ObjectId;
       } | null;
 
@@ -1521,7 +1534,7 @@ export function createShareMethods(mongoose: typeof import('mongoose')): {
         shareId: share.shareId || null,
         targetMessageId: share.targetMessageId,
         snapshotFiles: share.snapshotFiles,
-        ...(share.expiredAt ? { expiredAt: share.expiredAt } : {}),
+        ...(endOf(share) ? { expiredAt: endOf(share) } : {}),
         success: true,
       };
     } catch (error) {
@@ -1545,6 +1558,7 @@ export function createShareMethods(mongoose: typeof import('mongoose')): {
     snapshotFiles: boolean = true,
     preflight?: SharedLinkContentPreflight,
     beforePublish?: () => void | Promise<void>,
+    closesAt?: Date,
   ): Promise<t.UpdateShareResult> {
     if (!user || !shareId) {
       throw new ShareServiceError('Missing required parameters', 'INVALID_PARAMS');
@@ -1616,6 +1630,7 @@ export function createShareMethods(mongoose: typeof import('mongoose')): {
           snapshotFiles,
           ...(resolvedTargetMessageId && { targetMessageId: resolvedTargetMessageId }),
           ...(hasNewExpiration && { expiredAt }),
+          ...(closesAt && { closesAt }),
           ...(snapshotFiles && { fileSnapshots }),
         },
         ...(Object.keys(unset).length > 0 ? { $unset: unset } : {}),
@@ -1655,6 +1670,25 @@ export function createShareMethods(mongoose: typeof import('mongoose')): {
         error instanceof ShareServiceError ? error.code : 'SHARE_UPDATE_ERROR',
       );
     }
+  }
+
+  /**
+   * Gives the owner's link a new end, or none (`null`). The retention stamp goes with it: the link's end is now its own, and a
+   * stamped record would be removed when its old date came.
+   */
+  async function setSharedLinkEnd(
+    user: string,
+    shareId: string,
+    closesAt: Date | null,
+  ): Promise<boolean> {
+    const SharedLink = mongoose.models.SharedLink as Model<t.ISharedLink>;
+    const result = await SharedLink.updateOne(
+      { user, shareId },
+      closesAt == null
+        ? { $unset: { closesAt: 1, expiredAt: 1 } }
+        : { $set: { closesAt }, $unset: { expiredAt: 1 } },
+    );
+    return result.matchedCount > 0;
   }
 
   /**
@@ -1707,7 +1741,7 @@ export function createShareMethods(mongoose: typeof import('mongoose')): {
     const SharedLink = mongoose.models.SharedLink as Model<t.ISharedLink>;
     const share = (await SharedLink.findOne({
       shareId,
-      ...activeExpirationFilter<t.ISharedLink>(),
+      ...openSharedLinkFilter<t.ISharedLink>(),
     })
       .select('fileSnapshots snapshotFiles')
       .lean()) as Pick<t.ISharedLink, 'fileSnapshots' | 'snapshotFiles'> | null;
@@ -1735,7 +1769,7 @@ export function createShareMethods(mongoose: typeof import('mongoose')): {
       const SharedLink = mongoose.models.SharedLink as Model<t.ISharedLink>;
       const share = (await SharedLink.findOne({
         shareId,
-        ...activeExpirationFilter<t.ISharedLink>(),
+        ...openSharedLinkFilter<t.ISharedLink>(),
       })
         .populate({ path: 'messages', select: '-_id -__v -user' })
         .lean()) as (t.ISharedLink & { messages: t.IMessage[] }) | null;
@@ -1781,6 +1815,7 @@ export function createShareMethods(mongoose: typeof import('mongoose')): {
     createSharedLink,
     updateSharedLink,
     deleteSharedLink,
+    setSharedLinkEnd,
     getSharedMessages,
     getSharedLinkFile,
     backfillSharedLinkFiles,

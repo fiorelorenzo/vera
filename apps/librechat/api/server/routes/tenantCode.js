@@ -2,7 +2,8 @@
  * TENANT-ONLY. Never goes upstream: see docs/servers/code.md, "In the chat".
  *
  * A signed-in person's delegated cards, asked of Vera Code's service with the head's key in their name (`/head/*`): the run a card in the chat
- * draws live and its stop, the cards filed without asking them, and whether they are told once a day. The person comes from the session.
+ * draws live and its stop, the queue's page, the cards filed without asking them, and whether they are told once a day. The person comes from
+ * the session.
  */
 const express = require('express');
 const { logger } = require('@librechat/data-schemas');
@@ -20,8 +21,13 @@ router.use((_req, res, next) => {
 });
 router.use(requireJwtAuth, express.json({ limit: '4kb' }));
 
-/** Asks the service `op` for the person of the session; its status and body are answered as they are. */
-const ask = (op, fields) => async (req, res) => {
+/** Whether this person may change the most cards at once, which is a setting of the installation (`code.limits.atOnce`). */
+const setsLimit = (user) =>
+  Boolean(process.env.TENANT_SETTINGS_URL && process.env.TENANT_SETTINGS_API_KEY) &&
+  can(user, 'settings.write');
+
+/** Asks the service `op` for the person of the session; its status and body are answered as they are, with `also` of the head's own. */
+const ask = (op, fields, also) => async (req, res) => {
   const url = (process.env.TENANT_CODE_URL ?? '').trim().replace(/\/+$/, '');
   const key = (process.env.CODE_SERVICE_KEY ?? '').trim();
   if (url === '' || key === '') {
@@ -38,7 +44,8 @@ const ask = (op, fields) => async (req, res) => {
       body: JSON.stringify({ ...given, email: req.user.email }),
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
-    return res.status(answer.status).json(await answer.json());
+    const body = await answer.json();
+    return res.status(answer.status).json(answer.ok && also ? { ...body, ...also(req) } : body);
   } catch (error) {
     logger.error(`[tenantCode] the code service could not be asked: ${error.message}`);
     return res.status(502).json({ code: 'CODE_UNAVAILABLE' });
@@ -91,10 +98,34 @@ async function pairedMachines(runners) {
         seenAt: runner?.seenAt ?? null,
         memoryMb: runner?.memoryMb ?? null,
         ceiling: runner && !runner.followsSettings ? runner.capacity || null : null,
+        /* Why it takes no card, in the runner's own words: its container engine does not answer. */
+        unable: runner?.canRun === false ? (runner.reason ?? '') : null,
       };
     });
 }
 
+/** A card as the queue names it (`<installation>:<id>`, which a tracker's own ids shape) or by its identifier. */
+const queued = (req) => {
+  const named = req.body?.card;
+  return typeof named === 'string' && named !== '' && named.length <= 300 ? { card: named } : null;
+};
+
+router.get(
+  '/queue',
+  ask(
+    'queue',
+    () => ({}),
+    (req) => ({ canSetLimit: setsLimit(req.user) }),
+  ),
+);
+router.post(
+  '/queue/first',
+  ask('first', (req) => {
+    const named = queued(req);
+    return named && typeof req.body.on === 'boolean' ? { ...named, on: req.body.on } : null;
+  }),
+);
+router.post('/queue/link', ask('link', queued));
 router.get('/runs/:card', ask('run', card));
 router.post(
   '/runs/:card/stop',

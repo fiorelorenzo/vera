@@ -38,6 +38,7 @@ const {
   persistMCPAuthorizationTransaction,
   resolveMCPOAuthTarget,
   canAccessMCPOAuthFlow,
+  resolveMCPClientCapabilityProfile,
 } = require('@librechat/api');
 const {
   createMCPServerController,
@@ -86,6 +87,7 @@ const {
 } = require('~/server/services/Config');
 const { updateMCPServerTools } = require('~/server/services/Config/mcp');
 const { reinitMCPServer } = require('~/server/services/Tools/mcp');
+const { readAttemptGeneration, noteServerAttempt } = require('~/server/services/mcpHolds');
 const {
   clearMCPAuthorizationFenceRetry,
   persistMCPAuthorizationFenceRetry,
@@ -999,6 +1001,17 @@ router.post(
         tenantId: getTenantId(),
       });
 
+      const mcpApps = resolveMCPAppsPolicy(
+        req.config?.mcpSettings?.apps,
+        undefined,
+        req.config?.mcpAppSandbox?.maxPersistedAppBytes,
+        req.config?.mcpAppSandbox?.maxAdmissionRequestsPerMinute,
+        req.config?.mcpAppSandbox?.url,
+        req.config?.mcpAppSandbox?.maxActiveViews,
+        req.config?.mcpAppSandbox?.maxActionPreviewChars,
+        req.config?.mcpAppSandbox?.operationLimits,
+      );
+      const generation = await readAttemptGeneration(user.id, serverName);
       const result = await reinitMCPServer({
         user,
         serverName,
@@ -1014,21 +1027,23 @@ router.post(
         }),
         oboIdentityContext,
         recoveryPolicy: req.config?.mcpSettings?.catalogRecovery,
-        mcpApps: resolveMCPAppsPolicy(
-          req.config?.mcpSettings?.apps,
-          undefined,
-          req.config?.mcpAppSandbox?.maxPersistedAppBytes,
-          req.config?.mcpAppSandbox?.maxAdmissionRequestsPerMinute,
-          req.config?.mcpAppSandbox?.url,
-          req.config?.mcpAppSandbox?.maxActiveViews,
-          req.config?.mcpAppSandbox?.maxActionPreviewChars,
-          req.config?.mcpAppSandbox?.operationLimits,
-        ),
+        mcpApps,
       });
 
       if (!result) {
         return res.status(500).json({ error: 'Failed to reinitialize MCP server for user' });
       }
+
+      /** TENANT-ONLY (LOR-1704): a reinitialize removed the note with the list; one that did not bring the server back writes it again. */
+      await noteServerAttempt({
+        userId: user.id,
+        serverName,
+        serverConfig,
+        capabilityProfile: resolveMCPClientCapabilityProfile(mcpApps),
+        generation,
+        result,
+        recoveryPolicy: req.config?.mcpSettings?.catalogRecovery,
+      });
 
       const {
         success,
