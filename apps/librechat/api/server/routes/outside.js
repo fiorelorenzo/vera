@@ -114,6 +114,12 @@ async function signedIn(config, header) {
   return { person, grantId: token.grantId, clientId: token.clientId };
 }
 
+/**
+ * Calls refused for want of a token, by address. Only those count and only those are slowed, so an app with a token is never held
+ * up by what others at its address send.
+ */
+const refusedLimiter = limiter('outside_refused_limiter', 300);
+
 /** One access, so one app of one person: a loop of calls is slowed without touching anybody else's. */
 const callsLimiter = limiter('outside_mcp_limiter', 300, (req) => req.outsideCaller.grantId);
 
@@ -131,11 +137,13 @@ router.all(
       return next(error);
     }
     if (!req.outsideCaller) {
-      res.set(
-        'WWW-Authenticate',
-        `Bearer resource_metadata="${config.resourceMetadata}", scope="${SCOPE}"`,
-      );
-      return res.status(401).end();
+      return refusedLimiter(req, res, () => {
+        res.set(
+          'WWW-Authenticate',
+          `Bearer resource_metadata="${config.resourceMetadata}", scope="${SCOPE}"`,
+        );
+        res.status(401).end();
+      });
     }
     if (req.method !== 'POST') {
       return res.set('Allow', 'POST').status(405).end();
@@ -162,8 +170,8 @@ router.all(
       }
     }
   },
-  /* A body that cannot be read is the app's mistake, and its words stay out of the log. */
-  (error, _req, res, _next) => res.status(error?.status ?? 400).end(),
+  /* Whatever failed, a body that cannot be read included, no words of it go to the app or to the log. */
+  (error, _req, res, _next) => res.status(error?.status ?? 500).end(),
 );
 
 module.exports = router;

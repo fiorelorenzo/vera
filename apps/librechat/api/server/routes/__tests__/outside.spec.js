@@ -36,6 +36,10 @@ jest.mock('oidc-provider', () => {
   mockLoaded.push('oidc-provider');
   return jest.requireActual('oidc-provider');
 });
+jest.mock('@modelcontextprotocol/server', () => {
+  mockLoaded.push('@modelcontextprotocol/server');
+  return jest.requireActual('@modelcontextprotocol/server');
+});
 
 const CLAUDE_CODE = 'https://claude.ai/oauth/claude-code-client-metadata';
 const CLAUDE_WEB = 'https://claude.ai/oauth/mcp-oauth-client-metadata';

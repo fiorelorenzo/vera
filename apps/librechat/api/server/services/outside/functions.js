@@ -200,8 +200,9 @@ async function getSkill(person, { name }) {
 async function getRules(person) {
   const { files } = await library(person, '/rules');
   const share = Math.floor(TEXT_BUDGET / 3);
+  /* Named one by one: what an answer carries is chosen here, never whatever an upstream added. */
   return Object.fromEntries(
-    Object.entries(files ?? {}).map(([name, text]) => [name, cut(text, share)]),
+    ['profile', 'rules', 'writing'].map((name) => [name, cut(files?.[name], share)]),
   );
 }
 
@@ -267,9 +268,9 @@ async function readPage(person, { project, path, offset }) {
     path,
     ...(offset ? { offset } : {}),
   });
-  /* Who wrote it last is another person's address in a shared project: not the app's to have. */
-  const { author: _author, ...rest } = page;
-  return rest;
+  /* Who wrote it last is left out: in a shared project it is another person's address. */
+  const { version, updatedAt, text, next, document, size } = page;
+  return { path: page.path, version, updatedAt, text, next, document, size };
 }
 
 async function searchPages(person, { query, project }) {
@@ -277,7 +278,14 @@ async function searchPages(person, { query, project }) {
     query,
     ...(project ? { project } : {}),
   });
-  const { kept, more } = within(answer.matches);
+  const { kept, more } = within(
+    answer.matches.map((match) => ({
+      project: match.project,
+      path: match.path,
+      line: match.line,
+      text: match.text,
+    })),
+  );
   return { matches: kept, more: more || answer.more };
 }
 

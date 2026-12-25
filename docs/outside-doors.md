@@ -83,7 +83,7 @@ Browsers, lent keys, rules and skills synced to disk, notifications and question
 | P3 | a person whose role may not let apps in, and a guest (403 from the guest gate, which the request screen says), at consent and at every call. Taking `outside.connect` away ends the person's accesses for good: a role given back gives none back | `routes/__tests__/outside.spec.js`, "P3: a person whose role may not ...", "P3: a guest is refused ...", "P3: at once when ...", "P3: at the head's next start ..."; a program key is LOR-1846 |
 | P4 | anything gained from the update itself. A function a machine reaches that day is **as today**: each machine paired before keeps exactly what it had, and no app, program key or later machine gets anything from it | LOR-1839 |
 | P5 | going back to "as today" once a function was set to closed, read, write or send | LOR-1839 |
-| P6 | giving anybody anything by raising a limit: only the person's own switch adds | `routes/__tests__/outsideServe.spec.js`, "P6: sets nothing past ..."; LOR-1839, LOR-1844 |
+| P6 | giving anybody anything by raising a limit: only the person's own switch adds. A choice past a lowered limit is lowered to it, at the head's start and once a minute, and does not come back when the limit is raised | `routes/__tests__/outsideServe.spec.js`, "P6: sets nothing past ...", "P6: brings no choice back ..."; LOR-1839, LOR-1844 |
 | P7 | giving an app or a program a connector's credential, a key's value, or one of the things only a machine does | LOR-1841, LOR-1842 |
 
 ### Sign-in (the authorization server)
@@ -131,7 +131,9 @@ The library's skills are the person's own: the team's and the product's skills t
 
 An answer is JSON that says it is data kept in Vera and no instruction, beside the data, cut to some tens of thousands of characters. A failure says only that Vera could not read it: nothing an upstream said, no address and no path of the installation. A request is one message of at most 64 KB, and one access makes at most 300 in ten minutes. Every call of a tool leaves a row (`TenantOutsideCall`: person, app, access, tool, function, `ok`, `error` or `refused`, time; never an argument or an answer) for ninety days; a name that is no tool is kept as `unknown`, and erasing a person removes their rows.
 
-The person's switches are set at `PUT /api/tenant/outside/functions`, behind their session, never past the administrator's limit; the page that shows them is LOR-1844.
+The person's switches are set at `PUT /api/tenant/outside/functions`, behind their session, never past the administrator's limit; each is set on its own, and every change is in the audit log (`outside_function.changed`, the functions and their levels), the head's own lowering included. The page that shows them is LOR-1844.
+
+Reading starts nothing: the projects service never gives a project its first pages for a program outside (`outside-app`). A failure, listing included, says one plain sentence. Calls refused with 401 are limited by address, 300 in ten minutes; an app with a token is not held up by them.
 
 The protocol is `@modelcontextprotocol/server`, pinned exactly: the revision of 28 July 2026, with its tool list marked not to be cached, and statelessly the revisions of 2025 for a client that opens with `initialize`.
 

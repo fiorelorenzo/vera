@@ -31,6 +31,8 @@ function tenant({
   functions = { memory: 'write', skills: 'read', projects: 'write' },
   sections,
   group = true,
+  connectors = [{ name: 'calendar', title: 'Calendar', max: 'write' }],
+  voices = [{ id: 'nora', name: 'Nora', max: 'open' }],
 } = {}) {
   process.env.TENANT_ACCESS = JSON.stringify({
     owner: 'owner@example.com',
@@ -44,12 +46,13 @@ function tenant({
       },
     ],
     memoryServer: { name: 'memory', identity: BANK },
+    serverOwners: { 'mail.of.ada': 'ada@example.com' },
   });
   process.env.TENANT_OUTSIDE = JSON.stringify({
     maxDays: 30,
     functions,
-    connectors: [{ name: 'calendar', title: 'Calendar', max: 'write' }],
-    voices: [{ id: 'nora', name: 'Nora', max: 'open' }],
+    connectors,
+    voices,
   });
   if (group) {
     process.env.TENANT_GROUP_MEMORY_URL = `${upstreamOrigin}/v1/default/banks/vera-team`;
@@ -158,6 +161,7 @@ beforeAll(async () => {
   upstreamOrigin = originOf(upstream);
 
   const app = express();
+  app.set('trust proxy', 1);
   app.use(require('~/server/routes/outside'));
   app.use(express.json());
   app.use(passport.initialize());
@@ -628,6 +632,13 @@ describe('the person’s switches', () => {
         most: 'write',
         level: 'closed',
       },
+      {
+        id: 'connector:mail.of.ada',
+        kind: 'connector',
+        name: 'mail.of.ada',
+        most: 'closed',
+        level: 'closed',
+      },
       { id: 'voice:nora', kind: 'voice', name: 'Nora', most: 'open', level: 'closed' },
     ]);
   });
@@ -656,4 +667,225 @@ describe('the person’s switches', () => {
     delete process.env.TENANT_OUTSIDE;
     expect((await switches(users.ada)).status).toBe(404);
   });
+});
+
+describe('what no answer carries', () => {
+  const DATA = [...MEMORY, ...SKILLS, ...PROJECTS];
+  const ARGS = {
+    recall: { query: 'x' },
+    get_skill: { name: 'reply' },
+    list_project_pages: { project: 'p1' },
+    read_project_page: { project: 'p1', path: 'status.md' },
+    search_project_pages: { query: 'track' },
+  };
+  const leaky = {
+    apiKey: 'sk-a-key-value',
+    credential: 'pat-a-credential',
+    file: '/srv/vera/state/secret',
+    url: 'http://host.internal:8335',
+  };
+
+  it('P7, M7: has no credential, no key value, no address and no tool only a machine has', async () => {
+    const who = await connect();
+    await open({ ...everything, 'connector:calendar': 'write', 'voice:nora': 'open' });
+    expect(await tools(who)).toEqual(DATA);
+    answers.read_project_page = { ...answers.read_project_page, ...leaky };
+    answers.search_project_pages = {
+      matches: [{ ...answers.search_project_pages.matches[0], ...leaky }],
+      more: false,
+      ...leaky,
+    };
+    answers['/v1/library/rules'] = { files: { rules: 'Be exact.', ...leaky }, ...leaky };
+    answers.list_projects = {
+      projects: [{ ...answers.list_projects.projects[0], ...leaky }],
+      ...leaky,
+    };
+    const said = [JSON.stringify(await rpc(who, 'tools/list'))];
+    for (const name of DATA) {
+      const { result } = await call(who, name, ARGS[name] ?? {});
+      expect([name, result.isError ?? false]).toEqual([name, false]);
+      said.push(result.content[0].text);
+    }
+    const all = said.join();
+    for (const secret of [
+      ...Object.values(leaky),
+      'gate-key',
+      'skills-key',
+      'projects-key',
+      process.env.VERA_IDENTITY_KEY,
+      who.token,
+      upstreamOrigin,
+    ]) {
+      expect([secret, all.includes(secret)]).toEqual([secret, false]);
+    }
+  });
+
+  it('M7: says one plain thing when listing, or working out what is open, fails', async () => {
+    const who = await connect();
+    await open(everything);
+    const boom = () => {
+      throw new Error('connect ECONNREFUSED mongodb://vera:pw@host.internal:27017');
+    };
+    for (const [method, params] of [
+      ['tools/list', undefined],
+      ['tools/call', { name: 'recall', arguments: { query: 'x' } }],
+    ]) {
+      const spy = jest
+        .spyOn(mongoose.models.TenantOutsideChoice, 'findOne')
+        .mockImplementationOnce(boom);
+      const { error } = await rpc(who, method, params);
+      spy.mockRestore();
+      expect([method, error]).toEqual([
+        method,
+        { code: -32603, message: 'Vera could not do that now.' },
+      ]);
+    }
+  });
+
+  it('every tool only reads: all of them leave what the head keeps as it was, and ask only to read', async () => {
+    const who = await connect();
+    await open(everything);
+    const kept = async () => {
+      const collections = await mongoose.connection.db.collections();
+      const rows = await Promise.all(
+        collections
+          .filter((each) => each.collectionName !== 'tenantoutsidecalls')
+          .map(async (each) => [each.collectionName, await each.find().toArray()]),
+      );
+      return JSON.stringify(rows.sort(([a], [b]) => a.localeCompare(b)));
+    };
+    const before = await kept();
+    asked.length = 0;
+    for (const name of DATA) {
+      await read(who, name, ARGS[name] ?? {});
+    }
+    expect(await kept()).toBe(before);
+    expect(
+      asked.map((each) =>
+        each.url === '/mcp' ? each.body.params.name : `${each.method} ${each.url}`,
+      ),
+    ).toEqual([
+      `POST /v1/default/banks/${BANK}-${users.ada._id}/memories/recall`,
+      'POST /v1/default/banks/vera-team/memories/recall',
+      'GET /v1/library/skills',
+      'GET /v1/library/skills/reply',
+      'GET /v1/library/rules',
+      'list_projects',
+      'list_project_pages',
+      'read_project_page',
+      'search_project_pages',
+    ]);
+  });
+});
+
+describe('a lowered limit', () => {
+  const sweep = () => require('~/server/services/outside/access').sweep();
+  const levels = async () =>
+    Object.fromEntries(
+      (await (await switches(users.ada)).json()).functions.map(({ id, level }) => [id, level]),
+    );
+
+  it('P6: brings no choice back when it is raised again', async () => {
+    const wide = {
+      functions: {
+        memory: 'write',
+        skills: 'write',
+        projects: 'write',
+        personalConnectors: 'send',
+      },
+      connectors: [
+        { name: 'calendar', title: 'Calendar', max: 'send' },
+        { name: 'board.work', title: 'Board', max: 'write' },
+      ],
+    };
+    tenant(wide);
+    const chosen = {
+      memory: 'write',
+      skills: 'write',
+      projects: 'read',
+      'connector:calendar': 'send',
+      'connector:board.work': 'write',
+      'connector:mail.of.ada': 'send',
+      'voice:nora': 'open',
+    };
+    await open(chosen);
+    expect(await levels()).toEqual(chosen);
+    tenant({
+      functions: { memory: 'read', projects: 'write', personalConnectors: 'read' },
+      connectors: [{ name: 'calendar', title: 'Calendar', max: 'read' }],
+      voices: [{ id: 'nora', name: 'Nora', max: 'closed' }],
+    });
+    await sweep();
+    tenant(wide);
+    await sweep();
+    expect(await levels()).toEqual({
+      memory: 'read',
+      skills: 'closed',
+      projects: 'read',
+      'connector:calendar': 'read',
+      'connector:board.work': 'closed',
+      'connector:mail.of.ada': 'read',
+      'voice:nora': 'closed',
+    });
+  });
+
+  it('lowers nothing while who owns which connector cannot be read', async () => {
+    await open({ memory: 'write' });
+    const access = process.env.TENANT_ACCESS;
+    tenant({ functions: {} });
+    process.env.TENANT_ACCESS = '{';
+    await sweep();
+    tenant();
+    expect(process.env.TENANT_ACCESS).toBe(access);
+    expect((await levels()).memory).toBe('write');
+  });
+});
+
+describe('a change of a switch', () => {
+  const audit = async () =>
+    (await models.AuditLog.find({ 'target.type': 'outside_function' }).sort({ seq: 1 }).lean()).map(
+      (entry) => [entry.action, entry.actor.type, entry.actor.name, entry.metadata.levels],
+    );
+
+  it('keeps the other switches as they are when two arrive together', async () => {
+    for (let round = 0; round < 10; round++) {
+      await open({ memory: 'read', skills: 'closed' });
+      await Promise.all([open({ memory: 'closed' }), open({ skills: 'read' })]);
+      const { functions } = await (await switches(users.ada)).json();
+      expect([round, functions[0].level, functions[1].level]).toEqual([round, 'closed', 'read']);
+    }
+  });
+
+  it('is in the audit log with the functions and their levels, the head’s own lowering too', async () => {
+    await open({ memory: 'write', projects: 'read' });
+    await switches(users.ada, { memory: 'send' });
+    tenant({ functions: { memory: 'read', projects: 'read' } });
+    await require('~/server/services/outside/access').sweep();
+    await require('~/server/services/outside/access').sweep();
+    expect(await audit()).toEqual([
+      [
+        'outside_function.changed',
+        'user',
+        'ada@example.com',
+        { memory: 'write', projects: 'read' },
+      ],
+      ['outside_function.changed', 'system', 'vera', { memory: 'read' }],
+    ]);
+  });
+});
+
+describe('calls with no token', () => {
+  it('slows an address that keeps being refused, and no app with a token there', async () => {
+    const who = await connect();
+    const from = { 'x-forwarded-for': '203.0.113.200' };
+    const list = { jsonrpc: '2.0', id: 1, method: 'tools/list' };
+    for (let i = 0; i < 300; i++) {
+      expect((await post('A'.repeat(43), list, from)).status).toBe(401);
+    }
+    expect((await post('A'.repeat(43), list, from)).status).toBe(429);
+    expect((await post(who.token, list, from)).status).toBe(200);
+    expect((await post('A'.repeat(43), list, { 'x-forwarded-for': '203.0.113.201' })).status).toBe(
+      401,
+    );
+  }, 120_000);
 });
