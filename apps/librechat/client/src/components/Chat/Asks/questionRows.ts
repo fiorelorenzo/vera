@@ -1,11 +1,13 @@
 /**
- * TENANT-ONLY. A question of Vera Code as a row (`Initiative/types.ts`): what it is about, said in the person's language from the
- * codes it carries, and one action per answer. What a run or a tracker wrote is shown as it is, as plain text.
+ * TENANT-ONLY. A question as a row (`Initiative/types.ts`). One of Vera Code says what it is about, in the person's language from the
+ * codes it carries; any other (a connected machine's, a key's) is its own words. Either way one action per answer, and what a run,
+ * a tracker or a machine wrote is shown as it is, as plain text.
  */
 import { useCallback, useRef } from 'react';
-import { CodeXml } from 'lucide-react';
+import { CircleHelp, CodeXml, KeyRound, Lock } from 'lucide-react';
 import type { InitiativeRow, RowFact } from '../Initiative/types';
-import type { AskAbout, GateAsk, GateChoice, TenantAsk } from '~/hooks/useTenantAsks';
+import type { AskAbout, GateAsk, GateChoice, PasswordAsk, TenantAsk } from '~/hooks/useTenantAsks';
+import { leaseOption, leaseTitle, scopeText } from './LeaseFacts';
 import { TenantAskError } from '~/hooks/useTenantAsks';
 import type { TranslationKeys } from '~/hooks';
 import { useLocalize } from '~/hooks';
@@ -157,20 +159,53 @@ export type AboutAsk = GateAsk & { about: AskAbout };
 export const hasAbout = (ask: TenantAsk): ask is AboutAsk =>
   ask.kind === 'gate' && ask.about != null && ask.about.v === 1;
 
-export function rowOfAsk(
-  ask: AboutAsk,
-  localize: Localize,
-  answer: (gateId: string, choice: GateChoice) => Promise<void>,
-): InitiativeRow {
-  const { about } = ask;
-  const send = async (content: GateChoice['content']) => {
+type Answer = (gateId: string, choice: GateChoice) => Promise<void>;
+
+/** Sends an answer, and says a refusal in the person's words. */
+function sender(gateId: string, localize: Localize, answer: Answer) {
+  return async (content: GateChoice['content']) => {
     try {
-      await answer(ask.id, { action: 'accept', content });
+      await answer(gateId, { action: 'accept', content });
     } catch (error) {
       const code = error instanceof TenantAskError ? error.code : 'unreachable';
       throw new Error(localize(ERROR_KEY[code] ?? 'com_ui_ask_error_unreachable'));
     }
   };
+}
+
+/** A question that offered no options is answered with a line of text. */
+function textAnswer(
+  localize: Localize,
+  send: (content: GateChoice['content']) => Promise<void>,
+): InitiativeRow['actions'][number] {
+  return {
+    id: 'send',
+    label: localize('com_ui_ask_gate_send'),
+    text: { label: localize('com_ui_ask_gate_field'), required: true, maxLength: MAX_ANSWER_TEXT },
+    run: ({ text }) => send({ answer: text ?? '' }),
+  };
+}
+
+/** What the person may change before answering: every field the question starts with words for, but the answer and `words`. */
+function draftOf(ask: GateAsk, words: string[] = []): InitiativeRow['draft'] {
+  return Object.entries(ask.requestedSchema?.properties ?? {}).flatMap(([name, field]) =>
+    name === 'answer' || words.includes(name) || field.default === undefined
+      ? []
+      : [{ name, label: field.title ?? name, value: field.default, maxLength: field.maxLength }],
+  );
+}
+
+/** A question that ended without the person answering it here. */
+function closedOf(ask: GateAsk, localize: Localize): Pick<InitiativeRow, 'closed'> {
+  if (ask.status === 'answered') {
+    return { closed: localize('com_ui_ask_answered_elsewhere') };
+  }
+  return ask.status === 'pending' ? {} : { closed: localize('com_ui_ask_gate_expired') };
+}
+
+export function rowOfAsk(ask: AboutAsk, localize: Localize, answer: Answer): InitiativeRow {
+  const { about } = ask;
+  const send = sender(ask.id, localize, answer);
   const wordFields = about.answers.flatMap((each) => (each.text ? [each.text.name] : []));
   const actions: InitiativeRow['actions'] = about.answers.map((each) => ({
     id: each.value,
@@ -187,18 +222,8 @@ export function rowOfAsk(
         ...(each.text && text != null && { [each.text.name]: text }),
       }),
   }));
-  /** A run's own question that offered no options is answered with a line of text. */
   if (actions.length === 0) {
-    actions.push({
-      id: 'send',
-      label: localize('com_ui_ask_gate_send'),
-      text: {
-        label: localize('com_ui_ask_gate_field'),
-        required: true,
-        maxLength: MAX_ANSWER_TEXT,
-      },
-      run: ({ text }) => send({ answer: text ?? '' }),
-    });
+    actions.push(textAnswer(localize, send));
   }
   const question = about.kind === 'choice' ? (about.summary ?? about.title) : null;
   const note = [about.card, noteOf(about, localize)].filter(Boolean).join(' · ');
@@ -216,35 +241,112 @@ export function rowOfAsk(
     summary: about.kind === 'choice' ? about.title : about.summary,
     facts: about.facts.flatMap((fact) => factOf(fact, localize) ?? []),
     links: about.links.map((link) => ({ label: localize(LINK_KEY[link.type]), url: link.url })),
-    draft: Object.entries(ask.requestedSchema?.properties ?? {}).flatMap(([name, field]) =>
-      name === 'answer' || wordFields.includes(name) || field.default === undefined
-        ? []
-        : [{ name, label: field.title ?? name, value: field.default, maxLength: field.maxLength }],
-    ),
+    draft: draftOf(ask, wordFields),
     actions,
     opens: 'here',
-    ...(ask.status === 'answered' && { closed: localize('com_ui_ask_answered_elsewhere') }),
-    ...((ask.status === 'expired' || ask.status === 'cancelled') && {
-      closed: localize('com_ui_ask_gate_expired'),
-    }),
+    ...closedOf(ask, localize),
   };
 }
 
-/**
- * The rows of the open questions that say what they are about. A question that was on screen open stays until its row has said
- * what became of it; one already closed when first seen is not drawn.
- */
-export function useQuestionRows(
-  asks: TenantAsk[],
-  answer: (gateId: string, choice: GateChoice) => Promise<void>,
-): InitiativeRow[] {
+/** A question that says nothing about itself: its first line is the row, the rest and its options are what the row opens to. */
+function rowOfGate(ask: GateAsk, localize: Localize, answer: Answer): InitiativeRow {
+  const send = sender(ask.id, localize, answer);
+  const { lease } = ask;
+  const options = ask.requestedSchema?.properties.answer?.enum ?? ask.options;
+  const standing = options.includes('Allow for 30 days');
+  const [first = '', ...rest] = ask.question.trim().split('\n');
+  const actions: InitiativeRow['actions'] = options.map((option) => ({
+    id: option,
+    label: lease ? leaseOption(option, localize) : option,
+    ...(lease &&
+      option === (standing ? 'Allow for 30 days' : 'Allow once') && {
+        consequence: localize(
+          standing ? 'com_ui_ask_lease_note_standing' : 'com_ui_ask_lease_note_once',
+        ),
+      }),
+    run: ({ draft }) => send({ ...draft, answer: option }),
+  }));
+  if (actions.length === 0) {
+    actions.push(textAnswer(localize, send));
+  }
+  const facts: RowFact[] = [];
+  if (lease) {
+    const scope = scopeText(lease.scope, localize);
+    facts.push({ label: localize('com_ui_ask_lease_key'), value: lease.secret });
+    if (scope != null) {
+      facts.push({ label: localize('com_ui_ask_lease_for'), value: scope });
+    }
+    if (lease.asker) {
+      facts.push({ label: localize('com_ui_ask_lease_asks'), value: lease.asker });
+    }
+  }
+  const summary = rest.join('\n').trim();
+  return {
+    id: ask.id,
+    kind: 'question',
+    voice: ask.from
+      ? localize('com_ui_ask_gate_from', { 0: ask.from })
+      : localize('com_ui_waiting_vera'),
+    icon: lease ? KeyRound : CircleHelp,
+    title: lease ? localize(leaseTitle) : first,
+    state: 'waiting',
+    ...(!lease && summary !== '' && { summary }),
+    facts,
+    links: [],
+    draft: draftOf(ask),
+    actions,
+    opens: 'here',
+    ...closedOf(ask, localize),
+  };
+}
+
+/** A password request is typed where its browser is: the row opens the address its notification opens. */
+export function rowOfPassword(
+  ask: PasswordAsk,
+  localize: Localize,
+  browserPanel: boolean,
+): InitiativeRow {
+  const browser = browserPanel ? `browser=${encodeURIComponent(ask.profile)}&` : '';
+  return {
+    id: ask.id,
+    kind: 'question',
+    voice: localize('com_ui_waiting_vera'),
+    icon: Lock,
+    title: localize('com_ui_ask_password_title', { 0: ask.host }),
+    note: ask.profile,
+    state: 'blocking',
+    facts: [],
+    links: [],
+    actions: [],
+    opens: { to: `/c/new?${browser}ask=${encodeURIComponent(ask.id)}` },
+  };
+}
+
+/** Rows of the gates `wanted`: one on screen open stays until it has said what became of it; one already closed is not drawn. */
+function useRowsOf(asks: TenantAsk[], answer: Answer, every: boolean): InitiativeRow[] {
   const localize = useLocalize();
   const seen = useRef(new Set<string>());
-  const run = useCallback((gateId: string, choice: GateChoice) => answer(gateId, choice), [answer]);
-  return asks.filter(hasAbout).flatMap((ask) => {
+  const run = useCallback<Answer>((gateId, choice) => answer(gateId, choice), [answer]);
+  return asks.flatMap((ask) => {
+    if (ask.kind !== 'gate' || !(every || hasAbout(ask))) {
+      return [];
+    }
     if (ask.status === 'pending') {
       seen.current.add(ask.id);
     }
-    return seen.current.has(ask.id) ? [rowOfAsk(ask, localize, run)] : [];
+    if (!seen.current.has(ask.id)) {
+      return [];
+    }
+    return [hasAbout(ask) ? rowOfAsk(ask, localize, run) : rowOfGate(ask, localize, run)];
   });
+}
+
+/** The rows of the open questions of Vera Code. */
+export function useQuestionRows(asks: TenantAsk[], answer: Answer): InitiativeRow[] {
+  return useRowsOf(asks, answer, false);
+}
+
+/** The rows of every open question, whoever asked it. */
+export function useGateRows(asks: TenantAsk[], answer: Answer): InitiativeRow[] {
+  return useRowsOf(asks, answer, true);
 }

@@ -1,5 +1,5 @@
 import { MemoryRouter } from 'react-router-dom';
-import { render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { request } from 'librechat-data-provider';
 import type { TenantAsk } from '~/hooks/useTenantAsks';
@@ -12,10 +12,11 @@ jest.mock('~/hooks', () => ({
 let mockAsks: TenantAsk[] = [];
 let mockWaitingJobIds: string[] = [];
 let mockArtifacts: object[] = [];
+const mockAnswer = jest.fn(async () => {});
 
 jest.mock('~/hooks/useTenantAsks', () => ({
   ...jest.requireActual('~/hooks/useTenantAsks'),
-  useTenantAsks: () => ({ asks: mockAsks, answerGate: jest.fn() }),
+  useTenantAsks: () => ({ asks: mockAsks, answerGate: mockAnswer }),
 }));
 jest.mock('~/data-provider', () => ({
   useActiveJobs: () => ({ data: { waitingJobIds: mockWaitingJobIds } }),
@@ -25,19 +26,7 @@ jest.mock('~/hooks/Nav/useTenantSections', () => () => ({ sees: () => true }));
 jest.mock('~/components/PublishedArtifacts/usePublishedArtifacts', () => ({
   usePublishedArtifacts: () => ({ data: { items: mockArtifacts } }),
 }));
-/** The cards of the questions that say nothing about themselves are `AskStack`'s, with its own specs. */
-jest.mock('../../Chat/Asks/AskStack', () => ({
-  __esModule: true,
-  default: ({ filter }: { filter: (ask: TenantAsk) => boolean }) => (
-    <ul>
-      {mockAsks.filter(filter).map((ask) => (
-        <li key={ask.id} data-testid="card">
-          {ask.id}
-        </li>
-      ))}
-    </ul>
-  ),
-}));
+jest.mock('~/hooks/useBrowserLive', () => ({ useBrowserPanelEnabled: () => true }));
 
 const about = {
   v: 1 as const,
@@ -85,6 +74,7 @@ beforeEach(() => {
   mockAsks = [];
   mockWaitingJobIds = [];
   mockArtifacts = [];
+  mockAnswer.mockClear();
 });
 
 it('says nothing waits when nothing does', () => {
@@ -96,7 +86,11 @@ it('says nothing waits when nothing does', () => {
 it('lists and counts what waits, each opening where it is answered', async () => {
   mockAsks = [
     gate('code', { about }),
-    gate('machine', { from: 'laptop' }),
+    gate('machine', {
+      from: 'laptop',
+      question: 'Restart the server now?\nIt drops the open sessions.',
+      options: ['Yes', 'No'],
+    }),
     gate('done', { status: 'answered', about }),
   ];
   mockWaitingJobIds = ['convo-9'];
@@ -116,7 +110,43 @@ it('lists and counts what waits, each opening where it is answered', async () =>
   expect(sketch.getAttribute('href')).toBe('/artifacts/open');
   expect(sketch.textContent).toContain('1 question to answer');
   const list = screen.getByTestId('row-list');
-  expect(within(list).getAllByTestId('row')).toHaveLength(3);
+  expect(within(list).getAllByTestId('row')).toHaveLength(4);
   expect(screen.queryByText(/Sketch answered|Sketch shared|Sketch showcase/)).toBeNull();
-  expect(screen.getAllByTestId('card').map((card) => card.textContent)).toEqual(['machine']);
+
+  /** A connected machine's question is a row like the others, answered where it opens. */
+  const machine = screen.getByRole('button', { name: /Restart the server now\?.*From laptop/ });
+  expect(screen.queryByRole('button', { name: 'Yes' })).toBeNull();
+  fireEvent.click(machine);
+  expect(screen.getByTestId('row-body').textContent).toContain('It drops the open sessions.');
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Yes' }));
+  });
+  expect(mockAnswer).toHaveBeenCalledWith('machine', {
+    action: 'accept',
+    content: { answer: 'Yes' },
+  });
+});
+
+it('opens a password request where its browser is, as its notification does', () => {
+  mockAsks = [
+    {
+      id: 'gate-secret',
+      kind: 'password',
+      status: 'pending',
+      createdAt: '2026-10-01T09:00:00Z',
+      profile: 'work',
+      host: 'shop.example.test',
+      origin: 'https://shop.example.test',
+      label: '',
+      reason: '',
+      title: '',
+      initiator: 'worker',
+      expiresAt: '2027-10-01T09:00:00Z',
+    },
+  ];
+  draw();
+
+  expect(
+    screen.getByRole('link', { name: /Password for shop\.example\.test/ }).getAttribute('href'),
+  ).toBe('/c/new?browser=work&ask=gate-secret');
 });

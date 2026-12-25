@@ -67,8 +67,9 @@ The decision on an approval card (approve, reject, edit, respond, with a reject 
 Without a page, "who approved this and when" means opening the conversation.
 
 - **What waits, at its top (LOR-1869).** `ApprovalLedger/WaitingSection.tsx` lists, from the stores the head already keeps (`useWaiting`):
-  the open questions of the escalation service (`GET /api/tenant/asks`: a question that carries `about` is a row answered in place,
-  `Chat/Initiative/Row.tsx`; any other is the card it always was), the chats paused on an approval or a question (the ids of
+  the open questions of the escalation service (`GET /api/tenant/asks`: each gate is a row answered in place, `Chat/Initiative/Row.tsx`,
+  drawn from its `about` where it has one and from its own words and options otherwise, a connected machine's and a key's among
+  them; a password request is a row that opens where its browser is), the chats paused on an approval or a question (the ids of
   `GET /api/agents/chat/active`'s `waitingJobIds`, named by `GET /api/approvals/waiting`: title and the tools held, never arguments), and
   the person's own artifacts with a required question unanswered (`answered < total` of `GET /api/artifacts/items`; the artifact's record
   in the gate store stays open until the answers are sent, so it is not what is counted). The sidebar's entry carries the same count.

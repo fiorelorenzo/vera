@@ -28,7 +28,7 @@ export function leaseOption(option: string, localize: (key: TranslationKeys) => 
 }
 
 /** The scope of the question, in words: "host prod.example.com", "repository acme/site". */
-function scopeText(
+export function scopeText(
   scope: string | null,
   localize: (key: TranslationKeys, values?: Record<string, string>) => string,
 ): string | null {

@@ -23,7 +23,7 @@ const fieldClasses = cn(
 const linkClasses =
   'text-text-primary rounded-sm text-sm font-medium underline underline-offset-4 focus-visible:ring-ring-primary focus-visible:ring-2 focus-visible:outline-none';
 const lineClasses =
-  'flex w-full min-w-0 items-center gap-3 px-3 py-3 text-left focus-visible:ring-ring-primary focus-visible:ring-2 focus-visible:outline-none focus-visible:ring-inset hover:bg-surface-hover motion-safe:transition-colors';
+  'flex w-full min-w-0 items-center gap-3 px-3 py-3 text-left font-normal no-underline focus-visible:ring-ring-primary focus-visible:ring-2 focus-visible:outline-none focus-visible:ring-inset hover:bg-surface-hover motion-safe:transition-colors';
 
 type Phase =
   | { at: 'idle' }
@@ -206,7 +206,9 @@ export default function Row({ row, open, onOpenChange, onSettled, takeFocus = fa
           data-testid="row-body"
         >
           {row.summary != null && (
-            <p className="text-text-primary text-sm [overflow-wrap:anywhere]">{row.summary}</p>
+            <p className="text-text-primary max-h-48 overflow-y-auto text-sm [overflow-wrap:anywhere] whitespace-pre-wrap">
+              {row.summary}
+            </p>
           )}
           {row.facts.length > 0 && (
             <dl className="mt-2 grid grid-cols-[minmax(0,max-content)_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm">

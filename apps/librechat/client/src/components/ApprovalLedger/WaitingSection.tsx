@@ -6,18 +6,15 @@ import { MessagesSquare, Shapes } from 'lucide-react';
 import { useEffect, useId } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import type { InitiativeRow } from '../Chat/Initiative/types';
-import { hasAbout, useQuestionRows } from '../Chat/Asks/questionRows';
+import { rowOfPassword, useGateRows } from '../Chat/Asks/questionRows';
+import { useBrowserPanelEnabled } from '~/hooks/useBrowserLive';
 import { useWaiting, useWaitingChats } from './useWaiting';
 import useTenantSections from '~/hooks/Nav/useTenantSections';
 import { useGetStartupConfig } from '~/data-provider';
 import RowList from '../Chat/Initiative/RowList';
-import AskStack from '../Chat/Asks/AskStack';
-import type { TenantAsk } from '~/hooks/useTenantAsks';
 import { useLocalize } from '~/hooks';
 import { LEDGER_QUERY_KEY } from './useApprovalLedger';
 import { toolTitle } from './summary';
-
-const isCard = (ask: TenantAsk) => !hasAbout(ask);
 
 export default function WaitingSection() {
   const localize = useLocalize();
@@ -27,7 +24,13 @@ export default function WaitingSection() {
   const artifactsEnabled = startupConfig?.artifactsEnabled === true && sees('artifacts');
   const { asks, answerGate, chatIds, artifacts, count } = useWaiting(artifactsEnabled);
   const { data: waiting } = useWaitingChats(chatIds);
-  const questions = useQuestionRows(asks, answerGate);
+  const questions = useGateRows(asks, answerGate);
+  const browserPanel = useBrowserPanelEnabled();
+  const passwords = asks.flatMap((ask) =>
+    ask.kind === 'password' && ask.status === 'pending'
+      ? [rowOfPassword(ask, localize, browserPanel)]
+      : [],
+  );
   const queryClient = useQueryClient();
   /** What stops waiting has joined the record below. */
   useEffect(() => {
@@ -84,11 +87,10 @@ export default function WaitingSection() {
           : localize('com_ui_waiting_count', { count })}
       </p>
       <RowList
-        rows={[...questions, ...chats, ...pages]}
+        rows={[...questions, ...passwords, ...chats, ...pages]}
         label={localize('com_ui_waiting_title')}
         className="mt-3"
       />
-      <AskStack scope="all" filter={isCard} />
     </section>
   );
 }
