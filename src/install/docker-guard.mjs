@@ -664,7 +664,8 @@ export function settingsPolicyFromTenant(tenant, { project = "vera", images = []
     update: updateImage ? { image: updateImage, root: updateRoot ?? "" } : null,
     project: {
       name: project,
-      images: new Set(images.filter(Boolean)),
+      // A `name:tag@digest` of the compose file is pulled as `name@digest`: the CLI leaves the tag out, which a digest makes moot.
+      images: new Set(images.filter(Boolean).flatMap((image) => [image, image.replace(/:[^/:@]+@/, "@")])),
       repos: new Set(imageRepos.filter(Boolean)),
       roots,
       guards: new Set(guards),
