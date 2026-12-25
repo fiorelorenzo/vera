@@ -76,7 +76,9 @@ export interface GateAsk extends AskBase {
   lease?: LeaseFacts;
   /** The connected machine that asked, by name; absent for a question of the assistant's own. */
   from?: string;
-  /** Present on a question of Vera Code. */
+  /** True on a question of Vera Code. */
+  code?: boolean;
+  /** What a question of Vera Code is about; an older one has none. */
   about?: AskAbout;
 }
 

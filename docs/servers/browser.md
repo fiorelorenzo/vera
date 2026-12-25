@@ -280,7 +280,7 @@ Every question that must reach the person outside the chat (a screen handoff or 
 `~/.local/state/agent-escalation/gates/`), and `escalation` service turns each new
 pending one into a Web Push.
 
-- **Which gates.** Every pending gate in the store (`gate-delivery.mjs`): a password request and any other gate open a question card in the head; a screen handoff opens the browser panel on its screen.
+- **Which gates.** Every pending gate in the store (`gate-delivery.mjs`): a password request and any other gate open their question in the head (a card for a password, a row for any other); a screen handoff opens the browser panel on its screen.
 - **The push.** `gate-delivery.mjs` calls `pushToEveryDevice` in `src/services/notify/librechat-say.mjs`:
   every recorded subscription, whatever the presence file says (the chat's routing would hold a phone behind
   an active desktop, and a question has to reach the device in the person's hand), dead subscriptions pruned.
