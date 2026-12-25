@@ -20,6 +20,11 @@ jest.mock('~/server/services/tenantFileCounts', () => ({
   countFiles: jest.fn(async () => ({ local: 3, s3: 0, azure_blob: 0 })),
 }));
 
+const mockForgetFace = jest.fn();
+jest.mock('~/server/services/tenantFace', () => ({
+  forgetLiveFace: () => mockForgetFace(),
+}));
+
 const router = require('../tenantSettings');
 const { signInTestCallback } = require('~/server/services/tenantSignInTest');
 const tenantSignInTestLimiter = require('~/server/middleware/limiters/tenantSignInTestLimiter');
@@ -99,6 +104,18 @@ describe('/api/tenant/settings', () => {
     process.env.TENANT_SETTINGS_URL = upstream.url;
     delete process.env.TENANT_SETTINGS_API_KEY;
     await request(app).get('/api/tenant/settings/state').expect(404);
+  });
+
+  it('asks for the faces again after a change or an undo the service took, and only then', async () => {
+    mockForgetFace.mockClear();
+    await request(app).get('/api/tenant/settings/state').expect(200);
+    upstream.behaviour.status = 422;
+    await request(app).post('/api/tenant/settings/changes').send({ ops: [] }).expect(422);
+    expect(mockForgetFace).not.toHaveBeenCalled();
+    upstream.behaviour.status = 200;
+    await request(app).post('/api/tenant/settings/changes').send({ ops: [] }).expect(200);
+    await request(app).post('/api/tenant/settings/undo').send({ commit: 'abcdef1' }).expect(200);
+    expect(mockForgetFace).toHaveBeenCalledTimes(2);
   });
 
   it("keeps what ties a sign-in test to the browser in a cookie of the callback's alone", async () => {

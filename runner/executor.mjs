@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { runCard } from "./card-run.mjs";
 import { createCheckouts, hostGit } from "./checkout.mjs";
-import { compileRun } from "./compile.mjs";
+import { compileRun, PROTOCOLS } from "./compile.mjs";
 import { createRunContainer } from "./container.mjs";
 import { hostTools } from "./host-tools.mjs";
 import { RunRefused } from "./refused.mjs";
@@ -17,8 +17,6 @@ import { startRun } from "./run.mjs";
 const RELAY = "/api/machines/remote";
 /** The name `models.yml` gives the run's key by, replaced with the token when the file is written (`startRun`, `modelKeys`). */
 const MODEL_KEY = "VERA_MODEL_KEY";
-/** What the relay speaks, by the provider a model is written under. */
-const PROTOCOLS = Object.freeze({ anthropic: "/models/anthropic", openai: "/models/openai/v1" });
 const CHECK_TIMEOUT_MS = 30 * 60_000;
 /** How often a live process is asked whether its token was renewed. */
 const RENEWAL_CHECK_MS = 30_000;
@@ -27,8 +25,6 @@ const AUTHOR = Object.freeze({ name: "Vera", email: "vera@vera.invalid" });
 /** `models.yml` sending every model of the run through the head's relay: the built-in providers, asked elsewhere with the run's token. */
 export function relayModelsYml(origin, models) {
   const providers = [...new Set(Object.values(models).map((model) => model.split("/")[0]))];
-  const other = providers.filter((provider) => !Object.hasOwn(PROTOCOLS, provider));
-  if (other.length) throw new RunRefused([`a model of a delegated run is written anthropic/<id> or openai/<id>, not ${other.join(", ")}/...`]);
   return `providers:\n${providers.map((provider) => `  ${provider}:\n    baseUrl: ${origin}${RELAY}${PROTOCOLS[provider]}\n    apiKey: ${MODEL_KEY}\n`).join("")}`;
 }
 

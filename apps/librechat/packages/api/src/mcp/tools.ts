@@ -563,6 +563,11 @@ export function createMCPToolCacheService(deps: MCPToolCacheDeps): MCPToolCacheS
         capabilityProfile === STANDARD_MCP_CAPABILITY_PROFILE &&
         (await isAppSharedConfig(serverName, resolvedConfig))
       ) {
+        /** TENANT-ONLY: the shared catalog is ordered by revision. A list read with none (a discovery) is served, not shared. */
+        if (!publicationRevision) {
+          logger.debug(`[MCP Cache] Not sharing ${count} tool(s) read without a revision`);
+          return;
+        }
         const appConfigGeneration =
           userId == null
             ? (publicationGeneration ?? configGeneration)

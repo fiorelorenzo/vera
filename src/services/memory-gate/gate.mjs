@@ -405,8 +405,8 @@ function reply(res, status, body) {
  * `themes`, when given, is the catalogue the cleanup keeps (`createThemeStore`): `/themes/<bank>` answers the themes with their names, aliases and counts and `/themes/<bank>/members` which
  * theme each entity spelling and memory belongs to, to the head's key on the loopback listener only, GET only. The gate never writes it, and it reaches nothing of Hindsight.
  *
- * `maps`, when given, is the layout store of the map service (`createMapStore`): `/map/<bank>` answers the download of a bank (gzipped bytes, `ETag` its version) and
- * `/map/<bank>/points/<index>?v=<version>` the memory at a point with its neighbours, to the head's key only. The gate never writes it.
+ * `maps`, when given, is the layout store of the map service (`createMapStore`): `/map/<bank>` answers the download of a bank (gzipped bytes, `ETag` its version),
+ * `/map/<bank>/links?v=<version>` its links (gzipped bytes) and `/map/<bank>/points/<index>?v=<version>` the memory at a point with its neighbours, to the head's key only. The gate never writes it.
  *
  * `marks`, when given (`createMarks`), is told of every bank a call may write to: the map service looks only at those.
  *
@@ -475,13 +475,20 @@ export async function startGate({ port = 8333, hindsightUrl, hindsightKey, headK
   }
 
   /**
-   * `/map/<bank>` (the whole layout in one download, versioned by its ETag), `/map/<bank>/points/<index>?v=` (the memory at a point and its neighbours), `/map/<bank>/points?v=&i=1,2` (the
-   * memories at some points) and `/map/<bank>/locate?id=a,b` (where some memories are): the head's key only, and only to read.
+   * `/map/<bank>` (the whole layout in one download, versioned by its ETag), `/map/<bank>/links?v=` (its links), `/map/<bank>/points/<index>?v=` (the memory at a point and its neighbours),
+   * `/map/<bank>/points?v=&i=1,2` (the memories at some points) and `/map/<bank>/locate?id=a,b` (where some memories are): the head's key only, and only to read.
    */
   function serveMap(req, res, bank, what, index, query) {
     who(req);
     req.resume();
     if (req.method !== "GET") throw new Refusal(405, "memory gate: the map is read with GET, the map service keeps it");
+    if (what === "links") {
+      const links = maps.links(bank, query.get("v"));
+      if (links === null) return reply(res, 404, { error: "no links yet" });
+      if (links === "stale") return reply(res, 409, { error: "the map has moved on" });
+      res.writeHead(200, { "content-type": "application/octet-stream", "content-length": links.length });
+      return res.end(links);
+    }
     if (what !== null) {
       const version = query.get("v");
       const list = (name) => (query.get(name) ?? "").split(",").filter(Boolean).slice(0, 100);
@@ -642,7 +649,7 @@ export async function startGate({ port = 8333, hindsightUrl, hindsightKey, headK
     if (cleanupPath && cleanup) return serveCleanup(req, res, plainSegment(cleanupPath[1]));
     const themesPath = url.pathname.match(/^\/themes\/([^/]+)(\/members)?\/?$/);
     if (themesPath && themes) return serveThemes(req, res, plainSegment(themesPath[1]), themesPath[2] !== undefined);
-    const mapPath = url.pathname.match(/^\/map\/([^/]+)(?:\/(points|locate)(?:\/(\d{1,9}))?)?\/?$/);
+    const mapPath = url.pathname.match(/^\/map\/([^/]+)(?:\/(links|points|locate)(?:\/(\d{1,9}))?)?\/?$/);
     if (mapPath && maps) return serveMap(req, res, plainSegment(mapPath[1]), mapPath[2] ?? null, mapPath[3] ?? null, url.searchParams);
     const conflictsPath = url.pathname.match(/^\/conflicts\/([^/]+)(?:\/([^/]+)\/(answer|undo))?\/?$/);
     if (conflictsPath && conflicts) return serveConflicts(req, res, plainSegment(conflictsPath[1]), conflictsPath[2] === undefined ? null : plainSegment(conflictsPath[2]), conflictsPath[3] ?? null);

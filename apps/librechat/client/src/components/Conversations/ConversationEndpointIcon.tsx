@@ -38,7 +38,6 @@ function ConversationEndpointIcon({
       className={className}
       size={size}
       context={context}
-      liveFace
       faceWorking={working}
     />
   );

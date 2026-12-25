@@ -8,7 +8,7 @@
 // update with (`delivery.updated`): any other head is held to the handoff's conditions again, and asked about again where a person had said yes.
 import { MAX_ANSWER_TEXT, plainText } from "../../shared/question.mjs";
 import { EXPIRED_RESOLUTION } from "../escalation/gate-store.mjs";
-import { SUMMARY_MAX, TITLE_MAX, cardLink, changeFacts, makeAbout, refOf, titleOf } from "./about.mjs";
+import { SUMMARY_MAX, TITLE_MAX, cardRead, changeFacts, firstSentence, makeAbout, refOf, titleOf } from "./about.mjs";
 import { notificationsIn } from "../notify/notifications.mjs";
 import { endCard } from "./board.mjs";
 import { add } from "./outbox.mjs";
@@ -168,16 +168,24 @@ export function createDelivery({ store, board, projects, github, gate, questions
     stop(key, { about: opened ? "revert-answer" : "merge", body });
   }
 
+  /** Why the merge is asked of a person who was asked before: what a round or a changed branch left on the card. */
+  const askedAgain = (card) => card.why ?? (card.delivery.reask ? { code: "changed", yes: true } : null);
+  const sayAgain = (why) => {
+    const what = strings.again[why.code](why);
+    return why.yes ? strings.again.yes(what) : `${what.charAt(0).toUpperCase()}${what.slice(1)}.`;
+  };
+
   /** What a step's question is about, from what the handoff recorded and what the project says happens next. */
   function aboutStep(card, project, kind) {
     const { delivery, change } = card;
-    const summary = delivery.reask && delivery.step === "merge" ? [strings.question.changedSummary, change?.summary].filter(Boolean).join(" ") : change?.summary;
     const { preview, production } = project.delivery;
     const words = strings.answers;
     const released = production.mode === "auto" && production.trigger !== "none";
     const deploys = kind === "release" && production.trigger.startsWith("workflow:");
     const state = delivery.preview ?? (preview.trigger === "pr" ? "pull-request" : preview.trigger !== "none" && delivery.step === "merge" ? "after-merge" : null);
     const facts = [...changeFacts(change), { type: "base", branch: delivery.base }];
+    const why = (kind === "merge" || kind === "workflows") && askedAgain(card);
+    if (why) facts.unshift({ type: "again", ...why });
     if (state) facts.push({ type: "preview", state });
     if (delivery.changesWorkflows) facts.push({ type: "workflows" });
     if (delivery.reviewPending) facts.push({ type: "review-standing" });
@@ -198,7 +206,7 @@ export function createDelivery({ store, board, projects, github, gate, questions
     return makeAbout({
       kind,
       title: titleOf(card),
-      summary,
+      summary: change?.summary,
       card: refOf(card),
       facts,
       links: [
@@ -350,7 +358,7 @@ export function createDelivery({ store, board, projects, github, gate, questions
     const names = failed.map((check) => check.name).join(", ");
     const merged = Boolean(delivery.updated);
     const parts = [...(merged ? [{ text: words.updatedBranch(delivery.base) }] : []), ...failed.map((check) => ({ check, text: merged ? words.failedUpdated(check.name, delivery.base) : words.failedCheck(check.name) }))];
-    return sendBack(key, { seen: failed.map((check) => `check:${head}:${check.name}`), parts, why: merged ? words.whyUpdated(names, delivery.base) : words.whyChecks(names) }, strings.notMergedChecks(delivery.url, delivery.base));
+    return sendBack(key, { seen: failed.map((check) => `check:${head}:${check.name}`), parts, why: merged ? words.whyUpdated(names, delivery.base) : words.whyChecks(names), again: { code: "checks" } }, strings.notMergedChecks(delivery.url, delivery.base));
   }
 
   /** The head is one no yes covers: it is held to what a handoff is held to before anything (`settle`). */
@@ -360,8 +368,11 @@ export function createDelivery({ store, board, projects, github, gate, questions
     if (times > MAX_UPDATES) return leave(key, strings.keepsChanging(delivery.url));
     record(
       key,
-      (stored) => {
-        if (stored.yes) stored.reask = true;
+      (stored, held) => {
+        if (stored.yes) {
+          stored.reask = true;
+          held.why = { code: "changed", yes: true };
+        }
         Object.assign(stored, { changed: { head, at: now() }, changes: times, clock: now() });
         // The reviews the handoff was made with stand; the threads are judged again.
         if (stored.standing) stored.standing = stored.standing.filter((id) => id.startsWith("review:"));
@@ -391,7 +402,7 @@ export function createDelivery({ store, board, projects, github, gate, questions
       const times = card.updates ?? 0;
       if (times >= MAX_UPDATES) return leave(key, strings.keepsChanging(url));
       record(key, (_delivery, held) => (held.updates = times + 1));
-      return sendBack(key, { seen: [`changed:${head}`], parts: [{ text: words.changedBranch }], why: words.whyChanged, free: true, reask: delivery.reask }, strings.notMergedChanged(url));
+      return sendBack(key, { seen: [`changed:${head}`], parts: [{ text: words.changedBranch }], why: words.whyChanged, again: { code: "changed" }, free: true, reask: delivery.reask }, strings.notMergedChanged(url));
     }
     const at = await seen(api, card, delivery, head);
     if (!at) return later(key, RECHECK_MS);
@@ -428,7 +439,7 @@ export function createDelivery({ store, board, projects, github, gate, questions
     if (project.delivery.method === "rebase") {
       // A merge commit is nothing a rebase can merge: the run rebases, and what it hands off is asked about anew.
       record(key, (_delivery, held) => (held.updates = times + 1));
-      return sendBack(key, { seen: [`rebase:${head}:${drift.tip}`], parts: [{ text: words.rebase(base, card.branch) }], why: words.whyRebase(base), free: true, reask: delivery.yes }, strings.notMergedBase(url, base));
+      return sendBack(key, { seen: [`rebase:${head}:${drift.tip}`], parts: [{ text: words.rebase(base, card.branch) }], why: words.whyRebase(base), again: { code: "changed" }, free: true, reask: delivery.yes }, strings.notMergedBase(url, base));
     }
     let made;
     try {
@@ -442,7 +453,7 @@ export function createDelivery({ store, board, projects, github, gate, questions
     if (!made) return later(key, RECHECK_MS);
     if (made.conflict) {
       const files = await api.changedByBoth(repo, number, drift.fork, drift.tip);
-      return sendBack(key, { seen: [`conflict:${head}:${drift.tip}`], parts: [{ text: words.conflict(base, files) }], why: words.whyConflict(base) }, strings.notMergedConflict(url, base));
+      return sendBack(key, { seen: [`conflict:${head}:${drift.tip}`], parts: [{ text: words.conflict(base, files) }], why: words.whyConflict(base), again: { code: "conflict", base } }, strings.notMergedConflict(url, base));
     }
     // Pushed to meanwhile: the merge sits on something nobody approved.
     if (made.parents[0] !== head || made.parents[1] !== drift.tip) return changed(key, made.sha);
@@ -470,7 +481,7 @@ export function createDelivery({ store, board, projects, github, gate, questions
     // With no check on GitHub, the project's own are the run's machine's to run: the run is asked to, and the yes holds for this commit alone.
     if (!project.ci && project.checks.length && delivery.updated) {
       const words = strings.rounds;
-      await sendBack(key, { seen: [`update:${head}`], parts: [{ text: words.updatedBranch(delivery.base) }, { text: words.runChecks }], why: words.whyRunChecks(delivery.base), free: true, approved: delivery.yes ? head : undefined, reask: delivery.yes }, strings.notMergedChecks(delivery.url, delivery.base));
+      await sendBack(key, { seen: [`update:${head}`], parts: [{ text: words.updatedBranch(delivery.base) }, { text: words.runChecks }], why: words.whyRunChecks(delivery.base), again: { code: "changed" }, free: true, approved: delivery.yes ? head : undefined, reask: delivery.yes }, strings.notMergedChecks(delivery.url, delivery.base));
       return false;
     }
     return true;
@@ -553,6 +564,8 @@ export function createDelivery({ store, board, projects, github, gate, questions
       Object.assign(card.delivery, { yes: true, standing: [...(card.delivery.standing ?? []), ...threads] });
       // The question is over: the card is no longer waiting for anybody, while its branch may still be brought up to date.
       delete card.delivery.question;
+      // Said yes: why it was asked is over.
+      delete card.why;
       if (card.pr?.waiting) {
         (state.withdrawn ??= []).push(card.pr.waiting.gate);
         delete card.pr.waiting;
@@ -691,9 +704,10 @@ export function createDelivery({ store, board, projects, github, gate, questions
         const name = refOf(card);
         let sentence = strings.question[step](name);
         if (delivery.changesWorkflows && step === "merge") sentence = strings.question.workflows(name);
-        else if (delivery.reask && step === "merge") sentence = strings.question.changed(name);
         else if (risky) sentence = strings.question.reviewed(name);
         else if (step === "production" && kind === "workflow") sentence = strings.question.deploysBase(name, target, delivery.base);
+        const why = step === "merge" && askedAgain(card);
+        if (why) sentence = `${sayAgain(why)}\n${sentence}`;
         const asked = step === "production" ? "release" : delivery.changesWorkflows && step === "merge" ? "workflows" : step;
         // With production automatic, a yes to any step before it releases: those are for who may publish, as a release is.
         const released = project.delivery.production.mode === "auto" && project.delivery.production.trigger !== "none";
@@ -764,7 +778,7 @@ export function createDelivery({ store, board, projects, github, gate, questions
       if (!repo) return { ok: false, missing: ["The card's repository is not one of a project of Vera Code."] };
       const { ok, missing, pull } = await gate.check({ project, repo, branch: card.branch, run, reviewAnswered: card.followUp?.reviewAsked });
       if (!ok) return { ok, missing };
-      const url = await cardLink(tracker, card);
+      const read = await cardRead(tracker, card);
       // A yes holds for one handoff: this one only where the service itself had the run check the very commit that was said yes to.
       let carried = {};
       if (card.approved === run.head && !pull.changesRequested) carried = { yes: true };
@@ -776,13 +790,13 @@ export function createDelivery({ store, board, projects, github, gate, questions
       const checks = await awaitable(github(project), repo.repo, run.head, pull);
       const handed = board.handOff(claim, { step: "merge", repo: repo.repo, base: repo.branch, number: pull.number, url: pull.url, sha: run.head, checks, hadChecks: pull.checks.length > 0, changesWorkflows: pull.changesWorkflows, reviewPending: pull.changesRequested, startedAt: now(), ...carried }, {
         title: plainText(told.askTitle, TITLE_MAX),
-        summary: plainText(told.askSummary, SUMMARY_MAX),
+        summary: plainText(told.askSummary, SUMMARY_MAX) ?? firstSentence(card.words?.description ?? read.description),
         files: pull.files,
         additions: pull.additions,
         deletions: pull.deletions,
         passed: pull.checks.filter((check) => check.state === "success").length,
         failed: pull.checks.filter((check) => check.state === "failure").length,
-        url,
+        url: read.url,
       });
       return handed ? { ok, missing } : null;
     },

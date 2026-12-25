@@ -17,12 +17,18 @@ export const CARD_TITLE_MAX = 80;
 export const CARD_NOTE_MAX = 600;
 export const CARD_LABEL_MAX = 32;
 export const CARD_BUTTONS_MAX = 4;
-/** The composer's time to answer; the card is drawn at once and filled when it answered, and stays as drawn when this has passed. */
-export const CARD_COMPOSE_BUDGET_MS = 4000;
+/**
+ * The composer's time to answer; the card is drawn at once and filled when it answered, and stays as drawn when this has passed.
+ * Nothing waits on it but the push, and a mail of a page takes a small model more than a few seconds.
+ */
+export const CARD_COMPOSE_BUDGET_MS = 12_000;
 const FACTS_MAX = 6;
 const FACT_VALUE_MAX = 120;
-const COMPOSER_ARGS_MAX = 4000;
-const COMPOSER_STRING_MAX = 500;
+const COMPOSER_ARGS_MAX = 16_000;
+/** A whole mail fits: what is shortened reads to a model as a text that breaks off. */
+const COMPOSER_STRING_MAX = 8000;
+/** Closes a text shortened for the composer only, which its system text explains. */
+const COMPOSER_CUT = ' [shortened here for you; the call holds the whole text]';
 const COMPOSER_DEPTH_MAX = 4;
 const REPLY_BUTTONS_MAX = 2;
 
@@ -128,7 +134,13 @@ export function redactForComposer(args: unknown): unknown {
       return MASK;
     }
     if (typeof value === 'string') {
-      return isSecretValue(value) ? MASK : plainText(value).slice(0, COMPOSER_STRING_MAX);
+      if (isSecretValue(value)) {
+        return MASK;
+      }
+      const text = plainText(value);
+      return text.length > COMPOSER_STRING_MAX
+        ? `${text.slice(0, COMPOSER_STRING_MAX)}${COMPOSER_CUT}`
+        : text;
     }
     if (typeof value === 'number' || typeof value === 'boolean' || value == null) {
       return value;
@@ -150,7 +162,9 @@ export function redactForComposer(args: unknown): unknown {
   };
   const redacted = walk(args, 0, false);
   const text = JSON.stringify(redacted) ?? '{}';
-  return text.length > COMPOSER_ARGS_MAX ? text.slice(0, COMPOSER_ARGS_MAX) : redacted;
+  return text.length > COMPOSER_ARGS_MAX
+    ? `${text.slice(0, COMPOSER_ARGS_MAX)}${COMPOSER_CUT}`
+    : redacted;
 }
 
 /** Credential shapes and card numbers, without the long-run guesses that would also mask the id of a file or a record. */
@@ -322,6 +336,7 @@ export function composerRequest(input: {
     `Write in the language with code "${input.language}". Be plain and short; say what the call would do, using only what the data states. Never invent a fact, a recipient or an amount, and never say the call is safe.`,
     `Answer with ONE JSON object and nothing else: {"title": string (at most ${CARD_TITLE_MAX} characters, what is being asked), "note": string (at most ${CARD_NOTE_MAX} characters, optional context in plain text or light markdown: emphasis, a short list), "buttons": [{"effect": string, "label": string (at most ${CARD_LABEL_MAX} characters, names the action)}]}.`,
     `A button's effect is one of: ${effects}. Give one "approve" button and one "decline" button, and at most ${CARD_BUTTONS_MAX} buttons.`,
+    `A value marked "${COMPOSER_CUT.trim()}" is complete in the call: never say or suggest that a text is cut, incomplete or breaks off.`,
     'No HTML, no images, no links.',
   ].join('\n');
   const user = JSON.stringify({
@@ -494,7 +509,7 @@ export function waitingCard(input: ComposeCardInput): ComposedCard {
 }
 
 /**
- * The composer's words for one paused call, or `null` (the caller keeps today's card; the call waits either way). Never throws: a
+ * The composer's words for one paused call, or `null` (the caller keeps the card as code drew it; the call waits either way). Never throws: a
  * completer that fails, hangs past `budgetMs`, or answers something that does not fit the schema is the same outcome, and a late
  * answer is discarded because the caller has moved on.
  */
@@ -502,6 +517,8 @@ export async function composeCardParts(
   input: ComposeCardInput,
   complete: CardCompleter,
   budgetMs: number = CARD_COMPOSE_BUDGET_MS,
+  /** Told why there are no words, for the log. */
+  onFailure?: (reason: 'timeout' | 'error' | 'invalid') => void,
 ): Promise<ComposedParts | null> {
   const { language } = input;
   const allowed = offeredEffects(input.allowedDecisions);
@@ -510,7 +527,9 @@ export async function composeCardParts(
   }
   const controller = new AbortController();
   const { promise: timeout, resolve: expire } = Promise.withResolvers<null>();
+  let expired = false;
   const timer = setTimeout(() => {
+    expired = true;
     controller.abort();
     expire(null);
   }, budgetMs);
@@ -527,10 +546,16 @@ export async function composeCardParts(
       timeout,
     ]);
     if (answered == null) {
+      onFailure?.(expired ? 'timeout' : 'error');
       return null;
     }
-    return parseComposerAnswer(answered, input.allowedDecisions, language);
+    const parts = parseComposerAnswer(answered, input.allowedDecisions, language);
+    if (parts == null) {
+      onFailure?.('invalid');
+    }
+    return parts;
   } catch {
+    onFailure?.('error');
     return null;
   } finally {
     clearTimeout(timer);

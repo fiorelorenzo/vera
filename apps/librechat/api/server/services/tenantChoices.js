@@ -8,13 +8,16 @@
  * away applies on the next call.
  *
  * Fail closed: no address, no key, no signable identity, a slow or failing service, or an answer of another shape is `null`,
- * and `null` means nothing may be picked and no job has a model.
+ * and `null` means nothing may be picked and no job has a model. The voices' faces (`GET /v1/face`) are asked the same way, with a
+ * shorter wait, since the startup config waits for them.
  */
 const { logger } = require('@librechat/data-schemas');
 const { identityHeaders } = require('~/server/services/tenantIdentity');
 
 const AUDIENCE = 'settings';
 const TIMEOUT_MS = 5000;
+/** The startup config waits for this one, so a service that hangs costs a page this long at most. */
+const FACE_TIMEOUT_MS = 1500;
 
 /** Where the Settings service answers and the key it wants, or null on an installation that runs none (`features.settings`). */
 function settingsService() {
@@ -27,7 +30,7 @@ function settingsService() {
 const settingsConfigured = () => settingsService() !== null;
 
 /** The service's JSON answer to `path` asked as `user` (a POST of `body` where one is given), or null when it cannot be told. */
-async function ask(user, path, body) {
+async function ask(user, path, body, timeoutMs = TIMEOUT_MS) {
   const service = settingsService();
   if (service === null) {
     return null;
@@ -46,7 +49,7 @@ async function ask(user, path, body) {
       },
       ...(body === undefined ? {} : { method: 'POST', body: JSON.stringify(body) }),
       redirect: 'error',
-      signal: AbortSignal.timeout(TIMEOUT_MS),
+      signal: AbortSignal.timeout(timeoutMs),
     });
     if (!response.ok) {
       return null;
@@ -161,6 +164,13 @@ async function fetchInitiativeSources(user) {
 }
 
 /**
+ * How the faces are drawn and what each voice wears, as the configuration says now (`GET /v1/face`), unchecked: `{ style, looks }`,
+ * `{}` where it has no faces to say, or null when it cannot be told.
+ * @param {{ id?: string, _id?: unknown, email?: string }} user
+ */
+const fetchFace = (user) => ask(user, '/v1/face', undefined, FACE_TIMEOUT_MS);
+
+/**
  * Of the tools the servers of a voice list, those a round of it may call (`POST /v1/initiative/reads`), by server; null when it
  * cannot be told.
  * @param {{ id?: string, _id?: unknown, email?: string }} user
@@ -173,6 +183,7 @@ async function fetchInitiativeReads(user, voice, tools) {
 }
 
 module.exports = {
+  fetchFace,
   fetchInitiativeReads,
   fetchChoices,
   fetchJobModel,

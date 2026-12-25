@@ -12,6 +12,7 @@ import { getAgentAvatarUrl, getIconEndpoint } from '~/utils';
 import MinimalIcon from '~/components/Endpoints/MinimalIcon';
 import { resolveProviderIcon } from '~/hooks/Endpoint';
 import { isImageURL } from '~/utils/icons';
+import { VoiceAvatar } from '~/components/Face';
 
 const emptyEndpointsConfig = {} as TEndpointsConfig;
 
@@ -23,7 +24,6 @@ export default function EndpointIcon({
   agentsMap,
   context,
   size = 20,
-  liveFace,
   faceWorking,
 }: {
   conversation: TConversation | TPreset | null;
@@ -34,9 +34,7 @@ export default function EndpointIcon({
   agentsMap?: TAgentsMap;
   className?: string;
   size?: number;
-  /** The root voice's face follows this conversation's activity (a sidebar row); unset, it rests. */
-  liveFace?: boolean;
-  /** With `liveFace`: the conversation is running, so the face wears the at-work expression. */
+  /** The conversation is running (a sidebar row): the loader, or a voice's face in the pose of work. */
   faceWorking?: boolean;
 }) {
   const convoIconURL = conversation?.iconURL ?? '';
@@ -76,29 +74,41 @@ export default function EndpointIcon({
         assistantName={assistantName ?? ''}
         agentAvatar={agentAvatar}
         agentName={agentName}
-        liveFace={liveFace}
+        agentId={agent?.id}
         faceConversationId={conversation?.conversationId}
         faceWorking={faceWorking}
       />
     );
   }
 
-  if (liveFace && faceWorking) {
-    return <RunningLoader />;
-  }
-
   return (
-    <MinimalIcon
-      iconURL={endpointIconURL}
-      endpoint={endpoint}
-      endpointsConfig={endpointsConfig}
-      model={conversation?.model}
-      error={false}
-      className={className}
-      size={size}
-      isCreatedByUser={false}
-      chatGptLabel={undefined}
-      modelLabel={undefined}
+    <VoiceAvatar
+      agentId={agent?.id}
+      running={faceWorking}
+      conversationId={conversation?.conversationId}
+      frame={(face) => (
+        <div className={className} style={{ width: size, height: size }}>
+          {face}
+        </div>
+      )}
+      fallback={
+        faceWorking ? (
+          <RunningLoader />
+        ) : (
+          <MinimalIcon
+            iconURL={endpointIconURL}
+            endpoint={endpoint}
+            endpointsConfig={endpointsConfig}
+            model={conversation?.model}
+            error={false}
+            className={className}
+            size={size}
+            isCreatedByUser={false}
+            chatGptLabel={undefined}
+            modelLabel={undefined}
+          />
+        )
+      }
     />
   );
 }

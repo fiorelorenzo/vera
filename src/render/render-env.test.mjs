@@ -100,9 +100,12 @@ test("TENANT_FACE carries the root voice's palette entry and words, and is absen
   const line = renderEnv(on).split("\n").find((l) => l.startsWith("TENANT_FACE="));
   assert.ok(line, "the face is on by default");
   const json = JSON.parse(line.slice("TENANT_FACE=".length).replace(/^'|'$/g, ""));
-  const entry = on.brand.palette[on.voices.find((voice) => voice.softDefault).avatar.hue];
+  // The fixture's root voice wears a character, which names no hue: the mark's.
+  const entry = on.brand.palette[on.brand.mark.hue];
   assert.deepEqual(json.palette, { fg: entry.fg, bg: entry.bg, ring: entry.ring, dark: { fg: entry.dark.fg, bg: entry.dark.bg, ring: entry.dark.ring } });
   assert.deepEqual(json.words, { done: { it: "Fatto, l'ho finito.", en: "Done." } });
+  assert.equal(json.style, "flat");
+  assert.deepEqual(json.looks, { chat: { character: "rossella" }, studio: { character: "owl" } });
   // Compose reads the value literally between single quotes: an apostrophe never ends it.
   assert.ok(!line.slice("TENANT_FACE='".length, -1).includes("'"));
   const off = fixtureTenant();

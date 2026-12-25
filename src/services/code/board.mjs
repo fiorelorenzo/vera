@@ -51,6 +51,7 @@ export function endCard(card, at) {
   // What belonged to the delivery: an approval, a place in the merge queue, how often the branch was brought up to date.
   delete card.approved;
   delete card.reask;
+  delete card.why;
   delete card.hold;
   delete card.updates;
   if (card.again) {
@@ -572,7 +573,7 @@ export function createBoard({ store, tracker, projects = [], limits = {}, archit
         // A run cut off may open one until its claim would have lapsed: the branch is searched only then.
         const after = card.claim && !open?.number ? now() + lease : 0;
         (card.replaced ??= []).push({ repo: open?.repo, number: open?.number, url: open?.url, branch: card.branch, after });
-        for (const field of ["claim", "delivery", "ask", "pinned", "holder", "session", "followUp", "pr", "again", "doneAt", "notBefore", "started", "waits", "rework", "merged", "change", "approved", "reask", "hold", "updates"]) delete card[field];
+        for (const field of ["claim", "delivery", "ask", "pinned", "holder", "session", "followUp", "pr", "again", "doneAt", "notBefore", "started", "waits", "rework", "merged", "change", "approved", "reask", "hold", "updates", "why", "unnamed"]) delete card[field];
         card.branch = `${card.branch.replace(/-r\d+$/, "")}-r${attempt}`;
         card.run = `${card.run.split("/")[0]}/a${attempt}`;
         Object.assign(card, { attempt, state: "queued" });

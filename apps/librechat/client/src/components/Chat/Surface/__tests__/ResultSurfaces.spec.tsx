@@ -12,6 +12,9 @@ jest.mock('~/hooks', () => ({
   useLocalize: () => (key: string, values?: Record<number, string>) =>
     values == null ? key : `${key} ${values[0]}`,
 }));
+jest.mock('~/hooks/MCP', () => ({
+  useMCPServerTitles: () => new Map([['listings', 'Listings of the agency']]),
+}));
 jest.mock('~/Providers', () => ({
   useMessageContext: () => ({ isSubmitting: false, isLatestMessage: true }),
 }));
@@ -55,7 +58,7 @@ it('draws a server’s surface with no button that answers, and closes it on dis
       ]}
     />,
   );
-  expect(screen.getByText('com_ui_surface_origin listings')).toBeTruthy();
+  expect(screen.getByText('com_ui_surface_origin Listings of the agency')).toBeTruthy();
   expect(screen.getByText('Three listings')).toBeTruthy();
   expect(screen.getByRole('button', { name: 'reply' })).toBeDisabled();
   fireEvent.click(screen.getByRole('button', { name: 'close' }));
@@ -65,4 +68,21 @@ it('draws a server’s surface with no button that answers, and closes it on dis
 it('shows only the text of a surface the head could not read', () => {
   render(<ResultSurfaces attachments={[attachment({ messages: [], fallback: 'Listings.' })]} />);
   expect(screen.getByTestId('surface-fallback').textContent).toBe('Listings.');
+});
+
+it('does not name the artifacts service above the product’s own card', () => {
+  const components = [{ id: 'root', component: 'Text', text: 'A page' }];
+  render(
+    <ResultSurfaces
+      attachments={[
+        attachment({
+          server: 'artifacts',
+          fallback: 'A page.',
+          messages: [{ version: '1.0', createSurface: { surfaceId: 's', components } }],
+        }),
+      ]}
+    />,
+  );
+  expect(screen.getByText('A page')).toBeTruthy();
+  expect(screen.queryByText(/com_ui_surface_origin/)).toBeNull();
 });
