@@ -63,9 +63,15 @@ Where the quick prompts are, `Landing` mounts `Chat/Initiative/Initiative.tsx`. 
 switch, draft fields, actions (each with what follows from it, and the words it takes) and how it opens (in place, or at an address).
 The list (`RowList.tsx`, `Row.tsx`) knows nothing of any source: what has such things maps them to rows.
 
-Two sources fill it today, both of Vera Code (`docs/servers/code.md`, "What a question carries"): the questions that carry `about`
-(`Chat/Asks/questionRows.ts`) and the cards filed without asking (`Chat/Code/filedRow.ts`, one `done` row). Questions without `about`
-(a connected machine's, a key's) and password requests stay the cards above the composer (`Chat/Asks/ChatQuestions.tsx`).
+Two sources fill it today: every question that belongs to no chat (`Chat/Asks/questionRows.ts`), of Vera Code, a connected machine
+or a key, and the cards Vera Code filed without asking (`Chat/Code/filedRow.ts`, one `done` row). No question is a card above the
+composer. A password request is no row here: it is typed where its browser is, and only where the deployment has no browser panel it
+stays a card above the composer (`Chat/Asks/ChatQuestions.tsx`).
+
+A question that carries `about` (`docs/servers/code.md`, "What a question carries") is drawn from it. One that does not is titled with
+its first sentence with no bare address (a GitHub pull request's reads `#<n>`, any other is left out); open, it holds the question
+whole and a link to each pull request it names (https only). Its second line says who asks: Vera Code (the list's `code` flag), the
+machine's name, else Vera.
 
 - What stops something is first and open. A phone shows two rows and one line for the rest. `done` rows are quiet lines under the
   list, never counted, and by themselves leave the quick prompts in place.
