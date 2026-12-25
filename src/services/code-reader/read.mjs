@@ -303,7 +303,14 @@ export function createReading(git, { maxFileBytes }) {
       if (found.type !== "file" || found.size === null) throw invalid(found.size === null ? `the file is ${tooLarge}` : "only a file has lines");
       const start = firstLine(from);
       const end = Math.max(start, Math.min(firstLine(to, start + 199), start + READ_LIMITS.blameLines - 1));
-      const out = await git.read(gitDir, ["blame", "--line-porcelain", "--no-textconv", `-L${start},${end}`, commit, "--", name], { maxBytes: 4 * 1024 * 1024 });
+      const attributed = (...more) => git.read(gitDir, ["blame", "--line-porcelain", "--no-textconv", ...more, `-L${start},${end}`, commit, "--", name], { maxBytes: 4 * 1024 * 1024 });
+      // A version git needs and the copy does not hold, because it was too large.
+      const lacks = (result) => result.code === 128 && /unable to read|cannot read blob/i.test(result.stderr);
+      let out = await attributed();
+      // To tell whether the file was renamed, git reads what that commit removed: without one of those, ask about this name alone.
+      const unfollowed = lacks(out);
+      if (unfollowed) out = await attributed("--no-follow");
+      if (lacks(out)) throw new CodeReaderError("too_large", "an earlier version of this file was too large to be copied, so who wrote its lines cannot be told");
       if (out.timedOut) throw new CodeReaderError("too_large", "the history of this file is too long to read: ask for fewer lines");
       const short = /has only (\d+) lines?/.exec(out.stderr)?.[0];
       if (out.code === 128 && short) throw invalid(short);
@@ -341,6 +348,7 @@ export function createReading(git, { maxFileBytes }) {
       }
       const leftOut = out.truncated || size > READ_LIMITS.answerBytes ? [`lines past ${lines.at(-1)?.line ?? start}`] : [];
       if (outside) leftOut.push(`who wrote the lines that came from outside ${root}/, and when`);
+      if (unfollowed) leftOut.push("what the file was called before: a file needed to tell was too large to be copied");
       return { commit, path: name, lines, commits, leftOut };
     },
   };

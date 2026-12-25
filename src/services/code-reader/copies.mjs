@@ -2,6 +2,9 @@
 // `<root>/repos/<id>-<hash of the branch>/`. Branches are kept apart so that what one costs or lacks never changes what another gets.
 //
 //   git/        the bare repository. Its config is written here, whole, before every fetch: nothing of the repository's own reaches it.
+//   read/       what reads run in: the same objects (`alternates`) and the same `shallow`, and no remote. The files left out of a copy are
+//               then just absent. A git that knows of a remote to get them from (2.56) tries to before it searches: it fails on the first
+//               one, and walks the whole tree before printing a line.
 //   meta.json   the repository, the branch, the links that use the copy (`<project>/<link>`), its size and whether its history is kept. Its
 //               modification time is when it was last used. It never leaves the service: no answer says who else has a copy.
 //
@@ -12,7 +15,7 @@
 // and `blame`), which is left out when it does not fit the limits.
 import { createHash, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, renameSync } from "node:fs";
-import { readdir, readFile, rename, rm, stat, utimes, writeFile } from "node:fs/promises";
+import { readdir, readFile, rename, rm, stat, symlink, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { CodeReaderError, complete } from "./errors.mjs";
 import { createGate } from "./gate.mjs";
@@ -138,6 +141,7 @@ export function createCopies({ root, git, limits: overrides, now = Date.now, log
 
   const dirOf = (key) => join(repos, key);
   const gitDirOf = (key) => join(dirOf(key), "git");
+  const readDirOf = (key) => join(dirOf(key), "read");
   const metaOf = (key) => join(dirOf(key), "meta.json");
 
   async function readMeta(key) {
@@ -192,7 +196,19 @@ export function createCopies({ root, git, limits: overrides, now = Date.now, log
     ].join("\n");
     await writeFile(join(gitDir, "config.tmp"), config, { mode: 0o600 });
     await rename(join(gitDir, "config.tmp"), join(gitDir, "config"));
+    await makeView(readDirOf(key));
     return gitDir;
+  }
+
+  async function makeView(view) {
+    mkdirSync(join(view, "objects", "info"), { recursive: true, mode: 0o700 });
+    mkdirSync(join(view, "refs"), { recursive: true, mode: 0o700 });
+    await writeFile(join(view, "HEAD"), "ref: refs/heads/none\n", { mode: 0o600 });
+    await writeFile(join(view, "config"), "[core]\n\trepositoryformatversion = 0\n\tbare = true\n", { mode: 0o600 });
+    await writeFile(join(view, "objects", "info", "alternates"), "../../git/objects\n", { mode: 0o600 });
+    await symlink(join("..", "git", "shallow"), join(view, "shallow")).catch((error) => {
+      if (error.code !== "EEXIST") throw error;
+    });
   }
 
   /** One `git fetch`, stopped when it takes too long or grows the copy past its limit. */
@@ -380,7 +396,7 @@ export function createCopies({ root, git, limits: overrides, now = Date.now, log
         const head = complete(await git.read(gitDir, ["rev-parse", "--quiet", "--verify", `${HEAD_REF}^{commit}`]), [0, 1, 128]);
         if (head.code !== 0) return null;
         await touch(key);
-        return await fn({ gitDir, head: head.stdout.toString().trim(), history: !existsSync(join(gitDir, "shallow")), tooLarge: meta.history === false });
+        return await fn({ gitDir: readDirOf(key), head: head.stdout.toString().trim(), history: !existsSync(join(gitDir, "shallow")), tooLarge: meta.history === false });
       } finally {
         state.readers -= 1;
         settle(key);

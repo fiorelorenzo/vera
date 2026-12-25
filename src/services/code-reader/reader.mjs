@@ -15,6 +15,12 @@ const ask = (promise) => promise.catch((error) => Promise.reject(refusal(error))
 
 const PROJECT = /^[0-9a-f]{24}$/;
 
+/**
+ * How long a link goes on being read after the last time the access service could look at it and found it good: a GitHub that does not
+ * answer for a moment stops nobody, and a key of the App that is refused does not leave a member reading for days.
+ */
+const UNCHECKED_GRACE_MS = 10 * 60_000;
+
 /** Reads at once, in all and of one project, and how many wait: a search may hold a processor for its whole time limit. */
 export const READS = Object.freeze({ running: 4, perKey: 2, waiting: 32, waitingPerKey: 8 });
 
@@ -25,10 +31,13 @@ export const READS = Object.freeze({ running: 4, perKey: 2, waiting: 32, waiting
  * @param {ReturnType<import("./git.mjs").createGit>} deps.git
  * @param {string} [deps.remote] the host the repositories are fetched from
  * @param {Partial<typeof READS>} [deps.reads]
+ * @param {() => number} [deps.now]
  */
-export function createReader({ copies, access, git, remote = "https://github.com", reads, log = () => {} }) {
+export function createReader({ copies, access, git, remote = "https://github.com", reads, now = Date.now, log = () => {} }) {
   const reading = createReading(git, copies.limits);
   const turn = createGate({ ...READS, ...reads });
+  /** `<project>/<link>` -> when it was last checked and good. */
+  const good = new Map();
 
   /** The project's link, readable by this person now. Copies of links the project no longer has are forgotten on the way. */
   async function linked({ project, repository, identity }) {
@@ -38,7 +47,14 @@ export function createReader({ copies, access, git, remote = "https://github.com
     copies.forget({ project, keep: list }).catch((error) => log({ level: "warn", msg: "forgetting removed links failed", error: error.message }));
     const link = list.find((each) => each.id === repository);
     if (!link) throw new CodeReaderError("not_found", "no such repository in this project");
-    if (link.state !== "ok") throw new CodeReaderError("paused", "reading this repository is paused", link.reason);
+    const key = `${project}/${repository}`;
+    if (link.state !== "ok") {
+      good.delete(key);
+      throw new CodeReaderError("paused", "reading this repository is paused", link.reason);
+    }
+    // `checked: false`: the access service could not ask GitHub, and says the link as it last stood.
+    if (link.checked !== false) good.set(key, now());
+    else if (!(now() - good.get(key) < UNCHECKED_GRACE_MS)) throw new CodeReaderError("unavailable", "GitHub could not be asked whether this repository may still be read: try again later");
     return link;
   }
 

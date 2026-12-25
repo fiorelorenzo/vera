@@ -19,8 +19,9 @@ codeReader:            # every value has a default
 ## Who reads
 
 Every request asks the access service first (`code/access-client.mjs`), with the head's signed identity of audience `code-read`: a copy on
-disk grants nothing. A person who is not in the project, a paused link and a removed one get nothing from the next request on. The project of
-a chat is the one in its identity; a request that names another is refused.
+disk grants nothing. A person who is not in the project, a paused link and a removed one get nothing from the next request on. A link the
+access service could not ask GitHub about is read for ten minutes after it was last checked and good, then refused until it can be checked.
+The project of a chat is the one in its identity; a request that names another is refused.
 
 ## The copy
 
@@ -39,7 +40,9 @@ request is refused. Refreshes of a link asked before its fetch starts are one fe
 refused.
 
 There is no index and no work tree. Search is `git grep` on the commit, history is `git log` and `git blame`, a file is read from git's
-objects. Only tracked files exist there, so what the repository ignores is never searched.
+objects. Only tracked files exist there, so what the repository ignores is never searched. Reads run in a second git directory of the copy
+that borrows its objects and knows of no remote: a git that knows one (2.56) tries to get the left-out files from it before searching, and
+fails. A file whose earlier version was too large has no `blame`, and a rename is not followed past a commit that removed a large file.
 
 Copies go when their last link is removed (`POST /v1/forget`, and again on the next question of the project), after `keepDays` without use,
 and least recently used first when they pass `diskGiB`, checked after every refresh and when the service starts. A copy in use is removed

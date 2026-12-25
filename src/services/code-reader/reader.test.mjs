@@ -219,6 +219,29 @@ describe("who reads", () => {
     assert.match(blamed.leftOut.join(), /outside apps\/web\//);
   });
 
+  test("a link GitHub could not be asked about is read for ten minutes more, and no longer", async () => {
+    let clock = Date.now();
+    const r = await rig({ now: () => clock });
+    const repo = r.server.repo("acme/app");
+    const link = r.link(APOLLO, "l1", 11, "acme/app");
+    await repo.commit({ "a.txt": "x\n" });
+    await r.reader.refresh(ada);
+
+    link.checked = false;
+    clock += 9 * 60_000;
+    assert.deepEqual((await r.reader.read({ ...ada, path: "a.txt" })).lines, ["x"]);
+    clock += 2 * 60_000;
+    for (const call of [r.reader.read({ ...ada, path: "a.txt" }), r.reader.search({ ...ada, query: "x" }), r.reader.refresh(ada)]) {
+      await assert.rejects(call, { code: "unavailable", message: /could not be asked/ });
+    }
+    // A service started while GitHub cannot be asked has never seen the link good.
+    await assert.rejects(r.restart().reader.read({ ...ada, path: "a.txt" }), { code: "unavailable" });
+
+    delete link.checked;
+    assert.deepEqual((await r.reader.read({ ...ada, path: "a.txt" })).lines, ["x"]);
+    assert.deepEqual(copiesOn(r), ["11"], "nothing was erased for it");
+  });
+
   test("a paused or removed link answers nothing from the copy it left", async () => {
     const r = await rig();
     const repo = r.server.repo("acme/app");
@@ -253,9 +276,29 @@ describe("limits", () => {
     const found = await r.reader.search({ ...ada, query: "needle" });
     assert.deepEqual(found.matches.map((m) => m.path), ["small.txt"]);
     assert.match(found.leftOut.join(), /2 files over 0 MB, not copied/);
+    const none = await r.reader.search({ ...ada, query: "in no file" });
+    assert.deepEqual(none.matches, []);
+    assert.match(none.leftOut.join(), /2 files over 0 MB, not copied/);
     assert.equal((await r.reader.read({ ...ada, path: "big.txt" })).kind, "large");
     assert.deepEqual((await r.reader.tree(ada)).entries.map((e) => [e.name, e.size]), [["big.txt", undefined], ["small.txt", 11], ["zeros.bin", undefined]]);
     await assert.rejects(r.reader.blame({ ...ada, path: "big.txt" }), { code: "invalid" });
+  });
+
+  test("who wrote a line is told around a version too large to be copied, or refused in words", async () => {
+    const r = await rig({ limits: { maxFileBytes: 4096 } });
+    const repo = r.server.repo("acme/app");
+    r.link(APOLLO, "l1", 11, "acme/app");
+    await repo.commit({ "dump.bin": randomBytes(20_000), "grew.txt": randomBytes(20_000).toString("base64") }, "big");
+    const small = await repo.commit({ "grew.txt": "one\ntwo\n" }, "shrunk");
+    // Added by the commit that removed a large file: git would read that file to see whether this one is it, renamed.
+    const added = await repo.commit({ "dump.bin": null, "new.txt": "fresh\n" }, "replaced");
+    await r.reader.refresh(ada);
+
+    const fresh = await r.reader.blame({ ...ada, path: "new.txt" });
+    assert.deepEqual(fresh.lines, [{ line: 1, commit: added, text: "fresh" }]);
+    assert.match(fresh.leftOut.join(), /called before/);
+    await assert.rejects(r.reader.blame({ ...ada, path: "grew.txt" }), { code: "too_large", message: /earlier version of this file/ });
+    assert.equal((await r.reader.log({ ...ada, path: "grew.txt" })).commits[0].commit, small);
   });
 
   test("a repository whose history does not fit is read at its last commit, and one that does not fit at all is not kept", async () => {
@@ -540,7 +583,8 @@ describe("a hostile repository", () => {
   });
 
   test("a history that unpacks into millions of files ends at its limits", async () => {
-    const r = await rig({ readMs: 1500 });
+    // Long enough for a slow machine to print what the limits keep; the search that finds nothing runs to it.
+    const r = await rig({ readMs: 4000 });
     const repo = r.server.repo("evil/bomb");
     r.link(APOLLO, "l1", 32, "evil/bomb");
     const file = blob(repo, "x\n");

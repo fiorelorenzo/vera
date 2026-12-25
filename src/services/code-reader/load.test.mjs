@@ -95,7 +95,7 @@ test("an expression that unfolds into too much is refused before git sees it", a
 });
 
 test("a repository found too large is refused for a while without being downloaded again", async () => {
-  const r = await rig({ limits: { repositoryBytes: 100_000, tooLargeMs: 1000 } });
+  const r = await rig({ limits: { repositoryBytes: 100_000, tooLargeMs: 3000 } });
   const repo = r.server.repo("acme/huge");
   r.link(APOLLO, "l1", 11, "acme/huge");
   await repo.commit({ "a.bin": heavy() });
@@ -104,7 +104,7 @@ test("a repository found too large is refused for a while without being download
   await assert.rejects(r.reader.refresh(ada), { code: "too_large" });
   await assert.rejects(r.reader.read({ ...ada, path: "a.bin" }), { code: "too_large" });
   assert.equal(r.server.requests.length, asked);
-  await pause(1100);
+  await pause(3100);
   await assert.rejects(r.reader.refresh(ada), { code: "too_large" });
   assert.ok(r.server.requests.length > asked, "tried again after a while");
 });

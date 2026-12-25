@@ -33,7 +33,7 @@ export function accessDouble({ token, members, links }) {
   };
 }
 
-export async function startRig({ limits, readMs, programs, reads } = {}) {
+export async function startRig({ limits, readMs, programs, reads, now } = {}) {
   // Built at run time so that no line of this file looks like a key.
   const token = `ghs_${"q7".repeat(18)}`;
   const server = await startGitServer({ token });
@@ -45,7 +45,7 @@ export async function startRig({ limits, readMs, programs, reads } = {}) {
   const git = createGit({ runtime: createProcessRuntime(programs ? { programs } : undefined), protocols: "http", readMs });
   const build = (more = {}) => {
     const copies = createCopies({ root, git, limits: { ...limits, ...more }, log: (event) => logged.push(event) });
-    return { copies, reader: createReader({ copies, access, git, remote: server.url, reads, log: (event) => logged.push(event) }) };
+    return { copies, reader: createReader({ copies, access, git, remote: server.url, reads, now, log: (event) => logged.push(event) }) };
   };
   return {
     token,
