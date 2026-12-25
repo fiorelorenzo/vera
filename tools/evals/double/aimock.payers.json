@@ -1,0 +1,37 @@
+{
+  "host": "127.0.0.1",
+  "port": 4410,
+  "strict": true,
+  "llm": {
+    "fixtures": "fixtures-payers"
+  },
+  "mcp": {
+    "servers": {
+      "double": {
+        "path": "/mcp",
+        "serverInfo": {
+          "name": "model-double-mcp",
+          "version": "1.0.0"
+        },
+        "tools": [
+          {
+            "name": "create_note",
+            "description": "Creates a note with a title.",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "title": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "title"
+              ]
+            },
+            "result": "created note n-2"
+          }
+        ]
+      }
+    }
+  }
+}

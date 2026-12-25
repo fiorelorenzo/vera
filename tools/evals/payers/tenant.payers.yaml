@@ -1,0 +1,232 @@
+# The tenant of the payer scenarios (`tools/evals/payers/`): Claude and ChatGPT plans from the subscription proxy, one API key,
+# and five invented people who differ only in what they may spend. Never a deployment: `tools/det-stack.mjs` materialises it into a
+# throwaway directory, and every model address points at a double on the api container's own loopback.
+id: evalpayers
+
+persona:
+  name: Double
+  pronoun: they/them
+  description: A scripted assistant for the payer scenarios.
+
+brand:
+  palette:
+    graphite:
+      fg: "#1f2328"
+      bg: "#eaeef2"
+      ring: "#1f2328"
+      dark:
+        fg: "#e6edf3"
+        bg: "#2d333b"
+        ring: "#e6edf3"
+  mark:
+    kind: glyph
+    glyph: initial
+    hue: graphite
+  pwa:
+    name: Double
+    shortName: Double
+    themeColor: "#ffffff"
+    backgroundColor: "#ffffff"
+
+domain: double.invalid
+
+locale: en-US
+
+legal:
+  privacy: legal/privacy.md
+  terms: legal/terms.md
+
+welcome: "Scripted."
+
+footer: "Double · payer scenarios"
+
+auth:
+  kind: email-only
+
+access:
+  owner: owner@double.invalid
+  # Every member may choose the voice, so a chat can be opened on the one with no model of its own.
+  member:
+    voicePicker: true
+
+# The five people. What each may spend is decided by the accounts of the proxy (given to them by email) and by the key's grant below.
+roles:
+  - name: people
+    members:
+      - claude@double.invalid
+      - chatgpt@double.invalid
+      - both@double.invalid
+      - key@double.invalid
+      - nothing@double.invalid
+    voices:
+      - chat
+      - helper
+      - plain
+    voicePicker: true
+    models: []
+    capabilities: {}
+    grants: []
+
+models:
+  providers:
+    - id: claude
+      kind: subscription
+      service: claude
+      label: Claude
+      models:
+        - { id: claude-sonnet-5, label: Claude Sonnet 5 }
+        - { id: claude-haiku-5-5, label: Claude Haiku 5.5 }
+    - id: chatgpt
+      kind: subscription
+      service: codex
+      label: ChatGPT
+      models:
+        - { id: gpt-5, label: GPT-5 }
+        - { id: gpt-5-mini, label: GPT-5 mini }
+    # The proxy double serves this key's calls under /key, so they are told apart from the plans'. An Anthropic key: an OpenAI-compatible
+    # endpoint reports no token counts on a turn with tool calls, so its ledger rows cannot be asserted (docs/evals-model-double.md).
+    - id: keys
+      kind: anthropic
+      label: A key
+      baseURL: http://127.0.0.1:4411/key
+      models:
+        - { id: claude-sonnet-4-8, label: Claude Sonnet 4.8 }
+        - { id: claude-haiku-4-5, label: Claude Haiku 4.5 }
+      grants:
+        - who: key@double.invalid
+          models: ["*"]
+  routing:
+    chat: claude/claude-sonnet-5
+    memoryAgent: claude/claude-sonnet-5
+  titles:
+    language: conversation
+  defaults:
+    maxContextTokens: 200000
+    maxOutputTokens: 32000
+
+servers:
+  # The one gated write, so a turn of `chat` asks for an approval card and the card is composed.
+  - name: double
+    transport:
+      kind: streamable-http
+      url: http://127.0.0.1:4410/mcp
+    auth:
+      kind: none
+    chatMenu: false
+    timeout: 15000
+    identity: double
+    writeTools:
+      - create_note
+  - name: skills
+    identity: skills
+    transport:
+      kind: streamable-http
+      url: http://127.0.0.1:8323/mcp
+    auth:
+      kind: header
+      header: Authorization
+      ref: SKILLS_API_KEY
+      scheme: Bearer
+    chatMenu: false
+    timeout: 15000
+    healthcheck:
+      tool: skill_history
+  - name: projects
+    identity: projects
+    transport:
+      kind: streamable-http
+      url: http://127.0.0.1:8335/mcp
+    auth:
+      kind: header
+      header: Authorization
+      ref: PROJECTS_API_KEY
+      scheme: Bearer
+    chatMenu: false
+    timeout: 15000
+    healthcheck:
+      tool: list_projects
+  - name: websearch
+    identity: websearch
+    transport:
+      kind: streamable-http
+      url: http://127.0.0.1:8320/mcp
+    auth:
+      kind: header
+      header: Authorization
+      ref: WEBSEARCH_API_KEY
+      scheme: Bearer
+    chatMenu: false
+    timeout: 120000
+    healthcheck:
+      tool: web_fetch
+      args: { url: "https://example.com/" }
+
+voices:
+  - id: chat
+    label: Double
+    description: "Scripted parent voice: answers, writes behind a card, delegates."
+    softDefault: true
+    prompt: "prompts/voice/chat.md"
+    avatar:
+      kind: initial
+      hue: graphite
+    model: claude/claude-sonnet-5
+    servers:
+      - double
+    deny: {}
+    keep: {}
+    eager:
+      - create_note_mcp_double
+    ceiling: 20000
+    subagents:
+      childVoices:
+        - helper
+      allowSelf: false
+  - id: helper
+    label: Helper
+    description: "Scripted child voice: the delegated run."
+    prompt: "prompts/voice/helper.md"
+    avatar:
+      kind: initial
+      hue: graphite
+    model: claude/claude-sonnet-5
+    servers: []
+    deny: {}
+    keep: {}
+    eager: []
+    ceiling: 20000
+  # No `model:`, so its chats run on the person's own.
+  - id: plain
+    label: Plain
+    description: "Scripted voice with no model of its own."
+    prompt: "prompts/voice/plain.md"
+    avatar:
+      kind: initial
+      hue: graphite
+    servers: []
+    deny: {}
+    keep: {}
+    eager: []
+    ceiling: 20000
+
+skills: {}
+
+features:
+  settings: true
+  subscriptionProxy: true
+  skills: true
+  projects: true
+  quickPrompts: true
+  escalation: false
+  browser: false
+  memory: false
+  inboxPush: false
+  budgetGuard: false
+  meilisearch: false
+
+credentials:
+  ANTHROPIC_API_KEY: anthropic-api-key.secret
+  SETTINGS_API_KEY: settings.token
+  SKILLS_API_KEY: skills.token
+  PROJECTS_API_KEY: projects.token
+  WEBSEARCH_API_KEY: websearch.token

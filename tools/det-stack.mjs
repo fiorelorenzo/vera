@@ -22,7 +22,7 @@
 // on the host or the bridge can reach it: no `0.0.0.0` bind anywhere. The cost is that the host
 // cannot talk to it either, so its journals are read with `docker exec` (`double`).
 import { randomBytes, randomUUID } from "node:crypto";
-import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { parse as parseYaml } from "yaml";
@@ -33,6 +33,7 @@ import { textIn } from "../src/render/tenant-text.mjs";
 import { agentModelFields, agentToolKeys, offeredToolKeys } from "../src/providers/model-providers.mjs";
 import { autoEagerKeys } from "../src/tenant/auto-eager.mjs";
 import { composeEnvContent } from "../src/cli/lib/render.mjs";
+import { subscriptionProxyPort } from "../src/tenant/install.mjs";
 import { composeProfileLines } from "../src/install/render-compose.mjs";
 import { serviceValues } from "../src/install/service-spec.mjs";
 import { defaultBaseImage } from "../deploy/fork/base-image.mjs";
@@ -110,13 +111,13 @@ export function assertDoubleWiring(resolved, { envText }) {
 }
 
 /** A user the head accepts, made over HTTP against the instance's own registration route. */
-async function registerUser(origin, headers, creds) {
+async function registerUser(origin, headers, creds, name) {
   const res = await fetch(`${origin}/api/auth/register`, {
     method: "POST",
     headers: { ...headers, "content-type": "application/json" },
     body: JSON.stringify({
-      name: "Double",
-      username: "double",
+      name,
+      username: name,
       email: creds.email,
       password: creds.pass,
       confirm_password: creds.pass,
@@ -142,6 +143,13 @@ export async function waitForChatReady(origin, headers, timeoutMs = 120_000) {
 }
 
 const BROWSER_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/149.0.0.0 Safari/537.36";
+
+/** A signed-in person: `{ creds, headers }` for an account this function registers. */
+async function newPerson(origin, email, name) {
+  const creds = { email, pass: randomBytes(18).toString("base64url") };
+  await registerUser(origin, { "user-agent": BROWSER_UA }, creds, name);
+  return { creds, headers: await login(origin, creds) };
+}
 
 async function login(origin, creds) {
   const res = await fetch(`${origin}/api/auth/login`, {
@@ -216,11 +224,17 @@ async function createAgents(origin, headers, tenant) {
  * `extraEnv` is appended to the head's env file, for a render that needs a service the stack does not boot (the browser panel's live
  * service, answered by a stand-in on the double's loopback).
  *
- * Returns `{ origin, project, creds, credsFile, agentsFile, agentIds, tenant, double, stop }`.
+ * `fixture` is the tenant file to boot, `people` are further accounts to register (beside the owner). `extend` adds what a run needs
+ * beyond the double: it is called once the tenant and its stand-in credential files exist and before compose is asked anything, with
+ * `{ project, runDir, stateDir, tenantDir, clientsDir, tenant, base }`, and answers `{ secrets, overlay, services }`: lines appended to
+ * the head's `secrets.env`, one more compose file, and the services of it to start.
+ *
+ * Returns `{ origin, project, creds, credsFile, agentsFile, agentIds, tenant, double, people, headers, compose, stop }`.
+ * `people` maps each extra email to `{ creds, headers }`; `compose(args)` runs `docker compose` on the project.
  * `credsFile` and `agentsFile` are in the shape `client.mjs` reads (`LIBRECHAT_CREDS`,
  * `VERA_AGENTS_JSON`), so the existing client drives this head unchanged.
  */
-export async function startDetStack({ base = defaultBaseImage(), apiPort = DET_API_PORT, keep = false, extraEnv = {} } = {}) {
+export async function startDetStack({ base = defaultBaseImage(), apiPort = DET_API_PORT, keep = false, extraEnv = {}, fixture = join(DOUBLE_DIR, "tenant.det.yaml"), people = [], extend = null } = {}) {
   assertPortIsFree(apiPort);
   const probe = sh("docker", ["image", "inspect", "-f", "{{.Id}}", base], { capture: true, allowFail: true });
   if (probe.status !== 0) {
@@ -267,7 +281,7 @@ export async function startDetStack({ base = defaultBaseImage(), apiPort = DET_A
 
   try {
     const tenantDir = join(runDir, "tenant");
-    materializeTenantDir({ fixturePath: join(DOUBLE_DIR, "tenant.det.yaml"), tenantDir });
+    materializeTenantDir({ fixturePath: fixture, tenantDir });
     const tenant = loadTenant(tenantDir);
     mkdirSync(stateDir, { recursive: true });
 
@@ -276,7 +290,7 @@ export async function startDetStack({ base = defaultBaseImage(), apiPort = DET_A
       + `\nANTHROPIC_REVERSE_PROXY=http://127.0.0.1:${DOUBLE_PORT}`
       + Object.entries(extraEnv).map(([key, value]) => `\n${key}=${value}`).join("");
     writeFileSync(join(stateDir, "librechat.env"), envText);
-    writeFileSync(join(stateDir, "librechat.yaml"), patchLibrechatYaml(renderLibrechat(tenant), { origin, keepServers: true, withoutMemory: true }));
+    writeFileSync(join(stateDir, "librechat.yaml"), patchLibrechatYaml(renderLibrechat(tenant, { subscriptionProxyPort: subscriptionProxyPort() }), { origin, keepServers: true, withoutMemory: true }));
     writeStandInSecrets(stateDir, tenant);
     writeFileSync(join(stateDir, "image"), `${base}\n`);
     // compose.env as the compose installation writes it (ci-boot does the same): the installation's lines, the head's
@@ -307,6 +321,16 @@ export async function startDetStack({ base = defaultBaseImage(), apiPort = DET_A
       }),
     );
 
+    let extra = { secrets: [], overlay: null, services: [] };
+    if (extend) {
+      extra = { ...extra, ...(await extend({ project, runDir, stateDir, tenantDir, clientsDir: where.clientsDir, tenant, base })) };
+      appendFileSync(join(stateDir, "secrets.env"), extra.secrets.map((line) => `${line}\n`).join(""));
+      if (extra.overlay) {
+        writeFileSync(join(runDir, "compose.extra.yml"), extra.overlay);
+        composeArgs.splice(composeArgs.indexOf("--env-file"), 0, "-f", join(runDir, "compose.extra.yml"));
+      }
+    }
+
     const resolved = parseYaml(sh("docker", [...composeArgs, "config"], { capture: true }).stdout.replace(/^#.*\n/gm, ""));
     assertOverlayApplied(resolved, { apiPort, project, mongoUri, meiliUrl });
     assertDoubleWiring(resolved, { envText });
@@ -315,20 +339,20 @@ export async function startDetStack({ base = defaultBaseImage(), apiPort = DET_A
     started = true;
     // The services the boot job starts plus the double: compose.env turns on the installation's profiles, whose other
     // services (and their images) this tier never needs.
-    sh("docker", [...composeArgs, "up", "-d", ...BOOTED_SERVICES, "aimock"]);
+    sh("docker", [...composeArgs, "up", "-d", ...BOOTED_SERVICES, "aimock", ...extra.services]);
     try {
       await waitForHealth(`${origin}/health`, HEALTH_TIMEOUT_MS);
     } catch (err) {
       sh("docker", [...composeArgs, "ps", "-a"], { allowFail: true });
-      sh("docker", [...composeArgs, "logs", "--tail", "60", "api", "aimock"], { allowFail: true });
+      sh("docker", [...composeArgs, "logs", "--tail", "60", "api", "aimock", ...extra.services], { allowFail: true });
       throw err;
     }
 
     // The run's user is the tenant's owner (`access.owner`): a browser profile belongs to its owner and is reached by them alone, so the
     // scenarios that drive one (`browser-work` in `double/tenant.det.yaml`) need the owner's own login. The database is throwaway.
-    const creds = { email: tenant.access.owner, pass: randomBytes(18).toString("base64url") };
-    await registerUser(origin, { "user-agent": BROWSER_UA }, creds);
-    const headers = await login(origin, creds);
+    const { creds, headers } = await newPerson(origin, tenant.access.owner, "double");
+    const registered = {};
+    for (const email of people) registered[email] = await newPerson(origin, email, email.split("@")[0]);
     const agentIds = await createAgents(origin, headers, tenant);
     await waitForChatReady(origin, headers);
 
@@ -357,7 +381,8 @@ export async function startDetStack({ base = defaultBaseImage(), apiPort = DET_A
       resetMcpCalls: () => askDouble("/__double/mcp-calls", "DELETE"),
     };
 
-    return { origin, project, creds, credsFile, agentsFile, agentIds, tenant, double, stop };
+    const compose = (args, options) => sh("docker", [...composeArgs, ...args], options);
+    return { origin, project, creds, headers, credsFile, agentsFile, agentIds, tenant, double, people: registered, runDir, clientsDir: where.clientsDir, compose, stop };
   } catch (err) {
     stop();
     throw err;
