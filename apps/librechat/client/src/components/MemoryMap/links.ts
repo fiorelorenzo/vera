@@ -8,10 +8,6 @@ import type { Layout, Nearest } from './payload';
 import { POINT } from './renderer';
 import type { Colours, LayerName, Stroke } from './renderer';
 
-/** How many links show at each distance. */
-export type LinkDensity = 'calm' | 'full';
-export const LINK_DENSITY = 'calm' as LinkDensity;
-
 export type Density = {
   /** The strongest theme links drawn from far. */
   themeLinks: number;
@@ -23,10 +19,8 @@ export type Density = {
   inView: number;
 };
 
-export const DENSITIES: Record<LinkDensity, Density> = {
-  calm: { themeLinks: 60, projectLinks: 12, perMemory: 2, inView: 2500 },
-  full: { themeLinks: 240, projectLinks: 40, perMemory: 8, inView: 8000 },
-};
+/** How many links show at each distance. */
+export const DENSITY: Density = { themeLinks: 60, projectLinks: 12, perMemory: 2, inView: 2500 };
 
 /** How much of a link is left when a filter dims one of its ends. */
 const DIMMED = 0.15;

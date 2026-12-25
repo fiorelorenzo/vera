@@ -1,5 +1,5 @@
 import { buildGrid } from '../camera';
-import { DENSITIES, farLinks, linkedTo, nearLinks } from '../links';
+import { DENSITY, farLinks, linkedTo, nearLinks } from '../links';
 import { decodeLayout, decodeLinks } from '../payload';
 import type { Layout } from '../payload';
 import { POINT } from '../renderer';
@@ -31,7 +31,7 @@ const nearest = decodeLinks(linksDownload([[1], [0], [1], [2]]));
 const everywhere: [number, number, number, number] = [0, 0, 65535, 65535];
 /** Zoomed far enough out that every link of the invented layout is short on screen. */
 const k = 0.001;
-const calm = { ...DENSITIES.calm, perMemory: 1, inView: 4 };
+const calm = { ...DENSITY, perMemory: 1, inView: 4 };
 
 const segments = (values: number[]) =>
   Array.from({ length: values.length / 5 }, (_, i) => values.slice(i * 5, i * 5 + 5));

@@ -19,8 +19,7 @@ import type { Box, Camera, Grid, Size } from './camera';
 import { SERIES_TOKENS, TINTS } from './colours';
 import { bezierEasing } from './easing';
 import {
-  DENSITIES,
-  LINK_DENSITY,
+  DENSITY,
   clearOf,
   farLinks,
   linkedTo,
@@ -92,7 +91,6 @@ const FLIGHT_MS = 600;
 const NEAR_MAX = 24;
 /** Close enough to read words: no more than this many points in view. */
 const READABLE_POINTS = 500;
-const DENSITY = DENSITIES[LINK_DENSITY];
 
 /** A token's `r g b` triplet as the card reads it. */
 function rgb(style: CSSStyleDeclaration, name: string): Rgb {
