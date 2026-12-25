@@ -78,7 +78,17 @@ describe('the cards of Vera Code for a signed-in person', () => {
     global.fetch = async () =>
       Response.json({
         trackers: [{ id: 'lin', ok: true }],
-        runners: [{ id: 'u1/laptop', online: true, running: 1, seenAt: '2026-12-01T10:00:00Z' }],
+        runners: [
+          {
+            id: 'u1/laptop',
+            online: true,
+            running: 1,
+            seenAt: '2026-12-01T10:00:00Z',
+            memoryMb: 16000,
+            capacity: 16,
+            followsSettings: true,
+          },
+        ],
       });
     const all = await request(app)
       .get('/api/tenant/code/setup')
@@ -90,6 +100,8 @@ describe('the cards of Vera Code for a signed-in person', () => {
         online: true,
         running: 1,
         seenAt: '2026-12-01T10:00:00Z',
+        memoryMb: 16000,
+        ceiling: null,
       },
     ]);
     const reader = await request(app)

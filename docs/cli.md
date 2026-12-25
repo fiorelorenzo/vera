@@ -45,9 +45,9 @@ A tenant that cannot be loaded is reported, never a stack trace: no tenants root
 Sets up a machine as Vera: the tenant, the credentials, the head's image, every service, TLS and the first admin. It runs in a container started by `install.sh`; every option is also asked for on a terminal.
 
 ```
-veractl install [--domain <host>] [--ingress acme|internal|tunnel|private|none] [--acme-email <address>]
-                [--apps-host <host>] [--listen-address <ip>] [--listen-port <n>] [--trusted-proxy <range>]...
-                [--tunnel-token-file <f>] [--anthropic-api-key-file <f>] [--anthropic-base-url <url>]
+veractl install [--domain <host>] [--ingress acme|internal|private|none] [--acme-email <address>]
+                [--apps-host <host>] [--listen-address <ip>]... [--listen-port <n>] [--trusted-proxy <range>]...
+                [--anthropic-api-key-file <f>] [--anthropic-base-url <url>]
                 [--features minimal|standard|full] [--no-memory] [--embedding-model <dir>] [--browser-host <host>]...
                 [--admin-email <address>] [--admin-name <name>] [--admin-password-file <f>]
                 [--auth email|oidc] [--oidc-provider google|entra|generic] [--oidc-issuer <url>] [--oidc-tenant-id <id>]
@@ -69,7 +69,7 @@ Loads the tenant and writes the requested target into `--out` (default `~/.local
 | --- | --- |
 | `librechat` | `librechat.yaml`, and one printed line per registered-client OAuth server: the redirect URL to paste into that vendor's console |
 | `env` | `librechat.env` and `secrets.env` (mode 0600) |
-| `compose` | `compose.env` (the variables `compose.yml` interpolates and the Compose profiles the tenant's features turn on), each service's own copy of its credentials under `svc/`, the proxy's `caddy/Caddyfile` (or the tunnel's files) and Hindsight's env file |
+| `compose` | `compose.env` (the variables `compose.yml` interpolates and the Compose profiles the tenant's features turn on), each service's own copy of its credentials under `svc/`, the proxy's `caddy/Caddyfile` and Hindsight's env file |
 | `avatars` | every voice's avatar PNG and the PWA icon set, into `<tenant dir>/build/` |
 | `all` (default) | all of the above |
 
@@ -105,7 +105,7 @@ Read-only. It proves the deployment works, not that it looks configured:
 2. The tenant loads and validates.
 3. For every server with header auth and a `healthcheck`: the credential's variable is non-empty in the running head, and one real `tools/call` of `healthcheck.tool` with `healthcheck.args` succeeds against the server itself. A server with header auth and no `healthcheck`, or with another kind of auth, is reported `skipped`, never a false pass: a server that checks its bearer only when a tool is called passes `initialize` with a wrong key, so the check always makes a real call.
    For a server that sets `gateUnclassified: true` the check also pages through `tools/list` and fails, naming every tool matched by none of `readTools`, `writeTools`, `approval.ask` or `approval.deny`, so a tool added upstream turns the row red until someone classifies it. `doctor` never edits the lists.
-4. The head's public hostname answers 200 within 10 seconds, through the proxy or the tunnel (against the proxy's own certificate for `internal`).
+4. The head's public hostname answers 200 within 10 seconds, through the proxy (against the proxy's own certificate for `internal`).
 5. Every compose service the tenant's features enable runs and is healthy (`docker compose ps`), and the containers are the ones the project says. The paths a container takes to the host's services (the memory gate and the model relay; Hindsight to its model relay) are proved from inside a container, each row naming its path. With memory on, one more row asks from Hindsight's container (it is on a bridge) whether the cloud metadata address `169.254.169.254` answers, and is a warning with the firewall line when it does.
 6. With `features.subscriptionProxy`: the proxy runs, answers its management API on loopback and nothing answers on another interface.
 7. The feature rows: one `feature <name>: skipped (feature disabled)` line per flag that is off, and the checks of each flag that is on (the escalation service reports no gate that failed to deliver for over a minute, the Meilisearch healthcheck, an `access` row that proves the identity key exists and is private, and so on).
@@ -146,7 +146,7 @@ For a tenant with `features.browser` on ([servers/browser-container.md](servers/
 
 ## `self-monitor [--json]`
 
-One pass of the installation's own check: the same checks as `doctor` on the compose profile (containers running and healthy, the way in, the connectors that declare a healthcheck). The `self-monitor` service runs it every minute with `features.selfMonitor` on and pushes the owner when a check fails twice in a row and when it recovers ([install.md](install.md#the-installation-tells-you-when-a-part-stops-working)).
+One pass of the installation's own check: the same checks as `doctor` on the compose profile (containers running and healthy, the way in, the connectors that declare a healthcheck). The `self-monitor` service runs it every minute with `features.selfMonitor` on and pushes the owner when a break has lasted five minutes, never while the installation is being changed ([install.md](install.md#the-installation-tells-you-when-a-part-stops-working)).
 
 ## `vault`
 

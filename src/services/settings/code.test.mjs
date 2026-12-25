@@ -35,6 +35,19 @@ test("a project's work is edited with settings.write, a key's name with credenti
   await s.settings.change(ADMIN, { ops: [{ op: "append", path: ["code", "projects"], value: added }] });
 });
 
+test("two projects share a team only when each names a label of its own", async (t) => {
+  const s = await makeSettings({ tenantText: withCode });
+  t.after(s.cleanup);
+  const { team } = project(s);
+  const second = { id: "site", installation: "lin", ...(team ? { team } : {}), repos: [{ repo: "example/site" }], credential: "GH" };
+  const add = (value) => s.settings.change(ADMIN, { ops: [{ op: "append", path: ["code", "projects"], value }] });
+  await refused(add({ ...second, label: "site" }), 422, /give each of them a label/);
+  await s.settings.change(ADMIN, set(["code", "projects", 0, "label"], "app"));
+  await refused(add(second), 422, /give each of them a label/);
+  await refused(add({ ...second, label: "App" }), 422, /with the label "App"/);
+  await add({ ...second, label: "site" });
+});
+
 test("publishing to production by itself, or changing what it publishes, takes users.manage", async (t) => {
   const s = await makeSettings({ tenantText: withCode });
   t.after(s.cleanup);

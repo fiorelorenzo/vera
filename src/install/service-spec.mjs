@@ -4,7 +4,7 @@
 import { posix } from "node:path";
 import { SERVICE_FEATURE, mergeValues } from "../tenant/service-values.mjs";
 import { API_KEY_FILE, MANAGEMENT_KEY_FILE } from "../providers/subscription-proxy.mjs";
-import { credentialOf, providerOfRef, serviceModelRef } from "../providers/model-providers.mjs";
+import { credentialOf, providerOfRef } from "../providers/model-providers.mjs";
 import { bedrockCredentialRef } from "../secrets/bedrock-credentials.mjs";
 import { MEMORY_GATE_KEY_FILE } from "../services/memory-gate/gate-key.mjs";
 import { CODE_KEY_FILE } from "../services/code/key.mjs";
@@ -43,7 +43,7 @@ export const SERVICES = {
   // The request-only services listen on a backend port of their own (`lazy-services.mjs`): the address their clients use is the activator's, which starts them on the first request. The panel's service
   // checks the Host header of every request against the address its clients use (`BROWSER_LIVE_PORT`), so it is told that one and where to listen.
   "browser-live": { image: "services", script: "src/services/browser-live/live-server.mjs", env: (v) => ({ VERA_TENANT: v.tenant, BROWSER_LIVE_PORT: String(v.ports.live), BROWSER_LIVE_LISTEN_PORT: String(backendPortOf("browser-live")) }) },
-  // Runs no omp: a page reader and a call to the research model's provider, so it needs no coding agent and no agent environment.
+  // Runs no omp: a page reader and calls to the model provider of the person who asked, so it needs no coding agent and no agent environment.
   websearch: { image: "services", script: "src/services/websearch/server.mjs", env: () => ({ WEBSEARCH_PORT: String(backendPortOf("websearch")) }) },
   skills: { image: "services", script: "src/services/skills/server.mjs", args: (v) => ["--tenant", v.tenant], env: (v, home) => ({ ...mongoEnv(v), ...TMP(v, home) }) },
   "routine-notify": { image: "services", script: "src/services/routine-notify/server.mjs", args: (v) => ["--tenant", v.tenant], env: (v, home) => ({ ROUTINE_NOTIFY_USER_ID: v.ownerUserId, ...mongoEnv(v), ...TMP(v, home) }), push: true },
@@ -159,15 +159,15 @@ const googleClientFiles = (t) => hostedOf(t, "google-workspace").map((server) =>
 const MODEL_REFS = ["ANTHROPIC_API_KEY", "ANTHROPIC_ENDPOINT_URL"];
 const inboxRefs = (t) => (t.inbox?.senders ?? []).map((s) => s.tokenRef);
 const modelRefs = (t) => MODEL_REFS.filter((ref) => ref in t.credentials);
-/** The credential of the model provider service `id` calls with a key (an API-key provider; a plan has none, `planFiles`; a bedrock provider's is an AWS key only the secrets broker reads, never a service's copy). */
-const providerRefs = (t, id) => {
-  const provider = providerOfRef(t, serviceModelRef(t, id));
-  return provider && provider.kind !== "bedrock" && credentialOf(provider) ? [credentialOf(provider)] : [];
-};
-/** The credential of the research model's provider, where the tenant has a research model: `web_search` and `web_research` are the only calls the service makes to a provider. */
-const researchRefs = (t) => providerRefs(t, "research");
-/** The proxy's client and management keys, for a service whose model is on a plan: it reads which accounts are given to it and calls the proxy with the client key (`core/service-subscription.mjs`). */
-const planFiles = (t, id) => (providerOfRef(t, serviceModelRef(t, id))?.kind === "subscription" ? [{ file: API_KEY_FILE }, { file: MANAGEMENT_KEY_FILE }] : []);
+/**
+ * What a service that does a job for one person calls a provider with (`providers/person-jobs.mjs`): the model is the person's, so it may
+ * be on any provider. Every API key provider's credential (a bedrock one's is an AWS key only the secrets broker reads) and, where a plan is
+ * a provider, the proxy's client key. Never the proxy's management key: the Settings service says which accounts are the person's.
+ */
+const personRefs = (t) => [
+  ...t.models.providers.filter((provider) => provider.kind !== "bedrock" && credentialOf(provider)).map((provider) => credentialOf(provider)),
+  ...(t.models.providers.some((provider) => provider.kind === "subscription") ? [{ file: API_KEY_FILE }] : []),
+];
 /** True for a server on the install's own loopback: one of its containers, which the check already watches (and which may need the head's identity key to be called). */
 const onLoopback = (server) => {
   try {
@@ -187,16 +187,15 @@ export const SERVICE_CREDENTIALS = {
   escalation: (t) => ["DISPATCH_API_KEY", ...inboxRefs(t), ...modelRefs(t), ...[masterFile(t)].filter(Boolean)],
   "browser-broker": (t) => [masterFile(t)].filter(Boolean),
   "browser-live": (t) => [masterFile(t)].filter(Boolean),
-  // Not the Settings key: `web_research` asks Settings which accounts the person may spend with the service's own bearer (`WEBSEARCH_API_KEY`, which Settings accepts on that one route) and the
-  // person's identity as the head signed it, forwarded unchanged, so the service holds nothing that signs a person for that. (It holds the identity key's file only to name the account given to
-  // the research service for `web_search` on a plan, `service-subscription.mjs`.)
-  websearch: (t) => ["WEBSEARCH_API_KEY", ...researchRefs(t), ...planFiles(t, "research")],
-  // Not the Settings key, which would let it sign the owner's identity: the skills service holds no credential of the signed-in person.
-  skills: (t) => ["SKILLS_API_KEY", "MONGO_PASSWORD", ...modelRefs(t), ...providerRefs(t, "skills"), ...planFiles(t, "skills")],
+  // Not the Settings key: a job done for one person asks Settings what that person may run it on with the service's own bearer (`WEBSEARCH_API_KEY`, which Settings accepts on those two reads)
+  // and the person's identity as the head signed it, forwarded unchanged.
+  websearch: (t) => ["WEBSEARCH_API_KEY", ...personRefs(t)],
+  // Not the Settings key, which would let it sign the owner's identity: the skills service holds no credential of the signed-in person. It asks Settings with its own bearer (`SKILLS_API_KEY`).
+  skills: (t) => ["SKILLS_API_KEY", "MONGO_PASSWORD", ...modelRefs(t), ...personRefs(t)],
   watch: (t) => ["WATCH_API_KEY", ...inboxRefs(t)],
   pages: () => ["PAGES_API_KEY"],
-  // The learner's model reads quiet project chats (`src/services/projects/pass.mjs`), so its provider comes too.
-  projects: (t) => ["PROJECTS_API_KEY", "MONGO_PASSWORD", ...modelRefs(t), ...providerRefs(t, "skills"), ...planFiles(t, "skills")],
+  // The notes on quiet project chats are a model job done for the person whose chat it is (`src/services/projects/pass.mjs`), so it holds what such a job needs.
+  projects: (t) => ["PROJECTS_API_KEY", "MONGO_PASSWORD", ...modelRefs(t), ...personRefs(t)],
   workspace: () => ["WORKSPACE_API_KEY"],
   "routine-notify": (t) => [...inboxRefs(t), "MONGO_PASSWORD"],
   // The operator key (`artifacts-operator.token`, beside the bearer key's file, docs/servers/artifacts.md) is no declared credential, so it is a file by name: the service is given its own
@@ -217,10 +216,15 @@ export const SERVICE_CREDENTIALS = {
   // And of the connectors whose tools it lists against their rules (`shared/tool-watch.mjs`).
   "self-monitor": (t) => [...new Set([...probedServers(t), ...t.servers.filter(isListable)].map((server) => server.auth.ref))],
   "gws-accounts": googleClientFiles,
-  // With a memory model on a plan the gate's process also runs the relay Hindsight reaches the proxy through (`src/services/memory-gate/model-relay.mjs`): it reads which accounts are given to the memory role and calls the proxy.
-  // The cleanup's merge step spends the same accounts; a memory model on an API key is not given to the gate, and the step is skipped with that reason.
-  // The skills service's bearer too, with the skills feature: the cleanup compares memories with a person's rules and skills and a person's answer edits one through that service (`library-client.mjs`).
-  "memory-gate": (t) => ["HINDSIGHT_API_KEY", ...(t.features.skills ? ["SKILLS_API_KEY"] : []), { file: MEMORY_GATE_KEY_FILE }, ...(providerOfRef(t, t.models.routing.memoryAgent)?.kind === "subscription" ? [{ file: API_KEY_FILE }, { file: MANAGEMENT_KEY_FILE }] : [])],
+  // The gate's process pays for the work on a person's archive on what that person may use (`src/services/memory-gate/payer.mjs`): every provider's key and, with a plan, the
+  // proxy's client key, as for any job done for one person. It also serves the relay Hindsight reaches it through; with the installation's memory model on a plan it reads which
+  // accounts are given to the memory role (the proxy's management key).
+  "memory-gate": (t) => {
+    const plan = providerOfRef(t, t.models.routing.memoryAgent)?.kind === "subscription";
+    const person = t.features.memory ? personRefs(t) : [];
+    return ["HINDSIGHT_API_KEY", ...(t.features.skills ? ["SKILLS_API_KEY"] : []), { file: MEMORY_GATE_KEY_FILE }, ...person,
+      ...(plan && !person.some((ref) => ref.file === API_KEY_FILE) ? [{ file: API_KEY_FILE }] : []), ...(plan ? [{ file: MANAGEMENT_KEY_FILE }] : [])];
+  },
 };
 
 /**
@@ -319,7 +323,7 @@ export function serviceValues(tenant, { clientsDir }) {
 
 /**
  * The compose services this tenant runs: one per enabled row of `service-values.mjs`'s `SERVICE_FEATURE`, without the ingress
- * (the `proxy`/`tunnel` services), in the table's order.
+ * (the `proxy` service), in the table's order.
  *
  * @param {ReturnType<typeof serviceValues>} values
  * @returns {string[]}

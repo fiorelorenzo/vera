@@ -30,6 +30,7 @@ import { createChatProjectModel } from './chatProject';
 import { createMachineCallModel, createMachineModel, createMachinePairingModel } from './machine';
 import { createHookSettingsModel } from './hookSettings';
 import { createMatterModel } from './matter';
+import { createInitiativeCheckModel } from './initiative';
 import { createAgentApiKeyModel } from './agentApiKey';
 import { createTransactionModel } from './transaction';
 import { createPromptGroupModel } from './promptGroup';
@@ -87,6 +88,7 @@ export function createModels(mongoose: typeof import('mongoose')): {
   MachineCall: ReturnType<typeof createMachineCallModel>;
   HookSettings: ReturnType<typeof createHookSettingsModel>;
   Matter: ReturnType<typeof createMatterModel>;
+  InitiativeCheck: ReturnType<typeof createInitiativeCheckModel>;
   CodeEnvironment: ReturnType<typeof createCodeEnvironmentModel>;
   Message: ReturnType<typeof createMessageModel>;
   SubagentContent: ReturnType<typeof createSubagentContentModel>;
@@ -159,6 +161,7 @@ export function createModels(mongoose: typeof import('mongoose')): {
     MachineCall: createMachineCallModel(mongoose),
     HookSettings: createHookSettingsModel(mongoose),
     Matter: createMatterModel(mongoose),
+    InitiativeCheck: createInitiativeCheckModel(mongoose),
     CodeEnvironment: createCodeEnvironmentModel(mongoose),
     Message: createMessageModel(mongoose),
     SubagentContent: createSubagentContentModel(mongoose),

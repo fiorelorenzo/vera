@@ -7,7 +7,7 @@ import { claudeUsage } from "../../providers/fake-subscription-proxy.fixture.mjs
 import { loadAccess } from "./access.mjs";
 import { createServer } from "./http.mjs";
 import { makeTenantDir } from "./test-support.mjs";
-import { ANN, BOB, CAT, IDENTITY_KEY, OWNER, callbackFor, noted, prefixOf, rig, until } from "./accounts-test-support.mjs";
+import { ANN, BOB, DAN, CAT, IDENTITY_KEY, OWNER, callbackFor, noted, prefixOf, rig, until } from "./accounts-test-support.mjs";
 import { join } from "node:path";
 
 const KEY = "k".repeat(40);
@@ -168,12 +168,14 @@ test("the pool's routes: give is an administrator's, route and next answer for t
   assert.equal((await call("/v1/accounts/preferences", { as: null })).status, 401);
 });
 
-test("the websearch service's own bearer opens the accounts route and nothing else, for the identity the head signed for `websearch` and the service forwards; no other identity opens it", async (t) => {
+test("a service's own bearer opens the model of its job and the accounts route, for an identity signed for that service; no other identity or route opens", async (t) => {
   const tenant = makeTenantDir();
   const r = await rig();
   const access = await loadAccess({ tenantFile: join(tenant.dir, "tenant.yaml"), identityKey: IDENTITY_KEY });
   const WS = "w".repeat(40);
-  const server = createServer({ settings: {}, accounts: r.accounts, bearer: () => KEY, websearchBearer: () => WS, identifyWebsearch: (headers) => access.identify(headers, "websearch"), identify: access.identify });
+  const SK = "s".repeat(40);
+  const GK = "g".repeat(40);
+  const server = createServer({ settings: {}, accounts: r.accounts, bearer: () => KEY, serviceKey: (credential) => ({ WEBSEARCH_API_KEY: WS, SKILLS_API_KEY: SK, MEMORY_GATE_KEY: GK })[credential] ?? "", identify: access.identify });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   t.after(async () => {
     server.close();
@@ -199,6 +201,16 @@ test("the websearch service's own bearer opens the accounts route and nothing el
   assert.deepEqual([bob.status, bob.json.accounts], [200, []]);
   assert.deepEqual((await send(`${route}&account=nothing-like-it`, { bearer: WS, aud: "websearch" })).json.accounts.map((a) => a.id), [one], "an account named in the query is not honoured under this bearer");
 
+  // The model is the one of the service's own job, for the person named, whatever job the query asks about.
+  const research = await send("/v1/accounts/model?job=writing&person=nobody", { bearer: WS, aud: "websearch" });
+  assert.deepEqual([research.status, research.json.job, research.json.ref], [200, "research", "claude/claude-sonnet-4-8"]);
+  const learning = await send("/v1/accounts/model", { bearer: SK, aud: "skills" });
+  assert.deepEqual([learning.status, learning.json.job, learning.json.ref], [200, "skills", "claude/claude-sonnet-4-8"]);
+  assert.equal((await send("/v1/accounts/model", { bearer: SK, aud: "skills", as: DAN })).json.ref, null, "somebody given nothing has no model");
+  assert.equal((await send("/v1/accounts/model", { bearer: SK, aud: "websearch" })).status, 401, "one service's identity does not go with another's bearer");
+  const memory = await send("/v1/accounts/model?background=1", { bearer: GK, aud: "memory" });
+  assert.deepEqual([memory.status, memory.json.job, typeof memory.json.ref], [200, "memory", "string"], "the gate's key opens the memory job of the archive's person");
+
   // An identity the service could not have been given: signed for the Settings service, another audience, forged, absent, or signed with another key.
   for (const [what, options] of [["a Settings identity", { aud: "settings" }], ["a dispatch identity", { aud: "dispatch" }], ["a forged one", { identity: "forged" }], ["none", {}], ["another key", { identity: signIdentity({ uid: ANN.userId, email: ANN.email, aud: "websearch" }, "z".repeat(32)) }]]) {
     assert.equal((await send(route, { bearer: WS, ...options })).status, 401, what);
@@ -210,9 +222,9 @@ test("the websearch service's own bearer opens the accounts route and nothing el
     assert.equal((await send(path, { bearer: WS, aud: "websearch", as: OWNER, method, body })).status, 401, `${method} ${path}`);
     assert.equal((await send(path, { bearer: WS, aud: "settings", as: OWNER, method, body })).status, 401, `${method} ${path} with a Settings identity`);
   }
-  const none = createServer({ settings: {}, accounts: r.accounts, bearer: () => KEY, websearchBearer: () => "", identify: access.identify });
+  const none = createServer({ settings: {}, accounts: r.accounts, bearer: () => KEY, identify: access.identify });
   await new Promise((resolve) => none.listen(0, "127.0.0.1", resolve));
   t.after(() => none.close());
   const res = await fetch(`http://127.0.0.1:${none.address().port}${route}`, { headers: { authorization: "Bearer ", "x-vera-identity": signIdentity({ uid: ANN.userId, email: ANN.email, aud: "websearch" }, IDENTITY_KEY) } });
-  assert.equal(res.status, 401, "with no websearch key held, nothing opens it");
+  assert.equal(res.status, 401, "with no service key held, nothing opens it");
 });

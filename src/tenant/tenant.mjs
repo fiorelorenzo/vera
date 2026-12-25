@@ -441,6 +441,8 @@ const ModelServicesSchema = z
     writing: ModelServiceSchema.optional(),
     // Re-reads a payment or a deletion before its card (docs/write-approval-gate.md).
     secondRead: ModelServiceSchema.optional(),
+    // Vera's own rounds (`features.initiative`): the model they run on, the same for everyone who may use it. Unset, the middle one each person has.
+    initiative: ModelServiceSchema.optional(),
   })
   .strict();
 
@@ -1254,6 +1256,10 @@ const FeaturesSchema = z
     // quick prompts under the greeting of the new chat screen, written for each person from their own conversations, open runs,
     // schedules and memory by a background job of the head. Default false; with it off the screen shows no prompts and nothing runs.
     quickPrompts: z.boolean().default(false),
+    // Vera's own rounds (docs/head/new-chat.md, "Initiative"): she looks for what is new and prepares work for each person. An administrator
+    // switches it for the installation, a person only for themselves; off here is off for everyone. Read live by the head, so no restart.
+    // Default false. The check for news follows these; a round records matters and prepares drafts.
+    initiative: z.boolean().default(false),
     // The root voice's animated face (`brand/face.mjs`, the head's `Face`). On by default, since every installation's root
     // voice gets one (`docs/decisions.md`, 2026-12-01); off, the head draws the mark as before and no person is offered the
     // face. Each person can also turn it off for themselves, in their device preferences.
@@ -1375,6 +1381,9 @@ const CodeProjectSchema = z
     // The key of the tracker's team whose cards are this project's. Unset: the installation's cards that no other project names. In Jira it is
     // the project's key, and required.
     team: nonEmpty().optional(),
+    // A label of the tracker's, by name (`group/name` for one of a group), that says a card of the team is this project's: what lets several
+    // projects share a team. Where one is set, a card without it is refused. Linear and Jira only.
+    label: nonEmpty().optional(),
     // The tracker's own names. `rework`, in Linear or Jira: a card moved there starts over. The others are Jira's transitions (or the statuses they
     // lead to), taken when a run starts, at the handoff and after the merge. And, in Jira only, the language of what is written on its cards, unset the installation's.
     states: z.object({ started: nonEmpty().optional(), review: nonEmpty().optional(), done: nonEmpty().optional(), rework: nonEmpty().optional() }).strict().optional(),
@@ -1404,13 +1413,26 @@ const CodeProjectSchema = z
     memoryMb: z.number().int().min(512).optional(),
     // The names of the person's machines that take this project's cards first, in this order. Any other that can takes them when those are not asking.
     runners: z.array(nonEmpty()).default([]),
+    // The most cards of this project worked at once, on all machines together (`code.limits.atOnce` still holds). Unset, the total alone.
+    atOnce: z.number().int().min(1).max(64).optional(),
     // Who pays for a run's model calls: one provider of `models.providers`, and on a plan optionally one account. Unset, the delegator's own grants decide.
     pays: z.object({ provider: nonEmpty(), account: nonEmpty().optional() }).strict().optional(),
   })
   .strict();
+// How many cards are worked at once: in all, and on a machine by its name in Vera. The lowest of these, the project's `atOnce` and the
+// machine's own `--capacity` applies at each choice; lowering one stops no card in hand. Cards of one repository merge one at a time, each
+// brought up to date first (`services/code/delivery.mjs`).
+const CodeLimitsSchema = z
+  .object({
+    atOnce: z.number().int().min(1).max(64).default(1),
+    machines: z.array(z.object({ name: nonEmpty(), atOnce: z.number().int().min(1).max(16) }).strict()).default([]),
+  })
+  .strict()
+  .prefault({});
 const CodeSchema = z
   .object({
     port: z.number().int().min(1024).max(65535).default(DEFAULT_CODE_PORT),
+    limits: CodeLimitsSchema,
     installations: z.array(CodeInstallationSchema).default([]),
     projects: z.array(CodeProjectSchema).default([]),
     agent: z.record(z.string(), z.unknown()).default({}),
@@ -1424,6 +1446,10 @@ const CodeSchema = z
     imageArchitectures: z.array(z.enum(["amd64", "arm64"])).min(1).default(["amd64", "arm64"]),
   })
   .strict();
+
+// How often Vera looks for something new (`features.initiative`), in minutes.
+export const INITIATIVE_EVERY = Object.freeze({ "30m": 30, "1h": 60, "3h": 180, "1d": 1440 });
+const InitiativeSchema = z.object({ every: z.enum(Object.keys(INITIATIVE_EVERY)).default("1h") }).strict();
 
 // The quick prompts' own settings (`features.quickPrompts`). Every field has a default.
 export const QUICK_PROMPTS_MAX = 8;
@@ -2283,7 +2309,7 @@ export const TenantSchema = z
     owner: z.object({ name: nonEmpty() }).strict().optional(),
     brand: BrandSchema,
     domain: nonEmpty(),
-    // Other hostnames that serve the same head (a retired or alternate name the tunnel still routes to it). Optional.
+    // Other hostnames that serve the same head (a retired or alternate name that still reaches it). Optional.
     domainAliases: z.array(z.string().trim().toLowerCase().regex(/^[a-z0-9]([a-z0-9.-]*[a-z0-9])?\.?$/, "a hostname is lower-case letters, digits, dots and hyphens")).default([]),
     locale: LocaleSchema,
     legal: LegalSchema,
@@ -2315,7 +2341,7 @@ export const TenantSchema = z
     // deleted after `resolvedTtlDays`.
     gates: z
       .object({
-        pendingTtlHours: z.number().int().min(1).max(720).default(48).describe("Hours before an unanswered question is closed as expired."),
+        pendingTtlHours: z.number().int().min(1).max(720).default(48).describe("Hours before an unanswered question is closed as expired. Vera Code's questions do not expire."),
         resolvedTtlDays: z.number().int().min(1).max(365).default(7).describe("Days an answered question is kept before it is deleted."),
       })
       .strict()
@@ -2373,6 +2399,8 @@ export const TenantSchema = z
     code: CodeSchema.prefault({}),
     // The quick prompts' settings; read only where `features.quickPrompts` is on, defaults otherwise.
     quickPrompts: QuickPromptsSchema.prefault({}),
+    // Read only with `features.initiative`.
+    initiative: InitiativeSchema.prefault({}),
     // Which of the product's skill trees the head loads; defaults load all of them.
     skillTrees: SkillTreesSchema.prefault({}),
   })
@@ -2809,6 +2837,8 @@ export const TenantSchema = z
       const fileOf = (ref) => JSON.stringify(tenant.credentials[ref] ?? ref);
       const projects = new Set();
       const teams = new Set();
+      // The labels the projects of each tracker team are told apart by, null for one with none.
+      const labels = new Map();
       tenant.code.projects.forEach((project, index) => {
         const at = (key) => ["code", "projects", index, key];
         if (projects.has(project.id)) ctx.addIssue({ code: "custom", path: at("id"), message: `two projects are both "${project.id}"` });
@@ -2822,14 +2852,21 @@ export const TenantSchema = z
         const jiraOnly = kind === "jira" ? [] : Object.keys(project.states ?? {}).filter((key) => kind === "github" || key !== "rework");
         if (jiraOnly.length) ctx.addIssue({ code: "custom", path: at("states"), message: `project "${project.id}" sets states.${jiraOnly[0]}, which its tracker does not have` });
         if (github && project.team) ctx.addIssue({ code: "custom", path: at("team"), message: `project "${project.id}" names a team, which GitHub has not: its repositories say which issues are its own` });
+        if (github && project.label) ctx.addIssue({ code: "custom", path: at("label"), message: `project "${project.id}" names a label: an issue of GitHub is its repository's project` });
         const taken = github ? project.repos.map(({ repo }) => repo.toLowerCase()) : [];
         for (const repo of taken) {
           if (teams.has(`${project.installation}:${repo}`)) ctx.addIssue({ code: "custom", path: at("repos"), message: `two projects of "${project.installation}" work ${repo}: an issue must have one project` });
           teams.add(`${project.installation}:${repo}`);
         }
-        const team = `${project.installation}/${project.team ?? ""}`;
-        if (!github && teams.has(team)) ctx.addIssue({ code: "custom", path: at("team"), message: `two projects of "${project.installation}" take the cards of ${project.team ? `the team "${project.team}"` : "every other team"}: a card must have one project` });
-        teams.add(team);
+        if (!github) {
+          const team = `${project.installation}/${project.team ?? ""}`;
+          const label = project.label?.toLowerCase() ?? null;
+          const others = labels.get(team) ?? [];
+          const whose = project.team ? `the team "${project.team}"` : "every other team";
+          if (others.length && (label === null || others.includes(null))) ctx.addIssue({ code: "custom", path: at("team"), message: `two projects of "${project.installation}" take the cards of ${whose}: a card must have one project, so give each of them a label of its own` });
+          else if (label !== null && others.includes(label)) ctx.addIssue({ code: "custom", path: at("label"), message: `two projects of "${project.installation}" take the cards of ${whose} with the label "${project.label}": a card must have one project` });
+          labels.set(team, [...others, label]);
+        }
         if (project.proofs.ui && !tenant.features.artifacts) ctx.addIssue({ code: "custom", path: at("proofs"), message: `project "${project.id}" asks for screenshots, which are artifacts: turn on features.artifacts` });
         if (githubApp && fileOf(project.credential) === fileOf(githubApp.privateKey)) ctx.addIssue({ code: "custom", path: at("credential"), message: `project "${project.id}" delivers with the credential its runs push with: give the delivery one an identity of its own` });
         if (!credentialRefs.has(project.credential)) ctx.addIssue({ code: "custom", path: at("credential"), message: `project "${project.id}" names the credential "${project.credential}", which \`credentials\` does not have` });

@@ -454,6 +454,7 @@ export function ModelsTable({
       cards: t(SERVICE_NAME.cards),
       writing: t(SERVICE_NAME.writing),
       secondRead: t(SERVICE_NAME.secondRead),
+      initiative: t(SERVICE_NAME.initiative),
     },
   };
   const slots = slotsOf(config, staged, lang, slotWords, jobs);

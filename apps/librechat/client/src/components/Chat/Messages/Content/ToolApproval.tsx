@@ -644,18 +644,18 @@ export function ThreadToolApproval(props: React.ComponentProps<typeof ToolApprov
     return null;
   }
   /** A call the card composer worded is answered on its card, in the thread where the call happened. */
-  if (composed != null) {
-    return (
-      <ComposedApprovalCard
-        card={composed}
-        actionId={props.approval.actionId}
-        toolCallId={props.toolCallId}
-      />
-    );
-  }
+  /** One `Reveal` for both: the composed card taking the plain one's place is no second arrival. */
   return (
     <Reveal ids={[`approval:${props.toolCallId}`]}>
-      <ToolApproval {...props} />
+      {composed != null ? (
+        <ComposedApprovalCard
+          card={composed}
+          actionId={props.approval.actionId}
+          toolCallId={props.toolCallId}
+        />
+      ) : (
+        <ToolApproval {...props} />
+      )}
     </Reveal>
   );
 }

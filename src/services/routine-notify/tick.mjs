@@ -30,11 +30,11 @@ export function saveState(path, state) {
 }
 
 /**
- * The first line of the answer of each run that is about to be announced as a success. Not reading it costs the notification its second half, not
- * the notification: a store that cannot (an older one, a Mongo that fails on `messages`) leaves the plain "is done".
+ * The first line of the answer of each run that is about to be announced as a success. Null when it cannot be read (a store that cannot,
+ * a Mongo that fails on `messages`): nothing says there was nothing to tell, so each success says it is done.
  */
 async function readResultLines(store, runs, state, log) {
-  if (typeof store.resultLines !== "function") return {};
+  if (typeof store.resultLines !== "function") return null;
   const seen = new Set(state.seen);
   const ids = runs
     .filter((run) => run.status === "success" && run.conversationId != null && !seen.has(`${run._id}:${run.status}`))
@@ -44,7 +44,7 @@ async function readResultLines(store, runs, state, log) {
     return await store.resultLines([...new Set(ids)]);
   } catch (error) {
     log({ level: "warn", msg: "could not read the first line of a result", error: String(error?.message ?? error) });
-    return {};
+    return null;
   }
 }
 
@@ -56,11 +56,12 @@ async function readResultLines(store, runs, state, log) {
  * @param {() => Date} [args.now]
  * @param {(event: object) => void} [args.log]
  * @param {object} [args.strings]
+ * @param {object} [args.words] `notificationsIn(locale)`
  * @param {{ unsaved?: object|null }} [args.memory] kept by the caller across polls. When a save
  *   fails after a message went out, the state that already includes it is held here and only the
  *   save is retried, so a full disk costs one duplicate at most, not one per poll.
  */
-export async function tick({ store, send, statePath, now = () => new Date(), log = () => {}, strings, memory = {} }) {
+export async function tick({ store, send, statePath, now = () => new Date(), log = () => {}, strings, words, memory = {} }) {
   if (memory.unsaved) {
     saveState(statePath, memory.unsaved); // still failing: throws, and nothing is sent
     memory.unsaved = null;
@@ -86,7 +87,7 @@ export async function tick({ store, send, statePath, now = () => new Date(), log
   const ids = [...new Set([...runs.map((r) => r.scheduleId), ...disabled.map((s) => s.id)])];
   const names = ids.length > 0 ? await store.scheduleNames(ids) : {};
   const resultLines = await readResultLines(store, runs, loaded, log);
-  const plan = planNotifications({ runs, disabled, names, state: loaded, resultLines, ...(strings ? { strings } : {}) });
+  const plan = planNotifications({ runs, disabled, names, state: loaded, resultLines, now: now(), ...(strings ? { strings } : {}), ...(words ? { words } : {}) });
   const result = await deliver({ plan, state: loaded, send, persist: keep });
   await keep(result.state);
   if (result.failed) log({ level: "warn", msg: "delivery failed, will retry", error: result.failed });

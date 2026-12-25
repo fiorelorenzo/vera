@@ -1,9 +1,10 @@
 /**
  * TENANT-ONLY. Never goes upstream: see docs/fork.md.
  *
- * The model of a job made inside a person's turn (the text writer, the second read): whether the installation runs it at all, which
- * the host renders as `{ model }`, and the model it runs on for this person, which the Settings service resolves. An installation
- * with no Settings service has no grants to read, and the job runs on the voice's own model or not at all.
+ * The model of a job made for a person (the text writer, the second read, the card composer, the quick prompts): whether the
+ * installation runs it at all, which the host renders as `{ model }`, and the model it runs on for this person, which the Settings
+ * service resolves. An installation with no Settings service has no grants to read: the writer and the second read run on the voice's
+ * own model or not at all, the others on the installation's.
  */
 const { refOfAgent, resolveRef } = require('~/server/services/tenantModel');
 const { fetchJobModel, settingsConfigured } = require('~/server/services/tenantChoices');
@@ -65,4 +66,19 @@ async function jobModel(user, job, { voice, caller, exclude }) {
   return answer?.ref ?? null;
 }
 
-module.exports = { jobModel, jobNamed, refOfRun };
+/**
+ * The model `job` runs on for `user` where the installation names `ref` for it: `ref` off a plan, or with no answer, else what the
+ * Settings service says is theirs for that job.
+ * @param {object} user whose job it is
+ * @param {string} job
+ * @param {string} ref the installation's model for the job
+ * @returns {Promise<string>}
+ */
+async function modelForPerson(user, job, ref) {
+  if (resolveRef(ref)?.providerKind !== 'subscription' || !settingsConfigured()) {
+    return ref;
+  }
+  return (await fetchJobModel(user, job))?.ref ?? ref;
+}
+
+module.exports = { jobModel, jobNamed, modelForPerson, refOfRun };

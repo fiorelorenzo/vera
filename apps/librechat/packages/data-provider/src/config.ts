@@ -1570,10 +1570,10 @@ export const askUserQuestionRetainedAnswersSchema = z.object({
  * Behavior of the `ask_user_question` tool beyond the admin kill switch
  * (`filteredTools` / `includedTools`).
  *
- * `retainedAnswers`: every answer the user gave to an agent's question is
- * quoted verbatim in the run's user context, so it survives after the
- * messages that carried it were summarized, pruned or dropped from the context
- * window. On by default.
+ * `retainedAnswers`: every answer the user gave to an agent's question, and what
+ * became of every card a voice presented, is quoted verbatim in the run's user
+ * context, so it survives after the messages that carried it were summarized,
+ * pruned or dropped from the context window. On by default.
  */
 export const askUserQuestionConfigSchema = z
   .object({
@@ -4219,6 +4219,11 @@ export type TStartupConfig = {
    * the composer's model chip and a project's default model. Empty: the voice's own model only.
    */
   modelChoices?: TModelChoiceGroup[];
+  /**
+   * Product patch: the model each voice on a plan answers the signed-in person with where they chose none, `<provider id>/<model id>`
+   * by agent id: the voice's own while it is theirs, else the best they have.
+   */
+  voiceModels?: Record<string, string>;
   /** TENANT-ONLY: the model scheduled chats run on, when one is chosen, and the models that have an effort setting. */
   scheduleModels?: { model: string | null; effort: string[] };
   /**

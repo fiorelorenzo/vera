@@ -408,6 +408,10 @@ features:
   # Needs `browser` and `escalation`, and `auth.kind: email-only` (no per-user scoping yet). Settings: the
   # `browserPanel:` block (`neverPicture`, `neverPictureWords`, `pictures`), every field defaulted. Off, the chat draws a card per browser profile as before.
   browserPanel: false
+  # Vera's own rounds, where she looks for what is new and prepares work for each person: the switch for the whole installation,
+  # which each person can turn off for themselves. Read live. How often is `initiative.every`, the model `models.services.initiative`
+  # (unset, the middle one each person has). A round records matters and prepares drafts in the person's files; nothing shows on the new chat screen yet. Off by default.
+  initiative: false
   # suggested first messages under the greeting of a new chat, written for each person in the background from their own
   # conversations, open runs, schedules and memory. The model is `models.services.quickPrompts`, by default the title model; it
   # must not sit on a `subscription` provider. The `quickPrompts:` block holds the maximum and the fixed prompts for a new person.
@@ -418,6 +422,10 @@ features:
   # a `subscription` provider spends only the plan of the person whose turn it is. A `subscription` provider needs it.
   # docs/servers/subscription-proxy.md.
   subscriptionProxy: false
+
+# Read only with `features.initiative`: how often Vera looks for something new, `30m`, `1h` (the default), `3h` or `1d`.
+initiative:
+  every: 1h
 
 # Read only with `features.quickPrompts`. `max` is the most prompts one person sees (4 by default); `fallback` is what a
 # person with no conversation yet sees, the same for everyone, in the tenant's language.
@@ -449,8 +457,8 @@ credentials:
 # Optional. Vera runs only as a compose installation: every
 # service of the product is a container of one compose project and a reverse proxy of its own terminates TLS.
 # `ingress` is how the head is reached from outside (docs/install.md): `acme` (the default: a public
-# certificate, ports 80 and 443 reachable), `internal` (the proxy's own CA, for a LAN or a test), `tunnel` (a Cloudflare
-# tunnel dials out, no port is opened) or `none` (the head stays on loopback).
+# certificate, ports 80 and 443 reachable), `internal` (the proxy's own CA, for a LAN or a test), `private` (plain HTTP
+# behind a load balancer) or `none` (the head stays on loopback).
 # deploy:
 #   ingress:
 #     kind: acme

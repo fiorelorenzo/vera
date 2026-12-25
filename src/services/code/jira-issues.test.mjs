@@ -17,7 +17,7 @@ function fakeJira() {
     const { pathname, searchParams } = new URL(url);
     const body = init.body ? JSON.parse(init.body) : null;
     const answer = (data, status = 200) => new Response(status === 204 ? null : JSON.stringify(data), { status });
-    if (pathname === "/rest/api/2/issue/SHOP-1") return answer({ fields: { project: { key: "SHOP" } } });
+    if (pathname === "/rest/api/2/issue/SHOP-1") return answer({ fields: { project: { key: "SHOP" }, labels: ["web", "urgent"] } });
     if (pathname === "/rest/api/3/issue/createmeta/SHOP/issuetypes") return answer({ issueTypes: [{ id: "10", name: "Bug" }, { id: "11", name: "Task" }, { id: "12", name: "Sub-task", subtask: true }] });
     if (pathname.startsWith("/rest/api/3/issue/createmeta/SHOP/issuetypes/")) return answer({ fields: [{ key: "priority", allowedValues: [{ id: "2", name: "High" }] }] });
     if (pathname === "/rest/api/3/search/jql") {
@@ -36,7 +36,7 @@ function fakeJira() {
   return { made, links, issues: jiraIssues({ api: "https://api.test", site: "https://acme.atlassian.net", authorization: () => "Bearer t", fetch }) };
 }
 
-async function running(t, findings = { bug: "auto" }) {
+async function running(t, findings = { bug: "auto" }, label) {
   const dir = mkdtempSync(join(tmpdir(), "code-jira-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const jira = fakeJira();
@@ -44,7 +44,7 @@ async function running(t, findings = { bug: "auto" }) {
   const said = [];
   // What the rest of the adapter will answer, for a card already claimed.
   const tracker = { ...jira.issues, check: async () => {}, readCard: async () => ({ delegated: true, closed: false, priority: 2, createdAt: "2026-01-01T00:00:00Z" }), exists: async () => false, write: (entry) => (entry.kind === "relate" ? jira.issues.relate(entry) : said.push(entry.body)) };
-  const service = createCodeService({ stateDir: dir, owner: "ada@example.com", installations: [{ id: "shop" }], trackers: new Map([["shop", tracker]]), projects: [{ id: "app", installation: "shop", repos: [{ repo: "example/app" }], delivery: {}, findings }], questions: createGateBroker({ dir: () => join(dir, "gates"), now }), strings: chatStrings("en").code, notify: () => {}, now });
+  const service = createCodeService({ stateDir: dir, owner: "ada@example.com", installations: [{ id: "shop" }], trackers: new Map([["shop", tracker]]), projects: [{ id: "app", installation: "shop", repos: [{ repo: "example/app" }], delivery: {}, findings, label }], questions: createGateBroker({ dir: () => join(dir, "gates"), now }), strings: chatStrings("en").code, notify: () => {}, now });
   service.board.enqueue({ installation: "shop", project: "app", delivery: "d1", card: { id: "SHOP-1", identifier: "SHOP-1", priority: 2, createdAt: "2026-01-01T00:00:00Z" } });
   const claim = await service.board.assign({ runner: "box", capacity: 1 });
   const report = (finding) => service.findings.report(claim, { kind: "bug", severity: "high", basis: "ran", observed: "o", needed: "n", doneWhen: "d", ...finding });
@@ -61,6 +61,13 @@ test("a finding becomes a linked issue of the type of its kind, once", async (t)
   assert.deepEqual(links.map((link) => [link.inwardIssue.key, link.outwardIssue.key]), [["SHOP-1", "SHOP-2"]]);
   const again = await issues.createIssue({ id: fields.labels[0].slice("vera-".length), teamId: "SHOP", title: "x", description: "y" });
   assert.deepEqual([again.id, made.length], ["SHOP-2", 1]);
+});
+
+test("an issue filed beside one of a project told apart by a label carries that label, and no other of the source's", async (t) => {
+  const { report, made, service } = await running(t, { bug: "auto" }, "web");
+  await report({ title: "The total is rounded twice" });
+  await service.tick();
+  assert.deepEqual([made[0].fields.issuetype, made[0].fields.labels.slice(1)], [{ id: "10" }, ["web"]]);
 });
 
 test("on a client's site even a blocking bug is asked unless the project says auto", async (t) => {

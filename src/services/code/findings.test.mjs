@@ -20,7 +20,7 @@ const SOURCE = {
   teamLabels: [{ id: "l-bug", name: "Bug", group: "type" }, { id: "l-area", name: "area:web", group: null }],
 };
 
-async function setup(t, { findings, open = [] } = {}) {
+async function setup(t, { findings, open = [], label } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "code-findings-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const clock = { at: Date.parse("2026-03-04T10:00:00Z") };
@@ -41,9 +41,9 @@ async function setup(t, { findings, open = [] } = {}) {
     },
   });
   const questions = createGateBroker({ dir: () => join(dir, "gates"), now });
-  const project = { id: "app", repos: [{ repo: "acme/app", branch: "main" }], findings, delivery: {} };
+  const project = { id: "app", repos: [{ repo: "acme/app", branch: "main" }], findings, delivery: {}, label };
   const told = [];
-  const service = createCodeService({ stateDir: dir, installations: [{ id: "lin" }], trackers: new Map([["lin", tracker]]), projects: [project], questions, strings: chatStrings("en").code, notify: (text) => told.push(text), now });
+  const service = createCodeService({ stateDir: dir, installations: [{ id: "lin" }], trackers: new Map([["lin", tracker]]), projects: [project], questions, strings: chatStrings("en").code, notify: (notice) => told.push(notice), now });
   service.board.enqueue({ installation: "lin", project: "app", delivery: "d1", card: { id: "c1", identifier: "APP-1", priority: 1, createdAt: "2026-01-01T00:00:00Z" } });
   const claim = await service.board.assign({ runner: "laptop", capacity: 1 });
   const report = (over = {}) => service.findings.report(claim, { kind: "bug", severity: "high", basis: "ran", title: "Export drops the last row", observed: "o", needed: "n", doneWhen: "d", area: "web", ...over });
@@ -53,6 +53,12 @@ const applied = async (service, tracker) => {
   await service.tick();
   return tracker.data.applied;
 };
+
+test("a filed card keeps the label that makes it the project's, of whatever group", async (t) => {
+  const { report, created } = await setup(t, { label: "type/feature" });
+  await report();
+  assert.deepEqual(created[0].labelIds, ["l-repo", "l-own", "l-bug", "l-area"]);
+});
 
 test("a high bug is filed on its own with the source card's place, and a retried report files nothing twice", async (t) => {
   const { service, tracker, report, created } = await setup(t);
@@ -73,7 +79,7 @@ test("a feature becomes a question with the drafted card, filed only on yes", as
   const { gates } = await questions.list({ status: "pending" });
   assert.equal(gates.length, 2);
   const of = (title) => gates.find((gate) => gate.question.includes(title));
-  await questions.resolve({ gateId: of("Export").id, resolution: "File it" });
+  await questions.resolve({ gateId: of("Export").id, resolution: "File the card" });
   await questions.resolve({ gateId: of("Import").id, resolution: "no, leave it" });
   await service.tick();
   await service.tick();
@@ -120,14 +126,14 @@ test("a run reports only so many findings, asked or not", async (t) => {
   assert.equal((await questions.list({ status: "pending" })).gates.length, 10);
 });
 
-test("the drafted card is filed with the person's changes, and only a card filed without asking is told", async (t) => {
+test("the drafted card is filed with the person's changes; only a card filed without asking is a ticket, and none is pushed", async (t) => {
   const { service, report, created, questions, told } = await setup(t);
   await report({ kind: "feature", title: "Export to CSV" });
   const [gate] = (await questions.list({ status: "pending" })).gates;
   const { properties } = gate.form.requestedSchema;
-  assert.deepEqual([properties.answer.enum, properties.title.default], [["File it", "Discard"], "Export to CSV"]);
+  assert.deepEqual([properties.answer.enum, properties.title.default], [["File the card", "Discard"], "Export to CSV"]);
   assert.match(properties.description.default, /\*\*Done when\.\*\* d/);
-  const content = { answer: "File it", title: "Export a table to CSV", description: "My own words." };
+  const content = { answer: "File the card", title: "Export a table to CSV", description: "My own words." };
   await questions.resolve({ gateId: gate.id, resolution: JSON.stringify(content), answer: { action: "accept", content } });
   await service.tick();
   assert.equal(created[0].title, "Export a table to CSV");
@@ -142,5 +148,5 @@ test("the drafted card is filed with the person's changes, and only a card filed
   assert.ok(description.default.endsWith("Done by then.") && description.default.length <= description.maxLength, "the draft is whole");
   assert.deepEqual([title.minLength, description.minLength], [1, 1]);
   await report({ title: "Crash on export" });
-  assert.deepEqual(told.map((line) => line.replace(/APP-\d+ /, "")), ["Filed while working APP-1: Long", "Filed while working APP-1: Crash on export"]);
+  assert.deepEqual([service.filed.of().filed.map((card) => card.title), told], [["Crash on export", "Long"], []]);
 });

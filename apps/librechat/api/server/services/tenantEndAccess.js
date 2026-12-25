@@ -36,7 +36,7 @@ const failure = (status, code) => ({ ok: false, status, code });
  *   revokeMachines: (userId: unknown) => Promise<number>,
  *   forgetInvites: (email: string) => Promise<void>,
  *   markAddress?: Function, closeConnections?: Function, abortGenerations?: Function, forgetPushState?: Function, pauseSchedules?: Function, deleteApiKeys?: Function,
- *   deleteSharedLinks?: Function,
+ *   deleteSharedLinks?: Function, deleteToolLists?: Function,
  *   now?: () => number,
  * }} deps
  */
@@ -50,6 +50,7 @@ function createEndAccess(deps) {
     'pauseSchedules',
     'deleteApiKeys',
     'deleteSharedLinks',
+    'deleteToolLists',
     'unshareProjects',
   ]) {
     deps[optional] ??= async () => undefined;
@@ -124,6 +125,7 @@ function createEndAccess(deps) {
       await step('apiKeys', () => deps.deleteApiKeys(account._id));
       await step('sharedLinks', () => deps.deleteSharedLinks(userId));
       await step('projects', () => deps.unshareProjects(userId));
+      await step('toolLists', () => deps.deleteToolLists(userId));
     }
     await step('invites', () => forgetInvites(email));
     logger.info(`[tenant/end-access] access of ${email} ended by ${by}`);
@@ -163,6 +165,7 @@ function defaultEndAccess() {
       pauseSchedules: (userId) =>
         Schedule.updateMany({ user: userId }, { $set: { enabled: false } }),
       deleteApiKeys: (userId) => AgentApiKey.deleteMany({ userId }),
+      deleteToolLists: (userId) => models.deleteMCPLastToolLists(userId),
       deleteSharedLinks: (userId) =>
         require('@librechat/api').deleteAllSharedLinksWithCleanup(String(userId), {
           awaitCleanup: true,

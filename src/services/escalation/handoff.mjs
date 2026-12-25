@@ -32,6 +32,7 @@
 // already ticking every few seconds for `pollGates`). The check in `acquireSlot` is kept as a backstop for the case the
 // escalation service itself is down.
 
+import { askedOf } from "./handoff-state.mjs";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { join, dirname } from "node:path";
@@ -42,6 +43,7 @@ import { loadTenant } from "../../tenant/tenant.mjs";
 import { artifactsDirFor } from "../../tenant/artifacts-dir.mjs";
 import { tenantDir } from "../../tenant/tenant-dir.mjs";
 import { chatStrings, escalationText } from "../../render/chat-strings.mjs";
+import { notificationsIn } from "../notify/notifications.mjs";
 import { pushTitle } from "../notify/librechat-say.mjs";
 import { ownsRecord, recipientOf } from "../../tenant/scope.mjs";
 import { escalationHealthy } from "./browser-gate.mjs";
@@ -225,10 +227,11 @@ function heldAnswer(held, { requestedBy, userId }) {
 
 // Best-effort: a chat that is down must not turn a closed handoff into a thrown error, the
 // same rule `sayQuietly` states for itself.
-async function announce({ text, conversationId, userId = null }) {
+async function announce({ text, conversationId, userId = null, notification = null }) {
   try {
     const { sayQuietly } = await import(pathToFileURL(LIBRECHAT_SAY).href);
-    const said = await sayQuietly({ text, from: "handoff", conversationId: conversationId ?? null, userId });
+    /** The line stays in the chat; a push goes out only for a handoff that ended while something still waits for it. */
+    const said = await sayQuietly({ text, from: "handoff", conversationId: conversationId ?? null, userId, push: notification !== null, ...(notification ? { notification } : {}) });
     if (!said?.ok) log(`chat announce failed: ${said?.error}`);
   } catch (e) {
     log(`chat announce threw: ${e.message}`);
@@ -259,6 +262,20 @@ async function profileMount(profile, { listProfiles, getTenant }) {
 
 async function profileDisplayName(profile, deps) {
   return (await profileMount(profile, deps)).label;
+}
+
+/** The push for a handoff closed unanswered, with what is blocked; null for a screen the person took themselves, which nothing waits for. */
+export async function blockedNotice({ profile, requestedBy, reason }, { listProfiles = () => browserProfiles.list(), getTenant = tenant } = {}) {
+  if (requestedBy === "person") return null;
+  const label = await profileDisplayName(profile, { listProfiles, getTenant });
+  return notificationsIn(getTenant().locale.default).screenBlocked({ label, reason });
+}
+
+/** What a handoff gate's push says: the browser it hands over, by the name the panel shows, and why. Null when no open handoff has that gate. */
+export async function handoffNoticeOf(gateId) {
+  const record = openHandoffOfGate(gateId);
+  if (!record) return null;
+  return { label: await profileDisplayName(record.profile, { listProfiles: () => browserProfiles.list(), getTenant: tenant }), reason: record.reason };
 }
 
 /**
@@ -349,6 +366,7 @@ async function pollAndClose({ id, profile, gateId, deadline, conversationId, req
       if (await resumeAfterHandoff({ id, profile, requestedBy, conversationId, userId, answer: mine.resolution ?? null, fallback: line })) {
         return { resumed: true, reply: mine.resolution ?? null };
       }
+      // He closed it himself: the line stays in the chat and nothing is pushed.
       await announce({ text: line, conversationId, userId });
       return { resumed: true, reply: mine.resolution ?? null };
     }
@@ -364,6 +382,7 @@ async function pollAndClose({ id, profile, gateId, deadline, conversationId, req
     text: await expiredLine({ profile, requestedBy }),
     conversationId,
     userId,
+    notification: await blockedNotice({ profile, requestedBy, reason: readRecord(profile)?.reason }),
   });
   return { resumed: false, blocked: true, reason: "no answer within the window" };
 }
@@ -383,9 +402,24 @@ async function pollAndClose({ id, profile, gateId, deadline, conversationId, req
  * tool call would otherwise sit on the same multi-minute hold `browser-gate.mjs` already
  * measured an MCP client refusing to wait for).
  */
+/** A screen request's reason is what the phone shows: what site, and what is needed. */
+export const REASON_MAX = 90;
+/** The steps the panel shows beside the screen until the person is done. */
+export const STEPS_MAX = 10;
+export const STEP_MAX = 200;
+
+/** The steps as a list of lines, or null when they are not at most `STEPS_MAX` lines of at most `STEP_MAX` characters. */
+function stepsOf(steps) {
+  if (steps === null || steps === undefined) return [];
+  if (!Array.isArray(steps) || steps.length > STEPS_MAX) return null;
+  const lines = steps.map((step) => (typeof step === "string" ? step.replace(/\s+/g, " ").trim() : ""));
+  return lines.every((line) => line && line.length <= STEP_MAX) ? lines : null;
+}
+
 export async function requestHandoff({
   profile,
   reason,
+  steps,
   requestedBy = "unknown",
   timeoutMs = DEFAULT_TIMEOUT_MS,
   pid = process.pid,
@@ -398,6 +432,10 @@ export async function requestHandoff({
   const pageUrl = page == null ? "" : String(page).trim();
   if (!profileName) throw new Error(tenantText().s.requiresProfile);
   if (!reasonText) throw new Error(tenantText().s.requiresReason);
+  // A screen the person takes themselves names no site: its sentence is the product's own.
+  if (requestedBy !== "person" && reasonText.length > REASON_MAX) return { granted: false, reason: tenantText().s.reasonTooLong(reasonText.length, REASON_MAX) };
+  const stepLines = stepsOf(steps);
+  if (stepLines === null) return { granted: false, reason: tenantText().s.stepsRefused(STEPS_MAX, STEP_MAX) };
   // `chrome-profiles handoff` opens this through CDP's `/json/new`, which will load any scheme
   // (`file:`, `chrome:`): the model supplies it, so only a web page is accepted.
   if (pageUrl && !/^https?:\/\/\S+$/.test(pageUrl)) throw new Error(tenantText().s.pageMustBeHttp);
@@ -415,14 +453,14 @@ export async function requestHandoff({
 
   // What the person waits for is timed stage by stage and logged with the grant, so a slow handoff says where it was slow.
   const startedAt = Date.now();
-  const taken = await runLocked({ profile: profileName, reason: reasonText, requestedBy, timeoutMs, pid, ...(userId ? { userId } : {}) });
+  const taken = await runLocked({ profile: profileName, reason: reasonText, ...(stepLines.length ? { steps: stepLines } : {}), requestedBy, timeoutMs, pid, ...(userId ? { userId } : {}) });
   const acquired = taken.ok ? taken : heldAnswer(taken.held, { requestedBy, userId });
   if (!acquired.ok) return { granted: false, reason: acquired.reason };
   if (acquired.attached) {
     // No new record, browser handoff or gate: the person is shown the screen the open one holds, and answering it (`screen-route.mjs`, "done") resolves its own gate, which is what resumes whoever waits.
     const held = acquired.attached;
     log(`handoff ${held.id} (${held.profile}) taken by the person it was opened for (asked by ${held.requestedBy})`);
-    return { granted: true, attached: true, id: held.id, profile: held.profile, gateId: held.gateId, deadline: held.deadline };
+    return { granted: true, attached: true, ...askedOf(held), id: held.id, profile: held.profile, gateId: held.gateId, deadline: held.deadline };
   }
   const { record } = acquired;
   const lockedAt = Date.now();
@@ -644,12 +682,17 @@ export async function reapHandoffs({ profiles = browserProfiles, gates = gateBro
     if (why === "its browser stopped" || why === "its screen is shut") {
       await resolveGate(cur, `closed: ${why}`);
       // The poller stands down on a record closed by somebody else, so whoever was waiting learns it from here.
-      await announce({ text: chatStrings(tenantLocale()).handoffStopped(cur.profile), conversationId: cur.conversationId, userId: cur.userId ?? null });
+      await announce({ text: chatStrings(tenantLocale()).handoffStopped(cur.profile), conversationId: cur.conversationId, userId: cur.userId ?? null, notification: await blockedNotice(cur) });
     }
     log(`reaped handoff ${cur.id} (${cur.profile}): ${why}`);
     return { id: cur.id, profile: cur.profile, why, revoked: true };
   }));
   return results.filter(Boolean);
+}
+
+/** Whether a turn of a chat that started at `since` (ms) has handed a screen to the person who still has it: the handoff is what tells them, so the turn's reply is not pushed too. */
+export function hasOpenHandoffIn(conversationId, since = 0) {
+  return openRecords().some((record) => record.conversationId === conversationId && Date.parse(record.requestedAt) >= since);
 }
 
 /** For `veractl doctor`: the open handoffs, with how long. */
@@ -686,6 +729,7 @@ if (process.argv[1] === THIS_FILE) {
       const result = await requestHandoff({
         profile,
         reason: reasonWords.join(" "),
+        steps: flagArgs.flatMap((arg, i) => (arg === "--step" && flagArgs[i + 1] !== undefined ? [flagArgs[i + 1]] : [])),
         requestedBy: flag("requested-by", "cli"),
         timeoutMs: timeoutMin * 60_000,
       });

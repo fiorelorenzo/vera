@@ -5,10 +5,13 @@
 // of 1 to 10080 minutes, an alert once per change instead of once per check, and a backoff that
 // pauses the watch after repeated failures.
 //
-// Where it departs on purpose: a failing watch alerts at the start of a failure streak and when
-// it pauses, not at every retry, which is the same "say it once" rule `routine-notify` applies.
+// Where it departs on purpose: a failing watch says nothing while it still retries by itself and alerts once, when it pauses, which
+// is the same "say it once" rule `routine-notify` applies. Each alert carries the chat's line and the two words of its
+// notification (`services/notify/notifications.mjs`).
+
 import { createHash } from "node:crypto";
 import { chatStrings } from "../../render/chat-strings.mjs";
+import { notificationsIn } from "../notify/notifications.mjs";
 import { FetchFailure } from "./failure.mjs";
 
 export const CONDITIONS = ["change", "contains", "price_below"];
@@ -80,7 +83,7 @@ const SEP = String.raw`[.,'\u0020\u00a0\u202f]`;
 const NUMBER = String.raw`\d{1,3}(?:${SEP}\d{3}){1,4}(?:[.,]\d{1,2})?(?!\d)|\d{1,12}(?:[.,]\d{1,2})?(?!\d)`;
 const CURRENCY = String.raw`(?:[$€£]|\b(?:USD|EUR|GBP)\b)`;
 // A number must start a token: not glued to a letter, digit or separator before it.
-const BEFORE = new RegExp(String.raw`${CURRENCY}[\s\u00a0\u202f]*(${NUMBER})`, "giu");
+const BEFORE = new RegExp(String.raw`(${CURRENCY})[\s\u00a0\u202f]*(${NUMBER})`, "giu");
 const AFTER = new RegExp(String.raw`(?<![\p{L}\p{N}_.,'])(${NUMBER})[\s\u00a0\u202f]*(${CURRENCY})(?!\p{L})(?=([\s\u00a0\u202f]*\d)?)`, "giu");
 
 /**
@@ -90,16 +93,18 @@ const AFTER = new RegExp(String.raw`(?<![\p{L}\p{N}_.,'])(${NUMBER})[\s\u00a0\u2
  * written as an amount (has decimals, "12,99 € 15,00 €"). Every price on the page counts, not
  * only the main one.
  */
-export function findPrices(text) {
+function pricesIn(text) {
   const prices = [];
-  for (const m of text.matchAll(BEFORE)) prices.push(parseAmount(m[1]));
+  for (const m of text.matchAll(BEFORE)) prices.push({ amount: parseAmount(m[2]), currency: m[1] });
   for (const m of text.matchAll(AFTER)) {
     const claimed = m[3] !== undefined;
     if (claimed && !/[.,]\d{1,2}$/.test(m[1])) continue;
-    prices.push(parseAmount(m[1]));
+    prices.push({ amount: parseAmount(m[1]), currency: m[2] });
   }
-  return prices.filter(Number.isFinite);
+  return prices.filter((price) => Number.isFinite(price.amount));
 }
+
+export const findPrices = (text) => pricesIn(text).map((price) => price.amount);
 
 export function conditionMatched(watch, text, previousHash) {
   const current = hashText(text);
@@ -129,9 +134,9 @@ export function newWatch(input, { id, now }) {
   };
 }
 
-function owe(watch, key, title, body) {
+function owe(watch, key, title, body, notification) {
   if (watch.sent.includes(key) || watch.pending.some((a) => a.key === key)) return;
-  watch.pending.push({ key, title, body });
+  watch.pending.push({ key, title, body, notification });
 }
 
 /**
@@ -140,7 +145,7 @@ function owe(watch, key, title, body) {
  * time, and a delivery that is retried never doubles); `contains` and `price_below` alert when the
  * condition becomes true and again only after it has been false in between.
  */
-export function applyObservation(watch, { text }, now, strings = DEFAULT_STRINGS) {
+export function applyObservation(watch, { text }, now, strings = DEFAULT_STRINGS, words = notificationsIn("en")) {
   const flat = normalizeText(text);
   const current = hashText(flat);
   const matched = conditionMatched(watch, flat, watch.lastHash);
@@ -152,10 +157,20 @@ export function applyObservation(watch, { text }, now, strings = DEFAULT_STRINGS
     // The only page-derived content is a number we parsed ourselves; the URL is the owner's
     // `watch.url`, never the post-redirect one, which the watched host chooses.
     let lead;
-    if (watch.condition === "change") lead = strings.changed(watch.url);
-    else if (watch.condition === "contains") lead = strings.contains(watch.url, watch.value);
-    else lead = strings.priceBelow(Math.min(...findPrices(flat).filter((p) => p < Number(watch.value))), watch.value, watch.url);
-    owe(next, `watch:${watch.id}:${watch.checks + 1}`, watch.title, lead);
+    let said;
+    const { title, value } = watch;
+    if (watch.condition === "change") {
+      lead = strings.changed(watch.url);
+      said = words.watchChanged({ title });
+    } else if (watch.condition === "contains") {
+      lead = strings.contains(watch.url, value);
+      said = words.watchContains({ title, value });
+    } else {
+      const lowest = pricesIn(flat).filter((price) => price.amount < Number(value)).reduce((a, b) => (b.amount < a.amount ? b : a));
+      lead = strings.priceBelow(lowest.amount, value, watch.url);
+      said = words.watchPrice({ title, price: lowest.amount, limit: Number(value), currency: lowest.currency });
+    }
+    owe(next, `watch:${watch.id}:${watch.checks + 1}`, title, lead, said);
   }
   Object.assign(next, {
     checks: watch.checks + 1,
@@ -179,7 +194,7 @@ function failureSentence(error, strings) {
 }
 
 /** One failed check: back off 2^n minutes (capped), pause at the fifth in a row. */
-export function applyFailure(watch, error, now, strings = DEFAULT_STRINGS) {
+export function applyFailure(watch, error, now, strings = DEFAULT_STRINGS, words = notificationsIn("en")) {
   const next = structuredClone(watch);
   // Only a classified failure's own fixed sentence is used; anything else is not forwarded.
   const stored = error instanceof FetchFailure ? error.message : "the check failed";
@@ -194,8 +209,7 @@ export function applyFailure(watch, error, now, strings = DEFAULT_STRINGS) {
     status: paused ? "paused" : "active",
     nextCheckAt: new Date(now.getTime() + Math.min(MAX_BACKOFF_MINUTES, 2 ** failures) * 60_000).toISOString(),
   });
-  if (paused) owe(next, `watch-error:${watch.id}:${streak}:paused`, watch.title, strings.paused(failures, watch.url, detail));
-  else if (failures === 1) owe(next, `watch-error:${watch.id}:${streak}:retry`, watch.title, strings.retry(watch.url, detail));
+  if (paused) owe(next, `watch-error:${watch.id}:${streak}:paused`, watch.title, strings.paused(failures, watch.url, detail), words.watchStopped({ title: watch.title }));
   return next;
 }
 

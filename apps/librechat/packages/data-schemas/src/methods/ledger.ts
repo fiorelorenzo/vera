@@ -10,6 +10,7 @@ export const USAGE_GROUP_BY = [
   'provider',
   'project',
   'conversation',
+  'job',
   'day',
 ] as const;
 export type UsageGroupBy = (typeof USAGE_GROUP_BY)[number];
@@ -89,7 +90,7 @@ export interface UsageSums {
 }
 
 export interface UsageGroup extends UsageSums {
-  /** The grouping value: a user id, an agent id, a model, a provider id, a project id, a conversation id or a day
+  /** The grouping value: a user id, an agent id, a model, a provider id, a project id, a conversation id, a job or a day
    * (`YYYY-MM-DD`, UTC). Null for rows the tag does not apply to (a chat turn has no project, say). */
   key: string | null;
 }
@@ -175,6 +176,17 @@ const kindOf = (providers?: UsageModelProviders, legacy?: UsageModelProviders[st
   ],
 });
 
+/** What a row's tokens were for: the job a host service wrote (or the head's own memory agent), else a chat. */
+const JOB_OF_ROW = {
+  $switch: {
+    branches: [
+      { case: { $in: ['$context', ['memory', 'memoryAgent']] }, then: 'memory' },
+      { case: { $in: ['$context', ['skills', 'research', 'initiative']] }, then: '$context' },
+    ],
+    default: 'chat',
+  },
+};
+
 function keyExpression(
   groupBy: UsageGroupBy,
   providers?: UsageModelProviders,
@@ -195,6 +207,8 @@ function keyExpression(
       return '$projectId';
     case 'conversation':
       return '$conversationId';
+    case 'job':
+      return JOB_OF_ROW;
     case 'day':
       return { $dateToString: { format: '%Y-%m-%d', date: '$createdAt', timezone: 'UTC' } };
   }

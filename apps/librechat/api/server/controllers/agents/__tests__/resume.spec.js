@@ -219,6 +219,11 @@ jest.mock('~/server/services/MCPRequestContext', () => ({
   cleanupMCPRequestContextForReq: (...args) => mockCleanupMCPRequestContextForReq(...args),
 }));
 
+const mockNotifyReplyEnded = jest.fn();
+jest.mock('~/server/services/tenantReplyNotify', () => ({
+  notifyReplyEnded: (...args) => mockNotifyReplyEnded(...args),
+}));
+
 // Import after mocks
 const ResumeAgentController = require('~/server/controllers/agents/resume');
 const { captureCodeExecutionApprovalBinding } = require('@librechat/api');
@@ -1431,6 +1436,8 @@ describe('ResumeAgentController (POST /agents/chat/resume)', () => {
       expect(mockRecordScheduleOutcome.mock.invocationCallOrder[0]).toBeLessThan(
         mockGenerationJobManager.publishTerminalClaim.mock.invocationCallOrder[0],
       );
+      await flush();
+      expect(mockNotifyReplyEnded).not.toHaveBeenCalled();
     });
 
     it('records an error when the resumed turn ends on an upstream model error', async () => {
@@ -1651,6 +1658,8 @@ describe('ResumeAgentController (POST /agents/chat/resume)', () => {
 
       expect(mockInitializeClient).toHaveBeenCalledTimes(1);
       expect(mockInitializeClient.mock.calls[0][0]).toMatchObject({ isResume: true });
+      /** TENANT-ONLY (LOR-1704): a resumed approval is described by no kept tool list. */
+      expect(mockInitializeClient.mock.calls[0][0].req.resumesApproval).toBe(true);
     });
 
     it('does not read the checkpoint for a source unrelated to resume content', async () => {
@@ -3391,6 +3400,9 @@ describe('ResumeAgentController (POST /agents/chat/resume)', () => {
       expect(mockSaveMessage.mock.invocationCallOrder[0]).toBeLessThan(
         mockCompleteAgentEventActorLegacyTurn.mock.invocationCallOrder[0],
       );
+      expect(mockNotifyReplyEnded).toHaveBeenCalledWith(
+        expect.objectContaining({ conversationId: CONVO_ID, content: expect.any(Array) }),
+      );
     });
 
     it('ACKs immediately and claims the action atomically with the submitted actionId', async () => {
@@ -4975,6 +4987,7 @@ describe('ResumeAgentController (POST /agents/chat/resume)', () => {
       expect(mockSaveMessage).not.toHaveBeenCalled();
       expect(mockGenerationJobManager.publishTerminalClaim).not.toHaveBeenCalled();
       expect(mockGenerationJobManager.completeJob).not.toHaveBeenCalled();
+      expect(mockNotifyReplyEnded).not.toHaveBeenCalled();
       expectProvenanceClaimed({
         userSubmittedMessageFieldPaths: [
           { path: '/content/0/tool_call/output', field: 'decision_response' },
@@ -4997,6 +5010,9 @@ describe('ResumeAgentController (POST /agents/chat/resume)', () => {
       expect(res.status).toBe(200); // already ACKed before the failure
       await settled;
       await flush();
+      expect(mockNotifyReplyEnded).toHaveBeenCalledWith(
+        expect.objectContaining({ conversationId: CONVO_ID, failed: true }),
+      );
 
       expect(mockGenerationJobManager.emitError).not.toHaveBeenCalled();
       expect(mockGenerationJobManager.completeJob).toHaveBeenCalledWith(

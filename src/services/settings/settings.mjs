@@ -21,12 +21,13 @@ import { dirname, join, resolve, sep } from "node:path";
 import { homedir } from "node:os";
 import { parse as parseYaml } from "yaml";
 import { LIBRECHAT_OWN_TOOLS, loadToolCosts } from "../../shared/tool-cost.mjs";
-import { OIDC_CREDENTIAL_REFS, isTenantEmail, parseTenantText } from "../../tenant/tenant.mjs";
+import { INITIATIVE_EVERY, OIDC_CREDENTIAL_REFS, isTenantEmail, parseTenantText } from "../../tenant/tenant.mjs";
 import { checkOpenIdConfig } from "../../cli/lib/doctor-openid.mjs";
 import { CAPABILITY, CLASS_ORDER, annotateSchema } from "./fields.mjs";
 import { ChangeError, IMAGE_FILE, TEXT_FILE, isInstallServer, prepareChange } from "./changes.mjs";
 import { isForeignVoiceFile, isMine, isPersonal, ownerOf, refsOfPersonal, touchesOwned, withoutPersonal } from "./personal.mjs";
 import { createConnections } from "./connections.mjs";
+import { initiativeReads, initiativeSources } from "./initiative-sources.mjs";
 import { createMachineConnectors } from "./machine-connectors.mjs";
 import { createBrokerClient } from "../../secrets/broker-client.mjs";
 import { createSecrets } from "./secrets.mjs";
@@ -160,6 +161,27 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
     // Hand edits become a commit of their own before anything reads or changes the revision.
     const lang = await langNow();
     await store.snapshot({ subject: say(lang, "hand_subject"), author: say(lang, "hand_author") });
+  }
+
+  /**
+   * Whether Vera's own rounds are on for the installation and how often she looks, for the head, which asks at every check and for any
+   * signed-in person: nothing of it is secret. Which model a person's round runs on is `accounts.model`'s answer for the `initiative` job.
+   */
+  async function initiative() {
+    const { tenant } = await current();
+    return { on: tenant?.features.initiative === true, everyMinutes: INITIATIVE_EVERY[tenant?.initiative.every] ?? INITIATIVE_EVERY["1h"] };
+  }
+
+  /** The probes of the voices the caller may use (`initiative-sources.mjs`); none while the configuration does not load. */
+  async function initiativeProbes(caller) {
+    const { tenant } = await current();
+    return tenant === null ? { voices: [] } : initiativeSources(tenant, caller);
+  }
+
+  /** Which of the listed tools a round may call (`initiative-sources.mjs`); none while the configuration does not load. */
+  async function initiativeToolReads(caller, body) {
+    const { tenant } = await current();
+    return tenant === null ? { reads: {} } : initiativeReads(tenant, caller, body, readWatch(stateDir));
   }
 
   async function state(caller) {
@@ -1281,5 +1303,5 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
     });
   }
 
-  return { signIn, state, schema, textFile, imageFile, tools, history, diff, audit: auditLog, jobs: jobList, job, change, undo, importText, retry, browsers, connections, machineConnectors, secrets, storage, connectorLogo, connectorCatalogView, connectorCatalogLogo, discoverConnector, proposeTools, classifyConnector, endAccess, changeAddress, recordGuestEvent, recordConnectorCheck, markToolsSeen, keepCheck: (name, body) => connectorChecks.record(name, body), testConnector, testModel, refreshModels, listPlanModels, catalogAction, scheduleModelRefresh, stopModelRefresh: () => catalog.stop(), scheduleBrowserAccounts: (options) => browsers.start(options), stopBrowserAccounts: () => browsers.stop() };
+  return { signIn, initiative, initiativeProbes, initiativeToolReads, state, schema, textFile, imageFile, tools, history, diff, audit: auditLog, jobs: jobList, job, change, undo, importText, retry, browsers, connections, machineConnectors, secrets, storage, connectorLogo, connectorCatalogView, connectorCatalogLogo, discoverConnector, proposeTools, classifyConnector, endAccess, changeAddress, recordGuestEvent, recordConnectorCheck, markToolsSeen, keepCheck: (name, body) => connectorChecks.record(name, body), testConnector, testModel, refreshModels, listPlanModels, catalogAction, scheduleModelRefresh, stopModelRefresh: () => catalog.stop(), scheduleBrowserAccounts: (options) => browsers.start(options), stopBrowserAccounts: () => browsers.stop() };
 }

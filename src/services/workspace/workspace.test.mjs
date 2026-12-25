@@ -1,7 +1,7 @@
 // The workspace service on the signed identity: each tool, the path rules, the quota, and who can reach whose folder.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, mkdirSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
@@ -365,4 +365,36 @@ test("a move never replaces what appeared at the destination after the check, fo
   // a folder cannot be moved into itself, and the empty folder the attempt made is not left behind
   assert.equal((await s.call(ALICE, "workspace_move", { from: "lucia/moved", to: "lucia/moved/inside" })).isError, true);
   assert.equal(existsSync(join(files, "lucia", "moved", "inside")), false);
+});
+
+test("an offline run's directory: a shut folder counts as over the cap while it runs and is removed after, one name twice arrives twice, only documents come back", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "ws-scratch-"));
+  try {
+    const workspace = createWorkspace({ dir });
+    const me = { userId: "uS", voice: "chat" };
+    for (const path of ["a/total.csv", "b/total.csv"]) assert.equal((await workspace.write(me, { path, content: path })).ok, true);
+    const begun = await workspace.beginScratch(me, { folder: "Vera/m", inputs: ["a/total.csv", "b/total.csv"] });
+    assert.equal(begun.ok, true, begun.error);
+    const { scratch } = begun;
+    assert.deepEqual(readdirSync(join(scratch.dir, "inputs")).sort(), ["2-total.csv", "total.csv"]);
+    mkdirSync(join(scratch.dir, "shut"));
+    writeFileSync(join(scratch.dir, "shut", "in.md"), "kept");
+    writeFileSync(join(scratch.dir, "run.sh"), "x");
+    writeFileSync(join(scratch.dir, "a\u202efdp.md"), "y");
+    chmodSync(join(scratch.dir, "shut"), 0o300);
+    // A folder that lists its files and lets none be looked at hides their size the same way.
+    chmodSync(join(scratch.dir, "shut"), 0o600);
+    if (process.getuid() !== 0) assert.equal(await workspace.measureScratch(scratch), Infinity);
+    chmodSync(join(scratch.dir, "shut"), 0o300);
+    writeFileSync(join(scratch.dir, "page.html"), "<script></script>");
+    writeFileSync(join(scratch.dir, "picture.svg"), "<svg/>");
+    // Root reads what is shut, so there is nothing to see there.
+    if (process.getuid() !== 0) assert.equal(await workspace.measureScratch(scratch), Infinity);
+    const settled = await workspace.endScratch(me, scratch);
+    assert.deepEqual(settled.created, ["Vera/m/shut/in.md"]);
+    assert.deepEqual([...settled.skipped].sort(), ["a?fdp.md", "page.html", "picture.svg", "run.sh"]);
+    assert.deepEqual(readdirSync(join(dir, "scratch")), []);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

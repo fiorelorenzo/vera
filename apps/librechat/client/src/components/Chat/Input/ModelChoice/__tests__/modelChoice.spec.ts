@@ -1,12 +1,31 @@
 import type { TModelChoiceGroup } from 'librechat-data-provider';
 import {
+  answeringModel,
   groupsOf,
   labelForRef,
   missingPlan,
   resolveModelInUse,
   resolveVoiceModel,
   selectedRefOf,
+  shortModelName,
 } from '../modelChoice';
+
+describe('shortModelName', () => {
+  it.each([
+    ['Claude Opus 5.6', 'Opus 5.6'],
+    ['Claude Sonnet 5', 'Sonnet 5'],
+    ['DeepSeek R1', 'R1'],
+  ])('leaves the brand out of %s', (label, short) => {
+    expect(shortModelName(label)).toBe(short);
+  });
+
+  it.each(['Gemini 3 Pro', 'GPT-5.5', 'GPT 5 mini', 'Mistral Large', 'o3 mini'])(
+    'keeps %s whole: without its first word nothing would name it',
+    (label) => {
+      expect(shortModelName(label)).toBe(label);
+    },
+  );
+});
 
 const model = (provider: string, id: string, label: string, account?: string) => ({
   id,
@@ -49,6 +68,29 @@ const groups: TModelChoiceGroup[] = [
 ];
 
 const choices = groupsOf(groups).flatMap((group) => group.models);
+
+describe('answeringModel', () => {
+  /** A voice on a plan none of the person's accounts holds. */
+  const agent = { provider: 'claude', model: 'fable' };
+  const answer = (kept?: string, resolved?: string) =>
+    answeringModel({ choices, agent, kept, resolved });
+
+  it('names the model the voice answers them with, before the first message', () => {
+    expect(answer(undefined, 'openai/gpt')).toEqual({ ref: 'openai/gpt', label: 'GPT' });
+  });
+
+  it('names the model the chat is on while they may still use it', () => {
+    expect(answer('claude/sonnet', 'openai/gpt')).toEqual({
+      ref: 'claude/sonnet',
+      label: 'Sonnet',
+    });
+    expect(answer('claude/gone', 'openai/gpt')).toEqual({ ref: 'openai/gpt', label: 'GPT' });
+  });
+
+  it('names the voice’s own where nothing else is theirs, so the chip can say it needs a plan', () => {
+    expect(answer()).toEqual({ ref: null, label: 'Fable' });
+  });
+});
 
 describe('groupsOf', () => {
   it('keeps one group per account, plan or key in the server order, with its own models, and drops an empty one', () => {

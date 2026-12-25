@@ -1,0 +1,303 @@
+/**
+ * TENANT-ONLY. Never goes upstream: see docs/head/new-chat.md ("Initiative").
+ *
+ * The check for something new, in code, with no model call. For each person whose rounds run, at the installation's frequency:
+ * each voice's connectors and chats are asked what they hold, compared with what they held last time, and a round is asked for
+ * each voice with something new, and, at the start of the person's day, for a voice that also has a matter to check.
+ *
+ *   cursor   per person, voice and source, hashes of the items seen (`initiativecheck`). The first look at a source is its
+ *            baseline and is not news. A source that cannot be read keeps its cursor and stops nothing else; it is tried again
+ *            at the next check, never sooner.
+ *   claim    one atomic write of `checkedAt`, so two heads (a roll keeps two up) never check one person at once.
+ *   again    before each round the person and whether their rounds run are asked again. A round the plan's window stopped
+ *            waits; one that ended on a limit or failed, with nothing written, is asked once more. A round stays `pending`
+ *            until it ends, so a head that stops while it runs loses nothing.
+ *   budget   a person's rounds take at most `PERSON_BUDGET_MS` of a pass; what is left is kept as `pending` and asked at
+ *            the next check, so one person never holds the others for long.
+ *   waiting  while the rounds do not run for a person (off, no model, the plan above 80%) nothing is read and no cursor
+ *            moves, so what arrived meanwhile is news when they run again.
+ */
+const { logger } = require('@librechat/data-schemas');
+const { LIMITS, MAX_MS } = require('./reader');
+
+const MINUTE_MS = 60 * 1000;
+const DAY_MS = 24 * 60 * MINUTE_MS;
+const TICK_MS = 5 * MINUTE_MS;
+/** The person's local hour from which their day has started. */
+const MORNING_HOUR = 6;
+const MAX_SEEN = 500;
+/** The time one person's rounds may take of a pass. */
+const PERSON_BUDGET_MS = 10 * MINUTE_MS;
+
+/** The person's local day (`YYYY-MM-DD`), hour and minute at `at`, in `zone`. */
+function localTime(zone, at) {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat('en-CA', {
+      timeZone: zone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    })
+      .formatToParts(new Date(at))
+      .map((part) => [part.type, part.value]),
+  );
+  return {
+    day: `${parts.year}-${parts.month}-${parts.day}`,
+    hour: Number(parts.hour),
+    minute: Number(parts.minute),
+  };
+}
+
+/**
+ * @param {object} deps
+ * @param {() => Promise<string[]>} deps.candidates the ids of the people who used the head lately
+ * @param {(userId: string) => Promise<object | null>} deps.loadPerson null for one who is gone or being deleted
+ * @param {(user: object) => Promise<{ on: boolean, everyMinutes: number } | null>} deps.fetchInitiative
+ * @param {(user: object) => Promise<object[] | null>} deps.fetchSources the person's voices and their probes
+ * @param {(user: object) => Promise<object>} deps.initiativeFor
+ * @param {(user: object) => Promise<string>} deps.zoneOf the person's time zone
+ * @param {(user: object, now: number) => Promise<(voice: string, source: object) => Promise<string[]>>} deps.readerFor
+ * @param {(round: object) => Promise<{ ended: string } | void>} deps.runRound
+ * @param {(pass: { person: object, ref: string, voices: string[] }) => Promise<void>} deps.runLastPass the order and the opening
+ * line over every voice, after rounds ran
+ * @param {(person: object, voice: string, day: string, zone: string) => Promise<boolean>} deps.hasMatters whether the voice has
+ * a matter the start of `day` is worth a round for
+ * @param {object} deps.store the `InitiativeCheck` methods
+ * @param {() => number} [deps.now]
+ * @param {{ info: Function, warn: Function }} [deps.log]
+ */
+function createInitiativeCheck({
+  candidates,
+  loadPerson,
+  fetchInitiative,
+  fetchSources,
+  initiativeFor,
+  zoneOf,
+  readerFor,
+  runRound,
+  runLastPass,
+  hasMatters,
+  store,
+  now = Date.now,
+  log = logger,
+}) {
+  let timer = null;
+  let running = false;
+
+  /** One claimed check of one person; returns the outcome word the log carries. */
+  async function checkPerson(person, state, at) {
+    const answer = await initiativeFor(person);
+    if (!answer.runs) {
+      return answer.reason;
+    }
+    const voices = await fetchSources(person);
+    if (voices == null) {
+      return 'unavailable';
+    }
+    const zone = await zoneOf(person);
+    const local = localTime(zone, at);
+    const morning = local.hour >= MORNING_HOUR && state.day !== local.day;
+    const read = await readerFor(person, at);
+    const held = new Map((state.cursors ?? []).map((cursor) => [cursor.key, [...cursor.seen]]));
+    /** A source that could not be read keeps what it had; one that is no longer there goes. */
+    const cursors = [];
+    const due = [];
+    for (const voice of voices) {
+      const counts = new Map();
+      for (const source of [...voice.sources, { kind: 'chats' }]) {
+        const key = JSON.stringify([voice.id, source.server ?? '', source.kind]);
+        const seen = held.get(key);
+        let items;
+        try {
+          items = await read(voice.id, source);
+        } catch (error) {
+          log.info(
+            `[initiative] ${person.id}: ${source.kind} of ${voice.id} was skipped (${error?.message ?? error})`,
+          );
+          if (seen) {
+            cursors.push({ key, seen });
+          }
+          continue;
+        }
+        const known = new Set(seen);
+        const fresh = seen ? items.filter((item) => !known.has(item)).length : 0;
+        if (fresh > 0) {
+          counts.set(source.kind, (counts.get(source.kind) ?? 0) + fresh);
+        }
+        cursors.push({ key, seen: [...new Set([...items, ...(seen ?? [])])].slice(0, MAX_SEEN) });
+      }
+      const waiting = (state.pending ?? []).find((round) => round.voice === voice.id);
+      for (const { kind, count } of waiting?.news ?? []) {
+        counts.set(kind, (counts.get(kind) ?? 0) + count);
+      }
+      /** News that arrived since gives the round its second chance back. */
+      const total = (entries) => entries.reduce((sum, [, count]) => sum + count, 0);
+      const retried =
+        waiting?.retried === true &&
+        total([...counts]) === total((waiting.news ?? []).map(({ kind, count }) => [kind, count]));
+      if (
+        counts.size === 0 &&
+        !waiting &&
+        !(morning && (await hasMatters(person, voice.id, local.day, zone)))
+      ) {
+        continue;
+      }
+      due.push({
+        voice,
+        waited: waiting != null,
+        retried,
+        reason: counts.size > 0 ? 'new' : 'day',
+        news: [...counts].map(([kind, count]) => ({ kind, count })),
+      });
+    }
+    /** Those that waited go first, so a voice late in the list is not left behind for good. */
+    due.sort((a, b) => Number(b.waited) - Number(a.waited));
+    const kept = ({ voice, reason, news, retried }) => ({
+      voice: voice.id,
+      reason,
+      news,
+      ...(retried ? { retried } : {}),
+    });
+    /**
+     * Saved before any round, with every round due as pending: a failure or a head that stops never asks an earlier voice
+     * again, and loses none that was not asked yet.
+     */
+    await store.saveInitiativeCheck(person.id, {
+      cursors,
+      pending: due.map(kept),
+      ...(morning ? { day: local.day } : {}),
+    });
+    const started = now();
+    const later = [];
+    let rounds = 0;
+    let current = answer;
+    for (const [index, { voice, reason, news, retried }] of due.entries()) {
+      const round = { voice, reason, news };
+      if (index > 0) {
+        if (now() - started + MAX_MS > PERSON_BUDGET_MS) {
+          later.push(...due.slice(index).map(kept));
+          break;
+        }
+        /** The rounds before took minutes: the person may have left or switched them off, and the plan filled up. */
+        if ((await loadPerson(person.id)) == null) {
+          break;
+        }
+        current = await initiativeFor(person);
+        if (!current.runs) {
+          later.push(...due.slice(index).map(kept));
+          break;
+        }
+      }
+      /** Kept, as a round already tried, until it has ended: a head that stops here asks it once more. */
+      await store.saveInitiativeCheck(person.id, {
+        pending: [...later, kept({ ...round, retried: true }), ...due.slice(index + 1).map(kept)],
+      });
+      try {
+        const outcome = await runRound({
+          ...round,
+          person,
+          ref: current.ref,
+          account: current.account,
+          at: new Date(at),
+        });
+        if (LIMITS.has(outcome?.ended) && !retried) {
+          later.push(kept({ ...round, retried: true }));
+        }
+        rounds += 1;
+      } catch (error) {
+        log.warn(
+          `[initiative] ${person.id}: the round of ${round.voice.id} failed (${error?.message})`,
+        );
+        /** The plan filled up while it ran: it waits like the others. Any other failure is tried once more. */
+        if (error?.message === 'window') {
+          later.push(kept({ ...round, retried }));
+        } else if (!retried) {
+          later.push(kept({ ...round, retried: true }));
+        }
+      }
+    }
+    await store.saveInitiativeCheck(person.id, { pending: later });
+    /** Asked again: the rounds took minutes, and the pass is one more call. */
+    const final = rounds > 0 && (await loadPerson(person.id)) ? await initiativeFor(person) : null;
+    if (final?.runs) {
+      try {
+        await runLastPass({ person, ref: final.ref, voices: voices.map((voice) => voice.id) });
+      } catch (error) {
+        log.warn(`[initiative] ${person.id}: the last pass failed (${error?.message})`);
+      }
+    }
+    /** Looked at after the writes, so an account deleted meanwhile keeps nothing. */
+    if ((await loadPerson(person.id)) == null) {
+      await store.deleteInitiativeCheckByUser(person.id);
+    }
+    return `${rounds} rounds`;
+  }
+
+  /** One pass over the people who may be due. Resolves with the outcome per person checked. */
+  async function tick() {
+    if (running) {
+      return [];
+    }
+    running = true;
+    const outcomes = [];
+    try {
+      let installation = null;
+      for (const userId of await candidates()) {
+        try {
+          const person = await loadPerson(userId);
+          if (person == null) {
+            continue;
+          }
+          installation ??= await fetchInitiative(person);
+          if (!installation?.on) {
+            break;
+          }
+          const at = now();
+          let dueBefore = at - installation.everyMinutes * MINUTE_MS + MINUTE_MS;
+          /**
+           * Once a day is once a local day, from the morning on: counted from the last check, a person first checked at
+           * night would be checked at night forever. Otherwise a check a tick early still counts as due, or each one
+           * would drift a tick later.
+           */
+          if (installation.everyMinutes * MINUTE_MS >= DAY_MS) {
+            const { hour, minute } = localTime(await zoneOf(person), at);
+            if (hour < MORNING_HOUR) {
+              continue;
+            }
+            dueBefore = at - ((hour - MORNING_HOUR) * 60 + minute + 1) * MINUTE_MS;
+          }
+          const state = await store.claimInitiativeCheck(userId, new Date(dueBefore), new Date(at));
+          if (state == null) {
+            continue;
+          }
+          const outcome = await checkPerson(person, state, at);
+          outcomes.push({ userId, outcome });
+          log.info(`[initiative] ${userId}: checked, ${outcome}`);
+        } catch (error) {
+          log.warn(`[initiative] ${userId}: check failed (${error?.message ?? error})`);
+        }
+      }
+    } catch (error) {
+      log.warn(`[initiative] a pass failed: ${error?.message ?? error}`);
+    } finally {
+      running = false;
+    }
+    return outcomes;
+  }
+
+  function start() {
+    if (timer != null) {
+      return false;
+    }
+    timer = setInterval(() => void tick(), TICK_MS);
+    timer.unref?.();
+    return true;
+  }
+
+  return { start, tick };
+}
+
+module.exports = { TICK_MS, MORNING_HOUR, PERSON_BUDGET_MS, localTime, createInitiativeCheck };

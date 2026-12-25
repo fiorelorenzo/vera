@@ -2,7 +2,8 @@ import mongoose, { Schema, Document, Types } from 'mongoose';
 
 // @ts-ignore
 export interface ITransaction extends Document {
-  user: Types.ObjectId;
+  /** TENANT-ONLY: absent on a host service's row whose person is not known, which is the installation's. */
+  user?: Types.ObjectId;
   conversationId?: string;
   tokenType: 'prompt' | 'completion' | 'credits';
   model?: string;
@@ -21,6 +22,8 @@ export interface ITransaction extends Document {
   providerId?: string | null;
   providerKind?: string | null;
   runId?: string | null;
+  /** TENANT-ONLY: the plan account that paid, on a host service's row. */
+  accountId?: string | null;
   createdAt?: Date;
   updatedAt?: Date;
   tenantId?: string;
@@ -32,7 +35,6 @@ const transactionSchema: Schema<ITransaction> = new Schema(
       type: mongoose.Schema.Types.ObjectId,
       ref: 'User',
       index: true,
-      required: true,
     },
     conversationId: {
       type: String,
@@ -66,6 +68,7 @@ const transactionSchema: Schema<ITransaction> = new Schema(
     providerId: { type: String, default: null },
     providerKind: { type: String, default: null },
     runId: { type: String, default: null },
+    accountId: { type: String, default: null },
     tenantId: {
       type: String,
       index: true,

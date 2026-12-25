@@ -4,7 +4,7 @@
 //                         for) is a running container whose health, if the image defines one, is not `unhealthy`
 //   checkIngress          the head answers where a person reaches it: through the proxy on this machine (TLS checked
 //                         against its own certificate for the tenant's name), or through the public name for the
-//                         kinds that have one (the same probe a tunnel tenant gets)
+//                         kinds that have one
 //
 // Both take the thing that talks to the outside (`psFn`, `probeFn`) as an argument, like the other doctor checks, so a
 // test runs them without Docker.
@@ -16,8 +16,10 @@ import { join } from "node:path";
 import { hostedServices } from "../tenant/hosted-servers.mjs";
 import { isLazyComposeService } from "./lazy-services.mjs";
 import { profilesFor } from "./render-compose.mjs";
+import { RETIRED_TUNNEL_SERVICE } from "./retire-tunnel.mjs";
 import { serviceValues } from "./service-spec.mjs";
 import { SANDBOX_PATH, appsSandbox } from "../tenant/apps-host.mjs";
+import { listenAddresses } from "../tenant/compose-profile.mjs";
 
 /** `docker compose ps --all` as a map of service name to `{ state, health }`, or `null` when compose could not be asked. */
 export function defaultPs({ compose, outDir }) {
@@ -69,7 +71,7 @@ export function expectedServices(tenant, { clientsDir }) {
  * @param {import("../tenant/tenant.mjs").Tenant} tenant
  * @param {{ compose: string, outDir?: string, home?: string, clientsDir: string, psFn?: typeof defaultPs, lazy?: Map<string, { phase: string, reason: string | null }> | null }} args
  *   `lazy` is what the activator says (`readActivatorStatus`): without it a stopped request-only service is a failure like any other.
- * @returns {{ name: string, status: "pass" | "fail", reason?: string }[]}
+ * @returns {{ name: string, status: "pass" | "fail" | "warn", reason?: string }[]}
  */
 export function checkComposeServices(tenant, { compose, outDir, home = homedir(), clientsDir, psFn = defaultPs, lazy }) {
   const state = outDir ?? join(home, ".local", "state", "vera", tenant.id);
@@ -109,20 +111,24 @@ export function judgeComposeServices(tenant, seen, { clientsDir, lazy }) {
   // and a head nobody can reach because its door is gone fails the ingress check, which asks for the head where a person does.
   const wanted = [...expectedServices(tenant, { clientsDir }), ...(seen?.has("head-switch") ? ["head-switch"] : [])];
   if (seen === null) return wanted.map((name) => ({ name: `vera-${name}`, status: "fail", reason: "docker compose could not be asked" }));
-  return wanted.map((name) => {
+  // A warning and not a failure: an update runs this before it removes the container, and must not go back over it.
+  const leftover = seen.has(RETIRED_TUNNEL_SERVICE)
+    ? [{ name: `vera-${RETIRED_TUNNEL_SERVICE}`, status: "warn", reason: "a container the Cloudflare tunnel left is still there and may be a public door: docker rm -f vera-tunnel" }]
+    : [];
+  return leftover.concat(wanted.map((name) => {
     const row = seen.get(name);
     const label = `vera-${name}`;
     if (!row) return { name: label, status: "fail", reason: "container not created" };
     if (row.state !== "running") return idleVerdict(name, row, lazy) ?? { name: label, status: "fail", reason: `container is ${row.state}` };
     if (row.health === "unhealthy") return { name: label, status: "fail", reason: `container health is unhealthy${UNHEALTHY_MEANS[name] ? `: ${UNHEALTHY_MEANS[name]}` : ""}` };
     return { name: label, status: "pass" };
-  });
+  }));
 }
 
 /** One HTTPS GET against this machine's own port 443 with the tenant's name as SNI and Host: the certificate is the proxy's, not a system root's. */
-export function localTlsProbe(domain, { port = 443, path = "/health", timeoutMs = 10_000 } = {}) {
+export function localTlsProbe(domain, { host = "127.0.0.1", port = 443, path = "/health", timeoutMs = 10_000 } = {}) {
   return new Promise((resolve) => {
-    const req = request({ host: "127.0.0.1", port, path, method: "GET", servername: domain, headers: { host: domain }, rejectUnauthorized: false, timeout: timeoutMs }, (res) => {
+    const req = request({ host, port, path, method: "GET", servername: domain, headers: { host: domain }, rejectUnauthorized: false, timeout: timeoutMs }, (res) => {
       const issuer = res.socket.getPeerCertificate?.()?.issuer?.CN ?? null;
       let body = "";
       res.setEncoding("utf8");
@@ -157,7 +163,14 @@ export async function checkIngress(tenant, { probeFn = localTlsProbe, publicFn, 
     if (got.error) return { status: "fail", reason: `the proxy did not answer on 127.0.0.1:443 (${got.error})` };
     return got.status === 200 ? { status: "pass", reason: `answered through the proxy's own certificate (${got.issuer ?? "unknown authority"})` } : { status: "fail", reason: `the proxy answered ${got.status}` };
   }
-  return publicFn(tenant.domain);
+  const answer = await publicFn(tenant.domain);
+  const acmeCa = tenant.deploy.ingress?.acmeCa;
+  if (answer.status !== "fail" || !acmeCa) return answer;
+  // A staging authority's certificate is one nothing trusts: the proxy is asked where it listens, and a handshake that completes says it got one.
+  const got = await probeFn(tenant.domain, { host: listenAddresses(tenant.deploy.ingress)[0] ?? "127.0.0.1" });
+  return got.status === 200
+    ? { status: "warn", reason: `the proxy serves a certificate of ${got.issuer ?? "an unknown authority"}, asked from deploy.ingress.acmeCa (${acmeCa}), and this machine does not trust it: remove acmeCa for a real one` }
+    : answer;
 }
 
 /** What a page of another name answers, its certificate checked against the system's authorities. */
@@ -181,7 +194,7 @@ async function publicPage(host, { path }) {
 export async function checkAppsHost(tenant, { probeFn = localTlsProbe, publicFn = publicPage } = {}) {
   const kind = tenant.deploy.ingress?.kind ?? "acme";
   const apps = appsSandbox(tenant);
-  if (!apps) return { status: "skipped", reason: kind === "tunnel" ? "MCP Apps are off behind a tunnel" : "MCP Apps are off: the head has no domain name to put a second name under" };
+  if (!apps) return { status: "skipped", reason: "MCP Apps are off: the head has no domain name to put a second name under" };
   if (!apps.on) return { status: "skipped", reason: `MCP Apps are off: once your balancer or proxy serves ${apps.host} with a certificate, set deploy.ingress.appsHost to it` };
   // `internal` signs its own certificate, which only the proxy on this machine can be asked with.
   const ask = kind === "internal" ? probeFn : publicFn;

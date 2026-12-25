@@ -38,6 +38,29 @@
     },
     {
       "path": [
+        "features",
+        "initiative"
+      ],
+      "restart": "live"
+    },
+    {
+      "path": [
+        "initiative",
+        "every"
+      ],
+      "restart": "live"
+    },
+    {
+      "path": [
+        "models",
+        "services",
+        "initiative",
+        "model"
+      ],
+      "restart": "live"
+    },
+    {
+      "path": [
         "memory",
         "cleanup",
         "schedule"
@@ -333,6 +356,11 @@
             "x-vera": {
               "restart": "render"
             }
+          },
+          "initiative": {
+            "x-vera": {
+              "restart": "live"
+            }
           }
         }
       },
@@ -393,6 +421,79 @@
           "headed": {
             "x-vera": {
               "restart": "service"
+            }
+          }
+        }
+      },
+      "initiative": {
+        "x-vera": {
+          "restart": "live"
+        },
+        "properties": {
+          "every": {
+            "x-vera": {
+              "restart": "live"
+            }
+          }
+        }
+      },
+      "models": {
+        "x-vera": {
+          "restart": "render"
+        },
+        "properties": {
+          "services": {
+            "x-vera": {
+              "restart": "render"
+            },
+            "properties": {
+              "initiative": {
+                "x-vera": {
+                  "restart": "live"
+                },
+                "properties": {
+                  "model": {
+                    "x-vera": {
+                      "restart": "live"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "providers": {
+            "x-vera": {
+              "restart": "render"
+            },
+            "items": {
+              "properties": {
+                "grants": {
+                  "x-vera": {
+                    "restart": "live"
+                  },
+                  "items": {
+                    "properties": {
+                      "who": {
+                        "x-vera": {
+                          "restart": "live"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "routing": {
+            "x-vera": {
+              "restart": "render"
+            },
+            "properties": {
+              "chat": {
+                "x-vera": {
+                  "restart": "render"
+                }
+              }
             }
           }
         }
@@ -567,48 +668,6 @@
                   "x-vera": {
                     "restart": "render"
                   }
-                }
-              }
-            }
-          }
-        }
-      },
-      "models": {
-        "x-vera": {
-          "restart": "render"
-        },
-        "properties": {
-          "providers": {
-            "x-vera": {
-              "restart": "render"
-            },
-            "items": {
-              "properties": {
-                "grants": {
-                  "x-vera": {
-                    "restart": "live"
-                  },
-                  "items": {
-                    "properties": {
-                      "who": {
-                        "x-vera": {
-                          "restart": "live"
-                        }
-                      }
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "routing": {
-            "x-vera": {
-              "restart": "render"
-            },
-            "properties": {
-              "chat": {
-                "x-vera": {
-                  "restart": "render"
                 }
               }
             }

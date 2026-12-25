@@ -98,9 +98,8 @@ these tools can create standing outbound traffic, so mount them only on voices w
   by another number (`Sleeps 4 € 1299`) is read as belonging to the second, unless it is written
   with decimals, so `20 € 15 €` loses the 20. Alerts on the false to true edge, like `contains`.
 - Failure: the check backs off 2, 4, 8, 16, 32 minutes (capped at 60) and the watch pauses at the
-  fifth failure in a row. A failing watch alerts at
-  the start of a streak and when it pauses (the same "say it once" rule as
-  `docs/scheduling.md`).
+  fifth failure in a row. A failing watch says nothing while it retries by itself
+  and alerts once, when it pauses.
 - An alert states the rule that matched (the page changed, the phrase, the parsed price) and
   names the URL the person gave, never the post-redirect one, and never quotes the page: it is posted
   as an assistant message, and page text, headers and redirect targets are untrusted. A failure is
@@ -108,6 +107,8 @@ these tools can create standing outbound traffic, so mount them only on voices w
   redirects, network error) in the alert and in `watch_list`, so no server-supplied substring
   travels with it. The alert text is the tenant's `locale` (`chatStrings(locale).watch`;
   the service passes `--tenant`, English without one); `watch_list` keeps the English sentence.
+  The push is shorter than the message: the watch's title (with the price it found, for a price) and one fact
+  (`docs/head/notifications.md`, "What a notification says").
 - Delivery: an alert is stored on the watch until `src/services/notify/librechat-say.mjs` accepts it, so a refused
   send is retried on the next pass and never re-reads the page. A watch belongs to no conversation,
   so its alert is a push to every device and is written into no chat.

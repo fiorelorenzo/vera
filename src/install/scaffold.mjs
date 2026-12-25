@@ -11,10 +11,10 @@
 import { stringify } from "yaml";
 import { ARTIFACTS_CREDENTIAL, ARTIFACTS_WRITE_TOOLS, FEATURE_KEYS, OIDC_CREDENTIAL_REFS, OIDC_PROVIDERS, OIDC_SESSION_SECRET_REF, WORKSPACE_CREDENTIAL } from "../tenant/tenant.mjs";
 import { MEMORY_GATE_PORT } from "../services/memory-gate/gate-key.mjs";
-import { isPrivateAddress, isProxyRange } from "../tenant/compose-profile.mjs";
+import { acmeAddressProblem, isPrivateAddress, isProxyRange, listenAddresses } from "../tenant/compose-profile.mjs";
 import { isAnthropicBedrockModel } from "../providers/bedrock-invoke.mjs";
 
-export const INGRESS_KINDS = ["acme", "internal", "tunnel", "private", "none"];
+export const INGRESS_KINDS = ["acme", "internal", "private", "none"];
 export const FEATURE_PRESETS = ["minimal", "standard", "full"];
 /** The kinds of provider an installation can start on; every other is added from Settings. */
 export const START_PROVIDERS = ["anthropic", "bedrock", "openai-compatible"];
@@ -34,7 +34,7 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
  * @property {string} [persona] - Vera's name.
  * @property {string} domain - the hostname the head is served on.
  * @property {string} [locale] - BCP 47, one of the languages the head ships.
- * @property {{ kind: "acme"|"internal"|"tunnel"|"private"|"none", email?: string, address?: string, port?: number, trustedProxies?: string[], appsHost?: string }} [ingress]
+ * @property {{ kind: "acme"|"internal"|"private"|"none", email?: string, address?: string | string[], port?: number, trustedProxies?: string[], appsHost?: string }} [ingress]
  * @property {string} [anthropicBaseUrl] - an Anthropic-compatible endpoint in front of the model (a proxy, a test double); the key itself is a credential, never an answer stored here.
  * @property {"minimal"|"standard"|"full"} [features]
  * @property {false} [memory] - `false`: the preset with memory off (no Hindsight, no memory gate); omitted, the preset decides.
@@ -60,7 +60,6 @@ export function checkAnswers(a) {
   if (ingress.email !== undefined && !EMAIL.test(ingress.email)) problems.push(`the certificate contact "${ingress.email}" is not an email address`);
   if (ingress.appsHost !== undefined) {
     if (!HOSTNAME.test(ingress.appsHost) || ingress.appsHost.toLowerCase() === String(a.domain).toLowerCase()) problems.push(`the apps host "${ingress.appsHost}" is not a hostname other than the domain (for example apps.vera.example.com)`);
-    if (ingress.kind === "tunnel") problems.push("--apps-host does nothing with access kind tunnel: MCP Apps are off behind a tunnel");
   }
   if (ingress.email !== undefined && ingress.kind !== "acme") problems.push(`a certificate contact only makes sense with access kind acme (it is ${ingress.kind})`);
   if (ingress.kind === "private") {
@@ -68,7 +67,15 @@ export function checkAnswers(a) {
     if (!ingress.trustedProxies?.length) problems.push("access kind private needs the load balancer's address ranges (--trusted-proxy, repeatable)");
     for (const range of ingress.trustedProxies ?? []) if (!isProxyRange(range)) problems.push(`the trusted proxy "${range}" is not a range such as 10.0.0.0/24`);
     if (ingress.port !== undefined && !(Number.isInteger(ingress.port) && ingress.port > 0 && ingress.port < 65536)) problems.push(`the port "${ingress.port}" is not a port`);
-  } else if (ingress.address !== undefined || ingress.port !== undefined || ingress.trustedProxies !== undefined) problems.push(`--listen-address, --listen-port and --trusted-proxy only make sense with access kind private (it is ${ingress.kind})`);
+  } else {
+    if (ingress.port !== undefined || ingress.trustedProxies !== undefined) problems.push(`--listen-port and --trusted-proxy only make sense with access kind private (it is ${ingress.kind})`);
+    if (ingress.address !== undefined && ingress.kind !== "acme") problems.push(`--listen-address only makes sense with access kind acme or private (it is ${ingress.kind})`);
+    else if (ingress.address !== undefined) {
+      const addresses = listenAddresses(ingress);
+      const problem = addresses.length > 2 ? "--listen-address takes one address, or one IPv4 and one IPv6" : acmeAddressProblem(addresses);
+      if (problem) problems.push(`--listen-address: ${problem}`);
+    }
+  }
   if (a.anthropicBaseUrl !== undefined) {
     try {
       if (!["http:", "https:"].includes(new URL(a.anthropicBaseUrl).protocol)) throw new Error();
@@ -178,7 +185,6 @@ const CREDENTIAL_FILES = {
   ANTHROPIC_API_KEY: { file: "anthropic-api-key.secret", recipe: "given" },
   ANTHROPIC_ENDPOINT_URL: { file: "anthropic-endpoint.secret", recipe: "given" },
   BROWSER_TOKEN_CHAT: { file: "browser-chat.token", recipe: "derived-browser-token" },
-  TUNNEL_TOKEN: { file: "tunnel-token.secret", recipe: "given" },
   // Company sign-in: the OAuth client made at the provider (given, or left for Settings), and the key the head signs its sign-in session with (made here, like JWT_SECRET).
   OIDC_CLIENT_ID: { file: "oidc-client-id.secret", recipe: "given" },
   OIDC_CLIENT_SECRET: { file: "oidc-client-secret.secret", recipe: "given" },
@@ -379,7 +385,7 @@ function ingressBlock(ingress, credentials, need) {
   const block = { kind: ingress.kind };
   if (ingress.kind === "acme" && ingress.email) block.email = ingress.email;
   if (ingress.appsHost) block.appsHost = ingress.appsHost;
-  if (ingress.kind === "tunnel") { need("TUNNEL_TOKEN"); block.tunnelTokenRef = "TUNNEL_TOKEN"; }
+  if (ingress.kind === "acme" && ingress.address) block.address = ingress.address;
   if (ingress.kind === "private") Object.assign(block, { address: ingress.address, ...(ingress.port === undefined ? {} : { port: ingress.port }), trustedProxies: ingress.trustedProxies });
   return block;
 }
@@ -424,10 +430,10 @@ export function credentialPlan(tenant) {
 const CHAT_PROMPT = `Talk like a calm colleague: two or three plain sentences, no preamble, no closing summary.
 Ask one question when a decision is the person's; otherwise get on with it and say what you did.
 You reach the tools this tenant mounts for the voice you are speaking as, and nothing else.
-Before something leaves in the person's name (a message, a ticket comment, a shared document), show the draft and wait for a yes.
+Before something leaves in the person's name (a message, a ticket comment, a shared document), show the draft and wait for a yes, unless the tool raises its own approval card that shows it: then call it and ask nothing first.
 Reading and searching need no confirmation. If a task needs a surface you do not have, say which one and stop.
 `;
-const SURFACES = `Before anything leaves in the owner's name, or a payment is placed, show the draft and wait for a yes. In a browser, act without asking first: the guard in front of it asks for you when a click would change something.
+const SURFACES = `Before anything leaves in the owner's name, or a payment is placed, show the draft and wait for a yes, unless the tool raises its own approval card that shows it: then call it and ask nothing first. In a browser, act without asking first: the guard in front of it asks for you when a click would change something.
 `;
 const MEMORY = `This deployment keeps no long-term memory. Do not claim to remember anything beyond the conversation in front of you.
 `;

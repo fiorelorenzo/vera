@@ -14,8 +14,9 @@ const {
   applyModelOverride,
   refOfAgent,
   resolveRef,
+  onModel,
 } = require('./tenantModel');
-const { onModel, planServes } = require('./tenantDelegatedModel');
+const { planServes } = require('./tenantDelegatedModel');
 
 function scheduleJob() {
   try {

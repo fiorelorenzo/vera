@@ -18,12 +18,14 @@ export const TICK_MS = 5 * 60_000;
 export const COOLDOWN_MS = 10 * 60_000;
 
 /**
- * `modelFor(tenant)` is the memory model for the consolidation step (`memory-model.mjs`): `{ call }`, or `{ reason }` when it cannot be called, in which case
- * a run does everything else and says why once in the log. It is asked again on every run, so a memory model changed in Settings applies to the next one.
+ * `modelFor(tenant, bank)` is the model of the archive for the merge, conflict and theme steps (`server.mjs`: the person's own on theirs, `memory-model.mjs` on the
+ * installation's): `{ call }`, or `{ reason }` when it cannot be called, in which case a run does everything else and says why once in the log. With `resetsAt` (the
+ * person's plan is above its window), the bank is run again after that moment, whatever the schedule. It is asked again on every run, so a model changed in Settings
+ * applies to the next one.
  *
  * `library` is the gate's client of the skills service (`library-client.mjs`), null where the installation has no skills service: the memories are then not compared with rules and skills.
  *
- * @param {{ hindsightUrl: string, hindsightKey: string, dir: string, loadTenant: () => object, modelFor?: (tenant: object) => { call?: Function, reason?: string }, library?: object|null, now?: () => number, log?: (entry: object) => void }} options
+ * @param {{ hindsightUrl: string, hindsightKey: string, dir: string, loadTenant: () => object, modelFor?: (tenant: object, bank: string) => { call?: Function, reason?: string, resetsAt?: string | null } | Promise<{ call?: Function, reason?: string, resetsAt?: string | null }>, library?: object|null, now?: () => number, log?: (entry: object) => void }} options
  */
 export function createCleanupRunner({ hindsightUrl, hindsightKey, dir, loadTenant, modelFor = () => ({ reason: "no memory model is wired" }), library = null, marks = null, now = Date.now, log = () => {} }) {
   const said = new Set();
@@ -49,7 +51,12 @@ export function createCleanupRunner({ hindsightUrl, hindsightKey, dir, loadTenan
 
   async function runOne(bank, trigger) {
     const own = settings();
-    const model = modelFor(tenant);
+    let model;
+    try {
+      model = await modelFor(tenant, bank);
+    } catch (err) {
+      model = { reason: err.message };
+    }
     if (!model.call && !said.has(model.reason)) {
       said.add(model.reason);
       log({ level: "warn", msg: "memory cleanup: memories are not merged and themes are not kept", reason: model.reason });
@@ -61,7 +68,8 @@ export function createCleanupRunner({ hindsightUrl, hindsightKey, dir, loadTenan
     marks?.touch(bank);
     // Read again before writing: a run of another bank, or the schedule, may have written meanwhile. Only this run touches this bank's entry.
     const latest = readState(dir);
-    latest.banks[bank] = { last: report };
+    // Held for the window: the steps the model does are owed, and run after the reset.
+    latest.banks[bank] = { last: report, ...(model.resetsAt ? { owed: model.resetsAt } : {}) };
     writeState(dir, latest);
     log({ level: report.outcome === "done" ? "info" : "warn", msg: "memory cleanup finished", bank, trigger, outcome: report.outcome, counts: report.counts, remaining: report.remaining, errors: report.errors });
     return report;
@@ -98,6 +106,13 @@ export function createCleanupRunner({ hindsightUrl, hindsightKey, dir, loadTenan
   async function tick() {
     if (scheduled) return scheduled;
     const own = settings();
+    for (const [bank, entry] of Object.entries(readState(dir).banks)) {
+      if (entry.owed && Date.parse(entry.owed) <= now() && !running.has(bank)) {
+        const run = runOne(bank, "schedule").finally(() => running.delete(bank));
+        running.set(bank, run);
+        await run.catch(() => {});
+      }
+    }
     const state = readState(dir);
     if (own.schedule === "off") {
       // While off, the schedule keeps its place at now: turned on again, it waits for its next slot instead of running for one that passed.

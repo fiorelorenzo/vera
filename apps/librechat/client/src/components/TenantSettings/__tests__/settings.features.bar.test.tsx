@@ -39,7 +39,21 @@ const node = (restart: string, extra: Record<string, unknown> = {}): SchemaNode 
 const schema: SchemaNode = {
   type: 'object',
   properties: {
-    features: { type: 'object', properties: { browser: node('render'), memory: node('render') } },
+    features: {
+      type: 'object',
+      properties: { browser: node('render'), memory: node('render'), initiative: node('live') },
+    },
+    initiative: {
+      type: 'object',
+      properties: {
+        every: node('live', {
+          type: 'string',
+          enum: ['30m', '1h', '3h', '1d'],
+          default: '1h',
+          'x-vera': { label: { en: 'How often' }, restart: 'live' },
+        }),
+      },
+    },
     memory: {
       type: 'object',
       properties: {
@@ -122,5 +136,17 @@ describe('a feature switch that restarts the assistant', () => {
     expect(screen.getByTestId('save-bar-restart')).toHaveTextContent('Nothing restarts');
     expect(screen.getByRole('button', { name: 'Save' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Save and restart' })).toBeNull();
+  });
+});
+
+describe('the initiative switch', () => {
+  it('offers how often the rounds run only while it is on, an hour to start, and restarts nothing', () => {
+    render(<Shell />);
+    expect(screen.queryByTestId('initiative-settings')).toBeNull();
+    fireEvent.click(screen.getByRole('switch', { name: 'Initiative' }));
+    expect(screen.getByRole('radio', { name: '1 hour' })).toBeChecked();
+    fireEvent.click(screen.getByRole('radio', { name: '3 hours' }));
+    expect(screen.getByRole('radio', { name: '3 hours' })).toBeChecked();
+    expect(screen.getByTestId('save-bar-restart')).toHaveTextContent('Nothing restarts');
   });
 });

@@ -139,9 +139,9 @@ export async function findIdleConversations({ mongo, agentToVoice, idleMs, notBe
         isTemporary: { $ne: true },
         expiredAt: null,
       },
-      { projection: { conversationId: 1, agent_id: 1, user: 1, updatedAt: 1, title: 1 } },
+      { projection: { conversationId: 1, agent_id: 1, user: 1, updatedAt: 1, title: 1, modelOverride: 1 } },
     )
     .sort({ updatedAt: 1 })
     .toArray();
-  return rows.map((r) => ({ conversationId: r.conversationId, agentId: r.agent_id, voice: agentToVoice[r.agent_id], key: conversationPersonKey(r.user), updatedAt: r.updatedAt, title: r.title }));
+  return rows.map((r) => ({ conversationId: r.conversationId, agentId: r.agent_id, voice: agentToVoice[r.agent_id], key: conversationPersonKey(r.user), updatedAt: r.updatedAt, title: r.title, chat: r.modelOverride ?? undefined }));
 }

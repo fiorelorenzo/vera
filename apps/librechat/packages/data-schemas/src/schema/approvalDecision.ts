@@ -36,6 +36,17 @@ const approvalDecisionSchema: Schema<IApprovalDecision> = new Schema<IApprovalDe
     ),
     immutable: true,
   },
+  question: {
+    type: new Schema(
+      {
+        title: { type: String, required: true, maxlength: 500 },
+        card: { type: String, maxlength: 200 },
+        answer: { type: String, maxlength: 200 },
+      },
+      { _id: false },
+    ),
+    immutable: true,
+  },
   decidedAt: { type: Date, required: true, immutable: true },
   /** Set once, after the approved call ran: a row that has one is never settled again. */
   outcome: { type: String, enum: [...APPROVAL_OUTCOMES] },

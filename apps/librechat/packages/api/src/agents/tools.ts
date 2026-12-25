@@ -33,6 +33,7 @@ import { TOOL_SELECTION_WILDCARD, resolveToolOption } from './selection';
 import { toolkitExpansion } from '~/tools/toolkits/mapping';
 import { normalizeAgentToolKeys } from '~/mcp/utils';
 import { collectReachableAgents } from './traversal';
+import { GRAPH_TOOL_NAMES } from './graphTools';
 import { isDeferrableToolName } from './deferral';
 
 export const CREATE_FILE_TOOL_NAME = 'create_file';
@@ -370,7 +371,12 @@ export function buildRunToolSet(
     return new Set();
   }
 
-  const toolSet = new Set<string>([`${Constants.SUBAGENT}`, 'conditional_transfer']);
+  const toolSet = new Set<string>([
+    `${Constants.SUBAGENT}`,
+    'conditional_transfer',
+    /** TENANT-ONLY: a past call of one stays, so a card a person answered is still read (`graphTools.ts`). */
+    ...GRAPH_TOOL_NAMES,
+  ]);
   const wildcardServerNames = new Set<string>();
   const knownServerNames = new Set<string>();
   for (const name of hostGeneratedToolNames ?? []) {

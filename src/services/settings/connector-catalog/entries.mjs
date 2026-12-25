@@ -441,6 +441,7 @@ const entries = [
   },
   {
     id: "context7",
+    publicService: true,
     name: "Context7",
     summary: {
       en: "Look up current documentation and code examples for libraries and frameworks.",

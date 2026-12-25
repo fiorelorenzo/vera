@@ -21,6 +21,7 @@ function fakeGitHub() {
     const { pathname, searchParams } = new URL(url);
     const body = init.body ? JSON.parse(init.body) : null;
     const answer = (data, status = 200) => new Response(JSON.stringify(data), { status });
+    if (pathname === `/repos/${REPO}/issues/12/dependencies/blocked_by`) return answer([{ number: 3, state: "open", repository_url: "https://api.github.com/repos/example/lib" }, { number: 4, state: "closed", repository_url: `https://api.github.com/repos/${REPO}` }]);
     const [, number, sub] = /^\/repos\/example\/app\/issues\/(\d+)(\/comments)?$/.exec(pathname) ?? [];
     const issue = issues.find((each) => each.number === Number(number));
     if (issue && sub && init.method === "GET") return answer(comments.filter((each) => each.issue === issue.number));
@@ -90,6 +91,15 @@ test("the label delegates an issue to who may start work, one status comment fol
   assert.equal(card.identifier, "app#12");
   assert.equal(service.store.state.cards[`gh:${REPO}#12`].state, "done");
   assert.match(comments[0].body, /label is gone/);
+});
+
+test("an issue says the open issues it depends on, of whatever repository, and nothing where GitHub says nothing of them", async () => {
+  const github = fakeGitHub();
+  assert.equal("blockedBy" in (await github.tracker.readCard(`${REPO}#12`)), false);
+  github.issues[0].issue_dependencies_summary = { blocked_by: 0, total_blocked_by: 2 };
+  assert.deepEqual((await github.tracker.readCard(`${REPO}#12`)).blockedBy, [], "only closed ones: the list is not asked for");
+  github.issues[0].issue_dependencies_summary = { blocked_by: 1, total_blocked_by: 2 };
+  assert.deepEqual((await github.tracker.readCard(`${REPO}#12`)).blockedBy, [{ id: "example/lib#3", identifier: "lib#3" }]);
 });
 
 test("a marker somebody typed is not the service's comment", async (t) => {

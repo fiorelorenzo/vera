@@ -4,8 +4,6 @@
 //                 box's home, the tenant and the credentials are, which images run, the Docker group, and the
 //                 compose profiles (one per enabled service, plus the ingress) that decide what starts
 //   caddy/Caddyfile   the proxy's configuration, for ingress kinds `acme`, `internal` and `private`
-//   tunnel.env    the tunnel token as the `TUNNEL_TOKEN` variable cloudflared reads, or a locally managed tunnel's credentials as `TUNNEL_CRED_CONTENTS` (0600), for kind `tunnel`
-//   tunnel/config.yml  a locally managed tunnel's routes, for the tenant's hostnames
 //   hindsight.env Hindsight's own configuration (its API key and the tenant's memory model with that provider's key, 0600), for a tenant with memory
 //
 // The pure parts (`composeProfileLines`, `profilesFor`) are tested on their own; `renderComposeProfile` is the one
@@ -14,15 +12,15 @@ import { embeddingIsLocal } from "../services/memory-gate/embedding-model.mjs";
 import { createHash } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { resolveCredentialPath } from "../render/render-env.mjs";
 import { configHome, subscriptionProxyPort } from "../tenant/install.mjs";
 import { proxyConfig } from "../providers/subscription-proxy.mjs";
 import { MEMORY_SOCKETS_ENV, SANDBOX_SOCKETS_ENV, ensureSocketDirs, socketDirsOf } from "../shared/sockets.mjs";
 import { renderCaddyfile } from "./caddy.mjs";
-import { renderTunnelConfig, tunnelCredentialContents } from "./tunnel.mjs";
 import { HOSTED_CONTAINERS, INPUT_SERVICES, INPUT_DIGESTS, SERVICES, TENANT_INPUTS, credentialEntriesOf, enabledServices, inputsVarOf, serviceValues } from "./service-spec.mjs";
 import { DEFAULT_MONGO_URI, MONGO_USER } from "../shared/mongo-uri.mjs";
-import { HINDSIGHT_ENV_FILE, HINDSIGHT_LOOPBACK, HINDSIGHT_RELAY_SERVICE, hindsightEnv, loopbackPortsOf, memoryRelayed, runsHindsight } from "../services/memory-gate/hindsight-compose.mjs";
+import { HINDSIGHT_ENV_FILE, HINDSIGHT_LOOPBACK, HINDSIGHT_RELAY_SERVICE, MEMORY_PAYER_DIR, MEMORY_PAYER_FILE, MEMORY_PAYER_SOURCE, hindsightEnv, loopbackPortsOf, runsHindsight } from "../services/memory-gate/hindsight-compose.mjs";
 import { hostedAccounts, hostedOf, telegramAccounts } from "../tenant/hosted-servers.mjs";
 import { HEAD_PORT, NEXT_PORT, writeSwitch } from "./update/head-switch.mjs";
 import { currentRecord } from "./update/state.mjs";
@@ -33,7 +31,7 @@ import { ALLOW_MOVE, settleStamp } from "./update/reembed.mjs";
  * The image variables are in it for a second reason: `install.env` is read into a CLI process once, at its start, and an update rewrites that file in the middle of its run, so
  * a process that kept the old release's image names would have compose leave every service on it.
  */
-export const COMPOSE_OWNED = ["VERA_DB_AUTH_MODE", "VERA_DB_URI", "VERA_DB_USER", "VERA_DB_PASSWORD", "VERA_SERVICES_IMAGE", "VERA_PROXY_IMAGE", "VERA_TUNNEL_IMAGE", "VERA_SANDBOX_IMAGE", "VERA_RUNNER_IMAGE", "VERA_RUNNER_CHROME_IMAGE", MEMORY_SOCKETS_ENV, SANDBOX_SOCKETS_ENV];
+export const COMPOSE_OWNED = ["VERA_DB_AUTH_MODE", "VERA_DB_URI", "VERA_DB_USER", "VERA_DB_PASSWORD", "VERA_SERVICES_IMAGE", "VERA_PROXY_IMAGE", "VERA_SANDBOX_IMAGE", "VERA_RUNNER_IMAGE", "VERA_RUNNER_CHROME_IMAGE", MEMORY_SOCKETS_ENV, SANDBOX_SOCKETS_ENV];
 export function withoutOwned(env) {
   const out = { ...env };
   for (const name of COMPOSE_OWNED) delete out[name];
@@ -85,6 +83,16 @@ export function serviceInputsDigest(name, tenant, { clientsDir }) {
 }
 
 /**
+ * A short digest of the Python of a folder of `sidecars/`, which a third party's image runs from a mount: compose does not look at mounted files, so its container
+ * carries this as a label and is made again when an update changes the code.
+ */
+export function sidecarDigest(name, dir = fileURLToPath(new URL(`../../sidecars/${name}`, import.meta.url))) {
+  const hash = createHash("sha256");
+  for (const file of readdirSync(dir).filter((f) => f.endsWith(".py")).sort()) hash.update(`${file}\0`).update(readFileSync(join(dir, file))).update("\0");
+  return hash.digest("hex").slice(0, 16);
+}
+
+/**
  * A short digest of what the Telegram gate routes: each account's port and the names of the environment variables that hold its bearers (never a bearer). The Caddyfile is a bind-mounted file, which compose
  * does not look at, so the gate carries this as a label and is started again when a person's account is added or removed.
  */
@@ -96,14 +104,12 @@ export function telegramGateDigest(tenant) {
 const proxyConfigDigest = (port) => createHash("sha256").update(proxyConfig({ port, apiKey: "-", managementKey: "-" })).digest("hex").slice(0, 16);
 
 /**
- * The digest of what the public door routes: the proxy's Caddyfile, or a locally managed tunnel's table. Both are bind-mounted files, which compose does not
- * look at, so the container carries this as a label and is started again when a route is added or removed. Null when the door reads no rendered file.
+ * The digest of what the public door routes, the proxy's Caddyfile. It is a bind-mounted file, which compose does not look at, so the container carries this as
+ * a label and is started again when a route is added or removed. Null when the project runs no proxy.
  */
 export function routesDigest(tenant) {
-  const ingress = tenant.deploy?.ingress;
-  const kind = ingress?.kind ?? "acme";
-  const text = PROXY_KINDS.includes(kind) ? renderCaddyfile(tenant) : kind === "tunnel" && ingress.tunnelCredentialsRef ? renderTunnelConfig(tenant) : null;
-  return text === null ? null : { variable: kind === "tunnel" ? "VERA_TUNNEL_DIGEST" : "VERA_PROXY_DIGEST", digest: createHash("sha256").update(text).digest("hex").slice(0, 16) };
+  const kind = tenant.deploy?.ingress?.kind ?? "acme";
+  return PROXY_KINDS.includes(kind) ? { variable: "VERA_PROXY_DIGEST", digest: createHash("sha256").update(renderCaddyfile(tenant)).digest("hex").slice(0, 16) } : null;
 }
 
 /**
@@ -142,7 +148,6 @@ export const DEFAULT_IMAGES = {
   VERA_SERVICES_IMAGE: "vera-services:latest",
   // Pinned by digest, tag kept for the reader: a moved tag changes nothing here (a new pin is a change to this file).
   VERA_PROXY_IMAGE: "caddy:2.10-alpine@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d",
-  VERA_TUNNEL_IMAGE: "cloudflare/cloudflared:2025.9.1@sha256:4604b477520dc8322af5427da68b44f0bf814938e9d2e4814f2249ee4b03ffdf",
 };
 
 /**
@@ -156,14 +161,12 @@ export const DEFAULT_IMAGES = {
 export function profilesFor(tenant, values) {
   const profiles = enabledServices(values);
   // The memory gate's own Hindsight is a service of the project with no `run-service.mjs` (a third party's image), started with the gate.
-  if (values.features.memory && runsHindsight(tenant)) profiles.push("hindsight");
-  // A memory model on a plan or on Bedrock is reached through the gate's relay socket, which this service puts on a port of Hindsight's bridge.
-  if (values.features.memory && memoryRelayed(tenant)) profiles.push(HINDSIGHT_RELAY_SERVICE.profile);
+  // The relay is how Hindsight reaches the gate: who pays for a person's archive, and the installation's model on a plan or on Bedrock.
+  if (values.features.memory && runsHindsight(tenant)) profiles.push("hindsight", HINDSIGHT_RELAY_SERVICE.profile);
   // The opt-in publication of that Hindsight on the host's loopback.
   if (loopbackPortsOf(tenant) && profiles.includes("hindsight")) profiles.push(HINDSIGHT_LOOPBACK.profile);
   const kind = tenant.deploy.ingress?.kind ?? "acme";
   if (PROXY_KINDS.includes(kind)) profiles.push("proxy");
-  if (kind === "tunnel") profiles.push("tunnel");
   return profiles;
 }
 
@@ -210,6 +213,8 @@ export function composeProfileLines(tenant, { home, tenantDir, clientsDir, env, 
   lines.push(...mongoAuthLines(tenant, { clientsDir, outDir, data }));
   const loopback = loopbackPortsOf(tenant);
   if (loopback) lines.push(`VERA_HINDSIGHT_LOOPBACK_API=${loopback.api}`, `VERA_HINDSIGHT_LOOPBACK_UI=${loopback.ui}`);
+  // The extension is read when Hindsight starts, and compose does not look at a mounted file: its digest is a label of the container.
+  if (runsHindsight(tenant)) lines.push(`VERA_INPUTS_HINDSIGHT=${createHash("sha256").update(readFileSync(MEMORY_PAYER_SOURCE)).digest("hex").slice(0, 16)}`);
   // The head listens on a port of its own and `head-switch` owns 3080, so that a second head can run beside it while an update is checked (`update/head-switch.mjs`).
   // The next release's head image is named only while an update is in the middle of putting it in place (`<state>/image.next`).
   lines.push(`VERA_HEAD_PORT=${HEAD_PORT}`, `VERA_HEAD_NEXT_PORT=${NEXT_PORT}`);
@@ -217,8 +222,9 @@ export function composeProfileLines(tenant, { home, tenantDir, clientsDir, env, 
   if (nextImage) lines.push(`LIBRECHAT_IMAGE_NEXT=${nextImage}`);
   // `up -d` recreates a container only when its definition changed, and the accounts a hosted Google container runs, and the client file of each, are bind-mounted files. The digest of what it
   // was given is a label of the container (compose.yml), so an account added or a client file replaced from the Settings area makes the next `up` start it again on them.
+  if (hostedOf(tenant, "google-workspace").length || tenant.servers.some((server) => server.auth?.kind === "oauth-user")) lines.push(`VERA_GWS_CODE_DIGEST=${sidecarDigest("gws")}`);
   if (hostedOf(tenant, "google-workspace").length) lines.push(`VERA_GWS_ACCOUNTS_DIGEST=${gwsAccountsDigest(tenant, { clientsDir })}`);
-  if (hostedOf(tenant, "telegram").length) lines.push(`VERA_TELEGRAM_GATE_DIGEST=${telegramGateDigest(tenant)}`);
+  if (hostedOf(tenant, "telegram").length) lines.push(`VERA_TELEGRAM_GATE_DIGEST=${telegramGateDigest(tenant)}`, `VERA_TELEGRAM_CODE_DIGEST=${sidecarDigest("telegram")}`);
   const routes = routesDigest(tenant);
   if (routes) lines.push(`${routes.variable}=${routes.digest}`);
   // Vera Code leaves no trace in an installation that does not have it on, not even this line.
@@ -231,7 +237,7 @@ export function composeProfileLines(tenant, { home, tenantDir, clientsDir, env, 
   // What compose.yml's healthcheck of the code service asks.
   if (tenant.features.code) lines.push(`VERA_CODE_PORT=${values.ports.code}`);
   // The services that get a credentials directory of their own: every one that runs from the services image.
-  const services = profiles.filter((n) => !["proxy", "tunnel", "settings", "hindsight", "head-switch", HINDSIGHT_LOOPBACK.profile, HINDSIGHT_RELAY_SERVICE.profile].includes(n));
+  const services = profiles.filter((n) => !["proxy", "settings", "hindsight", "head-switch", HINDSIGHT_LOOPBACK.profile, HINDSIGHT_RELAY_SERVICE.profile].includes(n));
   // The hosted Google accounts' container is not one of `SERVICES`, but it is given its own copy of the OAuth client files like one.
   if (hostedOf(tenant, "google-workspace").length) services.push("gws-accounts");
   return { lines, profiles, svcHome, services };
@@ -266,7 +272,6 @@ export function mongoAuthLines(tenant, { clientsDir, outDir, data }) {
 
 /** Where the profile's rendered files go under the state directory. */
 export const caddyfilePath = (outDir) => join(outDir, "caddy", "Caddyfile");
-export const tunnelEnvPath = (outDir) => join(outDir, "tunnel.env");
 export const hindsightEnvPath = (outDir) => join(outDir, HINDSIGHT_ENV_FILE);
 
 /**
@@ -282,10 +287,10 @@ export function renderComposeProfile(tenant, { outDir, home, svcHome = join(dirn
   // The directories compose bind-mounts are the box's, made by a real render. A preflight (the Settings service asking whether a change renders) makes none of them.
   if (!preflight) {
     // `<state>/settings` holds the Settings service's records; the settings guard mounts it read-only to read the owner's backup directory, and a bind source compose finds missing is made by the daemon, as root.
-    for (const dir of [join(data, "images"), join(data, "uploads"), join(data, "logs"), join(data, "mongo"), ...(tenant.features.workspace ? [join(data, "workspace")] : []), pushState, join(outDir, "settings"), join(outDir, "self-monitor"), join(outDir, "tool-watch")]) mkdirSync(dir, { recursive: true });
-    // The skills service and the memory gate read the sync's voice -> agent map as one file mounted from here (compose.yml, `skills` and `memory-gate`): it exists before the first `up`, or the
+    for (const dir of [join(data, "images"), join(data, "uploads"), join(data, "logs"), join(data, "mongo"), ...(tenant.features.workspace ? [join(data, "workspace")] : []), pushState, join(outDir, "settings"), join(outDir, "self-monitor"), join(outDir, "maintenance"), join(outDir, "tool-watch")]) mkdirSync(dir, { recursive: true });
+    // The skills service, the memory gate and the projects service read the sync's voice -> agent map as one file mounted from here (compose.yml): it exists before the first `up`, or the
     // daemon makes a directory of that name, as root. `{}` is what a first render finds (`render.mjs` reads the same file); the sync fills it in place.
-    if (tenant.features.skills || tenant.features.memory) {
+    if (tenant.features.skills || tenant.features.memory || tenant.features.projects) {
       const agents = join(outDir, "agents.json");
       if (!existsSync(agents)) {
         mkdirSync(outDir, { recursive: true });
@@ -340,44 +345,6 @@ export function renderComposeProfile(tenant, { outDir, home, svcHome = join(dirn
     writeFileSync(path, renderCaddyfile(tenant));
     wrote.push(path);
   }
-  if (kind === "tunnel") {
-    const { tunnelTokenRef, tunnelCredentialsRef, tunnelId } = tenant.deploy.ingress;
-    const read = (ref, what) => {
-      const source = resolveCredentialPath(clientsDir, tenant, tenant.credentials[ref]);
-      try {
-        return { source, text: readCredential(source, { aad: credentialAad(tenant.id, ref) }).trim() };
-      } catch (err) {
-        throw new Error(`render: the tunnel ${what} ${ref} cannot be read at ${source} (${err.code ?? err.message})`);
-      }
-    };
-    // The container reads its credentials from its environment, so the one secret is the 0600 env file the compose service names. What it reads from disk is a
-    // directory with no secret in it: `tunnel/config.yml` (a locally managed tunnel's routes) or nothing (a remotely managed one has its routes in Cloudflare).
-    const dir = join(outDir, "tunnel");
-    mkdirSync(dir, { recursive: true, mode: 0o755 });
-    chmodSync(dir, 0o755); // the container's user (65532) is not the administrator, whatever the administrator's umask
-    const config = join(dir, "config.yml");
-    let env;
-    if (tunnelCredentialsRef) {
-      const { source, text } = read(tunnelCredentialsRef, "credential");
-      let contents;
-      try {
-        contents = tunnelCredentialContents(text, tunnelId);
-      } catch (err) {
-        throw new Error(`render: the tunnel credential ${tunnelCredentialsRef} (${source}): ${err.message}`);
-      }
-      env = `TUNNEL_CRED_CONTENTS='${contents}'\n`;
-      writeFileSync(config, renderTunnelConfig(tenant), { mode: 0o644 });
-      chmodSync(config, 0o644);
-      wrote.push(config);
-    } else {
-      env = `TUNNEL_TOKEN=${read(tunnelTokenRef, "token").text}\n`;
-      rmSync(config, { force: true });
-    }
-    const path = tunnelEnvPath(outDir);
-    writeFileSync(path, env, { mode: 0o600 });
-    chmodSync(path, 0o600);
-    wrote.push(path);
-  }
   if (runsHindsight(tenant)) {
     // The two keys come from the vault on this side, the administrator's, and reach the container only as the file its `env_file` names: no service of the project mounts the state directory.
     const read = (ref) => {
@@ -398,9 +365,16 @@ export function renderComposeProfile(tenant, { outDir, home, svcHome = join(dirn
     writeFileSync(path, next, { mode: 0o600 });
     chmodSync(path, 0o600);
     wrote.push(path);
+    const payerDir = join(outDir, MEMORY_PAYER_DIR);
+    mkdirSync(payerDir, { recursive: true });
+    chmodSync(payerDir, 0o755);
+    writeFileSync(join(payerDir, MEMORY_PAYER_FILE), readFileSync(MEMORY_PAYER_SOURCE));
+    chmodSync(join(payerDir, MEMORY_PAYER_FILE), 0o644);
+    wrote.push(join(payerDir, MEMORY_PAYER_FILE));
   } else {
     // Memory switched off (or never on): the file with the keys goes with it.
     rmSync(hindsightEnvPath(outDir), { force: true });
+    rmSync(join(outDir, MEMORY_PAYER_DIR), { recursive: true, force: true });
   }
   return wrote;
 }
