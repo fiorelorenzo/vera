@@ -7,18 +7,24 @@
  * when and, once over, when and why. It is what the request screen reads to say an earlier access ended, and what every use of a
  * token is checked against, together with the person as they are at that moment. Giving and ending are both in the head's audit log.
  *
- * An access ends when its day passes (a sweep once a minute; a use is refused from the first moment after), when the person's access
- * to the installation is ended, when their password is set again (the same cut-off that retires their sessions), when the app gives
- * its token back, and when a refresh token is used twice.
+ * An access ends when its day passes or it is older than the longest access of this moment (at its next use, or at the sweep once a
+ * minute), when the person's access to the installation is ended or they may no longer let apps in (for good: a role given back
+ * gives no access back), when their password is set again (the same cut-off that retires their sessions), when the app gives its
+ * token back, when a refresh token is used twice and, at the head's start, when the feature was turned off. A ban stops its tokens
+ * for as long as it lasts.
  */
 const mongoose = require('mongoose');
 const { logger } = require('@librechat/data-schemas');
+const { isEnabled } = require('@librechat/api');
+const { ViolationTypes } = require('librechat-data-provider');
 const { getUserById, recordAuditEntry } = require('~/models');
+const getLogStores = require('~/cache/getLogStores');
 const { isAccessEnded } = require('~/server/services/accessEnded');
 const { isGuest } = require('~/server/services/guestRole');
 const tenantAccess = require('~/server/services/tenantAccess');
 const { outsideConfig } = require('./config');
-const { destroyGrant } = require('./store');
+const { choiceModel } = require('./apps');
+const { destroyGrant, forgetIssued } = require('./store');
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const SWEEP_EVERY_MS = 60 * 1000;
@@ -39,7 +45,7 @@ function accessModel() {
       createdAt: { type: Date, default: Date.now },
       expiresAt: { type: Date, required: true },
       endedAt: { type: Date, default: null },
-      /** `expired`, `app`, `reuse`, `person_ended` or `credentials`. */
+      /** `expired`, `app`, `reuse`, `person_ended`, `not_allowed`, `credentials` or `feature_off`. */
       endedReason: { type: String, default: null },
     },
     { versionKey: false },
@@ -59,13 +65,47 @@ function mayConnect(user) {
   );
 }
 
-/** The account a token stands for, as it is now, or null when it may no longer be let in through an app. */
+/** Whether the account is banned at this moment, by the records `checkBan` reads. */
+async function isBanned(userId) {
+  if (!isEnabled(process.env.BAN_VIOLATIONS)) {
+    return false;
+  }
+  const ban = await getLogStores(ViolationTypes.BAN).get(String(userId));
+  if (ban == null) {
+    return false;
+  }
+  const until = Number(ban.expiresAt);
+  return !ban.expiresAt || !Number.isFinite(until) || until > Date.now();
+}
+
+/** Whether `user`, signed in to the head, may let an app in now. */
+async function mayLetIn(user) {
+  return mayConnect(user) && !(await isBanned(user.id));
+}
+
+/**
+ * Ends, for good, every access of somebody who may no longer let apps in. Nothing while who may do what cannot be read: that
+ * refuses everyone, and ends nobody's.
+ */
+async function endIfNoLongerAllowed(userId, user) {
+  if (mayConnect(user) || (tenantAccess.tenantActive() && !tenantAccess.tenantAccess())) {
+    return;
+  }
+  const reason = user == null || isAccessEnded(user) ? 'person_ended' : 'not_allowed';
+  await endForUser(userId, reason);
+}
+
+/** The account a token stands for, as it is now, or null when it may not be let in through an app. */
 async function personFor(userId) {
   if (!outsideConfig() || !mongoose.isValidObjectId(userId)) {
     return null;
   }
   const user = await getUserById(userId, PERSON_FIELDS);
-  return mayConnect(user) ? { ...user, id: String(userId) } : null;
+  if (!mayConnect(user)) {
+    await endIfNoLongerAllowed(String(userId), user);
+    return null;
+  }
+  return (await isBanned(userId)) ? null : { ...user, id: String(userId) };
 }
 
 function audit(action, record, actor, metadata) {
@@ -125,9 +165,12 @@ async function endForUser(userId, reason) {
   return records.length;
 }
 
+/** An access made before this moment is past the longest access there is now, whatever day it was given until. */
+const oldestAllowed = (config) => new Date(Date.now() - config.maxDays * DAY_MS);
+
 /**
  * The record behind a token, when it still holds for `person` (from `personFor`): theirs, the same app's, not ended, not past its
- * day, and not older than the last time their password was set.
+ * day or the longest access, and not older than the last time their password was set.
  */
 async function activeAccess(grantId, person, clientId) {
   const record = await accessModel().findOne({ grantId }).lean();
@@ -135,9 +178,15 @@ async function activeAccess(grantId, person, clientId) {
     !record ||
     record.endedAt != null ||
     record.userId !== person.id ||
-    record.clientId !== clientId ||
-    record.expiresAt.getTime() <= Date.now()
+    record.clientId !== clientId
   ) {
+    return null;
+  }
+  if (
+    record.expiresAt.getTime() <= Date.now() ||
+    record.createdAt <= oldestAllowed(outsideConfig())
+  ) {
+    await end(grantId, 'expired');
     return null;
   }
   const cutoff = person.credentialsChangedAt;
@@ -160,32 +209,69 @@ async function lastEnded(userId, clientId) {
   return new Date(Math.max(...ends));
 }
 
-/** Records the end of every access whose day has passed. */
+/** Records the end of every access past its day, past the longest access, or whose person may no longer let apps in. */
 async function sweep() {
+  const config = outsideConfig();
+  if (!config) {
+    return;
+  }
   const due = await accessModel()
-    .find({ endedAt: null, expiresAt: { $lte: new Date() } }, 'grantId')
+    .find(
+      {
+        endedAt: null,
+        $or: [{ expiresAt: { $lte: new Date() } }, { createdAt: { $lte: oldestAllowed(config) } }],
+      },
+      'grantId',
+    )
     .limit(SWEEP_BATCH)
     .lean();
   for (const { grantId } of due) {
     await end(grantId, 'expired');
   }
+  for (const userId of await accessModel().distinct('userId', { endedAt: null })) {
+    await endIfNoLongerAllowed(userId, await getUserById(userId, PERSON_FIELDS));
+  }
+}
+
+/** The feature is off: every open access ends, and nothing issued stays. */
+async function endAll() {
+  const open = await accessModel().find({ endedAt: null }, 'grantId').lean();
+  for (const { grantId } of open) {
+    await end(grantId, 'feature_off');
+  }
+  await forgetIssued({});
+}
+
+/** Removes everything kept about one person: their accesses, their own switches and all that was issued to them. */
+async function eraseUser(userId) {
+  const id = String(userId);
+  await forgetIssued({ accountId: id });
+  await accessModel().deleteMany({ userId: id });
+  await choiceModel().deleteMany({ userId: id });
 }
 
 let timer = null;
-/** Arms the sweep while apps may be let in; never stops the head. */
+/**
+ * At the head's start: with the feature on, arms the sweep; with it off, ends what is open. A setting that is there and cannot be
+ * read does neither. Never stops the head. Answers when the first pass is over.
+ */
 function startOutsideSweep() {
-  if (timer || !outsideConfig()) {
-    return;
+  const failed = (error) => logger.error(`[outside] the sweep failed: ${error.message}`);
+  if (!process.env.TENANT_OUTSIDE) {
+    return endAll().catch(failed);
   }
-  const run = () =>
-    sweep().catch((error) => logger.error(`[outside] the sweep failed: ${error.message}`));
-  run();
+  if (timer || !outsideConfig()) {
+    return Promise.resolve();
+  }
+  const run = () => sweep().catch(failed);
   timer = setInterval(run, SWEEP_EVERY_MS);
   timer.unref();
+  return run();
 }
 
 module.exports = {
   mayConnect,
+  mayLetIn,
   personFor,
   give,
   end,
@@ -193,5 +279,6 @@ module.exports = {
   activeAccess,
   lastEnded,
   sweep,
+  eraseUser,
   startOutsideSweep,
 };

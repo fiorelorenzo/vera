@@ -11,15 +11,27 @@ const passport = require('passport');
 const cookieParser = require('cookie-parser');
 const { MongoMemoryServer } = require('mongodb-memory-server');
 
+/** Address → what is published there: a description, or a status to answer with. */
 const mockDocuments = new Map();
+const mockFetched = [];
 jest.mock('~/server/services/outside/guardedFetch', () => ({
   createGuardedFetch: () => async (url) => {
+    mockFetched.push(String(url));
     const body = mockDocuments.get(String(url));
+    if (typeof body === 'number') {
+      return new Response(null, { status: body, headers: { location: String(url) } });
+    }
     return body
       ? new Response(JSON.stringify(body), { status: 200 })
       : new Response('', { status: 404 });
   },
 }));
+/** Says when the authorization server's library is loaded. */
+const mockLoaded = [];
+jest.mock('oidc-provider', () => {
+  mockLoaded.push('oidc-provider');
+  return jest.requireActual('oidc-provider');
+});
 
 const CLAUDE_CODE = 'https://claude.ai/oauth/claude-code-client-metadata';
 const CLAUDE_WEB = 'https://claude.ai/oauth/mcp-oauth-client-metadata';
@@ -46,6 +58,9 @@ describeClient(CUSTOM, 'Custom', ['com.example.app:/callback', 'https://custom.e
 });
 
 const LOCAL = 'http://localhost:53999/callback';
+/** The installation's address over https, served here behind the loopback one as behind a proxy. */
+const PUBLIC = 'https://vera.example.test';
+const DAY = 24 * 60 * 60 * 1000;
 
 let mongo;
 let server;
@@ -78,12 +93,14 @@ beforeAll(async () => {
   models = require('~/db/models');
 
   const app = express();
+  app.set('trust proxy', 1);
   app.use(cookieParser());
   app.use(require('~/server/routes/outside'));
   app.use(express.json());
   app.use(express.urlencoded({ extended: false }));
   app.use(passport.initialize());
   passport.use(require('~/strategies/jwtStrategy')());
+  app.use(require('~/server/middleware/guestSession').guestGate);
   app.use('/oauth/interaction', require('~/server/routes/outsideConsent'));
 
   await new Promise((resolve) => {
@@ -99,7 +116,11 @@ afterAll(async () => {
   await mongo.stop();
 });
 
+/** Each case calls from its own address, as far as the limits on authorizing and tokens go. */
+let caller = 0;
+
 beforeEach(async () => {
+  caller += 1;
   tenant();
   /* Through the driver: the audit log refuses every delete through its model. */
   const collections = await mongoose.connection.db.collections();
@@ -112,11 +133,12 @@ beforeEach(async () => {
   users = { ada: await person('ada@example.com'), bob: await person('bob@example.com') };
 });
 
-/** A browser: cookies kept per path, redirects followed by hand. */
+/** A browser: cookies kept per name and path, redirects followed by hand. */
 function browser() {
-  const jar = [];
+  let jar = [];
   return async (path, options = {}) => {
-    const url = new URL(path, origin);
+    const asked = new URL(path, origin);
+    const url = new URL(`${asked.pathname}${asked.search}`, origin);
     const cookie = jar
       .filter((each) => url.pathname.startsWith(each.path))
       .map((each) => each.pair)
@@ -124,12 +146,18 @@ function browser() {
     const response = await fetch(url, {
       redirect: 'manual',
       ...options,
-      headers: { ...(cookie ? { cookie } : {}), ...options.headers },
+      headers: {
+        ...(cookie ? { cookie } : {}),
+        'x-forwarded-for': `203.0.113.${caller}`,
+        ...options.headers,
+      },
     });
     for (const line of response.headers.getSetCookie()) {
       const [pair, ...attributes] = line.split('; ');
       const at = attributes.find((a) => a.toLowerCase().startsWith('path='));
-      jar.push({ pair, path: at ? at.slice(5) : '/' });
+      const kept = { pair, name: pair.slice(0, pair.indexOf('=')), path: at ? at.slice(5) : '/' };
+      jar = jar.filter((each) => each.name !== kept.name || each.path !== kept.path);
+      jar.push(kept);
     }
     return response;
   };
@@ -151,7 +179,7 @@ async function ask(
     response_type: 'code',
     code_challenge: challenge.challenge,
     code_challenge_method: 'S256',
-    resource: `${origin}/mcp`,
+    resource: `${process.env.DOMAIN_SERVER}/mcp`,
     scope: 'mcp offline_access',
     prompt: 'consent',
     state: 'st',
@@ -171,22 +199,35 @@ const details = (visit, request, user) =>
     headers: user ? { authorization: `Bearer ${bearerOf(user)}` } : {},
   });
 
-const decide = (visit, request, user, body, headers = {}) =>
-  visit(`${request.location}/decision`, {
+/** Answers as the screen does: with the person and the app's name it showed. */
+const decide = async (visit, request, user, body, headers = {}) => {
+  const screen = await details(visit, request, user);
+  const shown = screen.ok ? await screen.json() : undefined;
+  return visit(`${request.location}/decision`, {
     method: 'POST',
     headers: {
       authorization: `Bearer ${bearerOf(user)}`,
       'content-type': 'application/json',
-      origin,
+      origin: process.env.DOMAIN_SERVER,
       ...headers,
     },
-    body: JSON.stringify({ person: String(user._id), days: 1, confirmed: true, ...body }),
+    body: JSON.stringify({
+      person: String(user._id),
+      app: shown?.app.name,
+      days: 1,
+      confirmed: true,
+      ...body,
+    }),
   });
+};
 
 const token = (body) =>
   fetch(`${origin}/oauth/token`, {
     method: 'POST',
-    headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    headers: {
+      'content-type': 'application/x-www-form-urlencoded',
+      'x-forwarded-for': `203.0.113.${caller}`,
+    },
     body: new URLSearchParams(body),
   }).then(async (response) => ({ status: response.status, body: await response.json() }));
 
@@ -197,7 +238,7 @@ const exchange = (request, code, extra = {}) =>
     code,
     redirect_uri: request.redirect,
     code_verifier: request.challenge.verifier,
-    resource: `${origin}/mcp`,
+    resource: `${process.env.DOMAIN_SERVER}/mcp`,
     ...extra,
   });
 
@@ -206,7 +247,7 @@ const refresh = (request, refreshToken, extra = {}) =>
     grant_type: 'refresh_token',
     client_id: request.client,
     refresh_token: refreshToken,
-    resource: `${origin}/mcp`,
+    resource: `${process.env.DOMAIN_SERVER}/mcp`,
     ...extra,
   });
 
@@ -246,6 +287,14 @@ const mcp = (accessToken, { method = 'tools/call', headers = {} } = {}) =>
   });
 
 const record = () => mongoose.models.TenantOutsideAccess.findOne().lean();
+const outsideAccess = () => require('~/server/services/outside/access');
+const states = () => mongoose.connection.collection('tenantoutsidestates');
+/** Rewrites what the one record of a kind holds. */
+async function rewrite(kind, change) {
+  const stored = await states().findOne({ _id: new RegExp(`^${kind}:`) });
+  const payload = JSON.stringify(change(JSON.parse(stored.payload)));
+  await states().updateOne({ _id: stored._id }, { $set: { payload } });
+}
 const audited = async () =>
   (await models.AuditLog.find({ 'target.type': 'outside_app' }).sort({ seq: 1 }).lean()).map(
     (entry) => [entry.action, entry.metadata.reason ?? null],
@@ -269,6 +318,120 @@ describe('with features.outside off', () => {
       const response = await fetch(`${origin}${path}`, { method, redirect: 'manual' });
       expect([path, response.status]).toEqual([path, 404]);
     }
+    expect(mockLoaded).toEqual([]);
+  });
+
+  it('P1: ends every open access at the head’s start, for good', async () => {
+    const { tokens } = await signIn();
+    delete process.env.TENANT_OUTSIDE;
+    await outsideAccess().startOutsideSweep();
+    expect((await record()).endedReason).toBe('feature_off');
+    expect(await states().countDocuments()).toBe(0);
+    tenant();
+    expect((await mcp(tokens.access_token)).status).toBe(401);
+  });
+
+  it('ends nothing when the setting is there and cannot be read', async () => {
+    const { tokens } = await signIn();
+    process.env.TENANT_OUTSIDE = '{';
+    await outsideAccess().startOutsideSweep();
+    expect((await record()).endedAt).toBeNull();
+    tenant();
+    expect((await mcp(tokens.access_token)).status).toBe(200);
+  });
+});
+
+describe('over https', () => {
+  beforeEach(() => {
+    process.env.DOMAIN_SERVER = PUBLIC;
+  });
+  afterEach(() => {
+    process.env.DOMAIN_SERVER = origin;
+  });
+
+  it('S5: names the cookie of a waiting request so that no other name of the domain can plant one', async () => {
+    const visit = browser();
+    const request = await ask(visit);
+    const cookies = request.response.headers.getSetCookie();
+    const waiting = cookies.filter((line) => line.startsWith('__Host-vera_outside'));
+    expect(waiting.map((line) => line.split('=')[0])).toEqual([
+      '__Host-vera_outside',
+      '__Host-vera_outside.sig',
+    ]);
+    for (const line of waiting) {
+      const attributes = line.toLowerCase().split('; ').slice(1);
+      expect(attributes).toEqual(expect.arrayContaining(['path=/', 'secure', 'httponly']));
+      expect(attributes.filter((each) => each.startsWith('domain='))).toEqual([]);
+    }
+    expect(cookies.filter((line) => line.startsWith('_interaction='))).toEqual([]);
+
+    const back = await consent(visit, request, users.ada);
+    const issued = await exchange(request, back.searchParams.get('code'));
+    expect(issued.status).toBe(200);
+    expect((await mcp(issued.body.access_token)).status).toBe(200);
+  });
+
+  it('S5: holds one waiting request a browser, and tells the screen of the one it replaced', async () => {
+    const visit = browser();
+    const first = await ask(visit);
+    const second = await ask(visit);
+    const replaced = await details(visit, first, users.ada);
+    expect(replaced.status).toBe(409);
+    expect(await replaced.json()).toEqual({ code: 'REQUEST_REPLACED' });
+    expect((await decide(visit, first, users.ada, { accept: true })).status).toBe(409);
+    expect((await details(visit, second, users.ada)).status).toBe(200);
+    expect(await record()).toBeNull();
+  });
+});
+
+describe('what is fetched for an app', () => {
+  it('S8: only an https address with a path, whose document names itself, following no redirect', async () => {
+    const mismatch = 'https://mismatch.example/client.json';
+    const moved = 'https://moved.example/client.json';
+    mockDocuments.set(mismatch, mockDocuments.get(CLAUDE_CODE));
+    mockDocuments.set(moved, 302);
+    for (const client of [
+      'http://plain.example/client.json',
+      'https://bare.example',
+      'https://bare.example/',
+      mismatch,
+      moved,
+    ]) {
+      mockFetched.length = 0;
+      const refused = await ask(browser(), { client });
+      expect([client, refused.response.status >= 400, refused.location]).toEqual([
+        client,
+        true,
+        null,
+      ]);
+      expect([client, [...new Set(mockFetched)]]).toEqual([
+        client,
+        client === mismatch || client === moved ? [client] : [],
+      ]);
+    }
+  });
+
+  it('S8: nothing else a description points at', async () => {
+    const sector = 'https://sector.example/client.json';
+    describeClient(sector, 'Sector', ['https://sector.example/back'], {
+      sector_identifier_uri: 'https://internal.example/list.json',
+    });
+    mockFetched.length = 0;
+    await ask(browser(), { client: sector, redirect: 'https://sector.example/back' });
+    expect(mockFetched).toEqual([sector]);
+  });
+
+  it('prompt=none for an app Vera does not know is answered here, not sent to an address it chose', async () => {
+    const unknown = await ask(browser(), {
+      client: AGENDA,
+      redirect: 'https://agenda-rapida.example/back',
+      params: { prompt: 'none' },
+    });
+    expect(unknown.response.status).toBeGreaterThanOrEqual(400);
+    expect(unknown.location).toBeNull();
+
+    const known = await ask(browser(), { params: { prompt: 'none' } });
+    expect(known.location).toMatch(/^http:\/\/localhost:53999\/callback\?.*error=/);
   });
 });
 
@@ -352,8 +515,13 @@ describe('a sign-in', () => {
   });
 
   it('S1: refuses a request with no S256 challenge, a wrong verifier, and a code used twice, which ends what it gave', async () => {
-    const plain = await ask(browser(), {
+    const none = await ask(browser(), {
       params: { code_challenge: '', code_challenge_method: '' },
+    });
+    expect(none.location).toContain('error=invalid_request');
+    const challenge = pkce();
+    const plain = await ask(browser(), {
+      params: { code_challenge: challenge.verifier, code_challenge_method: 'plain' },
     });
     expect(plain.location).toContain('error=invalid_request');
 
@@ -455,6 +623,83 @@ describe('a sign-in', () => {
       await new Promise((resolve) => setImmediate(resolve));
     }
     expect((await record()).endedReason).toBe('app');
+  });
+
+  it('E4: takes a bearer token from the header only', async () => {
+    const { tokens } = await signIn();
+    const response = await fetch(`${origin}/mcp?access_token=${tokens.access_token}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: '{}',
+    });
+    expect(response.status).toBe(401);
+  });
+
+  it('M2: refuses a token that expired and one for another audience', async () => {
+    const { tokens } = await signIn();
+    let kept;
+    await rewrite('AccessToken', (payload) => {
+      kept = payload;
+      return { ...payload, aud: 'https://other.example/mcp' };
+    });
+    expect((await mcp(tokens.access_token)).status).toBe(401);
+    await rewrite('AccessToken', () => kept);
+    expect((await mcp(tokens.access_token)).status).toBe(200);
+    await rewrite('AccessToken', () => ({ ...kept, exp: Math.floor(Date.now() / 1000) - 60 }));
+    expect((await mcp(tokens.access_token)).status).toBe(401);
+  });
+
+  it('S7: keeps nothing past its use: every record expires, and tokens end with their access', async () => {
+    const { request, tokens } = await signIn();
+    expect(await states().indexes()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ key: { expiresAt: 1 }, expireAfterSeconds: 0 }),
+      ]),
+    );
+    expect(await states().countDocuments({ expiresAt: null })).toBe(0);
+
+    const end = Date.now() + 100 * 1000;
+    await rewrite('Grant', (payload) => ({ ...payload, exp: Math.floor(end / 1000) }));
+    const renewed = await refresh(request, tokens.refresh_token);
+    expect(renewed.body.expires_in).toBeLessThanOrEqual(100);
+    const stored = await states()
+      .find({ _id: /^(AccessToken|RefreshToken):/, consumedAt: null })
+      .toArray();
+    const fresh = stored.filter((each) => each.expiresAt.getTime() <= end + 1000);
+    expect(fresh.map((each) => each._id.split(':')[0]).sort()).toEqual([
+      'AccessToken',
+      'RefreshToken',
+    ]);
+  });
+
+  it('E6: writes no token, code or verifier to the log or to the audit log', async () => {
+    const { logger } = require('@librechat/data-schemas');
+    const spies = ['error', 'warn', 'info', 'debug'].map((level) =>
+      jest.spyOn(logger, level).mockImplementation(() => logger),
+    );
+    const { request, back, tokens } = await signIn();
+    const renewed = await refresh(request, tokens.refresh_token);
+    await exchange(request, back.searchParams.get('code'));
+    await refresh(request, tokens.refresh_token);
+    await mcp(tokens.access_token);
+    const written = [
+      require('node:util').inspect(
+        spies.map((spy) => spy.mock.calls),
+        { depth: 8 },
+      ),
+      JSON.stringify(await models.AuditLog.find().lean()),
+    ].join();
+    spies.forEach((spy) => spy.mockRestore());
+    for (const secret of [
+      back.searchParams.get('code'),
+      request.challenge.verifier,
+      tokens.access_token,
+      tokens.refresh_token,
+      renewed.body.access_token,
+      renewed.body.refresh_token,
+    ]) {
+      expect(written).not.toContain(secret);
+    }
   });
 
   it('keeps tokens and keys over an update: another head on the same database takes them', async () => {
@@ -573,6 +818,26 @@ describe('the request screen', () => {
     expect((await decide(visit, request, users.ada, yes)).status).toBe(404);
   });
 
+  it('S5: takes one answer a request, two arriving together included', async () => {
+    const visit = browser();
+    const request = await ask(visit);
+    const both = await Promise.all([
+      decide(visit, request, users.ada, { accept: true }),
+      decide(visit, request, users.ada, { accept: true }),
+    ]);
+    expect(both.map((each) => each.status).sort()).toEqual([200, 404]);
+    expect(await mongoose.models.TenantOutsideAccess.countDocuments()).toBe(1);
+  });
+
+  it('S11: records no name but the one the screen showed', async () => {
+    const visit = browser();
+    const request = await ask(visit);
+    const other = await decide(visit, request, users.ada, { accept: true, app: 'Somebody Else' });
+    expect(other.status).toBe(409);
+    expect(await other.json()).toEqual({ code: 'APP_CHANGED' });
+    expect(await record()).toBeNull();
+  });
+
   it('a refusal sends the app access_denied and gives nothing', async () => {
     const visit = browser();
     const request = await ask(visit);
@@ -582,17 +847,26 @@ describe('the request screen', () => {
     expect(await record()).toBeNull();
   });
 
-  it('P3: a person whose role may not let apps in, and a guest, can only refuse', async () => {
+  it('P3: a person whose role may not let apps in can only refuse', async () => {
+    const visit = browser();
+    const request = await ask(visit);
+    const shown = await (await details(visit, request, users.bob)).json();
+    expect(shown.allowed).toBe(false);
+    expect(shown.reach).toBeUndefined();
+    expect((await decide(visit, request, users.bob, { accept: true })).status).toBe(403);
+    const back = await consent(visit, request, users.bob, { accept: false });
+    expect(back.searchParams.get('error')).toBe('access_denied');
+    expect(await record()).toBeNull();
+  });
+
+  it('P3: a guest is refused by the guest gate, at the screen and at the answer', async () => {
     const guest = await person('guest@example.com', 'GUEST');
-    for (const user of [users.bob, guest]) {
-      const visit = browser();
-      const request = await ask(visit);
-      const shown = await (await details(visit, request, user)).json();
-      expect(shown.allowed).toBe(false);
-      expect(shown.reach).toBeUndefined();
-      expect((await decide(visit, request, user, { accept: true })).status).toBe(403);
-      const back = await consent(visit, request, user, { accept: false });
-      expect(back.searchParams.get('error')).toBe('access_denied');
+    const visit = browser();
+    const request = await ask(visit);
+    const shown = await details(visit, request, guest);
+    expect(shown.status).toBe(403);
+    for (const accept of [true, false]) {
+      expect((await decide(visit, request, guest, { accept })).status).toBe(403);
     }
     expect(await record()).toBeNull();
   });
@@ -604,14 +878,93 @@ describe('an access ends', () => {
     expect((await refresh(request, tokens.refresh_token)).body.error).toBe('invalid_grant');
   };
 
-  it('P3: at once when the person’s role may no longer let apps in', async () => {
+  it('P3: at once when the person’s role may no longer let apps in, and for good', async () => {
     const { request, tokens } = await signIn();
     tenant({ staff: ['bea@example.com'] });
     await refused(request, tokens);
-    /* Refused, not ended: a role given back gives the access back, as it gives back what the person does in Vera. */
+    expect((await record()).endedReason).toBe('not_allowed');
+    tenant();
+    await refused(request, tokens);
+  });
+
+  it('P3: at the head’s next start, for a role changed while nothing was asked', async () => {
+    const { request, tokens } = await signIn();
+    tenant({ staff: ['bea@example.com'] });
+    await outsideAccess().sweep();
+    expect((await record()).endedReason).toBe('not_allowed');
+    tenant();
+    await refused(request, tokens);
+  });
+
+  it('refuses, and ends nothing, while who may do what cannot be read', async () => {
+    const { request, tokens } = await signIn();
+    process.env.TENANT_ACCESS = '{';
+    await outsideAccess().sweep();
+    expect((await mcp(tokens.access_token)).status).toBe(401);
     expect((await record()).endedAt).toBeNull();
     tenant();
-    expect((await mcp(tokens.access_token)).status).toBe(200);
+    expect((await refresh(request, tokens.refresh_token)).status).toBe(200);
+  });
+
+  it('stops a banned person’s tokens for as long as the ban lasts, and takes no yes from them', async () => {
+    const getLogStores = require('~/cache/getLogStores');
+    const { ViolationTypes } = require('librechat-data-provider');
+    const before = process.env.BAN_VIOLATIONS;
+    process.env.BAN_VIOLATIONS = 'true';
+    const bans = getLogStores(ViolationTypes.BAN);
+    try {
+      const { request, tokens } = await signIn();
+      await bans.set(String(users.ada._id), { expiresAt: Date.now() + 60_000 });
+      await refused(request, tokens);
+      const visit = browser();
+      const again = await ask(visit);
+      expect((await decide(visit, again, users.ada, { accept: true })).status).toBe(403);
+      await bans.delete(String(users.ada._id));
+      expect((await mcp(tokens.access_token)).status).toBe(200);
+      expect((await refresh(request, tokens.refresh_token)).status).toBe(200);
+    } finally {
+      await bans.delete(String(users.ada._id));
+      process.env.BAN_VIOLATIONS = before ?? '';
+    }
+  });
+
+  it.each([
+    ['at its next use', async () => {}],
+    ['at the sweep', () => outsideAccess().sweep()],
+  ])('D1: past a longest access lowered since, %s, for good', async (_when, run) => {
+    const { request, tokens } = await signIn(users.ada, {}, { days: 30 });
+    await mongoose.models.TenantOutsideAccess.updateOne(
+      {},
+      { createdAt: new Date(Date.now() - 8 * DAY) },
+    );
+    tenant({ maxDays: 7 });
+    await run();
+    await refused(request, tokens);
+    expect((await record()).endedReason).toBe('expired');
+    tenant();
+    await refused(request, tokens);
+  });
+
+  it('erasing a person removes their accesses, their choices and all that was issued to them', async () => {
+    const { tokens } = await signIn();
+    const other = await signIn(await person('bea@example.com'));
+    const visit = browser();
+    const unused = await ask(visit);
+    await consent(visit, unused, users.ada);
+    await require('~/server/services/outside/apps')
+      .choiceModel()
+      .create({ userId: String(users.ada._id), levels: { memory: 'read' } });
+
+    await require('~/models').eraseOutsideUser(String(users.ada._id));
+
+    const left = async (name) =>
+      mongoose.models[name].countDocuments({ userId: String(users.ada._id) });
+    expect(await left('TenantOutsideAccess')).toBe(0);
+    expect(await left('TenantOutsideChoice')).toBe(0);
+    const stored = JSON.stringify(await states().find().toArray());
+    expect(stored).not.toContain(String(users.ada._id));
+    expect((await mcp(tokens.access_token)).status).toBe(401);
+    expect((await mcp(other.tokens.access_token)).status).toBe(200);
   });
 
   it('at once when the person’s access to the installation is ended, and for good', async () => {

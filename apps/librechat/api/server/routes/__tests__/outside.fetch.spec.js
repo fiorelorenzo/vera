@@ -7,6 +7,8 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const https = require('node:https');
+const dgram = require('node:dgram');
+const dns = require('node:dns');
 const { execFileSync } = require('node:child_process');
 const { createGuardedFetch, isPublicAddress } = require('~/server/services/outside/guardedFetch');
 
@@ -54,11 +56,33 @@ beforeEach(() => {
   };
 });
 
-const resolvesTo = (...addresses) => jest.fn(async () => addresses.map((address) => ({ address })));
+/** A resolver as `dns.promises.Resolver` answers: one list a family, `ENODATA` for none. */
+const answering = (addresses) => {
+  const of = (v6) => async () => {
+    const found = addresses.filter((address) => address.includes(':') === v6);
+    if (found.length === 0) {
+      throw Object.assign(new Error('queryA ENODATA'), { code: 'ENODATA' });
+    }
+    return found;
+  };
+  return { resolve4: of(false), resolve6: of(true), cancel: () => {} };
+};
+const resolvesTo = (...addresses) => jest.fn(() => answering(addresses));
+/** A name server that never answers, until the query is cancelled. */
+const hanging = (cancellable = true) => {
+  let fail = () => {};
+  const never = () =>
+    new Promise((_resolve, reject) => {
+      const before = fail;
+      fail = () => (before(), reject(new Error('cancelled')));
+    });
+  return { resolve4: never, resolve6: never, cancel: () => cancellable && fail() };
+};
 /** A fetch that may reach the loopback server, to prove what happens once a connection is made. */
 const toServer = (extra = {}) =>
   createGuardedFetch({
-    lookup: resolvesTo('127.0.0.1'),
+    resolver: resolvesTo('127.0.0.1'),
+    port,
     isAllowed: () => true,
     tls: { ca },
     ...extra,
@@ -115,10 +139,10 @@ describe('the address rule', () => {
 describe('the fetch', () => {
   it('opens no connection to a name that has any address inside', async () => {
     for (const addresses of [['127.0.0.1'], ['93.184.216.34', '10.0.0.5'], ['::1']]) {
-      const fetch = createGuardedFetch({ lookup: resolvesTo(...addresses), tls: { ca } });
+      const fetch = createGuardedFetch({ resolver: resolvesTo(...addresses), port, tls: { ca } });
       await expect(fetch(`https://${NAME}:${port}/client.json`)).rejects.toThrow(/public address/);
     }
-    const literal = createGuardedFetch({ tls: { ca } });
+    const literal = createGuardedFetch({ resolver: resolvesTo('127.0.0.1'), port, tls: { ca } });
     await expect(literal(`https://127.0.0.1:${port}/client.json`)).rejects.toThrow(
       /public address/,
     );
@@ -133,20 +157,71 @@ describe('the fetch', () => {
     const spy = jest
       .spyOn(os, 'networkInterfaces')
       .mockReturnValue({ eth0: [{ address: '93.184.216.34' }] });
-    const fetch = createGuardedFetch({ lookup: resolvesTo('93.184.216.34') });
+    const fetch = createGuardedFetch({ resolver: resolvesTo('93.184.216.34') });
     await expect(fetch(`https://${NAME}/client.json`)).rejects.toThrow(/public address/);
     spy.mockRestore();
   });
 
   it('connects to the address it checked, resolving the name once, with the name in the certificate check', async () => {
     let calls = 0;
-    const lookup = jest.fn(async () => [{ address: calls++ === 0 ? '127.0.0.1' : '10.0.0.5' }]);
-    const response = await toServer({ lookup })(`https://${NAME}:${port}/client.json`);
+    const resolver = jest.fn(() => answering([calls++ === 0 ? '127.0.0.1' : '10.0.0.5']));
+    const response = await toServer({ resolver })(`https://${NAME}:${port}/client.json`);
     expect(await response.json()).toEqual({ host: `${NAME}:${port}`, path: '/client.json' });
-    expect(lookup).toHaveBeenCalledTimes(1);
+    expect(resolver).toHaveBeenCalledTimes(1);
     await expect(toServer()(`https://other.example:${port}/client.json`)).rejects.toThrow(
       /altnames|certificate/i,
     );
+  });
+
+  it('fetches from port 443 only', async () => {
+    const resolver = resolvesTo('127.0.0.1');
+    const fetch = createGuardedFetch({ resolver, isAllowed: () => true, tls: { ca } });
+    await expect(fetch(`https://${NAME}:${port}/client.json`)).rejects.toThrow(/443/);
+    expect(resolver).not.toHaveBeenCalled();
+    expect(connections).toBe(0);
+  });
+
+  it('asks a name server of its own, never the lookup the whole process shares', async () => {
+    const shared = [jest.spyOn(dns, 'lookup'), jest.spyOn(dns.promises, 'lookup')];
+    await createGuardedFetch({ timeoutMs: 500 })('https://nobody.invalid/client.json').catch(
+      () => {},
+    );
+    for (const lookup of shared) {
+      expect(lookup).not.toHaveBeenCalled();
+      lookup.mockRestore();
+    }
+  });
+
+  it('gives up on a name server that does not answer', async () => {
+    const silent = dgram.createSocket('udp4');
+    await new Promise((resolve) => silent.bind(0, '127.0.0.1', resolve));
+    const resolver = () => {
+      const own = new dns.promises.Resolver({ timeout: 200, tries: 1 });
+      own.setServers([`127.0.0.1:${silent.address().port}`]);
+      return own;
+    };
+    try {
+      const fetch = createGuardedFetch({ resolver, timeoutMs: 2000 });
+      await expect(fetch(`https://${NAME}/client.json`)).rejects.toThrow(/no address|too long/);
+    } finally {
+      silent.close();
+    }
+  });
+
+  it('runs only so many at once, and frees a place when one has really ended', async () => {
+    let asked = 0;
+    const resolver = () => (asked++ === 0 ? hanging() : answering(['127.0.0.1']));
+    const fetch = toServer({ resolver, maxAtOnce: 1, timeoutMs: 300 });
+    const url = `https://${NAME}:${port}/client.json`;
+    const first = fetch(url);
+    await expect(fetch(url)).rejects.toThrow(/at once/);
+    await expect(first).rejects.toThrow(/too long/);
+    expect((await fetch(url)).status).toBe(200);
+
+    /* One that cannot be stopped keeps its place, whatever its caller was told. */
+    const stuck = toServer({ resolver: () => hanging(false), maxAtOnce: 1, timeoutMs: 100 });
+    await expect(stuck(url)).rejects.toThrow(/too long/);
+    await expect(stuck(url)).rejects.toThrow(/at once/);
   });
 
   it('fetches nothing but plain https', async () => {
@@ -172,7 +247,7 @@ describe('the fetch', () => {
     await expect(toServer({ timeoutMs: 300 })(`https://${NAME}:${port}/slow`)).rejects.toThrow(
       /too long|abort/i,
     );
-    const stuck = toServer({ timeoutMs: 300, lookup: () => new Promise(() => {}) });
+    const stuck = toServer({ timeoutMs: 300, resolver: () => hanging() });
     await expect(stuck(`https://${NAME}:${port}/dns`)).rejects.toThrow(/too long/);
   });
 

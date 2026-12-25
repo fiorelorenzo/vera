@@ -141,4 +141,12 @@ async function reachOf(person, config) {
   return reach;
 }
 
-module.exports = { KNOWN, redirectAllowed, cleanName, describeApp, durations, reachOf };
+module.exports = {
+  KNOWN,
+  choiceModel,
+  redirectAllowed,
+  cleanName,
+  describeApp,
+  durations,
+  reachOf,
+};

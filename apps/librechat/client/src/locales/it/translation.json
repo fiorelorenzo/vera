@@ -947,6 +947,8 @@
   "com_outside_reach": "Potrà raggiungere",
   "com_outside_reach_unknown": "Chi sta a quell'indirizzo potrà raggiungere",
   "com_outside_refuse": "Rifiuta",
+  "com_outside_replaced": "In questo browser è stata avviata un’altra richiesta di accesso, e può attenderne una sola alla volta. Rispondi a quella, o ricomincia dall’app.",
+  "com_outside_replaced_title": "Un’altra richiesta ha preso il posto di questa",
   "com_outside_this_computer": "questo computer",
   "com_outside_title": "{{app}} chiede di entrare in {{product}}",
   "com_outside_title_again": "{{app}} chiede di rientrare in {{product}}",

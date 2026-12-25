@@ -7,7 +7,9 @@
  * the installation: a bearer token no other site holds, and the browser's own `Origin`.
  *
  *   GET  /:uid/details     who asks, where the person returns, what it would reach and for how long
- *   POST /:uid/decision    { accept, person, days, confirmed }: answers { redirect }, where the browser goes next
+ *   POST /:uid/decision    { accept, person, app, days, confirmed }: answers { redirect }, where the browser goes next
+ *
+ * Over https a browser holds one waiting request at a time (`provider.js`): the screen of one that another replaced is told so.
  */
 const express = require('express');
 const { logger } = require('@librechat/data-schemas');
@@ -16,6 +18,7 @@ const { outsideConfig, SCOPE } = require('~/server/services/outside/config');
 const { providerFor } = require('~/server/services/outside/provider');
 const { describeApp, durations, reachOf } = require('~/server/services/outside/apps');
 const access = require('~/server/services/outside/access');
+const { claim } = require('~/server/services/outside/store');
 
 const router = express.Router({ mergeParams: true });
 
@@ -23,7 +26,10 @@ const router = express.Router({ mergeParams: true });
 const whileOn = (_req, res, next) => (outsideConfig() ? next() : res.status(404).end());
 router.use(whileOn);
 
-/** The request this browser is answering, with its app, or null when it expired, was answered, or is another browser's. */
+/**
+ * The request this browser is answering, with its app; `{ replaced: true }` when it started another since; null when it expired, was
+ * answered, or is another browser's.
+ */
 async function pending(req, res) {
   const provider = await providerFor(outsideConfig());
   let interaction;
@@ -35,7 +41,10 @@ async function pending(req, res) {
     }
     throw error;
   }
-  if (interaction.uid !== req.params.uid || interaction.result) {
+  if (interaction.uid !== req.params.uid) {
+    return { replaced: true };
+  }
+  if (interaction.result) {
     return null;
   }
   const client = await provider.Client.find(interaction.params.client_id);
@@ -48,7 +57,12 @@ const answer = (handle) => async (req, res) => {
   res.set('Cache-Control', 'no-store');
   try {
     const request = await pending(req, res);
-    return request ? await handle(req, res, request) : gone(res);
+    if (!request) {
+      return gone(res);
+    }
+    return request.replaced
+      ? res.status(409).json({ code: 'REQUEST_REPLACED' })
+      : await handle(req, res, request);
   } catch (error) {
     logger.error(`[outside] the request screen failed: ${error.message}`);
     return res.status(500).json({ code: 'OUTSIDE_UNAVAILABLE' });
@@ -62,7 +76,7 @@ router.get(
     const config = outsideConfig();
     const app = describeApp(client, interaction.params.redirect_uri);
     const person = { id: req.user.id, name: req.user.name || req.user.username };
-    if (!access.mayConnect(req.user)) {
+    if (!(await access.mayLetIn(req.user))) {
       return res.json({ person, app, allowed: false });
     }
     const [reach, endedAt] = await Promise.all([
@@ -122,7 +136,12 @@ router.post(
     if (body.person !== req.user.id) {
       return res.status(409).json({ code: 'PERSON_CHANGED' });
     }
-    const send = async (result) => {
+    /** One answer a request: of two arriving together, one is taken. */
+    const send = async (answered) => {
+      if (!(await claim('Interaction', interaction.uid))) {
+        return gone(res);
+      }
+      const result = typeof answered === 'function' ? await answered() : answered;
       const redirect = await provider.interactionResult(req, res, result, {
         mergeWithLastSubmission: false,
       });
@@ -131,7 +150,7 @@ router.post(
     if (body.accept !== true) {
       return send({ error: 'access_denied', error_description: 'the person refused' });
     }
-    if (!access.mayConnect(req.user)) {
+    if (!(await access.mayLetIn(req.user))) {
       return res.status(403).json({ code: 'NOT_ALLOWED' });
     }
     if (interaction.params.resource !== config.resource) {
@@ -141,17 +160,20 @@ router.post(
       });
     }
     const app = describeApp(client, interaction.params.redirect_uri);
+    /* An app's description is read again, and may say another name than a screen left open showed. */
+    if (body.app !== app.name) {
+      return res.status(409).json({ code: 'APP_CHANGED' });
+    }
     if (!app.known && body.confirmed !== true) {
       return res.status(400).json({ code: 'CONFIRMATION_REQUIRED' });
     }
     if (!durations(config.maxDays, app.known).options.includes(body.days)) {
       return res.status(400).json({ code: 'INVALID_DAYS' });
     }
-    const grantId = await accept(request, req.user, body.days);
-    return send({
+    return send(async () => ({
       login: { accountId: req.user.id, remember: false },
-      consent: { grantId },
-    });
+      consent: { grantId: await accept(request, req.user, body.days) },
+    }));
   }),
 );
 

@@ -8,7 +8,7 @@ const { logger } = require('@librechat/data-schemas');
 const { SCOPE } = require('./config');
 const { createAdapter, loadKeys } = require('./store');
 const { createGuardedFetch } = require('./guardedFetch');
-const { redirectAllowed } = require('./apps');
+const { KNOWN, redirectAllowed } = require('./apps');
 const access = require('./access');
 
 const ACCESS_TOKEN_SECONDS = 10 * 60;
@@ -45,7 +45,17 @@ async function buildProvider(config, { fetch = createGuardedFetch() } = {}) {
       onReuse: (grantId) => access.end(grantId, 'reuse'),
     }),
     jwks: keys.jwks,
-    cookies: { keys: keys.cookieKeys },
+    cookies: {
+      keys: keys.cookieKeys,
+      /**
+       * Over https the cookie of a waiting request is `__Host-`: no other name of the domain can plant one, and so have the person
+       * answer a request somebody else started. It is then one per browser, with `Path=/`.
+       */
+      ...(config.origin.startsWith('https:') && {
+        names: { interaction: '__Host-vera_outside' },
+        short: { path: '/', secure: true },
+      }),
+    },
     claims: { openid: ['sub'] },
     clientAuthMethods: ['none'],
     responseTypes: ['code'],
@@ -66,8 +76,12 @@ async function buildProvider(config, { fetch = createGuardedFetch() } = {}) {
         enabled: true,
         ack: 'draft-03',
         /** Asked on every use of an app's description, cached or not, so a bad return address is refused before anything else. */
-        allowClient: (ctx) => {
-          const uri = ctx?.oidc?.params?.redirect_uri;
+        allowClient: (ctx, client) => {
+          const { redirect_uri: uri, prompt } = ctx?.oidc?.params ?? {};
+          /* `prompt=none` wants an answer with no screen: nothing is sent to an address an app Vera does not know chose. */
+          if (prompt === 'none' && !KNOWN.has(client.clientId)) {
+            return false;
+          }
           return uri === undefined || redirectAllowed(uri);
         },
       },
@@ -112,6 +126,8 @@ async function buildProvider(config, { fetch = createGuardedFetch() } = {}) {
     issueRefreshToken: (_ctx, client) => client.grantTypeAllowed('refresh_token'),
     rotateRefreshToken: true,
     expiresWithSession: () => false,
+    /** An app's description is the one thing fetched for it: nothing it points at. */
+    sectorIdentifierUriValidate: () => false,
     fetch,
     fetchResponseBodyLimits: FETCH_LIMITS,
     /** A request refused before there is anywhere to return to: the reason in words, with nothing to load or run. */

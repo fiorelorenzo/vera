@@ -34,12 +34,15 @@ const stateModel = () =>
     {
       _id: { type: String },
       grantId: { type: String, default: null },
+      /** Whose it is, when it is somebody's: what erasing a person removes by. */
+      accountId: { type: String, default: null },
       payload: { type: String, required: true },
       consumedAt: { type: Date, default: null },
       expiresAt: { type: Date, default: null },
     },
     [
       [{ grantId: 1 }, {}],
+      [{ accountId: 1 }, {}],
       [{ expiresAt: 1 }, { expireAfterSeconds: 0 }],
     ],
   );
@@ -52,6 +55,20 @@ const keyOf = (name, id) => `${name}:${crypto.createHash('sha256').update(id).di
 /** Drops every record of a grant, the grant itself included: nothing issued under it is found again. */
 async function destroyGrant(grantId) {
   await stateModel().deleteMany({ $or: [{ grantId }, { _id: keyOf('Grant', grantId) }] });
+}
+
+/** Drops what was issued and matches `filter` (`{}` for all of it). */
+async function forgetIssued(filter) {
+  await stateModel().deleteMany(filter);
+}
+
+/** Spends a record once: true for the one caller that did, false for every other, two arriving together included. */
+async function claim(name, id) {
+  const spent = await stateModel().updateOne(
+    { _id: keyOf(name, id), consumedAt: null },
+    { $set: { consumedAt: new Date() } },
+  );
+  return spent.modifiedCount === 1;
 }
 
 /**
@@ -77,6 +94,11 @@ function createAdapter({ onReuse, InvalidGrant }) {
           $set: {
             payload: JSON.stringify(rest),
             grantId: payload.grantId ?? null,
+            accountId:
+              payload.accountId ??
+              payload.result?.login?.accountId ??
+              payload.session?.accountId ??
+              null,
             expiresAt: expiresIn ? new Date(Date.now() + expiresIn * 1000) : null,
           },
         },
@@ -108,15 +130,10 @@ function createAdapter({ onReuse, InvalidGrant }) {
     }
 
     async consume(id) {
-      const _id = keyOf(this.name, id);
-      const spent = await stateModel().updateOne(
-        { _id, consumedAt: null },
-        { $set: { consumedAt: new Date() } },
-      );
-      if (spent.modifiedCount === 1) {
+      if (await claim(this.name, id)) {
         return;
       }
-      const stored = await stateModel().findById(_id, 'grantId').lean();
+      const stored = await stateModel().findById(keyOf(this.name, id), 'grantId').lean();
       if (stored?.grantId) {
         await onReuse(stored.grantId);
       }
@@ -175,4 +192,4 @@ async function loadKeys() {
   return JSON.parse(decryptV3(stored.sealed));
 }
 
-module.exports = { createAdapter, destroyGrant, loadKeys, keyOf };
+module.exports = { createAdapter, claim, destroyGrant, forgetIssued, loadKeys, keyOf };

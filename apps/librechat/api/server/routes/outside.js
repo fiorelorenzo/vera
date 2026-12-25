@@ -58,7 +58,12 @@ router.use('/oauth/token', limiter('outside_token_limiter', 600));
 /** Runs the authorization server on a request whose URL is relative to `/oauth`. */
 async function serve(req, res, next) {
   try {
-    const provider = await providerFor(outsideConfig());
+    const config = outsideConfig();
+    /* The installation's address is https, so that is how the browser came, whatever hops followed: a `Secure` cookie needs it. */
+    if (config.origin.startsWith('https:')) {
+      req.headers['x-forwarded-proto'] = 'https';
+    }
+    const provider = await providerFor(config);
     provider.callback()(req, res);
   } catch (error) {
     next(error);

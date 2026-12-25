@@ -4,12 +4,15 @@
  * The only way the sign-in for apps fetches anything. Anybody can ask to come in, so the address of an app's description is chosen by
  * a stranger and no list of hosts stands behind this: what protects the installation is here.
  *
- *   - `https` only, `GET` only, no name or password in the address;
+ *   - `https` only, on port 443, `GET` only, no name or password in the address;
+ *   - the name is asked of the name servers by a resolver of the fetch's own, never by the lookup every part of the head shares (its
+ *     few threads would all wait on a name server that stays silent);
  *   - the name is resolved once, every address it has must be a public one, and the connection is made to one of the addresses that
  *     were checked (the name is never resolved a second time, so it cannot answer differently then);
  *   - an address of one of this machine's own interfaces is refused too: a service listening on every interface answers it locally;
  *   - a redirect is not followed (its status is handed back, and the caller refuses anything but 200);
- *   - the answer is cut off past a few KB, and the whole fetch, the name's lookup included, past a few seconds.
+ *   - the answer is cut off past a few KB, and the whole fetch, the name's lookup included, past a few seconds;
+ *   - only a few run at once, and one more is refused: a place is free again when its fetch has really ended.
  *
  * It opens its own connection, so no proxy variable of the environment and no global agent or dispatcher changes where it goes. An
  * installation that reaches the internet only through a proxy gets a failed fetch, never an unchecked one.
@@ -20,6 +23,10 @@ const https = require('node:https');
 const { BlockList, isIP } = require('node:net');
 
 const TIMEOUT_MS = 5_000;
+const HTTPS_PORT = 443;
+const MAX_AT_ONCE = 8;
+/** A name server that does not answer is given this long, once. */
+const resolverOfItsOwn = () => new dns.promises.Resolver({ timeout: 2000, tries: 1 });
 /** More than any description an app needs; the library cuts at its own, smaller limit for the ones it reads as descriptions. */
 const MAX_BYTES = 64 * 1024;
 
@@ -84,30 +91,37 @@ const refused = (why) =>
  * method is `GET`, redirects and the time limit are this function's own, and a dispatcher the caller adds is ignored.
  *
  * @param {{
- *   lookup?: (name: string, options: { all: true }) => Promise<{ address: string }[]>,
- *   isAllowed?: (address: string) => boolean,
- *   tls?: object, timeoutMs?: number, maxBytes?: number,
- * }} [deps] what a spec replaces: the resolver, the rule for an address, a certificate authority and the limits
+ *   resolver?: () => Pick<import('node:dns').promises.Resolver, 'resolve4' | 'resolve6' | 'cancel'>,
+ *   port?: number, isAllowed?: (address: string) => boolean,
+ *   tls?: object, timeoutMs?: number, maxBytes?: number, maxAtOnce?: number,
+ * }} [deps] what a spec replaces: the resolver, the port, the rule for an address, a certificate authority and the limits
  */
 function createGuardedFetch({
-  lookup = dns.promises.lookup,
+  resolver = resolverOfItsOwn,
+  port = HTTPS_PORT,
   isAllowed = (address) => isPublicAddress(address) && !ownAddresses().has(address),
   tls = {},
   timeoutMs = TIMEOUT_MS,
   maxBytes = MAX_BYTES,
+  maxAtOnce = MAX_AT_ONCE,
 } = {}) {
+  let running = 0;
+
   /** The one address to connect to, after every address of the name passed. */
-  async function resolve(host) {
-    const addresses = isIP(host)
-      ? [host]
-      : (await lookup(host, { all: true })).map((a) => a.address);
-    const bad = addresses.find((address) => !isAllowed(address));
-    if (addresses.length === 0 || bad !== undefined) {
+  async function resolve(host, names) {
+    let addresses = [host];
+    if (!isIP(host)) {
+      const answers = await Promise.allSettled([names.resolve4(host), names.resolve6(host)]);
+      addresses = answers.flatMap((each) => (each.status === 'fulfilled' ? each.value : []));
+    }
+    if (addresses.length === 0) {
+      throw refused(`${host} has no address`);
+    }
+    if (addresses.some((address) => !isAllowed(address))) {
       throw refused(`${host} is not at a public address`);
     }
     return addresses[0];
   }
-
   function get(url, address, headers, signal) {
     return new Promise((done, fail) => {
       const family = isIP(address);
@@ -150,6 +164,8 @@ function createGuardedFetch({
         },
       );
       request.on('error', fail);
+      /* Whatever way the connection went, this has answered by now or never will. */
+      request.on('close', () => fail(refused('the connection closed')));
       request.end();
     });
   }
@@ -159,18 +175,37 @@ function createGuardedFetch({
     if (url.protocol !== 'https:' || url.username !== '' || url.password !== '') {
       throw refused('only a plain https address is fetched');
     }
-    const signal = AbortSignal.timeout(timeoutMs);
+    if (Number(url.port || HTTPS_PORT) !== port) {
+      throw refused(`only port ${port} is fetched`);
+    }
+    if (running >= maxAtOnce) {
+      throw refused('too many addresses are being fetched at once');
+    }
+    running += 1;
     const host = url.hostname.replace(/^\[|\]$/g, '');
+    const names = resolver();
+    const signal = AbortSignal.timeout(timeoutMs);
     let abort;
     const late = new Promise((_resolve, reject) => {
-      abort = () => reject(refused('the address took too long'));
+      abort = () => {
+        names.cancel();
+        reject(refused('the address took too long'));
+      };
       signal.addEventListener('abort', abort, { once: true });
     });
-    try {
-      const address = await Promise.race([resolve(host), late]);
+    const work = (async () => {
+      const address = await resolve(host, names);
+      signal.throwIfAborted();
       const headers = Object.fromEntries(new Headers(options.headers));
       headers['accept-encoding'] = 'identity';
-      return await Promise.race([get(url, address, headers, signal), late]);
+      return get(url, address, headers, signal);
+    })();
+    const ended = () => {
+      running -= 1;
+    };
+    work.then(ended, ended);
+    try {
+      return await Promise.race([work, late]);
     } finally {
       signal.removeEventListener('abort', abort);
     }

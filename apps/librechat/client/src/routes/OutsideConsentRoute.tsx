@@ -55,12 +55,13 @@ function Request({ uid }: { uid: string }) {
       const { redirect }: { redirect: string } = await request.post(`${url}/decision`, {
         ...answer,
         person: query.data?.person.id,
+        app: query.data?.app.name,
       });
       window.location.assign(redirect);
     } catch (error) {
       setBusy(false);
       setFailed(true);
-      /* Expired, or somebody else signed in in the meantime: ask again what is pending, and for whom. */
+      /* Expired or replaced, or the person or the app is not the one shown: ask again what is pending, for whom and from whom. */
       if (statusOf(error) === 404 || statusOf(error) === 409) {
         await query.refetch();
       }
@@ -74,6 +75,14 @@ function Request({ uid }: { uid: string }) {
         <Notice
           title={localize('com_outside_expired_title')}
           text={localize('com_outside_expired')}
+        />
+      );
+    }
+    if (status === 409) {
+      return (
+        <Notice
+          title={localize('com_outside_replaced_title')}
+          text={localize('com_outside_replaced')}
         />
       );
     }
@@ -111,7 +120,7 @@ function Request({ uid }: { uid: string }) {
 
   return (
     <ConsentScreen
-      key={query.data.person.id}
+      key={`${query.data.person.id}:${query.data.app.name}`}
       request={query.data}
       product={startupConfig?.appTitle ?? DEFAULT_APP_TITLE}
       busy={busy}
