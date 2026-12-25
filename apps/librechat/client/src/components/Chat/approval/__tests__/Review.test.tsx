@@ -11,7 +11,11 @@ import {
 import type { Agents } from 'librechat-data-provider';
 import { ChatSettingsContext, defaultChatSettings } from '~/Providers/ChatSettingsContext';
 import ApprovalProvider from '~/components/Chat/Messages/Content/ApprovalContext';
-import { PendingToolApprovalButton, PendingToolApprovalPanel } from '../Review';
+import {
+  ApprovalPointerLine,
+  PendingToolApprovalButton,
+  PendingToolApprovalPanel,
+} from '../Review';
 import { drawnCardIdsFamily } from '~/components/Chat/ActionCard/drawnCards';
 import { ChatContext } from '~/Providers/ChatContext';
 
@@ -296,6 +300,7 @@ describe('app composer review panel', () => {
         <RecoilRoot>
           <JotaiProvider store={jotaiStore}>
             <ApprovalProvider pendingAction={nestedCall}>
+              <ApprovalPointerLine conversationId="conversation-1" />
               <PendingToolApprovalPanel conversationId="conversation-1" />
               <PendingToolApprovalButton conversationId="conversation-1" />
             </ApprovalProvider>
@@ -346,6 +351,7 @@ describe('app composer review panel', () => {
         <RecoilRoot>
           <JotaiProvider store={jotaiStore}>
             <ApprovalProvider pendingAction={pendingAction}>
+              <ApprovalPointerLine conversationId="conversation-1" />
               <PendingToolApprovalPanel conversationId="conversation-1" />
               <PendingToolApprovalButton conversationId="conversation-1" />
             </ApprovalProvider>
@@ -392,6 +398,7 @@ describe('app composer review panel', () => {
                     <button type="button">{'Yes, run it'}</button>
                   </div>
                 )}
+                <ApprovalPointerLine conversationId="conversation-1" />
                 <PendingToolApprovalPanel conversationId="conversation-1" />
                 <PendingToolApprovalButton conversationId="conversation-1" />
               </ApprovalProvider>

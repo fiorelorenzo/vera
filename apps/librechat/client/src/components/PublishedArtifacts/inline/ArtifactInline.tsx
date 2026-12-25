@@ -95,10 +95,13 @@ export default function ArtifactInline({ slug, title }: { slug: string; title: s
         <Button type="button" variant="outline" size="sm" aria-expanded={inline} onClick={toggle}>
           {localize(inline ? 'com_ui_artifact_inline_close' : 'com_ui_artifact_inline_open')}
         </Button>
-        <Button type="button" variant="outline" size="sm" ref={fullButton} onClick={openFull}>
-          <Maximize2 className="mr-1.5 size-4" aria-hidden="true" />
-          {localize('com_ui_artifact_full_screen')}
-        </Button>
+        {/* A closed card keeps to two buttons: its own and this one. */}
+        {inline && (
+          <Button type="button" variant="outline" size="sm" ref={fullButton} onClick={openFull}>
+            <Maximize2 className="mr-1.5 size-4" aria-hidden="true" />
+            {localize('com_ui_artifact_full_screen')}
+          </Button>
+        )}
         {atCapacity && (
           <span role="alert" className="text-text-secondary text-xs">
             {localize('com_ui_mcp_app_at_capacity')}

@@ -4,6 +4,7 @@
 import { MAX_RESOLUTION } from "../escalation/gate-store.mjs";
 import { add } from "./outbox.mjs";
 import { byLabel } from "./project-of.mjs";
+import { mayAnswer, replyTo } from "./run-tools.mjs";
 
 export const POLL_MS = 60_000;
 /** Jira's search lags behind a change, and two clocks differ. */
@@ -21,21 +22,21 @@ const KEPT_MS = 400 * 24 * 3600_000;
  * @param {Pick<ReturnType<typeof import("../escalation/gate-store.mjs").createGateBroker>, "resolve">} deps.questions
  * @param {(tell: "edited", title: string) => void} [deps.tellOwner]
  */
-export function createJiraIntake({ store, board, tracker, installations, projects, questions, reply = async () => false, rework = async (key) => board.rework(key), tellOwner = () => {}, now = Date.now, log = () => {} }) {
+export function createJiraIntake({ languages, owner, store, board, tracker, installations, projects, questions, reply = async () => false, rework = async (key) => board.rework(key), tellOwner = () => {}, now = Date.now, log = () => {} }) {
   const sites = installations.filter((each) => each.tracker === "jira");
   const isJira = (id) => sites.some((each) => each.id === id);
   const jira = () => (store.state.jira ??= { polls: {}, cards: {} });
   const due = new Map();
 
   /** Owes the card its status, when it is not the one last said. `about` is what a sentence names (the labels, of a refusal). */
-  function say(installation, card, phase, url, run, about) {
+  function say(installation, card, phase, url, run, about, language) {
     const key = `${installation}:${card}`;
     const last = jira().cards[key];
     if (last?.phase === phase && last.url === url && last.run === run) return false;
     store.update((state) => {
       const n = (last?.n ?? 0) + 1;
       state.jira.cards[key] = { phase, url, run, n, at: now() };
-      add(state, { key: `${key}/jira/${n}`, installation, card, kind: "comment", say: phase, url, about, ephemeral: true }, now());
+      add(state, { key: `${key}/jira/${n}`, installation, card, kind: "comment", say: phase, url, about, ...(language ? { language } : {}), ephemeral: true }, now());
     });
     return true;
   }
@@ -44,9 +45,11 @@ export function createJiraIntake({ store, board, tracker, installations, project
   async function mention(installation, issue, card, comment, person) {
     const key = `${installation.id}:${issue.id}`;
     const held = store.state.cards[key];
-    if (held?.ask && held.ask.answer === undefined) {
+    // A mention written before the question is no answer to it.
+    if (held?.ask && held.ask.answer === undefined && !(comment.at < held.ask.at)) {
+      if (!mayAnswer(held.ask, person, owner)) return say(installation.id, issue.id, "askedOther", undefined, held.run);
       // Answered on the phone in the meantime, or otherwise refused: that answer stands.
-      return questions.resolve({ gateId: held.ask.gate, resolution: comment.text.slice(0, MAX_RESOLUTION) }).catch((error) => log({ level: "warn", msg: "jira answer not taken", card: key, error: error.message }));
+      return questions.resolve({ gateId: held.ask.gate, resolution: replyTo(held.ask, comment.text).slice(0, MAX_RESOLUTION) }).catch((error) => log({ level: "warn", msg: "jira answer not taken", card: key, error: error.message }));
     }
     // A card whose pull request waits goes on with the words, on its branch.
     if (held?.pr && (await reply(key, comment.id, comment.text))) return;
@@ -60,10 +63,12 @@ export function createJiraIntake({ store, board, tracker, installations, project
     const held = store.state.cards[`${installation.id}:${card.id}`];
     const { project, refused, labels } =
       held && held.state !== "done" ? { project: projects.find((each) => each.id === held.project) } : byLabel(projects.filter((each) => each.installation === installation.id && each.team?.toLowerCase() === card.team.toLowerCase()), card.labels);
-    if (refused) return say(installation.id, card.id, refused, undefined, undefined, labels.join(", "));
-    if (!project) return say(installation.id, card.id, "noProject");
+    // Said before the card is on the board, or instead of putting it there: in the language of its words.
+    const spoken = languages.from(project?.id, card.words);
+    if (refused) return say(installation.id, card.id, refused, undefined, undefined, labels.join(", "), spoken.language);
+    if (!project) return say(installation.id, card.id, "noProject", undefined, undefined, undefined, spoken.language);
     const named = project.states?.rework;
-    const { queued } = board.enqueue({ installation: installation.id, project: project.id, delivery, person, card: { id: card.id, identifier: card.identifier, title: card.title, words: card.words, priority: card.priority, createdAt: card.createdAt, team: card.team, due: card.due, blockedBy: card.blockedBy } });
+    const { queued } = board.enqueue({ installation: installation.id, project: project.id, delivery, person, ...spoken, card: { id: card.id, identifier: card.identifier, title: card.title, words: card.words, priority: card.priority, createdAt: card.createdAt, team: card.team, due: card.due, blockedBy: card.blockedBy } });
     // Delegated while already there: this delegation is the new start.
     if (named) board.seenInRework(`${installation.id}:${card.id}`, card.state.toLowerCase() === named.toLowerCase());
     if (queued) say(installation.id, card.id, "queued");
@@ -112,7 +117,7 @@ export function createJiraIntake({ store, board, tracker, installations, project
       if (delegations[issue.id]?.id !== delegation.id) {
         const person = personOf(installation, delegation.by);
         if (person) delegate(installation, card, `jira:${delegation.id}`, person);
-        else if (!held || held.state === "done") say(installation.id, issue.id, "notAllowed");
+        else if (!held || held.state === "done") say(installation.id, issue.id, "notAllowed", undefined, undefined, undefined, languages.from(undefined, card.words).language);
       }
       store.update((state) => (state.jira.polls[installation.id].delegations[issue.id] = { id: delegation.id, at: now() }));
     }
@@ -196,7 +201,10 @@ export function createJiraIntake({ store, board, tracker, installations, project
           if (!say(installation, id, phase, url, run) || phase !== "ready") continue;
           store.update((state) => add(state, { key: `${key}/${run}/pr`, installation, card: id, kind: "link", url }, now()));
           move("review");
-        } else if (card.state === "awaiting-owner" || (card.ask && card.ask.answer === undefined)) say(installation, id, "waiting");
+        } else if (card.state === "awaiting-owner" || (card.ask && card.ask.answer === undefined)) {
+          // Who was told that the question is another's keeps reading so while it waits.
+          if (last?.phase !== "askedOther" || last.run !== run) say(installation, id, "waiting");
+        }
         else if (card.state === "claimed") {
           say(installation, id, "working");
           move("started");

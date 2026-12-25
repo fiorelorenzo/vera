@@ -28,7 +28,9 @@ export function idOf(key) {
 export function add(state, write, now) {
   if (Object.hasOwn(state.sent, write.key) || state.outbox.some((entry) => entry.key === write.key)) return;
   if (write.ephemeral) state.outbox = state.outbox.filter((entry) => !(entry.ephemeral && entry.tried === 0 && entry.card === write.card && entry.installation === write.installation));
-  const entry = { ...write, id: idOf(write.key), at: now, tried: 0, notBefore: 0 };
+  // An adapter that writes sentences of its own (Jira's status comment) says them in the card's language.
+  const language = write.language ?? state.cards?.[`${write.installation}:${write.card}`]?.language;
+  const entry = { ...write, ...(language ? { language } : {}), id: idOf(write.key), at: now, tried: 0, notBefore: 0 };
   if (!write.urgent) return void state.outbox.push(entry);
   const own = (other) => other.card === write.card && other.installation === write.installation;
   state.outbox = [...state.outbox.filter(own), entry, ...state.outbox.filter((other) => !own(other))];
