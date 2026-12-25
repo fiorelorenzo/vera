@@ -63,7 +63,8 @@ export const INSTALL_USAGE = `usage: veractl install [options]
   --ingress <kind>           ${INGRESS_KINDS.join(" | ")}  (default acme)
   --apps-host <host>         the second name MCP Apps views are served from (default apps.<domain>; private and none: passing it
                              says your balancer or proxy serves it, and turns Apps on)
-  --listen-address <ip>      the private address to listen on (private)
+  --listen-address <ip>      the address to listen on: private needs one private one; acme takes one, or an IPv4 and an IPv6
+                             (repeatable), when something else holds port 80 or 443 on another address
   --listen-port <n>          the port on it (private; default 80)
   --trusted-proxy <range>    the load balancer's addresses, such as 10.0.0.0/24 (private; repeatable)
   --acme-email <address>     contact of the certificate account (acme)
@@ -123,6 +124,7 @@ export function parseInstallArgs(argv, env = process.env) {
     if (value === undefined || value.startsWith("--")) throw new UsageError(`${arg} needs a value`);
     if (key === "browserHost") browserHosts.push(value);
     else if (key === "allowedDomain") (opts.allowedDomains ??= []).push(value);
+    else if (key === "listenAddress") (opts.listenAddresses ??= []).push(value);
     else if (key === "trustedProxy") (opts.trustedProxies ??= []).push(value);
     else opts[key] = value;
   }
@@ -172,7 +174,8 @@ export function answersFromOptions({ opts, browserHosts }, env, readFile) {
       kind: ingressKind,
       ...(opts.acmeEmail ? { email: opts.acmeEmail } : {}),
       ...(opts.appsHost ? { appsHost: opts.appsHost } : {}),
-      ...(opts.listenAddress ? { address: opts.listenAddress } : {}),
+      // One is written as it is, two as a list: which kinds take how many is `checkAnswers`'s to say.
+      ...(opts.listenAddresses ? { address: opts.listenAddresses.length === 1 ? opts.listenAddresses[0] : opts.listenAddresses } : {}),
       ...(opts.listenPort ? { port: Number(opts.listenPort) } : {}),
       ...(opts.trustedProxies ? { trustedProxies: opts.trustedProxies } : {}),
     },

@@ -264,6 +264,7 @@ jest.mock('@librechat/api', () => ({
   /** Pass-through by default; the history-strip test swaps in its own result
    *  to prove the formatter receives what this returns. */
   stripUnusableSummaryParts: jest.fn((payload) => payload),
+  withWrittenPresentMessages: jest.fn((messages) => messages),
   createOwnedToolEndHandler: jest.fn(
     (...args) => new (require('@librechat/agents').ToolEndHandler)(...args),
   ),

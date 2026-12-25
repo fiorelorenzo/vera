@@ -21,7 +21,7 @@
 //     gets the first answer's receipt.
 import { ownsRecord } from "../../tenant/scope.mjs";
 import { decideGate } from "./approval-decisions.mjs";
-import { MAX_ANSWER_TEXT, checkContent, resolutionOf, schemaOfGate } from "../../shared/question.mjs";
+import { MAX_ANSWER_TEXT, checkContent, isAbout, resolutionOf, schemaOfGate } from "../../shared/question.mjs";
 
 const GATE_ID = /^[A-Za-z0-9._:-]{1,128}$/;
 const KEY = /^[A-Za-z0-9._:-]{1,80}$/;
@@ -92,6 +92,7 @@ export function createHeadAsks({ tenant, secrets, listGates, getGate, resolveGat
         asks.push({
           id: gate.id, kind: "gate", status, question: String(gate.question ?? "").slice(0, QUESTION_SHOWN), options: gate.options ?? [], profile: null,
           requestedSchema: schemaOfGate(gate),
+          ...(isAbout(gate.form?.about) ? { about: gate.form.about } : {}),
           createdAt: gate.createdAt, ...(leaseOf(gate) ? { lease: leaseOf(gate) } : {}), ...(gate.form?.ask?.name ? { from: String(gate.form.ask.name).slice(0, 60) } : {}),
         });
     }
@@ -161,6 +162,11 @@ export function createHeadAsks({ tenant, secrets, listGates, getGate, resolveGat
     const given = enveloped ? typed : { answer: hasOption ? options[optionIndex] : text.trim() };
     const why = checkContent(schemaOfGate(gate), given);
     if (why !== null) return refuse(400, "invalid", why);
+    // An answer that carries the person's words is nothing without them, and the question stays open.
+    const chosen = isAbout(gate.form?.about) ? gate.form.about.answers.find((each) => each.value === given.answer) : null;
+    if (chosen?.text?.required && !String(given[chosen.text.name] ?? "").trim()) return refuse(400, "invalid", "this answer says what to change");
+    // Words typed for another answer would be lost with a yes.
+    if (chosen && !chosen.text && gate.form.about.answers.some((each) => each.text && String(given[each.text.name] ?? "").trim())) return refuse(400, "invalid", "this answer takes no words: ask for the correction, or clear them");
     const answer = { action: "accept", content: given };
 
     const verdict = await decideGate({
