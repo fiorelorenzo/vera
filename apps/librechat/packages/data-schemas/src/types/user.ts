@@ -89,6 +89,8 @@ export interface IUser extends Document {
     delegatedModels?: Array<{ voice: string; model: string }>;
     /** TENANT-ONLY: the sites whose pictures a card shows this person without a press. */
     pictureSites?: string[];
+    /** TENANT-ONLY: the time zone of the person's browser at their last message, for the start of their day. */
+    timezone?: string;
     /** TENANT-ONLY: the person's own switch for Vera's rounds; on unless they turned it off. */
     initiative?: boolean;
   };

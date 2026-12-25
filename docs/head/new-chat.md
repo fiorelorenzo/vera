@@ -55,9 +55,9 @@ last activity and where it stands, so a changed setting or new activity in a con
 
 **Notes.** A message the system posted into a conversation (a closed handoff, a schedule's notice, a watch alert, an artifact's answers: all through `routes/tenant.js`) carries `metadata.note`, and the digest's "where it stands" is the last reply that is no note (`services/tenantNotes.js`). Notes stored before the mark are told by their shape: an empty `text`, no `tokenCount` and no `metadata`.
 
-## Initiative: the settings of Vera's own rounds
+## Initiative: Vera's own rounds
 
-No round runs yet; these are the settings the rounds will follow, and they are read live, so a change applies to the next check with no restart.
+Vera checks for something new by herself, but **a round does no work yet**: it is only recorded as asked, so no model is called. The settings are read live, so a change applies to the next check with no restart.
 
 | Setting | Who | Where |
 | --- | --- | --- |
@@ -67,6 +67,26 @@ No round runs yet; these are the settings the rounds will follow, and they are r
 | on or off for themselves (on by default) | each person | their Account settings, Suggestions; drawn only while the installation has it on |
 
 `initiativeFor(person)` (`api/server/services/initiative`) is the one answer: `{ runs: true, ref, everyMinutes }`, or `{ runs: false, reason }` with `unavailable` (no Settings service to ask), `off`, `person_off`, or why no model of theirs runs it. The installation's part comes from the Settings service (`GET /v1/initiative`), the model from the resolver (`GET /v1/accounts/model?job=initiative`, a job nobody may choose), the person's switch from their user record (`personalization.initiative`), set by `PUT /api/tenant/initiative`. The quick prompts job does not read these: its cards are not the rounds.
+
+While the plan that would pay is above 80% of a window the answer is `runs: false, reason: "window"`, with `resetsAt` when the reset is known: the model is asked as background work, and a plan account with it.
+
+### The check for something new
+
+Every five minutes the head (`api/server/services/initiative`, `check.js`) takes the people who had a chat in the last 30 days and, for each one whose last check is older than the installation's frequency and whose rounds run, looks at what each of their voices holds. No model is called.
+
+| source | what is asked | what is new |
+| --- | --- | --- |
+| mail (Google) | the inbox of the last three days | a message not seen before |
+| calendar (Google) | the next seven days | an event not seen before, or one that changed |
+| trackers (Linear, Jira, GitHub) | what changed lately, or the notifications | an item with a new time of change |
+| chats with the voice | the person's messages of the last two days | a message not seen before |
+
+- The Settings service names the calls (`GET /v1/initiative/sources`, `src/services/settings/initiative-sources.mjs`): per voice the person may use, the connectors it mounts, by their kind in the catalog, never by a server's name, only with tools that only read and that the voice's `deny` and `keep` leave. The head calls them over the person's own connections and skips one the tool policy would ask about or refuse.
+- What was seen is kept as hashes in `initiativechecks`, one record a person, with a cursor per voice and source: no subject, title or message. The first look at a source is its baseline, not news.
+- A round is asked for each voice with something new, and for every voice at the first check after 6 in the morning in the person's time zone (their browser's at their last message, else `locale.timezone`, else UTC).
+- A source that fails or needs a sign-in is skipped and keeps its cursor; it is tried again at the next check, so a sleeping hosted account is started at most that often.
+- While the rounds do not run for a person, nothing is read and no cursor moves, so what arrived meanwhile is news afterwards.
+- A round is `runRound({ person, voice, reason, news, ref, account, at })` (`round.js`): `reason` is `new` or `day`, `news` counts the new items by kind. Today it records that it was asked (the last 50 a person) and nothing else.
 
 ## Matters: what Vera noticed, and what became of it
 

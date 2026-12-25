@@ -221,6 +221,7 @@ import {
 } from './skill';
 import { createScheduleMethods, type ScheduleMethods } from './schedule';
 import { createMatterMethods, type MatterMethods } from './matter';
+import { createInitiativeCheckMethods, type InitiativeCheckMethods } from './initiative';
 export { CHAT_SOURCE } from './matter';
 import {
   createAgentQueuedTurnMethods,
@@ -341,6 +342,7 @@ export type AllMethods = PermissionPrincipalStorage &
   FileStorageMethods &
   MemoryMethods &
   MatterMethods &
+  InitiativeCheckMethods &
   ToolFavoriteMethods &
   AgentCategoryMethods &
   AgentApiKeyMethods &
@@ -595,6 +597,7 @@ export function createMethods(
     ...createFileStorageMethods(mongoose),
     ...createMemoryMethods(mongoose),
     ...createMatterMethods(mongoose),
+    ...createInitiativeCheckMethods(mongoose),
     ...(deps.toolFavorites ?? createToolFavoriteMethods(mongoose)),
     ...createAgentCategoryMethods(mongoose),
     ...createAgentApiKeyMethods(mongoose),
@@ -746,6 +749,7 @@ export type {
   AgentEventActorReceiptStorageMetrics,
   ScheduleMethods,
   MatterMethods,
+  InitiativeCheckMethods,
   AgentMethods,
   AgentGraphNode,
   AgentGraphAccess,

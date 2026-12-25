@@ -1,0 +1,129 @@
+const mockConnect = jest.fn();
+const mockInvoke = jest.fn();
+const mockApproval = jest.fn();
+
+jest.mock('~/server/services/tenantMcpCall', () => ({
+  connect: (...args) => mockConnect(...args),
+  invokeTool: (...args) => mockInvoke(...args),
+  approvalOf: () => (tool) => mockApproval(tool),
+  askedByArguments: () => () => null,
+}));
+
+const mongoose = require('mongoose');
+const { MongoMemoryServer } = require('mongodb-memory-server');
+const { createReader } = require('../sources');
+
+const held = { req: { user: { id: 'alice' }, config: {} }, setup: { mcpConfig: { post: {} } } };
+const answer = (text) => ({ content: [{ type: 'text', text }] });
+const mail = {
+  server: 'post',
+  kind: 'mail',
+  tools: [{ tool: 'search', args: { after: '{since}' } }],
+  pattern: 'Message ID: (\\w+)',
+};
+const reader = () =>
+  createReader({
+    person: { id: 'alice' },
+    contextOf: async () => held,
+    agents: {},
+    now: Date.parse('2026-03-02T08:00:00Z'),
+  });
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  mockApproval.mockResolvedValue('allow');
+  mockConnect.mockResolvedValue({ state: 'connected', tools: [{ name: 'search' }] });
+});
+
+describe('what a source holds', () => {
+  it('is one hash an item, never its words, with one connection and one call for the voices that share it', async () => {
+    mockInvoke.mockResolvedValue(
+      answer('1. Message ID: abc\n Subject: secret\n2. Message ID: def'),
+    );
+    const read = reader();
+    const items = await read('chat', mail);
+    expect(items).toHaveLength(2);
+    expect(await read('acme', mail)).toEqual(items);
+    expect(JSON.stringify(items)).not.toMatch(/abc|secret/);
+    expect(mockConnect).toHaveBeenCalledTimes(1);
+    expect(mockInvoke).toHaveBeenCalledTimes(1);
+    expect(mockInvoke.mock.calls[0][0].args).toEqual({ after: '2026-02-28T08:00:00.000Z' });
+  });
+
+  it('reads records of a JSON answer by their identity and the time they changed', async () => {
+    const source = { server: 'post', kind: 'tracker', tools: [{ tool: 'search', args: {} }] };
+    const issues = (updated) =>
+      answer(JSON.stringify({ issues: [{ id: 'A-1', updatedAt: updated, title: 't' }] }));
+    mockInvoke.mockResolvedValueOnce(issues('1')).mockResolvedValueOnce(issues('2'));
+    const first = await reader()('chat', source);
+    expect(await reader()('chat', source)).not.toEqual(first);
+  });
+
+  it('never calls a tool the policy would ask about, or a connector that needs a sign in', async () => {
+    mockApproval.mockResolvedValue('deny');
+    await expect(reader()('chat', mail)).rejects.toThrow('tool_not_free');
+    mockConnect.mockResolvedValue({ state: 'needs_sign_in', code: 'needs_sign_in' });
+    await expect(reader()('chat', mail)).rejects.toThrow('needs_sign_in');
+    expect(mockInvoke).not.toHaveBeenCalled();
+  });
+});
+
+describe('the chats of a voice', () => {
+  let server;
+
+  beforeAll(async () => {
+    server = await MongoMemoryServer.create();
+    await mongoose.connect(server.getUri());
+  });
+
+  afterAll(async () => {
+    await mongoose.disconnect();
+    await server.stop();
+  });
+
+  it("are the person's own recent messages to that voice, nobody else's and no temporary chat", async () => {
+    const now = Date.now();
+    const old = new Date(now - 3 * 24 * 60 * 60 * 1000);
+    const chat = (conversationId, extra) => ({
+      conversationId,
+      user: 'alice',
+      agent_id: 'agent_a',
+      updatedAt: new Date(now),
+      ...extra,
+    });
+    const said = (messageId, conversationId, extra) => ({
+      messageId,
+      conversationId,
+      user: 'alice',
+      isCreatedByUser: true,
+      createdAt: new Date(now),
+      ...extra,
+    });
+    await mongoose.connection
+      .collection('conversations')
+      .insertMany([
+        chat('c1'),
+        chat('c2', { agent_id: 'agent_b' }),
+        chat('c3', { isTemporary: true }),
+        chat('c4', { user: 'bob' }),
+      ]);
+    await mongoose.connection
+      .collection('messages')
+      .insertMany([
+        said('new', 'c1'),
+        said('reply', 'c1', { isCreatedByUser: false }),
+        said('old', 'c1', { createdAt: old }),
+        said('other-voice', 'c2'),
+        said('temporary', 'c3'),
+        said('other-person', 'c4', { user: 'bob' }),
+      ]);
+    const read = createReader({
+      person: { id: 'alice' },
+      contextOf: async () => held,
+      agents: { chat: 'agent_a' },
+      now,
+    });
+    expect(await read('chat', { kind: 'chats' })).toHaveLength(1);
+    expect(await read('unknown', { kind: 'chats' })).toEqual([]);
+  });
+});

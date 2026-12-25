@@ -80,6 +80,8 @@ export type SubscriptionRoutes = (who: {
   account?: string;
   /** The picked account or none, whatever the person's switch says. */
   only?: boolean;
+  /** Nobody is waiting: no account whose plan is nearly used up. */
+  background?: boolean;
 }) => Promise<string[] | null>;
 
 /** The models of `endpoint` in `TENANT_MODEL_PROVIDERS`, read on every call; absent or invalid JSON is none. */
@@ -287,6 +289,7 @@ export const accountPrefixes: SubscriptionRoutes = async ({
   model,
   account,
   only,
+  background,
 }) => {
   const base = (process.env.TENANT_SETTINGS_URL ?? '').trim().replace(/\/+$/, '');
   const bearer = (process.env.TENANT_SETTINGS_API_KEY ?? '').trim();
@@ -297,7 +300,8 @@ export const accountPrefixes: SubscriptionRoutes = async ({
   const response = await globalThis.fetch(
     `${base}/v1/accounts/route?service=${encodeURIComponent(service)}&model=${encodeURIComponent(model)}` +
       (account != null ? `&account=${encodeURIComponent(account)}` : '') +
-      (only === true ? '&only=1' : ''),
+      (only === true ? '&only=1' : '') +
+      (background === true ? '&background=1' : ''),
     {
       headers: {
         accept: 'application/json',
