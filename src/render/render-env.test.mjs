@@ -884,6 +884,24 @@ test("the identity key is rendered for every tenant, 64 hex characters, and a se
   }
 });
 
+test("TENANT_OUTSIDE is rendered only with features.outside, with the levels and no connector of a person or service of the installation", () => {
+  assert.doesNotMatch(renderEnv(fixtureTenant()), /^TENANT_OUTSIDE=/m);
+  const tenant = fixtureTenant();
+  tenant.features.outside = true;
+  tenant.outside = { maxDays: 30, memory: "read" };
+  tenant.servers.find((server) => server.name === "linear-acme").outside = "write";
+  tenant.voices.find((voice) => voice.id === "acme").outside = "open";
+  const outside = JSON.parse(/^TENANT_OUTSIDE='(.*)'$/m.exec(renderEnv(tenant))[1]);
+  assert.equal(outside.maxDays, 30);
+  assert.deepEqual(outside.functions, { memory: "read" });
+  assert.equal(outside.connectors.find((connector) => connector.name === "linear-acme").max, "write");
+  assert.equal(outside.voices.find((voice) => voice.id === "acme").max, "open");
+  const listed = outside.connectors.map((connector) => connector.name);
+  for (const server of tenant.servers) {
+    if (server.owner !== undefined || ["memory", "dispatch", "watch", "browser"].includes(server.name)) assert.ok(!listed.includes(server.name), server.name);
+  }
+});
+
 test("TENANT_ACCESS is rendered for every tenant, carrying no secret, and TENANT_MULTI_USER is not rendered at all", () => {
   const base = renderEnv(fixtureTenant());
   assert.doesNotMatch(base, /^TENANT_MULTI_USER=/m);

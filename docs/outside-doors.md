@@ -1,6 +1,6 @@
 # Outside doors: who may enter, and what each door refuses
 
-Status: rules of 25 December 2026 (LOR-1838), following the model decided that day (`docs/decisions.md`, "What is open outside is a switch on the function"). The doors under "Today" exist and their rules hold as far as the test beside each says. The doors under "Planned" do not exist yet: their rules are what the card that builds them has to refuse.
+Status: rules of 25 December 2026 (LOR-1838), following the model decided that day (`docs/decisions.md`, "What is open outside is a switch on the function"). The doors under "Today" exist and their rules hold as far as the test beside each says. What is under "Outside apps at `/mcp`, and keys for programs" is partly built: a rule that names a spec is built and proven, one that names a card is what that card has to refuse.
 
 A **door** is any way a request reaches an installation from outside the head's own process: a browser, a machine, an app, a webhook, a link. A **rule** is a sentence a test can falsify. Each rule names the test that proves it, or the card that adds it. "Gap" means today's door has no test for the rule, or does not follow it.
 
@@ -35,7 +35,8 @@ Spec paths below are under `apps/librechat/api/server` unless they start with `s
 | Per-user Google authorization server (`/register`, `/authorize`, `/token`, `/consent` ...) | an installation with an `oauth-user` server | its own Google grants | its own OAuth | that server's |
 | Slack and channel service routes (`/api/channels`) | the channel service, where configured | conversations of the channel | a service token and signed Slack requests | configuration removed |
 | Apps sandbox name (`apps.<domain>`) | any browser | one static page | none, no cookie passes | with the ingress |
-| Public pages | anyone | legal pages, `/health`, the sign-in page, the client installer | none | |
+| Sign-in for apps (`/oauth/auth`, `/oauth/token`, `/oauth/jwks`, the request screen) and `/mcp`, only with `features.outside` | an app a signed-in person accepted | today only who is signed in | an opaque access token of ten minutes, a refresh token that rotates | the day the person chose, their access ended or password set again, the app giving its token back, Remove access |
+| Public pages | anyone | legal pages, `/health`, the sign-in page, the client installer, and with `features.outside` the sign-in's metadata | none | |
 
 The agent API and the channel routes are upstream's. The agent API comes under the rules below, and the keys made for it before them close with the update. The channel routes are outside this page's planned rules.
 
@@ -67,7 +68,7 @@ The agent API and the channel routes are upstream's. The agent API comes under t
 - A chat link ends `sharing.expiryDays` after it was made or updated (30 unless the tenant sets it) and nobody can lift that date for one link; a public artifact link lives as long as its artifact, which may be for ever ([artifacts.md](servers/artifacts.md)). Neither is the 90 days of rule D4 (LOR-1844).
 - The agent API takes keys that may never expire and are under none of the rules below (LOR-1839, LOR-1846).
 
-## Planned: outside apps at `/mcp`, and keys for programs
+## Outside apps at `/mcp`, and keys for programs
 
 A **function** is memory, skills, projects, each connector or each voice. It has one switch with four levels, each holding the ones before it (a voice is closed or open): **closed**; **read**; **write**, which creates and changes what is the person's (drafts, notes, files, calendar entries with no guests, issues); **send**, which is what reaches another person and cannot be taken back (a mail, a message, an invitation, sharing or publishing). The administrator sets the most each function may be opened to; a person opens functions within that, once for every tool that signs in as them: a machine of theirs, an app on the web, a program with a key. There is no list of apps. What holds per tool is who it is, when it came last and closing that one alone. Where the level allows a write or a send, nothing asks: the protection is the level, the record and closing the tool. What the chat's own approval cards do does not change.
 
@@ -77,9 +78,9 @@ Browsers, lent keys, rules and skills synced to disk, notifications and question
 
 | # | The head refuses | Test (card) |
 | --- | --- | --- |
-| P1 | apps and program keys altogether while `features.outside` is off: `/mcp`, the authorization endpoints and their metadata answer 404. Paired machines go on | LOR-1839, LOR-1840 |
+| P1 | apps and program keys altogether while `features.outside` is off: `/mcp`, the authorization endpoints and their metadata answer 404. Paired machines go on | `routes/__tests__/outside.spec.js`, "P1: answers 404 ..."; `index.spec.js` |
 | P2 | a function past the administrator's limit or the person's level, at once for every tool already in, machines included | LOR-1839, LOR-1844 |
-| P3 | a person whose role may not let apps in, and a guest, at consent and at every call | LOR-1839, LOR-1840 |
+| P3 | a person whose role may not let apps in, and a guest, at consent and at every call | `routes/__tests__/outside.spec.js`, "P3: a person whose role may not ...", "P3: at once when ..."; a program key is LOR-1846 |
 | P4 | anything gained from the update itself. A function a machine reaches that day is **as today**: each machine paired before keeps exactly what it had, and no app, program key or later machine gets anything from it | LOR-1839 |
 | P5 | going back to "as today" once a function was set to closed, read, write or send | LOR-1839 |
 | P6 | giving anybody anything by raising a limit: only the person's own switch adds | LOR-1839, LOR-1844 |
@@ -89,26 +90,34 @@ Browsers, lent keys, rules and skills synced to disk, notifications and question
 
 | # | The head refuses | Source | Test |
 | --- | --- | --- | --- |
-| S1 | an authorization request with no PKCE `S256` challenge, and a code exchanged with the wrong verifier or a second time (which also revokes what the first gave) | OAuth 2.1 §4.1, §7.5 | LOR-1840 |
-| S2 | a `redirect_uri` that is not exactly one of the client's (loopback ports aside, as RFC 8252) and any scheme but `https` or loopback `http` | security best practices, "Redirect URI Validation" | LOR-1840 |
-| S3 | an authorization response without `iss`; metadata that does not say `authorization_response_iss_parameter_supported` | RFC 9207 | LOR-1840 |
-| S4 | issuing a code without the person's consent for **that client**: a new client or a changed redirect URI asks again | "Confused deputy" | LOR-1840 |
-| S5 | a consent page that can be framed, that has no CSRF protection, or does not say who asks (the name as the app's own claim), the host the person returns to, what it will reach now and later, what it may write or send, that nothing will ask, and until when | best practices "Consent UI" | LOR-1840 |
-| S6 | a token request without `resource` naming this installation's `/mcp`, or one naming another | RFC 8707 | LOR-1840 |
-| S7 | an access token that lives more than minutes; a refresh token used twice (the whole grant ends) | OAuth 2.1 §4.3, RFC 9700 §4.14 | LOR-1840 |
-| S8 | a Client ID Metadata Document that is not HTTPS with a path, whose `client_id` is not its own URL, that resolves to a private, loopback or link-local address, redirects there, is larger than a few KB or takes more than seconds. Any public `https` address may ask, so no list of hosts stands behind this guard | CIMD draft §6; "SSRF Against Authorization Servers" | LOR-1840 |
-| S9 | dynamic client registration | deprecated 28 July 2026; LOR-1836 found no client that needs it | LOR-1840 |
-| S10 | a sign-in that skips company sign-in where the installation has it | | LOR-1840 |
-| S11 | treating an app the product does not know like a known one: the screen says so and names the address, the access starts at one day, "Accept" stays off until the person ticks that they started it and know the address, and "Refuse" is the main button. The list of known addresses ships with the product and only chooses the warning | localhost and client impersonation | LOR-1840 |
-| S12 | a program on the person's own computer (loopback redirect) without its own warning | localhost impersonation | LOR-1840 |
+| S1 | an authorization request with no PKCE `S256` challenge, and a code exchanged with the wrong verifier or a second time (which also revokes what the first gave) | OAuth 2.1 §4.1, §7.5 | `routes/__tests__/outside.spec.js`, "S1: refuses a request with no S256 challenge ..." |
+| S2 | a `redirect_uri` that is not exactly one of the client's (loopback ports aside, as RFC 8252) and any scheme but `https` or loopback `http` | security best practices, "Redirect URI Validation" | `routes/__tests__/outside.spec.js`, "S2: returns only to an address of the app ..." |
+| S3 | an authorization response without `iss`; metadata that does not say `authorization_response_iss_parameter_supported` | RFC 9207 | `routes/__tests__/outside.spec.js`, "publishes the metadata ...", "signs the person in ..." |
+| S4 | issuing a code without the person's consent for **that client**: a new client or a changed redirect URI asks again | "Confused deputy" | `routes/__tests__/outside.spec.js`, "S4: asks again every time ..." |
+| S5 | a consent page that can be framed, that has no CSRF protection, or does not say who asks (the name as the app's own claim), the host the person returns to, what it will reach now and later, what it may write or send, that nothing will ask, and until when | best practices "Consent UI" | `routes/__tests__/outside.spec.js`, "S5: says who asks ...", "S5, S10: takes an answer only ..."; `index.spec.js` (framing); `client/src/components/Outside/__tests__/ConsentScreen.spec.tsx` |
+| S6 | a token request without `resource` naming this installation's `/mcp`, or one naming another | RFC 8707 | `routes/__tests__/outside.spec.js`, "S6: issues only for this /mcp ..." |
+| S7 | an access token that lives more than minutes; a refresh token used twice (the whole grant ends) | OAuth 2.1 §4.3, RFC 9700 §4.14 | `routes/__tests__/outside.spec.js`, "S7: rotates refresh tokens ...", "S7: two refreshes of one token ..." |
+| S8 | a Client ID Metadata Document that is not HTTPS with a path, whose `client_id` is not its own URL, that resolves to a private, loopback or link-local address, redirects there, is larger than a few KB or takes more than seconds. Any public `https` address may ask, so no list of hosts stands behind this guard | CIMD draft §6; "SSRF Against Authorization Servers" | `routes/__tests__/outside.fetch.spec.js` |
+| S9 | dynamic client registration | deprecated 28 July 2026; LOR-1836 found no client that needs it | `routes/__tests__/outside.spec.js`, "publishes the metadata ..." |
+| S10 | a sign-in that skips company sign-in where the installation has it | `routes/__tests__/outside.spec.js`, "S5, S10: takes an answer only ...": the request is answered behind the head's own session and has no other sign-in |
+| S11 | treating an app the product does not know like a known one: the screen says so and names the address, the access starts at one day, "Accept" stays off until the person ticks that they started it and know the address, and "Refuse" is the main button. The list of known addresses ships with the product and only chooses the warning | localhost and client impersonation | `routes/__tests__/outside.spec.js`, "S11, S12: treats an app it does not know ..."; `ConsentScreen.spec.tsx` |
+| S12 | a program on the person's own computer (loopback redirect) without its own warning | localhost impersonation | `routes/__tests__/outside.spec.js`, "S11, S12: ..."; `ConsentScreen.spec.tsx` |
+
+### How the sign-in works
+
+`oidc-provider`, pinned exactly (its Client ID Metadata Document support is experimental), is mounted in the head at `/oauth` (`api/server/services/outside/`). It has no login and no session of its own: every request of an app goes to the request screen, which is a page of the head behind the head's own sign-in, so password, passkey and company sign-in work as they are and signing out leaves nothing that skips them. Its records and its signing and cookie keys are in the head's Mongo, so they survive an update and both heads of an update share them; a token or a code is stored as its hash, the keys sealed with `CREDS_KEY`. A token is checked at every use against the access's record (`TenantOutsideAccess`: who, which app, until when, ended or not) and the person as they are then. Giving and ending an access are in the audit log (`outside_access.granted`, `outside_access.ended`, the latter with its reason: `expired`, `app`, `reuse`, `person_ended`, `credentials`).
+
+The apps the product knows (Claude, Claude Code, ChatGPT) are a list in `services/outside/apps.js`. The address of an app's description is chosen by a stranger, so it is fetched only by `services/outside/guardedFetch.js`, which connects to the public address it checked and never through a proxy: an installation that reaches the internet only through one cannot sign an app in.
+
+`/mcp` answers one tool, who is signed in: the person's functions are LOR-1841's to serve.
 
 ### The MCP endpoint
 
 | # | The head refuses | Source | Test |
 | --- | --- | --- | --- |
-| M1 | a request without a token, with 401 and `WWW-Authenticate` naming the protected resource metadata (RFC 9728) | authorization spec | LOR-1841 |
+| M1 | a request without a token, with 401 and `WWW-Authenticate` naming the protected resource metadata (RFC 9728) | authorization spec | `routes/__tests__/outside.spec.js`, "M1, M3: asks a caller with no token ..." |
 | M2 | an expired, revoked or foreign token, and a token whose audience is not `/mcp` of this installation; it never passes a token it received to anything | "Token Passthrough", "Token Handling" | LOR-1841, LOR-1842 |
-| M3 | an `Origin` header that is not allowed (DNS rebinding) | Streamable HTTP transport | LOR-1841 |
+| M3 | an `Origin` header that is not allowed (DNS rebinding) | Streamable HTTP transport | `routes/__tests__/outside.spec.js`, "M1, M3: ... refuses a foreign Origin" |
 | M4 | a tool of a function that is not open to this person: not listed, and refused when called by name; checked at every call against the role, the sections, the limit, the person's level and the connector tool's state | rules P2, P3 | LOR-1841 |
 | M5 | a tool above the function's level: not listed, and refused by name; where one tool does both (an event with or without guests), the call's arguments decide | | LOR-1842, LOR-1843 |
 | M6 | an argument that names a person, an archive or a path: the head fills them from the token | design; OWASP MCP02 | LOR-1841 |
@@ -135,7 +144,7 @@ A paired machine on a function still "as today" keeps what it had, sending inclu
 
 | # | The head refuses | Test (card) |
 | --- | --- | --- |
-| D1 | an app's access or a program key past its date (90 days at most) | LOR-1840, LOR-1846 |
+| D1 | an app's access or a program key past its date (90 days at most) | `routes/__tests__/outside.spec.js`, "D1: refuses a length past ...", "D1: on its day ..."; a program key is LOR-1846 |
 | D2 | a program key made before these rules, from the update on | LOR-1846 |
 | D3 | a machine key that was not used until its end date; a machine in use renews it and notices nothing | LOR-1846 |
 | D4 | a shared link made after the update, 90 days later, unless the person removed that link's expiry. A link made before keeps the lifetime it was made with | LOR-1844 |
