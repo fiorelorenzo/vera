@@ -1,71 +1,153 @@
 /**
- * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
+ * TENANT-ONLY. Never goes upstream: see docs/head/new-chat.md.
  *
- * The faces that follow the activity store. They are their own module, loaded on demand by `RootAvatar` and
- * `EmptyText`: the activity store reaches the run-panel hooks and the auth context, and a surface as basic as an avatar must not
- * pull those into its import chain (it made `AuthContext` evaluate before it had exported).
+ * The faces that follow the activity store: the empty page's, the answer's, a running chat's row and the working row's words.
+ * They are their own module, loaded on demand by `VoiceAvatar` and the working row: the activity store reaches the run-panel
+ * hooks and the auth context, and a surface as basic as an avatar must not pull those into its import chain (it made
+ * `AuthContext` evaluate before it had exported).
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { useAtomValue } from 'jotai';
 import { useRecoilValue } from 'recoil';
+import { Constants } from 'librechat-data-provider';
+import { isSubmittingFamily } from '@librechat/chat/react';
+import { useWorkingRowSlot } from '~/components/Chat/Messages/ui/WorkingRowSlot';
 import useIsWaitingChat from '~/data-provider/SSE/useIsWaitingChat';
 import { LOADING_LATE_MS } from '~/components/Loading';
+import { useActivity } from '~/hooks/Activity';
+import { useLocalize } from '~/hooks';
 import { cn } from '~/utils';
-import { useWorkingRowSlot } from '~/components/Chat/Messages/ui/WorkingRowSlot';
-import { Face } from './Face';
-import { atWork } from './faceModel';
-import { useFaceLine } from './useFace';
-import { useFaceExpression } from './useFaceExpression';
-import type { FacePalette } from './Face';
 import store from '~/store';
+import { useFaceExpression } from './useFaceExpression';
+import { useFaceLine, useVoiceLook } from './useFace';
+import type { VoiceFace } from './useFace';
+import { CREATURES } from './ids';
+import type { CreatureId, FaceExpression } from './ids';
+import { atWork } from './faceModel';
+import type { FaceRef } from './Face';
+import { Face } from './Face';
 
-/**
- * A disc that wears the conversation's expression. On a working answer (a `WorkingRow` has registered its slot in the message's row)
- * it wears the same at-work expression the row's words say: the activity store is written a render late, so the raw value could still
- * read done or idle while the row says what the assistant is doing. Anywhere else (sidebar, picker) it is the raw expression.
- */
-export function LiveFace(props: LiveFaceProps) {
-  const open = useRecoilValue(store.conversationIdByIndex(0));
-  /* The activity store records the open chat only, so a running chat that is not open takes its
-     expression from the list of running chats. */
-  if (props.working && props.conversationId != null && props.conversationId !== open) {
-    return <ListedFace {...props} conversationId={props.conversationId} />;
+/** How long the empty page greets before it settles. */
+export const HELLO_MS = 2600;
+
+/** What the empty page's face does at rest, by the device's clock. */
+export function restingAt(hour: number): FaceExpression {
+  if (hour >= 23 || hour < 5) {
+    return 'night';
   }
-  return <ActivityFace {...props} />;
+  return hour < 11 ? 'morning' : 'idle';
 }
 
-interface LiveFaceProps {
-  palette: FacePalette;
-  conversationId?: string | null;
-  /** The surface knows the conversation is running (a sidebar row): the face wears the at-work expression even if the store lags. */
-  working?: boolean;
+interface VoiceProps {
+  voice: VoiceFace;
   className?: string;
 }
 
-/** Waiting for the person, or working. */
-function ListedFace({ palette, conversationId, className }: LiveFaceProps) {
+/**
+ * The big face of the empty page: it greets once, keeps the hours, reads while the person writes and reacts to a tap. On the
+ * first send it flies to the answer.
+ */
+export function HomeFace({ voice, className }: VoiceProps) {
+  const localize = useLocalize();
+  const raw = useFaceExpression();
+  const [greeting, setGreeting] = useState<FaceExpression>('hello');
+  const face = useRef<FaceRef>(null);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setGreeting(restingAt(new Date().getHours())), HELLO_MS);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  /* A creature is named for what is drawn; a person's face goes by its voice's name. */
+  const { character } = voice.look;
+  const name = (CREATURES as readonly string[]).includes(character)
+    ? localize(`com_face_name_${character as CreatureId}`)
+    : voice.label;
+
+  return (
+    <button
+      type="button"
+      data-testid="home-face"
+      aria-label={localize('com_face_tap', { 0: name })}
+      onClick={() => face.current?.poke()}
+      className={cn(
+        'focus-visible:ring-ring-primary block cursor-pointer rounded-full focus-visible:ring-2 focus-visible:outline-hidden',
+        className,
+      )}
+    >
+      <Face
+        ref={face}
+        home
+        look={voice.look}
+        faceStyle={voice.faceStyle}
+        expression={raw === 'idle' ? greeting : raw}
+      />
+    </button>
+  );
+}
+
+/**
+ * The face of the newest answer of the open chat, the one that moves: it follows the run, and rests until there was one in front of
+ * it (an old chat just opened is still). On a working answer (a `WorkingRow` has registered its slot in the message's row) it wears
+ * the same at-work expression the row's words say: the activity store is written a render late, so the raw value could still read
+ * done or idle while the row says what the assistant is doing.
+ */
+export function AnswerFace({ voice, className }: VoiceProps) {
+  const open = useRecoilValue(store.conversationIdByIndex(0)) ?? Constants.NEW_CONVO;
+  const { activity } = useActivity(open);
+  const raw = useFaceExpression();
+  const submitting = useAtomValue(isSubmittingFamily(0));
+  const { slot } = useWorkingRowSlot();
+  const expression = slot != null || submitting ? atWork(raw) : raw;
+  const [woken, setWoken] = useState(false);
+  if (!woken && (submitting || expression !== 'idle')) {
+    setWoken(true);
+  }
+
+  /* The voice the work was handed to stays shown for as long as the face asks it, which outlasts a quick call. */
+  const agent = activity.kind === 'tool' ? activity.agent : undefined;
+  const [handed, setHanded] = useState(agent);
+  if (agent != null && agent !== handed) {
+    setHanded(agent);
+  }
+  const mate = useVoiceLook({ agentId: expression === 'asking' ? handed : undefined });
+
+  return (
+    <Face
+      arrive={submitting}
+      look={voice.look}
+      faceStyle={voice.faceStyle}
+      expression={expression}
+      mate={mate?.look}
+      still={!woken}
+      className={className}
+    />
+  );
+}
+
+/** A running chat's row: still, in the pose of waiting for the person or of work. */
+export function ListedFace({
+  voice,
+  conversationId,
+  className,
+}: VoiceProps & { conversationId: string }) {
   const waiting = useIsWaitingChat(conversationId);
   return (
     <Face
-      palette={palette}
-      shape="disc"
+      still
+      look={voice.look}
+      faceStyle={voice.faceStyle}
       expression={waiting ? 'waiting' : 'working'}
       className={className}
     />
   );
 }
 
-function ActivityFace({ palette, conversationId, working = false, className }: LiveFaceProps) {
-  const raw = useFaceExpression(conversationId);
-  const { slot } = useWorkingRowSlot();
-  const expression = slot != null || working ? atWork(raw) : raw;
-  return <Face palette={palette} shape="disc" expression={expression} className={className} />;
-}
-
 /**
- * The working answer that has nothing to show yet, for the root voice: one line on the answer's text column. The header's own face
- * wears the expression, so the row draws none; it says in words what the assistant is doing once the wait has lasted `LOADING_LATE_MS`
- * (the rule of every large wait), and the answer's elapsed time stands beside the words (`ElapsedTimer` draws it into `slot`, so the
- * time appears once). The words are the only live region: the time never announces its tick.
+ * The working answer that has nothing to show yet, for the root voice: one line on the answer's text column. The answer's own
+ * face wears the expression, so the row draws none; it says in words what the assistant is doing once the wait has lasted
+ * `LOADING_LATE_MS` (the rule of every large wait), and the answer's elapsed time stands beside the words (`ElapsedTimer` draws it
+ * into `slot`, so the time appears once). The words are the only live region: the time never announces its tick.
  */
 export function WorkingRow() {
   const expression = atWork(useFaceExpression());

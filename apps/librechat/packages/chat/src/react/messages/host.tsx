@@ -158,10 +158,12 @@ export type MessageCopy = {
 
 /** What a message author's icon is drawn from: the endpoint and model, or the agent or
  *  assistant that wrote it. */
-export type MessageIconData = { endpoint?: string | null; isCreatedByUser?: boolean } & Pick<
-  TConversation,
-  'modelLabel'
-> &
+export type MessageIconData = {
+  endpoint?: string | null;
+  isCreatedByUser?: boolean;
+  /** The newest message of the thread, for an icon that follows the run (the answer in progress). */
+  isLatest?: boolean;
+} & Pick<TConversation, 'modelLabel'> &
   Pick<TMessage, 'model' | 'iconURL'>;
 
 /** The props the app's message icon renders from. */

@@ -1,5 +1,7 @@
+import { ContentTypes } from 'librechat-data-provider';
 import {
   BROWSER_BUSY_MS,
+  activityOf,
   IDLE_ACTIVITY,
   drivenByFeed,
   nextFeedExpiry,
@@ -156,5 +158,30 @@ describe('activityModel: the feed', () => {
     expect(drivenByFeed(feed, 100_000 + BROWSER_BUSY_MS)).toEqual([]);
     expect(nextFeedExpiry(feed, 100_000 + BROWSER_BUSY_MS)).toBeNull();
     expect(drivenByFeed(null, 0)).toEqual([]);
+  });
+});
+
+describe('the voice the work is handed to', () => {
+  const activityFor = (call: Record<string, unknown>) =>
+    activityOf({
+      submitting: true,
+      parts: [{ type: ContentTypes.TOOL_CALL, [ContentTypes.TOOL_CALL]: call } as never],
+      failed: false,
+      pendingAction: null,
+      asks: [],
+      feed: null,
+      now: 0,
+    }).activity;
+
+  it('is the agent of a subagent call or a handoff, and none for a copy of itself', () => {
+    expect(
+      activityFor({ name: 'subagent', args: '{"subagent_type": "agent_acme", "description": "x' }),
+    ).toMatchObject({ kind: 'tool', tool: 'subagent', agent: 'agent_acme' });
+    expect(activityFor({ name: 'lc_transfer_to_agent_acme', args: '' })).toMatchObject({
+      agent: 'agent_acme',
+    });
+    expect(activityFor({ name: 'subagent', args: '{"subagent_type":"self"}' })).not.toHaveProperty(
+      'agent',
+    );
   });
 });

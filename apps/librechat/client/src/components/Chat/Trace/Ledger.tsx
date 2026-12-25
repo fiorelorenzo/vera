@@ -19,6 +19,7 @@ import { useTraceFormat, recordDurationText } from './format';
 import { formatCost, formatTokens } from '~/utils/tokens';
 import { appearanceOf, STATUS_LABEL } from './kinds';
 import { cn, renderAgentAvatar } from '~/utils';
+import { VoiceAvatar } from '~/components/Face';
 import { useRowWindow } from './virtual';
 import { useLocalize } from '~/hooks';
 
@@ -402,7 +403,11 @@ function Ledger({
                   selectedId === recordId && 'bg-surface-active-alt',
                 )}
               >
-                {renderAgentAvatar(agent ?? null, { size: 'icon', showBorder: false })}
+                <VoiceAvatar
+                  agentId={agent?.id}
+                  frame={(face) => <div className="h-5 w-5">{face}</div>}
+                  fallback={renderAgentAvatar(agent ?? null, { size: 'icon', showBorder: false })}
+                />
                 <span className="truncate">{name}</span>
               </button>
             );
@@ -520,8 +525,13 @@ function Ledger({
           >
             {row.hasChildren && chevron(row.expanded)}
           </span>
-          {presentation.agent !== undefined &&
-            renderAgentAvatar(presentation.agent, { size: 'icon', showBorder: false })}
+          {presentation.agent !== undefined && (
+            <VoiceAvatar
+              agentId={presentation.agent?.id}
+              frame={(face) => <div className="h-5 w-5">{face}</div>}
+              fallback={renderAgentAvatar(presentation.agent, { size: 'icon', showBorder: false })}
+            />
+          )}
           {presentation.agent === undefined && toolNames != null && (
             <span className="flex shrink-0 items-center">
               <StackedToolIcons toolNames={toolNames} />

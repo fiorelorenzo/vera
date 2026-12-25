@@ -7,6 +7,7 @@ import UnpinButton from '~/components/Conversations/UnpinButton';
 import MinimalIcon from '~/components/Endpoints/MinimalIcon';
 import { useFavorites, useLocalize } from '~/hooks';
 import { renderAgentAvatar } from '~/utils';
+import { VoiceAvatar } from '~/components/Face';
 
 type Kwargs = {
   model?: string;
@@ -91,7 +92,13 @@ export default function FavoriteItem(props: FavoriteItemProps) {
 
   const renderIcon = () => {
     if (props.type === 'agent') {
-      return renderAgentAvatar(props.item, { size: 'icon', className: 'me-2' });
+      return (
+        <VoiceAvatar
+          agentId={props.item.id}
+          frame={(face) => <div className="me-2 h-5 w-5">{face}</div>}
+          fallback={renderAgentAvatar(props.item, { size: 'icon', className: 'me-2' })}
+        />
+      );
     }
     if (props.type === 'spec') {
       return (

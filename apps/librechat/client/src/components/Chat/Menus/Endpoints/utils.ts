@@ -9,6 +9,7 @@ import type {
 } from 'librechat-data-provider';
 import type { useLocalize } from '~/hooks';
 import SpecIcon from '~/components/Chat/Menus/Endpoints/components/SpecIcon';
+import { VoiceAvatar } from '~/components/Face';
 import { resolveProviderIcon } from '~/hooks/Endpoint/useProviderIcon';
 import { createEndpointIcon } from '~/hooks/Endpoint/useEndpoints';
 import { Endpoint, SelectedValues } from '~/common';
@@ -143,7 +144,6 @@ export function getSelectedIcon({
       currentSpec: spec,
       endpointsConfig,
       agentAvatarURL: getSpecAgentAvatarURL(spec, agentsMap),
-      live: true,
     });
   }
 
@@ -155,15 +155,20 @@ export function getSelectedIcon({
 
     if (selectedEndpoint.modelIcons?.[model]) {
       const iconUrl = selectedEndpoint.modelIcons[model];
-      return React.createElement(
-        'div',
-        { className: 'h-5 w-5 overflow-hidden rounded-full' },
-        React.createElement('img', {
-          src: iconUrl,
-          alt: model,
-          className: 'h-full w-full object-cover',
-        }),
-      );
+      return React.createElement(VoiceAvatar, {
+        agentId: model,
+        frame: (face: React.ReactNode) =>
+          React.createElement('div', { className: 'h-5 w-5' }, face),
+        fallback: React.createElement(
+          'div',
+          { className: 'h-5 w-5 overflow-hidden rounded-full' },
+          React.createElement('img', {
+            src: iconUrl,
+            alt: model,
+            className: 'h-full w-full object-cover',
+          }),
+        ),
+      });
     }
 
     if (selectedEndpoint.icon) {

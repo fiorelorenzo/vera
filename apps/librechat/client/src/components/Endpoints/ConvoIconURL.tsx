@@ -4,6 +4,7 @@ import type { ProviderId } from 'librechat-data-provider';
 import RunningLoader from '~/components/Endpoints/RunningLoader';
 import { URLIcon } from '~/components/Endpoints/URLIcon';
 import { isImageURL } from '~/utils/icons';
+import { VoiceAvatar } from '~/components/Face';
 
 interface ConvoIconURLProps {
   iconURL?: string;
@@ -14,8 +15,9 @@ interface ConvoIconURLProps {
   context?: 'landing' | 'menu-item' | 'nav' | 'message';
   assistantAvatar?: string;
   agentAvatar?: string;
-  /** The root voice's face follows this conversation's activity (a sidebar row passes its own); unset, it rests. */
-  liveFace?: boolean;
+  agentId?: string | null;
+  /** The newest answer of the open chat, whose face moves. */
+  answer?: boolean;
   faceConversationId?: string | null;
   faceWorking?: boolean;
 }
@@ -41,7 +43,8 @@ const ConvoIconURL: React.FC<ConvoIconURLProps> = ({
   modelLabel = '',
   provider,
   context,
-  liveFace,
+  agentId,
+  answer,
   faceConversationId,
   faceWorking,
 }) => {
@@ -54,21 +57,31 @@ const ConvoIconURL: React.FC<ConvoIconURLProps> = ({
         className={classMap[context ?? 'default'] ?? classMap.default}
         containerStyle={styleMap[context ?? 'default'] ?? styleMap.default}
         imageStyle={styleImageMap[context ?? 'default'] ?? styleImageMap.default}
-        liveFace={liveFace}
+        agentId={agentId}
+        answer={answer}
         faceConversationId={faceConversationId}
         faceWorking={faceWorking}
       />
     );
   }
 
-  if (liveFace && faceWorking) {
-    return <RunningLoader />;
-  }
-
   return (
-    <div className="avatar-stroke bg-surface-primary text-text-primary relative flex h-full items-center justify-center rounded-full">
-      <ProviderIcon provider={provider} size={41} className="h-2/3 w-2/3" />
-    </div>
+    <VoiceAvatar
+      agentId={agentId}
+      motion={answer ? 'answer' : undefined}
+      running={faceWorking}
+      conversationId={faceConversationId}
+      frame={(face) => <div className={context === 'menu-item' ? 'size-5' : 'size-full'}>{face}</div>}
+      fallback={
+        faceWorking ? (
+          <RunningLoader />
+        ) : (
+          <div className="avatar-stroke bg-surface-primary text-text-primary relative flex h-full items-center justify-center rounded-full">
+            <ProviderIcon provider={provider} size={41} className="h-2/3 w-2/3" />
+          </div>
+        )
+      }
+    />
   );
 };
 

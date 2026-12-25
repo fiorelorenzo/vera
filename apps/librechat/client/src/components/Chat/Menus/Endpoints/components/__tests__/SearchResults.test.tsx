@@ -11,6 +11,11 @@ const mockToggleFavoriteAgent = jest.fn();
 const mockToggleFavoriteModel = jest.fn();
 let mockSelectedValues: SelectedValues;
 
+/* A surface's picture outside the app's providers: no voice has a face here. */
+jest.mock('~/components/Face', () => ({
+  VoiceAvatar: ({ fallback }: { fallback: React.ReactNode }) => fallback,
+}));
+
 jest.mock('~/components/Chat/Menus/Endpoints/ModelSelectorContext', () => ({
   useModelSelectorContext: () => ({
     selectedValues: mockSelectedValues,

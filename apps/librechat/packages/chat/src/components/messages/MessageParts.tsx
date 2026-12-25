@@ -68,8 +68,11 @@ function MessageParts(props: TMessageProps): ReactElement | null {
       iconURL: message?.iconURL ?? conversation?.iconURL,
       modelLabel: name,
       isCreatedByUser: message?.isCreatedByUser,
+      isLatest: messageId === latestMessageId,
     }),
     [
+      messageId,
+      latestMessageId,
       name,
       conversation?.endpoint,
       conversation?.iconURL,

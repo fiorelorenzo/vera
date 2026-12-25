@@ -1,13 +1,39 @@
 # The start of a chat
 
-## The root voice's face
+## The voices' faces
 
-All `TENANT-ONLY`. The tenant file renders one variable, `TENANT_FACE` (`{ default, palette, words? }`, `features.face`, on by default; `docs/tenants.md`, "`id`, `owner`, `persona`"). `api/server/services/tenantFace.js` parses it once per value and refuses a palette colour that is not a 6-digit hex (it ends up in a style attribute);
-`/api/config` carries it as `face` to a signed-in person only, and without it the head has no face. The client draws it from `client/src/components/Face`: `Face` is
-the drawing (nine expressions, the palette as custom properties, a transition on the motion tokens between expressions, loops only inside
-`prefers-reduced-motion: no-preference`), `RootFace` is the face where a surface's mark would be, with the mark as its `fallback` when the tenant or the person has
-the face off (`useRootFace`, the person's switch being `store.showFace`, per device). `faceSpec.js` is a copy of `src/render/brand/face.mjs`'s geometry, which the fork
-cannot import; `src/tenant/face.test.mjs` fails when the two differ. The expression follows the activity store (`hooks/Activity`): `Face/faceModel.ts` is the pure rule (thinking and writing think, a tool works, a browser browses, waiting for the person waits, a failed turn is sorry until the next turn starts, `done` shows for a moment when work ends, `listening` while the open chat's composer holds a draft; an expression stays at least `FACE_MIN_HOLD_MS`), `useFaceExpression(conversationId?)` (loaded on demand through `Face/LiveFace`, so avatars do not import the activity store) owns its one timer, and `faceModel.spec.ts` replays the activity suite's recorded turns (`hooks/Activity/__fixtures__/recordedTurns.ts`) through it. The face stands where the root voice's mark was: `RootAvatar` swaps it in for an avatar drawn from an image address when that address is the root voice's own (`useRootVoice`: the picker's `softDefault` spec, or a tenant's only one; a client voice never matches), which covers `URLIcon` (the picker, the header's selector, `ConvoIconURL`), `ConvoIcon`, `MessageEndpointIcon` (the bubbles); the sidebar rows and the header follow their conversation's activity (`liveFace`), a menu row or a bubble rests; `Landing` draws it at 96 px above the greeting; and `Parts/EmptyText` draws it with its line (after `LOADING_LATE_MS`) for the root voice's leading working answer, in place of the dot. A pending button keeps `InlineMark`, a client voice keeps its avatar, and the tenant's or the person's switch off gives every surface its old mark. The composer draws no root-voice mark of its own, so nothing is added there; the face listens from the header and the new chat. The PWA icon, the maskable icon and the favicon are not changed here.
+All `TENANT-ONLY`. A voice may wear a face: a flat cartoon character drawn and moved in code (27 women, 12 men, 24 creatures and things), in one drawing style for the installation (`flat`, `ink`, `mini`, `line`, `duo`), with a colour, an accessory and glasses of its own.
+
+**What the head is told.** The tenant file renders one variable, `TENANT_FACE` (`{ default, palette, words?, style?, looks? }`, `features.face`, on by default; `docs/tenants.md`). `looks` is `{ <voice id>: { character, color?, accessory?, glasses? } }`, the voice id being the `name` of its model spec; `words` are the tenant's lines for the working row. `api/server/services/tenantFace.js` parses it once per value and `/api/config` carries it as `face` to a signed-in person only; without it there is no face. A style or a look that is not well formed is left out and the rest kept. The head draws only the ids of `client/src/components/Face/ids.js`: an unknown character leaves the voice its picture, and the root voice (the one a new chat opens on, or a tenant's only one) always has a face, the bob unless its own look names a woman. An installation that renders no `looks` and no `style` gives the root voice the bob, drawn `flat`. The person's switch (`store.showFace`, per device) turns every face back into the pictures.
+
+**Where it is drawn.** `VoiceAvatar` stands wherever a voice's avatar is drawn (the picker, the header, the sidebar rows, messages, favorites, agent chips, the new chat) and is the face when the voice has a look, else what the surface drew before. A voice is recognised by its spec's name, its agent or its avatar's address. Only two faces move: the empty page's (160 px, 128 on a phone) and the newest answer's in the open chat, and the answer's only once something happened in front of it (a chat just opened is still). Every other face is still; a running chat's row is still in the pose of waiting or of work.
+
+**The turn.** On the empty page the face greets once (`hello`, 2.6 s), then keeps the device's hours (`morning` from 5 to 11, `night` from 23 to 5, else `idle`), reads while the person writes and reacts to a tap. On the first send it flies from the page to the answer's face: the flight is an overlay canvas that carries the same springs, starts from the composer's send without waiting for anything, lands where the answer's face is at that moment, and is skipped under reduced motion. The answer then follows the run (`hooks/Activity`): `Face/faceModel.ts` is the pure rule (thinking thinks, writing the answer talks, a tool makes its gesture, a browser browses, waiting for the person waits, a failed turn is sorry until the next turn starts, `done` shows for 2.2 s when work ends, `listening` while the composer holds a draft; an expression stays at least 900 ms, thinking or plain work hums after 20 s, a rest of 5 minutes falls asleep), and `useFaceExpression` owns its one timer. A working answer with nothing to show yet, for the root voice, says in words what is being done (`Face/LiveFace`'s `WorkingRow`, after `LOADING_LATE_MS`).
+
+**Which tool shows which gesture** (`Face/gesture.ts`, decided in code and never by the model). The head's own tools go by `getToolIconType`, the send tools by `messageKindForTool`, a connector's by its tool's name, then by the connector's name; the first rule that matches wins.
+
+| Gesture | Tools |
+| --- | --- |
+| `secret` (one eye shut) | `request_secret`, `fill_secret`, and the browser's password request while it waits |
+| `asking` (the other voice's face beside it) | `subagent`, `lc_transfer_to_*` |
+| `reminder` | schedules, reminders, `watch_*` |
+| `sending` | the send, reply and forward tools, once approved and running |
+| `writing` | drafts, creating or editing a file, document, issue, comment, page or artifact |
+| `remembering` | the memory server's tools, `set_memory`, `delete_memory` |
+| `drawing` | image generation and editing |
+| `coding` | code execution, the sandbox (`workspace_run`), code searches |
+| `travelling` | places, maps, directions, flights, hotels |
+| `browsing` | web search and fetch, a browser being driven |
+| `calendar` | events, calendars, free and busy |
+| `mail` | Gmail and other mail |
+| `messages` | Telegram, WhatsApp, Slack and other chats |
+| `numbers` | sheets, Stripe, databases, analytics |
+| `documents` | Drive, documents, files, pages, issues, contacts, file search |
+| `working` | everything else |
+
+A voice the work is handed to shows its face only when it is one of the picker's voices and has a look.
+
+**The rig** (`Face/rig`, a chunk of its own, loaded when the first face mounts; until then a face is a plain disc of the same size). Characters are data (`characters.js`), every pose is a set of numbers on springs, and blinks, gaze, small gestures at rest and the hair's swing go on by themselves. `rig/index.ts` holds the one clock: one `requestAnimationFrame` for every face, none when no face on screen moves or the tab is hidden; a face off screen does no work and is not prepared, and six are prepared per frame; a still face, and every face under `prefers-reduced-motion`, is drawn once per change; the theme is the app's own `dark` class; a change of size or pixel ratio is drawn again. Under 34 px the eyes are simpler. The PWA icon and the favicon are not drawn here.
 
 ## Quick prompts: suggested first messages under the greeting
 

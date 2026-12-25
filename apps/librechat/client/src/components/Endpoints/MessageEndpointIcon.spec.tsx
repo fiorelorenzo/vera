@@ -6,7 +6,7 @@ import MessageEndpointIcon from './MessageEndpointIcon';
 
 /** These specs pin the avatar's own markup; the face that may stand in for it is covered by `Face/__tests__/RootAvatar.spec.tsx`. */
 jest.mock('~/components/Face', () => ({
-  RootAvatar: ({ fallback }: { fallback: React.ReactNode }) => fallback,
+  VoiceAvatar: ({ fallback }: { fallback: React.ReactNode }) => fallback,
 }));
 
 describe('MessageEndpointIcon', () => {

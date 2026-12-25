@@ -13,7 +13,7 @@ import { getIconEndpoint, getEntity, getModelSpec } from '~/utils';
 import { useLocalize, useAuthContext, useGreeting } from '~/hooks';
 import { useChatSettings } from '~/Providers/ChatSettingsContext';
 import ConvoIcon from '~/components/Endpoints/ConvoIcon';
-import { RootAvatar, useIsRootAgent } from '~/components/Face';
+import { VoiceAvatar, useVoiceLook } from '~/components/Face';
 
 const containerClassName =
   'relative flex h-full items-center justify-center rounded-full bg-presentation text-text-primary';
@@ -95,8 +95,9 @@ export default function Landing({ centerFormOnLanding }: { centerFormOnLanding: 
       : undefined;
 
   const scheduledGreeting = useGreeting(user?.name);
-  /** The root voice's face, large above its greeting: it takes the mark's place where this person sees it. */
-  const faceOnLanding = useIsRootAgent(conversation?.agent_id) && !isTemporary && !identityPending;
+  /** The voice's face, large above its greeting: it takes the icon's place where the voice has a look and this person sees it. */
+  const voiceFace = useVoiceLook({ voiceId: conversation?.spec, agentId: conversation?.agent_id });
+  const faceOnLanding = voiceFace != null && !isTemporary && !identityPending;
 
   /** A heading that wraps switches the block to a column, which gives the text its full width, so it fits on one line again; the row
    *  that follows wraps it again, and the page never stops moving. The wrap therefore only ever grows for a given text: it is cleared
@@ -185,7 +186,12 @@ export default function Landing({ centerFormOnLanding }: { centerFormOnLanding: 
       />
     );
     icon = faceOnLanding ? (
-      <RootAvatar agentId={conversation?.agent_id} fallback={voiceIcon} live />
+      <VoiceAvatar
+        voiceId={conversation?.spec}
+        agentId={conversation?.agent_id}
+        fallback={voiceIcon}
+        motion="home"
+      />
     ) : (
       voiceIcon
     );
@@ -235,7 +241,7 @@ export default function Landing({ centerFormOnLanding }: { centerFormOnLanding: 
           className={`flex ${textHasMultipleLines || faceOnLanding ? 'flex-col' : 'flex-col md:flex-row'} items-center justify-center gap-2`}
         >
           <div
-            className={`relative ${faceOnLanding ? 'mb-2 size-24' : 'size-10'} justify-center ${textHasMultipleLines && !faceOnLanding ? 'mb-2' : ''}`}
+            className={`relative ${faceOnLanding ? 'mb-2 size-32 sm:size-40' : 'size-10'} justify-center ${textHasMultipleLines && !faceOnLanding ? 'mb-2' : ''}`}
           >
             {icon}
             {startupConfig?.showBirthdayIcon && (

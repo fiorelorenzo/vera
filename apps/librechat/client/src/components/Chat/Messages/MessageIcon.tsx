@@ -1,5 +1,5 @@
 import { useMemo, memo } from 'react';
-import { getEndpointField } from 'librechat-data-provider';
+import { getEndpointField, isAgentsEndpoint } from 'librechat-data-provider';
 import type { MessageIconProps } from '@librechat/chat/react';
 import ConvoIconURL from '~/components/Endpoints/ConvoIconURL';
 import { useShareContext } from '~/Providers/ShareContext';
@@ -20,6 +20,7 @@ export function arePropsEqual(prev: MessageIconProps, next: MessageIconProps): b
     [prev.iconData?.iconURL, next.iconData?.iconURL],
     [prev.iconData?.modelLabel, next.iconData?.modelLabel],
     [prev.iconData?.isCreatedByUser, next.iconData?.isCreatedByUser],
+    [prev.iconData?.isLatest, next.iconData?.isLatest],
     [prev.agent?.name, next.agent?.name],
     [prev.agent?.avatar?.filepath, next.agent?.avatar?.filepath],
     [prev.assistant?.name, next.assistant?.name],
@@ -50,6 +51,10 @@ const MessageIcon = memo(({ iconData, assistant, agent }: MessageIconProps) => {
   }
 
   const iconURL = iconData?.iconURL;
+  /** The answer in progress: the newest one of the open chat, never of a shared copy. */
+  const answer = iconData?.isLatest === true && iconData.isCreatedByUser !== true && !isSharedConvo;
+  /** Which voice's face is drawn: an agent's message names its agent as its model. */
+  const agentId = isAgentsEndpoint(iconData?.endpoint) ? iconData?.model : undefined;
   const endpoint = useMemo(
     () => getIconEndpoint({ endpointsConfig, iconURL, endpoint: iconData?.endpoint }),
     [endpointsConfig, iconURL, iconData?.endpoint],
@@ -70,6 +75,8 @@ const MessageIcon = memo(({ iconData, assistant, agent }: MessageIconProps) => {
         agentAvatar={agentAvatar}
         assistantName={assistantName}
         agentName={agentName}
+        agentId={agentId}
+        answer={answer}
       />
     );
   }
@@ -83,6 +90,8 @@ const MessageIcon = memo(({ iconData, assistant, agent }: MessageIconProps) => {
       model={iconData?.model}
       assistantName={assistantName}
       agentName={agentName}
+      agentId={agentId}
+      answer={answer}
       size={28.8}
     />
   );

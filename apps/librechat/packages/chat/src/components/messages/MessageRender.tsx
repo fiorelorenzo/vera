@@ -124,8 +124,10 @@ const MessageRender: NamedExoticComponent<MessageRenderProps> = memo(function Me
       iconURL: msg?.iconURL,
       modelLabel: messageLabel,
       isCreatedByUser: msg?.isCreatedByUser,
+      isLatest: isLatestMessage,
     }),
     [
+      isLatestMessage,
       messageLabel,
       conversation?.endpoint,
       conversation?.model,
