@@ -222,7 +222,8 @@ export function useAppBridge({
     const iframe = iframeRef.current;
     const serverName = resource.serverName;
     if (!iframe || !serverName || !active) return;
-    const serverBinding = resource.serverBinding;
+    /** Empty only on a view of the head's own page, which makes no call that would carry it. */
+    const serverBinding = resource.serverBinding ?? '';
     const own = standaloneRef.current != null;
     if (!serverBinding && !own) {
       iframe.removeAttribute('src');
