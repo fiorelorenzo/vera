@@ -17,8 +17,11 @@ const { SourceError, createSession, textOf } = require('./session');
 const { records } = require('./sources');
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-const MAX_TOOLS = 100;
-const MAX_RESULT_CHARS = 20_000;
+/** The most connector tools a round may open: each is a line until it does. */
+const MAX_TOOLS = 300;
+const MAX_OPENED = 15;
+/** A long answer is read once and sent again with every later call: what is past this is cut. */
+const MAX_RESULT_CHARS = 8_000;
 const MAX_CHATS = 20;
 const MAX_CHAT_CHARS = 1_000;
 /** The most web searches of one round. */
@@ -142,7 +145,18 @@ function sawFiles(files, tool, args, text) {
 }
 
 const clip = (text) =>
-  text.length > MAX_RESULT_CHARS ? `${text.slice(0, MAX_RESULT_CHARS)}\n[cut]` : text;
+  text.length > MAX_RESULT_CHARS
+    ? `${text.slice(0, MAX_RESULT_CHARS)}\n[cut: ${text.length - MAX_RESULT_CHARS} more characters]`
+    : text;
+
+/** A tool in one line: its name and the first sentence of what it says of itself. */
+const lineOf = ({ name, description }) => {
+  const first = description
+    .trim()
+    .split(/(?<=[.!?])\s|\n/)[0]
+    .slice(0, 90);
+  return first === '' ? name : `${name}: ${first}`;
+};
 
 /** A memory answer with what a client's voice wrote taken out; nothing of an answer that cannot be read that way. */
 function withoutClients(text) {
@@ -241,6 +255,8 @@ async function createToolbox({ person, voice, agentId, contextOf, fetchReads, no
   const versions = new Map();
   let searches = 0;
   let cut = 0;
+  /** The connectors' tools: their schemas are read on demand, so a voice with many costs a line each. */
+  const deferred = [];
   const add = (name, description, parameters, run) => {
     const unique = name.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64);
     if (tools.has(unique)) {
@@ -348,8 +364,12 @@ async function createToolbox({ person, voice, agentId, contextOf, fetchReads, no
   for (const [server, list] of listed) {
     const may = new Set(reads?.[server] ?? []);
     for (const tool of list.filter((entry) => may.has(entry.name))) {
+      const full = `${server}__${tool.name}`.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64);
+      if (!tools.has(full)) {
+        deferred.push(full);
+      }
       add(
-        `${server}__${tool.name}`,
+        full,
         String(tool.description ?? '').slice(0, 1_000),
         tool.inputSchema ?? object({}, []),
         async (args, signal) => {
@@ -383,8 +403,29 @@ async function createToolbox({ person, voice, agentId, contextOf, fetchReads, no
     }
   }
 
+  const connectors = deferred.filter((name) => tools.has(name));
+  const definitions = [...tools.values()]
+    .map((tool) => tool.definition)
+    .filter((definition) => !connectors.includes(definition.name));
+  if (connectors.length > 0) {
+    definitions.push(
+      {
+        name: 'open_tools',
+        description: `Read what connector tools take, up to ${MAX_OPENED} at a time, before calling them with use_tool.`,
+        parameters: object({ names: { type: 'array', items: string } }, ['names']),
+      },
+      {
+        name: 'use_tool',
+        description: 'Call one of the connector tools listed under open_tools.',
+        parameters: object({ name: string, arguments: { type: 'object' } }, ['name']),
+      },
+    );
+  }
+
   return {
-    definitions: [...tools.values()].map((tool) => tool.definition),
+    definitions,
+    /** The connectors' tools, a line each, for the instructions: too long for one tool's description on some providers. */
+    catalog: connectors.map((name) => lineOf(tools.get(name).definition)).join('\n'),
     cited: (url) => listedPages.has(url),
     remember: (text) => recorded.push(text.toLowerCase()),
     hasRead: (ref) => sawSource(answers, ref),
@@ -392,6 +433,20 @@ async function createToolbox({ person, voice, agentId, contextOf, fetchReads, no
     opened: (ref) => files.has(asPath(ref)),
     versionOf: (ref) => versions.get(ref) ?? null,
     async use(name, args, signal) {
+      if (name === 'open_tools') {
+        const opened = (Array.isArray(args?.names) ? args.names : [])
+          .filter((one) => connectors.includes(one))
+          .slice(0, MAX_OPENED)
+          .map((one) => tools.get(one).definition);
+        return opened.length > 0
+          ? JSON.stringify(opened)
+          : 'error: name tools listed under open_tools';
+      }
+      if (name === 'use_tool') {
+        return connectors.includes(args?.name)
+          ? this.use(args.name, args.arguments ?? {}, signal)
+          : 'error: there is no such tool';
+      }
       const tool = tools.get(name);
       if (!tool) {
         return 'error: there is no such tool';
