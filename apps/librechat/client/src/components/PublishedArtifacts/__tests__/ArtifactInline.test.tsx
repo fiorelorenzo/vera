@@ -130,6 +130,8 @@ it('full screen is a step of the history, so back leaves it, and the inline view
 
 it('takes one step back however often the view asks to leave full screen', async () => {
   draw();
+  fireEvent.click(button('com_ui_artifact_inline_open'));
+  await screen.findByText('view of sketch-0');
   fireEvent.click(button('com_ui_artifact_full_screen'));
   const view = await screen.findByText('view of sketch-0 full');
   await act(async () => {

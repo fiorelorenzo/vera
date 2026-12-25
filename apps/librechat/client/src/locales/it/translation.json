@@ -1482,6 +1482,7 @@
   "com_ui_drive_slides": "Presentazione",
   "com_ui_message_edit": "Modifica",
   "com_ui_message_edit_done": "Fatto",
+  "com_ui_message_from_connection": "L'account collegato in {{0}}",
   "com_ui_message_html_hidden": "nascosto nella mail",
   "com_ui_message_html_hidden_note": "Parti di questo messaggio sono nascoste dai suoi stili. Qui sono mostrate e segnalate.",
   "com_ui_message_notice_forwarded": "Inoltra il messaggio {{0}} da {{1}}",
