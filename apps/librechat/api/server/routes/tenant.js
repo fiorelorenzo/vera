@@ -19,10 +19,19 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { randomUUID, createHash, timingSafeEqual } = require('node:crypto');
 const { logger } = require('@librechat/data-schemas');
-const { GenerationJobManager, createAgentTriggerEnvelope } = require('@librechat/api');
+const {
+  GenerationJobManager,
+  createAgentTriggerEnvelope,
+  getAgentTriggerIdempotencyKey,
+} = require('@librechat/api');
 const { requireJwtAuth } = require('~/server/middleware');
 const { watch: watchConnection } = require('~/server/services/liveConnections');
-const { createInboxOrder, TIMING: TURN_TIMING } = require('~/server/services/tenantInboxTurn');
+const {
+  leafOf,
+  createInboxOrder,
+  TIMING: TURN_TIMING,
+} = require('~/server/services/tenantInboxTurn');
+const { parseTurn, planTurn } = require('~/server/services/tenantPlanTurn');
 const db = require('~/models');
 const { parseResume, resumeConversation } = require('~/server/services/tenantResume');
 const { NOTE_METADATA } = require('~/server/services/tenantNotes');
@@ -147,27 +156,6 @@ function authorizeSource(req, res) {
     return null;
   }
   return userId;
-}
-
-/**
- * The thread's current leaf, which is what the client renders as the active branch. Appending
- * to anything else would create a sibling branch and the message would be one arrow away
- * instead of on screen.
- */
-function leafOf(messages) {
-  if (!messages?.length) {
-    return null;
-  }
-  const byId = new Map(messages.map((m) => [m.messageId, m]));
-  const leaves = messages.filter(
-    (m) => !messages.some((other) => other.parentMessageId === m.messageId),
-  );
-  const pool = leaves.length ? leaves : messages;
-  return pool.reduce((newest, m) => {
-    const a = new Date(m.createdAt ?? 0).getTime();
-    const b = new Date(newest?.createdAt ?? 0).getTime();
-    return a > b ? m : newest;
-  }, byId.get(pool[0].messageId));
 }
 
 /**
@@ -407,6 +395,50 @@ router.post('/resume', express.json({ limit: '8kb' }), async (req, res) => {
   } catch (error) {
     logger.error('[tenant/resume] failed to resume', error);
     res.status(500).json({ resumed: false, reason: 'internal error' });
+  }
+});
+
+/** Whether the request carries the planning service's bearer (`PLANNING_API_KEY`), which only it and the head hold. */
+function fromPlanning(req) {
+  const key = (process.env.PLANNING_API_KEY ?? '').trim();
+  const presented = (req.get('authorization') ?? '').replace(/^Bearer /, '');
+  return key !== '' && timingSafeEqual(digest(presented), digest(key));
+}
+
+/**
+ * The planning service asks for the turn a plan goes on with (`services/tenantPlanTurn.js`): the same call admits it once
+ * and says where it stands. The person is the plan's, and the conversation must be theirs.
+ */
+router.post('/plan-turn', express.json({ limit: '64kb' }), async (req, res) => {
+  if (!fromPlanning(req)) {
+    return res.status(401).json({ error: 'unauthorized' });
+  }
+  const request = parseTurn(req.body);
+  if (request.error) {
+    return res.status(400).json({ error: request.error });
+  }
+  try {
+    /** Required here, not at load: the trigger service builds itself when first required. */
+    const triggers = require('~/server/services/Agents/triggers');
+    const { admitted, ...outcome } = await planTurn(request, {
+      getConvo: db.getConvo,
+      getMessages: db.getMessages,
+      getUser: (id) => db.getUserById(id, 'role tenantId'),
+      getJob: (conversationId) => GenerationJobManager.getJob(conversationId),
+      createEnvelope: createAgentTriggerEnvelope,
+      keyOf: getAgentTriggerIdempotencyKey,
+      getDelivery: triggers.getAgentTriggerDelivery,
+      enqueue: triggers.enqueueAgentTrigger,
+    });
+    if (admitted) {
+      /* The open tabs start listening for the run the trigger service is about to admit. */
+      const { userId, conversationId } = request;
+      bus.emit('resume', { id: randomUUID(), at: Date.now(), userId, conversationId });
+    }
+    return res.json(outcome);
+  } catch (error) {
+    logger.error('[tenant/plan-turn] failed', error);
+    return res.status(500).json({ error: 'internal error' });
   }
 });
 

@@ -222,6 +222,8 @@ function buildPostLoginPayload(appConfig) {
     escalationEnabled: process.env.TENANT_ESCALATION_ENABLED === 'true',
     /** TENANT-ONLY. Vera Code is on: its cards are asked for (`routes/tenantCode.js`). */
     codeEnabled: Boolean(process.env.TENANT_CODE_URL && process.env.CODE_SERVICE_KEY),
+    /** TENANT-ONLY. Plans are on: the project page and a plan's chat ask for them (`routes/tenantPlans.js`). */
+    plansEnabled: Boolean(process.env.TENANT_PLANNING_URL && process.env.PLANNING_API_KEY),
     /** Product patch: this deployment has the live browser service, so the page draws the browser panel (a right-hand
      * column or a sheet) and its header button, and reads `/api/tenant/browser/stream`; off, the per-profile card stays. */
     browserPanelEnabled: process.env.TENANT_BROWSER_PANEL === 'true',
