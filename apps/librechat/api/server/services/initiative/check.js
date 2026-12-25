@@ -18,7 +18,7 @@
  *            moves, so what arrived meanwhile is news when they run again.
  */
 const { logger } = require('@librechat/data-schemas');
-const { MAX_MS } = require('./reader');
+const { LIMITS, MAX_MS } = require('./reader');
 const { MORNING_HOUR, localTime } = require('./timezone');
 
 const MINUTE_MS = 60 * 1000;
@@ -173,14 +173,17 @@ function createInitiativeCheck({
         pending: [...later, kept({ ...round, retried: true }), ...due.slice(index + 1).map(kept)],
       });
       try {
-        /** A round that ran out of a limit is not asked again: it would only spend it again. */
-        await runRound({
+        const outcome = await runRound({
           ...round,
           person,
           ref: current.ref,
           account: current.account,
           at: new Date(at),
         });
+        /** Asked once more only where it ran out before handing anything over: one that did would only spend it again. */
+        if (LIMITS.has(outcome?.ended) && !retried) {
+          later.push(kept({ ...round, retried: true }));
+        }
         rounds += 1;
       } catch (error) {
         log.warn(

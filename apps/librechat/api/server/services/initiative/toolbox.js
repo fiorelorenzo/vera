@@ -151,7 +151,10 @@ const clip = (text) =>
 
 /** A tool in one line: its name and the first sentence of what it says of itself. */
 const lineOf = ({ name, description }) => {
-  const first = description.split(/(?<=[.!?])\s|\n/)[0].slice(0, 90);
+  const first = description
+    .trim()
+    .split(/(?<=[.!?])\s|\n/)[0]
+    .slice(0, 90);
   return first === '' ? name : `${name}: ${first}`;
 };
 
@@ -408,10 +411,7 @@ async function createToolbox({ person, voice, agentId, contextOf, fetchReads, no
     definitions.push(
       {
         name: 'open_tools',
-        description: [
-          `Read what connector tools take, up to ${MAX_OPENED} at a time, before calling them with use_tool. The tools:`,
-          ...connectors.map((name) => lineOf(tools.get(name).definition)),
-        ].join('\n'),
+        description: `Read what connector tools take, up to ${MAX_OPENED} at a time, before calling them with use_tool.`,
         parameters: object({ names: { type: 'array', items: string } }, ['names']),
       },
       {
@@ -424,6 +424,8 @@ async function createToolbox({ person, voice, agentId, contextOf, fetchReads, no
 
   return {
     definitions,
+    /** The connectors' tools, a line each, for the instructions: too long for one tool's description on some providers. */
+    catalog: connectors.map((name) => lineOf(tools.get(name).definition)).join('\n'),
     cited: (url) => listedPages.has(url),
     remember: (text) => recorded.push(text.toLowerCase()),
     hasRead: (ref) => sawSource(answers, ref),

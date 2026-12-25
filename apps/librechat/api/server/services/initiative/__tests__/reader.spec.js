@@ -550,9 +550,8 @@ describe('a round of reading', () => {
 
   it('names the connectors’ tools in a line each and gives a schema only to what is opened', async () => {
     const box = await toolbox();
-    const opener = box.definitions.find((tool) => tool.name === 'open_tools');
-    expect(opener.description).toContain('post__search_mail');
-    expect(opener.description).not.toContain('send_mail');
+    expect(box.catalog).toBe('post__search_mail');
+    expect(box.definitions.every((tool) => tool.description.length <= 1_024)).toBe(true);
     expect(await box.use('open_tools', { names: ['post__search_mail', 'post__send_mail'] })).toBe(
       JSON.stringify([
         {
@@ -567,6 +566,17 @@ describe('a round of reading', () => {
     );
     expect(await box.use('use_tool', { name: 'post__search_mail', arguments: {} })).toContain('m1');
     expect(mockInvoke.mock.calls.map(([made]) => made.tool)).toEqual(['search_mail']);
+  });
+
+  it('takes the first sentence of a description that starts on a new line', async () => {
+    mockConnect.mockImplementation(async ({ server }) => ({
+      state: 'connected',
+      tools:
+        server === 'post'
+          ? [{ name: 'search_mail', description: '\n    Search the mail. More words.\n' }]
+          : LISTED[server],
+    }));
+    expect((await toolbox()).catalog).toBe('post__search_mail: Search the mail.');
   });
 
   it('cuts a long answer and says by how much', async () => {
@@ -604,6 +614,26 @@ describe('a round of reading', () => {
     );
     expect(offered).toEqual([false, false, true]);
     expect(outcome).toMatchObject({ ended: 'handed_over', limit: 'tokens', matters: 1 });
+  });
+
+  it('counts its time from the round’s start, connecting included', async () => {
+    const offered = [];
+    await readRound(
+      { person, voice: 'acme', reason: 'new', news: [], started: Date.now() - 4 * 60 * 1000 },
+      {
+        toolboxFor: () => toolbox(),
+        modelFor: async () => async (_messages, _signal, closing) => {
+          offered.push(closing === true);
+          return { message: say('hand_over', { matters: [] }), used: 1 };
+        },
+        knownMatters: async () => [],
+        matters,
+        mayWrite: async () => true,
+        accountGone: async () => false,
+        zoneOf: async () => 'UTC',
+      },
+    );
+    expect(offered).toEqual([true]);
   });
 
   it('stops inside one reply at its call limit', async () => {

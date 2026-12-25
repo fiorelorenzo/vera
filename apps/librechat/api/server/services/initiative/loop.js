@@ -19,7 +19,7 @@ const { HumanMessage, SystemMessage, ToolMessage } = require('@langchain/core/me
  * @param {number} [run.maxCalls] the most tool calls of the whole run
  * @param {string[]} [run.last] the tools that end the run. When a limit is near, one more call is made with these alone, so what
  * was found is not lost
- * @param {number} [run.closeAfterMs] the time after which the run is brought to its end
+ * @param {number} [run.closeAt] the time, in ms, at which the run is brought to its end
  * @param {AbortSignal} run.signal
  * @returns {Promise<{ ended: 'done' | 'steps' | 'tokens' | 'time' | 'calls' | 'silent', value?: unknown,
  *   limit?: 'steps' | 'tokens' | 'time' | 'calls' }>} `limit`: what brought a run that ended to its last call. `silent`: the
@@ -34,11 +34,10 @@ async function runLoop({
   maxTokens,
   maxCalls = Infinity,
   last = [],
-  closeAfterMs = Infinity,
+  closeAt = Infinity,
   signal,
 }) {
   const messages = [new SystemMessage(system), new HumanMessage(data ?? 'Start.')];
-  const started = Date.now();
   let tokens = 0;
   let spent = 0;
   let made = 0;
@@ -52,7 +51,7 @@ async function runLoop({
       limit = 'tokens';
     } else if (limit == null && step > 0 && step >= maxSteps - 1) {
       limit = 'steps';
-    } else if (limit == null && Date.now() - started >= closeAfterMs) {
+    } else if (limit == null && Date.now() >= closeAt) {
       limit = 'time';
     }
     const closing = limit != null && last.length > 0;

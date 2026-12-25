@@ -6,8 +6,6 @@
  * model and account the check found.
  */
 const { logger } = require('@librechat/data-schemas');
-const { addCacheControl } = require('@librechat/agents');
-const { SystemMessage } = require('@langchain/core/messages');
 const db = require('~/models');
 const matters = require('~/server/services/matters');
 const {
@@ -34,19 +32,31 @@ async function accountGone(userId) {
   return found == null || found.agentTriggerDeletionStartedAt != null;
 }
 
+/** `message` with a cache mark on its last block, whoever's it is: a tool's answer as much as the person's words. */
+function marked(message) {
+  const blocks =
+    typeof message.content === 'string'
+      ? [{ type: 'text', text: message.content }]
+      : [...message.content];
+  const last = blocks[blocks.length - 1];
+  if (last == null || last.text === '') {
+    return message;
+  }
+  blocks[blocks.length - 1] = { ...last, cache_control: { type: 'ephemeral' } };
+  return new message.constructor({ ...message, content: blocks });
+}
+
 /**
- * The messages with Anthropic's cache marks: the tools and the instructions, which every call of a round repeats, and the latest
- * turns, so a call pays again only for what is new. Other providers cache on their own.
+ * The messages with Anthropic's cache marks: one on the instructions, which with the tools every call of a round repeats, and one
+ * on the latest message, so the next call reads everything up to it from the cache. The last call of a run is given other tools,
+ * so it reads nothing from the cache. Other providers cache on their own.
  */
 function cached(model, messages) {
   if (model._llmType?.() !== 'anthropic') {
     return messages;
   }
   const [system, ...rest] = messages;
-  const marked = new SystemMessage({
-    content: [{ type: 'text', text: system.content, cache_control: { type: 'ephemeral' } }],
-  });
-  return [marked, ...addCacheControl(rest)];
+  return [marked(system), ...rest.slice(0, -1), ...rest.slice(-1).map(marked)];
 }
 
 /** A call of the round's model with `definitions`, on a background account, booked in the ledger as `initiative`. */
@@ -172,7 +182,12 @@ async function runRound(round, { contextOf, loadPerson, initiativeFor, zoneOf })
     logger.info(
       `[initiative] ${person.id}: the round of ${voice.id} ended (${ended}${limit ? ` at the ${limit} limit` : ''}, ${cost.calls} calls, ${cost.promptTokens} prompt and ${cost.completionTokens} completion tokens)`,
     );
-    await db.endInitiativeRound(person.id, { voice: voice.id, at }, { ended, limit, ...cost });
+    /** A record that could not be written fails nothing: the round ran, and its own error is the one to report. */
+    await db
+      .endInitiativeRound(person.id, { voice: voice.id, at }, { ended, limit, ...cost })
+      .catch((error) => {
+        logger.warn(`[initiative] ${person.id}: a round's cost was not kept (${error?.message})`);
+      });
   };
   try {
     const outcome = await readAndMake();
@@ -186,7 +201,7 @@ async function runRound(round, { contextOf, loadPerson, initiativeFor, zoneOf })
 
   async function readAndMake() {
     const outcome = await readRound(
-      { ...round, voice: voice.id, signal },
+      { ...round, voice: voice.id, signal, started },
       {
         toolboxFor: ({ signal }) =>
           createToolbox({
