@@ -4,6 +4,18 @@
 
 Any question a chat pauses on reaches the person's phone: a tool approval, a subagent's included, and a question the voice asked (LOR-1612). `AgentClient.exposePendingApproval` reports the pause to the escalation service (`api/server/services/chatPauseNotify.js`, `POST /chat-pause/asked`, the head's key and the person's signed identity), which pushes once per pause with the tag `browser-ask-<tool use>` and the conversation's own path (`src/services/escalation/chat-pause-route.mjs`), so a tap opens the card. A pause over a browser call the browser gate already asked about is not pushed again, and a scheduled run's first pause is announced by its own notifier (a pause after an answer is pushed here). The resume route reports the answer (`/chat-pause/answered`) and the push closes on every device. The presence rules below apply: with the app closed the push goes at once. A pause that is stopped or expires leaves its push, which opens the chat.
 
+## A reply that ended
+
+A turn that ends while the person is not looking at Vera is pushed (LOR-1861): the chat's title and the first line of the answer, or, for a turn that stopped on an error, that it stopped. The head reports the end of a turn (`api/server/services/tenantReplyNotify.js`, called by the request and resume controllers, `POST /chat-reply/ended`, the head's key and the person's signed identity) and the escalation service words and sends it (`src/services/escalation/chat-reply-route.mjs`), so it arrives with the app closed. It uses the chat's own tag, `chat-<conversation>` (one notification per chat, the next replaces it, opening the chat closes it), and the presence routing below. The first line is read by the same function as a scheduled run's result (`src/services/routine-notify/result-line.mjs`): the text after the answer's last step. A title is cut at 40 characters and the line at 90 (`src/services/notify/notifications.mjs`).
+
+Not told this way: a turn paused on a question (its own push, above), a turn the person stopped, a scheduled run (the routine notifier's), a turn that handed the chat's screen to the person and ends with it still theirs (the handoff's push, unless the turn broke), and a child conversation of an agent event. A turn cut off by a head restart and settled by recovery is not reported either.
+
+A temporary chat puts neither its words nor a title made from them in a notification: the head sends neither, and the push says "Temporary chat" and that the reply is ready, or that it was interrupted.
+
+Presence is per device and not per chat, and a device counts as looking only while its page is focused and was touched in the last minute. A desktop where an answer is being read without a touch for a minute therefore counts as away, and every device is pushed at once. The head also tells the open pages (`reply` on the inbox stream): the page showing that chat, visible, focused and touched in the last minute, reports it seen (an untouched one waits for the next touch), which keeps a held-back phone push from being sent and closes one already delivered, so a phone can buzz for an answer that was being read and lose the notification at the next touch. A device that takes pushes gets no second notification from the page (`useReplyAlerts`).
+
+A head with no key to the escalation service reports nothing. A device with a push subscription then gets no notification for a reply at all: the server sends none, and the page leaves it to the server.
+
 ## The out-of-band message channel
 
 The channel is four files plus one line in each of five upstream ones:
@@ -30,7 +42,7 @@ The channel is four files plus one line in each of five upstream ones:
 
 ### Notifications: who is told, and when
 
-The page raises no system notification of its own any more. The host sender
+A device that takes pushes gets no system notification from the page. The host sender
 (`src/services/notify/push-routing.mjs`) reads `presence.json`, written by the api container
 next to `subscriptions.json`, and decides per message:
 
@@ -86,6 +98,7 @@ notification once it has left (`src/shared/push-tags.mjs`, thrown on by `pushToS
 | Push | `tag` | Sent by |
 |---|---|---|
 | a chat message (`say`, routines, a handoff's end in a chat) | `chat-<conversationId>`: one per conversation, the newest replaces the older | `librechat-say.mjs` |
+| a reply that ended | `chat-<conversationId>` | `chat-reply-route.mjs` |
 | a note that names no conversation (a watch, a handoff with no chat, a schedule switched off) | `note-<id>`: one each | `librechat-say.mjs` |
 | a gate's decision link | `gate-<gateId>` | `gate-delivery.mjs` (it returns the tag; `server.mjs` keeps it in `postedGates`) |
 | a browser action waiting for the person's yes in the chat | `browser-ask-<toolUseId>` | `browser-gate-route.mjs` |
@@ -106,7 +119,8 @@ is invisible), except the device that reported a click, which closed its own not
    gate's tag is accepted and ignored: its link has to stay on the other devices until the question is
    answered. A click on anything with a conversation also counts as that conversation seen.
 2. *The conversation is on screen.* `useTenantInbox.ts` posts `POST /api/tenant/notifications/seen`
-   (JWT) with the open conversation when the tab is visible and focused: when the page comes back into
+   (JWT) with the open conversation when the tab is visible and focused and was touched in the last minute
+   (an untouched page reports at its next touch): when the page comes back into
    view, when the route changes to a conversation, and, forced, when a message lands in the open one.
    Debounced 1.5 s; a repeat for the same conversation inside 15 s is not sent. The close names the
    conversation's chat tag, and the worker also closes the conversation's browser
