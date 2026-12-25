@@ -86,6 +86,8 @@ test("openai + openai-compatible: librechat.yaml renders openAI and one custom e
   assert.equal(custom.modelDisplayLabel, "Local models");
   assert.ok(!("titleModel" in custom), "the title model is OpenAI's: the custom endpoint titles with the conversation's own model");
   assert.equal(custom.titleConvo, true);
+  // Without it a streamed turn reports no token counts, and one with a tool call writes no ledger row.
+  assert.deepEqual(custom.addParams, { streamUsage: true });
   // The price override reaches LibreChat's own per-million-token table, with the tenant's window; a model with no price adds nothing.
   assert.deepEqual(custom.tokenConfig, { "llama-4": { prompt: 0.2, completion: 0.6, context: 200000, cacheRead: 0.02 } });
 });
@@ -129,6 +131,7 @@ test("a ChatGPT subscription is a custom endpoint at the loopback proxy on the i
   assert.equal(custom.baseURL, `http://127.0.0.1:${DEFAULT_SUBSCRIPTION_PROXY_PORT}/v1`);
   assert.equal(custom.apiKey, "${SUBSCRIPTION_PROXY_API_KEY}");
   assert.equal(custom.titleModel, "gpt-5-codex");
+  assert.deepEqual(custom.addParams, { streamUsage: true });
   const moved = parseYaml(renderLibrechat(tenant, { subscriptionProxyPort: 9123 })).endpoints.custom[0];
   assert.equal(moved.baseURL, "http://127.0.0.1:9123/v1");
   assert.ok(!JSON.stringify(parseYaml(renderLibrechat(tenant))).includes("sk-"), "no credential value anywhere");
@@ -151,6 +154,7 @@ test("a Claude subscription is a custom endpoint speaking Anthropic at the proxy
   const [custom] = librechat.endpoints.custom;
   assert.equal(custom.name, "claude-plan");
   assert.equal(custom.provider, "anthropic");
+  assert.equal(custom.addParams, undefined, "the Anthropic client reports usage without being asked");
   assert.equal(custom.baseURL, `http://127.0.0.1:${DEFAULT_SUBSCRIPTION_PROXY_PORT}`, "the Anthropic client appends /v1/messages itself");
   assert.equal(custom.apiKey, "${SUBSCRIPTION_PROXY_API_KEY}");
   assert.equal(parseYaml(renderLibrechat(tenant, { subscriptionProxyPort: 9123 })).endpoints.custom[0].baseURL, "http://127.0.0.1:9123");

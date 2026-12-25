@@ -28,6 +28,7 @@ export const PATHS = [
   ["brand", "palette", "primary"],
   ["brand", "palette", "primary", "fg"],
   ["brand", "palette", "primary", "dark", "bg"],
+  ["brand", "faceStyle"],
   ["welcome"],
   ["footer"],
   ["helpUrl"],

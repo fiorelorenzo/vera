@@ -286,5 +286,7 @@ export type ChangeResult = {
   unchanged: boolean;
   revision: string;
   job?: Job;
+  /** The broadest restart class of what changed (`RESTART_CLASSES` in `src/tenant/tenant-fields.mjs`). */
+  restart?: string;
   summary?: Array<{ path: string; label: Localized | null; before?: string; after?: string }>;
 };

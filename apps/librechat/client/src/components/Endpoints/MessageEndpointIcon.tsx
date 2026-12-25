@@ -4,7 +4,7 @@ import { EModelEndpoint, isAssistantsEndpoint } from 'librechat-data-provider';
 import { pxToRem, AssistantIcon, ProviderAvatar } from '@librechat/client';
 import type { IconProps } from '~/common';
 import { useProviderIcon } from '~/hooks/Endpoint';
-import { RootAvatar } from '~/components/Face';
+import { VoiceAvatar } from '~/components/Face';
 import { cn } from '~/utils';
 
 /**
@@ -20,6 +20,8 @@ const MessageEndpointIcon: React.FC<IconProps> = (props) => {
     model = '',
     assistantName,
     agentName,
+    agentId,
+    answer,
     endpointsConfig,
   } = props;
   const { provider, imageURL } = useProviderIcon({ endpoint, iconURL, endpointsConfig });
@@ -50,31 +52,37 @@ const MessageEndpointIcon: React.FC<IconProps> = (props) => {
   };
 
   const agentsIcon = {
-    icon: iconURL ? (
-      <div className="relative flex h-6 w-6 items-center justify-center">
-        <div
-          style={{ width: pxToRem(size), height: pxToRem(size) }}
-          className={cn('overflow-hidden rounded-full', props.className ?? '')}
-        >
-          <RootAvatar
-            iconURL={iconURL}
-            fallback={
-              <img
-                className="avatar-stroke h-full w-full object-cover"
-                src={iconURL}
-                alt={agentName}
-                style={{ height: '80', width: '80' }}
-              />
-            }
-          />
-        </div>
-      </div>
-    ) : (
-      <div className="h-6 w-6">
-        <div className="avatar-stroke flex h-6 w-6 items-center justify-center overflow-hidden rounded-full">
-          <Feather className="text-text-tertiary h-2/3 w-2/3" aria-hidden="true" />
-        </div>
-      </div>
+    icon: (
+      <VoiceAvatar
+        agentId={agentId}
+        iconURL={iconURL}
+        motion={answer ? 'answer' : undefined}
+        branch={props.branch}
+        frame={(face) => <div className={cn('size-full', props.className ?? '')}>{face}</div>}
+        fallback={
+          iconURL ? (
+            <div className="relative flex h-6 w-6 items-center justify-center">
+              <div
+                style={{ width: pxToRem(size), height: pxToRem(size) }}
+                className={cn('overflow-hidden rounded-full', props.className ?? '')}
+              >
+                <img
+                  className="avatar-stroke h-full w-full object-cover"
+                  src={iconURL}
+                  alt={agentName}
+                  style={{ height: '80', width: '80' }}
+                />
+              </div>
+            </div>
+          ) : (
+            <div className="h-6 w-6">
+              <div className="avatar-stroke flex h-6 w-6 items-center justify-center overflow-hidden rounded-full">
+                <Feather className="text-text-tertiary h-2/3 w-2/3" aria-hidden="true" />
+              </div>
+            </div>
+          )
+        }
+      />
     ),
     name: endpoint,
   };

@@ -18,7 +18,7 @@ const SPENDS = {
   claude: { account: "claude-solo", provider: "claude", strong: "claude-sonnet-5", cheap: "claude-haiku-5-5", child: "claude-sonnet-5", background: "claude-sonnet-5" },
   chatgpt: { account: "chatgpt-solo", provider: "chatgpt", strong: "gpt-5", cheap: "gpt-5-mini", child: "gpt-5-mini", background: "gpt-5-mini" },
   both: { account: "claude-both", provider: "claude", strong: "claude-sonnet-5", cheap: "claude-haiku-5-5", child: "claude-sonnet-5", background: "claude-sonnet-5" },
-  key: { account: "key", provider: "keys", strong: "claude-sonnet-4-8", cheap: "claude-haiku-4-5", child: "claude-haiku-4-5", background: "claude-sonnet-4-8" },
+  key: { account: "key", provider: "keys", strong: "llama-5", cheap: "llama-5-mini", child: "llama-5-mini", background: "llama-5-mini" },
   nothing: null,
 };
 const KINDS = Object.keys(SPENDS);
@@ -76,6 +76,26 @@ async function quiet(stack, ms = 5_000) {
   }
 }
 
+/** The conversation a title call was about, by the number on its chat's first message. */
+const conversationOf = (stack, call) => stack.chats?.get(/User: [^\n]*(#\d+)/.exec(call.text)?.[1]) ?? "unknown";
+
+/** Every model call that writes a title has its own ledger row: one a person, one message per kind whose rows fall short. */
+function titlesBilled(stack) {
+  const calls = stack.proxy("/calls").filter((call) => call.text.includes("Write a title for this conversation"));
+  const failures = [];
+  for (const kind of KINDS) {
+    const spends = SPENDS[kind];
+    const asked = spends === null ? 0 : calls.filter((call) => accountOf(stack, call) === spends.account).length;
+    const billed = stack.mongo(`db.transactions.countDocuments({ user: ObjectId(${JSON.stringify(stack.people[kind].id)}), tokenType: "prompt", context: "title" })`);
+    if (billed !== asked) {
+      const made = calls.filter((call) => spends !== null && accountOf(stack, call) === spends.account).map((call) => `${conversationOf(stack, call)} ${call.status ?? "unanswered"} ${call.at}`);
+      const written = stack.mongo(`db.transactions.find({ user: ObjectId(${JSON.stringify(stack.people[kind].id)}), tokenType: "prompt", context: "title" }, { _id: 0, conversationId: 1 }).toArray()`).map((row) => row.conversationId);
+      failures.push(`${kind}: ${asked} title call(s), ${billed} title row(s) in the ledger; calls (conversation, status, time): ${JSON.stringify(made)}; rows: ${JSON.stringify(written)}`);
+    }
+  }
+  return failures;
+}
+
 function reset(stack) {
   stack.proxy("/calls", { method: "DELETE" });
   stack.mongo("(db.transactions.deleteMany({}), true)");
@@ -106,7 +126,7 @@ async function runJob(stack, name, kinds, job, report) {
     expected.rows[kind] = sorted(want.rows);
   }
   const got = await settled(stack, expected);
-  const failures = [...errors];
+  const failures = [...errors, ...titlesBilled(stack)];
   if (!isDeepStrictEqual(got.calls, sorted(expected.calls))) failures.push(`calls: ${JSON.stringify(got.calls)}, expected ${JSON.stringify(sorted(expected.calls))}; what they asked: ${JSON.stringify(said(stack))}`);
   for (const kind of KINDS) {
     const rows = expected.rows[kind] ?? [];
@@ -181,7 +201,7 @@ const JOBS = [
     },
     expect: (s) => ({ calls: callsOf(s, s.background), rows: rowsOf(s, ["research", s.background, s.account]) }),
     refused: NO_ACCOUNT,
-    // An Anthropic key behind a `baseURL` is not one the service searches with.
+    // A model of an OpenAI-compatible endpoint has no web search of its own.
     refusedFor: ["key"],
   },
   {
@@ -241,10 +261,9 @@ async function followUp(stack, person, voice, conversationId, text) {
 }
 
 /** Compares the calls and rows since `reset` with what is expected, plus the words the person was told. */
-async function check(stack, name, report, { calls = [], rows = {}, told = null, refusal = null, ignore = null, failed = [] }) {
+async function check(stack, name, report, { calls = [], rows = {}, told = null, refusal = null, failed = [] }) {
   const got = await settled(stack, { calls, rows });
-  if (ignore) for (const kind of KINDS) got.rows[kind] = got.rows[kind].filter((row) => !ignore.test(row));
-  const failures = [...failed];
+  const failures = [...failed, ...titlesBilled(stack)];
   if (!isDeepStrictEqual(got.calls, sorted(calls))) failures.push(`calls: ${JSON.stringify(got.calls)}, expected ${JSON.stringify(sorted(calls))}; what they asked: ${JSON.stringify(said(stack))}`);
   for (const kind of KINDS) {
     if (!isDeepStrictEqual(got.rows[kind], sorted(rows[kind] ?? []))) failures.push(`${kind} ledger: ${JSON.stringify(got.rows[kind])}, expected ${JSON.stringify(sorted(rows[kind] ?? []))}`);
@@ -271,14 +290,13 @@ const CASES = [
     },
   },
   {
-    name: "Claude signed out, both plans: refused with the reason, no chat on ChatGPT",
+    name: "Claude signed out, both plans: refused with the reason, nothing spent",
     run: async (stack, report, name) => {
       setAccount(stack, "claude-both", "error", "the sign-in expired");
       const { refusal } = await turn(stack, stack.people.both, "plain", "[payers:plain] signed out");
-      // The chat is refused and not moved; its title is still written, on the cheapest model of theirs that works, and
-      // that title writes no ledger row (docs/evals-model-double.md), so title rows are left out here.
-      await check(stack, name, report, { calls: [`chatgpt-both:${SPENDS.chatgpt.cheap}`], told: /signed out or not working/, refusal, ignore: /^title / });
-      // A refused turn's title can be asked for a second time seconds later: waited for here, not counted with the next case.
+      // A refused chat is not moved and gets no title: nothing of theirs is spent, on either plan.
+      await check(stack, name, report, { told: /signed out or not working/, refusal });
+      // A title, were one asked for, comes after the refusal: waited for, so that the next case does not hide it.
       await quiet(stack, 15_000);
     },
   },

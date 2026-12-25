@@ -132,12 +132,25 @@ function useRefresh() {
 }
 
 /**
+ * The same after a change or an undo. One that restarts nothing (a voice's face, the drawing style) is already what the head serves,
+ * so the page reads its config again at once, without waiting for the job that may still be drawing a picture.
+ */
+function useRefreshApplied() {
+  const refresh = useRefresh();
+  const refreshHead = useRefreshHead();
+  return (result: ChangeResult) => {
+    void refresh();
+    if (result.restart === 'live') void refreshHead();
+  };
+}
+
+/**
  * Applies a change. A change may carry a credential (`credentials[].value`: a provider's key, a connector's key or an app's secret), so it is
  * sent with `useSecretCall`, not a mutation: nothing holds the request once it has answered. In the personal scope it goes to the person's own
  * route, which takes only the changes of their own connectors.
  */
 export function useSaveChange() {
-  const refresh = useRefresh();
+  const refresh = useRefreshApplied();
   const personal = usePersonalScope();
   return useSecretCall<ChangeRequest, ChangeResult>(
     (body) => request.post(url(personal ? '/connections/changes' : '/changes'), body),
@@ -146,7 +159,7 @@ export function useSaveChange() {
 }
 
 export function useUndo() {
-  const refresh = useRefresh();
+  const refresh = useRefreshApplied();
   const personal = usePersonalScope();
   return useMutation<ChangeResult, unknown, { commit: string; expectedRevision?: string }>(
     (body) => request.post(url(personal ? '/connections/undo' : '/undo'), body),

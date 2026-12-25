@@ -2,7 +2,7 @@ import type { ReactElement } from 'react';
 import { cn } from '~/utils';
 
 /**
- * The `check` glyph of the mark family (`src/render/brand/avatar.mjs`, `drawCheck`): one open stroke, right arm taller.
+ * Vera's V (`src/render/brand/avatar.mjs`, `drawCheck`): one open stroke, right arm taller.
  * The path is the mark's own, in its 64-unit grid; the view box is cut to the stroke so the glyph fills its box. Its
  * length is declared as 1, which is what lets one keyframe (`mark-draw`, in the Tailwind preset) draw any size of it.
  * Under `prefers-reduced-motion: reduce` it stands still, fully drawn.
@@ -27,7 +27,7 @@ export function MarkGlyph({
 }): ReactElement {
   return (
     <svg
-      viewBox="12 10 40 40"
+      viewBox="12 11 40 40"
       width={size}
       height={size}
       aria-hidden="true"
@@ -36,11 +36,11 @@ export function MarkGlyph({
       style={color ? { color } : undefined}
     >
       <path
-        d="M19 22 L31 44 L46 16"
+        d="M17 20 L30.5 46 L47 16"
         pathLength={1}
         fill="none"
         stroke="currentColor"
-        strokeWidth={6}
+        strokeWidth={8.4}
         strokeLinecap="round"
         strokeLinejoin="round"
         strokeDasharray="1 1"

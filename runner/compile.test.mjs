@@ -4,16 +4,16 @@ import { compileRun } from "./compile.mjs";
 import { RunRefused } from "./refused.mjs";
 import { modelProblems, parseSchema, schemaProblems } from "./schema.mjs";
 
-const defaults = { models: { roles: { default: "claude/sonnet:high", smol: "claude/haiku" } }, limits: { maxCostUsd: 5, wallClockMin: 90 } };
+const defaults = { models: { roles: { default: "anthropic/sonnet:high", smol: "anthropic/haiku" } }, limits: { maxCostUsd: 5, wallClockMin: 90 } };
 
 test("a project's values win over the installation's, a card type's model over both, and the advisor is written with its model", () => {
   const run = compileRun({
     defaults,
-    project: { models: { roles: { advisor: "claude/opus" }, byCardType: { bug: { default: "claude/opus" } } }, advisor: { enabled: true }, limits: { maxCostUsd: 2 }, settings: { "compaction.thresholdPercent": 60, retry: { maxRetries: 3 } } },
+    project: { models: { roles: { advisor: "openai/opus" }, byCardType: { bug: { default: "anthropic/opus" } } }, advisor: { enabled: true }, limits: { maxCostUsd: 2 }, settings: { "compaction.thresholdPercent": 60, retry: { maxRetries: 3 } } },
     cardType: "bug",
   });
-  assert.deepEqual(run.models, { default: "claude/opus", smol: "claude/haiku" });
-  assert.deepEqual([run.advisorModel, run.reviewers.map((r) => [r.name, r.reviewMode])], ["claude/opus", [["vera-reviewer", "agent-end"]]]);
+  assert.deepEqual(run.models, { default: "anthropic/opus", smol: "anthropic/haiku" });
+  assert.deepEqual([run.advisorModel, run.reviewers.map((r) => [r.name, r.reviewMode])], ["openai/opus", [["vera-reviewer", "agent-end"]]]);
   assert.deepEqual(run.settings, { compaction: { thresholdPercent: 60 }, retry: { maxRetries: 3 } });
   assert.deepEqual([run.maxCostUsd, run.wallClockMs], [2, 90 * 60_000]);
   assert.deepEqual(compileRun({ defaults: { ...defaults, settings: null } }).reviewers, [], "an empty `settings:` of a YAML file");
@@ -29,6 +29,8 @@ test("an unknown key, a wrong value or a setting of Vera's own stops the compila
   refused({ limits: { maxCostUsd: -1 } }, /limits\.maxCostUsd/);
   refused({ models: { roles: { fast: "a/b" } } }, /models\.roles\.fast is not a role/);
   refused({ models: { roles: { slow: "opus" } } }, /models\.roles\.slow is "opus"/);
+  for (const model of ["claude/opus", "google/g", "anthropic/", 5]) refused({ models: { roles: { slow: model } } }, /models\.roles\.slow is /);
+  refused({ models: { byCardType: { bug: { task: "google/g" } } } }, /models\.byCardType\.bug\.task is "google\/g"/);
   refused({ advisor: { enabled: true } }, /models\.roles\.advisor is not set/);
   refused({ advisor: { cadence: "often" } }, /advisor\.cadence/);
   refused({ advisor: { enabled: "true" } }, /advisor\.enabled is "true", not a boolean/);

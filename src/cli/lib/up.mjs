@@ -16,7 +16,7 @@ import { fileURLToPath } from "node:url";
 import { CliError } from "./errors.mjs";
 import { defaultOutDir, runRender } from "./render.mjs";
 import { runSync } from "./sync.mjs";
-import { avatarDigests, avatarsChanged, markAvatarsPending } from "./avatars.mjs";
+import { avatarDigests, avatarsChanged, markAvatarsPending, uploadingPictures } from "./avatars.mjs";
 import { runDoctor, composeFileFor } from "./doctor.mjs";
 import { SERVICES_TIMEOUT_MS, listProjectServices, waitForServices } from "./compose-wait.mjs";
 import { resolveTenant } from "./tenant-resolve.mjs";
@@ -206,16 +206,18 @@ async function converge({ repoRoot, tenantId, tenantDir, compose, outDir, doctor
   // not the file as it was before this run: the installer renders before it calls this, and an earlier run that stopped after its render left the file ahead of the head).
   await settleAfterUp({ compose, outDir, startedBefore, restart: () => restartHead({ repoRoot, tenantId, compose }, log), log });
 
-  const avatars = avatarsChanged(drawn, avatarDigests(tenantDir));
+  const changed = avatarsChanged(drawn, avatarDigests(tenantDir));
   if (!sync) {
-    if (avatars) markAvatarsPending(outDir);
+    if (changed) markAvatarsPending(outDir);
     log("the sync is left to the step that follows");
     return { exitCode: 0 };
   }
 
-  if (avatars) log("a voice's picture changed: the sync uploads the pictures again");
   const agentsBefore = readOrNull(join(outDir, AGENTS_FILE));
-  const syncResult = runSync({ repoRoot, tenant: tenantId, write: true, record: false, avatars }, log);
+  const syncResult = uploadingPictures(outDir, changed, (avatars) => {
+    if (avatars) log("a voice's picture changed: the sync uploads the pictures again");
+    return runSync({ repoRoot, tenant: tenantId, write: true, record: false, avatars }, log);
+  });
   if (syncResult.exitCode !== 0) throw new CliError(`sync-agents.mjs exited ${syncResult.exitCode}`, { exitCode: 1 });
 
   // A head made again for the new agents has read what the sync wrote: it is not restarted a second time.
