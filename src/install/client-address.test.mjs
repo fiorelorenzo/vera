@@ -96,7 +96,7 @@ test("behind a load balancer: the head is told the address the balancer saw, not
     assert.equal(seenFrom(BALANCER, `http://${POD}/`, ["X-Forwarded-For: 6.6.6.6, 198.51.100.9"]), "198.51.100.9");
   }));
 
-test("a tunnel, or a proxy of the operator's on this machine: the last address of the list is the client's", { skip }, () => {
+test("a proxy of the operator's on this machine: the last address of the list is the client's", { skip }, () => {
   assert.equal(seenFrom("pod", "http://127.0.0.1:3080/", ["X-Forwarded-For: 6.6.6.6, 198.51.100.9"]), "198.51.100.9");
 });
 

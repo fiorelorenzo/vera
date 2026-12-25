@@ -143,7 +143,7 @@ test("gws runs unprivileged, next to every other service on this box", () => {
 
 // --- the compose profile's services ------------------------------------------------------
 
-const PROFILE_SERVICES = [...Object.keys(SERVICES), "docker-guard", "proxy", "tunnel"];
+const PROFILE_SERVICES = [...Object.keys(SERVICES), "docker-guard", "proxy"];
 
 test("the compose profile has one service for every unit the product runs, each behind a profile of its own name", () => {
   const compose = loadCompose();
@@ -212,7 +212,7 @@ test("every service of the compose profile is confined: host network on loopback
   }
   assert.deepEqual(compose.services.proxy.cap_add, ["NET_BIND_SERVICE"], "the proxy opens 80 and 443 and nothing more");
   for (const name of PROFILE_SERVICES.filter((n) => n !== "proxy")) assert.equal(compose.services[name].cap_add, undefined, name);
-  for (const name of PROFILE_SERVICES.filter((n) => !["proxy", "tunnel"].includes(n))) assert.equal(compose.services[name].user, "1000:1000", name);
+  for (const name of PROFILE_SERVICES.filter((n) => n !== "proxy")) assert.equal(compose.services[name].user, "1000:1000", name);
 });
 
 test("only the five guards hold the Docker socket; the broker, the workspace, the settings service, the installation's check and the activator reach Docker through a guard's socket", () => {
@@ -288,7 +288,7 @@ test("no service is given a home that holds the administrator's files: the servi
   }
   // The state directory (secrets.env, image, compose.env) and the config home (vault, identity key, every credential) are in no service's mounts but settings'.
   for (const [name, service] of Object.entries(compose.services)) {
-    if (["api", "settings", "secrets-broker", "mongodb", "meilisearch", "admin-panel", "gws", "proxy", "tunnel"].includes(name) || !SERVICES[name] && !name.startsWith("docker-guard")) continue;
+    if (["api", "settings", "secrets-broker", "mongodb", "meilisearch", "admin-panel", "gws", "proxy"].includes(name) || !SERVICES[name] && !name.startsWith("docker-guard")) continue;
     const text = JSON.stringify(service.volumes ?? []);
     assert.ok(!/secrets\.env|\/image|compose\.env|vault\.key/.test(text), name);
   }
@@ -360,7 +360,7 @@ test("the sandbox egress service and the workspace service share one directory o
 
 test("every service has a process limit", () => {
   const compose = loadCompose();
-  for (const name of [...Object.keys(SERVICES), "docker-guard", "proxy", "tunnel"]) assert.ok(compose.services[name].pids_limit > 0, name);
+  for (const name of [...Object.keys(SERVICES), "docker-guard", "proxy"]) assert.ok(compose.services[name].pids_limit > 0, name);
 });
 
 test("every service of the table runs from the services image", () => {

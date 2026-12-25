@@ -100,9 +100,9 @@ The first prints the authorization page (`actor=app`; scopes `read,write,app:ass
 
 ## Delegation
 
-A tracker's webhook is the one path of this service that the installation's proxy or tunnel passes on (one per kind of tracker installed, GitHub's below). Linear's: `POST /hooks/linear`, of at most 1 MB. A remotely managed tunnel (`deploy.ingress.tunnelTokenRef`) has its routes in Cloudflare: add the path there, to `http://127.0.0.1:<code.port>`.
+A tracker's webhook is the one path of this service that the installation's proxy passes on (one per kind of tracker installed, GitHub's below). Linear's: `POST /hooks/linear`, of at most 1 MB.
 
-The proxy and a locally managed tunnel are started again by `veractl up` when their routes change. A delivery is refused unless an installation's signing secret signed it and it was sent in the last 60 seconds. One already seen (by its `Linear-Delivery`, which a retry keeps, or by the very bytes that were signed, since that id is not signed; kept seven days) is answered and dropped. What it asks is written down, answered with 200, and only then done, so a restart loses nothing; what fails because Linear did not answer is tried again, in order for its card.
+The proxy is started again by `veractl up` when its routes change. A delivery is refused unless an installation's signing secret signed it and it was sent in the last 60 seconds. One already seen (by its `Linear-Delivery`, which a retry keeps, or by the very bytes that were signed, since that id is not signed; kept seven days) is answered and dropped. What it asks is written down, answered with 200, and only then done, so a restart loses nothing; what fails because Linear did not answer is tried again, in order for its card.
 
 | What happens | What the service does |
 | --- | --- |
@@ -138,7 +138,7 @@ code:
       credential: GITHUB_TOKEN_APP
 ```
 
-The App has the repository permission Issues (read and write), subscribes to the `Issues` event, and sends its webhook to `https://<domain>/hooks/github`, the second path the proxy or tunnel passes on. It is installed on the repositories the projects name.
+The App has the repository permission Issues (read and write), subscribes to the `Issues` event, and sends its webhook to `https://<domain>/hooks/github`, the second path the proxy passes on. It is installed on the repositories the projects name.
 
 | What happens | What the service does |
 | --- | --- |
@@ -566,7 +566,7 @@ A repository is untrusted. The pinned omp is held to that by `runner/hostile-rep
 
 With its claim a runner asks for the job (`job`): the card as the agent's brief, the project's first repository and base branch, the card's branch, the project's checks, the agent's settings (`code.agent`, and `code.projects[].agent` over it; the runner compiles them and refuses a key it does not know) and the run image. The image is the release's `vera-runner`, `vera-runner-chrome` for a project with `chrome: true`, or `code.image` and `code.imageChrome`. `nestedContainers: true` gives the run the wider posture of docs/servers/run-container.md.
 
-A model is written `anthropic/<id>` or `openai/<id>`: the protocol its calls take through the relay below.
+A model is written `anthropic/<id>` or `openai/<id>`: the protocol its calls take through the relay below. Any other is refused when Settings saves it, with a sentence saying so.
 
 ```yaml
 code:

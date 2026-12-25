@@ -7,6 +7,7 @@
 // Pure except `askMissing`, which takes the prompt functions as an argument.
 import { OIDC_PROVIDERS } from "../tenant/tenant.mjs";
 import { FEATURE_PRESETS, INGRESS_KINDS, checkAnswers } from "./scaffold.mjs";
+import { TUNNEL_REMOVED } from "../tenant/retired-fields.mjs";
 
 const FLAGS = {
   "--root": "root",
@@ -20,7 +21,6 @@ const FLAGS = {
   "--listen-port": "listenPort",
   "--trusted-proxy": "trustedProxy",
   "--acme-email": "acmeEmail",
-  "--tunnel-token-file": "tunnelTokenFile",
   "--anthropic-api-key-file": "anthropicKeyFile",
   "--anthropic-base-url": "anthropicBaseUrl",
   "--provider": "provider",
@@ -57,7 +57,7 @@ export class UsageError extends Error {}
 export const INSTALL_USAGE = `usage: veractl install [options]
 
   Sets a machine with nothing but Docker up as Vera: the head, every service of the product, a
-  reverse proxy with TLS (or a tunnel), and the first admin. Asks for what you do not pass.
+  reverse proxy with TLS, and the first admin. Asks for what you do not pass.
 
   --domain <host>            the hostname the head is served on
   --ingress <kind>           ${INGRESS_KINDS.join(" | ")}  (default acme)
@@ -68,7 +68,6 @@ export const INSTALL_USAGE = `usage: veractl install [options]
   --listen-port <n>          the port on it (private; default 80)
   --trusted-proxy <range>    the load balancer's addresses, such as 10.0.0.0/24 (private; repeatable)
   --acme-email <address>     contact of the certificate account (acme)
-  --tunnel-token-file <f>    file holding the Cloudflare tunnel token (tunnel)
   --anthropic-api-key-file <f>   file holding the Anthropic API key; or ANTHROPIC_API_KEY in the environment
   --anthropic-base-url <url>     an Anthropic-compatible endpoint in front of the key (a proxy, a test double)
   --provider <kind>          anthropic | bedrock | openai-compatible: what the models run on (default anthropic; more are added from Settings)
@@ -122,6 +121,7 @@ export function parseInstallArgs(argv, env = process.env) {
     if (!key) throw new UsageError(`unknown option "${arg}"\n${INSTALL_USAGE}`);
     const value = argv[++i];
     if (value === undefined || value.startsWith("--")) throw new UsageError(`${arg} needs a value`);
+    if (key === "ingress" && value === "tunnel") throw new UsageError(`--ingress tunnel: ${TUNNEL_REMOVED}`);
     if (key === "browserHost") browserHosts.push(value);
     else if (key === "allowedDomain") (opts.allowedDomains ??= []).push(value);
     else if (key === "listenAddress") (opts.listenAddresses ??= []).push(value);
@@ -135,7 +135,7 @@ export function parseInstallArgs(argv, env = process.env) {
  * What the flags and the environment already answer, in the shape `buildTenant` takes, plus the secrets read from where they live.
  * `readFile` is injected so a test needs no files.
  *
- * @returns {{ answers: Record<string, any>, secrets: { anthropicKey?: string, tunnelToken?: string, adminPassword?: string }, admin: { email?: string, name?: string }, headImage?: string, missing: string[] }}
+ * @returns {{ answers: Record<string, any>, secrets: { anthropicKey?: string, adminPassword?: string }, admin: { email?: string, name?: string }, headImage?: string, missing: string[] }}
  */
 export function answersFromOptions({ opts, browserHosts }, env, readFile) {
   const read = (path) => readFile(path).trim();
@@ -146,10 +146,6 @@ export function answersFromOptions({ opts, browserHosts }, env, readFile) {
   const modelKey = opts.modelKeyFile ? read(opts.modelKeyFile) : env.MODEL_API_KEY;
   if (modelKey) secrets.modelKey = modelKey;
   const provider = opts.provider !== undefined || opts.region !== undefined || opts.baseUrl !== undefined || opts.residency !== undefined;
-  if (ingressKind === "tunnel") {
-    const token = opts.tunnelTokenFile ? read(opts.tunnelTokenFile) : env.TUNNEL_TOKEN;
-    if (token) secrets.tunnelToken = token;
-  }
   const password = opts.adminPasswordFile ? read(opts.adminPasswordFile) : env.VERA_ADMIN_PASSWORD;
   if (password) secrets.adminPassword = password;
   // Company sign-in: its client is the OAuth client made at the provider; either is left for Settings when it is not given here.

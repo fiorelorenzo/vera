@@ -562,6 +562,16 @@ async function resolveTurnModel({
   const keptOwn =
     applied == null &&
     [turnRef, conversationRef, projectRef].some((ref) => ref?.split('#')[0] === own);
+  /** A choice of the voice's own model is not looked for elsewhere: on a plan where nothing of the person's serves it, the turn is
+   *  refused, and the title is not asked for (`titleConvo`). */
+  if (
+    keptOwn &&
+    req.user != null &&
+    resolveRef(own)?.providerKind === 'subscription' &&
+    !(await mayPick(req.user, own))
+  ) {
+    req.user.subscriptionRefusal = 'not_held';
+  }
   const auto = requestConversation?.autoModel;
   const voice =
     applied != null || keptOwn || req.user == null

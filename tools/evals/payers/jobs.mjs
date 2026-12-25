@@ -42,20 +42,28 @@ export async function replyOf(stack, person, conversationId) {
   return { error: error ? String(error.error) : null, text: content.filter((part) => part.type === "text").map((part) => part.text).join("") };
 }
 
+/** A number on each new chat's first message, which the title call repeats: how a model call is told to its conversation. */
+let chatNumber = 0;
+const numbered = (text) => `${text} #${(chatNumber += 1)}`;
+const keep = (stack, text, conversationId) => (stack.chats ??= new Map()).set(text.slice(text.lastIndexOf("#")), conversationId);
+
 /** Sends one turn of a new conversation on a voice and waits for it; answers `{ conversationId, refusal }`. */
-export async function turn(stack, person, voice, text, extra = {}) {
+export async function turn(stack, person, voice, message, extra = {}) {
+  const text = numbered(message);
   const { status, value } = await json(stack, person, "/api/agents/chat/agents", {
     method: "POST",
     headers: { "X-LibreChat-Generation-Protocol": "2" },
     body: { endpoint: "agents", agent_id: stack.agentIds[voice], text, conversationId: "new", parentMessageId: NO_PARENT, generationProtocolVersion: 2, ...extra },
   });
   if (value?.status !== "started") return { conversationId: null, refusal: `${status} ${JSON.stringify(value)}` };
+  keep(stack, text, value.conversationId);
   const reply = await replyOf(stack, person, value.conversationId);
   return { conversationId: value.conversationId, refusal: reply.error };
 }
 
 /** A chat turn that asks for the gated write: the card is composed, approved, and the turn finishes. */
-export async function card(stack, person, text) {
+export async function card(stack, person, message) {
+  const text = numbered(message);
   const { value } = await json(stack, person, "/api/agents/chat/agents", {
     method: "POST",
     headers: { "X-LibreChat-Generation-Protocol": "2" },
@@ -63,6 +71,7 @@ export async function card(stack, person, text) {
   });
   if (value?.status !== "started") return { refusal: JSON.stringify(value) };
   const { conversationId } = value;
+  keep(stack, text, conversationId);
   let seen = null;
   const paused = await until(async () => {
     const status = (await json(stack, person, `/api/agents/chat/status/${conversationId}`)).value;
