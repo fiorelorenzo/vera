@@ -12,7 +12,9 @@ const ENV = { PATH: process.env.PATH, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG
 // More than the largest packet a pack is sent in (64 KiB): a whole one has to arrive before git writes any of it.
 const HOLD_AFTER = 100 * 1024;
 
+/** `token` is the one credential the host takes, or a function of the password and the repository's `owner/name` that says whether it does. */
 export async function startGitServer({ token }) {
+  const takes = typeof token === "function" ? token : (password) => password === token;
   const root = mkdtempSync(join(tmpdir(), "git-server-"));
   const requests = [];
   let holding = false;
@@ -21,8 +23,10 @@ export async function startGitServer({ token }) {
 
   const server = createServer((req, res) => {
     requests.push({ url: req.url, authorization: req.headers.authorization });
-    const given = req.headers.authorization ?? "";
-    if (given !== `Basic ${Buffer.from(`x-access-token:${token}`).toString("base64")}`) {
+    const [scheme, basic = ""] = (req.headers.authorization ?? "").split(" ");
+    const [user, password] = Buffer.from(basic, "base64").toString().split(":");
+    const fullName = new URL(req.url, "http://localhost").pathname.slice(1).split(".git/")[0];
+    if (scheme !== "Basic" || user !== "x-access-token" || !takes(password, fullName)) {
       res.writeHead(401, { "www-authenticate": 'Basic realm="git"' }).end();
       return;
     }

@@ -8,6 +8,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ObjectId } from "mongodb";
 import { IDENTITY_HEADER, signIdentity } from "../../secrets/identity.mjs";
+import { createCopies } from "../code-reader/copies.mjs";
+import { createGit } from "../code-reader/git.mjs";
+import { startGitServer } from "../code-reader/git-server.fixture.mjs";
+import { createReader } from "../code-reader/reader.mjs";
+import { createProcessRuntime } from "../../shared/runtime/runtime.mjs";
 import { fakeGitHub } from "../code/github.fixture.mjs";
 import { createCodeAccessClient } from "../code/access-client.mjs";
 import { composeBlock } from "../projects/context.mjs";
@@ -421,4 +426,53 @@ test("the code reader's client says what is missing as its own errors", async (t
   await assert.rejects(client.tokenFor({ project: PROJECT, repository: id, identity: w.chat("cy") }), { code: "not_found" });
   w.github.world.repos[APP].readers = [];
   await assert.rejects(client.tokenFor({ project: PROJECT, repository: id, identity: w.chat("bo") }), { code: "paused", reason: "lost-access" });
+});
+
+test("the code reader reads a linked repository through this service, for a member with no GitHub account, until the link may not be read", async (t) => {
+  const w = await world(t);
+  await w.signIn("ada", 1);
+  const { id } = (await w.link("ada")).body;
+  // The git host takes only a token GitHub gave that reads that very repository.
+  const host = await startGitServer({
+    token: (password, fullName) => {
+      const held = w.github.token(password);
+      return held?.kind === "installation" && held.repositoryIds.length === 1 && w.github.world.repos[held.repositoryIds[0]].fullName === fullName;
+    },
+  });
+  const root = mkdtempSync(join(tmpdir(), "reader-access-"));
+  const git = createGit({ runtime: createProcessRuntime(), protocols: "http" });
+  const clock = { at: Date.now() };
+  const reader = createReader({ copies: createCopies({ root, git }), access: createCodeAccessClient({ url: w.url, key: () => KEYS.reader }), git, remote: host.url, now: () => clock.at });
+  t.after(async () => {
+    await host.close();
+    rmSync(root, { recursive: true, force: true });
+  });
+  const repo = host.repo("acme/app");
+  const first = await repo.commit({ "src/answer.js": "const answer = 41;\n" });
+  const bo = () => ({ project: PROJECT, repository: id, identity: w.chat("bo") });
+
+  assert.equal((await reader.refresh(bo())).commit, first);
+  const second = await repo.commit({ "src/answer.js": "const answer = 42;\n" });
+  assert.equal((await reader.refresh(bo())).commit, second, "a push is in the next answer");
+  assert.deepEqual((await reader.search({ ...bo(), query: "answer =" })).matches, [{ path: "src/answer.js", line: 1, text: "const answer = 42;" }]);
+  await assert.rejects(reader.read({ project: PROJECT, repository: id, identity: w.chat("cy"), path: "src/answer.js" }), { code: "not_found" });
+
+  // GitHub cannot be asked: the copy is read for ten minutes after the last good check, and not after.
+  w.github.world.down = 500;
+  w.clock.at += 61_000;
+  assert.deepEqual((await reader.read({ ...bo(), path: "src/answer.js" })).lines, ["const answer = 42;"]);
+  clock.at += 11 * 60_000;
+  await assert.rejects(reader.read({ ...bo(), path: "src/answer.js" }), { code: "unavailable" });
+
+  // Its maker loses access: the copy already there is not read either.
+  w.github.world.down = null;
+  w.github.world.repos[APP].readers = [];
+  w.clock.at += 61_000;
+  await assert.rejects(reader.read({ ...bo(), path: "src/answer.js" }), { code: "paused", reason: "lost-access" });
+
+  // Linked again with a folder, only that folder is read.
+  w.github.world.repos[APP].readers = [1];
+  await repo.commit({ "server/index.js": "start();\n" });
+  assert.equal((await w.link("ada", { repositoryId: APP, folder: "server" })).status, 200);
+  assert.equal((await reader.refresh(bo())).files, 1);
 });
