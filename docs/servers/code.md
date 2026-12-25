@@ -322,6 +322,7 @@ A Jira card says nothing of its blocker, since a client reads what is written th
 | `no-machine` | | a machine of its person to be online |
 | `unable` | `lacks`: `{ machine, what }`, `what` one of `cannot`, `arch`, `browser`, `nested`, `memory` | a machine that can run it |
 | `pinned-unable` | `machine`, `lacks` | the machine with its session to be able to run it |
+| `total-limit`, `project-limit` | `limit` | fewer cards to be worked, in all or of its project |
 | `machine-full` | `machine` | that machine to have room |
 | `machines-full` | | any of its person's machines to have room |
 
@@ -337,7 +338,7 @@ There is no scheduler: it is decided when a runner asks for work, from what each
 | containers of its own (`nestedContainers: true`) | it was enabled with `--without-nested`, or its runner is not user 1000, which the run's container needs (a Mac is not) |
 | memory (`memoryMb`) | its engine has less in all. The run's container gets that limit, and a machine takes no more cards than their `memoryMb` add up to within its engine's memory |
 
-Among the ones that can and have a free slot of their capacity:
+Among the ones that can and have a free slot ("How many at once"):
 
 1. the machines the project names in `runners`, by their name in Vera (Settings, Machines), in that order;
 2. then the least loaded, as cards held out of capacity;
@@ -348,6 +349,23 @@ A runner is not given a card that another, asking for work too (its request is o
 A queued card that no online machine of its person can run says why on the card, after a minute of it: which machine lacks what, or that none is online. It says it again only when the why changes, and `code_status` carries it. A card that is only waiting for a free slot says nothing.
 
 A card whose runner is lost goes to another. A lease that runs out queues the card at once. A card whose question is out, or was answered, waits for the machine that has its session while that one is heard from; three minutes without a word from it, stopped or not, and another takes it. The same when it is heard from and has been unable to run the card for three minutes (its container engine stopped answering, say): the card says so meanwhile, and that machine goes on in its session if it recovers and takes it first. The one that takes over starts a session of its own on the branch as it was pushed, and is told that an earlier run may have left commits and a pull request there; what the lost machine had not pushed stays on it. A machine that gets back a card another worked meanwhile does not go on in its old clone: it clones again, and keeps the old clone aside when something in it was never pushed.
+
+## How many at once
+
+| Number | Where | Unset |
+| --- | --- | --- |
+| in all | `code.limits.atOnce` (Settings, Code) | 1 |
+| on a project | `code.projects[].atOnce` | only the total limits it |
+| on a machine, by its name in Vera | `code.limits.machines: [{ name, atOnce }]` | up to the total |
+| the machine's own ceiling | `vera code enable --capacity <n>` on it | none: it takes what Settings says |
+
+The lowest applies at each choice, so a new number counts at the next one, with nothing to do on a machine. Lowering a number stops no card in hand: none starts until fewer are held than it allows. A card is held while a run works on it: one waiting for an answer, or being delivered, holds no slot. Names are compared without regard to case, and two machines with the same name share the number each. Memory still limits a machine: cards of projects with `memoryMb` must fit its engine's memory together, and Settings, Code says when a machine's memory holds fewer cards than the number asked for.
+
+Keep the total at 1 for now: with more, two cards that change the same files stop at the merge.
+
+A machine enabled before Settings had these numbers, with no `--capacity` or `--capacity 1`, follows Settings once its client has updated; one enabled with a higher `--capacity` keeps it as its ceiling. A client that has not updated keeps its own number as its ceiling.
+
+The queue also says `total-limit` and `project-limit` (with `limit`) for a card a limit holds.
 
 ## Tracker writes
 
@@ -472,11 +490,11 @@ The project's token also needs to read Actions; opening and merging a revert nee
 
 ## Runners
 
-A runner is a paired machine that takes cards. It is off until asked twice: the person switches "Code runner" on for the machine (Settings, Machines, "What it can reach"), and runs `vera code enable [--capacity <n>] [--without-browser] [--without-nested]` on it, which installs a user service (`systemd --user` or launchd) running `vera code run`. The two `--without` flags leave cards that need a browser or containers of their own to other machines; running it again without them takes those back. `vera code disable` removes it.
+A runner is a paired machine that takes cards. It is off until asked twice: the person switches "Code runner" on for the machine (Settings, Machines, "What it can reach"), and runs `vera code enable [--capacity <n>] [--without-browser] [--without-nested]` on it, which installs a user service (`systemd --user` or launchd) running `vera code run`. `--capacity` is a ceiling of the machine's own, under what Settings says ("How many at once"). The two `--without` flags leave cards that need a browser or containers of their own to other machines; running it again without them takes those back. `vera code disable` removes it.
 
 The runner listens on nothing. It talks to the head, `/api/machines/remote/code/<op>`, with the machine's key; the head refuses a machine whose switch is off, or whose person cannot see their machines, and passes the request to this service's `POST /runner/<op>` under a key the two share (`code-service.key`, beside the installation's other credentials). The head writes who is asking over whatever the body says, so a machine's key is good for its person's cards only; a card that names no person is the owner's.
 
-- A request for work (`poll`) says the capacity, whether the machine can run a card, why not, its engine's memory and architecture, whether it takes browser and nested cards, and its free memory, and is held for up to 25 seconds. The machine's name is the head's to say.
+- A request for work (`poll`) says the capacity, whether the machine can run a card, why not, its engine's memory and architecture, whether it takes browser and nested cards, and its free memory (one with no `--capacity` says it follows Settings), and is held for up to 25 seconds. The machine's name is the head's to say.
 - A claim is kept alive by a heartbeat every 30 seconds; a run token lost with a service restart is given again.
 - A runner that stops gives its claims back. A machine whose switch is turned off, which is removed or which disconnects is forgotten, and its cards are queued again.
 

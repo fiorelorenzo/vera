@@ -195,6 +195,8 @@ export function Chips({
 /** A value typed as text: what is typed stays on screen, whatever it reads as, with why a run would refuse it under it. */
 export function TypedRow({
   label,
+  help,
+  note,
   value,
   stored,
   parse,
@@ -208,6 +210,9 @@ export function TypedRow({
   onChange,
 }: {
   label: string;
+  help?: string;
+  /** What is to be said of a value that is fine to write. */
+  note?: string | null;
   value: unknown;
   /** What the file holds now, so only what this person changed is said to be unsaved. */
   stored: unknown;
@@ -228,7 +233,8 @@ export function TypedRow({
   return (
     <Row
       label={label}
-      problem={wrong ? problem : null}
+      help={help}
+      problem={wrong ? problem : note}
       source={wrong ? localize('com_tenant_settings_code_source_unsaved') : source}
     >
       {(labelId) => (

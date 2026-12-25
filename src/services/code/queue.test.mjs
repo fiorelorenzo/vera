@@ -138,6 +138,36 @@ test("a spent request budget is waited out before the tracker is asked again", a
   assert.equal(await take(), "a");
 });
 
+test("the lowest of the total, the project's, the machine's by name and the machine's own applies, and lowering one stops no card in hand", async (t) => {
+  const limits = { atOnce: 3, machines: [{ name: "Desk", atOnce: 2 }] };
+  const { board, tracker } = setup(t, { limits, projects: [{ id: "app" }, { id: "web", atOnce: 1 }] });
+  for (const [id, project] of [["w1", "web"], ["w2", "web"], ["a1", "app"], ["a2", "app"], ["a3", "app"], ["a4", "app"]]) {
+    tracker.cards[id] = {};
+    board.enqueue({ installation: "lin", project, delivery: `d-${id}`, card: { id, priority: 0, createdAt: "2026-01-01T00:00:00Z", identifier: id } });
+  }
+  // One card a project of one takes comes first in the order.
+  board.first("lin:w2", true);
+  board.first("lin:w1", true);
+  const about = (name, capacity) => ({ name, capacity, canRun: true });
+  board.report("desk", about("desk", 16));
+  board.report("laptop", about("laptop", 1));
+  const take = async (runner, capacity) => (await board.assign({ runner, capacity }))?.id ?? null;
+  assert.equal(await take("desk", 16), "w1");
+  assert.equal(await take("desk", 16), "a1", "the project of one has its card");
+  assert.equal(await take("desk", 16), null, "Settings gives this machine two");
+  assert.deepEqual(board.queue().find(({ card }) => card === "w2").reasons, [{ code: "project-limit", limit: 1 }]);
+  assert.equal(await take("laptop", 1), "a2");
+  assert.equal(await take("laptop", 1), null);
+  limits.machines = [];
+  assert.equal(await take("desk", 16), null, "three in all");
+  assert.deepEqual(board.queue().find(({ card }) => card === "a3").reasons.map(({ code }) => code), ["total-limit"]);
+  limits.atOnce = 4;
+  assert.equal(await take("desk", 16), "a3");
+  limits.atOnce = 1;
+  assert.equal(await take("desk", 16), null);
+  assert.equal(board.queue().length, 2, "the four in hand stay");
+});
+
 test("a card another stands before says which one, at once and in the session", async (t) => {
   const { card, board, store } = setup(t);
   card("a", { blockedBy: [blocker("app-9")] });

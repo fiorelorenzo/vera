@@ -444,6 +444,19 @@ function Project({ project, index, ...p }: Props & { project: CodeProject; index
         />
       </Row>
       <TypedRow
+        label={localize('com_tenant_settings_code_limit_project')}
+        value={project.atOnce}
+        stored={stored?.atOnce}
+        parse={amountOf}
+        valid={wholeIn(1, 64)}
+        problem={localize('com_tenant_settings_code_limit_wrong', { most: 64 })}
+        placeholder={localize('com_tenant_settings_code_limit_project_none')}
+        source={p.source(at('atOnce'))}
+        disabled={!p.canWrite}
+        inputMode="numeric"
+        onChange={(value) => set(at('atOnce'), value)}
+      />
+      <TypedRow
         label={localize('com_tenant_settings_code_memory')}
         value={project.memoryMb}
         stored={stored?.memoryMb}

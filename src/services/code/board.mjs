@@ -57,7 +57,6 @@ export const cardName = ({ title, identifier, id }) => (title ? `"${title.length
 const hashOf = (token) => createHash("sha256").update(token).digest("hex");
 /** The id a run's selector (`anthropic/claude-sonnet-5:high`) asks its provider for, which is what the head counts and limits a call by. */
 const modelId = (selector) => selector.slice(selector.indexOf("/") + 1).replace(/:(off|auto|minimal|low|medium|high|xhigh|max)$/, "");
-const sameName = (a, b) => a?.toLowerCase() === b?.toLowerCase();
 
 /**
  * @param {object} args
@@ -95,7 +94,10 @@ export function createBoard({ store, tracker, projects = [], limits = {}, archit
    * The most cards a machine holds at once: the lowest of its own number (`capacity`) and the one Settings gives it, and where Settings gives
    * it none, the total.
    */
-  const mostOf = (about, capacity) => Math.min(capacity, limits.machines?.find((each) => sameName(each.name, about?.name))?.atOnce ?? limits.atOnce ?? Infinity);
+  const mostOf = (about, capacity) => {
+    const name = about?.name?.toLowerCase();
+    return Math.min(capacity, limits.machines?.find((each) => each.name.toLowerCase() === name)?.atOnce ?? limits.atOnce ?? Infinity);
+  };
 
   /** The limit of Settings that keeps the card from starting now whatever the machine, as `{ code, limit }`, or null. */
   const full = (state, card) => {

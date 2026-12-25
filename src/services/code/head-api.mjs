@@ -13,7 +13,6 @@ import { find } from "./status.mjs";
  */
 export function createHeadApi({ store, board, filed, strings, owner, administers = () => false, now = Date.now }) {
   const run = (email, card) => find({ board: store.state, email, owner, card, now: now() });
-  const theirs = (email, held) => (held.person ?? owner)?.toLowerCase() === email.toLowerCase();
 
   const OPS = {
     run: ({ email, card }) => {
@@ -40,7 +39,8 @@ export function createHeadApi({ store, board, filed, strings, owner, administers
       const wanted = card.toLowerCase();
       const named = Object.entries(store.state.cards).filter(([key, held]) => held.state !== "done" && (key === card || (held.identifier ?? held.id).toLowerCase() === wanted));
       // Two trackers may use one identifier: the person's own is meant before anyone else's.
-      const found = named.find(([, held]) => theirs(email, held)) ?? (administers(email) ? named[0] : undefined);
+      const who = email.toLowerCase();
+      const found = named.find(([, held]) => (held.person ?? owner)?.toLowerCase() === who) ?? (administers(email) ? named[0] : undefined);
       if (!found) return [404, { error: "no such card" }];
       board.first(found[0], on);
       return [200, { first: on }];

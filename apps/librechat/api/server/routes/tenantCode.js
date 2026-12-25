@@ -89,6 +89,8 @@ async function pairedMachines(runners) {
         online: runner?.online === true,
         running: runner?.running ?? 0,
         seenAt: runner?.seenAt ?? null,
+        memoryMb: runner?.memoryMb ?? null,
+        ceiling: runner && !runner.followsSettings ? runner.capacity || null : null,
       };
     });
 }

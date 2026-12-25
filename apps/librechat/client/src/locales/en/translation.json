@@ -8349,5 +8349,16 @@
   "com_tenant_settings_code_rework_none": "None",
   "com_tenant_settings_code_label": "Label of its cards",
   "com_tenant_settings_code_label_none": "Every card of the team",
-  "com_tenant_settings_code_label_field": "Label, when projects share a team (optional)"
+  "com_tenant_settings_code_label_field": "Label, when projects share a team (optional)",
+  "com_tenant_settings_code_limits": "Cards at once",
+  "com_tenant_settings_code_limits_help": "The lowest number applies, from the next card on. Lowering one stops no card in hand.",
+  "com_tenant_settings_code_limit_total": "In all, at most",
+  "com_tenant_settings_code_limit_total_help": "Keep it at 1 for now: with more, two cards that change the same files stop at the merge.",
+  "com_tenant_settings_code_limit_wrong": "Write a whole number from 1 to {{most}}.",
+  "com_tenant_settings_code_limit_machine": "On {{name}}, at most",
+  "com_tenant_settings_code_limit_machine_memory": "{{gb}} GB of memory.",
+  "com_tenant_settings_code_limit_machine_ceiling": "The machine's own ceiling is {{ceiling}}.",
+  "com_tenant_settings_code_limit_machine_fewer": "Its memory holds {{fits}} at once of cards that need {{needs}} MB, fewer than {{asked}}.",
+  "com_tenant_settings_code_limit_project": "At once, at most",
+  "com_tenant_settings_code_limit_project_none": "No limit of its own"
 }

@@ -1407,13 +1407,26 @@ const CodeProjectSchema = z
     memoryMb: z.number().int().min(512).optional(),
     // The names of the person's machines that take this project's cards first, in this order. Any other that can takes them when those are not asking.
     runners: z.array(nonEmpty()).default([]),
+    // The most cards of this project worked at once, on all machines together (`code.limits.atOnce` still holds). Unset, the total alone.
+    atOnce: z.number().int().min(1).max(64).optional(),
     // Who pays for a run's model calls: one provider of `models.providers`, and on a plan optionally one account. Unset, the delegator's own grants decide.
     pays: z.object({ provider: nonEmpty(), account: nonEmpty().optional() }).strict().optional(),
   })
   .strict();
+// How many cards are worked at once: in all, and on a machine by its name in Vera. The lowest of these, the project's `atOnce` and the
+// machine's own `--capacity` applies at each choice; lowering one stops no card in hand. More than 1 in all is for later: two cards that
+// change the same files stop at the merge.
+const CodeLimitsSchema = z
+  .object({
+    atOnce: z.number().int().min(1).max(64).default(1),
+    machines: z.array(z.object({ name: nonEmpty(), atOnce: z.number().int().min(1).max(16) }).strict()).default([]),
+  })
+  .strict()
+  .prefault({});
 const CodeSchema = z
   .object({
     port: z.number().int().min(1024).max(65535).default(DEFAULT_CODE_PORT),
+    limits: CodeLimitsSchema,
     installations: z.array(CodeInstallationSchema).default([]),
     projects: z.array(CodeProjectSchema).default([]),
     agent: z.record(z.string(), z.unknown()).default({}),
