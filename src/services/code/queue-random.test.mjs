@@ -1,0 +1,363 @@
+// The queue while the backlog changes (docs/servers/code.md, "The order of the queue" and "How many at once"): the real service on a tracker double,
+// several machines, and long random sequences of cards added, reprioritised, blocked, answered and cancelled, machines lost and limits changed.
+// After every step the card a machine is given is checked against an order worked out here, from what the trackers say, apart from the board's.
+// Every run prints its seed; `VERA_QUEUE_SEED=<n>` runs that one alone.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import fs, { mkdtempSync, rmSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { chatStrings } from "../../render/chat-strings.mjs";
+import { REREAD_MS, RUNNER_OFFLINE_MS, leaseMs, HEARTBEAT_MS } from "./board.mjs";
+import { createCodeService } from "./service.mjs";
+import { fakeTracker } from "./tracker.fixture.mjs";
+
+// Thousands of writes of the board, and what survives a power cut is not under test here (`crash.test.mjs`): waiting for the disk each
+// time would take most of the run. A test file runs in a process of its own, so nothing else is touched.
+fs.fsyncSync = () => {};
+syncBuiltinESMExports();
+
+const SEEDS = process.env.VERA_QUEUE_SEED ? [Number(process.env.VERA_QUEUE_SEED)] : [1, 7, 2026];
+const STEPS = 220;
+/** More waiting cards than this and no more are added: a tracker with no read of many is read one by one only so far. */
+const WAITING = 14;
+const PEOPLE = ["ada@example.com", "bo@example.com"];
+const PROJECTS = [
+  { id: "app", installation: "lin", repos: [], delivery: {} },
+  { id: "web", installation: "lin", repos: [], delivery: {}, chrome: true, atOnce: 1 },
+  { id: "big", installation: "gh", repos: [], delivery: {}, memoryMb: 6000 },
+];
+const MACHINES = [
+  { runner: "ada/desk", person: PEOPLE[0], name: "desk", memoryMb: 16000, browser: true },
+  { runner: "ada/laptop", person: PEOPLE[0], name: "laptop", memoryMb: 8000, browser: false, ceiling: 1 },
+  { runner: "ada/tower", person: PEOPLE[0], name: "tower", memoryMb: 32000, browser: true, ceiling: 2 },
+  { runner: "bo/box", person: PEOPLE[1], name: "box", memoryMb: 32000, browser: true },
+];
+
+/** Numbers from a seed (mulberry32), so that a run can be had again. */
+function seeded(seed) {
+  let state = seed >>> 0;
+  const next = () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(state ^ (state >>> 15), 1 | state);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  const below = (n) => Math.floor(next() * n);
+  return { next, below, of: (list) => list[below(list.length)] };
+}
+
+/** The test's own account of the world: what the trackers say of each card, and who works what. */
+function world(t, seed) {
+  const dir = mkdtempSync(join(tmpdir(), "code-random-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const random = seeded(seed);
+  const clock = { at: Date.parse("2026-03-01T00:00:00Z") };
+  /** By key `<installation>:<id>`: `{ installation, id, project, person, createdAt, priority, due, position, deps, state, first, pinned, claim, answered }`. */
+  const cards = new Map();
+  /** Blockers that are no card of Vera's, by key: true while unfinished. */
+  const outside = new Map();
+  const machines = MACHINES.map((machine) => ({ ...machine, up: true, seenAt: clock.at, downSince: null }));
+  const limits = { atOnce: 2, machines: [] };
+  let projects = PROJECTS;
+  let made = 0;
+  let firsts = 0;
+  const unfinished = (key) => (outside.has(key) ? outside.get(key) : !cards.get(key).closed);
+  const blockersOf = (card) => card.deps.filter(unfinished);
+  const said = (card) => ({
+    delegated: !card.cancelled,
+    closed: card.closed,
+    ...(card.installation === "lin" ? { priority: card.priority, due: card.due, position: card.position } : {}),
+    blockedBy: blockersOf(card).map((key) => ({ id: key.slice(key.indexOf(":") + 1), identifier: key })),
+  });
+  const trackers = new Map(
+    ["lin", "gh"].map((installation) => {
+      const tracker = fakeTracker();
+      tracker.readCard = async (id) => ({ createdAt: cards.get(`${installation}:${id}`).createdAt, canceled: false, ...said(cards.get(`${installation}:${id}`)) });
+      // One reads many cards at once, the other one by one.
+      if (installation === "lin") tracker.readCards = async (ids) => new Map(ids.map((id) => [id, said(cards.get(`lin:${id}`))]));
+      return [installation, tracker];
+    }),
+  );
+  let service;
+  // Every question stays open until the test answers it on the board.
+  const questions = { list: async () => ({ gates: Object.values(service.store.state.cards).flatMap((card) => (card.ask ? [{ id: card.ask.gate, status: "pending" }] : [])) }), resolve: async () => {} };
+  /** A change of Settings restarts the service on the same state. */
+  const start = () => {
+    service = createCodeService({ stateDir: dir, owner: PEOPLE[0], installations: [{ id: "lin" }, { id: "gh", tracker: "github" }], trackers, projects, limits: structuredClone(limits), questions, strings: chatStrings("en").code, now: () => clock.at });
+  };
+  start();
+
+  const open = () => [...cards].filter(([, card]) => !card.closed && !card.cancelled);
+  const waiting = (card) => card.state === "queued" || card.state === "awaiting-owner";
+  const claimed = () => [...cards.values()].filter((card) => card.claim);
+  const lost = (runner) => {
+    const machine = machines.find((each) => each.runner === runner);
+    return clock.at - machine.seenAt >= RUNNER_OFFLINE_MS;
+  };
+  const projectOf = (card) => projects.find((project) => project.id === card.project);
+  const mostOf = (machine) => Math.min(machine.ceiling ?? 16, limits.machines.find((each) => each.name === machine.name)?.atOnce ?? limits.atOnce);
+
+  /** Whether `machine` may be given the card now, its place in the order aside. */
+  const takeable = (machine, card) => {
+    const project = projectOf(card);
+    const holding = claimed().filter((each) => each.claim.runner === machine.runner);
+    return (
+      card.state === "queued" &&
+      !card.cancelled &&
+      !card.closed &&
+      card.person === machine.person &&
+      (!card.pinned || card.pinned === machine.runner || lost(card.pinned)) &&
+      blockersOf(card).length === 0 &&
+      claimed().length < limits.atOnce &&
+      (!project.atOnce || claimed().filter((each) => each.project === card.project).length < project.atOnce) &&
+      holding.length < mostOf(machine) &&
+      (!project.chrome || machine.browser) &&
+      holding.reduce((sum, each) => sum + (projectOf(each).memoryMb ?? 0), project.memoryMb ?? 0) <= machine.memoryMb
+    );
+  };
+
+  /** The priority a waiting card is ordered by: its own, or that of the most urgent waiting card it blocks, however far down. */
+  const rank = (key) => {
+    const seen = new Set([key]);
+    let best = 5;
+    for (const at of seen) {
+      const card = cards.get(at);
+      best = Math.min(best, (card.installation === "lin" ? card.priority : card.delegatedPriority) || 5);
+      for (const [other, each] of cards) if (waiting(each) && !each.closed && !each.cancelled && blockersOf(each).includes(at)) seen.add(other);
+    }
+    return best;
+  };
+
+  /** Whether card `a` must be taken before card `b`, both takeable. */
+  const before = (a, b) => {
+    const [x, y] = [cards.get(a), cards.get(b)];
+    if ((x.first ?? 0) !== (y.first ?? 0)) return (x.first ?? 0) > (y.first ?? 0);
+    if (rank(a) !== rank(b)) return rank(a) < rank(b);
+    const [dx, dy] = [x.due ?? "9999", y.due ?? "9999"];
+    if (dx !== dy) return dx < dy;
+    if (x.position !== undefined && y.position !== undefined && x.installation === y.installation && x.position !== y.position) return x.position < y.position;
+    // Board positions of one tracker say nothing of another's, so age decides only between cards that neither board places.
+    return x.position === undefined && y.position === undefined && x.createdAt < y.createdAt;
+  };
+
+  const add = () => {
+    const project = random.of(projects);
+    const installation = project.installation;
+    const id = `c${(made += 1)}`;
+    const key = `${installation}:${id}`;
+    const deps = random.next() < 0.25 ? [blockerFor(installation)] : [];
+    const card = {
+      installation,
+      id,
+      project: project.id,
+      person: random.of([PEOPLE[0], PEOPLE[0], PEOPLE[1]]),
+      createdAt: new Date(clock.at + made).toISOString(),
+      // What the delegation says of the priority is soon old: the tracker's may differ at once.
+      priority: random.below(5),
+      delegatedPriority: installation === "lin" ? random.below(5) : 0,
+      due: random.next() < 0.3 ? `2026-0${1 + random.below(9)}-01` : null,
+      position: installation === "lin" ? random.below(1000) + made / 1000 : undefined,
+      deps,
+      state: "queued",
+      closed: false,
+      cancelled: false,
+    };
+    cards.set(key, card);
+    service.board.enqueue({ installation, project: card.project, person: card.person, delivery: `d-${id}`, sessionId: `s-${id}`, card: { id, identifier: key, priority: card.delegatedPriority, createdAt: card.createdAt, due: card.due, position: card.position, blockedBy: said(card).blockedBy } });
+  };
+
+  /** A blocker of the tracker's: a card of Vera's there, or an issue Vera was never given. */
+  const blockerFor = (installation) => {
+    const others = open().flatMap(([key, card]) => (card.installation === installation ? [key] : []));
+    if (others.length && random.next() < 0.7) return random.of(others);
+    const key = `${installation}:x${(made += 1)}`;
+    outside.set(key, true);
+    return key;
+  };
+
+  /** A run is over, its card merged and closed in the tracker. */
+  const finish = (key) => {
+    const card = cards.get(key);
+    assert.ok(service.board.release({ key, epoch: card.claim.epoch, runner: card.claim.runner }), "the runner still holds its card");
+    Object.assign(card, { state: "done", closed: true, claim: null });
+  };
+
+  const cancel = (key) => {
+    const card = cards.get(key);
+    card.cancelled = true;
+    service.board.cancel(key);
+    Object.assign(card, { state: "done", claim: null });
+  };
+
+  const answer = (key) => {
+    const card = cards.get(key);
+    service.board.answered(key, "That one.");
+    Object.assign(card, { state: "queued", answered: true });
+  };
+
+  const changes = [
+    add,
+    add,
+    add,
+    function reprioritise() {
+      const pick = open().filter(([, card]) => card.installation === "lin");
+      if (!pick.length) return;
+      const [, card] = random.of(pick);
+      if (random.next() < 0.6) card.priority = random.below(5);
+      else if (random.next() < 0.5) card.due = random.next() < 0.5 ? null : `2026-0${1 + random.below(9)}-01`;
+      else card.position = random.below(1000) + card.position - Math.floor(card.position);
+    },
+    function block() {
+      const pick = open();
+      if (!pick.length) return;
+      const [key, card] = random.of(pick);
+      const by = blockerFor(card.installation);
+      if (by !== key && !card.deps.includes(by)) card.deps.push(by);
+    },
+    function unblock() {
+      const pick = open().filter(([, card]) => blockersOf(card).length);
+      if (!pick.length) return;
+      const [, card] = random.of(pick);
+      const by = random.of(blockersOf(card));
+      if (outside.has(by)) outside.set(by, false);
+      else card.deps = card.deps.filter((each) => each !== by);
+    },
+    function putFirst() {
+      const pick = open();
+      if (!pick.length) return;
+      const [key, card] = random.of(pick);
+      const on = random.next() < 0.7;
+      service.board.first(key, on);
+      card.first = on ? (firsts += 1) : undefined;
+    },
+    function ask() {
+      const pick = [...cards].filter(([, card]) => card.claim && !card.answered);
+      if (!pick.length) return;
+      const [key, card] = random.of(pick);
+      const claim = { key, epoch: card.claim.epoch, runner: card.claim.runner };
+      assert.ok(service.board.asked(claim, `gate-${key}-${claim.epoch}`, "Which one?"));
+      assert.ok(service.board.awaitOwner(claim));
+      Object.assign(card, { state: "awaiting-owner", pinned: claim.runner, claim: null });
+    },
+    function answerOne() {
+      const pick = [...cards].filter(([, card]) => card.state === "awaiting-owner");
+      if (pick.length) answer(random.of(pick)[0]);
+    },
+    function done() {
+      const pick = [...cards].filter(([, card]) => card.claim);
+      if (pick.length) finish(random.of(pick)[0]);
+    },
+    function takeBack() {
+      const pick = open();
+      if (pick.length) cancel(random.of(pick)[0]);
+    },
+    function machineLostOrBack() {
+      const machine = random.of(machines);
+      machine.up = !machine.up;
+    },
+    function changeLimits() {
+      limits.atOnce = 1 + random.below(4);
+      limits.machines = machines.filter(() => random.next() < 0.3).map((machine) => ({ name: machine.name, atOnce: 1 + random.below(3) }));
+      projects = PROJECTS.map((project) => (project.id === "big" && random.next() < 0.4 ? { ...project, atOnce: 1 + random.below(2) } : project));
+      start();
+    },
+  ];
+
+  /** Time passes: who is up reports and heartbeats, and what only a lost one held goes back. */
+  const pass = async (ms) => {
+    clock.at += ms;
+    for (const machine of machines) {
+      if (!machine.up) continue;
+      for (const card of claimed()) {
+        if (card.claim.runner !== machine.runner) continue;
+        const alive = service.board.heartbeat({ key: `${card.installation}:${card.id}`, epoch: card.claim.epoch, runner: machine.runner });
+        if (!alive) Object.assign(card, { state: "queued", claim: null });
+      }
+      machine.seenAt = clock.at;
+      service.board.report(machine.runner, { person: machine.person, name: machine.name, capacity: machine.ceiling ?? 16, canRun: true, memoryMb: machine.memoryMb, browser: machine.browser });
+    }
+    for (const card of claimed()) if (clock.at - card.claim.beat >= leaseMs(HEARTBEAT_MS) && !machines.find((each) => each.runner === card.claim.runner).up) Object.assign(card, { state: "queued", claim: null });
+    for (const card of claimed()) if (machines.find((each) => each.runner === card.claim.runner).up) card.claim.beat = clock.at;
+    await service.tick();
+  };
+
+  /** One machine asks for work; what it is given, or not, is checked against this account of the world. */
+  const ask = async (machine) => {
+    const can = [...cards].filter(([, card]) => takeable(machine, card)).map(([key]) => key);
+    const claim = await service.board.assign({ runner: machine.runner, capacity: machine.ceiling ?? 16, mine: (card) => card.person === machine.person });
+    if (!claim) {
+      assert.deepEqual(can, [], `${machine.runner} was given nothing though it could take these`);
+      return null;
+    }
+    assert.ok(can.includes(claim.key), `${machine.runner} was given ${claim.key}, which it may not take (${JSON.stringify(cards.get(claim.key))}); it could take ${can}`);
+    assert.deepEqual(can.filter((other) => before(other, claim.key)), [], `${claim.key} was taken before cards that come first`);
+    const card = cards.get(claim.key);
+    assert.equal(card.claim ?? null, null, "a card is worked once at a time");
+    Object.assign(card, { state: "claimed", pinned: undefined, claim: { runner: machine.runner, epoch: claim.epoch, beat: clock.at } });
+    if (card.answered) {
+      assert.ok(service.board.heard({ key: claim.key, epoch: claim.epoch, runner: machine.runner }), "the answer goes with the card");
+      card.answered = false;
+    }
+    return claim;
+  };
+
+  /** Nothing delegated is lost: each card not finished or taken back is still on the board, waiting or in hand. */
+  const nothingLost = () => {
+    for (const [key, card] of open()) {
+      const held = service.store.state.cards[key];
+      assert.equal(held?.state, card.state, `${key} is ${held?.state} on the board`);
+      assert.equal(held.claim?.runner, card.claim?.runner, `${key} is held by another machine on the board`);
+    }
+  };
+
+  return { random, cards, machines, limits, changes, open, waiting, add, answer, pass, ask, finish, nothingLost, blockersOf, start };
+}
+
+for (const seed of SEEDS) {
+  test(`the right card is taken while the backlog changes (seed ${seed})`, async (t) => {
+    t.diagnostic(`seed ${seed}: VERA_QUEUE_SEED=${seed} runs it alone`);
+    const w = world(t, seed);
+    let taken = 0;
+    try {
+      for (let step = 0; step < STEPS; step += 1) {
+        const change = w.random.of(w.changes);
+        const full = w.open().filter(([, card]) => w.waiting(card)).length >= WAITING;
+        if (!(full && change === w.add)) await change();
+        // Long enough each time that a choice never rests on an old read of blocked cards.
+        await w.pass(REREAD_MS);
+        const up = w.machines.filter((machine) => machine.up);
+        if (up.length) taken += (await w.ask(w.random.of(up))) ? 1 : 0;
+        w.nothingLost();
+      }
+
+      // Every machine back, every question answered, room for one at a time: all that nothing blocks is taken in the end.
+      for (const machine of w.machines) machine.up = true;
+      Object.assign(w.limits, { atOnce: 3, machines: [] });
+      w.start();
+      const drain = async () => {
+        for (let rounds = 0, moved = true; moved; rounds += 1) {
+          assert.ok(rounds < 200, "the queue empties");
+          moved = false;
+          await w.pass(Math.max(REREAD_MS, RUNNER_OFFLINE_MS));
+          for (const [key, card] of w.cards) if (card.state === "awaiting-owner") w.answer(key);
+          for (const machine of w.machines) while (await w.ask(machine)) moved = true;
+          for (const [key, card] of w.cards) if (card.claim) w.finish(key);
+          w.nothingLost();
+        }
+      };
+      await drain();
+      const left = w.open();
+      assert.deepEqual(left.filter(([, card]) => !w.blockersOf(card).length).map(([key]) => key), [], "a card nothing blocks was never taken");
+      // What blocks them is finished, circles included.
+      for (const [, card] of left) card.deps = [];
+      await drain();
+      assert.deepEqual(w.open().map(([key]) => key), [], "a card was never taken");
+      assert.ok(taken > STEPS / 10, `the sequence takes cards (${taken})`);
+    } catch (error) {
+      error.message = `seed ${seed}: ${error.message}`;
+      throw error;
+    }
+  });
+}
