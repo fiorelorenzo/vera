@@ -145,3 +145,10 @@ describe('the chats of a voice', () => {
     expect(await read('unknown', { kind: 'chats' })).toEqual([]);
   });
 });
+
+it('says why a source was not read, in no word of the connector’s but the kind of its error', async () => {
+  mockInvoke.mockResolvedValue({ ...answer('Query too complex for Mario Rossi'), isError: true });
+  const failed = await reader()('chat', mail).catch((error) => error);
+  expect(failed.message).toBe('call_failed');
+  expect(failed.why).toBe('search answered an error (too complex)');
+});

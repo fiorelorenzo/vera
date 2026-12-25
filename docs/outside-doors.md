@@ -64,8 +64,7 @@ The agent API and the channel routes are upstream's. The agent API comes under t
 
 - A machine key has no end date (LOR-1846).
 - An artifact ticket is not bound to a person, and a public artifact link and a watch outlive Remove access ([multi-user.md](multi-user.md), "Ending a person's access").
-- No single page lists what can enter (LOR-1844).
-- A chat link ends `sharing.expiryDays` after it was made or updated (30 unless the tenant sets it), and its owner can renew it or, where signed-in people alone open it, remove that end. A new public artifact link ends after 90 days unless removed ([artifacts.md](servers/artifacts.md)); one made before has no end of its own (LOR-1844).
+- A chat link ends `sharing.expiryDays` after it was made or updated (30 unless the tenant sets it), and its owner can renew it or, where signed-in people alone open it, remove that end. A new public artifact link ends after 90 days unless removed ([artifacts.md](servers/artifacts.md)); one made before has no end of its own until its owner sets one.
 - The agent API takes keys that may never expire and are under none of the rules below (LOR-1839, LOR-1846).
 
 ## Outside apps at `/mcp`, and keys for programs
@@ -79,11 +78,11 @@ Browsers, lent keys, rules and skills synced to disk, notifications and question
 | # | The head refuses | Test (card) |
 | --- | --- | --- |
 | P1 | apps and program keys altogether while `features.outside` is off: `/mcp`, the authorization endpoints and their metadata answer 404. Turned off, every access given ends for good at the head's start, which applying the change brings. Paired machines go on | `routes/__tests__/outside.spec.js`, "P1: answers 404 ...", "P1: ends every open access ..."; `index.spec.js`; `src/services/settings/fields.test.mjs`, "what an app may be let into reaches the head ..." |
-| P2 | a function past the administrator's limit or the person's level, at once for every tool already in, machines included | apps: `routes/__tests__/outsideServe.spec.js`, "P2: opens nothing ...", "takes a function away at the next call ..."; machines: LOR-1839, LOR-1844 |
+| P2 | a function past the administrator's limit or the person's level, at once for every tool already in, machines included | apps: `routes/__tests__/outsideServe.spec.js`, "P2: opens nothing ...", "takes a function away at the next call ..."; machines: LOR-1839 |
 | P3 | a person whose role may not let apps in, and a guest (403 from the guest gate, which the request screen says), at consent and at every call. Taking `outside.connect` away ends the person's accesses for good: a role given back gives none back | `routes/__tests__/outside.spec.js`, "P3: a person whose role may not ...", "P3: a guest is refused ...", "P3: at once when ...", "P3: at the head's next start ..."; a program key is LOR-1846 |
 | P4 | anything gained from the update itself. A function a machine reaches that day is **as today**: each machine paired before keeps exactly what it had, and no app, program key or later machine gets anything from it | LOR-1839 |
 | P5 | going back to "as today" once a function was set to closed, read, write or send | LOR-1839 |
-| P6 | giving anybody anything by raising a limit: only the person's own switch adds. A choice past a lowered limit is lowered to it, at the head's start and once a minute, and does not come back when the limit is raised | `routes/__tests__/outsideServe.spec.js`, "P6: sets nothing past ...", "P6: brings no choice back ..."; LOR-1839, LOR-1844 |
+| P6 | giving anybody anything by raising a limit: only the person's own switch adds. A choice past a lowered limit is lowered to it, at the head's start and once a minute, and does not come back when the limit is raised | `routes/__tests__/outsideServe.spec.js`, "P6: sets nothing past ...", "P6: brings no choice back ..."; LOR-1839 |
 | P7 | giving an app or a program a connector's credential, a key's value, or one of the things only a machine does | LOR-1841, LOR-1842 |
 
 ### Sign-in (the authorization server)
@@ -131,11 +130,15 @@ The library's skills are the person's own: the team's and the product's skills t
 
 An answer is JSON that says it is data kept in Vera and no instruction, beside the data, cut to some tens of thousands of characters. A failure says only that Vera could not read it: nothing an upstream said, no address and no path of the installation. A request is one message of at most 64 KB, and one access makes at most 300 in ten minutes. Every call of a tool leaves a row (`TenantOutsideCall`: person, app, access, tool, function, `ok`, `error` or `refused`, time; never an argument or an answer) for ninety days; a name that is no tool is kept as `unknown`, and erasing a person removes their rows.
 
-The person's switches are set at `PUT /api/tenant/outside/functions`, behind their session, never past the administrator's limit; each is set on its own, and every change is in the audit log (`outside_function.changed`, the functions and their levels), the head's own lowering included. The page that shows them is LOR-1844.
+The person's switches are set at `PUT /api/tenant/outside/functions`, behind their session, never past the administrator's limit; each is set on its own, and every change is in the audit log (`outside_function.changed`, the functions and their levels), the head's own lowering included. The page that shows them is in the next section.
 
 Reading starts nothing: the projects service never gives a project its first pages for a program outside (`outside-app`). A failure, listing included, says one plain sentence. Calls refused with 401 are limited by address, 300 in ten minutes; an app with a token is not held up by them.
 
 The protocol is `@modelcontextprotocol/server`, pinned exactly: the revision of 28 July 2026, with its tool list marked not to be cached, and statelessly the revisions of 2025 for a client that opens with `initialize`.
+
+### Who is in
+
+With `features.outside` on, a person's settings have the page "Who can get in" (`client/src/components/WhoIsIn`), which the request screen links to. It sets the switches, offering only the levels something is served at (`served`, from `routes/outsideFunctions.js`) and naming the apps that get a function at once before it is opened to them. It lists what is in by kind: the apps (`GET /api/tenant/outside/apps`, `routes/outsideApps.js`, with each one's last call), the agent API keys, the person's machines, their shared chat links, public page links and guests, each read and closed by its own route, and what ended in the last thirty days where a record of it remains (ended chat links are not listed, a deleted key or link leaves no record, and ended guests are listed to administrators only). A role never hides what is the person's own: listing and closing their apps, keys, machines and public links needs no section and no permission, and a kind that cannot be read is named on the page, which then never says that nobody is in. "Close everything" cancels the pairing tickets and approved pairings, reads the lists again, closes all of them, the agent API keys included, reads once more, and names what is still open or could not be read. Every one is refused at its next request. Nothing is closed by an update. Specs: `routes/__tests__/outsideApps.spec.js`, `apiKeys.spec.js`, `machines.spec.js`, "closing what is yours", `publishedArtifactShare.spec.js`, "is listed and turned off by its owner without the artifacts section ...", and `client/src/components/WhoIsIn/__tests__`.
 
 ### The MCP endpoint
 
@@ -177,8 +180,8 @@ A paired machine on a function still "as today" keeps what it had, sending inclu
 | D1 | an app's access or a program key past its date (90 days at most) | `routes/__tests__/outside.spec.js`, "D1: refuses a length past ...", "D1: on its day ...", "D1: past a longest access lowered since ..."; a program key is LOR-1846 |
 | D2 | a program key made before these rules, from the update on | LOR-1846 |
 | D3 | a machine key that was not used until its end date; a machine in use renews it and notices nothing | LOR-1846 |
-| D4 | a shared link past its end: a chat link after `sharing.expiryDays`, a public artifact link made after the update after 90 days. Its owner can remove the end, except on a chat anyone can open. A link made before keeps the lifetime it was made with | LOR-1844 |
-| D5 | the next request of the one tool a person closed, and a stream of its in progress within a bound; their other tools go on | LOR-1844 |
+| D4 | a shared link past its end: a chat link after `sharing.expiryDays`, a public artifact link made after the update after 90 days. Its owner can remove the end, except on a chat anyone can open. A link made before keeps the lifetime it was made with | `routes/__tests__/share.spec.js`, "gives the link the installation lifetime ...", "cannot be removed from a link anyone can open ..."; `src/services/artifacts/multiuser.test.mjs`, "a public link ends 90 days after it is made ..." |
+| D5 | the next request of the one tool a person closed, and a stream of its in progress within a bound; their other tools go on | `routes/__tests__/outsideApps.spec.js`, "D5: closing one ...", "closes all of one person’s at once ..."; `/mcp` holds no stream past a request |
 
 ### Keys for programs
 

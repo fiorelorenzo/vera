@@ -560,6 +560,14 @@ async function machineActivity(user, id) {
   return Array.isArray(answer?.entries) ? answer.entries : null;
 }
 
+/** Burns every ticket of the person that could still make a machine: unused, waiting for an answer, or approved and not collected. */
+async function cancelPairings(user) {
+  await MachinePairing.updateMany(
+    { user: idOf(user), state: { $in: ['open', 'requested', 'approved'] } },
+    { $set: { state: 'burned' } },
+  );
+}
+
 /** Burns the person's unspent ticket (or the one whose request still waits): its code can no longer be approved. True when one was burned. */
 async function revokeTicket(user, requestId) {
   const burned = await MachinePairing.findOneAndUpdate(
@@ -1018,6 +1026,7 @@ module.exports = {
   rulesState,
   machineActivity,
   revokeTicket,
+  cancelPairings,
   bankOf,
   hiddenSection,
   limitReceives,

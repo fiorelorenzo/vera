@@ -1,0 +1,201 @@
+/**
+ * TENANT-ONLY. Never goes upstream: see docs/outside-doors.md, "Who is in".
+ *
+ * Everything that can enter for one person, put into one shape from the routes that already answer for each kind.
+ */
+
+export type Level = 'closed' | 'read' | 'write' | 'send' | 'open';
+
+export type OutsideFunction = {
+  id: string;
+  kind: 'memory' | 'skills' | 'projects' | 'connector' | 'voice';
+  name?: string;
+  most: Level;
+  level: Level;
+  /** The levels something is served at today; empty where nothing is yet. */
+  served: Level[];
+};
+
+export type AppAccess = {
+  id: string;
+  name: string;
+  publisher: string | null;
+  known: boolean;
+  createdAt: string;
+  expiresAt: string;
+  lastUsedAt: string | null;
+  endedAt: string | null;
+  endedReason: string | null;
+};
+
+export type ApiKey = {
+  id: string;
+  name: string;
+  createdAt: string;
+  lastUsedAt?: string | null;
+  expiresAt?: string | null;
+};
+
+export type MachineRecord = {
+  id: string;
+  name: string;
+  createdAt: string;
+  lastSeenAt: string | null;
+  revokedAt: string | null;
+};
+
+export type ChatLink = {
+  shareId: string;
+  title?: string;
+  createdAt: string;
+  closesAt?: string | null;
+  expiredAt?: string | null;
+  public?: boolean;
+};
+
+export type Artifact = {
+  slug: string;
+  title: string;
+  createdAt: string;
+  role: 'owner' | 'reader';
+  public?: boolean;
+  publicExpiresAt?: string;
+};
+
+export type Guest = { id: string; email: string; name?: string | null; expiresAt: string };
+
+export type Sources = {
+  apps?: AppAccess[];
+  keys?: ApiKey[];
+  machines?: MachineRecord[];
+  chats?: ChatLink[];
+  artifacts?: Artifact[];
+  guests?: Guest[];
+};
+
+export type EntryKind = 'app' | 'key' | 'machine' | 'chat' | 'page' | 'guest';
+
+export type Entry = {
+  kind: EntryKind;
+  id: string;
+  name: string;
+  /** Who publishes an app's description; null otherwise. */
+  publisher: string | null;
+  known: boolean;
+  since: string | null;
+  /** Null: never used. Undefined: this kind keeps no last use. */
+  lastUsed?: string | null;
+  /** Null: no date of its own ends it. */
+  ends: string | null;
+  /** A chat link anyone can open, whose end cannot be removed. */
+  anyone?: boolean;
+  endedAt: string | null;
+  endedReason: string | null;
+};
+
+const RECENT_MS = 30 * 24 * 60 * 60 * 1000;
+
+const past = (date: string | null | undefined, now: number) =>
+  date != null && Date.parse(date) <= now;
+
+const entry = (values: Partial<Entry> & Pick<Entry, 'kind' | 'id' | 'name'>): Entry => ({
+  publisher: null,
+  known: false,
+  since: null,
+  ends: null,
+  endedAt: null,
+  endedReason: null,
+  ...values,
+});
+
+/** An end that has passed makes the entry an ended one, `expired`, unless it says it ended another way. */
+const dated = (values: Entry, now: number): Entry =>
+  values.endedAt == null && past(values.ends, now)
+    ? { ...values, endedAt: values.ends, endedReason: 'expired' }
+    : values;
+
+/** Every entry there is, the ones that ended within the last thirty days included. */
+export function entriesOf(sources: Sources, now = Date.now()): Entry[] {
+  const all: Entry[] = [
+    ...(sources.apps ?? []).map((app) =>
+      entry({
+        kind: 'app',
+        id: app.id,
+        name: app.name,
+        publisher: app.publisher,
+        known: app.known,
+        since: app.createdAt,
+        lastUsed: app.lastUsedAt,
+        ends: app.expiresAt,
+        endedAt: app.endedAt,
+        endedReason: app.endedReason,
+      }),
+    ),
+    ...(sources.keys ?? []).map((key) =>
+      entry({
+        kind: 'key',
+        id: key.id,
+        name: key.name,
+        since: key.createdAt,
+        lastUsed: key.lastUsedAt ?? null,
+        ends: key.expiresAt ?? null,
+      }),
+    ),
+    ...(sources.machines ?? []).map((machine) =>
+      entry({
+        kind: 'machine',
+        id: machine.id,
+        name: machine.name,
+        since: machine.createdAt,
+        lastUsed: machine.lastSeenAt,
+        endedAt: machine.revokedAt,
+        endedReason: machine.revokedAt ? 'closed' : null,
+      }),
+    ),
+    ...(sources.chats ?? []).map((link) =>
+      entry({
+        kind: 'chat',
+        id: link.shareId,
+        name: link.title ?? '',
+        since: link.createdAt,
+        ends: link.closesAt ?? link.expiredAt ?? null,
+        anyone: link.public === true,
+      }),
+    ),
+    ...(sources.artifacts ?? [])
+      .filter((item) => item.role === 'owner' && (item.public || past(item.publicExpiresAt, now)))
+      .map((item) =>
+        entry({
+          kind: 'page',
+          id: item.slug,
+          name: item.title,
+          since: item.createdAt,
+          ends: item.publicExpiresAt ?? null,
+          anyone: true,
+        }),
+      ),
+    ...(sources.guests ?? []).map((guest) =>
+      entry({
+        kind: 'guest',
+        id: guest.id,
+        name: guest.name || guest.email,
+        ends: guest.expiresAt,
+      }),
+    ),
+  ];
+  return all
+    .map((each) => dated(each, now))
+    .filter((each) => each.endedAt == null || Date.parse(each.endedAt) > now - RECENT_MS);
+}
+
+export const isOpen = (each: Entry) => each.endedAt == null;
+
+/** The tools that sign in as the person, as against what was shared with others. */
+export const isTool = (each: Entry) =>
+  each.kind === 'app' || each.kind === 'key' || each.kind === 'machine';
+
+/** A function's levels the person can choose here: what is served, within what the administrator allows. */
+export function choosable(fn: OutsideFunction): Level[] {
+  const rank: Record<Level, number> = { closed: 0, read: 1, write: 2, send: 3, open: 1 };
+  return fn.served.filter((level) => rank[level] <= rank[fn.most]);
+}

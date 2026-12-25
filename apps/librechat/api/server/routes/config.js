@@ -55,6 +55,7 @@ const {
   shareExpiryDays,
 } = require('~/server/services/tenantAccess');
 const { limitsFromEnv } = require('~/server/services/tenantGuests');
+const { outsideConfig } = require('~/server/services/outside/config');
 const { pickerOf, modelLabelsOf } = require('~/server/services/tenantModel');
 const { scheduleModelsOf } = require('~/server/services/tenantScheduleModel');
 const { isMemoryBrowserConfigured } = require('~/server/services/memoryBrowser');
@@ -209,6 +210,8 @@ function buildPostLoginPayload(appConfig) {
     helpAndFaqURL: process.env.HELP_AND_FAQ_URL || 'https://librechat.ai',
     /** Product patch: the account menu offers the memory view only where one is configured. */
     memoryBrowserEnabled: isMemoryBrowserConfigured(),
+    /** TENANT-ONLY: apps outside Vera may be let in (`features.outside`), so the settings offer the page of who is in. */
+    outsideEnabled: outsideConfig() !== null,
     /** Product patch: the tenant also has a group memory, so the memory view offers its second tab. */
     memoryGroupEnabled: isMemoryBrowserConfigured('group'),
     /** Product patch: the box's artifacts directory is mounted, so the head offers the artifacts page. */

@@ -37,6 +37,7 @@ export const initiativeCheckSchema: Schema<IInitiativeCheckDocument> =
             limit: String,
             calls: Number,
             promptTokens: Number,
+            cacheReadTokens: Number,
             completionTokens: Number,
           },
           { _id: false },
