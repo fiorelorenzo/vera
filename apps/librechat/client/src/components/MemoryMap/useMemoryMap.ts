@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { apiBaseUrl, request } from 'librechat-data-provider';
-import { decodeLayout } from './payload';
-import type { Layout } from './payload';
+import { decodeLayout, decodeLinks } from './payload';
+import type { Layout, Nearest } from './payload';
 import type { MemoryDetail, PointAnswer, SearchAnswer, SnippetsAnswer } from './types';
 
 /** Own cache key: the list's invalidation (a removal, a cleanup) reaches the map too, since both start with `memory-browser`. */
@@ -29,6 +29,24 @@ export function useMapLayout(enabled = true) {
       };
     },
     staleTime: 5 * 60_000,
+    structuralSharing: false,
+    retry,
+  });
+}
+
+/** The links of the layout `version`, asked once the map is there to draw them on; they never change. */
+export function useMapLinks(version: string) {
+  return useQuery<Nearest>({
+    queryKey: [...MAP_KEY, 'links', version],
+    enabled: version !== '',
+    queryFn: async () => {
+      const response = await request.getResponse<ArrayBuffer>(
+        `${MAP_ROOT}/layout/links?v=${version}`,
+        { responseType: 'arraybuffer' },
+      );
+      return decodeLinks(response.data);
+    },
+    staleTime: Infinity,
     structuralSharing: false,
     retry,
   });

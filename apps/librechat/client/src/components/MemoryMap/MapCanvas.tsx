@@ -18,9 +18,21 @@ import {
 import type { Box, Camera, Grid, Size } from './camera';
 import { SERIES_TOKENS, TINTS } from './colours';
 import { bezierEasing } from './easing';
-import type { Layout } from './payload';
-import { POINT, createRenderer } from './renderer';
-import type { Colours, Renderer, Rgb } from './renderer';
+import {
+  DENSITY,
+  clearOf,
+  farLinks,
+  linkedTo,
+  nearLinks,
+  openLinks,
+  openZoom,
+  strokesFor,
+  themeLinks,
+} from './links';
+import type { Clear } from './links';
+import type { Layout, Nearest } from './payload';
+import { OVER, POINT, UNDER, createRenderer } from './renderer';
+import type { Colours, LayerName, Renderer, Rgb } from './renderer';
 
 export type MapHandle = {
   /** Flies to the whole map. */
@@ -30,8 +42,10 @@ export type MapHandle = {
   flyToCircle: (x: number, y: number, r: number) => void;
   /** Flies close to a point, leaving `room` pixels free at its right when the view is wide enough. */
   flyToPoint: (index: number, room?: number) => void;
-  /** Brings a point to the middle, at the zoom in force. */
+  /** Brings a point to the middle, at the zoom in force or close enough to see its links. */
   centre: (index: number) => void;
+  /** Where a point stays on screen, comes close enough to see its links. */
+  show: (index: number) => void;
   /** Gives the keyboard back to the map. */
   focus: () => void;
 };
@@ -45,6 +59,8 @@ type Props = {
   /** The open point, or -1, and the points closest to it, each drawn joined to it. */
   selected: number;
   neighbours: number[];
+  /** Every point's closest ones, once they have arrived: what joins the memories in view. */
+  closest: Nearest | null;
   /** The first words of points near the middle, drawn beside them when close. */
   snippets: { index: number; text: string }[];
   label: string;
@@ -56,10 +72,15 @@ type Props = {
   /** A tap that opened no memory: empty map, or a theme or project being flown into. */
   onBackground: () => void;
   /**
-   * After every frame drawn: where the open point is in the view (`null` with none), the view's size, and whether a flight is under way. For
-   * what follows the point.
+   * After every frame drawn: where the open point is in the view (`null` with none), the view's size, whether a flight is under way, and how far
+   * around the point its links are. For what follows the point.
    */
-  onFrame: (point: { x: number; y: number } | null, size: Size, flying: boolean) => void;
+  onFrame: (
+    point: { x: number; y: number } | null,
+    size: Size,
+    flying: boolean,
+    clear: Clear | null,
+  ) => void;
   onFocusTheme: (theme: number) => void;
   /** The view came to rest: the disc in the middle (or -1), the few points around it when close enough to read them, and, for the keyboard, the point Enter would open (or -1). */
   onSettle: (middleCell: number, near: number[], target: number) => void;
@@ -108,7 +129,11 @@ const MapCanvas = forwardRef<MapHandle, Props>(function MapCanvas(props, ref) {
     /** Whether the last move was made with the keys, so that the point Enter would open is marked. */
     keyboard: false,
     target: -1,
-    lines: [] as number[],
+    links: {} as Partial<Record<LayerName, number[]>>,
+    /** The points the open one is joined to. */
+    linked: [] as number[],
+    /** The view the links between memories were last chosen for. */
+    nearFor: '',
   });
 
   const limits = (): [number, number] => [view.current.fitK * 0.8, view.current.fitK * 400];
@@ -175,6 +200,17 @@ const MapCanvas = forwardRef<MapHandle, Props>(function MapCanvas(props, ref) {
       ctx.fillText(words, x + 8, y);
     }
     if (selected >= 0 && selected < layout.count) {
+      /** The memories it is joined to are ringed, so that the far end of each link is found. */
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = css(ink.text);
+      for (const other of view.current.linked) {
+        if (states[other] === POINT.gone) continue;
+        const [x, y] = toScreen(camera, size, layout.xy[other * 2], layout.xy[other * 2 + 1]);
+        if (x < 0 || y < 0 || x > size.width || y > size.height) continue;
+        ctx.beginPath();
+        ctx.arc(x, y, 5, 0, Math.PI * 2);
+        ctx.stroke();
+      }
       const [x, y] = toScreen(camera, size, layout.xy[selected * 2], layout.xy[selected * 2 + 1]);
       ctx.beginPath();
       ctx.arc(x, y, 9, 0, Math.PI * 2);
@@ -206,12 +242,18 @@ const MapCanvas = forwardRef<MapHandle, Props>(function MapCanvas(props, ref) {
     }
     if (!state.renderer || !state.colours || state.size.width === 0) return;
     const zoom = state.camera.k / state.fitK;
+    const { selected, layout, focusTheme, onFrame } = latest.current;
     state.renderer.draw(state.camera, state.size, window.devicePixelRatio || 1, state.colours, {
       pointSize: Math.min(14, Math.max(1.8, 1.8 * Math.sqrt(zoom))),
-      focus: latest.current.focusTheme,
+      focus: focusTheme,
+      strokes: strokesFor(state.colours, {
+        zoom,
+        open: selected >= 0,
+        focused: focusTheme >= 0,
+        near: (state.links.near?.length ?? 0) > 0,
+      }),
     });
     paintText();
-    const { selected, layout, onFrame } = latest.current;
     if (selected >= 0 && selected < layout.count) {
       const [x, y] = toScreen(
         state.camera,
@@ -219,9 +261,14 @@ const MapCanvas = forwardRef<MapHandle, Props>(function MapCanvas(props, ref) {
         layout.xy[selected * 2],
         layout.xy[selected * 2 + 1],
       );
-      onFrame({ x, y }, state.size, state.flight != null);
+      onFrame(
+        { x, y },
+        state.size,
+        state.flight != null,
+        clearOf(layout, state.camera, selected, state.linked),
+      );
     } else {
-      onFrame(null, state.size, state.flight != null);
+      onFrame(null, state.size, state.flight != null, null);
     }
     window.clearTimeout(state.settle);
     state.settle = window.setTimeout(report, 300);
@@ -232,6 +279,45 @@ const MapCanvas = forwardRef<MapHandle, Props>(function MapCanvas(props, ref) {
   const invalidate = useCallback(() => {
     if (!view.current.frame) view.current.frame = requestAnimationFrame(draw);
   }, [draw]);
+
+  const setLinks = useCallback(
+    (name: LayerName, segments: number[]) => {
+      view.current.links[name] = segments;
+      view.current.renderer?.links(name, segments);
+      invalidate();
+    },
+    [invalidate],
+  );
+
+  /** The links between the memories in view, chosen anew only once the view has come to rest somewhere else. */
+  const linkView = useCallback(() => {
+    const state = view.current;
+    const { camera, size, grid } = state;
+    const { layout, states, closest } = latest.current;
+    if (!grid || size.width === 0) return;
+    const at = `${camera.x} ${camera.y} ${camera.k} ${size.width} ${size.height}`;
+    if (state.nearFor === at) return;
+    state.nearFor = at;
+    const [left, top] = toMap(camera, size, 0, 0);
+    const [right, bottom] = toMap(camera, size, size.width, size.height);
+    /** Half a view more on every side: what a pan brings in has its links already. */
+    const wide = (right - left) / 2;
+    const tall = (bottom - top) / 2;
+    const segments =
+      closest == null
+        ? []
+        : nearLinks(
+            layout,
+            closest,
+            grid,
+            states,
+            [left, top, right, bottom],
+            [left - wide, top - tall, right + wide, bottom + tall],
+            camera.k,
+            DENSITY,
+          );
+    if (segments.length > 0 || (state.links.near?.length ?? 0) > 0) setLinks('near', segments);
+  }, [setLinks]);
 
   /** The shown points in view, nearest to the middle first; `null` when there are more than can be read. */
   function inView(limit: number): number[] | null {
@@ -278,6 +364,7 @@ const MapCanvas = forwardRef<MapHandle, Props>(function MapCanvas(props, ref) {
     const { camera, grid } = state;
     const { layout, onSettle } = latest.current;
     if (!grid || state.flight) return;
+    linkView();
     const near = inView(READABLE_POINTS)?.slice(0, NEAR_MAX) ?? [];
     const target = state.keyboard ? targetNow() : -1;
     onSettle(cellAt(layout, camera.x, camera.y), near, target);
@@ -331,13 +418,23 @@ const MapCanvas = forwardRef<MapHandle, Props>(function MapCanvas(props, ref) {
       flyToCircle,
       focus: () => host.current?.focus({ preventScroll: true }),
       centre: (index) => {
-        const { layout } = latest.current;
-        fly({ x: layout.xy[index * 2], y: layout.xy[index * 2 + 1], k: view.current.camera.k });
+        const { layout, closest } = latest.current;
+        const { camera, fitK } = view.current;
+        const k = Math.max(camera.k, openZoom(layout, closest, index, fitK));
+        fly({ x: layout.xy[index * 2], y: layout.xy[index * 2 + 1], k });
+      },
+      show: (index) => {
+        const { layout, closest } = latest.current;
+        const { camera, fitK, size } = view.current;
+        const k = openZoom(layout, closest, index, fitK);
+        if (k <= camera.k) return;
+        const [sx, sy] = toScreen(camera, size, layout.xy[index * 2], layout.xy[index * 2 + 1]);
+        fly(zoomAt(camera, size, sx, sy, k / camera.k, limits()));
       },
       flyToPoint: (index, room = 0) => {
-        const { layout } = latest.current;
+        const { layout, closest } = latest.current;
         const { camera, fitK, size } = view.current;
-        const k = Math.max(camera.k, fitK * 40);
+        const k = Math.max(camera.k, fitK * 40, openZoom(layout, closest, index, fitK));
         /** Where the point lands across the view: the middle of what the room leaves, never past the middle nor against the edge. */
         const across = Math.max(48, Math.min(size.width / 2, (size.width - room) / 2));
         fly({
@@ -375,7 +472,7 @@ const MapCanvas = forwardRef<MapHandle, Props>(function MapCanvas(props, ref) {
       }
       state.renderer.load(latest.current.layout);
       state.renderer.states(latest.current.states);
-      state.renderer.segments(state.lines);
+      for (const name of [...UNDER, ...OVER]) state.renderer.links(name, state.links[name] ?? []);
       invalidate();
     };
     canvas.addEventListener('webglcontextlost', lost);
@@ -392,7 +489,9 @@ const MapCanvas = forwardRef<MapHandle, Props>(function MapCanvas(props, ref) {
           return series.map((from) => from.map((v, i) => v + (to[i] - v) * share) as Rgb);
         }),
         grey: rgb(style, '--text-tertiary'),
-        line: rgb(style, '--text-tertiary'),
+        link: rgb(style, '--text-secondary'),
+        ink: rgb(style, '--text-primary'),
+        ground: rgb(style, '--surface-secondary'),
       };
       state.ink = {
         text: style.getPropertyValue('--text-primary').trim(),
@@ -442,7 +541,7 @@ const MapCanvas = forwardRef<MapHandle, Props>(function MapCanvas(props, ref) {
     };
   }, [invalidate, zoomBy]);
 
-  const { layout, states, selected, neighbours, focusTheme, snippets } = props;
+  const { layout, states, selected, neighbours, closest, focusTheme, snippets } = props;
 
   useEffect(() => {
     const state = view.current;
@@ -460,33 +559,30 @@ const MapCanvas = forwardRef<MapHandle, Props>(function MapCanvas(props, ref) {
     invalidate();
   }, [layout, states, invalidate]);
 
-  /** Lines, under the points: from the open point to its closest, else the links of the theme in focus. */
+  /** From far: the strongest links between themes and between projects. */
   useEffect(() => {
-    const values: number[] = [];
-    if (selected >= 0 && selected < layout.count) {
-      for (const other of neighbours) {
-        if (other >= layout.count) continue;
-        values.push(layout.xy[selected * 2], layout.xy[selected * 2 + 1]);
-        values.push(layout.xy[other * 2], layout.xy[other * 2 + 1]);
-      }
-    } else if (focusTheme >= 0) {
-      /** Each theme's heart: its biggest disc. */
-      const heart = new Map<number, number>();
-      layout.cells.forEach(([, theme, , , , count], i) => {
-        if (theme >= 0 && count > (layout.cells[heart.get(theme) ?? -1]?.[5] ?? 0))
-          heart.set(theme, i);
-      });
-      for (const [a, b] of layout.links) {
-        if (a !== focusTheme && b !== focusTheme) continue;
-        const from = layout.cells[heart.get(a) ?? -1];
-        const to = layout.cells[heart.get(b) ?? -1];
-        if (from && to) values.push(from[2], from[3], to[2], to[3]);
-      }
-    }
-    view.current.lines = values;
-    view.current.renderer?.segments(values);
-    invalidate();
-  }, [layout, selected, neighbours, focusTheme, invalidate]);
+    const far = farLinks(layout, states, DENSITY);
+    setLinks('projects', far.projects);
+    setLinks('themes', far.themes);
+  }, [layout, states, setLinks]);
+
+  useEffect(() => {
+    setLinks('focus', focusTheme >= 0 ? themeLinks(layout, states, focusTheme) : []);
+  }, [layout, states, focusTheme, setLinks]);
+
+  /** The open memory's own links, over the points, on a band of the ground so that they are followed through them. */
+  useEffect(() => {
+    const open = selected >= 0 && selected < layout.count;
+    view.current.linked = open ? linkedTo(layout.count, closest, selected, neighbours) : [];
+    const segments = openLinks(layout, states, selected, view.current.linked);
+    setLinks('halo', segments);
+    setLinks('open', segments);
+  }, [layout, states, selected, neighbours, closest, setLinks]);
+
+  useEffect(() => {
+    view.current.nearFor = '';
+    linkView();
+  }, [layout, states, closest, linkView]);
 
   useEffect(() => invalidate(), [snippets, invalidate]);
 

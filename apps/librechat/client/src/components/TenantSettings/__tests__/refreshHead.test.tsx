@@ -3,7 +3,7 @@ import { renderHook, act, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { QueryKeys } from 'librechat-data-provider';
 import { useAccountAccess, useRemoveAccount } from '../accounts/useAccounts';
-import { useJob } from '../useTenantSettings';
+import { useJob, useSaveChange } from '../useTenantSettings';
 
 const mockRequest = { get: jest.fn(), put: jest.fn(), post: jest.fn(), delete: jest.fn() };
 jest.mock('librechat-data-provider', () => ({
@@ -69,5 +69,17 @@ describe('what the chat holds from the head follows Settings', () => {
     mockRequest.get.mockResolvedValueOnce({ id: 'j1', status: 'done', steps: [] });
     await waitFor(() => expect(result.current.data?.status).toBe('done'), { timeout: 4000 });
     await waitFor(() => expect(refetched()).toBe(true));
+  });
+
+  it.each([
+    ['restarts nothing reads it again at once', 'live', true],
+    ['restarts the head waits for its job', 'render', false],
+  ])('a saved change that %s', async (_name, restart, now) => {
+    const { wrapper, refetched } = await setup();
+    mockRequest.post.mockResolvedValue({ unchanged: false, revision: 'r2', restart });
+    const { result } = renderHook(useSaveChange, { wrapper });
+    act(() => result.current.mutate({ ops: [], expectedRevision: 'r1' }));
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    expect(refetched()).toBe(now);
   });
 });

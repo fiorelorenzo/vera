@@ -22,6 +22,30 @@ export const POINTS: Point[] = [
   { x: 50000, y: 40000, day: 20300, cell: 1, type: 0 },
 ];
 
+/** An invented links download, built as `payload.mjs` writes it: each point's closest ones, closest first, empty slots left out. */
+export function linksDownload(closest: number[][]): ArrayBuffer {
+  const per = Math.max(1, ...closest.map((of) => of.length));
+  const head = Buffer.alloc(12);
+  head.write('VMLK', 0, 'latin1');
+  head.writeUInt32LE(closest.length, 4);
+  head.writeUInt32LE(per, 8);
+  const values: number[] = [];
+  closest.forEach((of, point) => {
+    for (let e = 0; e < per; e += 1) {
+      const to = of[e];
+      const distance = to === undefined ? 0 : to - point;
+      let value = distance >= 0 ? distance * 2 : -distance * 2 - 1;
+      while (value >= 128) {
+        values.push((value & 127) | 128);
+        value >>>= 7;
+      }
+      values.push(value);
+    }
+  });
+  const body = Buffer.concat([head, Buffer.from(values)]);
+  return body.buffer.slice(body.byteOffset, body.byteOffset + body.length) as ArrayBuffer;
+}
+
 export function download(points: Point[] = POINTS): ArrayBuffer {
   let header = JSON.stringify({ ...HEADER, points: points.length });
   if (Buffer.byteLength(header) % 2) header += ' ';

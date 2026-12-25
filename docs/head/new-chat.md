@@ -6,6 +6,8 @@ All `TENANT-ONLY`. A voice may wear a face: a flat cartoon character drawn and m
 
 **What the head is told.** The tenant file renders one variable, `TENANT_FACE` (`{ default, palette, words?, style?, looks? }`, `features.face`, on by default; `docs/tenants.md`). `looks` is `{ <voice id>: { character, color?, accessory?, glasses? } }`, the voice id being the `name` of its model spec; `words` are the tenant's lines for the working row. `api/server/services/tenantFace.js` parses it once per value and `/api/config` carries it as `face` to a signed-in person only, `looks` cut to the voices that person may use (a guest's holds the main voice alone); without it there is no face. A style or a look that is not well formed is left out and the rest kept. The head draws only the ids of `client/src/components/Face/ids.js`: an unknown character leaves the voice its picture, and the root voice (the one a new chat opens on, or a tenant's only one) always has a face, the bob unless its own look names a woman. An installation that renders no `looks` and no `style` gives the root voice the bob, drawn `flat`. The person's switch (`store.showFace`, per device) turns every face back into the pictures.
 
+Where the installation runs a Settings service, `style` and `looks` in the startup config are the ones that service reads from the configuration now (`GET /v1/face`, asked at most every 5 seconds and again after a change through the head), so a face chosen in Settings shows without a restart. When the service does not answer, the last answer is served; `TENANT_FACE` is the fallback when there is no such service or it has not answered yet. `looks` holds the voices the signed-in person may use and no other (a guest's holds the main voice alone). A picture that change drew again reaches the picker and new messages the same way: the config answer and the request that starts a message take each voice agent's current avatar as its `iconURL` ([servers/settings.md](../servers/settings.md), "A voice's face").
+
 **Where it is drawn.** `VoiceAvatar` stands wherever a voice's avatar is drawn (the picker, the header, the sidebar rows, messages, favorites, agent chips, the new chat) and is the face when the voice has a look, else what the surface drew before. A voice is recognised by its spec's name, its agent or its avatar's address. An answer of a voice with a face is indented beside it, the newest and the older ones alike so nothing shifts: the face is 54 px in its own column, 44 px on a phone (`MessageRow`). Only two faces move: the empty page's (160 px, 128 on a phone) and the newest answer's in the open chat, and the answer's only once something happened in front of it (a chat just opened is still). Every other face is still; a running chat's row is still in the pose of waiting or of work.
 
 **The turn.** On the empty page the face greets once (`hello`, 2.6 s), then keeps the device's hours (`morning` from 5 to 11, `night` from 23 to 5, else `idle`), reads while the person writes and reacts to a tap. On the first send it flies from the page to the answer's face: the flight is an overlay canvas that carries the same springs, starts from the composer's send without waiting for anything, lands where the answer's face is at that moment, and is skipped under reduced motion. The answer then follows the run (`hooks/Activity`): `Face/faceModel.ts` is the pure rule (thinking thinks, writing the answer talks, a tool makes its gesture, a browser browses, waiting for the person waits, a failed turn is sorry until the next turn starts, `done` shows for 2.2 s when work ends, `listening` while the composer holds a draft; an expression stays at least 900 ms, thinking or plain work hums after 20 s, a rest of 5 minutes falls asleep), and `useFaceExpression` owns its one timer. A working answer with nothing to show yet, for the root voice, says in words what is being done (`Face/LiveFace`'s `WorkingRow`, after `LOADING_LATE_MS`).
@@ -33,7 +35,7 @@ All `TENANT-ONLY`. A voice may wear a face: a flat cartoon character drawn and m
 
 A voice the work is handed to shows its face only when it is one of the picker's voices and has a look.
 
-**The rig** (`Face/rig`, a chunk of its own, loaded when the first face mounts; until then a face is a plain disc of the same size). Characters are data (`characters.js`), every pose is a set of numbers on springs, and blinks, gaze, small gestures at rest and the hair's swing go on by themselves. `rig/index.ts` holds the one clock: one `requestAnimationFrame` for every face, none when no face on screen moves or the tab is hidden; a face off screen does no work and is not prepared, and six are prepared per frame; a still face, and every face under `prefers-reduced-motion`, is drawn once per change; the theme is the app's own `dark` class; a change of size or pixel ratio is drawn again. Under 34 px the eyes are simpler. The PWA icon and the favicon are not drawn here.
+**The rig** (`Face/rig`, a chunk of its own, loaded when the first face mounts; until then a face is a plain disc of the same size). Characters are data (`characters.js`), every pose is a set of numbers on springs, and blinks, gaze, small gestures at rest and the hair's swing go on by themselves. `rig/index.ts` holds the one clock: one `requestAnimationFrame` for every face, none when no face on screen moves or the tab is hidden; a face off screen does no work and is not prepared, and six are prepared per frame; a still face, and every face under `prefers-reduced-motion`, is drawn once per change and not again when it scrolls back into view, and when many are due at once (a grid of them) each frame draws what fits in a few milliseconds and leaves the rest for the next; the theme is the app's own `dark` class; a change of size or pixel ratio is drawn again. Under 34 px the eyes are simpler. The PWA icon and the favicon are not drawn here.
 
 ## Quick prompts: suggested first messages under the greeting
 
@@ -89,11 +91,17 @@ Where the quick prompts are, `Landing` mounts `Chat/Initiative/Initiative.tsx`. 
 switch, draft fields, actions (each with what follows from it, and the words it takes) and how it opens (in place, or at an address).
 The list (`RowList.tsx`, `Row.tsx`) knows nothing of any source: what has such things maps them to rows.
 
-Two sources fill it today, both of Vera Code (`docs/servers/code.md`, "What a question carries"): the questions that carry `about`
-(`Chat/Asks/questionRows.ts`) and the cards filed without asking (`Chat/Code/filedRow.ts`, one `done` row). Questions without `about`
-(a connected machine's, a key's) and password requests stay the cards above the composer (`Chat/Asks/ChatQuestions.tsx`).
+Two sources fill it today: every question that belongs to no chat (`Chat/Asks/questionRows.ts`), of Vera Code, a connected machine
+or a key, and the cards Vera Code filed without asking (`Chat/Code/filedRow.ts`, one `done` row). No question is a card above the
+composer. A password request is no row here: it is typed where its browser is, and only where the deployment has no browser panel it
+stays a card above the composer (`Chat/Asks/ChatQuestions.tsx`).
 
-- What stops something is first and open. A phone shows two rows and one line for the rest. `done` rows are quiet lines under the
+A question that carries `about` (`docs/servers/code.md`, "What a question carries") is drawn from it. One that does not is titled with
+its first sentence with no bare address (a GitHub pull request's reads `#<n>`, any other is left out); open, it holds the question
+whole and a link to each pull request it names (https only). Its second line says who asks: Vera Code (the list's `code` flag), the
+machine's name, else Vera.
+
+- What stops something is first and open: a stopped run, a password, and a key's lease or a machine's question, which run against a clock. A phone shows two rows and one line for the rest. `done` rows are quiet lines under the
   list, never counted, and by themselves leave the quick prompts in place.
 - While something waits the composer band is sticky (`ChatView`, on the list's `data-initiative`).
 - Nothing moves under the person (`RowList.tsx`): order and the open row are fixed when rows first arrive, later rows come last and
@@ -104,7 +112,9 @@ Two sources fill it today, both of Vera Code (`docs/servers/code.md`, "What a qu
   by question id.
 - "New chat screen" is what the pane says it is (`getChatPaneView`), decided once in `ChatView` for the line and for the right panel:
   the router stays at `/c/new` for a chat started there. The browser panel does not open over the questions on a computer.
-- A notification's `?ask=<id>` opens and focuses its row (`store.askFocus`, set by `RightPanelHost`).
+- A notification's `?ask=<id>` opens and focuses its row (`store.askFocus`, set by `RightPanelHost`); one already answered or withdrawn
+  is drawn closed, saying so.
+- A hidden status line in the new chat list says how many wait each time the number grows.
 - The same rows are in the right panel of a chat that has begun, opened from one line above the composer (`WaitingLine.tsx`,
   `QuestionsPanel.tsx`), and at the top of the Approvals page (`docs/head/approval-ledger.md`).
 

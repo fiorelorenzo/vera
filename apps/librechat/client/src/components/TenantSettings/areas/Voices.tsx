@@ -15,6 +15,8 @@ import { isBrowserMount } from '../people/ops';
 import { connectorLogo, isHeadConnector, nodeAt, serverTitle, textOf, voiceLabel } from '../labels';
 import { AreaIntro, Block, Callout, Checklist, Disclosure, ENTER, card } from '../ui';
 import { VoiceModelControl } from '../models/Defaults';
+import { FaceEditor } from '../voices/FaceEditor';
+import { facesOn, rootIndex, voiceFace } from '../voices/face';
 import { AgentsChoice, agentsModeOf } from '../voices/AgentsChoice';
 import { PicturesRow } from '../voices/PicturesRow';
 import type { AreaProps } from './types';
@@ -49,6 +51,8 @@ function VoiceEditor({ index, p, onBack }: { index: number; p: AreaProps; onBack
   const palette = currentValue(p.state.config, p.staged, ['brand', 'palette']) as
     | Palette
     | undefined;
+  const faces = facesOn(p.state.config, p.staged);
+  const isRoot = index === rootIndex(p.state.config, p.staged);
 
   return (
     <div className={ENTER}>
@@ -57,7 +61,14 @@ function VoiceEditor({ index, p, onBack }: { index: number; p: AreaProps; onBack
         {localize('com_tenant_settings_voices_all')}
       </Button>
       <div className="mb-5 flex items-center gap-3">
-        <VoiceAvatar spec={avatar} palette={palette} name={name} staged={p.staged} size="lg" />
+        <VoiceAvatar
+          spec={avatar}
+          palette={palette}
+          name={name}
+          staged={p.staged}
+          face={voiceFace(p.state.config, p.staged, index)}
+          size="lg"
+        />
         <div className="min-w-0 flex-1">
           <h2 className="truncate text-lg font-semibold tracking-tight">{name}</h2>
           <p className="text-text-secondary mt-0.5 text-sm">
@@ -69,6 +80,23 @@ function VoiceEditor({ index, p, onBack }: { index: number; p: AreaProps; onBack
         <Callout tone="warn" className="mb-4">
           {localize('com_tenant_settings_read_only')}
         </Callout>
+      ) : null}
+
+      {faces ? (
+        <Block
+          title={
+            isRoot
+              ? localize('com_tenant_settings_face_title_root', { name })
+              : localize('com_tenant_settings_face_title')
+          }
+          help={localize(
+            isRoot ? 'com_tenant_settings_face_root_help' : 'com_tenant_settings_face_help',
+          )}
+        >
+          <div className={card}>
+            <FaceEditor index={index} voiceName={name} p={p} />
+          </div>
+        </Block>
       ) : null}
 
       <Block title={localize('com_tenant_settings_voices_who')}>
@@ -94,16 +122,18 @@ function VoiceEditor({ index, p, onBack }: { index: number; p: AreaProps; onBack
             disabled={!p.canWrite}
             multiline
           />
-          <AvatarEditor
-            index={index}
-            voiceId={String(voice.id)}
-            voiceName={name}
-            config={p.state.config}
-            staged={p.staged}
-            canWrite={p.canWrite}
-            onChange={p.onChange}
-            onFile={p.onFile}
-          />
+          {faces ? null : (
+            <AvatarEditor
+              index={index}
+              voiceId={String(voice.id)}
+              voiceName={name}
+              config={p.state.config}
+              staged={p.staged}
+              canWrite={p.canWrite}
+              onChange={p.onChange}
+              onFile={p.onFile}
+            />
+          )}
         </div>
       </Block>
 
@@ -295,7 +325,13 @@ export default function Voices(p: AreaProps) {
                 className="hover:bg-surface-hover flex min-h-16 w-full items-center gap-3 py-3 text-left transition-colors duration-150 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
                 onClick={() => setOpen(i)}
               >
-                <VoiceAvatar spec={avatar} palette={palette} name={name} staged={p.staged} />
+                <VoiceAvatar
+                  spec={avatar}
+                  palette={palette}
+                  name={name}
+                  staged={p.staged}
+                  face={voiceFace(p.state.config, p.staged, i)}
+                />
                 <span className="min-w-0 flex-1">
                   <span className="block text-sm font-medium">{name}</span>
                   {description ? (
