@@ -57,7 +57,7 @@ last activity and where it stands, so a changed setting or new activity in a con
 
 ## Initiative: Vera's own rounds
 
-Vera checks for something new by herself, and a round **reads and records matters**: it prepares no work and shows nothing yet. The settings are read live, so a change applies to the next check with no restart.
+Vera checks for something new by herself, and a round **records matters and prepares drafts** in the person's files; nothing shows on the new chat screen yet. The settings are read live, so a change applies to the next check with no restart.
 
 | Setting | Who | Where |
 | --- | --- | --- |
@@ -107,6 +107,21 @@ A round's model looks around for one person in one voice and hands over a record
 - **Limits.** 24 model calls, 60 tool calls of which 10 web searches, 300,000 tokens and 5 minutes a round, connecting included. A round that reaches one, or fails, writes nothing and is asked once more; it stays pending until it ends. Before each round of a pass and before writing, the person and their switch are asked again.
 - **One person's share of a pass.** A person's rounds take at most 10 minutes of a pass (`check.js`); those left are kept and asked first at the next check, as is one the plan's window stopped.
 - **Cost.** Every call is booked with `context: "initiative"`, the web search included, on an account background work may spend; the window is asked again at each step, and the model client does not retry by itself, since a retry would not ask as background work.
+
+### The maker
+
+After the reader, up to two of the matters it found worth preparing are made (`maker.js`), within the same five minutes. The maker is another model run that is given one matter's record and nothing else of the reader's: no connector, no browser, no web, no memory.
+
+| tool | what it is |
+| --- | --- |
+| `write_file`, `read_file` | the folder `Vera/<date>-<matter>` of the voice's [workspace](../servers/workspace.md) |
+| `run_code` | a sandbox run that is [offline](../servers/workspace.md#offline-runs): no network, no leased key, and not the voice's folder but a copy of the matter's folder and, read-only, of the files the record names; set by the head and enforced by the service and its container guard |
+| `ask_person` | the one thing only the person knows; it ends the making |
+| `done` | the files that are the work |
+
+- The files are the person's own: nothing is shared, published or sent. They are on the Files page of the voice, and the matter's record names them (`prepared`), or holds the question.
+- A voice that does not mount the workspace, or whose `deny` or `keep` leaves out `workspace_write`, records matters and makes nothing; without `workspace_run` it writes text files only.
+- A matter that has its work keeps it when found again, until one of its sources says something else; then it is made again. One that was not finished is tried once more by a later round that finds it still open.
 
 
 ## Matters: what Vera noticed, and what became of it
