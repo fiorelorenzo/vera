@@ -2,7 +2,7 @@
 
 Vera Code works the tracker cards a person delegates to Vera, on that person's own machines (`docs/decisions.md`, "Vera Code will work delegated tracker cards"). This page is its service: the one holder of a tracker's tokens, of the claims and of the queue. A card delegated to the Vera agent in Linear is received, answered and queued here, and one of those machines runs it ("Runners"). How Linear's agent sessions and webhooks behave, as measured, is in `linear-agent-sessions.md`.
 
-Settings, Code edits its projects, models, limits and delivery (`docs/decisions.md`). It reads two things from this service through the head (`GET /api/tenant/code/setup`, `settings.read`): whether each tracker answers, and, for who holds `users.manage`, the paired machines with whether each is online and how many cards it holds (`GET /status`).
+Settings, Code edits its projects, models, limits and delivery (`docs/decisions.md`). It offers the models a run can call (of an Anthropic or OpenAI key, or a Claude or ChatGPT plan), written as a run takes them, and as a project's token no key of the installation's own, which the Settings service refuses too. It reads two things from this service through the head (`GET /api/tenant/code/setup`, `settings.read`): whether each tracker answers, and, for who holds `users.manage`, the paired machines with whether each is online and how many cards it holds (`GET /status`).
 
 ## Where it runs
 
