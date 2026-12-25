@@ -425,3 +425,22 @@ it.each([
   expect(screen.queryByRole('button', { name: /more question/ })).toBeNull();
   expect(screen.getAllByTestId('row')).toHaveLength(2);
 });
+
+it('says why a question is asked again: in few words on the closed line, first in the open row', () => {
+  const about = merge().about!;
+  const again = merge({
+    id: 'gate-again',
+    about: {
+      ...about,
+      facts: [{ type: 'again', code: 'conflict', base: 'main', yes: true }, ...about.facts],
+    },
+  });
+  draw(<Harness asks={[again]} />);
+
+  expect(screen.getByTestId('row').textContent).toContain('again: conflict solved');
+  fireEvent.click(line(/Merge: Keep/));
+
+  expect(screen.getByTestId('row-body').textContent).toMatch(
+    /^You had already said yes\. Since then: a conflict with main was solved\. The model picked/,
+  );
+});

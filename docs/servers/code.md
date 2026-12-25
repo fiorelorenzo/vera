@@ -179,6 +179,7 @@ No question of Vera Code expires (`gates.pendingTtlHours` is not theirs): it sta
 
 | `facts[].type` | Its other fields |
 | --- | --- |
+| `again` | `code` (`conflict`, `checks`, `review`, `reply`, `changed`, `correction`), `yes` (the person had said yes), `base` for a conflict, `words` for a correction |
 | `size` | `files`, `additions`, `deletions` |
 | `checks` | `passed`, `failed`, at the handoff |
 | `base` | `branch` |
@@ -193,7 +194,9 @@ No question of Vera Code expires (`gates.pendingTtlHours` is not theirs): it sta
 | `public` | none: what is filed is read by others |
 | `cards` | `titles` |
 
-The run writes `askTitle` and `askSummary` in `handoff_ready`, in the installation's language (`locale.default`), which its brief names. Every word a run or a tracker wrote is made plain text with no markup and no address, and bounded; an address in `links` is only one the service holds.
+The run writes `askTitle` and `askSummary` in `handoff_ready`, in the installation's language (`locale.default`), which its brief names. Each round's words name it too. A handoff without them, or with a blank one, is sent back with that language named, at most twice; then it passes with the card's title, and as summary the first sentence of the card where that is one short sentence of plain text.
+
+A merge asked after a round, or after a yes that no longer holds, says why: the fact `again`, and in the plain question a sentence of the service's own between the title and what is asked. Every word a run or a tracker wrote is made plain text with no markup and no address, and bounded; an address in `links` is only one the service holds.
 
 ## After the handoff
 

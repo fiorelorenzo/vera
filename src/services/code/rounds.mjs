@@ -60,7 +60,7 @@ export function newsOf(pull, known, strings) {
     }
   }
   if (comments) why.push(strings.whyComments(comments));
-  return { seen, parts, why: why.join("; "), reviewAsked };
+  return { seen, parts, why: why.join("; "), again: { code: reviews.length || comments ? "review" : "checks" }, reviewAsked };
 }
 
 /**
@@ -103,6 +103,8 @@ export function createRounds({ store, board, projects, github, tracker, question
     const done = card.pr.round ?? 0;
     const seen = [...(card.pr.seen ?? []), ...news.seen].slice(-KEPT_SEEN);
     const granted = (card.pr.granted ?? 0) + more;
+    // What the next question says of why it is asked: a yes already given stays said until a yes, or a correction, answers it.
+    const again = news.again && { ...news.again, yes: news.again.code !== "correction" && Boolean(news.again.yes || card.delivery?.yes || card.delivery?.reask || card.why?.yes) };
     // One made only to check the branch again (`delivery.mjs`) is none of the card's rounds.
     if (!news.free && done >= limit + granted) {
       if (card.pr.asked) {
@@ -125,7 +127,7 @@ export function createRounds({ store, board, projects, github, tracker, question
       });
       const question = `${about.title}\n${plainText(words.more(refOf(card), done, news.why), 1000)}`;
       const { gateId } = await questions.create({ question, options, form: { code: true, about }, ...(userId ? { userId } : {}) });
-      return change(key, (held) => Object.assign(held.pr, { asked: true, seen, waiting: { gate: gateId, news: { ...news, seen: [] } } }));
+      return change(key, (held) => Object.assign(held.pr, { asked: true, seen, waiting: { gate: gateId, news: { ...news, again, seen: [] } } }));
     }
     // The question its delivery had open is about work that is changing now. One already answered is the delivery's to act on first.
     if (card.delivery?.question && card.delivery.question !== news.answered) {
@@ -161,6 +163,7 @@ export function createRounds({ store, board, projects, github, tracker, question
       // A yes does not outlive the round: only the service's own check of the branch carries it, for the very commit it was given on.
       delete held.approved;
       delete held.reask;
+      if (again) held.why = again;
       if (news.free) {
         if (news.approved) held.approved = news.approved;
         if (news.reask) held.reask = true;
@@ -293,7 +296,7 @@ export function createRounds({ store, board, projects, github, tracker, question
       const pull = await github(project).watch(card.pr.repo, card.pr.number);
       if (!pull.open) return false;
       const more = Math.max(0, (card.pr.round ?? 0) + 1 - (project.rounds ?? ROUNDS) - (card.pr.granted ?? 0));
-      const news = { seen: [`correction:${gate}`], parts: [{ text: words.corrected(cut(text)) }], why: words.whyCorrection, reviewAsked: standing(pull), answered: gate };
+      const news = { seen: [`correction:${gate}`], parts: [{ text: words.corrected(cut(text)) }], why: words.whyCorrection, again: { code: "correction", words: plainText(text, 120) ?? "-" }, reviewAsked: standing(pull), answered: gate };
       return (await round(key, news, more)) === true;
     },
 
@@ -313,7 +316,7 @@ export function createRounds({ store, board, projects, github, tracker, question
       if (!project) return false;
       const pull = await github(project).watch(card.pr.repo, card.pr.number);
       if (!pull.open) return false;
-      return (await round(key, { seen: [`reply:${id}`], parts: [{ text: words.replied(cut(text)) }], why: words.whyReply, reviewAsked: standing(pull) })) !== false;
+      return (await round(key, { seen: [`reply:${id}`], parts: [{ text: words.replied(cut(text)) }], why: words.whyReply, again: { code: "reply" }, reviewAsked: standing(pull) })) !== false;
     },
 
     /** Each pull request that is due a look. */

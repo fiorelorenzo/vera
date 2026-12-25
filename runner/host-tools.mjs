@@ -35,7 +35,7 @@ export function hostTools({ service, observe }) {
     {
       name: "handoff_ready",
       description: "Hand the finished work off. Push your branch and open its pull request first. It is checked, and comes back with what is missing when something is.",
-      parameters: object({ askTitle: string("A short name of the change, under 80 characters, for the person asked to merge or release it: plain words in the language the brief names."), askSummary: string("One or two plain sentences, same language: what the change does for them. No markup, no address."), summary: string("What was done."), validation: strings("What you checked and what it said."), risks: strings("What a reviewer should look at."), followups: strings("What is left.") }, ["summary", "validation"]),
+      parameters: object({ askTitle: string("A short name of the change, under 80 characters, for the person asked to merge or release it: plain words in the language the brief names."), askSummary: string("One or two plain sentences, same language: what the change does for them. No markup, no address. A handoff without `askTitle` and `askSummary` is sent back."), summary: string("What was done."), validation: strings("What you checked and what it said."), risks: strings("What a reviewer should look at."), followups: strings("What is left.") }, ["summary", "validation"]),
       execute: async (input) => answer(service.handoff(await observe(), input), () => (outcome.handedOff = true)),
     },
     {
