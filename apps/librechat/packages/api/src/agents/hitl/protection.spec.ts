@@ -136,7 +136,10 @@ describe('assertResumeRuntimeContentAllowed', () => {
 
   it.each([
     ['no content filter', {}],
-    ['a content filter that reads no history', { filters: { files: { pii: { fields: ['name'] } } } }],
+    [
+      'a content filter that reads no history',
+      { filters: { files: { pii: { fields: ['name'] } } } },
+    ],
   ])(
     'resumes a temporary chat past its first message, whose earlier message is stored, with %s',
     async (_, appConfig) => {
