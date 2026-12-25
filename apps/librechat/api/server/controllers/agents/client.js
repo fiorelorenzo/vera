@@ -4701,16 +4701,21 @@ class AgentClient extends BaseClient {
      * so it waits for the card's words (a few seconds at most); a question is its own words and is recorded at once. */
     if (this.options.req?._isScheduledFire !== true || this.options.req?._pushesOwnPause === true) {
       const words = staged.pendingAction.payload?.type === 'tool_approval' ? composed : null;
+      /** Read now: the controller disposes of the client once the run is paused, and the words come later than that. */
+      const { req } = this.options;
+      const user = req?.user;
+      const language = personLanguage(req?.headers);
+      const conversationId = this.conversationId;
       /** A card that could not be written still leaves the push to go. */
       void Promise.resolve(words)
         .catch(() => null)
         .then(() =>
           notifyPauseAsked({
-            user: this.options.req?.user,
-            conversationId: this.conversationId,
+            user,
+            conversationId,
             pendingAction: staged.pendingAction,
-            language: personLanguage(this.options.req?.headers),
-            req: this.options.req,
+            language,
+            req,
             cardTitle,
           }),
         );
