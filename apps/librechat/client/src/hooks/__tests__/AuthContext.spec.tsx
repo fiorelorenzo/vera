@@ -694,6 +694,30 @@ describe('AuthContextProvider — silentRefresh post-login redirect', () => {
     jest.useRealTimers();
   });
 
+  /* A page that another site sends back to with its answer in the fragment (Linear's consent). */
+  it('keeps the fragment of the current URL across a token refresh', () => {
+    jest.useFakeTimers();
+    window.history.replaceState({}, '', '/settings?area=code#linear?state=abc&code=def');
+
+    renderProviderLive();
+    const [, refreshOptions] = mockRefreshMutate.mock.calls[0] as [
+      unknown,
+      { onSuccess: (data: unknown) => void },
+    ];
+
+    act(() => {
+      refreshOptions.onSuccess({ user: { id: '1', role: 'USER' }, token: 'new-token' });
+    });
+    act(() => {
+      jest.advanceTimersByTime(100);
+    });
+
+    expect(mockNavigate).toHaveBeenCalledWith('/settings?area=code#linear?state=abc&code=def', {
+      replace: true,
+    });
+    jest.useRealTimers();
+  });
+
   it('keeps the enforcement destination when refresh lands on the setup route', () => {
     window.history.replaceState({}, '', '/login/2fa/setup?redirect_to=%2Fc%2Frequested');
     persistTwoFactorSetupToken('setup-token');

@@ -72,7 +72,7 @@ export function describeChange(entry, lang) {
   const fields = Array.isArray(entry?.fields) ? entry.fields : [];
   if (entry?.kind === "import") return say(lang, "imported");
   if (fields.length === 0) return null;
-  if (entry?.kind === "change") return subjectFor(fields, lang);
+  if (entry?.kind === "change" || entry?.kind === "code-keys") return subjectFor(fields, lang);
   if (entry?.kind === "undo") return say(lang, "undo", { subject: subjectFor(fields, lang) }).slice(0, 100);
   return null;
 }
