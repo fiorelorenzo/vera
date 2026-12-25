@@ -6,13 +6,16 @@
  *   GET /api/tenant/initiative   { available, enabled }: whether the installation has them on (asked now, so an administrator's
  *                                change shows at once) and whether this person does
  *   PUT /api/tenant/initiative   { enabled }: sets this person's switch
+ *   GET /api/tenant/initiative/matters   { line, rows, checked }: what the rounds hold for this person (`services/initiative/feed.js`),
+ *                                empty while the rounds do not run for them
  *
  * The person is `req.user` of the verified session, never a query or a body.
  */
 const express = require('express');
 const { logger } = require('@librechat/data-schemas');
 const { requireJwtAuth } = require('~/server/middleware');
-const { fetchInitiative } = require('~/server/services/tenantChoices');
+const { fetchInitiative, fetchInitiativeSources } = require('~/server/services/tenantChoices');
+const { feedFor } = require('~/server/services/initiative/feed');
 const { personWants } = require('~/server/services/initiative');
 const { updateUser } = require('~/models');
 
@@ -35,6 +38,31 @@ router.get('/', async (req, res) => {
   } catch (error) {
     logger.error(`[tenant/initiative] could not be read: ${error?.message ?? error}`);
     return res.status(500).json({ error: 'could not read the setting' });
+  }
+});
+
+router.get('/matters', async (req, res) => {
+  try {
+    const [installation, enabled] = await Promise.all([
+      fetchInitiative(req.user),
+      personWants(req.user.id),
+    ]);
+    const voices =
+      installation?.on === true && enabled ? await fetchInitiativeSources(req.user) : null;
+    if (voices == null) {
+      return res.json({ line: null, rows: [], checked: [] });
+    }
+    const { getAppConfig } = require('~/server/services/Config/app');
+    const appConfig = await getAppConfig({ baseOnly: true });
+    const labels = Object.fromEntries(
+      (appConfig?.modelSpecs?.list ?? []).map((spec) => [spec.name, spec.label]),
+    );
+    return res.json(
+      await feedFor({ userId: req.user.id, voices: voices.map((voice) => voice.id), labels }),
+    );
+  } catch (error) {
+    logger.error(`[tenant/initiative] the matters could not be read: ${error?.message ?? error}`);
+    return res.status(500).json({ error: 'could not read the matters' });
   }
 });
 

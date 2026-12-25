@@ -14,6 +14,10 @@ jest.mock('@librechat/data-schemas', () => ({
   logger: mockLogger,
 }));
 
+/** The person's time zone and language are kept beside the chat, not part of what this file checks. */
+jest.mock('~/server/services/initiative/timezone', () => ({
+  rememberLocale: (_req, _res, next) => next(),
+}));
 jest.mock('@librechat/api', () => ({
   validateChatMessageIds: jest.requireActual(
     '../../../../../packages/api/src/middleware/messageIds',
