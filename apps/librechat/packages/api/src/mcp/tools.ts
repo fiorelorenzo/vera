@@ -17,7 +17,7 @@ import { assertToolApprovalExecution, withToolApprovalTransport } from '~/tools/
 import { canUseAppConnection, requiresEphemeralUserConnection } from './utils';
 import { normalizeJsonSchema, resolveJsonSchemaRefs } from './zod';
 import { STANDARD_MCP_CAPABILITY_PROFILE } from './capabilities';
-import { isKeptAcrossRestarts } from './lastTools';
+import { isKeptAcrossRestarts, signsInByOAuth } from './lastTools';
 import { getMCPToolCatalogGeneration } from './toolsChanged';
 import { isMCPToolResultError } from './status';
 import { isToolHiddenFromModel } from './apps';
@@ -100,6 +100,7 @@ export interface MCPToolCacheDeps {
       publicationGeneration: string;
       /** TENANT-ONLY: also keep this list across restarts (`lastTools.ts`). */
       keepAcrossRestarts?: boolean;
+      underSignIn?: boolean;
     },
   ) => Promise<boolean>;
   getCachedAppServerTools: (
@@ -117,6 +118,7 @@ export interface MCPToolCacheDeps {
     userId: string;
     serverName: string;
     configGeneration: string;
+    underSignIn?: boolean;
   }) => Promise<LCAvailableTools | null>;
   getServerConfig: (serverName: string, userId?: string) => Promise<ParsedServerConfig | undefined>;
   getAllServerConfigs?: () => Promise<Record<string, ParsedServerConfig>>;
@@ -385,6 +387,7 @@ export function createMCPToolCacheService(deps: MCPToolCacheDeps): MCPToolCacheS
             configGeneration,
             publicationGeneration,
             keepAcrossRestarts: resolvedConfig != null && isKeptAcrossRestarts(resolvedConfig),
+            underSignIn: resolvedConfig != null && signsInByOAuth(resolvedConfig),
           });
           if (!current) {
             logger.debug('[MCP Cache] Ignored stale tool publication');
@@ -595,6 +598,7 @@ export function createMCPToolCacheService(deps: MCPToolCacheDeps): MCPToolCacheS
           configGeneration,
           publicationGeneration,
           keepAcrossRestarts: resolvedConfig != null && isKeptAcrossRestarts(resolvedConfig),
+          underSignIn: resolvedConfig != null && signsInByOAuth(resolvedConfig),
         });
         if (!current) {
           logger.debug('[MCP Cache] Ignored stale discovered tools');
@@ -710,7 +714,12 @@ export function createMCPToolCacheService(deps: MCPToolCacheDeps): MCPToolCacheS
         return null;
       }
       const configGeneration = getMCPToolCatalogGeneration(serverConfig, capabilityProfile);
-      const tools = await getLastTools({ userId, serverName, configGeneration });
+      const tools = await getLastTools({
+        userId,
+        serverName,
+        configGeneration,
+        underSignIn: signsInByOAuth(serverConfig),
+      });
       return normalizeCachedToolKeys(tools, serverName);
     } catch (error) {
       logger.warn('[MCP Cache] Could not read the kept tool list', {

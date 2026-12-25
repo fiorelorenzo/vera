@@ -5,6 +5,7 @@ import type { LCAvailableTools } from './types';
 import {
   isKeptAcrossRestarts,
   createMCPLastToolLists,
+  readMCPSignIn,
   refreshAfterFirstCall,
   startDeferredRefreshes,
 } from './lastTools';
@@ -155,6 +156,80 @@ describe('the note of a server that did not answer', () => {
   });
 });
 
+describe('the list of a server that signs the person in', () => {
+  const under = { ...scope, underSignIn: true };
+  const count = () => mongoose.connection.collection('mcp_last_tool_lists').countDocuments();
+  let held: string | null = 'set-1';
+  const signedIn = () =>
+    createMCPLastToolLists(
+      createMCPLastToolListMethods(mongoose),
+      () => 'r1',
+      async () => held,
+    );
+  beforeEach(() => {
+    held = 'set-1';
+  });
+
+  it('is read only under the sign-in that read it', async () => {
+    await signedIn().save({ ...under, tools: tools('a') });
+    await expect(signedIn().load(under)).resolves.toEqual(tools('a'));
+
+    held = 'set-2';
+    await expect(signedIn().load(under)).resolves.toBeNull();
+  });
+
+  it('is removed once the sign-in ended, and never written without one', async () => {
+    await signedIn().save({ ...under, tools: tools('a') });
+    held = null;
+
+    await expect(signedIn().load(under)).resolves.toBeNull();
+    await expect(count()).resolves.toBe(0);
+    await signedIn().save({ ...under, tools: tools('a') });
+    await lists().save({ ...under, tools: tools('a') });
+    await expect(count()).resolves.toBe(0);
+  });
+
+  it('leaves the note of a refused server when it finds no sign-in', async () => {
+    const hold = {
+      needsSignIn: true,
+      failures: 1,
+      retryAt: Date.now(),
+      expireAt: Date.now() + 60_000,
+    };
+    await signedIn().saveHold({ ...scope, hold });
+    held = null;
+
+    await signedIn().load(under);
+
+    await expect(signedIn().loadHold(scope)).resolves.toEqual(hold);
+  });
+});
+
+describe('the sign-in a person holds for a server', () => {
+  const token = (expiresAt: number, set?: string) => ({
+    expiresAt: new Date(expiresAt),
+    metadata: new Map(set ? [['credential_set_id', set]] : []),
+  });
+  const read = (access: object | null, refresh: object | null) =>
+    readMCPSignIn({
+      userId: 'u',
+      serverName: 'srv',
+      findToken: (async ({ type }: { type: string }) =>
+        type === 'mcp_oauth' ? access : refresh) as never,
+    });
+
+  it('holds while a token, or the one that renews it, has not expired', async () => {
+    const later = Date.now() + 60_000;
+    const before = Date.now() - 60_000;
+
+    await expect(read(token(later, 'a'), null)).resolves.toBe('a');
+    await expect(read(token(before, 'a'), token(later, 'b'))).resolves.toBe('b');
+    await expect(read(token(later), null)).resolves.toBe('');
+    await expect(read(token(before, 'a'), token(before, 'a'))).resolves.toBeNull();
+    await expect(read(null, null)).resolves.toBeNull();
+  });
+});
+
 describe('who keeps a list', () => {
   it('writes none for a person who is gone or whose access has ended', async () => {
     const kept = lists();
@@ -194,12 +269,12 @@ describe('who keeps a list', () => {
     await expect(kept.load({ ...scope, serverName: 'mine' })).resolves.not.toBeNull();
   });
 
-  it('is no server that signs the person in as it connects', () => {
+  it('is no server that acts on behalf of the person', () => {
     const config = { type: 'streamable-http', url: 'https://a.example.test/mcp' };
 
     expect(isKeptAcrossRestarts(config as ParsedServerConfig)).toBe(true);
     expect(isKeptAcrossRestarts({ ...config, requiresOAuth: true } as ParsedServerConfig)).toBe(
-      false,
+      true,
     );
     expect(
       isKeptAcrossRestarts({ ...config, obo: { scopes: 'x' } } as unknown as ParsedServerConfig),
@@ -283,14 +358,13 @@ describe('reading a kept list', () => {
     expect(first.configGeneration).not.toBe(second.configGeneration);
   });
 
-  it('reads none for a server that signs the person in', async () => {
+  it('asks for the list of a server that signs the person in under their sign-in', async () => {
     const getLastTools = jest.fn().mockResolvedValue(tools('a'));
     const { getLastMCPServerTools } = service(getLastTools);
 
-    await expect(
-      getLastMCPServerTools('u1', 'srv', { ...config, requiresOAuth: true }, 'apps'),
-    ).resolves.toBeNull();
-    expect(getLastTools).not.toHaveBeenCalled();
+    await getLastMCPServerTools('u1', 'srv', { ...config, requiresOAuth: true }, 'apps');
+
+    expect(getLastTools).toHaveBeenCalledWith(expect.objectContaining({ underSignIn: true }));
   });
 });
 

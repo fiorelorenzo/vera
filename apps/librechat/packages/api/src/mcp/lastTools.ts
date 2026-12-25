@@ -1,7 +1,11 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { logger } from '@librechat/data-schemas';
-import type { MCPLastToolListHolder, MCPLastToolListMethods } from '@librechat/data-schemas';
+import type {
+  TokenMethods,
+  MCPLastToolListHolder,
+  MCPLastToolListMethods,
+} from '@librechat/data-schemas';
 import type { LCAvailableTools, ParsedServerConfig } from './types';
 import { DEFAULT_LOOKUP_CONCURRENCY } from '~/utils/concurrency';
 import { requiresEphemeralUserConnection } from './utils';
@@ -39,6 +43,8 @@ export interface MCPLastToolListScope {
   serverName: string;
   /** `getMCPToolCatalogGeneration`: address, transport, authentication and capability profile. */
   configGeneration: string;
+  /** The server signs the person in (`signsInByOAuth`): its list stands only under the sign-in that read it, while that holds. */
+  underSignIn?: boolean;
 }
 
 let builtRelease: string | undefined;
@@ -51,6 +57,8 @@ function runningRelease(): string {
 export function createMCPLastToolLists(
   methods: MCPLastToolListMethods,
   release: () => string = runningRelease,
+  /** `readMCPSignIn`. Without it no list of a server that signs people in is kept or read. */
+  signIn?: (userId: string, serverName: string) => Promise<string | null>,
 ): MCPLastToolLists {
   const keyOf = (configGeneration: string): string =>
     createHash('sha256')
@@ -64,15 +72,31 @@ export function createMCPLastToolLists(
       .digest('hex');
 
   return {
-    async load({ userId, serverName, configGeneration }) {
+    async load({ userId, serverName, configGeneration, underSignIn }) {
+      let credential: string | undefined;
+      if (underSignIn) {
+        const held = await signIn?.(userId, serverName);
+        if (held == null) {
+          await methods.deleteMCPKeptList({ userId, serverName });
+          return null;
+        }
+        credential = held;
+      }
       const tools = await methods.findMCPLastToolList(
         { userId, serverName },
         keyOf(configGeneration),
+        credential,
       );
       return tools == null ? null : (JSON.parse(tools) as LCAvailableTools);
     },
-    async save({ userId, serverName, configGeneration, tools }) {
+    async save({ userId, serverName, configGeneration, tools, underSignIn }) {
+      const credential = underSignIn ? await signIn?.(userId, serverName) : undefined;
+      /** A list read with no sign-in that holds is nobody's to keep. */
+      if (underSignIn && credential == null) {
+        return;
+      }
       await methods.saveMCPLastToolList({
+        ...(credential != null && { credential }),
         userId,
         serverName,
         key: keyOf(configGeneration),
@@ -116,17 +140,48 @@ export function createMCPLastToolLists(
   };
 }
 
+/** A server that signs the person in with tokens the head keeps for them. */
+export function signsInByOAuth(config: ParsedServerConfig): boolean {
+  return config.requiresOAuth === true || config.oauth != null;
+}
+
 /**
- * Whether a server's list may be kept, and so read: never one that signs the person in as it connects (OAuth, on behalf of), whose
- * sign-in is asked at the start of a turn, nor a request-scoped one.
+ * Whether a server's list may be kept, and so read: never one that acts on behalf of the person with the request's own credential, nor
+ * a request-scoped one. A server that signs the person in keeps one only under a sign-in that holds (`underSignIn`).
  */
 export function isKeptAcrossRestarts(config: ParsedServerConfig): boolean {
-  return !(
-    config.requiresOAuth === true ||
-    config.oauth != null ||
-    config.obo != null ||
-    requiresEphemeralUserConnection(config)
+  return !(config.obo != null || requiresEphemeralUserConnection(config));
+}
+
+/**
+ * Which sign-in a person holds for a server: the credential set of an access token that has not expired, or of a refresh token that can
+ * still mint one. Null once neither is there, when the sign-in has ended. Signing in again, as another account or the same, is another
+ * set; a refresh keeps it.
+ */
+export async function readMCPSignIn({
+  userId,
+  serverName,
+  findToken,
+}: {
+  userId: string;
+  serverName: string;
+  findToken: TokenMethods['findToken'];
+}): Promise<string | null> {
+  const identifier = `mcp:${serverName}`;
+  const [access, refresh] = await Promise.all([
+    findToken({ userId, type: 'mcp_oauth', identifier }),
+    findToken({ userId, type: 'mcp_oauth_refresh', identifier: `${identifier}:refresh` }),
+  ]);
+  const held = [access, refresh].find(
+    (token) => token != null && (!token.expiresAt || token.expiresAt > new Date()),
   );
+  if (!held) {
+    return null;
+  }
+  const metadata = held.metadata as Map<string, unknown> | Record<string, unknown> | undefined;
+  const set =
+    metadata instanceof Map ? metadata.get('credential_set_id') : metadata?.credential_set_id;
+  return typeof set === 'string' ? set : '';
 }
 
 /** How long a refresh waits when the turn it came from reports no model call (a path with no turn timer, a turn that failed). */

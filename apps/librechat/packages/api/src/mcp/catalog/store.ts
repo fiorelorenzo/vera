@@ -245,6 +245,8 @@ export interface GuardedToolsOptions extends CachedToolsOptions {
   publicationGeneration: string;
   /** TENANT-ONLY: set by the writer, who knows the server's configuration (`../lastTools.ts`, `isKeptAcrossRestarts`). */
   keepAcrossRestarts?: boolean;
+  /** TENANT-ONLY: the server signs the person in (`../lastTools.ts`, `signsInByOAuth`). */
+  underSignIn?: boolean;
 }
 
 interface GuardedEntry {
