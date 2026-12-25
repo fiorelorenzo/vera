@@ -33,7 +33,7 @@ import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { modelSpecCount, toolApprovalEnabled } from "./librechat-config-check.mjs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { autoEagerKeys } from "../tenant/auto-eager.mjs";
+import { autoEagerKeys, doorKeys } from "../tenant/auto-eager.mjs";
 import { withGateTools } from "../tenant/memory-gate-tools.mjs";
 import { buildToolOptions } from "./tool-options.mjs";
 import { askToolsFor, collectSchemas, estimateSet, loadToolCosts, withPictureTool, LIBRECHAT_OWN_TOOLS } from "../shared/tool-cost.mjs";
@@ -425,8 +425,9 @@ for (const voice of inSyncOrder()) {
   // A helper loads all it has, when that fits under its ceiling: a search for its own few tools would be a wasted step.
   const all = voice.helperOf ? estimateSet(mounted, COSTS, TOOL_COSTS, {}) : null;
   const eager = all && all.unmeasured.length === 0 && all.total <= voice.ceiling ? mounted : mounted.filter((t) => voice.eager.includes(t) || autoEager.includes(t));
-  // A tool the tenant file loads whose maker now writes the name another way (`list_issues`, `ListIssues`) stays loaded, where the voice has room for it.
-  for (const key of respelled(voice.eager, mounted, eager)) {
+  // A tool the tenant file loads whose maker now writes the name another way (`list_issues`, `ListIssues`) stays loaded, where the voice has room for it,
+  // and so does the door of a server the product mounted itself.
+  for (const key of [...respelled(voice.eager, mounted, eager), ...doorKeys(voice).filter((key) => mounted.includes(key) && !eager.includes(key))]) {
     const { total, unmeasured } = estimateSet([...eager, key], COSTS, TOOL_COSTS);
     if (unmeasured.length === 0 && total <= voice.ceiling) eager.push(key);
   }

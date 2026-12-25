@@ -56,6 +56,7 @@ export function installPorts(tenant) {
   own("browserPanel", base.live, "the live browser reader");
   own("settings", tenant.settings?.port ?? base.settings, "the settings service");
   own("code", tenant.code?.port ?? base.code, "the code service");
+  own("codeReader", named("code-reader") ?? tenant.codeReader?.port ?? base.codeReader, "the code reader");
   own("memory", MEMORY_GATE_PORT, "the memory gate");
   for (const account of hostedAccounts(tenant)) if (account.port) ports.set(account.port, `the hosted Google account "${account.name}"`);
   // The per-user authorization server (`gws`, profile `gws`): a server declaring `auth.kind: oauth-user` turns it on (`composeEnvContent`).
