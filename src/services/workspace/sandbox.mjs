@@ -169,7 +169,9 @@ export function createSandbox({ workspace, docker, tenantId, image, hostRoot, eg
     return { error };
   };
 
-  function argsProblem({ runtime, code, timeoutSeconds, secrets }) {
+  function argsProblem({ runtime, code, timeoutSeconds, secrets, offline }) {
+    if (offline !== undefined && typeof offline !== "boolean") return "offline is true or false";
+    if (offline && secrets?.length) return "an offline run leases no key";
     if (typeof runtime !== "string" || !Object.hasOwn(SANDBOX_RUNTIMES, runtime)) return `runtime is one of ${Object.keys(SANDBOX_RUNTIMES).join(", ")}`;
     if (typeof code !== "string" || code.trim() === "") return "code must be a non-empty string";
     if (code.includes("\0")) return "code must not contain a NUL byte";
@@ -186,7 +188,7 @@ export function createSandbox({ workspace, docker, tenantId, image, hostRoot, eg
    * The container's life: created, started, waited on until it ends or the time is up (then killed), read, and removed whatever happened. While it goes the disk is measured, and the run is
    * killed when the person's files pass their quota or the home passes its limit. Fills `outcome` and sets `outcome.container` when the container could not be removed.
    */
-  async function execute({ runtime, code, voice, userId, email, seconds, run, keys }, outcome) {
+  async function execute({ runtime, code, voice, userId, email, seconds, run, keys, offline }, outcome) {
     let container = null;
     let timer = null;
     const watch = { stopped: false, timer: null, wake: null };
@@ -194,7 +196,8 @@ export function createSandbox({ workspace, docker, tenantId, image, hostRoot, eg
     try {
       // The person's socket is made ready first: a service that does not answer, or that cannot make it, costs the run its network and nothing else, and the answer says so.
       let egressRoot = null;
-      if (egress) {
+      if (offline) outcome.noNetwork = "this run is offline";
+      else if (egress) {
         const ready = await egress.control.ensure({ userId, email });
         if (ready.ok) egressRoot = egress.root;
         else {
@@ -204,7 +207,7 @@ export function createSandbox({ workspace, docker, tenantId, image, hostRoot, eg
       }
       // The lease socket is in the person's directory: a run that was given keys and not that directory could not use them, so it does not start.
       if (keys && egressRoot === null) throw new Error(`the keys of this run are leased through the egress service's socket, which is not available${outcome.noNetwork ? `: ${outcome.noNetwork}` : ""}`);
-      container = await docker.create(`${prefix}${randomBytes(6).toString("hex")}`, sandboxCreateBody({ image, runtime, code, binds: sandboxBinds(hostRoot, userId, voice, egressRoot), caps, ...(keys ? { leaseToken: keys.token } : {}) }));
+      container = await docker.create(`${prefix}${randomBytes(6).toString("hex")}`, sandboxCreateBody({ image, runtime, code, binds: sandboxBinds(hostRoot, userId, voice, egressRoot), caps, offline, ...(keys ? { leaseToken: keys.token } : {}) }));
       live.add(container);
       await docker.start(container);
       const stopped = docker.wait(container);
@@ -263,9 +266,9 @@ export function createSandbox({ workspace, docker, tenantId, image, hostRoot, eg
      * Runs `code` with `runtime` on the calling voice's folder and answers with what it printed, how it ended and what it did to the files.
      * @param {{ userId: string, voice?: string }} caller
      */
-    async run(caller, { runtime, code, timeoutSeconds, secrets } = {}) {
+    async run(caller, { runtime, code, timeoutSeconds, secrets, offline = false } = {}) {
       if (!caller?.voice) return fail("a run belongs to a voice: the Files page runs nothing");
-      const problem = argsProblem({ runtime, code, timeoutSeconds, secrets });
+      const problem = argsProblem({ runtime, code, timeoutSeconds, secrets, offline });
       if (problem) return fail(problem);
       if (!image) return fail("this installation has no sandbox image: its release names none and the tenant file sets none");
       const { userId, voice } = caller;
@@ -295,7 +298,7 @@ export function createSandbox({ workspace, docker, tenantId, image, hostRoot, eg
         if (!begun.ok) return begun;
         const started = Date.now();
         const outcome = { exitCode: null, timedOut: false, stdout: Buffer.alloc(0), stderr: Buffer.alloc(0), stdoutBytes: 0, stderrBytes: 0, error: null };
-        await execute({ runtime, code, voice, userId, email: caller.email, seconds, run: begun.run, keys }, outcome);
+        await execute({ runtime, code, voice, userId, email: caller.email, seconds, run: begun.run, keys, offline }, outcome);
         // The container is gone (or, below, will be kept and its voice locked): what it was given ends now, before anything else is settled.
         const keysWarning = await keys?.end();
         if (outcome.container) {

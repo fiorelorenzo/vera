@@ -2,10 +2,10 @@
 // only read, for the head to compare with what it saw before. A probe belongs to a kind of connector (a catalog entry), never to a server's
 // name, so any installation's mail, calendar or tracker is covered once it is one the catalog knows.
 //
-//   GET  /v1/initiative/sources  { voices: [{ id, sources: [{ server, kind, prepare?, tools, pattern? }], servers, memory, web }] }: the
+//   GET  /v1/initiative/sources  { voices: [{ id, sources: [{ server, kind, prepare?, tools, pattern? }], servers, memory, web, workspace }] }: the
 //                                voices the signed-in person may use and, for each, the probes of the connectors it mounts and the person
 //                                reaches, and what a round of it may read: `servers` to ask for their tools, `memory` with the voice's
-//                                tags, `web` the web server where the voice has it
+//                                tags, `web` the web server where the voice has it, `workspace` what the maker may do in the voice's folder
 //   POST /v1/initiative/reads    { voice, tools: { <server>: [{ name, readOnly }] } } -> { reads: { <server>: [names] } }: of the tools the
 //                                servers list, those a round may call
 //
@@ -61,6 +61,13 @@ const WEB = "websearch";
 const held = (voice, server, tool) =>
   holdsTool({ name: server.name, voices: [{ deny: voice.deny?.[server.name] ?? [], keep: voice.keep?.[server.name] ?? null }] }, tool);
 
+/** What a round's maker may do in the voice's own folder: write files, and run code offline. */
+function makerOf(voice, mounted) {
+  const workspace = mounted.find((server) => server.name === "workspace");
+  if (!workspace || !held(voice, workspace, "workspace_write")) return null;
+  return { run: held(voice, workspace, "workspace_run") && !isListedUnsafe(workspace, "workspace_run") };
+}
+
 /** The voices the person may use, each with the servers it mounts that they reach. */
 function reachedVoices(tenant, email) {
   const servers = new Map((tenant.servers ?? []).map((server) => [server.name, server]));
@@ -88,6 +95,7 @@ export function initiativeSources(tenant, caller) {
       .filter((server) => server.memory !== undefined && held(voice, server, "recall"))
       .map((server) => ({ server: server.name, tags: voiceTags(tenant, voice.id) ?? [] })),
     web: mounted.some((server) => server.name === WEB) ? WEB : null,
+    workspace: makerOf(voice, mounted),
   }));
   return { voices };
 }

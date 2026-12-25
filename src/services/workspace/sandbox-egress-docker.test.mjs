@@ -206,4 +206,29 @@ describe("a run's way out, in a real container", { skip: SKIP }, () => {
     assert.doesNotMatch(logOf("uB") + (existsSync(join(dir, "egress-logs", "u-uB.deny.log")) ? deniedOf("uB") : ""), /private\.example\.test|vera\.example\.test/);
     assert.match(deniedOf("uA"), /deny host=private\.example\.test/);
   });
+
+  test("an offline run has no way to any host, the person's own socket and a key included", async () => {
+    const port = web.address().port;
+    const before = hits.web.length + hits.api.length;
+    const out = await sandbox.run(A, {
+      runtime: "shell",
+      offline: true,
+      code: [
+        "echo $(ls /sys/class/net)",
+        "ls /run/vera/egress 2>/dev/null | wc -l",
+        'echo "${HTTPS_PROXY:-no-proxy} ${VERA_LEASE_TOKEN:-no-token}"',
+        `curl -sS --max-time 5 http://public.example.test:${port}/ >/dev/null 2>&1 && echo worked || echo failed`,
+        `curl -sS --noproxy '*' --max-time 5 http://${PUBLIC}:${port}/ >/dev/null 2>&1 && echo worked || echo failed`,
+        `curl -sS -x http://127.0.0.1:3128 --max-time 5 http://public.example.test:${port}/ >/dev/null 2>&1 && echo worked || echo failed`,
+      ].join("\n"),
+    });
+    assert.equal(out.ok, true, out.error);
+    assert.equal(out.network, "none for this run: this run is offline");
+    assert.deepEqual(lines(out), ["lo", "0", "no-proxy no-token", "failed", "failed", "failed"]);
+    assert.equal(hits.web.length + hits.api.length, before, "no request reached a stand-in");
+    assert.deepEqual(refusals, [], "the guard refused nothing the service asked");
+    const keyed = await sandbox.run(A, { runtime: "shell", code: "true", offline: true, secrets: ["linear-api"] });
+    assert.equal(keyed.ok, false);
+    assert.match(keyed.error, /offline run leases no key/);
+  });
 });

@@ -283,3 +283,15 @@ test("a run that holds a lease token is allowed where it has its person's socket
     assert.match(checkSandboxCreate(egressPolicy, NAME, body) ?? "", /is not one a run may set/, other);
   }
 });
+
+test("an offline run carries its second label and may have no egress directory and no lease token", () => {
+  const way = sandboxPolicyFromTenant(tenant(), { image: IMAGE, workspaceRoot: ROOT, egressRoot: "/run/vera/sockets" });
+  const body = (extra) => sandboxCreateBody({ image: IMAGE, runtime: "shell", code: "true", binds: sandboxBinds(ROOT, PERSON, "chat"), caps: capsOf(JOBS), offline: true, ...extra });
+  assert.equal(checkSandboxCreate(way, NAME, body()), null);
+  const socket = sandboxBinds(ROOT, PERSON, "chat", "/run/vera/sockets");
+  assert.match(checkSandboxCreate(way, NAME, body({ binds: socket })), /offline run has no way out/);
+  assert.match(checkSandboxCreate(way, NAME, body({ binds: socket, leaseToken: `jt_${"a".repeat(64)}` })), /offline run has no way out/);
+  const faked = body();
+  faked.Labels["com.vera.sandbox.offline"] = "false";
+  assert.match(checkSandboxCreate(way, NAME, faked), /offline/);
+});

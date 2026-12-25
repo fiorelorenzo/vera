@@ -1,8 +1,9 @@
 /**
  * TENANT-ONLY. Never goes upstream: see docs/head/new-chat.md ("Initiative").
  *
- * One round of one voice for one person: it records that it was asked and runs the reader (`reader.js`), with the voice's own
- * connectors, memory tags and matters, on the model and account the check found.
+ * One round of one voice for one person: it records that it was asked, runs the reader (`reader.js`) with the voice's own
+ * connectors, memory tags and matters, and has the maker (`maker.js`) prepare what the reader found worth preparing, on the
+ * model and account the check found.
  */
 const { logger } = require('@librechat/data-schemas');
 const db = require('~/models');
@@ -13,11 +14,15 @@ const {
   fetchInitiativeReads,
 } = require('~/server/services/tenantChoices');
 const { resolveRef } = require('~/server/services/tenantModel');
-const { readRound } = require('./reader');
+const { MAX_MS, readRound } = require('./reader');
+const { makerTools, makeWork } = require('./maker');
 const { createToolbox } = require('./toolbox');
 
 const MAX_OUTPUT_TOKENS = 8192;
 const MAX_KNOWN = 30;
+/** The most matters one round prepares, and the least time worth starting one with. */
+const MAX_MADE = 2;
+const MIN_MAKE_MS = 30 * 1000;
 
 /** A call of the round's model with `definitions`, on a background account, booked in the ledger as `initiative`. */
 async function modelFor({ person, ref }, definitions) {
@@ -90,8 +95,11 @@ async function knownMatters({ person, voice }) {
 async function runRound(round, { contextOf, loadPerson, zoneOf }) {
   const { person, voice, agentId, reason, news, at } = round;
   await db.addInitiativeRound(person.id, { voice: voice.id, reason, news, at });
+  /** Reading and making share the round's minutes. */
+  const started = Date.now();
+  const signal = AbortSignal.timeout(MAX_MS);
   const outcome = await readRound(
-    { ...round, voice: voice.id },
+    { ...round, voice: voice.id, signal },
     {
       toolboxFor: () =>
         createToolbox({
@@ -112,6 +120,29 @@ async function runRound(round, { contextOf, loadPerson, zoneOf }) {
   logger.info(
     `[initiative] ${person.id}: the round of ${voice.id} ended (${outcome.ended}, ${outcome.matters} matters)`,
   );
+  if (!voice.workspace) {
+    return;
+  }
+  /** What is not made now keeps its record: the next round that finds it still open makes it. */
+  for (const matter of outcome.toMake.slice(0, MAX_MADE)) {
+    if (MAX_MS - (Date.now() - started) < MIN_MAKE_MS) {
+      break;
+    }
+    const prepared = await makeWork({
+      person,
+      voice: voice.id,
+      workspace: voice.workspace,
+      matter,
+      call: await modelFor(round, makerTools(voice.workspace)),
+      signal,
+    });
+    if (prepared && (await loadPerson(person.id)) != null) {
+      await matters.prepareMatter(person.id, matter.key, [
+        { kind: 'brief', text: matter.brief },
+        ...prepared,
+      ]);
+    }
+  }
 }
 
 module.exports = { modelFor, knownMatters, runRound };

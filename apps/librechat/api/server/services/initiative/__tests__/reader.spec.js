@@ -201,7 +201,7 @@ describe('a round of reading', () => {
         ],
       }),
     ]);
-    expect(outcome).toEqual({ ended: 'handed_over', matters: 2 });
+    expect(outcome).toMatchObject({ ended: 'handed_over', matters: 2, toMake: [] });
     expect(seen[1]).toContain('pay the invoice');
     expect(seen[2]).toMatch(/does not have the shape/);
     expect(await states()).toEqual({
@@ -211,8 +211,24 @@ describe('a round of reading', () => {
     });
   });
 
+  it('names for making an open matter with work, and keeps what was made when it is found again', async () => {
+    const found = {
+      matters: [
+        { ...matter('m9', 'open', 'Quote to send'), work: 'A short reply with the price.' },
+      ],
+    };
+    const first = await run([say('hand_over', found)]);
+    expect(first.outcome.toMake).toMatchObject([{ title: 'Quote to send' }]);
+    const [{ key }] = first.outcome.toMake;
+    await matters.prepareMatter('alice', key, [{ kind: 'file', ref: 'Vera/x/reply.md' }]);
+    const again = await run([say('hand_over', found)]);
+    expect(again.outcome.toMake).toEqual([]);
+    const row = (await db.getVoiceMatters('alice', 'acme')).find((entry) => entry.key === key);
+    expect(row.prepared).toMatchObject([{ kind: 'file', ref: 'Vera/x/reply.md' }]);
+  });
+
   it('writes nothing for a model that hands nothing over', async () => {
     const { outcome } = await run([new AIMessage('I will just talk')]);
-    expect(outcome).toEqual({ ended: 'no_record', matters: 0 });
+    expect(outcome).toEqual({ ended: 'no_record', matters: 0, toMake: [] });
   });
 });
