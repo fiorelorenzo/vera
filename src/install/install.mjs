@@ -32,6 +32,7 @@ import { compareVersions, isVersion } from "./update/release.mjs";
 import { checkStartModels } from "./model-check.mjs";
 import { parseTenantText } from "../tenant/tenant.mjs";
 import { retiredProblems } from "../tenant/retired-fields.mjs";
+import { retireTunnel } from "./retire-tunnel.mjs";
 import { readJson, updatePaths, writeJson } from "./update/state.mjs";
 import { HINDSIGHT_CONTAINER, readStamp, renderedEmbedding } from "./update/reembed.mjs";
 import { embeddingIsLocal, markEmbeddingLocal, seedArgs, verifyEmbeddingModel } from "../services/memory-gate/embedding-model.mjs";
@@ -416,6 +417,8 @@ export async function runInstall({ parsed, opts, io }) {
   // A container browser is started on first use and takes up to a minute (a devbox's Chrome profile, a second): the agent sync
   // below reads its tools through the head, so the services come up first and each browser is asked for, once, before it.
   await startVoiceBrowsers({ io, tenant, composeArgs, log });
+  // Before `up`, whose `doctor` must ask through the installation's own door and not one an earlier release left open.
+  await retireTunnel({ docker: (args) => io.exec("docker", args), stateDir: L.state, say: log });
   const up = await opts.runUp({ repoRoot: L.product, tenant: id, compose });
   if (up.exitCode !== 0) throw new Error(`install: the stack came up but \`doctor\` reports failures (exit ${up.exitCode}); see above`);
 

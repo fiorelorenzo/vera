@@ -19,6 +19,7 @@ import { embeddingOf } from "../../services/memory-gate/hindsight-compose.mjs";
 import { DOOR_PORT, DOOR_RELOAD_ARGS, HEAD_CONTAINER, HEAD_PORT, NEXT_CONTAINER, NEXT_PORT, SWITCH_CONTAINER, doorForwardsTo, endStreamsArgs, writeSwitch } from "./head-switch.mjs";
 import { runMigrations } from "./migrations.mjs";
 import { retireAgents } from "./retire-agents.mjs";
+import { retireTunnel } from "../retire-tunnel.mjs";
 import { composeVolumes, dropBackups, finishInterrupted, labelVolumes } from "./volume-labels.mjs";
 import { ACTIVATOR_SERVICES } from "../lazy-services.mjs";
 import { DOOR_SERVICE, checkVerdict, drained, establishedOn, failureKeepsRelease, headImageServices, phaseOf, recoveryOps, replaceableServices, specAgents, stepsFor } from "./plan.mjs";
@@ -748,6 +749,8 @@ export async function runUpdate({ layout: L, plan, io, env = {}, migrations }) {
     // The coding agents' services the previous release ran and this one does not (`retire-agents.mjs`): removed once, after the working runs end (a bounded wait), and nothing to do on an installation
     // that has none. A removal the engine refuses is said and left for the next update: the release is in place either way.
     async "retire-agents"() {
+      // The Cloudflare tunnel's container too, which no compose file names any more and no `up` stops.
+      await retireTunnel({ docker, stateDir: L.state, say });
       await retireAgents({
         docker,
         project: "vera",

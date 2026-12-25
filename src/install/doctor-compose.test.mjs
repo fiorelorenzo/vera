@@ -35,6 +35,14 @@ test("each expected service passes only as a running container that is not unhea
   assert.ok(checkComposeServices(tenant, { ...where, psFn: () => null }).every((r) => r.reason === "docker compose could not be asked"));
 });
 
+test("a container the Cloudflare tunnel left is named as a warning, never a failure", () => {
+  const tenant = composeTenant({ features: "minimal", ingress: { kind: "none" } });
+  const up = { state: "running", health: null };
+  const rows = checkComposeServices(tenant, { ...where, psFn: () => new Map([["websearch", up], ["activator", up], ["docker-guard-lazy", up], ["tunnel", up]]) });
+  assert.deepEqual(rows.filter((r) => r.status !== "pass").map((r) => [r.name, r.status]), [["vera-tunnel", "warn"]]);
+  assert.match(rows[0].reason, /docker rm -f vera-tunnel/);
+});
+
 test("ingress: kind none asks the head directly, internal asks the proxy for the tenant's own name, acme asks the public name", async () => {
   const none = composeTenant({ features: "minimal", ingress: { kind: "none" } });
   assert.equal((await checkIngress(none, { headFn: async () => 200, publicFn: async () => assert.fail("no public name") })).status, "pass");

@@ -88,6 +88,7 @@ function world({ current = "1.0.0", doctor = [0], layoutDoor = true, health = {}
       }
       // The engine ANDs repeated filters, so a query that names two services finds nothing.
       const filters = args.flatMap((a, i) => (args[i - 1] === "--filter" ? [String(a)] : []));
+      if (args[0] === "ps" && filters.includes("label=com.docker.compose.service=tunnel")) return out(left.containers.filter(([, , service]) => service === "tunnel").map(([id]) => id).join("\n"));
       if (args[0] === "ps" && args.some((a) => String(a).startsWith("{{.ID}}"))) {
         if (listFails) return { code: 1, stdout: "", stderr: "Cannot connect to the Docker daemon" };
         const labelsOf = ([, , service]) => ({ "com.docker.compose.project": "vera", "com.docker.compose.service": service });
@@ -324,6 +325,22 @@ test("what the previous release left of the coding agents' services is removed o
     assert.ok(w.lines.some((l) => /coding-data remove/.test(l) && /Nothing removes it by itself/.test(l)), "the run records are still on disk, and the update says which command removes them");
     assert.equal(existsSync(join(w.L.svcHome, ".local/state/agent-pickup/runs")), true, "and it removed none of them");
     assert.ok(!w.calls.slice(0, removal).some((l) => /up -d --no-deps.*\b(dispatch|reap|docker-guard-agents|agents-probe)\b/.test(l)), "the release's compose names none of them, so none is made again");
+  } finally {
+    w.cleanup();
+  }
+});
+
+test("the container and files the Cloudflare tunnel left are removed once the new release has passed its check", async () => {
+  const w = world({ leftover: { containers: [["c9", "vera-tunnel", "tunnel"]], attached: [], networks: [], volumes: [] } });
+  writeFileSync(join(w.L.state, "tunnel.env"), "TUNNEL_TOKEN=x\n");
+  mkdirSync(join(w.L.state, "tunnel"), { recursive: true });
+  try {
+    const result = await runUpdate({ layout: w.L, plan: { id: "u-leftover", kind: "update", target: target("1.1.0"), options: FAST }, io: w.io });
+    assert.equal(result.outcome, "done");
+    const check = indexOfCall(w.calls, /run .* doctor /);
+    const removal = indexOfCall(w.calls, /^docker rm -f c9$/);
+    assert.ok(check > -1 && removal > check);
+    assert.equal(existsSync(join(w.L.state, "tunnel.env")) || existsSync(join(w.L.state, "tunnel")), false);
   } finally {
     w.cleanup();
   }

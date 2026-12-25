@@ -16,6 +16,7 @@ import { join } from "node:path";
 import { hostedServices } from "../tenant/hosted-servers.mjs";
 import { isLazyComposeService } from "./lazy-services.mjs";
 import { profilesFor } from "./render-compose.mjs";
+import { RETIRED_TUNNEL_SERVICE } from "./retire-tunnel.mjs";
 import { serviceValues } from "./service-spec.mjs";
 import { SANDBOX_PATH, appsSandbox } from "../tenant/apps-host.mjs";
 import { listenAddresses } from "../tenant/compose-profile.mjs";
@@ -70,7 +71,7 @@ export function expectedServices(tenant, { clientsDir }) {
  * @param {import("../tenant/tenant.mjs").Tenant} tenant
  * @param {{ compose: string, outDir?: string, home?: string, clientsDir: string, psFn?: typeof defaultPs, lazy?: Map<string, { phase: string, reason: string | null }> | null }} args
  *   `lazy` is what the activator says (`readActivatorStatus`): without it a stopped request-only service is a failure like any other.
- * @returns {{ name: string, status: "pass" | "fail", reason?: string }[]}
+ * @returns {{ name: string, status: "pass" | "fail" | "warn", reason?: string }[]}
  */
 export function checkComposeServices(tenant, { compose, outDir, home = homedir(), clientsDir, psFn = defaultPs, lazy }) {
   const state = outDir ?? join(home, ".local", "state", "vera", tenant.id);
@@ -110,14 +111,18 @@ export function judgeComposeServices(tenant, seen, { clientsDir, lazy }) {
   // and a head nobody can reach because its door is gone fails the ingress check, which asks for the head where a person does.
   const wanted = [...expectedServices(tenant, { clientsDir }), ...(seen?.has("head-switch") ? ["head-switch"] : [])];
   if (seen === null) return wanted.map((name) => ({ name: `vera-${name}`, status: "fail", reason: "docker compose could not be asked" }));
-  return wanted.map((name) => {
+  // A warning and not a failure: an update runs this before it removes the container, and must not go back over it.
+  const leftover = seen.has(RETIRED_TUNNEL_SERVICE)
+    ? [{ name: `vera-${RETIRED_TUNNEL_SERVICE}`, status: "warn", reason: "a container the Cloudflare tunnel left is still there and may be a public door: docker rm -f vera-tunnel" }]
+    : [];
+  return leftover.concat(wanted.map((name) => {
     const row = seen.get(name);
     const label = `vera-${name}`;
     if (!row) return { name: label, status: "fail", reason: "container not created" };
     if (row.state !== "running") return idleVerdict(name, row, lazy) ?? { name: label, status: "fail", reason: `container is ${row.state}` };
     if (row.health === "unhealthy") return { name: label, status: "fail", reason: `container health is unhealthy${UNHEALTHY_MEANS[name] ? `: ${UNHEALTHY_MEANS[name]}` : ""}` };
     return { name: label, status: "pass" };
-  });
+  }));
 }
 
 /** One HTTPS GET against this machine's own port 443 with the tenant's name as SNI and Host: the certificate is the proxy's, not a system root's. */
