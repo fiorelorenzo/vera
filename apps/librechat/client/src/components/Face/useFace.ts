@@ -1,12 +1,11 @@
 /**
- * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
+ * TENANT-ONLY. Never goes upstream: see docs/head/new-chat.md.
  *
- * What a surface needs to decide about the root voice's face: whether this person sees it, in which palette,
- * and the line it says for an expression. The face is shown only when both switches are on: the tenant's (`features.face`: no
- * `face` in the startup config means off) and the person's own (`store.showFace`, per device). Either off, the surface draws the
- * mark it drew before.
+ * What a surface needs to decide about a voice's face: whether this person sees faces, which voice an avatar is, what that voice
+ * looks like, and the line the root voice says for an expression. Faces are shown only when both switches are on: the tenant's
+ * (`features.face`: no `face` in the startup config means off) and the person's own (`store.showFace`, per device). Either off,
+ * every surface draws what it drew before.
  */
-import { useMemo } from 'react';
 import { useRecoilValue } from 'recoil';
 import type { TFaceConfig } from 'librechat-data-provider';
 import type { TranslationKeys } from '~/hooks';
@@ -15,10 +14,12 @@ import { useGetStartupConfig } from '~/data-provider';
 import { useAgentsMapContext } from '~/Providers/AgentsMapContext';
 import { getAgentAvatarUrl, pickText } from '~/utils';
 import store from '~/store';
-import type { FaceExpression } from './Face';
+import type { FaceExpression, FaceStyle } from './ids';
+import { lookOf, styleOf } from './look';
+import type { FaceLook } from './look';
 
-/** The head's own plain word for each expression, in the person's language, when the tenant wrote none. */
-export const FACE_LINE_KEYS: Record<FaceExpression, TranslationKeys> = {
+/** The words the tenant may write, and the head's own when it wrote none. */
+const LINE_KEYS = {
   idle: 'com_face_line_idle',
   listening: 'com_face_line_listening',
   thinking: 'com_face_line_thinking',
@@ -28,73 +29,113 @@ export const FACE_LINE_KEYS: Record<FaceExpression, TranslationKeys> = {
   done: 'com_face_line_done',
   sorry: 'com_face_line_sorry',
   asleep: 'com_face_line_asleep',
+} satisfies Partial<Record<FaceExpression, TranslationKeys>>;
+
+type LineName = keyof typeof LINE_KEYS;
+
+/** Which of those words a gesture says. */
+const LINE_OF: Partial<Record<FaceExpression, LineName>> = {
+  talking: 'thinking',
+  secret: 'waiting',
+  travelling: 'browsing',
+  hello: 'idle',
+  morning: 'idle',
+  night: 'idle',
 };
 
-/** The tenant's face (its palette entry and its own lines), or undefined when the tenant has the face off. */
+const lineName = (expression: FaceExpression): LineName =>
+  expression in LINE_KEYS ? (expression as LineName) : (LINE_OF[expression] ?? 'working');
+
+/** The tenant's face config, or undefined when the tenant has the face off. */
 export function useFaceConfig(): TFaceConfig | undefined {
   return useGetStartupConfig().data?.face;
 }
 
-/** The face as this person sees it: the tenant's config when both the tenant and the person have it on, else undefined. */
-export function useRootFace(): TFaceConfig | undefined {
+/** The faces as this person sees them: the config when both the tenant and the person have it on, else undefined. */
+export function useShownFace(): TFaceConfig | undefined {
   const face = useFaceConfig();
   const show = useRecoilValue(store.showFace);
   return show ? face : undefined;
 }
 
-/** Whether this person sees the face: the tenant has it on and they have not turned it off. */
-export function useFaceEnabled(): boolean {
-  return useRootFace() !== undefined;
-}
-
 /**
- * The line the face says for `expression` ("Done", "Waiting for your answer"): the tenant's own words in the person's language,
- * else its words in the tenant's default language, else the head's plain word.
+ * The line the root voice says for `expression` ("Done", "Waiting for your answer"): the tenant's own words in the person's
+ * language, else its words in the tenant's default language, else the head's plain word.
  */
 export function useFaceLine(expression: FaceExpression): string {
   const localize = useLocalize();
   const face = useFaceConfig();
   const lang = useRecoilValue(store.lang);
-  const written = face && pickText(face.words?.[expression], lang, face.default);
-  return written ?? localize(FACE_LINE_KEYS[expression]);
+  const name = lineName(expression);
+  const written = face && pickText(face.words?.[name], lang, face.default);
+  return written ?? localize(LINE_KEYS[name]);
 }
 
 /** The address of an avatar without its query (`?manual=false`), which is not part of what image it is. */
 const pathOf = (url: string) => url.split('?')[0];
 
+/** What a surface knows of the voice it draws. */
+export interface VoiceRef {
+  voiceId?: string | null;
+  agentId?: string | null;
+  iconURL?: string | null;
+}
+
 /**
- * The root voice as the picker's list names it: the voice a new chat opens on (`softDefault`), or the only one a tenant has. `avatars`
- * are the addresses its avatar goes by (the spec's own `iconURL`, which the sync writes once the avatar is uploaded, and the agent's
- * avatar from the voices list): a surface that is handed only an image address knows it draws the root voice's mark, not a client
- * voice's, when the address is one of them.
+ * The voice of the picker a surface draws, by whichever of its spec's name, its agent or its avatar's address the surface knows.
+ * `id` is the spec's name, which the looks are keyed by; the root voice is the one a new chat opens on (`softDefault`), or the
+ * only one a tenant has.
  */
-export function useRootVoice(): { agentId?: string; avatars: string[] } | undefined {
+function useVoice({ voiceId, agentId, iconURL }: VoiceRef) {
   const list = useGetStartupConfig().data?.modelSpecs?.list;
   const agentsMap = useAgentsMapContext();
-  const spec =
+  const root =
     list?.find((entry) => entry.softDefault === true) ?? (list?.length === 1 ? list[0] : undefined);
-  const agentId = spec?.preset?.agent_id ?? undefined;
-  const specIcon = spec?.iconURL;
-  const agentIcon = getAgentAvatarUrl(agentId != null ? agentsMap?.[agentId] : undefined);
-  return useMemo(() => {
-    if (spec == null) {
-      return undefined;
+  const path = iconURL ? pathOf(iconURL) : undefined;
+  const spec = list?.find((entry) => {
+    if (voiceId) {
+      return entry.name === voiceId;
     }
-    const avatars = [specIcon, agentIcon].flatMap((url) => (url ? [pathOf(url)] : []));
-    return { agentId, avatars };
-  }, [spec, agentId, specIcon, agentIcon]);
+    const own = entry.preset?.agent_id;
+    if (agentId && own === agentId) {
+      return true;
+    }
+    if (path == null) {
+      return false;
+    }
+    const avatar = getAgentAvatarUrl(own != null ? agentsMap?.[own] : undefined);
+    return (
+      (entry.iconURL != null && pathOf(entry.iconURL) === path) ||
+      (!!avatar && pathOf(avatar) === path)
+    );
+  });
+  return spec && { id: spec.name, label: spec.label, isRoot: spec === root };
 }
 
-/** Whether `iconURL` is the root voice's own avatar, where the tenant and this person both have the face on. */
-export function useIsRootAvatar(iconURL: string | null | undefined): boolean {
-  const root = useRootVoice();
-  const show = useFaceEnabled();
-  return show && !!iconURL && root?.avatars.includes(pathOf(iconURL)) === true;
+export interface VoiceFace {
+  look: FaceLook;
+  faceStyle: FaceStyle;
+  /** The voice's name in the picker. */
+  label: string;
 }
 
-/** Whether `agentId` is the root voice's agent, where the tenant and this person both have the face on. */
+/**
+ * How the voice a surface draws looks, or undefined when it keeps its image: faces off, not a voice, or a voice with no character
+ * the head draws (the root voice always has one).
+ */
+export function useVoiceLook(ref: VoiceRef): VoiceFace | undefined {
+  const face = useShownFace();
+  const voice = useVoice(ref);
+  if (face == null || voice == null) {
+    return undefined;
+  }
+  const look = lookOf(face, voice.id, voice.isRoot);
+  return look && { look, faceStyle: styleOf(face), label: voice.label };
+}
+
+/** Whether `agentId` is the root voice's agent, where the tenant and this person both have faces on. */
 export function useIsRootAgent(agentId: string | null | undefined): boolean {
-  const root = useRootVoice();
-  const show = useFaceEnabled();
-  return show && !!agentId && root?.agentId === agentId;
+  const face = useShownFace();
+  const voice = useVoice({ agentId });
+  return face != null && !!agentId && voice?.isRoot === true;
 }

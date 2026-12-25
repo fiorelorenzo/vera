@@ -12,6 +12,7 @@ import { CustomMenuItem as MenuItem } from '../CustomMenu';
 import useActiveItem from '../useActiveItem';
 import { useLocalize } from '~/hooks';
 import { cn } from '~/utils';
+import { VoiceAvatar } from '~/components/Face';
 
 interface EndpointModelItemProps {
   modelId: string | null;
@@ -92,10 +93,17 @@ function EndpointModelItemComponent({
 
   const renderAvatar = () => {
     if (avatarUrl) {
-      return (
+      const image = (
         <div className="flex h-5 w-5 shrink-0 items-center justify-center overflow-hidden rounded-full">
           <img src={avatarUrl} alt={modelName ?? ''} className="h-full w-full object-cover" />
         </div>
+      );
+      return (
+        <VoiceAvatar
+          agentId={isAgentsEndpoint(endpoint.value) ? modelId : undefined}
+          frame={(face) => <div className="h-5 w-5 shrink-0">{face}</div>}
+          fallback={image}
+        />
       );
     }
     /** Decorative: the row is named by the model, and the mark would prefix that name. */
