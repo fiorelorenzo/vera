@@ -195,7 +195,7 @@ describe('the line of a slow turn', () => {
   const req = { turnStartedAt: 1_000_000, turnStartup: { initialized: 2500 } };
 
   it('says where the time went, in numbers only', async () => {
-    const turn = { ...req };
+    const turn: typeof req & { turnPhases?: Record<string, number> } = { ...req };
     await timeTurnPhase(turn, 'memory', Promise.resolve());
 
     expect(describeSlowTurn(turn, { sentAt: 1_003_000, firstTokenAt: 1_004_500 })).toMatch(
