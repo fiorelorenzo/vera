@@ -11,7 +11,7 @@
 import { stringify } from "yaml";
 import { ARTIFACTS_CREDENTIAL, ARTIFACTS_WRITE_TOOLS, FEATURE_KEYS, OIDC_CREDENTIAL_REFS, OIDC_PROVIDERS, OIDC_SESSION_SECRET_REF, WORKSPACE_CREDENTIAL } from "../tenant/tenant.mjs";
 import { MEMORY_GATE_PORT } from "../services/memory-gate/gate-key.mjs";
-import { isPrivateAddress, isProxyRange } from "../tenant/compose-profile.mjs";
+import { acmeAddressProblem, isPrivateAddress, isProxyRange, listenAddresses } from "../tenant/compose-profile.mjs";
 import { isAnthropicBedrockModel } from "../providers/bedrock-invoke.mjs";
 
 export const INGRESS_KINDS = ["acme", "internal", "tunnel", "private", "none"];
@@ -34,7 +34,7 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
  * @property {string} [persona] - Vera's name.
  * @property {string} domain - the hostname the head is served on.
  * @property {string} [locale] - BCP 47, one of the languages the head ships.
- * @property {{ kind: "acme"|"internal"|"tunnel"|"private"|"none", email?: string, address?: string, port?: number, trustedProxies?: string[], appsHost?: string }} [ingress]
+ * @property {{ kind: "acme"|"internal"|"tunnel"|"private"|"none", email?: string, address?: string | string[], port?: number, trustedProxies?: string[], appsHost?: string }} [ingress]
  * @property {string} [anthropicBaseUrl] - an Anthropic-compatible endpoint in front of the model (a proxy, a test double); the key itself is a credential, never an answer stored here.
  * @property {"minimal"|"standard"|"full"} [features]
  * @property {false} [memory] - `false`: the preset with memory off (no Hindsight, no memory gate); omitted, the preset decides.
@@ -68,7 +68,15 @@ export function checkAnswers(a) {
     if (!ingress.trustedProxies?.length) problems.push("access kind private needs the load balancer's address ranges (--trusted-proxy, repeatable)");
     for (const range of ingress.trustedProxies ?? []) if (!isProxyRange(range)) problems.push(`the trusted proxy "${range}" is not a range such as 10.0.0.0/24`);
     if (ingress.port !== undefined && !(Number.isInteger(ingress.port) && ingress.port > 0 && ingress.port < 65536)) problems.push(`the port "${ingress.port}" is not a port`);
-  } else if (ingress.address !== undefined || ingress.port !== undefined || ingress.trustedProxies !== undefined) problems.push(`--listen-address, --listen-port and --trusted-proxy only make sense with access kind private (it is ${ingress.kind})`);
+  } else {
+    if (ingress.port !== undefined || ingress.trustedProxies !== undefined) problems.push(`--listen-port and --trusted-proxy only make sense with access kind private (it is ${ingress.kind})`);
+    if (ingress.address !== undefined && ingress.kind !== "acme") problems.push(`--listen-address only makes sense with access kind acme or private (it is ${ingress.kind})`);
+    else if (ingress.address !== undefined) {
+      const addresses = listenAddresses(ingress);
+      const problem = addresses.length > 2 ? "--listen-address takes one address, or one IPv4 and one IPv6" : acmeAddressProblem(addresses);
+      if (problem) problems.push(`--listen-address: ${problem}`);
+    }
+  }
   if (a.anthropicBaseUrl !== undefined) {
     try {
       if (!["http:", "https:"].includes(new URL(a.anthropicBaseUrl).protocol)) throw new Error();
@@ -379,6 +387,7 @@ function ingressBlock(ingress, credentials, need) {
   const block = { kind: ingress.kind };
   if (ingress.kind === "acme" && ingress.email) block.email = ingress.email;
   if (ingress.appsHost) block.appsHost = ingress.appsHost;
+  if (ingress.kind === "acme" && ingress.address) block.address = ingress.address;
   if (ingress.kind === "tunnel") { need("TUNNEL_TOKEN"); block.tunnelTokenRef = "TUNNEL_TOKEN"; }
   if (ingress.kind === "private") Object.assign(block, { address: ingress.address, ...(ingress.port === undefined ? {} : { port: ingress.port }), trustedProxies: ingress.trustedProxies });
   return block;

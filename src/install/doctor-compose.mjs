@@ -18,6 +18,7 @@ import { isLazyComposeService } from "./lazy-services.mjs";
 import { profilesFor } from "./render-compose.mjs";
 import { serviceValues } from "./service-spec.mjs";
 import { SANDBOX_PATH, appsSandbox } from "../tenant/apps-host.mjs";
+import { listenAddresses } from "../tenant/compose-profile.mjs";
 
 /** `docker compose ps --all` as a map of service name to `{ state, health }`, or `null` when compose could not be asked. */
 export function defaultPs({ compose, outDir }) {
@@ -120,9 +121,9 @@ export function judgeComposeServices(tenant, seen, { clientsDir, lazy }) {
 }
 
 /** One HTTPS GET against this machine's own port 443 with the tenant's name as SNI and Host: the certificate is the proxy's, not a system root's. */
-export function localTlsProbe(domain, { port = 443, path = "/health", timeoutMs = 10_000 } = {}) {
+export function localTlsProbe(domain, { host = "127.0.0.1", port = 443, path = "/health", timeoutMs = 10_000 } = {}) {
   return new Promise((resolve) => {
-    const req = request({ host: "127.0.0.1", port, path, method: "GET", servername: domain, headers: { host: domain }, rejectUnauthorized: false, timeout: timeoutMs }, (res) => {
+    const req = request({ host, port, path, method: "GET", servername: domain, headers: { host: domain }, rejectUnauthorized: false, timeout: timeoutMs }, (res) => {
       const issuer = res.socket.getPeerCertificate?.()?.issuer?.CN ?? null;
       let body = "";
       res.setEncoding("utf8");
@@ -157,7 +158,14 @@ export async function checkIngress(tenant, { probeFn = localTlsProbe, publicFn, 
     if (got.error) return { status: "fail", reason: `the proxy did not answer on 127.0.0.1:443 (${got.error})` };
     return got.status === 200 ? { status: "pass", reason: `answered through the proxy's own certificate (${got.issuer ?? "unknown authority"})` } : { status: "fail", reason: `the proxy answered ${got.status}` };
   }
-  return publicFn(tenant.domain);
+  const answer = await publicFn(tenant.domain);
+  const acmeCa = tenant.deploy.ingress?.acmeCa;
+  if (answer.status !== "fail" || !acmeCa) return answer;
+  // A staging authority's certificate is one nothing trusts: the proxy is asked where it listens, and a handshake that completes says it got one.
+  const got = await probeFn(tenant.domain, { host: listenAddresses(tenant.deploy.ingress)[0] ?? "127.0.0.1" });
+  return got.status === 200
+    ? { status: "warn", reason: `the proxy serves a certificate of ${got.issuer ?? "an unknown authority"}, asked from deploy.ingress.acmeCa (${acmeCa}), and this machine does not trust it: remove acmeCa for a real one` }
+    : answer;
 }
 
 /** What a page of another name answers, its certificate checked against the system's authorities. */
