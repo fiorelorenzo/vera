@@ -33,6 +33,9 @@ export const browserAskTag = (toolUseId) => `browser-ask-${toolUseId}`;
 /** An ended sign-in of a connected service: one notification per service, taken down when it works again. */
 export const connectionTag = (server) => `connection-${String(server).replace(/[^A-Za-z0-9_.-]+/g, "-").slice(0, 100)}`;
 
+/** A notice about one access of an app outside Vera: one per access and kind. */
+export const outsideTag = (kind, id) => `outside-${kind}-${String(id).replace(/[^A-Za-z0-9_-]+/g, "-").slice(0, 80)}`;
+
 /** `health-<check>`: a check's break and its recovery share a tag, so the recovery replaces the break on the device. A check's name is any text; the tag keeps its letters and digits. */
 export const healthTag = (check) => `health-${String(check).replace(/[^A-Za-z0-9_.:-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 100) || "installation"}`;
 

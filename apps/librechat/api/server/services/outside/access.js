@@ -25,12 +25,16 @@ const tenantAccess = require('~/server/services/tenantAccess');
 const { outsideConfig } = require('./config');
 const { choiceModel, lowerChoices } = require('./apps');
 const { callModel } = require('./calls');
-const { destroyGrant, forgetIssued } = require('./store');
+const { destroyGrant, forgetIssued, keyOf, tokenKeys } = require('./store');
+const { tell } = require('./notices');
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const SWEEP_EVERY_MS = 60 * 1000;
 const SWEEP_BATCH = 200;
 const PERSON_FIELDS = 'email role name username accessEndedAt guestExpiresAt credentialsChangedAt';
+/** The ends after which an app that comes back is told to the person, and how many times it comes back first. */
+const WATCHED_ENDS = new Set(['closed', 'reuse', 'credentials']);
+const TRIES_TOLD = 3;
 
 function accessModel() {
   if (mongoose.models.TenantOutsideAccess) {
@@ -48,11 +52,17 @@ function accessModel() {
       endedAt: { type: Date, default: null },
       /** `closed` (by the person), `expired`, `app`, `reuse`, `person_ended`, `not_allowed`, `credentials` or `feature_off`. */
       endedReason: { type: String, default: null },
+      /** After an end of `WATCHED_ENDS`: what the app's tokens were stored as, and how often one was presented since. */
+      deadKeys: { type: [String], default: undefined },
+      tries: { type: Number, default: 0 },
+      /** When each notice of `notices.js` that is not said again was last sent. */
+      told: { trying: Date, unusual: Date },
     },
     { versionKey: false },
   );
   schema.index({ userId: 1, clientId: 1 });
   schema.index({ endedAt: 1, expiresAt: 1 });
+  schema.index({ deadKeys: 1 }, { sparse: true });
   return mongoose.model('TenantOutsideAccess', schema);
 }
 
@@ -134,6 +144,7 @@ async function give({ user, grantId, clientId, name, days }) {
     { type: 'user', id: String(user.id), name: user.email },
     { days, expiresAt: expiresAt.toISOString() },
   );
+  void tell('connected', record);
   return record;
 }
 
@@ -142,16 +153,53 @@ async function give({ user, grantId, clientId, name, days }) {
  * first reason.
  */
 async function end(grantId, reason) {
+  const dead = WATCHED_ENDS.has(reason) ? { deadKeys: await tokenKeys(grantId) } : {};
   const record = await accessModel()
     .findOneAndUpdate(
       { grantId, endedAt: null },
-      { $set: { endedAt: new Date(), endedReason: reason } },
+      { $set: { endedAt: new Date(), endedReason: reason, ...dead } },
       { new: true },
     )
     .lean();
   await destroyGrant(grantId);
   if (record) {
     await audit('outside_access.ended', record, { type: 'system', name: 'vera' }, { reason });
+  }
+}
+
+/** Sends the notice of `kind` for an access, unless it was sent since `since`: one caller of any number sends it. */
+async function notify(grantId, kind, since) {
+  const field = `told.${kind}`;
+  const record = await accessModel()
+    .findOneAndUpdate(
+      { grantId, $or: [{ [field]: null }, { [field]: { $lt: since } }] },
+      { $set: { [field]: new Date() } },
+      { new: true },
+    )
+    .lean();
+  if (record) {
+    await tell(kind, record);
+  }
+}
+
+/** A token that holds nothing was presented: when it was a closed access's, the person is told once that the app still tries. */
+async function retried(value) {
+  if (typeof value !== 'string' || value === '' || value.length > 512) {
+    return;
+  }
+  try {
+    const record = await accessModel()
+      .findOneAndUpdate(
+        { deadKeys: { $in: [keyOf('AccessToken', value), keyOf('RefreshToken', value)] } },
+        { $inc: { tries: 1 } },
+        { new: true },
+      )
+      .lean();
+    if (record && record.tries >= TRIES_TOLD) {
+      await notify(record.grantId, 'trying', new Date(0));
+    }
+  } catch (error) {
+    logger.warn(`[outside] a closed access's return could not be noted: ${error?.name}`);
   }
 }
 
@@ -308,6 +356,8 @@ module.exports = {
   give,
   end,
   endForUser,
+  notify,
+  retried,
   activeAccess,
   lastEnded,
   recordsOf,

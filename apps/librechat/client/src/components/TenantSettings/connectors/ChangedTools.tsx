@@ -72,6 +72,13 @@ export function ChangedTools({
                   })}
                 </p>
               ) : null}
+              {(changes[server].changed?.length ?? 0) > 0 ? (
+                <p className="break-words">
+                  {t('com_tenant_settings_tools_changed_outside', {
+                    0: changes[server].changed?.join(', ') ?? '',
+                  })}
+                </p>
+              ) : null}
               {(changes[server].reads?.length ?? 0) > 0 ? (
                 <p className="break-words">
                   {t('com_tenant_settings_tools_changed_reads', {

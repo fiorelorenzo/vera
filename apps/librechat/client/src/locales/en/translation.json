@@ -5563,6 +5563,7 @@
   "com_tenant_settings_tools_changed_failed": "That did not work. Try again.",
   "com_tenant_settings_tools_changed_help": "A connector's maker renamed or added tools. The ones nobody has sorted ask before they run, until somebody looks.",
   "com_tenant_settings_tools_changed_new": "Tools nobody has sorted: {{0}}",
+  "com_tenant_settings_tools_changed_outside": "Tools whose description or inputs changed. Apps outside Vera do not get them until somebody has looked: {{0}}",
   "com_tenant_settings_tools_changed_quiet": "Rules that match no tool: {{0}}",
   "com_tenant_settings_tools_changed_reads": "Tools that now say they only read. Looking on your behalf leaves them out until somebody has looked: {{0}}",
   "com_tenant_settings_tools_changed_seen": "I have looked",

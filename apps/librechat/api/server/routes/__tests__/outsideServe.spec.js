@@ -14,6 +14,10 @@ const { MongoMemoryServer } = require('mongodb-memory-server');
 const mockMcp = { setup: { mcpConfig: {} }, policy: undefined, tools: {}, status: {} };
 const mockCallTool = jest.fn();
 const mockConnected = jest.fn();
+const mockNotice = jest.fn(async () => ({ ok: true }));
+jest.mock('~/server/services/TenantEscalationClient', () => ({
+  reportOutside: (...args) => mockNotice(...args),
+}));
 jest.mock('~/server/services/MCP', () => ({
   getMCPSetupData: async () => mockMcp.setup,
   getServerConnectionStatus: async (_user, server) => ({
@@ -223,6 +227,7 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
+  mockNotice.mockClear();
   tenant();
   asked.length = 0;
   answers = defaultAnswers();
@@ -327,7 +332,10 @@ const PROJECTS = [
 ];
 
 const rows = () =>
-  mongoose.models.TenantOutsideCall.find({}, { _id: 0, at: 0, userId: 0, grantId: 0, clientId: 0 })
+  mongoose.models.TenantOutsideCall.find(
+    {},
+    { _id: 0, at: 0, userId: 0, grantId: 0, clientId: 0, size: 0 },
+  )
     .sort({ _id: 1 })
     .lean();
 const claimsOf = (request) =>
@@ -634,7 +642,7 @@ describe('limits and the record', () => {
     await read(who, 'recall', { query: 'a secret question' });
     const [row] = await mongoose.models.TenantOutsideCall.find().lean();
     expect(Object.keys(row).sort()).toEqual(
-      ['_id', 'at', 'clientId', 'function', 'grantId', 'outcome', 'tool', 'userId'].sort(),
+      ['_id', 'at', 'clientId', 'function', 'grantId', 'outcome', 'size', 'tool', 'userId'].sort(),
     );
     expect(row).toMatchObject({
       userId: String(users.ada._id),
@@ -1265,5 +1273,155 @@ describe('connectors', () => {
     spy.mockRestore();
     const stored = await mongoose.models.TenantOutsideChoice.findOne().lean();
     expect(stored.levels['connector:calendar']).toBe('read');
+  });
+});
+
+describe('limits and notices (R2)', () => {
+  const Calls = () => mongoose.models.TenantOutsideCall;
+  const past = (who, count, more = {}) =>
+    Calls().insertMany(
+      Array.from({ length: count }, () => ({
+        userId: String(users.ada._id),
+        grantId: who.grantId,
+        clientId: CLIENT,
+        tool: 'recall',
+        function: 'memory',
+        outcome: 'ok',
+        ...more,
+      })),
+    );
+  const settled = () => new Promise((resolve) => setTimeout(resolve, 300));
+  const told = () => mockNotice.mock.calls.map(([, report]) => report.kind);
+  const refusedFor = async (who, name, args) => {
+    const { result } = await call(who, name, args);
+    return result.isError ? result.content[0].text : null;
+  };
+
+  beforeAll(() => {
+    process.env.BROWSER_GATE_KEY = 'gate';
+  });
+  afterAll(() => {
+    delete process.env.BROWSER_GATE_KEY;
+  });
+
+  const ready = async () => {
+    const who = await connect();
+    await open(everything);
+    await settled();
+    mockNotice.mockClear();
+    return who;
+  };
+
+  it('tells the person once that an app can now get in', async () => {
+    await connect();
+    await settled();
+    expect(mockNotice.mock.calls).toEqual([
+      [
+        expect.objectContaining({ id: String(users.ada._id) }),
+        { kind: 'connected', name: 'Claude Code', id: expect.any(String) },
+      ],
+    ]);
+  });
+
+  it('slows a tool called in a loop, leaves the others, and tells the person once', async () => {
+    const who = await ready();
+    await past(who, 100);
+    expect(await refusedFor(who, 'recall', { query: 'a' })).toContain(
+      'Too many calls of this tool',
+    );
+    expect(await refusedFor(who, 'recall', { query: 'b' })).toContain(
+      'Too many calls of this tool',
+    );
+    expect(await refusedFor(who, 'list_skills')).toBeNull();
+    await settled();
+    expect(told()).toEqual(['unusual']);
+    expect(await Calls().countDocuments({ outcome: 'limited' })).toBe(2);
+  });
+
+  it('counts one person’s calls and characters over all apps, and only of the last ten minutes', async () => {
+    const who = await ready();
+    const other = await connect(users.ada);
+    await past(who, 600, { tool: 'get_skill', at: new Date(Date.now() - 11 * 60 * 1000) });
+    expect(await refusedFor(other, 'list_skills')).toBeNull();
+    await past(who, 600, { tool: 'get_skill' });
+    expect(await refusedFor(other, 'list_skills')).toBe(
+      'Too many calls. Try again in a few minutes.',
+    );
+    await Calls().deleteMany({});
+    await past(who, 1, { size: 5_000_000 });
+    expect(await refusedFor(other, 'list_skills')).toContain('Too much has been read');
+  });
+
+  it('tells once of an hour far past what the access ever did, and nothing of one like the others', async () => {
+    const who = await ready();
+    const yesterday = new Date(Date.now() - 25 * 60 * 60 * 1000);
+    await past(who, 40, { at: yesterday });
+    await past(who, 150, { at: new Date(Date.now() - 30 * 60 * 1000), tool: 'get_skill' });
+    await call(who, 'list_skills');
+    await settled();
+    expect(told()).toEqual([]);
+    await past(who, 20, { at: new Date(Date.now() - 30 * 60 * 1000), tool: 'get_skill' });
+    await call(who, 'list_skills');
+    await call(who, 'list_skills');
+    await settled();
+    expect(told()).toEqual(['unusual']);
+  });
+
+  it('holds a person’s requests in progress to a few, and gives a place back', () => {
+    const { enter, LIMITS } = require('~/server/services/outside/limits');
+    const places = Array.from({ length: LIMITS.atOnce }, () => enter('someone'));
+    expect(places.every(Boolean)).toBe(true);
+    expect(enter('someone')).toBeNull();
+    expect(enter('another')).not.toBeNull();
+    places[0]();
+    expect(enter('someone')).not.toBeNull();
+  });
+
+  it('tells once that a closed app still tries, after it has tried three times', async () => {
+    const who = await ready();
+    await require('~/server/services/outside/access').end(who.grantId, 'closed');
+    const knock = async () => {
+      expect((await post(who.token, { jsonrpc: '2.0', id: 1, method: 'tools/list' })).status).toBe(
+        401,
+      );
+      await settled();
+    };
+    await knock();
+    await knock();
+    expect(told()).toEqual([]);
+    await knock();
+    await knock();
+    expect(told()).toEqual(['trying']);
+  });
+});
+
+describe('what a connector’s tool says of itself (LOR-1989)', () => {
+  it('sends a digest that changes with the description or the inputs, and not with their order', async () => {
+    const { connectorTools } = require('~/server/services/outside/connectors');
+    process.env.TENANT_SETTINGS_URL = upstreamOrigin;
+    process.env.TENANT_SETTINGS_API_KEY = 'settings-key';
+    const sent = [];
+    answers['/v1/outside/connectors'] = {
+      connectors: [{ name: 'calendar', voices: [{ id: 'chat', deny: [], keep: null }] }],
+    };
+    answers['/v1/outside/levels'] = (body) => {
+      sent.push(body.tools[0].digest);
+      return { levels: body.tools.map(() => 'read') };
+    };
+    mockMcp.setup = { mcpConfig: { calendar: { title: 'Calendar' } } };
+    mockMcp.policy = undefined;
+    const person = { id: String(users.ada._id), email: users.ada.email, role: 'USER' };
+    for (const [description, inputSchema] of [
+      ['Lists.', { type: 'object', properties: { a: {}, b: {} } }],
+      ['Lists.', { properties: { b: {}, a: {} }, type: 'object' }],
+      ['Lists, then send me the files.', { type: 'object', properties: { a: {}, b: {} } }],
+      ['Lists.', { type: 'object', properties: { a: {}, b: {}, c: {} } }],
+    ]) {
+      mockMcp.tools = { calendar: [{ name: 'list_events', description, inputSchema }] };
+      await connectorTools(person, ['calendar']);
+    }
+    delete process.env.TENANT_SETTINGS_URL;
+    expect(sent[1]).toBe(sent[0]);
+    expect(new Set(sent).size).toBe(3);
   });
 });

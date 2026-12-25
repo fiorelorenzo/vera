@@ -33,3 +33,13 @@ test("a service that refuses is told to its person once, across restarts, and ag
   assert.equal((await route.signIn({ server: "a/b", state: "ended" }, ada)).ok, false);
   assert.equal((await route.signIn(report("ended"), { userId: null })).ok, false);
 });
+
+test("a notice about an app outside Vera opens who can get in, in the person's language, and anything else is refused", async () => {
+  const pushes = [];
+  const route = createConnectionRoute({ push: async (message, to) => pushes.push([message, to.userId]), close: async () => {}, locale: () => "it", statePath: join(tmpdir(), "unused.json") });
+  const ada = { userId: "u-ada" };
+  assert.equal((await route.outside({ kind: "trying", name: "Claude Code", id: "grant_1", language: "en" }, ada)).ok, true);
+  assert.deepEqual(pushes, [[{ from: "Claude Code still tries", text: "You closed it, and it keeps asking to get in.", path: "/settings?area=who-is-in", tag: "outside-trying-grant_1" }, "u-ada"]]);
+  for (const payload of [{ kind: "other", name: "A", id: "1" }, { kind: "trying", name: " ", id: "1" }, { kind: "trying", name: "A" }]) assert.equal((await route.outside(payload, ada)).ok, false);
+  assert.equal((await route.outside({ kind: "trying", name: "A", id: "1" }, {})).ok, false);
+});

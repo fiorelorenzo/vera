@@ -50,7 +50,7 @@ import { catalog as shippedCatalog } from "./connector-catalog/index.mjs";
 import { isDatabaseServer } from "./connector-catalog/database.mjs";
 import { MAX_TOOLS, classifyTools, createDiscover } from "./connector-discover.mjs";
 import { checkProblem, openConnectorChecks, openConnectorPending } from "./connector-checks.mjs";
-import { changesOf, markSeen, readWatch, recordListed } from "../../shared/tool-watch.mjs";
+import { acceptDigests, changesOf, markSeen, readWatch, recordListed } from "../../shared/tool-watch.mjs";
 import { createLogos } from "../../render/logos.mjs";
 import { svgProblem } from "../../render/brand/svg-safety.mjs";
 import { canReachServer } from "../../tenant/scope.mjs";
@@ -255,8 +255,10 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
     else need(caller, cur.tenant, CAPABILITY.write, action);
     const before = readWatch(stateDir).servers;
     const entry = server && Object.hasOwn(before, name) ? markSeen(stateDir, name) : undefined;
-    if (entry === undefined) throw new ChangeError("there is nothing to look at for a connector of that name", { code: "not_found", status: 404 });
-    audit.record({ actor: caller, action, target: name.slice(0, 64), outcome: "ok", detail: { rules: before[name].quiet.length, tools: before[name].unclassified.length } });
+    // What a tool says of itself, for apps outside Vera: looked at with the rest.
+    const changed = server ? acceptDigests(stateDir, name) : 0;
+    if (entry === undefined && changed === 0) throw new ChangeError("there is nothing to look at for a connector of that name", { code: "not_found", status: 404 });
+    audit.record({ actor: caller, action, target: name.slice(0, 64), outcome: "ok", detail: { rules: before[name]?.quiet.length ?? 0, tools: (before[name]?.unclassified.length ?? 0) + changed } });
     return { ok: true };
   }
 
@@ -697,7 +699,7 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
   // What a person sees of the connectors and browsers that are theirs, and the one change they make to them (`connections.mjs`).
   const connections = createConnections({ current, can, change, undo, head: () => store.head(), toolWatch: (names) => changesOf(stateDir, names), credentials, connectorChecks, jobs, browsers, record: recordConnectorCheck, audit, history: () => store.history({ limit: 500 }) });
   // The connectors a connected machine of a person receives, asked by the head's relay (`machine-connectors.mjs`).
-  const machineConnectors = createMachineConnectors({ current });
+  const machineConnectors = createMachineConnectors({ current, stateDir });
   const storage = createStorage({ current, need, credentials, audit, ...(storageFetch ? { fetch: storageFetch } : {}) });
   const secrets = createSecrets({ current, can, audit, credentials, change, stateFile: join(scratchDir, "secret-reads.json"), broker, reindex: async () => { const { tenant } = await current(); if (tenant) reconcileIndex({ tenant, env, settingsDir: scratchDir }); }, env });
   const codeSetup = createCodeSetup({ change, current, can, credentials, audit, ...(codeFetch ? { fetch: codeFetch } : {}) });

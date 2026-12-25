@@ -9,11 +9,13 @@
  * 2025: a client that opens with `initialize` is answered in its own revision.
  */
 const { logger } = require('@librechat/data-schemas');
+const { withTimeout } = require('@librechat/api');
 const { reachOf } = require('./apps');
 const { recordCall } = require('./calls');
 const { BY_NAME, toolsFor, argumentProblem } = require('./functions');
 const { connectorTools, USE } = require('./connectors');
 const { Problem } = require('./problem');
+const { LIMITS, enter, reached, tellUnusual, watchUse } = require('./limits');
 
 const INVALID_PARAMS = -32602;
 const INTERNAL_ERROR = -32603;
@@ -78,7 +80,20 @@ function serverFor({ person, grantId, clientId }, config) {
     return [...own, ...(await connectorTools(person, names, asked))];
   };
 
-  const list = async () => ({
+  /** Runs `handler` in one of the person's places, or says that all are taken. */
+  const inTurn = async (handler, busy) => {
+    const leave = enter(person.id);
+    if (leave === null) {
+      return busy();
+    }
+    try {
+      return await handler();
+    } finally {
+      leave();
+    }
+  };
+
+  const listNow = async () => ({
     tools: (await openNow()).map(({ name, description, inputSchema, openWorld }) => ({
       name,
       description,
@@ -87,7 +102,12 @@ function serverFor({ person, grantId, clientId }, config) {
     })),
   });
 
-  const call = async ({ params }) => {
+  const list = () =>
+    inTurn(listNow, () => {
+      throw new ProtocolError(INTERNAL_ERROR, 'Too many requests at once.');
+    });
+
+  const callNow = async ({ params }) => {
     let { name, arguments: args = {} } = params;
     /* The call of a tool found by search: judged, run and recorded as that tool's own, and only a connector's. */
     const found = name === USE;
@@ -102,8 +122,8 @@ function serverFor({ person, grantId, clientId }, config) {
     const tool = (await openNow(name)).find(
       (each) => each.name === name && (!found || each.openWorld),
     );
-    const record = (outcome) =>
-      recordCall({
+    const record = async (outcome, size = 0) => {
+      await recordCall({
         userId: person.id,
         grantId,
         clientId,
@@ -111,7 +131,10 @@ function serverFor({ person, grantId, clientId }, config) {
         tool: tool || BY_NAME.has(name) ? name : 'unknown',
         function: (tool ?? BY_NAME.get(name))?.function ?? null,
         outcome,
+        size,
       });
+      void watchUse(person.id, grantId);
+    };
     if (!tool) {
       await record('refused');
       throw new ProtocolError(INVALID_PARAMS, `Unknown tool: ${String(name).slice(0, 64)}`);
@@ -122,10 +145,24 @@ function serverFor({ person, grantId, clientId }, config) {
       await record('error');
       return refusal(problem);
     }
+    const past = await reached(person.id, name);
+    if (past !== null) {
+      await record('limited');
+      void tellUnusual(grantId);
+      return refusal(past);
+    }
     try {
-      const data = await tool.run(person, args);
-      await record('ok');
-      return answer(data, tool.note);
+      const result = answer(
+        await withTimeout(tool.run(person, args), LIMITS.callMs, 'timeout'),
+        tool.note,
+      );
+      const size = result.content[0].text.length;
+      if (size > LIMITS.answer) {
+        await record('limited');
+        return refusal('The answer is too long to give. Ask for less.');
+      }
+      await record('ok', size);
+      return result;
     } catch (error) {
       /* The kind of the failure only: its words can quote what was read. */
       const cause = error instanceof Problem ? error.cause : error;
@@ -136,6 +173,12 @@ function serverFor({ person, grantId, clientId }, config) {
       return refusal(error instanceof Problem ? error.message : 'Vera could not read that now.');
     }
   };
+
+  const call = (request) =>
+    inTurn(
+      () => callNow(request),
+      () => refusal('Too many calls at once. Try again when one has answered.'),
+    );
 
   server.setRequestHandler('tools/list', plainly(list));
   server.setRequestHandler('tools/call', plainly(call));

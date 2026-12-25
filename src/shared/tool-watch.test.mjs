@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import { loadTenant } from "../tenant/tenant.mjs";
 import { matchesAsking, respelled, toolPatternToRegex, unclassifiedTools } from "./tool-pattern.mjs";
-import { acceptedHint, markSeen, needsLooking, observe, readWatch, recordListed, rulesOf, seen, updateWatch } from "./tool-watch.mjs";
+import { acceptDigests, acceptedHint, changedOutside, changesOf, markSeen, needsLooking, observe, readWatch, recordListed, rulesOf, seen, updateWatch } from "./tool-watch.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const CASES = JSON.parse(readFileSync(join(HERE, "tool-words.cases.json"), "utf8"));
@@ -174,4 +174,19 @@ test("looking keeps what was known of tools the last list did not have", () => {
   const crm = server({ name: "crm" });
   const first = observe(undefined, crm, [], names("get_issue", "create_issue"));
   assert.deepEqual(seen(observe(first, crm, [], names("get_issue"))).known, ["create_issue", "get_issue"]);
+});
+
+test("a tool that says something else of itself is changed until somebody looks, and only then", (t) => {
+  const stateDir = mkdtempSync(join(tmpdir(), "outside-digests-"));
+  t.after(() => rmSync(stateDir, { recursive: true, force: true }));
+  const list = (digest, name = "list_events") => ({ connector: "calendar", name, digest });
+  assert.deepEqual(changedOutside(stateDir, [list("a"), list("x", "constructor")]), [false, false]);
+  assert.deepEqual(changesOf(stateDir, ["calendar"]), {});
+  assert.deepEqual(changedOutside(stateDir, [list("b"), list("x", "constructor")]), [true, false]);
+  assert.deepEqual(changedOutside(stateDir, [list("a")]), [false]);
+  assert.deepEqual(changesOf(stateDir, ["calendar", "other"]), { calendar: { quiet: [], tools: [], changed: ["list_events"] } });
+  assert.equal(acceptDigests(stateDir, "calendar"), 1);
+  assert.equal(acceptDigests(stateDir, "calendar"), 0);
+  assert.equal(acceptDigests(stateDir, "constructor"), 0);
+  assert.deepEqual(changedOutside(stateDir, [list("b"), list("a"), list("c")]), [false, false, true]);
 });

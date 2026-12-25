@@ -224,7 +224,10 @@ export type SettingsState = {
   /** The last check of each connector that still exists; absent from a service that predates it. */
   connectorChecks?: Record<string, ConnectorCheckRecord>;
   /** The connectors whose maker renamed or added tools since somebody last looked; absent from a service that predates it. */
-  toolWatch?: Record<string, { quiet: string[]; tools: string[]; reads?: string[] }>;
+  toolWatch?: Record<
+    string,
+    { quiet: string[]; tools: string[]; reads?: string[]; changed?: string[] }
+  >;
   /** How many tools of each connector Vera's own checks use, and why they skip the rest; absent from a service that predates it. */
   toolUse?: Record<string, ConnectorToolUse>;
   jobs: Job[];

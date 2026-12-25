@@ -44,6 +44,11 @@ describe('the tools a connector changed', () => {
     );
   });
 
+  it('names the tools apps outside are kept from', () => {
+    draw({ tracker: { quiet: [], tools: [], changed: ['list_events'] } });
+    expect(screen.getByText(/Apps outside Vera do not get them.*list_events/)).toBeTruthy();
+  });
+
   it('offers no button to a reader who may not take the cards away', () => {
     draw({ tracker: { quiet: [], tools: ['RemoveIssue'] } }, false);
     expect(screen.queryByRole('button')).toBeNull();

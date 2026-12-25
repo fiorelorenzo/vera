@@ -68,6 +68,12 @@ test("an app gets the person's connectors whatever their machine scope, never a 
     { connector: "no-such", name: "get_events" },
   ];
   assert.deepEqual((await call("/v1/outside/levels", { body: { tools } })).json.levels, ["read", "send", "unknown", "never", "never"]);
+
+  const said = (digest) => ({ tools: [{ connector: "gws-personal", name: "get_events", digest }] });
+  const level = async (digest) => (await call("/v1/outside/levels", { body: said(digest) })).json.levels[0];
+  assert.equal(await level("first"), "read");
+  assert.equal(await level("second"), "unknown");
+  assert.equal(await level("first"), "read");
 });
 
 test("a database connector is served to no app, however it is started", () => {

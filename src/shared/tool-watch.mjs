@@ -64,6 +64,80 @@ export function writeWatch(stateDir, state) {
   renameSync(tmp, file);
 }
 
+/*
+ * For apps outside Vera a tool is more than its name: what it says of itself (its description and its input schema) is what an app's
+ * model reads and obeys. The head sends a digest of the two with every tool it would serve (`POST /v1/outside/levels`); the first
+ * one seen is the accepted one, and a different one keeps the tool from every app until somebody looks (LOR-1989). Kept beside the
+ * watch in a file of its own: the head's chats take no part, and an entry in the watch file would make them ask.
+ */
+const digestsFile = (stateDir) => join(stateDir, "tool-watch", "outside-digests.json");
+/** How many accepted forms of one tool are kept: two accounts of one connector can each be told a different one. */
+const DIGESTS_KEPT = 8;
+const key = (name) => `tool:${name}`;
+
+function readDigests(stateDir) {
+  try {
+    const data = JSON.parse(readFileSync(digestsFile(stateDir), "utf8"));
+    if (data?.version === 1 && data.servers) return data;
+  } catch {
+    // Nothing served yet.
+  }
+  return { version: 1, servers: {} };
+}
+
+function writeDigests(stateDir, data) {
+  const file = digestsFile(stateDir);
+  mkdirSync(dirname(file), { recursive: true, mode: 0o755 });
+  const tmp = `${file}.${process.pid}.tmp`;
+  writeFileSync(tmp, `${JSON.stringify(data, null, 2)}\n`, { mode: 0o644 });
+  renameSync(tmp, file);
+}
+
+const entryOfDigests = (data, server) => (Object.hasOwn(data.servers, server) ? data.servers[server] : (data.servers[server] = { accepted: {}, changed: {} }));
+
+/**
+ * For each tool, whether what it says of itself is not what was accepted. A tool seen for the first time is accepted as it is.
+ * @param {string} stateDir
+ * @param {{ connector: string, name: string, digest: string }[]} tools
+ * @returns {boolean[]}
+ */
+export function changedOutside(stateDir, tools) {
+  const data = readDigests(stateDir);
+  let dirty = false;
+  const changed = tools.map(({ connector, name, digest }) => {
+    const entry = entryOfDigests(data, connector);
+    const accepted = entry.accepted[key(name)];
+    if (accepted === undefined) {
+      entry.accepted[key(name)] = [digest];
+      dirty = true;
+      return false;
+    }
+    if (accepted.includes(digest)) return false;
+    if (entry.changed[key(name)] !== digest) {
+      entry.changed[key(name)] = digest;
+      dirty = true;
+    }
+    return true;
+  });
+  if (dirty) writeDigests(stateDir, data);
+  return changed;
+}
+
+const changedNames = (data, server) => (Object.hasOwn(data.servers, server) ? Object.keys(data.servers[server].changed).map((each) => each.slice("tool:".length)).sort() : []);
+
+/** Somebody looked: the changed forms of a connector's tools are accepted too. Answers how many tools they were. */
+export function acceptDigests(stateDir, name) {
+  const data = readDigests(stateDir);
+  if (!Object.hasOwn(data.servers, name)) return 0;
+  const { accepted, changed } = data.servers[name];
+  const tools = Object.entries(changed);
+  if (tools.length === 0) return 0;
+  for (const [tool, digest] of tools) accepted[tool] = [...(accepted[tool] ?? []), digest].slice(-DIGESTS_KEPT);
+  data.servers[name].changed = {};
+  writeDigests(stateDir, data);
+  return tools.length;
+}
+
 /** A tool's name without its server's own name in front, which the head takes off (`<server>_get_issue` is `get_issue` there). */
 function short(name, server) {
   const words = toolWords(server);
@@ -242,10 +316,14 @@ const some = (names) => (names.length > SHOWN ? `${names.slice(0, SHOWN).join(",
 /** What there is to look at on the named connectors, as Settings shows it. */
 export function changesOf(stateDir, names) {
   const { servers } = readWatch(stateDir);
+  const digests = readDigests(stateDir);
   return Object.fromEntries(
-    names
-      .filter((name) => Object.hasOwn(servers, name) && needsLooking(servers[name]))
-      .map((name) => [name, { quiet: servers[name].quiet.map(({ rule }) => rule), tools: servers[name].unclassified, ...(servers[name].hinting?.length ? { reads: servers[name].hinting } : {}) }]),
+    names.flatMap((name) => {
+      const entry = Object.hasOwn(servers, name) && needsLooking(servers[name]) ? servers[name] : undefined;
+      const changed = changedNames(digests, name);
+      if (entry === undefined && changed.length === 0) return [];
+      return [[name, { quiet: entry?.quiet.map(({ rule }) => rule) ?? [], tools: entry?.unclassified ?? [], ...(entry?.hinting?.length ? { reads: entry.hinting } : {}), ...(changed.length > 0 ? { changed } : {}) }]];
+    }),
   );
 }
 

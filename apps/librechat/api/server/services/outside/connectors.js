@@ -83,6 +83,29 @@ function exposedName(connector, tool) {
   return `${`${prefixOf(connector)}__${slug(tool)}`.slice(0, NAME_MAX - 9)}_${digest.slice(0, 8)}`;
 }
 
+/** JSON with the keys of every object in one order, so that the same thing written twice has one digest. */
+const ordered = (value) =>
+  JSON.stringify(value, (_key, each) =>
+    each && typeof each === 'object' && !Array.isArray(each)
+      ? Object.fromEntries(Object.entries(each).sort(([a], [b]) => (a < b ? -1 : 1)))
+      : each,
+  );
+
+/** What a tool says of itself to whoever calls it: a change closes it until somebody looks (the Settings service keeps the last). */
+const digestOf = ({ description, inputSchema }) =>
+  crypto
+    .createHash('sha256')
+    .update(ordered([description ?? '', inputSchema ?? null]))
+    .digest('base64url');
+
+/** One tool as the Settings service judges it. */
+const asJudged = (entry, tool) => ({
+  connector: entry.name,
+  name: tool.name,
+  annotations: tool.annotations,
+  digest: digestOf(tool),
+});
+
 /**
  * Whether the head's own policy keeps this call from running with nobody to ask: denied, a tool nobody looked at since its connector
  * changed, or one a chat would ask about. Without `args`, a rule on a call's arguments is left to the call.
@@ -244,7 +267,7 @@ async function invoke(person, context, { entry, tool }, args) {
   const {
     levels: [level],
   } = await settings(person, '/v1/outside/levels', {
-    tools: [{ connector: entry.name, name: tool.name, annotations: tool.annotations, args }],
+    tools: [{ ...asJudged(entry, tool), args }],
   });
   if (level !== 'read' || (await withheld(context, entry.name, tool.name, args))) {
     throw new Problem('With these arguments the call does more than read, so it is not made.');
@@ -425,11 +448,7 @@ async function connectorTools(person, names, asked) {
     return [];
   }
   const { levels } = await settings(person, '/v1/outside/levels', {
-    tools: found.map(({ entry, tool }) => ({
-      connector: entry.name,
-      name: tool.name,
-      annotations: tool.annotations,
-    })),
+    tools: found.map(({ entry, tool }) => asJudged(entry, tool)),
   });
   const tools = found
     .filter((_each, index) => levels[index] === 'read')

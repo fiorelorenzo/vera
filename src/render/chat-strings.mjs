@@ -123,6 +123,11 @@ const STRINGS = {
       },
       signIn: { title: (service) => `${service} to reconnect`, text: "It stops answering within a few hours." },
       signedOut: { title: (name) => `${name} disconnected`, text: "It needs a new sign-in." },
+      outside: {
+        connected: { title: (name) => `${name} can now get in`, text: "If it was not you, close it in Who can get in." },
+        trying: { title: (name) => `${name} still tries`, text: "You closed it, and it keeps asking to get in." },
+        unusual: { title: (name) => `${name}: unusual use`, text: "It asks for much more than usual. See Who can get in." },
+      },
       health: {
         down: (name) => `${name} is not working`,
         disconnected: (name) => `${name} disconnected`,
@@ -644,6 +649,11 @@ const STRINGS = {
       },
       signIn: { title: (service) => `${service} da ricollegare`, text: "Tra qualche ora smette di rispondere." },
       signedOut: { title: (name) => `${name} scollegato`, text: "Serve un nuovo accesso." },
+      outside: {
+        connected: { title: (name) => `${name} ora può entrare`, text: "Se non sei stato tu, chiudilo in Chi può entrare." },
+        trying: { title: (name) => `${name} ci riprova`, text: "L'hai chiuso, e continua a chiedere di entrare." },
+        unusual: { title: (name) => `${name}: uso insolito`, text: "Chiede molto più del solito. Guarda Chi può entrare." },
+      },
       health: {
         down: (name) => `${name}: non funziona`,
         disconnected: (name) => `${name} scollegato`,
