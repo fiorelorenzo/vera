@@ -88,6 +88,22 @@ test("a logo voice embeds the tenant's own SVG file rather than falling back to 
   }
 });
 
+test("a character voice gets a still of its initial in the mark's hue, for surfaces that only take an address", async () => {
+  const tenantDir = mkdtempSync(join(tmpdir(), "render-avatars-test-"));
+  const outDir = join(tenantDir, "build");
+  try {
+    const tenant = makeTenant(tenantDir);
+    tenant.voices = [{ id: "chat", label: "Nina", avatar: { kind: "character", character: "nora" } }];
+    await renderAvatars(tenant, { outDir, tenantDir });
+    const svg = readFileSync(join(outDir, "avatars", "chat.svg"), "utf8");
+    assert.match(svg, />N<\/text>/);
+    assert.match(svg, /fill="#eaeef2"/);
+    assert.equal((await sharp(join(outDir, "avatars", "chat.png")).metadata()).width, 512);
+  } finally {
+    rmSync(tenantDir, { recursive: true, force: true });
+  }
+});
+
 test("the app icons are the face; the maskable one is the face without its border on a full-bleed background", async () => {
   const tenantDir = mkdtempSync(join(tmpdir(), "render-avatars-test-"));
   const outDir = join(tenantDir, "build");

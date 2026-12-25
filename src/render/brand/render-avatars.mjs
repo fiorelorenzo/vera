@@ -82,7 +82,10 @@ export async function renderAvatars(tenant, { outDir, tenantDir } = {}) {
   mkdirSync(brandDir, { recursive: true });
 
   for (const voice of tenant.voices) {
-    const spec = await loadSpec(voice.avatar, dir, textIn(tenant, voice.label));
+    // A character's face is drawn live by the head. A surface that only takes an address (the agent's picture, the picker's
+    // icon) gets the voice's initial in the mark's hue, which the client replaces with the face.
+    const avatar = voice.avatar.kind === "character" ? { kind: "initial", hue: tenant.brand.mark.hue } : voice.avatar;
+    const spec = await loadSpec(avatar, dir, textIn(tenant, voice.label));
     // Agent avatars are discs: LibreChat crops them to a circle in the picker and the chat
     // bubble, so a square there loses its corners and its ring (measured 2026-09-17).
     const svg = renderAvatarSvg(spec, tenant.brand.palette, { theme: "light", shape: "disc" });

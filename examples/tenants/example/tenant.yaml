@@ -73,6 +73,8 @@ brand:
     kind: glyph
     glyph: initial
     hue: graphite
+  # Optional: how the faces of the voices are drawn: `flat` (the default), `ink`, `mini`, `line` or `duo`.
+  faceStyle: flat
   pwa:
     # The PWA manifest needs real values, so these four are literal, not tokens.
     name: Vera
@@ -322,13 +324,15 @@ voices:
     # `render-prompt.mjs` appends it last, after this tenant's `prompts/surfaces.md` and
     # `prompts/memory.md` and the opening rules block (a tenant-neutral set).
     prompt: "prompts/voice/chat.md"
-    # `kind: glyph` on a voice only accepts a name the generator can actually draw
-    # (`KNOWN_GLYPHS` in tenant.mjs); `kind: logo` (shown here) takes any path, relative to
-    # this tenant's directory, to that voice's own SVG or PNG mark.
+    # A `character` is a face the head draws live (`characters.mjs`; `brand.faceStyle` sets how all of them are drawn). The voice a
+    # new chat opens on takes only a woman, and wears `bob` when its avatar is none. `color`, `accessory` (`none` takes off the
+    # character's own) and `glasses` are optional; unset, the character's own. It names no `hue`.
     avatar:
-      kind: logo
-      logo: brand/logo.svg
-      hue: graphite
+      kind: character
+      character: nora
+      color: plum
+      accessory: clip
+      glasses: true
     model: claude/claude-opus-5
     # The mount list for this voice: which of the `servers` above it reaches.
     servers:
@@ -371,11 +375,10 @@ voices:
     label: Support
     description: A narrower voice for one client's own surfaces, isolated from the rest.
     prompt: "prompts/voice/support.md"
-    # `kind: initial` (no `glyph`/`logo`) is the bare fallback: a letter in Inter 600, for a
-    # voice with neither a hand-drawn glyph nor a client logo yet.
+    # Any other voice takes any character, a creature included, or a glyph, logo or initial.
     avatar:
-      kind: initial
-      hue: accent
+      kind: character
+      character: fox
     model: claude/claude-opus-5
     # The client this voice works for: every memory it writes is tagged `client:acme` by the memory gate, in the same archive `chat` reads.
     client: acme
@@ -398,8 +401,11 @@ voices:
     description: The owner's own voice, with the owner's own notes.
     owner: owner@example.com
     prompt: "prompts/voice/personal.md"
+    # `kind: logo` takes any path, relative to this tenant's directory, to that voice's own SVG or PNG mark; `kind: glyph` only
+    # a name the generator can draw (`KNOWN_GLYPHS` in tenant.mjs); `kind: initial` is a bare letter.
     avatar:
-      kind: initial
+      kind: logo
+      logo: brand/logo.svg
       hue: accent
     model: claude/claude-opus-5
     servers:
@@ -455,9 +461,9 @@ features:
   # conversations, open runs, schedules and memory. The model is `models.services.quickPrompts`, by default the title model; it
   # must not sit on a `subscription` provider. The `quickPrompts:` block holds the maximum and the fixed prompts for a new person.
   quickPrompts: false
-  # The root voice's animated face, drawn from `brand.palette` (the hue of the root voice's avatar), standing in for its mark
-  # wherever the mark appears. On by default. Off, the head draws the mark and nobody is offered the face; each person can also turn it
-  # off for themselves in their device preferences.
+  # The voices' animated faces (the characters of `voices[].avatar`, the root voice's `bob` by default), standing in for the
+  # root voice's mark wherever the mark appears. On by default. Off, the head draws the mark and nobody is offered a face; each
+  # person can also turn it off for themselves in their device preferences.
   face: true
 
 # Read only with `features.quickPrompts`. `max` is the most prompts one person sees (4 by default); `fallback` is what a
