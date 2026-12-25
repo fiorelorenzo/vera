@@ -3,6 +3,11 @@ import { EModelEndpoint, ProviderId } from 'librechat-data-provider';
 import type { TModelSpec, TEndpointsConfig } from 'librechat-data-provider';
 import SpecIcon from '../SpecIcon';
 
+/* A surface's picture outside the app's providers: no voice has a face here. */
+jest.mock('~/components/Face', () => ({
+  VoiceAvatar: ({ fallback }: { fallback: React.ReactNode }) => fallback,
+}));
+
 jest.mock('~/components/Endpoints/URLIcon', () => {
   const React = jest.requireActual<typeof import('react')>('react');
   return {

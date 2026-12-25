@@ -7,6 +7,11 @@ const mockRemoveFavoriteAgent = jest.fn();
 const mockRemoveFavoriteModel = jest.fn();
 const mockRemoveFavoriteSpec = jest.fn();
 
+/* A surface's picture outside the app's providers: no voice has a face here. */
+jest.mock('~/components/Face', () => ({
+  VoiceAvatar: ({ fallback }: { fallback: React.ReactNode }) => fallback,
+}));
+
 jest.mock('~/hooks', () => ({
   useLocalize: () => (key: string) => key,
   useFavorites: () => ({

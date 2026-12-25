@@ -3,9 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import type { GateAsk as GateAskModel, PasswordAsk } from '~/hooks/useTenantAsks';
 import { TenantAskError } from '~/hooks/useTenantAsks';
 import SecretAsk, { SENT_LINGER_MS } from '../SecretAsk';
-import GateAsk from '../GateAsk';
 import AskStack from '../AskStack';
-import { forgetAnsweredHere, noteAnsweredHere } from '~/hooks/answeredHere';
 import { asksInScope, isPlausiblePassword, minutesLeft } from '../askModel';
 
 jest.mock('~/hooks', () => {
@@ -52,10 +50,7 @@ const mockHook = {
   asks: [] as Array<PasswordAsk | GateAskModel>,
   submitSecret: jest.fn(),
   cancelSecret: jest.fn(),
-  answerGate: jest.fn(),
 };
-jest.mock('~/hooks/useBrowserLive', () => ({ useBrowserPanelEnabled: () => mockPanel }));
-let mockPanel = true;
 jest.mock('~/hooks/useTenantAsks', () => ({
   ...jest.requireActual('~/hooks/useTenantAsks'),
   useTenantAsks: () => mockHook,
@@ -97,8 +92,6 @@ const gate = (over: Partial<GateAskModel> = {}): GateAskModel => ({
 beforeEach(() => {
   jest.clearAllMocks();
   mockHook.asks = [];
-  mockPanel = true;
-  forgetAnsweredHere();
   (globalThis as { __lang?: string }).__lang = 'en';
 });
 afterEach(() => {
@@ -120,13 +113,10 @@ describe('askModel', () => {
     expect(minutesLeft('nope', NOW)).toBeNull();
   });
 
-  it('scopes questions to a profile, to none, or to everything', () => {
+  it('draws cards for password requests only, of one profile or of all', () => {
     const asks = [password(), gate(), password({ id: 'gate-other', profile: 'seaview' })];
     expect(asksInScope(asks, { profile: 'personal' }).map((a) => a.id)).toEqual([GATE]);
-    expect(asksInScope(asks, 'unscoped').map((a) => a.kind)).toEqual(['gate']);
-    expect(asksInScope(asks, 'all')).toHaveLength(3);
-    // No browser panel: the tasks panel shows the password requests too.
-    expect(asksInScope(asks, 'unscoped', false)).toHaveLength(3);
+    expect(asksInScope(asks, 'passwords').map((a) => a.id)).toEqual([GATE, 'gate-other']);
   });
 });
 
@@ -342,271 +332,26 @@ describe('SecretAsk', () => {
   });
 });
 
-describe('GateAsk', () => {
-  it('sends the option as the schema’s answer, shows the chosen one while sending, and says what was answered', async () => {
-    jest.useFakeTimers();
-    let release: () => void = () => undefined;
-    const onAnswer = jest.fn(() => new Promise<void>((resolve) => (release = resolve)));
-    const onDone = jest.fn();
-    const ask = gate();
-    render(<GateAsk ask={ask} onAnswer={onAnswer} onDone={onDone} />);
-    expect(screen.getByTestId('ask-gate-question').textContent).toBe('Which account should I use?');
-    fireEvent.click(screen.getByTestId('ask-gate-option-1'));
-    fireEvent.click(screen.getByTestId('ask-gate-option-0'));
-    expect(onAnswer).toHaveBeenCalledTimes(1);
-    expect(onAnswer).toHaveBeenCalledWith(ask.id, {
-      action: 'accept',
-      content: { answer: 'Personal' },
-    });
-    expect((screen.getByTestId('ask-gate-option-0') as HTMLButtonElement).disabled).toBe(true);
-    expect(screen.getByRole('heading').textContent).toBe('A question is waiting for you');
-    await act(async () => release());
-    expect(screen.getByTestId('ask-gate-closed').textContent).toBe('Answered: Personal');
-    // An answered card is not "a question is waiting": its title says what became of it.
-    expect(screen.getByRole('heading').textContent).toBe('Question answered');
-    act(() => {
-      jest.advanceTimersByTime(5000);
-    });
-    expect(onDone).toHaveBeenCalledWith(ask.id);
-  });
-
-  it('is a text field when the gate offered no options', async () => {
-    const onAnswer = jest.fn(async () => undefined);
-    const ask = gate({ options: [] });
-    render(<GateAsk ask={ask} onAnswer={onAnswer} takeFocus />);
-    expect(document.activeElement).toBe(screen.getByTestId('ask-gate-input'));
-    expect((screen.getByTestId('ask-gate-send') as HTMLButtonElement).disabled).toBe(true);
-    fireEvent.change(screen.getByTestId('ask-gate-input'), {
-      target: { value: '  the second one ' },
-    });
-    await act(async () => {
-      fireEvent.submit(screen.getByTestId('ask-gate-input').closest('form') as HTMLFormElement);
-    });
-    expect(onAnswer).toHaveBeenCalledWith(ask.id, {
-      action: 'accept',
-      content: { answer: 'the second one' },
-    });
-  });
-
-  it('answers once: the chosen button carries the V, the others are off, and nothing is left to press after', async () => {
-    let release: () => void = () => undefined;
-    const onAnswer = jest.fn(() => new Promise<void>((resolve) => (release = resolve)));
-    const ask = gate({ options: ['Business', 'Personal', 'Neither'] });
-    render(<GateAsk ask={ask} onAnswer={onAnswer} />);
-    fireEvent.click(screen.getByTestId('ask-gate-option-2'));
-    expect(screen.getByTestId('ask-gate-option-2').getAttribute('aria-busy')).toBe('true');
-    expect(screen.getByTestId('action-card-chip').textContent).toBe('Sending');
-    // The chosen one is busy and ignores a second press; the others are off.
-    fireEvent.click(screen.getByTestId('ask-gate-option-2'));
-    fireEvent.click(screen.getByTestId('ask-gate-option-0'));
-    fireEvent.click(screen.getByTestId('ask-gate-option-1'));
-    expect(onAnswer).toHaveBeenCalledTimes(1);
-    expect(onAnswer).toHaveBeenCalledWith(ask.id, {
-      action: 'accept',
-      content: { answer: 'Neither' },
-    });
-    await act(async () => release());
-    expect(screen.queryByTestId('ask-gate-option-0')).toBeNull();
-    expect(screen.queryByTestId('ask-gate-option-2')).toBeNull();
-    expect(screen.getByTestId('action-card-chip').textContent).toBe('Answered');
-    expect(onAnswer).toHaveBeenCalledTimes(1);
-  });
-
-  it('sends a free-text answer once even when the form is submitted twice', async () => {
-    let release: () => void = () => undefined;
-    const onAnswer = jest.fn(() => new Promise<void>((resolve) => (release = resolve)));
-    const ask = gate({ options: [] });
-    render(<GateAsk ask={ask} onAnswer={onAnswer} />);
-    fireEvent.change(screen.getByTestId('ask-gate-input'), { target: { value: 'the second one' } });
-    const form = screen.getByTestId('ask-gate-input').closest('form') as HTMLFormElement;
-    await act(async () => {
-      fireEvent.submit(form);
-    });
-    await act(async () => {
-      fireEvent.submit(form);
-    });
-    expect(onAnswer).toHaveBeenCalledTimes(1);
-    expect(screen.getByTestId('ask-gate-send').getAttribute('aria-busy')).toBe('true');
-    await act(async () => release());
-    expect(onAnswer).toHaveBeenCalledTimes(1);
-  });
-
-  it('keeps the question open and says why when the answer fails', async () => {
-    const onAnswer = jest.fn().mockRejectedValue(new TenantAskError('unreachable', 0, 'x'));
-    render(<GateAsk ask={gate()} onAnswer={onAnswer} />);
-    await act(async () => {
-      fireEvent.click(screen.getByTestId('ask-gate-option-0'));
-    });
-    expect(screen.getByTestId('ask-gate-error').textContent).toContain('Nothing was sent');
-    expect((screen.getByTestId('ask-gate-option-0') as HTMLButtonElement).disabled).toBe(false);
-  });
-
-  it('says so when the question was answered elsewhere or closed', () => {
-    const { unmount } = render(<GateAsk ask={gate({ status: 'answered' })} onAnswer={jest.fn()} />);
-    expect(screen.getByTestId('ask-gate-closed').textContent).toContain('Already answered');
-    expect(screen.getByRole('heading').textContent).toBe('Question answered');
-    expect(screen.queryByTestId('ask-gate-option-0')).toBeNull();
-    unmount();
-    render(<GateAsk ask={gate({ status: 'expired' })} onAnswer={jest.fn()} />);
-    expect(screen.getByTestId('ask-gate-closed').textContent).toContain('closed');
-    expect(screen.getByRole('heading').textContent).toBe('Question closed');
-  });
-
-  it('shows the worker’s text as plain text, never as markup', () => {
-    render(
-      <GateAsk
-        ask={gate({ question: '<img src=x onerror=alert(1)> [click](https://evil.example)' })}
-        onAnswer={jest.fn()}
-      />,
-    );
-    expect(document.querySelector('img')).toBeNull();
-    expect(screen.queryByRole('link')).toBeNull();
-  });
-});
-
-describe('GateAsk, a drafted card', () => {
-  const drafted = gate({
-    options: ['File it', 'Discard'],
-    requestedSchema: {
-      properties: {
-        answer: { enum: ['File it', 'Discard'] },
-        title: { title: 'Title', maxLength: 200, default: 'Export drops a row' },
-        description: { title: 'Description', maxLength: 6000, default: 'Observed.' },
-      },
-    },
-  });
-
-  it('is filed as it is, or with what the person changed', async () => {
-    const onAnswer = jest.fn().mockResolvedValue(undefined);
-    render(<GateAsk ask={drafted} onAnswer={onAnswer} />);
-    expect(screen.queryByTestId('ask-gate-field-title')).toBeNull();
-    fireEvent.click(screen.getByTestId('ask-gate-edit'));
-    const title = screen.getByTestId('ask-gate-field-title') as HTMLInputElement;
-    expect(title.value).toBe('Export drops a row');
-    fireEvent.input(title, { target: { value: 'Export drops the last row' } });
-    await act(async () => {
-      fireEvent.click(screen.getByTestId('ask-gate-option-0'));
-    });
-    expect(onAnswer).toHaveBeenCalledWith(drafted.id, {
-      action: 'accept',
-      content: { answer: 'File it', title: 'Export drops the last row' },
-    });
-  });
-});
-
-describe('GateAsk, a lease’s question', () => {
-  const lease = (over: Partial<GateAskModel> = {}) =>
-    gate({
-      question: 'The run asks to use the key "team-ssh" for the host prod.example.com. Allow it?',
-      options: ['Allow once', 'Allow for 30 days', 'Deny'],
-      lease: {
-        secret: 'team-ssh',
-        type: 'ssh-key',
-        class: 'shared',
-        scope: 'host:prod.example.com',
-        asker: 'ENG-1149',
-      },
-      ...over,
-    });
-
-  it('says which key, for which host and who asks instead of the question’s text, and offers the three answers in words', () => {
-    render(<GateAsk ask={lease()} onAnswer={jest.fn()} />);
-    expect(screen.getByRole('heading').textContent).toBe('A key asks for your permission');
-    const facts = screen.getByTestId('ask-lease').textContent ?? '';
-    expect(facts).toContain('team-ssh');
-    expect(facts).toContain('ssh-key · shared');
-    expect(facts).toContain('host prod.example.com');
-    expect(facts).toContain('ENG-1149');
-    expect(screen.queryByTestId('ask-gate-question')).toBeNull();
-    expect([0, 1, 2].map((i) => screen.getByTestId(`ask-gate-option-${i}`).textContent)).toEqual([
-      'Allow once',
-      'Allow for 30 days',
-      'Deny',
-    ]);
-    expect(screen.getByTestId('ask-gate-option-2').getAttribute('data-variant')).toBe(
-      'destructive-soft',
-    );
-    expect(screen.getByTestId('ask-lease-note').textContent).toMatch(
-      /holds only for this key on this host/,
-    );
-  });
-
-  it('answers with the service’s own words for the option, not the translated ones', async () => {
-    const onAnswer = jest.fn().mockResolvedValue(undefined);
-    const ask = lease();
-    render(<GateAsk ask={ask} onAnswer={onAnswer} />);
-    fireEvent.click(screen.getByTestId('ask-gate-option-1'));
-    await waitFor(() =>
-      expect(onAnswer).toHaveBeenCalledWith(ask.id, {
-        action: 'accept',
-        content: { answer: ask.options[1] },
-      }),
-    );
-    expect(screen.getByTestId('ask-gate-closed').textContent).toBe('Answered: Allow for 30 days');
-  });
-
-  it('has no longer yes to offer when the lease has no host or repository, and says so under the buttons', () => {
-    render(
-      <GateAsk
-        ask={lease({
-          options: ['Allow once', 'Deny'],
-          lease: { secret: 'team-ssh', type: null, class: null, scope: null, asker: null },
-        })}
-        onAnswer={jest.fn()}
-      />,
-    );
-    expect(screen.queryByTestId('ask-gate-option-2')).toBeNull();
-    expect(screen.getByTestId('ask-lease-note').textContent).toMatch(/Each time it asks/);
-    expect(screen.getByTestId('ask-lease').textContent).not.toMatch(/host|repository/);
-  });
-
-  it('speaks Italian when the head does', () => {
-    (globalThis as { __lang?: string }).__lang = 'it';
-    render(<GateAsk ask={lease()} onAnswer={jest.fn()} />);
-    expect(screen.getByRole('heading').textContent).toBe('Una chiave chiede il tuo permesso');
-    expect(screen.getByTestId('ask-gate-option-1').textContent).toBe('Consenti per 30 giorni');
-    expect(screen.getByTestId('ask-gate-option-2').textContent).toBe('Nega');
-    expect(screen.getByTestId('ask-lease').textContent).toContain('host prod.example.com');
-  });
-});
-
 describe('AskStack', () => {
-  it('draws nothing while there is nothing to ask', () => {
-    const { container } = render(<AskStack scope="all" />);
+  it('draws nothing while there is no password request', () => {
+    mockHook.asks = [gate()];
+    const { container } = render(<AskStack scope="passwords" />);
     expect(container.innerHTML).toBe('');
   });
 
-  it('shows the questions of its scope, each in its own card', () => {
-    mockHook.asks = [password(), password({ id: 'gate-other', profile: 'seaview' }), gate()];
-    const { unmount } = render(<AskStack scope={{ profile: 'personal' }} />);
-    expect(screen.getAllByTestId('ask-secret')).toHaveLength(1);
-    expect(screen.queryByTestId('ask-gate')).toBeNull();
-    unmount();
-    render(<AskStack scope="unscoped" />);
-    expect(screen.getAllByTestId('ask-gate')).toHaveLength(1);
-    expect(screen.queryByTestId('ask-secret')).toBeNull();
-    expect(screen.getByRole('region', { name: 'Questions waiting for you' })).toBeTruthy();
-  });
-
-  it('shows password requests in the tasks panel when the deployment has no browser panel', () => {
-    mockPanel = false;
-    const soon = new Date(Date.now() + 300_000).toISOString();
-    mockHook.asks = [password({ expiresAt: soon }), gate()];
-    render(<AskStack scope="unscoped" />);
-    expect(screen.getAllByTestId('ask-secret')).toHaveLength(1);
-    expect(screen.getAllByTestId('ask-gate')).toHaveLength(1);
-  });
-
-  it('shows only password requests in the chat card, whatever the profile', () => {
+  it('shows the requests of its scope, each in its own card', () => {
     const soon = new Date(Date.now() + 300_000).toISOString();
     mockHook.asks = [
       password({ expiresAt: soon }),
       password({ id: 'gate-other', profile: 'seaview', expiresAt: soon }),
       gate(),
     ];
+    const { unmount } = render(<AskStack scope={{ profile: 'personal' }} />);
+    expect(screen.getAllByTestId('ask-secret')).toHaveLength(1);
+    expect(screen.getByRole('region', { name: 'Questions waiting for you' })).toBeTruthy();
+    unmount();
     render(<AskStack scope="passwords" />);
     expect(screen.getAllByTestId('ask-secret')).toHaveLength(2);
-    expect(screen.queryByTestId('ask-gate')).toBeNull();
   });
 
   it('wires a card to the hook’s answers and focuses the one a deep link names', async () => {
@@ -624,22 +369,11 @@ describe('AskStack', () => {
   it('folds a card away when it is closed and then forgets it', async () => {
     jest.useFakeTimers();
     mockHook.asks = [password({ status: 'cancelled' })];
-    render(<AskStack scope="all" />);
+    render(<AskStack scope="passwords" />);
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     act(() => {
       jest.advanceTimersByTime(400);
     });
     await waitFor(() => expect(screen.queryByTestId('ask-secret')).toBeNull());
-  });
-
-  it('draws no card for a gate answered in the run panel on this device, and still says "elsewhere" for one answered on another', () => {
-    mockHook.asks = [gate({ status: 'answered', run: 'task-1' })];
-    const { container, unmount } = render(<AskStack scope="unscoped" />);
-    expect(screen.getByTestId('ask-gate-closed').textContent).toContain('on another device');
-    unmount();
-    noteAnsweredHere(mockHook.asks[0].id);
-    const again = render(<AskStack scope="unscoped" />);
-    expect(again.container.innerHTML).toBe('');
-    expect(container.innerHTML).toBe('');
   });
 });

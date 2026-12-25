@@ -23,15 +23,34 @@ function tenantWith(mutate = () => {}) {
   }
 }
 
-test("the face is the root voice's avatar hue, light and dark, with no words when the tenant wrote none", () => {
-  const tenant = tenantWith();
-  const root = rootVoiceOf(tenant);
-  assert.equal(root.id, "chat");
-  const entry = tenant.brand.palette[root.avatar.hue];
+const triple = ({ fg, bg, ring, dark }) => ({ fg, bg, ring, dark: { fg: dark.fg, bg: dark.bg, ring: dark.ring } });
+
+/** `chat` (the root voice), `acme` and `studio`, each given `avatar`s by id. */
+const withAvatars = (avatars) => tenantWith((t) => {
+  for (const voice of t.voices) voice.avatar = avatars[voice.id] ?? { kind: "initial", hue: "acme" };
+});
+
+test("the face is the root voice's avatar hue, light and dark; with no new field the root voice is bob, drawn flat", () => {
+  const tenant = withAvatars({ chat: { kind: "glyph", glyph: "check", hue: "studio" } });
+  assert.equal(rootVoiceOf(tenant).id, "chat");
   assert.deepEqual(faceConfigOf(tenant), {
     default: "it",
-    palette: { fg: entry.fg, bg: entry.bg, ring: entry.ring, dark: { fg: entry.dark.fg, bg: entry.dark.bg, ring: entry.dark.ring } },
+    palette: triple(tenant.brand.palette.studio),
+    style: "flat",
+    looks: { chat: { character: "bob" } },
   });
+});
+
+test("characters reach looks by voice id with only what the file wrote, and a root character takes the mark's hue", () => {
+  const tenant = tenantWith((t) => {
+    t.brand.faceStyle = "duo";
+    t.voices.find((v) => v.id === "chat").avatar = { kind: "character", character: "nora", color: "plum", accessory: "none", glasses: false };
+    t.voices.find((v) => v.id === "studio").avatar = { kind: "character", character: "fox" };
+  });
+  const face = faceConfigOf(tenant);
+  assert.equal(face.style, "duo");
+  assert.deepEqual(face.looks, { chat: { character: "nora", color: "plum", accessory: "none", glasses: false }, studio: { character: "fox" } });
+  assert.deepEqual(face.palette, triple(tenant.brand.palette[tenant.brand.mark.hue]));
 });
 
 test("a tenant with its own words gives each by language, the default language always present; a plain string speaks the default", () => {
@@ -45,6 +64,25 @@ test("a tenant with its own words gives each by language, the default language a
   });
 });
 
+test("a man or a creature on the root voice is refused, naming the voice and who is allowed; so is one on a tenant's only voice", () => {
+  for (const [character, kind] of [["teo", "man"], ["fox", "creature"]]) {
+    assert.throws(() => withAvatars({ chat: { kind: "character", character } }), new RegExp(`voice "chat" avatar names "${character}", a ${kind}: the root voice takes only a woman \\(allowed: bob, rossella,.*neve\\)`));
+  }
+  assert.throws(() => tenantWith((t) => {
+    t.voices = t.voices.filter((v) => v.id === "chat");
+    delete t.voices[0].softDefault;
+    delete t.voices[0].subagents;
+    t.voices[0].avatar = { kind: "character", character: "teo" };
+  }), /the root voice takes only a woman/);
+});
+
+test("an unknown character, color, accessory or style is refused, naming the voice, the value and the allowed ones", () => {
+  assert.throws(() => withAvatars({ studio: { kind: "character", character: "unicorn" } }), /voice "studio" avatar names unknown character "unicorn" \(allowed: bob,.*planet\)/);
+  assert.throws(() => withAvatars({ studio: { kind: "character", character: "owl", color: "pink" } }), /voice "studio" avatar names unknown color "pink" \(allowed: petrol,/);
+  assert.throws(() => withAvatars({ studio: { kind: "character", character: "owl", accessory: "monocle" } }), /voice "studio" avatar names unknown accessory "monocle" \(allowed: clip,.*none\)/);
+  assert.throws(() => tenantWith((t) => { t.brand.faceStyle = "pixel"; }), /brand\.faceStyle.*'flat' \| 'ink'.*received 'pixel'/);
+});
+
 test("the switch off gives no face, so the head draws the mark", () => {
   assert.equal(faceConfigOf(tenantWith((t) => { t.features.face = false; })), undefined);
 });
@@ -55,4 +93,5 @@ test("a tenant with several voices and none opening first has no root voice, and
   });
   assert.equal(rootVoiceOf(tenant), undefined);
   assert.equal(faceConfigOf(tenant).palette.fg, tenant.brand.palette[tenant.brand.mark.hue].fg);
+  assert.deepEqual(faceConfigOf(tenant).looks, { chat: { character: "rossella" }, studio: { character: "owl" } });
 });

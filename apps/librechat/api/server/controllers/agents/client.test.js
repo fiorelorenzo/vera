@@ -282,12 +282,16 @@ function deferred() {
   return { promise, resolve };
 }
 
+/** Stubbed for every test but the ones about what is collected, which set the real one. */
+let mockAggregator = null;
+
 jest.mock('@librechat/agents', () => ({
   ...jest.requireActual('@librechat/agents'),
-  createMetadataAggregator: () => ({
-    handleLLMEnd: jest.fn(),
-    collected: [],
-  }),
+  createMetadataAggregator: () =>
+    mockAggregator?.() ?? {
+      handleLLMEnd: jest.fn(),
+      collected: [],
+    },
   formatAgentMessages: (...args) => mockFormatAgentMessages(...args),
 }));
 
@@ -963,6 +967,86 @@ describe('AgentClient - label settlement', () => {
     expect(scope.closed).toBe(false);
     expect(scope.detach).toHaveBeenCalledTimes(1);
     expect(client.pendingActivityLabelFills).toEqual([]);
+  });
+});
+
+/** What LangChain does with a call's callbacks: one that is not awaited runs after the call has returned, so its handler is delayed here. */
+async function answerThroughLangChain(handlers, usage) {
+  const { CallbackManager } = require('@langchain/core/callbacks/manager');
+  const { AIMessage, HumanMessage } = require('@langchain/core/messages');
+  const delayed = handlers.map((handler) => ({
+    ...handler,
+    handleLLMEnd: async (...args) => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      return handler.handleLLMEnd(...args);
+    },
+  }));
+  const [run] = await CallbackManager.configure(delayed).handleChatModelStart({}, [
+    [new HumanMessage('hi')],
+  ]);
+  const message = new AIMessage({ content: 'ok', response_metadata: { usage } });
+  await run.handleLLMEnd({ generations: [[{ text: 'ok', message }]] });
+}
+
+describe('AgentClient - usage is in before its row is written', () => {
+  const usage = { input_tokens: 11, output_tokens: 7 };
+  beforeEach(
+    () => (mockAggregator = jest.requireActual('@librechat/agents').createMetadataAggregator),
+  );
+  afterEach(() => (mockAggregator = null));
+
+  function labelClient(run) {
+    const client = Object.create(AgentClient.prototype);
+    client.options = { req: { user: { id: 'user-123' } } };
+    client.conversationId = 'conversation-123';
+    client.responseMessageId = 'response-123';
+    client.run = run;
+    const model = async () => ({ provider: Providers.OPENAI, clientOptions: { model: 'label' } });
+    client.resolveActivityLabelLLM = jest.fn(model);
+    client.resolveActivityPhaseLabelLLM = jest.fn(model);
+    client.written = [];
+    client.recordActivityLabelUsage = jest.fn(async (collected) => {
+      client.written.push(...collected);
+    });
+    return client;
+  }
+  const answering = async ({ chainOptions }) => {
+    await answerThroughLangChain(chainOptions.callbacks, usage);
+    return { label: 'Reading files' };
+  };
+
+  it('for an activity label', async () => {
+    const client = labelClient({ generateActivityLabel: answering });
+    let collect;
+    await client.generateActivityLabelViaRun({
+      entries: [],
+      context: {},
+      signal: new AbortController().signal,
+      deferUsage: (deferred) => (collect = deferred),
+    });
+    await collect();
+
+    expect(client.written).toEqual([{ usage }]);
+  });
+
+  it('for a phase summary', async () => {
+    const client = labelClient({ generateActivityPhaseLabel: answering });
+    const phase = await client.generateActivityPhaseViaRun({
+      activities: [],
+      signal: new AbortController().signal,
+    });
+    await phase.collectUsage();
+
+    expect(client.written).toEqual([{ usage }]);
+  });
+
+  it('for a label asked of the model directly', async () => {
+    const client = labelClient({});
+    const { callbacks, collect } = client.activityLabelInvokeCallbacks();
+    await answerThroughLangChain(callbacks, usage);
+    await collect();
+
+    expect(client.written).toEqual([{ usage }]);
   });
 });
 
@@ -4723,8 +4807,10 @@ describe('AgentClient - titleConvo', () => {
       'titles a chat whose model answered the structured title in prose (%s)',
       async (content, title) => {
         /* What the structured parser does with a reply that holds no tool call. */
-        mockRun.generateTitle.mockImplementation(async ({ chainOptions }) => {
-          await chainOptions.callbacks[0].handleLLMEnd({
+        mockRun.generateTitle.mockImplementation(async ({ clientOptions }) => {
+          /* Awaited by the library, so a second attempt's usage is in before the rows are written. */
+          expect(clientOptions.callbacks[0].awaitHandlers).toBe(true);
+          await clientOptions.callbacks[0].handleLLMEnd({
             generations: [[{ message: { content } }]],
           });
           throw new Error('No parseable tool calls provided to AnthropicToolsOutputParser.');
@@ -4738,6 +4824,25 @@ describe('AgentClient - titleConvo', () => {
         ).resolves.toBe(title);
       },
     );
+
+    it('has the usage of a title call before it writes the row', async () => {
+      mockAggregator = jest.requireActual('@librechat/agents').createMetadataAggregator;
+      mockRun.generateTitle.mockImplementation(async ({ clientOptions }) => {
+        await answerThroughLangChain(clientOptions.callbacks, {
+          input_tokens: 11,
+          output_tokens: 7,
+        });
+        return { title: 'Offsite' };
+      });
+      const record = jest.spyOn(client, 'recordCollectedUsage').mockResolvedValue(undefined);
+
+      await client.titleConvo({ text: 'Plan it', abortController: new AbortController() });
+
+      mockAggregator = null;
+      expect(record).toHaveBeenCalledWith(
+        expect.objectContaining({ collectedUsage: [{ input_tokens: 11, output_tokens: 7 }] }),
+      );
+    });
 
     it('saves no title when the title model never answered', async () => {
       mockRun.generateTitle.mockRejectedValue(new Error('429'));

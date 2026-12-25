@@ -5,11 +5,11 @@ import { join } from "node:path";
 import { EventEmitter } from "node:events";
 import { randomBytes } from "node:crypto";
 import { Readable } from "node:stream";
-import { ADMIN, EDITOR, READER, makeSettings } from "./test-support.mjs";
+import { ADMIN, EDITOR, NOBODY, READER, makeSettings } from "./test-support.mjs";
 import { createServer } from "./http.mjs";
 
 const KEY = "k".repeat(40);
-const IDENTITIES = { "admin-token": ADMIN, "editor-token": EDITOR, "reader-token": READER };
+const IDENTITIES = { "admin-token": ADMIN, "editor-token": EDITOR, "reader-token": READER, "nobody-token": NOBODY };
 
 async function start(t, options = {}, extra = {}) {
   const s = await makeSettings(options);
@@ -432,4 +432,13 @@ test("the routes of the GitHub app, the repositories and the assignments' approv
     ]) assert.equal((await call(path, { method, ...(body === undefined ? {} : { body }), identity })).status, 404, `${identity} ${method} ${path}`);
   }
   assert.equal((await call("/v1/github", { identity: null })).status, 401, "a request that names nobody is still refused first");
+});
+
+test("the faces are told to any signed-in person, one with no capability included, and to nobody else", async (t) => {
+  const { call } = await start(t);
+  const answer = await call("/v1/face", { identity: "nobody-token" });
+  assert.equal(answer.status, 200);
+  assert.equal(answer.json.style, "flat");
+  assert.deepEqual(answer.json.looks.studio, { character: "owl" });
+  assert.equal((await call("/v1/face", { identity: null })).status, 401);
 });

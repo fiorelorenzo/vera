@@ -354,10 +354,10 @@ test("a memory server is gated by features.memory", () => {
 
 test("a voice avatar referencing an undefined palette hue fails, naming the voice", () => {
   const tenant = parseYaml(readFileSync(join(HERE, "tenant.example.yaml"), "utf8"));
-  tenant.voices[0].avatar.hue = "does-not-exist";
+  tenant.voices[1].avatar = { kind: "initial", hue: "does-not-exist" };
   const dir = tenantDirWith(stringifyYaml(tenant));
   try {
-    assert.throws(() => loadTenant(dir), /voice "chat" avatar references undefined palette hue "does-not-exist"/);
+    assert.throws(() => loadTenant(dir), /voice "support" avatar references undefined palette hue "does-not-exist"/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

@@ -60,6 +60,7 @@ export default function MessageIcon(
         assistantName={assistantName}
         agentAvatar={agentAvatar}
         agentName={agentName}
+        agentId={agent ? agent.id : undefined}
       />
     );
   }
@@ -86,6 +87,7 @@ export default function MessageIcon(
       model={message?.model ?? conversation?.model}
       assistantName={assistantName}
       agentName={agentName}
+      agentId={agent ? agent.id : undefined}
       size={28.8}
     />
   );
