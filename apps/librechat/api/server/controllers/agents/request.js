@@ -3359,6 +3359,7 @@ const ResumableAgentController = async (req, res, next, initializeClient, addTit
             content: response.content,
             text: response.text,
             titled: immediateTitlePromise ?? trailingWritePromise,
+            startedAt: jobCreatedAt,
           });
         }
       } catch (error) {

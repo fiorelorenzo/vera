@@ -652,9 +652,9 @@ export async function reapHandoffs({ profiles = browserProfiles, gates = gateBro
   return results.filter(Boolean);
 }
 
-/** Whether a chat has a screen handed to the person right now: its handoff is what tells them, so its reply is not pushed too. */
-export function hasOpenHandoffIn(conversationId) {
-  return openRecords().some((record) => record.conversationId === conversationId);
+/** Whether a turn of a chat that started at `since` (ms) has handed a screen to the person who still has it: the handoff is what tells them, so the turn's reply is not pushed too. */
+export function hasOpenHandoffIn(conversationId, since = 0) {
+  return openRecords().some((record) => record.conversationId === conversationId && Date.parse(record.requestedAt) >= since);
 }
 
 /** For `veractl doctor`: the open handoffs, with how long. */

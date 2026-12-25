@@ -166,14 +166,16 @@ test("a long title and a long first line are cut at a word within the limits", a
   assert.ok(sent[0].text.length <= TEXT_MAX && sent[0].text.endsWith("word…"), sent[0].text);
 });
 
-test("a chat whose screen is handed to the person is announced by the handoff alone, unless the turn broke", async () => {
-  const { ended, sent } = harness({ handedOver: (id) => id === "convo-1" });
+test("a turn that handed the screen to the person is announced by the handoff alone, unless it broke; a later turn is announced", async () => {
+  const { ended, sent } = harness({ handedOver: (id, since) => id === "convo-1" && since <= NOW });
 
-  assert.deepEqual(await ended({}), { ok: true, pushed: false });
+  assert.deepEqual(await ended({ startedAt: NOW - 1_000 }), { ok: true, pushed: false });
   assert.deepEqual(sent, []);
 
   await ended({ failed: true, parts: undefined });
   assert.equal(sent.length, 2);
+  await ended({ startedAt: NOW + 1_000 });
+  assert.equal(sent.length, 4);
 });
 
 test("a request that names no chat or no person sends nothing", async () => {

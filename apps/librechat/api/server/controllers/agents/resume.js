@@ -761,7 +761,7 @@ async function finalizeResumedTurn({
     await GenerationJobManager.publishTerminalClaim(terminalClaim, finalEvent);
     /** TENANT-ONLY: an answer finished after an approval reaches the person who is not looking (LOR-1861). */
     if (!meta.scheduleId) {
-      void notifyReplyEnded({ req, conversationId, content });
+      void notifyReplyEnded({ req, conversationId, content, startedAt: job.createdAt });
     }
   } catch (error) {
     if (!terminalPublicationStarted) {

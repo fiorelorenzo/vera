@@ -15,8 +15,8 @@ const { bus } = require('~/server/services/tenantEvents');
 const db = require('~/models');
 
 /** The service reads a first line of the answer, not the answer: what of each part travels. */
-const MAX_PART_CHARS = 1000;
-const MAX_PARTS = 200;
+const MAX_PART_CHARS = 500;
+const MAX_PARTS = 50;
 /** The title a chat has before it is named. */
 const UNNAMED = 'New Chat';
 
@@ -47,8 +47,17 @@ const partsOf = (content, text) => {
  * @param {string} [turn.text] The answer, when it has no parts.
  * @param {boolean} [turn.failed] The turn threw; one that ended on a persisted error is read from `content`.
  * @param {Promise<unknown>} [turn.titled] Settles once a first turn's title is saved.
+ * @param {number} [turn.startedAt] When the turn's job was created.
  */
-async function notifyReplyEnded({ req, conversationId, content, text, failed = false, titled }) {
+async function notifyReplyEnded({
+  req,
+  conversationId,
+  content,
+  text,
+  failed = false,
+  titled,
+  startedAt,
+}) {
   const user = req?.user;
   /** A head with no key to the service has none to push through; a child conversation of an event is no chat of the person's. */
   if (
@@ -71,7 +80,7 @@ async function notifyReplyEnded({ req, conversationId, content, text, failed = f
       conversationId,
       title: convo.title === UNNAMED ? null : convo.title,
       failed: broken,
-      ...(broken ? {} : { parts: partsOf(content, text) }),
+      ...(broken ? {} : { parts: partsOf(content, text), startedAt }),
       language,
     });
     bus.emit('reply', { id: randomUUID(), at: Date.now(), userId: user.id, conversationId });
