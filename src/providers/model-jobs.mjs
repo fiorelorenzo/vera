@@ -118,6 +118,7 @@ const key = (name) => `com_tenant_settings_${name}`;
  *   configured what the administrator chose for it: `chosen`, else the choice it inherits (`routing.chat` for a voice talked to, the title model
  *              for the cards and quick prompts); undefined when nothing was chosen.
  *   choosable  `false` where a person's own choice is never read (the initiative engine's job); absent everywhere else.
+ *   talked     for a delegated voice, `want` and `configured` of a chat with that voice itself.
  *
  *   group      the table's captions: `answer` (who answers), `behind` (behind a chat), `alone` (by itself).
  *   kind       `chat` (a voice talked to), `delegated` (a voice another one hands work to; `direct` is what it answers with when talked to),
@@ -165,7 +166,7 @@ function jobTable(doc) {
       want: kind === "delegated" ? "fast" : "strong",
       fits: ANY,
       fallback: kind === "delegated" ? defaultRef(doc, chat, "fast") : talk,
-      ...(kind === "delegated" ? { direct: talk, note: key("jobs_delegated_note") } : {}),
+      ...(kind === "delegated" ? { direct: talk, note: key("jobs_delegated_note"), talked: { want: "strong", configured: voice.model ?? routing.chat } } : {}),
       ...effort(["voices", index, "effort"], voice.effort),
     };
   });
@@ -225,26 +226,32 @@ const modelIdOf = (ref) => splitModelRef(bare(ref))?.modelId;
 /**
  * The model one person's job runs on, first match wins:
  *   `person`         what they chose for it (`choice`), if they may use it and it can do the job; not read where the job is not `choosable`;
- *   `administrator`  what the administrator chose (`configured`), if they may use it;
+ *   `chat`           the model their chat is already on (`kept`, one Vera picked for it), while they may still use it;
+ *   `administrator`  what the administrator chose (`configured`), if it is theirs;
  *   `automatic`      the best model for the job among theirs, the chat's provider first, another only when that one cannot do it.
  *
- * `held` is every reference the person may run (`modelsHeld`), and nothing else is ever answered. The chat's provider is the one of `chat`,
- * the model the conversation the job belongs to runs on; with none, the one of the model this person's own chat voice resolves to. A model of
- * `exclude` is never picked, whichever provider serves it (a second read is not made by the model that made the call).
+ * `held` is every reference the person may run now (`modelsHeld` over the accounts that work), `granted` every one that is theirs, working
+ * or not (`held` when absent): a chat keeps the administrator's model when the account for it is signed out, so the turn says so, while
+ * nothing else is answered but a model that works. The chat's provider is the one of `chat`, the model the conversation the job belongs to
+ * runs on; with none, the one of the model this person's own chat voice resolves to. A model of `exclude` is never picked, whichever
+ * provider serves it (a second read is not made by the model that made the call). `talking` reads a delegated voice as the person talks to
+ * it (`talked`), not as another voice hands it work.
  *
  * `{ job, ref, source }`, or `{ job, ref: null, reason }` with `no_model` (nothing is theirs) or `no_capable_model` (nothing of theirs can do
  * it); `null` for a job there is none of, or none named. `job` is a job's id, or an entry of `modelJobs`.
  *
  * @param {object} doc the tenant file as written, so that `configured` holds no default
  * @param {string|object} job
- * @param {{ held: Set<string>, choice?: string, chat?: string, exclude?: string[] }} person
+ * @param {{ held: Set<string>, granted?: Set<string>, kept?: string, choice?: string, chat?: string, exclude?: string[], talking?: boolean }} person
  */
-export function resolveModel(doc, job, { held, choice, chat, exclude = [] }) {
+export function resolveModel(doc, job, { held, granted = held, kept, choice, chat, exclude = [], talking = false }) {
   const table = jobTable(doc);
-  const wanted = typeof job === "string" ? table.jobs.find((each) => each.id === job) : job;
-  if (!wanted) return null;
+  const listed = typeof job === "string" ? table.jobs.find((each) => each.id === job) : job;
+  if (!listed) return null;
+  const wanted = talking && listed.talked ? { ...listed, ...listed.talked } : listed;
   const barred = new Set(exclude.map(modelIdOf));
-  const may = (ref) => held.has(ref) && !barred.has(modelIdOf(ref));
+  const open = (set, ref) => typeof ref === "string" && set.has(ref) && !barred.has(modelIdOf(ref));
+  const may = (ref) => open(held, ref);
   const can = (each, ref) => {
     const parts = splitModelRef(bare(ref));
     const provider = providersOf(doc).find((entry) => entry.id === parts?.providerId);
@@ -252,15 +259,17 @@ export function resolveModel(doc, job, { held, choice, chat, exclude = [] }) {
     return model !== undefined && each.fits(provider, model);
   };
   const first = (each, provider) => {
-    if (each.choosable !== false && typeof choice === "string" && each === wanted && may(choice) && can(each, choice)) return { ref: choice, source: "person" };
-    if (each.configured !== undefined && may(each.configured)) return { ref: each.configured, source: "administrator" };
+    const asked = each === wanted;
+    if (asked && each.choosable !== false && may(choice) && can(each, choice)) return { ref: choice, source: "person" };
+    if (asked && may(kept) && can(each, kept)) return { ref: kept, source: "chat" };
+    if (open(granted, each.configured)) return { ref: each.configured, source: "administrator" };
     const ref = defaultRef(doc, provider, each.want, (from, model) => may(`${from.id}/${model.id}`) && each.fits(from, model));
     return ref === null ? null : { ref, source: "automatic" };
   };
   const talks = table.jobs.find((each) => each.id === table.talks);
-  const near = chat ?? (talks === undefined || talks === wanted ? undefined : first(talks, table.chat)?.ref);
+  const near = chat ?? (talks === undefined || talks.id === wanted.id ? undefined : first(talks, table.chat)?.ref);
   const found = first(wanted, near === undefined ? table.chat : providerIdOf(bare(near)));
-  return found === null ? { job: wanted.id, ref: null, reason: held.size === 0 ? "no_model" : "no_capable_model" } : { job: wanted.id, ...found };
+  return found === null ? { job: wanted.id, ref: null, reason: granted.size === 0 ? "no_model" : "no_capable_model" } : { job: wanted.id, ...found };
 }
 
 /**

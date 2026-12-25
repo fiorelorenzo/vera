@@ -1,7 +1,7 @@
 jest.mock('~/cache/getLogStores');
-const mockFetchChoices = jest.fn();
+const mockFetchPicker = jest.fn();
 jest.mock('~/server/services/tenantChoices', () => ({
-  fetchChoices: (...args) => mockFetchChoices(...args),
+  fetchPicker: (...args) => mockFetchPicker(...args),
 }));
 
 const mockGetAppConfig = jest.fn();
@@ -1820,7 +1820,11 @@ describe('GET /api/config for several people', () => {
       'olga@example.com': [group(['haiku'])],
       'down@example.com': null,
     };
-    mockFetchChoices.mockImplementation(async (user) => answers[user.email] ?? []);
+    mockFetchPicker.mockImplementation(async (user) => {
+      const groups = user.email in answers ? answers[user.email] : [];
+      const voices = user.email === 'sam@example.com' ? { vera: 'claude/haiku', gone: 'x/y' } : {};
+      return groups == null ? null : { groups, voices };
+    });
     mockGetAppConfig.mockResolvedValue({ ...baseAppConfig, modelSpecs: specs });
 
     const choices = async (email) =>
@@ -1838,6 +1842,10 @@ describe('GET /api/config for several people', () => {
     expect(
       (await request(createApp(person('sam@example.com'))).get('/api/config')).body,
     ).not.toHaveProperty('allowedModels');
+    /** A voice on a plan is named by its agent, from the rendered voices the person's config carries. */
+    expect(
+      (await request(createApp(person('sam@example.com'))).get('/api/config')).body.voiceModels,
+    ).toEqual({ agent_vera: 'claude/haiku' });
     delete process.env.TENANT_MODEL_PROVIDERS;
   });
 

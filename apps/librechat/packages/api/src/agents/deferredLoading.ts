@@ -9,11 +9,7 @@
 import { logger } from '@librechat/data-schemas';
 import { Constants, Providers } from '@librechat/agents';
 import type { LCTool } from '@librechat/agents';
-import {
-  SUBSCRIPTION_AWAY_CODE,
-  SUBSCRIPTION_ACCOUNT_CODE,
-  subscriptionKindOf,
-} from '~/utils/subscriptionPrefix';
+import { SUBSCRIPTION_REFUSALS, subscriptionKindOf } from '~/utils/subscriptionPrefix';
 
 /** What the answer of a `skill` call says before the tools it loaded (`discoveryRestore.ts`). */
 export const SKILL_LOADED_LINE = 'Loaded with it, call them directly: ';
@@ -251,7 +247,7 @@ export function createDeferredLoadingFetch(loading: DeferredLoading, base: Fetch
       }
       const refusal = await response.clone().text();
       /** The person has no account for the model, or nothing serves it now: nothing to do with the tools. */
-      if (refusal.includes(SUBSCRIPTION_ACCOUNT_CODE) || refusal.includes(SUBSCRIPTION_AWAY_CODE)) {
+      if (Object.keys(SUBSCRIPTION_REFUSALS).some((code) => refusal.includes(code))) {
         return response;
       }
       const name = namedTool(refusal, sent.tools);

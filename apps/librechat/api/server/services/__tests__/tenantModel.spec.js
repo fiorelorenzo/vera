@@ -1,5 +1,10 @@
-jest.mock('../tenantChoices', () => ({ fetchChoices: jest.fn() }));
-const { fetchChoices } = require('../tenantChoices');
+jest.mock('../tenantChoices', () => ({
+  fetchChoices: jest.fn(),
+  fetchJobModel: jest.fn(),
+  keepRoute: jest.fn(),
+  settingsConfigured: jest.fn(),
+}));
+const { fetchChoices, fetchJobModel, keepRoute, settingsConfigured } = require('../tenantChoices');
 const {
   resolveTurnModel,
   resolveRef,
@@ -602,6 +607,117 @@ describe('a turn of a conversation, end to end through the stored choices', () =
     expect(forTitle.endpoint).toBe('anthropic');
     expect(forTitle.model).toBe('claude-sonnet-5-5');
     expect(withoutModelOverride(voice())).toEqual(voice());
+  });
+});
+
+describe('a voice on a plan, with no choice made', () => {
+  const stored = (window = 200000) => ({
+    id: 'agent_vera',
+    provider: 'chatgpt',
+    model: 'gpt-5-codex',
+    model_parameters: { model: 'gpt-5-codex', maxContextTokens: window },
+  });
+  const config = { modelSpecs: { list: [{ name: 'chat', preset: { agent_id: 'agent_vera' } }] } };
+  const run = async ({ conversation = null, agent = stored(), user = { ...SAM }, body = {} }) => {
+    const endpointOption = { model_parameters: { model: agent.model } };
+    const result = await resolveTurnModel({
+      req: { ...req('en', body), user, config },
+      endpointOption,
+      requestConversation: conversation,
+      storedAgent: agent,
+      getChatProject: jest.fn(async () => null),
+    });
+    return { ...result, user, endpointOption };
+  };
+  const answers = (answer) =>
+    fetchJobModel.mockResolvedValue(answer && { job: 'voice:chat', ...answer });
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    settingsConfigured.mockReturnValue(true);
+  });
+
+  it('runs on the voice’s own while the service answers it, its accounts kept for the first call', async () => {
+    const route = { service: 'codex', accounts: [{ prefix: 'a' }] };
+    answers({ ref: 'chatgpt/gpt-5-codex', route });
+    const agent = stored();
+    const result = await run({ agent });
+    expect(result.agent).toBe(agent);
+    expect(result.automatic).toBeUndefined();
+    expect(fetchJobModel).toHaveBeenCalledWith(result.user, 'voice:chat', {
+      talking: true,
+      kept: undefined,
+      route: true,
+    });
+    expect(keepRoute).toHaveBeenCalledWith(
+      result.user,
+      expect.objectContaining({ modelId: 'gpt-5-codex' }),
+      route,
+    );
+  });
+
+  it('runs on the model they have, with the window that model takes, and says which the chat keeps', async () => {
+    answers({ ref: 'openai/gpt-5' });
+    const result = await run({ agent: stored(1000000) });
+    expect(result.agent).toMatchObject({
+      provider: 'openAI',
+      model: 'gpt-5',
+      model_parameters: { model: 'gpt-5', maxContextTokens: 400000 },
+    });
+    expect(result.endpointOption.model_parameters.model).toBe('gpt-5');
+    expect(result.automatic).toBe('openai/gpt-5');
+    expect(result.origin).toBeNull();
+    expect(result.note).toBeNull();
+  });
+
+  it('asks for the model the chat is on, of the same voice only', async () => {
+    answers({ ref: 'openai/gpt-5' });
+    const autoModel = { agent_id: 'agent_vera', ref: 'openai/gpt-5-mini' };
+    await run({ conversation: { conversationId: 'c1', autoModel } });
+    expect(fetchJobModel.mock.calls[0][2].kept).toBe('openai/gpt-5-mini');
+    await run({
+      conversation: { conversationId: 'c1', autoModel: { ...autoModel, agent_id: 'agent_other' } },
+    });
+    expect(fetchJobModel.mock.calls[1][2].kept).toBeUndefined();
+  });
+
+  it('stays on the chat’s model when the service does not answer', async () => {
+    answers(null);
+    const autoModel = { agent_id: 'agent_vera', ref: 'openai/gpt-5-mini' };
+    const result = await run({ conversation: { conversationId: 'c1', autoModel } });
+    expect(result.agent.model).toBe('gpt-5-mini');
+    expect(result.automatic).toBe('openai/gpt-5-mini');
+  });
+
+  it('leaves the voice’s model and tells the model client why, when nothing of theirs can answer', async () => {
+    answers({ ref: null, reason: 'no_model' });
+    const agent = stored();
+    const result = await run({ agent });
+    expect(result.agent).toBe(agent);
+    expect(result.user.subscriptionRefusal).toBe('no_model');
+  });
+
+  it('says nothing to the service where the person chose, where the voice is on a key, or there is none', async () => {
+    answers({ ref: 'openai/gpt-5' });
+    const chosen = await run({
+      conversation: { conversationId: 'c1', modelOverride: 'openai/gpt-5-mini' },
+    });
+    expect(chosen.agent.model).toBe('gpt-5-mini');
+    await run({ conversation: null, body: { modelOverride: 'chatgpt/gpt-5-codex' } });
+    await run({ agent: voice() });
+    settingsConfigured.mockReturnValue(false);
+    await run({});
+    expect(fetchJobModel).not.toHaveBeenCalled();
+  });
+
+  it('answers on the model they have when what they chose is refused, and says so', async () => {
+    answers({ ref: 'openai/gpt-5' });
+    const result = await run({
+      user: { ...OLGA },
+      conversation: { conversationId: 'c1', modelOverride: 'claude/claude-opus-5' },
+    });
+    expect(result.agent.model).toBe('gpt-5');
+    expect(result.note).not.toBeNull();
   });
 });
 

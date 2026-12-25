@@ -2245,6 +2245,7 @@ class AgentClient extends BaseClient {
           iconURL: this.options.iconURL,
           chatProjectId: this.options.req?.chatProjectContext?.projectId,
           modelOverride: this.options.modelOverride,
+          autoModel: this.options.autoModel,
           endpoint: this.options.endpoint,
           agent_id: this.options.agent.id,
           modelLabel: this.options.modelLabel,
@@ -6727,13 +6728,18 @@ class AgentClient extends BaseClient {
     }
 
     if (titleConfig.titleModel && titleConfig.titleModel !== Constants.CURRENT_MODEL) {
-      /** TENANT-ONLY: a title model on a plan this person cannot be routed to leaves the title on the conversation's own. */
-      clientOptions.model = await titleModelFor({
+      /** TENANT-ONLY: a title model on a plan this person cannot be routed to is one they have instead (`titleModelFor`). */
+      const title = await titleModelFor({
         user: req?.user,
         endpoint,
         model: titleConfig.titleModel,
-        own: clientOptions.model,
+        own: { endpoint: agent.endpoint, model: clientOptions.model },
       });
+      clientOptions.model = title.model;
+      if (title.endpoint !== endpoint) {
+        endpoint = title.endpoint;
+        titleProviderConfig = getProviderConfig({ provider: endpoint, appConfig });
+      }
     }
 
     const options = await titleProviderConfig.getOptions({

@@ -883,8 +883,10 @@ const initializeClientWithProvider = async ({
   await addReachNote({ req, agent: primaryAgent, config: primaryConfig });
   /** TENANT-ONLY: a choice the person's role refuses is skipped; the reply says so once. */
   addModelNote(primaryConfig, modelChoice.note);
-  /** The model this turn ran on when a choice moved it off the voice's own: the answer carries it (`metadata.model`) and says so. */
-  req._turnModelRef = modelChoice.applied?.ref;
+  /** The model Vera picked because the person has no account for the voice's, unless the scheduled run's model took the turn. */
+  const automatic = primaryAgent === modelChoice.agent ? modelChoice.automatic : undefined;
+  /** The model this turn ran on when it moved off the voice's own: the answer carries it (`metadata.model`) and says so. */
+  req._turnModelRef = modelChoice.applied?.ref ?? automatic;
   if (modelChoice.origin != null) {
     /** What titles and activity labels keep running on: the voice's own model, not the override. */
     primaryConfig.modelOverrideOrigin = modelChoice.origin;
@@ -2159,6 +2161,8 @@ const initializeClientWithProvider = async ({
     chatProjectId: endpointOption.chatProjectId,
     /** TENANT-ONLY: saved with a new conversation only, and only when the person's role lists it. */
     modelOverride: modelChoice.persist,
+    /** TENANT-ONLY: the model Vera picked for this chat, which the chat stays on (`tenantModel.voiceModelFor`). */
+    autoModel: automatic && { agent_id: storedPrimaryAgent.id, ref: automatic },
     attachments: primaryConfig.requestAttachments ?? primaryConfig.attachments,
     agentContextAttachmentsByAgentId,
     endpointType: endpointOption.endpointType,

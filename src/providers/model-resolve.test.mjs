@@ -110,6 +110,25 @@ test("only the voice of the job or of the conversation needs no grant on its key
   assert.equal(run(onPlan, "nothing@example.com", "writing", { accounts: [], own: "claude/claude-opus-5" }), "no_model");
 });
 
+test("a chat with a voice stays on the model Vera picked for it, keeps the administrator's model when its account is signed out, and a delegated voice talked to is the strong one", () => {
+  const doc = tenant({ voices: [{ id: "chat", softDefault: true, model: "claude/claude-opus-5", subagents: { childVoices: ["posts"] } }, { id: "posts" }] });
+  const email = "both@example.com";
+  const held = (accounts) => modelsHeld(doc, email, { accounts });
+  const talk = (job, options) => resolveModel(doc, job, { held: held(ACCOUNTS), talking: true, ...options });
+
+  assert.equal(talk("voice:posts").ref, "claude/claude-opus-5");
+  assert.equal(run(doc, email, "voice:posts"), "claude/claude-sonnet-5", "handed work, the faster one");
+  assert.deepEqual(talk("voice:chat", { kept: "chatgpt/gpt-5-mini" }), { job: "voice:chat", ref: "chatgpt/gpt-5-mini", source: "chat" });
+  // A model no longer theirs is not kept.
+  assert.equal(talk("voice:chat", { kept: "key/gpt-4" }).ref, "claude/claude-opus-5");
+
+  // The Claude account is signed out: the voice's model is still theirs, so the turn says so; a job beside the chat takes what works.
+  const working = ACCOUNTS.filter((account) => account.service !== "claude");
+  assert.equal(talk("voice:chat", { held: held(working), granted: held(ACCOUNTS) }).ref, "claude/claude-opus-5");
+  assert.equal(run(doc, email, "voice:chat", { accounts: working }), "chatgpt/gpt-5");
+  assert.equal(talk("voice:chat", { held: new Set(), granted: new Set() }).reason, "no_model");
+});
+
 test("there is no answer for a job there is none of", () => {
   assert.equal(resolveModel(tenant(), "laundry", { held: new Set() }), null);
   assert.equal(resolveModel(tenant(), null, { held: new Set() }), null);

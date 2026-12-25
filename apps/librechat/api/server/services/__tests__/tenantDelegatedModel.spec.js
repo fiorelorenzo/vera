@@ -1,4 +1,9 @@
-jest.mock('../tenantChoices', () => ({ fetchChoices: jest.fn() }));
+jest.mock('../tenantChoices', () => ({
+  fetchChoices: jest.fn(),
+  fetchJobModel: jest.fn(),
+  keepRoute: jest.fn(),
+  settingsConfigured: jest.fn(),
+}));
 jest.mock('../tenantAccess', () => ({
   canUseVoice: (user, voice) => !user?.denied?.includes(voice),
 }));
@@ -6,9 +11,10 @@ jest.mock('@librechat/api', () => ({
   accountPrefixes: jest.fn(),
   personLanguage: jest.requireActual('../../../../packages/api/src/utils/personLanguage.ts')
     .personLanguage,
+  getModelMaxTokens: (model) => (model === 'gpt-small' ? 128000 : undefined),
 }));
 const { accountPrefixes } = require('@librechat/api');
-const { fetchChoices } = require('../tenantChoices');
+const { fetchChoices, fetchJobModel, keepRoute, settingsConfigured } = require('../tenantChoices');
 const {
   delegatedAgent,
   delegatedVoicesOf,
@@ -24,6 +30,9 @@ const PROVIDERS = {
   plan: {
     'claude-opus-5': { providerId: 'plan', providerKind: 'subscription', service: 'claude' },
     'claude-sonnet-5': { providerId: 'plan', providerKind: 'subscription', service: 'claude' },
+  },
+  chatgpt: {
+    'gpt-small': { providerId: 'codex', providerKind: 'subscription', service: 'codex' },
   },
 };
 const appConfig = {
@@ -67,8 +76,16 @@ function person({ switching = true, preferred = null } = {}) {
   );
 }
 
+/** The Settings service answers `ref` for every job; `null` is a service that does not answer. */
+const answers = (ref, extra) =>
+  fetchJobModel.mockImplementation(async (_user, job) =>
+    ref === undefined ? null : { job, ref, ...extra },
+  );
+
 beforeEach(() => {
   jest.clearAllMocks();
+  settingsConfigured.mockReturnValue(true);
+  answers(undefined);
   process.env.TENANT_MODEL_PROVIDERS = JSON.stringify(PROVIDERS);
   process.env.TENANT_DELEGATED_MODELS = JSON.stringify({ posts: 'claude/claude-sonnet-5' });
 });
@@ -108,14 +125,50 @@ describe('a delegated run on a plan', () => {
     return (await run(stored('agent_posts', 'plan'), user)).model;
   };
 
-  it("runs a helper on its voice's model when the plan does not serve the helper's own", async () => {
-    process.env.TENANT_HELPER_MODELS = JSON.stringify({ agent_helper: 'plan/claude-opus-5' });
+  it('takes the model the service answers for the person, its accounts kept for the first call', async () => {
+    const route = { service: 'codex', accounts: [{ id: 'mine.json', prefix: 'a' }] };
+    answers('codex/gpt-small', { route });
+    const user = { ...USER, subscriptionAccount: 'mine.json' };
+    const delegated = await run(stored('agent_posts', 'plan'), user);
+    /** The window is the voice's, and never more than the model it moved to takes. */
+    expect(delegated).toMatchObject({
+      provider: 'chatgpt',
+      model: 'gpt-small',
+      model_parameters: { model: 'gpt-small', maxContextTokens: 128000 },
+    });
+    expect(fetchJobModel).toHaveBeenCalledWith(user, 'voice:posts', {
+      choice: null,
+      account: 'mine.json',
+      route: true,
+    });
+    expect(keepRoute).toHaveBeenCalledWith(
+      user,
+      expect.objectContaining({ modelId: 'gpt-small' }),
+      route,
+      'mine.json',
+    );
+    expect(accountPrefixes).not.toHaveBeenCalled();
+  });
+
+  it("keeps the voice's model where the person has nothing that can do the job", async () => {
+    answers(null, { reason: 'no_model' });
+    const agent = stored('agent_posts', 'plan');
+    expect(await run(agent)).toBe(agent);
+  });
+
+  it('runs a helper on the model the service answers for its job, the helper’s own off a plan', async () => {
+    process.env.TENANT_HELPER_JOBS = JSON.stringify({ agent_helper: 'reading' });
+    answers('codex/gpt-small');
     const helper = { ...stored('agent_helper', 'plan'), model: 'claude-sonnet-5' };
-    person({});
-    expect((await run(helper, { ...USER })).model).toBe('claude-sonnet-5');
-    person({ switching: false, preferred: 'A' });
-    expect((await run(helper, { ...USER })).model).toBe('claude-opus-5');
-    delete process.env.TENANT_HELPER_MODELS;
+    await expect(run(helper)).resolves.toMatchObject({ provider: 'chatgpt', model: 'gpt-small' });
+    expect(fetchJobModel.mock.calls[0][1]).toBe('reading');
+    fetchJobModel.mockClear();
+    const onKey = stored('agent_helper');
+    expect(await run(onKey)).toBe(onKey);
+    settingsConfigured.mockReturnValue(false);
+    expect(await run(helper)).toBe(helper);
+    expect(fetchJobModel).not.toHaveBeenCalled();
+    delete process.env.TENANT_HELPER_JOBS;
   });
 
   it('takes the faster model where routing has an account for it', async () => {
@@ -148,16 +201,34 @@ describe('a delegated run on a plan', () => {
 });
 
 describe('the model a title is written with', () => {
-  const title = (preference, account, endpoint = 'plan') => {
+  const title = async (preference, account, endpoint = 'plan') => {
     person(preference);
     const user = account ? { ...USER, subscriptionAccount: account } : { ...USER };
-    return titleModelFor({ user, endpoint, model: 'claude-sonnet-5', own: 'claude-opus-5' });
+    const own = { endpoint, model: 'claude-opus-5' };
+    return (await titleModelFor({ user, endpoint, model: 'claude-sonnet-5', own })).model;
   };
 
   it("is the title model where the person's plan routes it, else the conversation's own", async () => {
     expect(await title()).toBe('claude-sonnet-5');
     expect(await title({ switching: false, preferred: 'A' })).toBe('claude-opus-5');
     expect(await title({}, 'A')).toBe('claude-opus-5');
+  });
+
+  it('is a model of the person’s own where their plan does not serve the title model', async () => {
+    person({ switching: false, preferred: 'A' });
+    answers('codex/gpt-small');
+    await expect(
+      titleModelFor({
+        user: { ...USER },
+        endpoint: 'plan',
+        model: 'claude-sonnet-5',
+        own: { endpoint: 'plan', model: 'claude-opus-5' },
+      }),
+    ).resolves.toEqual({ endpoint: 'chatgpt', model: 'gpt-small' });
+    expect(fetchJobModel.mock.calls[0].slice(1)).toEqual([
+      'titles',
+      { chat: 'plan/claude-opus-5', account: undefined, route: true },
+    ]);
   });
 
   it('is the title model on a key, whoever asks', async () => {
@@ -175,14 +246,14 @@ describe("a person's own model for delegated work", () => {
     personalization: { delegatedModels: [{ voice: 'posts', model }] },
   });
 
-  it('runs on it while their role grants it', async () => {
-    granted();
+  it('asks the service with it, and runs on what it answers', async () => {
+    answers('claude/claude-opus-5');
     const agent = stored('agent_posts');
     await expect(run(agent, choosing('claude/claude-opus-5'))).resolves.toBe(agent);
+    expect(fetchJobModel.mock.calls[0][2]).toMatchObject({ choice: 'claude/claude-opus-5' });
   });
 
-  it("takes the installation's where the grant is gone", async () => {
-    fetchChoices.mockResolvedValue([]);
+  it("takes the installation's where the service does not answer", async () => {
     await expect(
       run(stored('agent_posts'), choosing('claude/claude-opus-5')),
     ).resolves.toMatchObject({ model: 'claude-sonnet-5' });

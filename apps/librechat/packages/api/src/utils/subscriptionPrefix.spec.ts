@@ -4,6 +4,8 @@ import {
   subscriptionFetch,
   subscriptionKindOf,
   SUBSCRIPTION_AWAY_CODE,
+  SUBSCRIPTION_NO_MODEL_CODE,
+  SUBSCRIPTION_UNAVAILABLE_CODE,
   subscriptionRefusalCode,
   SUBSCRIPTION_ACCOUNT_MESSAGE,
 } from './subscriptionPrefix';
@@ -197,6 +199,55 @@ describe('subscriptionFetch', () => {
       await refusalText(response);
       expect(base).not.toHaveBeenCalled();
     }
+  });
+
+  it('takes the accounts asked with the model for the first call only, and only for that account', async () => {
+    const base = ok();
+    const routes = jest.fn(async () => [SECOND]);
+    const who = {
+      ...user,
+      subscriptionRoutes: {
+        'claude/claude-opus-4-8': { at: Date.now(), account: null, prefixes: [PREFIX] },
+      },
+    };
+    const send = make(base, 'anthropic', who, routes);
+    const body = JSON.stringify({ model: 'claude-opus-4-8' });
+    await send(URL, { method: 'POST', body });
+    await send(URL, { method: 'POST', body });
+    expect(sentBody(base, 0).model).toBe(`${PREFIX}/claude-opus-4-8`);
+    expect(sentBody(base, 1).model).toBe(`${SECOND}/claude-opus-4-8`);
+    expect(routes).toHaveBeenCalledTimes(1);
+
+    for (const kept of [
+      { at: Date.now() - 60_000, account: null, prefixes: [PREFIX] },
+      { at: Date.now(), account: 'other.json', prefixes: [PREFIX] },
+      { at: Date.now(), account: null, prefixes: ['not a prefix'] },
+    ]) {
+      const fresh = ok();
+      await make(
+        fresh,
+        'anthropic',
+        { ...user, subscriptionRoutes: { 'claude/claude-opus-4-8': kept } },
+        routes,
+      )(URL, { method: 'POST', body });
+      expect(sentBody(fresh).model).toBe(`${SECOND}/claude-opus-4-8`);
+    }
+  });
+
+  it.each([
+    ['no_model', SUBSCRIPTION_NO_MODEL_CODE],
+    ['account_unavailable', SUBSCRIPTION_UNAVAILABLE_CODE],
+  ])('refuses in the words of the reason %s the head found for the voice', async (reason, code) => {
+    const base = ok();
+    const who = { ...user, subscriptionRefusal: reason };
+    const response = await make(base, 'anthropic', who, async () => [])(URL, {
+      method: 'POST',
+      body: JSON.stringify({ model: 'claude-opus-4-8' }),
+    });
+    const body = (await response.json()) as { message: string; error: { code: string } };
+    expect(body.error.code).toBe(code);
+    expect(subscriptionRefusalCode({ message: body.message })).toBe(code);
+    expect(base).not.toHaveBeenCalled();
   });
 
   describe('while a service restarts', () => {

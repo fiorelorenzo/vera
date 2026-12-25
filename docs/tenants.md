@@ -267,9 +267,11 @@ The chat's provider is the one of the voice a new conversation opens on (`softDe
 
 `services.translation` is retired (coding left Vera): a file that still has it loads, and it is ignored.
 
-**The model of a job, for one person.** Text in a person's name and the second read are asked of the Settings service per person (`GET /v1/accounts/model`), and the first of these wins: what the person chose for the job, what the file names for it if the person may use it, the best model for the job among the ones they may use. Their chat's provider comes first; another of their providers is used only when that one cannot do the job. A person may use the models their accounts and keys grant them, and, on an API key, the own model of the voice of the conversation (for a delegated job, of the delegated voice), which needs no grant; no other voice's. With none the job does not run for that person. Every other job still takes the default above.
+**The model of a job, for one person.** A chat with a voice on a plan, its delegated runs and helpers, the title, the approval card, the quick prompts, the text in a person's name and the second read are asked of the Settings service per person (`GET /v1/accounts/model`), and the first of these wins: what the person chose for the job, what the file names for it if the person may use it, the best model for the job among the ones they may use. Their chat's provider comes first; another of their providers is used only when that one cannot do the job. A person may use the models their accounts and keys grant them, and, on an API key, the own model of the voice of the conversation (for a delegated job, of the delegated voice), which needs no grant; no other voice's. With none the job does not run for that person, and a turn says why. Learning, research, memory, summaries and the memory agent still take the default above.
 
-What happens to the two asked jobs:
+A chat with a voice adds one step: a model Vera picked for it stays while the person may use it (the answer and the conversation record it). The administrator's model, where the account for it is signed out, is still the chat's, so the turn names the account instead of moving. A voice on an API key answers on its own model and nothing is asked. A title, a card and the quick prompts run on the installation's model while it is theirs, else on the cheapest of theirs.
+
+What happens to the text in a person's name and the second read:
 
 - **The Settings service answers** (`features.settings`): the model above, or nothing where the job stopped.
 - **It is configured and does not answer**: the job does not run for that turn. The voice's text stands, and a payment or a deletion is marked as not re-read.
