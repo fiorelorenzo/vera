@@ -18,7 +18,7 @@ const withoutMemory = (t) => {
 
 test("the profiles are one per enabled service plus the ingress service the tenant asks for", () => {
   const standard = composeTenant({ features: "standard" });
-  assert.deepEqual(profilesFor(standard, valuesOf(standard)), ["escalation", "websearch", "activator", "self-monitor", "routine-notify", "watch", "pages", "artifacts", "settings", "secrets-broker", "memory-gate", "hindsight", "proxy"]);
+  assert.deepEqual(profilesFor(standard, valuesOf(standard)), ["escalation", "websearch", "activator", "self-monitor", "routine-notify", "watch", "pages", "artifacts", "settings", "secrets-broker", "memory-gate", "hindsight", "hindsight-relay", "proxy"]);
   const minimal = composeTenant({ features: "minimal", ingress: { kind: "none" } });
   assert.deepEqual(profilesFor(minimal, valuesOf(minimal)), ["websearch", "activator"], "no ingress kind none runs no proxy and no tunnel");
   const tunnel = composeTenant({ features: "minimal", ingress: { kind: "tunnel" } });

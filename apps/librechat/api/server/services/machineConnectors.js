@@ -370,4 +370,5 @@ module.exports = {
   holdsTool,
   listFor,
   handleMcp,
+  contextOf,
 };

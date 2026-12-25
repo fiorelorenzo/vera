@@ -307,3 +307,30 @@ test("a voice is told to present choices, drafts and previews unless it may not 
     assert.doesNotMatch(renderPrompt(tenant, first.id, { tenantDir, asks: false }), told);
   });
 });
+
+test("only a send that raises its own card is called without showing it first", () => {
+  const rule = /A message sent with one of these raises its own card/;
+  for (const fixture of ["tenant.homebase.fixture.yaml", "tenant.acme.fixture.yaml"]) {
+    withTenant(fixture, {}, (tenant, tenantDir) => {
+      for (const voice of tenant.voices.filter((v) => !v.helperOf)) {
+        const prompt = renderPrompt(tenant, voice.id, { tenantDir });
+        const asks = tenant.servers.filter((s) => voice.servers.includes(s.name) && (s.approval.ask.includes("send_gmail_message") || s.gateUnclassified));
+        if (asks.some((s) => s.approval.ask.includes("send_gmail_message"))) assert.match(prompt, /`send_gmail_message` \(gws/, `${fixture} ${voice.id}`);
+        if (asks.length === 0) assert.doesNotMatch(prompt, rule, `${fixture} ${voice.id}: nothing asks, so it shows and waits`);
+      }
+    });
+  }
+  const ungated = (t) => {
+    /** A group memory server must stay gated: it has no sending tool. */
+    for (const server of t.servers.filter((s) => !s.name.includes("memory"))) {
+      delete server.approval;
+      delete server.writeTools;
+      delete server.gateUnclassified;
+      delete server.readTools;
+      delete server.readCalls;
+    }
+  };
+  withTenant("tenant.homebase.fixture.yaml", { edit: ungated }, (tenant, tenantDir) => {
+    for (const voice of tenant.voices.filter((v) => !v.helperOf)) assert.doesNotMatch(renderPrompt(tenant, voice.id, { tenantDir }), rule);
+  });
+});

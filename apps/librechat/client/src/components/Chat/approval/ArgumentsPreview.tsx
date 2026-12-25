@@ -13,6 +13,8 @@ import {
 import { useApprovalContext } from '~/components/Chat/Messages/Content/ApprovalContext';
 import { ChatContext } from '~/Providers/ChatContext';
 import { useLocalize } from '~/hooks';
+import { MailFrame, formatChat, mailDocument } from './formatted';
+import type { ChatDialect } from './formatted';
 
 /**
  * The body of one approval card in the composer panel.
@@ -151,6 +153,8 @@ export interface ChatModel {
   body: string;
   /** The argument the text is in, when it can be changed; a forwarded message has none. */
   bodyKey?: string;
+  /** How the chat reads the text: its markers, HTML, or as written. */
+  format: ChatDialect | 'html' | 'plain';
   attachments: AttachmentRow[];
   notices: Notice[];
   others: OtherParam[];
@@ -341,157 +345,6 @@ export function parseRecipients(value: unknown): Mailbox[] {
     }
   }
   return mailboxes;
-}
-
-/* ----------------------------------------------------------------------------------------- *
- * HTML body: an inert text rendition, never markup.
- * ----------------------------------------------------------------------------------------- */
-
-const SKIPPED_TAGS: Record<string, true> = {
-  SCRIPT: true,
-  STYLE: true,
-  HEAD: true,
-  TEMPLATE: true,
-};
-/** Blocks that sit apart from their neighbours by a blank line. */
-const PARAGRAPH_TAGS: Record<string, true> = {
-  P: true,
-  H1: true,
-  H2: true,
-  H3: true,
-  H4: true,
-  H5: true,
-  H6: true,
-  BLOCKQUOTE: true,
-  PRE: true,
-  UL: true,
-  OL: true,
-  TABLE: true,
-  HR: true,
-};
-/** Blocks that start on their own line. */
-const LINE_TAGS: Record<string, true> = {
-  ADDRESS: true,
-  ARTICLE: true,
-  ASIDE: true,
-  DD: true,
-  DETAILS: true,
-  DIV: true,
-  DL: true,
-  DT: true,
-  FIELDSET: true,
-  FIGCAPTION: true,
-  FIGURE: true,
-  FOOTER: true,
-  FORM: true,
-  HEADER: true,
-  LI: true,
-  MAIN: true,
-  NAV: true,
-  SECTION: true,
-  TR: true,
-  TBODY: true,
-  THEAD: true,
-  TFOOT: true,
-};
-
-/**
- * Turn an HTML body into plain text with link targets written out (`text [https://href]`).
- * `DOMParser` builds a document with no browsing context: scripts do not run and nothing is
- * requested. The tree is only read, never inserted into the page. Returns null when the
- * document cannot be walked, so the caller can show the source instead.
- */
-export function htmlToText(html: string, imageLabel: string): string | null {
-  try {
-    const TARGET_ATTRIBUTES = [
-      'src',
-      'srcset',
-      'action',
-      'formaction',
-      'poster',
-      'data',
-      'background',
-    ];
-    const doc = new DOMParser().parseFromString(html, 'text/html');
-    let out = '';
-    const endLine = () => {
-      if (out !== '' && !out.endsWith('\n')) out += '\n';
-    };
-    const endParagraph = () => {
-      endLine();
-      if (out !== '' && !out.endsWith('\n\n')) out += '\n';
-    };
-    const walk = (node: Node, pre: boolean): void => {
-      if (node.nodeType === 3) {
-        const text = node.nodeValue ?? '';
-        let collapsed = pre ? text : text.replace(/[ \t\r\n\f]+/g, ' ');
-        if (!pre && (out === '' || out.endsWith('\n') || out.endsWith(' '))) {
-          collapsed = collapsed.replace(/^ /, '');
-        }
-        out += collapsed;
-        return;
-      }
-      if (node.nodeType === 8) {
-        /* Outlook conditional comments are markup some clients render: write them out. */
-        const data = node.nodeValue ?? '';
-        if (/^\s*\[if\b/i.test(data)) out += `[<!--${data.replace(/\s+/g, ' ')}-->]`;
-        return;
-      }
-      if (node.nodeType !== 1) return;
-      const writeTargets = (element: Element, names: string[]) => {
-        for (const name of names) {
-          const value = element.getAttribute(name)?.trim();
-          if (value) out += ` [${name} ${value}]`;
-        }
-      };
-      const element = node as Element;
-      const tag = element.tagName.toUpperCase();
-      if (SKIPPED_TAGS[tag] === true) return;
-      if (tag === 'BR') {
-        out += '\n';
-        return;
-      }
-      if (tag === 'IMG') {
-        const alt = element.getAttribute('alt')?.trim();
-        const src = element.getAttribute('src')?.trim();
-        out += `[${imageLabel}${alt ? ` ${alt}` : ''}${src ? ` ${src}` : ''}]`;
-        writeTargets(element, ['srcset', 'background']);
-        return;
-      }
-      if (tag === 'A') {
-        const href = element.getAttribute('href')?.trim();
-        const start = out.length;
-        element.childNodes.forEach((child) => walk(child, pre));
-        if (href) {
-          const text = out.slice(start).trim();
-          if (text === '') out = `${out.slice(0, start)}[${href}]`;
-          else if (text !== href) out += ` [${href}]`;
-        }
-        return;
-      }
-      const paragraph = PARAGRAPH_TAGS[tag] === true;
-      const line = paragraph || LINE_TAGS[tag] === true;
-      if (paragraph) endParagraph();
-      else if (line) endLine();
-      if (tag === 'LI') out += '- ';
-      if (tag === 'HR') out += '---';
-      if ((tag === 'TD' || tag === 'TH') && out !== '' && !out.endsWith('\n')) out += ' | ';
-      const childPre = pre || tag === 'PRE';
-      element.childNodes.forEach((child) => walk(child, childPre));
-      writeTargets(element, ['href', ...TARGET_ATTRIBUTES]);
-      if (paragraph) endParagraph();
-      else if (line) endLine();
-    };
-    walk(doc.documentElement, false);
-    return out
-      .split('\n')
-      .map((row) => row.trimEnd())
-      .join('\n')
-      .replace(/\n{3,}/g, '\n\n')
-      .trim();
-  } catch {
-    return null;
-  }
 }
 
 /* ----------------------------------------------------------------------------------------- *
@@ -813,6 +666,7 @@ function parseWhatsApp(args: Record<string, unknown>, toolName: string): ChatMod
     quotedMessageId: quoted === undefined ? undefined : visible(quoted),
     body: text,
     bodyKey,
+    format: 'whatsapp',
     attachments: file === undefined ? [] : [file.row],
     notices,
     others: otherParams(args, drawn),
@@ -906,6 +760,12 @@ function parseChatMessage(args: Record<string, unknown>, toolName: string): Chat
   }
   const reply = shape.reply === undefined ? undefined : readId(args, shape.reply);
   if (reply !== undefined) drawn.add(shape.reply as string);
+  let format: ChatModel['format'] = shape.kind === 'slack' ? 'slack' : 'plain';
+  const mode =
+    shape.kind === 'telegram' ? readString(args, 'parse_mode')?.toLowerCase() : undefined;
+  if (mode === 'html' || mode === 'htm') format = 'html';
+  else if (mode === 'md' || mode === 'markdown') format = 'telegram-md';
+  if (shape.kind === 'telegram' && format !== 'plain') drawn.add('parse_mode');
   return {
     kind: shape.kind,
     chatId: visible(to),
@@ -913,6 +773,7 @@ function parseChatMessage(args: Record<string, unknown>, toolName: string): Chat
     quotedMessageId: reply === undefined ? undefined : visible(reply),
     body,
     bodyKey: shape.text,
+    format,
     attachments: [],
     notices,
     others: otherParams(args, drawn),
@@ -1444,12 +1305,14 @@ function EditToggle({
 
 function BodyWell({
   body,
-  html,
+  format,
+  keepsBreaks = false,
   localize,
   onChange,
 }: {
   body: string;
-  html: boolean;
+  format: ChatModel['format'];
+  keepsBreaks?: boolean;
   localize: Localize;
   /** Given where the text can be changed before it is sent. */
   onChange?: (value: string) => void;
@@ -1462,12 +1325,21 @@ function BodyWell({
   const wellRef = useRef<HTMLDivElement>(null);
   const wellId = useId();
   const imageLabel = localize('com_ui_message_html_image');
-  const rendition = useMemo(
-    () => (html ? htmlToText(text, imageLabel) : text),
-    [html, text, imageLabel],
+  const hiddenLabel = localize('com_ui_message_html_hidden');
+  const html = format === 'html';
+  const mail = useMemo(
+    () =>
+      html
+        ? mailDocument(text, { image: imageLabel, hidden: hiddenLabel }, visibleText, keepsBreaks)
+        : null,
+    [html, text, imageLabel, hiddenLabel, keepsBreaks],
   );
-  const asSource = html && (showSource || rendition === null);
-  const shown = visibleText(asSource ? text : (rendition ?? ''));
+  const asSource = html && (showSource || mail === null);
+  const shown = visibleText(text);
+  const formatted = useMemo(
+    () => (format === 'html' || format === 'plain' ? shown : formatChat(shown, format)),
+    [format, shown],
+  );
 
   useLayoutEffect(() => {
     const element = wellRef.current;
@@ -1501,11 +1373,17 @@ function BodyWell({
         id={wellId}
         ref={wellRef}
         data-testid="message-body-text"
-        className={`text-text-primary text-sm leading-6 [overflow-wrap:anywhere] whitespace-pre-wrap ${
+        className={`text-text-primary text-sm leading-6 [overflow-wrap:anywhere] ${
+          mail !== null && !asSource ? '' : 'whitespace-pre-wrap'
+        } ${
           asSource ? 'font-mono text-xs leading-5' : ''
         } ${expanded ? '' : 'max-h-36 overflow-hidden'}`}
       >
-        {shown}
+        {mail !== null && !asSource ? (
+          <MailFrame srcDoc={mail.srcDoc} title={localize('com_ui_message_body')} />
+        ) : (
+          formatted
+        )}
       </div>
     );
   }
@@ -1524,7 +1402,7 @@ function BodyWell({
             />
           </span>
         )}
-        {html && rendition !== null && (
+        {mail !== null && (
           <button
             type="button"
             className={BUTTON_CLASS}
@@ -1536,6 +1414,26 @@ function BodyWell({
         )}
       </div>
       {content}
+      {!asSource && mail?.hidden === true && (
+        <Flag>{localize('com_ui_message_html_hidden_note')}</Flag>
+      )}
+      {!editing && !asSource && mail !== null && mail.links.length > 0 && (
+        <ul className="mt-1 space-y-0.5" data-testid="message-links">
+          {mail.links.map((link, index) => (
+            <li
+              key={`${link.href}-${index}`}
+              className="text-text-secondary text-xs [overflow-wrap:anywhere]"
+            >
+              <ClampedText
+                text={`${visibleText(link.text)} → ${link.href}`}
+                limit={COLLAPSED_VALUE_CHARS}
+                localize={localize}
+                className=""
+              />
+            </li>
+          ))}
+        </ul>
+      )}
       {!editing && (overflows || expanded) && (
         <button
           type="button"
@@ -1932,7 +1830,8 @@ export const MessagePreview = memo(function MessagePreview({
       <Notices notices={model.notices} localize={localize} />
       <BodyWell
         body={model.body}
-        html={model.kind === 'email' && model.bodyFormat === 'html'}
+        format={model.kind === 'email' ? model.bodyFormat : model.format}
+        keepsBreaks={model.kind !== 'email'}
         localize={localize}
         onChange={
           onEdit && model.bodyKey !== undefined

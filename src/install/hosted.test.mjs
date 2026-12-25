@@ -9,7 +9,7 @@ import { parse } from "yaml";
 import { GWS_IMAGE, HOSTED_PROFILES, HOSTED_SERVICES, OPENWA_PORT, TELEGRAM_PORT, hostedProfiles, hostedServices, telegramAccounts } from "../tenant/hosted-servers.mjs";
 import { composeEnvContent } from "../cli/lib/render.mjs";
 import { expectedServices } from "./doctor-compose.mjs";
-import { composeProfileLines, gwsAccountsDigest, renderComposeProfile, renderServiceCredentials, telegramGateDigest } from "./render-compose.mjs";
+import { composeProfileLines, gwsAccountsDigest, renderComposeProfile, renderServiceCredentials, sidecarDigest, telegramGateDigest } from "./render-compose.mjs";
 import { credentialAad, writeVaultCredential } from "../secrets/vault.mjs";
 import { gwsAccountsConfig, openwaEnv, renderHosted, telegramAccountsConfig, telegramCaddyfile, telegramEnv } from "./render-hosted.mjs";
 import { HOSTED_CONTAINERS, SERVICES, credentialFilesOf, serviceValues } from "./service-spec.mjs";
@@ -349,4 +349,31 @@ test("a client file made from Settings is sealed under its own name and opened f
     else process.env.VERA_VAULT_KEY_FILE = was;
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("a container that runs a sidecar's code from a mount is made again when that code changes, and no other is", () => {
+  const dir = mkdtempSync(join(tmpdir(), "sidecar-"));
+  try {
+    writeFileSync(join(dir, "accounts.py"), "print(1)\n");
+    writeFileSync(join(dir, "accounts.test.mjs"), "a\n");
+    const first = sidecarDigest("gws", dir);
+    writeFileSync(join(dir, "accounts.test.mjs"), "b\n");
+    assert.equal(sidecarDigest("gws", dir), first, "a test is no part of what runs");
+    writeFileSync(join(dir, "accounts.py"), "print(2)\n");
+    assert.notEqual(sidecarDigest("gws", dir), first);
+    writeFileSync(join(dir, "guard.py"), "");
+    assert.notEqual(sidecarDigest("gws", dir), first);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+  assert.notEqual(sidecarDigest("gws"), sidecarDigest("telegram"));
+  // Every container that runs one from the mount, by its entrypoint, carries the digest of its own folder.
+  const { services } = parse(readFileSync(new URL("../../deploy/compose/compose.yml", import.meta.url), "utf8"), { merge: true });
+  const labelled = Object.entries(services).flatMap(([name, { entrypoint, volumes = [], labels }]) => {
+    const mount = volumes.find((v) => /\/sidecars\/(gws|telegram):/.test(v));
+    if (!mount || !(entrypoint ?? []).some((part) => part.startsWith("/opt/"))) return [];
+    assert.equal(labels?.["com.vera.sidecar"], `\${VERA_${/sidecars\/(\w+)/.exec(mount)[1].toUpperCase()}_CODE_DIGEST:-none}`, name);
+    return [name];
+  });
+  assert.deepEqual(labelled.sort(), ["gws", "gws-accounts", "telegram-mcp"]);
 });
