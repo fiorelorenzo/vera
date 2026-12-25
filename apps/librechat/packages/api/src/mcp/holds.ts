@@ -5,7 +5,7 @@ import type { MCPClientCapabilityProfile } from './capabilities';
 import type { MCPLastToolLists } from './lastTools';
 import { DEFAULT_RECOVERY_POLICY } from './catalog/recovery';
 import { getMCPToolCatalogGeneration } from './toolsChanged';
-import { requiresEphemeralUserConnection } from './utils';
+import { applyRequestHeaders, requiresEphemeralUserConnection } from './utils';
 
 /**
  * TENANT-ONLY (LOR-1704). The servers a turn found broken: unreachable, refusing the person, or waiting for their sign-in. While the
@@ -49,11 +49,12 @@ const MAX_RECORDS = 10_000;
 const records = new Map<string, HoldRecord>();
 
 /**
- * Never a server whose credential is the request's own (on behalf of the person, their OpenID token, a value of the request): what
+ * Never a server whose credential is the request's own (on behalf of the person, their OpenID or Graph token, a value of the request): what
  * one request could not do says nothing of the next, and no sign-in here would move its generation.
  */
 export function isMCPServerHoldable(config: ParsedServerConfig): boolean {
-  const { url, headers, env, args } = config as {
+  const sent = applyRequestHeaders(config);
+  const { url, headers, env, args } = sent as {
     url?: string;
     headers?: Record<string, string>;
     env?: Record<string, string>;
@@ -61,8 +62,8 @@ export function isMCPServerHoldable(config: ParsedServerConfig): boolean {
   };
   return !(
     config.obo != null ||
-    requiresEphemeralUserConnection(config) ||
-    JSON.stringify([url, headers, env, args]).includes('{{LIBRECHAT_OPENID_')
+    requiresEphemeralUserConnection(sent) ||
+    /\{\{LIBRECHAT_(?:OPENID|GRAPH)_/.test(JSON.stringify([url, headers, env, args]))
   );
 }
 

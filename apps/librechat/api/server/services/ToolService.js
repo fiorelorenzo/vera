@@ -1345,6 +1345,13 @@ async function loadToolDefinitionsWrapper({
       if (held.due) {
         readLater();
       }
+      /** A server that leaves its sign-in to the first tool call keeps the catalog it declares, held or not. */
+      const declared = held.needsSignIn
+        ? oauthDeferral.deferSignIn(serverName, serverConfig)
+        : null;
+      if (declared) {
+        return declared;
+      }
       rememberMCPAvailableTools(serverName, held.availableTools);
       return oauthDeferral.resolveReconnectTools(serverName, serverConfig, held.availableTools);
     }

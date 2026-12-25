@@ -1,6 +1,6 @@
 import type { MCPKeptHold } from './lastTools';
 import type { ParsedServerConfig } from './types';
-import { getMCPTurnHold, holdMCPServer, releaseMCPServer } from './holds';
+import { getMCPTurnHold, holdMCPServer, releaseMCPServer, isMCPServerHoldable } from './holds';
 
 const config = { type: 'streamable-http', url: 'https://held.example.com' } as ParsedServerConfig;
 const scope = { userId: 'person', serverName: 'held', serverConfig: config, generation: 'g1' };
@@ -60,6 +60,22 @@ describe('turn holds (LOR-1704)', () => {
     await holdMCPServer(scope, failed, policy);
     now += 60_000 + 60 * 60_000;
     expect(await getMCPTurnHold(scope)).toBeUndefined();
+  });
+
+  it('never holds a server whose sent headers carry the request own credential', () => {
+    const withHeaders = (extra: object) => ({ ...config, ...extra }) as ParsedServerConfig;
+
+    expect(isMCPServerHoldable(config)).toBe(true);
+    expect(
+      isMCPServerHoldable(
+        withHeaders({ requestHeaders: { Authorization: '{{LIBRECHAT_OPENID_TOKEN}}' } }),
+      ),
+    ).toBe(false);
+    expect(
+      isMCPServerHoldable(
+        withHeaders({ headers: { Authorization: 'Bearer {{LIBRECHAT_GRAPH_ACCESS_TOKEN}}' } }),
+      ),
+    ).toBe(false);
   });
 
   it('is read back after a restart, with its count, until it is released', async () => {
