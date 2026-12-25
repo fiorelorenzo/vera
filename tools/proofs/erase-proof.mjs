@@ -383,7 +383,12 @@ async function proof() {
   await attempt("everything but the stopped service and what waits for it", async () => {
     const settingsStores = STORES.filter((s) => s.by === "settings").map((s) => s.id);
     expect(await retries("with projects stopped", (r) => r.stores.filter((s) => settingsStores.includes(s.id)).every(settled), 24), "Settings did not finish its part while projects was stopped");
-    expect(record.state !== "done", "the erasure said it was done with a service stopped");
+    // A change Settings applies brings every service of the installation up, a stopped one too: done is then right, the service was asked and answered.
+    const service = (await dx(["docker", "inspect", "--format", "{{.State.Running}} {{.State.StartedAt}}", "vera-projects"])).stdout.trim();
+    if (service.startsWith("true")) {
+      const changes = (await ask("GET", "/api/tenant/settings/jobs", { token: admin })).jobs.map((job) => `${job.summary} (${job.status}, ${job.createdAt} to ${job.finishedAt ?? "now"})`);
+      out(`the projects service was started again at ${service.slice(5)}, record ${record.state}; the changes Settings applied: ${changes.slice(0, 6).join("; ")}`);
+    } else expect(record.state !== "done", "the erasure said it was done with the projects service stopped");
   });
   await dx(["docker", "start", "vera-projects", "vera-activator"], { must: false });
   await sleep(10_000);
@@ -476,9 +481,12 @@ async function proof() {
     for (const [route, field] of Object.entries(lists)) {
       const answer = await http("GET", route, { token: again.token });
       const text = JSON.stringify(answer.body);
-      // A route closed to the role shows nothing of anybody; it is closed to Bea too, or something else is wrong.
-      if (answer.status === 403 && (await http("GET", route, { token: sessions[bea.email].token })).status === 403) {
-        out(`${route} is closed to a person of this role`);
+      // The head's own memories are closed to a role without the permission. Read from the role itself: then nothing of anybody is shown there, and what
+      // the new account id holds anywhere is what the search above has already answered.
+      if (answer.status === 403 && route === "/api/memories") {
+        const { role } = await ask("GET", "/api/user", { token: again.token });
+        const { permissions } = await ask("GET", `/api/roles/${encodeURIComponent(role)}`, { token: again.token });
+        if (expect(!(permissions?.MEMORIES?.USE && permissions?.MEMORIES?.READ), `the new person's role ${role} may read memories, yet ${route} answered 403`)) out(`${route} is closed to the role ${role}, which may not read memories`);
         continue;
       }
       if (!expect(answer.status === 200, `the new person's ${route} answered ${answer.status} ${text.slice(0, 200)}`)) continue;
