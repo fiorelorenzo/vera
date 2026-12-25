@@ -236,7 +236,10 @@ export function createServer({ settings, accounts, linkedAccounts, googleAccount
     try {
       if (req.method === "GET" && url.pathname === "/health") return send(200, { ok: true });
       // A person being erased, by the signed erasure identity alone (`../../erasure/route.mjs`): no key of this service opens it.
-      if (erase && (await erase(req, res))) return;
+      if (erase && (await erase(req, res))) {
+        status = res.statusCode;
+        return;
+      }
       if (!url.pathname.startsWith("/v1/")) throw new HttpError(404, "not found", "not_found");
 
       const auth = String(req.headers.authorization ?? "");
