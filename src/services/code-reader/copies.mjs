@@ -61,7 +61,7 @@ export const refOf = (branch) => `refs/vera/${createHash("sha256").update(branch
 /** Why a fetch failed, from what git said. `corrupt` is everything this does not know: the copy may be at fault. */
 function failureOf(result, limits) {
   if (result.timedOut) return new CodeReaderError("too_large", `GitHub did not finish sending this repository within ${Math.round(limits.fetchMs / 60_000)} minutes`);
-  if (result.aborted) return new CodeReaderError("too_large", `this repository is larger than the ${Math.round(limits.repositoryBytes / 1024 ** 2)} MB a copy may take`);
+  if (result.aborted) return Object.assign(new CodeReaderError("too_large", `this repository is larger than the ${Math.round(limits.repositoryBytes / 1024 ** 2)} MB a copy may take`), { oversize: true });
   const said = result.stderr;
   if (/couldn't find remote ref/i.test(said)) return new CodeReaderError("not_found", "the linked branch is not on GitHub any more");
   if (/authentication failed|could not read (username|password)|returned error: 40[13]|invalid username/i.test(said)) return new CodeReaderError("unavailable", "GitHub refused the read access");
@@ -258,6 +258,8 @@ export function createCopies({ root, git, limits: overrides, now = Date.now, log
 
     meta.bytes = await sizeOf(dirOf(id));
     await writeMeta(id, meta);
+    // Somebody links it again, whatever was about to remove it.
+    stateOf(id).doomed = false;
     const head = await git.read(gitDir, ["rev-parse", "--verify", `${ref}^{commit}`]);
     return { commit: head.stdout.toString().trim(), history: !existsSync(shallow) };
   }
@@ -301,24 +303,25 @@ export function createCopies({ root, git, limits: overrides, now = Date.now, log
       if (typeof fullName !== "string" || !FULL_NAME.test(fullName)) throw new CodeReaderError("invalid", "not a repository name");
       if (!isBranch(branch)) throw new CodeReaderError("invalid", "not a branch name");
       dirOf(id);
-      stateOf(id).doomed = false;
       const request = { url: `${remote}/${fullName}.git`, origin: new URL(remote).origin, branch, link, token };
       const answer = await locked(id, () =>
         slot(async () => {
           try {
             return await update(id, request);
           } catch (error) {
-            // A copy git cannot update although GitHub answered is made again, once, unless somebody is reading it.
-            if (error.corrupt && stateOf(id).readers === 0 && existsSync(join(gitDirOf(id), "objects"))) {
+            const made = Object.keys((await readMeta(id)).links).length > 0;
+            // Made again from nothing, once, when nobody reads it: a copy git cannot update although GitHub answered, or one that outgrew
+            // its limit with what earlier branch heads left in it.
+            if (made && (error.corrupt || error.oversize) && stateOf(id).readers === 0) {
               await remove(id);
               return await update(id, request);
             }
-            if (Object.keys((await readMeta(id)).links).length === 0 && stateOf(id).readers === 0) await remove(id);
+            if (!made && stateOf(id).readers === 0) await remove(id);
             throw error;
           }
         }),
       );
-      await sweep(id);
+      await sweep(id).catch((error) => log({ level: "error", msg: "eviction failed", error: error.message }));
       return answer;
     },
 

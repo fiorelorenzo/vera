@@ -286,6 +286,41 @@ describe("limits", () => {
     await until(() => copiesOn(r).length === 0, "the copy to go once nothing reads it");
   });
 
+  test("a copy that lost its objects, or outgrew its limit with old history, is made again", async () => {
+    const r = await rig({ limits: { repositoryBytes: 200_000 } });
+    const repo = r.server.repo("acme/app");
+    r.link(APOLLO, "l1", 11, "acme/app");
+    await repo.commit({ "a.txt": randomBytes(90_000).toString("base64") });
+    await r.reader.refresh(ada);
+    const packs = join(r.root, "repos", "11", "git", "objects", "pack");
+    rmSync(packs, { recursive: true });
+    const second = await repo.commit({ "a.txt": "small\n" }, "second");
+    assert.equal((await r.reader.refresh(ada)).commit, second);
+    assert.deepEqual((await r.reader.read({ ...ada, path: "a.txt" })).lines, ["small"]);
+
+    // Two force pushes of 120 KB each: the copy would hold both, over its 200 KB.
+    for (const text of ["one", "two"]) {
+      repo.git("reset", "--quiet", "--hard", second);
+      const commit = await repo.commit({ "b.txt": `${text}\n${randomBytes(90_000).toString("base64")}` }, text);
+      assert.equal((await r.reader.refresh(ada)).commit, commit, text);
+      assert.equal((await r.reader.read({ ...ada, path: "b.txt", to: 1 })).lines[0], text);
+    }
+  });
+
+  test("unlinking and linking again while the old copy waits to go keeps the new one", async () => {
+    const r = await rig();
+    const repo = r.server.repo("acme/app");
+    r.link(APOLLO, "l1", 11, "acme/app");
+    await repo.commit({ "a.txt": "x\n" });
+    await r.reader.refresh(ada);
+    r.links[APOLLO] = [];
+    r.link(APOLLO, "l4", 11, "acme/app");
+    const [, answer] = await Promise.all([r.reader.forget({ project: APOLLO, repository: "l1" }), r.reader.refresh({ ...ada, repository: "l4" })]);
+    assert.match(answer.commit, /^[0-9a-f]{40}$/);
+    assert.deepEqual(copiesOn(r), ["11"]);
+    assert.deepEqual((await r.reader.read({ ...ada, repository: "l4", path: "a.txt" })).lines, ["x"]);
+  });
+
   test("a copy nobody used for the set time goes", async () => {
     const r = await rig({ limits: { idleMs: 50 } });
     const repo = r.server.repo("acme/app");
