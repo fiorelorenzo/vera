@@ -3,9 +3,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { createRequire } from "node:module";
-import { cpSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { IDENTITY_HEADER, signIdentity } from "../../secrets/identity.mjs";
@@ -112,7 +113,7 @@ async function service(t, records = RECORDS, extra = {}) {
     const { result } = await res.json();
     return { isError: result.isError, text: result.content[0].text };
   };
-  return { rest, tool, ADA: identity("uAda", "ada@example.com"), GRACE: identity("uGrace", "grace@example.com"), identity };
+  return { dir, store, rest, tool, ADA: identity("uAda", "ada@example.com"), GRACE: identity("uGrace", "grace@example.com"), identity };
 }
 
 test("the page's API serves only the signed-in person's projects, with versions and undo", async (t) => {
@@ -301,6 +302,32 @@ test("a paired machine's agent works on all of its person's projects, under the 
   const [waiting] = (await rest(ADA, "GET", `/v1/projects/${PROJECT}/proposals`)).body.proposals;
   assert.equal((await rest(machine, "POST", `/v1/projects/${PROJECT}/proposals/${waiting.id}`, { accept: true })).status, 403);
   assert.equal((await tool(ADA, "list_projects")).isError, true, "neither a voice nor a machine");
+});
+
+/** Every file under `dir` with what it holds. */
+const held = (dir) =>
+  readdirSync(dir, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => join(entry.parentPath, entry.name))
+    .sort()
+    .map((path) => `${path} ${createHash("sha256").update(readFileSync(path)).digest("hex")}`);
+
+test("an app outside Vera starts no project by reading it: a shared one never opened stays empty, and every read tool leaves the pages as they were", async (t) => {
+  const SHARED = "d".repeat(24);
+  const theirs = [record(PROJECT, "uAda"), record(SHARED, "uGrace", { access: "editor", shared: true })];
+  const { dir, store, tool, identity } = await service(t, theirs, { records: { list: async () => theirs }, frame: () => ({ "status.md": "## Now\nNothing yet.\n" }) });
+  await store.write(PROJECT, [{ path: "status.md", content: "## Now\nThe harbour.\n" }], me);
+  const before = held(dir);
+  const app = identity("uAda", "ada@example.com", { machine: "outside-app" });
+  const read = async (name, args) => JSON.parse((await tool(app, name, args)).text);
+
+  assert.equal((await read("list_projects", {})).projects.length, 2);
+  for (const project of [PROJECT, SHARED]) await read("list_project_pages", { project });
+  assert.deepEqual((await read("list_project_pages", { project: SHARED })).pages, []);
+  await read("read_project_page", { project: PROJECT, path: "status.md" });
+  assert.equal((await tool(app, "read_project_page", { project: SHARED, path: "status.md" })).isError, true);
+  assert.equal((await read("search_project_pages", { query: "harbour" })).matches.length, 1);
+  assert.deepEqual(held(dir), before);
 });
 
 test("with no memory the block names no tag, and it names where the open work is tracked", async (t) => {

@@ -13,6 +13,8 @@ export interface MCPLastToolList extends MCPLastToolListScope {
   key: string;
   /** The catalog as JSON text: tool names carry characters a document key may not. */
   tools: string;
+  /** Of a server that signs the person in: which sign-in the list was read under (`api`'s `readMCPSignIn`). */
+  credential?: string;
 }
 
 /** A note that a server did not answer a person (`api`'s `mcp/holds.ts`), in the row of the list it takes the place of. */
@@ -33,7 +35,15 @@ export interface MCPLastToolListHolder {
 }
 
 export interface MCPLastToolListMethods {
-  findMCPLastToolList: (scope: MCPLastToolListScope, key: string) => Promise<string | null>;
+  findMCPLastToolList: (
+    scope: MCPLastToolListScope,
+    key: string,
+    credential?: string,
+  ) => Promise<string | null>;
+  /** Removes the row unless it is a list kept under this sign-in. */
+  deleteMCPListUnlessUnder: (scope: MCPLastToolListScope, credential: string) => Promise<void>;
+  /** Removes a kept list and never a note. */
+  deleteMCPKeptList: (scope: MCPLastToolListScope) => Promise<void>;
   /** Keeps nothing for a person whose access has ended or whose account is gone or being deleted. */
   saveMCPLastToolList: (list: MCPLastToolList) => Promise<void>;
   findMCPLastToolListHolders: () => Promise<MCPLastToolListHolder[]>;
@@ -54,7 +64,7 @@ export interface MCPLastToolListMethods {
 }
 
 type ListDocument = MCPLastToolListScope & { _id: string; key: string } & Partial<
-    Pick<MCPLastToolList, 'tools'> & MCPServerHoldRow
+    Pick<MCPLastToolList, 'tools' | 'credential'> & MCPServerHoldRow
   >;
 
 const listId = (userId: string, serverName: string): string =>
@@ -90,8 +100,10 @@ export function createMCPLastToolListMethods(
   /** Writes a person's row for a server, leaving of it only what was written. */
   async function write(
     { userId, serverName }: MCPLastToolListScope,
-    set: { key: string } & Partial<Pick<MCPLastToolList, 'tools'> & MCPServerHoldRow>,
-    unset: Partial<Record<'tools' | keyof MCPServerHoldRow, ''>>,
+    set: { key: string } & Partial<
+      Pick<MCPLastToolList, 'tools' | 'credential'> & MCPServerHoldRow
+    >,
+    unset: Partial<Record<'tools' | 'credential' | keyof MCPServerHoldRow, ''>>,
   ): Promise<void> {
     const _id = listId(userId, serverName);
     await collection().updateOne(
@@ -134,7 +146,7 @@ export function createMCPLastToolListMethods(
       await write(
         { userId, serverName },
         { key, needsSignIn, failures, retryAt, expireAt },
-        { tools: '' },
+        { tools: '', credential: '' },
       );
     },
     async deleteMCPServerHold({ userId, serverName }) {
@@ -143,15 +155,37 @@ export function createMCPLastToolListMethods(
         retryAt: { $exists: true },
       });
     },
-    async findMCPLastToolList({ userId, serverName }, key) {
-      const found = await collection().findOne({ _id: listId(userId, serverName), key });
+    async deleteMCPListUnlessUnder({ userId, serverName }, credential) {
+      await collection().deleteOne({
+        _id: listId(userId, serverName),
+        credential: { $ne: credential },
+      });
+    },
+    async deleteMCPKeptList({ userId, serverName }) {
+      await collection().deleteOne({
+        _id: listId(userId, serverName),
+        tools: { $exists: true },
+      });
+    },
+    async findMCPLastToolList({ userId, serverName }, key, credential) {
+      const found = await collection().findOne({
+        _id: listId(userId, serverName),
+        key,
+        ...(credential != null && { credential }),
+      });
       return found?.tools ?? null;
     },
-    async saveMCPLastToolList({ userId, serverName, key, tools }) {
+    async saveMCPLastToolList({ userId, serverName, key, tools, credential }) {
       await write(
         { userId, serverName },
-        { key, tools },
-        { needsSignIn: '', failures: '', retryAt: '', expireAt: '' },
+        { key, tools, ...(credential != null && { credential }) },
+        {
+          needsSignIn: '',
+          failures: '',
+          retryAt: '',
+          expireAt: '',
+          ...(credential == null && { credential: '' }),
+        },
       );
     },
     async findMCPLastToolListHolders() {

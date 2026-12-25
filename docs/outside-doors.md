@@ -35,7 +35,7 @@ Spec paths below are under `apps/librechat/api/server` unless they start with `s
 | Per-user Google authorization server (`/register`, `/authorize`, `/token`, `/consent` ...) | an installation with an `oauth-user` server | its own Google grants | its own OAuth | that server's |
 | Slack and channel service routes (`/api/channels`) | the channel service, where configured | conversations of the channel | a service token and signed Slack requests | configuration removed |
 | Apps sandbox name (`apps.<domain>`) | any browser | one static page | none, no cookie passes | with the ingress |
-| Sign-in for apps (`/oauth/auth`, `/oauth/token`, `/oauth/jwks`, the request screen) and `/mcp`, only with `features.outside` | an app a signed-in person accepted | today only who is signed in | an opaque access token of ten minutes, a refresh token that rotates | the day the person chose (or the longest access, when it was lowered since), their access or their role's `outside.connect` taken away, their password set again, the app giving its token back, the feature turned off, erasing the person; a ban stops it while it lasts |
+| Sign-in for apps (`/oauth/auth`, `/oauth/token`, `/oauth/jwks`, the request screen) and `/mcp`, only with `features.outside` | an app a signed-in person accepted | the functions the person opened, read only: memory, skills and rules, projects | an opaque access token of ten minutes, a refresh token that rotates | the day the person chose (or the longest access, when it was lowered since), their access or their role's `outside.connect` taken away, their password set again, the app giving its token back, the feature turned off, erasing the person; a ban stops it while it lasts |
 | Public pages | anyone | legal pages, `/health`, the sign-in page, the client installer, and with `features.outside` the sign-in's metadata | none | |
 
 The agent API and the channel routes are upstream's. The agent API comes under the rules below, and the keys made for it before them close with the update. The channel routes are outside this page's planned rules.
@@ -79,11 +79,11 @@ Browsers, lent keys, rules and skills synced to disk, notifications and question
 | # | The head refuses | Test (card) |
 | --- | --- | --- |
 | P1 | apps and program keys altogether while `features.outside` is off: `/mcp`, the authorization endpoints and their metadata answer 404. Turned off, every access given ends for good at the head's start, which applying the change brings. Paired machines go on | `routes/__tests__/outside.spec.js`, "P1: answers 404 ...", "P1: ends every open access ..."; `index.spec.js`; `src/services/settings/fields.test.mjs`, "what an app may be let into reaches the head ..." |
-| P2 | a function past the administrator's limit or the person's level, at once for every tool already in, machines included | LOR-1839, LOR-1844 |
+| P2 | a function past the administrator's limit or the person's level, at once for every tool already in, machines included | apps: `routes/__tests__/outsideServe.spec.js`, "P2: opens nothing ...", "takes a function away at the next call ..."; machines: LOR-1839, LOR-1844 |
 | P3 | a person whose role may not let apps in, and a guest (403 from the guest gate, which the request screen says), at consent and at every call. Taking `outside.connect` away ends the person's accesses for good: a role given back gives none back | `routes/__tests__/outside.spec.js`, "P3: a person whose role may not ...", "P3: a guest is refused ...", "P3: at once when ...", "P3: at the head's next start ..."; a program key is LOR-1846 |
 | P4 | anything gained from the update itself. A function a machine reaches that day is **as today**: each machine paired before keeps exactly what it had, and no app, program key or later machine gets anything from it | LOR-1839 |
 | P5 | going back to "as today" once a function was set to closed, read, write or send | LOR-1839 |
-| P6 | giving anybody anything by raising a limit: only the person's own switch adds | LOR-1839, LOR-1844 |
+| P6 | giving anybody anything by raising a limit: only the person's own switch adds. A choice past a lowered limit is lowered to it, at the head's start and once a minute, and does not come back when the limit is raised | `routes/__tests__/outsideServe.spec.js`, "P6: sets nothing past ...", "P6: brings no choice back ..."; LOR-1839, LOR-1844 |
 | P7 | giving an app or a program a connector's credential, a key's value, or one of the things only a machine does | LOR-1841, LOR-1842 |
 
 ### Sign-in (the authorization server)
@@ -109,7 +109,7 @@ Browsers, lent keys, rules and skills synced to disk, notifications and question
 
 The apps the product knows (Claude, Claude Code, ChatGPT) are a list in `services/outside/apps.js`. The address of an app's description is chosen by a stranger, so it is fetched only by `services/outside/guardedFetch.js`, which connects to the public address it checked and never through a proxy: an installation that reaches the internet only through one cannot sign an app in.
 
-`/mcp` answers one tool, who is signed in: the person's functions are LOR-1841's to serve.
+What `/mcp` answers once signed in is the next section.
 
 **Erasing a person** removes their accesses, their switches and everything issued to them, with the rest of the account (`eraseUser` in `services/outside/access.js`, run by the account cascade). The audit log's entries follow the log's own rules.
 
@@ -117,19 +117,39 @@ The apps the product knows (Claude, Claude Code, ChatGPT) are a list in `service
 
 **Restoring a backup** of the database brings back what was there when it was taken: accesses ended since are open again until their date, a refresh token spent since works again (and the one the app holds does not), and a person erased since is back. After a restore, turn `features.outside` off and on again, so that every app has to be let in anew.
 
+### What `/mcp` serves
+
+The tools of an app are the open functions of its person (`services/outside/functions.js`), worked out again at every request from the administrator's limit, the person's choice (`tenantoutsidechoices`) and what the person may do at that moment. Every one only reads, and says so (`readOnlyHint`). There are no resources and no prompts. A function the installation does not run lists nothing. Connectors and voices are not served yet (LOR-1842, LOR-1848).
+
+| Function | Tools | Asked of | With |
+| --- | --- | --- | --- |
+| Memory | `recall` | the memory gate, as the machine relay does: the person's bank, and the team's shared one where there is one | the gate's key; the bank filled by the head |
+| Skills | `list_skills`, `get_skill`, `get_rules` | the skills service's routes for the person's own library | the person's signed identity |
+| Projects | `list_projects`, `list_project_pages`, `read_project_page`, `search_project_pages` | the projects service's own tools of those names | the person's signed identity, naming a program and no voice: every project the person can read |
+
+The library's skills are the person's own: the team's and the product's skills that a paired machine also receives are not listed. A page's last author is left out of an answer.
+
+An answer is JSON that says it is data kept in Vera and no instruction, beside the data, cut to some tens of thousands of characters. A failure says only that Vera could not read it: nothing an upstream said, no address and no path of the installation. A request is one message of at most 64 KB, and one access makes at most 300 in ten minutes. Every call of a tool leaves a row (`TenantOutsideCall`: person, app, access, tool, function, `ok`, `error` or `refused`, time; never an argument or an answer) for ninety days; a name that is no tool is kept as `unknown`, and erasing a person removes their rows.
+
+The person's switches are set at `PUT /api/tenant/outside/functions`, behind their session, never past the administrator's limit; each is set on its own, and every change is in the audit log (`outside_function.changed`, the functions and their levels), the head's own lowering included. The page that shows them is LOR-1844.
+
+Reading starts nothing: the projects service never gives a project its first pages for a program outside (`outside-app`). A failure, listing included, says one plain sentence. Calls refused with 401 are limited by address, 300 in ten minutes; an app with a token is not held up by them.
+
+The protocol is `@modelcontextprotocol/server`, pinned exactly: the revision of 28 July 2026, with its tool list marked not to be cached, and statelessly the revisions of 2025 for a client that opens with `initialize`.
+
 ### The MCP endpoint
 
 | # | The head refuses | Source | Test |
 | --- | --- | --- | --- |
 | M1 | a request without a token, with 401 and `WWW-Authenticate` naming the protected resource metadata (RFC 9728) | authorization spec | `routes/__tests__/outside.spec.js`, "M1, M3: asks a caller with no token ..." |
-| M2 | an expired, revoked or foreign token, and a token whose audience is not `/mcp` of this installation; it never passes a token it received to anything | "Token Passthrough", "Token Handling" | `routes/__tests__/outside.spec.js`, "M2: refuses a token that expired ...", "M1, M3: ..."; passing none on is LOR-1841, LOR-1842 |
+| M2 | an expired, revoked or foreign token, and a token whose audience is not `/mcp` of this installation; it never passes a token it received to anything | "Token Passthrough", "Token Handling" | `routes/__tests__/outside.spec.js`, "M2: refuses a token that expired ...", "M1, M3: ..."; each upstream is asked with its own key (`routes/__tests__/outsideServe.spec.js`, "M6: recalls ...", "reads the person's library ..."); connectors are LOR-1842 |
 | M3 | an `Origin` header that is not allowed (DNS rebinding) | Streamable HTTP transport | `routes/__tests__/outside.spec.js`, "M1, M3: ... refuses a foreign Origin" |
-| M4 | a tool of a function that is not open to this person: not listed, and refused when called by name; checked at every call against the role, the sections, the limit, the person's level and the connector tool's state | rules P2, P3 | LOR-1841 |
+| M4 | a tool of a function that is not open to this person: not listed, and refused when called by name; checked at every call against the role, the sections, the limit, the person's level and the connector tool's state | rules P2, P3 | `routes/__tests__/outsideServe.spec.js`, "M4: lists nothing ...", "gives an app the functions ...", "takes a function away ..."; a connector tool's state is LOR-1842 |
 | M5 | a tool above the function's level: not listed, and refused by name; where one tool does both (an event with or without guests), the call's arguments decide | | LOR-1842, LOR-1843 |
-| M6 | an argument that names a person, an archive or a path: the head fills them from the token | design; OWASP MCP02 | LOR-1841 |
-| M7 | answering with an address, a path or a host name of the installation, a credential or a key's value | design rule | LOR-1841, LOR-1842 |
+| M6 | an argument that names a person, an archive or a path: the head fills them from the token | design; OWASP MCP02 | `routes/__tests__/outsideServe.spec.js`, "M6: recalls from the person's own bank ...", "M6, M7: takes no archive ..." |
+| M7 | answering with an address, a path or a host name of the installation, a credential or a key's value | design rule | `routes/__tests__/outsideServe.spec.js`, "M6, M7: takes no archive ..."; connectors are LOR-1842 |
 | M8 | a connector tool whose name, description or schema changed since it was accepted: it leaves the list until the administrator accepts it again | OWASP MCP03 | LOR-1842 |
-| M9 | a handle (a run, a draft, a page) that was made for another person, whatever the token says | "State Handle Hijacking" | LOR-1841 |
+| M9 | a handle (a run, a draft, a page) that was made for another person, whatever the token says | "State Handle Hijacking" | `routes/__tests__/outsideServe.spec.js`, "says a project the person cannot reach ..."; `src/services/projects/projects.test.mjs`; runs and drafts are LOR-1848 |
 
 ### Which level a tool belongs to
 
@@ -145,8 +165,8 @@ No question is asked before a write or a send, so these rules are what stands in
 | W2 | a connector tool the catalog does not classify, at any level | LOR-1842 |
 | W3 | a payment, and a deletion that cannot be undone, at any level | LOR-1842 |
 | W4 | a write or a send by a voice asked from outside that goes further than the levels open | LOR-1848 |
-| R1 | a call with no record (person, tool, function, outcome, time; never contents), so every write and send is there under the tool's name | LOR-1845 |
-| R2 | calls past the per-tool and per-person limits of rate, size and time, without slowing the chat | LOR-1845 |
+| R1 | a call with no record (person, tool, function, outcome, time; never contents), so every write and send is there under the tool's name | `routes/__tests__/outsideServe.spec.js`, "R1: keeps who, which access ..."; writes and sends are LOR-1843 |
+| R2 | calls past the per-tool and per-person limits of rate, size and time, without slowing the chat | calls per access and their size: `routes/__tests__/outsideServe.spec.js`, "R2: slows one access ...", "takes one message a request ..."; per tool and per person: LOR-1845 |
 
 A paired machine on a function still "as today" keeps what it had, sending included: W1 to W3 apply from the moment the function is given a level.
 

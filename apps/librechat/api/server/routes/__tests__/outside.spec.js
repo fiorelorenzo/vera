@@ -36,6 +36,10 @@ jest.mock('oidc-provider', () => {
   mockLoaded.push('oidc-provider');
   return jest.requireActual('oidc-provider');
 });
+jest.mock('@modelcontextprotocol/server', () => {
+  mockLoaded.push('@modelcontextprotocol/server');
+  return jest.requireActual('@modelcontextprotocol/server');
+});
 
 const CLAUDE_CODE = 'https://claude.ai/oauth/claude-code-client-metadata';
 const CLAUDE_WEB = 'https://claude.ai/oauth/mcp-oauth-client-metadata';
@@ -273,7 +277,7 @@ async function signIn(user = users.ada, options = {}, body = {}) {
   return { visit, request, back, tokens: issued.body };
 }
 
-const mcp = (accessToken, { method = 'tools/call', headers = {} } = {}) =>
+const mcp = (accessToken, { method = 'tools/list', headers = {} } = {}) =>
   fetch(`${origin}/mcp`, {
     method: 'POST',
     headers: {
@@ -282,12 +286,7 @@ const mcp = (accessToken, { method = 'tools/call', headers = {} } = {}) =>
       ...(accessToken ? { authorization: `Bearer ${accessToken}` } : {}),
       ...headers,
     },
-    body: JSON.stringify({
-      jsonrpc: '2.0',
-      id: 1,
-      method,
-      params: { name: 'whoami', arguments: {} },
-    }),
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method }),
   });
 
 const record = () => mongoose.models.TenantOutsideAccess.findOne().lean();
@@ -525,7 +524,8 @@ describe('a sign-in', () => {
 
     const answer = await mcp(tokens.access_token);
     expect(answer.status).toBe(200);
-    expect(await answer.text()).toContain('Signed in as ada.');
+    /* Nothing is open yet, so there is no tool: `outsideServe.spec.js` covers what there is. */
+    expect(await answer.text()).toContain('"tools":[]');
 
     const stored = JSON.stringify(
       await mongoose.connection.collection('tenantoutsidestates').find().toArray(),

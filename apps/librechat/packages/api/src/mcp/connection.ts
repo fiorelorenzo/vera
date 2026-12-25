@@ -3258,6 +3258,11 @@ export class MCPConnection extends EventEmitter {
       : (this.oauthTokens?.credential_set_id ?? null);
   }
 
+  /** TENANT-ONLY: the sign-in this connection reads under, when it uses stored OAuth tokens. */
+  public getSignInId(): string | undefined {
+    return this.oauthTokens?.sign_in_id;
+  }
+
   public setOAuthTokens(tokens: MCPOAuthTokens): void {
     this.oauthTokens = tokens;
   }
