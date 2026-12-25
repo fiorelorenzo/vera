@@ -94,7 +94,8 @@ describe("what a round's reader can call", () => {
       'recall',
       'web_search',
       'web_fetch',
-      'post__search_mail',
+      'open_tools',
+      'use_tool',
     ]);
     expect(await box.use('post__send_mail', {})).toBe('error: there is no such tool');
     expect(mockInvoke).not.toHaveBeenCalled();
@@ -547,6 +548,64 @@ describe('a round of reading', () => {
     expect(seen).toMatch(/a file source is a file you read/);
   });
 
+  it('names the connectors’ tools in a line each and gives a schema only to what is opened', async () => {
+    const box = await toolbox();
+    const opener = box.definitions.find((tool) => tool.name === 'open_tools');
+    expect(opener.description).toContain('post__search_mail');
+    expect(opener.description).not.toContain('send_mail');
+    expect(await box.use('open_tools', { names: ['post__search_mail', 'post__send_mail'] })).toBe(
+      JSON.stringify([
+        {
+          name: 'post__search_mail',
+          description: '',
+          parameters: { type: 'object', properties: {} },
+        },
+      ]),
+    );
+    expect(await box.use('use_tool', { name: 'post__send_mail' })).toBe(
+      'error: there is no such tool',
+    );
+    expect(await box.use('use_tool', { name: 'post__search_mail', arguments: {} })).toContain('m1');
+    expect(mockInvoke.mock.calls.map(([made]) => made.tool)).toEqual(['search_mail']);
+  });
+
+  it('cuts a long answer and says by how much', async () => {
+    mockInvoke.mockImplementation(async () => text('x'.repeat(10_000)));
+    const answer = await (await toolbox()).use('post__search_mail', {});
+    expect(answer).toBe(`${'x'.repeat(8_000)}\n[cut: 2000 more characters]`);
+  });
+
+  it('spends its last call on handing over, with nothing else to call, when the tokens run low', async () => {
+    const offered = [];
+    const replies = [
+      say('my_chats', {}),
+      say('my_chats', {}),
+      say('hand_over', {
+        matters: [
+          matter('m1', 'open', 'Sheet'),
+          { ...matter('x', 'open', 'Stray'), sources: [{ kind: 'web', ref: 'http://no.example' }] },
+        ],
+      }),
+    ];
+    const outcome = await readRound(
+      { person, voice: 'acme', reason: 'new', news: [] },
+      {
+        toolboxFor: () => toolbox(),
+        modelFor: async () => async (messages, _signal, closing) => {
+          offered.push(closing === true);
+          return { message: replies.shift(), used: 100_000 };
+        },
+        knownMatters: async () => [],
+        matters,
+        mayWrite: async () => true,
+        accountGone: async () => false,
+        zoneOf: async () => 'UTC',
+      },
+    );
+    expect(offered).toEqual([false, false, true]);
+    expect(outcome).toMatchObject({ ended: 'handed_over', limit: 'tokens', matters: 1 });
+  });
+
   it('stops inside one reply at its call limit', async () => {
     const many = new AIMessage({
       content: '',
@@ -556,8 +615,8 @@ describe('a round of reading', () => {
         args: {},
       })),
     });
-    const { outcome } = await run([many]);
-    expect(outcome.ended).toBe('calls');
+    const { outcome } = await run([many, say('hand_over', { matters: [] })]);
+    expect(outcome).toMatchObject({ ended: 'handed_over', limit: 'calls' });
   });
 
   it('writes nothing for a model that hands nothing over', async () => {

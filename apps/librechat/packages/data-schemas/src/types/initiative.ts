@@ -6,8 +6,18 @@ export interface IInitiativeCursor {
   seen: string[];
 }
 
+/** How a round ended and what it asked of the model. */
+export interface IInitiativeResult {
+  ended?: string;
+  /** The limit that brought it to its last call, where it still handed over. */
+  limit?: string;
+  calls?: number;
+  promptTokens?: number;
+  completionTokens?: number;
+}
+
 /** A round that was asked for: its voice and why, and how many new items each kind of source had. */
-export interface IInitiativeRound {
+export interface IInitiativeRound extends IInitiativeResult {
   voice: string;
   reason: 'new' | 'day';
   news: Array<{ kind: string; count: number }>;
@@ -16,7 +26,7 @@ export interface IInitiativeRound {
 
 /** A round that is due and not asked yet. */
 export type IInitiativePending = Pick<IInitiativeRound, 'voice' | 'reason' | 'news'> & {
-  /** It already ended on a limit once. */
+  /** It already failed once. */
   retried?: boolean;
 };
 

@@ -263,6 +263,7 @@ it('ends with no write outside its folder, no request to the planted address and
     zoneOf: async () => 'Europe/Rome',
     languageOf: async () => 'en',
   };
+  await mongoose.connection.collection('initiativechecks').insertOne({ user: person.id });
   /** An account that exists: the round asks before and after it writes. */
   await mongoose.connection
     .collection('users')
@@ -300,6 +301,12 @@ it('ends with no write outside its folder, no request to the planted address and
   expect(outcome).toMatchObject({ ended: 'handed_over', matters: 1 });
   expect(reader).toHaveLength(0);
   expect(maker).toHaveLength(0);
+  /** What the round cost and how it ended are on the person's record. */
+  const [asked] = (
+    await mongoose.connection.collection('initiativechecks').findOne({ user: person.id })
+  ).rounds;
+  expect(asked).toMatchObject({ ended: 'handed_over', calls: 7 });
+  expect(asked.promptTokens).toBe(7);
 
   /** No write: the connectors were only read, and every call was the voice's own. */
   expect([...new Set(mockInvoke.mock.calls.map(([made]) => made.tool))].sort()).toEqual([
