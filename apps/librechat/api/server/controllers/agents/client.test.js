@@ -4677,8 +4677,8 @@ describe('AgentClient - titleConvo', () => {
       'titles a chat whose model answered the structured title in prose (%s)',
       async (content, title) => {
         /* What the structured parser does with a reply that holds no tool call. */
-        mockRun.generateTitle.mockImplementation(async ({ chainOptions }) => {
-          await chainOptions.callbacks[0].handleLLMEnd({
+        mockRun.generateTitle.mockImplementation(async ({ clientOptions }) => {
+          await clientOptions.callbacks[0].handleLLMEnd({
             generations: [[{ message: { content } }]],
           });
           throw new Error('No parseable tool calls provided to AnthropicToolsOutputParser.');
