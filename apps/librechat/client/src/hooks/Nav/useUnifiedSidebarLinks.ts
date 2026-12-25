@@ -6,6 +6,7 @@ import {
   CalendarClock,
   ClipboardCheck,
   FolderOpen,
+  ListOrdered,
   MessagesSquare,
   Settings,
   Shapes,
@@ -19,6 +20,7 @@ import { useGetEndpointsQuery, useGetStartupConfig, useInsightsAccessQuery } fro
 import ConversationsSection from '~/components/UnifiedSidebar/ConversationsSection';
 import { useOpenArtifactsCount } from '~/components/PublishedArtifacts/usePublishedArtifacts';
 import useSchedulesEntry from '~/components/Schedules/useSchedulesEntry';
+import useQueueEntry from '~/components/Code/Queue/useQueueEntry';
 import { useWaiting } from '~/components/ApprovalLedger/useWaiting';
 import useSideNavLinks from '~/hooks/Nav/useSideNavLinks';
 import useTenantSections from '~/hooks/Nav/useTenantSections';
@@ -55,6 +57,9 @@ export default function useUnifiedSidebarLinks() {
   /** Product patch: the Files page, only where the tenant runs the workspace and this role lists the `files` section. */
   const filesEnabled = startupConfig?.workspaceFilesEnabled === true && sees('files');
   const approvalsEnabled = sees('approvals');
+  /** Product patch: Vera Code's queue, only with `features.code` on and for who has cards there or may see them. */
+  const codeQueueShown = useQueueEntry() || location.pathname === '/code';
+  const codeEnabled = startupConfig?.codeEnabled === true;
   const openArtifacts = useOpenArtifactsCount(artifactsEnabled && !!user);
   const { count: waiting } = useWaiting(artifactsEnabled && !!user);
   /** Chat pianificate: a page of the rail, with a count of the results the person has not opened. */
@@ -183,6 +188,21 @@ export default function useUnifiedSidebarLinks() {
             } as NavLink,
           ]
         : []),
+      ...(codeEnabled && codeQueueShown
+        ? [
+            {
+              title: 'com_code_queue_title',
+              label: '',
+              icon: ListOrdered,
+              id: 'code',
+              onClick: () => {
+                if (location.pathname !== '/code') {
+                  navigate('/code');
+                }
+              },
+            } as NavLink,
+          ]
+        : []),
       ...(approvalsEnabled
         ? [
             {
@@ -257,6 +277,8 @@ export default function useUnifiedSidebarLinks() {
     filesEnabled,
     memoryBrowserEnabled,
     approvalsEnabled,
+    codeEnabled,
+    codeQueueShown,
     waiting,
     schedules.enabled,
     schedules.unseen,

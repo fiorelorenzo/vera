@@ -43,7 +43,8 @@ export function useCodeEnabled(): boolean {
 const RUN_POLL_MS = 5000;
 const FILED_POLL_MS = 60_000;
 
-async function ask<T>(
+/** One call of the head's Vera Code routes (`api/server/routes/tenantCode.js`): a `body` makes it a POST. */
+export async function askCode<T>(
   token: string,
   path: string,
   body?: object,
@@ -67,7 +68,10 @@ export function useCodeRun(card: string, visible: boolean) {
   const query = useQuery<CodeRunView | null>(
     key,
     async () => {
-      const { status, json } = await ask<CodeRunView>(token, `/runs/${encodeURIComponent(card)}`);
+      const { status, json } = await askCode<CodeRunView>(
+        token,
+        `/runs/${encodeURIComponent(card)}`,
+      );
       if (status === 404) {
         return null;
       }
@@ -85,7 +89,7 @@ export function useCodeRun(card: string, visible: boolean) {
 
   /** `'stale'` when the run is no longer the one on screen: nothing was done, and what it is now is shown. */
   const stop = async (run: string): Promise<'stopped' | 'stale' | 'failed'> => {
-    const { status, json } = await ask<CodeRunView>(
+    const { status, json } = await askCode<CodeRunView>(
       token,
       `/runs/${encodeURIComponent(card)}/stop`,
       { run },
@@ -108,13 +112,13 @@ export function useFiledCards() {
   const query = useQuery<FiledCardsView>(
     key,
     async () => {
-      const { status, json } = await ask<FiledCardsView>(token, '/filed');
+      const { status, json } = await askCode<FiledCardsView>(token, '/filed');
       return status === 200 ? json : { filed: [], digest: false };
     },
     { enabled: enabled && token !== '', refetchInterval: FILED_POLL_MS, retry: false },
   );
   const change = async (path: string, body: object) => {
-    const { status, json } = await ask<FiledCardsView>(token, path, body);
+    const { status, json } = await askCode<FiledCardsView>(token, path, body);
     if (status === 200) {
       queryClient.setQueryData(key, json);
     }
