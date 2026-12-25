@@ -63,6 +63,23 @@ test("the public door's container is started again when its routes change, and a
   assert.equal(routesDigest(tenant({ deploy: { ingress: { kind: "tunnel", tunnelTokenRef: "TOKEN" } } })), null);
 });
 
+test("plain HTTP redirects the installation's own names and closes the connection for anything else, with and without Apps' name", () => {
+  for (const kind of ["acme", "internal"]) {
+    const text = renderCaddyfile(tenant({ deploy: { ingress: { kind } } }));
+    assert.match(text, /\nhttp:\/\/vera\.example\.test, http:\/\/apps\.vera\.example\.test \{\n\tredir https:\/\/\{host\}\{uri\} 308\n\}\n\nhttp:\/\/ \{\n\tabort\n\}\n/);
+  }
+  assert.match(renderCaddyfile(tenant({ domain: "10.0.1.5", deploy: { ingress: { kind: "internal" } } })), /\nhttp:\/\/10\.0\.1\.5 \{\n\tredir/);
+  assert.doesNotMatch(renderCaddyfile(tenant({ deploy: { ingress: { kind: "private", address: "10.0.1.5", trustedProxies: ["10.0.0.0/24"] } } })), /redir|abort/);
+});
+
+test("acme binds every listener to the addresses named, and to all of them when none is", () => {
+  const acme = (over) => renderCaddyfile(tenant({ deploy: { ingress: { kind: "acme", ...over } } }));
+  assert.doesNotMatch(acme({}), /default_bind|\tbind |acme_ca/);
+  assert.match(acme({ address: "203.0.113.5" }), /^\tdefault_bind 203\.0\.113\.5$/m);
+  assert.match(acme({ address: ["203.0.113.5", "2001:db8::5"] }), /^\tdefault_bind 203\.0\.113\.5 2001:db8::5$/m);
+  assert.match(acme({ acmeCa: "https://acme-staging-v02.api.letsencrypt.org/directory" }), /^\tacme_ca https:\/\/acme-staging-v02\.api\.letsencrypt\.org\/directory$/m);
+});
+
 test("kinds that run no proxy are refused; no address is ever bound by name", () => {
   for (const kind of ["tunnel", "none"]) assert.throws(() => renderCaddyfile(tenant({ deploy: { ingress: { kind } } })), /runs no proxy/);
   assert.doesNotMatch(renderCaddyfile(tenant()), /0\.0\.0\.0/);

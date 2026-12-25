@@ -27,6 +27,7 @@ import {
 } from './answers';
 import { countFormattedMessageTokens, createCachedTokenCounter } from '../client';
 import { attachAskUserQuestionAnswers } from './resume';
+import { withCardAnswers } from './answeredInCard';
 import Tokenizer from '~/utils/tokenizer';
 
 const mockWarn = jest.fn();
@@ -119,6 +120,87 @@ describe('collectRetainedAnswers', () => {
       {
         toolCallId: 'tc-s',
         answers: [{ question: 'What should I name the file?', answer: 'notes.md' }],
+      },
+    ]);
+  });
+
+  test('keeps what was pressed and filled in on presented cards, and the cards left open', () => {
+    const card = (id: string, args: unknown, output: unknown) => ({
+      type: ContentTypes.TOOL_CALL,
+      tool_call: { id, name: 'present', args: JSON.stringify(args), output },
+    });
+    const sets = collectRetainedAnswers([
+      {
+        content: [
+          card(
+            'sent',
+            { questions: [{ id: 'card', question: 'A draft', header: 'Reply' }] },
+            JSON.stringify({
+              surface: 'Reply',
+              pressed: { id: 'send', label: 'Send', action: 'answer' },
+              drafts: [{ to: 'a@example.com', body: 'Nine works.' }],
+              values: { draft: 'Nine works.' },
+            }),
+          ),
+          card(
+            'closed',
+            {},
+            JSON.stringify({ surface: 'Pick', pressed: { label: 'x', action: 'dismiss' } }),
+          ),
+          card('open', { questions: [{ id: 'card', question: 'Which day?' }] }, ''),
+          card('shown', { title: 'Totals' }, JSON.stringify({ surface: 'Totals', shown: true })),
+          card('refused', {}, 'The surface was not shown: no root.'),
+        ],
+      },
+    ]);
+
+    expect(sets.map((set) => [set.toolCallId, set.answers[0]])).toEqual([
+      [
+        'sent',
+        {
+          question: 'Card "Reply"',
+          answer:
+            'pressed "Send", with drafts [{"to":"a@example.com","body":"Nine works."}], values {"draft":"Nine works."}',
+        },
+      ],
+      ['closed', { question: 'Card "Pick"', answer: 'closed it without answering' }],
+      ['open', { question: 'Card "Which day?"', answer: 'not answered' }],
+      ['shown', { question: 'Card "Totals"', answer: 'shown' }],
+    ]);
+  });
+
+  test("keeps what the person answered in a delegated voice's card", () => {
+    const output = withCardAnswers('Done.', [
+      new ToolMessage({
+        name: 'present',
+        tool_call_id: 'child-1',
+        content: JSON.stringify({
+          surface: 'Invoice',
+          pressed: { label: 'Approve' },
+          values: {},
+        }),
+      }),
+    ]);
+    const sets = collectRetainedAnswers([
+      {
+        content: [
+          {
+            type: ContentTypes.TOOL_CALL,
+            tool_call: { id: 'sub-1', name: Constants.SUBAGENT, args: '{}', output },
+          },
+        ],
+      },
+    ]);
+
+    expect(sets).toEqual([
+      {
+        toolCallId: 'sub-1',
+        answers: [
+          {
+            question: 'Answered in a card during a delegated task',
+            answer: '"Invoice": they pressed "Approve" with {}',
+          },
+        ],
       },
     ]);
   });
@@ -246,9 +328,7 @@ describe('renderRetainedAnswers', () => {
 
   test('renders every answer oldest first under the header when the budget allows', async () => {
     const text = await renderRetainedAnswers(sets, 10_000, countChars);
-    expect(text).toContain(
-      '# Answers the user gave to questions asked earlier in this conversation',
-    );
+    expect(text).toContain('# Questions and cards of earlier turns, with what the user answered');
     expect(text).toContain('Q: First?\nA: one');
     expect(text).toContain('Q: Second?\nA: two\n\nQ: Third?\nA: three');
     expect(text?.indexOf('First?')).toBeLessThan(text?.indexOf('Fourth?') ?? -1);

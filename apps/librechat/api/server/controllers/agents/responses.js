@@ -13,6 +13,7 @@ const {
   applyContextToAgent,
   buildInitialToolSessions,
   buildRunToolSet,
+  withWrittenPresentMessages,
   AgentRunEnvelopeError,
   createAgentRunEnvelope,
   createAgentExecutionContext,
@@ -994,7 +995,7 @@ const executeResponse = async (envelope, { req, res }) => {
         true,
       );
       const formatted = formatAgentMessages(
-        stripUnusableSummaryParts(stripActivityLabelParts(allMessages)),
+        withWrittenPresentMessages(stripUnusableSummaryParts(stripActivityLabelParts(allMessages))),
         {},
         toolSet,
       );
