@@ -105,6 +105,7 @@ src/
     code/           Vera Code's service: the one holder of the trackers' tokens, the claims and the queue of delegated cards; `features.code`, off by default (docs/servers/code.md)
     pages/          saves drafts and documents with version-checked writes: a stale `baseRevision` is refused, never merged over; `features.pages`, off by default (docs/servers/pages.md)
     projects/       the pages of each project, one local git repository each, with version-checked writes and undo, answered to the signed-in person alone; `features.projects`, off by default (docs/servers/projects.md)
+    planning/       plans of a project that last for days: findings, questions and their answers, drawings and a proposal, in the head's database; an answer starts the plan's next turn in its chat once; `features.planning`, off by default (docs/servers/planning.md)
     routine-notify/ polls the head's scheduled chats and pushes what they did to the phone; `features.routineNotify`, off by default (docs/scheduling.md)
     budget-guard/   reads every subscription account's limit windows and the per-person spend, and pushes the person (`features.budgetGuard`)
     self-monitor/   the once-a-minute check of the installation that pushes the owner (`features.selfMonitor`)

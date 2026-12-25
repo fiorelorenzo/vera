@@ -347,6 +347,8 @@ required. **An artifact with only a `question` has no questions** (`total` 0): t
   calls `POST /artifacts/<id>/posted`, after which `postDue` is false and `postedAt` is set. A retry (a double tap, a post that went
   through but could not be recorded) finds the message already there and records it. The host side is not involved: nothing here
   runs `librechat-say`, so no inbox token and no live state of the box is touched.
+- **A plan's drawing.** An artifact published from the chat of a plan is one of its drawings, and its answers, once sent, are the plan's: the
+  `planning` service reads the manifest and starts the plan's next turn ([planning.md](planning.md)).
 - **When the head cannot post.** The conversation is gone, the person is not its owner, the head failed: the answers stay saved and the
   page says so and offers the same words as a prompt (`/c/<conversation>?prompt=...`, or `/c/new` when there is none), one tap from the
   composer, plus a "Send to the conversation" button that tries again.
