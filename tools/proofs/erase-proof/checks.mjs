@@ -129,6 +129,8 @@ export function judge({ stores, seeded, unproven = [], before, after, record, id
   const lines = [];
   const failures = [];
   const missing = [];
+  /** What of Ada's items is still in the places that are kept, a line each with how often it is there. */
+  const stayed = new Map();
   const listed = unproven.map(({ store, part, why }) => `${store}${part ? ` (${part})` : ""}: ${why}`);
   for (const store of stores) {
     if (store.by === "none") {
@@ -168,10 +170,18 @@ export function judge({ stores, seeded, unproven = [], before, after, record, id
       const was = linesOf(before, beas(store.id));
       const is = linesOf(after, beas(store.id));
       if (was.length === 0) doubt.push("what was put in for Bea was not found before the erasure");
-      else if (JSON.stringify(was) !== JSON.stringify(is)) doubt.push("Bea's changed");
+      else if (JSON.stringify(was) !== JSON.stringify(is)) {
+        const shown = (line) => (line === undefined ? "none" : line.replace("\u0000", ": ").slice(0, 200));
+        doubt.push(`Bea's changed (first line gone: ${shown(was.find((line) => !is.includes(line)))}; first new: ${shown(is.find((line) => !was.includes(line)))})`);
+      }
     } else if (!put.beaChecked) doubt.push("nothing was put in for Bea, so nothing shows hers is untouched");
     for (const check of put.checks ?? []) if (!check.ok) doubt.push(check.what);
-    const marked = put.gone || put.bea ? `put in Ada ${count(before, gone(store.id)) + count(before, stays(store.id))} line(s), Bea ${count(before, beas(store.id))}; left of Ada ${count(after, gone(store.id))}; Bea ${doubt.includes("Bea's changed") ? "CHANGED" : "unchanged"}` : "";
+    const kept = after.filter((hit) => kindOf(hit.location) !== "state" && hit.text.includes(gone(store.id)));
+    for (const hit of kept) {
+      const line = `${store.id}: ${kindOf(hit.location)} ${hit.location}: ${hit.text.trim().slice(0, 200)}`;
+      stayed.set(line, (stayed.get(line) ?? 0) + 1);
+    }
+    const marked = put.gone || put.bea ? `put in Ada ${count(before, gone(store.id)) + count(before, stays(store.id))} line(s), Bea ${count(before, beas(store.id))}; left of Ada ${linesOf(after, gone(store.id)).length}${kept.length > 0 ? ` (and ${kept.length} in ${[...new Set(kept.map((hit) => (kindOf(hit.location) === "log" ? "logs" : "configuration history")))].join(" and ")}, kept)` : ""}; Bea ${doubt.some((each) => each.startsWith("Bea's changed")) ? "CHANGED" : "unchanged"}` : "";
     const checked = put.checks ? `${put.checks.filter((check) => check.ok).length}/${put.checks.length} checks` : "";
     lines.push(`${store.id}: ${[marked, checked].filter(Boolean).join(", ")}; record ${said ? `${said.state} ${said.count ?? 0}+${said.passedOn ?? 0}` : "-"}${doubt.length > 0 ? `; FAIL: ${doubt.join("; ")}` : ""}`);
     if (doubt.length > 0) failures.push(`${store.id}: ${doubt.join("; ")}`);
@@ -184,6 +194,7 @@ export function judge({ stores, seeded, unproven = [], before, after, record, id
   if (lostCommits.length > 0) failures.push(`the configuration's history lost ${lostCommits.length} commit(s)`);
   if (missing.length > 0) failures.push(`not proven: ${missing.join(", ")}`);
   lines.push(`in logs and configuration history, both kept: ${after.filter((hit) => kindOf(hit.location) !== "state" && ids.some((id) => hit.text.includes(id))).length} line(s) name Ada`);
+  for (const [line, times] of stayed) lines.push(`stays, ${times} time(s): ${line}`);
   return { lines, failures, unproven: listed };
 }
 

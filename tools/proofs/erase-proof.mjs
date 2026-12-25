@@ -7,7 +7,7 @@
 //
 //   deploy/install/erase-proof.sh [--keep] [--log <file>] [--head-image <ref>]
 //
-// It needs about 12 GB of memory: it runs on a hosted runner (`.github/workflows/nightly.yml`, lane `install`). For each store of `src/erasure/registry.mjs`
+// It needs about 12 GB of memory: it runs on a hosted runner (`.github/workflows/nightly.yml`, lane `erase`). For each store of `src/erasure/registry.mjs`
 // it prints what was put in for Ada and Bea, what is left of Ada and whether Bea's is unchanged. It fails on any doubt: a store it could not fill, or whose
 // filling the erasure did not count, is not proven. What cannot be proven at all is the fixed list `UNPROVEN` below, which the result names. The databases
 // are searched through their own answers, not their files, which keep deleted pages. No request reaches an outside provider: Google's revocation is a double,
@@ -143,7 +143,14 @@ async function settle(admin) {
       return settle(admin);
     }
     const step = job.steps?.find((each) => each.status === "failed");
-    fail(`Settings could not apply "${job.summary}": ${job.message ?? ""} ${JSON.stringify(step ?? {}).slice(-900)}`);
+    // A job keeps only the end of what it printed, so the doctor is asked again, the way Settings asks it, for the rows that fail.
+    let rows = "";
+    if (/doctor/.test(job.message ?? "")) {
+      const asked = await dx(["docker", "exec", "vera-settings", "node", "/opt/vera/src/cli/bin/veractl.mjs", "doctor", "--tenant", "vera"], { must: false });
+      const failing = `${asked.stdout}\n${asked.stderr}`.split("\n").filter((line) => /: fail\b/i.test(line));
+      rows = `; the doctor now (exit ${asked.code}): ${failing.join(" | ").slice(0, 1500) || "no failing row"}`;
+    }
+    fail(`Settings could not apply "${job.summary}": ${job.message ?? ""}${rows} ${JSON.stringify(step ?? {}).slice(-900)}`);
   }
   await healthy();
   await sleep(5000);
@@ -436,7 +443,13 @@ async function proof() {
     check(auditRows(afterwards, opaque).length > 0, "the head's audit log does not name her by the opaque id"),
   ] };
   const tenantFile = /\/vera\/tenants\/vera\/tenant\.yaml$/;
-  seeded.roster = { bea: true, checks: [check(linesIn(before, tenantFile, ada.email).length > 0, "the tenant file held no entry of Ada before"), check(linesIn(afterwards, tenantFile, ada.email).length === 0, "the tenant file still names Ada")] };
+  // Bea's roster is her entries in the tenant file: what jobs and the doctor print about her role afterwards is no part of it.
+  const entries = (hits, needle) => JSON.stringify(linesIn(hits, tenantFile, needle).map((hit) => hit.text).sort());
+  seeded.roster = { beaChecked: true, checks: [
+    check(linesIn(before, tenantFile, ada.email).length > 0, "the tenant file held no entry of Ada before"),
+    check(linesIn(afterwards, tenantFile, ada.email).length === 0, "the tenant file still names Ada"),
+    ...[bea.email, "zzbea-roster-"].map((needle) => check(linesIn(before, tenantFile, needle).length > 0 && entries(before, needle) === entries(afterwards, needle), `the tenant file's lines naming ${needle} are not as they were`)),
+  ] };
   seeded["config-history"] = { bea: true };
   expect(before.some((hit) => hit.text.includes(gone("chats"))), "the search found nothing before the erasure: it proves nothing after it");
 

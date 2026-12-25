@@ -7,8 +7,8 @@ name: Nightly
 #   fork-jest     every jest spec of the fork's seven workspaces, upstream's included, in shards
 #   e2e           every spec of the fork's mock Playwright suite, upstream's included, in eight shards
 #   image         the fork's base image built from this commit, then `boot` (the overlay that ships, booted with every surface requested), `det` (the deterministic scenarios) and `oidc` (company sign-in against a fake provider)
-#   install       the install proof from the registry (`deploy/install/registry-proof.sh`), and the erasure proof on an installation of this commit
-#                 (`deploy/install/erase-proof.sh`)
+#   install       the install proof from the registry (`deploy/install/registry-proof.sh`): the published release, installed from nothing
+#   erase         the erasure proof on an installation built from this commit (`deploy/install/erase-proof.sh`), which also finds a broken install before a release does
 #   runner        the contract lane of the pinned omp (`runner/contract.test.mjs`): a pull request runs it only when the runner or the pin changed
 #
 # A night that fails opens an issue naming the test (`deploy/ci/nightly-report.mjs`), or adds to the one that is open. A test that passed only on a retry does not fail the night it
@@ -41,6 +41,7 @@ env:
     e2e         on
     image       on
     install     on
+    erase       on
     runner      on
 
 concurrency:
@@ -355,7 +356,7 @@ jobs:
   erase:
     name: erasure proof
     needs: lanes
-    if: contains(fromJSON(needs.lanes.outputs.on), 'install')
+    if: contains(fromJSON(needs.lanes.outputs.on), 'erase')
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
