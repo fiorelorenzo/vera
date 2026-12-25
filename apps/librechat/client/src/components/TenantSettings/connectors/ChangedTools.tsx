@@ -12,6 +12,8 @@ export type ToolChange = {
   tools: string[];
   /** Tools that declare they only read since somebody last looked: Vera's own rounds leave them out until then. */
   reads?: string[];
+  /** Tools that say something else of themselves than what was accepted: apps outside Vera do not get them. */
+  changed?: string[];
 };
 
 /**
