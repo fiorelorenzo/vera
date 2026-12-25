@@ -265,7 +265,8 @@ describe("a run's way out, in a real container", { skip: SKIP }, () => {
     assert.equal(outside.ok, false);
   });
 
-  test("an offline run cannot hide what it wrote from the cap or the removal, and two inputs of one name both arrive", async () => {
+  // The service and the run are one user in an installation; a test run as another user cannot open what the container shut.
+  test("an offline run cannot hide what it wrote from the cap or the removal, and two inputs of one name both arrive", { skip: process.getuid() !== 1000 && "needs the test to run as the container's user, uid 1000" }, async () => {
     const files = join(dir, "data", "people", "u-uA", "files", "chat");
     mkdirSync(join(files, "a"), { recursive: true });
     mkdirSync(join(files, "b"), { recursive: true });
