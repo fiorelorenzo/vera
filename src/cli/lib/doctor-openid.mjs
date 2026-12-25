@@ -28,7 +28,7 @@ async function entraSecretHolds(tenant, tokenEndpoint, fetchFn, { clientsDir, en
  * does not configure OpenID at all, which is a login page with no button), then the provider's own discovery document is fetched and its issuer must be the one the
  * tenant names (the head refuses a provider whose document says another). The reason carries the redirect address the OAuth client must list, so a client made with another
  * one (the usual mistake) is read off this row. Not applicable to any other `auth.kind`, same "skipped, not applicable" convention `checkServer` uses for a non-header-auth
- * server. A network failure skips rather than fails: the provider is third-party infrastructure this deployment does not control, unlike `checkTunnel`'s own domain.
+ * server. A network failure skips rather than fails: the provider is third-party infrastructure this deployment does not control, unlike `checkDoor`'s own domain.
  * What it cannot prove: that the client id and secret are the provider's (only a sign-in does), which is why the reason names where to look.
  */
 export async function checkOpenIdConfig(tenant, fetchFn = fetch, { clientsDir = installClientsDir(), env = process.env } = {}) {

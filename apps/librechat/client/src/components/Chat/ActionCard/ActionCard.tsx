@@ -172,7 +172,6 @@ export default function ActionCard<B extends ActionCardButton = ActionCardButton
       askId={card.id}
       cardId={card.id}
       compact={compact}
-      enter
     >
       {folded ? (
         <>

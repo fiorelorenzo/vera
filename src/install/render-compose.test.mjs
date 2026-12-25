@@ -20,9 +20,7 @@ test("the profiles are one per enabled service plus the ingress service the tena
   const standard = composeTenant({ features: "standard" });
   assert.deepEqual(profilesFor(standard, valuesOf(standard)), ["escalation", "websearch", "activator", "self-monitor", "routine-notify", "watch", "pages", "artifacts", "settings", "secrets-broker", "memory-gate", "hindsight", "hindsight-relay", "proxy"]);
   const minimal = composeTenant({ features: "minimal", ingress: { kind: "none" } });
-  assert.deepEqual(profilesFor(minimal, valuesOf(minimal)), ["websearch", "activator"], "no ingress kind none runs no proxy and no tunnel");
-  const tunnel = composeTenant({ features: "minimal", ingress: { kind: "tunnel" } });
-  assert.deepEqual(profilesFor(tunnel, valuesOf(tunnel)), ["websearch", "activator", "tunnel"]);
+  assert.deepEqual(profilesFor(minimal, valuesOf(minimal)), ["websearch", "activator"], "ingress kind none runs no proxy");
   const internal = composeTenant({ features: "minimal", ingress: { kind: "internal" } });
   assert.deepEqual(profilesFor(internal, valuesOf(internal)), ["websearch", "activator", "proxy"]);
 });
@@ -179,7 +177,7 @@ test("the sandbox image of compose.env is the tenant's own, else the release's (
   }
 });
 
-test("rendering writes the Caddyfile for acme and internal, the token file 0600 for a tunnel, and creates the head's bind sources", () => {
+test("rendering writes the Caddyfile for acme, nothing for no proxy, and creates the head's bind sources", () => {
   const dir = mkdtempSync(join(tmpdir(), "render-compose-"));
   try {
     const acme = composeTenant({ features: "minimal", ingress: { kind: "acme", email: "ops@example.test" } });
@@ -190,23 +188,10 @@ test("rendering writes the Caddyfile for acme and internal, the token file 0600 
     for (const sub of ["images", "uploads", "logs", "mongo"]) assert.ok(existsSync(join(dir, "data", sub)), sub);
     assert.ok(existsSync(join(dir, "push")) && existsSync(join(dir, "home/.cache/tmp")));
 
-    const tunnel = composeTenant({ features: "minimal", ingress: { kind: "tunnel" } });
-    const credDir = join(dir, "creds", "vera");
-    mkdirSync(credDir, { recursive: true });
-    writeFileSync(join(credDir, "tunnel-token.secret"), "tok-123\n");
-    const out2 = join(dir, "state2");
-    mkdirSync(out2);
-    const wrote2 = renderComposeProfile(tunnel, { outDir: out2, home: join(dir, "home"), data: join(dir, "data"), pushState: join(dir, "push"), clientsDir: join(dir, "creds") });
-    assert.deepEqual(wrote2, [join(out2, "tunnel.env")]);
-    assert.equal(readFileSync(wrote2[0], "utf8"), "TUNNEL_TOKEN=tok-123\n");
-    assert.equal(statSync(wrote2[0]).mode & 0o777, 0o600);
-    assert.ok(!existsSync(join(out2, "caddy")), "a tunnel runs no proxy");
-
     const none = composeTenant({ features: "minimal", ingress: { kind: "none" } });
     const out3 = join(dir, "state3");
     mkdirSync(out3);
     assert.deepEqual(renderComposeProfile(none, { outDir: out3, home: join(dir, "home"), data: join(dir, "data"), pushState: join(dir, "push"), clientsDir: dir }), []);
-    assert.throws(() => renderComposeProfile(tunnel, { outDir: out2, home: join(dir, "home"), data: join(dir, "data"), pushState: join(dir, "push"), clientsDir: join(dir, "nowhere") }), /tunnel token TUNNEL_TOKEN cannot be read/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -290,8 +275,8 @@ test("compose.env names the services' home beside the administrator's, and the c
   assert.ok(composeProfileLines(tenant, { home: "/h/admin", tenantDir: "/t", clientsDir: "/c", env: { VERA_SVC_HOME: "/elsewhere" }, values: valuesOf(tenant) }).lines.includes("VERA_SVC_HOME=/elsewhere"));
 });
 
-test("the proxy and tunnel images are pinned by digest", () => {
-  for (const key of ["VERA_PROXY_IMAGE", "VERA_TUNNEL_IMAGE"]) assert.match(DEFAULT_IMAGES[key], /@sha256:[0-9a-f]{64}$/, key);
+test("the proxy image is pinned by digest", () => {
+  assert.match(DEFAULT_IMAGES.VERA_PROXY_IMAGE, /@sha256:[0-9a-f]{64}$/);
 });
 
 test("a credential an admin typed in the head (a vault envelope) is opened on the administrator's side: the service's copy is the plain value, and the vault key is not given", async () => {
@@ -408,7 +393,7 @@ test("the database's settings are names of this product's own, rendered explicit
 });
 
 test("a process that read the old release's image names at its start cannot hold compose on them: they are dropped like the database's settings", () => {
-  const env = withoutOwned({ PATH: "/bin", VERA_SERVICES_IMAGE: "services@old", VERA_PROXY_IMAGE: "proxy@old", VERA_TUNNEL_IMAGE: "tunnel@old", VERA_HEAD_IMAGE: "kept: compose does not read it" });
+  const env = withoutOwned({ PATH: "/bin", VERA_SERVICES_IMAGE: "services@old", VERA_PROXY_IMAGE: "proxy@old", VERA_HEAD_IMAGE: "kept: compose does not read it" });
   assert.deepEqual(env, { PATH: "/bin", VERA_HEAD_IMAGE: "kept: compose does not read it" });
   assert.deepEqual(Object.keys(DEFAULT_IMAGES).filter((name) => name in env), []);
 });
@@ -434,71 +419,6 @@ test("the skills service reads the map the sync writes: one file, made before th
     writeFileSync(file, `${JSON.stringify({ chat: "agent_1" })}\n`);
     renderComposeProfile(tenant, where);
     assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), { chat: "agent_1" }, "a render never forgets what the sync wrote");
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
-
-test("a locally managed tunnel: its routes are rendered for the tenant's own hostnames, its credentials reach only the 0600 env file, and a credential that is not this tunnel's stops the render", async () => {
-  const { parse } = await import("yaml");
-  const dir = mkdtempSync(join(tmpdir(), "render-tunnel-"));
-  try {
-    const id = "2f6c1d0e-8b3a-4c57-9e41-0a7d5b6c3f18";
-    const tenant = composeTenant({ features: "minimal", ingress: { kind: "tunnel" } }, (t) => {
-      t.deploy.ingress = { kind: "tunnel", tunnelCredentialsRef: "TUNNEL_CREDENTIALS", tunnelId: id };
-      t.credentials.TUNNEL_CREDENTIALS = "tunnel-credentials.json";
-      t.domain = "head.example.test";
-      t.domainAliases = ["old.example.test"];
-    });
-    const credDir = join(dir, "creds", tenant.id);
-    mkdirSync(credDir, { recursive: true });
-    const secret = `tunnel-secret-${"s".repeat(24)}`;
-    const file = join(credDir, "tunnel-credentials.json");
-    const write = (over = {}) => writeFileSync(file, `${JSON.stringify({ AccountTag: "acct", TunnelSecret: secret, TunnelID: id, ...over })}\n`);
-    write();
-    const out = join(dir, "state");
-    const where = { outDir: out, home: join(dir, "home"), data: join(dir, "data"), pushState: join(dir, "push"), clientsDir: join(dir, "creds") };
-    const wrote = renderComposeProfile(tenant, where);
-    assert.deepEqual(wrote, [join(out, "tunnel/config.yml"), join(out, "tunnel.env")]);
-
-    // The routes: every hostname of the tenant to the head, anything else a 404, the id, and no secret.
-    const config = readFileSync(wrote[0], "utf8");
-    assert.deepEqual(parse(config).ingress, [
-      { hostname: "head.example.test", service: "http://127.0.0.1:3080" },
-      { hostname: "old.example.test", service: "http://127.0.0.1:3080" },
-      { service: "http_status:404" },
-    ]);
-    assert.equal(parse(config).tunnel, id);
-    assert.ok(!config.includes(secret) && !config.includes("acct"), "the routing table carries no credential");
-    assert.equal(statSync(wrote[0]).mode & 0o777, 0o644);
-    assert.equal(statSync(join(out, "tunnel")).mode & 0o777, 0o755, "a directory the container's user can read");
-
-    // The credentials: one line of JSON in single quotes, in the 0600 file, as the variable cloudflared reads.
-    const env = readFileSync(wrote[1], "utf8");
-    assert.match(env, /^TUNNEL_CRED_CONTENTS='\{.*\}'\n$/);
-    assert.deepEqual(JSON.parse(env.slice("TUNNEL_CRED_CONTENTS='".length, -2)), { AccountTag: "acct", TunnelSecret: secret, TunnelID: id });
-    assert.equal(statSync(wrote[1]).mode & 0o777, 0o600);
-
-    // Someone else's tunnel, a file that is not credentials, and a missing file each stop the render, naming the credential and never the secret.
-    write({ TunnelID: "00000000-0000-0000-0000-000000000000" });
-    assert.throws(() => renderComposeProfile(tenant, where), (e) => /TUNNEL_CREDENTIALS/.test(e.message) && /00000000-0000-0000-0000-000000000000/.test(e.message) && !e.message.includes(secret));
-    writeFileSync(file, "not json");
-    assert.throws(() => renderComposeProfile(tenant, where), /TUNNEL_CREDENTIALS[\s\S]*not JSON/);
-    write({ TunnelSecret: undefined });
-    assert.throws(() => renderComposeProfile(tenant, where), /no TunnelSecret/);
-    rmSync(file);
-    assert.throws(() => renderComposeProfile(tenant, where), /tunnel credential TUNNEL_CREDENTIALS cannot be read/);
-
-    // A tenant that goes back to a token has no routes of its own left behind: its routes are Cloudflare's.
-    write();
-    renderComposeProfile(tenant, where);
-    const remote = composeTenant({ features: "minimal", ingress: { kind: "tunnel" } });
-    writeFileSync(join(credDir, "tunnel-token.secret"), "tok-123\n");
-    mkdirSync(join(dir, "creds", remote.id), { recursive: true });
-    writeFileSync(join(dir, "creds", remote.id, "tunnel-token.secret"), "tok-123\n");
-    renderComposeProfile(remote, where);
-    assert.ok(!existsSync(join(out, "tunnel/config.yml")));
-    assert.equal(readFileSync(join(out, "tunnel.env"), "utf8"), "TUNNEL_TOKEN=tok-123\n");
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

@@ -8,10 +8,21 @@ const {
   mcpConfig,
   ToolCacheKeys,
   createMCPCatalogStore,
+  createMCPLastToolLists,
 } = require('@librechat/api');
 const getLogStores = require('~/cache/getLogStores');
 
+/** TENANT-ONLY (LOR-1704): the lists a restart does not lose. The models are asked for when used: they load through this file. */
+const db = () => require('~/models');
+const lastToolLists = createMCPLastToolLists({
+  findMCPLastToolList: (...args) => db().findMCPLastToolList(...args),
+  saveMCPLastToolList: (...args) => db().saveMCPLastToolList(...args),
+  deleteMCPLastToolLists: (...args) => db().deleteMCPLastToolLists(...args),
+  pruneMCPLastToolLists: (...args) => db().pruneMCPLastToolLists(...args),
+});
+
 const store = createMCPCatalogStore({
+  lastToolLists,
   cacheConfig,
   ioredisClient,
   keyvRedisClient: keyvRedisClient ? { eval: evalKeyvRedisScript } : null,
@@ -20,4 +31,4 @@ const store = createMCPCatalogStore({
   getCache: () => getLogStores(CacheKeys.TOOL_CACHE),
 });
 
-module.exports = { ToolCacheKeys, ...store };
+module.exports = { ToolCacheKeys, lastToolLists, ...store };

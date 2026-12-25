@@ -60,6 +60,21 @@ async function readLayout(user, ifNoneMatch) {
   return { etag: response.headers.get('etag'), body: Buffer.from(await response.arrayBuffer()) };
 }
 
+/** The gzipped links of the download `version` (`payload.mjs`), passed on as they are. */
+async function readLinks(user, version) {
+  const response = await gate(`/links?v=${encodeURIComponent(version)}`, user);
+  if (response.status === 409) {
+    throw new MemoryLayoutError(409, 'MEMORY_MAP_STALE');
+  }
+  if (response.status === 404) {
+    throw new MemoryLayoutError(404, 'MEMORY_MAP_NOT_FOUND');
+  }
+  if (!response.ok) {
+    throw new MemoryUnavailableError(`memory gate answered ${response.status}`, response.status);
+  }
+  return Buffer.from(await response.arrayBuffer());
+}
+
 /** One memory as the map lists it, or null when it is gone. */
 async function snippet(target, id, signal) {
   if (!SAFE_ID.test(id)) {
@@ -141,4 +156,11 @@ async function locatePoints(user, ids) {
   return ask(`/locate?id=${ids.map(encodeURIComponent).join(',')}`, user);
 }
 
-module.exports = { MemoryLayoutError, readLayout, readPoint, readSnippets, locatePoints };
+module.exports = {
+  MemoryLayoutError,
+  readLayout,
+  readLinks,
+  readPoint,
+  readSnippets,
+  locatePoints,
+};

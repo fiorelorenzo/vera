@@ -110,6 +110,13 @@
     },
     {
       "path": [
+        "brand",
+        "faceStyle"
+      ],
+      "restart": "live"
+    },
+    {
+      "path": [
         "welcome"
       ],
       "restart": "render"
@@ -563,6 +570,11 @@
                   }
                 }
               }
+            }
+          },
+          "faceStyle": {
+            "x-vera": {
+              "restart": "live"
             }
           }
         }

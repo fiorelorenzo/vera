@@ -32,7 +32,7 @@ const voice = {
 };
 const held = {
   req: { user: person, config: {} },
-  setup: { mcpConfig: { post: {}, memory: {}, websearch: {} } },
+  setup: { mcpConfig: { post: {}, memory: {}, websearch: {}, workspace: {} } },
 };
 const LISTED = {
   post: [
@@ -40,6 +40,7 @@ const LISTED = {
     { name: 'send_mail', inputSchema: { type: 'object', properties: {} } },
   ],
   memory: [{ name: 'recall' }, { name: 'retain' }],
+  workspace: [{ name: 'workspace_read' }, { name: 'workspace_list' }],
   websearch: [{ name: 'web_search' }, { name: 'web_fetch' }, { name: 'web_research' }],
 };
 const text = (value) => ({ content: [{ type: 'text', text: value }] });
@@ -66,7 +67,10 @@ const toolbox = (mounted = voice) =>
     voice: mounted,
     agentId: 'agent_acme',
     contextOf: async () => held,
-    fetchReads: async () => ({ post: ['search_mail'] }),
+    fetchReads: async () => ({
+      post: ['search_mail'],
+      workspace: ['workspace_read', 'workspace_list'],
+    }),
     now: Date.now(),
   });
 
@@ -324,7 +328,7 @@ describe('a round of reading', () => {
         ],
       }),
     ]);
-    expect(outcome).toEqual({ ended: 'handed_over', matters: 2 });
+    expect(outcome).toMatchObject({ ended: 'handed_over', matters: 2, toMake: [] });
     expect(seen[1]).toContain('pay the invoice');
     expect(seen[2]).toMatch(/does not have the shape/);
     expect(await states()).toEqual({
@@ -332,6 +336,22 @@ describe('a round of reading', () => {
       'Dinner booked': 'settled',
       Newsletter: 'refused',
     });
+  });
+
+  it('names for making an open matter with work, and keeps what was made when it is found again', async () => {
+    const found = {
+      matters: [
+        { ...matter('m9', 'open', 'Quote to send'), work: 'A short reply with the price.' },
+      ],
+    };
+    const first = await run([say('hand_over', found)]);
+    expect(first.outcome.toMake).toMatchObject([{ title: 'Quote to send' }]);
+    const [{ key }] = first.outcome.toMake;
+    await matters.prepareMatter('alice', key, [{ kind: 'file', ref: 'Vera/x/reply.md' }]);
+    const again = await run([say('hand_over', found)]);
+    expect(again.outcome.toMake).toEqual([]);
+    const row = (await db.getVoiceMatters('alice', 'acme')).find((entry) => entry.key === key);
+    expect(row.prepared).toMatchObject([{ kind: 'file', ref: 'Vera/x/reply.md' }]);
   });
 
   const read = () => say('post__search_mail', {});
@@ -437,6 +457,96 @@ describe('a round of reading', () => {
     expect(outcome.ended).toBe('time');
   });
 
+  it('has a matter made again once its source changed, and not again while it has not', async () => {
+    const issues = (updatedAt) => text(JSON.stringify({ issues: [{ id: 'ISSUE-88', updatedAt }] }));
+    const found = {
+      matters: [
+        {
+          ...matter('x', 'open', 'Quote again'),
+          sources: [{ kind: 'tracker', ref: 'ISSUE-88' }],
+          work: 'A short reply.',
+        },
+      ],
+    };
+    mockInvoke.mockResolvedValue(issues('1'));
+    const first = await run([read(), say('hand_over', found)]);
+    await matters.prepareMatter('alice', first.outcome.toMake[0].key, [
+      { kind: 'file', ref: 'Vera/x/reply.md' },
+    ]);
+    expect((await run([read(), say('hand_over', found)])).outcome.toMake).toEqual([]);
+    mockInvoke.mockResolvedValue(issues('2'));
+    expect((await run([read(), say('hand_over', found)])).outcome.toMake).toMatchObject([
+      { title: 'Quote again', attempts: 0 },
+    ]);
+  });
+
+  it('counts a file only where the workspace answered for it, never where a mail named it', async () => {
+    mockInvoke.mockImplementation(async ({ tool }) =>
+      text(
+        tool === 'workspace_list'
+          ? JSON.stringify({ entries: [{ name: 'q4.csv', type: 'file' }] })
+          : `see sums/q3.csv and private/pay.csv ${'words '.repeat(60)}`,
+      ),
+    );
+    const box = await toolbox({ ...voice, servers: ['post', 'workspace'] });
+    await box.use('post__search_mail', { path: 'private/pay.csv' });
+    expect(box.opened('sums/q3.csv')).toBe(false);
+    expect(box.opened('private/pay.csv')).toBe(false);
+    await box.use('workspace__workspace_read', { path: 'sums/q3.csv' });
+    await box.use('workspace__workspace_list', { path: 'sums' });
+    expect(box.opened('sums/q3.csv')).toBe(true);
+    expect(box.opened('sums/q4.csv')).toBe(true);
+    expect(box.opened('private/pay.csv')).toBe(false);
+  });
+
+  it('takes a file source only from a file the round opened, and stops writing once it may not', async () => {
+    const file = {
+      ...matter('f', 'open', 'Sheet'),
+      sources: [{ kind: 'file', ref: 'sums/q3.csv' }],
+    };
+    const { seen } = await run(
+      [
+        say('hand_over', { matters: [file] }),
+        say('workspace__workspace_read', { path: 'sums/q3.csv' }),
+        say('hand_over', { matters: [file] }),
+      ],
+      { toolboxFor: () => toolbox({ ...voice, servers: ['post', 'workspace'] }) },
+    );
+    expect(seen[1]).toMatch(/a file source is a file you read/);
+    expect((await states()).Sheet).toBe('open');
+    let asked = 0;
+    await run(
+      [say('hand_over', { matters: [matter('w1', 'open', 'One'), matter('w2', 'open', 'Two')] })],
+      { mayWrite: async () => (asked += 1) < 3 },
+    );
+    expect(Object.keys(await states())).not.toContain('Two');
+  });
+
+  it('takes a recorded ref as recorded only for its own kind', async () => {
+    let seen;
+    const replies = [
+      say('hand_over', {
+        matters: [{ ...matter('m', 'open', 'Sheet'), sources: [{ kind: 'file', ref: 'abc123' }] }],
+      }),
+    ];
+    await readRound(
+      { person, voice: 'acme', reason: 'day', news: [] },
+      {
+        toolboxFor: () => toolbox(),
+        modelFor: async () => async (messages) => {
+          seen = messages.at(-1).content;
+          return { message: replies.shift() ?? new AIMessage(''), used: 1 };
+        },
+        knownMatters: async () => [{ title: 'Old', sources: [{ kind: 'mail', ref: 'abc123' }] }],
+        matters,
+        mayWrite: async () => true,
+        accountGone: async () => false,
+        zoneOf: async () => 'UTC',
+      },
+    );
+    expect(seen).toMatch(/a file source is a file you read/);
+  });
+
   it('stops inside one reply at its call limit', async () => {
     const many = new AIMessage({
       content: '',
@@ -452,6 +562,6 @@ describe('a round of reading', () => {
 
   it('writes nothing for a model that hands nothing over', async () => {
     const { outcome } = await run([new AIMessage('I will just talk')]);
-    expect(outcome).toEqual({ ended: 'no_record', matters: 0 });
+    expect(outcome).toEqual({ ended: 'no_record', matters: 0, toMake: [] });
   });
 });

@@ -1,8 +1,9 @@
 /**
  * TENANT-ONLY. Never goes upstream: see docs/head/new-chat.md ("Initiative").
  *
- * One round of one voice for one person: it records that it was asked and runs the reader (`reader.js`), with the voice's own
- * connectors, memory tags and matters, on the model and account the check found.
+ * One round of one voice for one person: it records that it was asked, runs the reader (`reader.js`) with the voice's own
+ * connectors, memory tags and matters, and has the maker (`maker.js`) prepare what the reader found worth preparing, on the
+ * model and account the check found.
  */
 const { logger } = require('@librechat/data-schemas');
 const db = require('~/models');
@@ -14,10 +15,16 @@ const {
 } = require('~/server/services/tenantChoices');
 const { resolveRef } = require('~/server/services/tenantModel');
 const { MAX_MS, readRound } = require('./reader');
+const { makerTools, makeWork } = require('./maker');
 const { createToolbox } = require('./toolbox');
+const { lastPass } = require('./lastPass');
+const { openMatters } = require('./feed');
 
 const MAX_OUTPUT_TOKENS = 8192;
 const MAX_KNOWN = 30;
+/** The most matters one round prepares, and the least time worth starting one with. */
+const MAX_MADE = 2;
+const MIN_MAKE_MS = 30 * 1000;
 
 /** Whether the account is deleted or being deleted: not one whose access only ended, whose records stay. */
 async function accountGone(userId) {
@@ -41,12 +48,16 @@ async function modelFor({ person, ref }, definitions) {
     person,
     target,
   );
-  const bound = model.bindTools(
-    definitions.map(({ name, description, parameters }) => ({
-      type: 'function',
-      function: { name, description, parameters },
-    })),
-  );
+  /** With no definition the model is called as it is: it has nothing to call. */
+  const bound =
+    definitions.length === 0
+      ? model
+      : model.bindTools(
+          definitions.map(({ name, description, parameters }) => ({
+            type: 'function',
+            function: { name, description, parameters },
+          })),
+        );
   return async (messages, signal) => {
     if (target.providerKind === 'subscription') {
       /** Asked at every step, so a plan that fills up while the round runs stops it. */
@@ -101,8 +112,19 @@ async function knownMatters({ person, voice }) {
 async function runRound(round, { contextOf, loadPerson, initiativeFor, zoneOf }) {
   const { person, voice, agentId, reason, news, at } = round;
   await db.addInitiativeRound(person.id, { voice: voice.id, reason, news, at });
+  /** Whether the person is still here and their rounds still run: asked again before anything is written for them. */
+  const mayWrite = async () => {
+    if ((await loadPerson(person.id)) == null) {
+      return false;
+    }
+    const answer = await initiativeFor(person);
+    return answer.runs || !['off', 'person_off'].includes(answer.reason);
+  };
+  /** Reading and making share the round's minutes. */
+  const started = Date.now();
+  const signal = AbortSignal.timeout(MAX_MS);
   const outcome = await readRound(
-    { ...round, voice: voice.id, signal: AbortSignal.timeout(MAX_MS) },
+    { ...round, voice: voice.id, signal },
     {
       toolboxFor: ({ signal }) =>
         createToolbox({
@@ -117,13 +139,7 @@ async function runRound(round, { contextOf, loadPerson, initiativeFor, zoneOf })
       modelFor,
       knownMatters,
       matters,
-      mayWrite: async () => {
-        if ((await loadPerson(person.id)) == null) {
-          return false;
-        }
-        const answer = await initiativeFor(person);
-        return answer.runs || !['off', 'person_off'].includes(answer.reason);
-      },
+      mayWrite,
       accountGone,
       zoneOf,
     },
@@ -131,7 +147,71 @@ async function runRound(round, { contextOf, loadPerson, initiativeFor, zoneOf })
   logger.info(
     `[initiative] ${person.id}: the round of ${voice.id} ended (${outcome.ended}, ${outcome.matters} matters)`,
   );
+  if (!voice.workspace) {
+    return outcome;
+  }
+  /** What is not made now keeps its record: the next round that finds it still open makes it. */
+  for (const matter of outcome.toMake.slice(0, MAX_MADE)) {
+    if (MAX_MS - (Date.now() - started) < MIN_MAKE_MS || !(await mayWrite())) {
+      break;
+    }
+    let prepared = null;
+    try {
+      prepared = await makeWork({
+        person,
+        voice: voice.id,
+        workspace: voice.workspace,
+        matter,
+        mayWrite,
+        call: await modelFor(round, makerTools(voice.workspace)),
+        signal,
+      });
+    } catch (error) {
+      /** The plan filling up is no fault of the matter: it keeps its tries. */
+      logger.warn(`[initiative] ${person.id}: a matter of ${voice.id} failed (${error?.message})`);
+      if (error?.message === 'window') {
+        break;
+      }
+    }
+    /**
+     * A matter that was not made counts a try and stays with its record, so the reading is not paid again for it: the round has
+     * done its own work.
+     */
+    if (await mayWrite()) {
+      await matters.prepareMatter(person.id, matter.key, [
+        { kind: 'brief', text: matter.brief },
+        ...(prepared ?? [{ kind: 'attempt', ref: String(matter.attempts + 1) }]),
+      ]);
+    }
+    if (await accountGone(person.id)) {
+      await matters.clearMatters(person.id);
+      break;
+    }
+  }
   return outcome;
 }
 
-module.exports = { modelFor, knownMatters, runRound };
+/**
+ * The last pass over what every voice of the person has open (`lastPass.js`), kept with their check record. With nothing open
+ * there is no call and no line.
+ * @param {{ person: object, ref: string, voices: string[] }} pass
+ * @param {object} deps `{ zoneOf, languageOf, loadPerson }`
+ */
+async function runLastPass({ person, ref, voices }, { zoneOf, languageOf, loadPerson }) {
+  const { open } = await openMatters(person.id, voices);
+  const brief =
+    open.length === 0
+      ? { at: new Date(), order: [], groups: [], line: null }
+      : await lastPass({
+          person,
+          rows: open,
+          call: await modelFor({ person, ref }, []),
+          language: await languageOf(person),
+          zone: await zoneOf(person),
+        });
+  if ((await loadPerson(person.id)) != null) {
+    await db.saveInitiativeCheck(person.id, { brief });
+  }
+}
+
+module.exports = { modelFor, knownMatters, runRound, runLastPass };

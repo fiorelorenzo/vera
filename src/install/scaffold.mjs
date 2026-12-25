@@ -14,7 +14,7 @@ import { MEMORY_GATE_PORT } from "../services/memory-gate/gate-key.mjs";
 import { acmeAddressProblem, isPrivateAddress, isProxyRange, listenAddresses } from "../tenant/compose-profile.mjs";
 import { isAnthropicBedrockModel } from "../providers/bedrock-invoke.mjs";
 
-export const INGRESS_KINDS = ["acme", "internal", "tunnel", "private", "none"];
+export const INGRESS_KINDS = ["acme", "internal", "private", "none"];
 export const FEATURE_PRESETS = ["minimal", "standard", "full"];
 /** The kinds of provider an installation can start on; every other is added from Settings. */
 export const START_PROVIDERS = ["anthropic", "bedrock", "openai-compatible"];
@@ -34,7 +34,7 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
  * @property {string} [persona] - Vera's name.
  * @property {string} domain - the hostname the head is served on.
  * @property {string} [locale] - BCP 47, one of the languages the head ships.
- * @property {{ kind: "acme"|"internal"|"tunnel"|"private"|"none", email?: string, address?: string | string[], port?: number, trustedProxies?: string[], appsHost?: string }} [ingress]
+ * @property {{ kind: "acme"|"internal"|"private"|"none", email?: string, address?: string | string[], port?: number, trustedProxies?: string[], appsHost?: string }} [ingress]
  * @property {string} [anthropicBaseUrl] - an Anthropic-compatible endpoint in front of the model (a proxy, a test double); the key itself is a credential, never an answer stored here.
  * @property {"minimal"|"standard"|"full"} [features]
  * @property {false} [memory] - `false`: the preset with memory off (no Hindsight, no memory gate); omitted, the preset decides.
@@ -60,7 +60,6 @@ export function checkAnswers(a) {
   if (ingress.email !== undefined && !EMAIL.test(ingress.email)) problems.push(`the certificate contact "${ingress.email}" is not an email address`);
   if (ingress.appsHost !== undefined) {
     if (!HOSTNAME.test(ingress.appsHost) || ingress.appsHost.toLowerCase() === String(a.domain).toLowerCase()) problems.push(`the apps host "${ingress.appsHost}" is not a hostname other than the domain (for example apps.vera.example.com)`);
-    if (ingress.kind === "tunnel") problems.push("--apps-host does nothing with access kind tunnel: MCP Apps are off behind a tunnel");
   }
   if (ingress.email !== undefined && ingress.kind !== "acme") problems.push(`a certificate contact only makes sense with access kind acme (it is ${ingress.kind})`);
   if (ingress.kind === "private") {
@@ -186,7 +185,6 @@ const CREDENTIAL_FILES = {
   ANTHROPIC_API_KEY: { file: "anthropic-api-key.secret", recipe: "given" },
   ANTHROPIC_ENDPOINT_URL: { file: "anthropic-endpoint.secret", recipe: "given" },
   BROWSER_TOKEN_CHAT: { file: "browser-chat.token", recipe: "derived-browser-token" },
-  TUNNEL_TOKEN: { file: "tunnel-token.secret", recipe: "given" },
   // Company sign-in: the OAuth client made at the provider (given, or left for Settings), and the key the head signs its sign-in session with (made here, like JWT_SECRET).
   OIDC_CLIENT_ID: { file: "oidc-client-id.secret", recipe: "given" },
   OIDC_CLIENT_SECRET: { file: "oidc-client-secret.secret", recipe: "given" },
@@ -280,8 +278,10 @@ export function buildTenant(answers) {
     brand: {
       palette: {
         graphite: { fg: "#1f2328", bg: "#eaeef2", ring: "#1f2328", dark: { fg: "#e6edf3", bg: "#2d333b", ring: "#e6edf3" } },
+        // The product's own mark: the white V on petrol, the same in light and dark.
+        petrol: { fg: "#ffffff", bg: "#0f6b59", ring: "#0f6b59", dark: { fg: "#ffffff", bg: "#0f6b59", ring: "#0f6b59" } },
       },
-      mark: { kind: "glyph", glyph: "initial", hue: "graphite" },
+      mark: { kind: "glyph", glyph: "check", hue: "petrol" },
       pwa: { name: persona, shortName: persona.slice(0, 12), themeColor: "#111111", backgroundColor: "#ffffff" },
     },
     domain: answers.domain,
@@ -388,7 +388,6 @@ function ingressBlock(ingress, credentials, need) {
   if (ingress.kind === "acme" && ingress.email) block.email = ingress.email;
   if (ingress.appsHost) block.appsHost = ingress.appsHost;
   if (ingress.kind === "acme" && ingress.address) block.address = ingress.address;
-  if (ingress.kind === "tunnel") { need("TUNNEL_TOKEN"); block.tunnelTokenRef = "TUNNEL_TOKEN"; }
   if (ingress.kind === "private") Object.assign(block, { address: ingress.address, ...(ingress.port === undefined ? {} : { port: ingress.port }), trustedProxies: ingress.trustedProxies });
   return block;
 }

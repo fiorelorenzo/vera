@@ -13,6 +13,7 @@ const DRIFT = 0.2;
 const DRIFT_MIN = 500;
 const SUFFIX = ".layout.json";
 const DOWNLOAD = ".map.gz";
+const LINKS = ".links.gz";
 
 const safe = (bank) => encodeURIComponent(bank);
 
@@ -24,7 +25,7 @@ function jitter(id) {
   return [Math.cos(angle) * distance, Math.sin(angle) * distance];
 }
 
-/** The layout files of the archives under `dir`: per bank the state (`.layout.json`) and its download (`.map.gz`, `payload.mjs`). No file holds a memory's text. */
+/** The layout files of the archives under `dir`: per bank the state (`.layout.json`), its download (`.map.gz`) and the download's links (`.links.gz`, `payload.mjs`). No file holds a memory's text. */
 export function createMapStore(dir) {
   const file = (bank, suffix = SUFFIX) => join(dir, `${safe(bank)}${suffix}`);
   const put = (path, data) => {
@@ -56,10 +57,22 @@ export function createMapStore(dir) {
   return {
     dir,
     read,
-    write(bank, state, payload) {
+    write(bank, state, payload, links) {
       mkdirSync(dir, { recursive: true, mode: 0o700 });
+      put(file(bank, LINKS), links);
       put(file(bank, DOWNLOAD), payload);
       put(file(bank), JSON.stringify(state));
+    },
+    /** The links of the download `version`, or `"stale"` when the layout has moved on, null when there are none. */
+    links(bank, version) {
+      const state = current(bank)?.state;
+      if (!state) return null;
+      if (state.version !== version) return "stale";
+      try {
+        return readFileSync(file(bank, LINKS));
+      } catch {
+        return null;
+      }
     },
     /** The download of a bank, or null when it has none. */
     download(bank) {
@@ -102,6 +115,7 @@ export function createMapStore(dir) {
     remove(bank) {
       rmSync(file(bank), { force: true });
       rmSync(file(bank, DOWNLOAD), { force: true });
+      rmSync(file(bank, LINKS), { force: true });
       parsed.delete(bank);
     },
   };
@@ -231,9 +245,9 @@ export async function updateLayout({ bank, database, store, themes, now = Date.n
     const added = ids.filter((id) => !known.has(id));
     const gone = new Set(previous.ids.filter((id) => !present.has(id)));
     if (!added.length && !gone.size) {
-      // A state from before there was a download, or a stop between the two writes: written again from what is kept.
+      // A state from before there was a download or its links, or a stop between the writes: written again from what is kept.
       const download = store.download(bank);
-      if (download && previous.version === versionOf(download)) return "none";
+      if (download && previous.version === versionOf(download) && Buffer.isBuffer(store.links(bank, previous.version))) return "none";
       next = previous;
       did = "written";
     } else if (added.length <= PLACE_MAX) {
@@ -242,8 +256,8 @@ export async function updateLayout({ bank, database, store, themes, now = Date.n
     }
   }
   next ??= await wholeRun({ bank, database, members, previous });
-  const { state, payload } = encodeMap({ ...next, format: 1, bank, catalogueAt: members.updatedAt, updatedAt: new Date(now()).toISOString() }, themes.catalogue(bank));
-  store.write(bank, state, payload);
+  const { state, payload, links } = encodeMap({ ...next, format: 1, bank, catalogueAt: members.updatedAt, updatedAt: new Date(now()).toISOString() }, themes.catalogue(bank));
+  store.write(bank, state, payload, links);
   return did;
 }
 

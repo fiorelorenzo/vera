@@ -202,6 +202,33 @@ test("the download draws every point with its project and theme names, and a poi
   assert.equal(store.point("ada", state.version, 60), null);
 });
 
+test("the links name each point's neighbours in the download's order, closest first", async () => {
+  const { store, run } = setup();
+  await run();
+  const state = store.read("ada");
+  const body = gunzipSync(store.links("ada", state.version));
+  assert.equal(body.toString("latin1", 0, 4), "VMLK");
+  assert.equal(body.readUInt32LE(4), state.ids.length);
+  const per = body.readUInt32LE(8);
+  const read = [];
+  let at = 12;
+  for (let slot = 0; slot < state.ids.length * per; slot += 1) {
+    let value = 0;
+    let shift = 0;
+    let byte;
+    do {
+      byte = body[at++];
+      value += (byte & 127) * 2 ** shift;
+      shift += 7;
+    } while (byte >= 128);
+    const distance = value % 2 ? -(value + 1) / 2 : value / 2;
+    read.push(value === 0 ? -1 : Math.floor(slot / per) + distance);
+  }
+  assert.equal(at, body.length);
+  assert.deepEqual(read, state.neighbours);
+  assert.equal(store.links("ada", "older"), "stale");
+});
+
 test("a state with no download, or one of another version, is written again without a whole run", async () => {
   const { store, database, themes } = setup();
   await updateLayout({ bank: "ada", database, store, themes });
@@ -217,6 +244,10 @@ test("a state with no download, or one of another version, is written again with
   writeFileSync(join(store.dir, "ada.map.gz"), "older");
   assert.equal(await updateLayout({ bank: "ada", database, store, themes }), "written");
   assert.equal(versionOf(store.download("ada")), good);
+  // A service from before the links wrote the download alone.
+  rmSync(join(store.dir, "ada.links.gz"));
+  assert.equal(await updateLayout({ bank: "ada", database, store, themes }), "written");
+  assert.ok(Buffer.isBuffer(store.links("ada", good)));
   assert.equal(await updateLayout({ bank: "ada", database, store, themes }), "none");
   assert.equal(database.calls(), whole);
 });
@@ -227,6 +258,10 @@ test("the gate serves a bank's download to the head's key, once per version", { 
   const gate = await startGate({ port: 0, hindsightUrl: "http://127.0.0.1:1", hindsightKey: "h", headKey: "head-key".padEnd(40, "0"), maps: store });
   t.after(() => gate.close());
   const get = (path, headers = {}) => fetch(`http://127.0.0.1:${gate.port}${path}`, { headers: { authorization: `Bearer ${"head-key".padEnd(40, "0")}`, ...headers } });
+  const links = await get(`/map/ada/links?v=${store.read("ada").version}`);
+  assert.equal(links.status, 200);
+  assert.deepEqual(Buffer.from(await links.arrayBuffer()), store.links("ada", store.read("ada").version));
+  assert.equal((await get("/map/ada/links?v=old")).status, 409);
   const first = await get("/map/ada");
   assert.equal(first.status, 200);
   assert.deepEqual(Buffer.from(await first.arrayBuffer()), store.download("ada"));

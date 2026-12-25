@@ -164,7 +164,7 @@ parametric (`name: vera`, `VERA_STATE`, `VERA_DATA`, `VERA_REPO`,
 `VERA_PUSH_STATE`, `LIBRECHAT_IMAGE`, `TENANT_DOMAIN`) and runs with `--project-directory <state>
 --env-file <state>/compose.env`; `compose.env` turns on one Compose profile per service the tenant's features run. There is one way to run, the compose
 installation (`docs/install.md`): every service of the product is a service of that project, a proxy of its own terminates TLS, and the data stays under
-the installation's root. There is no hand-made host layout, no `systemd` unit and no `cloudflared` on the host.
+the installation's root. There is no hand-made host layout, no `systemd` unit on the host.
 
 `veractl up --tenant <id>` is the one command a fresh machine runs: render, `docker compose ...
 up -d`, wait (bounded) for the containers it started that are not ready, such as a hosted Google account, then for `http://127.0.0.1:3080/health` (not `/api/health`, which 404s on this build),
@@ -430,9 +430,9 @@ section and `docs/write-approval-gate.md`. A server may instead set `gateUnclass
 with a `readTools` list: every tool not read-listed asks, so a tool nobody
 classified is a write; that renders `mode: default` plus an `allow` list rather than bypass.
 
-**The no-open-port rule.** The public door is the installation's proxy (or its `cloudflared` container, which dials out), and nothing else of the project is published beyond loopback: the head's own port is on
+**The no-open-port rule.** The public door is the installation's proxy (or one the operator brings), and nothing else of the project is published beyond loopback: the head's own port is on
 `127.0.0.1` behind the `head-switch`, Mongo on `127.0.0.1:27018`. A host firewall stays default-deny incoming and nothing in this project needs an allow rule: a bind on `0.0.0.0` walks straight past the
-firewall and is never how a new service here gets reached. Outside access goes through the proxy or a tunnel that dials out. The one path that reaches a service past the head is Vera Code's webhook (`/hooks/linear`, signed, `docs/servers/code.md`).
+firewall and is never how a new service here gets reached. Outside access goes through the proxy. The one path that reaches a service past the head is Vera Code's webhook (`/hooks/linear`, signed, `docs/servers/code.md`).
 
 **The tool budget and the eager ceiling.** Three accountings exist and every wrong number
 anywhere in this project's history came from mixing them: `chars / 4` (nothing, 2.2x low),
@@ -553,6 +553,7 @@ Each of these cost someone time once. They are written as rules; `docs/` has the
 - **A locale key that ends in `_one` or `_other` is a plural form to the fork's `Translation.spec.ts`.** It then requires the base key's `_one` and `_other` and no bare base key, so `com_memory_map_theme_other` (meaning "the Other theme") fails the `fork` job while the local i18n parity check passes. Put the word first: `com_memory_map_other_theme`. It cost two red CI runs on 19 December.
 - **A `createStorageAtom` (jotai `atomWithStorage` with `getOnInit`) reads localStorage once, when its module loads.** A spec that seeds storage after the import still sees the default; seed it, then load the module inside `jest.isolateModules` (see `client/src/store/autoScroll.spec.ts`). The default is never written back on read, so a key nobody wrote can change its default for everyone who never chose; only a stored value is a choice.
 - **A spec that fakes timers must run the timers due now after a query-cache write, and an atom's `onSet` runs after the children's effects.** React Query tells its observers from a zero-delay timer, so with jest's fake clock `client.setQueryData(...)` renders nothing until `jest.advanceTimersByTime(0)` runs inside the `act` (the activity and browser panel specs do it in `step`). And a Recoil atom effect's `onSet` fires after the effects of the components that set it have run: a flag a component resets in an effect is already reset when `onSet` looks, which is why the head's own opening of the browser panel is announced with a counter (`announceAutoPanelChange`, `store/rightPanel.ts`) and not with a second atom the effect reads.
+- **A spec that fakes timers and waits for something to fold away (`Reveal`) advances them in several `act` calls.** A fold is a chain (a render, two animation frames, then the end of the movement), and each step schedules the next only after React has committed, so one `advanceTimersByTime`, however long, leaves the element on screen. Advance a few hundred milliseconds in each of four `act` calls.
 - **Rendering the head from a worktree: build it, do not run the Vite dev server, and keep one browser per run.** On a loaded machine the dev server serves about 1,500 modules per page and Chrome fails some with `ERR_NETWORK_CHANGED`, so a headless page stays blank or shows "Failed to fetch dynamically imported module". Run `vite build --outDir <scratch>` (the service worker step errors, the bundle is complete) and serve it with a 20-line static server that proxies `/api` to `127.0.0.1:3080`. Every page load calls `/api/auth/refresh`, which rotates the `refreshToken`: a lost response logs the page out, and a second browser reusing the cookie does too. Launch one browser, set the minted cookie once, and re-mint (and delete each extra session by its `_id` afterwards) when a page lands on `/login`.
 
 ## Writing here

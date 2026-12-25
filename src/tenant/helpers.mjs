@@ -41,8 +41,12 @@ const glob = (pattern) => new RegExp(`^${pattern.split("*").map((part) => part.r
 
 const namedIn = (tool, list) => (list ?? []).some((pattern) => glob(pattern).test(tool));
 
-/** Whether the tenant file lists `tool` of `server` as one that writes, asks or is refused. */
-export const isListedUnsafe = (server, tool) => [server.writeTools, server.approval?.ask, server.approval?.deny].some((list) => namedIn(tool, list));
+/** The names a list may give one tool: as the server lists it, and as the head keys it, without the server's own name in front (`run` of `workspace_run`). */
+export const toolNames = (server, tool) => (tool.startsWith(`${server.name}_`) ? [tool, tool.slice(server.name.length + 1)] : [tool, `${server.name}_${tool}`]);
+
+/** Whether the tenant file lists `tool` of `server` as one that writes, asks or is refused, by any of its names. */
+export const isListedUnsafe = (server, tool) =>
+  toolNames(server, tool).some((name) => [server.writeTools, server.approval?.ask, server.approval?.deny].some((list) => namedIn(name, list)));
 
 /** Whether `tool` of `server` only reads: among its reads, and in no list that writes, asks or refuses. */
 export function isRead(server, tool, tenant) {

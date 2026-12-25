@@ -1,13 +1,41 @@
 # The start of a chat
 
-## The root voice's face
+## The voices' faces
 
-All `TENANT-ONLY`. The tenant file renders one variable, `TENANT_FACE` (`{ default, palette, words? }`, `features.face`, on by default; `docs/tenants.md`, "`id`, `owner`, `persona`"). `api/server/services/tenantFace.js` parses it once per value and refuses a palette colour that is not a 6-digit hex (it ends up in a style attribute);
-`/api/config` carries it as `face` to a signed-in person only, and without it the head has no face. The client draws it from `client/src/components/Face`: `Face` is
-the drawing (nine expressions, the palette as custom properties, a transition on the motion tokens between expressions, loops only inside
-`prefers-reduced-motion: no-preference`), `RootFace` is the face where a surface's mark would be, with the mark as its `fallback` when the tenant or the person has
-the face off (`useRootFace`, the person's switch being `store.showFace`, per device). `faceSpec.js` is a copy of `src/render/brand/face.mjs`'s geometry, which the fork
-cannot import; `src/tenant/face.test.mjs` fails when the two differ. The expression follows the activity store (`hooks/Activity`): `Face/faceModel.ts` is the pure rule (thinking and writing think, a tool works, a browser browses, waiting for the person waits, a failed turn is sorry until the next turn starts, `done` shows for a moment when work ends, `listening` while the open chat's composer holds a draft; an expression stays at least `FACE_MIN_HOLD_MS`), `useFaceExpression(conversationId?)` (loaded on demand through `Face/LiveFace`, so avatars do not import the activity store) owns its one timer, and `faceModel.spec.ts` replays the activity suite's recorded turns (`hooks/Activity/__fixtures__/recordedTurns.ts`) through it. The face stands where the root voice's mark was: `RootAvatar` swaps it in for an avatar drawn from an image address when that address is the root voice's own (`useRootVoice`: the picker's `softDefault` spec, or a tenant's only one; a client voice never matches), which covers `URLIcon` (the picker, the header's selector, `ConvoIconURL`), `ConvoIcon`, `MessageEndpointIcon` (the bubbles); the sidebar rows and the header follow their conversation's activity (`liveFace`), a menu row or a bubble rests; `Landing` draws it at 96 px above the greeting; and `Parts/EmptyText` draws it with its line (after `LOADING_LATE_MS`) for the root voice's leading working answer, in place of the dot. A pending button keeps `InlineMark`, a client voice keeps its avatar, and the tenant's or the person's switch off gives every surface its old mark. The composer draws no root-voice mark of its own, so nothing is added there; the face listens from the header and the new chat. The PWA icon, the maskable icon and the favicon are not changed here.
+All `TENANT-ONLY`. A voice may wear a face: a flat cartoon character drawn and moved in code (27 women, 12 men, 24 creatures and things), in one drawing style for the installation (`flat`, `ink`, `mini`, `line`, `duo`), with a colour, an accessory and glasses of its own.
+
+**What the head is told.** The tenant file renders one variable, `TENANT_FACE` (`{ default, palette, words?, style?, looks? }`, `features.face`, on by default; `docs/tenants.md`). `looks` is `{ <voice id>: { character, color?, accessory?, glasses? } }`, the voice id being the `name` of its model spec; `words` are the tenant's lines for the working row. `api/server/services/tenantFace.js` parses it once per value and `/api/config` carries it as `face` to a signed-in person only, `looks` cut to the voices that person may use (a guest's holds the main voice alone); without it there is no face. A style or a look that is not well formed is left out and the rest kept. The head draws only the ids of `client/src/components/Face/ids.js`: an unknown character leaves the voice its picture, and the root voice (the one a new chat opens on, or a tenant's only one) always has a face, the bob unless its own look names a woman. An installation that renders no `looks` and no `style` gives the root voice the bob, drawn `flat`. The person's switch (`store.showFace`, per device) turns every face back into the pictures.
+
+Where the installation runs a Settings service, `style` and `looks` in the startup config are the ones that service reads from the configuration now (`GET /v1/face`, asked at most every 5 seconds and again after a change through the head), so a face chosen in Settings shows without a restart. When the service does not answer, the last answer is served; `TENANT_FACE` is the fallback when there is no such service or it has not answered yet. `looks` holds the voices the signed-in person may use and no other (a guest's holds the main voice alone). A picture that change drew again reaches the picker and new messages the same way: the config answer and the request that starts a message take each voice agent's current avatar as its `iconURL` ([servers/settings.md](../servers/settings.md), "A voice's face").
+
+**Where it is drawn.** `VoiceAvatar` stands wherever a voice's avatar is drawn (the picker, the header, the sidebar rows, messages, favorites, agent chips, the new chat) and is the face when the voice has a look, else what the surface drew before. A voice is recognised by its spec's name, its agent or its avatar's address. An answer of a voice with a face is indented beside it, the newest and the older ones alike so nothing shifts: the face is 54 px in its own column, 44 px on a phone (`MessageRow`). Only two faces move: the empty page's (160 px, 128 on a phone) and the newest answer's in the open chat, and the answer's only once something happened in front of it (a chat just opened is still). Every other face is still; a running chat's row is still in the pose of waiting or of work.
+
+**The turn.** On the empty page the face greets once (`hello`, 2.6 s), then keeps the device's hours (`morning` from 5 to 11, `night` from 23 to 5, else `idle`), reads while the person writes and reacts to a tap. On the first send it flies from the page to the answer's face: the flight is an overlay canvas that carries the same springs, starts from the composer's send without waiting for anything, lands where the answer's face is at that moment, and is skipped under reduced motion. The answer then follows the run (`hooks/Activity`): `Face/faceModel.ts` is the pure rule (thinking thinks, writing the answer talks, a tool makes its gesture, a browser browses, waiting for the person waits, a failed turn is sorry until the next turn starts, `done` shows for 2.2 s when work ends, `listening` while the composer holds a draft; an expression stays at least 900 ms, thinking or plain work hums after 20 s, a rest of 5 minutes falls asleep), and `useFaceExpression` owns its one timer. A working answer with nothing to show yet, for the root voice, says in words what is being done (`Face/LiveFace`'s `WorkingRow`, after `LOADING_LATE_MS`).
+
+**Which tool shows which gesture** (`Face/gesture.ts`, decided in code and never by the model). The head's own tools go by `getToolIconType`, the send tools by `messageKindForTool`, a connector's by its tool's name, then by the connector's name; the first rule that matches wins.
+
+| Gesture | Tools |
+| --- | --- |
+| `secret` (one eye shut) | `request_secret`, `fill_secret`, and the browser's password request while it waits |
+| `asking` (the other voice's face beside it) | `subagent`, `lc_transfer_to_*` |
+| `reminder` | schedules, reminders, `watch_*` |
+| `sending` | the send, reply and forward tools, once approved and running |
+| `writing` | drafts, creating or editing a file, document, issue, comment, page or artifact |
+| `remembering` | the memory server's tools, `set_memory`, `delete_memory` |
+| `drawing` | image generation and editing |
+| `coding` | code execution, the sandbox (`workspace_run`), code searches |
+| `travelling` | places, maps, directions, flights, hotels |
+| `browsing` | web search and fetch, a browser being driven |
+| `calendar` | events, calendars, free and busy |
+| `mail` | Gmail and other mail |
+| `messages` | Telegram, WhatsApp, Slack and other chats |
+| `numbers` | sheets, Stripe, databases, analytics |
+| `documents` | Drive, documents, files, pages, issues, contacts, file search |
+| `working` | everything else |
+
+A voice the work is handed to shows its face only when it is one of the picker's voices and has a look.
+
+**The rig** (`Face/rig`, a chunk of its own, loaded when the first face mounts; until then a face is a plain disc of the same size). Characters are data (`characters.js`), every pose is a set of numbers on springs, and blinks, gaze, small gestures at rest and the hair's swing go on by themselves. `rig/index.ts` holds the one clock: one `requestAnimationFrame` for every face, none when no face on screen moves or the tab is hidden; a face off screen does no work and is not prepared, and six are prepared per frame; a still face, and every face under `prefers-reduced-motion`, is drawn once per change and not again when it scrolls back into view, and when many are due at once (a grid of them) each frame draws what fits in a few milliseconds and leaves the rest for the next; the theme is the app's own `dark` class; a change of size or pixel ratio is drawn again. Under 34 px the eyes are simpler. The PWA icon and the favicon are not drawn here.
 
 ## Quick prompts: suggested first messages under the greeting
 
@@ -55,9 +83,47 @@ last activity and where it stands, so a changed setting or new activity in a con
 
 **Notes.** A message the system posted into a conversation (a closed handoff, a schedule's notice, a watch alert, an artifact's answers: all through `routes/tenant.js`) carries `metadata.note`, and the digest's "where it stands" is the last reply that is no note (`services/tenantNotes.js`). Notes stored before the mark are told by their shape: an empty `text`, no `tokenCount` and no `metadata`.
 
+## Rows of what waits
+
+Where the quick prompts are, `Landing` mounts `Chat/Initiative/Initiative.tsx`. It draws the rows of `useInitiativeRows`
+(`data-provider/Initiative/rows.ts`) and, while there is none, the quick prompts it was given as they are. A row is an `InitiativeRow`
+(`Chat/Initiative/types.ts`): kind, voice, icon, title, note, state (`blocking`, `waiting`, `done`), summary, facts, links, items, a
+switch, draft fields, actions (each with what follows from it, and the words it takes) and how it opens (in place, or at an address).
+The list (`RowList.tsx`, `Row.tsx`) knows nothing of any source: what has such things maps them to rows.
+
+Two sources fill it today: every question that belongs to no chat (`Chat/Asks/questionRows.ts`), of Vera Code, a connected machine
+or a key, and the cards Vera Code filed without asking (`Chat/Code/filedRow.ts`, one `done` row). No question is a card above the
+composer. A password request is no row here: it is typed where its browser is, and only where the deployment has no browser panel it
+stays a card above the composer (`Chat/Asks/ChatQuestions.tsx`).
+
+A question that carries `about` (`docs/servers/code.md`, "What a question carries") is drawn from it. One that does not is titled with
+its first sentence with no bare address (a GitHub pull request's reads `#<n>`, any other is left out); open, it holds the question
+whole and a link to each pull request it names (https only). Its second line says who asks: Vera Code (the list's `code` flag), the
+machine's name, else Vera.
+
+- What stops something is first and open: a stopped run, a password, and a key's lease or a machine's question, which run against a clock. A phone shows two rows and one line for the rest. `done` rows are quiet lines under the
+  list, never counted, and by themselves leave the quick prompts in place.
+- While something waits the composer band is sticky (`ChatView`, on the list's `data-initiative`).
+- Nothing moves under the person (`RowList.tsx`): order and the open row are fixed when rows first arrive, later rows come last and
+  closed, the phone's limit hides no row already shown, and an ended row (answered here or elsewhere, withdrawn, or gone from its
+  source) keeps its height until pointer and focus have left the whole list, then folds (a touch leaves when something else is
+  touched). One never drawn leaves at once, and a folded id its source dropped is new if it comes back. The line for the rest says
+  when one of them stops a job. What was typed on a row and not sent is kept in memory
+  by question id.
+- "New chat screen" is what the pane says it is (`getChatPaneView`), decided once in `ChatView` for the line and for the right panel:
+  the router stays at `/c/new` for a chat started there. The browser panel does not open over the questions on a computer.
+- A notification's `?ask=<id>` opens and focuses its row (`store.askFocus`, set by `RightPanelHost`); one already answered or withdrawn
+  is drawn closed, saying so.
+- A hidden status line in the new chat list says how many wait each time the number grows.
+- The same rows are in the right panel of a chat that has begun, opened from one line above the composer (`WaitingLine.tsx`,
+  `QuestionsPanel.tsx`), and at the top of the Approvals page (`docs/head/approval-ledger.md`).
+
+**Specs.** `Chat/Initiative/__tests__/` (the order, the phone, the suggestions; open, answer, a refusal, words and another button,
+keyboard), `Chat/Asks/__tests__/WaitingLine.spec.tsx`, `Chat/Code/__tests__/CodeCards.spec.tsx` (the filed row).
+
 ## Initiative: Vera's own rounds
 
-Vera checks for something new by herself, and a round **reads and records matters**: it prepares no work and shows nothing yet. The settings are read live, so a change applies to the next check with no restart.
+Vera checks for something new by herself, and a round **records matters and prepares drafts** in the person's files; nothing shows on the new chat screen yet. The settings are read live, so a change applies to the next check with no restart.
 
 | Setting | Who | Where |
 | --- | --- | --- |
@@ -107,6 +173,29 @@ A round's model looks around for one person in one voice and hands over a record
 - **Limits.** 24 model calls, 60 tool calls of which 10 web searches, 300,000 tokens and 5 minutes a round, connecting included. A round that reaches one, or fails, writes nothing and is asked once more; it stays pending until it ends. Before each round of a pass and before writing, the person and their switch are asked again.
 - **One person's share of a pass.** A person's rounds take at most 10 minutes of a pass (`check.js`); those left are kept and asked first at the next check, as is one the plan's window stopped.
 - **Cost.** Every call is booked with `context: "initiative"`, the web search included, on an account background work may spend; the window is asked again at each step, and the model client does not retry by itself, since a retry would not ask as background work.
+
+### The maker
+
+After the reader, up to two of the matters it found worth preparing are made (`maker.js`), within the same five minutes. The maker is another model run that is given one matter's record and nothing else of the reader's: no connector, no browser, no web, no memory.
+
+| tool | what it is |
+| --- | --- |
+| `write_file`, `read_file` | the folder `Vera/<date>-<matter>` of the voice's [workspace](../servers/workspace.md) |
+| `run_code` | a sandbox run that is [offline](../servers/workspace.md#offline-runs): no network, no leased key, and not the voice's folder but a copy of the matter's folder and, read-only, of the files the record names; set by the head and enforced by the service and its container guard |
+| `ask_person` | the one thing only the person knows; it ends the making |
+| `done` | the files that are the work |
+
+- The files are the person's own: nothing is shared, published or sent. They are on the Files page of the voice, and the matter's record names them (`prepared`), or holds the question.
+- A voice that does not mount the workspace, or whose `deny` or `keep` leaves out `workspace_write`, records matters and makes nothing; without `workspace_run` it writes text files only.
+- A matter that has its work keeps it when found again, until one of its sources says something else; then it is made again. One that was not finished is tried once more by a later round that finds it still open.
+
+### The last pass
+
+After a person's rounds, one call with **no tools** reads the open matters of every voice (`lastPass.js`), orders them by deadline and consequence, groups those that are one thing or that clash, and writes the opening line in the person's language (the page's at their last message, else the installation's). The answer is reduced to an order and groups of the matters it was given and short plain texts with no address, IBAN, phone number or long run of digits (such a text is dropped): it cannot make a matter or an action. With nothing open there is no call and no line.
+
+It is the only run that sees more than one voice. What it says is kept with the person's check record (`initiativechecks.brief`), not as matters, and no reader or maker is ever given it.
+
+`GET /api/tenant/initiative/matters` is what a screen reads (`feed.js`): `{ line, rows, checked }`, `line` being `{ text, about }` with the matters it speaks of. A row is `{ id, voice, voiceLabel, title, summary, deadline?, state: "blocking" | "waiting", work, sources, note?, also? }`, in the pass's order, a group as one row with its `note` and the others under `also`; `work` is files of the voice's workspace (`{ kind: "file", path }`) or the one question (`{ kind: "question", text }`, which makes the row blocking). `checked` is what was found settled in the last 48 hours. A matter closed since the pass is gone from the answer. A group's note goes when any of the group is closed or of a voice taken away; the line goes when a matter it speaks of is closed, or any matter the pass read is no longer the person's. "Clear suggestions" removes it too.
 
 
 ## Matters: what Vera noticed, and what became of it

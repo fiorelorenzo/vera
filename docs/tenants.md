@@ -391,7 +391,7 @@ voices:
     description: "The everyday register: asks instead of assuming, remembers, gets things done."
     softDefault: true                  # a new conversation opens here; at most one voice
     prompt: prompts/voice/chat.md
-    avatar: { kind: logo, logo: brand/logo.svg, hue: graphite }   # glyph | logo | initial
+    avatar: { kind: character, character: nora, color: plum }      # glyph | logo | initial | character
     model: claude/claude-opus-5         # optional: see `models`, "The model of every job"
     servers: [example-tracker, memory]
     deny: { example-tracker: [delete_workspace] }                 # tools this voice never gets
@@ -407,6 +407,14 @@ A voice has the tools of the servers it names and no others. `prompt` says how t
 `pictures: true` (default off) lets the voice make new pictures with `generate_picture`, the head's own tool, priced against `ceiling`. The route is picked at each picture, in this order: the person's ChatGPT plan (the accounts given to them, as for text), an `openai` key, an `openai-compatible` provider that names a `pictureModel` (an Azure deployment at `https://<resource>.openai.azure.com/openai/v1`), `vertex` (on the EU endpoint under `models.residency: eu`, else the global one), a `google` key. Under EU residency Vertex comes first. A route that gives this person no picture (no account, a limit, a refused key, a model it does not serve) passes to the next; a description the provider refuses ends there. The load refuses `pictures: true` where no provider can make one. `providers[].pictureModel` replaces a kind's default (`gpt-image-2`; `gemini-3.1-flash-image` on Vertex and Gemini).
 
 `owner: <email>` makes a voice one person's alone. It mounts only servers owned by the same person and the installation's own services; the load refuses any other, and a shared voice cannot list an owned voice among its subagents ([multi-user.md](multi-user.md)). A voice's avatar `hue` and `brand.mark.hue` must be palette entries; `kind: glyph` takes only a glyph the generator can draw (`check`); `initial` is a letter.
+
+`kind: character` gives the voice a face, drawn live by the head: `{ kind: character, character: <id>, color?, accessory?, glasses? }`, with no `hue`. One style draws them all, `brand.faceStyle`: `flat` (default), `ink`, `mini`, `line` or `duo`. The voice a new chat opens on takes only a woman, and wears `bob` when its avatar is not a character; a man or a creature there is refused. Every other voice takes any of the 63:
+
+- women: `bob`, `rossella`, `scarlett`, `carmen`, `ginevra`, `bianca`, `nora`, `livia`, `agata`, `zoe`, `amira`, `viola`, `mei`, `ines`, `greta`, `dalia`, `priya`, `aisha`, `zuri`, `naomi`, `marta`, `luna`, `kira`, `tessa`, `rosa`, `sole`, `neve`;
+- men: `teo`, `nico`, `leo`, `malik`, `ugo`, `kenji`, `elio`, `axel`, `dario`, `tobia`, `omar`, `bruno`;
+- creatures: `fox`, `owl`, `cat`, `robot`, `cloud`, `bubble`, `panda`, `rabbit`, `bear`, `lion`, `tiger`, `dog`, `frog`, `penguin`, `octopus`, `dragon`, `alien`, `ghost`, `star`, `flame`, `mushroom`, `cactus`, `sun`, `planet`.
+
+`color` is `petrol`, `blue`, `plum`, `coral`, `mustard`, `sage`, `sky` or `graphite`; `accessory` is `clip`, `flower`, `bow`, `band`, `beret`, `cap`, `headphones`, `crown`, `santa` or `none` (takes off the character's own); `glasses` is `true` or `false`. Each left out is the character's own. Where only a still picture will do (the agent's own picture, the picker's icon address), a character voice gets its initial in the mark's hue. An administrator chooses all of this on the voice's page in Settings, where the main voice is offered only the women ([servers/settings.md](servers/settings.md), "A voice's face").
 
 Every `servers`, `deny`, `keep` and `childVoices` name must exist. A voice's prompt is assembled from the tenant's shared blocks and its own file; a voice's agent is created and kept in step by `veractl sync`.
 
@@ -436,15 +444,15 @@ One switch per optional part. A flag turns on a Compose service, a server mount,
 | `selfMonitor` | `self-monitor`: tells the owner when a part stops working | `access.ownerUserId`, to tell anyone |
 | `quickPrompts` | none: a background job in the head that writes suggested first messages | `models.services.quickPrompts`, or the title model |
 | `initiative` | none: Vera's own rounds: the check for what is new runs, and a round reads and records matters (`initiative.every`, `models.services.initiative`) | a Settings service to read them live |
-| `face` | none: the root voice's animated face, drawn from the palette | on by default; off, the head draws the mark |
+| `face` | none: the voices' animated faces (`voices[].avatar`, `brand.faceStyle`) | on by default; off, the head draws the mark |
 
-The proxy (or the tunnel's `cloudflared`) has no flag: the public door is not something a tenant turns off.
+The proxy has no flag: the public door is not something a tenant turns off.
 
 ### `deploy`, `inbox`, `retention`, `sharing`, `storage`, `spend`, `memory`, `gates`
 
 ```yaml
 deploy:
-  ingress: { kind: acme, email: ops@example.com }     # acme | internal | tunnel | none (install.md, Public access)
+  ingress: { kind: acme, email: ops@example.com }     # acme | internal | private | none (install.md, Public access)
 inbox:
   senders:
     - { name: inbox, tokenRef: INBOX_TOKEN, userId: "64f0c0ffee0000000000abcd", email: owner@example.com }
@@ -465,10 +473,10 @@ memory:
 gates: { pendingTtlHours: 48, resolvedTtlDays: 7 }
 ```
 
-- `deploy.ingress.appsHost`: the second name MCP Apps views are served from, `apps.<domain>` unless set; with `private` or `none`, setting it is what turns Apps on; not with `tunnel`, nor one of the head's own names ([install.md](install.md#the-name-mcp-apps-are-served-from)).
+- `deploy.ingress.appsHost`: the second name MCP Apps views are served from, `apps.<domain>` unless set; with `private` or `none`, setting it is what turns Apps on; never one of the head's own names ([install.md](install.md#the-name-mcp-apps-are-served-from)).
 - `deploy.ingress.address`: with `private`, which needs it, one private address; with `acme`, optional, one address of the machine or a list of one IPv4 and one IPv6, which the proxy then listens on alone ([install.md](install.md#listening-on-named-addresses)).
 - `deploy.ingress.acmeCa`: with `acme`, another ACME directory than Let's Encrypt's, such as its staging one; an `https` URL ([install.md](install.md#trying-a-certificate-authority-first)).
-- `deploy.ingress`: `email` only with `acme`; `tunnelTokenRef` (remotely managed) or `tunnelCredentialsRef` with `tunnelId` (locally managed) only with `tunnel`, and exactly one of the two ways ([install.md](install.md#public-access)).
+- `deploy.ingress`: `email` only with `acme`; `port` and `trustedProxies` only with `private` ([install.md](install.md#public-access)).
 - `inbox.senders`: one row per sender the inbound route accepts, each with its own token (`tokenRef` names a credential) and the user whose conversation it lands in. `email` lets a service that knows someone only by email find their sender; name it on every sender with several people. Without `inbox`, the route answers 503.
 - `retention`: decides how long a conversation survives before the data exists. `temporary` expires only temporary chats; `all` gives every conversation and message an expiry. Unset, the head's own default applies, which is a decision nobody made.
 - `sharing.guestDays`, `sharing.guestMaxDays`, `sharing.guestsPerPerson`: how long a guest from outside the installation lasts unless its inviter picks another length (30 days), the longest an inviter may pick (90) and how many guests one person may have at a time (10); who may invite one is the `sharing.guests` capability, administrators until a role is given it ([multi-user.md](multi-user.md), "Guests").
@@ -558,7 +566,7 @@ Retired when coding left Vera (LOR-1280, LOR-1294): `features.dispatch` and the 
 
 | `restart` | What to do | Examples |
 | --- | --- | --- |
-| `live` | nothing: read each time it is used | `servers[].healthcheck`, `domainAliases` |
+| `live` | nothing: read each time it is used (a voice that takes or gives up a face has its still picture drawn and uploaded, `veractl apply --class pictures`, with no restart) | `servers[].healthcheck`, `domainAliases`, a voice's face (`voices[].avatar` of kind `character`), `brand.faceStyle` |
 | `sync` | `veractl sync --write` (and the role sync), then restart the head's `api` container behind the door, which keeps answering | a voice, its mounts, its prompt, its avatar |
 | `service` | restart the named services | the `gates.*` lifetimes, `browserPanel.*`, `skills.limits` and `learner`, `owner` |
 | `render` | `veractl up`: re-render, recreate, sync, then restart the named services | what a renderer writes into `librechat.yaml`, `librechat.env`, `secrets.env` or the Compose environment; `features.*`; roles' members |

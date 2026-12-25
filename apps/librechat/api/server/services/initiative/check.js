@@ -61,6 +61,8 @@ function localTime(zone, at) {
  * @param {(user: object) => Promise<string>} deps.zoneOf the person's time zone
  * @param {(user: object, now: number) => Promise<(voice: string, source: object) => Promise<string[]>>} deps.readerFor
  * @param {(round: object) => Promise<{ ended: string } | void>} deps.runRound
+ * @param {(pass: { person: object, ref: string, voices: string[] }) => Promise<void>} deps.runLastPass the order and the opening
+ * line over every voice, after rounds ran
  * @param {(person: object, voice: string, day: string, zone: string) => Promise<boolean>} deps.hasMatters whether the voice has
  * a matter the start of `day` is worth a round for
  * @param {object} deps.store the `InitiativeCheck` methods
@@ -76,6 +78,7 @@ function createInitiativeCheck({
   zoneOf,
   readerFor,
   runRound,
+  runLastPass,
   hasMatters,
   store,
   now = Date.now,
@@ -217,6 +220,15 @@ function createInitiativeCheck({
       }
     }
     await store.saveInitiativeCheck(person.id, { pending: later });
+    /** Asked again: the rounds took minutes, and the pass is one more call. */
+    const final = rounds > 0 && (await loadPerson(person.id)) ? await initiativeFor(person) : null;
+    if (final?.runs) {
+      try {
+        await runLastPass({ person, ref: final.ref, voices: voices.map((voice) => voice.id) });
+      } catch (error) {
+        log.warn(`[initiative] ${person.id}: the last pass failed (${error?.message})`);
+      }
+    }
     /** Looked at after the writes, so an account deleted meanwhile keeps nothing. */
     if ((await loadPerson(person.id)) == null) {
       await store.deleteInitiativeCheckByUser(person.id);

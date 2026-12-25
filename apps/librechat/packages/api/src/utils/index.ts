@@ -43,4 +43,5 @@ export * from './quotes';
 export * from './tracing';
 export * from './tenantPlaceholders';
 export * from './subscriptionPrefix';
+export * from './streamUsage';
 export * from './keylock';

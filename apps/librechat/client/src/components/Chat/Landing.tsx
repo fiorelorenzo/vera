@@ -8,12 +8,13 @@ import { useChatContext, useAgentsMapContext, useAssistantsMapContext } from '~/
 import Description from '~/components/ui/Description';
 import GetStarted from '~/components/Chat/GetStarted';
 import ConversationStarters from '~/components/Chat/Input/ConversationStarters';
+import Initiative from '~/components/Chat/Initiative/Initiative';
 import { useGetEndpointsQuery, useGetStartupConfig } from '~/data-provider';
 import { getIconEndpoint, getEntity, getModelSpec } from '~/utils';
 import { useLocalize, useAuthContext, useGreeting } from '~/hooks';
 import { useChatSettings } from '~/Providers/ChatSettingsContext';
 import ConvoIcon from '~/components/Endpoints/ConvoIcon';
-import { RootAvatar, useIsRootAgent } from '~/components/Face';
+import { VoiceAvatar, useVoiceLook } from '~/components/Face';
 
 const containerClassName =
   'relative flex h-full items-center justify-center rounded-full bg-presentation text-text-primary';
@@ -95,8 +96,9 @@ export default function Landing({ centerFormOnLanding }: { centerFormOnLanding: 
       : undefined;
 
   const scheduledGreeting = useGreeting(user?.name);
-  /** The root voice's face, large above its greeting: it takes the mark's place where this person sees it. */
-  const faceOnLanding = useIsRootAgent(conversation?.agent_id) && !isTemporary && !identityPending;
+  /** The voice's face, large above its greeting: it takes the icon's place where the voice has a look and this person sees it. */
+  const voiceFace = useVoiceLook({ voiceId: conversation?.spec, agentId: conversation?.agent_id });
+  const faceOnLanding = voiceFace != null && !isTemporary && !identityPending;
 
   /** A heading that wraps switches the block to a column, which gives the text its full width, so it fits on one line again; the row
    *  that follows wraps it again, and the page never stops moving. The wrap therefore only ever grows for a given text: it is cleared
@@ -185,7 +187,12 @@ export default function Landing({ centerFormOnLanding }: { centerFormOnLanding: 
       />
     );
     icon = faceOnLanding ? (
-      <RootAvatar agentId={conversation?.agent_id} fallback={voiceIcon} live />
+      <VoiceAvatar
+        voiceId={conversation?.spec}
+        agentId={conversation?.agent_id}
+        fallback={voiceIcon}
+        motion="home"
+      />
     ) : (
       voiceIcon
     );
@@ -225,17 +232,18 @@ export default function Landing({ centerFormOnLanding }: { centerFormOnLanding: 
    *  a short window makes the page scroll (the column in `ChatView` owns the scrolling) instead of clipping the top. `pt-14` keeps the
    *  mark clear of the floating header. Where the composer is centred (`centerFormOnLanding`, from the `sm` width up) the block takes the
    *  free space above the group and the composer the free space below it, so the pair sits in the middle of a tall window and stacks from
-   *  the top of a short one; otherwise the block fills the room above a composer that rests at the bottom. */
+   *  the top of a short one; otherwise the block fills the room above a composer that rests at the bottom. While rows wait
+   *  (`data-initiative`) it starts from the top instead: centred on its height, one arriving would move the others. */
   return (
     <div
-      className={`flex w-full transform-gpu flex-col items-center pt-14 pb-4 transition-all duration-200 max-sm:flex-1 max-sm:justify-center ${centerFormOnLanding ? 'sm:mt-auto' : 'flex-1 justify-center'} ${getDynamicMargin}`}
+      className={`flex w-full transform-gpu flex-col items-center pt-14 pb-4 transition-all duration-200 has-[[data-initiative]]:mt-0 has-[[data-initiative]]:justify-start max-sm:flex-1 max-sm:justify-center ${centerFormOnLanding ? 'sm:mt-auto' : 'flex-1 justify-center'} ${getDynamicMargin}`}
     >
       <div className="flex w-full max-w-3xl flex-col items-center gap-0 p-2 xl:max-w-4xl">
         <div
           className={`flex ${textHasMultipleLines || faceOnLanding ? 'flex-col' : 'flex-col md:flex-row'} items-center justify-center gap-2`}
         >
           <div
-            className={`relative ${faceOnLanding ? 'mb-2 size-24' : 'size-10'} justify-center ${textHasMultipleLines && !faceOnLanding ? 'mb-2' : ''}`}
+            className={`relative ${faceOnLanding ? 'mb-2 size-32 sm:size-40' : 'size-10'} justify-center ${textHasMultipleLines && !faceOnLanding ? 'mb-2' : ''}`}
           >
             {icon}
             {startupConfig?.showBirthdayIcon && (
@@ -257,7 +265,7 @@ export default function Landing({ centerFormOnLanding }: { centerFormOnLanding: 
           />
         )}
         <GetStarted />
-        <ConversationStarters />
+        <Initiative fallback={<ConversationStarters />} />
       </div>
     </div>
   );

@@ -3,7 +3,7 @@ import { apiBaseUrl, request } from 'librechat-data-provider';
 import type { LedgerPage, LedgerState } from './types';
 
 /** Own cache key, not `QueryKeys`: nothing else invalidates the ledger. */
-const LEDGER_QUERY_KEY = ['approval-ledger'] as const;
+export const LEDGER_QUERY_KEY = ['approval-ledger'] as const;
 const PAGE_SIZE = 50;
 
 export type LedgerFilters = { state: LedgerState | null; q: string };

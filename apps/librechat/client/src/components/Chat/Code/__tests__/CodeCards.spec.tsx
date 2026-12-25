@@ -4,8 +4,14 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { QueryKeys } from 'librechat-data-provider';
 import type { ReactNode } from 'react';
 import SurfaceView from '../../Surface/SurfaceView';
-import FiledCards from '../FiledCards';
+import RowList from '../../Initiative/RowList';
+import { useFiledRow } from '../filedRow';
 import { AuthContext } from '~/hooks/AuthContext';
+
+function Filed() {
+  const row = useFiledRow();
+  return <RowList rows={row == null ? [] : [row]} label="Filed" />;
+}
 
 const view = {
   card: 'APP-1',
@@ -102,7 +108,7 @@ describe('a run’s card', () => {
 });
 
 describe('the cards filed for a person', () => {
-  it('are shown three at a time, put away, and told once a day when asked', async () => {
+  it('are one line that opens their list, where each is put away and the daily notice is chosen', async () => {
     const filed = [1, 2, 3, 4].map((n) => ({
       id: `APP-${n}`,
       title: `T${n}`,
@@ -112,18 +118,24 @@ describe('the cards filed for a person', () => {
     global.fetch = jest.fn(async (url: string, init?: RequestInit) => {
       if (init?.method === 'POST') {
         posted.push([url, init.body as string]);
-        return reply(200, { filed: filed.slice(1), digest: true }) as never;
+        return reply(200, { filed: filed.slice(1), digest: url.endsWith('/digest') }) as never;
       }
       return reply(200, { filed, digest: false }) as never;
     }) as never;
-    show(<FiledCards />);
-    expect(await screen.findAllByTestId('filed-card')).toHaveLength(3);
+    show(<Filed />);
+    const line = await screen.findByRole('button', { name: /I filed 4 cards|filed_count/ });
+    expect(screen.queryByText('T1')).toBeNull();
+
+    fireEvent.click(line);
+    expect(screen.getAllByRole('link')).toHaveLength(4);
+
     await act(async () => {
-      fireEvent.click(screen.getByTestId('filed-digest'));
+      fireEvent.click(screen.getByRole('checkbox'));
     });
     expect(posted).toEqual([['/api/tenant/code/digest', expect.stringContaining('"on":true')]]);
     await waitFor(() =>
-      expect((screen.getByTestId('filed-digest') as HTMLInputElement).checked).toBe(true),
+      expect((screen.getByRole('checkbox') as HTMLInputElement).checked).toBe(true),
     );
+    await waitFor(() => expect(screen.getAllByRole('link')).toHaveLength(3));
   });
 });

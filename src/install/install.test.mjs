@@ -183,11 +183,19 @@ test("a full install, in order: layout, tenant, credentials, image, head, first 
     const again = machine();
     const pw = readFileSync(join(L.credentialDir, "librechat-login"), "utf8");
     again.accounts["ada@example.test"] = { password: pw.match(/pass: (.*)/)[1], id: "65f0000000000000000000cc", role: "ADMIN" };
+    // The installation had the Cloudflare tunnel on an earlier release: its container still runs and its token is still in the state directory.
+    writeFileSync(join(L.state, "tunnel.env"), "TUNNEL_TOKEN=x\n");
+    const exec = async (cmd, args, opts) => {
+      const answer = await again.exec(cmd, args, opts);
+      return args[0] === "ps" && args.includes("label=com.docker.compose.service=tunnel") ? { code: 0, stdout: "c9\n", stderr: "" } : answer;
+    };
     const second = await runInstall({
       parsed: { answers: { domain: "vera.example.test", features: "full" }, secrets: {}, admin: { email: "ada@example.test" }, headImage: "head-base:1" },
-      opts: { root, imageRepo, env: {}, runRender: async () => {}, runUp: async () => ({ exitCode: 0 }) },
-      io: { log: () => {}, exec: again.exec, fetch: again.fetch, sleep: async () => {} },
+      opts: { root, imageRepo, env: {}, runRender: async () => {}, runUp: async () => { again.calls.push("up (doctor)"); return { exitCode: 0 }; } },
+      io: { log: () => {}, exec, fetch: again.fetch, sleep: async () => {} },
     });
+    assert.ok(again.calls.indexOf("docker rm -f c9") > -1 && again.calls.indexOf("docker rm -f c9") < again.calls.indexOf("up (doctor)"), "the tunnel's container goes before the check asks through the door");
+    assert.equal(existsSync(join(L.state, "tunnel.env")), false);
     assert.equal(second.adminPassword, undefined, "no new password");
     assert.deepEqual(second.created, []);
     assert.ok(!again.calls.some((c) => c.includes("create-user")), "no second admin");
