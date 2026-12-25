@@ -145,6 +145,7 @@ function createDeps() {
     }),
     invalidateMCPServerTools: jest.fn(async () => undefined),
     disconnectMCPServer: jest.fn(async () => undefined),
+    eraseOutsideUser: jest.fn(async () => undefined),
   };
   return { deps, checkpointDeletion, order };
 }
@@ -188,6 +189,7 @@ describe('eraseUserData', () => {
       ttl: 60,
     });
     expect(checkpointDeletion.remember).toHaveBeenCalledWith([`convo-${user}`]);
+    expect(deps.eraseOutsideUser).toHaveBeenCalledWith(user);
     expect(order.slice(0, 3)).toEqual(['remember', 'cleanup', 'acknowledge']);
     expect(await count('Conversation', { user })).toBe(0);
 
