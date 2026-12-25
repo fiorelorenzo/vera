@@ -93,7 +93,9 @@ src/
                     (`features.settings`; docs/servers/secrets-broker.md); a job uses one through `vera-lease` (`deploy/lease`, in the sandbox image)
     settings/       the Settings service (`features.settings`): the git-backed history of a tenant's configuration, the validated, capability-checked, audited
                     change an admin makes from the head, its apply plan (the same steps as `veractl up`) and the vault-written credentials; the head never writes
-                    a host file (docs/servers/settings.md). A Google account is added from the connector catalog (`google-accounts.mjs`, docs/servers/gws.md)
+                    a host file (docs/servers/settings.md). A Google account is added from the connector catalog (`google-accounts.mjs`, docs/servers/gws.md).
+                    The installation's GitHub App, people's sign-ins to it, the repositories projects link and their read tokens are here too
+                    (`repositories.mjs`, `github-accounts.mjs`, docs/servers/code-access.md)
     skills/         the self-learning skills loop: the git-backed skill store with its lint gate and scope rules, the reflection loop, the owner's chat tools
                     and the service that runs them (docs/skills.md)
     workspace/      a file area per person with a folder per voice, and `workspace_run`, one sandbox container per call (docs/servers/workspace.md);
