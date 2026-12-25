@@ -2,7 +2,7 @@ import { useCallback, useState, useMemo, useRef } from 'react';
 import { Trans } from 'react-i18next';
 import { useRecoilValue } from 'recoil';
 import { Link } from 'react-router-dom';
-import { TrashIcon, ExternalLink, MessageSquare } from 'lucide-react';
+import { TrashIcon, ExternalLink, MessageSquare, RefreshCw, CalendarOff } from 'lucide-react';
 import {
   Label,
   Button,
@@ -20,10 +20,17 @@ import {
 import type { SharedLinkItem, SharedLinksListParams } from 'librechat-data-provider';
 import type { SortingState, Updater } from '@tanstack/react-table';
 import type { TableColumn } from '@librechat/client';
-import { useDeleteSharedLinkMutation, useSharedLinksQuery } from '~/data-provider';
+import {
+  useDeleteSharedLinkMutation,
+  useSharedLinkExpiryMutation,
+  useGetStartupConfig,
+  useSharedLinksQuery,
+} from '~/data-provider';
 import { NotificationSeverity } from '~/common';
 import { useLocalize } from '~/hooks';
-import { Day, When } from '~/components/ui/FormattedDate';
+import { When } from '~/components/ui/FormattedDate';
+import { formatDay } from '~/utils/format';
+import useLang from '~/hooks/useLang';
 import store from '~/store';
 
 const PAGE_SIZE = 25;
@@ -37,8 +44,40 @@ const DEFAULT_PARAMS: SharedLinksListParams = {
 
 type SharedLinkRow = SharedLinkItem & Record<string, unknown>;
 
+/** One of the two things the owner does about a link's end, as a row's icon. */
+function ExpiryAction({
+  label,
+  title,
+  onPick,
+  children,
+}: {
+  label: string;
+  title: string;
+  onPick: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <TooltipAnchor
+      description={label}
+      render={
+        <Button
+          type="button"
+          variant="row-action"
+          size="icon-sm"
+          aria-label={`${label}: ${title}`}
+          onClick={onPick}
+        >
+          {children}
+        </Button>
+      }
+    />
+  );
+}
+
 export default function SharedLinks() {
   const localize = useLocalize();
+  const lang = useLang();
+  const expiryDays = useGetStartupConfig().data?.sharedLinksExpiryDays;
   const { showToast } = useToastContext();
   const [isOpen, setIsOpen] = useState(false);
   const contentRef = useRef<HTMLDivElement>(null);
@@ -169,6 +208,24 @@ export default function SharedLinks() {
     [deleteMutation, showToast, localize],
   );
 
+  const expiry = useSharedLinkExpiryMutation();
+  const { mutate: putExpiry } = expiry;
+  const changeExpiry = useCallback(
+    (shareId: string, expires: boolean) =>
+      putExpiry(
+        { shareId, expires },
+        {
+          onSuccess: () => refetch(),
+          onError: () =>
+            showToast({
+              message: localize('com_link_expiry_error'),
+              severity: NotificationSeverity.ERROR,
+            }),
+        },
+      ),
+    [putExpiry, refetch, showToast, localize],
+  );
+
   const handleFetchNextPage = useCallback(async () => {
     if (hasNextPage !== true || isFetchingNextPage) {
       return;
@@ -203,9 +260,20 @@ export default function SharedLinks() {
               />
             </Link>
           );
+          const until = row.original.expiredAt;
+          let end = localize('com_link_expiry_none');
+          if (until) {
+            end = localize(
+              Date.parse(until) <= Date.now()
+                ? 'com_link_expiry_expired_short'
+                : 'com_link_expiry_until_short',
+              { date: formatDay(until, lang) },
+            );
+          }
           return (
-            <div className="flex items-center gap-2">
+            <div className="flex min-w-0 flex-col">
               {title ? <TooltipAnchor description={title} render={link} /> : link}
+              <span className="text-text-secondary text-xs font-normal">{end}</span>
             </div>
           );
         },
@@ -224,17 +292,6 @@ export default function SharedLinks() {
         },
       },
       {
-        id: 'expiredAt',
-        header: localize('com_chat_share_column_expires'),
-        enableSorting: false,
-        cell: ({ row }) =>
-          row.original.expiredAt ? <Day value={row.original.expiredAt} /> : <span>-</span>,
-        meta: {
-          width: 20,
-          desktopOnly: true,
-        },
-      },
-      {
         id: 'actions',
         header: localize('com_assistants_actions'),
         enableSorting: false,
@@ -242,7 +299,30 @@ export default function SharedLinks() {
           width: 20,
         },
         cell: ({ row }) => (
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {expiryDays != null && (
+              <>
+                <ExpiryAction
+                  label={localize(
+                    row.original.expiredAt ? 'com_link_expiry_renew' : 'com_link_expiry_set',
+                    { days: expiryDays },
+                  )}
+                  title={row.original.title}
+                  onPick={() => changeExpiry(row.original.shareId, true)}
+                >
+                  <RefreshCw className="size-4" aria-hidden="true" />
+                </ExpiryAction>
+                {row.original.expiredAt && row.original.public !== true && (
+                  <ExpiryAction
+                    label={localize('com_link_expiry_remove')}
+                    title={row.original.title}
+                    onPick={() => changeExpiry(row.original.shareId, false)}
+                  >
+                    <CalendarOff className="size-4" aria-hidden="true" />
+                  </ExpiryAction>
+                )}
+              </>
+            )}
             <TooltipAnchor
               description={localize('com_ui_open_source_chat_new_tab')}
               render={
@@ -284,7 +364,7 @@ export default function SharedLinks() {
         ),
       },
     ],
-    [localize],
+    [localize, lang, expiryDays, changeExpiry],
   );
 
   return (

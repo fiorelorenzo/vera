@@ -21,6 +21,7 @@ import {
   useShareArtifact,
 } from './usePublishedArtifacts';
 import GuestInvite from '~/components/Sharing/GuestInvite';
+import LinkExpiry from '~/components/Sharing/LinkExpiry';
 import { useDebounce } from '~/hooks/Input';
 import type { TranslationKeys } from '~/hooks';
 import { useLocalize } from '~/hooks';
@@ -91,6 +92,9 @@ function Person({
   );
 }
 
+/** How long a page's public link lasts when made or renewed: the artifacts service's `linkDays`. */
+const PAGE_LINK_DAYS = 90;
+
 /**
  * Who sees one artifact besides its owner: the owner's button in the viewer's bar and the dialog it opens. Everything is
  * saved as it is changed, one request that replaces the whole share and answers the new one, so there is no Save and nothing to
@@ -150,18 +154,21 @@ export default function ArtifactShare({ artifact }: { artifact: PublishedArtifac
       return;
     }
     if (next === 'link') {
-      publish.mutate(true);
+      publish.mutate({ enabled: true });
       return;
     }
     const everyone = next === 'everyone';
     if (access === 'link') {
-      publish.mutate(false, {
-        onSuccess: () => {
-          if ((state?.everyone ?? false) !== everyone) {
-            save.mutate({ everyone, users });
-          }
+      publish.mutate(
+        { enabled: false },
+        {
+          onSuccess: () => {
+            if ((state?.everyone ?? false) !== everyone) {
+              save.mutate({ everyone, users });
+            }
+          },
         },
-      });
+      );
       return;
     }
     save.mutate({ everyone, users });
@@ -350,6 +357,16 @@ export default function ArtifactShare({ artifact }: { artifact: PublishedArtifac
             <p data-testid="artifact-share-access-help" className="text-text-secondary text-xs">
               {localize(ACCESS[access].help)}
             </p>
+            {publicPath != null ? (
+              <LinkExpiry
+                testId="artifact-share-expiry"
+                until={state?.publicExpiresAt}
+                pageUntil={state?.artifactExpiresAt}
+                days={PAGE_LINK_DAYS}
+                busy={busy}
+                onChange={(expires) => publish.mutate({ enabled: true, expires })}
+              />
+            ) : null}
           </div>
 
           {save.isError || held.isError || publish.isError ? (

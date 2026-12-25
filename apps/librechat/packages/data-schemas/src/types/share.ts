@@ -43,6 +43,8 @@ export interface ISharedLink {
   shareId?: string;
   targetMessageId?: string;
   expiredAt?: Date;
+  /** TENANT-ONLY: when the link stops being served, the record kept. */
+  closesAt?: Date;
   createdAt?: Date;
   updatedAt?: Date;
   /** Owning tenant for multi-tenant deployments (read by the shared-link access middleware). */
@@ -109,6 +111,8 @@ export interface SharedLinksResult {
     title: string;
     createdAt: Date;
     conversationId: string;
+    /** The record's id, for the server's own questions about the link; it is not sent. */
+    _id?: string;
     /** When the link stops working, if it expires. */
     expiredAt?: Date;
   }>;
