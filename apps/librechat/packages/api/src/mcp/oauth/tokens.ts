@@ -1970,8 +1970,16 @@ export class MCPTokenStorage {
           logger.info(
             `${logPrefix} Access token ${reason} and no refresh token available — re-authentication required`,
           );
-          /* A token that was never there is a service nobody signed in to, not a sign-in that ended. */
-          if (reason === 'expired') {
+          /* A token that was never there is a service nobody signed in to, not a sign-in that ended. The database drops an
+           * expired token within a minute, so the client kept for a sign-in says there was one. */
+          const signedIn =
+            reason === 'expired' ||
+            (await findToken({
+              userId,
+              type: 'mcp_oauth_client',
+              identifier: `${identifier}:client`,
+            })) != null;
+          if (signedIn) {
             this.onAuthorizationChange?.(userId, serverName, true);
           }
           throw new ReauthenticationRequiredError(serverName, reason);

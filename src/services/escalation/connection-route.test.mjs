@@ -22,7 +22,7 @@ test("a service that refuses is told to its person once, across restarts, and ag
   await route.signIn(report("ended"), ada);
   await make().signIn(report("ended"), ada);
   await new Promise((resolve) => setImmediate(resolve));
-  assert.deepEqual(pushes, [[{ from: "Google Work scollegato", text: "Serve un nuovo accesso.", path: "/settings?area=my-connections&tab=connectors", tag: "connection-gws-work" }, "u-ada"]]);
+  assert.deepEqual(pushes, [[{ from: "Google Work scollegato", text: "Serve un nuovo accesso.", path: "/settings?area=my-connections&tab=connectors&connection=gws-work", tag: "connection-gws-work" }, "u-ada"]]);
   assert.deepEqual(closes, []);
 
   await route.signIn(report("restored"), ada);

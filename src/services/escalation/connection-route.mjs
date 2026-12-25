@@ -45,11 +45,11 @@ export function createConnectionRoute({ push, close, locale, statePath, log = ()
       return { ok: true, pushed: false };
     }
     if (told.has(key)) return { ok: true, pushed: false };
+    const words = notificationsIn(language || locale()).signedOut({ name: typeof name === "string" && name.trim() ? name : server });
     // Marked before the push, so two refusals at once make one notification; a push that fails is told at the next refusal.
     write(told.add(key));
-    const words = notificationsIn(language || locale()).signedOut({ name: typeof name === "string" && name.trim() ? name : server });
     Promise.resolve()
-      .then(() => push({ ...words, path: connectionsPath(), tag: connectionTag(server) }, to))
+      .then(() => push({ ...words, path: connectionsPath(server), tag: connectionTag(server) }, to))
       .catch((err) => {
         const now = read();
         now.delete(key);

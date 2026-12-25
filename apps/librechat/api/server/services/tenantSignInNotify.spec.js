@@ -42,9 +42,20 @@ describe('the report of an ended sign-in', () => {
     ]);
     call('gws-a', 'Error calling tool: **ACTION REQUIRED: Google Authentication Needed for you**');
     await settled();
-    expect(reportSignIn.mock.calls).toEqual([
-      [user, { server: 'gws-a', name: 'Google Work', state: 'ended' }],
+    expect(reportSignIn.mock.calls[0]).toEqual([
+      user,
+      { server: 'gws-a', name: 'Google Work', state: 'ended' },
     ]);
+    expect(reportSignIn.mock.calls.every(([, report]) => report.state === 'ended')).toBe(true);
+  });
+
+  it('passes every refusal on, and a call that failed some other way says nothing', async () => {
+    const refusal = '**ACTION REQUIRED: Google Authentication Needed for you**';
+    call('gws-b', refusal);
+    call('gws-b', refusal);
+    noticeGoogleSignIn({ user, server: 'gws-b', config: {}, answer: 'timeout', failed: true });
+    await settled();
+    expect(reportSignIn.mock.calls.map(([, report]) => report.state)).toEqual(['ended', 'ended']);
   });
 
   it("reports what the head's OAuth storage says of a person, by their id", async () => {

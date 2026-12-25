@@ -25,7 +25,8 @@ async function tellSignIn({ user, server, name, ended }) {
     return;
   }
   const key = `${id}|${server}`;
-  if (said.get(key) === ended) {
+  /* A refusal is always passed on: the service keeps whether it was told, and tries again a push that failed. */
+  if (!ended && said.get(key) === false) {
     return;
   }
   said.set(key, ended);
@@ -56,12 +57,19 @@ function firstText(answer) {
   return typeof answer?.text === 'string' ? answer.text : '';
 }
 
-/** Reads what a call of a Google account's tool said of its sign-in: a refusal, or an answer, which says it works. */
-function noticeGoogleSignIn({ user, server, config, answer }) {
+/**
+ * Reads what a call of a Google account's tool said of its sign-in: a refusal, or an answer, which says it works. A call that `failed`
+ * any other way (a timeout, a stopped turn) says neither.
+ */
+function noticeGoogleSignIn({ user, server, config, answer, failed = false }) {
   if (!server.startsWith('gws')) {
     return;
   }
-  const ended = GOOGLE_REFUSAL.test(firstText(answer).trimStart());
+  const text = firstText(answer).trimStart();
+  const ended = GOOGLE_REFUSAL.test(text);
+  if (!ended && (failed || /^Error\b/.test(text))) {
+    return;
+  }
   void tellSignIn({ user, server, name: config?.title, ended });
 }
 

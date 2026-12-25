@@ -1645,6 +1645,7 @@ function createToolInstance({
         server: serverName,
         config: capturedServerConfig,
         answer: error?.message?.slice(error.message.indexOf('**')) ?? '',
+        failed: true,
       });
       /** A receipt refusal is the answer, as written: the substring mapping below would read a
        *  `401` in its text as a login problem. */
