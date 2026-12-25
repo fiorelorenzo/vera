@@ -250,6 +250,81 @@ describe('the erasure job', () => {
     expect(stores.find((store) => store.id === 'devices').count).toBe(2);
   });
 
+  it('can no longer be cancelled once a service was sent the request, though its answer never came', async () => {
+    let seen;
+    answers.projects = [
+      Object.assign(new Error('reset'), { cause: { code: 'ECONNRESET' } }),
+    ];
+    const jobs = erasures();
+    const { ref } = await ask(jobs);
+    /** Read while the first service is being asked: a head that dies now must find it written. */
+    answers.code = [
+      {
+        /** Run when the answer is awaited, which is while the service is being asked. */
+        then: (resolve, reject) =>
+          mongoose.models.TenantErasure.findOne({ ref })
+            .lean()
+            .then((job) => {
+              seen = job.touched;
+              resolve(done(['delegated-work']));
+            }, reject),
+      },
+    ];
+    const view = await jobs.run(ref);
+    expect(seen).toBe(true);
+    expect(view.cancellable).toBeUndefined();
+    expect(await jobs.cancel(ref, OWNER)).toMatchObject({ ok: false, code: 'too_late' });
+  });
+
+  it('is cancelled only by who may take this one back', async () => {
+    answers.code = answers.projects = answers.settings = [];
+    lockOut = jest.fn(async () => {
+      throw new Error('sessions');
+    });
+    const jobs = erasures();
+    const { ref } = await ask(jobs);
+    await jobs.run(ref);
+    expect(await jobs.cancel(ref, OWNER, (job) => job.by === 'self')).toEqual({
+      ok: false,
+      status: 403,
+      code: 'forbidden',
+    });
+    expect((await jobs.cancel(ref, OWNER, (job) => job.by === 'member')).ok).toBe(true);
+  });
+
+  it('holds every address it matches, and gives them back early only once the account is erased, then names nobody by them', async () => {
+    await records.rememberAddress(ADA, 'old@example.com');
+    let account = 'failed';
+    eraseHead = jest.fn(async () => ({
+      account: { state: account },
+      chats: { state: 'failed', detail: 'search_off' },
+    }));
+    const jobs = erasures();
+    const { ref } = await ask(jobs);
+    await jobs.run(ref);
+    expect([...(await erasingAddresses())].sort()).toEqual([
+      'ada@example.com',
+      'old@example.com',
+    ]);
+    expect(await jobs.release(ref)).toMatchObject({ ok: false, code: 'too_early' });
+
+    account = 'done';
+    clock += 31_000;
+    await jobs.tick();
+    expect((await jobs.get(ref)).releasable).toBe(true);
+    asked = [];
+    expect((await jobs.release(ref)).erasure).toMatchObject({ released: true });
+    expect(asked).toEqual(['settings done']);
+    expect(released).toEqual(['ada@example.com']);
+    expect([...(await erasingAddresses())]).toEqual([]);
+
+    await jobs.retry(ref);
+    const [last] = eraseHead.mock.calls.at(-1);
+    expect(last.userId).toBe(ADA);
+    expect(last.addresses).toEqual([]);
+    expect(last.email).not.toContain('ada');
+  });
+
   it('erases nothing while the person cannot be locked out', async () => {
     lockOut = jest.fn(async () => {
       throw new Error('sessions');
@@ -572,6 +647,21 @@ describe('the head’s own records', () => {
     search.erase.mockRejectedValue(new Error('search_off'));
     await expect(eraser()(person())).rejects.toThrow('search_off');
     expect(await models.User.countDocuments({ _id: ADA })).toBe(1);
+  });
+
+  it('forgets the addresses they had only once nothing is left, so a run taken up again still knows them', async () => {
+    await seed(ADA, 'ada@example.com');
+    await records.rememberAddress(ADA, 'old@example.com');
+    /** A device that stops answering as one: the stand-in says it removed a subscription each time it is asked. */
+    push.mockReturnValue(0);
+    search.count.mockResolvedValue(1);
+    await eraser()(person());
+    expect(await records.exclusiveAddresses(ADA, 'ada@example.com')).toContain('old@example.com');
+
+    search.count.mockResolvedValue(0);
+    await eraser()(person());
+    expect(await records.exclusiveAddresses(ADA, 'ada@example.com')).toEqual(['ada@example.com']);
+    push.mockReturnValue(1);
   });
 
   it('says a store is not done when something of theirs is found again, or access stays at a provider', async () => {

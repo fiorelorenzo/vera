@@ -281,7 +281,15 @@ function createHeadEraser(deps) {
     return agents.map((agent) => String(agent.avatar.filepath));
   }
 
-  return async function eraseHead({ userId, email, addresses, opaque, devices = 0 }) {
+  return async function eraseHead({
+    userId,
+    email,
+    addresses,
+    opaque,
+    devices = 0,
+    unrevoked,
+    keepUnrevoked,
+  }) {
     /** A malformed id would match nothing at best and every record with no owner at worst. */
     if (!ACCOUNT_ID.test(userId) || !email || !Array.isArray(addresses) || !opaque) {
       throw new Error('erasure needs the account id, address and opaque id');
@@ -321,7 +329,10 @@ function createHeadEraser(deps) {
     results['shared-projects'] = done(0, await passOnProjects(userId));
     /** Before the cascade: while the rows are there, a failure here is found again. */
     const indexedCount = await deps.search.erase(userId);
-    const revocations = await deps.revokeConnectorTokens(userId);
+    const revocations = await deps.revokeConnectorTokens(userId, {
+      unrevoked,
+      keep: keepUnrevoked,
+    });
     const kept = await keptAvatars(either);
 
     const before = {};
@@ -344,20 +355,13 @@ function createHeadEraser(deps) {
     }
     const invited = await gone(raw('tenantinviteds'), { email: { $in: addresses } });
     const pendingChange = await gone(raw('tenantaddresschanges'), { userId });
-    const known = await records.forgetAddresses(userId);
     const notRevoked = revocations.failed > 0 ? 'not_revoked' : undefined;
     const sharedGrant = revocations.shared > 0 ? 'shared_provider' : undefined;
     /** Access that stays at a provider is not "done": the record says why. */
     const stillGranted = notRevoked ?? sharedGrant;
     results.account = {
       ...done(
-        before.account +
-          sessions.length +
-          bans.length +
-          invited +
-          pendingChange +
-          known +
-          (hadAccount ? 1 : 0),
+        before.account + sessions.length + bans.length + invited + pendingChange + (hadAccount ? 1 : 0),
       ),
       ...(stillGranted ? { state: 'kept', detail: stillGranted } : {}),
     };
@@ -425,6 +429,16 @@ function createHeadEraser(deps) {
     for (const [store, count] of Object.entries(left)) {
       if (count > 0) {
         results[store] = { state: 'failed', detail: 'remaining', count: results[store].count };
+      }
+    }
+    /** Last of all: the addresses they had are what a run taken up again looks for them by. */
+    if (Object.values(results).every((each) => each.state !== 'failed')) {
+      const known = await records.forgetAddresses(userId);
+      if (known > 0) {
+        results.account.count = (results.account.count ?? 0) + known;
+        if (results.account.state === 'nothing') {
+          results.account.state = 'done';
+        }
       }
     }
     return results;

@@ -59,6 +59,10 @@ function erasureModel() {
       touched: { type: Boolean, default: false },
       /** The services that were asked, which are told when it is over. */
       asked: { type: [String], default: [] },
+      /** Connectors whose provider has not confirmed it revoked their access: written down before the local token goes. */
+      unrevoked: { type: [String], default: undefined },
+      /** An administrator gave the address back while the rest is still being erased: nothing is matched by it from then on. */
+      released: { type: Boolean },
       /** Push subscriptions the lockout removed. */
       devices: { type: Number },
       stores: {
@@ -105,6 +109,12 @@ const cancellable = (job) =>
   !job.touched &&
   !job.stores.some((store) => store.state === 'done' || store.count > 0 || store.passedOn > 0);
 
+/** Whether the address can be given again before the job is over: the account itself is erased, and only the rest is waited for. */
+const releasable = (job) =>
+  OPEN.includes(job.state) &&
+  !job.released &&
+  job.stores.some((store) => store.id === 'account' && SETTLED.has(store.state));
+
 /** What an administrator, and the person asking, may read of a job: nothing that names who was erased. */
 const viewOf = (job) => ({
   ref: job.ref,
@@ -115,6 +125,8 @@ const viewOf = (job) => ({
   ...(job.finishedAt ? { finishedAt: job.finishedAt } : {}),
   ...(job.state === 'waiting' && job.nextAttemptAt ? { nextAttemptAt: job.nextAttemptAt } : {}),
   ...(cancellable(job) ? { cancellable: true } : {}),
+  ...(releasable(job) ? { releasable: true } : {}),
+  ...(job.released ? { released: true } : {}),
   stores: job.stores.map(({ id, state, count, passedOn, detail }) => ({
     id,
     state,
@@ -332,11 +344,7 @@ function createErasures(deps) {
       job.locked = true;
       await save();
     }
-    const person = {
-      userId: job.userId,
-      email: job.email,
-      addresses: await records.exclusiveAddresses(job.userId, job.email),
-    };
+    const person = await personOf(job);
     const owned = (name) => job.stores.filter((store) => store.by === name);
     const off = (name) => name !== 'head' && !targets.services[name];
     /** The Settings service also says whether a switched-off part still holds something, so it is asked again while one is failed. */
@@ -363,8 +371,11 @@ function createErasures(deps) {
       await fence();
       if (!job.asked.includes(name)) {
         job.asked.push(name);
-        await save();
       }
+      /** From the moment it is sent the service may be erasing, whether or not its answer ever comes: kept before it goes. */
+      const touched = job.touched;
+      job.touched = true;
+      await save();
       try {
         const body = await call(url, 'POST', person);
         if (!body?.results || typeof body.results !== 'object') {
@@ -377,8 +388,8 @@ function createErasures(deps) {
         );
       } catch (error) {
         logger.warn(`[tenant/erasure] ${job.ref}: ${name}: ${error.message}`);
-        if (!NEVER_SENT.has(error.code ?? error.cause?.code) && error.status !== 404) {
-          job.touched = true;
+        if (NEVER_SENT.has(error.code ?? error.cause?.code) || error.status === 404) {
+          job.touched = touched;
         }
         /** A service of an older release has no such route. */
         fail(mine, error.status === 404 ? 'unsupported' : 'unreachable');
@@ -407,6 +418,11 @@ function createErasures(deps) {
         ...person,
         opaque: job.opaque,
         devices: job.devices ?? 0,
+        unrevoked: job.unrevoked ?? [],
+        keepUnrevoked: async (servers) => {
+          job.unrevoked = servers;
+          await save();
+        },
       });
       apply(job, results);
       /** Counted now: a later run of the head's part adds only what it finds itself. */
@@ -424,14 +440,24 @@ function createErasures(deps) {
     return undefined;
   }
 
+  /**
+   * Who the services are asked about. Once the address is given back it may be somebody else's: they are then named by their account id alone, and
+   * the address is one nobody has.
+   */
+  async function personOf(job) {
+    return job.released
+      ? { userId: job.userId, email: `${job.opaque}@erased.invalid`, addresses: [] }
+      : {
+          userId: job.userId,
+          email: job.email,
+          addresses: await records.exclusiveAddresses(job.userId, job.email),
+        };
+  }
+
   /** Tells the services that were asked that the erasure is over (`POST /erase/done`); false when one did not hear it. */
   async function finish(job) {
     const targets = deps.targets();
-    const person = {
-      userId: job.userId,
-      email: job.email,
-      addresses: await records.exclusiveAddresses(job.userId, job.email),
-    };
+    const person = await personOf(job);
     for (const name of job.asked) {
       const url = targets?.services[name];
       if (!url) {
@@ -444,7 +470,9 @@ function createErasures(deps) {
         return false;
       }
     }
-    await deps.releaseAddress(job.email);
+    if (!job.released) {
+      await deps.releaseAddress(job.email);
+    }
     return true;
   }
 
@@ -470,6 +498,7 @@ function createErasures(deps) {
                 locked: job.locked,
                 touched: job.touched,
                 asked: job.asked,
+                ...(job.unrevoked === undefined ? {} : { unrevoked: job.unrevoked }),
                 ...(job.devices === undefined ? {} : { devices: job.devices }),
               },
             },
@@ -511,10 +540,10 @@ function createErasures(deps) {
 
   /**
    * Takes an erasure back while nothing was erased: the services that were asked and the head stop keeping the person out of their
-   * passes. Their access stays ended.
+   * passes. Their access stays ended. `may(job)` says whether the one asking may take this one back.
    * @returns {Promise<{ ok: true, erasure: object } | { ok: false, status: number, code: string }>}
    */
-  async function cancel(ref, by) {
+  async function cancel(ref, by, may = () => true) {
     return alone(
       async (fence) => {
         const job = await Jobs.findOne({ ref }).lean();
@@ -524,12 +553,11 @@ function createErasures(deps) {
         if (!cancellable(job)) {
           return { ok: false, status: 409, code: 'too_late' };
         }
+        if (!may(job)) {
+          return { ok: false, status: 403, code: 'forbidden' };
+        }
         const targets = deps.targets();
-        const person = {
-          userId: job.userId,
-          email: job.email,
-          addresses: await records.exclusiveAddresses(job.userId, job.email),
-        };
+        const person = await personOf(job);
         for (const name of job.asked ?? []) {
           const url = targets?.services[name];
           if (!url) {
@@ -552,6 +580,40 @@ function createErasures(deps) {
             $unset: { userId: '', email: '', nextAttemptAt: '' },
           },
         );
+        return { ok: true, erasure: await get(ref) };
+      },
+      () => ({ ok: false, status: 409, code: 'busy' }),
+    );
+  }
+
+  /**
+   * Gives the address of an erasure that cannot finish back, once the account itself is erased: the job stays open for the rest, which from then on
+   * is looked for by the account id alone.
+   * @returns {Promise<{ ok: true, erasure: object } | { ok: false, status: number, code: string }>}
+   */
+  async function releaseHeldAddress(ref) {
+    return alone(
+      async (fence) => {
+        const job = await Jobs.findOne({ ref }).lean();
+        if (!job) {
+          return { ok: false, status: 404, code: 'not_found' };
+        }
+        if (!releasable(job)) {
+          return { ok: false, status: 409, code: 'too_early' };
+        }
+        /** The Settings service refuses it in a tenant file too, until told it is over for this address. */
+        const settings = deps.targets()?.services.settings;
+        if (settings && job.asked?.includes('settings')) {
+          await fence();
+          try {
+            await call(`${settings}/done`, 'POST', await personOf(job));
+          } catch (error) {
+            logger.warn(`[tenant/erasure] ${ref}: settings kept the address: ${error.message}`);
+            return { ok: false, status: 502, code: 'unreachable' };
+          }
+        }
+        await deps.releaseAddress(job.email);
+        await Jobs.updateOne({ ref }, { $set: { released: true } });
         return { ok: true, erasure: await get(ref) };
       },
       () => ({ ok: false, status: 409, code: 'busy' }),
@@ -587,15 +649,24 @@ function createErasures(deps) {
     }
   }
 
-  return { request, run, cancel, get, list, retry, tick };
+  return { request, run, cancel, release: releaseHeldAddress, get, list, retry, tick };
 }
 
 /** The addresses of the erasures not over yet, which nobody may be invited or added by. */
 async function erasingAddresses() {
   const jobs = await erasureModel()
-    .find({ state: { $in: OPEN } }, 'email')
+    .find({ state: { $in: OPEN }, released: { $ne: true } }, 'userId email')
     .lean();
-  return new Set(jobs.map((job) => job.email).filter(Boolean));
+  /** Every address the erasure matches, not only the one they have now: a new person at an old one would be erased with them. */
+  const records = require('./tenantErasureRecords');
+  const held = new Set();
+  for (const job of jobs.filter((each) => each.email && each.userId)) {
+    held.add(job.email);
+    for (const address of await records.exclusiveAddresses(job.userId, job.email)) {
+      held.add(address);
+    }
+  }
+  return held;
 }
 
 const isErasingAddress = async (email) =>
@@ -642,10 +713,13 @@ function grantOf(document) {
 
 /**
  * Revokes, at each provider that offers it, the tokens of the connectors the person signed in to. A grant another person's token is
- * for too is left: revoking it would sign them out.
+ * for too is left: revoking it would sign them out. A connector stays in `unrevoked` until its provider has confirmed: it is written
+ * down (`keep`) before the local token goes, which happens whether or not the provider takes the revocation, so a run that stops or
+ * is taken up again still says so.
+ * @param {{ unrevoked?: string[], keep?: (servers: string[]) => Promise<void> }} [before]
  * @returns {Promise<{ failed: number, shared: number }>}
  */
-async function revokeConnectorTokens(userId) {
+async function revokeConnectorTokens(userId, { unrevoked = [], keep = async () => {} } = {}) {
   const Token = mongoose.models.Token;
   const tokens = await Token.find(
     { userId, type: { $in: ['mcp_oauth', 'mcp_oauth_refresh'] } },
@@ -658,8 +732,10 @@ async function revokeConnectorTokens(userId) {
       byServer.set(server, [...(byServer.get(server) ?? []), token]);
     }
   }
+  const pending = new Set(unrevoked);
   const result = { failed: 0, shared: 0 };
   if (byServer.size === 0) {
+    result.failed = pending.size;
     return result;
   }
   const { maybeUninstallOAuthMCP } = require('./MCP/oauthCleanup');
@@ -681,13 +757,20 @@ async function revokeConnectorTokens(userId) {
       result.shared += 1;
       continue;
     }
+    pending.add(server);
+    await keep([...pending]);
     try {
-      await maybeUninstallOAuthMCP(userId, `mcp_${server}`, appConfig);
+      /** Without `strictRevocation` a provider that answers no is only logged, and the access it keeps would be said gone. */
+      await maybeUninstallOAuthMCP(userId, `mcp_${server}`, appConfig, undefined, {
+        strictRevocation: true,
+      });
+      pending.delete(server);
+      await keep([...pending]);
     } catch (error) {
-      result.failed += 1;
       logger.warn(`[tenant/erasure] ${server} would not revoke a token: ${error.message}`);
     }
   }
+  result.failed = pending.size;
   return result;
 }
 
@@ -794,5 +877,6 @@ module.exports = {
   targetsFromEnv,
   erasingAddresses,
   isErasingAddress,
+  revokeConnectorTokens,
   viewOf,
 };

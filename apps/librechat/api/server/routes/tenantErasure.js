@@ -7,7 +7,9 @@
  *                           `GET /api/user/delete` says whether they may: `{ erases, allowed, reason }`.
  *   an administrator        under `/api/tenant/people`, `users.manage`:
  *                           `POST /erase { email, confirm }`, `GET /erasures`, `POST /erasures/:ref/retry`,
- *                           `POST /erasures/:ref/cancel` (only while nothing was erased).
+ *                           `POST /erasures/:ref/cancel` (only while nothing was sent to any service; one a person asked for
+ *                           themselves is an administrator's to cancel, any other whoever may manage that person),
+ *                           `POST /erasures/:ref/release` (an administrator gives the address back once the account is erased).
  *
  * Without a Settings service an erasure could not finish, so it is refused before anything is locked.
  *
@@ -18,6 +20,7 @@ const { logger } = require('@librechat/data-schemas');
 const { SystemRoles } = require('librechat-data-provider');
 const {
   can,
+  accessOf,
   isOwner,
   mayManagePerson,
   rosterRoleOf,
@@ -119,6 +122,9 @@ async function selfErase(req, res, next) {
 /** The administrator's routes, mounted inside `routes/tenantPeople.js`, which signs the request in and forbids caching. */
 const members = express.Router();
 
+/** The installation's owner and whoever the tenant file makes an administrator. */
+const isAdministrator = (user) => isOwner(user) || accessOf(user).kind === 'admin';
+
 const managesPeople = (req, res, next) =>
   tenantActive() && can(req.user, 'users.manage')
     ? next()
@@ -202,12 +208,34 @@ members.post('/erasures/:ref/retry', managesPeople, async (req, res) => {
 
 members.post('/erasures/:ref/cancel', managesPeople, async (req, res) => {
   try {
-    const cancelled = await defaultErasures().cancel(String(req.params.ref), String(req.user.id));
+    /** A person who asked to be erased cannot ask again once locked out: taking that back is an administrator's decision. */
+    const may = (job) =>
+      job.by === 'self' ? isAdministrator(req.user) : mayManagePerson(req.user, job.email).ok;
+    const cancelled = await defaultErasures().cancel(
+      String(req.params.ref),
+      String(req.user.id),
+      may,
+    );
     return cancelled.ok
       ? res.json({ erasure: cancelled.erasure })
       : res.status(cancelled.status).json({ code: cancelled.code });
   } catch (error) {
     logger.error(`[tenant/erasure] cancel: ${error?.message ?? error}`);
+    return res.status(500).json({ code: 'failed' });
+  }
+});
+
+members.post('/erasures/:ref/release', managesPeople, async (req, res) => {
+  if (!isAdministrator(req.user)) {
+    return res.status(403).json({ code: 'forbidden' });
+  }
+  try {
+    const released = await defaultErasures().release(String(req.params.ref));
+    return released.ok
+      ? res.json({ erasure: released.erasure })
+      : res.status(released.status).json({ code: released.code });
+  } catch (error) {
+    logger.error(`[tenant/erasure] release: ${error?.message ?? error}`);
     return res.status(500).json({ code: 'failed' });
   }
 });
