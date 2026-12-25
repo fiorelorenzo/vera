@@ -34,8 +34,9 @@ test("every scenario's marker has a fixture and every fixture marker belongs to 
       if (marker) fromFixtures.add(marker);
     }
   }
-  // `[det:subagent-task]` is the child's own task message, written by the parent's fixture.
+  // `[det:subagent-task]` and `[det:reach-task]` are the child's own task message, written by the parent's fixture.
   fromFixtures.delete("[det:subagent-task]");
+  fromFixtures.delete("[det:reach-task]");
   assert.deepEqual([...fromScenarios].sort(), [...fromFixtures].sort());
 });
 
