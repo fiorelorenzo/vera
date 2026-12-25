@@ -160,10 +160,12 @@ export function createFindings({ store, board, projects, installations, tracker,
 
     async asking(key, finding) {
       const title = plainText(finding.title, 200) ?? finding.identifierOfSource;
-      const question = `${title}\n${strings.findings.question(finding.identifierOfSource, finding.kind)}`;
-      const { gates } = await questions.list({});
+      // The title and the sentence are what a push shows; who reads only this text reads under them what would be filed.
+      const question = `${title}\n${strings.findings.question(finding.identifierOfSource, finding.kind)}\n\n${finding.observed}\n\n${finding.needed}\n\n${finding.doneWhen}`;
+      // One that expired said nothing: it is asked again.
+      const gates = (await questions.list({})).gates.filter((g) => g.resolution !== EXPIRED_RESOLUTION);
       const gate = finding.gate ? gates.find((g) => g.id === finding.gate) : gates.find((g) => g.question === question && Date.parse(g.createdAt) >= finding.at);
-      if (!gate && !finding.gate) {
+      if (!gate) {
         const options = [strings.findings.file, strings.findings.discard];
         // The drafted card, which a surface that draws forms lets the person change before filing it; one that only offers the choices files it as it is.
         const requestedSchema = {
@@ -189,11 +191,11 @@ export function createFindings({ store, board, projects, installations, tracker,
         record(key, { gate: gateId });
         return;
       }
-      if (gate?.status === "pending") return;
-      const content = gate?.answer?.content;
-      const answer = content?.answer ?? (gate && gate.resolution !== EXPIRED_RESOLUTION ? gate.resolution.trim() : "");
+      if (gate.status === "pending") return;
+      const content = gate.answer?.content;
+      const answer = content?.answer ?? gate.resolution.trim();
       // Anything but a yes leaves the tracker alone.
-      if (!gate || answer !== gate.options[0]) {
+      if (answer !== gate.options[0]) {
         record(key, { status: "discarded" }, [comment("said", strings.findings.discarded(finding.title))]);
         return;
       }
@@ -274,7 +276,7 @@ export function createFindings({ store, board, projects, installations, tracker,
         const [mode, why] = decide(project, of);
         store.update((state) => {
           state.findings ??= {};
-          for (const [old, { at }] of Object.entries(state.findings)) if (now() - at > KEPT_MS) delete state.findings[old];
+          for (const [old, { at }] of Object.entries(state.findings)) if (now() - at > KEPT_MS && state.findings[old].status !== "asking") delete state.findings[old];
           state.findings[key] = { ...of, mode, why, auto: mode === "auto", status: mode === "never" ? "noted" : "new" };
         });
       }

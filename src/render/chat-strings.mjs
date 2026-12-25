@@ -298,6 +298,7 @@ const STRINGS = {
       followups: "Left to do:",
       moved: "the pull request is no longer what passed the handoff: it has other commits or another base branch",
       cancelled: (url) => `The card was cancelled, so ${url} is not merged.`,
+      cancelledMerged: "The card was cancelled, so nothing more is merged or released.",
       notCorrected: (url) => `The correction was not made: the card can no longer go back to its run. I did not merge ${url}.`,
       projectGone: "Its project is no longer configured, so the delivery stops here.",
       // What Vera Code says in a card's session in the tracker when it is delegated, stopped or taken back (`services/code/linear-intake.mjs`).
@@ -633,6 +634,7 @@ const STRINGS = {
       followups: "Da fare ancora:",
       moved: "la pull request non è più quella che ha superato i controlli: ha altri commit o un altro ramo di base",
       cancelled: (url) => `La scheda è stata annullata, quindi ${url} non viene unita.`,
+      cancelledMerged: "La scheda è stata annullata, quindi non unisco né pubblico altro.",
       notCorrected: (url) => `La correzione non è stata fatta: la scheda non può più tornare al suo lavoro. Non ho unito ${url}.`,
       projectGone: "Il suo progetto non è più configurato, quindi la consegna si ferma qui.",
       intake: {

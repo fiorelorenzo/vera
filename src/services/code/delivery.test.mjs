@@ -128,9 +128,36 @@ test("anything but yes is no: the merge is left alone, and so is everything afte
   await service.handoff(claim, done);
   await ticks();
   assert.deepEqual(github.done, []);
-  await answer("expired: nobody answered");
+  await answer("Do not merge");
   await ticks();
   assert.deepEqual([github.done, card().state, comments()], [[], "done", ["Not merged, as you chose."]]);
+});
+
+test("a merge question nobody answered for three days is still open, and still merges", async (t) => {
+  const { service, claim, github, questions, answer, ticks, clock } = await setup(t, { merge: "ask" });
+  await service.handoff(claim, done);
+  await ticks();
+  clock.at += 72 * 3600_000;
+  await questions.prune();
+  await ticks();
+  assert.equal((await questions.list({ status: "pending" })).gates.length, 1);
+  await answer("Merge");
+  await ticks();
+  assert.equal(github.done[0][0], "merge");
+});
+
+test("a merge question that had already expired is asked again once, and is not a no", async (t) => {
+  const { service, claim, github, questions, card, answer, ticks } = await setup(t, { merge: "ask" });
+  await service.handoff(claim, done);
+  await ticks();
+  await answer("expired: nobody answered");
+  await ticks();
+  await ticks();
+  const { gates } = await questions.list({});
+  assert.deepEqual([gates.length, gates.filter((gate) => gate.status === "pending").length, github.done, card().state], [2, 1, [], "delivering"]);
+  await answer("Merge");
+  await ticks();
+  assert.equal(github.done[0][0], "merge");
 });
 
 test("a project that never merges leaves the pull request, and a tag names the merged commit", async (t) => {

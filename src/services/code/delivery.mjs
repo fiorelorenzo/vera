@@ -3,6 +3,7 @@
 // repeated: a restart half way finishes the delivery and merges, tags or dispatches nothing twice. A step the project verifies is followed to
 // its end (`verify.mjs`), and a release that fails gets its revert opened, merged only on a yes.
 import { MAX_ANSWER_TEXT, plainText } from "../../shared/question.mjs";
+import { EXPIRED_RESOLUTION } from "../escalation/gate-store.mjs";
 import { SUMMARY_MAX, TITLE_MAX, cardLink, changeFacts, makeAbout, refOf, titleOf } from "./about.mjs";
 import { endCard } from "./board.mjs";
 import { add } from "./outbox.mjs";
@@ -11,7 +12,7 @@ import { POLL_MS, askAddress, triggerEnd } from "./verify.mjs";
 
 const STEPS = ["merge", "preview", "production"];
 const RETRY_MS = 60_000;
-/** How often a card waiting on a merge question is read again, to see whether it was cancelled. */
+/** How often a card waiting on a question is read again, to see whether it was cancelled. */
 const LOOK_MS = 60_000;
 /** A revert somebody said yes to waits this long for the base branch's checks. */
 const REVERT_WAIT_MS = 30 * 60_000;
@@ -70,10 +71,10 @@ export function createDelivery({ store, board, projects, github, gate, questions
     if (!of) throw new TrackerError("permanent", `the tracker installation ${card.installation} is no longer configured`);
     return (await of.readCard(card.id)).canceled;
   };
-  /** Ends a delivery whose card was cancelled before its merge, and takes its question off the phone. */
+  /** Ends a delivery whose card was cancelled, and takes its question off the phone. */
   async function abandon(key, delivery) {
     if (delivery.question) await questions.resolve({ gateId: delivery.question, resolution: strings.no }).catch(() => {});
-    stop(key, { about: "merge", body: strings.cancelled(delivery.url) });
+    stop(key, { about: delivery.revert ? "revert-answer" : delivery.step, body: delivery.merged ? strings.cancelledMerged : strings.cancelled(delivery.url) });
   }
 
   /**
@@ -83,7 +84,8 @@ export function createDelivery({ store, board, projects, github, gate, questions
   async function answer(key, delivery, sentence, needs, about) {
     const { userId, note } = askee.of(store.state.cards[key], needs);
     const question = [`${about.title}\n${sentence}`, note].filter(Boolean).join("\n\n");
-    const { gates } = await questions.list({});
+    // One that expired said nothing: it is asked again, never read as a no.
+    const gates = (await questions.list({})).gates.filter((g) => g.resolution !== EXPIRED_RESOLUTION);
     const asked = delivery.question ? gates.find((g) => g.id === delivery.question) : gates.find((g) => g.question === question && Date.parse(g.createdAt) >= delivery.startedAt);
     if (!asked) {
       const options = about.answers.map((each) => each.value);
@@ -99,7 +101,14 @@ export function createDelivery({ store, board, projects, github, gate, questions
       return null;
     }
     if (delivery.question !== asked.id) record(key, (stored) => (stored.question = asked.id));
-    if (asked.status === "pending") return null;
+    if (asked.status === "pending") {
+      // It has no end of its own: a card cancelled in the tracker takes it away.
+      if (now() - (delivery.lookedAt ?? 0) >= LOOK_MS) {
+        record(key, (stored) => (stored.lookedAt = now()));
+        if (await cancelled(store.state.cards[key])) await abandon(key, store.state.cards[key].delivery);
+      }
+      return null;
+    }
     const content = asked.answer?.content;
     const said = content?.answer ?? asked.resolution;
     if (said === asked.options[0]) return "yes";
@@ -275,7 +284,10 @@ export function createDelivery({ store, board, projects, github, gate, questions
     const delivery = card.delivery;
     const { step } = delivery;
     const project = projectOf(card.project);
-    if (!project) return stop(key, { about: step, body: strings.projectGone });
+    if (!project) {
+      if (delivery.question) await questions.resolve({ gateId: delivery.question, resolution: strings.no }).catch(() => {});
+      return stop(key, { about: step, body: strings.projectGone });
+    }
     if (delivery.revert || delivery.verify) {
       try {
         return await (delivery.revert ? revert : verify)(key, card, project);
@@ -308,13 +320,7 @@ export function createDelivery({ store, board, projects, github, gate, questions
         // With production automatic, a yes to any step before it releases: those are for who may publish, as a release is.
         const released = project.delivery.production.mode === "auto" && project.delivery.production.trigger !== "none";
         const said = await answer(key, delivery, sentence, { publishing: released || step === "production" || risky }, aboutStep(card, project, asked));
-        if (said === null) {
-          if (step === "merge" && now() - (delivery.lookedAt ?? 0) >= LOOK_MS) {
-            record(key, (stored) => (stored.lookedAt = now()));
-            if (await cancelled(card)) await abandon(key, store.state.cards[key].delivery);
-          }
-          return;
-        }
+        if (said === null) return;
         if (said === "no") {
           const say = { about: step, body: strings.declined[step] };
           return step === "merge" ? stop(key, say) : next(key, step, say, step === "preview" ? "skipped" : undefined);

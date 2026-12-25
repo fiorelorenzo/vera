@@ -3,7 +3,7 @@
 // answers with the sentence the agent is given back.
 import { plainText } from "../../shared/question.mjs";
 import { EXPIRED_RESOLUTION } from "../escalation/gate-store.mjs";
-import { cardLink, makeAbout, refOf, titleOf } from "./about.mjs";
+import { askAgain, cardLink, makeAbout, refOf, titleOf } from "./about.mjs";
 import { add } from "./outbox.mjs";
 
 const MAX_OPTIONS = 6;
@@ -80,7 +80,12 @@ export function createRunTools({ store, board, handoff, tracker, questions, aske
         const gate = gates.find((candidate) => candidate.id === card.ask.gate);
         // A gate that is gone was answered or expired long ago and pruned.
         if (gate && gate.status === "pending") continue;
-        board.answered(key, !gate || gate.resolution === EXPIRED_RESOLUTION ? strings.unanswered : gate.resolution);
+        if (gate?.resolution === EXPIRED_RESOLUTION) {
+          const { gateId } = await askAgain(questions, gate);
+          store.update((state) => (state.cards[key].ask.gate = gateId));
+          continue;
+        }
+        board.answered(key, gate ? gate.resolution : strings.unanswered);
       }
     },
 

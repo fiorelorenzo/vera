@@ -2,6 +2,7 @@
 // leaves an open thread, or the person's reply in the card's session. The service looks at each pull request it delivers, on a timer, and each
 // look that finds something new queues one round of the same card: same branch, same session, told what happened. Nothing waits inside a run.
 import { plainText } from "../../shared/question.mjs";
+import { EXPIRED_RESOLUTION } from "../escalation/gate-store.mjs";
 import { changeFacts, makeAbout, refOf, titleOf } from "./about.mjs";
 import { add } from "./outbox.mjs";
 
@@ -152,7 +153,12 @@ export function createRounds({ store, board, projects, github, tracker, question
     const { gate, news } = store.state.cards[key].pr.waiting;
     const found = (await questions.list({})).gates.find((candidate) => candidate.id === gate);
     if (found?.status === "pending") return;
-    if (!found || found.resolution !== found.options[0]) return drop(key);
+    if (!found || found.resolution === EXPIRED_RESOLUTION) {
+      // Nobody said no: it is asked again.
+      change(key, (held) => delete held.pr.asked);
+      return void (await round(key, news));
+    }
+    if (found.resolution !== found.options[0]) return drop(key);
     // The question stays on the card until the round starts, so one that cannot start now is tried again.
     await round(key, news, 1);
   }

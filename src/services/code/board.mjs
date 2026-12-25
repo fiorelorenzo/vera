@@ -151,7 +151,7 @@ export function createBoard({ store, tracker, projects = [], architectures = ARC
   /** Queues again the cards of runners whose lease ran out, and forgets the cards done a month ago. */
   function expire() {
     const at = now();
-    const stale = ([, card]) => (card.claim && card.claim.until <= at) || (card.state === "done" && at - card.doneAt > DONE_TTL_MS);
+    const stale = ([, card]) => (card.claim && card.claim.until <= at) || (card.state === "done" && at - card.doneAt > DONE_TTL_MS && !card.pr?.waiting);
     if (!Object.entries(store.state.cards).some(stale)) return;
     store.update((state) => {
       for (const [key, card] of Object.entries(state.cards).filter(stale)) {
@@ -558,7 +558,12 @@ export function createBoard({ store, tracker, projects = [], architectures = ARC
 
     release(claim) {
       if (!claimed(store.state, claim)) return false;
-      store.update((state) => endCard(state.cards[claim.key], now()));
+      store.update((state) => {
+        const card = state.cards[claim.key];
+        // A run that ends with its question out leaves nobody to answer to.
+        if (card.ask && card.ask.answer === undefined) (state.withdrawn ??= []).push(card.ask.gate);
+        endCard(card, now());
+      });
       return true;
     },
   };
