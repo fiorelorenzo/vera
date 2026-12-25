@@ -1,6 +1,6 @@
 # Vera Code
 
-Vera Code works the tracker cards a person delegates to Vera, on that person's own machines (`docs/decisions.md`, "Vera Code will work delegated tracker cards"). This page is its service: the one holder of a tracker's tokens, of the claims and of the queue. A card delegated to the Vera agent in Linear is received, answered and queued here, and one of those machines runs it ("Runners"). How Linear's agent sessions and webhooks behave, as measured, is in `linear-agent-sessions.md`.
+Vera Code works the tracker cards a person delegates to Vera, and where a project says so its ready cards, on that person's own machines (`docs/decisions.md`, "Vera Code will work delegated tracker cards"). This page is its service: the one holder of a tracker's tokens, of the claims and of the queue. A card delegated to the Vera agent in Linear is received, answered and queued here, and one of those machines runs it ("Runners"). How Linear's agent sessions and webhooks behave, as measured, is in `linear-agent-sessions.md`.
 
 Settings, Code edits its projects, models, limits and delivery (`docs/decisions.md`). It offers the models a run can call (of an Anthropic or OpenAI key, or a Claude or ChatGPT plan), written as a run takes them, and as a project's token no key of the installation's own, which the Settings service refuses too. It reads two things from this service through the head (`GET /api/tenant/code/setup`, `settings.read`): whether each tracker answers, and, for who holds `users.manage`, the paired machines with whether each is online and how many cards it holds (`GET /status`).
 
@@ -41,6 +41,7 @@ code:
       repos:
         - { repo: example/app, branch: main }
       credential: GITHUB_TOKEN_APP
+      takeReady: false           # optional: take the project's ready cards without anybody delegating them ("Ready cards")
       checks: [pnpm test]        # optional: run on the last commit of a handoff
       proofs: { ui: screenshots } # optional
       ci: true                    # false for a repository with no checks on GitHub
@@ -87,7 +88,7 @@ One OAuth application per workspace, made by an administrator in Linear's settin
 | Redirect URI | `http://localhost/vera/linear` (nothing listens there: the address is copied from the browser) |
 | Public | off: private to the workspace |
 | Webhook URL | `https://<domain>/hooks/linear` |
-| Webhook categories | Agent session events, Inbox notifications, Permission changes |
+| Webhook categories | Agent session events, Inbox notifications, Permission changes; Issues too where a project takes ready cards, which only makes it quicker |
 
 Its client id, client secret and webhook signing secret go into the three credentials, then `veractl up`. Installing it is one command, run twice:
 
@@ -97,6 +98,31 @@ docker exec -it vera-code node src/services/code/linear-app.mjs connect personal
 ```
 
 The first prints the authorization page (`actor=app`; scopes `read,write,app:assignable,app:mentionable`), where the administrator picks the teams the app may see. The tokens are the service's own file, sealed under a key derived from the client secret, so a copy of the state alone holds no usable token. An access token lasts a day: it is renewed when it has less than an hour left, or when Linear refuses it, one renewal at a time, because each one replaces the refresh token. A new client secret means connecting again. With `archiveDone`, the count covers only the teams the app may see.
+
+## Setting it up from Settings
+
+An administrator (`settings.write`, `credentials.write` and `users.manage`) sets the service up from Settings, Code: the keys, the GitHub App,
+the delivery tokens and the voices are written by the Settings service (`docs/servers/settings.md`, "Setting up Vera Code"), and the service
+starts again with them. The app in Linear then has `https://<domain>/api/tenant/code/linear/callback` as a redirect URI, beside or instead of
+the command line's `http://localhost/vera/linear`.
+
+Connecting it is a trip through the browser, held by the service (`src/services/code/setup.mjs`, asked by the head with its key in the person's
+name, `POST /head/setup/<op>`):
+
+The trip starts only on the installation's main domain, where Linear sends the browser back; from a domain alias `linear/start` answers
+`main_domain` with the address to use.
+
+1. `linear/start` answers the approval page of Linear for an installation, with a state of its own, kept in memory for that person and for the
+   value the head put in the browser's HttpOnly cookie.
+2. Linear sends the browser to the head's `/api/tenant/code/linear/callback`, which holds no session and does nothing but hand `state`, `code`
+   and `error` to the Settings page in the address's fragment.
+3. The page, signed in, asks `linear/finish`. The state is spent whatever happens: it works once, within ten minutes, for the person who
+   started and in the same browser. The answer is `connected` with the workspace, or `denied`, `keys` (Linear refused the client id or secret)
+   or `unreachable`.
+
+`checks` answers what Settings cannot read from the tenant file: whether each app is connected, when a delivery last arrived that no signing
+secret signed (kept in memory), and of GitHub whether the App's key is taken, and per repository whether the App is installed, whether a
+ruleset protects the base branch and whether the delivery token may write. GitHub is asked at most once a minute.
 
 ## Delegation
 
@@ -112,7 +138,7 @@ The proxy is started again by `veractl up` when its routes change. A delivery is
 | The card is taken back, closed or cancelled | the queued or running card is cancelled and the session told so; a running claim's next heartbeat is refused |
 | Stop, in the session | the same; a delivery that has not merged yet merges nothing, and says so on the card. After the merge, the delivery goes on |
 | The app loses a team | that team's cards are cancelled |
-| A reply in the session | a note that replies are not read here yet: a question is answered in Vera |
+| A reply in the session | the answer to the run's open question, where it was asked in that session and the reply is written after it, by whom it was put to or the installation's owner; another delegator is told who was asked, and one after the answer that it is already answered. Else, on a card whose pull request waits, one more round; anywhere else a note that a question is answered in Vera |
 
 What the service says is a `thought`, which leaves the session at work, only where the card is in hand; everywhere else it is a `response`, which closes it. It is written ahead of whatever else waits for the tracker.
 
@@ -198,6 +224,19 @@ The run writes `askTitle` and `askSummary` in `handoff_ready`, in the installati
 
 A merge asked after a round, or after a yes that no longer holds, says why: the fact `again`, and in the plain question a sentence of the service's own between the title and what is asked. Every word a run or a tracker wrote is made plain text with no markup and no address, and bounded; an address in `links` is only one the service holds.
 
+## Two languages
+
+What a person is asked or told in Vera and by push is in their language (the installation's `locale.default`): questions and `about`, pushes, the status the chat draws. What is written where a card lives is in the card's: its comments and session messages, Jira's status comment, the sentences on a pull request, a filed finding, and what the run is told to write in (commit messages, pull request, comments, the `summary` of a handoff). `askTitle` and `askSummary` are the person's. So is `ask_owner`'s question; where the card's language is another, the run gives it in both (`cardQuestion`, `cardOptions`: as many options, in the same order), the person is asked in theirs and the card's session shows the card's. One that leaves them out is refused once, then the session only says, in the card's language, to answer it in Vera, with the link. A reply on the card answers it: in the Linear session it was asked in, or as a mention in Jira, written after the question, by whom it was put to or the installation's owner. No other question is ever answered from a tracker. Words that name one option and no other, in either language, give the run that option and the words. On a GitHub issue the session's sentence links to Vera and nothing of the question. A plan's cards are as the voice wrote them, and it is asked to write in the language of the card beside.
+
+A card's language is, in order:
+
+1. `code.projects[].language`, where it is not `auto` (the default);
+2. what its title and description are written in, by counting function words with code, addresses and identifiers left out: at least two, and twice as many as of any other language, else it says nothing (hyphenated words and words that are also English ones count for no other language);
+3. what most of the project's cards on the board are written in;
+4. English.
+
+It is kept on the card once decided, so a card never changes half way; one that was only fallen back on may still be read again until the first comment is written there. Vera's own sentences exist in English and Italian: a card in another language gets the English ones, and its run is told to write in that language.
+
 ## After the handoff
 
 A pull request a run opened brings its card back, as one more round on the same branch and, on the runner that has it, the same session:
@@ -238,12 +277,12 @@ code:
       installation: client-jira
       team: SHOP                              # required: the Jira project's key
       states: { started: In Progress, review: In Review, done: Done }   # each optional: a transition, or the status it leads to, by name
-      language: it                            # en or it; unset, the installation's
+      language: it                            # auto (default: each card's own), en or it
       repos: [{ repo: example/shop, branch: main }]
       credential: GITHUB_TOKEN_SHOP
 ```
 
-The administrator creates the service account, gives it the project roles to browse, comment, edit its own comments, transition, create and link issues, and makes an [API token with scopes](https://support.atlassian.com/user-management/docs/manage-api-tokens-for-service-accounts/) `read:jira-work`, `write:jira-work` and `read:jira-user`. The token lasts at most a year. It works only through `https://api.atlassian.com/ex/jira/<cloud id>`, sent as a bearer; the service reads the cloud id from the site's `/_edge/tenant_info`.
+The administrator creates the service account, gives it the project roles to browse, comment, edit its own comments, transition, create and link issues (and, for ready cards, assign them), and makes an [API token with scopes](https://support.atlassian.com/user-management/docs/manage-api-tokens-for-service-accounts/) `read:jira-work`, `write:jira-work` and `read:jira-user`. The token lasts at most a year. It works only through `https://api.atlassian.com/ex/jira/<cloud id>`, sent as a bearer; the service reads the cloud id from the site's `/_edge/tenant_info`.
 
 Jira is asked every minute, so the installation needs no public address; there is no webhook. Each poll is one [JQL search](https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-issue-search/#api-rest-api-3-search-jql-get) of the issues the account has or had that changed since the last poll, plus five minutes, since [search lags behind a change](https://developer.atlassian.com/cloud/jira/platform/search-and-reconcile/); the first reads every open issue assigned to the account. What was acted on is kept in the state, so two polls seeing one change, or a restart, do nothing twice. A `429` is waited out for its [`Retry-After`](https://developer.atlassian.com/cloud/jira/platform/rate-limiting/), and a refused token stops the site's reads and writes and fails its `doctor` row.
 
@@ -261,6 +300,34 @@ Jira is asked every minute, so the installation needs no public address; there i
 A mention made while a run works is not sent to it: the run sees it only if it reads its card again.
 
 A client reads these cards, so nothing of a run's words is written on them. An issue has one status comment, rewritten as the card moves (received, working, waiting for an answer, ready or merged with the pull request, stopped and why, could not finish), in the project's language; the pull request is also a [remote link](https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-issue-remote-links/). Questions are asked in Vera. Why a run failed, and a transition the project does not have from the issue's status, are pushed to the owner. The project's [transitions](https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-issues/#api-rest-api-3-issue-issueidorkey-transitions-post) are taken when a run starts, at the handoff and after the merge. What a run finds is in the run's own words and the client reads it, so it is asked first, whatever its severity, unless the project sets `findings.<kind>: auto`; it is then filed as a linked issue, and a repeat adds a comment to the open one.
+
+## Ready cards
+
+With `code.projects[].takeReady` (Settings, Code; off by default), Vera takes the project's ready cards by herself, as if the installation's person had delegated them: the owner where they are in `delegators`, else the first one listed. They wait in the same queue, in the same order, under the same limits, their runs ask the same questions, and the person pays as for a card they delegated.
+
+A ready card is an open card of the project (its team and, where it names one, its label) that is:
+
+| Tracker | Ready | Never |
+| --- | --- | --- |
+| Linear | in a state of type `unstarted` (Todo) | backlog, triage, started |
+| Jira | in the status `states.ready` names; unset, any status of the To Do category but `Backlog` and `Triage`, in a project that has a `Backlog` status | the other categories |
+| GitHub | labelled with the project's `readyLabel` (required, and not `vera`), where the latest time the label was added it was by somebody in `delegators`, and nobody else has changed the title or body since | |
+
+In a Jira project with no `Backlog` status nothing is told apart from the backlog, so nothing is taken until `states.ready` names the status. Only a status tells: a Scrum board's backlog of issues in no sprint is not recognised. Nor is a card taken that is assigned to anybody but that person (or, in Jira, the service account), or delegated to another agent. A blocked one waits in the queue like any other.
+
+On a public repository anybody may open an issue, and a template or a bot may label it as they do: such an issue is not taken until somebody in `delegators` adds the ready label themselves. A label a template or a bot put on has to be taken off and added again by one of them: adding a label that is already there does nothing.
+
+Turning the switch on takes `users.manage`, and so does changing what says which cards it takes: `readyLabel` and `states.ready` at any time, and `team`, `label`, `repos` and the tracker of a project while its switch is on (or the other projects' teams, for one with no team).
+
+**Looking.** A tracker is looked at every two minutes, or 30 seconds after one of its events says something moved, and only while a machine of the person has a free place for a card of such a project; a choice made when a place frees is preceded by a look that is due. A look is one request for 25 cards in Linear (at most 100 cards), one search for 100 issues in Jira (at most 200), and in GitHub one GraphQL query a repository (at most 100 issues each); past those numbers some cards are not seen until others leave. With nothing ready and a machine free that is 30 requests an hour a tracker (GitHub: a repository), and no more than 120 however many events arrive; with 50 ready cards in Linear 60. With every place taken, or no project with the switch on, nothing is asked.
+
+**Until it is started** a ready card is only in the queue (`taken: "ready"`): nothing is written on it, and at most 20 a project are listed, the first in the queue's order. One that leaves the ready state, is assigned to somebody else, loses its label or belongs to a project whose switch is turned off leaves the queue without a word.
+
+**Taking it.** When a runner is given one, the service first asks the tracker's history whether Vera already had it where it stands (in Linear delegated to the app since it last entered its state, in Jira assigned to the account since it last changed status, on GitHub labelled `vera` since the ready label was last added), and checks a GitHub issue's approval again: one request. Then it marks it: in Linear it delegates the card to its own app and opens the session, in Jira it assigns the issue to the account, in GitHub it adds the label `vera`. The card says once that Vera took it by herself and how to take it back. A card that cannot be marked stays in the queue and is tried again after five minutes. From then on it is a delegated card: taking it back, closing it or cancelling it does what it does to any other. One stopped while it is being marked is told so, and the delegation is given back.
+
+**Never twice by itself.** A card Vera is done with, whether she took it or it was delegated (merged, taken back, stopped, or a run or delivery that ended without a merge), is not taken again by herself until it is seen out of the ready state, or somebody delegates it. A card a run filed without asking is held the same way, since nobody has seen it. That also holds for a card finished longer ago than the service remembers, which the history above says. To have a card worked again, move it out of Todo and back (on GitHub, remove the ready label and add it again), or delegate it. A move made and undone between two looks is seen only where the tracker sends it as an event (Linear's Issues category, GitHub's labels).
+
+**The words.** A run reads a card as it is when it is taken. An issue of GitHub that somebody who may not give work rewrites before it starts leaves the queue, and is not taken until somebody who may adds the ready label again.
 
 ## State
 
@@ -329,7 +396,7 @@ A Jira card says nothing of its blocker, since a client reads what is written th
 }
 ```
 
-`title`, `raisedTo` and `raisedBy` (the priority it has from a card it blocks), `due`, `first`, `pr` (the pull request of an earlier round) and `gate` (the open question of a card with the `question` reason) are there only when there is something to say. `reasons` says why it does not start now; with none, the next machine that asks may take it.
+`title`, `raisedTo` and `raisedBy` (the priority it has from a card it blocks), `due`, `first`, `pr` (the pull request of an earlier round) and `gate` (the open question of a card with the `question` reason) are there only when there is something to say, as is `taken: "ready"` on a card Vera took by herself. `reasons` says why it does not start now; with none, the next machine that asks may take it.
 
 | `code` | With | The card waits for |
 | --- | --- | --- |

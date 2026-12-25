@@ -110,7 +110,7 @@ for (const locale of ["en", "it"]) {
 
     test(`${locale}, ${name}: workflows, round, finding, choice and plan`, async (t) => {
       const run = await setup(t, { locale, told, workflows: true, rounds: 0 });
-      await run.service.tools.ask(run.claim, { question: "Which of the two?", options: ["The first", "The second"] });
+      await run.service.tools.ask(run.claim, { question: "Which of the two?", options: ["The first", "The second"], cardQuestion: "Quale dei due?", cardOptions: ["Il primo", "Il secondo"] });
       const [choice] = await run.pending();
       assert.equal(choice.form.about.kind, "choice");
       assert.ok(isAbout(choice.form.about));
