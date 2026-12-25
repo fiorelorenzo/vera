@@ -340,9 +340,13 @@ it('bounds source fallback at listing and honors a reduced byte limit at downloa
   expect((await service.list(run, run.snapshot!)).artifacts).toEqual([]);
 });
 
+/** The read timeout is one budget for the whole operation: it has to cover the database work before the stream that never ends is
+ * asked for, on a loaded runner too, and it is what a case that waits for that stream then waits. */
+const ROOM_TO_REACH_THE_STREAM_MS = 1_000;
+
 it('destroys timed out or invalid streams without losing retained response text', async () => {
   await publish();
-  limits.artifactReadTimeoutMs = 15;
+  limits.artifactReadTimeoutMs = ROOM_TO_REACH_THE_STREAM_MS;
   run.snapshot!.text = '```text\nanswer\n```';
   const hanging = new Readable({ read() {} });
   jest.mocked(deps.readFile).mockResolvedValueOnce(hanging);
@@ -524,7 +528,7 @@ it('requires the attachment content witness even when a new write reuses the sam
 
 it('bounds stream acquisition even when its reader ignores cancellation and destroys late streams', async () => {
   await publish();
-  limits.artifactReadTimeoutMs = 15;
+  limits.artifactReadTimeoutMs = ROOM_TO_REACH_THE_STREAM_MS;
   run.snapshot!.text = '```text\nanswer\n```';
   let deliver!: (stream: Readable) => void;
   const stalled = new Promise<Readable>((resolve) => {
