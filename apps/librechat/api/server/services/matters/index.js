@@ -4,7 +4,8 @@
  * A record of everything Vera noticed for a person, so a refused or settled matter does not come back as new. The collection
  * and its queries are `createMatterMethods` of data-schemas; this file is the lifecycle.
  *
- * A finding is `{ voice, sources: [{ kind, ref, version? }] }`. Its identity is the voice and the sources' `kind` and `ref`, so
+ * A finding is `{ voice, sources: [{ kind, ref, version? }] }`. A chat is a source of kind `chat` (`CHAT_SOURCE`), by its
+ * conversation id: a matter resting on nothing else is removed with the chat (`deleteConvos`). Its identity is the voice and the sources' `kind` and `ref`, so
  * the same matter found twice is one record. `version` is what a source says that would change the matter (where a chat
  * stands, a schedule's state); a source with none says nothing about change. Only hashes of it are kept.
  *

@@ -38,7 +38,7 @@ beforeEach(() => matters.deleteMany({}));
 const finding = (version = 'as it was', voice = 'vera') => ({
   voice,
   sources: [
-    { kind: 'topic', ref: 'c-1', version },
+    { kind: 'chat', ref: 'c-1', version },
     { kind: 'memory', ref: 'm-1' },
   ],
 });
@@ -47,6 +47,23 @@ const proposable = async (found = finding(), at = NOW + DAY) =>
   (await openFindings(ALICE, [found], at)).length === 1;
 
 describe('the matters of a person', () => {
+  it('removes with a deleted chat what rests on it alone, and nothing of anyone else', async () => {
+    const conversations = mongoose.connection.collection('conversations');
+    await conversations.insertMany([
+      { user: ALICE, conversationId: 'c-1' },
+      { user: ALICE, conversationId: 'c-2' },
+    ]);
+    const alone = (ref) => ({ voice: 'vera', title: 'A chat', sources: [{ kind: 'chat', ref }] });
+    await noteMatter(ALICE, alone('c-1'), NOW);
+    const kept = [
+      await noteMatter(ALICE, alone('c-2'), NOW),
+      await noteMatter(ALICE, matter(), NOW),
+      await noteMatter(BOB, alone('c-1'), NOW),
+    ];
+    await db.deleteConvos(ALICE, { conversationId: 'c-1' });
+    expect((await matters.find().toArray()).map((m) => m.key).sort()).toEqual(kept.sort());
+  });
+
   it('keeps one record for the same matter found twice, whatever order its sources come in', async () => {
     const key = await noteMatter(ALICE, matter(), NOW);
     const again = matter();
@@ -79,7 +96,7 @@ describe('the matters of a person', () => {
   it('makes one record of a matter writers create at once', async () => {
     // Many rounds: a single burst on a cold connection pool is served one write after another.
     for (let round = 0; round < 25; round += 1) {
-      const sources = [{ kind: 'topic', ref: `c-${round}` }];
+      const sources = [{ kind: 'chat', ref: `c-${round}` }];
       await Promise.all(
         Array.from({ length: 8 }, () => noteMatter(ALICE, { ...matter(), sources }, NOW)),
       );

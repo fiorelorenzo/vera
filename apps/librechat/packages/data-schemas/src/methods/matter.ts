@@ -1,6 +1,26 @@
 import type { Model } from 'mongoose';
 import type { IMatter, MatterStanding, MatterWrite } from '~/types';
 
+/** The kind of a source that is a chat, named by its conversation id. */
+export const CHAT_SOURCE = 'chat';
+
+/**
+ * Removes the person's matters that rest on one of these chats and nothing else, which the chats' deletion calls: a matter
+ * carries its chat's title and words. One with another source stays.
+ */
+export async function deleteChatMatters(
+  mongoose: typeof import('mongoose'),
+  user: string,
+  conversationIds: string[],
+): Promise<void> {
+  await mongoose.models.Matter?.deleteMany({
+    user: String(user),
+    sources: { $size: 1 },
+    'sources.0.kind': CHAT_SOURCE,
+    'sources.0.ref': { $in: conversationIds },
+  });
+}
+
 export interface MatterMethods {
   /** The matters of one voice of a person. The voice is required: no voice reads another's. */
   getVoiceMatters: (user: string, voice: string) => Promise<IMatter[]>;
