@@ -10,6 +10,7 @@ import {
 } from '@librechat/client';
 import type { ReactNode } from 'react';
 import type { OutsideRequest, OutsideReach } from './types';
+import { apiBaseUrl } from 'librechat-data-provider';
 import { formatDay } from '~/utils/format';
 import useLang from '~/hooks/useLang';
 import { useLocalize } from '~/hooks';
@@ -295,6 +296,20 @@ export default function ConsentScreen({
         <Alert variant="error" className="mt-3">
           <p role="alert">{localize('com_outside_failed')}</p>
         </Alert>
+      )}
+      {allowed && days && (
+        <p className="text-text-secondary mt-4 text-xs">
+          {localize('com_outside_close_later')}{' '}
+          <a
+            className="underline"
+            href={`${apiBaseUrl()}/settings?area=who-is-in`}
+            target="_blank"
+            rel="noreferrer"
+          >
+            {localize('com_who_title')}
+          </a>
+          .
+        </p>
       )}
       <div className="mt-6 flex flex-wrap gap-2">
         {/* The one that is safe to press comes last for an app nobody knows, where a thumb rests. */}

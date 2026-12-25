@@ -652,16 +652,18 @@ describe('limits and the record', () => {
 describe('the person’s switches', () => {
   it('lists what the person has, closed until they open it', async () => {
     const shown = await (await switches(users.ada)).json();
+    const READ = { served: ['closed', 'read'] };
     expect(shown.functions).toEqual([
-      { id: 'memory', kind: 'memory', most: 'write', level: 'closed' },
-      { id: 'skills', kind: 'skills', most: 'read', level: 'closed' },
-      { id: 'projects', kind: 'projects', most: 'write', level: 'closed' },
+      { id: 'memory', kind: 'memory', most: 'write', level: 'closed', ...READ },
+      { id: 'skills', kind: 'skills', most: 'read', level: 'closed', ...READ },
+      { id: 'projects', kind: 'projects', most: 'write', level: 'closed', ...READ },
       {
         id: 'connector:calendar',
         kind: 'connector',
         name: 'Calendar',
         most: 'write',
         level: 'closed',
+        served: [],
       },
       {
         id: 'connector:mail.of.ada',
@@ -669,8 +671,9 @@ describe('the person’s switches', () => {
         name: 'mail.of.ada',
         most: 'closed',
         level: 'closed',
+        served: [],
       },
-      { id: 'voice:nora', kind: 'voice', name: 'Nora', most: 'open', level: 'closed' },
+      { id: 'voice:nora', kind: 'voice', name: 'Nora', most: 'open', level: 'closed', served: [] },
     ]);
   });
 
