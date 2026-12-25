@@ -462,6 +462,14 @@ router.get('/inbox/stream', requireJwtAuth, (req, res) => {
   };
   bus.on('resume', onResume);
 
+  /** A reply ended: the tab showing that chat reports it seen (`tenantReplyNotify.js`). Not replayed on reconnect. */
+  const onReply = (event) => {
+    if (event.userId === userId) {
+      write({ id: event.id, at: event.at, conversationId: event.conversationId }, 'reply');
+    }
+  };
+  bus.on('reply', onReply);
+
   const beat = setInterval(() => {
     if (!res.writableEnded) {
       res.write(': keepalive\n\n');
@@ -477,6 +485,7 @@ router.get('/inbox/stream', requireJwtAuth, (req, res) => {
     clearInterval(beat);
     bus.off('message', onMessage);
     bus.off('resume', onResume);
+    bus.off('reply', onReply);
   };
   trackStream(res, () => {
     cleanup();

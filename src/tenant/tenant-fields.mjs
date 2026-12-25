@@ -454,7 +454,7 @@ export const FIELDS = {
 
   // ---- questions and notifications ------------------------------------------------------------
   gates: f("Questions", "Domande", "How the questions an agent or the browser asks are kept and served.", "Come si conservano e si servono le domande di un agente o del browser.", { group: "gates", restart: "service", services: [SERVICE.escalation] }),
-  "gates.pendingTtlHours": f("Time to answer", "Tempo per rispondere", null, "Ore dopo le quali una domanda senza risposta viene chiusa come scaduta."),
+  "gates.pendingTtlHours": f("Time to answer", "Tempo per rispondere", null, "Ore dopo le quali una domanda senza risposta viene chiusa come scaduta. Le domande di Vera Code non scadono."),
   "gates.resolvedTtlDays": f("Time kept", "Tempo di conservazione", null, "Giorni per cui una domanda risolta viene conservata prima di essere cancellata."),
   inbox: f("Push inbox", "Posta push", "Who may post a message into a conversation from outside. Without it the route answers 503.", "Chi può inserire un messaggio in una conversazione da fuori. Senza, la via risponde 503.", { group: "gates", restart: "render" }),
   "inbox.senders": f("Senders", "Mittenti", "One entry per sender, each with its own token, so a sender can be told apart and revoked alone.", "Una voce per mittente, ognuna con il proprio token, così un mittente si distingue e si revoca da solo."),

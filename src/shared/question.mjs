@@ -14,6 +14,53 @@ const EXPIRED = "expired";
 
 const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 
+// What a question is about, beside its plain text (docs/servers/code.md, "What a question carries"). The gate store takes only a valid one, and
+// the head is given only a valid one.
+
+export const ABOUT_VERSION = 1;
+export const ABOUT_KINDS = Object.freeze(["merge", "preview", "release", "revert", "workflows", "plan", "finding", "round", "choice"]);
+const LINKS = new Set(["change", "card", "preview"]);
+const CODE = /^[a-z][a-z-]{0,39}$/;
+
+/** `value` as bounded plain text on one line, with no markup and no address, cut between words; undefined when nothing is left. */
+export function plainText(value, max) {
+  if (typeof value !== "string") return undefined;
+  const text = value
+    .slice(0, max * 4)
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/<[^<>]*>/g, " ")
+    .replace(/\b[a-z][a-z0-9+.-]*:\/\/\S*|\bwww\.\S+|\b(?:javascript|data|mailto):\S+/gi, " ")
+    .replace(/^\s{0,3}(?:#{1,6}|>)\s+/gm, "")
+    .replace(/[`*<>|~]/g, "")
+    .replace(/[\p{Cc}\p{Cf}]/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (text.length <= max) return text || undefined;
+  const cut = text.slice(0, max - 1);
+  const space = cut.lastIndexOf(" ");
+  return `${(space > 0 ? cut.slice(0, space) : cut).trimEnd()}…`;
+}
+
+const isText = (value, max) => typeof value === "string" && value.length > 0 && value.length <= max;
+const isFactValue = (value) => isText(value, 500) || typeof value === "boolean" || Number.isFinite(value) || (Array.isArray(value) && value.length <= 20 && value.every((item) => isText(item, 500)));
+const isList = (value, max, each) => Array.isArray(value) && value.length <= max && value.every((item) => isObject(item) && each(item));
+const isAnswerText = (text) => isObject(text) && text.name === "text" && isText(text.label, 200) && typeof text.required === "boolean" && Number.isInteger(text.maxLength);
+
+/** Whether `about` is one this version reads. */
+export function isAbout(about) {
+  return (
+    isObject(about) &&
+    about.v === ABOUT_VERSION &&
+    ABOUT_KINDS.includes(about.kind) &&
+    isText(about.title, 500) &&
+    (about.summary === undefined || isText(about.summary, 500)) &&
+    (about.card === undefined || isText(about.card, 200)) &&
+    isList(about.facts, 20, (fact) => CODE.test(fact.type) && Object.values(fact).every(isFactValue)) &&
+    isList(about.links, 5, (link) => LINKS.has(link.type) && isText(link.url, 2000) && link.url.startsWith("https://")) &&
+    isList(about.answers, 12, (answer) => isText(answer.value, 200) && isText(answer.label, 200) && (answer.consequence === undefined || CODE.test(answer.consequence)) && (answer.text === undefined || isAnswerText(answer.text)))
+  );
+}
+
 /** The schema a gate asks with: its own, or one string property `answer`, one of its options when it offered any. */
 export function schemaOfGate(gate) {
   if (isObject(gate?.form?.requestedSchema)) return gate.form.requestedSchema;
