@@ -7,6 +7,7 @@ import { request as httpRequest } from "node:http";
 import { createArtifactStore, ArtifactError } from "./store.mjs";
 import { createArtifactsServer } from "./http.mjs";
 import { createArtifactsWatch, readManifests } from "../escalation/artifacts-watch.mjs";
+import { notificationsIn } from "../notify/notifications.mjs";
 import { IDENTITY_HEADER, signIdentity } from "../../secrets/identity.mjs";
 import { IDENTITY_KEY_FILE_ENV } from "../../secrets/identity-key.mjs";
 import { serviceAccess } from "../../tenant/service-access.mjs";
@@ -399,7 +400,7 @@ test("a publish through the service is what the push watcher sees, once, and its
       statePath: join(s.dir, "..", `pushed-${process.pid}.json`),
       push: async (p) => { pushes.push(p); return { sent: 1 }; },
       close: async (tags) => { closed.push(...tags); },
-      text: () => ({ from: "Aria", body: (title, project) => `${project}: ${title}` }),
+      words: () => notificationsIn("en"), groupMs: 0,
       startedAt: started,
     });
     await watch.tick();

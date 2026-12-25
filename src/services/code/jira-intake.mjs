@@ -19,7 +19,7 @@ const KEPT_MS = 400 * 24 * 3600_000;
  * @param {{ id: string, tracker?: string, delegators?: { accountId?: string, person?: string }[] }[]} deps.installations - all of them; the Jira ones are polled.
  * @param {{ id: string, installation: string, team?: string }[]} deps.projects
  * @param {Pick<ReturnType<typeof import("../escalation/gate-store.mjs").createGateBroker>, "resolve">} deps.questions
- * @param {(tell: "edited", card: string) => void} [deps.tellOwner]
+ * @param {(tell: "edited", title: string) => void} [deps.tellOwner]
  */
 export function createJiraIntake({ store, board, tracker, installations, projects, questions, reply = async () => false, rework = async (key) => board.rework(key), tellOwner = () => {}, now = Date.now, log = () => {} }) {
   const sites = installations.filter((each) => each.tracker === "jira");
@@ -78,7 +78,7 @@ export function createJiraIntake({ store, board, tracker, installations, project
       const change = await to.changeOf(card.id, field);
       if (personOf(installation, change?.by)) words[part] = card.words[part];
       else if (change && !store.state.jira.polls[installation.id].edits[change.id]) {
-        tellOwner("edited", card.identifier);
+        tellOwner("edited", card.title);
         store.update((state) => (state.jira.polls[installation.id].edits[change.id] = now()));
       }
     }

@@ -30,6 +30,8 @@ export const CLOSED_KEEP_MS = 24 * 60 * 60 * 1000;
 export const CLOSED_MAX_ENTRIES = 500;
 /** Tags kept in the pending ledger: the oldest go first. */
 export const PENDING_MAX_ENTRIES = 500;
+/** How long what was pushed is remembered, longer than a gate waits for its answer (48 hours by default): with no record no close is sent. */
+export const PENDING_KEEP_MS = 7 * 24 * 60 * 60 * 1000;
 /** A request older than this is dropped unsent: the service was down, and a close arriving
  * minutes late says nothing about the notification a newer message put there since. */
 export const REQUEST_MAX_AGE_MS = 10 * 60 * 1000;
@@ -247,7 +249,7 @@ function readPending(dir) {
  * Records that `payload` (a push with a tag) reached `endpoints`. A second push under a tag whose
  * entry is still there keeps the later `at` and the union of the endpoints (a delayed second wave
  * to the phone must neither overwrite the desktop's newer message nor forget the desktop). Entries
- * older than `CLOSED_KEEP_MS`, and the oldest beyond `PENDING_MAX_ENTRIES`, are dropped.
+ * older than `PENDING_KEEP_MS`, and the oldest beyond `PENDING_MAX_ENTRIES`, are dropped.
  * Called for every push that reached a device.
  */
 export function recordPending(dir, payload, endpoints = [], now = Date.now()) {
@@ -267,7 +269,7 @@ export function recordPending(dir, payload, endpoints = [], now = Date.now()) {
       endpoints: [...union],
     });
     const all = readPending(dir);
-    const dead = all.filter(([, entry]) => !Number.isFinite(entry.at) || now - entry.at > CLOSED_KEEP_MS);
+    const dead = all.filter(([, entry]) => !Number.isFinite(entry.at) || now - entry.at > PENDING_KEEP_MS);
     const live = all.filter((e) => !dead.includes(e)).sort((a, b) => b[1].at - a[1].at);
     for (const [name] of [...dead, ...live.slice(PENDING_MAX_ENTRIES)]) {
       try {
@@ -283,7 +285,7 @@ export function recordPending(dir, payload, endpoints = [], now = Date.now()) {
 
 /**
  * Takes out of the ledger what a close request names and returns `[{ tag, endpoints }]`
- * (`endpoints` is null for an entry with none recorded: every device). A request names tags and/or
+ * (none for an entry that records none: nothing is sent for it). A request names tags and/or
  * a conversation (every pending tag of that conversation except a gate's); an entry pushed after
  * the request's `at` is a newer message the request knew nothing of and is left alone. An entry is
  * claimed by unlinking its file: if two closers race for it, one gets it.
@@ -302,7 +304,8 @@ export function takePending(dir, { tags, conversationId, at }, { owns } = {}) {
     } catch {
       continue;
     }
-    taken.push({ tag, endpoints: Array.isArray(entry.endpoints) ? (owns ? entry.endpoints.filter(owns) : entry.endpoints) : null });
+    const endpoints = Array.isArray(entry.endpoints) ? entry.endpoints : [];
+    taken.push({ tag, endpoints: owns ? endpoints.filter(owns) : endpoints });
   }
   return taken;
 }

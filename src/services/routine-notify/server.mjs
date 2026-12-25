@@ -9,6 +9,7 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { chatStrings } from "../../render/chat-strings.mjs";
+import { notificationsIn } from "../notify/notifications.mjs";
 import { loadTenant } from "../../tenant/tenant.mjs";
 import { tenantDirFor } from "../../tenant/install.mjs";
 import { createMongo } from "../skills/mongo.mjs";
@@ -41,6 +42,7 @@ const log = (event) => process.stdout.write(`${JSON.stringify({ at: new Date().t
 const { say } = await import("../notify/librechat-say.mjs");
 const mongo = createMongo();
 const strings = chatStrings(tenant.locale.default).routine;
+const words = notificationsIn(tenant.locale.default);
 const passes = resolved.map((pass) => ({
   ...pass,
   store: createStore({ mongo, ownerUserId: pass.ownerUserId }),
@@ -54,7 +56,7 @@ async function loop() {
     // A pass that fails (a user whose sender is down) must not stop the others.
     for (const pass of passes) {
       try {
-        await tick({ store: pass.store, send: pass.send, statePath: pass.statePath, log, memory: pass.memory, strings });
+        await tick({ store: pass.store, send: pass.send, statePath: pass.statePath, log, memory: pass.memory, strings, words });
       } catch (error) {
         log({ level: "error", msg: "poll failed", ...(passes.length > 1 ? { user: pass.ownerUserId } : {}), error: String(error?.message ?? error) });
       }

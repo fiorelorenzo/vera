@@ -6,36 +6,13 @@
  * `initiative` job, which no person chooses) from the Settings service, the person's own switch from their user record
  * (`personalization.initiative`, on unless they turned it off).
  */
-const { accountPrefixes } = require('@librechat/api');
 const db = require('~/models');
-const { resolveRef } = require('~/server/services/tenantModel');
 const { fetchInitiative, fetchJobModel } = require('~/server/services/tenantChoices');
 
 /** The person's own switch: on until they turn it off. */
 async function personWants(userId) {
   const found = await db.getUserById(userId, 'personalization.initiative');
   return found?.personalization?.initiative !== false;
-}
-
-/**
- * The account a round on `ref` spends: null for a model on a key, and `false` when no plan account of the person may be spent
- * by background work now (the Settings service's route, asked as background).
- * @returns {Promise<string | null | false>}
- */
-async function accountOf(user, ref) {
-  const target = resolveRef(ref);
-  if (target?.providerKind !== 'subscription') {
-    return null;
-  }
-  const prefixes = await accountPrefixes({
-    service: target.service ?? '',
-    model: target.modelId,
-    uid: String(user.id ?? user._id),
-    email: String(user.email ?? ''),
-    account: target.account ?? undefined,
-    background: true,
-  }).catch(() => null);
-  return prefixes?.[0] ?? false;
 }
 
 /**
@@ -61,14 +38,20 @@ async function initiativeFor(user) {
   if (!(await personWants(String(user.id ?? user._id)))) {
     return { runs: false, reason: 'person_off', everyMinutes };
   }
-  const model = await fetchJobModel(user, 'initiative', { background: true });
+  const model = await fetchJobModel(user, 'initiative', { background: true, route: true });
   if (model?.ref == null) {
     const resetsAt = model?.resetsAt ? { resetsAt: model.resetsAt } : {};
     return { runs: false, reason: model?.reason ?? 'unavailable', ...resetsAt, everyMinutes };
   }
-  const account = await accountOf(user, model.ref);
-  if (account === false) {
-    return { runs: false, reason: 'window', everyMinutes };
+  /** A model on a plan comes with the accounts background work may spend; one on a key names none. */
+  const account = model.route?.accounts?.[0]?.prefix ?? null;
+  if (model.route && account == null) {
+    return {
+      runs: false,
+      reason: model.route.waiting ? 'window' : 'account_unavailable',
+      ...(model.route.waiting?.resetsAt ? { resetsAt: model.route.waiting.resetsAt } : {}),
+      everyMinutes,
+    };
   }
   return { runs: true, ref: model.ref, account, everyMinutes };
 }

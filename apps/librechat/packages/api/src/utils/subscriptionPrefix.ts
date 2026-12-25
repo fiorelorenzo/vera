@@ -16,7 +16,12 @@
  *
  * Fail closed: no user, no key, no account given to the person, or no readable model on a subscription endpoint is answered with
  * the same clear error and nothing is sent; there is no unprefixed fallback. A person with no usable account for the service gets
- * the proxy's "unknown provider for model" / `auth_unavailable`, replaced by the same text.
+ * the proxy's "unknown provider for model" / `auth_unavailable`, replaced by the same text. Where the head found nothing of the
+ * person's that can answer the voice (`tenantModel.voiceModelFor`), the refusal says which way: nothing is theirs, or what is does
+ * not work now.
+ *
+ * The head may have asked for the accounts of the first call together with the model (`user.subscriptionRoutes`): that call takes
+ * them instead of asking again.
  *
  * An update or a Settings change replaces the Settings service and the proxy while chats run. A call that finds one of them away
  * (nothing listens at its address, or the Settings service answers with a 5xx) waits for it, up to {@link AWAY_MS}, and only then ends
@@ -40,10 +45,38 @@ export const SUBSCRIPTION_ACCOUNT_CODE = 'subscription_account_missing';
 export const SUBSCRIPTION_ACCOUNT_MESSAGE =
   'This model runs on a Claude or ChatGPT subscription, and no usable account is given to you for it. Open Settings, Models and accounts, to connect or reconnect your own account, or ask an administrator to give you one, then send the message again.';
 
+/** Nothing that is theirs can answer the voice: no account and no key is given to them. */
+export const SUBSCRIPTION_NO_MODEL_CODE = 'subscription_no_model';
+export const SUBSCRIPTION_NO_MODEL_MESSAGE =
+  'No model is given to you. Open Settings, Models and accounts, to connect your own Claude or ChatGPT account, or ask an administrator to give you one, then send the message again.';
+
+/** What could answer the voice is theirs and does not work now (signed out, switched off, in error). */
+export const SUBSCRIPTION_UNAVAILABLE_CODE = 'subscription_account_unavailable';
+export const SUBSCRIPTION_UNAVAILABLE_MESSAGE =
+  'The account that would answer you is signed out or not working right now. Open Settings, Models and accounts, to sign it in again, or ask an administrator, then send the message again.';
+
 /** The code and the text when the Settings service or the proxy did not come back in time: not a missing account. */
 export const SUBSCRIPTION_AWAY_CODE = 'subscription_service_away';
 export const SUBSCRIPTION_AWAY_MESSAGE =
   'The part of Vera that serves the Claude and ChatGPT subscriptions is not answering, so the model was not asked. It may be restarting: send the message again in a minute.';
+
+/** Every refusal of the head's own, by its code, with the text the model client's error carries. */
+export const SUBSCRIPTION_REFUSALS: Readonly<Record<string, string>> = {
+  [SUBSCRIPTION_ACCOUNT_CODE]: SUBSCRIPTION_ACCOUNT_MESSAGE,
+  [SUBSCRIPTION_NO_MODEL_CODE]: SUBSCRIPTION_NO_MODEL_MESSAGE,
+  [SUBSCRIPTION_UNAVAILABLE_CODE]: SUBSCRIPTION_UNAVAILABLE_MESSAGE,
+  [SUBSCRIPTION_AWAY_CODE]: SUBSCRIPTION_AWAY_MESSAGE,
+};
+
+/** The refusal for the reason the Settings service gave for the voice (`resolveModel`); every other reason is a missing account. */
+const REASON_CODES: Readonly<Record<string, string>> = {
+  no_model: SUBSCRIPTION_NO_MODEL_CODE,
+  account_unavailable: SUBSCRIPTION_UNAVAILABLE_CODE,
+  proxy_unreachable: SUBSCRIPTION_AWAY_CODE,
+};
+
+/** How long the accounts asked with the model are good for the first call. */
+const KEPT_ROUTE_MS = 30_000;
 
 /** How long a call waits for a service that is away, and how often it looks. */
 const AWAY_MS = 90_000;
@@ -80,8 +113,6 @@ export type SubscriptionRoutes = (who: {
   account?: string;
   /** The picked account or none, whatever the person's switch says. */
   only?: boolean;
-  /** Nobody is waiting: no account whose plan is nearly used up. */
-  background?: boolean;
 }) => Promise<string[] | null>;
 
 /** The models of `endpoint` in `TENANT_MODEL_PROVIDERS`, read on every call; absent or invalid JSON is none. */
@@ -171,14 +202,10 @@ export function subscriptionRefusalCode(error: unknown): string | undefined {
     readField(readField(body, 'error'), 'code'),
   ];
   const message = readField(error, 'message');
-  const says = (code: string, text: string) =>
-    codes.includes(code) || (typeof message === 'string' && message.includes(text));
-  if (says(SUBSCRIPTION_ACCOUNT_CODE, SUBSCRIPTION_ACCOUNT_MESSAGE)) {
-    return SUBSCRIPTION_ACCOUNT_CODE;
-  }
-  return says(SUBSCRIPTION_AWAY_CODE, SUBSCRIPTION_AWAY_MESSAGE)
-    ? SUBSCRIPTION_AWAY_CODE
-    : undefined;
+  return Object.entries(SUBSCRIPTION_REFUSALS).find(
+    ([code, text]) =>
+      codes.includes(code) || (typeof message === 'string' && message.includes(text)),
+  )?.[0];
 }
 
 /** Whether a `fetch` failed before anything was sent. Node keeps the reason under `cause`, one per address it tried. */
@@ -289,7 +316,6 @@ export const accountPrefixes: SubscriptionRoutes = async ({
   model,
   account,
   only,
-  background,
 }) => {
   const base = (process.env.TENANT_SETTINGS_URL ?? '').trim().replace(/\/+$/, '');
   const bearer = (process.env.TENANT_SETTINGS_API_KEY ?? '').trim();
@@ -300,8 +326,7 @@ export const accountPrefixes: SubscriptionRoutes = async ({
   const response = await globalThis.fetch(
     `${base}/v1/accounts/route?service=${encodeURIComponent(service)}&model=${encodeURIComponent(model)}` +
       (account != null ? `&account=${encodeURIComponent(account)}` : '') +
-      (only === true ? '&only=1' : '') +
-      (background === true ? '&background=1' : ''),
+      (only === true ? '&only=1' : ''),
     {
       headers: {
         accept: 'application/json',
@@ -338,6 +363,42 @@ export const accountPrefixes: SubscriptionRoutes = async ({
   }
   return [...seen].slice(0, MAX_ATTEMPTS);
 };
+
+/** The refusal of a turn with no account to spend, in the words of the reason the head found for the voice, where it did. */
+function noAccount(user: object | null | undefined): Response {
+  const reason: unknown = readField(user, 'subscriptionRefusal');
+  const code = typeof reason === 'string' ? REASON_CODES[reason] : undefined;
+  return code == null ? refusal() : refusal(code, SUBSCRIPTION_REFUSALS[code]);
+}
+
+/**
+ * The prefixes asked with the model for this service, model and account, taken once: `tenantChoices.keepRoute` put them on the
+ * session user. Undefined when there are none, or they are old.
+ */
+function takeKeptRoute(
+  user: object | null | undefined,
+  service: string,
+  model: string,
+  account: string | undefined,
+): string[] | undefined {
+  const routes = readField(user, 'subscriptionRoutes') as Record<string, unknown> | undefined;
+  const key = `${service}/${model}`;
+  const kept: unknown = routes == null ? undefined : routes[key];
+  if (routes == null || kept == null) {
+    return undefined;
+  }
+  delete routes[key];
+  const at = readField(kept, 'at');
+  const prefixes = readField(kept, 'prefixes');
+  const fresh = typeof at === 'number' && Date.now() - at < KEPT_ROUTE_MS;
+  if (!fresh || readField(kept, 'account') !== (account ?? null) || !Array.isArray(prefixes)) {
+    return undefined;
+  }
+  const usable = (prefixes as unknown[]).filter(
+    (prefix): prefix is string => typeof prefix === 'string' && PREFIX.test(prefix),
+  );
+  return usable.length > 0 ? usable.slice(0, MAX_ATTEMPTS) : undefined;
+}
 
 /**
  * A `fetch` for an endpoint's model client that rewrites the `model` of a subscription model's request to
@@ -403,7 +464,7 @@ export function subscriptionFetch({
       return refusal();
     }
     const deadline = Date.now() + AWAY_MS;
-    let prefixes: string[] | null | undefined;
+    let prefixes: string[] | null | undefined = takeKeptRoute(user, service, model, account);
     while (prefixes === undefined) {
       try {
         prefixes = await (routes ?? accountPrefixes)({
@@ -420,7 +481,7 @@ export function subscriptionFetch({
       }
     }
     if (prefixes == null || prefixes.length === 0) {
-      return refusal();
+      return noAccount(user);
     }
     const headers = new Headers(init?.headers);
     headers.delete('content-length');

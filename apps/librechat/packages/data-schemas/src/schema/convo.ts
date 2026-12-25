@@ -398,6 +398,11 @@ const convoSchema: Schema<IConversation> = new Schema(
     modelOverride: {
       type: String,
     },
+    /** TENANT-ONLY: the model Vera picked for this chat where the person has no account for the voice's, and that voice's agent. */
+    autoModel: {
+      type: { agent_id: { type: String }, ref: { type: String } },
+      _id: false,
+    },
     files: {
       type: [String],
     },

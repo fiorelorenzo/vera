@@ -20,7 +20,7 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { readSpend } from "../../providers/spend-ledger.mjs";
-import { chatStrings } from "../../render/chat-strings.mjs";
+import { notificationsIn } from "../notify/notifications.mjs";
 import { defaultStateDir } from "../../secrets/browser-gate-key.mjs";
 import { clientsDir, subscriptionProxyPort } from "../../tenant/install.mjs";
 import { usagePath } from "../../shared/push-path.mjs";
@@ -123,12 +123,9 @@ async function warnRefused(tenant, { client, accounts }, deps, stamp) {
   for (const account of accounts) {
     const signIn = account.lastRefresh ?? "unknown";
     if (told[account.name] === signIn || !(await deps.renewalRefused(client, account))) continue;
-    const words = chatStrings(tenant.locale?.default);
     const label = account.label ?? account.email ?? account.name;
-    const service = tenant.models.providers.find((p) => p.id === subscriptionProviderId(tenant, account.service))?.label ?? account.service;
     const payload = {
-      from: words.accountSignIn.title(tenant.persona?.name ?? words.pushTitle),
-      text: words.accountSignIn.body({ service, account: label }),
+      ...notificationsIn(tenant.locale?.default).signIn({ service: serviceName(tenant, account.service, subscriptionProviderId(tenant, account.service)) }),
       path: usagePath(),
       tag: usageTag(`signin-${account.name.replace(/[^A-Za-z0-9_.:-]/g, "_")}`.slice(0, 60), "renewal", 0),
     };
@@ -160,15 +157,23 @@ async function readBudget(tenant, deps, stamp, now) {
   }
 }
 
+/** The name a person knows an account's service by. */
+const serviceName = (tenant, service, providerId) => ({ claude: "Claude", codex: "ChatGPT" })[service] ?? tenant.models.providers.find((p) => p.id === providerId)?.label ?? providerId;
+
 /** The words of one alert, in the tenant's language. */
-function alertMessage(tenant, { reading, limit, threshold }) {
-  const locale = tenant.locale?.default;
-  const words = chatStrings(locale).usageAlert;
-  const label = tenant.models.providers.find((p) => p.id === reading.providerId)?.label ?? reading.providerId;
-  const provider = reading.providerId === "spend" ? words.spend : reading.accountLabel ? `${label} (${reading.accountLabel})` : label;
-  const reset = limit.resetsAt ? new Intl.DateTimeFormat(locale ?? "en", { dateStyle: "short", timeStyle: "short" }).format(new Date(limit.resetsAt)) : null;
-  const text = words.body({ provider, window: words.window[limit.id] ?? limit.id, percent: Math.round(threshold * 100), reset, who: reading.who });
-  return { from: words.title(tenant.persona?.name ?? chatStrings(locale).pushTitle), text, path: usagePath(), tag: usageTag(reading.accountId ? `${reading.providerId}-${reading.accountId.replace(/[^A-Za-z0-9_.:-]/g, "_").slice(0, 60)}` : reading.providerId, limit.id, Math.round(threshold * 100)) };
+function alertMessage(tenant, { reading, limit, threshold }, now) {
+  const spend = reading.providerId === "spend";
+  const words = notificationsIn(tenant.locale?.default).usage({
+    name: spend ? null : serviceName(tenant, reading.service, reading.providerId),
+    percent: Math.round(threshold * 100),
+    window: limit.id,
+    resetsAt: limit.resetsAt,
+    // Spend is told to the administrators, so it says whose; an account's window goes to the person it belongs to.
+    who: spend ? reading.who?.split("@")[0] : null,
+    now,
+    timeZone: tenant.locale?.timezone,
+  });
+  return { ...words, path: usagePath(), tag: usageTag(reading.accountId ? `${reading.providerId}-${reading.accountId.replace(/[^A-Za-z0-9_.:-]/g, "_").slice(0, 60)}` : reading.providerId, limit.id, Math.round(threshold * 100)) };
 }
 
 async function defaultPush(payload, opts) {
@@ -204,8 +209,10 @@ export async function run(deps = {}) {
   const priorState = readJson(stateFile, {});
   const { alerts, state } = planAlerts({ readings, state: priorState, thresholds: alertsOf(tenant) });
   const delivered = { ...state };
-  for (const alert of alerts) {
-    const payload = alertMessage(tenant, alert);
+  // Only the last threshold is told (95% unless the installation says otherwise): an earlier one stops nothing. All are recorded above.
+  const told = Math.max(...alertsOf(tenant));
+  for (const alert of alerts.filter((each) => each.threshold >= told)) {
+    const payload = alertMessage(tenant, alert, now);
     try {
       const recipients = recipientsOf(tenant, alert.reading);
       if (recipients.length === 0) throw new Error(alert.reading.kind === "subscription" ? "the account has no owner to tell" : "no administrator with a known user id to tell");

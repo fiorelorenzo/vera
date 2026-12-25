@@ -84,11 +84,11 @@ test("five failed checks in a row pause the watch and a resume brings it back", 
     s.advance(61);
   }
   assert.equal(s.engine.list()[0].status, "paused");
-  assert.equal(s.alerts.length, 2, "one at the start of the streak, one at the pause");
+  assert.equal(s.alerts.length, 1, "nothing while it retries by itself, one at the pause");
   assert.deepEqual(await s.engine.tick(), { checked: 0 }, "paused watches are not checked");
   s.engine.resume("w1");
   await s.engine.tick();
-  assert.equal(s.alerts.length, 3, "the page now satisfies the condition");
+  assert.equal(s.alerts.length, 2, "the page now satisfies the condition");
 });
 
 test("pause and delete win over a check that is already reading the page", async () => {

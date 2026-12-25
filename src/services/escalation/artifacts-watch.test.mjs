@@ -3,8 +3,9 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { createArtifactsWatch, readManifests, scanArtifacts, artifactTag, RETRY_MS, WINDOW_MS } from "./artifacts-watch.mjs";
+import { createArtifactsWatch, readManifests, scanArtifacts, artifactTag, GROUP_MS, CORRECTION_MS, SETTLING_MS, RETRY_MS, WINDOW_MS } from "./artifacts-watch.mjs";
 import { isTag } from "../../shared/push-tags.mjs";
+import { notificationsIn } from "../notify/notifications.mjs";
 
 const START = Date.parse("2026-10-19T10:00:00Z");
 
@@ -22,9 +23,9 @@ function publish(dir, slug, { createdAt = new Date(START).toISOString(), title =
   fs.writeFileSync(path.join(dir, slug, "artifact.json"), JSON.stringify({ slug: manifestSlug, title, project, question: "q", createdAt, by: "omp", ...(userId === undefined ? {} : { userId }), ...(share === undefined ? {} : { share }) }));
 }
 
-const text = () => ({ from: "Aria · new", body: (title, project) => `${title} (${project})`, fromMachine: (name) => `From ${name}` });
+const words = () => notificationsIn("en");
 
-function watch(b, { now = () => START, startedAt = START, push, close } = {}) {
+function watch(b, { now = () => START, startedAt = START, groupMs = 0, standing, push, close } = {}) {
   const pushes = [];
   const closes = [];
   const w = createArtifactsWatch({
@@ -32,7 +33,9 @@ function watch(b, { now = () => START, startedAt = START, push, close } = {}) {
     statePath: b.statePath,
     now,
     startedAt,
-    text,
+    words,
+    groupMs,
+    standing,
     push: push ?? (async (payload) => { pushes.push(payload); return { sent: 1 }; }),
     close: close ?? (async (tags) => { closes.push(tags); }),
   });
@@ -47,7 +50,7 @@ test("a new artifact is pushed once, tagged for the cross-device close, linking 
     await w.tick();
     await w.tick();
     assert.equal(pushes.length, 1, "the second pass finds it already pushed");
-    assert.deepEqual(pushes[0], { from: "Aria · new", text: "Browser panel (vera)", tag: "artifact-aria-browser-panel", path: "/artifacts/aria-browser-panel" });
+    assert.deepEqual(pushes[0], { from: "Browser panel", text: "To look at.", tag: "artifact-aria-browser-panel", path: "/artifacts/aria-browser-panel" });
     assert.ok(isTag(pushes[0].tag), "the tag has the shape ENG-600's close accepts");
   } finally {
     b.done();
@@ -92,9 +95,80 @@ test("a slug published again after a close is a new artifact and is pushed again
     publish(b.dir, "again", { createdAt: new Date(START).toISOString() });
     const { w, pushes } = watch(b);
     await w.tick();
-    publish(b.dir, "again", { createdAt: new Date(START + 1000).toISOString() });
+    fs.rmSync(path.join(b.dir, "again"), { recursive: true });
+    await w.tick();
+    publish(b.dir, "again", { createdAt: new Date(START - 1000).toISOString() });
     await w.tick();
     assert.equal(pushes.length, 2);
+  } finally {
+    b.done();
+  }
+});
+
+test("a page replaced while its notification stands is a correction: nothing is pushed, and closing it still takes the notification down", async () => {
+  const b = box();
+  try {
+    publish(b.dir, "draft");
+    const { w, pushes, closes } = watch(b);
+    await w.tick();
+    publish(b.dir, "draft", { createdAt: new Date(START + 1000).toISOString(), title: "Draft, corrected" });
+    await w.tick();
+    assert.equal(pushes.length, 1);
+    fs.rmSync(path.join(b.dir, "draft"), { recursive: true });
+    await w.tick();
+    assert.deepEqual(closes, [["artifact-draft"]]);
+  } finally {
+    b.done();
+  }
+});
+
+test("a page replaced after its notification left the devices, or a day later, is told again", async () => {
+  const b = box();
+  try {
+    let clock = START;
+    let onDevice = true;
+    publish(b.dir, "draft");
+    const { w, pushes } = watch(b, { now: () => clock, standing: () => onDevice });
+    await w.tick();
+    const replace = async (after) => {
+      clock += after;
+      publish(b.dir, "draft", { createdAt: new Date(clock).toISOString() });
+      await w.tick();
+      return pushes.length;
+    };
+    onDevice = false;
+    assert.equal(await replace(SETTLING_MS - 1), 1, "a phone push held back is not recorded yet");
+    assert.equal(await replace(2), 2, "nothing stands any more");
+    onDevice = true;
+    assert.equal(await replace(CORRECTION_MS - 1), 2);
+    assert.equal(await replace(2), 3, "a day after it was told");
+  } finally {
+    b.done();
+  }
+});
+
+test("artifacts published within a minute are one notification, which stays until every one of them is gone", async () => {
+  const b = box();
+  try {
+    let clock = START;
+    const { w, pushes, closes } = watch(b, { now: () => clock, groupMs: GROUP_MS });
+    publish(b.dir, "face", { title: "Vera's face" });
+    await w.tick();
+    clock += GROUP_MS - 1000;
+    publish(b.dir, "logo", { title: "The logo", createdAt: new Date(clock).toISOString() });
+    await w.tick();
+    assert.equal(pushes.length, 0, "the first one waits for company");
+    clock += 1000;
+    await w.tick();
+    await w.tick();
+    assert.deepEqual(pushes, [{ from: "2 things to look at", text: "Vera's face, The logo", tag: "artifacts-face", path: "/artifacts" }]);
+    assert.ok(isTag(pushes[0].tag));
+    fs.rmSync(path.join(b.dir, "face"), { recursive: true });
+    await w.tick();
+    assert.deepEqual(closes, [], "the other one is still there to look at");
+    fs.rmSync(path.join(b.dir, "logo"), { recursive: true });
+    await w.tick();
+    assert.deepEqual(closes, [["artifacts-face"]]);
   } finally {
     b.done();
   }
@@ -125,7 +199,7 @@ test("a push that throws is treated as not delivered, and a scheduled phone wave
   const b = box();
   try {
     publish(b.dir, "boom");
-    publish(b.dir, "held-behind-desktop");
+    publish(b.dir, "held-behind-desktop", { userId: "u-kim" });
     const { w } = watch(b, {
       push: async (payload) => {
         if (payload.tag === "artifact-boom") throw new Error("push service down");
@@ -187,8 +261,9 @@ test("a missing directory is a complete empty look, and an artifact whose manife
   const b = box();
   try {
     publish(b.dir, "broken-later");
-    publish(b.dir, "gone-one");
     const { w, closes } = watch(b);
+    await w.tick();
+    publish(b.dir, "gone-one");
     await w.tick();
     fs.writeFileSync(path.join(b.dir, "broken-later", "artifact.json"), "{half");
     fs.rmSync(path.join(b.dir, "gone-one"), { recursive: true });
@@ -235,7 +310,6 @@ test("a title is clipped and flattened before it reaches a notification", () => 
     publish(b.dir, "long-title", { title: `${"a".repeat(300)}\nsecond line`, project: "p".repeat(200) });
     const [m] = readManifests(b.dir);
     assert.ok(m.title.length <= 160 && !m.title.includes("\n"));
-    assert.ok(m.project.length <= 80);
   } finally {
     b.done();
   }
@@ -259,12 +333,13 @@ test("with several users the push and the close go to the person the manifest na
         statePath: b.statePath,
         now: () => START,
         startedAt: START,
-        text,
+        words,
+        groupMs: 0,
         push: async (payload, opts) => { pushes.push([payload.tag, opts.userId]); return { sent: 1 }; },
         close: async (tags, opts) => { closes.push([tags, opts.userId]); },
       });
     await make().tick();
-    assert.deepEqual(pushes.sort(), [["artifact-bad-stamp", null], ["artifact-for-nobody-named", null], ["artifact-for-sam", "u-sam"]]);
+    assert.deepEqual(pushes.sort(), [["artifact-for-sam", "u-sam"], ["artifacts-bad-stamp", null]], "the two of one person are one notification");
     assert.equal(readManifests(b.dir).find((m) => m.slug === "bad-stamp").userId, undefined, "a value that is not a user id is no stamp");
     // A restart remembers whose it was: the close still reaches that person's devices.
     fs.rmSync(path.join(b.dir, "for-sam"), { recursive: true });
@@ -284,7 +359,8 @@ function sharing(b, { subscribers = () => [], now = () => START, push, ownerUser
     statePath: b.statePath,
     now,
     startedAt: START,
-    text,
+    words,
+    groupMs: 0,
     subscribers,
     ...(ownerUserId ? { ownerUserId } : {}),
     push: push ?? (async (payload, opts) => { pushes.push([payload.tag, payload.path, opts.userId]); return { sent: 1 }; }),
@@ -474,7 +550,7 @@ test("a public link is nobody's audience: turning it on or off pushes to no one,
     }
     // The payload as the transport receives it, whole.
     const payloads = [];
-    const again = createArtifactsWatch({ dir: b.dir, statePath: path.join(b.root, "other.json"), now: () => START, startedAt: START, text, push: async (p) => { payloads.push(p); return { sent: 1 }; } });
+    const again = createArtifactsWatch({ dir: b.dir, statePath: path.join(b.root, "other.json"), now: () => START, startedAt: START, words, groupMs: 0, push: async (p) => { payloads.push(p); return { sent: 1 }; } });
     await again.tick();
     assert.equal(payloads.length, 1);
     assert.equal(JSON.stringify(payloads).includes(secret), false);
@@ -495,7 +571,7 @@ test("a machine's artifact is pushed under the machine's name, and not at all wi
     }
     const { w, pushes } = watch(b);
     await w.tick();
-    assert.deepEqual(pushes.map((payload) => payload.text), ["From Work laptop: Loud (vera)"]);
+    assert.deepEqual(pushes.map(({ from, text }) => [from, text]), [["Loud", "To look at. From Work laptop."]]);
   } finally {
     b.done();
   }

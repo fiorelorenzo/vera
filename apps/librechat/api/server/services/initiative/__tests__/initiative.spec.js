@@ -2,15 +2,6 @@ const mockGetUserById = jest.fn();
 const mockFetchInitiative = jest.fn();
 const mockFetchJobModel = jest.fn();
 
-const mockPrefixes = jest.fn();
-jest.mock('@librechat/api', () => ({ accountPrefixes: (...args) => mockPrefixes(...args) }));
-jest.mock('~/server/services/tenantModel', () => ({
-  resolveRef: (ref) => ({
-    providerKind: ref.startsWith('plan/') ? 'subscription' : 'openai',
-    modelId: ref.split('/')[1],
-    service: 'claude',
-  }),
-}));
 jest.mock('~/models', () => ({ getUserById: (...args) => mockGetUserById(...args) }));
 jest.mock('~/server/services/tenantChoices', () => ({
   fetchInitiative: (...args) => mockFetchInitiative(...args),
@@ -36,7 +27,7 @@ describe('whether the rounds run for a person', () => {
       account: null,
       everyMinutes: 180,
     });
-    expect(mockFetchJobModel).toHaveBeenCalledWith(user, 'initiative', { background: true });
+    expect(mockFetchJobModel).toHaveBeenCalledWith(user, 'initiative', { background: true, route: true });
   });
 
   it('is off for everyone when it is off for the installation, whatever the person chose', async () => {
@@ -70,11 +61,12 @@ describe('whether the rounds run for a person', () => {
       reason: 'window',
       resetsAt: '2026-03-02T12:00:00Z',
     });
-    mockFetchJobModel.mockResolvedValue({ ref: 'plan/sonnet' });
-    mockPrefixes.mockResolvedValue([]);
-    expect(await initiativeFor(user)).toMatchObject({ runs: false, reason: 'window' });
-    mockPrefixes.mockResolvedValue(['abc']);
+    mockFetchJobModel.mockResolvedValue({ ref: 'plan/sonnet', route: { accounts: [] } });
+    expect(await initiativeFor(user)).toMatchObject({ runs: false, reason: 'account_unavailable' });
+    mockFetchJobModel.mockResolvedValue({
+      ref: 'plan/sonnet',
+      route: { accounts: [{ id: 'a', prefix: 'abc' }] },
+    });
     expect(await initiativeFor(user)).toMatchObject({ runs: true, account: 'abc' });
-    expect(mockPrefixes).toHaveBeenLastCalledWith(expect.objectContaining({ background: true }));
   });
 });

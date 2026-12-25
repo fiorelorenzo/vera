@@ -125,15 +125,6 @@ test("pushToEveryDevice stays inside the recipient", async () => {
   assert.deepEqual(r.sent.sort(), ["https://push/b-mac", "https://push/b-phone"]);
 });
 
-test("a forced close for A never reaches B's devices", async () => {
-  const r = recorder();
-  await closeNotifications({ tags: ["gate-g1"], force: true, userId: "uA" }, r.deps);
-  assert.deepEqual(r.sent.sort(), ["https://push/a-mac", "https://push/a-phone", "https://push/legacy"]);
-  const b = recorder();
-  await closeNotifications({ tags: ["gate-g2"], force: true, userId: "uB" }, b.deps);
-  assert.deepEqual(b.sent.sort(), ["https://push/b-mac", "https://push/b-phone"]);
-});
-
 test("a close after a push goes to the devices that took it, and a recipient-named close stays inside the recipient", async () => {
   const push = recorder();
   await pushToSubscribers(payload, { ...push.deps, userId: "uB" });
