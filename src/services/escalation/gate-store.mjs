@@ -155,7 +155,8 @@ function readJsonOrDamaged(path) {
  * @property {string[]} options
  * @property {"pending"|"resolved"} status
  * @property {string|null} resolution
- * @property {string} [closed] - `expired` when nobody answered and the service closed it; absent for a person's answer.
+ * @property {string} [closed] - `expired` when nobody answered and the service closed it, `withdrawn` when whoever asked took it back;
+ *   absent for a person's answer.
  * @property {string|null} resolvedAt
  * @property {string} createdAt
  *

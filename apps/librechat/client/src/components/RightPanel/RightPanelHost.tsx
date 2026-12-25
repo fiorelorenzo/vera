@@ -3,7 +3,8 @@
  *
  * The right panel slot: the one place at the right of the chat, holding at most one panel: the browser panel (the
  * `rightPanel` atom) or a subagent's thread (the presentation's `subagent`), and opening one closes the other. It keeps the
- * frame mounted while it plays its exit; the browser panel is loaded the first time it opens. It is also the one
+ * frame mounted while it plays its exit; the browser panel is loaded the first time it opens. The questions that wait, opened from
+ * their line above the composer, take the same place. It is also the one
  * reader of what asks for a panel from outside: a deep link (`?browser=<profile>`, `&control=1`, `&ask=<gate>`,
  * cleaned from the URL once read), a push, a chat line's "show".
  *
@@ -14,7 +15,7 @@ import { lazy, Suspense, useCallback, useContext, useEffect, useRef } from 'reac
 import type { ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useAtomValue } from 'jotai';
-import { useRecoilState, useRecoilValue } from 'recoil';
+import { useRecoilState, useRecoilValue, useSetRecoilState } from 'recoil';
 import { artifactsUndocked } from '~/components/Artifacts/state';
 import { useMediaQuery } from '@librechat/client';
 import { BROWSER_BUTTON_ID, BROWSER_PANEL_ID } from '~/components/Chat/BrowserPanel/ids';
@@ -26,16 +27,21 @@ import { Loading } from '~/components/Loading';
 import { OPEN_RIGHT_PANEL_EVENT } from './rightPanelBus';
 import { useRightPanel } from './RightPanelContext';
 import RightPanelShell from './RightPanelShell';
+import { QUESTIONS_BUTTON_ID, QUESTIONS_PANEL_ID } from '~/components/Chat/Asks/ids';
 import { fitsBesideArtifacts, intentFromSearch, withoutDeepLink } from './rightPanelModel';
 import type { RightPanelIntent } from './rightPanelModel';
 import usePresence from './usePresence';
 
 const BrowserPanelBody = lazy(() => import('~/components/Chat/BrowserPanel/BrowserPanelBody'));
+const QuestionsPanel = lazy(() => import('~/components/Chat/Asks/QuestionsPanel'));
 
 export default function RightPanelHost({
+  newChat = false,
   subagent = null,
   onCloseSubagent,
 }: {
+  /** The new chat screen, as the chat view decides it: it shows the questions itself. */
+  newChat?: boolean;
   /** The selected subagent's thread, which draws its own header and close. */
   subagent?: ReactNode;
   onCloseSubagent?: () => void;
@@ -48,16 +54,21 @@ export default function RightPanelHost({
   const navigate = useNavigate();
   const [panel, setPanel] = useRecoilState(store.rightPanel);
   const [intent, setIntent] = useRecoilState(store.rightPanelIntent);
+  const setAskFocus = useSetRecoilState(store.askFocus);
 
   const hasBrowser = live != null;
 
-  let current: 'browser' | 'subagent' | null = panel != null && hasBrowser ? 'browser' : null;
+  let current: 'browser' | 'subagent' | 'questions' | null =
+    panel === 'browser' && hasBrowser ? 'browser' : null;
+  if (panel === 'questions' && !newChat) {
+    current = 'questions';
+  }
   if (subagent != null) {
     current = 'subagent';
   }
   const { mounted, shown } = usePresence(current != null, reduced ? 0 : TRANSITION_MS);
   /* What was in the slot stays drawn while the frame leaves. */
-  const last = useRef<{ kind: 'browser' | 'subagent'; node: ReactNode }>({
+  const last = useRef<{ kind: 'browser' | 'subagent' | 'questions'; node: ReactNode }>({
     kind: 'browser',
     node: null,
   });
@@ -117,14 +128,27 @@ export default function RightPanelHost({
 
   const open = useCallback(
     (next: RightPanelIntent) => {
+      if (next.ask != null) {
+        setAskFocus(next.ask);
+        if (!newChat) {
+          setPanel('questions');
+        }
+        return;
+      }
       if (!hasBrowser) {
         return;
       }
       setIntent(next);
       setPanel('browser');
     },
-    [hasBrowser, setIntent, setPanel],
+    [hasBrowser, newChat, setAskFocus, setIntent, setPanel],
   );
+
+  useEffect(() => {
+    if (newChat && panel === 'questions') {
+      setPanel(null);
+    }
+  }, [newChat, panel, setPanel]);
 
   // A deep link: read once, then dropped from the URL so a reload or a share does not reopen it.
   useEffect(() => {
@@ -164,15 +188,36 @@ export default function RightPanelHost({
     return null;
   }
 
-  const isSubagent = last.current.kind === 'subagent';
+  const kind = last.current.kind;
+  const isSubagent = kind === 'subagent';
+  const frame = {
+    browser: {
+      id: BROWSER_PANEL_ID,
+      title: localize('com_ui_browser_live_title'),
+      close: localize('com_ui_browser_live_close'),
+      returnFocusId: BROWSER_BUTTON_ID,
+    },
+    subagent: {
+      id: 'subagent-panel',
+      title: localize('com_ui_subagent_thread_panel'),
+      close: localize('com_ui_browser_live_close'),
+      returnFocusId: undefined,
+    },
+    questions: {
+      id: QUESTIONS_PANEL_ID,
+      title: localize('com_ui_waiting_title'),
+      close: localize('com_ui_question_panel_close'),
+      returnFocusId: QUESTIONS_BUTTON_ID,
+    },
+  }[kind];
   return (
     <RightPanelShell
-      panel={last.current.kind}
-      panelId={isSubagent ? 'subagent-panel' : BROWSER_PANEL_ID}
-      title={localize(isSubagent ? 'com_ui_subagent_thread_panel' : 'com_ui_browser_live_title')}
-      closeLabel={localize('com_ui_browser_live_close')}
+      panel={kind}
+      panelId={frame.id}
+      title={frame.title}
+      closeLabel={frame.close}
       resizeLabel={localize('com_ui_right_panel_resize')}
-      returnFocusId={isSubagent ? undefined : BROWSER_BUTTON_ID}
+      returnFocusId={frame.returnFocusId}
       openedBy={last.current.node}
       bare={isSubagent}
       open={shown}
@@ -182,7 +227,11 @@ export default function RightPanelHost({
         last.current.node
       ) : (
         <Suspense fallback={<Loading label={localize('com_ui_loading')} />}>
-          <BrowserPanelBody intent={intent?.browser} onIntentUsed={() => setIntent(null)} />
+          {kind === 'questions' ? (
+            <QuestionsPanel />
+          ) : (
+            <BrowserPanelBody intent={intent?.browser} onIntentUsed={() => setIntent(null)} />
+          )}
         </Suspense>
       )}
     </RightPanelShell>
