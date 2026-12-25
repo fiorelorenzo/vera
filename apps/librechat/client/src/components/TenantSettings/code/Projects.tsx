@@ -14,6 +14,7 @@ import {
   publishing,
   stageCheck,
   stageCode,
+  tokenRefs,
   webAddress,
   wholeIn,
 } from './model';
@@ -193,7 +194,7 @@ function Project({ project, index, ...p }: Props & { project: CodeProject; index
   const does = publishing(project);
   const after = does === 'after_merge' ? '_merge' : '';
   const credentials = [
-    ...new Set([...p.state.credentials.map((row) => row.ref), project.credential]),
+    ...new Set([...tokenRefs(p.state.credentials, p.draft), project.credential]),
   ];
   const setTrigger = (kind: TriggerKind, name: string) =>
     setOr(
@@ -496,6 +497,7 @@ function Project({ project, index, ...p }: Props & { project: CodeProject; index
 function AddProject({ onDone, ...p }: Props & { onDone: (id: string | null) => void }) {
   const localize = useLocalize();
   const installations = p.draft.installations ?? [];
+  const tokens = tokenRefs(p.state.credentials, p.draft);
   const [form, setForm] = useState({
     name: '',
     installation: installations[0]?.id ?? '',
@@ -581,7 +583,7 @@ function AddProject({ onDone, ...p }: Props & { onDone: (id: string | null) => v
       {text('branch', 'com_tenant_settings_code_branch_field')}
       {select('credential', 'com_tenant_settings_code_token', [
         { value: '', label: localize('com_tenant_settings_code_token_choose') },
-        ...p.state.credentials.map(({ ref }) => ({ value: ref, label: readableName(ref) })),
+        ...tokens.map((ref) => ({ value: ref, label: readableName(ref) })),
       ])}
       <div className="flex gap-2 md:col-span-2">
         <Button type="submit" variant="outline" className="min-h-11">
@@ -603,7 +605,7 @@ export default function Projects(p: Props) {
   /** A new project names a tracker and a token, and choosing a token takes the right to manage credentials. */
   const mayAdd =
     (p.draft.installations?.length ?? 0) > 0 &&
-    p.state.credentials.length > 0 &&
+    tokenRefs(p.state.credentials, p.draft).length > 0 &&
     p.state.capabilities.includes('credentials.write');
   return (
     <Block

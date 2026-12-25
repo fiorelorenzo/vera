@@ -1664,7 +1664,7 @@ class AgentClient extends BaseClient {
         }),
         chainOptions: {
           signal,
-          callbacks: [{ handleLLMEnd, ...capturePrompt }],
+          callbacks: [{ awaitHandlers: true, handleLLMEnd, ...capturePrompt }],
           configurable: {
             thread_id: this.conversationId,
             user_id: this.user ?? this.options.req?.user?.id,
@@ -1744,7 +1744,7 @@ class AgentClient extends BaseClient {
         traceSeed: `${this.responseMessageId}-activity-phase-${phaseIndex}`,
         chainOptions: {
           signal,
-          callbacks: [{ handleLLMEnd, ...capturePrompt }],
+          callbacks: [{ awaitHandlers: true, handleLLMEnd, ...capturePrompt }],
           configurable: {
             thread_id: this.conversationId,
             user_id: this.user ?? this.options.req?.user?.id,
@@ -1871,6 +1871,32 @@ class AgentClient extends BaseClient {
        *  deadline before any content reshaping can invalidate its index. */
     }
     detachScopeListeners();
+  }
+
+  /** The callbacks of a label asked of the model directly, and how its usage is billed. */
+  activityLabelInvokeCallbacks() {
+    const { handleLLMEnd, collected } = createMetadataAggregator();
+    return {
+      callbacks: [{ awaitHandlers: true, handleLLMEnd }],
+      collect: async (estimate) => {
+        const { provider, clientOptions, endpointTokenConfig, sameEndpoint } =
+          await this.resolveActivityLabelLLM();
+        await this.recordActivityLabelUsage(
+          collected,
+          clientOptions.model,
+          endpointTokenConfig,
+          sameEndpoint,
+          /** No scope gate — the hook invokes collect ONLY for a
+           *  COMMITTED fill (the billing authority), and a scope that
+           *  closes during the fill's durable emit must not let a
+           *  visible label escape its charge. Dropped fills never
+           *  reach this callback. */
+          undefined,
+          provider,
+          estimate,
+        );
+      },
+    };
   }
 
   /**
@@ -2029,30 +2055,7 @@ class AgentClient extends BaseClient {
       resolveLLM: () => this.resolveActivityLabelLLM(),
       /** Per-generation usage accounting for the direct fallback path;
        *  the SDK bridge records its own via chainOptions callbacks. */
-      getInvokeCallbacks: () => {
-        const { handleLLMEnd, collected } = createMetadataAggregator();
-        return {
-          callbacks: [{ handleLLMEnd }],
-          collect: async (estimate) => {
-            const { provider, clientOptions, endpointTokenConfig, sameEndpoint } =
-              await this.resolveActivityLabelLLM();
-            await this.recordActivityLabelUsage(
-              collected,
-              clientOptions.model,
-              endpointTokenConfig,
-              sameEndpoint,
-              /** No scope gate — the hook invokes collect ONLY for a
-               *  COMMITTED fill (the billing authority), and a scope that
-               *  closes during the fill's durable emit must not let a
-               *  visible label escape its charge. Dropped fills never
-               *  reach this callback. */
-              undefined,
-              provider,
-              estimate,
-            );
-          },
-        };
-      },
+      getInvokeCallbacks: () => this.activityLabelInvokeCallbacks(),
       ...(sdkCapable && {
         generateLabel: (payload) => this.generateActivityLabelViaRun(payload),
       }),

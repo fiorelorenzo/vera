@@ -1,5 +1,7 @@
-// The one download of a layout: everything the map page draws, for the whole archive, and nothing else (no memory id, no memory text). A point is named by its index in it, which the
+// The download of a layout: everything the map page draws first, for the whole archive, and nothing else (no memory id, no memory text). A point is named by its index in it, which the
 // gate turns back into a memory (`/map/<bank>/points/<index>`), so a kept state is in the order of its download.
+// Beside it, the links of the same layout, fetched once the map is drawn: "VMLK", the points (u32), the links per point (u32), then `NEIGHBOURS` numbers per point, closest first, each
+// 0 for none, else the neighbour's index as its distance from the point's own (zigzag, so near ones are small) in a base-128 varint. 77,000 points are about 800 kB gzipped.
 //
 // Bytes: "VMAP", the header's length (u32, little endian), the header (JSON, padded with spaces to an even length), then per point, each column whole: x and y (u16, each a
 // difference from the point before, modulo 65536, which compresses well since points are in the order of their disc and then along a space filling curve), day (u16, days since
@@ -38,8 +40,32 @@ function reorder(state, order) {
   return next;
 }
 
+/** The links of a state in the download's order, gzipped (the second file above). */
+function encodeLinks(neighbours) {
+  const points = neighbours.length / NEIGHBOURS;
+  // A distance takes at most five bytes.
+  const body = Buffer.allocUnsafe(12 + neighbours.length * 5);
+  body.write("VMLK", 0, "latin1");
+  body.writeUInt32LE(points, 4);
+  body.writeUInt32LE(NEIGHBOURS, 8);
+  let at = 12;
+  for (let slot = 0; slot < neighbours.length; slot += 1) {
+    const to = neighbours[slot];
+    const distance = to - Math.floor(slot / NEIGHBOURS);
+    let value = to < 0 ? 0 : distance >= 0 ? distance * 2 : -distance * 2 - 1;
+    while (value >= 128) {
+      body[at] = (value & 127) | 128;
+      at += 1;
+      value >>>= 7;
+    }
+    body[at] = value;
+    at += 1;
+  }
+  return gzipSync(body.subarray(0, at), { level: 9 });
+}
+
 /**
- * The download of a kept state, gzipped, the state in the download's order with its `version`, and that version.
+ * The download of a kept state and its links, gzipped, the state in the download's order with its `version`, and that version.
  *
  * @param {object} state - a state of `map.mjs`.
  * @param {{ themes: { id: string, name: string }[], links: { a: string, b: string, weight: number }[] }} catalogue - the archive's themes (`createThemeStore().catalogue`).
@@ -118,5 +144,5 @@ export function encodeMap(state, catalogue) {
   for (const value of sorted.type) at = body.writeUInt8(value, at);
   const payload = gzipSync(body, { level: 9 });
   const version = versionOf(payload);
-  return { payload, version, state: { ...sorted, version } };
+  return { payload, links: encodeLinks(sorted.neighbours), version, state: { ...sorted, version } };
 }
