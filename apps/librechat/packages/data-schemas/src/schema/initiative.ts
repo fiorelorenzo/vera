@@ -39,6 +39,21 @@ export const initiativeCheckSchema: Schema<IInitiativeCheckDocument> =
       ],
       default: [],
     },
+    /** Written by the last pass alone and read for the person's screen: never part of a matter. */
+    brief: {
+      type: new Schema(
+        {
+          at: { type: Date, required: true },
+          order: [String],
+          groups: [new Schema({ keys: [String], note: String }, { _id: false })],
+          line: {
+            type: new Schema({ text: String, keys: [String] }, { _id: false }),
+            default: null,
+          },
+        },
+        { _id: false },
+      ),
+    },
     tenantId: { type: String, index: true },
   });
 

@@ -14,19 +14,20 @@ const PALETTE = {
   },
 };
 
-test("a check glyph draws the right-arm-taller V and the tinted, ringed square", () => {
+test("a check glyph draws the right-arm-taller V on the tinted tile, with no ring", () => {
   const svg = renderAvatarSvg({ kind: "glyph", glyph: "check", hue: "homebase" }, PALETTE);
   assert.match(svg, /viewBox="0 0 64 64"/);
-  // The square: rounded (rx=10 of 64), filled with the hue's light `bg`, ringed in `ring`.
-  assert.match(svg, /<rect x="2" y="2" width="60" height="60" rx="10" fill="#eaeef2" stroke="#1f2328"/);
-  // The V: left arm to (31,44), then a taller right arm up to (46,16).
-  assert.match(svg, /M19 22 L31 44 L46 16/);
+  // The tile: the whole grid, rounded, filled with the hue's light `bg`.
+  assert.match(svg, /<rect width="64" height="64" rx="14" fill="#eaeef2"\/>/);
+  // The V: left arm to (30.5,46), then a taller right arm up to (47,16).
+  assert.match(svg, /M17 20 L30\.5 46 L47 16/);
   assert.match(svg, /stroke="#1f2328"/);
 });
 
 test("dark theme resolves the hue's dark colours instead of light", () => {
   const svg = renderAvatarSvg({ kind: "glyph", glyph: "check", hue: "homebase" }, PALETTE, { theme: "dark" });
-  assert.match(svg, /fill="#2d333b" stroke="#e6edf3"/);
+  assert.match(svg, /fill="#2d333b"/);
+  assert.match(svg, /stroke="#e6edf3"/);
   assert.doesNotMatch(svg, /#eaeef2/);
 });
 
@@ -88,9 +89,10 @@ test("the disc shape draws a ringed circle with the logo fitted into the wider 4
   const spec = { kind: "logo", hue: "g", logoMarkup: '<rect width="10" height="10"/>', logoViewBox: [0, 0, 10, 10] };
   const disc = renderAvatarSvg(spec, palette, { shape: "disc" });
   assert.match(disc, /<circle cx="32" cy="32" r="29\.25"/);
-  assert.doesNotMatch(disc, /<rect x="2"/);
+  assert.doesNotMatch(disc, /<rect width="64"/);
   assert.match(disc, /scale\(4\.4\)/);
   const square = renderAvatarSvg(spec, palette);
-  assert.match(square, /<rect x="2"/);
+  // The mark's tile fills the grid with no ring.
+  assert.match(square, /<rect width="64" height="64" rx="14" fill="#eeeeee"\/>/);
   assert.match(square, /scale\(4\)/);
 });

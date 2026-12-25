@@ -3,7 +3,7 @@ import ToggleSwitch from '../ToggleSwitch';
 import store from '~/store';
 
 /**
- * The person's own switch for the root voice's face, on this device. Offered only where the tenant has the face on:
+ * The person's own switch for the voices' faces, on this device. Offered only where the tenant has faces on:
  * with `features.face` off there is nothing to turn off, so the row is not drawn at all.
  */
 export default function FaceSwitch() {

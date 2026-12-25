@@ -2,7 +2,7 @@
 
 Vera Code works the tracker cards a person delegates to Vera, on that person's own machines (`docs/decisions.md`, "Vera Code will work delegated tracker cards"). This page is its service: the one holder of a tracker's tokens, of the claims and of the queue. A card delegated to the Vera agent in Linear is received, answered and queued here, and one of those machines runs it ("Runners"). How Linear's agent sessions and webhooks behave, as measured, is in `linear-agent-sessions.md`.
 
-Settings, Code edits its projects, models, limits and delivery (`docs/decisions.md`). It reads two things from this service through the head (`GET /api/tenant/code/setup`, `settings.read`): whether each tracker answers, and, for who holds `users.manage`, the paired machines with whether each is online and how many cards it holds (`GET /status`).
+Settings, Code edits its projects, models, limits and delivery (`docs/decisions.md`). It offers the models a run can call (of an Anthropic or OpenAI key, or a Claude or ChatGPT plan), written as a run takes them, and as a project's token no key of the installation's own, which the Settings service refuses too. It reads two things from this service through the head (`GET /api/tenant/code/setup`, `settings.read`): whether each tracker answers, and, for who holds `users.manage`, the paired machines with whether each is online and how many cards it holds (`GET /status`).
 
 ## Where it runs
 
@@ -160,7 +160,7 @@ A run's questions, a delivery's and a finding's go to the person who delegated t
 
 ## What a question carries
 
-Every question Vera Code asks has its plain `question` and, beside it, `about`: the same question as data, which `GET /api/tenant/asks` returns for a surface to draw (the head draws it as a row, on the Approvals page among the other places). The plain text stands on its own for who reads only that (the push, an older app): its first paragraph, which is all a push shows, is the title, then one sentence that names the card and asks, with no address. Under it a plan lists its cards, and a finding has what was observed, what is needed and when it is done, as the run wrote them. A run's own question is as the run wrote it.
+`GET /api/tenant/asks` says `code: true` of every question Vera Code asked. Each has its plain `question` and, beside it, `about`: the same question as data, which `GET /api/tenant/asks` returns for a surface to draw (the head draws it as a row, on the Approvals page among the other places). The plain text stands on its own for who reads only that (the push, an older app): its first paragraph, which is all a push shows, is the title, then one sentence that names the card and asks, with no address. Under it a plan lists its cards, and a finding has what was observed, what is needed and when it is done, as the run wrote them. A run's own question is as the run wrote it.
 
 No question of Vera Code expires (`gates.pendingTtlHours` is not theirs): it stays until it is answered, or withdrawn with what it asked about, as when its card is cancelled in the tracker or its run stopped. A withdrawn one is closed as `withdrawn`, so the head says it is no longer needed, not that it was answered. One that expired before this was so is asked again. A pull request merged or closed by hand takes its question away too, looked at every minute for a delivery and every five for another round: merged, the delivery goes on, still only with the commit that passed the handoff; closed, it stops.
 
@@ -566,7 +566,7 @@ A repository is untrusted. The pinned omp is held to that by `runner/hostile-rep
 
 With its claim a runner asks for the job (`job`): the card as the agent's brief, the project's first repository and base branch, the card's branch, the project's checks, the agent's settings (`code.agent`, and `code.projects[].agent` over it; the runner compiles them and refuses a key it does not know) and the run image. The image is the release's `vera-runner`, `vera-runner-chrome` for a project with `chrome: true`, or `code.image` and `code.imageChrome`. `nestedContainers: true` gives the run the wider posture of docs/servers/run-container.md.
 
-A model is written `anthropic/<id>` or `openai/<id>`: the protocol its calls take through the relay below.
+A model is written `anthropic/<id>` or `openai/<id>`: the protocol its calls take through the relay below. Any other is refused when Settings saves it, with a sentence saying so.
 
 ```yaml
 code:

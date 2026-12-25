@@ -29,7 +29,8 @@ that already exists.
 
 | File in `client/dist/` | What the overlay does to it |
 | --- | --- |
-| `assets/favicon-16x16.png`, `favicon-32x32.png`, `apple-touch-icon-180x180.png`, `icon-192x192.png`, `maskable-icon.png` | Overwritten in place with `src/render/brand/render-avatars.mjs`'s icon set (`src/render/brand/render-brand.mjs` renames each to the exact filename above) |
+| `assets/favicon-16x16.png`, `favicon-32x32.png`, `apple-touch-icon-180x180.png`, `icon-192x192.png`, `maskable-icon.png` | Overwritten in place with `src/render/brand/render-avatars.mjs`'s icon set, the tenant's `brand.mark` on its tile (`src/render/brand/render-brand.mjs` renames each to the exact filename above) |
+| `assets/badge-96x96.png` | Added: the mark's white silhouette on a transparent ground, for a push notification's status-bar icon |
 | `assets/logo.svg` | Overwritten with the tenant's own `mark.svg` (the login page's logo, `client/src/components/Auth/AuthLayout.tsx`) |
 | `manifest.webmanifest` | Replaced wholesale: the built one already carries LibreChat's own name/colors baked in, so diffing it is more work than regenerating it from `tenant.yaml`'s `brand.pwa` |
 | `index.html`'s `<title>`, description meta, theme-color meta | Rewritten in place by `deploy/overlay/patch-index.mjs` from a small JSON file, idempotently (a re-run leaves the file identical) |
@@ -138,6 +139,16 @@ honest fix is `--base <image>` - a local `vera-librechat:<tag>` for a single-arc
 registry ref once the base is pushed. A non-`--push` build defaults to the local tag, exactly
 as it did before this issue, and nothing about the local hand-flow changes.
 
+## The mark an installation ships
+
+The icons, `logo.svg` and the badge draw `brand.mark`, never a face. `glyph: check` is Vera's V:
+`M17 20 L30.5 46 L47 16` on a 64 grid, 8.4 wide with round ends, at 0.86 about the centre of a tile with
+no ring, in the `fg` of the mark's hue on its `bg` (light theme: an icon is one image). A new installation
+gets it white on petrol (`#ffffff` on `#0f6b59`, the `petrol` entry `veractl`'s scaffold writes), which
+is also what the fork's own default assets (`apps/librechat/client/public/assets/`) show before any
+overlay. A tenant changes the colours through the palette entry `brand.mark.hue` names, or draws its own
+logo or initial instead.
+
 ## The PWA icon is irreversible, do not install it without confirmation
 
 The product brief's own constraint, repeated here because the overlay is the step that
@@ -145,6 +156,7 @@ turns "generated" into "shipped": once a phone has installed the PWA with one ic
 Android both cache that icon on the home screen and there is no clean way to force a refresh
 short of uninstalling and reinstalling the app, which loses the installed-app identity (notification
 permissions, any OS-level association) a user built up. A new mark, a new hue, a wrong-tenant
-mixup, none of it is a quiet fix once it has reached a device. Install a newly built
+mixup, none of it is a quiet fix once it has reached a device: an installed icon does not refresh
+by itself, and removing the app from the home screen and adding it again is what updates it. Install a newly built
 overlay image only after the mark has been checked on a screen first (the login page, a browser tab), never
 straight from a green CI run.

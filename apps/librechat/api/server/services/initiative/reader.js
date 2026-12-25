@@ -174,11 +174,14 @@ const plain = (value) => {
  * @returns {string | null}
  */
 function recordProblem(record, toolbox, known) {
-  const recorded = new Set(known.flatMap((matter) => matter.sources.map((source) => source.ref)));
+  /** A source already recorded is that kind's: a mail's id is no page and no file. */
+  const named = ({ kind, ref }) => JSON.stringify([kind, ref]);
+  const recorded = new Set(known.flatMap((matter) => matter.sources.map(named)));
   const stray = record.matters
     .flatMap((matter) => matter.sources)
     .find(
-      (source) => source.kind === 'web' && !toolbox.cited(source.ref) && !recorded.has(source.ref),
+      (source) =>
+        source.kind === 'web' && !toolbox.cited(source.ref) && !recorded.has(named(source)),
     );
   if (stray) {
     return 'error: a web source is a page the search listed';
@@ -187,7 +190,7 @@ function recordProblem(record, toolbox, known) {
     .flatMap((matter) => matter.sources)
     .find(
       (source) =>
-        source.kind === 'file' && !toolbox.opened(source.ref) && !recorded.has(source.ref),
+        source.kind === 'file' && !toolbox.opened(source.ref) && !recorded.has(named(source)),
     );
   /** A file source is copied to the maker: only one this round opened or saw listed. */
   return unread ? 'error: a file source is a file you read in this round' : null;

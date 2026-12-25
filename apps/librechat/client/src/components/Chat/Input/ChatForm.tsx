@@ -276,7 +276,7 @@ const ChatForm = memo(function ChatForm({
    *  collapsed batch is neither, it hands the composer back to the thread. */
   const composerReserved = answerMode.composerAnswers || answerMode.composerLocked;
   const textValue = useWatch({ control: methods.control, name: 'text' });
-  /** The root voice's face listens while a draft is being written here (`useFaceExpression`); a boolean, so a keystroke renders nothing else. */
+  /** The face listens while a draft is being written here (`useFaceExpression`); a boolean, so a keystroke renders nothing else. */
   const setHasDraft = useSetRecoilState(store.composerHasDraftByIndex(index));
   const hasDraft = (textValue ?? '').trim() !== '';
   useEffect(() => {

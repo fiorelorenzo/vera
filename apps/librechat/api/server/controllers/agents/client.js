@@ -31,6 +31,7 @@ const {
   applyContextToAgent,
   isMemoryAgentEnabled,
   recordCollectedUsage,
+  refusesStreamUsage,
   resolveRunUsageContext,
   getScheduleMCPExecution,
   createScheduledMCPPolicyRecorder,
@@ -1663,7 +1664,7 @@ class AgentClient extends BaseClient {
         }),
         chainOptions: {
           signal,
-          callbacks: [{ handleLLMEnd, ...capturePrompt }],
+          callbacks: [{ awaitHandlers: true, handleLLMEnd, ...capturePrompt }],
           configurable: {
             thread_id: this.conversationId,
             user_id: this.user ?? this.options.req?.user?.id,
@@ -1743,7 +1744,7 @@ class AgentClient extends BaseClient {
         traceSeed: `${this.responseMessageId}-activity-phase-${phaseIndex}`,
         chainOptions: {
           signal,
-          callbacks: [{ handleLLMEnd, ...capturePrompt }],
+          callbacks: [{ awaitHandlers: true, handleLLMEnd, ...capturePrompt }],
           configurable: {
             thread_id: this.conversationId,
             user_id: this.user ?? this.options.req?.user?.id,
@@ -1870,6 +1871,32 @@ class AgentClient extends BaseClient {
        *  deadline before any content reshaping can invalidate its index. */
     }
     detachScopeListeners();
+  }
+
+  /** The callbacks of a label asked of the model directly, and how its usage is billed. */
+  activityLabelInvokeCallbacks() {
+    const { handleLLMEnd, collected } = createMetadataAggregator();
+    return {
+      callbacks: [{ awaitHandlers: true, handleLLMEnd }],
+      collect: async (estimate) => {
+        const { provider, clientOptions, endpointTokenConfig, sameEndpoint } =
+          await this.resolveActivityLabelLLM();
+        await this.recordActivityLabelUsage(
+          collected,
+          clientOptions.model,
+          endpointTokenConfig,
+          sameEndpoint,
+          /** No scope gate — the hook invokes collect ONLY for a
+           *  COMMITTED fill (the billing authority), and a scope that
+           *  closes during the fill's durable emit must not let a
+           *  visible label escape its charge. Dropped fills never
+           *  reach this callback. */
+          undefined,
+          provider,
+          estimate,
+        );
+      },
+    };
   }
 
   /**
@@ -2028,30 +2055,7 @@ class AgentClient extends BaseClient {
       resolveLLM: () => this.resolveActivityLabelLLM(),
       /** Per-generation usage accounting for the direct fallback path;
        *  the SDK bridge records its own via chainOptions callbacks. */
-      getInvokeCallbacks: () => {
-        const { handleLLMEnd, collected } = createMetadataAggregator();
-        return {
-          callbacks: [{ handleLLMEnd }],
-          collect: async (estimate) => {
-            const { provider, clientOptions, endpointTokenConfig, sameEndpoint } =
-              await this.resolveActivityLabelLLM();
-            await this.recordActivityLabelUsage(
-              collected,
-              clientOptions.model,
-              endpointTokenConfig,
-              sameEndpoint,
-              /** No scope gate — the hook invokes collect ONLY for a
-               *  COMMITTED fill (the billing authority), and a scope that
-               *  closes during the fill's durable emit must not let a
-               *  visible label escape its charge. Dropped fills never
-               *  reach this callback. */
-              undefined,
-              provider,
-              estimate,
-            );
-          },
-        };
-      },
+      getInvokeCallbacks: () => this.activityLabelInvokeCallbacks(),
       ...(sdkCapable && {
         generateLabel: (payload) => this.generateActivityLabelViaRun(payload),
       }),
@@ -4209,6 +4213,14 @@ class AgentClient extends BaseClient {
      *  `undefined` is its meaningful value. Reading that as "no override" is
      *  what silently restored the primary's custom rates. */
     const overrideTokenConfig = crossEndpoint === true;
+    /** TENANT-ONLY: an endpoint that refuses to report token counts still has its turn written, with unknown tokens (LOR-1879). */
+    if (
+      context === 'message' &&
+      collectedUsage?.length === 0 &&
+      refusesStreamUsage(this.options.agent?.endpoint)
+    ) {
+      collectedUsage = [{ input_tokens: 0, output_tokens: 0 }];
+    }
     const result = await recordCollectedUsage(
       {
         spendTokens: db.spendTokens,
@@ -4701,16 +4713,21 @@ class AgentClient extends BaseClient {
      * so it waits for the card's words (a few seconds at most); a question is its own words and is recorded at once. */
     if (this.options.req?._isScheduledFire !== true || this.options.req?._pushesOwnPause === true) {
       const words = staged.pendingAction.payload?.type === 'tool_approval' ? composed : null;
+      /** Read now: the controller disposes of the client once the run is paused, and the words come later than that. */
+      const { req } = this.options;
+      const user = req?.user;
+      const language = personLanguage(req?.headers);
+      const conversationId = this.conversationId;
       /** A card that could not be written still leaves the push to go. */
       void Promise.resolve(words)
         .catch(() => null)
         .then(() =>
           notifyPauseAsked({
-            user: this.options.req?.user,
-            conversationId: this.conversationId,
+            user,
+            conversationId,
             pendingAction: staged.pendingAction,
-            language: personLanguage(this.options.req?.headers),
-            req: this.options.req,
+            language,
+            req,
             cardTitle,
           }),
         );
@@ -6708,6 +6725,13 @@ class AgentClient extends BaseClient {
       return;
     }
 
+    /** TENANT-ONLY: nothing of the person's can answer this chat (`tenantModel`), so it is refused, and a refused chat gets no title:
+     *  one would spend another of their accounts on it. A proxy away for a moment is no refusal, the chat stays on its model. */
+    const refusal = req?.user?.subscriptionRefusal;
+    if (refusal != null && refusal !== 'proxy_unreachable') {
+      return;
+    }
+
     const appConfig = req.config;
     let endpoint = agent.endpoint;
 
@@ -6856,6 +6880,18 @@ class AgentClient extends BaseClient {
       await requirePrivateTextAdmission(req, abortController.signal);
       /** TENANT-ONLY: the content of what the title model answered, when it answered (`titleFromReply`). */
       let reply;
+      /** TENANT-ONLY: on the model, not on the run: `generateTitle` asks a second time without the run's callbacks when the first
+       *  attempt fails, and that call is spent too, so it is counted and written in the ledger like the first. */
+      clientOptions.callbacks = [
+        {
+          /* Run before the call returns, not in the background: the rows below are written from what it collects. */
+          awaitHandlers: true,
+          handleLLMEnd: (output, ...rest) => {
+            reply = output?.generations?.[0]?.[0]?.message?.content;
+            return handleLLMEnd(output, ...rest);
+          },
+        },
+      ];
       const structured =
         titleConfig.titleMethod === TitleMethod.FUNCTIONS ||
         titleConfig.titleMethod === TitleMethod.STRUCTURED;
@@ -6871,14 +6907,6 @@ class AgentClient extends BaseClient {
         chainOptions: {
           runName: 'TitleRun',
           signal: abortController.signal,
-          callbacks: [
-            {
-              handleLLMEnd: (output, ...rest) => {
-                reply = output?.generations?.[0]?.[0]?.message?.content;
-                return handleLLMEnd(output, ...rest);
-              },
-            },
-          ],
           configurable: {
             thread_id: this.conversationId,
             user_id: this.user ?? this.options.req.user?.id,

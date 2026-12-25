@@ -159,6 +159,10 @@ export type AboutAsk = GateAsk & { about: AskAbout };
 export const hasAbout = (ask: TenantAsk): ask is AboutAsk =>
   ask.kind === 'gate' && ask.about != null && ask.about.v === 1;
 
+/** Whether Vera Code asked it: the service says so, and a question that says what it is about is one of its own. */
+export const isCode = (ask: TenantAsk) =>
+  hasAbout(ask) || (ask.kind === 'gate' && ask.code === true);
+
 type Answer = (gateId: string, choice: GateChoice) => Promise<void>;
 
 /** Sends an answer, and says a refusal in the person's words. */
@@ -252,13 +256,59 @@ export function rowOfAsk(ask: AboutAsk, localize: Localize, answer: Answer): Ini
   };
 }
 
-/** A question that says nothing about itself: its first line is the row, the rest and its options are what the row opens to. */
+const ADDRESS = /https?:\/\/[^\s<>"'`()[\]]+/g;
+/** Punctuation that follows an address in a sentence and is no part of it. */
+const AFTER_ADDRESS = /[.,;:!?]+$/;
+const PULL = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/(\d+)(?=$|[/?#])/;
+
+/** Where the first sentence of a line ends: a stop before a capital, outside a quotation. */
+function firstSentence(line: string): string {
+  for (const stop of line.matchAll(/[.?!](?=\s+\p{Lu})/gu)) {
+    const sentence = line.slice(0, stop.index + 1);
+    if ((sentence.split('"').length - 1) % 2 === 0) {
+      return sentence;
+    }
+  }
+  return line;
+}
+
+/**
+ * The words a question is titled with, and the pull requests it names. No bare address is in the title: a pull request's reads as
+ * its number, any other is left out. The row, once open, keeps the question whole.
+ */
+function wordsOf(question: string, localize: Localize) {
+  const pulls = new Map<string, string>();
+  const plain = question.replace(ADDRESS, (found) => {
+    const url = found.replace(AFTER_ADDRESS, '');
+    const pull = PULL.exec(url);
+    if (pull != null) {
+      pulls.set(url, localize('com_ui_question_link_pull', { 0: pull[1] }));
+    }
+    return (pull == null ? '' : `#${pull[1]}`) + found.slice(url.length);
+  });
+  const line =
+    plain
+      .split('\n')
+      .map((each) =>
+        each
+          .replace(/<\s*>|\(\s*\)/g, '')
+          .replace(/ +([.,;:!?])(?=\s|$)/g, '$1')
+          .replace(/ {2,}/g, ' ')
+          .trim(),
+      )
+      .find((each) => each !== '') ?? '';
+  return {
+    title: firstSentence(line).replace(/[\s:,;]+$/, ''),
+    links: Array.from(pulls, ([url, label]) => ({ url, label })),
+  };
+}
+
+/** A question that says nothing about itself: its first sentence is the row, and the row opens to all of it and its options. */
 function rowOfGate(ask: GateAsk, localize: Localize, answer: Answer): InitiativeRow {
   const send = sender(ask.id, localize, answer);
   const { lease } = ask;
   const options = ask.requestedSchema?.properties.answer?.enum ?? ask.options;
   const standing = options.includes('Allow for 30 days');
-  const [first = '', ...rest] = ask.question.trim().split('\n');
   const actions: InitiativeRow['actions'] = options.map((option) => ({
     id: option,
     label: lease ? leaseOption(option, localize) : option,
@@ -276,7 +326,11 @@ function rowOfGate(ask: GateAsk, localize: Localize, answer: Answer): Initiative
   const facts: RowFact[] = [];
   if (lease) {
     const scope = scopeText(lease.scope, localize);
-    facts.push({ label: localize('com_ui_ask_lease_key'), value: lease.secret });
+    const shared = lease.class === 'shared' ? localize('com_access_class_shared') : null;
+    facts.push({
+      label: localize('com_ui_ask_lease_key'),
+      value: [lease.secret, lease.type, shared].filter(Boolean).join(' · '),
+    });
     if (scope != null) {
       facts.push({ label: localize('com_ui_ask_lease_for'), value: scope });
     }
@@ -284,19 +338,30 @@ function rowOfGate(ask: GateAsk, localize: Localize, answer: Answer): Initiative
       facts.push({ label: localize('com_ui_ask_lease_asks'), value: lease.asker });
     }
   }
-  const summary = rest.join('\n').trim();
+  const whole = ask.question.trim();
+  /* A lease's question is said by its facts. */
+  const words = lease
+    ? { title: localize(leaseTitle), links: [] }
+    : wordsOf(ask.question, localize);
+  let voice = localize(ask.code ? 'com_ui_question_voice' : 'com_ui_waiting_vera');
+  if (ask.from) {
+    voice = localize('com_ui_ask_gate_from', { 0: ask.from });
+  }
+  let icon = ask.code ? CodeXml : CircleHelp;
+  if (lease) {
+    icon = KeyRound;
+  }
   return {
     id: ask.id,
     kind: 'question',
-    voice: ask.from
-      ? localize('com_ui_ask_gate_from', { 0: ask.from })
-      : localize('com_ui_waiting_vera'),
-    icon: lease ? KeyRound : CircleHelp,
-    title: lease ? localize(leaseTitle) : first,
-    state: 'waiting',
-    ...(!lease && summary !== '' && { summary }),
+    voice,
+    icon,
+    title: words.title || localize('com_ui_ask_gate_title'),
+    /* A key's lease and a machine's question run against the asker's clock. */
+    state: lease || ask.from ? 'blocking' : 'waiting',
+    ...(!lease && words.title !== whole && { summary: whole }),
     facts,
-    links: [],
+    links: words.links,
     draft: draftOf(ask),
     actions,
     opens: 'here',
@@ -326,16 +391,23 @@ export function rowOfPassword(
   };
 }
 
-/** Rows of the gates `wanted`: one on screen open stays until it has said what became of it; one already closed is not drawn. */
-function useRowsOf(asks: TenantAsk[], answer: Answer, every: boolean): InitiativeRow[] {
+/**
+ * The rows of every open question, whoever asked it: one on screen open stays until it has said what became of it. One already
+ * closed is not drawn, unless it is `focusId`, the one a notification asked for.
+ */
+export function useQuestionRows(
+  asks: TenantAsk[],
+  answer: Answer,
+  focusId: string | null = null,
+): InitiativeRow[] {
   const localize = useLocalize();
   const seen = useRef(new Set<string>());
   const run = useCallback<Answer>((gateId, choice) => answer(gateId, choice), [answer]);
   return asks.flatMap((ask) => {
-    if (ask.kind !== 'gate' || !(every || hasAbout(ask))) {
+    if (ask.kind !== 'gate') {
       return [];
     }
-    if (ask.status === 'pending') {
+    if (ask.status === 'pending' || ask.id === focusId) {
       seen.current.add(ask.id);
     }
     if (!seen.current.has(ask.id)) {
@@ -343,14 +415,4 @@ function useRowsOf(asks: TenantAsk[], answer: Answer, every: boolean): Initiativ
     }
     return [hasAbout(ask) ? rowOfAsk(ask, localize, run) : rowOfGate(ask, localize, run)];
   });
-}
-
-/** The rows of the open questions of Vera Code. */
-export function useQuestionRows(asks: TenantAsk[], answer: Answer): InitiativeRow[] {
-  return useRowsOf(asks, answer, false);
-}
-
-/** The rows of every open question, whoever asked it. */
-export function useGateRows(asks: TenantAsk[], answer: Answer): InitiativeRow[] {
-  return useRowsOf(asks, answer, true);
 }

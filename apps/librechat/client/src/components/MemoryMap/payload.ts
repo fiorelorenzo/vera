@@ -1,4 +1,4 @@
-/** The layout download (`src/services/memory-map/payload.mjs` says the bytes), decoded into the arrays the canvas draws from. */
+/** The layout download and its links (`src/services/memory-map/payload.mjs` says the bytes), decoded into the arrays the canvas draws from. */
 
 export type Project = { name: string; x: number; y: number; r: number; count: number };
 export type Theme = { id: string; name: string };
@@ -20,6 +20,35 @@ export type Layout = {
   /** `[theme, theme, weight]`: two themes that share people or things. */
   links: [number, number, number][];
 };
+
+/** Each point's closest ones, closest first: `per` point indices per point, -1 where there are fewer. */
+export type Nearest = { per: number; closest: Int32Array };
+
+export function decodeLinks(buffer: ArrayBuffer): Nearest {
+  const bytes = new Uint8Array(buffer);
+  if (bytes.length < 12 || String.fromCharCode(...bytes.subarray(0, 4)) !== 'VMLK') {
+    throw new Error('not the links of a map');
+  }
+  const view = new DataView(buffer);
+  const points = view.getUint32(4, true);
+  const per = view.getUint32(8, true);
+  const closest = new Int32Array(points * per);
+  let at = 12;
+  for (let slot = 0; slot < closest.length; slot += 1) {
+    let value = 0;
+    let shift = 0;
+    let byte = 0;
+    do {
+      byte = bytes[at];
+      at += 1;
+      value |= (byte & 127) << shift;
+      shift += 7;
+    } while (byte >= 128);
+    /** 0 is none; else the zigzag distance from the point's own index. */
+    closest[slot] = value === 0 ? -1 : Math.floor(slot / per) + ((value >>> 1) ^ -(value & 1));
+  }
+  return { per, closest };
+}
 
 export function decodeLayout(buffer: ArrayBuffer): Layout {
   const view = new DataView(buffer);

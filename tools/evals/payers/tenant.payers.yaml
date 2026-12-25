@@ -83,15 +83,15 @@ models:
       models:
         - { id: gpt-5, label: GPT-5 }
         - { id: gpt-5-mini, label: GPT-5 mini }
-    # The proxy double serves this key's calls under /key, so they are told apart from the plans'. An Anthropic key: an OpenAI-compatible
-    # endpoint reports no token counts on a turn with tool calls, so its ledger rows cannot be asserted (docs/evals-model-double.md).
+    # The proxy double serves this key's calls under /key, so they are told apart from the plans'.
     - id: keys
-      kind: anthropic
+      kind: openai-compatible
       label: A key
-      baseURL: http://127.0.0.1:4411/key
+      baseURL: http://127.0.0.1:4411/key/v1
+      credential: LLM_API_KEY
       models:
-        - { id: claude-sonnet-4-8, label: Claude Sonnet 4.8 }
-        - { id: claude-haiku-4-5, label: Claude Haiku 4.5 }
+        - { id: llama-5, label: Llama 5 }
+        - { id: llama-5-mini, label: Llama 5 mini }
       grants:
         - who: key@double.invalid
           models: ["*"]
@@ -225,7 +225,7 @@ features:
   meilisearch: false
 
 credentials:
-  ANTHROPIC_API_KEY: anthropic-api-key.secret
+  LLM_API_KEY: llm-api-key.secret
   SETTINGS_API_KEY: settings.token
   SKILLS_API_KEY: skills.token
   PROJECTS_API_KEY: projects.token

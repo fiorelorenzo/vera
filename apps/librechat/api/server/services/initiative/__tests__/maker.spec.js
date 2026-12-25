@@ -12,7 +12,7 @@ const FOLDER = 'Vera/2026-03-02-a1b2c3d4';
 const say = (name, args) => new AIMessage({ content: '', tool_calls: [{ id: name, name, args }] });
 
 /** A workspace that keeps what is written. */
-function setup(replies, workspace = { run: true, read: true }) {
+function setup(replies, workspace = { run: true, read: true }, mayWrite = async () => true) {
   const files = new Map();
   const asked = [];
   const answers = [];
@@ -31,6 +31,7 @@ function setup(replies, workspace = { run: true, read: true }) {
       person,
       voice: 'acme',
       workspace,
+      mayWrite,
       matter,
       now: Date.parse('2026-03-02T08:00:00Z'),
       signal: new AbortController().signal,
@@ -95,6 +96,28 @@ describe('the maker', () => {
     expect(await run()).toBeNull();
     expect(asked.map(([, name]) => name)).toEqual(['workspace_stat']);
     expect(answers.slice(1, 6).every((answer) => answer.startsWith('error'))).toBe(true);
+  });
+
+  it('writes documents and no page a browser would run', async () => {
+    const { run, asked, answers } = setup([
+      say('write_file', { path: 'page.html', content: '<script></script>' }),
+      say('write_file', { path: 'logo.svg', content: '<svg/>' }),
+      say('write_file', { path: 'run.sh', content: 'x' }),
+    ]);
+    expect(await run()).toBeNull();
+    expect(asked).toEqual([]);
+    expect(answers.slice(1, 4).every((answer) => answer.startsWith('error'))).toBe(true);
+  });
+
+  it('writes and runs nothing once the person may no longer be written for', async () => {
+    for (const call of [
+      say('write_file', { path: 'reply.md', content: 'x' }),
+      say('run_code', { runtime: 'shell', code: 'ls' }),
+    ]) {
+      const { run, asked } = setup([call], undefined, async () => false);
+      expect(await run()).toBeNull();
+      expect(asked).toEqual([]);
+    }
   });
 
   it('asks for the one thing only the person knows', async () => {

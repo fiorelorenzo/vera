@@ -6,6 +6,7 @@
  */
 const mongoose = require('mongoose');
 const { logger } = require('@librechat/data-schemas');
+const { personLanguage } = require('@librechat/api');
 const db = require('~/models');
 const matters = require('~/server/services/matters');
 const {
@@ -16,7 +17,7 @@ const {
 const { initiativeFor } = require('.');
 const { createInitiativeCheck, localTime } = require('./check');
 const { createReader } = require('./sources');
-const { runRound } = require('./round');
+const { runRound, runLastPass } = require('./round');
 const { isZone } = require('./timezone');
 
 const ACTIVE_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
@@ -44,6 +45,12 @@ async function zoneOf(person) {
     return own;
   }
   return isZone(installation) ? installation : 'UTC';
+}
+
+/** The language of the person's last message, else the installation's. */
+async function languageOf(person) {
+  const found = await db.getUserById(person.id, 'personalization.language');
+  return found?.personalization?.language ?? personLanguage(undefined);
 }
 
 /** The agent each voice talks as, from the rendered model specs. */
@@ -93,6 +100,7 @@ function startInitiativeCheck() {
       zoneOf,
       readerFor,
       hasMatters,
+      runLastPass: (pass) => runLastPass(pass, { zoneOf, languageOf, loadPerson }),
       runRound: async (round) =>
         runRound(
           { ...round, agentId: (await voiceAgents())[round.voice.id] },

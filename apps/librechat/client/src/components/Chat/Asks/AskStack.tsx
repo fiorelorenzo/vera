@@ -1,25 +1,20 @@
 /**
- * TENANT-ONLY. The question cards of one surface: every open question of the signed-in person
- * that belongs there, as cards that grow in, say what happened, and fold away.
+ * TENANT-ONLY. The password requests of one surface, as cards that grow in, say what happened, and fold away.
  *
  *   <AskStack scope={{ profile: 'personal' }} focusId={intent.browser?.ask} />   the browser panel / a profile's card
- *   <AskStack scope="unscoped" focusId={intent.ask} />                           the tasks panel: questions of no run, no profile
+ *   <AskStack scope="passwords" />                                              every profile's
  *
  * It reads and answers through `useTenantAsks`, renders nothing while there is nothing to ask, and announces a new
- * question politely (a live region). `focusId` is the `ask` of a deep link: that card is scrolled into view and
- * takes the keyboard (the field of a password request, the text field of a free-text gate).
+ * request politely (a live region). `focusId` is the `ask` of a deep link: that card is scrolled into view and its
+ * field takes the keyboard.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocalize } from '~/hooks';
-import { useBrowserPanelEnabled } from '~/hooks/useBrowserLive';
 import { useTenantAsks } from '~/hooks/useTenantAsks';
-import type { TenantAsk } from '~/hooks/useTenantAsks';
 import { cn } from '~/utils';
 import { Reveal } from '../Reveal';
-import GateAsk from './GateAsk';
 import SecretAsk from './SecretAsk';
 import { asksInScope } from './askModel';
-import { wasAnsweredHere } from '~/hooks/answeredHere';
 import type { AskScope } from './askModel';
 
 export interface AskStackProps {
@@ -28,34 +23,19 @@ export interface AskStackProps {
   focusId?: string | null;
   /** The card of `focusId` was brought into view. */
   onFocused?: () => void;
-  /** Questions of the scope another list draws are left out. */
-  filter?: (ask: TenantAsk) => boolean;
   className?: string;
 }
 
-export default function AskStack({
-  scope,
-  focusId = null,
-  onFocused,
-  filter,
-  className,
-}: AskStackProps) {
+export default function AskStack({ scope, focusId = null, onFocused, className }: AskStackProps) {
   const localize = useLocalize();
-  const { asks, submitSecret, cancelSecret, answerGate } = useTenantAsks();
-  const browserPanel = useBrowserPanelEnabled();
+  const { asks, submitSecret, cancelSecret } = useTenantAsks();
   const root = useRef<HTMLDivElement>(null);
   /** Cards folding away, then cards gone for good (until the service reports the question afresh, which it does not). */
   const [closing, setClosing] = useState<readonly string[]>([]);
   const [gone, setGone] = useState<readonly string[]>([]);
   const focused = useRef<string | null>(null);
 
-  // A gate answered in a run's panel on this device is not a card: it would read "answered on another device" under the panel that answered it.
-  const visible = asksInScope(asks, scope, browserPanel).filter(
-    (ask) =>
-      !gone.includes(ask.id) &&
-      (filter == null || filter(ask)) &&
-      !(ask.kind === 'gate' && ask.status === 'answered' && wasAnsweredHere(ask.id)),
-  );
+  const visible = asksInScope(asks, scope).filter((ask) => !gone.includes(ask.id));
   const target = focusId != null && visible.some((ask) => ask.id === focusId) ? focusId : null;
 
   useEffect(() => {
@@ -94,22 +74,13 @@ export default function AskStack({
           onClosed={() => forget(ask.id)}
           testId="ask-reveal"
         >
-          {ask.kind === 'password' ? (
-            <SecretAsk
-              ask={ask}
-              onSubmit={submitSecret}
-              onCancel={cancelSecret}
-              onDone={dismiss}
-              takeFocus={target === ask.id}
-            />
-          ) : (
-            <GateAsk
-              ask={ask}
-              onAnswer={answerGate}
-              onDone={dismiss}
-              takeFocus={target === ask.id}
-            />
-          )}
+          <SecretAsk
+            ask={ask}
+            onSubmit={submitSecret}
+            onCancel={cancelSecret}
+            onDone={dismiss}
+            takeFocus={target === ask.id}
+          />
         </Reveal>
       ))}
     </div>
