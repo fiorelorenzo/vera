@@ -16,7 +16,8 @@ import { contrastRatio } from "../../render/brand/contrast.mjs";
 import { svgProblem } from "../../render/brand/svg-safety.mjs";
 import { isBrowserMount } from "../../../guard/gated-tools.mjs";
 import { CAPABILITY, CLASS_ORDER, changedPaths, classify, fieldFor, policyFor } from "./fields.mjs";
-import { agentProblems, codeChange } from "./code.mjs";
+import { CODE_REF_PREFIX } from "../../tenant/tenant.mjs";
+import { agentProblems, codeChange, codeRefsOf } from "./code.mjs";
 import { OpsError, applyOps, getAt, pathToString } from "./ops.mjs";
 import { MAX_IMAGE_SIDE, MIN_IMAGE_SIDE, imageSize } from "./image-size.mjs";
 import { modelProblems } from "./models.mjs";
@@ -84,6 +85,13 @@ export function installationRefs(tenant) {
  * operator's.
  */
 export function editableRefs(tenant) {
+  // A key of Vera Code is never lent to a machine or a run, also where a hand edit made a connector name it.
+  const code = new Set(codeRefsOf(tenant));
+  return new Set([...keyRefs(tenant)].filter((ref) => !code.has(ref) && !ref.startsWith(CODE_REF_PREFIX)));
+}
+
+/** The keys of the head's own connectors and of the model providers. */
+function keyRefs(tenant) {
   const managed = managedRefs(tenant);
   const refs = new Set();
   for (const server of tenant?.servers ?? []) if (!isInstallServer(server)) for (const ref of refsOfServer(server)) if (!managed.has(ref)) refs.add(ref);
@@ -101,8 +109,10 @@ export function editableRefs(tenant) {
  * it signs every person out, so it stays the operator's.
  */
 export function writableRefs(tenant) {
-  const refs = editableRefs(tenant);
+  const refs = keyRefs(tenant);
   // The key of the file store (`storage.mjs`, the owner's alone): what `storage.files` names and the names Settings gives it.
+  // Vera Code's keys that Settings made (`code-setup.mjs`): not `editableRefs`, so none is ever lent to a machine or a run.
+  for (const ref of codeRefsOf(tenant)) if (ref.startsWith(CODE_REF_PREFIX) && !managedRefs(tenant).has(ref)) refs.add(ref);
   for (const ref of [...fileCredentialRefs(tenant), ...Object.values(FILES_CREDENTIAL_REFS)]) if (!managedRefs(tenant).has(ref) && Object.hasOwn(tenant?.credentials ?? {}, ref)) refs.add(ref);
   if (tenant?.auth?.kind === "oidc") for (const ref of OIDC_CREDENTIAL_REFS) if (!managedRefs(tenant).has(ref) && Object.hasOwn(tenant.credentials ?? {}, ref)) refs.add(ref);
   return refs;
@@ -240,6 +250,26 @@ async function connectorProblems(before, after, resolve, replaced = new Set(), c
 }
 
 // ---- credentials map and file references -----------------------------------------------------------------------------
+
+/** Who outside `code` signs in with which credential: the connectors and the model providers. */
+const holdersOf = (config) => [
+  ...(config.servers ?? []).flatMap((server) => refsOfServer(server).map((ref) => [`the connector "${server.name}"`, ref])),
+  ...(config.models?.providers ?? []).flatMap((provider) => (credentialOf(provider) ? [[`the provider "${provider.id}"`, credentialOf(provider)]] : [])),
+];
+
+/**
+ * A key of Vera Code is sent to a tracker or a code host and nowhere else, so no connector or provider may name one (that would send it to
+ * an address of the writer's choosing), and Vera Code is pointed at no key of theirs. What a change takes away from `code` counts too. A pair
+ * the file already had is left to whoever wrote it.
+ */
+function codeKeyProblems(before, after) {
+  const was = new Set(codeRefsOf(before));
+  const code = new Set([...was, ...codeRefsOf(after)]);
+  const had = new Set(holdersOf(before).filter(([, ref]) => was.has(ref)).map((pair) => pair.join()));
+  return holdersOf(after)
+    .filter(([who, ref]) => code.has(ref) && !had.has([who, ref].join()))
+    .map(([who, ref]) => ({ path: "code", message: `${who} and Vera Code cannot share the credential ${ref}: each has a key of its own` }));
+}
 
 /**
  * What a change does to the credentials map. A new credential is `CONN_...` with a plain file name no other credential uses (and,
@@ -429,7 +459,8 @@ export async function prepareChange({ text, ops = [], afterText: given, files = 
     const connectors = await connectorProblems(before, after, resolve, new Set(replacedRefs), catalog);
     if (connectors.needsCredentials) capabilities.add(CAPABILITY.credentials);
     problems.push(...credentialProblems(before, after, managed), ...connectors.problems, ...fileReferenceProblems(paths, after));
-    problems.push(...secretProblems(before, after, { credentials: after.credentials, managed, editable: editableRefs(after), personal: refsOfPersonal(after, "", { others: true }), newRef: NEW_REF }));
+    problems.push(...codeKeyProblems(before, after));
+    problems.push(...secretProblems(before, after, { credentials: after.credentials, managed: new Set([...managed, ...codeRefsOf(after)]), editable: editableRefs(after), personal: refsOfPersonal(after, "", { others: true }), newRef: NEW_REF }));
     problems.push(...(own !== null ? own.problems : foreignProblems(before, after, actor)));
     problems.push(...outsideProblems(before, after));
     // The providers, their models and what may pick them. A reference to a provider or model that was never there is the schema's.

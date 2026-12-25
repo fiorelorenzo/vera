@@ -1,6 +1,7 @@
 // The language of a place (docs/servers/code.md, "Two languages"): what is written on a card, a pull request or a commit is in the language of
 // the card, what a person is asked or told is in theirs. A card's is its project's `language` where one is set, else what its own words are
 // written in, else what the project's other cards are, else English, and it is kept on the card so that a card never changes half way.
+import { unmarked } from "./queue.mjs";
 
 /**
  * Words that say little by themselves and much together. One that is also an English word (`per`, `come`, `do`, `is`) is left out of the other
@@ -103,7 +104,8 @@ export function createLanguages({ store, projects, tracker, now = Date.now }) {
     ensure,
     /** The tick: the cards in hand that came with no language, one delegated before this among them. */
     async backfill() {
-      for (const [key, card] of Object.entries(store.state.cards)) if (!card.language && card.state !== "done") await ensure(key);
+      // A ready card nobody took has nothing written on it, so there is nothing to read it for.
+      for (const [key, card] of Object.entries(store.state.cards)) if (!card.language && card.state !== "done" && !unmarked(card)) await ensure(key);
     },
   };
 }

@@ -34,7 +34,9 @@ export type CodeProject = {
   atOnce?: unknown;
   memoryMb?: unknown;
   rounds?: unknown;
-  states?: { rework?: string };
+  states?: { rework?: string; ready?: string };
+  takeReady?: boolean;
+  readyLabel?: string;
 };
 
 export type CodeInstallation = {

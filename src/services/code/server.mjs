@@ -26,6 +26,7 @@ import { readCodeKey } from "./key.mjs";
 import { appOf, credentialReader } from "./linear-app.mjs";
 import { codeMcp } from "./mcp.mjs";
 import { createCodeService } from "./service.mjs";
+import { administersFrom, createSetup } from "./setup.mjs";
 import { overview } from "./status.mjs";
 
 const TICK_MS = 2000;
@@ -52,10 +53,12 @@ const jiraOf = ({ id, site, app, delegators }) =>
     words: (language) => chatStrings(language ?? "en").code.jira.status,
     tellOwner: (tell, subject) => leave(words.codeNotice({ kind: JIRA_NOTICES[tell], subject })),
   });
+// Vera's app of each Linear installation: the tracker adapter and the connecting from Settings use the same one, so its token is renewed once.
+const linearApps = new Map(tenant.code.installations.filter((each) => each.tracker === "linear").map((each) => [each.id, appOf(tenant, each, stateDir)]));
 const trackerOf = (installation) =>
   installation.tracker === "jira" ? jiraOf(installation) : installation.tracker === "github"
     ? createGitHubIssues({ delegators: installation.delegators.map(({ login }) => login), app: createGitHubApp({ appId: installation.app.appId, privateKey: credentialReader(tenant, installation.app.privateKey) }) })
-    : appOf(tenant, installation, stateDir).tracker;
+    : linearApps.get(installation.id).tracker;
 const trackers = new Map(tenant.code.installations.map((installation) => [installation.id, trackerOf(installation)]));
 const webhookSecrets = new Map(tenant.code.installations.filter(({ app }) => app.webhookSecret).map(({ id, app }) => [id, credentialReader(tenant, app.webhookSecret)]));
 const githubs = new Map(tenant.code.projects.map(({ id, credential }) => [id, createGitHub({ token: credentialReader(tenant, credential) })]));
@@ -118,7 +121,10 @@ const mcp = tenant.servers.some(isCodeService)
     })
   : undefined;
 
-const server = serveCode({ mcp,  port, status: service.status, runs: service.runs, runners: service.runners, head: service.head, webhook: service.intake, key: () => readCodeKey(join(clientsDir(), tenant.id)), onListening: (addr) => log({ level: "info", msg: "code service listening", host: addr.address, port: addr.port }) });
+const administers = administersFrom(() => loadTenant(process.env.VERA_TENANT_DIR), can);
+const setup = createSetup({ domain: tenant.domain, linear: linearApps, administers, app, projects: tenant.code.projects, tokenOf: ({ credential }) => credentialReader(tenant, credential)(), log });
+
+const server = serveCode({ setup, mcp,  port, status: service.status, runs: service.runs, runners: service.runners, head: service.head, webhook: service.intake, key: () => readCodeKey(join(clientsDir(), tenant.id)), onListening: (addr) => log({ level: "info", msg: "code service listening", host: addr.address, port: addr.port }) });
 
 for (const signal of ["SIGINT", "SIGTERM"]) {
   process.on(signal, () => {
