@@ -2,14 +2,20 @@
 // only read, for the head to compare with what it saw before. A probe belongs to a kind of connector (a catalog entry), never to a server's
 // name, so any installation's mail, calendar or tracker is covered once it is one the catalog knows.
 //
-//   GET /v1/initiative/sources   { voices: [{ id, sources: [{ server, kind, prepare?, tools, pattern? }] }] }: the voices the signed-in
-//                                person may use and, for each, the probes of the connectors it mounts and the person reaches
+//   GET  /v1/initiative/sources  { voices: [{ id, sources: [{ server, kind, prepare?, tools, pattern? }], servers, memory, web }] }: the
+//                                voices the signed-in person may use and, for each, the probes of the connectors it mounts and the person
+//                                reaches, and what a round of it may read: `servers` to ask for their tools, `memory` with the voice's
+//                                tags, `web` the web server where the voice has it
+//   POST /v1/initiative/reads    { voice, tools: { <server>: [{ name, readOnly }] } } -> { reads: { <server>: [names] } }: of the tools the
+//                                servers list, those a round may call
 //
 // A tool is offered only when the voice holds it (`deny`, `keep`) and it is known to only read (`isRead`): nothing else is ever named.
 // `tools` are candidates, the first one the server lists is called. `pattern` cuts a text answer into items; without it the answer is JSON.
 // Pure: no I/O.
 import { canUseVoice, normalizeEmail } from "../../tenant/capabilities.mjs";
-import { catalogEntry, isRead } from "../../tenant/helpers.mjs";
+import { isBrowserMount } from "../../../guard/gated-tools.mjs";
+import { catalogEntry, isListedUnsafe, isRead } from "../../tenant/helpers.mjs";
+import { voiceTags } from "../../tenant/memory-bank.mjs";
 import { canReachServer } from "../../tenant/scope.mjs";
 import { holdsTool } from "./machine-connectors.mjs";
 
@@ -41,8 +47,7 @@ const PROBES = {
 function probesOf(tenant, voice, server) {
   const entry = catalogEntry(server, tenant);
   if (server.memory !== undefined || !entry) return [];
-  const held = { name: server.name, voices: [{ deny: voice.deny?.[server.name] ?? [], keep: voice.keep?.[server.name] ?? null }] };
-  const may = (tool) => holdsTool(held, tool) && isRead(server, tool, tenant);
+  const may = (tool) => held(voice, server, tool) && isRead(server, tool, tenant);
   return (PROBES[entry.id] ?? []).flatMap((probe) => {
     const tools = probe.tools.filter(({ tool }) => may(tool));
     if (tools.length === 0 || (probe.prepare && !may(probe.prepare.tool))) return [];
@@ -50,21 +55,60 @@ function probesOf(tenant, voice, server) {
   });
 }
 
+/** The server a voice reads the web through: a round asks it for `web_search` and `web_fetch`, its own tools aside. */
+const WEB = "websearch";
+
+const held = (voice, server, tool) =>
+  holdsTool({ name: server.name, voices: [{ deny: voice.deny?.[server.name] ?? [], keep: voice.keep?.[server.name] ?? null }] }, tool);
+
+/** The voices the person may use, each with the servers it mounts that they reach. */
+function reachedVoices(tenant, email) {
+  const servers = new Map((tenant.servers ?? []).map((server) => [server.name, server]));
+  return (tenant.voices ?? [])
+    .filter((voice) => voice?.id && canUseVoice(tenant, email, voice.id))
+    .map((voice) => ({
+      voice,
+      mounted: (voice.servers ?? []).flatMap((name) => (servers.has(name) && canReachServer(tenant, { email }, name) ? [servers.get(name)] : [])),
+    }));
+}
+
+/** A server whose tools a round may be offered: no memory (recall is its own, tagged), no web and no browser. */
+const readable = (server) => server.memory === undefined && server.name !== WEB && !isBrowserMount(server.name);
+
 /**
  * @param {object} tenant the loaded tenant
  * @param {{ email?: string }} caller
  */
 export function initiativeSources(tenant, caller) {
-  const email = normalizeEmail(caller?.email);
-  const servers = new Map((tenant.servers ?? []).map((server) => [server.name, server]));
-  const voices = (tenant.voices ?? [])
-    .filter((voice) => voice?.id && canUseVoice(tenant, email, voice.id))
-    .map((voice) => ({
-      id: voice.id,
-      sources: (voice.servers ?? []).flatMap((name) => {
-        const server = servers.get(name);
-        return server && canReachServer(tenant, { email }, name) ? probesOf(tenant, voice, server) : [];
-      }),
-    }));
+  const voices = reachedVoices(tenant, normalizeEmail(caller?.email)).map(({ voice, mounted }) => ({
+    id: voice.id,
+    sources: mounted.flatMap((server) => probesOf(tenant, voice, server)),
+    servers: mounted.filter(readable).map((server) => server.name),
+    memory: mounted
+      .filter((server) => server.memory !== undefined && held(voice, server, "recall"))
+      .map((server) => ({ server: server.name, tags: voiceTags(tenant, voice.id) ?? [] })),
+    web: mounted.some((server) => server.name === WEB) ? WEB : null,
+  }));
   return { voices };
+}
+
+/**
+ * Of the tools a voice's servers list, those a round may call: the catalog or the tenant file classifies them as reads, or the server
+ * declares `readOnlyHint`; never one the file lists as a write, that asks or is refused, or that the voice does not hold. A name alone
+ * is never evidence.
+ * @param {object} tenant
+ * @param {{ email?: string }} caller
+ * @param {{ voice?: string, tools?: Record<string, { name?: string, readOnly?: boolean }[]> }} body
+ */
+export function initiativeReads(tenant, caller, body) {
+  const found = reachedVoices(tenant, normalizeEmail(caller?.email)).find(({ voice }) => voice.id === body?.voice);
+  const reads = {};
+  for (const server of found?.mounted.filter(readable) ?? []) {
+    const listed = body.tools?.[server.name];
+    if (!Array.isArray(listed)) continue;
+    reads[server.name] = listed
+      .filter(({ name, readOnly } = {}) => typeof name === "string" && held(found.voice, server, name) && !isListedUnsafe(server, name) && (readOnly === true || isRead(server, name, tenant)))
+      .map(({ name }) => name);
+  }
+  return { reads };
 }

@@ -54,8 +54,9 @@ async function voiceAgents() {
   );
 }
 
+const contextOf = (user) => require('~/server/services/machineConnectors').contextOf(user);
+
 async function readerFor(person, now) {
-  const { contextOf } = require('~/server/services/machineConnectors');
   return createReader({ person, contextOf, agents: await voiceAgents(), now });
 }
 
@@ -76,7 +77,11 @@ function startInitiativeCheck() {
       initiativeFor,
       zoneOf,
       readerFor,
-      runRound,
+      runRound: async (round) =>
+        runRound(
+          { ...round, agentId: (await voiceAgents())[round.voice.id] },
+          { contextOf, loadPerson, zoneOf },
+        ),
       store: db,
     });
     return check.start();

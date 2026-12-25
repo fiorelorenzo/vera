@@ -141,8 +141,9 @@ export function createPersonJobs({
    * @param {string} [request.chat] - the model the conversation runs on, when it was picked for it.
    * @param {boolean} [request.background] - nobody is waiting: held while the plan is nearly used up.
    * @param {string} [request.projectId] - the project the rows are of.
+   * @param {string} [request.bookAs] - the job the ledger rows say, where the call is made for another one (a round's search).
    */
-  async function open({ job, identity, person, voice, chat, background = false, projectId }) {
+  async function open({ job, identity, person, voice, chat, background = false, projectId, bookAs = job }) {
     const tenant = tenantNow();
     const who = identityOf(tenant, { identity, person });
     const own = tenant.voices.find((entry) => entry.id === (voice ?? who.voice))?.model;
@@ -169,7 +170,7 @@ export function createPersonJobs({
     async function call(request) {
       const out = await client.call({ ...request, model: modelId });
       const accountId = accounts.find((entry) => entry.prefix === out.accountPrefix)?.id;
-      await ledger.record({ job, userId: who.userId, projectId, providerId: provider.id, providerKind: provider.kind, model: modelId, accountId, usage: out.usage });
+      await ledger.record({ job: bookAs, userId: who.userId, projectId, providerId: provider.id, providerKind: provider.kind, model: modelId, accountId, usage: out.usage });
       return out;
     }
     return { userId: who.userId, modelId, provider, call };

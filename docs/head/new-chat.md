@@ -57,7 +57,7 @@ last activity and where it stands, so a changed setting or new activity in a con
 
 ## Initiative: Vera's own rounds
 
-Vera checks for something new by herself, but **a round does no work yet**: it is only recorded as asked, so no model is called. The settings are read live, so a change applies to the next check with no restart.
+Vera checks for something new by herself, and a round **reads and records matters**: it prepares no work and shows nothing yet. The settings are read live, so a change applies to the next check with no restart.
 
 | Setting | Who | Where |
 | --- | --- | --- |
@@ -89,7 +89,24 @@ Every five minutes the head (`api/server/services/initiative`, `check.js`) takes
 - GitHub is not checked: the catalog's server serves no notifications.
 - A source that fails or needs a sign-in is skipped and keeps its cursor; it is tried again at the next check, so a sleeping hosted account is started at most that often.
 - While the rounds do not run for a person, nothing is read and no cursor moves, so what arrived meanwhile is news afterwards.
-- A round is `runRound({ person, voice, reason, news, ref, account, at })` (`round.js`): `reason` is `new` or `day`, `news` counts the new items by kind. Today it records that it was asked (the last 50 a person) and nothing else.
+- A round (`round.js`) is recorded as asked (the last 50 a person) and runs the reader.
+
+### The reader
+
+A round's model looks around for one person in one voice and hands over a record. It can only call what the code builds for it (`toolbox.js`): there is no tool that writes, no browser and no sandbox in the list.
+
+| tool | what it is |
+| --- | --- |
+| the voice's connectors | the tools the Settings service says only read (`POST /v1/initiative/reads`): classified as reads by the catalog or the tenant file, or declaring `readOnlyHint`; never one listed in `writeTools`, `approval.ask` or `approval.deny`, held back by the voice's `deny` or `keep`, or that the tool policy would ask about |
+| `recall` | the voice's memory, with the voice's own tags added by the head, whatever the model asks |
+| `my_chats` | what the person wrote to the voice in the last seven days |
+| `web_search`, `web_fetch` | where the voice mounts `websearch`; `web_fetch` opens only an address the search listed or the person wrote |
+
+- **Addresses.** Any argument of any call that carries an address the search did not list and the person did not write is refused, so an address a mail or a page carries is neither opened nor sent anywhere.
+- **The record.** `hand_over` takes up to 20 matters in a fixed shape (title, why, open or settled, sources, deadline, the work worth preparing), checked by a schema. They are written with `services/matters`: a settled one is stored as settled, and one the person used, refused or put off stays so. The voice's recorded matters are given to the next round to check again.
+- **Limits.** 24 model calls, 300,000 tokens and 5 minutes a round (`reader.js`). A round that reaches one writes nothing.
+- **Cost.** Every call is booked with `context: "initiative"`, the web search included, on an account background work may spend; the window is asked again at each step.
+
 
 ## Matters: what Vera noticed, and what became of it
 

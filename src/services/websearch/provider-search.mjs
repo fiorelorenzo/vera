@@ -48,12 +48,12 @@ export function unnamedCall(headers, tool) {
  * The research job's session for the person the call names, ready to search: `{ target }`, or `{ error }`, the tool error saying why it
  * cannot run for them. `headers` are the call's, `tool` its name.
  */
-export async function searchTarget(jobs, headers, tool) {
+export async function searchTarget(jobs, headers, tool, asked = {}) {
   const unnamed = unnamedCall(headers, tool);
   if (unnamed) return { error: unnamed };
   let session;
   try {
-    session = await jobs.open({ job: "research", identity: headers[IDENTITY_HEADER] });
+    session = await jobs.open({ job: "research", identity: headers[IDENTITY_HEADER], ...asked });
   } catch (err) {
     return { error: fail(`${tool} cannot run: ${err?.message ?? err}`) };
   }
@@ -84,8 +84,9 @@ export async function searchSources(target, { query, limit, recency, timeoutMs =
  */
 export function createWebSearch({ jobs }) {
   return {
-    async webSearch({ query, limit, recency }, headers = {}) {
-      const { target, error } = await searchTarget(jobs, headers, "web_search");
+    async webSearch({ query, limit, recency, round }, headers = {}) {
+      // A search of one of Vera's rounds (the head's own call, not in the tool's schema): background work, booked as the round.
+      const { target, error } = await searchTarget(jobs, headers, "web_search", round === true ? { background: true, bookAs: "initiative" } : {});
       if (error) return error;
       try {
         const { answer, sources } = await searchSources(target, { query, limit, recency });

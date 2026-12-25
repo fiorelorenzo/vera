@@ -119,7 +119,7 @@ async function callTool(name, args, headers) {
   if (name === "web_search") {
     const query = String(args?.query ?? "").trim();
     if (!query) return { isError: true, text: "query is required" };
-    return webSearch.webSearch({ query, limit: args?.limit, recency: args?.recency }, headers);
+    return webSearch.webSearch({ query, limit: args?.limit, recency: args?.recency, round: args?.round === true }, headers);
   }
   if (name === "web_fetch") return webFetchTool(args);
   if (name === "web_research") return webResearch.webResearch(args, headers);

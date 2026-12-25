@@ -63,7 +63,7 @@ function setup(overrides = {}) {
     world.t += ms;
     runRound.mockClear();
     await check.tick();
-    return runRound.mock.calls.map(([round]) => [round.voice, round.reason, round.news]);
+    return runRound.mock.calls.map(([round]) => [round.voice.id, round.reason, round.news]);
   };
   return { world, check, make, runRound, read, after };
 }

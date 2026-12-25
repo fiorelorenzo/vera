@@ -87,21 +87,14 @@ function createInitiativeCheck({
     const morning = local.hour >= MORNING_HOUR && state.day !== local.day;
     const read = await readerFor(person, at);
     const held = new Map((state.cursors ?? []).map((cursor) => [cursor.key, [...cursor.seen]]));
-    /** What is held now, voice by voice: saved before each round, so a failure never asks an earlier voice again. */
-    const cursors = new Map(held);
-    const looked = new Set();
-    const save = (keys) =>
-      store.saveInitiativeCheck(person.id, {
-        cursors: keys.map((key) => ({ key, seen: cursors.get(key) })),
-        ...(morning ? { day: local.day } : {}),
-      });
-    let rounds = 0;
+    /** A source that could not be read keeps what it had; one that is no longer there goes. */
+    const cursors = [];
+    const due = [];
     for (const voice of voices) {
       const counts = new Map();
       for (const source of [...voice.sources, { kind: 'chats' }]) {
         const key = JSON.stringify([voice.id, source.server ?? '', source.kind]);
         const seen = held.get(key);
-        looked.add(key);
         let items;
         try {
           items = await read(voice.id, source);
@@ -109,6 +102,9 @@ function createInitiativeCheck({
           log.info(
             `[initiative] ${person.id}: ${source.kind} of ${voice.id} was skipped (${error?.message ?? error})`,
           );
+          if (seen) {
+            cursors.push({ key, seen });
+          }
           continue;
         }
         const known = new Set(seen);
@@ -116,29 +112,38 @@ function createInitiativeCheck({
         if (fresh > 0) {
           counts.set(source.kind, (counts.get(source.kind) ?? 0) + fresh);
         }
-        cursors.set(key, [...new Set([...items, ...(seen ?? [])])].slice(0, MAX_SEEN));
+        cursors.push({ key, seen: [...new Set([...items, ...(seen ?? [])])].slice(0, MAX_SEEN) });
       }
-      if (counts.size === 0 && !morning) {
-        continue;
-      }
-      await save([...cursors.keys()]);
-      try {
-        await runRound({
-          person,
-          voice: voice.id,
+      if (counts.size > 0 || morning) {
+        due.push({
+          voice,
           reason: counts.size > 0 ? 'new' : 'day',
           news: [...counts].map(([kind, count]) => ({ kind, count })),
+        });
+      }
+    }
+    /** Saved before any round: a round that fails or a head that stops never asks an earlier voice again. */
+    await store.saveInitiativeCheck(person.id, {
+      cursors,
+      ...(morning ? { day: local.day } : {}),
+    });
+    let rounds = 0;
+    for (const round of due) {
+      try {
+        await runRound({
+          ...round,
+          person,
           ref: answer.ref,
           account: answer.account,
           at: new Date(at),
         });
         rounds += 1;
       } catch (error) {
-        log.warn(`[initiative] ${person.id}: the round of ${voice.id} failed (${error?.message})`);
+        log.warn(
+          `[initiative] ${person.id}: the round of ${round.voice.id} failed (${error?.message})`,
+        );
       }
     }
-    /** The cursors of a voice or source that is no longer there go. */
-    await save([...cursors.keys()].filter((key) => looked.has(key)));
     /** Looked at after the writes, so an account deleted meanwhile keeps nothing. */
     if ((await loadPerson(person.id)) == null) {
       await store.deleteInitiativeCheckByUser(person.id);

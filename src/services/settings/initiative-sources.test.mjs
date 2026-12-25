@@ -1,7 +1,7 @@
 // What Vera's check is allowed to ask, on an invented tenant: each voice its own mounts, only tools known to read and that the voice holds.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { initiativeSources } from "./initiative-sources.mjs";
+import { initiativeReads, initiativeSources } from "./initiative-sources.mjs";
 
 const google = { name: "post", hosted: { kind: "google-workspace" }, transport: { url: "http://127.0.0.1:9001/mcp" } };
 const tracker = { name: "board", transport: { url: "https://mcp.linear.app/mcp" } };
@@ -26,4 +26,33 @@ test("a tool the voice does not hold, or that the file says asks or writes, is n
 
 test("a server the catalog does not know gives no probe", () => {
   assert.deepEqual(kinds(ask(tenant([{ id: "chat", servers: ["own"] }], [{ name: "own", transport: { url: "http://127.0.0.1:1/mcp" } }])), "chat"), []);
+});
+
+test("a round is offered only tools classified as reads or declared read only, never one that writes or asks", () => {
+  const own = { name: "own", transport: { url: "http://127.0.0.1:1/mcp" }, writeTools: ["sync_*"], approval: { ask: ["peek"] } };
+  const doc = tenant([{ id: "acme", servers: ["board", "own", "browser-acme"], deny: { own: ["look_denied"] } }], [tracker, own, { name: "browser-acme" }]);
+  const listed = [
+    { name: "get_quietly" },
+    { name: "declared", readOnly: true },
+    { name: "sync_all", readOnly: true },
+    { name: "peek", readOnly: true },
+    { name: "look_denied", readOnly: true },
+    { name: "claims_nothing", readOnly: false },
+  ];
+  const answer = initiativeReads(doc, { email: "owner@example.com" }, { voice: "acme", tools: { own: listed, board: [{ name: "list_issues" }, { name: "save_issue" }], "browser-acme": [{ name: "snapshot", readOnly: true }] } });
+  assert.deepEqual(answer.reads, { board: ["list_issues"], own: ["declared"] });
+});
+
+test("a voice's round gets its own servers, its memory with its own tag and the web only where it mounts it", () => {
+  const memory = { name: "memory", memory: "user" };
+  const doc = tenant(
+    [
+      { id: "acme", client: "acme", servers: ["board", "memory", "websearch"] },
+      { id: "chat", servers: ["post"] },
+    ],
+    [google, tracker, memory, { name: "websearch" }],
+  );
+  const [acme, chat] = ask(doc).voices;
+  assert.deepEqual([acme.servers, acme.memory, acme.web], [["board"], [{ server: "memory", tags: ["client:acme"] }], "websearch"]);
+  assert.deepEqual([chat.servers, chat.memory, chat.web], [["post"], [], null]);
 });
