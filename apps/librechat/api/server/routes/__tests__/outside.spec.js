@@ -287,6 +287,16 @@ const mcp = (accessToken, { method = 'tools/call', headers = {} } = {}) =>
   });
 
 const record = () => mongoose.models.TenantOutsideAccess.findOne().lean();
+/** An access ended by the library's own event is recorded after the answer has left: waits for its audit entry. */
+async function recordedEnd() {
+  for (let i = 0; i < 200; i++) {
+    if ((await audited()).some(([action]) => action === 'outside_access.ended')) {
+      return record();
+    }
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  throw new Error('the end of the access was never recorded');
+}
 const outsideAccess = () => require('~/server/services/outside/access');
 const states = () => mongoose.connection.collection('tenantoutsidestates');
 /** Rewrites what the one record of a kind holds. */
@@ -587,7 +597,7 @@ describe('a sign-in', () => {
     expect((await refresh(request, tokens.refresh_token)).body.error).toBe('invalid_grant');
     expect((await refresh(request, renewed.body.refresh_token)).body.error).toBe('invalid_grant');
     expect((await mcp(renewed.body.access_token)).status).toBe(401);
-    expect(await record()).toMatchObject({ endedReason: 'reuse' });
+    expect(await recordedEnd()).toMatchObject({ endedReason: 'reuse' });
     expect(await audited()).toEqual([
       ['outside_access.granted', null],
       ['outside_access.ended', 'reuse'],
@@ -604,7 +614,7 @@ describe('a sign-in', () => {
     for (const each of both.filter((one) => one.status === 200)) {
       expect((await refresh(request, each.body.refresh_token)).body.error).toBe('invalid_grant');
     }
-    expect((await record()).endedReason).toBe('reuse');
+    expect((await recordedEnd()).endedReason).toBe('reuse');
   });
 
   it('ends the access and records it when the app gives its token back', async () => {
@@ -619,10 +629,7 @@ describe('a sign-in', () => {
     });
     expect(response.status).toBe(200);
     expect((await mcp(tokens.access_token)).status).toBe(401);
-    for (let i = 0; i < 50 && (await record()).endedAt == null; i++) {
-      await new Promise((resolve) => setImmediate(resolve));
-    }
-    expect((await record()).endedReason).toBe('app');
+    expect((await recordedEnd()).endedReason).toBe('app');
   });
 
   it('E4: takes a bearer token from the header only', async () => {
