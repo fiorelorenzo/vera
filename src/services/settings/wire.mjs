@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { defaultStateDir } from "../../secrets/browser-gate-key.mjs";
 import { identityKeyFile, readIdentityKey, IDENTITY_KEY_FILE_ENV } from "../../secrets/identity-key.mjs";
 import { clientsDir, configHome, subscriptionProxyPort } from "../../tenant/install.mjs";
-import { credentialRootFor, subscriptionProxyAuthDir } from "../../render/render-env.mjs";
+import { credentialRootFor, resolveCredentialPath, subscriptionProxyAuthDir } from "../../render/render-env.mjs";
 import { defaultDataDir } from "../../cli/lib/render.mjs";
 import { keptDoc, keptTenant } from "./tenant-read.mjs";
 import { createAccounts } from "./accounts.mjs";
@@ -22,6 +22,10 @@ import { createJobs } from "./jobs.mjs";
 import { createSettings } from "./settings.mjs";
 import { openStore } from "./store.mjs";
 import { catalog } from "./connector-catalog/index.mjs";
+import { parse as parseYaml } from "yaml";
+import { createSettingsEraser } from "./erase.mjs";
+import { createBrokerClient } from "../../secrets/broker-client.mjs";
+import { installContext } from "../../install/backup/context.mjs";
 import { challengeCounts, defaultChallengeFile } from "../escalation/challenge-count.mjs";
 
 /** The browser profiles of a tenant, resolved the one way every caller resolves it. Loaded on first use: most requests never need it. */
@@ -106,5 +110,21 @@ export async function wireSettings({ tenant, tenantDir, can, env = process.env, 
   });
   // The last result of the installation's own check: a read of the file the check leaves.
   const health = createHealth({ stateDir: stateRoot, audit, can, tenantNow });
-  return { settings, accounts, backups, updates, linkedAccounts, googleAccounts, health, store, audit, jobs, where, stateRoot };
+  // What erasing a person does here (`erase.mjs`). The broker runs wherever this service does.
+  const eraser = createSettingsEraser({
+    settings,
+    accounts,
+    linkedAccounts,
+    store,
+    audit,
+    broker: createBrokerClient({ env }),
+    tenantNow,
+    configNow: async () => parseYaml(await readFile(join(tenantDir, "tenant.yaml"), "utf8")) ?? {},
+    context: () => installContext({ stateDir: stateRoot }),
+    stateDir: state,
+    dataDir: env.VERA_DATA ?? defaultDataDir(tenant),
+    clientsDir: clientsDir(env),
+    fileOfCredential: (current, ref) => (current?.credentials?.[ref] === undefined ? null : resolveCredentialPath(clientsDir(env), current, current.credentials[ref])),
+  });
+  return { settings, accounts, backups, updates, linkedAccounts, googleAccounts, health, store, audit, jobs, where, stateRoot, eraser };
 }

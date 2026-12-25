@@ -22,6 +22,7 @@ import { resolveCredentialPath } from "../../render/render-env.mjs";
 import { clientsDir, tenantDirFor } from "../../tenant/install.mjs";
 import { skillsDirFor } from "../../tenant/skills-dir.mjs";
 import { createMongo, personOf } from "./mongo.mjs";
+import { createErasureRoute } from "../../erasure/route.mjs";
 import { createService } from "./service.mjs";
 import { serveMcp } from "./mcp-http.mjs";
 import { createTeamRoutes } from "./team-http.mjs";
@@ -120,7 +121,10 @@ const libraryRoutes = createLibraryRoutes({ store: service.store, authorize: nam
 // What the memory gate's cleanup asks: a person's rules and skills in full, a proposal opened as the cleanup, and the edit a person's answer makes (the gate holds this service's bearer, never an identity).
 const maintenanceRoutes = createMaintenanceRoutes({ store: service.store, log });
 
+const erase = createErasureRoute({ tenant: currentTenant, tenantId, log, erase: (person) => service.erasePerson(person) });
+
 const server = serveMcp({
+  erase,
   port: tenant.skills.port,
   token,
   serverName: "skills",

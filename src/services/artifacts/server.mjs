@@ -32,6 +32,7 @@ import { createQuestionRecords } from "./records.mjs";
 import { gateBroker } from "../escalation/gate-store.mjs";
 import { createChromeThumbnailer } from "./thumbnail.mjs";
 import { serviceAccess } from "../../tenant/service-access.mjs";
+import { createErasureRoute, outcome } from "../../erasure/route.mjs";
 
 const argv = process.argv.slice(2);
 const portArg = argv.indexOf("--port");
@@ -91,7 +92,23 @@ const operatorKey = () => readKey(operatorFile);
 const access = serviceAccess({ aud: "artifacts" });
 const records = createQuestionRecords({ gates: gateBroker, log: (e) => log({ level: "error", msg: "the question record was not written", error: String(e?.message ?? e) }) });
 const store = createArtifactStore({ dir, retentionDays, maxBytes, thumbnail: createChromeThumbnailer(), access, records });
-const server = createArtifactsServer({ store, key, operatorKey, maxBytes, retentionDays, baseUrl: process.env.ARTIFACTS_BASE_URL ?? "", access, strings: chatStrings(tenantLocale()).artifact });
+/** The tenant file as it is now (who the owner is), or null while it does not load. */
+const currentTenant = () => {
+  try {
+    return loadTenant(tenantDir());
+  } catch {
+    return null;
+  }
+};
+const erase = createErasureRoute({
+  tenant: currentTenant,
+  log,
+  erase: async ({ userId }) => {
+    const done = await store.erase(userId);
+    return { artifacts: outcome(done.removed + done.unnamed, done.passedOn) };
+  },
+});
+const server = createArtifactsServer({ store, key, operatorKey, maxBytes, retentionDays, baseUrl: process.env.ARTIFACTS_BASE_URL ?? "", access, strings: chatStrings(tenantLocale()).artifact, erase });
 
 const sweep = () => store.sweep().then((r) => r.removed.length && log({ level: "info", msg: "swept", removed: r.removed }), (e) => log({ level: "error", msg: "sweep failed", error: String(e?.message ?? e) }));
 const timer = setInterval(sweep, SWEEP_EVERY_MS);

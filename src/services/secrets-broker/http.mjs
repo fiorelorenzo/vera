@@ -137,6 +137,10 @@ export function createBrokerServer({ broker, key, egressKey = () => "", jobsKey 
         }
         if (req.method === "POST" && seg.length === 4 && seg[3] === "withdraw" && APPROVAL.test(seg[2])) return send(200, await broker.withdraw(seg[2], by));
       }
+      if (seg[1] === "forget" && seg.length === 2 && req.method === "POST") {
+        only("forget a person");
+        return send(200, await broker.forget(body));
+      }
       if (seg[1] === "access" && seg.length === 2 && req.method === "GET") {
         only("read the access record");
         const { limit, ...filter } = Object.fromEntries(url.searchParams);

@@ -13,7 +13,8 @@ import { notificationsIn } from "../notify/notifications.mjs";
 import { loadTenant } from "../../tenant/tenant.mjs";
 import { tenantDirFor } from "../../tenant/install.mjs";
 import { createMongo } from "../skills/mongo.mjs";
-import { resolvePasses, sendFor } from "./passes.mjs";
+import { ObjectId } from "mongodb";
+import { forgetGone, resolvePasses, sendFor } from "./passes.mjs";
 import { createStore } from "./store.mjs";
 import { tick } from "./tick.mjs";
 
@@ -50,9 +51,14 @@ const passes = resolved.map((pass) => ({
   memory: {},
 }));
 
+/** Which of these account ids the head still has. */
+const exists = async (ids) =>
+  (await (await mongo.db()).collection("users").find({ _id: { $in: ids.filter((id) => /^[0-9a-f]{24}$/.test(id)).map((id) => new ObjectId(id)) } }, { projection: { _id: 1 } }).toArray()).map((user) => String(user._id));
+
 let stopping = false;
 async function loop() {
   while (!stopping) {
+    await forgetGone({ stateDir, passes, exists }).catch((error) => log({ level: "error", msg: "the state of gone accounts was not removed", error: String(error?.message ?? error) }));
     // A pass that fails (a user whose sender is down) must not stop the others.
     for (const pass of passes) {
       try {

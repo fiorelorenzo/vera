@@ -115,6 +115,12 @@ export function createEngine({ store, fetchPage, alert, now = () => new Date(), 
     },
     remove: (watchId, caller) => (ownedBy(watchId, caller) ? store.remove(watchId) : false),
     check,
+    /** Removes every watch stamped with exactly this account id (an unstamped watch is the owner's and never matches); how many there were. */
+    erase(userId) {
+      const theirs = store.all().filter((w) => w.userId === userId);
+      for (const watch of theirs) store.remove(watch.id);
+      return theirs.length;
+    },
     /** The manual entry point: `check` behind a per-watch cooldown. */
     checkNow(watchId, caller) {
       if (store.get(watchId) && !ownedBy(watchId, caller)) return Promise.resolve({ skipped: "unknown watch" });

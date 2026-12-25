@@ -26,6 +26,7 @@ import { createEngine } from "./engine.mjs";
 import { fetchPage } from "./fetch-page.mjs";
 import { createWatchStore } from "./store.mjs";
 import { createTools } from "./tools.mjs";
+import { createErasureRoute, outcome } from "../../erasure/route.mjs";
 
 const argv = process.argv.slice(2);
 const portArg = argv.indexOf("--port");
@@ -83,6 +84,7 @@ const server = serveMcp({
   serverName: "watch",
   tools: tools.definitions,
   call: tools.call,
+  erase: createErasureRoute({ tenant: currentTenant, tenantId, log, erase: async ({ userId }) => ({ watches: outcome(engine.erase(userId)) }) }),
   status: () => ({ watches: engine.list().map((w) => ({ id: w.id, status: w.status, failures: w.failures, nextCheckAt: w.nextCheckAt, pending: w.pending.length })) }),
   onListening: (addr) => log({ level: "info", msg: "watch MCP server listening", host: addr.address, port: addr.port }),
 });

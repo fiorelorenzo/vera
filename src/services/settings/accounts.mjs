@@ -682,6 +682,46 @@ export function createAccounts({ audit, tenantNow, docNow, can, credentialRoot, 
     return answerOf(session);
   }
 
+  // ---- erasing a person ----------------------------------------------------------------------------------------------
+
+  /**
+   * The plan accounts of a person being erased: the ones they signed in are removed from the proxy (their token goes with them), their address leaves the
+   * grants of the others, and their preference is dropped. An account is theirs by the account id in its note, never by the address alone. Throws
+   * when the proxy does not answer, so the caller tries again.
+   * @returns {Promise<{ removed: number, ungranted: number }>}
+   */
+  async function erasePerson({ userId, email }) {
+    const done = { removed: 0, ungranted: 0 };
+    const preferences = readPreferences();
+    if (Object.hasOwn(preferences, userId)) {
+      delete preferences[userId];
+      writePreferences(preferences);
+    }
+    const tenant = await tenantNow();
+    if (tenant === null) throw new Error("the configuration does not load");
+    const proxy = await proxyOf(tenant);
+    if (proxy.state === "off") return done;
+    if (proxy.state === "down") throw new Error("the subscription proxy does not answer");
+    for (const account of proxy.accounts) {
+      if (ownerOfNote(account.note)?.id === userId) {
+        await proxy.client.remove(account.name);
+        cache.delete(`${account.name}|${account.authIndex}`);
+        done.removed += 1;
+        continue;
+      }
+      const pool = poolOfNote(account.note);
+      if (pool === null || !pool.grants.some((grant) => normalizeEmail(grant.who) === email)) continue;
+      const key = identityKey();
+      if (!key) throw new Error("this service has no identity key to write the account's note with");
+      const grants = pool.grants.filter((grant) => normalizeEmail(grant.who) !== email);
+      await proxy.client.stamp(account.name, { prefix: accountPrefix(key, account.name), note: poolNote({ uid: pool.owner.id, email: pool.owner.email, name: pool.name, grants }) });
+      cache.delete(`${account.name}|${account.authIndex}`);
+      done.ungranted += 1;
+    }
+    if (done.removed > 0) sweepRefreshReceipts(proxyAuthDir(tenant));
+    return done;
+  }
+
   // ---- removing ------------------------------------------------------------------------------------------------------
 
   /** Removes one account: the caller's own, or anyone's for an administrator. The name that reaches the proxy is the proxy's own, never the request's. */
@@ -929,5 +969,5 @@ export function createAccounts({ audit, tenantNow, docNow, can, credentialRoot, 
     closed = true;
   }
 
-  return { list, choices, model, startSignIn, completeSignIn, confirmSignIn, signInStatus, cancelSignIn, remove, give, route, next, preferences, setPreferences, close };
+  return { list, choices, model, startSignIn, completeSignIn, confirmSignIn, signInStatus, cancelSignIn, remove, erasePerson, give, route, next, preferences, setPreferences, close };
 }

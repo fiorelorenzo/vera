@@ -1,7 +1,7 @@
 // Changes a voice proposes and a person accepts: to the brief, which every turn of every chat reads, so it never changes by itself
 // (docs/decisions.md, "A voice reaches only the projects bound to it"). One small JSON file per project, beside its repository.
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ProjectError } from "./store.mjs";
 
@@ -43,6 +43,24 @@ export function createProposals({ root, now = () => new Date() }) {
     },
     remove(id, proposalId) {
       save(id, list(id).filter((entry) => entry.id !== proposalId));
+    },
+    /** Removes a project's file of proposals. */
+    destroy(id) {
+      rmSync(fileOf(id), { force: true });
+    },
+    /** Removes, in every project, what a person being erased proposed or was to be asked; the number removed. */
+    forgetPerson({ userId, email }) {
+      if (!existsSync(root)) return 0;
+      let removed = 0;
+      for (const name of readdirSync(root).filter((file) => file.endsWith(".json"))) {
+        const id = name.slice(0, -5);
+        const entries = list(id);
+        const kept = entries.filter((entry) => entry.for !== userId && entry.actor?.email?.toLowerCase() !== email);
+        if (kept.length === entries.length) continue;
+        save(id, kept);
+        removed += entries.length - kept.length;
+      }
+      return removed;
     },
   };
 }

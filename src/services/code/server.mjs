@@ -26,6 +26,7 @@ import { readCodeKey } from "./key.mjs";
 import { appOf, credentialReader } from "./linear-app.mjs";
 import { codeMcp } from "./mcp.mjs";
 import { createCodeService } from "./service.mjs";
+import { createErasureRoute } from "../../erasure/route.mjs";
 import { overview } from "./status.mjs";
 
 const TICK_MS = 2000;
@@ -117,7 +118,16 @@ const mcp = tenant.servers.some(isCodeService)
     })
   : undefined;
 
-const server = serveCode({ mcp,  port, status: service.status, runs: service.runs, runners: service.runners, head: service.head, webhook: service.intake, key: () => readCodeKey(join(clientsDir(), tenant.id)), onListening: (addr) => log({ level: "info", msg: "code service listening", host: addr.address, port: addr.port }) });
+const currentTenant = () => {
+  try {
+    return loadTenant(process.env.VERA_TENANT_DIR);
+  } catch {
+    return null;
+  }
+};
+const erase = createErasureRoute({ tenant: currentTenant, tenantId: tenant.id, log, erase: async (person) => service.erase(person) });
+
+const server = serveCode({ erase, mcp,  port, status: service.status, runs: service.runs, runners: service.runners, head: service.head, webhook: service.intake, key: () => readCodeKey(join(clientsDir(), tenant.id)), onListening: (addr) => log({ level: "info", msg: "code service listening", host: addr.address, port: addr.port }) });
 
 for (const signal of ["SIGINT", "SIGTERM"]) {
   process.on(signal, () => {

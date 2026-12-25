@@ -7,6 +7,9 @@ import { createStore } from "./store.mjs";
 import { createTools } from "./tools.mjs";
 import { textIn } from "../../render/tenant-text.mjs";
 import { librarySkillsRel } from "../../tenant/library-layout.mjs";
+import { userKeyOf } from "../../tenant/memory-bank.mjs";
+import { replacerOf, scrubFile } from "../../erasure/forget.mjs";
+import { outcome } from "../../erasure/route.mjs";
 import { HEAD_TREES, PRODUCT_REPO_ROOT, MACHINE_TREES, headSkillScopes, productSkillVoices, readProductSkills } from "../../tenant/skill-trees.mjs";
 
 export const SCOPE_SYNC_SECONDS = 300;
@@ -161,5 +164,19 @@ export function createService({ tenant, dir, agentsFile, learnerStatePath, learn
     };
   }
 
-  return { store, learner, tools, start, stop, syncScopes, status };
+  /** Takes a person out of the skills: their library in every version, their name from team skills and the learner's notes (`../../erasure`). */
+  async function erasePerson(person) {
+    const key = userKeyOf(person.userId);
+    const replace = replacerOf(person);
+    const rows = await (await mongo.db()).collection("conversations").find({ user: person.userId }, { projection: { conversationId: 1 } }).toArray();
+    let notes = 0;
+    if (learner) notes = learner.forget({ key, chats: rows.map((row) => row.conversationId), replace });
+    // With no learner now, what an earlier one wrote is still on disk.
+    else for (const file of [learnerStatePath, learnerLogPath]) if (scrubFile(file, replace)) notes += 1;
+    const changed = await store.forgetPerson(key, replace);
+    await syncScopes();
+    return { skills: outcome(notes + Number(changed)) };
+  }
+
+  return { store, learner, tools, start, stop, syncScopes, status, erasePerson };
 }

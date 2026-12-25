@@ -25,6 +25,8 @@ import { createProposals } from "./proposals.mjs";
 import { createRecords } from "./records.mjs";
 import { createStore } from "./store.mjs";
 import { createTools } from "./tools.mjs";
+import { createErasureRoute } from "../../erasure/route.mjs";
+import { eraseProjectsPerson } from "./erase.mjs";
 
 const argv = process.argv.slice(2);
 const portArg = argv.indexOf("--port");
@@ -82,6 +84,8 @@ if (tenant()?.models?.services?.skills?.model) {
   log({ level: "warn", msg: "no learner model is set (models.services.skills.model): quiet project chats are not read and no page updates are proposed" });
 }
 const tools = createTools({ projects, authorize: access.authorize });
+const chatsOf = async (userId) => (await (await mongo.db()).collection("conversations").find({ user: userId }, { projection: { conversationId: 1 } }).toArray()).map((chat) => chat.conversationId);
+const erase = createErasureRoute({ tenant, log, erase: (person) => eraseProjectsPerson({ records, store, proposals, pass, chatsOf }, person) });
 
 const server = serveMcp({
   port: PORT,
@@ -89,6 +93,7 @@ const server = serveMcp({
   serverName: "projects",
   tools: tools.definitions,
   call: tools.call,
+  erase,
   http: createHttp({ projects, authorize: access.authorize, fileBytes: store.limits.fileBytes, log }),
   status: () => ({ repositories: readdirSync(join(stateDir, "repos")).length, waiting: pass?.waiting() ?? [] }),
   onListening: (addr) => log({ level: "info", msg: "projects server listening", host: addr.address, port: addr.port }),

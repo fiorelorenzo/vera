@@ -186,6 +186,33 @@ export function createBrowsers({ file, audit, tenantNow, can, adapterFor, curren
     };
   }
 
+  /**
+   * Removes every profile of one person (their mounts', and the ones made here for them), logins and all, and its record; how many. The caller erases
+   * the person (`erase.mjs`): there is no capability to check.
+   */
+  async function erasePerson(email) {
+    return lock.run(async () => {
+      const tenant = await tenantNow();
+      if (tenant === null) throw new Error("the configuration does not load");
+      const adapter = await adapterFor(tenant);
+      const listed = await adapter.list();
+      const records = readRecords();
+      const mounts = mountsOf(tenant);
+      const theirs = new Set(Object.keys(records).filter((name) => normalizeEmail(records[name]?.owner) === email));
+      for (const profile of listed?.profiles ?? []) {
+        const mount = mounts.get(portOf(profile.cdpUrl));
+        if (normalizeEmail(mount ? mount.owner : records[profile.name]?.owner) === email) theirs.add(profile.name);
+      }
+      if (theirs.size > 0 && listed?.enabled === false) throw new Error(String(listed.reason ?? "browser profiles are not available"));
+      for (const name of theirs) {
+        await adapter.erase({ name });
+        delete records[name];
+        writeRecords(records);
+      }
+      return theirs.size;
+    });
+  }
+
   // ---- who and what --------------------------------------------------------------------------------------------------
 
   async function tenantOrThrow(caller, action) {
@@ -755,5 +782,5 @@ export function createBrowsers({ file, audit, tenantNow, can, adapterFor, curren
     });
   }
 
-  return { list, create, update, preview, importCookies, remove, logo, refresh, confirm, rename, sweep, start, stop, reassignOwner };
+  return { list, create, update, preview, importCookies, remove, logo, refresh, confirm, rename, sweep, start, stop, reassignOwner, erasePerson };
 }

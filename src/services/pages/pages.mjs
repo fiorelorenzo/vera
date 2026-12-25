@@ -112,6 +112,15 @@ export function createPages({ store, now = () => new Date().toISOString(), acces
       });
     },
 
+    /** Removes every page stamped with exactly this account id, with its kept revisions; how many there were. */
+    erase(userId) {
+      return store.update((pages) => {
+        const kept = pages.filter((p) => p.userId !== userId);
+        const count = pages.length - kept.length;
+        return count > 0 ? { pages: kept, result: count } : { result: 0 };
+      });
+    },
+
     read(id, caller) {
       const page = findPage(mine(store.all(), caller), id);
       return page ? { ok: true, page } : noPage(id);

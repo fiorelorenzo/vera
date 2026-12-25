@@ -427,7 +427,7 @@ function reply(res, status, body) {
  * @param {{ port?: number, hindsightUrl: string, hindsightKey: string, headKey: string, now?: () => number, voices?: (agentId: string) => string[] | null, conflicts?: ReturnType<typeof import("./conflicts.mjs").createConflictStore>, pauses?: ReturnType<typeof import("./pause.mjs").createPauseStore>, themes?: { catalogue: (bank: string) => object, members: (bank: string) => object }, cleanup?: { start: (bank: string, trigger: string) => "started"|"running"|"recent", status: (bank: string) => object }, library?: ReturnType<typeof import("./library-client.mjs").createLibraryClient>|null }} options
  * @returns {Promise<{ close: () => Promise<void>, port: number }>}
  */
-export async function startGate({ port = 8333, hindsightUrl, hindsightKey, headKey, now = Date.now, voices, themes, maps, marks, cleanup, conflicts, pauses, library = null }) {
+export async function startGate({ port = 8333, hindsightUrl, hindsightKey, headKey, now = Date.now, voices, themes, maps, marks, cleanup, conflicts, pauses, library = null, erase = null }) {
   if (!hindsightUrl || !hindsightKey || !headKey) throw new Error("memory gate: hindsightUrl, hindsightKey and headKey are required");
   if (headKey.length < 32) throw new Error("memory gate: the head key must be at least 32 characters");
   const upstream = new URL(hindsightUrl);
@@ -644,6 +644,8 @@ export async function startGate({ port = 8333, hindsightUrl, hindsightKey, headK
   }
 
   async function handle(req, res) {
+    // A person being erased: judged by the signed erasure identity alone, so before the head's key (`../../erasure/route.mjs`).
+    if (erase && (await erase(req, res))) return;
     const url = new URL(req.url, "http://gate.invalid");
     const cleanupPath = url.pathname.match(/^\/cleanup\/([^/]+)\/?$/);
     if (cleanupPath && cleanup) return serveCleanup(req, res, plainSegment(cleanupPath[1]));

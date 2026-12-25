@@ -674,5 +674,47 @@ export function createLearner({ store, mongo, modelFor, voices, agentIds, config
       .reverse();
   }
 
-  return { tick, start, stop, reflect, review, prune, recentActivity, config: cfg, get state() { return state; } };
+  /**
+   * Forgets a person being erased: what is kept about their conversations and reviews, and the lines of the log about their library. `chats` are their
+   * conversation ids, `replace` takes their address and id out of what else the log says.
+   */
+  function forget({ key, chats, replace }) {
+    let removed = 0;
+    const theirs = new Set(chats);
+    for (const [id, entry] of Object.entries(state.waiting)) if (entry.key === key) theirs.add(id);
+    for (const id of theirs) {
+      for (const kept of [state.reflected, state.failures ?? {}, state.waiting]) {
+        if (!(id in kept)) continue;
+        delete kept[id];
+        removed += 1;
+      }
+    }
+    for (const marker of Object.keys(state.lastReview ?? {})) {
+      if (!marker.startsWith(`${key}/`)) continue;
+      delete state.lastReview[marker];
+      removed += 1;
+    }
+    if (removed > 0) saveState();
+    if (logPath && existsSync(logPath)) {
+      const lines = readFileSync(logPath, "utf8").split("\n").filter(Boolean);
+      const about = (line) => {
+        try {
+          const entry = JSON.parse(line);
+          return entry.key === key || theirs.has(entry.conversationId);
+        } catch {
+          return false;
+        }
+      };
+      const kept = lines.filter((line) => !about(line));
+      const text = replace(kept.map((line) => `${line}\n`).join(""));
+      if (kept.length !== lines.length || text !== lines.map((line) => `${line}\n`).join("")) {
+        writeFileSync(`${logPath}.tmp`, text);
+        renameSync(`${logPath}.tmp`, logPath);
+        removed += lines.length - kept.length;
+      }
+    }
+    return removed;
+  }
+
+  return { tick, start, stop, reflect, review, prune, recentActivity, forget, config: cfg, get state() { return state; } };
 }

@@ -18,6 +18,7 @@ import { PEOPLE_DIRNAME as PEOPLE, isPersonKey } from "../../tenant/library-layo
 import { createLibraries } from "./library.mjs";
 import { listFolder, readSkillFolder } from "./library-files.mjs";
 import { createSources } from "./sources.mjs";
+import { forgetInHistory } from "../../erasure/forget.mjs";
 
 const exec = promisify(execFile);
 const TEAM_ROUTE_NAMES = ["history", "undo", "catalog"];
@@ -457,5 +458,27 @@ export function createStore(config) {
     return readdirSync(root).filter((entry) => isPersonKey(entry) && statSync(join(root, entry)).isDirectory()).sort();
   }
 
-  return { dir, teamList, teamTexts, teamGet, teamAgentSkills, teamWrite, teamRemove, teamHistory, teamRevert, init, status: statusUnlocked, limits, names, readSkillFromDisk, library: libraries.of, libraryKeys, sources: sources.of, refreshSources: sources.refreshDue, git, locked, commit, snapshot, restore, skillDir, changed, reservedNames, actorLabel, teamNames: () => names(TEAM) };
+  /**
+   * Takes a person out of the working copy and every version of it (`../../erasure`): their library `people/<key>/` leaves each commit, and `replace`
+   * takes their address and id out of the authors, messages and files of the rest, so a team skill they wrote stays, without their name. True when
+   * anything changed.
+   */
+  function forgetPerson(key, replace) {
+    if (!isPersonKey(key)) return Promise.reject(new SkillError("not a person key"));
+    return locked(async () => {
+      const home = `${PEOPLE}/${key}`;
+      // A hand edit is committed first: the rewrite puts the working tree on the new head.
+      if ((await git(["status", "--porcelain=v1"])).trim() !== "") {
+        await git(["add", "-A"]);
+        await git(["commit", "-q", "-m", "chore: changes made outside the service"]);
+      }
+      const there = existsSync(join(dir, home));
+      const { rewritten } = await forgetInHistory({ dir, replace, drop: (path) => path === home });
+      rmSync(join(dir, home), { recursive: true, force: true });
+      const sourcesGone = sources.forget(key);
+      return there || rewritten > 0 || sourcesGone > 0;
+    });
+  }
+
+  return { dir, forgetPerson, teamList, teamTexts, teamGet, teamAgentSkills, teamWrite, teamRemove, teamHistory, teamRevert, init, status: statusUnlocked, limits, names, readSkillFromDisk, library: libraries.of, libraryKeys, sources: sources.of, refreshSources: sources.refreshDue, git, locked, commit, snapshot, restore, skillDir, changed, reservedNames, actorLabel, teamNames: () => names(TEAM) };
 }

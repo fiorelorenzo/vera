@@ -215,5 +215,19 @@ export function createPass({ mongo, records, store, proposals, modelFor, statePa
   /** The chats that wait, without whose they are: what the status answers. */
   const waiting = () => Object.values(state.waiting).map(({ reason, first }) => ({ reason, since: first }));
 
-  return { tick, waiting };
+  /** Drops what is kept about these chats (a person being erased): what was read of them and what still waits. */
+  function forget(conversationIds) {
+    let removed = 0;
+    for (const id of conversationIds) {
+      for (const kept of [state.done, state.waiting]) {
+        if (!(id in kept)) continue;
+        delete kept[id];
+        removed += 1;
+      }
+    }
+    if (removed > 0) save();
+    return removed;
+  }
+
+  return { tick, waiting, forget };
 }

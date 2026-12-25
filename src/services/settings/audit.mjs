@@ -13,7 +13,7 @@
 import { createHash, createHmac, randomBytes } from "node:crypto";
 import { chmodSync, closeSync, existsSync, fsyncSync, linkSync, mkdirSync, openSync, readFileSync, rmSync, writeSync } from "node:fs";
 import { dirname } from "node:path";
-import { withLock } from "../../secrets/vault.mjs";
+import { withLock, writeFileAtomic } from "../../secrets/vault.mjs";
 
 const SECRETISH = /value|secret|password|token|key|bearer|authorization/i;
 const GENESIS = "0".repeat(64);
@@ -99,6 +99,32 @@ export function openAudit({ file, keyFile, now = () => new Date() }) {
     });
   }
 
+  /**
+   * Rewrites what `replace` changes in every entry (a person being erased: their address and id become an opaque one, `../../erasure`) and seals the
+   * chain again from the first change on, under the same lock as an append. The entries, their order and their times stay. Returns how many changed.
+   * @param {(text: string) => string} replace
+   */
+  function redact(replace) {
+    return withLock(file, () => {
+      let prev = GENESIS;
+      let changed = 0;
+      const lines = readLines().map((line) => {
+        const { hash, ...body } = JSON.parse(line);
+        const text = JSON.stringify(body);
+        const said = replace(text);
+        if (said !== text) changed += 1;
+        const next = { ...JSON.parse(said), prev };
+        // An entry whose own seal did not hold is not sealed anew: the chain still says where it was broken.
+        const sound = hash === (body.v === VERSION ? mac(body) : plain(body));
+        next.hash = sound ? (next.v === VERSION ? mac(next) : plain(next)) : hash;
+        prev = next.hash;
+        return JSON.stringify(next);
+      });
+      if (changed > 0) writeFileAtomic(file, lines.map((line) => `${line}\n`).join(""));
+      return changed;
+    });
+  }
+
   /** The newest entries first. */
   function list({ limit = 50, before } = {}) {
     const entries = readLines().map((l) => JSON.parse(l));
@@ -121,5 +147,5 @@ export function openAudit({ file, keyFile, now = () => new Date() }) {
     return { ok: true };
   }
 
-  return { record, list, verify, file };
+  return { record, redact, list, verify, file };
 }

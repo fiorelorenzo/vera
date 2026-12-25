@@ -6,6 +6,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
+import { forgetInHistory } from "../../erasure/forget.mjs";
 
 const exec = promisify(execFile);
 const MiB = 1024 * 1024;
@@ -325,5 +326,24 @@ export function createStore({ root, limits: overrides } = {}) {
     });
   }
 
-  return { limits, exists, files, read, blob, write, history, lastChanges, undo, recover };
+  /** The repositories there are. */
+  const ids = () => (existsSync(root) ? readdirSync(root).filter((id) => REPO_ID.test(id) && exists(id)) : []);
+
+  /** Removes a repository, pages and history; true when there was one. */
+  const destroy = (id) =>
+    locked(id, () => {
+      const there = exists(id);
+      rmSync(dirOf(id), { recursive: true, force: true });
+      return there;
+    });
+
+  /** Takes a person out of every version of a repository (`../../erasure/forget.mjs`); true when a commit changed. */
+  const forget = (id, replace) =>
+    locked(id, async () => {
+      if (!exists(id)) return false;
+      await discard(id);
+      return (await forgetInHistory({ dir: dirOf(id), replace })).rewritten > 0;
+    });
+
+  return { limits, exists, files, read, blob, write, history, lastChanges, undo, recover, ids, destroy, forget };
 }

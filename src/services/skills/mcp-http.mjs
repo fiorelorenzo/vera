@@ -44,7 +44,8 @@ export function createRpcHandler({ serverName, tools, call }) {
   return handle;
 }
 
-export function serveMcp({ host = "127.0.0.1", port, path = "/mcp", token, serverName, tools, call, status, http, onListening }) {
+/** `erase` is the service's erasure route (`../../erasure/route.mjs`), which is judged by the signed identity alone, so it comes before the bearer. */
+export function serveMcp({ host = "127.0.0.1", port, path = "/mcp", token, serverName, tools, call, status, http, erase, onListening }) {
   const rpc = createRpcHandler({ serverName, tools, call });
   const readBody = (req) =>
     new Promise((resolve, reject) => {
@@ -68,6 +69,7 @@ export function serveMcp({ host = "127.0.0.1", port, path = "/mcp", token, serve
   };
 
   const server = createServer(async (req, res) => {
+    if (erase && (await erase(req, res))) return;
     const isStatus = Boolean(status) && req.method === "GET" && req.url === "/status";
     const isApi = Boolean(http) && String(req.url).startsWith("/v1/");
     if (req.url !== path && !isStatus && !isApi) return json(res, 404, { error: "not found" });

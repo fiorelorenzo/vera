@@ -21,6 +21,7 @@ import { createOutbox } from "./outbox.mjs";
 import { createRunTools } from "./run-tools.mjs";
 import { createRunnerApi } from "./runner-api.mjs";
 import { createStore } from "./store.mjs";
+import { eraseCodePerson } from "./erase.mjs";
 
 const ARCHIVE_EVERY_MS = 3600_000;
 const TOKEN_CHECK_EVERY_MS = 2 * 60_000;
@@ -77,6 +78,8 @@ export function createCodeService({ stateDir, installations, trackers, owner, pr
     handoff: delivery.handoff,
     /** What a run asks while it works (`run-tools.mjs`); the runner calls it under its claim. */
     tools,
+    /** A person being erased (`erase.mjs`). */
+    erase: (person) => eraseCodePerson({ store }, person),
     /** What the head asks for a person (`head-api.mjs`), and what a voice reads and proposes in their name (`mcp.mjs`). */
     head: createHeadApi({ store, board, filed, strings, owner, administers: mayPublish, now }),
     propose: (caller, input) => plans.propose(caller, input),

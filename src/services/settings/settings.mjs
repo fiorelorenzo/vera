@@ -1314,5 +1314,8 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
     });
   }
 
-  return { signIn, face, initiative, initiativeProbes, initiativeToolReads, state, schema, textFile, imageFile, tools, history, diff, audit: auditLog, jobs: jobList, job, change, undo, importText, retry, browsers, connections, machineConnectors, secrets, storage, connectorLogo, connectorCatalogView, connectorCatalogLogo, discoverConnector, proposeTools, classifyConnector, endAccess, changeAddress, recordGuestEvent, recordConnectorCheck, markToolsSeen, keepCheck: (name, body) => connectorChecks.record(name, body), testConnector, testModel, refreshModels, listPlanModels, catalogAction, scheduleModelRefresh, stopModelRefresh: () => catalog.stop(), scheduleBrowserAccounts: (options) => browsers.start(options), stopBrowserAccounts: () => browsers.stop() };
+  /** Runs `fn` under the lock every change holds, so nothing writes the tenant file or its history meanwhile. */
+  const exclusive = (fn) => lock.run(fn);
+
+  return { exclusive, signIn, face, initiative, initiativeProbes, initiativeToolReads, state, schema, textFile, imageFile, tools, history, diff, audit: auditLog, jobs: jobList, job, change, undo, importText, retry, browsers, connections, machineConnectors, secrets, storage, connectorLogo, connectorCatalogView, connectorCatalogLogo, discoverConnector, proposeTools, classifyConnector, endAccess, changeAddress, recordGuestEvent, recordConnectorCheck, markToolsSeen, keepCheck: (name, body) => connectorChecks.record(name, body), testConnector, testModel, refreshModels, listPlanModels, catalogAction, scheduleModelRefresh, stopModelRefresh: () => catalog.stop(), scheduleBrowserAccounts: (options) => browsers.start(options), stopBrowserAccounts: () => browsers.stop() };
 }

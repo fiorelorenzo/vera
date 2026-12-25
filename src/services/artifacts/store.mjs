@@ -672,6 +672,48 @@ export function createArtifactStore({ dir, retentionDays = 14, maxBytes = 32 * 1
     });
   }
 
+  /**
+   * Erases one person from the store, by their account id alone (an unstamped artifact is the owner's and is never matched). One of theirs that somebody
+   * else can read is passed on: its stamp goes, so it is the owner's, the same people keep reading it, and what was only the person's (the public link, the
+   * conversation, their answers, their opening, their machine's name) goes. One of theirs shared with nobody is removed. Their id leaves every other
+   * artifact's readers and openings. Answers `{ removed, passedOn, unnamed }`.
+   */
+  function erase(userId) {
+    if (typeof userId !== "string" || !USER_ID.test(userId)) throw fail(400, "invalid_field", "erasing needs an account id");
+    return exclusive(async () => {
+      const result = { removed: 0, passedOn: 0, unnamed: 0 };
+      for (const { slug } of await readAll()) {
+        const d = await dirOf(slug);
+        const raw = d && (await readRegular(path.join(d, "artifact.json"), MANIFEST_MAX_BYTES));
+        if (!raw) continue;
+        const manifest = JSON.parse(raw.toString("utf8"));
+        const shared = readShare(manifest.share);
+        const users = (shared?.users ?? []).filter((id) => id !== userId);
+        const theirs = manifest.userId === userId;
+        if (theirs && !shared?.everyone && users.length === 0) {
+          await fs.rm(d, { recursive: true, force: true });
+          await records?.settle(slug, { action: "cancel" });
+          result.removed += 1;
+          continue;
+        }
+        const listed = shared !== null && users.length !== shared.users.length;
+        const opened = manifest.seenBy?.[userId] !== undefined;
+        if (!theirs && !listed && !opened) continue;
+        if (shared?.everyone || users.length) manifest.share = { everyone: shared.everyone, users };
+        else delete manifest.share;
+        if (opened) delete manifest.seenBy[userId];
+        if (theirs) {
+          for (const field of ["userId", "publicToken", "conversationId", "posted", "machine", "seenAt"]) delete manifest[field];
+          if (Array.isArray(manifest.questions)) manifest.questions = manifest.questions.map(({ answer: _theirs, ...question }) => question);
+          await records?.settle(slug, { action: "cancel" });
+          result.passedOn += 1;
+        } else result.unnamed += 1;
+        await writeManifestAtomic(d, manifest);
+      }
+      return result;
+    });
+  }
+
   /** Remove the artifacts whose expiry has passed (one with `expiresAt: null` never; one with no `expiresAt` at all, `days` after it was created), and stale staging directories. With a `caller`, only that caller's own artifacts are considered (one shared with them is never theirs to delete); the hourly sweep names none and covers every person's. */
   function sweep({ days = retentionDays, dryRun = false } = {}, caller) {
     if (!(typeof days === "number" && days > 0 && days <= 3650)) throw fail(400, "invalid_field", "days must be a number between 0 and 3650");
@@ -709,5 +751,5 @@ export function createArtifactStore({ dir, retentionDays = 14, maxBytes = 32 * 1
     });
   }
 
-  return { dir, retentionDays, maxBytes, list, get, thumb, publish, close, seen, answer, markPosted, share, setPublic, sweep };
+  return { dir, retentionDays, maxBytes, list, get, thumb, publish, close, seen, answer, markPosted, share, setPublic, sweep, erase };
 }

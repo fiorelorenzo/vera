@@ -917,7 +917,8 @@ test("the memory page reads on Hindsight's origin, cleans up and asks the gate f
   const tenant = fixtureTenant();
   const text = renderEnv(tenant);
   assert.match(text, /^TENANT_GROUP_MEMORY_URL=http:\/\/172\.30\.6\.10:8888\/v1\/default\/banks\/team-homebase$/m);
-  assert.deepEqual(text.match(/^[A-Z_]+=.*:8333.*$/gm), ["TENANT_MEMORY_CLEANUP_URL=http://127.0.0.1:8333/cleanup/{{VERA_USER_BANK}}", "TENANT_MEMORY_GATE_URL=http://127.0.0.1:8333"], "the cleanup and the gate's origin are what the page asks the gate");
+  // `TENANT_ERASURE` names every service's own door, the gate's among them: it is no setting of the page.
+  assert.deepEqual(text.match(/^(?!TENANT_ERASURE=)[A-Z_]+=.*:8333.*$/gm), ["TENANT_MEMORY_CLEANUP_URL=http://127.0.0.1:8333/cleanup/{{VERA_USER_BANK}}", "TENANT_MEMORY_GATE_URL=http://127.0.0.1:8333"], "the cleanup and the gate's origin are what the page asks the gate");
   assert.deepEqual(groupMemoryBank(tenant), { url: "http://172.30.6.10:8888/v1/default/banks/team-homebase", ref: "HINDSIGHT_API_KEY" });
 });
 

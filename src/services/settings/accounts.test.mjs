@@ -852,3 +852,25 @@ test("an administrator is told whose memory waits: the people with nothing of th
     await r.done();
   }
 });
+
+test("erasing a person removes their accounts and their use of shared ones, and keeps everyone else's", async () => {
+  const r = await rig();
+  try {
+    const mine = r.proxy.add({ provider: "claude", email: "a@example.com", note: noted(ANN), prefix: prefixOf(ANN) });
+    const hers = r.proxy.add({ provider: "codex", email: "b@example.com", note: noted(BOB), prefix: prefixOf(BOB) });
+    const shared = r.proxy.add({ provider: "claude", email: "team@example.com" });
+    await r.accounts.give(OWNER, shared, { grants: [ANN.email, BOB.email] });
+    await r.accounts.setPreferences(ANN, { service: "claude", autoSwitch: false });
+
+    assert.deepEqual(await r.accounts.erasePerson({ userId: "u-ann", email: ANN.email }), { removed: 1, ungranted: 1 });
+    assert.equal(r.proxy.credentials.has(mine), false);
+    assert.equal(r.proxy.credentials.has(hers), true);
+    const note = r.proxy.credentials.get(shared).note;
+    assert.doesNotMatch(note, /ann@example\.com/);
+    assert.match(note, /bob@example\.com/);
+    assert.equal((await r.accounts.preferences(ANN)).preferences.claude?.autoSwitch ?? true, true);
+    assert.deepEqual(await r.accounts.erasePerson({ userId: "u-ann", email: ANN.email }), { removed: 0, ungranted: 0 });
+  } finally {
+    await r.done();
+  }
+});

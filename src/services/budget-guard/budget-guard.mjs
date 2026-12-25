@@ -106,7 +106,23 @@ async function readSubscriptions(tenant, deps, stamp) {
       log(`${stamp} unmeasured subscription ${account.service} who=${who} account=${account.label ?? account.email ?? account.name} ${err.message}`);
     }
   }
-  return { readings, client, accounts };
+  return { readings, client, accounts, listed: true };
+}
+
+/**
+ * Forgets what was kept about accounts the proxy no longer holds (one a person removed, or an erased person's): the alerts already sent for them
+ * and the sign-ins already told. Only after the proxy listed its accounts.
+ */
+function forgetGoneAccounts({ accounts }) {
+  const held = new Set(accounts.map((account) => account.name));
+  for (const [name, gone] of [["sign-ins.json", (key) => !held.has(key)], ["alerts.json", (key) => key.split("|").length === 4 && !held.has(key.split("|")[2])]]) {
+    const file = join(stateDir(), name);
+    const kept = readJson(file, {});
+    const dropped = Object.keys(kept).filter(gone);
+    if (dropped.length === 0) continue;
+    for (const key of dropped) delete kept[key];
+    writeJson(file, kept);
+  }
 }
 
 /** Who is told an account needs a new sign-in: whoever signed it in, everyone it is given to, and the administrators. */
@@ -194,6 +210,7 @@ export async function run(deps = {}) {
 
   if (!tenant) return;
   const plans = await readSubscriptions(tenant, d, stamp);
+  if (plans.listed) forgetGoneAccounts(plans);
   await warnRefused(tenant, plans, d, stamp);
   const readings = [...plans.readings, ...(await readBudget(tenant, d, stamp, now))];
 

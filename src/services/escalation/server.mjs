@@ -46,6 +46,9 @@ import { createConnectionRoute } from "./connection-route.mjs";
 // already polls gates on. `pollGates` below needs no change for it: a handoff's gate is
 // delivered and resolved through the exact same generic path.
 import { createArtifactsWatch } from "./artifacts-watch.mjs";
+import { createErasureRoute } from "../../erasure/route.mjs";
+import { eraseEscalationPerson } from "./erase.mjs";
+import { listRecords as listHandoffRecords, profileFile as handoffFile } from "./handoff-lock.mjs";
 import { notificationsIn } from "../notify/notifications.mjs";
 import { reapHandoffs, requestHandoff, listOpenHandoffs, openHandoffHolds, hasOpenHandoffIn, isHandoffOpen, openHandoffOn, openHandoffOfGate, handoffPathFor, handoffNoticeOf, endHandoff, tenantLocale, tenantText, tenantPushTitle, tenantFeature, tenantGateTtl, tenantArtifactsDir, servedTenant } from "./handoff.mjs";
 import { decideGate } from "./approval-decisions.mjs";
@@ -436,7 +439,16 @@ function controlFailureReport() {
   return { ...controlFailures, recent: controlFailureTimes.length, windowMs: CONTROL_FAILURE_WINDOW_MS };
 }
 
+const erasureRoute = createErasureRoute({
+  tenant: currentTenant,
+  tenantId: tenantId(),
+  log: (line) => log(JSON.stringify(line)),
+  erase: (person) => eraseEscalationPerson({ gates: gateBroker, secrets: secretStore, handoffs: { list: listHandoffRecords, file: handoffFile } }, person),
+});
+
 const server = createServer(async (req, res) => {
+  // A person being erased: the signed erasure identity is the whole of it (`../../erasure/route.mjs`).
+  if (await erasureRoute(req, res)) return;
   // Every /browser-gate route is for the shim, a Node process on this machine, never for a
   // page. The model drives a browser on this host and can run a fetch from a page that was
   // redirected here, so two cheap checks run before any route reads the request: a browser states

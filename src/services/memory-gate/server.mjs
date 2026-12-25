@@ -45,6 +45,8 @@ import { memoryModel } from "./memory-model.mjs";
 import { createPauseStore, defaultPauseDir } from "./pause.mjs";
 import { createLibraryClient } from "./library-client.mjs";
 import { personKeyOfBank } from "../../tenant/memory-bank.mjs";
+import { createErasureRoute } from "../../erasure/route.mjs";
+import { createMemoryEraser } from "./erase.mjs";
 
 const argv = process.argv.slice(2);
 const portArg = argv.indexOf("--port");
@@ -109,7 +111,20 @@ const cleanup = createCleanupRunner({
 const pauses = createPauseStore(process.env.MEMORY_PAUSE_DIR ?? defaultPauseDir(tenant.id));
 const digest = createDigest({ dir: cleanupDir, conflicts: cleanup.conflicts, pauses, loadTenant: () => loadTenant(tenantDir()), log });
 
+const erase = createErasureRoute({
+  tenant: () => {
+    try {
+      return tenantNow();
+    } catch {
+      return null;
+    }
+  },
+  log,
+  erase: createMemoryEraser({ tenant: tenantNow, hindsightUrl, hindsightKey, cleanupDir, pauses, cleanup }),
+});
+
 const gate = await startGate({
+  erase,
   port,
   hindsightUrl,
   hindsightKey,

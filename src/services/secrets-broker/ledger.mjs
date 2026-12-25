@@ -66,6 +66,19 @@ export function openLedger({ file, now = Date.now }) {
       save();
       return approval;
     },
+    /** Drops every lease, approval and job token of one person (being erased); how many records. The audit chain keeps what happened, without their name. */
+    forget(person) {
+      let count = 0;
+      for (const [set, who] of [[state.leases, (lease) => lease.holder?.person], [state.approvals, (approval) => approval.person], [state.jobs, (job) => job.person]]) {
+        for (const [id, record] of Object.entries(set)) {
+          if (who(record) !== person) continue;
+          delete set[id];
+          count += 1;
+        }
+      }
+      if (count > 0) save();
+      return count;
+    },
     job: (id) => state.jobs[id] ?? null,
     jobs: () => Object.values(state.jobs),
     jobByHash: (hash) => Object.values(state.jobs).find((job) => job.hash === hash) ?? null,

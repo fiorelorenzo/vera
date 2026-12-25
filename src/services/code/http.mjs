@@ -44,8 +44,10 @@ async function readRaw(req, limit) {
  * `runs` answers what the head's routes ask under a run token (`POST /run-token`, `POST /run-token/limit`, `POST /run-lease`): the token is the credential,
  * so what is told about it is told to its holder alone. `mcp` is the chat's read-only tool (`mcp.mjs`). `webhook` is the trackers' (`linear-intake.mjs`), whose signature is its credential.
  */
-export function serveCode({ port, status, runs, runners, head, webhook, key, mcp, onListening = () => {} }) {
+export function serveCode({ port, status, runs, runners, head, webhook, key, mcp, erase, onListening = () => {} }) {
   const server = createServer(async (req, res) => {
+    // A person being erased, by the signed erasure identity alone (`../../erasure/route.mjs`).
+    if (erase && (await erase(req, res))) return;
     if (WEBHOOK_PATHS.includes(req.url) && webhook) {
       if (req.method !== "POST") return send(res, 405, { error: "only POST" });
       const raw = await readRaw(req, MAX_BODY_BYTES).catch(() => null);
