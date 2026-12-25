@@ -89,14 +89,19 @@ function serverFor({ person, grantId, clientId }, config) {
 
   const call = async ({ params }) => {
     let { name, arguments: args = {} } = params;
-    let tools = await openNow(name);
-    let tool = tools.find((each) => each.name === name);
-    if (tool?.proxy) {
-      /* The call of a tool found by search: judged, run and recorded as that tool's own. */
-      ({ name, arguments: args = {} } = args);
-      name = String(name);
-      tool = tools.find((each) => each.name === name && !each.proxy && name !== USE);
+    /* The call of a tool found by search: judged, run and recorded as that tool's own, and only a connector's. */
+    const found = name === USE;
+    if (found) {
+      const inner = args.arguments ?? {};
+      if (typeof inner !== 'object' || Array.isArray(inner)) {
+        throw new ProtocolError(INVALID_PARAMS, 'arguments must be an object');
+      }
+      name = String(args.name);
+      args = inner;
     }
+    const tool = (await openNow(name)).find(
+      (each) => each.name === name && (!found || each.openWorld),
+    );
     const record = (outcome) =>
       recordCall({
         userId: person.id,

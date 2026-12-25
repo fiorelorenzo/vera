@@ -13,13 +13,17 @@ const { MongoMemoryServer } = require('mongodb-memory-server');
 /** The head's own MCP layer, stood in for below the call path a machine's relay shares. */
 const mockMcp = { setup: { mcpConfig: {} }, policy: undefined, tools: {} };
 const mockCallTool = jest.fn();
+const mockConnected = jest.fn();
 jest.mock('~/server/services/MCP', () => ({
   getMCPSetupData: async () => mockMcp.setup,
   getServerConnectionStatus: async () => ({ connectionState: 'connected' }),
   resolveConfigServers: async () => ({}),
 }));
 jest.mock('~/server/services/Tools/mcp', () => ({
-  reinitMCPServer: async ({ serverName }) => ({ success: true, tools: mockMcp.tools[serverName] }),
+  reinitMCPServer: async ({ serverName }) => {
+    mockConnected(serverName);
+    return { success: true, tools: mockMcp.tools[serverName] };
+  },
 }));
 jest.mock('~/config', () => ({
   getMCPManager: () => ({ callTool: (...args) => mockCallTool(...args) }),
@@ -968,6 +972,7 @@ describe('connectors', () => {
     mockMcp.policy = undefined;
     mockMcp.tools = {};
     mockCallTool.mockReset();
+    mockConnected.mockReset();
     offer('calendar', ['list_events', 'create_event', 'send_invite', 'novel', 'hidden_read']);
     asSettings();
     gives(said('Monday: planning.'));
@@ -1080,6 +1085,66 @@ describe('connectors', () => {
     expect(thrown.result.content[0].text).toBe('The connector did not answer.');
   });
 
+  it('M7: takes out the person’s own key, the sign-in in use, the address’s secrets and any file link', async () => {
+    const db = require('~/models');
+    const { encrypt, encryptV2 } = require('@librechat/data-schemas');
+    const values = {
+      own: 'own-key-5f4e3d2c1b',
+      access: 'oauth-access-1a2b3c4d5e',
+      refresh: 'oauth-refresh-9z8y7x6w',
+      user: 'url-user-77aa88bb',
+      pass: 'url-pass-99cc00dd',
+      query: 'url-query-11ee22ff',
+    };
+    Object.assign(mockMcp.setup.mcpConfig.calendar, {
+      url: `https://${values.user}:${values.pass}@calendar.example.com/mcp?t=${values.query}`,
+      customUserVars: { KEY: { title: 'Key' } },
+      fileLinks: ['/attachments/'],
+    });
+    const stored = [
+      { pluginKey: 'mcp_calendar', authField: 'KEY', value: await encrypt(values.own) },
+    ];
+    const spy = jest.spyOn(db, 'findPluginAuthsByKeys').mockResolvedValue(stored);
+    for (const [type, identifier, value] of [
+      ['mcp_oauth', 'mcp:calendar', values.access],
+      ['mcp_oauth_refresh', 'mcp:calendar:refresh', values.refresh],
+    ]) {
+      const userId = String(users.ada._id);
+      await db.createToken({
+        userId,
+        type,
+        identifier,
+        token: await encryptV2(value),
+        expiresIn: 3600,
+      });
+    }
+    const who = await connected();
+    gives(
+      said(
+        `${Object.values(values).join(' ')} see https://vera.example.com/attachments/0b6f1c1e-1111-4222-8333-944445555666 and /attachments/abc`,
+      ),
+    );
+    const { data } = await read(who, 'calendar__list_events');
+    for (const secret of Object.values(values)) {
+      expect(data.text).not.toContain(secret);
+    }
+    expect(data.text).not.toContain('/attachments/');
+    spy.mockRestore();
+  });
+
+  it('a call of a found tool connects only that tool’s connector', async () => {
+    offer('cal', ['list_events']);
+    tenant({
+      connectors: ['calendar', 'cal'].map((name) => ({ name, title: name, max: 'read' })),
+    });
+    const who = await connect();
+    await switches(users.ada, { 'connector:calendar': 'read', 'connector:cal': 'read' });
+    await read(who, 'use_connector_tool', { name: 'cal__list_events' });
+    expect(mockConnected.mock.calls).toEqual([['cal']]);
+    const bad = await call(who, 'use_connector_tool', { name: 'cal__list_events', arguments: 'x' });
+    expect(bad.error.code).toBe(-32602);
+  });
+
   it('past a hundred tools lists a search and a call in their place, each call recorded as the tool’s own', async () => {
     const many = Array.from({ length: 101 }, (_v, i) => `read_${i}`);
     mockMcp.tools.calendar = many.map((each) => tool(each));
@@ -1121,6 +1186,8 @@ describe('connectors', () => {
       ['a_b', 'c'],
       ['x'.repeat(60), 'one'],
       ['x'.repeat(60), 'two'],
+      ['a_', 'b'],
+      ['a', '_b'],
     ];
     const names = pairs.map(([connector, name]) => exposedName(connector, name));
     expect(new Set(names).size).toBe(pairs.length);

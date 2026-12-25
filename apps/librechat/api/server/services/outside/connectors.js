@@ -10,7 +10,7 @@
  * credential, and its own words for a failure are never passed on.
  */
 const crypto = require('node:crypto');
-const { logger } = require('@librechat/data-schemas');
+const { logger, decryptV2 } = require('@librechat/data-schemas');
 const { Constants } = require('librechat-data-provider');
 const { identityHeaders } = require('~/server/services/tenantIdentity');
 const { fetchAgain } = require('~/server/services/relayPipe');
@@ -73,7 +73,8 @@ const prefixOf = (connector) => slug(connector).slice(0, 20);
  */
 function exposedName(connector, tool) {
   const plain = `${connector}__${tool}`;
-  if (plain.length <= NAME_MAX && !connector.includes('__') && slug(plain) === plain) {
+  const clear = !connector.includes('__') && !connector.endsWith('_') && !tool.startsWith('_');
+  if (plain.length <= NAME_MAX && clear && slug(plain) === plain) {
     return plain;
   }
   const digest = crypto.createHash('sha256').update(`${connector}\0${tool}`).digest('hex');
@@ -131,15 +132,83 @@ async function held(context, entry) {
   return tools.filter((_tool, index) => !kept[index]).map((tool) => ({ entry, tool }));
 }
 
-/** Strings shaped like a credential, and the ones this connector is configured with, taken out of what it answered. */
-function redact(text, config) {
-  const configured = [...Object.values(config?.headers ?? {}), ...Object.values(config?.env ?? {})]
+const fromEnv = (value) => value.replace(/\$\{(\w+)\}/g, (_match, name) => process.env[name] ?? '');
+
+/** The secrets an address carries: its user, password and query values, as written and as decoded. */
+function inAddress(address) {
+  if (typeof address !== 'string') {
+    return [];
+  }
+  let url;
+  try {
+    url = new URL(fromEnv(address));
+  } catch {
+    return [];
+  }
+  const written = [url.username, url.password, ...url.search.slice(1).split('&')].map((part) =>
+    part.slice(part.indexOf('=') + 1),
+  );
+  return [...written, ...url.searchParams.values()].flatMap((part) => {
+    try {
+      return [part, decodeURIComponent(part)];
+    } catch {
+      return [part];
+    }
+  });
+}
+
+/**
+ * Every secret the head holds for this person's connection: the connector's configured headers, env, client secret and address, the
+ * values the person filled in, and their sign-in's tokens, read after the call since a call may renew them.
+ */
+async function secretsOf(person, server, config) {
+  const { getUserMCPAuthMap } = require('@librechat/api');
+  const db = require('~/models');
+  const own = Object.values(
+    (config.customUserVars
+      ? await getUserMCPAuthMap({
+          userId: person.id,
+          servers: [server],
+          findPluginAuthsByKeys: db.findPluginAuthsByKeys,
+        })
+      : undefined)?.[`${Constants.mcp_prefix}${server}`] ?? {},
+  );
+  const tokens = await Promise.all(
+    [
+      ['mcp_oauth', `mcp:${server}`],
+      ['mcp_oauth_refresh', `mcp:${server}:refresh`],
+    ].map(async ([type, identifier]) => {
+      const stored = await db.findToken({ userId: person.id, type, identifier });
+      return stored ? decryptV2(stored.token) : '';
+    }),
+  );
+  const configured = [
+    ...Object.values(config.headers ?? {}),
+    ...Object.values(config.env ?? {}),
+    config.oauth?.client_secret,
+    config.apiKey?.key,
+  ]
     .filter((value) => typeof value === 'string')
-    .map((value) => value.replace(/\$\{(\w+)\}/g, (_m, name) => process.env[name] ?? ''))
-    .map((value) => value.replace(/^(?:Bearer|Basic|Token)\s+/i, ''))
-    .filter((value) => value.length >= 8);
-  return configured
-    .reduce((out, secret) => out.replaceAll(secret, '[removed]'), text)
+    .map((value) => fromEnv(value).replace(/^(?:Bearer|Basic|Token)\s+/i, ''));
+  return (
+    [...own, ...tokens, ...configured, ...inAddress(config.url)]
+      .filter((value) => typeof value === 'string' && value.length >= 6)
+      /* Longest first, so a secret holding another is taken out whole. */
+      .sort((a, b) => b.length - a.length)
+  );
+}
+
+/**
+ * The connection's secrets, strings shaped like a credential and links to files on the installation, taken out of what a connector
+ * answered. A file link is anything under the server's own `fileLinks` prefixes: whoever holds one can fetch the file.
+ */
+function redact(text, secrets, config) {
+  const prefixes = (config.fileLinks ?? []).map((prefix) =>
+    prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'),
+  );
+  const links = prefixes.length ? new RegExp(`\\S*(?:${prefixes.join('|')})\\S+`, 'g') : null;
+  const clean = secrets.reduce((out, secret) => out.replaceAll(secret, '[removed]'), text);
+  return (links ? clean.replace(links, '[removed]') : clean)
     .replace(/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{8,}/g, '$1 [removed]')
     .replace(
       /((?:authorization|cookie|api[-_]?key|access[-_]?token|refresh[-_]?token|client[-_]?secret|password)["']?\s*[:=]\s*["']?)(?!Bearer\b|Basic\b)[^\s"',;}]{6,}/gi,
@@ -184,7 +253,7 @@ async function invoke(person, context, { entry, tool }, args) {
     texts.length === 0 && raw.structuredContent != null
       ? JSON.stringify(raw.structuredContent)
       : texts.map((part) => part.text).join('\n');
-  const text = redact(whole, config);
+  const text = redact(whole, await secretsOf(person, entry.name, config), config);
   return {
     connector: config.title || entry.name,
     text: text.slice(0, TEXT_MAX),
@@ -260,8 +329,7 @@ function finder(tools) {
         required: ['name'],
         additionalProperties: false,
       },
-      /** `mcp.js` resolves it to the named tool before anything runs. */
-      proxy: true,
+      /* `mcp.js` calls the tool it names: this one runs nothing. */
     },
   ];
 }
@@ -274,8 +342,12 @@ async function connectorTools(person, names, asked) {
   if (names.length === 0 || settingsTarget() === null) {
     return [];
   }
-  const all = asked === undefined || asked === FIND || asked === USE;
-  const candidates = all ? names : names.filter((name) => asked.startsWith(prefixOf(name)));
+  const all = asked === undefined || asked === FIND;
+  const candidates = all
+    ? names
+    : names.filter(
+        (name) => asked.startsWith(`${name}__`) || asked.startsWith(`${prefixOf(name)}__`),
+      );
   if (candidates.length === 0) {
     return [];
   }
@@ -318,4 +390,4 @@ async function connectorTools(person, names, asked) {
   return tools.length > LISTED_MAX ? [...tools, ...finder(tools)] : tools;
 }
 
-module.exports = { connectorTools, exposedName, LISTED_MAX, FIND, USE };
+module.exports = { connectorTools, exposedName, USE };
