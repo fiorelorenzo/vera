@@ -27,7 +27,10 @@ describe('whether the rounds run for a person', () => {
       account: null,
       everyMinutes: 180,
     });
-    expect(mockFetchJobModel).toHaveBeenCalledWith(user, 'initiative', { background: true, route: true });
+    expect(mockFetchJobModel).toHaveBeenCalledWith(user, 'initiative', {
+      background: true,
+      route: true,
+    });
   });
 
   it('is off for everyone when it is off for the installation, whatever the person chose', async () => {
