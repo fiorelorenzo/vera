@@ -86,7 +86,7 @@ export const STORES = [
   { id: "browsers", by: "settings", how: "erase", holds: "their browser profiles: cookies and sessions of every site they signed in to; running browsers are stopped", services: ["settings", "browser-broker", "browser-live", "docker-guard", "docker-guard-lazy"], backup: ["browser:*"], state: ["browser-profiles.json", "lock.json"] },
   {
     id: "linked-accounts", by: "settings", how: "erase",
-    holds: "their WhatsApp, Telegram and Google accounts and their Claude or ChatGPT plans, signed out and revoked at the provider where it offers that",
+    holds: "their WhatsApp, Telegram and Google accounts their Claude or ChatGPT plans and their sign-in to the team Google server, signed out and revoked at the provider where it offers that",
     services: ["openwa", "telegram-mcp", "telegram-gate", "telegram-login", "gws-accounts", "subscription-proxy"],
     volumes: ["openwa-data", "telegram-data"],
     backup: ["compose:openwa-data", "compose:telegram-data", "data/gws-accounts", "data/subscription-proxy"],
@@ -104,7 +104,7 @@ export const STORES = [
   { id: "shared-memory", by: "none", how: "keep", holds: "what they added to the shared memory", why: "the installation's knowledge stays; it carries only the account id, which names nobody once the account is gone" },
   { id: "backups", by: "none", how: "keep", holds: "copies of all of the above", why: "a backup is one encrypted file and is not rewritten; it is gone when it expires or is deleted" },
   { id: "logs", by: "none", how: "keep", holds: "service and proxy logs naming accounts, the browser gate's decision log, the handoff log and the usage guard's own log", why: "logs are not rewritten; container logs rotate away", services: ["proxy", "head-switch", "api", "api-next", "self-monitor", "activator", "websearch"], volumes: ["proxy-data", "proxy-config"], backup: ["compose:proxy-data", "compose:proxy-config"], state: ["handoff.log", "browser-decisions.jsonl", "browser-challenges.jsonl", "update.log"] },
-  { id: "outside", by: "none", how: "keep", holds: "what reached outside services: messages sent, tracker cards, conversations sent to model providers, the team Google server's own token store", why: "it is theirs or those services' to remove", services: ["gws"], backup: ["data/gws"] },
+  { id: "outside", by: "none", how: "keep", holds: "what reached outside services: messages sent, tracker cards, conversations sent to model providers, a sign-in to the team Google server made with another Google account than their address", why: "it is theirs or those services' to remove", services: ["gws"], backup: ["data/gws"] },
   { id: "their-machines", by: "none", how: "keep", holds: "copies of skills, memory and connectors on machines they paired", why: "the machine is theirs; its key is revoked and nothing more reaches it" },
   {
     id: "plumbing", by: "none", how: "keep",

@@ -41,14 +41,23 @@ const unlisted = (found, known) => [...found].filter(([name]) => !known.includes
 const HEAD = ["apps/librechat/api", "apps/librechat/packages/api/src", "apps/librechat/packages/data-schemas/src"];
 
 test("every database model of the head and its packages is in the registry", () => {
-  const models = named(HEAD, [/\b(?:mongoose|connection|conn|db|database)\.model(?:<[^()]{0,200}?>)?\(\s*["']([A-Za-z]+)["']\s*,/g]);
-  assert.ok(models.has("User") && models.has("VeraSession"), "the scan finds no models");
+  // `mongoose.model('X', …)` and a helper named `model('X', …)` (`outside/store.js`).
+  const models = named(HEAD, [/(?:\b(?:mongoose|connection|conn|db|database)\.|(?<![.\w]))model(?:<[^()]{0,200}?>)?\(\s*["']([A-Z][A-Za-z]+)["']\s*,/g]);
+  assert.ok(models.has("User") && models.has("VeraSession") && models.has("TenantOutsideState"), "the scan finds no models");
   assert.deepEqual(unlisted(models, covered("models")), []);
 });
 
 test("every database collection named in a source is in the registry", () => {
   const collections = named(HEAD, [/(?:\.collection\(|COLLECTION(?:_NAME)?\s*=\s*|[Cc]ollection(?:Name)?\s*[=:]\s*)["']([A-Za-z_]+)["']/g]);
-  assert.ok(collections.has("quickprompts"), "the scan finds no collections");
+  // A name given to `collection()` as a constant of the same file.
+  for (const path of HEAD.flatMap(sources)) {
+    const text = readFileSync(join(repo, path), "utf8");
+    for (const [, constant] of text.matchAll(/\b(?:collection|raw)\(\s*([A-Z][A-Z_]+)\s*\)/g)) {
+      const value = new RegExp(`\\bconst ${constant}\\b[^=\\n]*=\\s*["']([A-Za-z_]+)["']`).exec(text);
+      if (value) collections.set(value[1], path);
+    }
+  }
+  assert.ok(collections.has("quickprompts") && collections.has("tenanterasedaccounts"), "the scan finds no collections");
   assert.deepEqual(unlisted(collections, covered("collections")), []);
 });
 
@@ -62,6 +71,12 @@ const NOT_STATE = (name) => ["data", "home"].includes(name) || name.endsWith(".m
 const READS = ["code/manifest.json", "escalation/artifact.json", "settings/artifact.json", "settings/board.json", "settings/pages.json", "settings/watch.json", "settings/state.json"];
 /** Folders of `src/services` that are no service, and the store that answers for what their code keeps. */
 const LIBRARIES = { notify: "devices" };
+
+test("every file the head writes beside its database is in the registry", () => {
+  const files = named(["apps/librechat/api/server"], [/\bjoin\(\s*(?:[A-Z_]*DIR|[A-Za-z]*[Pp]ush[A-Za-z]*Dir)(?:\(\))?,\s*["']([A-Za-z0-9_.-]+)["']/g]);
+  assert.ok(files.has("subscriptions.json") && files.has("sent-tags"), "the scan finds no head files");
+  assert.deepEqual(unlisted(files, covered("state")), []);
+});
 
 // A file's name alone says nothing of whose it is: two services each keep a `state.json`, and one store listing the name once hid the other's.
 test("what a service keeps is listed under a store that names that service", () => {
