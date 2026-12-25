@@ -831,3 +831,16 @@ test("with a window at 85% a chat is served and background work waits for the re
     await r.done();
   }
 });
+
+test("an administrator is told whose memory waits: the people with nothing of their own that can do it", async () => {
+  const r = await rig({ tenant: { ...TENANT, features: { ...TENANT.features, memory: true } } });
+  try {
+    const one = r.proxy.add({ provider: "claude", email: "one@example.com" });
+    await r.accounts.give(OWNER, one, { grants: [ANN.email] });
+    const waiting = (await r.accounts.list(OWNER)).memoryWaiting;
+    assert.deepEqual(waiting, [DAN.email], "Dan has nothing; Ann holds an account, Cat's role a key, the owner is an administrator");
+    assert.equal((await r.accounts.list(ANN)).memoryWaiting, undefined, "a member is not told of others");
+  } finally {
+    await r.done();
+  }
+});

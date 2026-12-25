@@ -25,6 +25,36 @@ type Config = Record<string, any>;
 /** Who pays for a job, said in words: the provider's key, the accounts given to it, the person whose chat it is, or a warning. */
 function PayerCell({ row }: { row: JobRow }) {
   const t = useLocalize();
+  if (row.job.holder !== 'memory' || row.payer.kind === 'off') {
+    return <JobPayer row={row} />;
+  }
+  return (
+    <div className="flex flex-col gap-1.5">
+      <p className="text-sm">{t('com_tenant_settings_services_pays_archive')}</p>
+      <p className="text-text-secondary text-xs">{t('com_tenant_settings_services_pays_group')}</p>
+      <JobPayer row={row} />
+    </div>
+  );
+}
+
+/** Whose memory waits, under the row of the memory job. */
+function MemoryWaiting({ people }: { people: string[] }) {
+  const t = useLocalize();
+  return (
+    <div data-testid="memory-waiting">
+      <Callout tone="warn" className="flex items-start gap-1.5">
+        <TriangleAlert aria-hidden="true" className="text-status-warning mt-0.5 h-4 w-4 shrink-0" />
+        <span className="break-words">
+          {t('com_tenant_settings_services_memory_waiting', { people: people.join(', ') })}
+        </span>
+      </Callout>
+    </div>
+  );
+}
+
+/** The payer of a job's calls; of the memory job, the payer of the group archive's. */
+function JobPayer({ row }: { row: JobRow }) {
+  const t = useLocalize();
   const payer: Payer = row.payer;
   switch (payer.kind) {
     case 'off':
@@ -219,6 +249,9 @@ function JobLine({
       </Cell>
       <Cell label={t('com_tenant_settings_services_col_pays')}>
         <PayerCell row={row} />
+        {holder === 'memory' && job.inactive === undefined && answer?.memoryWaiting?.length ? (
+          <MemoryWaiting people={answer.memoryWaiting} />
+        ) : null}
       </Cell>
       <Cell actions layout="stack">
         <Button

@@ -590,7 +590,7 @@ describe('the services given accounts', () => {
     const warning = screen.getByTestId('job-warning-memory');
     expect(warning.textContent).toContain('No account (Claude plan) is given to this service.');
     expect(screen.getByTestId('pool-strip').textContent).toContain(
-      'The “Memory” service has no account',
+      'The “Memory (group archive)” service has no account',
     );
   });
 
@@ -615,7 +615,7 @@ describe('the services given accounts', () => {
     setup({ state: withServices({}) });
     fireEvent.click(screen.getByRole('button', { name: 'Manage Ada work' }));
     const pick = screen.getByLabelText('Person, role or service');
-    for (const name of ['Memory']) {
+    for (const name of ['Memory (group archive)']) {
       expect(within(pick).getByRole('option', { name })).toBeTruthy();
     }
     expect(within(pick).queryByRole('option', { name: /service:/ })).toBeNull();
@@ -639,7 +639,7 @@ describe('the services given accounts', () => {
     );
     setup();
     const given = screen.getByTestId('account-given-claude-ada.json');
-    expect(given.textContent).toBe('ada@example.com · all modelsMemory · all models');
+    expect(given.textContent).toBe('ada@example.com · all modelsMemory (group archive) · all models');
     expect(screen.queryByText(/service:memory/)).toBeNull();
   });
 });

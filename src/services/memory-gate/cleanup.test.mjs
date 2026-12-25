@@ -343,3 +343,37 @@ test("a run with the skills service compares the memories with the person's rule
     await close(fake.server);
   }
 });
+
+test("a run whose person's plan is above its window runs again after the reset, whatever the schedule, and once", async () => {
+  const fake = await fakeHindsight();
+  const dir = mkdtempSync(join(tmpdir(), "cleanup-owed-"));
+  let clock = Date.parse("2026-12-01T10:00:00Z");
+  let held = true;
+  const asked = [];
+  const runner = createCleanupRunner({
+    hindsightUrl: fake.url,
+    hindsightKey: KEY,
+    dir,
+    loadTenant: () => ({ memory: { cleanup: { schedule: "off" } } }),
+    modelFor: async (tenant, bank) => {
+      asked.push(bank);
+      return held ? { reason: "the plan that would pay is above 80% of its window", resetsAt: "2026-12-01T12:00:00.000Z" } : { call: async () => ({ content: [] }) };
+    },
+    now: () => clock,
+  });
+  try {
+    runner.start("vera", "manual");
+    await runner.close();
+    await runner.tick();
+    assert.deepEqual(asked, ["vera"], "not before the reset");
+    held = false;
+    clock = Date.parse("2026-12-01T12:01:00Z");
+    await runner.tick();
+    assert.deepEqual(asked, ["vera", "vera"]);
+    await runner.tick();
+    assert.deepEqual(asked, ["vera", "vera"], "once: nothing is owed after it ran");
+  } finally {
+    await close(fake.server);
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

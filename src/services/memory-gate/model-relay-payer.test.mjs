@@ -1,0 +1,193 @@
+// Who pays for a memory call (`payer.mjs`), through the real relay and the real person jobs: Settings, the head and the models are doubles.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createServer, request } from "node:http";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { ANTHROPIC, CHATGPT_PLAN, CLAUDE_PLAN, serviceTenant } from "../../tenant/tenant-service-models.fixture.mjs";
+import { ADA, GRACE, personJobsDouble } from "../../providers/person-jobs.fixture.mjs";
+import { startModelRelay } from "./model-relay.mjs";
+import { createHeadPeople, createMemoryPayer } from "./payer.mjs";
+
+// Built at run time so the secret scan does not read a test value as a key (AGENTS.md, "A secret-shaped literal").
+const KEY = `hindsight-key-${"h".repeat(10)}`;
+const PREFIX = { ada: "a0000000000000000000000001", grace: "a0000000000000000000000002", memory: "a0000000000000000000000003" };
+const PEOPLE = { ada: ADA, grace: GRACE, nothing: { userId: "c".repeat(24), email: "none@example.com" }, held: { userId: "d".repeat(24), email: "held@example.com" }, keyed: { userId: "e".repeat(24), email: "keyed@example.com" } };
+const RESET = "2099-01-01T00:00:00.000Z";
+const bankOf = (name) => `vera-${PEOPLE[name].userId}`;
+
+const listen = (server) => new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve(server)));
+
+/** The subscription proxy and an Anthropic API, both of which answer every call and keep what they were asked. */
+async function models() {
+  const seen = [];
+  const server = await listen(createServer((req, res) => {
+    const chunks = [];
+    req.on("data", (chunk) => chunks.push(chunk));
+    req.on("end", () => {
+      seen.push({ url: req.url, headers: req.headers, body: JSON.parse(Buffer.concat(chunks).toString("utf8")) });
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ usage: { input_tokens: 7, output_tokens: 2 } }));
+    });
+  }));
+  return { seen, url: `http://127.0.0.1:${server.address().port}`, close: () => new Promise((resolve) => { server.close(resolve); server.closeAllConnections(); }) };
+}
+
+async function install() {
+  const upstream = await models();
+  const tenant = serviceTenant({ providers: [CLAUDE_PLAN, CHATGPT_PLAN, { ...ANTHROPIC, baseURL: upstream.url }], model: "claude-plan/claude-sonnet-4-6" });
+  tenant.access.owner = ADA.email;
+  tenant.servers = [{ name: "memory", memory: "personal", identity: "vera" }, { name: "team-memory", memory: "group", identity: "vera-team" }];
+  const double = personJobsDouble({
+    tenant,
+    aud: "memory",
+    model: () => assert.fail("the relay sends the calls itself"),
+    people: {
+      [ADA.email]: { ref: "claude-plan/claude-sonnet-4-6", accounts: [{ id: "claude-ada.json", prefix: PREFIX.ada }] },
+      [GRACE.email]: { ref: "chatgpt-plan/gpt-5-codex", accounts: [{ id: "codex-grace.json", prefix: PREFIX.grace }] },
+      [PEOPLE.held.email]: { ref: "claude-plan/claude-sonnet-4-6", accounts: [], waiting: { resetsAt: RESET } },
+      [PEOPLE.keyed.email]: { ref: "anthropic/claude-sonnet-4-6" },
+    },
+  });
+  // Where the person jobs reach the proxy: the test's own.
+  double.env.VERA_SUBSCRIPTION_PROXY_PORT = new URL(upstream.url).port;
+  let headUp = true;
+  const asked = [];
+  const people = createHeadPeople({
+    token: () => "gate-key",
+    fetch: async (url, init) => {
+      if (!headUp) throw new Error("connect ECONNREFUSED");
+      assert.equal(init.headers.authorization, "Bearer gate-key");
+      const query = new URL(url).searchParams;
+      asked.push(Object.fromEntries(query));
+      const person = Object.values(PEOPLE).find((each) => each.userId === query.get("id") || each.email === query.get("email"));
+      return person ? { ok: true, status: 200, json: async () => person } : { ok: false, status: 404 };
+    },
+  });
+  const payer = createMemoryPayer({ tenant: () => tenant, jobs: double.jobs, people });
+  const rows = [];
+  const dir = mkdtempSync(join(tmpdir(), "relay-payer-"));
+  const path = join(dir, "model-relay.sock");
+  const relay = await startModelRelay({
+    path,
+    plan: "claude",
+    key: KEY,
+    apiKey: () => "proxy-client-key",
+    accounts: async () => [{ id: "claude-memory.json", prefix: PREFIX.memory }],
+    proxyUrl: upstream.url,
+    payer,
+    readKey: (provider) => `api-key-of-${provider.id}`,
+    record: async (row) => void rows.push(row),
+  });
+  const post = (route, body, headers = {}) => new Promise((resolve, reject) => {
+    const req = request({ socketPath: path, path: route, method: "POST", headers: { "content-type": "application/json", "x-api-key": KEY, ...headers } }, (res) => {
+      const chunks = [];
+      res.on("data", (chunk) => chunks.push(chunk));
+      res.on("end", () => resolve({ status: res.statusCode, json: JSON.parse(Buffer.concat(chunks).toString("utf8") || "null") }));
+    });
+    req.on("error", reject);
+    req.end(JSON.stringify(body));
+  });
+  return {
+    upstream,
+    rows,
+    asked,
+    post,
+    ask: async (bank, background = true) => (await post("/v1/payer", { bank, background })).json,
+    headDown: () => {
+      headUp = false;
+    },
+    async done() {
+      await relay.close();
+      await upstream.close();
+      double.done();
+      rmSync(dir, { recursive: true, force: true });
+    },
+  };
+}
+
+test("two people on different providers each pay for their own archive, on their own account, and the row names them", async () => {
+  const i = await install();
+  try {
+    assert.deepEqual(await i.ask(bankOf("ada")), { payer: "person", format: "anthropic", model: "claude-sonnet-4-6" });
+    assert.deepEqual(await i.ask(bankOf("grace")), { payer: "person", format: "openai", model: "gpt-5-codex" });
+    const call = (name, route, model) => i.post(route, { model, messages: [] }, { "x-vera-bank": bankOf(name), "x-vera-background": "1" });
+    assert.equal((await call("ada", "/v1/messages", "claude-sonnet-4-6")).status, 200);
+    // Whatever model the request names, the one settled for the person is the one asked for.
+    assert.equal((await call("grace", "/v1/chat/completions", "claude-opus-4-8")).status, 200);
+    assert.deepEqual(i.upstream.seen.map((seen) => [seen.url, seen.body.model]), [["/v1/messages", `${PREFIX.ada}/claude-sonnet-4-6`], ["/v1/chat/completions", `${PREFIX.grace}/gpt-5-codex`]]);
+    assert.ok(i.upstream.seen.every((seen) => !("x-vera-bank" in seen.headers) && !JSON.stringify(seen.headers).includes(KEY)), "neither the mark nor Hindsight's key leaves the relay");
+    assert.deepEqual(i.rows.map((row) => [row.userId, row.provider.id, row.accountId, row.usage.inputTokens]), [[ADA.userId, "claude-plan", "claude-ada.json", 7], [GRACE.userId, "chatgpt-plan", "codex-grace.json", 7]]);
+  } finally {
+    await i.done();
+  }
+});
+
+test("a person on an API key is paid with that provider's key, at its API", async () => {
+  const i = await install();
+  try {
+    assert.equal((await i.ask(bankOf("keyed"))).format, "anthropic");
+    await i.post("/v1/messages", { model: "x", messages: [] }, { "x-vera-bank": bankOf("keyed") });
+    assert.equal(i.upstream.seen[0].headers["x-api-key"], "api-key-of-anthropic");
+    assert.equal(i.upstream.seen[0].body.model, "claude-sonnet-4-6");
+    assert.deepEqual([i.rows[0].userId, i.rows[0].provider.id, i.rows[0].accountId], [PEOPLE.keyed.userId, "anthropic", undefined]);
+  } finally {
+    await i.done();
+  }
+});
+
+test("the group's archive and a bank that is nobody's are the installation's, on the memory role's account", async () => {
+  const i = await install();
+  try {
+    for (const bank of ["vera-team", "scratch", "vera-project-alpha"]) assert.deepEqual(await i.ask(bank), { payer: "installation" }, bank);
+    await i.post("/v1/messages", { model: "claude-haiku-5-5", messages: [] });
+    assert.equal(i.upstream.seen[0].body.model, `${PREFIX.memory}/claude-haiku-5-5`);
+    assert.equal(i.rows[0].userId, undefined);
+    assert.deepEqual(i.asked, [], "nobody is looked up for them");
+  } finally {
+    await i.done();
+  }
+});
+
+test("the owner's archive is found by the owner's address", async () => {
+  const i = await install();
+  try {
+    assert.equal((await i.ask("vera")).payer, "person");
+    assert.deepEqual(i.asked, [{ email: ADA.email }]);
+  } finally {
+    await i.done();
+  }
+});
+
+test("a person with nothing, a held plan, a person who is gone and a head that does not answer all wait, and no call is made", async () => {
+  const i = await install();
+  try {
+    const nothing = await i.ask(bankOf("nothing"));
+    assert.equal(nothing.payer, "wait");
+    assert.match(nothing.reason, /no account or key is given/);
+    const held = await i.ask(bankOf("held"));
+    assert.deepEqual([held.payer, held.retryAt], ["wait", RESET]);
+    assert.match((await i.ask(`vera-${"f".repeat(24)}`)).reason, /no account in the installation any more/);
+    // A call that arrives all the same is refused, never sent on the installation's account.
+    const call = await i.post("/v1/messages", { model: "x", messages: [] }, { "x-vera-bank": bankOf("nothing"), "x-vera-background": "1" });
+    assert.equal(call.status, 503);
+    i.headDown();
+    const unasked = await i.ask(`vera-${"9".repeat(24)}`);
+    assert.equal(unasked.payer, "wait");
+    assert.ok(Date.parse(unasked.retryAt) - Date.now() < 2 * 60_000, "soon: nothing says the person has nothing");
+    assert.deepEqual(i.upstream.seen, []);
+  } finally {
+    await i.done();
+  }
+});
+
+test("a call in another dialect than the person's is refused", async () => {
+  const i = await install();
+  try {
+    assert.equal((await i.post("/v1/chat/completions", { model: "x", messages: [] }, { "x-vera-bank": bankOf("ada") })).status, 503);
+    assert.deepEqual(i.upstream.seen, []);
+  } finally {
+    await i.done();
+  }
+});
