@@ -44,8 +44,8 @@ import { ACCOUNT_SERVICE_IDS, RETIRED_HOLDERS, SERVICE_HOLDER_PREFIX, serviceHol
 import { backgroundHold } from "../../providers/usage-windows.mjs";
 import { PROXY_SERVICES, accountPrefix, createProxyClient, ownerOfNote, poolNote, poolOfNote, readManagementKey, createRenewalCheck, sweepRefreshReceipts } from "../../providers/subscription-proxy.mjs";
 import { ChangeError } from "./changes.mjs";
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 
 const MANAGE = "users.manage";
 const SERVICE_NAME = { claude: "Claude", codex: "ChatGPT" };
@@ -1020,5 +1020,5 @@ export function createAccounts({ audit, tenantNow, docNow, can, credentialRoot, 
     closed = true;
   }
 
-  return { list, choices, model, startSignIn, completeSignIn, confirmSignIn, signInStatus, cancelSignIn, remove, erasePerson, give, route, next, preferences, setPreferences, close };
+  return { list, choices, model, startSignIn, completeSignIn, confirmSignIn, signInStatus, cancelSignIn, remove, erasePerson, countPerson, give, route, next, preferences, setPreferences, close };
 }

@@ -72,7 +72,8 @@ const erase = createErasureRoute({
     }
   },
   key: () => readIdentityKey(identityFile),
-  erase: eraser,
+  erase: eraser.erase,
+  remaining: eraser.remaining,
   log,
 });
 

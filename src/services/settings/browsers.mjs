@@ -813,5 +813,5 @@ export function createBrowsers({ file, audit, tenantNow, can, adapterFor, curren
     });
   }
 
-  return { list, create, update, preview, importCookies, remove, logo, refresh, confirm, rename, sweep, start, stop, reassignOwner, erasePerson };
+  return { list, create, update, preview, importCookies, remove, logo, refresh, confirm, rename, sweep, start, stop, reassignOwner, erasePerson, countPerson };
 }
