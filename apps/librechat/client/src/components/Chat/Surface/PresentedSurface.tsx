@@ -32,7 +32,7 @@ import { sendCaptionKey } from './send';
 import { CARD_STATE_KEY } from '~/components/Chat/ActionCard/model';
 import { useOptionalMessagesOperations } from '~/Providers';
 import { useLocalize } from '~/hooks';
-import { formatTime } from '~/utils';
+import { formatDay, formatTime } from '~/utils';
 import SurfaceView from './SurfaceView';
 
 const ACCEPTED = ['answer', 'call_tool', 'dismiss'] as const;
@@ -122,11 +122,7 @@ export default function PresentedSurfaceCard({
   if (state === 'done' || state === 'declined' || state === 'expired') {
     const filled = filledOf(output);
     const at = sent?.at ?? filled.at;
-    const when =
-      at &&
-      new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium', timeStyle: 'short' }).format(
-        at,
-      );
+    const when = at && `${formatDay(at, i18n.language)}, ${formatTime(at, i18n.language)}`;
     let pressedLine = localize('com_ui_surface_unanswered');
     if (answered != null) {
       pressedLine = when

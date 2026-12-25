@@ -20,7 +20,7 @@ import { useStoredDecisions } from './decisions';
 import { toolStepLabel } from '~/utils/toolSteps';
 import { useLocalize } from '~/hooks';
 import type { TranslationKeys } from '~/hooks';
-import { formatTime } from '~/utils';
+import { formatDay, formatTime } from '~/utils';
 
 const MAX_NAMED = 2;
 
@@ -118,10 +118,7 @@ function DecidedRecord({
     chip = localize('com_ui_decided_failed');
   }
   const decidedAt = new Date(row.decidedAt);
-  const when = new Intl.DateTimeFormat(i18n.language, {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-  }).format(decidedAt);
+  const when = `${formatDay(decidedAt, i18n.language)}, ${formatTime(decidedAt, i18n.language)}`;
 
   return (
     <CardFrame state={state} labelledBy={titleId} testId="decided-call" askId={toolCallId}>
