@@ -91,6 +91,8 @@ async function pairedMachines(runners) {
         seenAt: runner?.seenAt ?? null,
         memoryMb: runner?.memoryMb ?? null,
         ceiling: runner && !runner.followsSettings ? runner.capacity || null : null,
+        /* Why it takes no card, in the runner's own words: its container engine does not answer. */
+        unable: runner?.canRun === false ? (runner.reason ?? '') : null,
       };
     });
 }

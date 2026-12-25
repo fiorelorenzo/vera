@@ -1324,6 +1324,12 @@ const CodeInstallationSchema = z
     if (tracker === "jira" && installation.archiveDone) ctx.addIssue({ code: "custom", path: ["archiveDone"], message: "Jira has no cap on cards, so nothing is archived" });
   });
 
+/**
+ * What the name of a credential Settings makes for Vera Code starts with. A connector or a model provider makes only `CONN_` names, so none
+ * of theirs can be one of these; a key of this family that nothing outside `code` names is never a line of the head's environment.
+ */
+export const CODE_REF_PREFIX = "VERA_CODE_";
+
 /** The names of `credentials` an installation's app points at: every value but the App's id. */
 export const appCredentials = (app) => Object.entries(app).filter(([key]) => key !== "appId").map(([, ref]) => ref);
 // What the service does with a card whose handoff passed. Full automation up to the preview is the default; production is asked.

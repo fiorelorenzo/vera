@@ -107,15 +107,14 @@ export function createLinearApp({ id, stateDir, clientId, clientSecret, fetch: s
     tracker,
     accessToken,
 
-    /** The page that installs the app, where an administrator of the workspace picks its teams. */
-    authorizeUrl() {
-      const state = randomBytes(16).toString("hex");
-      writeFileAtomic(pending, state);
-      return `${AUTHORIZE_URL}?${new URLSearchParams({ client_id: clientId(), redirect_uri: REDIRECT_URI, response_type: "code", scope: APP_SCOPES, actor: "app", state, prompt: "consent" })}`;
+    /** The page that installs the app, where an administrator of the workspace picks its teams. Without a `state` it is the command line's, kept here for its `connect`. */
+    authorizeUrl({ state = randomBytes(16).toString("hex"), redirectUri = REDIRECT_URI } = {}) {
+      if (redirectUri === REDIRECT_URI) writeFileAtomic(pending, state);
+      return `${AUTHORIZE_URL}?${new URLSearchParams({ client_id: clientId(), redirect_uri: redirectUri, response_type: "code", scope: APP_SCOPES, actor: "app", state, prompt: "consent" })}`;
     },
 
     /** Takes the address the browser was sent back to, or the code in it, and keeps the tokens. */
-    async connect(answer) {
+    async connect(answer, { redirectUri = REDIRECT_URI } = {}) {
       let code = answer.trim();
       if (code.includes("://")) {
         const { searchParams } = new URL(code);
@@ -123,7 +122,7 @@ export function createLinearApp({ id, stateDir, clientId, clientSecret, fetch: s
         code = searchParams.get("code") ?? "";
       }
       if (!code) throw new Error("there is no code in it");
-      await grant({ grant_type: "authorization_code", code, redirect_uri: REDIRECT_URI });
+      await grant({ grant_type: "authorization_code", code, redirect_uri: redirectUri });
       rmSync(pending, { force: true });
       const { viewer, organization } = await tracker.call("query { viewer { name } organization { urlKey } }");
       return { app: viewer.name, workspace: organization.urlKey };

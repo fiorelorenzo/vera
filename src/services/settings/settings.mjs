@@ -36,6 +36,7 @@ import { reconcileIndex } from "./secret-census.mjs";
 import { createCredentials } from "./credentials.mjs";
 import { serviceChanges } from "./feature-services.mjs";
 import { isBearerRef } from "./browser-mounts.mjs";
+import { CODE_TOOLS_REF, createCodeSetup } from "./code-setup.mjs";
 import { describeChange, languageOf, say, subjectFor } from "./text.mjs";
 import { accessOf, normalizeEmail, ownerEmail } from "../../tenant/capabilities.mjs";
 import { holdingsOf, isNamed, moveOps, slotsOf } from "../../tenant/address-slots.mjs";
@@ -115,7 +116,7 @@ const maxClass = (a, b) => (CLASS_ORDER.indexOf(a) >= CLASS_ORDER.indexOf(b) ? a
  *   stand in for `https.request` in a test (the connector test, the discovery probe and the logo lookup; the model providers' test call and list); `proxyFetch` stands in for `fetch` toward the subscription proxy's model list, `openidFetch` for the one toward a sign-in provider's discovery document (the check after a change to the OAuth client),
  *   `signInFetch` for the requests of a sign-in test (discovery, token, userinfo).
  */
-export function createSettings({ tenantId, tenantDir, store, audit, jobs, executor, scratchDir, stateDir = dirname(scratchDir), can, env = process.env, resolveHost, browserProfilesFor = () => ({ list: async () => notEnabled("Browser profiles are not available here.") }), connectorCatalog = shippedCatalog, connectorTransport, modelTransport, proxyFetch, openidFetch = (url) => fetch(url, { signal: AbortSignal.timeout(5000) }), signInFetch, storageFetch, bedrockTest = createBedrockTest(), broker = createBrokerClient({ env }), challengeCounts = () => ({}) }) {
+export function createSettings({ tenantId, tenantDir, store, audit, jobs, executor, scratchDir, stateDir = dirname(scratchDir), can, env = process.env, resolveHost, browserProfilesFor = () => ({ list: async () => notEnabled("Browser profiles are not available here.") }), connectorCatalog = shippedCatalog, connectorTransport, modelTransport, proxyFetch, openidFetch = (url) => fetch(url, { signal: AbortSignal.timeout(5000) }), signInFetch, storageFetch, codeFetch, bedrockTest = createBedrockTest(), broker = createBrokerClient({ env }), challengeCounts = () => ({}) }) {
   const lock = new Mutex();
   const credentials = createCredentials({ env });
   const signIn = createSignIn({ current: () => current(), readSecret: (tenant, ref) => credentials.readValue(tenant, ref), checkValue: credentials.checkValue, can, audit, ...(signInFetch ? { fetchFn: signInFetch } : {}) });
@@ -394,6 +395,9 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
    * The shared tail of `change`, `undo` and `importText`: everything after the caller said what the new files are.
    * Runs inside the lock.
    */
+  /** A credential the service makes the value of itself, for a change of its own: a generated browser mount's bearer, and the one of Vera Code's chat tools. */
+  const isOwnRef = (ref) => isBearerRef(ref) || ref === CODE_TOOLS_REF;
+
   async function commitChange({ caller, cur, verdict, creds = [], note = "", kind, action, extraTrailers = {}, subject, trusted = false, internal = false, onCommitted }) {
     const tenantNow = cur.tenant;
     // A provider a change adds, or whose key it re-points, has a key by the time it is applied: already set, or typed in this very change.
@@ -415,12 +419,12 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
     // Credentials: what the head may write, checked against the configuration it would leave.
     for (const c of creds) {
       // The bearer of a browser mount this service generates belongs to the installation like the mount does, and is written by the one flow that generates the mount (`browsers.mjs`), which names it `CONN_BROWSER_<PROFILE>_TOKEN`: only its value is checked.
-      if (internal && c.action === "set" && isBearerRef(c.ref) && Object.hasOwn(verdict.tenant.credentials, c.ref)) {
+      if (internal && c.action === "set" && isOwnRef(c.ref) && Object.hasOwn(verdict.tenant.credentials, c.ref)) {
         const bad = credentials.checkValue(c.value);
         if (bad) throw new ChangeError(bad, { code: "invalid", status: 422, problems: [{ path: `credentials.${c.ref}`, message: bad }] });
         continue;
       }
-      const why = c.action === "set" ? credentials.check(verdict.tenant, c.ref) ?? credentials.checkValue(c.value) : c.action === "remove" ? credentials.removal(tenantNow, c.ref) ?? (Object.hasOwn(verdict.tenant.credentials, c.ref) ? `${c.ref} is still listed in the configuration; remove it there too` : credentials.check(tenantNow, c.ref)) : "unknown credential action";
+      const why = c.action === "set" ? credentials.check(verdict.tenant, c.ref) ?? credentials.checkValue(c.value, { pem: credentials.isPem(verdict.tenant, c.ref) }) : c.action === "remove" ? credentials.removal(tenantNow, c.ref) ?? (Object.hasOwn(verdict.tenant.credentials, c.ref) ? `${c.ref} is still listed in the configuration; remove it there too` : credentials.check(tenantNow, c.ref)) : "unknown credential action";
       if (why && !(trusted && c.action === "remove" && credentials.removal(tenantNow, c.ref) === null)) throw new ChangeError(why, { code: "invalid", status: 422, problems: [{ path: `credentials.${c.ref}`, message: why }] });
     }
     if (!trusted) {
@@ -473,8 +477,8 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
     let commit = null;
     try {
       for (const c of creds) {
-        if (c.action === "set") credentials.set(verdict.tenant, c.ref, c.value, { installation: internal && isBearerRef(c.ref) });
-        else credentials.remove(tenantNow, c.ref, { installation: internal && isBearerRef(c.ref) });
+        if (c.action === "set") credentials.set(verdict.tenant, c.ref, c.value, { installation: internal && isOwnRef(c.ref) });
+        else credentials.remove(tenantNow, c.ref, { installation: internal && isOwnRef(c.ref) });
         audit.record({ actor: caller, action: c.action === "set" ? "credential.set" : "credential.remove", target: c.ref, outcome: "ok", detail: {} });
       }
       for (const w of writes) {
@@ -691,6 +695,7 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
   const machineConnectors = createMachineConnectors({ current });
   const storage = createStorage({ current, need, credentials, audit, ...(storageFetch ? { fetch: storageFetch } : {}) });
   const secrets = createSecrets({ current, can, audit, credentials, change, stateFile: join(scratchDir, "secret-reads.json"), broker, reindex: async () => { const { tenant } = await current(); if (tenant) reconcileIndex({ tenant, env, settingsDir: scratchDir }); }, env });
+  const codeSetup = createCodeSetup({ change, current, can, credentials, audit, ...(codeFetch ? { fetch: codeFetch } : {}) });
   const connectorTest = createConnectorTest({ ...(resolveHost ? { resolveHost } : {}), ...(connectorTransport ? { transport: connectorTransport } : {}) });
   const discover = createDiscover({ ...(resolveHost ? { resolveHost } : {}), ...(connectorTransport ? { transport: connectorTransport } : {}) });
   const modelTest = createModelTest({ ...(resolveHost ? { resolveHost } : {}), ...(modelTransport ? { transport: modelTransport } : {}) });
@@ -1318,5 +1323,5 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
     });
   }
 
-  return { signIn, face, initiative, initiativeProbes, initiativeToolReads, state, schema, textFile, imageFile, tools, history, diff, audit: auditLog, jobs: jobList, job, change, undo, importText, retry, browsers, connections, machineConnectors, secrets, storage, connectorLogo, connectorCatalogView, connectorCatalogLogo, discoverConnector, proposeTools, classifyConnector, endAccess, changeAddress, recordGuestEvent, recordConnectorCheck, markToolsSeen, keepCheck: (name, body) => connectorChecks.record(name, body), testConnector, testModel, refreshModels, listPlanModels, catalogAction, scheduleModelRefresh, stopModelRefresh: () => catalog.stop(), scheduleBrowserAccounts: (options) => browsers.start(options), stopBrowserAccounts: () => browsers.stop() };
+  return { signIn, face, initiative, initiativeProbes, initiativeToolReads, state, schema, textFile, imageFile, tools, history, diff, audit: auditLog, jobs: jobList, job, change, undo, importText, retry, browsers, connections, machineConnectors, secrets, storage, connectorLogo, connectorCatalogView, connectorCatalogLogo, discoverConnector, proposeTools, classifyConnector, endAccess, changeAddress, recordGuestEvent, recordConnectorCheck, markToolsSeen, keepCheck: (name, body) => connectorChecks.record(name, body), codeSetup, testConnector, testModel, refreshModels, listPlanModels, catalogAction, scheduleModelRefresh, stopModelRefresh: () => catalog.stop(), scheduleBrowserAccounts: (options) => browsers.start(options), stopBrowserAccounts: () => browsers.stop() };
 }

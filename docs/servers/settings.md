@@ -617,6 +617,30 @@ Each person's own WhatsApp and Telegram are added, linked and removed from the C
 
 **The API id and hash.** With none held (the two files `hosted.apiIdFile` and `hosted.apiHashFile` name, under the credential root), the wizard begins with a step of four lines on my.telegram.org and two fields, the person's own values (the product ships none). They are written there by `PUT /v1/linked-accounts/telegram/key` (0600, never returned, logged or audited) and the install is rendered and started with them, without the closing doctor, which would fail on the one thing that is not there yet.
 
+## Setting up Vera Code
+
+What an administrator sets up of Vera Code that is more than editing a value of `code` (`src/services/settings/code-setup.mjs`). Each takes
+`settings.write`, `credentials.write` and `users.manage` together, is asked only with `features.code` on (turned on by an ordinary change),
+and is one change of the tenant file that the service writes itself: the caller sends values, never a path, a credential's name or a file.
+The same schema and scratch render as every change run before anything is saved, so a change that would leave the file unable to load is
+refused. A value is sealed in the vault, goes to the code service's own copy of its credentials, and is never answered or audited.
+
+| `POST` | Body | Checked first | Writes |
+| --- | --- | --- | --- |
+| `/v1/code/linear` | `{ clientId, clientSecret, webhookSecret }` | each one line with no spaces | the Linear installation and its `VERA_CODE_LINEAR_*` credentials; again, only the values |
+| `/v1/code/github-app` | `{ appId, privateKey }` | an RSA PEM that GitHub takes for that App (`GET /app`) | `code.githubApp` and `VERA_CODE_GITHUB_APP_KEY` |
+| `/v1/code/projects/:id/token` | `{ value }` | the token reads each repository of the project and may write it | `VERA_CODE_TOKEN_<ID>_<hash>` and the project's `credential` |
+| `/v1/code/voices` | `{ voices }` | the voices exist | the `code` server with `CODE_API_KEY` (made once, random), mounted on those voices; with none, the server is taken out |
+
+Whether a token may write is told by asking GitHub for a branch at a commit that does not exist, which creates nothing: 422 where the token
+may write, 403 or 404 where it may not. Reading the repository would not tell, since GitHub answers a fine-grained token with its owner's
+permissions. The private key is the one credential that may have lines.
+
+Their credentials are named `VERA_CODE_...`, a family no connector or provider can create, so none of their keys is ever replaced from here.
+A change from the head that would make a connector or a model provider share a credential with `code` is refused, a key of `code` is lent to no
+machine and no run, and a `VERA_CODE_` entry nothing names is kept out of the head's environment. Removing or replacing the App takes its
+key's entry with it.
+
 ## The model of every job
 
 The Models and accounts area has one table of every job that calls a model (`docs/tenants.md`, "The model of every job"), under three captions:
