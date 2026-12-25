@@ -30,6 +30,8 @@ export interface RowActionInput {
 export interface RowAction {
   id: string;
   label: string;
+  /** What the row says once it is done, where "Answered: <label>" does not fit. */
+  said?: string;
   /** What follows from it, said under the button. */
   consequence?: string;
   /** Words that go with this action and with no other. */

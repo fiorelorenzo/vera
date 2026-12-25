@@ -15,6 +15,7 @@ const {
   fetchInitiativeSources,
 } = require('~/server/services/tenantChoices');
 const { initiativeFor } = require('.');
+const { ofRounds } = require('./feed');
 const { createInitiativeCheck } = require('./check');
 const { createReader } = require('./sources');
 const { runRound, runLastPass } = require('./round');
@@ -53,7 +54,7 @@ async function voiceAgents() {
 
 /** Whether the start of `day` is worth a round: a matter of the voice still to check, or one put off whose deadline is that day. */
 async function hasMatters(person, voice, day, zone) {
-  const rows = await db.getVoiceMatters(person.id, voice);
+  const rows = (await db.getVoiceMatters(person.id, voice)).filter(ofRounds);
   const closed = await matters.closedKeys(
     person.id,
     rows.map((row) => row.key),

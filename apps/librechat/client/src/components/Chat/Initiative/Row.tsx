@@ -34,7 +34,7 @@ const lineClasses =
 type Phase =
   | { at: 'idle' }
   | { at: 'sending'; id: string }
-  | { at: 'sent'; label: string }
+  | { at: 'sent'; label: string; said?: string }
   | { at: 'failed'; message: string };
 
 export interface RowProps {
@@ -78,7 +78,10 @@ export default function Row({
   /** A row answered only with words shows its field at once. */
   const onlyText = textAction != null && row.actions.length === 1;
   const fieldShown = textAction != null && (onlyText || writing === textAction.id);
-  const done = phase.at === 'sent' ? localize('com_ui_row_done', { 0: phase.label }) : row.closed;
+  const done =
+    phase.at === 'sent'
+      ? (phase.said ?? localize('com_ui_row_done', { 0: phase.label }))
+      : row.closed;
   const ended = done != null;
   /** Whether the keyboard was on the row as it ended, read while its buttons are still on the page. */
   const hadFocus = useRef(false);
@@ -167,7 +170,11 @@ export default function Row({
     const held = root.current?.contains(document.activeElement) === true;
     try {
       await action.run({ ...(action.text != null && words !== '' && { text: words }), draft });
-      setPhase({ at: 'sent', label: action.text != null && onlyText ? words : action.label });
+      setPhase({
+        at: 'sent',
+        label: action.text != null && onlyText ? words : action.label,
+        said: action.said,
+      });
       setTyped('');
       setDraft({});
       if (held) {

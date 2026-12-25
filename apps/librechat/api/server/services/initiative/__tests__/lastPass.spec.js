@@ -194,5 +194,8 @@ describe('the last pass', () => {
     });
     const { rows } = await feed();
     expect(rows.map((row) => row.title)).not.toContain('An old suggestion');
+    /** Nor is a round handed it, which would give it a brief and bring it back. */
+    const known = await knownMatters({ person, voice: 'acme' });
+    expect(known.map((matter) => matter.title)).not.toContain('An old suggestion');
   });
 });

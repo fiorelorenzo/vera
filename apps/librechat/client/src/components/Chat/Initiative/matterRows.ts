@@ -4,6 +4,7 @@
  */
 import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import { useChatFormContext } from '~/Providers/ChatFormContext';
 import { useRecoilValue } from 'recoil';
 import { useTranslation } from 'react-i18next';
 import { CircleCheck, Sparkles } from 'lucide-react';
@@ -70,9 +71,15 @@ export function rowOfMatter(
     matter.deadline == null
       ? undefined
       : `${formatDay(matter.deadline, lang)}, ${formatTime(matter.deadline, lang)}`;
-  const say = (action: MatterAction, label: string, consequence?: string): RowAction => ({
+  const say = (
+    action: MatterAction,
+    label: string,
+    said: string,
+    consequence?: string,
+  ): RowAction => ({
     id: action,
     label,
+    said,
     consequence,
     run: async () => {
       try {
@@ -114,9 +121,18 @@ export function rowOfMatter(
         to: chatOf(matter),
         run: async () => {},
       },
-      say('done', localize('com_ui_matter_done')),
-      say('put_off', localize('com_ui_matter_later'), localize('com_ui_matter_later_effect')),
-      say('not_interested', localize('com_ui_matter_dismiss')),
+      say('done', localize('com_ui_matter_done'), localize('com_ui_matter_said_done')),
+      say(
+        'put_off',
+        localize('com_ui_matter_later'),
+        localize('com_ui_matter_said_later'),
+        localize('com_ui_matter_later_effect'),
+      ),
+      say(
+        'not_interested',
+        localize('com_ui_matter_dismiss'),
+        localize('com_ui_matter_said_dismissed'),
+      ),
     ],
     opens: 'here',
   };
@@ -156,23 +172,32 @@ export function aboutTitles(answer: MattersAnswer | undefined): string {
 }
 
 /** What the rounds hold, for a new chat of an installation that has them on: none in a temporary chat, cached answers included. */
-export function useMatters(): MattersAnswer | undefined {
+function useMattersRead() {
   const { isAuthenticated } = useAuthContext();
   const isTemporary = useRecoilValue(temporaryStore.isTemporary);
   const enabled = useGetStartupConfig().data?.initiativeEnabled === true;
   const { data, isError } = useMattersQuery(isAuthenticated && enabled && !isTemporary);
   /** A held copy whose read failed holds room for nothing. */
-  return isTemporary || !enabled || (isError && data?.held != null) ? undefined : data;
+  return {
+    answer: isTemporary || !enabled || (isError && data?.held != null) ? undefined : data,
+    failed: isError,
+  };
+}
+
+export function useMatters(): MattersAnswer | undefined {
+  return useMattersRead().answer;
 }
 
 /**
  * The composer of a chat opened on a matter (`?matter=<id>`): once the matters are read, its words take the id's place in the
- * address, on this page only, where `useQueryParams` puts them in the composer and strips them. An id no longer listed is dropped.
+ * address, on this page only, where `useQueryParams` puts them in the composer and strips them. An id no longer listed is dropped,
+ * and so is the request when the read fails or the person has typed meanwhile: a late answer takes no words of theirs.
  */
 export function useOpenMatter(): void {
   const localize = useLocalize();
   const [params, setParams] = useSearchParams();
-  const answer = useMatters();
+  const { answer, failed } = useMattersRead();
+  const { getValues } = useChatFormContext();
   const [asked, setAsked] = useState<{ id: string; spec: string } | null>(null);
   const id = params.get('matter');
   const spec = params.get('spec') ?? '';
@@ -182,10 +207,17 @@ export function useOpenMatter(): void {
     }
   }, [id, spec]);
   useEffect(() => {
-    if (asked == null || answer == null || answer.held != null) {
+    if (asked == null) {
       return;
     }
-    const matter = answer.rows.find((row) => row.id === asked.id);
+    if (failed) {
+      setAsked(null);
+      return;
+    }
+    if (answer == null || answer.held != null) {
+      return;
+    }
+    const matter = getValues('text') ? undefined : answer.rows.find((row) => row.id === asked.id);
     setAsked(null);
     setParams(
       matter
@@ -193,7 +225,7 @@ export function useOpenMatter(): void {
         : new URLSearchParams(asked.spec ? { spec: asked.spec } : {}),
       { replace: true },
     );
-  }, [asked, answer, localize, setParams]);
+  }, [asked, answer, failed, getValues, localize, setParams]);
 }
 
 export function useMatterRows(): InitiativeRow[] {

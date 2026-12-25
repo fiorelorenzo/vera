@@ -51,6 +51,11 @@ it('records what the person says on every matter of the row, and says why when i
     'not_interested',
   ]);
   expect(row.items?.map((item) => item.title)).toEqual(['Interview at eleven']);
+  expect(row.actions.slice(1).map((action) => action.said)).toEqual([
+    localize('com_ui_matter_said_done'),
+    localize('com_ui_matter_said_later'),
+    localize('com_ui_matter_said_dismissed'),
+  ]);
   await row.actions[2].run({ draft: {} });
   expect(act).toHaveBeenCalledWith(['b', 'a'], 'put_off');
   act.mockRejectedValueOnce(new Error('500'));

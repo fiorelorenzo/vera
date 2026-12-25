@@ -7,7 +7,12 @@ import temporaryStore from '~/store/temporary';
 
 let mockEnabled = true;
 let mockAnswer: unknown;
-const mockQuery = jest.fn((_enabled: boolean) => ({ data: mockAnswer, isError: false }));
+let mockFailed = false;
+let mockTyped = '';
+const mockQuery = jest.fn((_enabled: boolean) => ({ data: mockAnswer, isError: mockFailed }));
+jest.mock('~/Providers/ChatFormContext', () => ({
+  useChatFormContext: () => ({ getValues: () => mockTyped }),
+}));
 jest.mock('~/data-provider/Initiative/matters', () => ({
   useMattersQuery: (enabled: boolean) => mockQuery(enabled),
   useMatterAction: () => ({ mutateAsync: jest.fn() }),
@@ -30,6 +35,8 @@ const row = {
 };
 beforeEach(() => {
   mockEnabled = true;
+  mockFailed = false;
+  mockTyped = '';
   mockQuery.mockClear();
   mockAnswer = { line: null, rows: [row], checked: [] };
 });
@@ -64,4 +71,27 @@ it("turns a matter's id in the address into its words, for the composer", () => 
   expect(params.get('matter')).toBeNull();
   expect(params.get('spec')).toBe('acme');
   expect(params.get('prompt')).toContain('Acme wants the figures.');
+});
+
+it('writes nothing over what the person typed, and forgets the request once the read failed', () => {
+  const open = () =>
+    draw(
+      () => {
+        useOpenMatter();
+        return useLocation().search;
+      },
+      { at: '/c/new?spec=acme&matter=a' },
+    );
+  mockTyped = 'my own words';
+  expect(new URLSearchParams(open().result.current).get('prompt')).toBeNull();
+
+  mockTyped = '';
+  mockFailed = true;
+  const read = mockAnswer;
+  mockAnswer = undefined;
+  const failed = open();
+  mockFailed = false;
+  mockAnswer = read;
+  failed.rerender();
+  expect(new URLSearchParams(failed.result.current).get('prompt')).toBeNull();
 });
