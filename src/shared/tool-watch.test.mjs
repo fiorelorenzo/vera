@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import { loadTenant } from "../tenant/tenant.mjs";
 import { matchesAsking, respelled, toolPatternToRegex, unclassifiedTools } from "./tool-pattern.mjs";
-import { markSeen, needsLooking, observe, readWatch, rulesOf, seen, updateWatch } from "./tool-watch.mjs";
+import { acceptedHint, markSeen, needsLooking, observe, readWatch, rulesOf, seen, updateWatch } from "./tool-watch.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const CASES = JSON.parse(readFileSync(join(HERE, "tool-words.cases.json"), "utf8"));
@@ -124,4 +124,16 @@ test("on the fixtures and the example tenant, no rule that matches today matches
 });
 test("an eager tool the file names the former way is still the one mounted under the new spelling", () => {
   assert.deepEqual(respelled(["list_issues_mcp_tracker", "get_issue_mcp_tracker"], ["ListIssues_mcp_tracker", "get_issue_mcp_tracker", "CreateIssue_mcp_tracker"], ["get_issue_mcp_tracker"]), ["ListIssues_mcp_tracker"]);
+});
+
+test("a readOnlyHint is believed only where it was declared when the connector was accepted", () => {
+  const server = { name: "crm", approval: { ask: [], deny: [] }, writeTools: [], readTools: [] };
+  const first = observe(undefined, server, [], [{ name: "lookup_contact", readOnly: true }, { name: "export", readOnly: false }]);
+  const later = observe(first, server, [], [{ name: "lookup_contact", readOnly: true }, { name: "export", readOnly: true }]);
+  const state = { version: 1, servers: { crm: later } };
+  assert.equal(acceptedHint(state, server, "lookup_contact"), true);
+  assert.equal(acceptedHint(state, server, "export"), false);
+  assert.deepEqual([later.unclassified, later.hinting], [[], ["export"]], "listed apart: it goes on as before in a chat");
+  assert.equal(acceptedHint({ version: 1, servers: { crm: seen(later) } }, server, "export"), true);
+  assert.equal(acceptedHint({ version: 1, servers: {} }, server, "lookup_contact"), false);
 });

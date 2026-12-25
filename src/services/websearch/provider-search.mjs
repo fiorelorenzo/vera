@@ -26,7 +26,9 @@ const SYSTEM = [
 const textOf = (content) => content.filter((block) => block.type === "text").map((block) => block.text).join("\n").trim();
 
 function sourceLines(sources) {
-  return sources.slice(0, MAX_SOURCES).map((source, i) => `${i + 1}. ${source.title === source.url ? source.url : `${source.title} - ${source.url}`}`);
+  // A title is a page's own words: on one line, so it cannot write a line of the list.
+  const titled = (source) => (source.title === source.url ? source.url : `${source.title.replace(/\s+/g, " ")} - ${source.url}`);
+  return sources.slice(0, MAX_SOURCES).map((source, i) => `${i + 1}. ${titled(source)}`);
 }
 
 /** The recency window and result count of a `web_search` call, validated. */
@@ -48,12 +50,12 @@ export function unnamedCall(headers, tool) {
  * The research job's session for the person the call names, ready to search: `{ target }`, or `{ error }`, the tool error saying why it
  * cannot run for them. `headers` are the call's, `tool` its name.
  */
-export async function searchTarget(jobs, headers, tool) {
+export async function searchTarget(jobs, headers, tool, asked = {}) {
   const unnamed = unnamedCall(headers, tool);
   if (unnamed) return { error: unnamed };
   let session;
   try {
-    session = await jobs.open({ job: "research", identity: headers[IDENTITY_HEADER] });
+    session = await jobs.open({ job: "research", identity: headers[IDENTITY_HEADER], ...asked });
   } catch (err) {
     return { error: fail(`${tool} cannot run: ${err?.message ?? err}`) };
   }
@@ -84,14 +86,17 @@ export async function searchSources(target, { query, limit, recency, timeoutMs =
  */
 export function createWebSearch({ jobs }) {
   return {
-    async webSearch({ query, limit, recency }, headers = {}) {
-      const { target, error } = await searchTarget(jobs, headers, "web_search");
+    async webSearch({ query, limit, recency, round }, headers = {}) {
+      // A search of one of Vera's rounds (the head's own call, not in the tool's schema): background work, booked as the round.
+      const { target, error } = await searchTarget(jobs, headers, "web_search", round === true ? { background: true, bookAs: "initiative" } : {});
       if (error) return error;
       try {
         const { answer, sources } = await searchSources(target, { query, limit, recency });
         const lines = sourceLines(sources);
-        if (!answer && !lines.length) return { isError: false, text: "No results." };
-        return { isError: false, text: [answer, lines.length ? `Sources:\n${lines.join("\n")}` : null].filter(Boolean).join("\n\n") };
+        // A round opens pages only at these addresses: the provider's citations as data, never anything read out of the text.
+        const structured = round === true ? { structured: { sources: sources.map((source) => source.url) } } : {};
+        if (!answer && !lines.length) return { isError: false, text: "No results.", ...structured };
+        return { isError: false, text: [answer, lines.length ? `Sources:\n${lines.join("\n")}` : null].filter(Boolean).join("\n\n"), ...structured };
       } catch (err) {
         return fail(err);
       }

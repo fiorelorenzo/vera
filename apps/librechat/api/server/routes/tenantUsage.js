@@ -85,6 +85,8 @@ const LEDGER_WRITERS = [
   ['SKILLS_API_KEY', 'skills'],
   ['PROJECTS_API_KEY', 'skills'],
   ['WEBSEARCH_API_KEY', 'research'],
+  /** A search one of Vera's rounds asked for. */
+  ['WEBSEARCH_API_KEY', 'initiative'],
 ];
 const MAX_TOKENS = 1e9;
 
