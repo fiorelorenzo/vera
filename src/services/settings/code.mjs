@@ -22,8 +22,16 @@ function publishing(project) {
   return JSON.stringify([project.delivery, project.checks ?? [], project.ci ?? true, project.proofs ?? {}, project.repos, project.installation, project.team ?? null, project.label ?? null]);
 }
 
+/** What says which cards a project takes by itself, or null where it takes none. */
+function taking(project, projects) {
+  if (!project.takeReady) return null;
+  // One with no team takes the teams no other project of its tracker names, so theirs are part of it.
+  const others = project.team ? null : projects.filter((each) => each.installation === project.installation && each.team).map((each) => each.team).sort();
+  return JSON.stringify([project.installation, project.team ?? null, project.label ?? null, project.repos, others]);
+}
+
 /** The names of `credentials` that Vera Code's settings point at. */
-const refsOf = (config) =>
+export const codeRefsOf = (config) =>
   [
     ...(config.code?.installations ?? []).flatMap((installation) => appCredentials(installation?.app ?? {})),
     ...(config.code?.projects ?? []).map((project) => project?.credential),
@@ -51,16 +59,26 @@ export function codeChange(before, after, paths, own) {
   }
   for (const at of refused) problems.push({ path: at, message: "Vera Code's port and run images are set by whoever runs the server, not from Settings." });
 
-  const had = new Set(refsOf(before));
-  for (const ref of refsOf(after)) {
+  const had = new Set(codeRefsOf(before));
+  for (const ref of codeRefsOf(after)) {
     if (own.has(ref) && !had.has(ref)) problems.push({ path: "code", message: `the credential ${ref} belongs to the installation and Vera Code is not pointed at it from the head` });
   }
+
+  // The App's key has lines, which the head's environment cannot hold: its entry goes with the App that named it.
+  const key = before.code?.githubApp?.privateKey;
+  const named = JSON.stringify({ ...after, credentials: undefined });
+  if (key && after.credentials?.[key] !== undefined && !named.includes(`"${key}"`)) problems.push({ path: "code.githubApp", message: `remove the credential ${key} in the same change: nothing uses it once the App no longer does` });
 
   const published = new Map((before.code?.projects ?? []).map((project) => [project.id, publishing(project)]));
   for (const project of after.code?.projects ?? []) {
     const now = publishing(project);
     // Turning it on, or changing what it then publishes, is for who manages the people.
     if (now !== null && now !== published.get(project.id)) capabilities.add(CAPABILITY.users);
+  }
+  const took = new Map((before.code?.projects ?? []).map((project) => [project.id, taking(project, before.code.projects)]));
+  for (const project of after.code?.projects ?? []) {
+    const now = taking(project, after.code.projects);
+    if (now !== null && now !== took.get(project.id)) capabilities.add(CAPABILITY.users);
   }
   return { capabilities, problems };
 }

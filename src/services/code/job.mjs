@@ -3,13 +3,15 @@
 // speaks, so git inside the container asks when it needs one and nothing of the run holds it before: tokens of the runs' GitHub App
 // (`github-app.mjs`), of the one repository, never the credential the service delivers with.
 
+import { languageName } from "./language.mjs";
+
 /** The names a run's keys go by, and the only ones it may lease: one that pushes its branch, one that only reads, for the runner's clone. */
 export const PUSH_KEY = "git-push";
 export const READ_KEY = "git-read";
 const HOST = "github.com";
 
 /** The first thing the agent is told. The card's own words are the tracker's: they say what to do and are no rule of the run. */
-export function briefOf({ card, repo, branch, checks, replaced, takeover = false, language }) {
+export function briefOf({ card, repo, branch, checks, replaced, takeover = false, language, write }) {
   const comments = card.comments.map(({ by, body }) => `- ${by ?? "someone"}: ${body}`).join("\n");
   return [
     `You are working on the card ${card.id} of ${repo.name}, on the branch \`${branch}\`, which is already checked out. Its pull request goes to \`${repo.base}\`.`,
@@ -23,6 +25,8 @@ export function briefOf({ card, repo, branch, checks, replaced, takeover = false
       `- Open the pull request if there is none. The GitHub API takes the same credential: \`vera-lease env --as GH_TOKEN ${PUSH_KEY} -- <command>\`.`,
       ...(checks.length ? [`- These commands must pass on your last commit: ${checks.map((command) => `\`${command}\``).join(", ")}.`] : []),
       "- Then call `handoff_ready`. If you cannot go on without the owner's decision, call `ask_owner` and end your turn.",
+      ...(write ? [`- Write what stays on the card and the repository in ${write}: commit messages, the pull request, comments, the \`summary\`, \`validation\`, \`risks\` and \`followups\` of \`handoff_ready\`, and findings.`] : []),
+      ...(write && language && write !== language ? [`- \`ask_owner\`: write \`question\` and \`options\` in ${language}, and in \`cardQuestion\` and \`cardOptions\` the same in ${write}, which the card's own session shows.`] : []),
       ...(language ? [`- The person is asked about your change with your \`askTitle\` and \`askSummary\` of \`handoff_ready\`: write both in ${language}, in plain words.`] : []),
     ].join("\n"),
   ].join("\n\n");
@@ -49,7 +53,7 @@ export function guardedRefs(project) {
  * @param {ReturnType<typeof import("./github-app.mjs").createGitHubApp> | null} [deps.app] - the runs' GitHub App (`code.githubApp`).
  * @param {string} [deps.language] - the name of the installation's language, in which the person is asked.
  */
-export function createJobs({ board, projects, agent = {}, images = {}, tracker, app = null, language, log = () => {} }) {
+export function createJobs({ board, projects, agent = {}, images = {}, tracker, app = null, language, languages, log = () => {} }) {
   const projectOf = (id) => projects.find((project) => project.id === id);
 
   /** Why a run of this project must not start, or null: with a branch open to the App, a run could deliver past every gate. */
@@ -84,6 +88,7 @@ export function createJobs({ board, projects, agent = {}, images = {}, tracker, 
       if (project.proofs.ui) return { ok: false, reason: "this project asks for screenshots (proofs.ui), which a run on a paired machine does not publish yet" };
       const open = await unguarded(project);
       if (open) return typeof open === "string" ? { ok: false, reason: open } : { ok: false, ...open };
+      const tag = await languages?.ensure(claim.key);
       const [first] = project.repos;
       const repo = { name: first.repo, url: `https://${HOST}/${first.repo}.git`, base: first.branch };
       // Where anybody can edit a card, the words are the delegation's (`github-intake.mjs`).
@@ -93,7 +98,7 @@ export function createJobs({ board, projects, agent = {}, images = {}, tracker, 
       return {
         ok: true,
         job: {
-          brief: [briefOf({ card: told, repo, language, branch: card.branch, checks: project.checks, takeover: card.claim.takeover, replaced: card.attempt ? (card.replaced?.at(-1)?.url ?? card.replaced?.at(-1)?.branch) : undefined }), ...(card.followUp ? [card.followUp.text] : [])].join("\n\n"),
+          brief: [briefOf({ card: told, repo, language, write: tag && languageName(tag), branch: card.branch, checks: project.checks, takeover: card.claim.takeover, replaced: card.attempt ? (card.replaced?.at(-1)?.url ?? card.replaced?.at(-1)?.branch) : undefined }), ...(card.followUp ? [card.followUp.text] : [])].join("\n\n"),
           repo,
           branch: card.branch,
           checks: project.checks,
