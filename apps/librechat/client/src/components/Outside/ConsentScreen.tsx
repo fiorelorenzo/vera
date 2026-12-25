@@ -10,6 +10,7 @@ import {
 } from '@librechat/client';
 import type { ReactNode } from 'react';
 import type { OutsideRequest, OutsideReach } from './types';
+import { formatDay } from '~/utils/format';
 import useLang from '~/hooks/useLang';
 import { useLocalize } from '~/hooks';
 
@@ -178,12 +179,9 @@ export default function ConsentScreen({
   const { app, person, allowed, reach = [], days, previousEnded } = request;
   const [chosen, setChosen] = useState<number>(days?.default ?? 1);
   const [confirmed, setConfirmed] = useState(false);
-  const date = new Intl.DateTimeFormat(lang, { day: 'numeric', month: 'long', year: 'numeric' });
+  const day = (value: number | string) => formatDay(value, lang, { year: 'always' });
   const until = (count: number) =>
-    localize('com_outside_until_days', {
-      count,
-      date: date.format(new Date(Date.now() + count * DAY_MS)),
-    });
+    localize('com_outside_until_days', { count, date: day(Date.now() + count * DAY_MS) });
   const address = app.host ?? app.publisher;
 
   let title = localize('com_outside_title', { app: app.name, product });
@@ -236,9 +234,7 @@ export default function ConsentScreen({
       {allowed && previousEnded && (
         <Alert variant="info" className="mt-3">
           <p>
-            <strong>
-              {localize('com_outside_ended', { date: date.format(new Date(previousEnded)) })}
-            </strong>{' '}
+            <strong>{localize('com_outside_ended', { date: day(previousEnded) })}</strong>{' '}
             {localize('com_outside_ended_again')}
           </p>
         </Alert>
