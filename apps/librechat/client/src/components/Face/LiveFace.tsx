@@ -108,9 +108,7 @@ export function AnswerFace({ voice, branch = '', className }: VoiceProps & { bra
     const named = scene.open === Constants.NEW_CONVO && scene.branch === branch;
     setScene({ open, branch, n: named ? scene.n : scene.n + 1 });
   }
-  return (
-    <AnswerScene key={scene.n} open={open} voice={voice} className={className} />
-  );
+  return <AnswerScene key={scene.n} open={open} voice={voice} className={className} />;
 }
 
 function AnswerScene({ open, voice, className }: VoiceProps & { open: string }) {

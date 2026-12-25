@@ -23,7 +23,7 @@ jest.mock('../rig', () => ({
   mountFace: () => ({ update: jest.fn(), poke: jest.fn(), dispose: jest.fn() }),
 }));
 
-const voice = { look: { character: 'bob' }, faceStyle: 'flat' as const, label: 'Vera' };
+const voice = { look: { character: 'bob' as const }, faceStyle: 'flat' as const, label: 'Vera' };
 const answer = (branch: string) => <AnswerFace voice={voice} branch={branch} />;
 
 describe('the answer face when its row is reused', () => {

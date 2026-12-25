@@ -163,7 +163,7 @@ export default function MessageRow({
           className={cn(
             'relative flex min-w-0 flex-col',
             'has-[[data-author-icon]_canvas]:min-h-11 has-[[data-author-icon]_canvas]:ps-14',
-            'sm:has-[[data-author-icon]_canvas]:min-h-[54px] sm:has-[[data-author-icon]_canvas]:ps-[66px]',
+            'sm:has-[[data-author-icon]_canvas]:min-h-[54px] sm:has-[[data-author-icon]_canvas]:ps-16.5',
             isUserSide && 'user-turn',
             !isUserSide && !isSystem && 'agent-turn',
             (hasParallelContent || isEditing) && 'w-full',

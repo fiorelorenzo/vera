@@ -17,6 +17,7 @@ export const URLIcon = memo(
     provider,
     agentId,
     answer = false,
+    branch,
     faceConversationId,
     faceWorking = false,
   }: {
@@ -30,6 +31,7 @@ export const URLIcon = memo(
     agentId?: string | null;
     /** The newest answer of the open chat, whose face moves. */
     answer?: boolean;
+    branch?: string;
     /** The conversation a running row stands for. */
     faceConversationId?: string | null;
     /** The conversation is running: its row shows the loader, or the face in the pose of work. */
@@ -48,6 +50,7 @@ export const URLIcon = memo(
       agentId,
       iconURL,
       motion: answer ? ('answer' as const) : undefined,
+      branch,
       running: faceWorking,
       conversationId: faceConversationId,
     };

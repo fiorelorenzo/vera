@@ -94,7 +94,7 @@ const MessageIcon = memo(({ iconData, assistant, agent }: MessageIconProps) => {
       agentName={agentName}
       agentId={agentId}
       answer={answer}
-        branch={iconData?.branch}
+      branch={iconData?.branch}
       size={28.8}
     />
   );
