@@ -68,21 +68,26 @@ export function GrantsPicker({
   onChange,
   disabled,
   everything,
+  outside,
 }: {
   value: string[];
   onChange: (next: string[]) => void;
   disabled?: boolean;
   /** An administrator role holds every capability: shown ticked, not editable. */
   everything?: boolean;
+  /** `features.outside`: off, letting apps in is not offered, unless a role already holds it. */
+  outside: boolean;
 }) {
   const t = useLocalize();
-  const options = useCapabilityOptions(everything ? [] : value);
+  const options = useCapabilityOptions(everything ? [] : value).filter(
+    (option) => outside || option.value !== 'outside.connect' || value.includes(option.value),
+  );
   return (
     <Checklist
       legend={t('com_tenant_settings_people_can')}
       help={everything ? t('com_tenant_settings_people_can_admin') : undefined}
       options={options}
-      value={everything ? [...CAPABILITIES] : value}
+      value={everything ? options.map((option) => option.value) : value}
       onChange={(next) => onChange(orderGrants(next))}
       disabled={disabled || everything}
     />

@@ -460,7 +460,7 @@ The most each function may be opened to outside Vera, read with `features.outsid
 - `voices[].outside`: `open` or `closed`; unset is closed.
 - `outside.maxDays`: the longest an app or a program key may be let in for, 1 to 90 days, 90 unless set.
 
-A level left out is **as today**: each paired machine keeps what it had (its own switches and `servers[].machines`), and nothing else receives it. The Settings service refuses to unset a level once set. No app or program is served yet, and no level changes what a machine reaches yet.
+A level left out is **as today**: each paired machine keeps what it had (its own switches and `servers[].machines`), and nothing else receives it. The Settings service refuses to unset a level once set, and an undo leaves every level as it is and puts back the rest. No app or program is served yet, and no level changes what a machine reaches yet.
 
 Who may let an app in or make a key for a program is the role capability `outside.connect` (administrators always, guests never).
 

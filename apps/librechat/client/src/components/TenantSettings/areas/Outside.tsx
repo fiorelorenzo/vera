@@ -15,7 +15,13 @@ const DURATIONS = [7, 30, 90];
 const AS_TODAY = '';
 
 type Config = {
-  servers?: { name: string; title?: string; owner?: string; personal?: boolean }[];
+  servers?: {
+    name: string;
+    title?: string;
+    owner?: string;
+    personal?: boolean;
+    auth?: { ref?: string };
+  }[];
   voices?: { id: string; label?: string | { en?: string; it?: string }; owner?: string }[];
   roles?: { name: string; admin?: boolean; grants?: string[] }[];
   access?: { member?: { grants?: string[] } };
@@ -46,7 +52,11 @@ export default function Outside(p: AreaProps) {
     unset: AS_TODAY,
   }));
   const connectors: Level[] = (config.servers ?? []).flatMap((server, index) =>
-    server.owner || server.personal || own.has(server.name)
+    // The projects service is the Projects row above; the service's own list does not name it, since a role picks connectors, not that.
+    server.owner ||
+    server.personal ||
+    own.has(server.name) ||
+    (server.name === 'projects' && server.auth?.ref === 'PROJECTS_API_KEY')
       ? []
       : [
           {

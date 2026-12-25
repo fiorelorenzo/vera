@@ -24,6 +24,7 @@ const config = {
     { name: 'mail', title: 'Mail' },
     { name: 'hers', owner: 'ada@example.com' },
     { name: 'watch' },
+    { name: 'projects', auth: { ref: 'PROJECTS_API_KEY' } },
   ],
   voices: [{ id: 'chat', label: 'Chat' }],
 };
@@ -72,6 +73,7 @@ describe('the area of what may be opened outside', () => {
     render(<Area />);
     expect(screen.queryByRole('combobox', { name: 'hers' })).toBeNull();
     expect(screen.queryByRole('combobox', { name: 'watch' })).toBeNull();
+    expect(screen.queryByRole('combobox', { name: 'projects' })).toBeNull();
     expect(offered('Ask Chat')).toEqual(['Closed', 'Open']);
   });
 });

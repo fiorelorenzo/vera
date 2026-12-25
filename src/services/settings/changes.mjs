@@ -168,9 +168,9 @@ async function connectorProblems(before, after, resolve, replaced = new Set(), c
   for (const server of after.servers ?? []) {
     const prior = priorServers.get(server.name);
     if (prior && JSON.stringify(prior) === JSON.stringify(server)) continue;
-    // Which machines receive a connector says nothing of where it is or how it signs in, so it may change on one the head could not add: one on the installation's own address, which
-    // reaches no machine until the file names it, web search, or a process.
-    const unscoped = ({ machines: _machines, ...rest }) => JSON.stringify(rest);
+    // Which machines receive a connector, and how far it may be opened outside Vera, say nothing of where it is or how it signs in, so they may change on one the head could not add:
+    // one on the installation's own address, which reaches no machine until the file names it, web search, or a process.
+    const unscoped = ({ machines: _machines, outside: _outside, ...rest }) => JSON.stringify(rest);
     if (prior && unscoped(prior) === unscoped(server)) continue;
     const at = `servers: "${server.name}"`;
     if (isOwnServer(server) || server.name === "websearch" || isBrowserMount(server.name)) {

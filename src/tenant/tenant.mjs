@@ -42,7 +42,7 @@ import { KEPT_LEVELS, LEVELS, MAX_OUTSIDE_DAYS, VOICE_LEVELS } from "./outside.m
 import { DEFAULT_PERSONALITY, PERSONALITY_TRAITS_MAX } from "../render/personality.mjs";
 import { DEFAULT_NEVER_PICTURE_HOSTS, DEFAULT_NEVER_PICTURE_WORDS, HOST_PATTERN } from "./browser-live.mjs";
 import { isBrowserMount } from "../../guard/gated-tools.mjs";
-import { serviceGate } from "./service-servers.mjs";
+import { isOwnService, serviceGate } from "./service-servers.mjs";
 import { HANDOFF_TOOLS_FLAG, WORKSPACE_TOOLS_FLAG, offersHandoff, profileOfMount, writesWorkspaceFlag } from "../services/browser-broker/profile-mount.mjs";
 import { CAPABILITIES, SECTIONS, AGENT_MODES, ALL as SCOPE_ALL } from "./capabilities.mjs";
 import { SECRET_NAME, SecretSchema, entryProblems } from "../secrets/secret-schema.mjs";
@@ -2443,7 +2443,7 @@ export const TenantSchema = z
 
     // The installation's level is for its own connectors: a service is not one, and what a person added is theirs (`outside.personalConnectors`).
     tenant.servers.forEach((server, index) => {
-      if (server.outside !== undefined && (server.owner !== undefined || serviceGate(server) !== null || isBrowserMount(server.name))) {
+      if (server.outside !== undefined && (server.owner !== undefined || isOwnService(server) || isProjectsService(server))) {
         ctx.addIssue({ code: "custom", path: ["servers", index, "outside"], message: `"${server.name}" is not a connector of the installation, so it takes no \`outside\` level` });
       }
     });

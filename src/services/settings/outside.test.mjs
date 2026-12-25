@@ -1,7 +1,7 @@
 // What may be opened outside Vera, written through the Settings service (`outside.mjs`, `../../tenant/outside.mjs`), on the invented `homebase` tenant.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parse as parseYaml, stringify } from "yaml";
 import { parseTenantText } from "../../tenant/tenant.mjs";
@@ -72,6 +72,35 @@ test("a connector given to a person loses its level with it", async (t) => {
   assert.equal(outsideProblems(before, after).length, 1);
   after.servers[connector].owner = "admin@example.com";
   assert.deepEqual(outsideProblems(before, after), []);
+});
+
+test("a level may be set on the web search and on a local connector, which the head could not add", async (t) => {
+  const { s, save } = await installation(t);
+  const path = join(s.dir, "tenant.yaml");
+  const file = () => parseYaml(readFileSync(path, "utf8"));
+  const edited = file();
+  const like = edited.servers.find((server) => server.name === "meetings");
+  edited.servers.push({ ...like, name: "websearch", transport: { ...like.transport, url: "http://127.0.0.1:8330/mcp" } }, { ...like, name: "local", transport: { kind: "stdio", command: "local-tool", args: [] } });
+  edited.voices[0].servers.push("websearch", "local");
+  writeFileSync(path, stringify(edited));
+  for (const name of ["websearch", "local"]) {
+    const index = file().servers.findIndex((server) => server.name === name);
+    await save([set(["servers", index, "outside"], "read")]);
+    assert.equal(file().servers[index].outside, "read", name);
+  }
+});
+
+test("undoing a save that set a first level with something else puts the rest back and leaves the level", async (t) => {
+  const { s, save, connector } = await installation(t);
+  const file = () => parseYaml(readFileSync(join(s.dir, "tenant.yaml"), "utf8"));
+  const before = file();
+  const { commit } = await save([set(["features", "outside"], true), set(["outside", "memory"], "read"), set(["servers", connector, "outside"], "send"), set(["voices", 0, "outside"], "open")]);
+  await s.settings.undo(ADMIN, { commit });
+  const after = file();
+  assert.equal(after.features.outside, before.features.outside);
+  assert.equal(after.outside.memory, "read");
+  assert.equal(after.servers[connector].outside, "send");
+  assert.equal(after.voices[0].outside, "open");
 });
 
 test("only who may change settings writes it", async (t) => {
