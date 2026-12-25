@@ -1,3 +1,5 @@
+export { default as CardMotion, useCardMotion } from './Motion';
+export type { CardMotionProps } from './Motion';
 export { default as CardFrame } from './Frame';
 export type { CardFrameProps } from './Frame';
 export {
