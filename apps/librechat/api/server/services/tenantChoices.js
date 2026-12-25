@@ -53,14 +53,26 @@ async function ask(user, path) {
 }
 
 /**
- * The groups `user` may pick from, as `TModelChoiceGroup[]` (`packages/data-provider/src/config.ts`), or null when they cannot be
- * told.
+ * The model picker of `user`: `groups`, what they may pick, as `TModelChoiceGroup[]` (`packages/data-provider/src/config.ts`), and
+ * `voices`, the model each voice on a plan answers them with where they chose none, `{ <voice id>: reference }`; null when it cannot
+ * be told.
+ * @param {{ id?: string, _id?: unknown, email?: string } | null | undefined} user the verified session's user
+ * @returns {Promise<{ groups: object[], voices: Record<string, string> } | null>}
+ */
+async function fetchPicker(user) {
+  const answer = await ask(user, '/v1/accounts/choices');
+  return Array.isArray(answer?.groups)
+    ? { groups: answer.groups, voices: answer.voices ?? {} }
+    : null;
+}
+
+/**
+ * The groups `user` may pick from, or null when they cannot be told (`fetchPicker`).
  * @param {{ id?: string, _id?: unknown, email?: string } | null | undefined} user the verified session's user
  * @returns {Promise<object[] | null>}
  */
 async function fetchChoices(user) {
-  const answer = await ask(user, '/v1/accounts/choices');
-  return Array.isArray(answer?.groups) ? answer.groups : null;
+  return (await fetchPicker(user))?.groups ?? null;
 }
 
 /**
@@ -72,20 +84,25 @@ async function fetchChoices(user) {
  * @param {string} [turn.choice] the model `user` chose for this job
  * @param {string | null} [turn.chat] the model the conversation runs on
  * @param {string | null} [turn.own] the model of the conversation's voice, which needs no grant on an API key
+ * @param {string | null} [turn.kept] the model Vera picked for this chat, which it stays on while the person may use it
  * @param {string | null} [turn.account] the plan account picked with it
  * @param {(string | null)[]} [turn.exclude] models that may not be picked
+ * @param {boolean} [turn.talking] the job is a chat with the voice it names
+ * @param {boolean} [turn.route] answer the accounts a plan model may spend too (`route`)
  * @param {boolean} [turn.background] nobody is waiting for the job: it answers `window` while the plan is nearly used up
  */
 async function fetchJobModel(
   user,
   job,
-  { choice, chat, own, account, exclude = [], background } = {},
+  { choice, chat, own, kept, account, exclude = [], talking, route, background } = {},
 ) {
   const query = new URLSearchParams({ job });
-  if (background) {
-    query.set('background', '1');
-  }
-  for (const [name, value] of Object.entries({ choice, chat, own, account })) {
+  const flags = {
+    talking: talking ? '1' : '',
+    route: route ? '1' : '',
+    background: background ? '1' : '',
+  };
+  for (const [name, value] of Object.entries({ choice, chat, own, kept, account, ...flags })) {
     if (value) {
       query.set(name, value);
     }
@@ -100,6 +117,25 @@ async function fetchJobModel(
 }
 
 /**
+ * Keeps what `route` answered together with the model (`fetchJobModel` with `route`) for the model client's first call, which would
+ * otherwise ask for it again (`subscriptionFetch`, which takes it once and within seconds).
+ * @param {{ subscriptionRoutes?: Record<string, object> }} user the object the model clients are built from
+ * @param {{ providerKind?: string, modelId: string, account?: string | null }} target the model the run takes
+ * @param {{ service?: string, accounts?: { prefix?: string }[] } | undefined} route the answer's `route`
+ * @param {string | null | undefined} account the account the route was asked with
+ */
+function keepRoute(user, target, route, account) {
+  const prefixes = (route?.accounts ?? []).map((entry) => entry.prefix).filter(Boolean);
+  if (user == null || prefixes.length === 0) {
+    return;
+  }
+  user.subscriptionRoutes = {
+    ...user.subscriptionRoutes,
+    [`${route.service}/${target.modelId}`]: { at: Date.now(), account: account ?? null, prefixes },
+  };
+}
+
+/**
  * Whether Vera's own rounds are on for the installation and how often she looks: `{ on, everyMinutes }`, or null when it
  * cannot be told.
  * @param {{ id?: string, _id?: unknown, email?: string } | null | undefined} user the verified session's user
@@ -109,4 +145,11 @@ async function fetchInitiative(user) {
   return typeof answer?.on === 'boolean' && Number.isInteger(answer.everyMinutes) ? answer : null;
 }
 
-module.exports = { fetchChoices, fetchJobModel, fetchInitiative, settingsConfigured };
+module.exports = {
+  fetchChoices,
+  fetchJobModel,
+  fetchPicker,
+  fetchInitiative,
+  keepRoute,
+  settingsConfigured,
+};

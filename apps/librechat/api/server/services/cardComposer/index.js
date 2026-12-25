@@ -23,6 +23,10 @@ const {
 const completeForPerson = (...args) =>
   require('~/server/services/quickPrompts/model').completeForPerson(...args);
 
+/** Required at the call, like the model call: it reaches the same Config service. */
+const modelForPerson = (...args) =>
+  require('~/server/services/tenantJobModel').modelForPerson(...args);
+
 /** The card model's reference, or null when the tenant sets none. Read per call (a spec flips the variable). */
 function cardComposerModel() {
   const raw = process.env.TENANT_CARD_COMPOSER;
@@ -90,8 +94,9 @@ async function finishCard({
         : await composeCardParts(
             input,
             async (call, signal) => {
+              const model = await modelForPerson(person, 'cards', call.model);
               const { text } = await complete(
-                { ...call, context: 'approval-card', signal },
+                { ...call, model, context: 'approval-card', signal },
                 person,
               );
               return text;

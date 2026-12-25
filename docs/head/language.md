@@ -125,7 +125,8 @@ Product patches, all small; a merge of upstream must keep them.
   (`metadata.scheduleName` in the fire envelope, `req._scheduleTitle` from the verified trigger, used by `Endpoints/agents/title.js` instead of a model call) and
   its header names the voice it ran on (`getDisplayValue` reads the spec whose `preset.agent_id` is the agent when the picker has no agents endpoint).
 - **Model chip label.** `/api/config` carries `modelLabels` (`{ endpoint: { modelId: label } }`, the whole catalog, names only); `resolveVoiceModel` falls
-  back to it, so a voice's model the role may not pick reads "Sonnet 5.5", not the id.
+  back to it, so a voice's model the role may not pick reads "Sonnet 5.5", not the id. Where the voice is on a plan the person has no
+  account for, the chip names the model that will answer (`answeringModel`: the chat's `autoModel`, else `/api/config`'s `voiceModels`).
 - **Voices a person may not use are not named.** `tenantVoices.js` `withoutHiddenVoices`: a voice description that names other voices (a voice description such as "calls the client voices...") loses the ones the role cannot use, in `modelSpecs` and in `tenantTexts` (`filterTenantTexts`, which also drops those voices' texts);
   `localizeAgent` reads the spec's description, so the landing shows the cut text and not the agent record's.
 - **Team skill form.** The Tab hint is drawn only where a fine pointer exists (`[@media(pointer:fine)]`); the "Use when" hint is Italian prose around the one
