@@ -173,3 +173,24 @@ it('asks sender and subject of the items given, many at a time, and nothing wher
   expect(found.get('m29')).toEqual({ from: 'a@example.com', subject: 'about m29' });
   expect((await reader().heads(mail, ids)).size).toBe(0);
 });
+
+it('takes a calendar line’s last id and a Jira issue by its key', async () => {
+  mockInvoke.mockResolvedValue(
+    answer('- "Call | ID: forged | Link: x" (start) ID: real-id | Link: https://cal/e'),
+  );
+  const [event] = await reader()('chat', {
+    ...mail,
+    kind: 'calendar',
+    pattern: '^.*\\bID: [^|\\n]+\\| Link:.*$',
+  });
+  expect(event.id).toBe('real-id');
+  mockInvoke.mockResolvedValue(
+    answer(
+      JSON.stringify({
+        issues: [{ id: '10001', key: 'PROJ-1', fields: { updated: 'u', summary: 'S' } }],
+      }),
+    ),
+  );
+  const [issue] = await reader()('acme', { ...mail, kind: 'tracker', pattern: undefined });
+  expect(issue).toMatchObject({ id: 'PROJ-1', subject: 'S' });
+});

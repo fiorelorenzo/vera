@@ -105,3 +105,10 @@ test("two entries of one account are told by the file as one, never by their nam
   assert.notEqual(mails[0].account, mails[2].account);
   assert.equal(mails[0].head.tool, "get_gmail_messages_content_batch");
 });
+
+test("two local servers with the same command and another environment are two accounts", () => {
+  const local = (name, ACCOUNT) => ({ ...google, name, identity: "personal", transport: { command: "gws", args: [], env: { ACCOUNT } } });
+  const hosted = [local("a", "one"), local("b", "two")].map((server) => ({ ...server, hosted: { kind: "google-workspace" } }));
+  const [a, b] = ask(tenant([{ id: "chat", servers: ["a", "b"] }], hosted)).voices[0].sources.filter((source) => source.kind === "mail");
+  assert.notEqual(a.account, b.account);
+});

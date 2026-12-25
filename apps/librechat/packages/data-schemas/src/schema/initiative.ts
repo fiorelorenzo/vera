@@ -19,7 +19,7 @@ export const initiativeCheckSchema: Schema<IInitiativeCheckDocument> =
             reason: { type: String, enum: ['new', 'day'], required: true },
             news: [new Schema({ kind: String, count: Number }, { _id: false })],
             retried: { type: Boolean },
-            items: [new Schema({ kind: String, id: String }, { _id: false })],
+            items: [new Schema({ kind: String, id: String, again: Boolean }, { _id: false })],
             others: [new Schema({ kind: String, id: String }, { _id: false })],
           },
           { _id: false },

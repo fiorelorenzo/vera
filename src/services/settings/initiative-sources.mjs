@@ -56,7 +56,7 @@ const PROBES = {
  * compares them.
  */
 function accountOf(server) {
-  const at = server.transport?.url ?? [server.transport?.command, server.transport?.args];
+  const at = server.transport?.url ?? [server.transport?.command, server.transport?.args, server.transport?.env];
   return createHash("sha256").update(JSON.stringify([at, server.hosted?.account, server.identity, server.auth?.ref])).digest("base64url").slice(0, 16);
 }
 

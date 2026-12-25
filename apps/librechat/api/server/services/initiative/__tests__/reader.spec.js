@@ -782,6 +782,7 @@ describe('a round of reading', () => {
         reason: 'new',
         news: [],
         others: [{ kind: 'mail', id: 'theirs-1' }],
+        shared: { mail: ['chat'] },
       },
       {
         toolboxFor: () => toolbox(),
@@ -815,6 +816,44 @@ describe('a round of reading', () => {
     expect(kept).not.toContain('Twice');
     const ours = await mongoose.connection.collection('matters').findOne({ title: 'Ours' });
     expect(ours.sources.map(({ ref }) => ref)).toEqual(['ours-1']);
+  });
+
+  it('compares with another voice only in a box they share, and never against its own matter', async () => {
+    const tracker = (ref) => [{ kind: 'tracker', ref }];
+    await matters.noteMatter(person.id, {
+      voice: 'chat',
+      sources: tracker('PROJ-1'),
+      title: 'Theirs',
+    });
+    await matters.noteMatter(person.id, {
+      voice: 'chat',
+      sources: tracker('PROJ-2'),
+      title: 'Both',
+    });
+    await matters.noteMatter(person.id, {
+      voice: 'acme',
+      sources: tracker('PROJ-2'),
+      title: 'Both',
+    });
+    const record = (ref, title) => ({ ...matter('x', 'open', title), sources: tracker(ref) });
+    const round = (shared, found) =>
+      readRound(
+        { person, voice: 'acme', reason: 'new', news: [], shared },
+        {
+          toolboxFor: () => toolbox(),
+          modelFor: async () => async () => ({
+            message: say('hand_over', { matters: found }),
+            used: 1,
+          }),
+          knownMatters: async () => [],
+          matters,
+          mayWrite: async () => true,
+          accountGone: async () => false,
+          zoneOf: async () => 'UTC',
+        },
+      );
+    expect((await round({}, [record('PROJ-1', 'Ours of the same number')])).matters).toBe(1);
+    expect((await round({ tracker: ['chat'] }, [record('PROJ-2', 'Both, newer')])).matters).toBe(1);
   });
 
   it('says which of its new items a round at its limit never looked at', async () => {

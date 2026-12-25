@@ -188,22 +188,28 @@ async function answerMatter(userId, key, state, options, now = Date.now()) {
   return setMatterState(userId, key, state, options, now);
 }
 
-/** The kinds of source that are one thing whoever reads it: a chat is a voice's own, a path or a page is not an item. */
-const SHARED_KINDS = new Set(['mail', 'calendar', 'tracker']);
-
 /**
- * The `<kind>|<ref>` of the mails, events and tracker items the person's other voices have matters on. Compared in code only:
- * no word of another voice's matter leaves it, and no round is given it.
+ * The `<kind>|<ref>` of the items of a shared box that another of its voices has a matter on and `voice` has not: two clients'
+ * `PROJ-1` on two accounts are two things. Compared in code only: no word of another voice's matter leaves it, and no round is
+ * given it.
+ * @param {Record<string, string[]>} shared by kind of source, the other voices that read the same box
  */
-async function otherVoicesSources(userId, voice) {
-  const rows = await db.getPersonMatters(userId);
-  return new Set(
-    rows
-      .filter((row) => row.voice !== voice)
-      .flatMap((row) => row.sources)
-      .filter((source) => SHARED_KINDS.has(source.kind))
-      .map((source) => `${source.kind}|${source.ref}`),
-  );
+async function otherVoicesSources(userId, voice, shared) {
+  if (Object.keys(shared).length === 0) {
+    return new Set();
+  }
+  const own = new Set();
+  const theirs = [];
+  for (const row of await db.getPersonMatters(userId)) {
+    for (const { kind, ref } of row.sources) {
+      if (row.voice === voice) {
+        own.add(`${kind}|${ref}`);
+      } else if (shared[kind]?.includes(row.voice)) {
+        theirs.push(`${kind}|${ref}`);
+      }
+    }
+  }
+  return new Set(theirs.filter((key) => !own.has(key)));
 }
 
 /**

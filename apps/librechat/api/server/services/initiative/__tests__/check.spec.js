@@ -323,19 +323,59 @@ describe('the check for something new', () => {
     expect(await after(HOUR)).toEqual([['chat', 'new', [{ kind: 'mail', count: 1 }]]]);
   });
 
-  it('brings back once what a round at its limit never looked at', async () => {
+  it('counts a voice among a box’s only once its own read worked', async () => {
+    const { world, after, sortItems } = shared();
+    world.down.add('copy');
+    await after(0);
+    give(world, ['m2', 'm1']);
+    expect(await after(HOUR)).toEqual([['chat', 'new', [{ kind: 'mail', count: 1 }]]]);
+    expect(sortItems).not.toHaveBeenCalled();
+  });
+
+  it('tells a voice that shares nothing no item, and asks the sorting of none', async () => {
+    const { world, after, runRound } = setup();
+    await after(0);
+    world.items.post = ['m2', 'm1'];
+    await after(HOUR);
+    expect(runRound.mock.calls[0][0]).toMatchObject({ items: [], others: [], shared: {} });
+  });
+
+  it('describes the new items through the voice of the box that may read their headers', async () => {
+    const { world, after, inbox, sortItems, read } = shared();
+    const head = { tool: 'batch' };
+    const heads = read.heads;
+    read.heads = jest.fn(heads);
+    const built = setup({
+      fetchSources: async () => [
+        { id: 'chat', sources: [{ ...inbox('post'), head }] },
+        { id: 'acme', sources: [inbox('copy')] },
+      ],
+      readerFor: async () => built.read,
+      hasMatters: async () => false,
+      sortItems,
+    });
+    built.read.heads = jest.fn(built.read.heads);
+    built.world.items = { post: ['m1'], copy: ['m1'] };
+    await built.after(0);
+    give(built.world, ['m2', 'm1']);
+    await built.after(HOUR);
+    expect(built.read.heads.mock.calls[0][0]).toMatchObject({ server: 'post', head });
+    expect(world).toBeDefined();
+  });
+
+  it('gives what a round at its limit never looked at back to one later check, never again', async () => {
     const { world, after, runRound } = shared();
     await after(0);
     give(world, ['m3', 'm1']);
-    runRound.mockResolvedValue({
+    runRound.mockImplementation(async (round) => ({
       ended: 'handed_over',
       limit: 'tokens',
-      unseen: [{ kind: 'mail', id: 'm3' }],
-    });
+      unseen: round.items,
+    }));
     await after(HOUR);
     await after(HOUR);
-    expect(runRound.mock.calls.map(([round]) => [round.voice.id, round.items])).toEqual([
-      ['chat', [{ kind: 'mail', id: 'm3' }]],
+    expect(runRound.mock.calls.map(([round]) => round.items)).toEqual([
+      [{ kind: 'mail', id: 'm3', again: true }],
     ]);
     expect(await after(HOUR)).toEqual([]);
   });

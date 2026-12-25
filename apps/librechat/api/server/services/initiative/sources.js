@@ -67,18 +67,21 @@ function parsed(text) {
   }
 }
 
-/** The titles of the records of a JSON answer, by their id (a Jira issue's summary). */
-function titlesOf(value, found = new Map()) {
+/** By the id of each record of a JSON answer: the name a tool takes (a Jira issue's key before its number) and its title. */
+function describedOf(value, found = new Map()) {
   if (value === null || typeof value !== 'object') {
     return found;
   }
   const id = value.id ?? value.key ?? value.identifier;
-  const title = value.fields?.summary ?? value.title;
-  if (id != null && typeof title === 'string') {
-    found.set(String(id), title);
+  if (id != null) {
+    const title = value.fields?.summary ?? value.title;
+    found.set(String(id), {
+      name: String(value.key ?? id),
+      ...(typeof title === 'string' && { subject: title }),
+    });
   }
   for (const child of Object.values(value)) {
-    titlesOf(child, found);
+    describedOf(child, found);
   }
   return found;
 }
@@ -91,8 +94,8 @@ function itemsOf(raw, pattern) {
   if (pattern) {
     return [...textOf(raw).matchAll(new RegExp(pattern, 'gm'))].map((m) => {
       const item = m.length > 1 ? m.slice(1).join('|') : m[0];
-      /** A calendar's item is its whole line, which names its id and its title. */
-      const line = /\bID: ([^|\n]+?) \|/.exec(item);
+      /** A calendar's item is its whole line, which names its title and then its id: the last one, whatever the title says. */
+      const line = [...item.matchAll(/\bID: ([^|\n]+?) \| Link:/g)].at(-1);
       return {
         hash: hashOf(item),
         id: line?.[1] ?? item.split('|')[0],
@@ -101,10 +104,11 @@ function itemsOf(raw, pattern) {
     });
   }
   const value = raw.structuredContent ?? parsed(textOf(raw));
-  const titles = titlesOf(value);
+  const described = describedOf(value);
   return records(value).map((item) => {
     const id = item.split('|')[0];
-    return { hash: hashOf(item), id, ...(titles.has(id) && { subject: titles.get(id) }) };
+    const { name = id, subject } = described.get(id) ?? {};
+    return { hash: hashOf(item), id: name, ...(subject && { subject }) };
   });
 }
 

@@ -142,7 +142,7 @@ function instructions({ voice, reason, news, items, now, zone, catalog }) {
     reason === 'day' ? "The person's day is starting." : `Something arrived: ${found}.`,
     ...(items?.length
       ? [
-          `The new items that are yours, by id (${ownItems(items)}). Look at each. Another new item of the same inbox or tracker is another assistant's: report nothing that rests only on it.`,
+          `The new items that are yours, by id (${ownItems(items)}). Another new item of the same inbox or tracker is another assistant's: report nothing that rests only on it.`,
         ]
       : []),
     'What would a great assistant who knows this person do now? Follow a trail as far as it goes. You can only read.',
@@ -267,13 +267,13 @@ function soundOf(args, toolbox, known) {
  * Writes the record as the voice's matters. A matter the person used, refused or put off stays as it is.
  * @returns {Promise<{ written: number, toMake: object[] }>} `toMake`: the open matters with work worth preparing and none yet
  */
-async function keep(personId, voice, record, matters, toolbox, mayWrite, others = []) {
+async function keep(personId, voice, record, matters, toolbox, mayWrite, { others, shared }) {
   /**
    * One thing is one matter: what rests only on items given to another voice is that voice's, and a mail, event or item another
    * voice already has a matter on is not recorded a second time here.
    */
   const given = new Set(others.map(({ id }) => id));
-  const elsewhere = await matters.otherVoicesSources(personId, voice);
+  const elsewhere = await matters.otherVoicesSources(personId, voice, shared);
   /** What already asks the person on this screen is not said twice: a matter resting only on it is left out. */
   const fresh = record.matters
     /** A matter claims no item given to another voice, even beside its own: that voice's matter on it would be dropped. */
@@ -359,7 +359,7 @@ async function keep(personId, voice, record, matters, toolbox, mayWrite, others 
  * @returns {Promise<{ ended: 'handed_over' | 'steps' | 'tokens' | 'time' | 'gone' | 'no_record', matters: number }>}
  */
 async function readRound(round, deps) {
-  const { person, voice, reason, news, items, others = [] } = round;
+  const { person, voice, reason, news, items, others = [], shared = {} } = round;
   const signal = round.signal ?? AbortSignal.timeout(MAX_MS);
   /** Counted from the round's start: connecting and listing the tools take of the same minutes. */
   const closeAt = (round.started ?? Date.now()) + MAX_MS * 0.7;
@@ -432,7 +432,7 @@ async function readRound(round, deps) {
     deps.matters,
     toolbox,
     () => deps.mayWrite(person),
-    others,
+    { others, shared },
   );
   /** And after the writes, so an account deleted meanwhile keeps nothing. */
   if (await deps.accountGone(person.id)) {

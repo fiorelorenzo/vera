@@ -25,6 +25,8 @@ const MINUTE_MS = 60 * 1000;
 const DAY_MS = 24 * 60 * MINUTE_MS;
 const TICK_MS = 5 * MINUTE_MS;
 const MAX_SEEN = 500;
+/** The most items one round gives back to the next check. */
+const MAX_BACK = 50;
 /** The time one person's rounds may take of a pass. */
 const PERSON_BUDGET_MS = 10 * MINUTE_MS;
 
@@ -70,7 +72,12 @@ function createInitiativeCheck({
 
   /** The items of both lists, each once. */
   const merged = (before = [], now = []) => [
-    ...new Map([...before, ...now].map(({ kind, id }) => [`${kind}|${id}`, { kind, id }])).values(),
+    ...new Map(
+      [...before, ...now].map(({ kind, id, again }) => [
+        `${kind}|${id}`,
+        { kind, id, ...(again && { again }) },
+      ]),
+    ).values(),
   ];
 
   /**
@@ -91,7 +98,7 @@ function createInitiativeCheck({
         }
       }
     }
-    for (const { source, voices, items, kind } of boxes.values()) {
+    for (const [key, { source, voices, items, kind }] of boxes) {
       if (items.size === 0) {
         continue;
       }
@@ -113,7 +120,7 @@ function createInitiativeCheck({
       };
       list.forEach(({ id }, index) => {
         for (const voice of voices) {
-          (voice === sort.voices[index] ? own : others).get(voice).push({ kind, id });
+          (voice === sort.voices[index] ? own : others).get(voice).push({ kind, id, box: key });
         }
       });
     }
@@ -146,6 +153,19 @@ function createInitiativeCheck({
       arrived.set(voice.id, fresh);
       for (const source of [...voice.sources, { kind: 'chats' }]) {
         const key = JSON.stringify([voice.id, source.server ?? '', source.kind]);
+        const seen = held.get(key);
+        let items;
+        try {
+          items = await read(voice.id, source);
+        } catch (error) {
+          log.info(
+            `[initiative] ${person.id}: ${source.kind} of ${voice.id} was skipped (${error?.message ?? error}${error?.why ? `: ${error.why}` : ''})`,
+          );
+          if (seen) {
+            cursors.push({ key, seen });
+          }
+          continue;
+        }
         const box = source.account ? `${source.kind}|${source.account}` : null;
         if (box) {
           const entry = boxes.get(box) ?? {
@@ -160,19 +180,6 @@ function createInitiativeCheck({
           }
           boxes.set(box, entry);
         }
-        const seen = held.get(key);
-        let items;
-        try {
-          items = await read(voice.id, source);
-        } catch (error) {
-          log.info(
-            `[initiative] ${person.id}: ${source.kind} of ${voice.id} was skipped (${error?.message ?? error}${error?.why ? `: ${error.why}` : ''})`,
-          );
-          if (seen) {
-            cursors.push({ key, seen });
-          }
-          continue;
-        }
         const known = new Set(seen);
         for (const item of seen ? items.filter(({ hash }) => !known.has(hash)) : []) {
           fresh.push({ kind: source.kind, id: item.id, subject: item.subject, box });
@@ -182,6 +189,18 @@ function createInitiativeCheck({
       }
     }
     const { own, others, cost } = await sorted(person, answer.ref, read, arrived, boxes);
+    /** The other voices of the boxes a voice shares, by kind: the only ones whose matters can be the same thing as its own. */
+    const sharedWith = (voice) => {
+      const found = {};
+      for (const { kind, voices: readers } of boxes.values()) {
+        if (readers.has(voice) && readers.size > 1) {
+          found[kind] = [...new Set([...(found[kind] ?? []), ...readers])].filter(
+            (other) => other !== voice,
+          );
+        }
+      }
+      return found;
+    };
     for (const voice of voices) {
       const waiting = (state.pending ?? []).find((round) => round.voice === voice.id);
       const counts = new Map();
@@ -209,11 +228,12 @@ function createInitiativeCheck({
         retried,
         reason: counts.size > 0 ? 'new' : 'day',
         news: [...counts].map(([kind, count]) => ({ kind, count })),
-        /** What the round is told is its own; a chat's messages are named by no tool. */
+        /** What the round is told is its own, only of a box others read too. */
         items: merged(
           waiting?.items,
-          own.get(voice.id).filter(({ kind }) => kind !== 'chats'),
+          own.get(voice.id).filter(({ box }) => boxes.get(box)?.voices.size > 1),
         ),
+        shared: sharedWith(voice.id),
         others: merged(waiting?.others, others.get(voice.id)),
       });
     }
@@ -242,8 +262,11 @@ function createInitiativeCheck({
     let current = answer;
     /** What sorting the new items cost is on the first round's record. */
     let sorting = cost;
-    for (const [index, { voice, reason, news, items, others, retried }] of due.entries()) {
-      const round = { voice, reason, news, items, others };
+    for (const [index, { voice, reason, news, items, others, shared, retried }] of due.entries()) {
+      const round = { voice, reason, news, items, others, shared };
+      /** As it is kept to be asked again: its items have then had their second try. */
+      const again = () =>
+        kept({ ...round, items: items.map((item) => ({ ...item, again: true })), retried: true });
       if (index > 0) {
         if (now() - started + MAX_MS > PERSON_BUDGET_MS) {
           later.push(...due.slice(index).map(kept));
@@ -274,12 +297,13 @@ function createInitiativeCheck({
         });
         sorting = null;
         /** Asked once more only where it ran out before handing anything over: one that did would only spend it again. */
+        /** What a round at its limit never looked at comes back at the next check, an item once. */
+        const back = (outcome?.unseen ?? []).filter((item) => !item.again).slice(0, MAX_BACK);
         if (LIMITS.has(outcome?.ended) && !retried) {
-          later.push(kept({ ...round, retried: true }));
-        } else if (outcome?.unseen?.length > 0 && !retried) {
-          /** What a round at its limit never looked at comes back at the next check. */
+          later.push(again());
+        } else if (back.length > 0) {
           const counts = new Map();
-          for (const { kind } of outcome.unseen) {
+          for (const { kind } of back) {
             counts.set(kind, (counts.get(kind) ?? 0) + 1);
           }
           later.push(
@@ -287,7 +311,7 @@ function createInitiativeCheck({
               voice,
               reason: 'new',
               news: [...counts].map(([kind, count]) => ({ kind, count })),
-              items: outcome.unseen,
+              items: back.map((item) => ({ ...item, again: true })),
               others,
               retried: true,
             }),

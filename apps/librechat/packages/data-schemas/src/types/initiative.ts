@@ -33,6 +33,8 @@ export interface IInitiativeRound extends IInitiativeResult {
 export interface IInitiativeItem {
   kind: string;
   id: string;
+  /** It was already given back once. */
+  again?: boolean;
 }
 
 export type IInitiativePending = Pick<IInitiativeRound, 'voice' | 'reason' | 'news'> & {
