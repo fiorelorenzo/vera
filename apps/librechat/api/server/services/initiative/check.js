@@ -94,7 +94,7 @@ function createInitiativeCheck({
           items = await read(voice.id, source);
         } catch (error) {
           log.info(
-            `[initiative] ${person.id}: ${source.kind} of ${voice.id} was skipped (${error?.message ?? error})`,
+            `[initiative] ${person.id}: ${source.kind} of ${voice.id} was skipped (${error?.message ?? error}${error?.why ? `: ${error.why}` : ''})`,
           );
           if (seen) {
             cursors.push({ key, seen });
