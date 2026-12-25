@@ -787,3 +787,24 @@ test("the account a turn spends is the only one of its plan that counts: the one
   assert.equal(await writing(), "claude/claude-sonnet-4-8");
   assert.equal(await writing({ account: opus }), "claude/claude-opus-4-8", "a picked account goes before the chosen one");
 });
+
+test("with a window at 85% a chat is served and background work waits for the reset, then runs", async () => {
+  const r = await rig();
+  try {
+    const one = r.proxy.add({ provider: "claude", email: "one@example.com" });
+    await r.accounts.give(OWNER, one, { grants: [ANN.email] });
+    r.proxy.usage.set(one, claudeUsage({ five: 0.85, week: 0.2, fiveResetsAt: "2026-10-23T18:00:00Z" }));
+    const chat = await r.accounts.model(ANN, "voice:chat");
+    assert.deepEqual([chat.ref, (await r.accounts.route(ANN, "claude")).accounts.map((a) => a.id)], ["claude/claude-opus-4-8", [one]]);
+    assert.deepEqual(await r.accounts.model(ANN, "skills", { background: true }), { job: "skills", ref: null, reason: "window", resetsAt: "2026-10-23T18:00:00.000Z" });
+    const held = await r.accounts.route(ANN, "claude", { background: true });
+    assert.deepEqual([held.accounts, held.waiting], [[], { resetsAt: "2026-10-23T18:00:00.000Z" }]);
+
+    // The window reset: the reading of before it no longer holds anything.
+    r.clock.at = Date.parse("2026-10-23T18:00:01Z");
+    assert.equal((await r.accounts.model(ANN, "skills", { background: true })).ref, "claude/claude-sonnet-4-8");
+    assert.deepEqual((await r.accounts.route(ANN, "claude", { background: true })).accounts.map((a) => a.id), [one]);
+  } finally {
+    await r.done();
+  }
+});
