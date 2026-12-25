@@ -15,7 +15,7 @@ const CONFIG_SUBCOMMANDS = ["export", "import", "history", "undo"];
 function usage() {
   return (
     "usage: veractl <render [librechat|env|compose|avatars|all]|sync|doctor|up> --tenant <id> [--out <dir>] [--compose <path>] [--write] [--record] [--json] [--dry-run] [--offline] [--preflight]\n" +
-    "       veractl apply --tenant <id> --class <sync|render|doctor> [--roles] [--skip-doctor] [--skip-sync] [--compose <path>] [--dry-run]\n" +
+    "       veractl apply --tenant <id> --class <sync|pictures|render|doctor> [--roles] [--skip-doctor] [--skip-sync] [--compose <path>] [--dry-run]\n" +
     "       veractl config <export|import|history|undo> --tenant <id> [--file <path>] [--commit <id>] [--as <email>] [--limit <n>] [--json] [--dry-run]\n" +
     "       veractl browser <reset|token> --tenant <id> [--voice <name>]\n" +
     "       veractl self-monitor --tenant <id> [--compose <path>] [--json]\n" +
@@ -54,7 +54,7 @@ export function parseArgs(argv) {
     offline: false,
     // `browser reset|token --voice <name>`: the voice whose browser the operator's lever acts on.
     voice: undefined,
-    // `apply --class sync|render [--roles]`: what the Settings service asks the host to do after a change.
+    // `apply --class sync|pictures|render [--roles]`: what the Settings service asks the host to do after a change.
     // `render --preflight`: render everything except the credentials, to see whether a change would render.
     class: undefined,
     roles: false,
@@ -155,7 +155,7 @@ export function parseArgs(argv) {
     if (subcommand === "import" && !flags.file) throw new CliError(`config import: --file <tenant.yaml> is required.\n${usage()}`);
     if (subcommand === "undo" && !flags.commit) throw new CliError(`config undo: --commit <id> is required (see config history).\n${usage()}`);
   } else if (command === "apply") {
-    if (!["sync", "render", "doctor"].includes(flags.class)) throw new CliError(`apply: --class must be sync, render or doctor.\n${usage()}`);
+    if (!["sync", "pictures", "render", "doctor"].includes(flags.class)) throw new CliError(`apply: --class must be sync, pictures, render or doctor.\n${usage()}`);
     if (positionals.length > 0) throw new CliError(`apply: unexpected argument "${positionals[0]}".\n${usage()}`);
   } else if (positionals.length > 0) {
     throw new CliError(`${command}: unexpected argument "${positionals[0]}".\n${usage()}`);

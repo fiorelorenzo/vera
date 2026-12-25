@@ -40,6 +40,7 @@ const {
   bindSignInTest,
 } = require('~/server/services/tenantSignInTest');
 const { countFiles } = require('~/server/services/tenantFileCounts');
+const { forgetLiveFace } = require('~/server/services/tenantFace');
 
 const router = express.Router();
 
@@ -169,6 +170,10 @@ const needsFileCounts = (req) =>
     ((Array.isArray(req.body?.ops) && req.body.ops.some((op) => op?.path?.[0] === 'storage')) ||
       (Array.isArray(req.body?.credentials) && req.body.credentials.length > 0)));
 
+/** The requests that change the configuration, and so perhaps a voice's face: the head asks for the faces again after one. */
+const changesConfig = (req) =>
+  req.method === 'POST' && (req.path === '/changes' || req.path === '/undo');
+
 /** What the service says about how a picture may be shown; passed on for `GET /image` and nothing else. */
 const IMAGE_HEADERS = ['x-content-type-options', 'content-security-policy', 'content-disposition'];
 
@@ -292,6 +297,9 @@ router.use(async (req, res) => {
           res.set(name, value);
         }
       }
+    }
+    if (response.ok && changesConfig(req)) {
+      forgetLiveFace();
     }
     return res.status(response.status).json(body);
   } catch (error) {

@@ -1,5 +1,5 @@
 import { listItemName, nodeAt } from './labels';
-import { currentValue } from './ops';
+import { currentValue, valueAt } from './ops';
 import type { Staged } from './ops';
 import type { Path, SchemaNode } from './types';
 import type { TranslationKeys } from '~/hooks';
@@ -42,6 +42,35 @@ function pathClass(schema: SchemaNode | undefined, path: Path): RestartClass {
   return UNKNOWN;
 }
 
+/**
+ * The paths that differ between two values, as the service finds them (`changedPaths` in `src/services/settings/fields.mjs`): a
+ * staged block counts as the fields that changed in it, so a voice given a face restarts what the character's field says and not
+ * what the whole `avatar` block would.
+ */
+function changedLeaves(before: unknown, after: unknown, path: Path): Path[] {
+  const isObject = (v: unknown): v is Record<string, unknown> =>
+    v !== null && typeof v === 'object' && !Array.isArray(v);
+  if (JSON.stringify(before) === JSON.stringify(after)) {
+    return [];
+  }
+  if (isObject(before) && isObject(after)) {
+    const keys = new Set([...Object.keys(before), ...Object.keys(after)]);
+    return [...keys].flatMap((key) => changedLeaves(before[key], after[key], [...path, key]));
+  }
+  return [path];
+}
+
+/**
+ * Whether the voice at `index` wears a face, or wore one before what is staged: the head reads the faces while it runs, so nothing
+ * restarts for its avatar, its picture included (`changes.mjs` in `src/services/settings`).
+ */
+function faced(config: unknown, staged: Staged, index: number): boolean {
+  const path = ['voices', index, 'avatar'];
+  return [valueAt(config, path), currentValue(config, staged, path)].some(
+    (avatar) => (avatar as { kind?: string } | undefined)?.kind === 'character',
+  );
+}
+
 /** The broadest restart class over `paths`: what a change that touches exactly these fields will do (`live` for none), as the bar reads it for what is staged. */
 export function restartOfPaths(schema: SchemaNode | undefined, paths: Path[]): RestartClass {
   return paths.reduce<RestartClass>((all, path) => broader(all, pathClass(schema, path)), 'live');
@@ -78,9 +107,14 @@ export function reachOf(
     restart = broader(restart, 'render');
     everyone = true;
   }
-  for (const { path } of Object.values(staged.edits)) {
-    restart = broader(restart, pathClass(schema, path));
-    const [list, index] = path;
+  for (const { path, value } of Object.values(staged.edits)) {
+    const [list, index, field] = path;
+    if (!(list === 'voices' && field === 'avatar' && faced(config, staged, index as number))) {
+      restart = broader(
+        restart,
+        restartOfPaths(schema, changedLeaves(valueAt(config, path), value, path)),
+      );
+    }
     if ((list === 'roles' || list === 'voices') && typeof index === 'number') {
       (list === 'roles' ? roles : voices).add(listItemName(config ?? {}, list, index, lang));
     } else {
@@ -104,7 +138,6 @@ export function reachOf(
   // A staged image is a voice's picture: it is the agent sync of the voice whose avatar points at it, whether or not that edit changed (a picture
   // replaced under the same name leaves `avatar` as it was). A picture no voice names is the installation's.
   for (const path of Object.keys(staged.images)) {
-    restart = broader(restart, 'sync');
     const owners = ((config?.voices ?? []) as unknown[])
       .map((_, index) =>
         (currentValue(config, staged, ['voices', index, 'avatar']) as { logo?: string } | undefined)
@@ -114,6 +147,9 @@ export function reachOf(
       )
       .filter((index) => index >= 0);
     if (owners.length === 0) everyone = true;
+    if (owners.length === 0 || owners.some((index) => !faced(config, staged, index))) {
+      restart = broader(restart, 'sync');
+    }
     for (const index of owners) voices.add(listItemName(config ?? {}, 'voices', index, lang));
   }
   return {

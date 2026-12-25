@@ -45,7 +45,7 @@ const HOUR_MS = 60 * 60 * 1000;
 const LEASE_EXPIRES_MIN = 10;
 const YES_MS = 5 * 60 * 1000;
 const NO_MS = 10 * 60 * 1000;
-/** The words of a lease's question's options, which the head's card says in the person's language (`LeaseFacts.tsx`). */
+/** The words of a lease's question's options, which the head's card says in the person's language (`LeaseFacts.ts`). */
 const ALLOW = "Allow once";
 const DENY = "Deny";
 const SECRET = /^[a-z][a-z0-9-]{0,62}$/;

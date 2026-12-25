@@ -198,4 +198,15 @@ describe('Segmented', () => {
     expect((screen.getByLabelText('Italian') as HTMLInputElement).disabled).toBe(true);
     expect(document.querySelector('select')).toBeNull();
   });
+
+  it('has nothing chosen for a voice that wears a face, until a mark is picked', () => {
+    const { onChange } = setup({ kind: 'character', character: 'owl' });
+    expect(screen.queryByRole('radio', { checked: true })).toBeNull();
+    expect(screen.queryByRole('radiogroup', { name: 'Colour' })).toBeNull();
+    fireEvent.click(screen.getByRole('radio', { name: /Initial/ }));
+    expect(onChange).toHaveBeenCalledWith(['voices', 0, 'avatar'], {
+      kind: 'initial',
+      hue: 'acme',
+    });
+  });
 });

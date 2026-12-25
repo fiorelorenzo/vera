@@ -4,7 +4,8 @@
  * The rig, loaded apart from the first page (`../loadRig.ts`), and its one clock for every face on it:
  * - one `requestAnimationFrame` loop, running only while a face on screen moves and the tab is shown;
  * - a face off screen does no work and is not prepared; at most `WARM` faces are prepared in a frame;
- * - a still face (asked for, or under `prefers-reduced-motion`) is drawn once per change, with no frame scheduled;
+ * - a still face (asked for, or under `prefers-reduced-motion`) is drawn once per change; when many change at once (a grid of them
+ *   scrolling into view, a new style) a frame draws what fits in `STILL_MS` and the rest follow in the next ones;
  * - a change of the theme, of the pixel ratio, of a face's size or of the motion setting is drawn again;
  * - on the first send the empty page's face flies to the face of the answer (`depart`).
  */
@@ -39,6 +40,9 @@ export interface FaceHandle {
 
 /** Faces prepared in one frame. */
 const WARM = 6;
+/** What still faces may take of one frame; what does not fit waits for the next. */
+const STILL_MS = 6;
+const FRAME_MS = 16;
 /** A face smaller than this at rest is drawn every other frame. */
 const SMALL_REST_PX = 150;
 /** How long a flight waits for the answer's face before it gives up. */
@@ -57,6 +61,8 @@ interface Member {
   cold: boolean;
   /** Drawn on the last frame of a small face at rest. */
   drawn: boolean;
+  /** A still face whose canvas already holds its picture: seeing it again draws nothing. */
+  painted: boolean;
   /** Its side in CSS pixels, as last measured. */
   size: number;
 }
@@ -87,6 +93,11 @@ let sight: IntersectionObserver | undefined;
 let sizes: ResizeObserver | undefined;
 let dark = false;
 let started = false;
+/** Still faces waiting for a frame, what the current one has spent on them and when it began. */
+const waiting = new Set<Member>();
+let stillFrame = 0;
+let stillSince = -FRAME_MS;
+let stillSpent = 0;
 
 const reduced = () => calm?.matches === true;
 const isStill = (m: Member) => m.options.still === true || reduced();
@@ -112,6 +123,43 @@ function drawStill(m: Member) {
   m.puppet.settle();
   m.cold = false;
   paint(m);
+  m.painted = m.size > 0;
+}
+
+/** Draws a still face now, or in a later frame when this one has drawn its share. */
+function drawStillSoon(m: Member) {
+  const now = performance.now();
+  if (now - stillSince >= FRAME_MS) {
+    stillSince = now;
+    stillSpent = 0;
+  }
+  if (stillSpent >= STILL_MS) {
+    waiting.add(m);
+    stillFrame ||= requestAnimationFrame(drawWaiting);
+    return;
+  }
+  drawStill(m);
+  stillSpent += performance.now() - now;
+}
+
+function drawWaiting() {
+  stillFrame = 0;
+  const from = performance.now();
+  for (const m of waiting) {
+    waiting.delete(m);
+    /* One that left the screen or started moving is drawn by what sees it next. */
+    if (m.visible && isStill(m)) {
+      drawStill(m);
+      if (performance.now() - from >= STILL_MS) {
+        break;
+      }
+    }
+  }
+  stillSince = from;
+  stillSpent = STILL_MS;
+  if (waiting.size > 0) {
+    stillFrame = requestAnimationFrame(drawWaiting);
+  }
 }
 
 function moving(): boolean {
@@ -144,11 +192,12 @@ function sleep() {
 /** Every face on screen drawn again after the theme, the pixel ratio or the motion setting changed. */
 function redraw() {
   for (const m of members.values()) {
+    m.painted = false;
     if (!m.visible) {
       continue;
     }
     if (isStill(m)) {
-      drawStill(m);
+      drawStillSoon(m);
     } else if (!m.cold) {
       paint(m);
     }
@@ -317,6 +366,10 @@ function puppetFor({ look, faceStyle, expression }: FaceOptions): Puppet {
   return new Puppet(characterOf(look), faceStyle, expression, seeds * 7919);
 }
 
+/** Whether the character is drawn with glasses when its voice says nothing. */
+export const wearsGlasses = (character: FaceLook['character']): boolean =>
+  characterOf({ character }).glasses != null;
+
 function sighted(entries: IntersectionObserverEntry[]) {
   for (const entry of entries) {
     const m = members.get(entry.target as HTMLCanvasElement);
@@ -324,8 +377,8 @@ function sighted(entries: IntersectionObserverEntry[]) {
       continue;
     }
     m.visible = entry.isIntersecting;
-    if (m.visible && isStill(m)) {
-      drawStill(m);
+    if (m.visible && isStill(m) && !m.painted) {
+      drawStillSoon(m);
     }
   }
   wake();
@@ -339,11 +392,12 @@ function resized(entries: ResizeObserverEntry[]) {
       continue;
     }
     m.size = size;
+    m.painted = false;
     if (!m.visible) {
       continue;
     }
     if (isStill(m)) {
-      drawStill(m);
+      drawStillSoon(m);
     } else if (!m.cold) {
       paint(m);
     }
@@ -412,6 +466,7 @@ export function mountFace(canvas: HTMLCanvasElement, options: FaceOptions): Face
     visible: sight === undefined,
     cold: true,
     drawn: false,
+    painted: false,
     size: 0,
   };
   members.set(canvas, m);
@@ -422,7 +477,7 @@ export function mountFace(canvas: HTMLCanvasElement, options: FaceOptions): Face
   sight?.observe(canvas);
   sizes?.observe(canvas);
   if (m.visible && isStill(m)) {
-    drawStill(m);
+    drawStillSoon(m);
   }
   wake();
 
@@ -449,13 +504,16 @@ export function mountFace(canvas: HTMLCanvasElement, options: FaceOptions): Face
         return;
       }
       m.puppet.rest(next.expression);
+      if (redrawn || before.expression !== next.expression || before.still !== next.still) {
+        m.painted = false;
+      }
       landingOn(m);
       if (!m.visible) {
         return;
       }
       if (isStill(m)) {
-        if (redrawn || before.expression !== next.expression || before.still !== next.still) {
-          drawStill(m);
+        if (!m.painted) {
+          drawStillSoon(m);
         }
       } else if (redrawn && !m.cold) {
         paint(m);
@@ -472,6 +530,7 @@ export function mountFace(canvas: HTMLCanvasElement, options: FaceOptions): Face
       sight?.unobserve(canvas);
       sizes?.unobserve(canvas);
       members.delete(canvas);
+      waiting.delete(m);
       if (home === m) {
         home = null;
       }

@@ -24,7 +24,8 @@ import { POPUP_GAP, POPUP_MARGIN } from './placePopup';
 import type { Size } from './camera';
 import type { Layout } from './payload';
 import { POINT } from './renderer';
-import { MAP_ROOT, useMapLayout, useMapPoint, useMapSnippets } from './useMemoryMap';
+import { MAP_ROOT, useMapLayout, useMapLinks, useMapPoint, useMapSnippets } from './useMemoryMap';
+import type { Clear } from './links';
 import { themeLabel } from './types';
 import type { LocateAnswer, MapMemory } from './types';
 import { counted } from './words';
@@ -216,6 +217,7 @@ export default function MemoryMapView({
   const query = useMapLayout();
   const layout = query.data?.layout;
   const version = query.data?.version ?? '';
+  const links = useMapLinks(version);
   const point = useMapPoint(version, open != null && open.index >= 0 ? open.index : null);
   /** The words of the points around the middle, and of the one Enter would open. */
   const wanted = useMemo(
@@ -254,8 +256,9 @@ export default function MemoryMapView({
   }, []);
 
   /** A layout made since this one numbers its points anew. */
-  const stale =
-    (point.error as { response?: { status?: number } } | null)?.response?.status === 409;
+  const stale = [point.error, links.error].some(
+    (error) => (error as { response?: { status?: number } } | null)?.response?.status === 409,
+  );
   const { refetch } = query;
   useEffect(() => {
     if (stale) void refetch();
@@ -326,7 +329,9 @@ export default function MemoryMapView({
     (index: number, byKeyboard: boolean) => {
       const turn = ++turns.current;
       setOpen({ index, id: null, seeking: false, byKeyboard, turn });
-      if (!docked) canvas.current?.centre(index);
+      /** Under a sheet the point goes to the middle of what is left of the map; beside a popup it stays where it was tapped. */
+      if (docked) canvas.current?.show(index);
+      else canvas.current?.centre(index);
     },
     [docked],
   );
@@ -334,9 +339,12 @@ export default function MemoryMapView({
     turns.current += 1;
     setOpen(null);
   }, []);
-  const follow = useCallback((at: { x: number; y: number } | null, size: Size, flying: boolean) => {
-    popup.current?.follow(at, size, flying);
-  }, []);
+  const follow = useCallback(
+    (at: { x: number; y: number } | null, size: Size, flying: boolean, clear: Clear | null) => {
+      popup.current?.follow(at, size, flying, clear);
+    },
+    [],
+  );
   const takeFocusBack = useCallback(() => canvas.current?.focus(), []);
   const settle = useCallback((cell: number, points: number[], aimed: number) => {
     setMiddle(cell);
@@ -480,6 +488,7 @@ export default function MemoryMapView({
           focusTheme={focusTheme}
           selected={open?.index ?? -1}
           neighbours={neighbours}
+          closest={links.data ?? null}
           snippets={words}
           label={localize('com_memory_map_label')}
           keysHint={localize('com_memory_map_keys')}
