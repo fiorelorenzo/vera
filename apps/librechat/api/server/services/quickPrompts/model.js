@@ -75,42 +75,10 @@ function usageOf(response) {
 }
 
 /**
- * One completion for `user`.
- * @param {{ system: string, user: string, model: string, context?: string, signal?: AbortSignal, quick?: boolean, maxOutputTokens?: number,
- *   ledger?: { conversationId?: string, messageId?: string, agentId?: string, projectId?: string } }} request `model` is a reference,
- * `<provider id>/<model id>`; `context` names the ledger row (`quick-prompts` by default) and the service in a refusal; `signal`
- * stops the call early (the approval card composer's budget), on top of the 60 second ceiling; `quick` has it think as little as it can; `maxOutputTokens` raises the
- * ceiling of a long answer; `ledger` files the row under a turn
- * @param {{ _id?: unknown, id?: string, email?: string, role?: string }} person
- * @param {Function} [routes] the accounts a person may spend (the Settings service's route), injectable for a spec
- * @returns {Promise<{ text: string, usage: { promptTokens: number, completionTokens: number }, model: string, endpoint: string,
- *   provider: string }>}
+ * The LangChain client of `target` for `person`, as a turn of theirs would build it: `user` is the object its requests are made
+ * for, so the accounts `keepRoute` puts on it are the ones the next request spends.
  */
-async function completeForPerson(request, person, routes = accountPrefixes) {
-  const context = request.context ?? 'quick-prompts';
-  const target = resolveRef(request.model);
-  if (target == null) {
-    throw new ModelUnavailableError(
-      `the model "${request.model}" names no model of a provider this tenant declares`,
-      'no_model',
-    );
-  }
-  if (target.providerKind === 'subscription') {
-    // A plan model is routed like the person's own chat turn: through the subscription proxy with an account the Settings service gives
-    // THIS person (their signed identity, asked now). No account given to them means no call, never someone else's account.
-    const prefixes = await routes({
-      service: target.service ?? '',
-      model: target.modelId,
-      uid: String(person._id ?? person.id),
-      email: String(person.email ?? ''),
-    }).catch(() => null);
-    if (prefixes == null || prefixes.length === 0) {
-      throw new ModelUnavailableError(
-        `the ${context} model is on a plan and this person has no account given for it`,
-        'no_account',
-      );
-    }
-  }
+async function clientFor(request, person, target) {
   const appConfig = await getAppConfig({ baseOnly: true });
   const safeUser = createSafeUser(person);
   const req = { user: safeUser, config: appConfig, body: {}, headers: {}, query: {}, params: {} };
@@ -156,10 +124,57 @@ async function completeForPerson(request, person, routes = accountPrefixes) {
   } else if (!/\bo[1-9](?:[-.]|\b)/i.test(target.modelId)) {
     clientOptions.maxTokens = ceiling;
   }
+  if (request.noRetry === true) {
+    clientOptions.maxRetries = 0;
+    if (clientOptions.clientOptions != null) {
+      clientOptions.clientOptions = { ...clientOptions.clientOptions, maxRetries: 0 };
+    }
+  }
   const model = initializeModel({
     provider,
     clientOptions: { ...clientOptions, streaming: false },
   });
+  return { model, appConfig, provider, user: safeUser };
+}
+
+/**
+ * One completion for `user`.
+ * @param {{ system: string, user: string, model: string, context?: string, signal?: AbortSignal, quick?: boolean, maxOutputTokens?: number,
+ *   ledger?: { conversationId?: string, messageId?: string, agentId?: string, projectId?: string } }} request `model` is a reference,
+ * `<provider id>/<model id>`; `context` names the ledger row (`quick-prompts` by default) and the service in a refusal; `signal`
+ * `noRetry` has the client try once, whatever it would retry by itself; stops the call early (the approval card composer's budget), on top of the 60 second ceiling; `quick` has it think as little as it can; `maxOutputTokens` raises the
+ * ceiling of a long answer; `ledger` files the row under a turn
+ * @param {{ _id?: unknown, id?: string, email?: string, role?: string }} person
+ * @param {Function} [routes] the accounts a person may spend (the Settings service's route), injectable for a spec
+ * @returns {Promise<{ text: string, usage: { promptTokens: number, completionTokens: number }, model: string, endpoint: string,
+ *   provider: string }>}
+ */
+async function completeForPerson(request, person, routes = accountPrefixes) {
+  const context = request.context ?? 'quick-prompts';
+  const target = resolveRef(request.model);
+  if (target == null) {
+    throw new ModelUnavailableError(
+      `the model "${request.model}" names no model of a provider this tenant declares`,
+      'no_model',
+    );
+  }
+  if (target.providerKind === 'subscription') {
+    // A plan model is routed like the person's own chat turn: through the subscription proxy with an account the Settings service gives
+    // THIS person (their signed identity, asked now). No account given to them means no call, never someone else's account.
+    const prefixes = await routes({
+      service: target.service ?? '',
+      model: target.modelId,
+      uid: String(person._id ?? person.id),
+      email: String(person.email ?? ''),
+    }).catch(() => null);
+    if (prefixes == null || prefixes.length === 0) {
+      throw new ModelUnavailableError(
+        `the ${context} model is on a plan and this person has no account given for it`,
+        'no_account',
+      );
+    }
+  }
+  const { model, appConfig, provider } = await clientFor(request, person, target);
   const signal =
     request.signal == null
       ? AbortSignal.timeout(TIMEOUT_MS)
@@ -235,4 +250,4 @@ async function spend(person, target, usage, appConfig, context, ledger = {}) {
   );
 }
 
-module.exports = { completeForPerson, ModelUnavailableError, textOf, usageOf };
+module.exports = { completeForPerson, clientFor, spend, ModelUnavailableError, textOf, usageOf };

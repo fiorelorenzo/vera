@@ -7,6 +7,7 @@ const { getBufferString, HumanMessage } = require('@librechat/agents/langchain/m
 const {
   createRun,
   createTurnTimer,
+  startDeferredRefreshes,
   markTurnStartup,
   isEnabled,
   checkAccess,
@@ -5032,6 +5033,7 @@ class AgentClient extends BaseClient {
     /** A continued answer adds to the times it had; the time between the two runs was the person's. */
     const earlier = this.continued ? this.currentMessages?.at(-1)?.metadata?.timing : undefined;
     this.turnTimer = createTurnTimer({
+      onFirstAnswer: () => startDeferredRefreshes(this.options.req),
       startedAt,
       paused: earlier && { timing: earlier, askedAt: earlier.endedAt ?? startedAt },
       onChange: keepTurnTiming(this),
@@ -5965,6 +5967,7 @@ class AgentClient extends BaseClient {
   }) {
     /** TENANT-ONLY: the wait on the person ends here. */
     this.turnTimer = createTurnTimer({
+      onFirstAnswer: () => startDeferredRefreshes(this.options.req),
       startedAt: this.options.req.turnStartedAt ?? Date.now(),
       paused,
       onChange: keepTurnTiming(this),

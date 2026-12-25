@@ -227,7 +227,12 @@ export function buildResolvedAskUserQuestion(
     }
     return {
       request: { questions: payload.questions },
-      output: JSON.stringify({ answers: body.answers }),
+      /** TENANT-ONLY: an answered card says when, so its line can after a reload. */
+      output: JSON.stringify({
+        answers: body.answers,
+        ...((payload.questions[0] as { kind?: unknown } | undefined)?.kind ===
+          PRESENT_TOOL_NAME && { answeredAt: new Date().toISOString() }),
+      }),
       ...(payload.tool_call_id && { toolCallId: payload.tool_call_id }),
       ...(!payload.tool_call_id && contentIndex != null && { contentIndex }),
       ...(!payload.tool_call_id && contentMissing && { contentMissing: true as const }),

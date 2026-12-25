@@ -4,6 +4,7 @@ export enum QueryKeys {
   agentChannelWorkspaceRoutes = 'agentChannelWorkspaceRoutes',
   agentChannelWorkspaceTarget = 'agentChannelWorkspaceTarget',
   messages = 'messages',
+  approvalDecisions = 'approvalDecisions',
   /* Full content of one tool-call part, fetched when its preview is not enough */
   toolCallPart = 'toolCallPart',
   /* Child calls of a message's subagent transcripts that files reaching it late belong to */

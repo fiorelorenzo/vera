@@ -169,6 +169,32 @@ describe('collectRetainedAnswers', () => {
     ]);
   });
 
+  test('reads a pressed card from the answer the resume route stamps on its row', () => {
+    const sets = collectRetainedAnswers([
+      {
+        content: [
+          {
+            type: ContentTypes.TOOL_CALL,
+            tool_call: {
+              id: 'stamped',
+              name: 'present',
+              args: JSON.stringify({
+                questions: [
+                  { id: 'card', header: 'Day', options: [{ value: 'fri', label: 'Friday' }] },
+                ],
+              }),
+              output: JSON.stringify({ answers: { card: 'fri', form: '{"note":"early"}' } }),
+            },
+          },
+        ],
+      },
+    ]);
+
+    expect(sets[0].answers).toEqual([
+      { question: 'Card "Day"', answer: 'pressed "Friday", with values {"note":"early"}' },
+    ]);
+  });
+
   test("keeps what the person answered in a delegated voice's card", () => {
     const output = withCardAnswers('Done.', [
       new ToolMessage({

@@ -100,7 +100,7 @@ describe('ModelChip', () => {
   test('labels a voice model that is not among the choices by a readable name, never its raw id', () => {
     mockAgent = { provider: 'Other', model: 'claude-opus-5-5' };
     render(<Harness initial={saved} />);
-    expect(screen.getByTestId('model-chip-button')).toHaveTextContent('Claude Opus 5.5');
+    expect(screen.getByTestId('model-chip-button')).toHaveTextContent(/^Opus 5\.5/);
   });
 
   test('the project default wins over the voice and is captioned', async () => {

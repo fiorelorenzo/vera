@@ -311,6 +311,9 @@ services:
     # the digest must move together, docs/servers/gws.md owns the upgrade procedure.
     image: ghcr.io/taylorwilsdon/google_workspace_mcp:1.28.0@sha256:56f120ec6d04bcf70176ebd2515572cffd00f3359955d2b0a5ef7437fc0c8856
     container_name: vera-gws
+    # The digest of the mounted `sidecars/gws`, so an update that changes that code makes this container again (`render-compose.mjs`, `sidecarDigest`).
+    labels:
+      com.vera.sidecar: ${VERA_GWS_CODE_DIGEST:-none}
     # `sidecars/gws/thumbnail.py` adds the one tool of Vera's own (a Drive file's thumbnail, for the head's previews) and then
     # runs the image's own `main.py`, which keeps every other tool and the whole of the authorization server.
     entrypoint: ["/app/.venv/bin/python", "/opt/gws/thumbnail.py"]
@@ -438,6 +441,7 @@ services:
     # look at, so an account added or a client file replaced from the Settings area would otherwise leave this container running the old ones after `up -d`.
     labels:
       com.vera.gws-accounts: ${VERA_GWS_ACCOUNTS_DIGEST:-none}
+      com.vera.sidecar: ${VERA_GWS_CODE_DIGEST:-none}
     user: "1000:1000"
     read_only: true
     cap_drop: [ALL]
@@ -532,6 +536,9 @@ services:
       target: production
     image: ${VERA_TELEGRAM_IMAGE:-telegram-mcp:3.3.1-43e4eb3}
     container_name: vera-telegram-mcp
+    # The digest of the mounted `sidecars/telegram` (`render-compose.mjs`, `sidecarDigest`), as on `gws`.
+    labels:
+      com.vera.sidecar: ${VERA_TELEGRAM_CODE_DIGEST:-none}
     restart: ${COMPOSE_RESTART_POLICY:-unless-stopped}
     profiles:
       - telegram
@@ -873,8 +880,8 @@ services:
   # equal to `HINDSIGHT_IMAGE` in src/services/memory-gate/hindsight-compose.mjs (the paths the gate and the head's memory page call are checked against 1.2.1: docs/servers/hindsight.md, "Upgrading").
   # Behind the `hindsight` profile, which `veractl render` turns on with `features.memory` on this profile, next to `memory-gate`.
   # Not on the host's network like the services above, and publishing nothing: it sits on the `memory` bridge at 172.30.6.10, the address the gate and the head's
-  # memory page (both on the host's namespace, which routes to a bridge) name; no other machine reaches it. It reaches nothing of the host: its model, where that is a plan, is the
-  # `hindsight-relay` below, a neighbour on the bridge. Its configuration is `hindsight.env`, rendered
+  # memory page (both on the host's namespace, which routes to a bridge) name; no other machine reaches it. It reaches nothing of the host: who pays for a person's archive, and its model where that
+  # is a plan, it asks of `hindsight-relay` below, a neighbour on the bridge. Its configuration is `hindsight.env`, rendered
   # under the state directory (0600, `src/services/memory-gate/hindsight-compose.mjs`); its data, Postgres and all, is the named volume `hindsight-data`.
   hindsight:
     image: ghcr.io/vectorize-io/hindsight:1.2.1@sha256:d2bc230a714e933affd63753e181a0579328fdcbbc021800a76e0bc7b6e76b31
@@ -885,13 +892,21 @@ services:
     user: "1000:1000"
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
+    labels:
+      com.vera.inputs: ${VERA_INPUTS_HINDSIGHT:-none}
     env_file:
       - ${VERA_STATE:?set by compose.env in the state dir}/hindsight.env
+    environment:
+      # Each model call is sent on what the archive's person may use (src/services/memory-gate/vera_memory_payer.py, mounted below): the relay says who pays.
+      PYTHONPATH: /opt/vera-payer
+      HINDSIGHT_API_LLM_REQUEST_EXTENSION: vera_memory_payer:MemoryPayer
+      HINDSIGHT_API_LLM_REQUEST_RELAY: http://172.30.6.12:8334
     networks:
       memory:
         ipv4_address: 172.30.6.10
     volumes:
       - hindsight-data:/home/hindsight/.pg0
+      - ${VERA_STATE}/hindsight-payer:/opt/vera-payer:ro
     # Docker's default /dev/shm is 64 MB, and the bundled Postgres allocates its parallel-query memory there ("could not resize shared memory" on the devbox's
     # first banks). A ceiling, not a reservation.
     shm_size: 1g
@@ -937,11 +952,11 @@ services:
     # A whole run of 75,000 memories peaks at 350 MB (docs/decisions.md).
     mem_limit: 1g
 
-  # Where Hindsight reaches a plan. The memory gate's process (the host's network, so the subscription proxy's loopback is its own) serves the memory role's model relay on a
+  # Where Hindsight reaches the gate. The memory gate's process (the host's network, so the subscription proxy's loopback is its own) serves the model relay on a
   # Unix socket in the memory directory; this container, a neighbour of Hindsight on the bridge at a fixed address, is given that directory and answers on port 8334 for it
   # (`src/install/socket-forward.mjs`, bytes both ways and nothing else). Hindsight is a third party's image and holds no mount and no route to the host: a packet from the bridge to the
-  # host's own address is what a host firewall drops, and this is a packet to a neighbour. Hindsight's container is never touched, so recreating it leaves the path as it was. Only
-  # with a memory model on a plan (`render-compose.mjs`, `profilesFor`).
+  # host's own address is what a host firewall drops, and this is a packet to a neighbour. Hindsight's container is never touched, so recreating it leaves the path as it was. It runs
+  # with memory on (`render-compose.mjs`, `profilesFor`): the relay says who pays for each person's archive (`vera_memory_payer.py`).
   hindsight-relay:
     image: ${VERA_SERVICES_IMAGE:-vera-services:latest}
     container_name: vera-hindsight-relay

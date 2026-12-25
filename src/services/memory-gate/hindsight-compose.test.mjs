@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { COMPOSE_HINDSIGHT_URL, EMBEDDINGS, EMBEDDING_KEYS, HF_HOME, HINDSIGHT_IMAGE, HINDSIGHT_NETWORK, HINDSIGHT_RELAY_SERVICE, OBSERVATIONS_MISSION, embeddingOf, extractionTarget, hindsightEnv, hindsightUrlFor, memoryBedrock, memoryPlan, memoryRelayed, runsHindsight } from "./hindsight-compose.mjs";
+import { COMPOSE_HINDSIGHT_URL, EMBEDDINGS, EMBEDDING_KEYS, HF_HOME, HINDSIGHT_IMAGE, HINDSIGHT_NETWORK, HINDSIGHT_RELAY_SERVICE, OBSERVATIONS_MISSION, embeddingOf, extractionTarget, hindsightEnv, hindsightUrlFor, memoryBedrock, memoryPlan, runsHindsight } from "./hindsight-compose.mjs";
 
 const provider = (over) => ({ id: "p", kind: "anthropic", label: "P", models: [{ id: "m1", label: "m1" }], ...over });
 const tenant = (providerOver = {}, over = {}) => ({
@@ -157,11 +157,10 @@ test("a Bedrock memory model is Hindsight's Anthropic provider at the relay, wit
   assert.ok(!Object.hasOwn(env, "AWS_REGION") && !Object.hasOwn(env, "AWS_REGION_NAME") && !Object.hasOwn(env, "AWS_BEARER_TOKEN_BEDROCK"));
 });
 
-test("the relay runs for a plan and for Bedrock, and only where the install runs Hindsight", () => {
+test("the installation's model is on Bedrock only where the install runs Hindsight", () => {
   const bedrock = BEDROCK();
   assert.deepEqual(memoryBedrock(bedrock), { provider: bedrock.models.providers[0], modelId: BEDROCK_MODEL });
   assert.equal(memoryBedrock(BEDROCK(BEDROCK_MODEL, { features: { memory: false } })), null);
   assert.equal(memoryBedrock(tenant()), null);
   assert.equal(memoryBedrock(PLAN("claude")), null);
-  assert.deepEqual([memoryRelayed(bedrock), memoryRelayed(PLAN("codex")), memoryRelayed(tenant()), memoryRelayed(BEDROCK(BEDROCK_MODEL, { features: { memory: false } }))], [true, true, false, false]);
 });

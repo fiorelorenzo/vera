@@ -38,6 +38,13 @@ export interface PresentedSurface {
   questions: PresentedQuestion[];
 }
 
+/**
+ * A message draft is only shown: nothing is sent from a surface, the approval card of the sending tool is where a message is read,
+ * changed and sent. So a surface with a draft never waits, gets no button and its draft takes no edit.
+ */
+export const isDraft = (component: unknown): boolean =>
+  isObject(component) && component.component === 'vera.MessageDraft';
+
 const buttonName = (component: unknown): unknown => {
   if (!isObject(component) || !isObject(component.action) || !isObject(component.action.event)) {
     return undefined;
@@ -103,7 +110,14 @@ export function presentSurface(input: unknown): PresentedSurface | null {
   }
   const title = typeof input.title === 'string' ? input.title.slice(0, PRESENT_LIMITS.title) : '';
   const asked = questionComponents(input.questions);
-  let components: unknown[] = input.components;
+  const drafts = input.components.some(isDraft);
+  let components: unknown[] = drafts
+    ? input.components.map((component) =>
+        isDraft(component)
+          ? { ...(component as Record<string, unknown>), editable: false }
+          : component,
+      )
+    : input.components;
   const names = components.map(buttonName);
   const answers = names.some((name) => name === 'answer' || name === 'call_tool');
   const fills = components.some(
@@ -112,10 +126,10 @@ export function presentSurface(input: unknown): PresentedSurface | null {
       typeof component.component === 'string' &&
       hasKey(SURFACE_INPUTS, component.component) &&
       (component.component !== 'vera.Gallery' || component.value !== undefined) &&
-      (component.component !== 'vera.MessageDraft' || component.editable === true),
+      !isDraft(component),
   );
-  const wait =
-    typeof input.wait === 'boolean' ? input.wait : answers || fills || asked.questions.length > 0;
+  const asks = answers || fills || asked.questions.length > 0;
+  const wait = !drafts && (typeof input.wait === 'boolean' ? input.wait : asks);
   /** A surface that waits needs a way to answer it. */
   const send = wait && !answers && !names.includes('dismiss');
   const added = [

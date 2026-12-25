@@ -6,7 +6,7 @@ import type { Family } from './steer/family';
 /**
  * How many composer panels are open over the bottom of a conversation's
  * thread — an `ask_user_question` popover, a tool-approval review. They float
- * up from the composer (`bottom-28`) while the scroll-to-bottom control floats
+ * up from the composer while the scroll-to-bottom control floats
  * up from the thread's edge, so the two meet in the same strip whenever the
  * composer is taller than ~92px, which it always is. The control stands down
  * while the count is above zero. Each panel registers through

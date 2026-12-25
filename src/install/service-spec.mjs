@@ -216,10 +216,15 @@ export const SERVICE_CREDENTIALS = {
   // And of the connectors whose tools it lists against their rules (`shared/tool-watch.mjs`).
   "self-monitor": (t) => [...new Set([...probedServers(t), ...t.servers.filter(isListable)].map((server) => server.auth.ref))],
   "gws-accounts": googleClientFiles,
-  // With a memory model on a plan the gate's process also runs the relay Hindsight reaches the proxy through (`src/services/memory-gate/model-relay.mjs`): it reads which accounts are given to the memory role and calls the proxy.
-  // The cleanup's merge step spends the same accounts; a memory model on an API key is not given to the gate, and the step is skipped with that reason.
-  // The skills service's bearer too, with the skills feature: the cleanup compares memories with a person's rules and skills and a person's answer edits one through that service (`library-client.mjs`).
-  "memory-gate": (t) => ["HINDSIGHT_API_KEY", ...(t.features.skills ? ["SKILLS_API_KEY"] : []), { file: MEMORY_GATE_KEY_FILE }, ...(providerOfRef(t, t.models.routing.memoryAgent)?.kind === "subscription" ? [{ file: API_KEY_FILE }, { file: MANAGEMENT_KEY_FILE }] : [])],
+  // The gate's process pays for the work on a person's archive on what that person may use (`src/services/memory-gate/payer.mjs`): every provider's key and, with a plan, the
+  // proxy's client key, as for any job done for one person. It also serves the relay Hindsight reaches it through; with the installation's memory model on a plan it reads which
+  // accounts are given to the memory role (the proxy's management key).
+  "memory-gate": (t) => {
+    const plan = providerOfRef(t, t.models.routing.memoryAgent)?.kind === "subscription";
+    const person = t.features.memory ? personRefs(t) : [];
+    return ["HINDSIGHT_API_KEY", ...(t.features.skills ? ["SKILLS_API_KEY"] : []), { file: MEMORY_GATE_KEY_FILE }, ...person,
+      ...(plan && !person.some((ref) => ref.file === API_KEY_FILE) ? [{ file: API_KEY_FILE }] : []), ...(plan ? [{ file: MANAGEMENT_KEY_FILE }] : [])];
+  },
 };
 
 /**

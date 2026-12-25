@@ -173,3 +173,15 @@ it('reports the calls as they go, for an answer stopped half way', () => {
   const stopped = buildAbortedResponseMetadata({ turnTiming: JSON.stringify(timer.snapshot()) });
   expect(stopped?.timing?.calls[0].firstTokenAt).toEqual(expect.any(Number));
 });
+
+it('says once when the first model call has answered', () => {
+  const onFirstAnswer = jest.fn();
+  const callback = createTurnTimer({ startedAt: Date.now(), onFirstAnswer }).callback(false);
+
+  callback.handleChatModelStart({} as never, [], 'one');
+  expect(onFirstAnswer).not.toHaveBeenCalled();
+  callback.handleLLMNewToken('a', {} as never, 'one');
+  callback.handleLLMEnd({} as never, 'one');
+
+  expect(onFirstAnswer).toHaveBeenCalledTimes(1);
+});

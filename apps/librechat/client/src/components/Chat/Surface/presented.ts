@@ -6,6 +6,7 @@ import {
   PRESENT_FORM_ID,
   PRESENT_QUESTION_ID,
   PRESENT_TOOL_NAME,
+  applyValues,
   presentSurface,
   readSurface,
   splitKey,
@@ -103,6 +104,59 @@ export function pressOf(output: unknown, document: SurfaceDocument): Press | nul
   }
   const key = isRecord(parsed.answers) ? parsed.answers[PRESENT_QUESTION_ID] : undefined;
   return typeof key === 'string' ? { id: key, label: labelOf(document, key) } : null;
+}
+
+/** What the person filled in and when they pressed, as far as the stored answer says. */
+export function filledOf(output: unknown): { values: Record<string, unknown>; at?: Date } {
+  const parsed = parseJson(output);
+  if (!isRecord(parsed)) {
+    return { values: {} };
+  }
+  const posted = isRecord(parsed.answers) ? parsed.answers[PRESENT_FORM_ID] : undefined;
+  const form = parseJson(posted);
+  const values = isRecord(parsed.values) ? parsed.values : form;
+  const at = typeof parsed.answeredAt === 'string' ? new Date(parsed.answeredAt) : undefined;
+  return { values: isRecord(values) ? values : {}, ...(at && { at }) };
+}
+
+/** The surface as the person left it: what they typed and chose, in place of what it started with. */
+export function answeredDocument(
+  document: SurfaceDocument,
+  values: Record<string, unknown>,
+): SurfaceDocument {
+  const read = readSurface(document);
+  if (!read.ok || Object.keys(values).length === 0) {
+    return document;
+  }
+  const applied = applyValues(read.surface, read.surface.data, values);
+  return {
+    ...document,
+    messages: document.messages.map((message) => {
+      const created = isRecord(message) ? message.createSurface : undefined;
+      if (!isRecord(message) || !isRecord(created) || !Array.isArray(created.components)) {
+        return message;
+      }
+      return {
+        ...message,
+        createSurface: {
+          ...created,
+          dataModel: applied.data,
+          /** A field with no path of its own holds its value on the component. */
+          components: created.components.map((component: unknown) => {
+            if (!isRecord(component)) {
+              return component;
+            }
+            const typed = applied.local[String(component.id)];
+            if (typed === undefined) {
+              return component;
+            }
+            const held = component.component === 'vera.MessageDraft' ? 'body' : 'value';
+            return { ...component, [held]: typed };
+          }),
+        },
+      };
+    }),
+  };
 }
 
 /** A surface that does not wait is drawn only as the tool confirmed it: with its buttons, or, refused twice, as its text. */

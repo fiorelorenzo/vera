@@ -28,6 +28,10 @@ All `TENANT-ONLY`. What leaves in a person's name is written by `models.services
 - **Limits.** A draft a voice writes as prose, not on a surface, stays as written (the prompt tells voices to use the surface). Text typed into a page cannot be told new from edited.
 - **Specs.** `packages/api/src/agents/writer/writer.spec.ts`, `writer/wiring.spec.ts`, `api/server/services/textWriter/__tests__/textWriter.spec.js`.
 
+## A decided call keeps its line
+
+`client/src/components/Chat/ActionCard/decisions.tsx` reads the chat's decisions once (`GET /api/approvals/decisions`, `ChatView`'s `DecisionsProvider`), refetched when a card is submitted; `DecidedCall.tsx`, mounted by `Part.tsx`'s `wrapTool` beside the call's row, draws the line, and `groupToolCalls.ts` keeps such a call out of a collapsed group. A delegated voice's decided calls get their lines under its row (`DelegatedDecisions.tsx`, which asks for the run's stored part where the message has a decision). A row is matched by call id and response message. It is read again when the thread mounts, when a run ends and when the window returns; a refused or unknown outcome never shows the done tick; a long call held as a preview is fetched whole when its line opens. An edited call's sent fields are read from the note `editedNote` puts in its result (`data-provider/src/decidedCall.ts`). A presented surface's folded line opens from its own stored call (`PresentedSurface.tsx`); the answer stamp says when (`answeredAt`, `resume.ts`). A shared link has no decisions, so it shows the steps alone.
+
 ## Surfaces a voice presents
 
 All `TENANT-ONLY`; what the tool does and every rule it keeps is in `docs/write-approval-gate.md` ("Surfaces a voice presents").
@@ -173,9 +177,17 @@ A gated send is shown as a message preview, not as a JSON block with an escaped 
 - **An attachment is drawn the way the server resolves it**: a `url` key wins and drops `path` and
   `content`, `path` wins over `content`, and inline `content` with no filename is skipped. A path
   on the server disk and a URL the server downloads are flagged.
-- **An HTML body is never rendered as HTML**: a `DOMParser` document is read to build a text
-  rendition with link targets, image sources and other fetch or submit targets written out, and a
-  toggle shows the source as text.
+- **An HTML body is drawn as it arrives, and can run or fetch nothing**
+  (`approval/formatted.tsx`): a `DOMParser` document is copied element by element from an
+  allow-list (any other element gives up its text; only scripts, style sheets, the head and
+  templates are left out; a field's value and a form's target are written out), keeping of `style`
+  only weight, italics, decoration and alignment. What the mail itself hides (`hidden`,
+  `display:none`, zero size, the colour of its ground, by its attributes or its style sheet) is
+  shown and marked as hidden. A Telegram HTML message keeps its line breaks. It goes into an iframe with `sandbox="allow-same-origin"` (no scripts, forms or popups; same
+  origin only to read its height) whose policy is `default-src 'none'`. A link is drawn without its
+  address and listed underneath with it, an image is named, and a toggle shows the source as text.
+- **A chat message's markers are drawn** as WhatsApp, Slack or Telegram (`parse_mode`) reads them,
+  as elements built from the text; a Telegram send with no `parse_mode` is shown as written.
 - **Invisible characters are revealed** (zero-width and format characters, on top of the existing
   bidi and control reveal); only the emoji joiner is left alone in free text.
 - **Any argument it does not draw is listed under "Other parameters"** (a long value is cut, with

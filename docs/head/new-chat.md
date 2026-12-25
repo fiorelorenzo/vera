@@ -83,7 +83,7 @@ last activity and where it stands, so a changed setting or new activity in a con
 
 ## Initiative: Vera's own rounds
 
-Vera checks for something new by herself, but **a round does no work yet**: it is only recorded as asked, so no model is called. The settings are read live, so a change applies to the next check with no restart.
+Vera checks for something new by herself, and a round **reads and records matters**: it prepares no work and shows nothing yet. The settings are read live, so a change applies to the next check with no restart.
 
 | Setting | Who | Where |
 | --- | --- | --- |
@@ -111,11 +111,29 @@ Every five minutes the head (`api/server/services/initiative`, `check.js`) takes
 - The Settings service names the calls (`GET /v1/initiative/sources`, `src/services/settings/initiative-sources.mjs`): per voice the person may use, the connectors it mounts, by their kind in the catalog, never by a server's name, only with tools that only read and that the voice's `deny` and `keep` leave. The head calls them over the person's own connections and skips one the tool policy would ask about or refuse.
 - What was seen is kept as hashes in `initiativechecks`, one record a person, with a cursor per voice and source: no subject, title or message. The first look at a source is its baseline, not news.
 - When the frequency is once a day, the check is the first one after 6 in the morning, local time.
-- A round is asked for each voice with something new, and for every voice at the first check after 6 in the morning in the person's time zone (their browser's at their last message, else `locale.timezone`, else UTC).
+- A round is asked for each voice with something new. At the first check after 6 in the morning in the person's time zone, one is also asked for a voice with a matter still to check, or one put off that is due that day; a voice with nothing calls no model. The time zone is the person's (their browser's at their last message, else `locale.timezone`, else UTC).
 - GitHub is not checked: the catalog's server serves no notifications.
 - A source that fails or needs a sign-in is skipped and keeps its cursor; it is tried again at the next check, so a sleeping hosted account is started at most that often.
 - While the rounds do not run for a person, nothing is read and no cursor moves, so what arrived meanwhile is news afterwards.
-- A round is `runRound({ person, voice, reason, news, ref, account, at })` (`round.js`): `reason` is `new` or `day`, `news` counts the new items by kind. Today it records that it was asked (the last 50 a person) and nothing else.
+- A round (`round.js`) is recorded as asked (the last 50 a person) and runs the reader.
+
+### The reader
+
+A round's model looks around for one person in one voice and hands over a record. It can only call what the code builds for it (`toolbox.js`): there is no tool that writes, no browser and no sandbox in the list.
+
+| tool | what it is |
+| --- | --- |
+| the voice's connectors | the tools the Settings service says only read (`POST /v1/initiative/reads`): classified as reads by the catalog or the tenant file, or declaring `readOnlyHint` when the connector was accepted (one that declares it later is listed in Settings until somebody looks); never one listed in `writeTools`, `approval.ask` or `approval.deny`, held back by the voice's `deny` or `keep`, or that the tool policy would ask about. A public search or fetch service (marked in the catalog, or a remote server with no sign-in) is left out |
+| `recall` | the voice's memory, with the voice's own tags added by the head, whatever the model asks; a voice with no client gets nothing tagged `client:*` |
+| `my_chats` | what the person wrote to the voice in the last seven days |
+| `web_search`, `web_fetch` | where the voice mounts `websearch`; `web_fetch` opens only a page the search provider cited, compared whole, taken from the answer's data and never from its words |
+
+- **Addresses.** A search query may carry no host, address or IP, and no long random-looking run found in what the round has read. A connector's arguments are held to the same (a mail address is a search term, and an argument that names one item, such as an id or a path, may hold its code but never a URL). What a model rewrites in its own words is not caught: it can still reach a search engine as a query.
+- **The record.** `hand_over` takes up to 20 matters in a fixed shape (title, why, open or settled, sources, deadline, the work worth preparing), checked by a schema; a web source must be a page the search listed, and text is kept as plain text, without codes where it is about signing in. A matter is settled only when the round read one of its sources, with the time each source last changed where the connector says it, so a later change reopens it. They are written with `services/matters`; one the person used, refused or put off stays so. The recorded matters are given to the next round as data, apart from its instructions.
+- **Limits.** 24 model calls, 60 tool calls of which 10 web searches, 300,000 tokens and 5 minutes a round, connecting included. A round that reaches one, or fails, writes nothing and is asked once more; it stays pending until it ends. Before each round of a pass and before writing, the person and their switch are asked again.
+- **One person's share of a pass.** A person's rounds take at most 10 minutes of a pass (`check.js`); those left are kept and asked first at the next check, as is one the plan's window stopped.
+- **Cost.** Every call is booked with `context: "initiative"`, the web search included, on an account background work may spend; the window is asked again at each step, and the model client does not retry by itself, since a retry would not ask as background work.
+
 
 ## Matters: what Vera noticed, and what became of it
 

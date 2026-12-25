@@ -82,6 +82,8 @@ const {
   getToolErrorText,
   setMissingCodeFilesContext,
   getAssistantRun,
+  refreshAfterFirstCall,
+  getLookupConcurrency,
 } = require('@librechat/api');
 const {
   Time,
@@ -121,6 +123,8 @@ const {
   getEndpointsConfig,
   getMCPServerTools,
   getCachedTools,
+  getLastMCPServerTools,
+  lastToolLists,
 } = require('~/server/services/Config');
 const { processFileURL, uploadImageBuffer } = require('~/server/services/Files/process');
 const { primeFiles: primeSearchFiles } = require('~/app/clients/tools/util/fileSearch');
@@ -146,7 +150,9 @@ const {
   setConvoLaneGit,
   getConvoLaneContext,
   reserveConvoLaneGitSeq,
+  getUserById,
 } = require('~/models');
+const { isAccessEnded } = require('./accessEnded');
 const { keepHeldMcpTools, keepReachableMcpTools } = require('./mcpToolHold');
 const { canReachConnector } = require('./tenantAccess');
 const { buildMcpKeyServers } = require('./mcpKeyServers');
@@ -832,6 +838,27 @@ const isBuiltInTool = (toolName) =>
   );
 
 /**
+ * TENANT-ONLY (LOR-1704): reads again a list that was served from the last time. Nothing is read for a person whose access has ended
+ * since the turn, and a server that does not answer with its tools keeps none, so the next turn connects it before the model call, as a
+ * turn with no list does.
+ */
+async function refreshKeptToolList(userId, serverName, reinitialize) {
+  const person = await getUserById(userId, 'accessEndedAt guestExpiresAt');
+  if (!person || isAccessEnded(person)) {
+    await lastToolLists.remove(userId);
+    return;
+  }
+  let result;
+  try {
+    result = await reinitialize();
+  } finally {
+    if (!result?.availableTools) {
+      await lastToolLists.remove(userId, [serverName]);
+    }
+  }
+}
+
+/**
  * Loads only tool definitions without creating tool instances.
  * This is the efficient path for event-driven mode where tools are loaded on-demand.
  *
@@ -1051,14 +1078,29 @@ async function loadToolDefinitionsWrapper({
      * TENANT-ONLY: the model is never offered a connector the signed-in person's role does not include,
      * nor one that belongs to another person (`servers[].owner`); the execution-time half is in `keepHeldMcpTools`.
      */
+    const refusedServers = new Set();
     defsFilteredTools = keepReachableMcpTools({
       tools: defsFilteredTools,
       servers: buildMcpKeyServers({
         serverNames: mcpServerNames,
         auditNames: collisionAudit.names,
       }),
-      canReachServer: (serverName) => canReachConnector(req.user, serverName),
+      canReachServer: (serverName) => {
+        const reachable = canReachConnector(req.user, serverName);
+        if (!reachable) {
+          refusedServers.add(serverName);
+        }
+        return reachable;
+      },
     });
+    /** TENANT-ONLY (LOR-1704): a connector the role no longer includes keeps no list of this person's. */
+    if (refusedServers.size > 0) {
+      lastToolLists
+        ?.remove(req.user.id, [...refusedServers])
+        .catch((error) =>
+          logger.warn('[Tool Definitions] Could not remove a kept tool list', error),
+        );
+    }
   }
 
   /** @type {Record<string, Record<string, string>>} */
@@ -1222,6 +1264,36 @@ async function loadToolDefinitionsWrapper({
 
     if (await addPendingOAuthServer()) {
       return oauthDeferral.deferSignIn(serverName, serverConfig);
+    }
+
+    /** TENANT-ONLY (LOR-1704): after a restart the list kept from last time describes the tools, and the server is connected when one of
+     * them is called, or in the background once the model has answered. */
+    /** An approved call resumes against what the server lists now: the approval was bound to that definition. */
+    const lastList = req.resumesApproval
+      ? null
+      : await getLastMCPServerTools?.(userId, serverName, serverConfig, capabilityProfile);
+    if (lastList) {
+      rememberMCPAvailableTools(serverName, lastList);
+      refreshAfterFirstCall(
+        req,
+        JSON.stringify([userId, serverName, capabilityProfile]),
+        () =>
+          refreshKeptToolList(req.user.id, serverName, () =>
+            reinitMCPServer({
+              user: req.user,
+              serverName,
+              configServers,
+              userMCPAuthMap,
+              recoveryPolicy: appConfig?.mcpSettings?.catalogRecovery,
+              mcpApps,
+            }),
+          ),
+        {
+          stdio: serverConfig.command != null,
+          limit: getLookupConcurrency(appConfig, 'mcpCatalogLookups'),
+        },
+      );
+      return lastList;
     }
 
     const oauthStart = async (authURL, options) => {

@@ -738,6 +738,9 @@ export const graphToken = (scopes: string) =>
 export const resetToolApprovalGrants = (): string => `${BASE_URL}/api/agents/tools/approvals/reset`;
 
 /** A surface's references and remote pictures (the card language), resolved for the signed-in person. */
+export const approvalDecisions = (conversationId: string) =>
+  `${BASE_URL}/api/approvals/decisions?${new URLSearchParams({ conversationId })}`;
+
 export const surfaceResolve = () => `${BASE_URL}/api/surfaces/resolve`;
 /** The sites whose pictures a card shows the signed-in person without a press. */
 export const surfaceSites = () => `${BASE_URL}/api/surfaces/sites`;
