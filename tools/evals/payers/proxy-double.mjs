@@ -41,8 +41,9 @@ function textOf(body) {
 export async function startProxyDouble({ port, managementKey, clientKey, keyApiKey, modelUrl, settings }) {
   const fake = await startFakeProxy({ managementKey });
   const calls = [];
-  /** The path of Settings that gets no answer, or null. */
+  /** The path of Settings that gets no answer, or null, and how many requests for it were dropped since it was set. */
   let muted = null;
+  let dropped = 0;
   const bearer = (req) => (req.headers.authorization ?? "").replace(/^Bearer /i, "") || req.headers["x-api-key"];
 
   function send(res, status, value) {
@@ -68,10 +69,12 @@ export async function startProxyDouble({ port, managementKey, clientKey, keyApiK
     const route = url.pathname.slice("/__double".length);
     if (req.method === "GET" && route === "/calls") return send(res, 200, calls);
     if (req.method === "DELETE" && route === "/calls") return send(res, 200, { removed: calls.splice(0).length });
+    if (req.method === "GET" && route === "/settings/dropped") return send(res, 200, { dropped });
     const input = JSON.parse((await bodyOf(req)).toString("utf8") || "null");
     if (req.method === "POST" && route === "/accounts") return send(res, 200, { name: fake.add(input) });
     if (req.method === "POST" && route === "/settings/mute") {
       muted = input.path;
+      dropped = 0;
       return send(res, 200, { ok: true });
     }
     if (req.method === "POST" && route === "/accounts/status") {
@@ -118,7 +121,10 @@ export async function startProxyDouble({ port, managementKey, clientKey, keyApiK
   await new Promise((resolve) => server.listen(port, "127.0.0.1", resolve));
   const front = settings
     ? createServer(async (req, res) => {
-        if (new URL(req.url, "http://localhost").pathname === muted) return req.socket.destroy();
+        if (new URL(req.url, "http://localhost").pathname === muted) {
+          dropped += 1;
+          return req.socket.destroy();
+        }
         const body = await bodyOf(req);
         return forward(req, res, `${settings.url}${req.url}`, body.length ? body : undefined);
       })

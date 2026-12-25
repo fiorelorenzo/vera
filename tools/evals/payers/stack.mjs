@@ -158,7 +158,6 @@ function prepare({ runDir, clientsDir, tenant }) {
 export async function startPayerStack({ base, apiPort, keep = false } = {}) {
   process.env.VERA_SUBSCRIPTION_PROXY_PORT = String(PROXY_PORT);
   let prepared;
-  const images = [];
   const stack = await startDetStack({
     base,
     apiPort,
@@ -177,11 +176,11 @@ export async function startPayerStack({ base, apiPort, keep = false } = {}) {
       mkdirSync(dir, { recursive: true });
       writeFileSync(join(dir, "Dockerfile"), `FROM ${context.base}\nUSER root\nRUN apk add --no-cache git\n`);
       sh("docker", ["build", "-q", "-t", tools, dir]);
-      images.push(tools);
       return {
         secrets: prepared.secrets,
         overlay: payersOverlay({ ...context, uid: `${process.getuid()}:${process.getgid()}`, keys: prepared.keys, tools, settingsPort: context.tenant.settings.port }),
         services: SERVICES,
+        cleanup: () => sh("docker", ["image", "rm", "-f", tools], { allowFail: true, capture: true }),
       };
     },
   });
@@ -237,11 +236,7 @@ export async function startPayerStack({ base, apiPort, keep = false } = {}) {
       // What the head sends the proxy in front of the model, for a call on this account.
       account.prefix = accountPrefix(prepared.identity, name);
     }
-    const stop = () => {
-      stack.stop();
-      for (const image of images) sh("docker", ["image", "rm", "-f", image], { allowFail: true, capture: true });
-    };
-    return { ...stack, stop, identity: prepared.identity, gate: prepared.gate, credentials: prepared.credentials, inside, proxy: double, mongo, people, accounts: ACCOUNTS };
+    return { ...stack, identity: prepared.identity, gate: prepared.gate, credentials: prepared.credentials, inside, proxy: double, mongo, people, accounts: ACCOUNTS };
   } catch (error) {
     stack.stop();
     throw error;

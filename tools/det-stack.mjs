@@ -226,8 +226,9 @@ async function createAgents(origin, headers, tenant) {
  *
  * `fixture` is the tenant file to boot, `people` are further accounts to register (beside the owner). `extend` adds what a run needs
  * beyond the double: it is called once the tenant and its stand-in credential files exist and before compose is asked anything, with
- * `{ project, runDir, stateDir, tenantDir, clientsDir, tenant, base }`, and answers `{ secrets, overlay, services }`: lines appended to
- * the head's `secrets.env`, one more compose file, and the services of it to start.
+ * `{ project, runDir, stateDir, tenantDir, clientsDir, tenant, base }`, and answers `{ secrets, overlay, services, cleanup }`: lines
+ * appended to the head's `secrets.env`, one more compose file, the services of it to start, and what `stop()` also undoes, after the
+ * containers are gone (also when the start fails or is interrupted).
  *
  * Returns `{ origin, project, creds, credsFile, agentsFile, agentIds, tenant, double, people, headers, compose, stop }`.
  * `people` maps each extra email to `{ creds, headers }`; `compose(args)` runs `docker compose` on the project.
@@ -259,6 +260,7 @@ export async function startDetStack({ base = defaultBaseImage(), apiPort = DET_A
     "--env-file", join(stateDir, "compose.env"),
   ];
   let started = false;
+  let cleanup = null;
 
   // Idempotent, and also run on SIGINT/SIGTERM: a cancelled or timed-out job would otherwise
   // kill node before the caller's `finally`, leaving the compose project and the run
@@ -274,6 +276,7 @@ export async function startDetStack({ base = defaultBaseImage(), apiPort = DET_A
     process.off("SIGINT", onSignal);
     process.off("SIGTERM", onSignal);
     if (started) sh("docker", [...composeArgs, "down", "-v", "--remove-orphans", "--timeout", "20"], { allowFail: true });
+    cleanup?.();
     if (!keep) removeRunDir(runDir, base);
   };
   process.on("SIGINT", onSignal);
@@ -324,6 +327,7 @@ export async function startDetStack({ base = defaultBaseImage(), apiPort = DET_A
     let extra = { secrets: [], overlay: null, services: [] };
     if (extend) {
       extra = { ...extra, ...(await extend({ project, runDir, stateDir, tenantDir, clientsDir: where.clientsDir, tenant, base })) };
+      cleanup = extra.cleanup ?? null;
       appendFileSync(join(stateDir, "secrets.env"), extra.secrets.map((line) => `${line}\n`).join(""));
       if (extra.overlay) {
         writeFileSync(join(runDir, "compose.extra.yml"), extra.overlay);

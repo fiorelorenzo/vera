@@ -8,6 +8,7 @@ const seen = [];
 let model;
 let proxy;
 let url;
+let settingsPort;
 
 before(async () => {
   model = createServer(async (req, res) => {
@@ -18,7 +19,13 @@ before(async () => {
     res.end("{}");
   });
   await new Promise((resolve) => model.listen(0, "127.0.0.1", resolve));
-  proxy = await startProxyDouble({ port: 0, managementKey: "m".repeat(40), clientKey: "client", keyApiKey: "own", modelUrl: `http://127.0.0.1:${model.address().port}` });
+  const modelUrl = `http://127.0.0.1:${model.address().port}`;
+  // The model server stands in for Settings too: what matters is which requests reach it.
+  const free = createServer();
+  await new Promise((resolve) => free.listen(0, "127.0.0.1", resolve));
+  settingsPort = free.address().port;
+  await new Promise((resolve) => free.close(resolve));
+  proxy = await startProxyDouble({ port: 0, managementKey: "m".repeat(40), clientKey: "client", keyApiKey: "own", modelUrl, settings: { port: settingsPort, url: modelUrl } });
   url = `http://127.0.0.1:${proxy.port}`;
 });
 after(async () => {
@@ -51,4 +58,15 @@ test("the head's key to the plans does not open the API key's address, and the o
   assert.equal((await call("/key/v1/messages", "client", { model: "claude-haiku-4-5" })).status, 401);
   assert.equal((await call("/v1/messages", "own", { model: "a1/claude-sonnet-5" })).status, 401);
   assert.equal(seen.length, before);
+});
+
+test("a muted question of Settings gets no answer and is counted; the others still reach it", async () => {
+  const control = (path) => fetch(`${url}/__double/settings/mute`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ path }) });
+  const ask = (path) => fetch(`http://127.0.0.1:${settingsPort}${path}`, { headers: { connection: "close" } });
+  await control("/v1/accounts/model");
+  await assert.rejects(ask("/v1/accounts/model?job=titles"));
+  assert.equal((await ask("/v1/accounts/models")).status, 200);
+  assert.deepEqual(await (await fetch(`${url}/__double/settings/dropped`)).json(), { dropped: 1 });
+  await control(null);
+  assert.equal((await ask("/v1/accounts/model?job=titles")).status, 200);
 });

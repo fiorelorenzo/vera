@@ -28,6 +28,8 @@ const NO_MODEL = /No model is given to you/;
 /** What a service tells the person it cannot work for, and the person with nothing. */
 const NO_CAPABLE = /cannot run: none of the models given to the person it is for can do this job/;
 const NO_ACCOUNT = /no account or key is given to/;
+/** What the head says of a plan model the person holds no account for. */
+const NOT_GIVEN = 'No usable Claude or ChatGPT account is given to you for this model.\n{"type":"subscription_account_missing"}';
 
 /** A call as `<account>:<model>`, a ledger row as `<context> <provider>/<model> <account>`; both as sorted sets. */
 const sorted = (values) => [...new Set(values)].sort();
@@ -239,16 +241,16 @@ async function followUp(stack, person, voice, conversationId, text) {
 }
 
 /** Compares the calls and rows since `reset` with what is expected, plus the words the person was told. */
-async function check(stack, name, report, { calls = [], rows = {}, told = null, refusal = null, ignore = null }) {
+async function check(stack, name, report, { calls = [], rows = {}, told = null, refusal = null, ignore = null, failed = [] }) {
   const got = await settled(stack, { calls, rows });
   if (ignore) for (const kind of KINDS) got.rows[kind] = got.rows[kind].filter((row) => !ignore.test(row));
-  const failures = [];
+  const failures = [...failed];
   if (!isDeepStrictEqual(got.calls, sorted(calls))) failures.push(`calls: ${JSON.stringify(got.calls)}, expected ${JSON.stringify(sorted(calls))}; what they asked: ${JSON.stringify(said(stack))}`);
   for (const kind of KINDS) {
     if (!isDeepStrictEqual(got.rows[kind], sorted(rows[kind] ?? []))) failures.push(`${kind} ledger: ${JSON.stringify(got.rows[kind])}, expected ${JSON.stringify(sorted(rows[kind] ?? []))}`);
   }
   if (told === null && refusal !== null) failures.push(`the person was told ${JSON.stringify(refusal)}, expected the turn to run`);
-  if (told !== null && !told.test(String(refusal))) failures.push(`the person was told ${JSON.stringify(refusal)}, expected ${told}`);
+  if (told !== null && !(told instanceof RegExp ? told.test(String(refusal)) : told === refusal)) failures.push(`the person was told ${JSON.stringify(refusal)}, expected ${told}`);
   report(name, failures);
 }
 
@@ -311,17 +313,22 @@ const CASES = [
       // Both chats are on a voice whose model is a Claude plan neither holds, so Vera moved them and keeps the model it moved to.
       const onPlan = await turn(stack, stack.people.chatgpt, "chat", "[payers:silent] hello");
       const onKey = await turn(stack, stack.people.key, "chat", "[payers:silent] hello");
+      // Both chats must have run, or there is no kept model for the question to leave in place.
+      if (onPlan.refusal !== null || onKey.refusal !== null) throw new Error(`the chats to go on with were refused: ${JSON.stringify([onPlan.refusal, onKey.refusal])}`);
       await quiet(stack);
       editTenant(stack, (doc) => (doc.models.providers.find((provider) => provider.id === "keys").grants = []));
-      stack.proxy("/settings/mute", post({ path: "/v1/accounts/model" }));
-      try {
-        reset(stack);
-        const plan = await followUp(stack, stack.people.chatgpt, "chat", onPlan.conversationId, "[payers:silent] and now");
-        await check(stack, `${name} (the plan)`, report, { calls: callsOf(chatgpt, chatgpt.strong), rows: { chatgpt: rowsOf(chatgpt, ["message", chatgpt.strong]) }, refusal: plan.refusal });
+      /** A further turn with the question of the model unanswered; fails too when the head never asked it. */
+      const half = async (label, person, conversationId, expected) => {
         await quiet(stack);
         reset(stack);
-        const lost = await followUp(stack, stack.people.key, "chat", onKey.conversationId, "[payers:silent] and now");
-        await check(stack, `${name} (the key)`, report, { told: /account|model/i, refusal: lost.refusal });
+        stack.proxy("/settings/mute", post({ path: "/v1/accounts/model" }));
+        const { refusal } = await followUp(stack, person, "chat", conversationId, "[payers:silent] and now");
+        const failed = stack.proxy("/settings/dropped").dropped > 0 ? [] : ["the head never asked the muted question, so this shows nothing about its silence"];
+        await check(stack, `${name} (${label})`, report, { ...expected, refusal, failed });
+      };
+      try {
+        await half("the plan", stack.people.chatgpt, onPlan.conversationId, { calls: callsOf(chatgpt, chatgpt.strong), rows: { chatgpt: rowsOf(chatgpt, ["message", chatgpt.strong]) } });
+        await half("the key", stack.people.key, onKey.conversationId, { told: NOT_GIVEN });
       } finally {
         stack.proxy("/settings/mute", post({ path: null }));
       }
