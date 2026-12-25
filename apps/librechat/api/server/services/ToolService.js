@@ -84,8 +84,6 @@ const {
   getAssistantRun,
   refreshAfterFirstCall,
   getLookupConcurrency,
-  getMCPTurnHold,
-  holdMCPServer,
   releaseMCPServer,
 } = require('@librechat/api');
 const {
@@ -127,7 +125,6 @@ const {
   getMCPServerTools,
   getCachedTools,
   getLastMCPServerTools,
-  getMCPToolsCacheGeneration,
   lastToolLists,
 } = require('~/server/services/Config');
 const { processFileURL, uploadImageBuffer } = require('~/server/services/Files/process');
@@ -137,6 +134,11 @@ const { manifestToolMap, toolkits } = require('~/app/clients/tools/manifest');
 const repositoryInstructionLoader = createRepositoryInstructionLoader();
 const { createOnSearchResults } = require('~/server/services/Tools/search');
 const { reinitMCPServer } = require('~/server/services/Tools/mcp');
+const {
+  readAttemptGeneration,
+  readServerHold,
+  noteServerAttempt,
+} = require('~/server/services/mcpHolds');
 const {
   createMCPPermissionContext,
   resolveMcpServerContext,
@@ -842,64 +844,44 @@ const isBuiltInTool = (toolName) =>
   );
 
 /**
- * TENANT-ONLY (LOR-1704): what an attempt on a server says of it, kept for the next turn (`mcp/holds.ts`): one that gave no tools or
- * asked for a sign-in holds no message up again until it is due or the person signs in.
- */
-async function noteServerAttempt({
-  userId,
-  serverName,
-  serverConfig,
-  result,
-  signIn,
-  recoveryPolicy,
-}) {
-  if (result?.connectionDeferred || result?.missingUserVars) {
-    return;
-  }
-  if (result?.availableTools && !result.oauthRequired) {
-    releaseMCPServer(userId, serverName);
-    return;
-  }
-  const generation = await getMCPToolsCacheGeneration?.({ userId, serverName });
-  holdMCPServer(
-    { userId, serverName, serverConfig, generation },
-    {
-      availableTools: result?.availableTools ?? null,
-      needsSignIn: result?.oauthRequired === true || signIn != null,
-      signIn,
-    },
-    recoveryPolicy,
-  );
-}
-
-/**
  * TENANT-ONLY (LOR-1704): reads a server again behind the answer: one whose list was served from the last time, or one that is held and
  * due. Nothing is read for a person whose access has ended since the turn, and a server that does not answer with its tools keeps no
  * list.
  */
-async function readServerAgain({ userId, serverName, serverConfig, reinitialize, recoveryPolicy }) {
+async function readServerAgain({
+  userId,
+  serverName,
+  serverConfig,
+  capabilityProfile,
+  reinitialize,
+  recoveryPolicy,
+}) {
   const person = await getUserById(userId, 'accessEndedAt guestExpiresAt');
   if (!person || isAccessEnded(person)) {
-    releaseMCPServer(userId, serverName);
+    await releaseMCPServer(userId, serverName);
     await lastToolLists?.remove(userId);
     return;
   }
+  const generation = await readAttemptGeneration(userId, serverName);
   let result;
-  let signIn;
+  let askedSignIn = false;
   try {
-    result = await reinitialize(async (authURL, options) => {
-      signIn = { authURL, options };
+    result = await reinitialize(async () => {
+      askedSignIn = true;
     });
   } finally {
-    await noteServerAttempt({
+    const noted = await noteServerAttempt({
       userId,
       serverName,
       serverConfig,
+      capabilityProfile,
+      generation,
       result,
-      signIn,
+      askedSignIn,
       recoveryPolicy,
     });
-    if (!result?.availableTools) {
+    /** A note takes the list's place in its row; without one the list is removed. */
+    if (!noted && !result?.availableTools) {
       await lastToolLists?.remove(userId, [serverName]);
     }
   }
@@ -1175,8 +1157,10 @@ async function loadToolDefinitionsWrapper({
     unattended,
     logger,
   });
-  /** TENANT-ONLY (LOR-1704): servers this turn does not try, whose sign-in it offers without waiting for it. */
-  const heldServers = new Set();
+  /** TENANT-ONLY (LOR-1704): the servers this turn does not try, each with whether it waits for a sign-in. */
+  const heldServers = new Map();
+  /** Set when the holds would leave the run none of its tools: every server is tried then. */
+  let tryHeld = false;
   /** @type {Record<string, import('@librechat/api').LCAvailableTools>} */
   const mcpAvailableTools = {};
   const requestScopedConnections = getMCPRequestContext(req, res);
@@ -1327,6 +1311,7 @@ async function loadToolDefinitionsWrapper({
             userId,
             serverName,
             serverConfig,
+            capabilityProfile,
             recoveryPolicy,
             reinitialize: (oauthStart) =>
               reinitMCPServer({
@@ -1343,28 +1328,22 @@ async function loadToolDefinitionsWrapper({
         refreshOptions,
       );
 
-    /** TENANT-ONLY (LOR-1704): a server known broken holds no message up. An unattended run, which nobody waits on and which fails
-     * with its reason when its servers do, and a resumed approval try it as before. */
+    /** TENANT-ONLY (LOR-1704): a server known broken holds no message up, and asks for no sign-in: it is named to the model, and
+     * Settings and the connectors menu stay the place to sign in. A run nobody waits on (scheduled, triggered, unattended), which
+     * fails with its reason when its servers do, and a resumed approval try it as before. */
+    const nobodyWaits =
+      unattended ||
+      req.resumesApproval ||
+      req._isScheduledFire === true ||
+      req._isAgentTrigger === true;
     const held =
-      unattended || req.resumesApproval
+      nobodyWaits || tryHeld
         ? undefined
-        : getMCPTurnHold({
-            userId,
-            serverName,
-            serverConfig,
-            generation: await getMCPToolsCacheGeneration?.({ userId, serverName }),
-          });
+        : await readServerHold({ userId, serverName, serverConfig, capabilityProfile });
     if (held) {
-      heldServers.add(serverName);
+      heldServers.set(serverName, held.needsSignIn);
       if (held.due) {
         readLater();
-      }
-      /** The person and the model are told what they were told when it was last tried, and no more. */
-      if (held.needsSignIn && !(await addPendingOAuthServer()) && held.signIn) {
-        pendingOAuthServers.add(serverName);
-        if (held.signIn.authURL) {
-          pendingOAuthStarts.set(serverName, held.signIn);
-        }
       }
       rememberMCPAvailableTools(serverName, held.availableTools);
       return oauthDeferral.resolveReconnectTools(serverName, serverConfig, held.availableTools);
@@ -1386,15 +1365,16 @@ async function loadToolDefinitionsWrapper({
       return lastList;
     }
 
-    let signIn;
+    let askedSignIn = false;
     const oauthStart = async (authURL, options) => {
+      askedSignIn = true;
       pendingOAuthServers.add(serverName);
       if (typeof authURL === 'string' && authURL.length > 0) {
-        signIn = { authURL, options };
         pendingOAuthStarts.set(serverName, { authURL, options });
       }
     };
 
+    const generation = await readAttemptGeneration(userId, serverName);
     const result = await reinitMCPServer({
       signal,
       user: req.user,
@@ -1420,8 +1400,10 @@ async function loadToolDefinitionsWrapper({
         userId,
         serverName,
         serverConfig,
+        capabilityProfile,
+        generation,
         result,
-        signIn,
+        askedSignIn,
         recoveryPolicy,
       });
     }
@@ -1533,6 +1515,33 @@ async function loadToolDefinitionsWrapper({
     return definitions;
   };
 
+  const loadDefinitions = () =>
+    loadToolDefinitions(
+      {
+        userId: req.user.id,
+        agentId: agent.id,
+        tools: defsFilteredTools,
+        githubCompareEnabled: appConfig?.githubCompare?.enabled,
+        toolOptions: agent.tool_options,
+        deferredToolsEnabled,
+        programmaticToolsEnabled,
+        codeExecutionEnabled,
+        codeExecutionContext: resolvedCodeExecutionContext,
+        codeEnvironments: appConfig?.endpoints?.agents?.statefulCodeSessions?.environments,
+        getAppConfig,
+        provider: agent.provider,
+        mcpServerNames,
+        rawServerNames: mcpRawServerNames,
+        accessibleServerNames: defsAccessibleServerNames,
+        mcpCatalogLookups: appConfig?.concurrency?.mcpCatalogLookups,
+      },
+      {
+        isBuiltInTool,
+        getOrFetchMCPServerTools,
+        refreshMCPServerTools,
+        getActionToolDefinitions,
+      },
+    );
   let {
     toolDefinitions,
     toolRegistry,
@@ -1541,32 +1550,21 @@ async function loadToolDefinitionsWrapper({
     mcpResolution,
     oauthActionToolNames,
     mcpServerLookupOrder,
-  } = await loadToolDefinitions(
-    {
-      userId: req.user.id,
-      agentId: agent.id,
-      tools: defsFilteredTools,
-      githubCompareEnabled: appConfig?.githubCompare?.enabled,
-      toolOptions: agent.tool_options,
-      deferredToolsEnabled,
-      programmaticToolsEnabled,
-      codeExecutionEnabled,
-      codeExecutionContext: resolvedCodeExecutionContext,
-      codeEnvironments: appConfig?.endpoints?.agents?.statefulCodeSessions?.environments,
-      getAppConfig,
-      provider: agent.provider,
-      mcpServerNames,
-      rawServerNames: mcpRawServerNames,
-      accessibleServerNames: defsAccessibleServerNames,
-      mcpCatalogLookups: appConfig?.concurrency?.mcpCatalogLookups,
-    },
-    {
-      isBuiltInTool,
-      getOrFetchMCPServerTools,
-      refreshMCPServerTools,
-      getActionToolDefinitions,
-    },
-  );
+  } = await loadDefinitions();
+
+  /** TENANT-ONLY (LOR-1704): better a wait than a run with none of the tools its voice is for. */
+  if (hasExpectedMCPTools && mcpResolution?.resolvedToolCount === 0 && heldServers.size > 0) {
+    heldServers.clear();
+    tryHeld = true;
+    ({
+      toolDefinitions,
+      toolRegistry,
+      hasDeferredTools,
+      mcpToolAliases,
+      mcpResolution,
+      oauthActionToolNames,
+    } = await loadDefinitions());
+  }
 
   /** OAuth discovery must not reconnect (or prompt for) a server whose
    *  definitions the collision filter deliberately rejected. */
@@ -1574,7 +1572,8 @@ async function loadToolDefinitionsWrapper({
     flowManager,
     userId: req.user.id,
     serverNames: getMCPServerNamesFromTools(defsFilteredTools, mcpServerNames),
-    skip: (serverName) => oauthDeferral.hasSignInDecision(serverName),
+    skip: (serverName) =>
+      oauthDeferral.hasSignInDecision(serverName) || heldServers.has(serverName),
   });
   for (const [serverName, pendingOAuthStart] of discoveredOAuthStarts) {
     pendingOAuthServers.add(serverName);
@@ -1590,22 +1589,13 @@ async function loadToolDefinitionsWrapper({
   });
   /** Servers the run goes without because their sign-in has not happened. */
   const signedInServers = new Set();
-  /** A held server's sign-in is offered and not waited for, like every sign-in of a run nobody is held up by. */
-  const signInOrder = awaitsSignIn
-    ? orderMCPServerNames(pendingOAuthServers, mcpServerLookupOrder)
-    : [];
-  const offeredOnly = new Set(
-    signInOrder.filter((serverName) => !waitForOAuthSignIn || heldServers.has(serverName)),
-  );
-  if (offeredOnly.size > 0) {
+  if (awaitsSignIn && !waitForOAuthSignIn) {
+    const serverNames = orderMCPServerNames(pendingOAuthServers, mcpServerLookupOrder);
     logger.info(
-      `[Tool Definitions] MCP OAuth required for ${offeredOnly.size} server(s); offering sign-in and leaving them out of this run`,
+      `[Tool Definitions] MCP OAuth required for ${serverNames.length} server(s); offering sign-in and leaving them out of this run`,
     );
     await Promise.all(
-      signInOrder.map(async (serverName, index) => {
-        if (!offeredOnly.has(serverName)) {
-          return;
-        }
+      serverNames.map(async (serverName, index) => {
         try {
           const pendingOAuthStart = await getPendingOAuthStartForEmit(serverName);
           if (pendingOAuthStart) {
@@ -1621,16 +1611,13 @@ async function loadToolDefinitionsWrapper({
         }
       }),
     );
-  }
-  if (signInOrder.length > offeredOnly.size) {
+  } else if (awaitsSignIn) {
+    const serverNames = orderMCPServerNames(pendingOAuthServers, mcpServerLookupOrder);
     logger.info(
-      `[Tool Definitions] MCP OAuth required for ${signInOrder.length - offeredOnly.size} server(s); emitting events and waiting`,
+      `[Tool Definitions] MCP OAuth required for ${serverNames.length} server(s); emitting events and waiting`,
     );
 
-    const oauthWaitPromises = signInOrder.map((serverName, index) => {
-      if (offeredOnly.has(serverName)) {
-        return { serverName, success: false };
-      }
+    const oauthWaitPromises = serverNames.map((serverName, index) => {
       const oauthPrompt = initializationOAuth.forServer(serverName, index);
       return oauthPrompt.run(async () => {
         try {
@@ -1663,7 +1650,7 @@ async function loadToolDefinitionsWrapper({
 
           if (result?.availableTools && Object.keys(result.availableTools).length > 0) {
             rememberMCPAvailableTools(serverName, result.availableTools);
-            releaseMCPServer(req.user.id, serverName);
+            await releaseMCPServer(req.user.id, serverName, lastToolLists);
             logger.info('[Tool Definitions] MCP OAuth completed; tools available');
             return { serverName, success: true };
           }
@@ -1690,32 +1677,7 @@ async function loadToolDefinitionsWrapper({
       logger.info(
         `[Tool Definitions] Reloading tools after OAuth for ${successfulServers.length} server(s)`,
       );
-      const reloadResult = await loadToolDefinitions(
-        {
-          userId: req.user.id,
-          agentId: agent.id,
-          tools: defsFilteredTools,
-          githubCompareEnabled: appConfig?.githubCompare?.enabled,
-          toolOptions: agent.tool_options,
-          deferredToolsEnabled,
-          programmaticToolsEnabled,
-          codeExecutionEnabled,
-          codeExecutionContext: resolvedCodeExecutionContext,
-          codeEnvironments: appConfig?.endpoints?.agents?.statefulCodeSessions?.environments,
-          getAppConfig,
-          provider: agent.provider,
-          mcpServerNames,
-          rawServerNames: mcpRawServerNames,
-          accessibleServerNames: defsAccessibleServerNames,
-          mcpCatalogLookups: appConfig?.concurrency?.mcpCatalogLookups,
-        },
-        {
-          isBuiltInTool,
-          getOrFetchMCPServerTools,
-          refreshMCPServerTools,
-          getActionToolDefinitions,
-        },
-      );
+      const reloadResult = await loadDefinitions();
       toolDefinitions = reloadResult.toolDefinitions;
       toolRegistry = reloadResult.toolRegistry;
       hasDeferredTools = reloadResult.hasDeferredTools;
@@ -1836,6 +1798,20 @@ async function loadToolDefinitionsWrapper({
     }
   }
 
+  /** TENANT-ONLY (LOR-1704): the held servers the run has no tool of, for the model to name when the request needs one. */
+  const unavailable = [...heldServers].filter(
+    ([name]) =>
+      !signInServers.includes(name) && Object.keys(mcpAvailableTools[name] ?? {}).length === 0,
+  );
+  if (unavailable.length > 0) {
+    const named = unavailable
+      .map(
+        ([name, needsSignIn]) =>
+          `${name} (${needsSignIn ? 'the person has to sign in to it again, from Settings or the connectors menu' : 'it is not answering'})`,
+      )
+      .join(', ');
+    dynamicToolContextMap.mcp_unavailable = `These connectors are not available in this run: ${named}. Only if the request needs one of them, say which one and why, once in this conversation: if you already said it, do not repeat it. Otherwise do not mention them.`;
+  }
   if (signInServers.length > 0) {
     dynamicToolContextMap.mcp_sign_in_needed = `The tools of ${describeSignInNeeded(signInServers)} that has not happened, so they are not available in this run. If the task needs one of them, say which connector needs the sign-in; otherwise carry on without it.`;
   }

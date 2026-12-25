@@ -1,53 +1,84 @@
+import type { MCPKeptHold } from './lastTools';
 import type { ParsedServerConfig } from './types';
 import { getMCPTurnHold, holdMCPServer, releaseMCPServer } from './holds';
 
-const scope = {
-  userId: 'person',
-  serverName: 'held',
-  serverConfig: { type: 'streamable-http', url: 'https://held.example.com' } as ParsedServerConfig,
-  generation: 'g1',
-};
+const config = { type: 'streamable-http', url: 'https://held.example.com' } as ParsedServerConfig;
+const scope = { userId: 'person', serverName: 'held', serverConfig: config, generation: 'g1' };
 const failed = { availableTools: null, needsSignIn: false };
-const policy = { discoveryBackoffMs: [1000, 2000], reauthRetryMs: 5000 };
+const refused = { availableTools: null, needsSignIn: true };
+const policy = { discoveryBackoffMs: [300_000, 600_000], reauthRetryMs: 1_800_000 };
+
+/** The kept notes, as a restart finds them. */
+function memoryStore() {
+  const rows = new Map<string, MCPKeptHold>();
+  return {
+    rows,
+    loadHold: async ({ serverName }: { serverName: string }) => rows.get(serverName) ?? null,
+    saveHold: async ({ serverName, hold }: { serverName: string; hold: MCPKeptHold }) => {
+      rows.set(serverName, hold);
+    },
+    releaseHold: async (_userId: string, serverName: string) => {
+      rows.delete(serverName);
+    },
+  };
+}
 
 describe('turn holds (LOR-1704)', () => {
   let now = 1_000_000;
-  beforeEach(() => {
+  beforeEach(async () => {
     jest.spyOn(Date, 'now').mockImplementation(() => now);
-    releaseMCPServer(scope.userId, scope.serverName);
+    await releaseMCPServer(scope.userId, scope.serverName);
   });
   afterEach(() => jest.restoreAllMocks());
 
   /** Whether the hold is due a moment before `ms` have passed, and once they have. */
-  const dueAround = (ms: number) => {
+  const dueAround = async (ms: number) => {
     now += ms - 1;
-    const before = getMCPTurnHold(scope)?.due;
+    const before = (await getMCPTurnHold(scope))?.due;
     now += 1;
-    return [before, getMCPTurnHold(scope)?.due];
+    return [before, (await getMCPTurnHold(scope))?.due];
   };
 
-  it('waits longer each time it fails again, and as long as a sign-in for a refusal', () => {
-    holdMCPServer(scope, failed, policy);
-    expect(dueAround(1000)).toEqual([false, true]);
-    holdMCPServer(scope, failed, policy);
-    expect(dueAround(2000)).toEqual([false, true]);
-    holdMCPServer(scope, { ...failed, needsSignIn: true }, policy);
-    expect(dueAround(5000)).toEqual([false, true]);
+  it('tries a first failure again within a minute, and later only while it goes on failing', async () => {
+    await holdMCPServer(scope, failed, policy);
+    expect(await dueAround(60_000)).toEqual([false, true]);
+    await holdMCPServer(scope, failed, policy);
+    expect(await dueAround(300_000)).toEqual([false, true]);
+    await holdMCPServer(scope, refused, policy);
+    expect(await dueAround(1_800_000)).toEqual([false, true]);
   });
 
-  it('forgets a server once its configuration or the credential behind it changed', () => {
-    holdMCPServer(scope, failed, policy);
-    expect(getMCPTurnHold({ ...scope, generation: 'g2' })).toBeUndefined();
-    holdMCPServer(scope, failed, policy);
-    const moved = { ...scope.serverConfig, url: 'https://moved.example.com' } as ParsedServerConfig;
-    expect(getMCPTurnHold({ ...scope, serverConfig: moved })).toBeUndefined();
+  it('forgets a server once its configuration or the credential behind it changed', async () => {
+    await holdMCPServer(scope, failed, policy);
+    expect(await getMCPTurnHold({ ...scope, generation: 'g2' })).toBeUndefined();
+    await holdMCPServer(scope, failed, policy);
+    const moved = { ...config, url: 'https://moved.example.com' } as ParsedServerConfig;
+    expect(await getMCPTurnHold({ ...scope, serverConfig: moved })).toBeUndefined();
   });
 
-  it('stops giving the address of a sign-in that expired', () => {
-    const signIn = { authURL: 'https://signin.example.com', options: { expiresAt: now + 100 } };
-    holdMCPServer(scope, { ...failed, needsSignIn: true, signIn }, policy);
-    expect(getMCPTurnHold(scope)?.signIn).toEqual(signIn);
-    now += 100;
-    expect(getMCPTurnHold(scope)?.signIn).toEqual({});
+  it('stops standing an hour after it was due', async () => {
+    await holdMCPServer(scope, failed, policy);
+    now += 60_000 + 60 * 60_000;
+    expect(await getMCPTurnHold(scope)).toBeUndefined();
+  });
+
+  it('is read back after a restart, with its count, until it is released', async () => {
+    const store = memoryStore();
+    await holdMCPServer(scope, refused, policy, store);
+    expect(store.rows.get('held')).toEqual({
+      needsSignIn: true,
+      failures: 1,
+      retryAt: now + 1_800_000,
+      expireAt: now + 1_800_000 + 60 * 60_000,
+    });
+    await releaseMCPServer(scope.userId, scope.serverName);
+
+    await expect(getMCPTurnHold({ ...scope, generation: 'other' }, store)).resolves.toMatchObject({
+      needsSignIn: true,
+      due: false,
+    });
+
+    await releaseMCPServer(scope.userId, scope.serverName, store);
+    await expect(getMCPTurnHold(scope, store)).resolves.toBeUndefined();
   });
 });

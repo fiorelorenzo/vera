@@ -67,6 +67,7 @@ const mockPrimeCodeFiles = jest.fn().mockResolvedValue({});
 const mockGetLastMCPServerTools = jest.fn();
 const mockRemoveLastToolLists = jest.fn().mockResolvedValue(undefined);
 const mockGetUserById = jest.fn();
+const mockSaveHold = jest.fn();
 const mockGetMCPToolsCacheGeneration = jest.fn();
 jest.mock('~/server/services/Config', () => ({
   getEndpointsConfig: (...args) => mockGetEndpointsConfig(...args),
@@ -74,8 +75,12 @@ jest.mock('~/server/services/Config', () => ({
   getMCPServerTools: (...args) => mockGetMCPServerTools(...args),
   getCachedTools: (...args) => mockGetCachedTools(...args),
   getLastMCPServerTools: (...args) => mockGetLastMCPServerTools(...args),
-  lastToolLists: { remove: (...args) => mockRemoveLastToolLists(...args) },
+  lastToolLists: {
+    remove: (...args) => mockRemoveLastToolLists(...args),
+    saveHold: (...args) => mockSaveHold(...args),
+  },
   getMCPToolsCacheGeneration: (...args) => mockGetMCPToolsCacheGeneration(...args),
+  whileMCPToolsCacheGeneration: async (_scope, work) => work(),
 }));
 
 const mockLoadToolDefinitions = jest.fn();
@@ -2032,13 +2037,16 @@ describe('ToolService - Action Capability Gating', () => {
         expect(mockRemoveLastToolLists).not.toHaveBeenCalled();
       });
 
-      it('drops the list of a server that does not answer the refresh with its tools', async () => {
+      it('notes a server that does not answer the refresh with its tools, in place of its list', async () => {
         reinitMCPServer.mockResolvedValue({ success: false, availableTools: null });
 
         const { req } = await load();
         await refreshed(req);
 
-        expect(mockRemoveLastToolLists).toHaveBeenCalledWith(req.user.id, [serverName]);
+        expect(mockSaveHold).toHaveBeenCalledWith(
+          expect.objectContaining({ userId: req.user.id, serverName }),
+        );
+        expect(mockRemoveLastToolLists).not.toHaveBeenCalled();
       });
 
       it('connects nothing for a person whose access ended since the turn', async () => {
@@ -2066,14 +2074,20 @@ describe('ToolService - Action Capability Gating', () => {
       const serverName = 'Broken';
       const mcpTool = `search${Constants.mcp_delimiter}${serverName}`;
 
-      async function load({ req = createMockReq([AgentCapabilities.tools]), ...params } = {}) {
-        const config = { type: 'streamable-http', url: 'https://mcp.example.com/broken' };
+      const plain = { type: 'streamable-http', url: 'https://mcp.example.com/broken' };
+
+      async function load({
+        req = createMockReq([AgentCapabilities.tools]),
+        config = plain,
+        resolved = 1,
+        ...params
+      } = {}) {
         mockGetEndpointsConfig.mockResolvedValue(createEndpointsConfig([AgentCapabilities.tools]));
         mockResolveConfigServers.mockResolvedValue({ [serverName]: config });
         mockGetServerConfig.mockResolvedValue(config);
         mockGetMCPServerTools.mockResolvedValue(null);
         mockFlowManager.getFlowState.mockResolvedValue(null);
-        mockLoadToolDefinitions.mockImplementationOnce(async (loadParams, deps) => {
+        const definitions = async (loadParams, deps) => {
           /** As the real loader does: what the list lacks is asked again, of a new connection. */
           if (!(await deps.getOrFetchMCPServerTools(loadParams.userId, serverName))) {
             await deps.refreshMCPServerTools(loadParams.userId, serverName);
@@ -2082,18 +2096,20 @@ describe('ToolService - Action Capability Gating', () => {
             toolDefinitions: [],
             toolRegistry: new Map(),
             hasDeferredTools: false,
-            mcpResolution: { resolvedToolCount: 1 },
+            mcpResolution: { resolvedToolCount: resolved },
           };
-        });
+        };
+        /** Not once: a run left with none of its tools loads them again. */
+        mockLoadToolDefinitions.mockReset().mockImplementation(definitions);
         const res = { writableEnded: false };
-        await loadAgentTools({
+        const result = await loadAgentTools({
           req,
           res,
           agent: { id: 'agent_123', tools: [mcpTool] },
           definitionsOnly: true,
           ...params,
         });
-        return { req };
+        return { req, result };
       }
 
       const answered = async (req) => {
@@ -2101,6 +2117,7 @@ describe('ToolService - Action Capability Gating', () => {
         await new Promise((resolve) => setTimeout(resolve, 0));
       };
 
+      afterEach(() => mockLoadToolDefinitions.mockReset());
       beforeEach(() => {
         releaseMCPServer('user_123', serverName);
         mockGetUserById.mockResolvedValue({ _id: 'user_123' });
@@ -2146,6 +2163,82 @@ describe('ToolService - Action Capability Gating', () => {
         req.resumesApproval = true;
 
         await load({ req });
+
+        expect(reinitMCPServer.mock.calls.length).toBeGreaterThan(tried);
+      });
+
+      it.each(['_isScheduledFire', '_isAgentTrigger'])(
+        'tries it for a run with %s',
+        async (flag) => {
+          await load();
+          const tried = reinitMCPServer.mock.calls.length;
+          const req = createMockReq([AgentCapabilities.tools]);
+          req[flag] = true;
+
+          await load({ req });
+
+          expect(reinitMCPServer.mock.calls.length).toBeGreaterThan(tried);
+        },
+      );
+
+      it.each([
+        ['acts on behalf of the person', { ...plain, obo: { scopes: 'x' } }],
+        [
+          'sends their OpenID token',
+          { ...plain, headers: { Authorization: 'Bearer {{LIBRECHAT_OPENID_ACCESS_TOKEN}}' } },
+        ],
+        [
+          'reads the request',
+          { ...plain, headers: { 'x-chat': '{{LIBRECHAT_BODY_CONVERSATIONID}}' } },
+        ],
+      ])('never holds a server that %s', async (_label, config) => {
+        await load({ config });
+        const tried = reinitMCPServer.mock.calls.length;
+
+        await load({ config });
+
+        expect(reinitMCPServer.mock.calls.length).toBeGreaterThan(tried);
+      });
+
+      it('notes nothing of an attempt a sign-in overtook', async () => {
+        reinitMCPServer.mockImplementation(async () => {
+          mockGetMCPToolsCacheGeneration.mockResolvedValue('signed-in');
+          return { success: false, availableTools: null };
+        });
+        await load();
+        const tried = reinitMCPServer.mock.calls.length;
+
+        await load();
+
+        expect(reinitMCPServer.mock.calls.length).toBeGreaterThan(tried);
+      });
+
+      it('names a held server to the model, with no sign-in card and no wait', async () => {
+        reinitMCPServer.mockResolvedValue({ oauthRequired: true, availableTools: null });
+        await load();
+
+        const { result } = await load();
+
+        expect(result.dynamicToolContextMap.mcp_unavailable).toContain('Broken');
+        expect(result.dynamicToolContextMap.mcp_unavailable).toContain('sign in');
+        expect(result.dynamicToolContextMap.mcp_sign_in_needed).toBeUndefined();
+      });
+
+      it('tries the held servers when holding them would leave the run none of its tools', async () => {
+        await load();
+        const tried = reinitMCPServer.mock.calls.length;
+
+        await load({ resolved: 0 }).catch(() => undefined);
+
+        expect(reinitMCPServer.mock.calls.length).toBeGreaterThan(tried);
+      });
+
+      it('holds nothing when the cache that says so cannot be read', async () => {
+        await load();
+        const tried = reinitMCPServer.mock.calls.length;
+        mockGetMCPToolsCacheGeneration.mockRejectedValue(new Error('cache down'));
+
+        await load();
 
         expect(reinitMCPServer.mock.calls.length).toBeGreaterThan(tried);
       });
