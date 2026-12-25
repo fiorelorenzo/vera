@@ -148,9 +148,10 @@ function useOf(tenant, server, entry, watch) {
   for (const name of entry.present) {
     if (isListedUnsafe(server, name)) count.writes += 1;
     else if (!voices.some((voice) => held(voice, server, name))) count.unheld += 1;
-    else if (isRead(server, name, tenant) || acceptedHint(watch, server, name)) count.used += 1;
-    else if (entry.declared?.includes(toolWords(name))) count.unaccepted += 1;
-    else count.undeclared += 1;
+    else if (isRead(server, name, tenant)) count.used += 1;
+    else if (!entry.declared?.includes(toolWords(name))) count.undeclared += 1;
+    else if (acceptedHint(watch, server, name)) count.used += 1;
+    else count.unaccepted += 1;
   }
   return count;
 }

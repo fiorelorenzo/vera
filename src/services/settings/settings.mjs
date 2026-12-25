@@ -47,7 +47,7 @@ import { catalog as shippedCatalog } from "./connector-catalog/index.mjs";
 import { isDatabaseServer } from "./connector-catalog/database.mjs";
 import { MAX_TOOLS, classifyTools, createDiscover } from "./connector-discover.mjs";
 import { checkProblem, openConnectorChecks, openConnectorPending } from "./connector-checks.mjs";
-import { changesOf, markSeen, readWatch, updateWatch } from "../../shared/tool-watch.mjs";
+import { changesOf, markSeen, readWatch, recordListed } from "../../shared/tool-watch.mjs";
 import { createLogos } from "../../render/logos.mjs";
 import { svgProblem } from "../../render/brand/svg-safety.mjs";
 import { canReachServer } from "../../tenant/scope.mjs";
@@ -184,7 +184,7 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
     const { tenant } = await current();
     if (tenant === null) return { reads: {} };
     // What the head has just listed is the only look at a connector a person signs in to: kept before it is judged.
-    return initiativeReads(tenant, caller, body, updateWatch({ stateDir, tenant, listed: listedByRound(tenant, caller, body) }));
+    return initiativeReads(tenant, caller, body, recordListed({ stateDir, tenant, listed: listedByRound(tenant, caller, body) }));
   }
 
   /**
@@ -230,7 +230,7 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
         // What each connector changed since somebody last looked: the rules that match nothing and the tools nobody sorted (`shared/tool-watch.mjs`).
         toolWatch: changesOf(stateDir, (cur.tenant.servers ?? []).filter((server) => !isPersonal(server)).map((server) => server.name)),
         // How many tools of each connector Vera's own rounds use, and why the rest are skipped.
-        toolUse: toolUse(cur.tenant, (cur.tenant.servers ?? []).filter((server) => !isPersonal(server)), readWatch(stateDir)),
+        toolUse: cur.tenant.features.initiative === true ? toolUse(cur.tenant, (cur.tenant.servers ?? []).filter((server) => !isPersonal(server)), readWatch(stateDir)) : {},
         // The servers that are the installation's own services or a person's browser: not connectors, so a role's picker leaves them out.
         ownServices: (cur.tenant.servers ?? []).filter((server) => isOwnService(server) || isPersonal(server)).map((server) => server.name),
       };
