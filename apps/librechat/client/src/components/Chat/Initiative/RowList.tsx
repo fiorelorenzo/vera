@@ -100,8 +100,8 @@ export default function RowList({
         held.current.set(id, { ...row, closed });
       }
     }
-    /* Nobody saw it: there is nothing to say, and nothing to count. */
-    if (closed != null && !drawn.current.has(id)) {
+    /* Nobody saw it: there is nothing to say, and nothing to count. One asked for by its notification says what became of it. */
+    if (closed != null && !drawn.current.has(id) && id !== focusId) {
       held.current.delete(id);
     }
   }

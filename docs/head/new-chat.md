@@ -93,11 +93,17 @@ Where the quick prompts are, `Landing` mounts `Chat/Initiative/Initiative.tsx`. 
 switch, draft fields, actions (each with what follows from it, and the words it takes) and how it opens (in place, or at an address).
 The list (`RowList.tsx`, `Row.tsx`) knows nothing of any source: what has such things maps them to rows.
 
-A third source is the matters of Vera's rounds (`Chat/Initiative/matterRows.ts`, "What the screen shows" below). Two sources of Vera Code fill it too (`docs/servers/code.md`, "What a question carries"): the questions that carry `about`
-(`Chat/Asks/questionRows.ts`) and the cards filed without asking (`Chat/Code/filedRow.ts`, one `done` row). Questions without `about`
-(a connected machine's, a key's) and password requests stay the cards above the composer (`Chat/Asks/ChatQuestions.tsx`).
+A third source is the matters of Vera's rounds (`Chat/Initiative/matterRows.ts`, "What the screen shows" below). Two others fill it too: every question that belongs to no chat (`Chat/Asks/questionRows.ts`), of Vera Code, a connected machine
+or a key, and the cards Vera Code filed without asking (`Chat/Code/filedRow.ts`, one `done` row). No question is a card above the
+composer. A password request is no row here: it is typed where its browser is, and only where the deployment has no browser panel it
+stays a card above the composer (`Chat/Asks/ChatQuestions.tsx`).
 
-- What stops something is first and open. A phone shows two rows and one line for the rest. `done` rows are quiet lines under the
+A question that carries `about` (`docs/servers/code.md`, "What a question carries") is drawn from it. One that does not is titled with
+its first sentence with no bare address (a GitHub pull request's reads `#<n>`, any other is left out); open, it holds the question
+whole and a link to each pull request it names (https only). Its second line says who asks: Vera Code (the list's `code` flag), the
+machine's name, else Vera.
+
+- What stops something is first and open: a stopped run, a password, and a key's lease or a machine's question, which run against a clock. A phone shows two rows and one line for the rest. `done` rows are quiet lines under the
   list, never counted, and by themselves leave the quick prompts in place.
 - While something waits the composer band is sticky (`ChatView`, on the list's `data-initiative`).
 - Nothing moves under the person (`RowList.tsx`): order and the open row are fixed when rows first arrive, later rows come last and
@@ -108,7 +114,9 @@ A third source is the matters of Vera's rounds (`Chat/Initiative/matterRows.ts`,
   by question id.
 - "New chat screen" is what the pane says it is (`getChatPaneView`), decided once in `ChatView` for the line and for the right panel:
   the router stays at `/c/new` for a chat started there. The browser panel does not open over the questions on a computer.
-- A notification's `?ask=<id>` opens and focuses its row (`store.askFocus`, set by `RightPanelHost`).
+- A notification's `?ask=<id>` opens and focuses its row (`store.askFocus`, set by `RightPanelHost`); one already answered or withdrawn
+  is drawn closed, saying so.
+- A hidden status line in the new chat list says how many wait each time the number grows.
 - The same rows are in the right panel of a chat that has begun, opened from one line above the composer (`WaitingLine.tsx`,
   `QuestionsPanel.tsx`), and at the top of the Approvals page (`docs/head/approval-ledger.md`).
 

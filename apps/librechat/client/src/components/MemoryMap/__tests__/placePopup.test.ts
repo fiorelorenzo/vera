@@ -85,3 +85,23 @@ it('is nowhere while its point is out of sight, and in the corner when it has no
     y: POPUP_MARGIN,
   });
 });
+
+it('stands past the ends of the links of its point, on the side they reach least', () => {
+  const point = { x: 550, y: 350 };
+  /** Links reaching far to the right: the popup takes the left, past the nearer ends that way. */
+  const toRight = { left: 30, right: 140, top: 0, bottom: 0 };
+  const left = placePopup(point, POPUP, MAP, null, toRight)!;
+  expect(left.side).toBe('left');
+  expect(left.x + POPUP.width).toBeLessThanOrEqual(point.x - 30);
+  const right = placePopup(point, POPUP, MAP, null, { ...toRight, left: 140, right: 30 })!;
+  expect(right.side).toBe('right');
+  expect(right.x).toBeGreaterThanOrEqual(point.x + 30);
+});
+
+it('covers the links where standing past them would cut it', () => {
+  const narrow = { width: 500, height: 500 };
+  const clear = { left: 160, right: 160, top: 160, bottom: 160 };
+  expect(placePopup({ x: 250, y: 250 }, POPUP, narrow, null, clear)).toEqual(
+    placePopup({ x: 250, y: 250 }, POPUP, narrow, null),
+  );
+});

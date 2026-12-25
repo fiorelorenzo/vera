@@ -6,7 +6,7 @@ import { MessagesSquare, Shapes } from 'lucide-react';
 import { useEffect, useId, useRef } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import type { InitiativeRow } from '../Chat/Initiative/types';
-import { rowOfPassword, useGateRows } from '../Chat/Asks/questionRows';
+import { rowOfPassword, useQuestionRows } from '../Chat/Asks/questionRows';
 import { useBrowserPanelEnabled } from '~/hooks/useBrowserLive';
 import { useWaiting, useWaitingChats } from './useWaiting';
 import useTenantSections from '~/hooks/Nav/useTenantSections';
@@ -25,7 +25,7 @@ export default function WaitingSection() {
   const { asks, answerGate, chatIds, artifacts, count, known, failed } =
     useWaiting(artifactsEnabled);
   const { data: waiting, isError: titlesFailed } = useWaitingChats(chatIds);
-  const questions = useGateRows(asks, answerGate);
+  const questions = useQuestionRows(asks, answerGate);
   const browserPanel = useBrowserPanelEnabled();
   const passwords = asks.flatMap((ask) =>
     ask.kind === 'password' && ask.status === 'pending'

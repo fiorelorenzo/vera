@@ -51,7 +51,7 @@ import { readTeamSkillScopes, skillIdsByVoice } from "../tenant/skills-scope.mjs
 import { headSkillScopes } from "../tenant/skill-trees.mjs";
 import { ALL_TOOLS_PIN, isOpenEnded, isOthersConnector, isPinnedPersonal } from "../shared/open-ended-server.mjs";
 import { BROWSER_UA, headSession, headSessionFile } from "../tenant/head-session.mjs";
-import { toolsOf as listTools } from "../tenant/head-tools.mjs";
+import { toolReader } from "../tenant/head-tools.mjs";
 import { liveServers } from "../tenant/assignment-tools.mjs";
 import { reportToolContracts } from "../tenant/tool-contracts.mjs";
 import { respelled, toolWords } from "../shared/tool-pattern.mjs";
@@ -184,7 +184,6 @@ let LIFE = new Map();
 // Ask a server for its tools (`head-tools.mjs`: an empty answer is followed by a reinitialize and a second look, and an empty server stops
 // the sync rather than writing a set with its tools stripped), drop the denied ones in `resolveLife`, and keep the rest as agent tool keys
 // (`<tool>_mcp_<server>`, which is the form an agent stores; `/api/mcp/tools` returns bare names grouped by server).
-const toolsOf = (server, headers) => listTools(server, { base: BASE, headers });
 
 // Resolves `LIFE`: for every server the tenant defines, ask it what it mounts, apply whichever
 // voice's own deny- or keep-list names that server, price the survivors, and hand the resulting
@@ -200,6 +199,8 @@ const toolsOf = (server, headers) => listTools(server, { base: BASE, headers });
 // shape); when more than one voice mounts a server, they must agree on its allow/deny list,
 // which today is always true since no server is shared.
 async function resolveLife(headers, costs, listed) {
+  // One reader for every server: the head answers them all at once.
+  const toolsOf = toolReader({ base: BASE, headers });
   const life = new Map(tenant.voices.map((v) => [v.id, []]));
   for (const server of liveServers(tenant)) {
     const owners = tenant.voices.filter((v) => v.servers.includes(server.name));
@@ -231,7 +232,7 @@ async function resolveLife(headers, costs, listed) {
     }
     let tools;
     try {
-      tools = await toolsOf(server.name, headers);
+      tools = await toolsOf(server.name);
       listed[server.name] = tools.map((name) => ({ name, readOnly: costs[`${name}_mcp_${server.name}`]?.readOnly }));
     } catch (err) {
       if (!isOpenEnded(server, keepOwners, denyOwners)) throw err;

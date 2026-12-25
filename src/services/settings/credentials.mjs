@@ -13,7 +13,7 @@ import { MAX_CREDENTIAL_BYTES, credentialAad, isEnvelope, readCredential, writeV
 import { resolveCredentialPath } from "../../render/render-env.mjs";
 import { clientsDir as installClientsDir } from "../../tenant/install.mjs";
 import { OIDC_CREDENTIAL_REFS } from "../../tenant/tenant.mjs";
-import { NEW_REF, managedRefs, writableRefs } from "./changes.mjs";
+import { NEW_REF, installationRefs, managedRefs, writableRefs } from "./changes.mjs";
 
 /** Where, in the tenant's configuration, a credential is used: `servers[i]` becomes the server's name, the rest a path. */
 export function usedBy(config, ref) {
@@ -100,6 +100,7 @@ export function createCredentials({ env = process.env } = {}) {
   function list(tenant, config = tenant) {
     const managed = managedRefs(tenant);
     const editable = writableRefs(tenant);
+    const installation = installationRefs(tenant);
     return Object.keys(tenant.credentials)
       .sort()
       .map((ref) => {
@@ -130,6 +131,8 @@ export function createCredentials({ env = process.env } = {}) {
           editable: !signIn && why(tenant, ref, { managed, editable }) === null,
           reason: why(tenant, ref, { managed, editable }),
           ...(signIn ? { signIn: true } : {}),
+          // The installation's own, which Vera Code is not pointed at (`code.mjs`), so the head does not offer it as a project's token.
+          ...(installation.has(ref) ? { installation: true } : {}),
           usedBy: usedBy(config, ref),
           // True for a file the installation keeps in another folder (a `{ path }` entry), which is set when it exists and has bytes.
           shared: own === null,

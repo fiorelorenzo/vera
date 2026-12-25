@@ -757,6 +757,7 @@ export class MCPManager extends UserConnectionManager {
         tools: result.tools,
         oauthRequired: result.oauthRequired,
         oauthUrl: result.oauthUrl,
+        ...(result.unauthenticated && { unauthenticated: true }),
         ...(result.oauthRequired && {
           authenticationKind: getDiscoveryAuthenticationKind(serverConfig, true),
         }),

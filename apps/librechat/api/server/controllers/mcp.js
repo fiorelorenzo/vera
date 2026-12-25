@@ -141,6 +141,15 @@ const getMCPTools = async (req, res) => {
       return res.status(401).json({ message: 'Unauthorized' });
     }
 
+    /**
+     * TENANT-ONLY (LOR-1881): `?fresh=1` reads every server again instead of its cached list, for the agent sync, which writes agents
+     * and the tool watch from the answer. An administrator's session only: it connects every server.
+     */
+    const fresh = req.query?.fresh === '1';
+    if (fresh && !(await hasCapability(req.user, SystemCapabilities.ACCESS_ADMIN))) {
+      return res.status(403).json({ message: 'Forbidden' });
+    }
+
     /** TENANT-ONLY: only the connectors the signed-in person's role reaches. */
     const mcpConfig = reachableServers(req.user, await resolveAllMcpConfigs(userId, req.user));
     const mcpApps = resolveMCPAppsPolicy(
@@ -204,6 +213,7 @@ const getMCPTools = async (req, res) => {
         signal: catalogAbortController.signal,
         recoveryPolicy: req.config?.mcpSettings?.catalogRecovery,
         mcpApps,
+        ...(fresh && { fresh }),
       });
     } finally {
       res.off('close', abortCatalogLoad);

@@ -253,6 +253,22 @@ describe('createMCPToolCacheService', () => {
 
     /** The catalog write needs ordering; the tools themselves were read from the server and are
      * correct to serve. Discarding them is what surfaced as a server with no tools (#14857). */
+    it('leaves the shared catalog alone, quietly, for a list read without a revision', async () => {
+      const deps = createSharedCacheDeps({ config: cacheableConfig });
+      const warn = jest.spyOn(logger, 'warn');
+
+      await createMCPToolCacheService(deps).cacheMCPServerTools({
+        userId: 'user-1',
+        serverName: 'dynamic',
+        serverConfig: cacheableConfig,
+        serverTools: {},
+      });
+
+      expect(deps.setCachedAppServerTools).not.toHaveBeenCalled();
+      expect(warn).not.toHaveBeenCalled();
+      warn.mockRestore();
+    });
+
     it('serves tools it could not publish instead of discarding them', async () => {
       const deps = createSharedCacheDeps({ config: cacheableConfig });
       const search = toolName('search', 'dynamic');
