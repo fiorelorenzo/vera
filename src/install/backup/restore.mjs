@@ -14,8 +14,11 @@
 //
 // Everything that touches the machine goes through `docker` (`docker.mjs`) and the injected `deps`, so the sequence is tested with fakes and
 // proved against a real engine with the same code.
+import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readdirSync, rmSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
+import { parse as parseYaml } from "yaml";
+import { retiredProblems } from "../../tenant/retired-fields.mjs";
 import { openArchive, readEntry } from "./format.mjs";
 import { s3Access, s3Bucket } from "./s3.mjs";
 import { ContextError, installContext, HINDSIGHT_CONTAINER, MONGO_CONTAINER, BROWSER_OWNER_LABEL, BROWSER_TENANT_LABEL } from "./context.mjs";
@@ -46,12 +49,24 @@ export async function checkBucket(storage, { env = process.env, fetch: fetchImpl
   await s3Bucket({ bucket: storage.bucket, region: storage.region, endpoint: storage.endpoint, forcePathStyle: storage.forcePathStyle, credentials, fetch: fetchImpl }).list("", { max: 1 });
 }
 
-/** Reads the archive end to end and returns its manifest; throws an `ArchiveError` (wrong secret, damaged, incomplete) or a `ManifestError`. */
+/** The tenant file inside the archive's tar of the tenant's directory, parsed; null when the tar holds none that reads. */
+function tenantDocOf(tar, tenantId) {
+  const read = spawnSync("tar", ["-xOf", "-", "--", `${tenantId}/tenant.yaml`], { input: tar, maxBuffer: 16 * 1024 * 1024 });
+  if (read.status !== 0) return null;
+  try {
+    return parseYaml(read.stdout.toString("utf8"));
+  } catch {
+    return null;
+  }
+}
+
+/** Reads the archive end to end and returns its manifest and the tar of its tenant's directory; throws an `ArchiveError` (wrong secret, damaged, incomplete) or a `ManifestError`. */
 export async function verifyArchive({ open, secret }) {
   const reader = openArchive(await open(), secret);
   let manifest = null;
   const metas = [];
   let bytes = 0;
+  const tenant = [];
   for await (const entry of reader.entries()) {
     if (manifest === null) {
       if (entry.meta.kind !== "manifest") throw new RestoreError("this backup does not start with its manifest");
@@ -59,12 +74,16 @@ export async function verifyArchive({ open, secret }) {
       continue;
     }
     metas.push(entry.meta);
-    for await (const chunk of entry.stream) bytes += chunk.length;
+    const keep = entry.meta.kind === "tree" && entry.meta.key === "tenant";
+    for await (const chunk of entry.stream) {
+      bytes += chunk.length;
+      if (keep) tenant.push(chunk);
+    }
   }
   if (manifest === null) throw new RestoreError("this backup has no manifest");
   const problem = firstMismatch(manifest, metas);
   if (problem) throw new RestoreError(`this backup is not consistent: ${problem}`);
-  return { manifest, bytes };
+  return { manifest, bytes, tenantTar: Buffer.concat(tenant) };
 }
 
 /** What makes an installation not fresh, from what was found in it. An empty list is a fresh installation. */
@@ -151,8 +170,11 @@ const emptyDir = (dir) => {
 export async function restoreBackup({ open, secret, stateDir, docker, deps, force = false, dryRun = false, skipUp = false, log = () => {}, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
   // 1. the archive -----------------------------------------------------------------------------------------------------------
   log("reading the backup to its end before anything is changed ...");
-  const { manifest, bytes } = await verifyArchive({ open, secret });
+  const { manifest, bytes, tenantTar } = await verifyArchive({ open, secret });
   log(`the backup is whole: ${manifest.entries.length} entries, taken ${manifest.createdAt}, of tenant ${manifest.tenantId}`);
+  // Restored, a tenant file this release cannot load would fail the render with the installation already stopped and half replaced.
+  const gone = retiredProblems(tenantDocOf(tenantTar, manifest.tenantId));
+  if (gone.length) throw new RestoreError(`the tenant file in this backup names what this release no longer has: ${gone.join("; ")}. Restore it onto the release it was taken under (install that release, restore, change the tenant file, then update). Nothing was changed`);
 
   // 2. this installation -----------------------------------------------------------------------------------------------------
   let ctx;

@@ -91,6 +91,8 @@ export interface IUser extends Document {
     pictureSites?: string[];
     /** TENANT-ONLY: the time zone of the person's browser at their last message, for the start of their day. */
     timezone?: string;
+    /** TENANT-ONLY: the language of the page at the person's last message, for what is written for them. */
+    language?: 'en' | 'it';
     /** TENANT-ONLY: the person's own switch for Vera's rounds; on unless they turned it off. */
     initiative?: boolean;
   };

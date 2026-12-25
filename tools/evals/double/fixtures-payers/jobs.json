@@ -1,0 +1,122 @@
+{
+  "fixtures": [
+    {
+      "match": {
+        "userMessage": "Write a title for this conversation"
+      },
+      "response": {
+        "content": "Scripted turn",
+        "usage": {
+          "input_tokens": 11,
+          "output_tokens": 7
+        }
+      }
+    },
+    {
+      "match": {
+        "userMessage": "{\"title\":\"payers\"}"
+      },
+      "response": {
+        "content": "{\"title\": \"Create the note payers\", \"note\": \"\", \"buttons\": [{\"effect\": \"approve\", \"label\": \"Create the note\"}, {\"effect\": \"decline\", \"label\": \"Leave it\"}]}",
+        "usage": {
+          "input_tokens": 11,
+          "output_tokens": 7
+        }
+      },
+      "chaos": {
+        "latencyMs": 1000
+      }
+    },
+    {
+      "match": {
+        "userMessage": "[payers:child]"
+      },
+      "response": {
+        "content": "The helper answered.",
+        "usage": {
+          "input_tokens": 11,
+          "output_tokens": 7
+        }
+      }
+    },
+    {
+      "match": {
+        "userMessage": "[payers:delegate]",
+        "hasToolResult": false
+      },
+      "response": {
+        "toolCalls": [
+          {
+            "id": "toolu_payers_parent",
+            "name": "subagent",
+            "arguments": {
+              "description": "[payers:child] answer in one line",
+              "subagent_type": "{{subagent:Helper}}"
+            }
+          }
+        ],
+        "usage": {
+          "input_tokens": 11,
+          "output_tokens": 7
+        }
+      }
+    },
+    {
+      "match": {
+        "userMessage": "[payers:delegate]",
+        "hasToolResult": true
+      },
+      "response": {
+        "content": "Delegated.",
+        "usage": {
+          "input_tokens": 11,
+          "output_tokens": 7
+        }
+      }
+    },
+    {
+      "match": {
+        "userMessage": "[payers:write]",
+        "hasToolResult": false
+      },
+      "response": {
+        "toolCalls": [
+          {
+            "id": "toolu_payers_write",
+            "name": "create_note_mcp_double",
+            "arguments": {
+              "title": "payers"
+            }
+          }
+        ],
+        "usage": {
+          "input_tokens": 11,
+          "output_tokens": 7
+        }
+      }
+    },
+    {
+      "match": {
+        "userMessage": "[payers:write]",
+        "hasToolResult": true
+      },
+      "response": {
+        "content": "Written.",
+        "usage": {
+          "input_tokens": 11,
+          "output_tokens": 7
+        }
+      }
+    },
+    {
+      "match": {},
+      "response": {
+        "content": "Scripted.",
+        "usage": {
+          "input_tokens": 11,
+          "output_tokens": 7
+        }
+      }
+    }
+  ]
+}

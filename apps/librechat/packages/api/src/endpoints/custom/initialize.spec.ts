@@ -878,20 +878,23 @@ describe('initializeCustom – subscription prefix fetch', () => {
     });
   });
 
-  it('leaves every other endpoint without one', async () => {
-    mockGetOpenAIConfig.mockReturnValueOnce({ llmConfig: { model: 'm' }, configOptions: {} });
-    const sameMapOtherKind = createParams({});
-    sameMapOtherKind.endpoint = 'other-custom';
-    expect((await initializeCustom(sameMapOtherKind)).configOptions?.fetch).toBeUndefined();
+  it('sends every other endpoint its model as it is', async () => {
+    const send = jest.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response('ok'));
+    const body = JSON.stringify({ model: 'm' });
+    const sentBy = async (endpoint?: string) => {
+      mockGetOpenAIConfig.mockReturnValueOnce({ llmConfig: { model: 'm' }, configOptions: {} });
+      const params = createParams({});
+      params.endpoint = endpoint ?? params.endpoint;
+      const fetch = (await initializeCustom(params)).configOptions?.fetch;
+      await (fetch as typeof globalThis.fetch)('http://llm.test', { method: 'POST', body });
+      return send.mock.lastCall?.[1]?.body;
+    };
 
-    mockGetOpenAIConfig.mockReturnValueOnce({ llmConfig: { model: 'm' }, configOptions: {} });
-    const absent = createParams({});
-    absent.endpoint = 'not-in-the-map';
-    expect((await initializeCustom(absent)).configOptions?.fetch).toBeUndefined();
-
+    expect(await sentBy('other-custom')).toBe(body);
+    expect(await sentBy('not-in-the-map')).toBe(body);
     delete process.env.TENANT_MODEL_PROVIDERS;
-    mockGetOpenAIConfig.mockReturnValueOnce({ llmConfig: { model: 'm' }, configOptions: {} });
-    expect((await initializeCustom(createParams({}))).configOptions?.fetch).toBeUndefined();
+    expect(await sentBy()).toBe(body);
+    send.mockRestore();
   });
 });
 

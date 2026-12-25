@@ -133,6 +133,10 @@ Run a server that speaks the OpenAI API (vLLM, Ollama and the like) with models 
 
    It asks both models for an answer before it writes anything. Then sign in and send a message.
 
+Vera asks the server for each streamed answer's token counts (`stream_options`), for the usage ledger. A server that refuses the field
+keeps working: the turn is sent again without it, the server is not asked again until the head restarts, and its turns are written
+with zero tokens, meaning unknown.
+
 ## Backup and a second server
 
 ```sh

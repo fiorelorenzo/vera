@@ -744,7 +744,7 @@ test("runDoctor --offline: every live check reports skipped (offline), exit 0, e
       runDoctor({ repoRoot: "/nonexistent", tenant: "homebase", compose: "/nonexistent/compose.yml", offline: true }, () => {}),
     );
     assert.equal(exitCode, 0);
-    assert.deepEqual(report.tunnel, { name: "vera.homebase.example.com", status: "skipped", reason: "offline" });
+    assert.deepEqual(report.door, { name: "vera.homebase.example.com", status: "skipped", reason: "offline" });
     assert.ok(report.services.every((u) => u.status === "skipped" && u.reason === "offline"));
     assert.deepEqual(report.search, [{ name: "meilisearch", status: "skipped", reason: "offline" }]);
     // The gws row is gated by the server list, not a feature flag; this fixture
