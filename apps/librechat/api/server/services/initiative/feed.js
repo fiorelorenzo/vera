@@ -1,0 +1,99 @@
+/**
+ * TENANT-ONLY. Never goes upstream: see docs/head/new-chat.md ("Initiative").
+ *
+ * What the new chat screen shows of the matters: the open ones in the last pass's order, those it grouped as one row, its
+ * opening line while what it speaks of is still open, and what was found settled lately. Read fresh, so a matter closed since
+ * the pass is gone at once.
+ */
+const db = require('~/models');
+const matters = require('~/server/services/matters');
+
+/** How long a matter found settled is still listed as checked. */
+const CHECKED_MS = 48 * 60 * 60 * 1000;
+const MAX_ROWS = 60;
+
+/**
+ * The person's matters still open, of the voices given.
+ * @param {string} userId
+ * @param {string[]} voices the voices the person may use now
+ */
+async function openMatters(userId, voices) {
+  const allowed = new Set(voices);
+  const rows = (await db.getPersonMatters(userId)).filter((row) => allowed.has(row.voice));
+  const closed = await matters.closedKeys(
+    userId,
+    rows.map((row) => row.key),
+  );
+  return { rows, open: rows.filter((row) => !closed.has(row.key)) };
+}
+
+/** One matter as the screen needs it; `voice` is the voice's id, `voiceLabel` what the person reads. */
+function entryOf(row, labels) {
+  const prepared = row.prepared ?? [];
+  return {
+    id: row.key,
+    voice: row.voice,
+    voiceLabel: labels[row.voice] ?? row.voice,
+    title: row.title,
+    summary: prepared.find((entry) => entry.kind === 'brief')?.text ?? '',
+    ...(row.deadline ? { deadline: row.deadline } : {}),
+    /** A file is a path in the voice's workspace folder; a question stops the work until the person answers. */
+    work: prepared
+      .filter((entry) => entry.kind === 'file' || entry.kind === 'question')
+      .map(({ kind, ref, text }) => (kind === 'file' ? { kind, path: ref } : { kind, text })),
+    sources: row.sources.map(({ kind, ref }) => ({ kind: kind === 'topic' ? 'chat' : kind, ref })),
+  };
+}
+
+/**
+ * @param {object} args
+ * @param {string} args.userId
+ * @param {string[]} args.voices
+ * @param {Record<string, string>} args.labels the label of each voice
+ * @param {number} [args.now]
+ */
+async function feedFor({ userId, voices, labels, now = Date.now() }) {
+  const { rows, open } = await openMatters(userId, voices);
+  const brief = (await db.getInitiativeCheck(userId))?.brief;
+  const byKey = new Map(open.map((row) => [row.key, row]));
+  const ordered = [
+    ...(brief?.order ?? []).filter((key) => byKey.has(key)),
+    ...open.map((row) => row.key).filter((key) => !brief?.order?.includes(key)),
+  ];
+  const listed = new Set();
+  const shown = [];
+  for (const key of ordered) {
+    if (listed.has(key)) {
+      continue;
+    }
+    const group = brief?.groups?.find((entry) => entry.keys.includes(key));
+    const others = (group?.keys ?? []).filter((other) => other !== key && byKey.has(other));
+    [key, ...others].forEach((one) => listed.add(one));
+    const entry = entryOf(byKey.get(key), labels);
+    const also = others.map((other) => entryOf(byKey.get(other), labels));
+    shown.push({
+      ...entry,
+      state: [entry, ...also].some((one) => one.work.some((work) => work.kind === 'question'))
+        ? 'blocking'
+        : 'waiting',
+      ...(also.length > 0 ? { note: group.note, also } : {}),
+    });
+  }
+  const line = brief?.line;
+  return {
+    line: line && line.keys.every((key) => byKey.has(key)) ? line.text : null,
+    rows: shown.slice(0, MAX_ROWS),
+    checked: rows
+      .filter(
+        (row) => row.state === 'settled' && now - new Date(row.stateAt).getTime() < CHECKED_MS,
+      )
+      .map((row) => ({
+        id: row.key,
+        voice: row.voice,
+        voiceLabel: labels[row.voice] ?? row.voice,
+        title: row.title,
+      })),
+  };
+}
+
+module.exports = { openMatters, feedFor };

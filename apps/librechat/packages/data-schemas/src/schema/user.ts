@@ -232,6 +232,11 @@ const userSchema: Schema<IUser> = new Schema<IUser>(
           type: String,
           maxlength: 64,
         },
+        /** TENANT-ONLY: the language of the page at the person's last message, for what is written for them. */
+        language: {
+          type: String,
+          maxlength: 8,
+        },
         /** TENANT-ONLY: the person's own switch for Vera's rounds; on unless they turned it off. */
         initiative: {
           type: Boolean,

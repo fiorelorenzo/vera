@@ -123,6 +123,14 @@ After the reader, up to two of the matters it found worth preparing are made (`m
 - A voice that does not mount the workspace, or whose `deny` or `keep` leaves out `workspace_write`, records matters and makes nothing; without `workspace_run` it writes text files only.
 - A matter that has its work keeps it when found again. One that was not finished is made by a later round that finds it still open.
 
+### The last pass
+
+After a person's rounds, one call with **no tools** reads the open matters of every voice (`lastPass.js`), orders them by deadline and consequence, groups those that are one thing or that clash, and writes the opening line in the person's language (the page's at their last message, else the installation's). The answer is reduced to an order and groups of the matters it was given and short plain texts with no address: it cannot make a matter or an action. With nothing open there is no call and no line.
+
+It is the only run that sees more than one voice. What it says is kept with the person's check record (`initiativechecks.brief`), not as matters, and no reader or maker is ever given it.
+
+`GET /api/tenant/initiative/matters` is what a screen reads (`feed.js`): `{ line, rows, checked }`. A row is `{ id, voice, voiceLabel, title, summary, deadline?, state: "blocking" | "waiting", work, sources, note?, also? }`, in the pass's order, a group as one row with its `note` and the others under `also`; `work` is files of the voice's workspace (`{ kind: "file", path }`) or the one question (`{ kind: "question", text }`, which makes the row blocking). `checked` is what was found settled in the last 48 hours. A matter closed since the pass is gone from the answer, and so is a line that speaks of it.
+
 
 ## Matters: what Vera noticed, and what became of it
 

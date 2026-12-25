@@ -37,6 +37,7 @@ beforeEach(() => checks.deleteMany({}));
 function setup(overrides = {}) {
   const world = { t: MORNING, items: { post: ['m1'], board: ['t1'], chats: [] }, down: new Set() };
   world.matters = new Set(['chat', 'acme']);
+  world.lastPass = jest.fn().mockResolvedValue();
   const runRound = jest.fn().mockResolvedValue();
   const read = jest.fn(async (_voice, source) => {
     if (world.down.has(source.server)) {
@@ -54,6 +55,7 @@ function setup(overrides = {}) {
       zoneOf: async () => 'Europe/Rome',
       readerFor: async () => read,
       runRound,
+      runLastPass: (...args) => world.lastPass(...args),
       hasMatters: async (_person, voice) => world.matters.has(voice),
       store,
       now: () => world.t,
@@ -237,5 +239,14 @@ describe('the check for something new', () => {
     expect((await after(HOUR)).map(([voice]) => voice)).toEqual(['chat']);
     expect((await after(HOUR)).map(([voice]) => voice)).toEqual(['chat']);
     expect(await after(HOUR)).toEqual([]);
+  });
+
+  it('puts every voice together once after the rounds, and not where no round ran', async () => {
+    const { world, check, after } = setup();
+    await check.tick();
+    expect(world.lastPass).toHaveBeenCalledTimes(1);
+    expect(world.lastPass.mock.calls[0][0]).toMatchObject({ voices: ['chat', 'acme'] });
+    await after(HOUR);
+    expect(world.lastPass).toHaveBeenCalledTimes(1);
   });
 });

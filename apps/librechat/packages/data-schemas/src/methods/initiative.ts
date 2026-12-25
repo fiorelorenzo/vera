@@ -4,6 +4,7 @@ import type {
   IInitiativeCursor,
   IInitiativePending,
   IInitiativeRound,
+  IInitiativeBrief,
 } from '~/types';
 
 /** The most rounds asked for that are kept of one person. */
@@ -22,9 +23,15 @@ export interface InitiativeCheckMethods {
   /** What a claimed check saw, the rounds still to ask, and the person's local day once its start had its rounds. */
   saveInitiativeCheck: (
     user: string,
-    found: { cursors?: IInitiativeCursor[]; pending?: IInitiativePending[]; day?: string },
+    found: {
+      cursors?: IInitiativeCursor[];
+      pending?: IInitiativePending[];
+      day?: string;
+      brief?: IInitiativeBrief;
+    },
   ) => Promise<void>;
   addInitiativeRound: (user: string, round: IInitiativeRound) => Promise<void>;
+  getInitiativeCheck: (user: string) => Promise<IInitiativeCheck | null>;
   deleteInitiativeCheckByUser: (user: string) => Promise<void>;
 }
 
@@ -57,6 +64,9 @@ export function createInitiativeCheckMethods(
     },
     async saveInitiativeCheck(user, found) {
       await checks().updateOne({ user }, { $set: found }, { runValidators: true });
+    },
+    async getInitiativeCheck(user) {
+      return checks().findOne({ user }).lean<IInitiativeCheck>();
     },
     async addInitiativeRound(user, round) {
       await checks().updateOne(

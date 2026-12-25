@@ -52,6 +52,9 @@ const carriesCode = (value, read) =>
     ([run]) => looksRandom(run) && read.some((text) => text.includes(run.toLowerCase())),
   );
 
+/** Whether a text holds an address of any form. */
+const carriesAddress = (text) => ANY_HOST.test(text) || text.search(URL_ADDRESS) >= 0;
+
 /** Whether a search query carries a host or a code taken from what was read. */
 const carriesData = (query, read) =>
   ANY_HOST.test(query) || query.search(URL_ADDRESS) >= 0 || carriesCode(query, read);
@@ -379,4 +382,4 @@ async function createToolbox({ person, voice, agentId, contextOf, fetchReads, no
   };
 }
 
-module.exports = { MAX_SEARCHES, carriesData, leaks, createToolbox };
+module.exports = { MAX_SEARCHES, carriesAddress, carriesData, leaks, createToolbox };
