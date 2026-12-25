@@ -55,6 +55,8 @@ const SERVICE_NAME = { claude: "Claude", codex: "ChatGPT" };
 const MAX_REDIRECT = 4096;
 const MAX_ID = 300;
 const MAX_PEOPLE = 200;
+/** A turn asks for its voice, its summaries and its title. */
+const MAX_TURN_JOBS = 8;
 /** The roles an administrator can give an account to: every declared role and the built-in member role. */
 const rolesOfTenant = (tenant) => [...new Set([...(tenant.roles ?? []).map((role) => String(role.name)), "member"])];
 /** How long a finished or failed sign-in is still answered by `GET sign-in`, so a page that was away still learns how it ended. */
@@ -334,7 +336,7 @@ export function createAccounts({ audit, tenantNow, docNow, can, credentialRoot, 
     const autoSwitch = Object.fromEntries(PROXY_SERVICES.map((service) => [service, stored === null ? true : preferenceOf(stored, userId, service).autoSwitch]));
     const groups = modelChoicesFor(tenant, email, { accounts: holdings.working, autoSwitch });
     const mine = jobChoicesOf(userId);
-    const voices = userId === undefined || holdings.proxy.state === "down" ? {} : await voiceModels(tenant, email, holdings, mine);
+    const voices = userId === undefined ? {} : await voiceModels(tenant, email, holdings, mine);
     const chosen = Object.keys(voices).filter((voice) => mine[`voice:${voice}`] === voices[voice]);
     return { person: email, role: roleOf(tenant, email).name, proxy: { state: holdings.proxy.state }, groups, voices, chosen };
   }
@@ -377,7 +379,8 @@ export function createAccounts({ audit, tenantNow, docNow, can, credentialRoot, 
   /**
    * `resolveModel` for one job of `email`'s over `holdings`, with the model they chose for it (`choices`) and with `reason` widened by what
    * only the service knows. `talking` is a chat with a voice: what is theirs counts whether or not it works, so a signed-out account is named
-   * by the turn and not silently left, and while the proxy does not answer nothing else is picked, so the turn waits for it.
+   * by the turn and not silently left. While the proxy does not answer, a model on a key they hold is answered as usual, and a chat that is
+   * meant to be on a plan's model is picked no other, so the turn waits for the proxy.
    */
   function resolveFor(tenant, doc, email, job, { proxy, accounts, paying }, { own, chat, choices, talking = false, ...options }) {
     const held = (usable) => modelsHeld(tenant, email, { accounts: usable, job, own });
@@ -389,7 +392,12 @@ export function createAccounts({ audit, tenantNow, docNow, can, credentialRoot, 
     if (answer.ref !== null && !talking) return answer;
     // A chat's model is picked from what is theirs; where no account that works holds it, the refusal of the turn says why.
     if (answer.ref !== null && proxy.state !== "down") return held(paying).has(answer.ref) ? answer : { ...answer, reason: "account_unavailable" };
-    if (proxy.state === "down") return { job: answer.job, ref: null, reason: "proxy_unreachable" };
+    if (proxy.state === "down") {
+      // With no plan readable, what was answered is a key's. It stands where they chose it, or where the chat was not on a plan's model.
+      const meant = options.kept ?? (tenant.voices ?? []).find((voice) => `voice:${voice.id}` === job)?.model;
+      const onPlan = subscriptionProviders(tenant).some((provider) => provider.id === splitModelRef(meant?.split("#")[0])?.providerId);
+      return answer.ref !== null && (answer.source === "person" || !onPlan) ? answer : { job: answer.job, ref: null, reason: "proxy_unreachable" };
+    }
     const theirs = answerFor(accounts);
     // Summaries and scheduled chats follow whatever answers, so an account that does not work stops the chat, not them.
     if (theirs.source === "follows") return theirs;
@@ -422,11 +430,12 @@ export function createAccounts({ audit, tenantNow, docNow, can, credentialRoot, 
    * `route` answers for its first call, so that asking for the model and for its accounts is one request. With `background`, a job whose plan
    * accounts are all above the window limit says `window` and, when known, `resetsAt`.
    */
-  async function model(caller, job, { account, withRoute = false, background = false, ...options } = {}) {
+  async function model(caller, job, { account, withRoute = false, background = false, ...options } = {}, read = new Map()) {
     const tenant = await tenantOrThrow(caller, "account.model");
     const email = normalizeEmail(caller?.email);
     if (email === "") throw fail("This request does not say whose it is.", "invalid", 400);
-    const holdings = await holdingsOf(tenant, email, caller.userId, account);
+    if (!read.has(account)) read.set(account, await holdingsOf(tenant, email, caller.userId, account));
+    const holdings = read.get(account);
     const answer = resolveFor(tenant, await docNow(), email, job, holdings, { ...options, choices: jobChoicesOf(caller.userId) });
     if (answer === null) throw fail("There is no such job.", "invalid", 400);
     if (answer.ref === null) return answer;
@@ -435,6 +444,25 @@ export function createAccounts({ audit, tenantNow, docNow, can, credentialRoot, 
     const parts = withRoute ? splitModelRef(answer.ref.split("#")[0]) : null;
     const plan = parts === null ? undefined : subscriptionProviders(tenant).find((provider) => provider.id === parts.providerId);
     return plan === undefined ? answer : { ...answer, route: await route(caller, plan.service, { model: parts.modelId, account, background }) };
+  }
+
+  /**
+   * `{ answers }`: `model` for each of `jobs`, in their order, so that what one turn needs is one question. A job that names no `chat` after
+   * a chat with a voice (`talking`) takes the model that voice was answered.
+   */
+  async function turnModels(caller, { jobs: asked } = {}) {
+    if (!Array.isArray(asked) || asked.length === 0 || asked.length > MAX_TURN_JOBS) throw fail("Name the jobs of the turn.", "invalid", 400);
+    const text = (value) => (typeof value === "string" && value !== "" ? value : undefined);
+    const read = new Map();
+    const answers = [];
+    let spoken;
+    for (const entry of asked) {
+      const talking = entry?.talking === true;
+      const answer = await model(caller, text(entry?.job), { chat: text(entry?.chat) ?? spoken, own: text(entry?.own), kept: text(entry?.kept), account: text(entry?.account), talking, withRoute: entry?.route === true }, read);
+      if (talking && answer.ref !== null) spoken = answer.ref;
+      answers.push(answer);
+    }
+    return { answers };
   }
 
   /** Why background work on `ref` waits (`{ resetsAt }`), or null: a model on an API key has no window. */
@@ -450,22 +478,34 @@ export function createAccounts({ audit, tenantNow, docNow, can, credentialRoot, 
 
   /**
    * The jobs on the person's list: every job the installation runs (`modelJobs` of the file as written, the same entries `resolveModel`
-   * answers for) of a voice they may talk to or of no voice.
+   * answers for) of no voice, of a voice they may talk to, or of a delegated voice such a voice hands work to.
    */
   function listedJobs(tenant, doc, email) {
     const idle = (id) => (id === "quickPrompts" && tenant.features.quickPrompts !== true) || (id === "memory" && tenant.features.memory !== true);
-    return modelJobs(doc).filter((job) => job.inactive === undefined && !idle(job.id) && (job.voice === undefined || canUseVoice(tenant, email, job.voice)));
+    const talked = (tenant.voices ?? []).filter((voice) => canUseVoice(tenant, email, voice.id));
+    const theirs = (job) => job.voice === undefined || talked.some((voice) => voice.id === job.voice || (job.kind === "delegated" && voice.subagents?.childVoices?.includes(job.voice)));
+    return modelJobs(doc).filter((job) => job.inactive === undefined && !idle(job.id) && theirs(job));
   }
 
+  /** The model that answers the person's chat, which a job never made by the calling model (`another`) is neither run on nor offered. */
+  function answeringModel(tenant, doc, email, holdings, choices) {
+    const talks = talkingJob(doc);
+    return talks === undefined ? undefined : (resolveFor(tenant, doc, email, talks, holdings, { choices, talking: true })?.ref ?? undefined);
+  }
+
+  /** Whether two references name one model, whichever provider serves each. */
+  const sameModel = (a, b) => a !== undefined && b !== undefined && splitModelRef(a.split("#")[0])?.modelId === splitModelRef(b.split("#")[0])?.modelId;
+
   /** The `<provider>/<model>` references the person may choose for `job`: theirs, on an account that works or a key, and able to do it. */
-  function offeredFor(tenant, doc, email, job, working) {
+  function offeredFor(tenant, doc, email, job, working, answering) {
     if (job.choosable === false) return [];
     const offered = new Set();
     for (const group of modelChoicesFor(tenant, email, { accounts: working })) {
       const provider = (doc.models?.providers ?? []).find((entry) => entry.id === group.providerId);
       for (const { id } of group.models) {
         const model = provider?.models?.find((entry) => entry.id === id);
-        if (model !== undefined && job.fits(provider, model)) offered.add(`${provider.id}/${model.id}`);
+        const ref = `${group.providerId}/${id}`;
+        if (model !== undefined && job.fits(provider, model) && !(job.another && sameModel(ref, answering))) offered.add(ref);
       }
     }
     return [...offered];
@@ -497,6 +537,7 @@ export function createAccounts({ audit, tenantNow, docNow, can, credentialRoot, 
     const choices = jobChoicesOf(caller.userId);
     const talks = talkingJob(doc);
     const own = (tenant.voices ?? []).find((voice) => `voice:${voice.id}` === talks)?.model;
+    const answering = answeringModel(tenant, doc, email, holdings, choices);
     const providers = new Map((doc.models?.providers ?? []).map((provider) => [provider.id, provider]));
     const models = {};
     const described = (ref) => {
@@ -512,7 +553,7 @@ export function createAccounts({ audit, tenantNow, docNow, can, credentialRoot, 
     const listed = [];
     for (const job of listedJobs(tenant, doc, email)) {
       const talking = job.kind === "chat";
-      const context = { own: job.voice === undefined ? own : undefined, talking };
+      const context = { own: job.voice === undefined ? own : undefined, talking, exclude: job.another && answering !== undefined ? [answering] : [] };
       const answer = resolveFor(tenant, doc, email, job.id, holdings, { ...context, choices });
       const chosen = job.choosable === false ? undefined : choices[job.id];
       const without = chosen === undefined ? answer : resolveFor(tenant, doc, email, job.id, holdings, { ...context, choices: { ...choices, [job.id]: undefined } });
@@ -530,7 +571,7 @@ export function createAccounts({ audit, tenantNow, docNow, can, credentialRoot, 
       listed.push({
         id: job.id,
         group: job.group,
-        ...(job.voice === undefined ? { name: job.name } : { voice: job.voice }),
+        ...(job.voice === undefined ? { name: job.name } : { voice: job.voice, label: tenant.voices.find((voice) => voice.id === job.voice).label }),
         help: job.help,
         ref,
         source: answer.source ?? null,
@@ -539,9 +580,9 @@ export function createAccounts({ audit, tenantNow, docNow, can, credentialRoot, 
         ...(waiting ? { paused: { resetsAt: waiting.resetsAt } } : {}),
         choosable: job.choosable !== false,
         chosen: chosen === undefined ? null : chosen,
-        ...(chosen !== undefined && answer.source !== "person" ? { refused: refusalOf(tenant, email, job.id, chosen, holdings, context.own) } : {}),
+        ...(chosen !== undefined && answer.source !== "person" ? { refused: job.another && sameModel(chosen, answering) ? "same_model" : refusalOf(tenant, email, job.id, chosen, holdings, context.own) } : {}),
         automatic: without.ref === null ? null : described(without.ref),
-        options: offeredFor(tenant, doc, email, job, holdings.working).map(described),
+        options: offeredFor(tenant, doc, email, job, holdings.working, answering).map(described),
       });
     }
     return { proxy: { state: holdings.proxy.state }, models, chatProvider, jobs: listed };
@@ -558,8 +599,9 @@ export function createAccounts({ audit, tenantNow, docNow, can, credentialRoot, 
     if (job === undefined || job.choosable === false) throw fail("There is no such job to choose a model for.", "not_found", 404);
     const ref = body.ref;
     if (ref !== null) {
-      const { working } = await holdingsOf(tenant, email, caller.userId);
-      if (typeof ref !== "string" || !offeredFor(tenant, doc, email, job, working).includes(ref)) {
+      const holdings = await holdingsOf(tenant, email, caller.userId);
+      const answering = answeringModel(tenant, doc, email, holdings, jobChoicesOf(caller.userId));
+      if (typeof ref !== "string" || !offeredFor(tenant, doc, email, job, holdings.working, answering).includes(ref)) {
         audit.record({ actor: caller, action, target: job.id, outcome: "denied", detail: { model: String(ref).slice(0, 200) } });
         throw fail("That model is not one you may use for this job.", "forbidden", 403);
       }
@@ -1092,5 +1134,5 @@ export function createAccounts({ audit, tenantNow, docNow, can, credentialRoot, 
     closed = true;
   }
 
-  return { list, choices, model, jobs, setJobModel, startSignIn, completeSignIn, confirmSignIn, signInStatus, cancelSignIn, remove, give, route, next, preferences, setPreferences, close };
+  return { list, choices, model, turnModels, jobs, setJobModel, startSignIn, completeSignIn, confirmSignIn, signInStatus, cancelSignIn, remove, give, route, next, preferences, setPreferences, close };
 }

@@ -364,7 +364,7 @@ const CASES = [
       const half = async (label, person, conversationId, expected) => {
         await quiet(stack);
         reset(stack);
-        stack.proxy("/settings/mute", post({ path: "/v1/accounts/model" }));
+        stack.proxy("/settings/mute", post({ path: "/v1/accounts/models" }));
         const { refusal } = await followUp(stack, person, "chat", conversationId, "[payers:silent] and now");
         const failed = stack.proxy("/settings/dropped").dropped > 0 ? [] : ["the head never asked the muted question, so this shows nothing about its silence"];
         await check(stack, `${name} (${label})`, report, { ...expected, refusal, failed });

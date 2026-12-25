@@ -174,6 +174,36 @@ test("a delegated run keeps its key model for a person who may talk to the voice
   assert.equal(run(doc, "nothing@example.com", "voice:posts", { accounts: [] }), "key/gpt-4-mini");
 });
 
+test("a job that reads a conversation takes the file's model only on the chat's provider, and the person's own choice anywhere", () => {
+  const titles = { model: "claude/claude-sonnet-5" };
+  const doc = tenant({ models: { services: { titles, summaries: titles, research: titles } } });
+  const held = modelsHeld(doc, "both@example.com", { accounts: ACCOUNTS });
+  const on = (job, options) => resolveModel(doc, job, { held, chat: "chatgpt/gpt-5", ...options });
+
+  assert.deepEqual(on("titles"), { job: "titles", ref: "chatgpt/gpt-5-nano", source: "automatic" });
+  assert.equal(on("cards").ref, "chatgpt/gpt-5-nano");
+  assert.deepEqual(on("summaries"), { job: "summaries", ref: null, source: "follows" });
+  assert.equal(on("titles", { chat: "claude/claude-opus-5" }).ref, "claude/claude-sonnet-5");
+  assert.equal(on("titles", { choice: "claude/claude-sonnet-5" }).ref, "claude/claude-sonnet-5");
+  // A job that reads no conversation takes the file's model wherever the chat is.
+  assert.equal(on("research").ref, "claude/claude-sonnet-5");
+});
+
+test("a delegated run and a helper keep the key default of a file that names none, whatever else the person's grants hold", () => {
+  const key = provider("key", "openai", ["gpt-4-nano", "gpt-4-mini", "gpt-4"], { grants: [{ who: "some@example.com", models: ["gpt-4-nano"] }] });
+  const doc = {
+    ...tenant({ providers: [key], voices: [{ id: "chat", softDefault: true, subagents: { childVoices: ["posts"] } }, { id: "posts" }] }),
+    servers: [{ name: "docs", gateUnclassified: true, readTools: ["read_doc"] }],
+  };
+  doc.voices[0].servers = ["docs"];
+  // As the loader writes them: the default of each on the installation's provider.
+  const loaded = { ...doc, voices: [{ ...doc.voices[0], model: "key/gpt-4" }, { ...doc.voices[1], model: "key/gpt-4", delegatedModel: "key/gpt-4-mini" }], models: { ...doc.models, routing: { readingAgent: "key/gpt-4-mini" } } };
+  const run = (job) => resolveModel(doc, job, { held: modelsHeld(loaded, "some@example.com", { job }) }).ref;
+
+  assert.equal(run("voice:posts"), "key/gpt-4-mini");
+  assert.equal(run("reading"), "key/gpt-4-mini");
+});
+
 test("there is no answer for a job there is none of", () => {
   assert.equal(resolveModel(tenant(), "laundry", { held: new Set() }), null);
   assert.equal(resolveModel(tenant(), null, { held: new Set() }), null);
