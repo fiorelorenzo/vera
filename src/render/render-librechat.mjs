@@ -653,6 +653,9 @@ function buildCustomEndpoint(tenant, provider, titleFields, subscriptionProxyPor
     // Code ..." became a conversation's title. `structured` forces a tool call whose schema fixes the shape (`title`, `language`), so
     // no system prompt can turn the reply into prose. Only here: every other endpoint has no injected prompt and keeps `completion`.
     ...(claudePlan ? { titleMethod: "structured" } : {}),
+    // The head asks an OpenAI-compatible endpoint for no token counts on a streamed turn unless told to, and a turn with a tool call that
+    // reports none writes no ledger row (LOR-1879). The Claude plan's Anthropic client always reports them.
+    ...(claudePlan ? {} : { addParams: { streamUsage: true } }),
     ...(priced.length > 0
       ? {
           tokenConfig: Object.fromEntries(
