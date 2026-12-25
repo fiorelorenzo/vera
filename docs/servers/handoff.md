@@ -58,7 +58,7 @@ Everything that decides who may hand over which profile is the escalation servic
 signed identity is checked against the tenant file, `browser.use` is required, the profile must be
 one this person may use (`mayUseProfileNamed`), each profile holds at most one open handoff, the push
 goes to the person's devices and `HUMAN_HAS_CONTROL` holds the profile while it is open. The shim
-sends `request_handoff` only the `reason` and `page` it was given, and the conversation the call came
+sends `request_handoff` only the `reason`, `steps` and `page` it was given, and the conversation the call came
 from; a `profile` or a person in the arguments goes nowhere.
 
 ## What it cannot do

@@ -374,8 +374,9 @@ export function useScreenSession(inputs: ScreenSessionInputs) {
         setState({ phase: 'ended', framed: false, failure: null, reason: null, attempt: retry });
         return;
       }
-      if (outcome.kind === 'ticket') {
-        setAsked(outcome.asked ?? null);
+      /* A failed attempt says nothing about what was asked: a reconnect keeps it, so it does not flicker. */
+      if (outcome.kind !== 'failed') {
+        setAsked(outcome.kind === 'ticket' ? (outcome.asked ?? null) : null);
       }
       if (outcome.kind === 'refused') {
         fail('refused', outcome.reason);
@@ -518,6 +519,7 @@ export function useScreenSession(inputs: ScreenSessionInputs) {
     teardown();
     setDoneError(null);
     setRecovered(false);
+    setAsked(null);
     void connect(genRef.current, true, 0);
   }, [connect, teardown]);
 
@@ -526,6 +528,7 @@ export function useScreenSession(inputs: ScreenSessionInputs) {
     releasedRef.current = false;
     genRef.current += 1;
     setRecovered(false);
+    setAsked(null);
     void connect(genRef.current, true, 0);
     return () => {
       // The panel closing (or another profile): the socket and timers go, the handoff is left to its deadline.
@@ -558,6 +561,7 @@ export function useScreenSession(inputs: ScreenSessionInputs) {
         const body = await readJson(response);
         if (response.ok && body.closed === true) {
           releasedRef.current = true;
+          setAsked(null);
           genRef.current += 1;
           teardown();
           setState({ phase: 'ended', framed: false, failure: null, reason: null, attempt: 0 });
