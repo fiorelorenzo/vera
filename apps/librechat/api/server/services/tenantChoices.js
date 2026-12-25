@@ -59,16 +59,16 @@ async function ask(user, path, body) {
 }
 
 /**
- * The model picker of `user`: `groups`, what they may pick, as `TModelChoiceGroup[]` (`packages/data-provider/src/config.ts`), and
- * `voices`, the model each voice on a plan answers them with where they chose none, `{ <voice id>: reference }`; null when it cannot
- * be told.
+ * The model picker of `user`: `groups`, what they may pick, as `TModelChoiceGroup[]` (`packages/data-provider/src/config.ts`),
+ * `voices`, the model each voice on a plan, or with a model they chose, answers them with, `{ <voice id>: reference }`, and `chosen`,
+ * those of `voices` they chose; null when it cannot be told.
  * @param {{ id?: string, _id?: unknown, email?: string } | null | undefined} user the verified session's user
- * @returns {Promise<{ groups: object[], voices: Record<string, string> } | null>}
+ * @returns {Promise<{ groups: object[], voices: Record<string, string>, chosen: string[] } | null>}
  */
 async function fetchPicker(user) {
   const answer = await ask(user, '/v1/accounts/choices');
   return Array.isArray(answer?.groups)
-    ? { groups: answer.groups, voices: answer.voices ?? {} }
+    ? { groups: answer.groups, voices: answer.voices ?? {}, chosen: answer.chosen ?? [] }
     : null;
 }
 
@@ -87,7 +87,6 @@ async function fetchChoices(user) {
  * @param {{ id?: string, _id?: unknown, email?: string } | null | undefined} user the verified session's user
  * @param {string} job a job's id in the table of Settings (`writing`, `voice:<id>`, ...)
  * @param {object} [turn]
- * @param {string} [turn.choice] the model `user` chose for this job
  * @param {string | null} [turn.chat] the model the conversation runs on
  * @param {string | null} [turn.own] the model of the conversation's voice, which needs no grant on an API key
  * @param {string | null} [turn.kept] the model Vera picked for this chat, which it stays on while the person may use it
@@ -100,7 +99,7 @@ async function fetchChoices(user) {
 async function fetchJobModel(
   user,
   job,
-  { choice, chat, own, kept, account, exclude = [], talking, route, background } = {},
+  { chat, own, kept, account, exclude = [], talking, route, background } = {},
 ) {
   const query = new URLSearchParams({ job });
   const flags = {
@@ -108,7 +107,7 @@ async function fetchJobModel(
     route: route ? '1' : '',
     background: background ? '1' : '',
   };
-  for (const [name, value] of Object.entries({ choice, chat, own, kept, account, ...flags })) {
+  for (const [name, value] of Object.entries({ chat, own, kept, account, ...flags })) {
     if (value) {
       query.set(name, value);
     }

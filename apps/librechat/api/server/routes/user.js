@@ -28,8 +28,7 @@ const {
 } = require('~/server/middleware');
 
 const settings = require('./settings');
-const { createDelegatedModelHandler } = require('~/server/services/tenantDelegatedModel');
-const { updateUser, updateUserStatefulCodeEnvironment } = require('~/models');
+const { updateUserStatefulCodeEnvironment } = require('~/models');
 
 const router = express.Router();
 
@@ -40,8 +39,6 @@ const updateUserPreferences = createUserPreferencesHandler({
 router.use('/settings', settings);
 router.get('/', requireJwtAuth, getUserController);
 router.patch('/preferences', requireJwtAuth, configMiddleware, updateUserPreferences);
-/** TENANT-ONLY: the person's model for work another voice hands to a voice. */
-router.put('/delegated-models', requireJwtAuth, createDelegatedModelHandler(updateUser));
 router.get('/terms', requireJwtAuth, getTermsStatusController);
 router.post('/terms/accept', requireJwtAuth, acceptTermsController);
 router.post('/plugins', requireJwtAuth, updateUserPluginsController);

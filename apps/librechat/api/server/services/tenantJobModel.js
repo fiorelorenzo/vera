@@ -67,18 +67,50 @@ async function jobModel(user, job, { voice, caller, exclude }) {
 }
 
 /**
- * The model `job` runs on for `user` where the installation names `ref` for it: `ref` off a plan, or with no answer, else what the
- * Settings service says is theirs for that job.
+ * The model `job` runs on for `user` where the installation names `ref` for it: what the Settings service says is theirs for that job,
+ * their own choice first, else `ref` (no Settings service, or no answer).
  * @param {object} user whose job it is
  * @param {string} job
  * @param {string} ref the installation's model for the job
  * @returns {Promise<string>}
  */
 async function modelForPerson(user, job, ref) {
-  if (resolveRef(ref)?.providerKind !== 'subscription' || !settingsConfigured()) {
+  if (!settingsConfigured()) {
     return ref;
   }
   return (await fetchJobModel(user, job))?.ref ?? ref;
 }
 
-module.exports = { jobModel, jobNamed, modelForPerson, refOfRun };
+/**
+ * The summarization config of a turn of `user`'s: the installation's (`config`, the head's `summarization` block), on the model the
+ * Settings service answers for their summaries, their own choice first; with no provider and model, which is the conversation's own,
+ * where it answers that. `config` as it is with no Settings service or no answer.
+ * @param {object | undefined} user whose turn it is
+ * @param {{ enabled?: boolean, provider?: string, model?: string, parameters?: object } | undefined} config
+ */
+async function summarizationFor(user, config) {
+  if (config?.enabled === false || user == null || !settingsConfigured()) {
+    return config;
+  }
+  const answer = await fetchJobModel(user, 'summaries', { account: user.subscriptionAccount });
+  const target = resolveRef(answer?.ref);
+  if (target == null && answer?.source !== 'follows') {
+    return config;
+  }
+  const { provider, model, parameters, ...rest } = config ?? {};
+  if (target == null) {
+    return provider == null && model == null ? config : rest;
+  }
+  if (target.endpoint === provider && target.modelId === model) {
+    return config;
+  }
+  /* Parameters are a provider's own, so they go only with it. */
+  return {
+    ...rest,
+    ...(target.endpoint === provider && parameters != null ? { parameters } : {}),
+    provider: target.endpoint,
+    model: target.modelId,
+  };
+}
+
+module.exports = { jobModel, jobNamed, modelForPerson, refOfRun, summarizationFor };

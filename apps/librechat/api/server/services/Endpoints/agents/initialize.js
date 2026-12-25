@@ -115,6 +115,7 @@ const { addReachNote } = require('~/server/services/tenantReach');
 const { resolveTurnModel, addModelNote } = require('~/server/services/tenantModel');
 const { scheduledAgent } = require('~/server/services/tenantScheduleModel');
 const { delegatedAgent } = require('~/server/services/tenantDelegatedModel');
+const { summarizationFor } = require('~/server/services/tenantJobModel');
 const { getLinkedInstructionsResolver } = require('./linkedInstructions');
 const subagentThreadTaskStore = require('./subagentThreadStore');
 const {
@@ -2140,9 +2141,13 @@ const initializeClientWithProvider = async ({
     toolTimingReplayEvents,
   });
 
+  /** TENANT-ONLY: summaries run on the person's own model for them. Asked here so the run's start waits for nothing. */
+  const summarizationConfig = await summarizationFor(req.user, appConfig?.summarization);
+
   const client = new AgentClient({
     req,
     res,
+    summarizationConfig,
     sender,
     contentParts,
     stepMap,

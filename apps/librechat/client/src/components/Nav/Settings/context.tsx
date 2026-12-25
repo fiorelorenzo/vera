@@ -7,11 +7,7 @@ import {
   isTwoFactorPolicyProvider,
 } from 'librechat-data-provider';
 import type { SettingsContextValue } from './types';
-import {
-  useInitiativeQuery,
-  useGetStartupConfig,
-  usePullRequestConnectionStatus,
-} from '~/data-provider';
+import { useGetStartupConfig, usePullRequestConnectionStatus } from '~/data-provider';
 import useProviderKeys from '../SettingsTabs/ProviderKeys/useProviderKeys';
 import { useHasAccess, useAuthContext, useGetAgentsConfig } from '~/hooks';
 import usePersonalizationAccess from '~/hooks/usePersonalizationAccess';
@@ -52,10 +48,6 @@ export function useSettingsContext(): SettingsContextValue {
   const adminPanelURL = startupConfig?.adminPanelURL ?? '';
   const planAccountsEnabled = offeredServices(startupConfig?.modelChoices).length > 0;
   const quickPromptsEnabled = startupConfig?.quickPromptsEnabled === true;
-  const initiativeAvailable = useInitiativeQuery().data?.available === true;
-  const chatModelsEnabled =
-    (startupConfig?.delegatedVoices?.length ?? 0) > 0 &&
-    (startupConfig?.modelChoices?.length ?? 0) > 0;
   const isLocalProvider = user?.provider === 'local';
   const emailEnabled = startupConfig?.emailEnabled === true;
   const allowEmailChange = startupConfig?.allowEmailChange === true;
@@ -117,9 +109,7 @@ export function useSettingsContext(): SettingsContextValue {
       langfusePromptSyncAccess,
       adminPanelURL,
       planAccountsEnabled,
-      chatModelsEnabled,
       quickPromptsEnabled,
-      initiativeAvailable,
       sharedLinksEnabled,
       sttAvailable,
       replyTabBadgeAllowed,
@@ -150,9 +140,7 @@ export function useSettingsContext(): SettingsContextValue {
       langfusePromptSyncAccess,
       adminPanelURL,
       planAccountsEnabled,
-      chatModelsEnabled,
       quickPromptsEnabled,
-      initiativeAvailable,
       sharedLinksEnabled,
       sttAvailable,
       replyTabBadgeAllowed,

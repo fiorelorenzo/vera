@@ -57,7 +57,6 @@ const {
 const { limitsFromEnv } = require('~/server/services/tenantGuests');
 const { pickerOf, modelLabelsOf } = require('~/server/services/tenantModel');
 const { scheduleModelsOf } = require('~/server/services/tenantScheduleModel');
-const { delegatedVoicesOf } = require('~/server/services/tenantDelegatedModel');
 const { isMemoryBrowserConfigured } = require('~/server/services/memoryBrowser');
 const { isArtifactsConfigured } = require('~/server/services/publishedArtifacts');
 const { isWorkspaceFilesConfigured } = require('~/server/services/workspaceFiles');
@@ -481,15 +480,14 @@ router.get('/', async function (req, res) {
       voicePicker: canPickVoice(req.user),
       /**
        * TENANT-ONLY: `modelChoices`, the providers and models this person may pick for a project or a conversation, with the names the
-       * picker shows (the Settings service's groups for them, one per plan account or key they may use), and `voiceModels`, the model each
-       * voice on a plan answers them with where they chose none, by agent id; empty when nothing is granted or the service cannot be asked.
+       * picker shows (the Settings service's groups for them, one per plan account or key they may use), `voiceModels`, the model each
+       * voice on a plan, or with a model they chose, answers them with, by agent id, and `chosenVoiceModels`, those of them they chose;
+       * empty when nothing is granted or the service cannot be asked.
        */
       ...(await pickerOf(req.user, appConfig)),
       /** TENANT-ONLY: every model's label by endpoint and id, so a voice's own model reads by name, not id, whatever the role lists. */
       modelLabels: modelLabelsOf(),
       scheduleModels: scheduleModelsOf(),
-      /** TENANT-ONLY: the delegated voices this person may talk to, for their own choice of the model of delegated work. */
-      delegatedVoices: delegatedVoicesOf(req.user),
       /** TENANT-ONLY: the time zone a new schedule starts in, when the tenant names one (`locale.timezone`); else the browser's. */
       ...((process.env.TENANT_TIMEZONE ?? '').trim() !== ''
         ? { defaultTimezone: process.env.TENANT_TIMEZONE.trim() }

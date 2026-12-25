@@ -722,17 +722,23 @@ describe('a voice on a plan, with no choice made', () => {
     expect(result.user.subscriptionRefusal).toBe('no_model');
   });
 
-  it('says nothing to the service where the person chose, where the voice is on a key, or there is none', async () => {
+  it('says nothing to the service where this chat chose a model, or there is no service', async () => {
     answers({ ref: 'openai/gpt-5' });
     const chosen = await run({
       conversation: { conversationId: 'c1', modelOverride: 'openai/gpt-5-mini' },
     });
     expect(chosen.agent.model).toBe('gpt-5-mini');
     await run({ conversation: null, body: { modelOverride: 'chatgpt/gpt-5-codex' } });
-    await run({ agent: voice() });
     settingsConfigured.mockReturnValue(false);
     await run({});
     expect(fetchJobModel).not.toHaveBeenCalled();
+  });
+
+  it("runs the person's own choice for the voice, on a key too, and never keeps it as Vera's pick", async () => {
+    answers({ ref: 'openai/gpt-5-mini', source: 'person' });
+    const result = await run({ agent: voice() });
+    expect(result.agent.model).toBe('gpt-5-mini');
+    expect(result.automatic).toBeUndefined();
   });
 
   it('answers on the model they have when what they chose is refused, and says so', async () => {
