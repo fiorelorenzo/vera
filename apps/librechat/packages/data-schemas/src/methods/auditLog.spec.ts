@@ -683,7 +683,11 @@ describe('redactAuditPerson (TENANT-ONLY)', () => {
     await AuditLog.collection.updateOne({ _id: second._id }, { $set: { outcome: 'denied' } });
 
     await expect(
-      methods.redactAuditPerson({ userId: String(grace), addresses: ['grace@example.com'], opaque }),
+      methods.redactAuditPerson({
+        userId: String(grace),
+        addresses: ['grace@example.com'],
+        opaque,
+      }),
     ).rejects.toThrow('does not verify');
     expect((await chain())[0].actor.name).toBe('grace@example.com');
   });

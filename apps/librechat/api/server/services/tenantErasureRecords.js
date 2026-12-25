@@ -38,7 +38,9 @@ async function unmarkErased(userId) {
 
 async function isErased(userId) {
   const opaque = userId ? erasedIdOf(String(userId)) : null;
-  return opaque != null && (await collection(ERASED).countDocuments({ _id: opaque }, { limit: 1 })) > 0;
+  return (
+    opaque != null && (await collection(ERASED).countDocuments({ _id: opaque }, { limit: 1 })) > 0
+  );
 }
 
 /** Records these projects as shared once, whatever becomes of their grants. */
@@ -94,7 +96,9 @@ async function rememberAllAddresses() {
  * person, so one that was somebody else's too names nothing.
  */
 async function exclusiveAddresses(userId, email) {
-  const rows = await collection(ADDRESSES).find({ userId: String(userId) }).toArray();
+  const rows = await collection(ADDRESSES)
+    .find({ userId: String(userId) })
+    .toArray();
   const mine = [...new Set([normalize(email), ...rows.map((row) => row.email)])].filter(Boolean);
   const exclusive = [];
   const ObjectId = mongoose.Types.ObjectId;

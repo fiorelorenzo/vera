@@ -137,7 +137,6 @@ describe('the erasure job', () => {
   const ask = (jobs, userId = ADA) =>
     jobs.request({ userId, email: 'Ada@example.com', by: 'member', requestedBy: OWNER });
   const state = (view, id) => view.stores.find((store) => store.id === id).state;
-  const unreachable = () => Object.assign(new Error('refused'), { code: 'ECONNREFUSED' });
   const SERVICES_DONE = ['code done', 'projects done', 'settings done'];
 
   it('locks the person out, asks each service with Settings last, then the head, and keeps no trace of who it was', async () => {
@@ -292,7 +291,7 @@ describe('what an unfinished erasure holds back', () => {
   });
 
   it('refuses before anything is locked where there is no Settings service to finish it', async () => {
-    const { settings, ...services } = TARGETS.services;
+    const { settings: _settings, ...services } = TARGETS.services;
     const jobs = jobsFor({ ...TARGETS, services });
     expect(await ask(jobs)).toEqual({ ok: false, status: 409, code: 'needs_settings' });
     expect(await mongoose.models.TenantErasure.countDocuments()).toBe(0);

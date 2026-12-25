@@ -139,9 +139,7 @@ function Login() {
           role="status"
           className="border-status-success-border bg-status-success-subtle text-text-primary mb-4 rounded-lg border px-4 py-3 text-sm"
         >
-          {localize(
-            (ERASED_MESSAGE[erased] ?? 'com_erase_signed_out_running') as TranslationKeys,
-          )}
+          {localize((ERASED_MESSAGE[erased] ?? 'com_erase_signed_out_running') as TranslationKeys)}
         </p>
       )}
       {startupConfig?.emailLoginEnabled === true && (

@@ -14,7 +14,9 @@ const INLINE = ['', 'i/', 'a/'];
 
 /** Whether one of the kept references names this file: a local path or a URL ending in it. */
 const isKept = (kept, userId, name) =>
-  kept.some((reference) => decodeURIComponent(reference).split('?')[0].endsWith(`${userId}/${name}`));
+  kept.some((reference) =>
+    decodeURIComponent(reference).split('?')[0].endsWith(`${userId}/${name}`),
+  );
 
 async function listDir(dir) {
   try {

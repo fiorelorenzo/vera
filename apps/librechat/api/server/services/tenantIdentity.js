@@ -114,7 +114,10 @@ function seal(claims, key) {
  * erased, not a session: an administrator erases a member, and a guest's account is erased like any other. `addresses` are the ones
  * a service may match: theirs alone.
  */
-function erasureHeaders({ userId, email, addresses }, { now = Date.now(), key = identityKey() } = {}) {
+function erasureHeaders(
+  { userId, email, addresses },
+  { now = Date.now(), key = identityKey() } = {},
+) {
   const uid = String(userId ?? '');
   const normal = (value) =>
     String(value ?? '')
@@ -122,7 +125,12 @@ function erasureHeaders({ userId, email, addresses }, { now = Date.now(), key = 
       .toLowerCase();
   const address = normal(email);
   const matched = (addresses ?? [address]).map(normal);
-  if (!key || !UID.test(uid) || !EMAIL.test(address) || !matched.every((each) => EMAIL.test(each))) {
+  if (
+    !key ||
+    !UID.test(uid) ||
+    !EMAIL.test(address) ||
+    !matched.every((each) => EMAIL.test(each))
+  ) {
     return null;
   }
   const iat = Math.floor(now / 1000);

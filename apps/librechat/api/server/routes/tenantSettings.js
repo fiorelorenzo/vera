@@ -244,7 +244,11 @@ const names = (body, addresses) => {
   if (typeof body === 'string') {
     return addresses.has(body.trim().toLowerCase());
   }
-  return body !== null && typeof body === 'object' && Object.values(body).some((each) => names(each, addresses));
+  return (
+    body !== null &&
+    typeof body === 'object' &&
+    Object.values(body).some((each) => names(each, addresses))
+  );
 };
 
 /** An address being erased is not added to the configuration again until that is over (`tenantErasure.js`). */
@@ -258,7 +262,8 @@ router.use(async (req, res, next) => {
       return res.status(409).json({
         ok: false,
         code: 'erasing',
-        message: 'This address is being erased. It can be added again once that is over, or once the erasure is cancelled.',
+        message:
+          'This address is being erased. It can be added again once that is over, or once the erasure is cancelled.',
       });
     }
     return next();

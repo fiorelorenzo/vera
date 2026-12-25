@@ -87,7 +87,9 @@ async function selfErase(req, res, next) {
       return next();
     }
     if (!canErase()) {
-      return res.status(409).json({ code: 'needs_settings', message: 'This account cannot be erased here yet.' });
+      return res
+        .status(409)
+        .json({ code: 'needs_settings', message: 'This account cannot be erased here yet.' });
     }
     if (normalize(req.body?.confirm) !== normalize(req.user.email)) {
       return res.status(400).json({ code: 'confirm', message: 'Type your address to confirm.' });

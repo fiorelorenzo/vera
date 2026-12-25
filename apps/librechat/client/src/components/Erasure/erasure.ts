@@ -60,8 +60,7 @@ export function useErasures(enabled: boolean) {
     enabled,
     retry: false,
     /** A job that is running or waiting its turn changes by itself. */
-    refetchInterval: (data) =>
-      data?.erasures.some((record) => !isOver(record)) ? 5000 : false,
+    refetchInterval: (data) => (data?.erasures.some((record) => !isOver(record)) ? 5000 : false),
   });
 }
 

@@ -14,11 +14,7 @@ const SECTIONS: Array<{ title: string; items: string[] }> = [
   },
   {
     title: 'com_erase_passed_title',
-    items: [
-      'com_erase_passed_projects',
-      'com_erase_passed_shared',
-      'com_erase_passed_accounts',
-    ],
+    items: ['com_erase_passed_projects', 'com_erase_passed_shared', 'com_erase_passed_accounts'],
   },
   {
     title: 'com_erase_stays_title',

@@ -147,7 +147,9 @@ function createHeadEraser(deps) {
     await records.rememberShared(granted);
     const once = await records.everShared(owned.map((project) => project._id));
     const shared = owned.map((project) => project._id).filter((id) => once.has(String(id)));
-    await records.forgetShared(owned.map((project) => project._id).filter((id) => !once.has(String(id))));
+    await records.forgetShared(
+      owned.map((project) => project._id).filter((id) => !once.has(String(id))),
+    );
     if (shared.length === 0) {
       return 0;
     }
@@ -230,14 +232,22 @@ function createHeadEraser(deps) {
     await Agent.updateMany(
       { 'versions.updatedBy': { $in: [userId, new mongoose.Types.ObjectId(userId)] } },
       { $unset: { 'versions.$[version].updatedBy': '' } },
-      { arrayFilters: [{ 'version.updatedBy': { $in: [userId, new mongoose.Types.ObjectId(userId)] } }] },
+      {
+        arrayFilters: [
+          { 'version.updatedBy': { $in: [userId, new mongoose.Types.ObjectId(userId)] } },
+        ],
+      },
     );
     await Agent.updateMany(
       { ...author, support_contact: { $exists: true }, 'support_contact.email': mine },
       { $unset: { support_contact: '' } },
     );
     await Agent.updateMany(
-      { ...author, 'versions.support_contact': { $exists: true }, 'versions.support_contact.email': mine },
+      {
+        ...author,
+        'versions.support_contact': { $exists: true },
+        'versions.support_contact.email': mine,
+      },
       { $unset: { 'versions.$[version].support_contact': '' } },
       { arrayFilters: [{ 'version.support_contact.email': mine }] },
     );
@@ -333,7 +343,15 @@ function createHeadEraser(deps) {
     /** Access that stays at a provider is not "done": the record says why. */
     const stillGranted = notRevoked ?? sharedGrant;
     results.account = {
-      ...done(before.account + sessions.length + bans.length + invited + pendingChange + known + (hadAccount ? 1 : 0)),
+      ...done(
+        before.account +
+          sessions.length +
+          bans.length +
+          invited +
+          pendingChange +
+          known +
+          (hadAccount ? 1 : 0),
+      ),
       ...(stillGranted ? { state: 'kept', detail: stillGranted } : {}),
     };
 

@@ -49,7 +49,11 @@ function erasureModel() {
       by: { type: String, enum: ['self', 'member'], required: true },
       requestedBy: { type: String },
       cancelledBy: { type: String },
-      state: { type: String, enum: ['running', 'waiting', 'done', 'cancelled'], default: 'running' },
+      state: {
+        type: String,
+        enum: ['running', 'waiting', 'done', 'cancelled'],
+        default: 'running',
+      },
       locked: { type: Boolean, default: false },
       /** Whether anything was erased, or may have been: from then on the job cannot be cancelled. */
       touched: { type: Boolean, default: false },
@@ -124,7 +128,8 @@ const viewOf = (job) => ({
 function answered(store, answer) {
   const count = (store.count ?? 0) + (answer.count ?? 0);
   const passedOn = (store.passedOn ?? 0) + (answer.passedOn ?? 0);
-  const settledBefore = (store.state === 'done' || store.state === 'kept') && answer.state === 'nothing';
+  const settledBefore =
+    (store.state === 'done' || store.state === 'kept') && answer.state === 'nothing';
   const detail = typeof answer.detail === 'string' ? answer.detail.slice(0, 200) : undefined;
   store.state = settledBefore ? store.state : answer.state;
   store.count = count || undefined;
@@ -221,10 +226,7 @@ function createErasures(deps) {
     if (!(await acquire(holder))) {
       return busy();
     }
-    const beat = setInterval(
-      () => renew(holder).catch(() => undefined),
-      Math.floor(LEASE_MS / 4),
-    );
+    const beat = setInterval(() => renew(holder).catch(() => undefined), Math.floor(LEASE_MS / 4));
     beat.unref?.();
     /** Before each step: a run that lost the lease to another stops where it is. */
     const fence = async () => {
@@ -401,7 +403,11 @@ function createErasures(deps) {
     job.touched = true;
     await save();
     try {
-      const results = await deps.eraseHead({ ...person, opaque: job.opaque, devices: job.devices ?? 0 });
+      const results = await deps.eraseHead({
+        ...person,
+        opaque: job.opaque,
+        devices: job.devices ?? 0,
+      });
       apply(job, results);
       fail(
         head.filter((store) => !(store.id in results)),
@@ -440,59 +446,62 @@ function createErasures(deps) {
 
   /** Runs the job `ref` as far as it goes now, unless another erasure is running: then the runner takes it up later. */
   async function run(ref) {
-    await alone(async (fence) => {
-      const job = await Jobs.findOneAndUpdate(
-        { ref, state: { $in: OPEN } },
-        { $set: { state: 'running' } },
-        { new: true },
-      ).lean();
-      if (!job) {
-        return;
-      }
-      job.asked ??= [];
-      const save = () =>
-        Jobs.updateOne(
-          { ref },
-          {
-            $set: {
-              stores: job.stores,
-              locked: job.locked,
-              touched: job.touched,
-              asked: job.asked,
-              ...(job.devices === undefined ? {} : { devices: job.devices }),
-            },
-          },
-        );
-      try {
-        await advance(job, save, fence);
-      } catch (error) {
-        if (error.lost) {
+    await alone(
+      async (fence) => {
+        const job = await Jobs.findOneAndUpdate(
+          { ref, state: { $in: OPEN } },
+          { $set: { state: 'running' } },
+          { new: true },
+        ).lean();
+        if (!job) {
           return;
         }
-        logger.error(`[tenant/erasure] ${ref}: ${error?.message ?? error}`);
-      }
-      await save();
-      const settled = job.stores.every((store) => SETTLED.has(store.state));
-      const finished = settled && (await finish(job));
-      const attempts = (job.attempts ?? 0) + 1;
-      await Jobs.updateOne(
-        { ref },
-        finished
-          ? {
-              $set: { state: 'done', finishedAt: new Date(now()), attempts },
-              $unset: { userId: '', email: '', nextAttemptAt: '' },
-            }
-          : {
+        job.asked ??= [];
+        const save = () =>
+          Jobs.updateOne(
+            { ref },
+            {
               $set: {
-                state: 'waiting',
-                attempts,
-                nextAttemptAt: new Date(
-                  now() + BACKOFF_MS[Math.min(attempts, BACKOFF_MS.length) - 1],
-                ),
+                stores: job.stores,
+                locked: job.locked,
+                touched: job.touched,
+                asked: job.asked,
+                ...(job.devices === undefined ? {} : { devices: job.devices }),
               },
             },
-      );
-    }, () => undefined);
+          );
+        try {
+          await advance(job, save, fence);
+        } catch (error) {
+          if (error.lost) {
+            return;
+          }
+          logger.error(`[tenant/erasure] ${ref}: ${error?.message ?? error}`);
+        }
+        await save();
+        const settled = job.stores.every((store) => SETTLED.has(store.state));
+        const finished = settled && (await finish(job));
+        const attempts = (job.attempts ?? 0) + 1;
+        await Jobs.updateOne(
+          { ref },
+          finished
+            ? {
+                $set: { state: 'done', finishedAt: new Date(now()), attempts },
+                $unset: { userId: '', email: '', nextAttemptAt: '' },
+              }
+            : {
+                $set: {
+                  state: 'waiting',
+                  attempts,
+                  nextAttemptAt: new Date(
+                    now() + BACKOFF_MS[Math.min(attempts, BACKOFF_MS.length) - 1],
+                  ),
+                },
+              },
+        );
+      },
+      () => undefined,
+    );
     return get(ref);
   }
 
@@ -579,7 +588,9 @@ function createErasures(deps) {
 
 /** The addresses of the erasures not over yet, which nobody may be invited or added by. */
 async function erasingAddresses() {
-  const jobs = await erasureModel().find({ state: { $in: OPEN } }, 'email').lean();
+  const jobs = await erasureModel()
+    .find({ state: { $in: OPEN } }, 'email')
+    .lean();
   return new Set(jobs.map((job) => job.email).filter(Boolean));
 }
 
@@ -659,7 +670,9 @@ async function revokeConnectorTokens(userId) {
       'token',
     ).lean();
     const grants = new Set((await Promise.all(mine.map(grantOf))).filter(Boolean));
-    const used = (await Promise.all(others.map(grantOf))).some((grant) => grant && grants.has(grant));
+    const used = (await Promise.all(others.map(grantOf))).some(
+      (grant) => grant && grants.has(grant),
+    );
     if (used) {
       result.shared += 1;
       continue;

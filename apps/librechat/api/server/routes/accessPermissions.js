@@ -76,7 +76,9 @@ const detachChatsAfterwards = (req, res, next) => {
       /** A project ever shared passes on when its owner is erased, so a grant is noted while it is there. */
       mongoose.models.AclEntry.exists({ resourceType, resourceId })
         .then((granted) => (granted ? rememberShared([resourceId]) : undefined))
-        .catch((error) => logger.error(`[permissions] a shared project not noted: ${error.message}`));
+        .catch((error) =>
+          logger.error(`[permissions] a shared project not noted: ${error.message}`),
+        );
       detachUnsharedChats(mongoose, resourceId).catch((error) =>
         logger.error(`[permissions] chats of a project not detached: ${error.message}`),
       );
