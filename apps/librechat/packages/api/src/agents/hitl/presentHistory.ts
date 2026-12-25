@@ -79,7 +79,8 @@ interface StoredPart {
 
 /**
  * The result of a card that paused the run is stored as the answer the person posted (`{ answers: { card, form } }`: the tool's
- * own words never reach the row), so what was pressed is read back against the card's surface. Any other result is left as is.
+ * own words never reach the row), so what was pressed is read back against the card's surface, held by the stored arguments.
+ * Any other result is returned as it is.
  */
 export function cardResult(args: unknown, output: unknown): Record<string, unknown> | undefined {
   const result = parse(output);
@@ -104,17 +105,17 @@ export function cardResult(args: unknown, output: unknown): Record<string, unkno
   const button = Array.isArray(components)
     ? components.filter(isRecord).find((component) => component.id === id)
     : undefined;
-  const option = options.find((entry) => entry.value === answers.card || entry.value === id);
+  const option = options.find((entry) => entry.value === id);
   const action = (button?.action as { event?: { name?: unknown } } | undefined)?.event?.name;
   const filled = parse(answers.form);
   return {
-    surface: surface?.title ?? card?.header,
+    surface: surface?.title || card?.header,
     pressed: option == null ? null : { label: option.label, ...(action != null && { action }) },
     ...(filled != null && Object.keys(filled).length > 0 && { values: filled }),
   };
 }
 
-/** `content` with each paused `present` call's arguments as the voice wrote them; the same array when there is none. */
+/** `content` with each paused `present` call's arguments as the voice wrote them and its result as what was pressed; the same array when there is none. */
 export function withWrittenPresentCalls<T>(content: T): T {
   if (!Array.isArray(content)) {
     return content;
@@ -158,8 +159,8 @@ export function withWrittenPresentMessages<T extends { content?: unknown }>(mess
 }
 
 /** A card's result without its surface or drafts: which button, and what the fields held (no field of a surface is secret). */
-function shortOutcome(content: unknown): string | undefined {
-  const outcome = parse(content);
+function shortOutcome(args: unknown, content: unknown): string | undefined {
+  const outcome = cardResult(args, content);
   if (outcome == null) {
     return undefined;
   }
@@ -177,13 +178,22 @@ const copyWith = <T extends BaseMessage>(message: T, changes: Partial<T>): T =>
 
 /** The messages the memory agent reads, each card cut to its title and outcome so it does not push the chat out of its input. */
 export function withShortCards(messages: BaseMessage[]): BaseMessage[] {
+  /** A result always follows its call, so the call's arguments are known by the time its result is read. */
+  const argsOfCalls = new Map<string, unknown>();
   return messages.map((message) => {
     if (message.getType() === 'tool') {
       const result = message as ToolMessage;
-      const content = result.name === PRESENT_TOOL_NAME ? shortOutcome(result.content) : undefined;
+      const content =
+        result.name === PRESENT_TOOL_NAME
+          ? shortOutcome(argsOfCalls.get(result.tool_call_id), result.content)
+          : undefined;
       return content == null ? message : copyWith(result, { content });
     }
-    const calls = (message as { tool_calls?: Array<{ name: string; args: unknown }> }).tool_calls;
+    const calls = (message as { tool_calls?: Array<{ id?: string; name: string; args: unknown }> })
+      .tool_calls;
+    for (const call of calls ?? []) {
+      argsOfCalls.set(call.id ?? '', call.args);
+    }
     if (!calls?.some((call) => call.name === PRESENT_TOOL_NAME)) {
       return message;
     }
