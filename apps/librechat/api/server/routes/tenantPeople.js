@@ -288,4 +288,7 @@ router.post('/change-address', express.json({ limit: '2kb' }), async (req, res) 
   }
 });
 
+/** `POST /erase`, `GET /erasures`, `POST /erasures/:ref/retry`: erasing a person (`routes/tenantErasure.js`). */
+router.use(require('./tenantErasure').members);
+
 module.exports = router;

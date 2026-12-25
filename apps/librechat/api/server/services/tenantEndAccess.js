@@ -82,7 +82,15 @@ function createEndAccess(deps) {
       return failure(409, 'not_listed');
     }
     const by = String(actor?.id ?? actor?._id ?? '');
+    return lockOut({ account, email, by });
+  }
 
+  /**
+   * The ending itself, for whoever already decided it may happen (`end`, and the erasure of a person, `tenantErasure.js`). `keep` names
+   * steps to leave out: an erasure keeps the grants on the person's shared projects, which say which of them colleagues read.
+   * @param {{ account: { _id: unknown, accessEndedAt?: Date, tenantId?: string } | null, email: string, by: string, keep?: string[] }} args
+   */
+  async function lockOut({ account, email, by, keep = [] }) {
     // The mark first: from here the person is locked out, whatever else fails.
     let userId = null;
     let stampedAt;
@@ -107,6 +115,9 @@ function createEndAccess(deps) {
     const failures = [];
     let machines = 0;
     const step = async (name, run) => {
+      if (keep.includes(name)) {
+        return undefined;
+      }
       try {
         return await run();
       } catch (error) {
@@ -132,7 +143,7 @@ function createEndAccess(deps) {
     return { ok: true, email, userId, machines, failures };
   }
 
-  return { end };
+  return { end, lockOut };
 }
 
 let shared;

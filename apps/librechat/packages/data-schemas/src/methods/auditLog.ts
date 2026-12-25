@@ -79,6 +79,8 @@ export interface AuditLogMethods {
     tenantId: string | undefined,
     options: PurgeAuditLogOptions,
   ) => Promise<PurgeAuditLogResult>;
+  /** TENANT-ONLY: every entry names an erased person by an opaque id, and each chain is sealed again. */
+  redactAuditPerson: (person: AuditPerson) => Promise<number>;
 }
 
 function escapeRegex(input: string): string {
@@ -200,6 +202,60 @@ function computeEntryHash(entry: HashableEntry): string {
     createdAt: entry.createdAt.toISOString(),
   };
   return createHash('sha256').update(stableStringify(canonical)).digest('hex');
+}
+
+/** TENANT-ONLY: who an erased person was, and what stands for them from now on. */
+export interface AuditPerson {
+  userId: string;
+  email: string;
+  opaque: string;
+}
+
+/** TENANT-ONLY: an entry as it reads once the person is gone: their id and address replaced, and where it came from dropped when they acted. */
+function redactionOf({ userId, email, opaque }: AuditPerson) {
+  const address = email.trim().toLowerCase();
+  const pattern = address
+    ? new RegExp(
+        `(?<![A-Za-z0-9._%+-])${escapeRegex(address)}(?![A-Za-z0-9-]|\\.[A-Za-z0-9])`,
+        'gi',
+      )
+    : null;
+  const scrub = <T>(value: T): T => {
+    if (typeof value === 'string') {
+      if (value === userId) {
+        return opaque as T;
+      }
+      return (pattern ? value.replace(pattern, `${opaque}@erased.invalid`) : value) as T;
+    }
+    if (Array.isArray(value)) {
+      return value.map(scrub) as T;
+    }
+    if (value && Object.getPrototypeOf(value) === Object.prototype) {
+      return Object.fromEntries(
+        Object.entries(value).map(([key, item]) => [key, scrub(item)]),
+      ) as T;
+    }
+    return value;
+  };
+  return (entry: IAuditLog): IAuditLog => {
+    const { actor, target, metadata, context } = entry;
+    const acted = actor.id === userId;
+    const kept = {
+      ...entry,
+      actor: acted ? { type: actor.type, id: opaque, name: opaque } : scrub({ ...actor }),
+      target:
+        target.id === userId
+          ? { type: target.type, id: opaque, name: opaque }
+          : scrub({ ...target }),
+    } as IAuditLog;
+    if (metadata) {
+      kept.metadata = scrub(metadata);
+    }
+    if (context) {
+      kept.context = acted ? { requestId: context.requestId } : scrub({ ...context });
+    }
+    return kept;
+  };
 }
 
 function toWire(doc: IAuditLog): AdminAuditLogEntry {
@@ -745,7 +801,72 @@ export function createAuditLogMethods(
     };
   }
 
+  /**
+   * TENANT-ONLY. Erasing a person leaves their entries and takes their name: every chain is rewritten from the first entry that names
+   * them and sealed again. A chain that does not verify before is left alone, so a rewrite never covers a change made by hand. The
+   * writes go from the newest entry down, which a run after a crash recognises, and are repeated for what was appended meanwhile.
+   */
+  async function redactAuditPerson(person: AuditPerson): Promise<number> {
+    const AuditLog = model();
+    const redact = redactionOf(person);
+    let changed = 0;
+    for (const chainKey of (await AuditLog.distinct('chainKey')) as string[]) {
+      /** Each hash replaced here, to the one that stands for it: an entry appended meanwhile still links to the old one. */
+      const replaced = new Map<string, string>();
+      for (let pass = 0; ; pass++) {
+        const writes: IAuditLog[] = [];
+        let previous: { stored: string; sealed: string } | null = null;
+        const cursor = AuditLog.find({ chainKey }).sort({ seq: 1 }).lean<IAuditLog[]>().cursor();
+        for await (const doc of cursor as AsyncIterable<IAuditLog>) {
+          const linked =
+            previous == null ||
+            doc.prevHash === previous.stored ||
+            doc.prevHash === previous.sealed ||
+            replaced.get(doc.prevHash) === previous.sealed;
+          if (!linked || computeEntryHash(doc) !== doc.hash) {
+            throw new Error(
+              `[auditLog] chain ${chainKey} does not verify at entry ${doc.seq}: left as it is`,
+            );
+          }
+          const next = { ...redact(doc), prevHash: previous?.sealed ?? doc.prevHash } as IAuditLog;
+          next.hash = computeEntryHash(next);
+          if (next.hash !== doc.hash) {
+            writes.push(next);
+            replaced.set(doc.hash, next.hash);
+          }
+          previous = { stored: doc.hash, sealed: next.hash };
+        }
+        if (writes.length === 0) {
+          break;
+        }
+        if (pass === 3) {
+          throw new Error(`[auditLog] chain ${chainKey} kept growing while it was rewritten`);
+        }
+        for (let index = writes.length - 1; index >= 0; index--) {
+          const { _id, actor, target, metadata, context, prevHash, hash } = writes[index];
+          // eslint-disable-next-line no-restricted-syntax -- privileged erasure rewrite; append-only hooks block updates, one entry by id
+          await AuditLog.collection.updateOne(
+            { _id },
+            {
+              $set: {
+                actor,
+                target,
+                prevHash,
+                hash,
+                ...(metadata ? { metadata } : {}),
+                ...(context ? { context } : {}),
+              },
+            },
+          );
+        }
+        changed += writes.length;
+      }
+    }
+    return changed;
+  }
+
   return {
+    redactAuditPerson,
     recordAuditEntry,
     listAuditLogPage,
     findAuditLogEntry,

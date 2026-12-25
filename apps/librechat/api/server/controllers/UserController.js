@@ -371,7 +371,12 @@ const updateUserPluginsController = async (req, res) => {
   }
 };
 
-const deleteUserController = async (req, res) => {
+/**
+ * TENANT-ONLY split of upstream's `deleteUserController`: what deletes the account and everything the head keeps of it, with no
+ * request from that person needed, so the erasure of a person (`services/tenantErasure.js`) runs the same cascade. Throws when the
+ * account survives.
+ */
+const eraseAccount = async (req, { onSessionsDeleted } = {}) => {
   const { user } = req;
   const tenantId = user.tenantId || undefined;
   let triggerDeletionFence;
@@ -380,22 +385,6 @@ const deleteUserController = async (req, res) => {
   const deletionAttempt = createUserDeletionAttempt();
 
   try {
-    const existingUser = await db.getUserById(
-      user.id,
-      '+totpSecret +backupCodes _id twoFactorEnabled',
-    );
-    if (existingUser && existingUser.twoFactorEnabled) {
-      const { token, backupCode } = req.body;
-      const result = await verifyOTPOrBackupCode({ user: existingUser, token, backupCode });
-
-      if (!result.verified) {
-        const msg =
-          result.message ??
-          'TOTP token or backup code is required to delete account with 2FA enabled';
-        return res.status(result.status ?? 400).json({ message: msg });
-      }
-    }
-
     // Block new trigger admissions across replicas while preserving the user
     // principal so a transient cleanup failure remains retryable.
     triggerDeletionFence = new Date();
@@ -449,7 +438,7 @@ const deleteUserController = async (req, res) => {
         deleteStoredFiles: (files) =>
           processDeleteRequest({ req: Object.assign(Object.create(req), { body: {} }), files }),
         ...createMCPServerCleanup(user.id),
-        onSessionsDeleted: () => clearSessionHintCookie(res),
+        onSessionsDeleted,
       },
     );
     /** TENANT-ONLY: the person's quick prompts are deleted with them. */
@@ -487,7 +476,6 @@ const deleteUserController = async (req, res) => {
     });
     await purgeAgentTriggerDeliveriesForUser(user.id);
     logger.info(`User deleted account. ID: ${user.id} Tenant: ${tenantId ?? 'none'}`);
-    res.status(200).send({ message: 'User deleted' });
   } catch (err) {
     // The account survives this failed attempt, so its schedules must too: restore the
     // exact rows this attempt suspended (re-enabled/re-armed from their snapshot). Fenced
@@ -538,6 +526,41 @@ const deleteUserController = async (req, res) => {
         logger.error('[deleteUserController] Failed to release trigger deletion fence', fenceError);
       }
     }
+    throw err;
+  }
+};
+
+/** TENANT-ONLY: whether the body's second factor lets this account be deleted; `message` and `status` say why not. */
+const checkDeletionFactor = async (userId, body) => {
+  const existingUser = await db.getUserById(
+    userId,
+    '+totpSecret +backupCodes _id twoFactorEnabled',
+  );
+  if (!existingUser?.twoFactorEnabled) {
+    return { ok: true };
+  }
+  const { token, backupCode } = body ?? {};
+  const result = await verifyOTPOrBackupCode({ user: existingUser, token, backupCode });
+  if (result.verified) {
+    return { ok: true };
+  }
+  return {
+    ok: false,
+    status: result.status ?? 400,
+    message:
+      result.message ?? 'TOTP token or backup code is required to delete account with 2FA enabled',
+  };
+};
+
+const deleteUserController = async (req, res) => {
+  try {
+    const factor = await checkDeletionFactor(req.user.id, req.body);
+    if (!factor.ok) {
+      return res.status(factor.status).json({ message: factor.message });
+    }
+    await eraseAccount(req, { onSessionsDeleted: () => clearSessionHintCookie(res) });
+    return res.status(200).send({ message: 'User deleted' });
+  } catch (err) {
     logger.error('[deleteUserController]', err);
     return res.status(500).json({ message: 'Something went wrong.' });
   }
@@ -608,6 +631,8 @@ module.exports = {
   getTermsStatusController,
   acceptTermsController,
   deleteUserController,
+  eraseAccount,
+  checkDeletionFactor,
   verifyEmailController,
   requestEmailChangeController,
   confirmEmailChangeController,

@@ -698,6 +698,8 @@ const startServer = async () => {
       require('./services/initiative/start').startInitiativeCheck();
       /** TENANT-ONLY: ends the guests whose days ran out (sessions, grants), once a minute; a request or a sign-in is refused from the first moment either way. */
       require('./services/tenantGuests').startGuestSweep();
+      /** TENANT-ONLY: takes up the erasures a restart or a failure left unfinished, every half minute (`services/tenantErasure.js`). */
+      require('./services/tenantErasure').startErasureRunner();
       serverReady = true;
       logger.info('Server readiness checks passing.');
     } catch (initErr) {
