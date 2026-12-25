@@ -1375,6 +1375,9 @@ const CodeProjectSchema = z
     // The key of the tracker's team whose cards are this project's. Unset: the installation's cards that no other project names. In Jira it is
     // the project's key, and required.
     team: nonEmpty().optional(),
+    // A label of the tracker's, by name (`group/name` for one of a group), that says a card of the team is this project's: what lets several
+    // projects share a team. Where one is set, a card without it is refused. Linear and Jira only.
+    label: nonEmpty().optional(),
     // The tracker's own names. `rework`, in Linear or Jira: a card moved there starts over. The others are Jira's transitions (or the statuses they
     // lead to), taken when a run starts, at the handoff and after the merge. And, in Jira only, the language of what is written on its cards, unset the installation's.
     states: z.object({ started: nonEmpty().optional(), review: nonEmpty().optional(), done: nonEmpty().optional(), rework: nonEmpty().optional() }).strict().optional(),
@@ -2809,6 +2812,8 @@ export const TenantSchema = z
       const fileOf = (ref) => JSON.stringify(tenant.credentials[ref] ?? ref);
       const projects = new Set();
       const teams = new Set();
+      // The labels the projects of each tracker team are told apart by, null for one with none.
+      const labels = new Map();
       tenant.code.projects.forEach((project, index) => {
         const at = (key) => ["code", "projects", index, key];
         if (projects.has(project.id)) ctx.addIssue({ code: "custom", path: at("id"), message: `two projects are both "${project.id}"` });
@@ -2822,14 +2827,21 @@ export const TenantSchema = z
         const jiraOnly = kind === "jira" ? [] : Object.keys(project.states ?? {}).filter((key) => kind === "github" || key !== "rework");
         if (jiraOnly.length) ctx.addIssue({ code: "custom", path: at("states"), message: `project "${project.id}" sets states.${jiraOnly[0]}, which its tracker does not have` });
         if (github && project.team) ctx.addIssue({ code: "custom", path: at("team"), message: `project "${project.id}" names a team, which GitHub has not: its repositories say which issues are its own` });
+        if (github && project.label) ctx.addIssue({ code: "custom", path: at("label"), message: `project "${project.id}" names a label: an issue of GitHub is its repository's project` });
         const taken = github ? project.repos.map(({ repo }) => repo.toLowerCase()) : [];
         for (const repo of taken) {
           if (teams.has(`${project.installation}:${repo}`)) ctx.addIssue({ code: "custom", path: at("repos"), message: `two projects of "${project.installation}" work ${repo}: an issue must have one project` });
           teams.add(`${project.installation}:${repo}`);
         }
-        const team = `${project.installation}/${project.team ?? ""}`;
-        if (!github && teams.has(team)) ctx.addIssue({ code: "custom", path: at("team"), message: `two projects of "${project.installation}" take the cards of ${project.team ? `the team "${project.team}"` : "every other team"}: a card must have one project` });
-        teams.add(team);
+        if (!github) {
+          const team = `${project.installation}/${project.team ?? ""}`;
+          const label = project.label?.toLowerCase() ?? null;
+          const others = labels.get(team) ?? [];
+          const whose = project.team ? `the team "${project.team}"` : "every other team";
+          if (others.length && (label === null || others.includes(null))) ctx.addIssue({ code: "custom", path: at("team"), message: `two projects of "${project.installation}" take the cards of ${whose}: a card must have one project, so give each of them a label of its own` });
+          else if (label !== null && others.includes(label)) ctx.addIssue({ code: "custom", path: at("label"), message: `two projects of "${project.installation}" take the cards of ${whose} with the label "${project.label}": a card must have one project` });
+          labels.set(team, [...others, label]);
+        }
         if (project.proofs.ui && !tenant.features.artifacts) ctx.addIssue({ code: "custom", path: at("proofs"), message: `project "${project.id}" asks for screenshots, which are artifacts: turn on features.artifacts` });
         if (githubApp && fileOf(project.credential) === fileOf(githubApp.privateKey)) ctx.addIssue({ code: "custom", path: at("credential"), message: `project "${project.id}" delivers with the credential its runs push with: give the delivery one an identity of its own` });
         if (!credentialRefs.has(project.credential)) ctx.addIssue({ code: "custom", path: at("credential"), message: `project "${project.id}" names the credential "${project.credential}", which \`credentials\` does not have` });

@@ -24,8 +24,8 @@ test("a comment is created under the entry's id, and the token is read for each 
 });
 
 test("a card is the run's while it is delegated to the token's own user and not finished", async () => {
-  const card = (delegate, type, archivedAt = null) => createLinear({ token: () => "t", fetch: answer(200, { data: { viewer: { id: "vera" }, issue: { priority: 2, createdAt: "2026-01-01T00:00:00Z", archivedAt, delegate, state: { type } } } }) }).readCard("c");
-  assert.deepEqual(await card({ id: "vera" }, "started"), { delegated: true, closed: false, canceled: false, priority: 2, createdAt: "2026-01-01T00:00:00Z" });
+  const card = (delegate, type, archivedAt = null) => createLinear({ token: () => "t", fetch: answer(200, { data: { viewer: { id: "vera" }, issue: { priority: 2, createdAt: "2026-01-01T00:00:00Z", archivedAt, delegate, state: { type }, labels: { nodes: [{ name: "web", parent: { name: "repo" } }] } } } }) }).readCard("c");
+  assert.deepEqual(await card({ id: "vera" }, "started"), { delegated: true, closed: false, canceled: false, priority: 2, createdAt: "2026-01-01T00:00:00Z", labels: [{ name: "web", group: "repo" }] });
   assert.equal((await card({ id: "someone" }, "started")).delegated, false);
   assert.equal((await card(null, "started")).delegated, false);
   assert.equal((await card({ id: "vera" }, "completed")).closed, true);

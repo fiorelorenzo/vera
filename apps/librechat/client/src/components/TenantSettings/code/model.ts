@@ -17,6 +17,7 @@ export type CodeProject = {
   id: string;
   installation: string;
   team?: string;
+  label?: string;
   repos: { repo: string; branch?: string }[];
   credential: string;
   checks?: string[];

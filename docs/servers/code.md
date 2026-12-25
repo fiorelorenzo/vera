@@ -37,6 +37,7 @@ code:
     - id: app
       installation: personal-linear
       team: APP                  # optional: the Linear team key of this project's cards; unset, those no other project names
+      # label: repo/app          # optional: when several projects share a team ("Which project a card is")
       repos:
         - { repo: example/app, branch: main }
       credential: GITHUB_TOKEN_APP
@@ -63,6 +64,18 @@ credentials:
 ```
 
 The service is given a copy of the credentials its installations and projects name and no other, and the head's environment carries none of them (one that a server or a provider also names stays the head's as any other). A GitHub App's private key is its PEM file as GitHub gave it.
+
+### Which project a card is
+
+A project takes the cards of a tracker's team (`team`; the Jira project's key in Jira). A workspace with one team for several repositories tells them apart by a label: each of those projects names one with `label`, by its name, or `group/name` for a label of a group, as `repo/app`. Names are compared without regard to case. Then:
+
+| The delegated card has | What happens |
+| --- | --- |
+| the label of one project of its team | it is that project's |
+| none of them | refused in the session (in Jira, on the status comment), with the labels named; nothing is queued |
+| two or more | refused the same way |
+
+Projects that share a team need a label each, and no two the same: a configuration that leaves a card with two possible projects does not load. A project with a `label` takes only cards that carry it, also when it is alone on its team. Without labels a team has one project. The card's project is chosen when it is delegated: a label changed later moves nothing. A GitHub project takes no label, since an issue is its repository's.
 
 ## Vera's app in Linear
 

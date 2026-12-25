@@ -8346,5 +8346,8 @@
   "com_tenant_settings_code_verify_revert": "Open a revert and ask me",
   "com_tenant_settings_code_verify_notify": "Only tell me",
   "com_tenant_settings_code_rework": "State that starts a card over",
-  "com_tenant_settings_code_rework_none": "None"
+  "com_tenant_settings_code_rework_none": "None",
+  "com_tenant_settings_code_label": "Label of its cards",
+  "com_tenant_settings_code_label_none": "Every card of the team",
+  "com_tenant_settings_code_label_field": "Label, when projects share a team (optional)"
 }

@@ -8393,5 +8393,8 @@
   "com_tenant_settings_code_verify_revert": "Apri un revert e chiedimi",
   "com_tenant_settings_code_verify_notify": "Avvisami soltanto",
   "com_tenant_settings_code_rework": "Stato che fa ricominciare una scheda",
-  "com_tenant_settings_code_rework_none": "Nessuno"
+  "com_tenant_settings_code_rework_none": "Nessuno",
+  "com_tenant_settings_code_label": "Etichetta delle sue schede",
+  "com_tenant_settings_code_label_none": "Tutte le schede del team",
+  "com_tenant_settings_code_label_field": "Etichetta, se più progetti condividono un team (facoltativa)"
 }

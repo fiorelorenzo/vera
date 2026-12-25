@@ -4,6 +4,7 @@
 // is `jira-intake.mjs`.
 import { jiraCall } from "./jira-api.mjs";
 import { jiraIssues, wiki } from "./jira-issues.mjs";
+import { byLabel } from "./project-of.mjs";
 import { TrackerError } from "./tracker.mjs";
 
 const API = "https://api.atlassian.com/ex/jira";
@@ -11,7 +12,8 @@ const API = "https://api.atlassian.com/ex/jira";
 const STATUS = "vera.status";
 const COMMENT = "vera.comment";
 const PRIORITIES = { Highest: 1, High: 2, Medium: 3, Low: 4, Lowest: 4 };
-const FIELDS = "assignee,status,resolution,project,summary,description,priority,created,creator";
+const FIELDS = "assignee,status,resolution,project,summary,description,priority,created,creator,labels";
+const labelsOf = (issue) => (issue.fields.labels ?? []).map((name) => ({ name, group: null }));
 const MAX_PAGES = 20;
 const PAGE = 100;
 
@@ -71,7 +73,11 @@ export function createJira({ site, token, projects, delegators = [], words, tell
 
   const issuePath = (card) => `/rest/api/3/issue/${encodeURIComponent(card)}`;
   const read = (card, fields = FIELDS) => call("GET", `${issuePath(card)}?fields=${fields}`);
-  const projectOf = (issue) => projects.find((project) => same(project.team, issue.fields.project.key));
+  /** The project of an issue's key and labels; the first of its key where the labels do not say, whose words and transitions then serve. */
+  const projectOf = (issue) => {
+    const own = projects.filter((project) => same(project.team, issue.fields.project.key));
+    return byLabel(own, labelsOf(issue)).project ?? own[0];
+  };
 
   /** A page of an issue's comments, newest first. */
   const commentPage = (card, from = 0) => call("GET", `${issuePath(card)}/comment?orderBy=-created&maxResults=${PAGE}&startAt=${from}&expand=properties`);
@@ -87,9 +93,9 @@ export function createJira({ site, token, projects, delegators = [], words, tell
   }
 
   /** The one status comment says the latest thing. */
-  async function status({ card, say, url }) {
-    const project = projectOf(await read(card, "project"));
-    const body = adf(words(project?.language)[say](), url);
+  async function status({ card, say, url, about }) {
+    const project = projectOf(await read(card, "project,labels"));
+    const body = adf(words(project?.language)[say](about), url);
     const kept = await own(card, STATUS);
     if (kept) await call("PUT", `${issuePath(card)}/comment/${kept.id}`, { body });
     else await call("POST", `${issuePath(card)}/comment`, { body, properties: [{ key: STATUS, value: {} }] });
@@ -97,7 +103,7 @@ export function createJira({ site, token, projects, delegators = [], words, tell
 
   /** The project's transition of that name, taken once. One that is not there is the owner's to hear of, and nothing is written on the card. */
   async function transition(card, phase = "done") {
-    const issue = await read(card, "project,status");
+    const issue = await read(card, "project,status,labels");
     const name = projectOf(issue)?.states?.[phase];
     if (!name || same(issue.fields.status.name, name)) return;
     const { transitions } = await call("GET", `${issuePath(card)}/transitions`);
@@ -202,6 +208,7 @@ export function createJira({ site, token, projects, delegators = [], words, tell
         title: fields.summary,
         words: { title: fields.summary, description: textOfAdf(fields.description) },
         team: fields.project.key,
+        labels: labelsOf(issue),
         state: fields.status.name,
         delegated: fields.assignee?.accountId === account,
         closed,

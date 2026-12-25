@@ -3,6 +3,7 @@
 // board's file, so neither two polls seeing one change nor a restart does anything twice. It also writes where each card stands, from the board.
 import { MAX_RESOLUTION } from "../escalation/gate-store.mjs";
 import { add } from "./outbox.mjs";
+import { byLabel } from "./project-of.mjs";
 
 export const POLL_MS = 60_000;
 /** Jira's search lags behind a change, and two clocks differ. */
@@ -26,15 +27,15 @@ export function createJiraIntake({ store, board, tracker, installations, project
   const jira = () => (store.state.jira ??= { polls: {}, cards: {} });
   const due = new Map();
 
-  /** Owes the card its status, when it is not the one last said. */
-  function say(installation, card, phase, url, run) {
+  /** Owes the card its status, when it is not the one last said. `about` is what a sentence names (the labels, of a refusal). */
+  function say(installation, card, phase, url, run, about) {
     const key = `${installation}:${card}`;
     const last = jira().cards[key];
     if (last?.phase === phase && last.url === url && last.run === run) return false;
     store.update((state) => {
       const n = (last?.n ?? 0) + 1;
       state.jira.cards[key] = { phase, url, run, n, at: now() };
-      add(state, { key: `${key}/jira/${n}`, installation, card, kind: "comment", say: phase, url, ephemeral: true }, now());
+      add(state, { key: `${key}/jira/${n}`, installation, card, kind: "comment", say: phase, url, about, ephemeral: true }, now());
     });
     return true;
   }
@@ -55,7 +56,8 @@ export function createJiraIntake({ store, board, tracker, installations, project
   }
 
   function delegate(installation, card, delivery, person) {
-    const project = projects.find((each) => each.installation === installation.id && each.team?.toLowerCase() === card.team.toLowerCase());
+    const { project, refused, labels } = byLabel(projects.filter((each) => each.installation === installation.id && each.team?.toLowerCase() === card.team.toLowerCase()), card.labels);
+    if (refused) return say(installation.id, card.id, refused, undefined, undefined, labels.join(", "));
     if (!project) return say(installation.id, card.id, "noProject");
     const named = project.states?.rework;
     const { queued } = board.enqueue({ installation: installation.id, project: project.id, delivery, person, card: { id: card.id, identifier: card.identifier, title: card.title, words: card.words, priority: card.priority, createdAt: card.createdAt, team: card.team } });
