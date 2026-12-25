@@ -4,7 +4,7 @@ import { Button } from '@librechat/client';
 import { useAuthContext } from '~/hooks/AuthContext';
 import { useLocalize } from '~/hooks';
 import type { TranslationKeys } from '~/hooks';
-import { formatWhen } from '~/utils';
+import { formatNumber, formatWhen } from '~/utils';
 import { CredentialRow } from '../CredentialRow';
 import { AreaIntro, Block, ENTER, card } from '../ui';
 import {
@@ -180,8 +180,7 @@ function AtOnce({ setup, ...p }: Props & { setup: CodeSetup | undefined }) {
   const path: Path = ['code', 'limits', 'machines'];
   const numberOf = (list: CodeConfig['limits'], name: string) =>
     list?.machines?.find((entry) => sameMachine(entry.name, name))?.atOnce;
-  const gigabytes = (mb: number) =>
-    new Intl.NumberFormat(p.lang, { maximumFractionDigits: 1 }).format(mb / 1024);
+  const gigabytes = (mb: number) => formatNumber(mb / 1024, p.lang, { maximumFractionDigits: 1 });
   /** What a machine's memory does to the number asked of it, when it holds fewer. */
   const shortOf = (memoryMb: number | null, asked: number) => {
     const held = memoryFits(memoryMb, p.draft.projects);
