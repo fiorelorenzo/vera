@@ -20,6 +20,28 @@ export async function sharedChatProjects(
   mongoose: typeof import('mongoose'),
   user: string,
 ): Promise<Map<string, ChatProjectShare>> {
+  return withoutEndedOwners(mongoose, await grantedChatProjects(mongoose, user));
+}
+
+/**
+ * The projects shared with `user` that are closed for now, their owner's access having ended: their chats in them are not taken out (they are back
+ * in the project if the owner is added again, or the erasure passes it on), and are listed among their own meanwhile.
+ */
+export async function closedChatProjects(
+  mongoose: Parameters<typeof sharedChatProjects>[0],
+  user: string,
+): Promise<Set<string>> {
+  const granted = await grantedChatProjects(mongoose, user);
+  const ids = [...granted.keys()];
+  await withoutEndedOwners(mongoose, granted);
+  return new Set(ids.filter((id) => !granted.has(id)));
+}
+
+/** Every project a grant names `user` or their role on, whether or not it opens anything now. */
+async function grantedChatProjects(
+  mongoose: Parameters<typeof sharedChatProjects>[0],
+  user: string,
+): Promise<Map<string, ChatProjectShare>> {
   const shared = new Map<string, ChatProjectShare>();
   if (!isValidObjectIdString(user)) {
     return shared;
@@ -47,7 +69,7 @@ export async function sharedChatProjects(
       shared.set(id, 'viewer');
     }
   }
-  return withoutEndedOwners(mongoose, shared);
+  return shared;
 }
 
 /**
@@ -148,7 +170,11 @@ export async function leaveUnreachableProjects(
     user,
     chatProjectId: { $ne: null },
   });
-  const others = filed.map(String).filter((id) => isValidObjectIdString(id) && !shared.has(id));
+  let others = filed.map(String).filter((id) => isValidObjectIdString(id) && !shared.has(id));
+  if (others.length > 0) {
+    const closed = await closedChatProjects(mongoose, user);
+    others = others.filter((id) => !closed.has(id));
+  }
   if (others.length === 0) {
     return;
   }
