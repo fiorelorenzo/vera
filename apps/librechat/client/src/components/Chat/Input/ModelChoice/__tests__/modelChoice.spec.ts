@@ -7,7 +7,25 @@ import {
   resolveModelInUse,
   resolveVoiceModel,
   selectedRefOf,
+  shortModelName,
 } from '../modelChoice';
+
+describe('shortModelName', () => {
+  it.each([
+    ['Claude Opus 5.6', 'Opus 5.6'],
+    ['Claude Sonnet 5', 'Sonnet 5'],
+    ['DeepSeek R1', 'R1'],
+  ])('leaves the brand out of %s', (label, short) => {
+    expect(shortModelName(label)).toBe(short);
+  });
+
+  it.each(['Gemini 3 Pro', 'GPT-5.5', 'GPT 5 mini', 'Mistral Large', 'o3 mini'])(
+    'keeps %s whole: without its first word nothing would name it',
+    (label) => {
+      expect(shortModelName(label)).toBe(label);
+    },
+  );
+});
 
 const model = (provider: string, id: string, label: string, account?: string) => ({
   id,

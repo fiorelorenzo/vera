@@ -191,12 +191,14 @@ export const PendingToolApprovalPanel: MemoExoticComponent<
        * is painted and interactive. Let the thread receive clicks through the
        * transparent remainder of the layer. */
       ref={regionRef}
-      className="pointer-events-none absolute bottom-28 z-10 w-full"
+      /* TENANT-ONLY: above the composer whatever its height: a phone's row wraps under a waiting request, and the
+       * toggle that closes this panel is in it. The height cap keeps its header on screen with the keyboard up. */
+      className="pointer-events-none absolute bottom-full z-10 w-full pb-2"
       role="region"
       aria-labelledby="pending-tool-approval-title"
       aria-live="polite"
     >
-      <div className="popover border-border-light bg-surface-primary-alt rounded-theme-popover pointer-events-auto flex max-h-[70vh] flex-col border shadow-lg">
+      <div className="popover border-border-light bg-surface-primary-alt rounded-theme-popover pointer-events-auto flex max-h-[min(70vh,calc(100dvh_-_16rem))] flex-col border shadow-lg">
         <div className="border-border-light flex shrink-0 items-center justify-between gap-2 border-b px-3 py-2">
           <p id="pending-tool-approval-title" className="text-text-primary text-sm font-medium">
             {localize(reviews.length === 1 ? 'com_ui_review_action' : 'com_ui_review_actions', {
@@ -362,13 +364,11 @@ function PendingBrowserApprovalNotice({
       variant="ghost"
       size="sm"
       onClick={() => showBrowserBand(ids)}
-      className="bg-status-warning-subtle text-status-warning hover:bg-status-warning-subtle hover:text-status-warning h-8 min-w-0 gap-1.5 rounded-full px-2"
+      className="bg-status-warning-subtle text-status-warning hover:bg-status-warning-subtle hover:text-status-warning h-auto min-h-8 min-w-0 gap-1.5 rounded-full px-2 whitespace-normal"
       data-testid="pending-browser-approval-notice"
     >
       <ShieldQuestion className="size-4 shrink-0" aria-hidden="true" />
-      <span className="truncate max-sm:sr-only">
-        {localize('com_ui_browser_card_composer_waiting')}
-      </span>
+      <span>{localize('com_ui_browser_card_composer_waiting')}</span>
     </Button>
   );
 }
