@@ -21,21 +21,21 @@ const KEPT_MS = 400 * 24 * 3600_000;
  * @param {Pick<ReturnType<typeof import("../escalation/gate-store.mjs").createGateBroker>, "resolve">} deps.questions
  * @param {(tell: "edited", title: string) => void} [deps.tellOwner]
  */
-export function createJiraIntake({ store, board, tracker, installations, projects, questions, reply = async () => false, rework = async (key) => board.rework(key), tellOwner = () => {}, now = Date.now, log = () => {} }) {
+export function createJiraIntake({ languages, store, board, tracker, installations, projects, questions, reply = async () => false, rework = async (key) => board.rework(key), tellOwner = () => {}, now = Date.now, log = () => {} }) {
   const sites = installations.filter((each) => each.tracker === "jira");
   const isJira = (id) => sites.some((each) => each.id === id);
   const jira = () => (store.state.jira ??= { polls: {}, cards: {} });
   const due = new Map();
 
   /** Owes the card its status, when it is not the one last said. `about` is what a sentence names (the labels, of a refusal). */
-  function say(installation, card, phase, url, run, about) {
+  function say(installation, card, phase, url, run, about, language) {
     const key = `${installation}:${card}`;
     const last = jira().cards[key];
     if (last?.phase === phase && last.url === url && last.run === run) return false;
     store.update((state) => {
       const n = (last?.n ?? 0) + 1;
       state.jira.cards[key] = { phase, url, run, n, at: now() };
-      add(state, { key: `${key}/jira/${n}`, installation, card, kind: "comment", say: phase, url, about, ephemeral: true }, now());
+      add(state, { key: `${key}/jira/${n}`, installation, card, kind: "comment", say: phase, url, about, ...(language ? { language } : {}), ephemeral: true }, now());
     });
     return true;
   }
@@ -60,10 +60,12 @@ export function createJiraIntake({ store, board, tracker, installations, project
     const held = store.state.cards[`${installation.id}:${card.id}`];
     const { project, refused, labels } =
       held && held.state !== "done" ? { project: projects.find((each) => each.id === held.project) } : byLabel(projects.filter((each) => each.installation === installation.id && each.team?.toLowerCase() === card.team.toLowerCase()), card.labels);
-    if (refused) return say(installation.id, card.id, refused, undefined, undefined, labels.join(", "));
-    if (!project) return say(installation.id, card.id, "noProject");
+    // Said before the card is on the board, or instead of putting it there: in the language of its words.
+    const spoken = languages.from(project?.id, card.words);
+    if (refused) return say(installation.id, card.id, refused, undefined, undefined, labels.join(", "), spoken.language);
+    if (!project) return say(installation.id, card.id, "noProject", undefined, undefined, undefined, spoken.language);
     const named = project.states?.rework;
-    const { queued } = board.enqueue({ installation: installation.id, project: project.id, delivery, person, card: { id: card.id, identifier: card.identifier, title: card.title, words: card.words, priority: card.priority, createdAt: card.createdAt, team: card.team, due: card.due, blockedBy: card.blockedBy } });
+    const { queued } = board.enqueue({ installation: installation.id, project: project.id, delivery, person, ...spoken, card: { id: card.id, identifier: card.identifier, title: card.title, words: card.words, priority: card.priority, createdAt: card.createdAt, team: card.team, due: card.due, blockedBy: card.blockedBy } });
     // Delegated while already there: this delegation is the new start.
     if (named) board.seenInRework(`${installation.id}:${card.id}`, card.state.toLowerCase() === named.toLowerCase());
     if (queued) say(installation.id, card.id, "queued");

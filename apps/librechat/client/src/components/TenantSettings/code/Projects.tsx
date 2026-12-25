@@ -168,6 +168,8 @@ function Verification({
   );
 }
 
+const LANGUAGES = ['auto', 'en', 'it'];
+
 function Project({ project, index, ...p }: Props & { project: CodeProject; index: number }) {
   const localize = useLocalize();
   const may = (capability: string) => p.state.capabilities.includes(capability);
@@ -267,6 +269,24 @@ function Project({ project, index, ...p }: Props & { project: CodeProject; index
         disabled={!p.canWrite}
         onChange={(on) => set(at('proofs', 'ui'), on ? 'screenshots' : undefined)}
       />
+      <Row
+        label={localize('com_tenant_settings_code_language')}
+        help={localize('com_tenant_settings_code_language_help')}
+        source={p.source(at('language'))}
+      >
+        {(labelId) => (
+          <Pick
+            labelId={labelId}
+            value={project.language ?? 'auto'}
+            disabled={!p.canWrite}
+            options={LANGUAGES.map((value) => ({
+              value,
+              label: localize(`com_tenant_settings_code_language_${value}` as TranslationKeys),
+            }))}
+            onChange={(value) => setOr(at('language'), value, 'auto')}
+          />
+        )}
+      </Row>
       <TypedRow
         label={localize('com_tenant_settings_code_rounds')}
         value={project.rounds}

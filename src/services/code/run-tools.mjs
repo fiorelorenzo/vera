@@ -25,7 +25,7 @@ const gone = { ok: false, say: "This run no longer holds its card: stop working.
  * @param {ReturnType<typeof import("./askee.mjs").createAskee>} deps.askee
  * @param {ReturnType<typeof import("../../render/chat-strings.mjs").chatStrings>["code"]} deps.strings
  */
-export function createRunTools({ store, board, handoff, tracker, questions, askee, strings, now = Date.now }) {
+export function createRunTools({ place, store, board, handoff, tracker, questions, askee, strings, now = Date.now }) {
   /** Says something on the card: in its agent session when it has one, else as a comment. */
   const tell = (claim, event, body, type) => board.say(claim, event, board.holds(claim)?.sessionId ? { kind: "activity", content: { type, body } } : { kind: "comment", body });
 
@@ -41,7 +41,8 @@ export function createRunTools({ store, board, handoff, tracker, questions, aske
       const question = text(input.question);
       if (!question) return { ok: false, say: "Ask a question: `question` is empty." };
       const context = text(input.context);
-      const body = `${strings.asks(card.identifier ?? card.id, question)}${context ? `\n\n${context}` : ""}`;
+      const asked = (book) => `${book.asks(card.identifier ?? card.id, question)}${context ? `\n\n${context}` : ""}`;
+      const body = asked(strings);
       asking.add(claim.key);
       let gateId;
       try {
@@ -65,7 +66,7 @@ export function createRunTools({ store, board, handoff, tracker, questions, aske
         await questions.resolve({ gateId, resolution: strings.unanswered, closed: "withdrawn" });
         return gone;
       }
-      tell(claim, `ask/${gateId}`, body, "elicitation");
+      tell(claim, `ask/${gateId}`, asked(place(card)), "elicitation");
       return { ok: true, say: "Sent. End your turn now: the answer comes as your next message, maybe hours from now." };
     },
 
@@ -88,7 +89,8 @@ export function createRunTools({ store, board, handoff, tracker, questions, aske
           store.update((state) => (state.cards[key].ask.gate = gateId));
           continue;
         }
-        board.answered(key, gate ? gate.resolution : strings.unanswered);
+        // What the run is told, not the person: a resolution the service wrote itself is put in the words of the card.
+        board.answered(key, gate ? gate.resolution : place(card).unanswered);
       }
     },
 
@@ -109,9 +111,9 @@ export function createRunTools({ store, board, handoff, tracker, questions, aske
       if (!result) return gone;
       if (!result.ok) return { ok: false, say: `Not handed off yet. Do what is missing, then hand off again:\n${result.missing.map((line) => `- ${line}`).join("\n")}` };
       const sections = [
-        [strings.validation, list(input.validation)],
-        [strings.risks, list(input.risks)],
-        [strings.followups, list(input.followups)],
+        [place(held).validation, list(input.validation)],
+        [place(held).risks, list(input.risks)],
+        [place(held).followups, list(input.followups)],
       ].filter(([, items]) => items.length);
       store.update((state) => {
         const card = state.cards[claim.key];
@@ -126,8 +128,9 @@ export function createRunTools({ store, board, handoff, tracker, questions, aske
 
     /** The run cannot finish the card: the card says so and leaves the queue. */
     failed(claim, reason) {
-      if (!board.holds(claim)) return false;
-      tell(claim, "failed", strings.failedRun(reason), "error");
+      const card = board.holds(claim);
+      if (!card) return false;
+      tell(claim, "failed", place(card).failedRun(reason), "error");
       return board.release(claim);
     },
 

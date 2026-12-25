@@ -38,7 +38,6 @@ const log = (event) => process.stdout.write(`${JSON.stringify({ at: new Date().t
 if (!process.env.VERA_TENANT_DIR) throw new Error("code: VERA_TENANT_DIR is not set");
 const tenant = loadTenant(process.env.VERA_TENANT_DIR);
 const questions = createGateBroker();
-const jiraStrings = (language) => chatStrings(language ?? tenant.locale.default).code.jira;
 const words = notificationsIn(tenant.locale.default);
 /** Leaves a notification for the escalation service to push (`escalation/notices.mjs`); with no `userId` it is the owner's. */
 const leave = ({ from, text }, userId) => leaveNotice(questions.dir(), { ...(userId ? { userId } : {}), title: from, text });
@@ -49,7 +48,8 @@ const jiraOf = ({ id, site, app, delegators }) =>
     token: credentialReader(tenant, app.token),
     projects: tenant.code.projects.filter((project) => project.installation === id),
     delegators: delegators.map(({ accountId }) => accountId),
-    words: (language) => jiraStrings(language).status,
+    // What a client reads is in the card's language (`language.mjs`), never the installation's.
+    words: (language) => chatStrings(language ?? "en").code.jira.status,
     tellOwner: (tell, subject) => leave(words.codeNotice({ kind: JIRA_NOTICES[tell], subject })),
   });
 const trackerOf = (installation) =>

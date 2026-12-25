@@ -580,7 +580,7 @@ export const FIELDS = {
   "code.projects[].states.review": f("In review", "In revisione", "Taken when the pull request is being delivered.", "Si usa quando la pull request va in consegna."),
   "code.projects[].states.done": f("Done", "Fatta", "Taken after the merge.", "Si usa dopo il merge."),
   "code.projects[].states.rework": f("Rework state", "Stato di rifacimento", "A card moved here starts over on a new branch (Linear and Jira).", "Una scheda spostata qui ricomincia da capo su un nuovo ramo (Linear e Jira)."),
-  "code.projects[].language": f("Language of comments", "Lingua dei commenti", "The language written on this project's cards (Jira only). Empty, the installation's.", "La lingua di ciò che si scrive sulle schede di questo progetto (solo Jira). Se vuota, quella dell'installazione."),
+  "code.projects[].language": f("Language of comments", "Lingua dei commenti", "The language of what Vera Code writes on this project's cards, pull requests and commits. auto follows each card's own language. What you are asked stays in yours.", "La lingua di ciò che Vera Code scrive nelle schede, nelle pull request e nei commit di questo progetto. auto segue la lingua di ogni scheda. Quello che viene chiesto a te resta nella tua."),
   "code.projects[].repos": f("Repositories", "Repository", "The GitHub repositories its cards are worked in.", "I repository GitHub in cui si lavorano le schede."),
   "code.projects[].repos[].repo": f("Repository", "Repository", "As `owner/name`.", "Come `proprietario/nome`."),
   "code.projects[].repos[].branch": f("Base branch", "Ramo di base", "The branch pull requests go to.", "Il ramo a cui puntano le pull request."),

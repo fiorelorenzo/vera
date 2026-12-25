@@ -1,6 +1,7 @@
 // What the code service does between two requests: queue again what a lost runner held, deliver what passed its handoff, send what the tracker is owed, and archive near a
 // plan's cap. `server.mjs` runs it on a timer.
 import { join } from "node:path";
+import { chatStrings } from "../../render/chat-strings.mjs";
 import { archiveClosed } from "./archive.mjs";
 import { createAskee } from "./askee.mjs";
 import { RUNNER_OFFLINE_MS, createBoard } from "./board.mjs";
@@ -16,6 +17,7 @@ import { find } from "./status.mjs";
 import { createHandoffGate } from "./handoff.mjs";
 import { createJiraIntake } from "./jira-intake.mjs";
 import { createJobs } from "./job.mjs";
+import { createLanguages } from "./language.mjs";
 import { createLinearIntake } from "./linear-intake.mjs";
 import { createOutbox } from "./outbox.mjs";
 import { createRunTools } from "./run-tools.mjs";
@@ -35,18 +37,21 @@ const RECHECK_MS = 30_000;
 export function createCodeService({ stateDir, installations, trackers, owner, projects = [], limits, github, questions, strings, words = notificationsIn("en"), artifactExists, webhookSecret, agent, images, architectures, app, notify, zone, userIdOf, mayPublish, fetching, now = Date.now, log = () => {} }) {
   const store = createStore(join(stateDir, "board.json"));
   const tracker = (id) => trackers.get(id);
-  const board = createBoard({ store, tracker, projects, limits, architectures, owner, strings: strings?.waits, now, log });
+  const languages = createLanguages({ store, projects, tracker, now });
+  /** The phrasebook of the place a card is in: what is written there. What a person is asked or told is in `strings`, theirs. */
+  const place = (card) => chatStrings(languages.of(card)).code;
+  const board = createBoard({ place, store, tracker, projects, limits, architectures, owner, strings: strings?.waits, now, log });
   const askee = createAskee({ store, installations, owner, userIdOf, mayPublish, why: (who) => strings.question.forOwner(who) });
   const outbox = createOutbox({ store, tracker, now, log });
-  const delivery = createDelivery({ store, board, projects, github, gate: createHandoffGate({ github, artifactExists }), questions, askee, strings, words, tracker, correct: (key, gate, text) => rounds.correct(key, gate, text), back: (key, news) => rounds.back(key, news), notify: (notice, person) => notify?.(notice, person, person ? askee.userOf(person) : null), fetching, now, log });
-  const tools = createRunTools({ store, board, handoff: delivery.handoff, tracker, questions, askee, strings, now });
-  const intake = createLinearIntake({ store, board, tracker, secretOf: webhookSecret, installations: installations.filter((each) => each.tracker !== "jira"), projects, owner, strings: strings?.intake, reply: (key, id, text) => rounds.reply(key, id, text), rework: (key) => rounds.rework(key), flush: () => outbox.flush(), now, log });
-  const findings = createFindings({ store, board, projects, installations, tracker, questions, askee, strings, filed: (card) => filed.add(card), now, log });
+  const delivery = createDelivery({ place, store, board, projects, github, gate: createHandoffGate({ github, artifactExists }), questions, askee, strings, words, tracker, correct: (key, gate, text) => rounds.correct(key, gate, text), back: (key, news) => rounds.back(key, news), notify: (notice, person) => notify?.(notice, person, person ? askee.userOf(person) : null), fetching, now, log });
+  const tools = createRunTools({ place, store, board, handoff: delivery.handoff, tracker, questions, askee, strings, now });
+  const intake = createLinearIntake({ languages, store, board, tracker, secretOf: webhookSecret, installations: installations.filter((each) => each.tracker !== "jira"), projects, owner, reply: (key, id, text) => rounds.reply(key, id, text), rework: (key) => rounds.rework(key), flush: () => outbox.flush(), now, log });
+  const findings = createFindings({ place, store, board, projects, installations, tracker, questions, askee, strings, filed: (card) => filed.add(card), now, log });
   const filed = createFiled({ store, words, notify: (notice, person) => notify(notice, person, person ? askee.userOf(person) : null), owner, zone, now });
   const plans = createPlans({ store, tracker, projects, questions, strings, words, notify: (notice, person) => notify(notice, person, askee.userOf(person)), owner, now, log });
-  const rounds = createRounds({ store, board, projects, github, tracker, questions, askee, strings, now, log });
-  const jira = createJiraIntake({ store, board, tracker, installations, projects, questions, reply: (key, id, text) => rounds.reply(key, id, text), rework: (key) => rounds.rework(key), tellOwner: (tell, subject) => notify(words.codeNotice({ kind: JIRA_NOTICES[tell], subject }), undefined), now, log });
-  const jobs = createJobs({ board, projects, agent, images, tracker, app, language: strings?.languageName, log });
+  const rounds = createRounds({ place, store, board, projects, github, tracker, questions, askee, strings, now, log });
+  const jira = createJiraIntake({ languages, store, board, tracker, installations, projects, questions, reply: (key, id, text) => rounds.reply(key, id, text), rework: (key) => rounds.rework(key), tellOwner: (tell, subject) => notify(words.codeNotice({ kind: JIRA_NOTICES[tell], subject }), undefined), now, log });
+  const jobs = createJobs({ languages, board, projects, agent, images, tracker, app, language: strings?.languageName, log });
   let archiveAt = 0;
   let checkAt = 0;
   /** What the last check of each installation's token said. */
@@ -78,7 +83,7 @@ export function createCodeService({ stateDir, installations, trackers, owner, pr
     /** What a run asks while it works (`run-tools.mjs`); the runner calls it under its claim. */
     tools,
     /** What the head asks for a person (`head-api.mjs`), and what a voice reads and proposes in their name (`mcp.mjs`). */
-    head: createHeadApi({ store, board, filed, strings, owner, administers: mayPublish, now }),
+    head: createHeadApi({ place, store, board, filed, strings, owner, administers: mayPublish, now }),
     propose: (caller, input) => plans.propose(caller, input),
     filed,
     find: ({ email, card }) => find({ board: store.state, email, owner, card, now: now() })?.told ?? null,
@@ -138,6 +143,7 @@ export function createCodeService({ stateDir, installations, trackers, owner, pr
           checkAt = now() + ([...checked.values()].some((problem) => problem.problem === "unreachable") ? RECHECK_MS : TOKEN_CHECK_EVERY_MS);
         }
         board.expire();
+        await languages.backfill();
         board.explain();
         await tools.collectAnswers();
         await intake.process();

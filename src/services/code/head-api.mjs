@@ -11,7 +11,7 @@ import { find } from "./status.mjs";
  * @param {ReturnType<typeof import("../../render/chat-strings.mjs").chatStrings>["code"]} deps.strings
  * @param {(email: string) => boolean} [deps.administers] - whether this person may see everyone's queue and put anyone's card first.
  */
-export function createHeadApi({ store, board, filed, strings, owner, administers = () => false, now = Date.now }) {
+export function createHeadApi({ place, store, board, filed, owner, administers = () => false, now = Date.now }) {
   const run = (email, card) => find({ board: store.state, email, owner, card, now: now() });
 
   const OPS = {
@@ -27,7 +27,7 @@ export function createHeadApi({ store, board, filed, strings, owner, administers
       const { key } = found;
       const held = store.state.cards[key];
       board.stop(key);
-      store.update((state) => add(state, { key: `${key}/${held.run}/stopped`, installation: held.installation, card: held.id, sessionId: held.sessionId, ...(held.sessionId ? { kind: "activity", content: { type: "response", body: strings.stopped(email) } } : { kind: "comment", body: strings.stopped(email) }) }, now()));
+      store.update((state) => add(state, { key: `${key}/${held.run}/stopped`, installation: held.installation, card: held.id, sessionId: held.sessionId, ...(held.sessionId ? { kind: "activity", content: { type: "response", body: place(held).stopped(email) } } : { kind: "comment", body: place(held).stopped(email) }) }, now()));
       return [200, run(email, card).told];
     },
     /**

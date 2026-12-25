@@ -198,6 +198,19 @@ The run writes `askTitle` and `askSummary` in `handoff_ready`, in the installati
 
 A merge asked after a round, or after a yes that no longer holds, says why: the fact `again`, and in the plain question a sentence of the service's own between the title and what is asked. Every word a run or a tracker wrote is made plain text with no markup and no address, and bounded; an address in `links` is only one the service holds.
 
+## Two languages
+
+What a person is asked or told in Vera and by push is in their language (the installation's `locale.default`): questions and `about`, pushes, the status the chat draws. What is written where a card lives is in the card's: its comments and session messages, Jira's status comment, the sentences on a pull request, a filed finding, and what the run is told to write in (commit messages, pull request, comments, the `summary` of a handoff). `askTitle`, `askSummary` and `ask_owner` are the person's, so a question a run asks reaches the card's session as the run wrote it. A plan's cards are as the voice wrote them, and it is asked to write in the language of the card beside.
+
+A card's language is, in order:
+
+1. `code.projects[].language`, where it is not `auto` (the default);
+2. what its title and description are written in, by counting function words with code, addresses and identifiers left out: at least two, and twice as many as of any other language, else it says nothing;
+3. what most of the project's cards on the board are written in;
+4. English.
+
+It is kept on the card once decided, so a card never changes half way. Vera's own sentences exist in English and Italian: a card in another language gets the English ones, and its run is told to write in that language.
+
 ## After the handoff
 
 A pull request a run opened brings its card back, as one more round on the same branch and, on the runner that has it, the same session:
@@ -238,7 +251,7 @@ code:
       installation: client-jira
       team: SHOP                              # required: the Jira project's key
       states: { started: In Progress, review: In Review, done: Done }   # each optional: a transition, or the status it leads to, by name
-      language: it                            # en or it; unset, the installation's
+      language: it                            # auto (default: each card's own), en or it
       repos: [{ repo: example/shop, branch: main }]
       credential: GITHUB_TOKEN_SHOP
 ```

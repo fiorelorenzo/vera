@@ -78,7 +78,7 @@ const modelId = (selector) => selector.slice(selector.indexOf("/") + 1).replace(
  * @param {string} [args.owner] - a card with no person is theirs.
  * @param {object} [args.strings] - what is said on a card no machine can run (`chatStrings(...).code.waits`); unset, nothing is said.
  */
-export function createBoard({ store, tracker, projects = [], limits = {}, architectures = ARCHITECTURES, owner, strings, now = Date.now, heartbeatMs = HEARTBEAT_MS, log = () => {} }) {
+export function createBoard({ store, tracker, projects = [], limits = {}, architectures = ARCHITECTURES, owner, strings, now = Date.now, heartbeatMs = HEARTBEAT_MS, place = () => ({ waits: strings }), log = () => {} }) {
   const lease = leaseMs(heartbeatMs);
   const claims = (state) => Object.values(state.cards).filter((card) => card.claim);
   const heldBy = (state, runner) => claims(state).filter((card) => card.claim.runner === runner);
@@ -145,7 +145,7 @@ export function createBoard({ store, tracker, projects = [], limits = {}, archit
   };
 
   const nameOf = (runner, about) => about.name ?? runner.slice(runner.lastIndexOf("/") + 1);
-  const said = (runner, about, [what, ...values]) => strings.lacks[what](nameOf(runner, about), ...values);
+  const said = (words, runner, about, [what, ...values]) => words.lacks[what](nameOf(runner, about), ...values);
 
   /**
    * What about the machines keeps the card from starting now, as `{ code, lacking }` or `{ code, pinned }`, `lacking` being
@@ -173,12 +173,12 @@ export function createBoard({ store, tracker, projects = [], limits = {}, archit
    * `{ why, pinned }` with `pinned` when the machine it waits for, the one with its session, is there and cannot run it, else `{ why }`; null
    * for one that only waits for a free slot.
    */
-  const whyNot = (state, card) => {
-    if (blocked(card)) return { why: strings.blocked(card.blockedBy.map(({ identifier }) => identifier)), blocked: true };
+  const whyNot = (state, card, words = strings) => {
+    if (blocked(card)) return { why: words.blocked(card.blockedBy.map(({ identifier }) => identifier)), blocked: true };
     const held = noMachine(state, card);
-    if (held?.code === "pinned-unable") return { why: strings.pinned(said(...held.lacking[0])), pinned: held.pinned };
-    if (held?.code === "no-machine") return { why: strings.none };
-    if (held?.code === "unable") return { why: strings.unable(held.lacking.map((each) => said(...each))) };
+    if (held?.code === "pinned-unable") return { why: words.pinned(said(words, ...held.lacking[0])), pinned: held.pinned };
+    if (held?.code === "no-machine") return { why: words.none };
+    if (held?.code === "unable") return { why: words.unable(held.lacking.map((each) => said(words, ...each))) };
     return null;
   };
 
@@ -439,7 +439,9 @@ export function createBoard({ store, tracker, projects = [], limits = {}, archit
           if (unpin) delete card.pinned;
           if (waits) card.waits = waits;
           else delete card.waits;
-          if (say) add(state, { key: `${key}/${card.run}/waits/${hashOf(say)}`, installation: card.installation, card: card.id, sessionId: card.sessionId, ...(card.sessionId ? { kind: "activity", content: { type: "thought", body: say } } : { kind: "comment", body: say }) }, at);
+          // Kept in the person's words, which the status shows; written on the card in its own.
+          const written = say && whyNot(state, card, place(card).waits)?.why;
+          if (written) add(state, { key: `${key}/${card.run}/waits/${hashOf(say)}`, installation: card.installation, card: card.id, sessionId: card.sessionId, ...(card.sessionId ? { kind: "activity", content: { type: "thought", body: written } } : { kind: "comment", body: written }) }, at);
         }
       });
     },
@@ -489,7 +491,7 @@ export function createBoard({ store, tracker, projects = [], limits = {}, archit
      *
      * @param {{ installation: string, project?: string, delivery: string, sessionId?: string, person?: string, card: { id: string, identifier?: string, priority: number, createdAt: string, team?: string, due?: string | null, position?: number, blockedBy?: { id: string, identifier: string }[] } }} event
      */
-    enqueue({ installation, project, delivery, sessionId, person, card: { id, identifier, title, words, priority, createdAt, team, due, position, blockedBy } }) {
+    enqueue({ installation, project, delivery, sessionId, person, language, detected, card: { id, identifier, title, words, priority, createdAt, team, due, position, blockedBy } }) {
       const key = `${installation}:${id}`;
       return store.update((state) => {
         const known = state.cards[key];
@@ -505,7 +507,7 @@ export function createBoard({ store, tracker, projects = [], limits = {}, archit
         // One branch per card, the same for every run of it; a card that was started over keeps its later one (`rework`).
         // An issue of GitHub is `repo#12`, and a `#` in a branch is trouble in every address.
         const branch = known?.attempt ? known.branch : `vera/${(identifier ?? id).toLowerCase().replace(/[^a-z0-9._-]+/g, "-")}`;
-        state.cards[key] = { installation, project, person, id, identifier, title: words?.title ?? title, words, branch, team, priority, due: due ?? undefined, position, blockedBy, createdAt, sessionId, attempt: known?.attempt, replaced: known?.replaced, delegatedAt: now(), state: "queued", epoch: known?.epoch ?? 0, run: delivery, deliveries: [...(known?.deliveries ?? []), delivery] };
+        state.cards[key] = { installation, project, person, id, identifier, title: words?.title ?? title, words, branch, team, priority, due: due ?? undefined, position, blockedBy, createdAt, sessionId, attempt: known?.attempt, replaced: known?.replaced, delegatedAt: now(), language: known?.language ?? language, detected: known?.language ? known.detected : detected, state: "queued", epoch: known?.epoch ?? 0, run: delivery, deliveries: [...(known?.deliveries ?? []), delivery] };
         return { key, queued: true };
       });
     },
