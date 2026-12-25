@@ -90,6 +90,14 @@ export function ChangeSummary({
     ) {
       return value.map((v) => (v as { label: string }).label).join(', ');
     }
+    // Vera Code's numbers by machine read as "name: number".
+    if (
+      Array.isArray(value) &&
+      value.length > 0 &&
+      value.every((v) => typeof v?.name === 'string' && v.atOnce !== undefined)
+    ) {
+      return value.map((v) => `${v.name}: ${v.atOnce}`).join(', ');
+    }
     return showValue(value);
   };
   return (

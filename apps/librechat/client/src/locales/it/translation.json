@@ -8404,8 +8404,10 @@
   "com_tenant_settings_code_limit_wrong": "Scrivi un numero intero da 1 a {{most}}.",
   "com_tenant_settings_code_limit_machine": "Su {{name}}, al massimo",
   "com_tenant_settings_code_limit_machine_memory": "{{gb}} GB di memoria.",
-  "com_tenant_settings_code_limit_machine_ceiling": "La macchina ha un suo tetto di {{ceiling}}.",
-  "com_tenant_settings_code_limit_machine_fewer": "La sua memoria ne tiene insieme {{fits}}, di schede che richiedono {{needs}} MB: meno di {{asked}}.",
-  "com_tenant_settings_code_limit_project": "Insieme, al massimo",
+  "com_tenant_settings_code_limit_machine_ceiling": "La macchina stessa ne accetta al massimo {{ceiling}}.",
+  "com_tenant_settings_code_limit_machine_fewer_none": "La sua memoria non basta per nessuna scheda: una può richiedere fino a {{gb}} GB.",
+  "com_tenant_settings_code_limit_machine_fewer_one": "La sua memoria basta per {{count}} scheda alla volta, non per {{asked}}: una scheda può richiedere fino a {{gb}} GB.",
+  "com_tenant_settings_code_limit_machine_fewer_other": "La sua memoria basta per {{count}} schede alla volta, non per {{asked}}: una scheda può richiedere fino a {{gb}} GB.",
+  "com_tenant_settings_code_limit_project": "Schede insieme, al massimo",
   "com_tenant_settings_code_limit_project_none": "Nessun limite suo"
 }
