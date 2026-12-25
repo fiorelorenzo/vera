@@ -4,7 +4,7 @@
  * A record of everything Vera noticed for a person, so a refused or settled matter does not come back as new. The collection
  * and its queries are `createMatterMethods` of data-schemas; this file is the lifecycle.
  *
- * A finding is `{ voice, sources: [{ kind, ref, version? }] }`. A chat is a source of kind `chat` (`CHAT_SOURCE`), by its
+ * A finding is `{ voice, sources: [{ kind, ref, version? }] }`. A chat is a source of kind `topic` (`CHAT_SOURCE`), by its
  * conversation id: a matter resting on nothing else is removed with the chat (`deleteConvos`). Its identity is the voice and the sources' `kind` and `ref`, so
  * the same matter found twice is one record. `version` is what a source says that would change the matter (where a chat
  * stands, a schedule's state); a source with none says nothing about change. Only hashes of it are kept.
@@ -190,6 +190,9 @@ async function settleGone(userId, voice, kind, waiting, now = Date.now()) {
   }
 }
 
+/** Removes the person's matters that rest on one of these chats and nothing else: for chats that are gone. */
+const clearChatMatters = (userId, conversationIds) => db.deleteChatMatters(userId, conversationIds);
+
 /** Removes every matter of the person. */
 const clearMatters = (userId) => db.deleteMattersByUser(userId);
 
@@ -202,4 +205,5 @@ module.exports = {
   setMatterState,
   settleGone,
   clearMatters,
+  clearChatMatters,
 };

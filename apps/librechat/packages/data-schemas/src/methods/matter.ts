@@ -1,8 +1,8 @@
 import type { Model } from 'mongoose';
 import type { IMatter, MatterStanding, MatterWrite } from '~/types';
 
-/** The kind of a source that is a chat, named by its conversation id. */
-export const CHAT_SOURCE = 'chat';
+/** The kind of a source that is a chat, named by its conversation id: the value stored since rc.81, so it keeps its name. */
+export const CHAT_SOURCE = 'topic';
 
 /**
  * Removes the person's matters that rest on one of these chats and nothing else, which the chats' deletion calls: a matter
@@ -33,6 +33,8 @@ export interface MatterMethods {
   /** Puts off the removal of the matters under `keys` to `until`; one that lasts longer already is left. */
   extendMatters: (user: string, keys: string[], until: Date) => Promise<void>;
   deleteMattersByUser: (user: string) => Promise<number>;
+  /** `deleteChatMatters` for the caller that wrote a matter while its chat was being deleted. */
+  deleteChatMatters: (user: string, conversationIds: string[]) => Promise<void>;
 }
 
 const updateOf = ({ set, unset, insert }: MatterWrite) => ({
@@ -52,6 +54,8 @@ export function createMatterMethods(mongoose: typeof import('mongoose')): Matter
   };
 
   return {
+    deleteChatMatters: (user, conversationIds) =>
+      deleteChatMatters(mongoose, user, conversationIds),
     async getVoiceMatters(user, voice) {
       if (!voice) {
         throw new Error('matters: a voice is required');

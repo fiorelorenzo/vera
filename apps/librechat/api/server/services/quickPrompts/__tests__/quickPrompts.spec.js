@@ -535,7 +535,10 @@ describe('the job', () => {
       log: { info: jest.fn(), warn: jest.fn() },
       ...extra,
     });
-  const answer = { text: JSON.stringify({ prompts: [{ item: 't1', text: 'Pick up Stripe' }] }) };
+  /** A prompt that repeats a title is dropped and writes no matter, so this one does not. */
+  const answer = {
+    text: JSON.stringify({ prompts: [{ item: 't1', text: 'Reconcile the unmatched payouts' }] }),
+  };
 
   it('waits for 30 quiet minutes, runs once, and not again within the hour or without new activity', async () => {
     const clock = { t: Date.now() };
@@ -685,6 +688,29 @@ describe('the job', () => {
     expect(await mongoose.connection.collection('matters').countDocuments()).toBe(0);
     expect(await sets.countDocuments()).toBe(0);
     await users.deleteMany({});
+  });
+
+  it('keeps no matter of a chat deleted while the model was answering', async () => {
+    const clock = { t: Date.now() };
+    await db.conversations.insertMany([
+      { ...convo(ALICE, 'Stripe', 2 * 60 * MINUTE, clock.t), conversationId: 'c-gone' },
+      { ...convo(ALICE, 'Invoice', 3 * 60 * MINUTE, clock.t), conversationId: 'c-kept' },
+    ]);
+    // The deletion removes the chat, then its matters; here none is written yet.
+    const complete = jest.fn(async () => {
+      await db.conversations.deleteOne({ conversationId: 'c-gone' });
+      return {
+        text: JSON.stringify({
+          prompts: [
+            { item: 't1', text: 'Reconcile the unmatched payouts' },
+            { item: 't2', text: 'Chase whoever has not paid yet' },
+          ],
+        }),
+      };
+    });
+    await make(clock, complete).tick();
+    const left = await mongoose.connection.collection('matters').find().toArray();
+    expect(left.map((matter) => matter.sources)).toEqual([[{ kind: 'topic', ref: 'c-kept' }]]);
   });
 
   it('does nothing without a model', async () => {

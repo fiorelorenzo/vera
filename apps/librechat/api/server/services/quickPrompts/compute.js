@@ -14,7 +14,6 @@
  *
  * The model is reached through `complete` (`model.js`), which the job passes in: this file knows no provider.
  */
-const { CHAT_SOURCE } = require('@librechat/data-schemas');
 const { PROMPT_CHARS } = require('./config');
 const { matterKey } = require('~/server/services/matters');
 
@@ -109,13 +108,7 @@ function findingOf(voice, item) {
   }
   return {
     voice,
-    sources: [
-      {
-        kind: item.kind === 'topic' ? CHAT_SOURCE : item.kind,
-        ref: item.ref,
-        version: item[VERSION_OF[item.kind]],
-      },
-    ],
+    sources: [{ kind: item.kind, ref: item.ref, version: item[VERSION_OF[item.kind]] }],
   };
 }
 
