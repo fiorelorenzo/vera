@@ -154,6 +154,14 @@ describe('the last pass', () => {
     expect((await feed()).line.text).toContain('2026-03-03');
   });
 
+  it('keeps a plain sentence that follows a code', async () => {
+    for (const text of ['PR42 aspetta la tua review', 'Il volo AZ20 parte domani alle 11']) {
+      answer({ order: [1, 2], line: { text, about: [1] } });
+      await pass();
+      expect((await feed()).line.text).toBe(text);
+    }
+  });
+
   it('says nothing of a group or a line that rests on a voice taken away', async () => {
     answer({
       order: [1, 2],

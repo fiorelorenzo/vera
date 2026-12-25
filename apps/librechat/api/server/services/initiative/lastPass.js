@@ -46,7 +46,8 @@ const instructions = ({ language, now, zone }) =>
   ].join('\n\n');
 
 const DATE = /\b\d{4}-\d{2}-\d{2}\b/g;
-const IBAN = /\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]){11,30}\b/i;
+/** Upper case only, as one is written: in either case a plain sentence after a code like PR42 would read as one. */
+const IBAN = /\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]){11,30}\b/;
 /** A phone number, a card or account number, or any long run of digits, written with or without spaces. */
 const NUMBER = /\d{6,}|(?:\+|\b)\d(?:[\s().-]?\d){6,}/;
 

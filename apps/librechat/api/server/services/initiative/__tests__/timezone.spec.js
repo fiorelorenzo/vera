@@ -33,3 +33,17 @@ it('keeps nothing from a scheduled or woken run', () => {
     send({ 'accept-language': 'en' }, { _isAgentTrigger: true, body: { timezone: 'UTC' } }),
   ).toBeUndefined();
 });
+
+it("takes the installation's language over the browser's, as the head does", () => {
+  const before = process.env.TENANT_DEFAULT_LOCALE;
+  process.env.TENANT_DEFAULT_LOCALE = 'it';
+  const user = { id: 'alice', personalization: { language: 'en', timezone: 'Europe/Rome' } };
+  expect(send({ 'accept-language': 'en-GB' }, { user })).toEqual({
+    'personalization.language': 'it',
+  });
+  if (before === undefined) {
+    delete process.env.TENANT_DEFAULT_LOCALE;
+  } else {
+    process.env.TENANT_DEFAULT_LOCALE = before;
+  }
+});

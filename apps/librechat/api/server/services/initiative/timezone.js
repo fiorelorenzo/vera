@@ -20,11 +20,11 @@ function isZone(zone) {
   }
 }
 
-/** The language a request names itself: the page's choice or the browser's. The installation's default is not the person's. */
+/** The language of a request that names one (the page's choice or the browser's), resolved as the head resolves it. */
 function languageNamed(headers) {
   const named =
     /(?:^|;\s*)lang=/.test(headers?.cookie ?? '') || Boolean(headers?.['accept-language']);
-  return named ? personLanguage(headers, '') : undefined;
+  return named ? personLanguage(headers) : undefined;
 }
 
 /** A scheduled or woken run carries no browser of the person's: nothing of it is kept. */
