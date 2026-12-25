@@ -4,8 +4,6 @@
 //                 box's home, the tenant and the credentials are, which images run, the Docker group, and the
 //                 compose profiles (one per enabled service, plus the ingress) that decide what starts
 //   caddy/Caddyfile   the proxy's configuration, for ingress kinds `acme`, `internal` and `private`
-//   tunnel.env    the tunnel token as the `TUNNEL_TOKEN` variable cloudflared reads, or a locally managed tunnel's credentials as `TUNNEL_CRED_CONTENTS` (0600), for kind `tunnel`
-//   tunnel/config.yml  a locally managed tunnel's routes, for the tenant's hostnames
 //   hindsight.env Hindsight's own configuration (its API key and the tenant's memory model with that provider's key, 0600), for a tenant with memory
 //
 // The pure parts (`composeProfileLines`, `profilesFor`) are tested on their own; `renderComposeProfile` is the one
@@ -20,7 +18,6 @@ import { configHome, subscriptionProxyPort } from "../tenant/install.mjs";
 import { proxyConfig } from "../providers/subscription-proxy.mjs";
 import { MEMORY_SOCKETS_ENV, SANDBOX_SOCKETS_ENV, ensureSocketDirs, socketDirsOf } from "../shared/sockets.mjs";
 import { renderCaddyfile } from "./caddy.mjs";
-import { renderTunnelConfig, tunnelCredentialContents } from "./tunnel.mjs";
 import { HOSTED_CONTAINERS, INPUT_SERVICES, INPUT_DIGESTS, SERVICES, TENANT_INPUTS, credentialEntriesOf, enabledServices, inputsVarOf, serviceValues } from "./service-spec.mjs";
 import { DEFAULT_MONGO_URI, MONGO_USER } from "../shared/mongo-uri.mjs";
 import { HINDSIGHT_ENV_FILE, HINDSIGHT_LOOPBACK, HINDSIGHT_RELAY_SERVICE, MEMORY_PAYER_DIR, MEMORY_PAYER_FILE, MEMORY_PAYER_SOURCE, hindsightEnv, loopbackPortsOf, runsHindsight } from "../services/memory-gate/hindsight-compose.mjs";
@@ -34,7 +31,7 @@ import { ALLOW_MOVE, settleStamp } from "./update/reembed.mjs";
  * The image variables are in it for a second reason: `install.env` is read into a CLI process once, at its start, and an update rewrites that file in the middle of its run, so
  * a process that kept the old release's image names would have compose leave every service on it.
  */
-export const COMPOSE_OWNED = ["VERA_DB_AUTH_MODE", "VERA_DB_URI", "VERA_DB_USER", "VERA_DB_PASSWORD", "VERA_SERVICES_IMAGE", "VERA_PROXY_IMAGE", "VERA_TUNNEL_IMAGE", "VERA_SANDBOX_IMAGE", "VERA_RUNNER_IMAGE", "VERA_RUNNER_CHROME_IMAGE", MEMORY_SOCKETS_ENV, SANDBOX_SOCKETS_ENV];
+export const COMPOSE_OWNED = ["VERA_DB_AUTH_MODE", "VERA_DB_URI", "VERA_DB_USER", "VERA_DB_PASSWORD", "VERA_SERVICES_IMAGE", "VERA_PROXY_IMAGE", "VERA_SANDBOX_IMAGE", "VERA_RUNNER_IMAGE", "VERA_RUNNER_CHROME_IMAGE", MEMORY_SOCKETS_ENV, SANDBOX_SOCKETS_ENV];
 export function withoutOwned(env) {
   const out = { ...env };
   for (const name of COMPOSE_OWNED) delete out[name];
@@ -107,14 +104,12 @@ export function telegramGateDigest(tenant) {
 const proxyConfigDigest = (port) => createHash("sha256").update(proxyConfig({ port, apiKey: "-", managementKey: "-" })).digest("hex").slice(0, 16);
 
 /**
- * The digest of what the public door routes: the proxy's Caddyfile, or a locally managed tunnel's table. Both are bind-mounted files, which compose does not
- * look at, so the container carries this as a label and is started again when a route is added or removed. Null when the door reads no rendered file.
+ * The digest of what the public door routes, the proxy's Caddyfile. It is a bind-mounted file, which compose does not look at, so the container carries this as
+ * a label and is started again when a route is added or removed. Null when the project runs no proxy.
  */
 export function routesDigest(tenant) {
-  const ingress = tenant.deploy?.ingress;
-  const kind = ingress?.kind ?? "acme";
-  const text = PROXY_KINDS.includes(kind) ? renderCaddyfile(tenant) : kind === "tunnel" && ingress.tunnelCredentialsRef ? renderTunnelConfig(tenant) : null;
-  return text === null ? null : { variable: kind === "tunnel" ? "VERA_TUNNEL_DIGEST" : "VERA_PROXY_DIGEST", digest: createHash("sha256").update(text).digest("hex").slice(0, 16) };
+  const kind = tenant.deploy?.ingress?.kind ?? "acme";
+  return PROXY_KINDS.includes(kind) ? { variable: "VERA_PROXY_DIGEST", digest: createHash("sha256").update(renderCaddyfile(tenant)).digest("hex").slice(0, 16) } : null;
 }
 
 /**
@@ -153,7 +148,6 @@ export const DEFAULT_IMAGES = {
   VERA_SERVICES_IMAGE: "vera-services:latest",
   // Pinned by digest, tag kept for the reader: a moved tag changes nothing here (a new pin is a change to this file).
   VERA_PROXY_IMAGE: "caddy:2.10-alpine@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d",
-  VERA_TUNNEL_IMAGE: "cloudflare/cloudflared:2025.9.1@sha256:4604b477520dc8322af5427da68b44f0bf814938e9d2e4814f2249ee4b03ffdf",
 };
 
 /**
@@ -173,7 +167,6 @@ export function profilesFor(tenant, values) {
   if (loopbackPortsOf(tenant) && profiles.includes("hindsight")) profiles.push(HINDSIGHT_LOOPBACK.profile);
   const kind = tenant.deploy.ingress?.kind ?? "acme";
   if (PROXY_KINDS.includes(kind)) profiles.push("proxy");
-  if (kind === "tunnel") profiles.push("tunnel");
   return profiles;
 }
 
@@ -244,7 +237,7 @@ export function composeProfileLines(tenant, { home, tenantDir, clientsDir, env, 
   // What compose.yml's healthcheck of the code service asks.
   if (tenant.features.code) lines.push(`VERA_CODE_PORT=${values.ports.code}`);
   // The services that get a credentials directory of their own: every one that runs from the services image.
-  const services = profiles.filter((n) => !["proxy", "tunnel", "settings", "hindsight", "head-switch", HINDSIGHT_LOOPBACK.profile, HINDSIGHT_RELAY_SERVICE.profile].includes(n));
+  const services = profiles.filter((n) => !["proxy", "settings", "hindsight", "head-switch", HINDSIGHT_LOOPBACK.profile, HINDSIGHT_RELAY_SERVICE.profile].includes(n));
   // The hosted Google accounts' container is not one of `SERVICES`, but it is given its own copy of the OAuth client files like one.
   if (hostedOf(tenant, "google-workspace").length) services.push("gws-accounts");
   return { lines, profiles, svcHome, services };
@@ -279,7 +272,6 @@ export function mongoAuthLines(tenant, { clientsDir, outDir, data }) {
 
 /** Where the profile's rendered files go under the state directory. */
 export const caddyfilePath = (outDir) => join(outDir, "caddy", "Caddyfile");
-export const tunnelEnvPath = (outDir) => join(outDir, "tunnel.env");
 export const hindsightEnvPath = (outDir) => join(outDir, HINDSIGHT_ENV_FILE);
 
 /**
@@ -351,44 +343,6 @@ export function renderComposeProfile(tenant, { outDir, home, svcHome = join(dirn
     const path = caddyfilePath(outDir);
     mkdirSync(join(outDir, "caddy"), { recursive: true });
     writeFileSync(path, renderCaddyfile(tenant));
-    wrote.push(path);
-  }
-  if (kind === "tunnel") {
-    const { tunnelTokenRef, tunnelCredentialsRef, tunnelId } = tenant.deploy.ingress;
-    const read = (ref, what) => {
-      const source = resolveCredentialPath(clientsDir, tenant, tenant.credentials[ref]);
-      try {
-        return { source, text: readCredential(source, { aad: credentialAad(tenant.id, ref) }).trim() };
-      } catch (err) {
-        throw new Error(`render: the tunnel ${what} ${ref} cannot be read at ${source} (${err.code ?? err.message})`);
-      }
-    };
-    // The container reads its credentials from its environment, so the one secret is the 0600 env file the compose service names. What it reads from disk is a
-    // directory with no secret in it: `tunnel/config.yml` (a locally managed tunnel's routes) or nothing (a remotely managed one has its routes in Cloudflare).
-    const dir = join(outDir, "tunnel");
-    mkdirSync(dir, { recursive: true, mode: 0o755 });
-    chmodSync(dir, 0o755); // the container's user (65532) is not the administrator, whatever the administrator's umask
-    const config = join(dir, "config.yml");
-    let env;
-    if (tunnelCredentialsRef) {
-      const { source, text } = read(tunnelCredentialsRef, "credential");
-      let contents;
-      try {
-        contents = tunnelCredentialContents(text, tunnelId);
-      } catch (err) {
-        throw new Error(`render: the tunnel credential ${tunnelCredentialsRef} (${source}): ${err.message}`);
-      }
-      env = `TUNNEL_CRED_CONTENTS='${contents}'\n`;
-      writeFileSync(config, renderTunnelConfig(tenant), { mode: 0o644 });
-      chmodSync(config, 0o644);
-      wrote.push(config);
-    } else {
-      env = `TUNNEL_TOKEN=${read(tunnelTokenRef, "token").text}\n`;
-      rmSync(config, { force: true });
-    }
-    const path = tunnelEnvPath(outDir);
-    writeFileSync(path, env, { mode: 0o600 });
-    chmodSync(path, 0o600);
     wrote.push(path);
   }
   if (runsHindsight(tenant)) {

@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { INSTALL_USAGE, UsageError, answersFromOptions, askMissing, parseInstallArgs, requireComplete } from "./answers.mjs";
 import { checkAnswers } from "./scaffold.mjs";
 
-const files = { "/k": "sk-key\n", "/g": "gw-token\n", "/t": "tunnel-token\n", "/p": "pw\n" };
+const files = { "/k": "sk-key\n", "/g": "gw-token\n", "/p": "pw\n" };
 const readFile = (p) => files[p];
 
 test("flags become answers; a secret comes only from a file or the environment, never an argument", () => {
@@ -23,8 +23,7 @@ test("the environment answers what the flags do not, and an Anthropic address is
   assert.equal(parsed.answers.anthropicBaseUrl, "https://g.example.test");
   assert.equal(parsed.secrets.anthropicKey, "from-env");
   assert.equal(parsed.secrets.adminPassword, "pw-env");
-  const tunnel = answersFromOptions(parseInstallArgs(["--domain", "a.example.test", "--admin-email", "a@example.test", "--ingress", "tunnel", "--tunnel-token-file", "/t"], {}), {}, readFile);
-  assert.equal(tunnel.secrets.tunnelToken, "tunnel-token");
+  assert.throws(() => parseInstallArgs(["--domain", "a.example.test", "--ingress", "tunnel"], {}), /--ingress tunnel: the Cloudflare tunnel was removed: use deploy\.ingress\.kind acme/);
 });
 
 test("what is missing is named, and --yes-style completion refuses with every problem at once", () => {
@@ -124,6 +123,5 @@ test("--listen-address is repeatable for acme, one IPv4 and one IPv6, and refuse
 test("--apps-host names the second name, and is refused where it would do nothing", () => {
   const parsed = parseInstallArgs(["--domain", "vera.example.test", "--admin-email", "a@example.test", "--apps-host", "views.example.test"], {});
   assert.equal(answersFromOptions(parsed, {}, () => "").answers.ingress.appsHost, "views.example.test");
-  assert.match(checkAnswers({ domain: "vera.example.test", ingress: { kind: "tunnel", appsHost: "views.example.test" } }).join("\n"), /behind a tunnel/);
   assert.match(checkAnswers({ domain: "vera.example.test", ingress: { kind: "acme", appsHost: "vera.example.test" } }).join("\n"), /other than the domain/);
 });

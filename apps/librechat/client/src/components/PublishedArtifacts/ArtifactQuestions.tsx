@@ -282,6 +282,7 @@ export default function ArtifactQuestions({ artifact }: { artifact: PublishedArt
   return (
     <CardFrame
       bare
+      motionKey={open}
       state={state}
       tone={readOnly ? 'closed' : undefined}
       labelledBy={titleId}
@@ -299,7 +300,8 @@ export default function ArtifactQuestions({ artifact }: { artifact: PublishedArt
         /** Placed in the shell's frame (16px side and 20px top inset on a phone, 24px from 768px), one sheet padding in from its corner. */
         open
           ? 'inset-x-0 bottom-0 max-h-[60%] rounded-t-xl md:inset-x-auto md:right-12 md:bottom-12 md:max-h-[70%] md:w-full md:max-w-lg md:rounded-xl'
-          : 'right-8 bottom-9 max-w-[calc(100%-4rem)] rounded-full md:right-12 md:bottom-12',
+          : /** A pill at its own height, and still a card's corners while the glide has it taller. */
+            'right-8 bottom-9 max-w-[calc(100%-4rem)] rounded-3xl md:right-12 md:bottom-12',
       )}
     >
       <button

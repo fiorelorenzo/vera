@@ -164,7 +164,7 @@ parametric (`name: vera`, `VERA_STATE`, `VERA_DATA`, `VERA_REPO`,
 `VERA_PUSH_STATE`, `LIBRECHAT_IMAGE`, `TENANT_DOMAIN`) and runs with `--project-directory <state>
 --env-file <state>/compose.env`; `compose.env` turns on one Compose profile per service the tenant's features run. There is one way to run, the compose
 installation (`docs/install.md`): every service of the product is a service of that project, a proxy of its own terminates TLS, and the data stays under
-the installation's root. There is no hand-made host layout, no `systemd` unit and no `cloudflared` on the host.
+the installation's root. There is no hand-made host layout, no `systemd` unit on the host.
 
 `veractl up --tenant <id>` is the one command a fresh machine runs: render, `docker compose ...
 up -d`, wait (bounded) for the containers it started that are not ready, such as a hosted Google account, then for `http://127.0.0.1:3080/health` (not `/api/health`, which 404s on this build),
@@ -430,9 +430,9 @@ section and `docs/write-approval-gate.md`. A server may instead set `gateUnclass
 with a `readTools` list: every tool not read-listed asks, so a tool nobody
 classified is a write; that renders `mode: default` plus an `allow` list rather than bypass.
 
-**The no-open-port rule.** The public door is the installation's proxy (or its `cloudflared` container, which dials out), and nothing else of the project is published beyond loopback: the head's own port is on
+**The no-open-port rule.** The public door is the installation's proxy (or one the operator brings), and nothing else of the project is published beyond loopback: the head's own port is on
 `127.0.0.1` behind the `head-switch`, Mongo on `127.0.0.1:27018`. A host firewall stays default-deny incoming and nothing in this project needs an allow rule: a bind on `0.0.0.0` walks straight past the
-firewall and is never how a new service here gets reached. Outside access goes through the proxy or a tunnel that dials out. The one path that reaches a service past the head is Vera Code's webhook (`/hooks/linear`, signed, `docs/servers/code.md`).
+firewall and is never how a new service here gets reached. Outside access goes through the proxy. The one path that reaches a service past the head is Vera Code's webhook (`/hooks/linear`, signed, `docs/servers/code.md`).
 
 **The tool budget and the eager ceiling.** Three accountings exist and every wrong number
 anywhere in this project's history came from mixing them: `chars / 4` (nothing, 2.2x low),

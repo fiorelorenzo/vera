@@ -382,11 +382,17 @@ test("an offline run's directory: a shut folder counts as over the cap while it 
     writeFileSync(join(scratch.dir, "run.sh"), "x");
     writeFileSync(join(scratch.dir, "a\u202efdp.md"), "y");
     chmodSync(join(scratch.dir, "shut"), 0o300);
+    // A folder that lists its files and lets none be looked at hides their size the same way.
+    chmodSync(join(scratch.dir, "shut"), 0o600);
+    if (process.getuid() !== 0) assert.equal(await workspace.measureScratch(scratch), Infinity);
+    chmodSync(join(scratch.dir, "shut"), 0o300);
+    writeFileSync(join(scratch.dir, "page.html"), "<script></script>");
+    writeFileSync(join(scratch.dir, "picture.svg"), "<svg/>");
     // Root reads what is shut, so there is nothing to see there.
     if (process.getuid() !== 0) assert.equal(await workspace.measureScratch(scratch), Infinity);
     const settled = await workspace.endScratch(me, scratch);
     assert.deepEqual(settled.created, ["Vera/m/shut/in.md"]);
-    assert.deepEqual([...settled.skipped].sort(), ["a?fdp.md", "run.sh"]);
+    assert.deepEqual([...settled.skipped].sort(), ["a?fdp.md", "page.html", "picture.svg", "run.sh"]);
     assert.deepEqual(readdirSync(join(dir, "scratch")), []);
   } finally {
     rmSync(dir, { recursive: true, force: true });

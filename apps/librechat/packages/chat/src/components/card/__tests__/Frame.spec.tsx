@@ -7,14 +7,13 @@ import { CardButton, CardChip, CardFacts, CardFolded, CardFrame } from '..';
 import { cardStateOfAsk } from '../state';
 
 describe('CardFrame', () => {
-  test('colours the hairline by state and nothing else, and arrives only when asked to', () => {
+  test('colours the hairline by state and nothing else', () => {
     const { rerender } = render(
       <CardFrame state="waiting" labelledBy="t" testId="card">
         <h3 id="t">{'Title'}</h3>
       </CardFrame>,
     );
     expect(screen.getByTestId('card')).toHaveAttribute('data-tone', 'waiting');
-    expect(screen.getByTestId('card').parentElement?.className).not.toContain('animate-in');
     for (const [state, tone] of [
       ['working', 'waiting'],
       ['done', 'done'],
@@ -23,13 +22,12 @@ describe('CardFrame', () => {
       ['failed', 'failed'],
     ] as const) {
       rerender(
-        <CardFrame state={state} labelledBy="t" testId="card" enter>
+        <CardFrame state={state} labelledBy="t" testId="card">
           <h3 id="t">{'Title'}</h3>
         </CardFrame>,
       );
       expect(screen.getByTestId('card')).toHaveAttribute('data-tone', tone);
       expect(screen.getByTestId('card').parentElement).toHaveAttribute('data-state', state);
-      expect(screen.getByTestId('card').parentElement?.className).toContain('animate-in');
     }
   });
 

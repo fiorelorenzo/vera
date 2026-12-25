@@ -21,14 +21,12 @@ test("the second name is apps.<domain> unless the install names another, and App
     assert.deepEqual(at(ingress), { host: "apps.vera.example.test", on: false });
     assert.deepEqual(at({ ...ingress, appsHost: "apps.vera.example.test" }), { host: "apps.vera.example.test", on: true });
   }
-  assert.equal(at({ kind: "tunnel" }), null);
   // An address has no names under it.
   assert.equal(at({ kind: "internal" }, "10.0.1.5"), null);
 });
 
-test("a named apps host is refused behind a tunnel and when it is one of the head's own names", () => {
+test("a named apps host is refused when it is one of the head's own names or no hostname", () => {
   assert.equal(composeTenant({ ingress: { kind: "acme", appsHost: "views.example.test" } }).deploy.ingress.appsHost, "views.example.test");
-  assert.throws(() => composeTenant({}, (t) => (t.deploy.ingress = { kind: "tunnel", tunnelTokenRef: "CREDS_KEY", appsHost: "views.example.test" })), /not used with kind "tunnel"/);
   assert.throws(() => composeTenant({}, (t) => (t.deploy.ingress = { kind: "acme", appsHost: "Vera.example.test" })), /one of the head's own names/);
   assert.throws(() => composeTenant({ ingress: { kind: "acme", appsHost: "https://views.example.test" } }), /hostname/);
 });
@@ -40,7 +38,7 @@ test("the head is pointed at the sandbox page and told who may frame it, and say
   assert.deepEqual(yaml.mcpAppSandbox, { url: "https://apps.vera.example.test/api/mcp/sandbox" });
   assert.match(renderEnv(on), /^MCP_SANDBOX_FRAME_ANCESTORS=https:\/\/vera\.example\.test$/m);
 
-  for (const ingress of [PRIVATE, { kind: "none" }, { kind: "tunnel" }]) {
+  for (const ingress of [PRIVATE, { kind: "none" }]) {
     const off = composeTenant({ features: "minimal", ingress });
     const config = parseYaml(renderLibrechat(off));
     // Absent, never false: false would also stop the legacy HTML resources.

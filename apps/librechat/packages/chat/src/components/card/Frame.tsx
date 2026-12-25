@@ -1,13 +1,14 @@
 /**
  * TENANT-ONLY. The one frame every ask is drawn in: a flat surface with a hairline whose colour says the state and
  * nothing else, the same padding and radius, and an optional 200 ms arrival (a fade and an 8 px rise, none of it under reduced motion).
- * A card that arrives inside a `Reveal` (the thread, the ask stack) leaves the arrival to it. Presentational: what the card asks and
+ * A card that arrives inside a `Reveal` (the thread, the ask stack) leaves the arrival to it. A change of state glides (`CardMotion`). Presentational: what the card asks and
  * what its buttons do stay with the caller.
  */
-import { forwardRef } from 'react';
+import { forwardRef, useCallback, useRef } from 'react';
 import type { ForwardRefExoticComponent, HTMLAttributes, ReactNode, RefAttributes } from 'react';
 import { cn } from '@librechat/client';
 import { CARD_TONE } from './state';
+import CardMotion, { useCardMotion } from './Motion';
 import type { CardState, CardTone } from './state';
 
 const TONE_CLASS: Record<CardTone, string> = {
@@ -35,8 +36,8 @@ export interface CardFrameProps extends Omit<HTMLAttributes<HTMLElement>, 'child
   highlighted?: boolean;
   /** A narrow surface (the browser band): the same card with a side inset and less air around it. */
   compact?: boolean;
-  /** Arrives with a fade and a rise of its own: for a card no `Reveal` brings in. */
-  enter?: boolean;
+  /** Something besides the state that changes the card's shape (a sheet opening), for its height to glide. */
+  motionKey?: string | number | boolean;
   children: ReactNode;
 }
 
@@ -50,8 +51,8 @@ const CardFrame: ForwardRefExoticComponent<CardFrameProps & RefAttributes<HTMLEl
       cardId,
       highlighted = false,
       compact = false,
-      enter = false,
       bare = false,
+      motionKey,
       tone: toneOverride,
       className,
       children,
@@ -60,10 +61,24 @@ const CardFrame: ForwardRefExoticComponent<CardFrameProps & RefAttributes<HTMLEl
     ref,
   ) {
     const tone = toneOverride ?? CARD_TONE[state];
+    /** A bare card has no wrapper of its own, so it moves itself. */
+    const own = useRef<HTMLElement | null>(null);
+    useCardMotion(own, `${state}:${motionKey ?? ''}`);
+    const setRef = useCallback(
+      (node: HTMLElement | null) => {
+        own.current = bare ? node : null;
+        if (typeof ref === 'function') {
+          ref(node);
+        } else if (ref != null) {
+          ref.current = node;
+        }
+      },
+      [bare, ref],
+    );
     const section = (
       <section
         {...rest}
-        ref={ref}
+        ref={setRef}
         aria-labelledby={labelledBy}
         data-testid={testId}
         data-ask-id={askId}
@@ -71,6 +86,7 @@ const CardFrame: ForwardRefExoticComponent<CardFrameProps & RefAttributes<HTMLEl
         data-tone={tone}
         className={cn(
           'duration-motion-fast rounded-lg border p-3.5 transition-colors motion-reduce:transition-none',
+          bare && 'group/card',
           TONE_CLASS[tone],
           highlighted && 'ring-border-heavy ring-1',
           className,
@@ -83,17 +99,15 @@ const CardFrame: ForwardRefExoticComponent<CardFrameProps & RefAttributes<HTMLEl
       return section;
     }
     return (
-      <div
-        className={cn(
-          enter &&
-            'motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-2 motion-safe:duration-motion-enter',
-          compact ? 'mx-3.5 mb-3' : 'my-2',
-        )}
+      <CardMotion
+        state={state}
+        motionKey={motionKey}
+        className={compact ? 'mx-3.5 mb-3' : 'my-2'}
         data-action-card-id={cardId}
         data-state={state}
       >
         {section}
-      </div>
+      </CardMotion>
     );
   });
 

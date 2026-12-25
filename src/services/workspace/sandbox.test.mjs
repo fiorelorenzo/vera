@@ -908,3 +908,20 @@ test("a sweep at start ends the keys of the runs the last service left going, an
   await quiet.sandbox.sweep();
   assert.ok(warned.some((msg) => /could not be revoked/.test(msg)));
 });
+
+test("a sweep removes the containers before the offline directories it found, and no directory made meanwhile", async (t) => {
+  const order = [];
+  let s;
+  const docker = fakeDocker({
+    labelled: () => ["left"],
+    remove: async () => {
+      order.push(readdirSync(join(s.dir, "scratch")).sort());
+      mkdirSync(join(s.dir, "scratch", "new"));
+    },
+  });
+  s = setup(t, { docker });
+  mkdirSync(join(s.dir, "scratch", "old"), { recursive: true });
+  await s.sandbox.sweep();
+  assert.deepEqual(order, [["old"]], "still there while its container is removed");
+  assert.deepEqual(readdirSync(join(s.dir, "scratch")), ["new"]);
+});

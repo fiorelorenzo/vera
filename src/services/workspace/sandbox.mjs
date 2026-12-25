@@ -357,8 +357,9 @@ export function createSandbox({ workspace, docker, tenantId, image, hostRoot, eg
      * failure to connect is tried again a few times.
      */
     async sweep({ attempts = 5, delayMs = 2000 } = {}) {
-      // A directory that will not go is said, and the containers and keys below are still swept.
-      await workspace.sweepScratch?.().catch((error) => log({ level: "warn", msg: "the leftover offline directories could not be removed", error: error.message }));
+      // The offline directories are noted first and removed only once their containers are gone: a run that starts meanwhile has its own.
+      const said = (error) => log({ level: "warn", msg: "the leftover offline directories could not be removed", error: error.message });
+      const scratch = await workspace.listScratch().catch((error) => (said(error), []));
       let ids;
       for (let attempt = 1; ; attempt++) {
         try {
@@ -369,7 +370,10 @@ export function createSandbox({ workspace, docker, tenantId, image, hostRoot, eg
           await nap(delayMs);
         }
       }
-      for (const id of ids) if (!live.has(id)) await discard(id);
+      let gone = true;
+      for (const id of ids) if (!live.has(id)) gone = (await discard(id)) && gone;
+      // One that would not go may still be writing its directory: the next start sweeps again. A directory that will not go is said, and the keys below are still swept.
+      if (gone) await workspace.sweepScratch(scratch).catch(said);
       // What a service that died left running had keys: the tokens of its runs are ended too, bar those of runs this service has started since.
       if (leases) {
         try {
