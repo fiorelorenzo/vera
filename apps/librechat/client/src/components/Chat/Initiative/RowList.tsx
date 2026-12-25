@@ -5,11 +5,15 @@
  * the movement of a card once it has said so: one row at a time, none while anything is pressed, and not from under the keyboard,
  * which it follows to the row the keyboard moved to. One never drawn leaves at once. A folded row its source dropped is forgotten,
  * so the same id coming back is a new row.
+ *
+ * `grouped` draws what waits in two groups, what a person's answer unblocks and what was found for them, the limit counting in
+ * each. `sheet` draws each as a short line that opens in a sheet (`RowSheet`), which goes from one to the next.
  */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Reveal } from '../Reveal';
 import type { InitiativeRow, InitiativeState } from './types';
+import RowSheet from './RowSheet';
 import Row from './Row';
 import { useLocalize } from '~/hooks';
 import { cn } from '~/utils';
@@ -29,6 +33,10 @@ export interface RowListProps {
   openBlocking?: boolean;
   /** What is drawn in its place, or above its quiet lines, while nothing waits. */
   idle?: ReactNode;
+  /** Two groups, each with its name and count, in place of one list. */
+  grouped?: boolean;
+  /** A row opens in a sheet instead of in place. */
+  sheet?: boolean;
   /** The composer stays on screen under it while something waits (`ChatView`, on `data-initiative`). */
   pinsComposer?: boolean;
   className?: string;
@@ -49,10 +57,13 @@ export default function RowList({
   limit,
   openBlocking = false,
   idle = null,
+  grouped = false,
+  sheet = false,
   pinsComposer = false,
   className,
 }: RowListProps) {
   const localize = useLocalize();
+  const groupsId = useId();
   const root = useRef<HTMLDivElement>(null);
   /** Every row the list has had, in the order it first had them. */
   const held = useRef(new Map<string, InitiativeRow>());
@@ -67,6 +78,11 @@ export default function RowList({
   const [closing, setClosing] = useState<readonly string[]>([]);
   const [gone, setGone] = useState<readonly string[]>([]);
   const [all, setAll] = useState(false);
+  /** The row the sheet shows, and what was answered in it, said on the line behind. */
+  const [shownInSheet, setShownInSheet] = useState<string | null>(null);
+  const [answered, setAnswered] = useState<Record<string, string>>({});
+  /** The line the keyboard goes back to when the sheet closes. */
+  const lastInSheet = useRef<string | null>(null);
   const [focused, setFocused] = useState<string | null>(null);
   /** A finger or button is down, and whether the keyboard was the last thing used. */
   const input = useRef({ pressing: false, keyboard: false });
@@ -89,6 +105,9 @@ export default function RowList({
     setDue(kept);
     setClosing(kept);
     setGone(kept);
+    setAnswered((current) =>
+      Object.fromEntries(Object.entries(current).filter(([id]) => !forgotten.includes(id))),
+    );
     setOpened((current) =>
       Object.fromEntries(Object.entries(current).filter(([id]) => !forgotten.includes(id))),
     );
@@ -120,7 +139,9 @@ export default function RowList({
     }
   }
 
-  const ordered = [...held.current.values()].filter((row) => !gone.includes(row.id));
+  const ordered = [...held.current.values()]
+    .filter((row) => !gone.includes(row.id))
+    .map((row) => (answered[row.id] != null ? { ...row, closed: answered[row.id] } : row));
   const asked = ordered.filter((row) => row.state !== 'done');
   const quiet = ordered.filter((row) => row.state === 'done');
   if (startsOpen.current === undefined && asked.length > 0) {
@@ -132,35 +153,104 @@ export default function RowList({
   }
   const target = focusId != null && ordered.some((row) => row.id === focusId) ? focusId : null;
 
-  let room = Number.POSITIVE_INFINITY;
-  if (limit != null && !all) {
-    room = limit - asked.filter((row) => drawn.current.has(row.id)).length;
-  }
-  const shown: InitiativeRow[] = [];
+  const found = (row: InitiativeRow) => grouped && row.kind === 'matter';
+  const groups = (grouped ? [false, true] : [false]).map((isFound) => {
+    const rows = asked.filter((row) => found(row) === isFound);
+    const room =
+      limit != null && !all
+        ? limit - rows.filter((row) => drawn.current.has(row.id)).length
+        : Number.POSITIVE_INFINITY;
+    return { found: isFound, rows, room, shown: [] as InitiativeRow[] };
+  });
   let hidden = 0;
   let stopped = false;
   /** The line for the rest speaks of questions only while every row under it is one. */
   let questions = true;
-  for (const row of asked) {
-    if (!drawn.current.has(row.id) && row.id !== target && row.id !== focused && room <= 0) {
-      hidden += 1;
-      questions &&= row.kind === 'question';
-      stopped ||= row.state === 'blocking';
-      continue;
+  for (const group of groups) {
+    for (const row of group.rows) {
+      const seen = drawn.current.has(row.id);
+      if (!seen && row.id !== target && row.id !== focused && group.room <= 0) {
+        hidden += 1;
+        questions &&= row.kind === 'question';
+        stopped ||= row.state === 'blocking';
+        continue;
+      }
+      if (!seen) {
+        group.room -= 1;
+        drawn.current.add(row.id);
+      }
+      group.shown.push(row);
     }
-    if (!drawn.current.has(row.id)) {
-      room -= 1;
-      drawn.current.add(row.id);
-    }
-    shown.push(row);
   }
+
+  /** What the sheet goes through: everything that still waits and opens here, behind the line for the rest too. */
+  const through = sheet
+    ? asked.filter((row) => row.opens === 'here' && (row.closed == null || row.id === shownInSheet))
+    : [];
+  /* A row it shows is read as its source has it: what was answered in it, the sheet says itself. */
+  const inSheet = sheet && shownInSheet != null ? held.current.get(shownInSheet) : undefined;
+
+  const openSheet = (id: string) => {
+    if (window.history.state?.rowSheet !== true) {
+      window.history.pushState({ ...window.history.state, rowSheet: true }, '');
+    }
+    lastInSheet.current = id;
+    setShownInSheet(id);
+  };
+  const closeSheet = () => {
+    setShownInSheet(null);
+    if (window.history.state?.rowSheet === true) {
+      window.history.back();
+    }
+  };
+  /** The one after `id` among those the sheet goes through, around to the first. */
+  const after = (id: string) => {
+    const at = through.findIndex((row) => row.id === id);
+    const others = through.filter((row) => row.id !== id);
+    return others[at % others.length]?.id;
+  };
+  /** The sheet said what became of its row: it leaves the list, and the next one takes the sheet. */
+  const settledInSheet = (id: string) => {
+    const next = after(id);
+    setClosing((current) => [...current, id]);
+    setGone((current) => [...current, id]);
+    if (next == null) {
+      closeSheet();
+      return;
+    }
+    lastInSheet.current = next;
+    setShownInSheet(next);
+  };
+  const returnFocus = () => {
+    const lines = [...(root.current?.querySelectorAll<HTMLElement>('[data-testid="row"]') ?? [])];
+    const line = lines.find((node) => node.dataset.rowId === lastInSheet.current) ?? lines[0];
+    line?.querySelector<HTMLElement>('button, a')?.focus({ preventScroll: true });
+  };
+
+  /* The back button closes the sheet: its entry is gone from the history. */
+  useEffect(() => {
+    if (shownInSheet == null) {
+      return undefined;
+    }
+    const onBack = () => {
+      if (window.history.state?.rowSheet !== true) {
+        setShownInSheet(null);
+      }
+    };
+    window.addEventListener('popstate', onBack);
+    return () => window.removeEventListener('popstate', onBack);
+  }, [shownInSheet]);
 
   useEffect(() => {
     if (target == null) {
       return;
     }
     setFocused(target);
-    setOpened((current) => ({ ...current, [target]: true }));
+    if (sheet) {
+      openSheet(target);
+    } else {
+      setOpened((current) => ({ ...current, [target]: true }));
+    }
     const calm = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true;
     root.current
       ?.querySelector(`[data-row-id="${target}"]`)
@@ -198,9 +288,13 @@ export default function RowList({
       all.forEach(([type, listener]) => document.removeEventListener(type, listener, true));
   }, []);
 
-  /* The next row that may fold does. */
+  /* The next row that may fold does; none behind a sheet, which takes its own away. */
   useEffect(() => {
-    if (input.current.pressing || closing.some((id) => !gone.includes(id))) {
+    if (
+      shownInSheet != null ||
+      input.current.pressing ||
+      closing.some((id) => !gone.includes(id))
+    ) {
       return;
     }
     const nodes = [...(root.current?.querySelectorAll<HTMLElement>('[data-testid="row"]') ?? [])];
@@ -222,62 +316,126 @@ export default function RowList({
       setClosing((current) => [...current, id]);
       return;
     }
-  }, [due, closing, gone, moved]);
+  }, [due, closing, gone, moved, shownInSheet]);
 
-  if (ordered.length === 0) {
-    return <>{idle}</>;
-  }
-  const item = (row: InitiativeRow) => (
-    <li key={row.id}>
-      <Reveal
-        animate
-        open={!closing.includes(row.id)}
-        onClosed={() => setGone((current) => [...current, row.id])}
-        testId="row-reveal"
-      >
-        <Row
-          row={row}
-          open={opened[row.id] ?? row.id === startsOpen.current}
-          onOpenChange={(open) => setOpened((current) => ({ ...current, [row.id]: open }))}
-          onSettled={() =>
-            setDue((current) => (current.includes(row.id) ? current : [...current, row.id]))
-          }
-          takeFocus={focused === row.id}
-        />
-      </Reveal>
-    </li>
+  const item = (row: InitiativeRow) => {
+    const line = sheet && row.state !== 'done' && row.opens === 'here';
+    return (
+      <li key={row.id}>
+        <Reveal
+          animate
+          open={!closing.includes(row.id)}
+          onClosed={() => setGone((current) => [...current, row.id])}
+          testId="row-reveal"
+        >
+          <Row
+            row={row}
+            layout={line ? 'line' : 'inline'}
+            open={opened[row.id] ?? (!sheet && row.id === startsOpen.current)}
+            onOpenChange={(open) =>
+              line ? openSheet(row.id) : setOpened((current) => ({ ...current, [row.id]: open }))
+            }
+            onSettled={() =>
+              setDue((current) => (current.includes(row.id) ? current : [...current, row.id]))
+            }
+            takeFocus={!sheet && focused === row.id}
+          />
+        </Reveal>
+      </li>
+    );
+  };
+  const list = (
+    rows: InitiativeRow[],
+    named: { label?: string; labelledBy?: string },
+    rest: ReactNode,
+  ) => (
+    <ul
+      aria-label={named.label}
+      aria-labelledby={named.labelledBy}
+      className="border-border-light divide-border-light bg-surface-primary w-full divide-y overflow-hidden rounded-xl border"
+      data-testid="row-list"
+    >
+      {rows.map(item)}
+      {rest}
+    </ul>
+  );
+  const more = (words: string) => (
+    <button
+      type="button"
+      aria-expanded={false}
+      onClick={() => setAll(true)}
+      className="text-text-primary hover:bg-surface-hover focus-visible:ring-ring-primary w-full px-3 py-3 text-center text-sm font-medium underline underline-offset-4 focus-visible:ring-2 focus-visible:outline-none focus-visible:ring-inset"
+    >
+      {words}
+    </button>
   );
   return (
     <>
       {asked.length === 0 && idle}
-      <div
-        ref={root}
-        className={cn('flex w-full flex-col gap-2 text-left', className)}
-        data-initiative={pinsComposer && asked.length > 0 ? '' : undefined}
-      >
-        {asked.length > 0 && (
-          <ul
-            aria-label={label}
-            className="border-border-light divide-border-light bg-surface-primary w-full divide-y overflow-hidden rounded-xl border"
-            data-testid="row-list"
-          >
-            {shown.map(item)}
-            {hidden > 0 && (
-              <li>
-                <button
-                  type="button"
-                  aria-expanded={false}
-                  onClick={() => setAll(true)}
-                  className="text-text-primary hover:bg-surface-hover focus-visible:ring-ring-primary w-full px-3 py-3 text-center text-sm font-medium underline underline-offset-4 focus-visible:ring-2 focus-visible:outline-none focus-visible:ring-inset"
-                >
-                  {localize(moreKey(questions, stopped), { count: hidden })}
-                </button>
-              </li>
+      {ordered.length > 0 && (
+        <div
+          ref={root}
+          className={cn('flex w-full flex-col gap-2 text-left', className)}
+          data-initiative={pinsComposer && asked.length > 0 ? '' : undefined}
+        >
+          {grouped &&
+            groups.map((group) => {
+              if (group.shown.length === 0) {
+                return null;
+              }
+              const heading = `${groupsId}-${group.found ? 'found' : 'waiting'}`;
+              return (
+                <section key={heading} className="flex flex-col gap-1.5">
+                  <h2
+                    id={heading}
+                    className="text-text-primary flex justify-between px-1 text-sm font-semibold"
+                  >
+                    {localize(group.found ? 'com_ui_row_group_found' : 'com_ui_row_group_waiting')}
+                    <span className="text-text-secondary font-normal">
+                      {group.rows.filter((row) => row.closed == null).length}
+                    </span>
+                  </h2>
+                  {list(group.shown, { labelledBy: heading }, null)}
+                </section>
+              );
+            })}
+          {grouped &&
+            hidden > 0 &&
+            more(
+              localize('com_ui_row_show_all', {
+                0: asked.filter((row) => row.closed == null).length,
+              }),
             )}
-          </ul>
-        )}
-        {quiet.length > 0 && <ul className="w-full">{quiet.map(item)}</ul>}
-      </div>
+          {!grouped &&
+            asked.length > 0 &&
+            list(
+              groups[0].shown,
+              { label },
+              hidden > 0 && (
+                <li>{more(localize(moreKey(questions, stopped), { count: hidden }))}</li>
+              ),
+            )}
+          {quiet.length > 0 && <ul className="w-full">{quiet.map(item)}</ul>}
+        </div>
+      )}
+      {inSheet != null && (
+        <RowSheet
+          row={inSheet}
+          position={through.findIndex((row) => row.id === inSheet.id)}
+          total={through.length}
+          onNext={() => {
+            const next = after(inSheet.id);
+            if (next != null) {
+              lastInSheet.current = next;
+              setShownInSheet(next);
+            }
+          }}
+          onClose={closeSheet}
+          onSettled={() => settledInSheet(inSheet.id)}
+          onAnswered={(said) => setAnswered((current) => ({ ...current, [inSheet.id]: said }))}
+          onReturnFocus={returnFocus}
+        />
+      )}
     </>
   );
 }

@@ -8,7 +8,7 @@ All `TENANT-ONLY`. A voice may wear a face: a flat cartoon character drawn and m
 
 Where the installation runs a Settings service, `style` and `looks` in the startup config are the ones that service reads from the configuration now (`GET /v1/face`, asked at most every 5 seconds and again after a change through the head), so a face chosen in Settings shows without a restart. When the service does not answer, the last answer is served; `TENANT_FACE` is the fallback when there is no such service or it has not answered yet. `looks` holds the voices the signed-in person may use and no other (a guest's holds the main voice alone). A picture that change drew again reaches the picker and new messages the same way: the config answer and the request that starts a message take each voice agent's current avatar as its `iconURL` ([servers/settings.md](../servers/settings.md), "A voice's face").
 
-**Where it is drawn.** `VoiceAvatar` stands wherever a voice's avatar is drawn (the picker, the header, the sidebar rows, messages, favorites, agent chips, the new chat) and is the face when the voice has a look, else what the surface drew before. A voice is recognised by its spec's name, its agent or its avatar's address. An answer of a voice with a face is indented beside it, the newest and the older ones alike so nothing shifts: the face is 54 px in its own column, 44 px on a phone (`MessageRow`). Only two faces move: the empty page's (160 px, 128 on a phone) and the newest answer's in the open chat, and the answer's only once something happened in front of it (a chat just opened is still). Every other face is still; a running chat's row is still in the pose of waiting or of work.
+**Where it is drawn.** `VoiceAvatar` stands wherever a voice's avatar is drawn (the picker, the header, the sidebar rows, messages, favorites, agent chips, the new chat) and is the face when the voice has a look, else what the surface drew before. A voice is recognised by its spec's name, its agent or its avatar's address. An answer of a voice with a face is indented beside it, the newest and the older ones alike so nothing shifts: the face is 54 px in its own column, 44 px on a phone (`MessageRow`). Only two faces move: the empty page's (160 px, 128 on a phone, 80 there while rows wait) and the newest answer's in the open chat, and the answer's only once something happened in front of it (a chat just opened is still). Every other face is still; a running chat's row is still in the pose of waiting or of work.
 
 **The turn.** On the empty page the face greets once (`hello`, 2.6 s), then keeps the device's hours (`morning` from 5 to 11, `night` from 23 to 5, else `idle`), reads while the person writes and reacts to a tap. On the first send it flies from the page to the answer's face: the flight is an overlay canvas that carries the same springs, starts from the composer's send without waiting for anything, lands where the answer's face is at that moment, and is skipped under reduced motion. The answer then follows the run (`hooks/Activity`): `Face/faceModel.ts` is the pure rule (thinking thinks, writing the answer talks, a tool makes its gesture, a browser browses, waiting for the person waits, a failed turn is sorry until the next turn starts, `done` shows for 2.2 s when work ends, `listening` while the composer holds a draft; an expression stays at least 900 ms, thinking or plain work hums after 20 s, a rest of 5 minutes falls asleep), and `useFaceExpression` owns its one timer. A working answer with nothing to show yet, for the root voice, says in words what is being done (`Face/LiveFace`'s `WorkingRow`, after `LOADING_LATE_MS`).
 
@@ -103,11 +103,22 @@ its first sentence with no bare address (a GitHub pull request's reads `#<n>`, a
 whole and a link to each pull request it names (https only). Its second line says who asks: Vera Code (the list's `code` flag), the
 machine's name, else Vera.
 
-- What stops something is first and open: a stopped run, a password, and a key's lease or a machine's question, which run against a clock. A phone shows two rows and one line for the rest. `done` rows are quiet lines under the
-  list, never counted, and by themselves leave the quick prompts in place.
+- On the new chat the rows are two groups, each with its name and count: "Waiting for you" (the questions, which a person's answer
+  unblocks) and "Found for you" (the matters of the rounds). A group with nothing is not drawn. `done` rows are quiet lines under
+  them, never counted, and by themselves leave the quick prompts in place.
+- What stops something is first: a stopped run, a password, and a key's lease or a machine's question, which run against a clock.
+  On a wide screen rows open in place, the first of them from the start where it stops something or is a matter.
+- A phone (`PHONE_QUERY`) shows two rows of each group, then "Show all (n)", which draws the rest in place. A row there is a title
+  of at most two lines and one short line, and a press opens it in a sheet from the bottom (`RowSheet.tsx`, the client's dialog):
+  who and when, the whole title and text, facts, links, draft fields, the answers as full-width buttons at the bottom, "3 of 5" and
+  "Next" (through every row that waits, those behind "Show all" too). An answer is said for two seconds and the next row takes the
+  sheet; with none left it closes. The cross, the scrim, Escape, the back button (the sheet has its own history entry) and a swipe
+  down close it, the focus goes in and comes back to the row's line, words half typed are kept, and it stays above the keyboard
+  (`--app-height`, `useKeyboardInset`). A notification's question opens the sheet on it. A row that is answered at an address stays
+  a link.
 - While something waits the composer band is sticky (`ChatView`, on the list's `data-initiative`).
 - Nothing moves under the person (`RowList.tsx`): order and the open row are fixed when rows first arrive, later rows come last and
-  closed, and the phone's limit hides no row already shown. An ended row (answered here or elsewhere, withdrawn, or gone from its
+  closed, and the limit hides no row already shown. An ended row (answered here or elsewhere, withdrawn, or gone from its
   source) says so for two seconds, at its height, and folds, on touch and with a mouse; under the keyboard's focus it waits until
   the focus moves on. One row folds at a time and none while anything is pressed; a focus that was on it goes to the next row, and
   the next one behind the limit takes its place. One never drawn leaves at once, and a folded id its source dropped is new if it
@@ -118,14 +129,14 @@ machine's name, else Vera.
   matters.
 - "New chat screen" is what the pane says it is (`getChatPaneView`), decided once in `ChatView` for the line and for the right panel:
   the router stays at `/c/new` for a chat started there. The browser panel does not open over the questions on a computer.
-- A notification's `?ask=<id>` opens and focuses its row (`store.askFocus`, set by `RightPanelHost`); one already answered or withdrawn
+- A notification's `?ask=<id>` opens and focuses its row (on a phone's new chat, the sheet) (`store.askFocus`, set by `RightPanelHost`); one already answered or withdrawn
   is drawn closed, saying so.
 - A hidden status line in the new chat list says how many wait each time the number grows.
 - The same rows are in the right panel of a chat that has begun, opened from one line above the composer (`WaitingLine.tsx`,
   `QuestionsPanel.tsx`), and at the top of the Approvals page (`docs/head/approval-ledger.md`).
 
-**Specs.** `Chat/Initiative/__tests__/` (the order, the phone, the suggestions; open, answer, a refusal, words and another button,
-keyboard), `Chat/Asks/__tests__/WaitingLine.spec.tsx`, `Chat/Code/__tests__/CodeCards.spec.tsx` (the filed row).
+**Specs.** `Chat/Initiative/__tests__/` (the order, the groups, the phone, the sheet, the suggestions; open, answer, a refusal, words
+and another button, keyboard, the opening line), `Chat/Asks/__tests__/WaitingLine.spec.tsx`, `Chat/Code/__tests__/CodeCards.spec.tsx` (the filed row).
 
 ## Initiative: Vera's own rounds
 
