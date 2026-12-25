@@ -71,7 +71,7 @@ async function conversation(L, _tenant, { id }) {
 }
 
 /**
- * One GET of the door as the tunnel makes it: with the install's public hostname as `Host` (fetch cannot set one), so a door that matches only
+ * One GET of the door as the proxy makes it: with the install's public hostname as `Host` (fetch cannot set one), so a door that matches only
  * `127.0.0.1` fails here instead of passing (2026-11-02: an empty 200 for every public request). An empty body is a failure too.
  */
 function getAsPublic(path, host) {

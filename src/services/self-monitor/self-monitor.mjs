@@ -34,7 +34,7 @@ import { checkCode } from "../../install/doctor-code.mjs";
 import { readActivatorStatus } from "../../install/lazy-services.mjs";
 import { probedServers } from "../../install/service-spec.mjs";
 import { CliError } from "../../cli/lib/errors.mjs";
-import { composeFileFor, checkServer, checkTunnel } from "../../cli/lib/doctor.mjs";
+import { composeFileFor, checkServer, checkDoor } from "../../cli/lib/doctor.mjs";
 import { defaultOutDir } from "../../cli/lib/render.mjs";
 import { resolveTenant } from "../../cli/lib/tenant-resolve.mjs";
 import { listTools } from "../../cli/lib/mcp-probe.mjs";
@@ -302,7 +302,7 @@ export async function runSelfMonitor({ repoRoot, tenant: tenantId, compose: comp
 
   const socket = env.VERA_DOCKER_SOCKET;
   const ps = deps.ps ?? (socket ? () => guardedPs({ socket, project: env.VERA_COMPOSE_PROJECT || "vera" }) : async () => defaultPs({ compose, outDir: defaultOutDir(tenant.id) }));
-  const ingress = deps.ingress ?? (() => checkIngress(tenant, { publicFn: checkTunnel }));
+  const ingress = deps.ingress ?? (() => checkIngress(tenant, { publicFn: checkDoor }));
   const server = deps.server ?? ((entry) => checkServer({ server: entry, tenant, clientsDir, compose, checkEnvVarFn: () => ({ present: true }) }));
   const lazy = deps.lazy ?? (() => readActivatorStatus());
 
