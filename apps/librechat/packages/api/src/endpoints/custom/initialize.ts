@@ -5,6 +5,7 @@ import {
   EModelEndpoint,
   FetchTokenConfig,
   extractEnvVariable,
+  normalizeEndpointName,
 } from 'librechat-data-provider';
 import type { TEndpoint } from 'librechat-data-provider';
 import type { AppConfig } from '@librechat/data-schemas';
@@ -94,6 +95,23 @@ function toBillingTokenConfig(
     result[model] = mapped as EndpointTokenConfig[string];
   }
   return result;
+}
+
+/**
+ * TENANT-ONLY: the price override of the custom endpoint `endpoint` as billing reads it, for a ledger row written outside a
+ * turn (a host service's call): a turn on that endpoint bills with the same map. Undefined where the endpoint names no price,
+ * or is not a custom one.
+ */
+export function customEndpointBilling(
+  endpoint: string,
+  appConfig?: AppConfig,
+): EndpointTokenConfig | undefined {
+  const tokenConfig = appConfig?.endpoints?.[EModelEndpoint.custom]?.find(
+    (config) => normalizeEndpointName(config.name) === normalizeEndpointName(endpoint),
+  )?.tokenConfig;
+  return tokenConfig == null
+    ? undefined
+    : toBillingTokenConfig(tokenConfig as Record<string, Record<string, number>>);
 }
 
 /**

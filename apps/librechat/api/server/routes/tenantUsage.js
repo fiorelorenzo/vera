@@ -57,6 +57,7 @@ const {
   modelProviderIndex,
   legacyChatProvider,
   getTransactionsConfig,
+  customEndpointBilling,
 } = require('@librechat/api');
 const { requireJwtAuth } = require('~/server/middleware');
 const { getAppConfig } = require('~/server/services/Config/app');
@@ -206,6 +207,8 @@ router.post('/jobs', async (req, res) => {
         user: userId,
         context: job,
         ...tags,
+        /** A model's price override, as a turn on the same endpoint bills it (a custom endpoint carries the provider's id). */
+        endpointTokenConfig: customEndpointBilling(tags.providerId, appConfig),
         /** A row with no person has no balance to take from. */
         balance: userId == null ? undefined : getBalanceConfig(appConfig),
         transactions: getTransactionsConfig(appConfig),

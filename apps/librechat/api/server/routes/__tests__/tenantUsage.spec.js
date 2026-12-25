@@ -22,7 +22,20 @@ jest.mock('~/models', () => ({
   spendStructuredTokens: (...args) => mockSpend(...args),
 }));
 jest.mock('~/server/services/Config/app', () => ({
-  getAppConfig: async () => ({ balance: { enabled: true }, transactions: { enabled: true } }),
+  getAppConfig: async () => ({
+    balance: { enabled: true },
+    transactions: { enabled: true },
+    endpoints: {
+      custom: [
+        {
+          name: 'claude',
+          tokenConfig: {
+            'claude-sonnet-5': { prompt: 2, completion: 9, cacheRead: 0.2, cacheWrite: 3 },
+          },
+        },
+      ],
+    },
+  }),
 }));
 jest.mock('@librechat/data-schemas', () => ({
   logger: { warn: jest.fn(), error: jest.fn(), info: jest.fn(), debug: jest.fn() },
@@ -462,6 +475,15 @@ describe('POST /api/tenant/usage/jobs', () => {
       }),
       { promptTokens: { input: 10, write: 1, read: 2 }, completionTokens: 4 },
     );
+  });
+
+  it('bills the price override of the provider as a turn on it does, and none where the file names none', async () => {
+    await post(row());
+    expect(mockSpend.mock.calls[0][0].endpointTokenConfig).toEqual({
+      'claude-sonnet-5': expect.objectContaining({ prompt: 2, completion: 9, read: 0.2, write: 3 }),
+    });
+    await post(row({ providerId: 'anthropic' }));
+    expect(mockSpend.mock.calls[1][0].endpointTokenConfig).toBeUndefined();
   });
 
   it('writes a row of no person with no balance to take from', async () => {

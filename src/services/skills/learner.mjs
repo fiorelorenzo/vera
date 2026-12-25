@@ -415,7 +415,7 @@ export function createLearner({ store, mongo, modelFor, voices, agentIds, config
     } catch (err) {
       if (!waits(err)) throw err;
       queue(conversationId, { voice, key, chat, force }, err);
-      return { skipped: `it waits: ${err.message}. It will run by itself once that changes` };
+      return { skipped: `it waits: ${err.message}. It is queued: it runs by itself if that changes while the chat is still kept, within ${WAIT_KEEP_MS / 86_400_000} days` };
     }
     return doReflection({ session, conversationId, voice, key, messages, stats, updatedAt: convo.updatedAt?.toISOString?.() ?? null });
   }
@@ -496,6 +496,9 @@ export function createLearner({ store, mongo, modelFor, voices, agentIds, config
       saveState();
       return { skipped: "too few skills to be worth a review", voice };
     }
+    // Asked before the 90-day scan: a review that has nothing to pay with costs nothing at every look.
+    const session = await modelFor({ key, voice });
+    heldReviews.delete(marker);
     const { skills: all, usage } = await usageIndex(voice, lib, key);
     const skills = all.filter((s) => s.origin === "learned");
     const prompt = [
@@ -504,8 +507,6 @@ export function createLearner({ store, mongo, modelFor, voices, agentIds, config
       "",
       "Review this catalog. Read a skill before you merge, rewrite or delete it.",
     ].join("\n");
-    const session = await modelFor({ key, voice });
-    heldReviews.delete(marker);
     const started = Date.now();
     const result = await runPass({ session, system: REVIEW_SYSTEM, prompt, lib, actor, meta: { why: "periodic review" }, maxTurns: 16, tools: REVIEW_TOOLS });
     const entry = { at: now().toISOString(), kind: "review", key, voice, learned: result.learned, summary: result.summary, actions: result.actions, inputTokens: result.inputTokens, outputTokens: result.outputTokens, ms: Date.now() - started };
@@ -561,7 +562,8 @@ export function createLearner({ store, mongo, modelFor, voices, agentIds, config
     for (const [conversationId, wait] of Object.entries(state.waiting)) {
       if (listed.has(conversationId)) continue;
       const convo = now().getTime() - Date.parse(wait.since) > WAIT_KEEP_MS ? null : await data.conversation(conversationId);
-      if (!convo || convo.isTemporary || convo.expiredAt) {
+      // `expiredAt` is the day retention will delete the chat: until then it is owed like any other.
+      if (!convo || convo.isTemporary || (convo.expiredAt && convo.expiredAt <= now())) {
         delete state.waiting[conversationId];
         continue;
       }

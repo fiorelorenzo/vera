@@ -212,6 +212,47 @@ test("a reflection that cannot be paid for waits with the reason in the log, wit
   }
 });
 
+test("a waiting chat that retention will delete later is still reflected on, and one already past its date is let go", async () => {
+  const now = () => new Date("2026-10-23T12:00:00Z");
+  const conversations = [{ conversationId: "conv-1", agentId: "agent-chat", voice: "chat", key: OWNER, updatedAt: new Date("2026-10-23T10:00:00Z") }];
+  let expiredAt = new Date("2026-11-20T00:00:00Z");
+  let held = true;
+  let listed = true;
+  let complete;
+  const r = await rig({
+    script: [reply(use("finish", { learned: false, summary: "nothing" }))],
+    conversations,
+    now,
+    io: {
+      findIdle: async () => (listed ? conversations : []),
+      conversation: async () => ({ agent_id: "agent-chat", user: OWNER, updatedAt: conversations[0].updatedAt, expiredAt }),
+    },
+    modelFor: async () => {
+      if (held) throw Object.assign(new Error("above 80% of its window"), { name: "JobWaitingError", reason: "window" });
+      return { call: complete };
+    },
+  });
+  complete = r.complete;
+  try {
+    const asked = await r.learner.reflect({ conversationId: "conv-1", force: true });
+    assert.match(asked.skipped, /queued: it runs by itself if that changes while the chat is still kept/);
+    listed = false;
+    await r.learner.tick();
+    assert.deepEqual(Object.keys(r.learner.state.waiting), ["conv-1"], "a date still to come drops nothing");
+    held = false;
+    assert.equal((await r.learner.tick()).reflected, 1);
+
+    held = true;
+    await r.learner.reflect({ conversationId: "conv-1", force: true });
+    expiredAt = new Date("2026-10-23T11:00:00Z");
+    held = false;
+    assert.equal((await r.learner.tick()).reflected, 0);
+    assert.deepEqual(r.learner.state.waiting, {});
+  } finally {
+    r.done();
+  }
+});
+
 test("one person's wait holds only their own reflections", async () => {
   const conversations = [
     { conversationId: "conv-1", agentId: "agent-chat", voice: "chat", key: OWNER, updatedAt: new Date("2026-09-29T09:00:00Z") },
