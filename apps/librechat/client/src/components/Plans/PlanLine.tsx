@@ -2,7 +2,7 @@
  * TENANT-ONLY. A plan in the chat it goes on in, above the composer: its stage, what it waits for and its questions as
  * rows, answered there. Only a chat of a project has one.
  */
-import { useEffect } from 'react';
+import { useEffect, useMemo } from 'react';
 import { useRecoilState, useRecoilValue } from 'recoil';
 import RowList from '~/components/Chat/Initiative/RowList';
 import { planOf, useQuestionRows } from '~/components/Chat/Asks/questionRows';
@@ -12,15 +12,20 @@ import { useLocalize } from '~/hooks';
 import PlanHeader from './PlanHeader';
 import store from '~/store';
 
-export default function PlanLine() {
-  const localize = useLocalize();
+export default function PlanLine({ submitting }: { submitting: boolean }) {
   const conversation = useRecoilValue(store.conversationByIndex(0));
-  const submitting = useRecoilValue(store.isSubmittingFamily(0));
-  const conversationId = conversation?.conversationId ?? '';
-  const inProject = conversation?.chatProjectId != null && conversationId.length > 10;
-  const { plans, act, refetch, enabled } = usePlans(
-    inProject ? { conversation: conversationId } : null,
-  );
+  const conversationId = conversation?.conversationId;
+  /* A new chat has no id of its own yet. */
+  if (conversation?.chatProjectId == null || conversationId == null || conversationId === 'new') {
+    return null;
+  }
+  return <ChatPlan key={conversationId} conversationId={conversationId} submitting={submitting} />;
+}
+
+function ChatPlan({ conversationId, submitting }: { conversationId: string; submitting: boolean }) {
+  const localize = useLocalize();
+  const scope = useMemo(() => ({ conversation: conversationId }), [conversationId]);
+  const { plans, act, refetch, enabled } = usePlans(scope);
   const { asks, answerGate } = useTenantAsks();
   const [focus, setFocus] = useRecoilState(store.askFocus);
   const rows = useQuestionRows(

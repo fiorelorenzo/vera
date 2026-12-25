@@ -197,6 +197,12 @@ export function planOf(ask: TenantAsk): { id: string; chat?: string } | null {
     : { id: String(fact.id), ...(fact.chat != null && { chat: String(fact.chat) }) };
 }
 
+/** Whether the question is drawn with the plan of the chat `conversationId` (`Plans/PlanLine`), and so nowhere else in that chat. */
+export function isOfThisChat(ask: TenantAsk, conversationId: string | null | undefined): boolean {
+  const chat = planOf(ask)?.chat;
+  return chat != null && chat === conversationId;
+}
+
 /** Whether Vera Code asked it: the service says so, and a question that says what it is about is one of its own, a plan's apart. */
 export const isCode = (ask: TenantAsk) =>
   (hasAbout(ask) && planOf(ask) == null) || (ask.kind === 'gate' && ask.code === true);

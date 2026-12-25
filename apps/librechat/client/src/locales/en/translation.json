@@ -8791,7 +8791,7 @@
   "com_ui_plan_waits_approval": "Waiting for your yes",
   "com_ui_plan_waits_filing": "Creating the cards",
   "com_ui_plan_waits_turn": "Going on with your answers",
-  "com_ui_plan_waits_other": "Waiting for who started it",
+  "com_ui_plan_waits_someone": "Waiting for who started it",
   "com_ui_plan_stopped_allowance": "Stopped: no allowance left",
   "com_ui_plan_stopped_gone": "Stopped: its chat is gone",
   "com_ui_plan_stopped_error": "Stopped: the last step failed",

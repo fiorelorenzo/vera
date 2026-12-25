@@ -5,7 +5,7 @@
 import { useRecoilState, useRecoilValue } from 'recoil';
 import { useTenantAsks } from '~/hooks/useTenantAsks';
 import RowList from '../Initiative/RowList';
-import { planOf, useQuestionRows } from './questionRows';
+import { isOfThisChat, useQuestionRows } from './questionRows';
 import { useFiledRow } from '../Code/filedRow';
 import { useLocalize } from '~/hooks';
 import store from '~/store';
@@ -16,7 +16,7 @@ export default function QuestionsPanel() {
   const [focus, setFocus] = useRecoilState(store.askFocus);
   const conversationId = useRecoilValue(store.conversationByIndex(0))?.conversationId;
   const rows = useQuestionRows(
-    asks.filter((ask) => planOf(ask)?.chat !== conversationId),
+    asks.filter((ask) => !isOfThisChat(ask, conversationId)),
     answerGate,
     focus,
   );

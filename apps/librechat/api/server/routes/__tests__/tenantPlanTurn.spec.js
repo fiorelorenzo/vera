@@ -47,14 +47,25 @@ const {
   createAgentTriggerExecutionHost,
 } = require('@librechat/api');
 const { leafOf } = require('~/server/services/tenantInboxTurn');
-const { PLAN_HEADER, PLAN_SOURCE, createPlanTurnResolver } = require('~/server/services/tenantPlanTurn');
+const {
+  PLAN_HEADER,
+  PLAN_SOURCE,
+  createPlanTurnResolver,
+} = require('~/server/services/tenantPlanTurn');
 const db = require('~/models');
 
 const app = express();
 app.use('/api/tenant', require('../tenant'));
 
 const input = `${PLAN_HEADER}\n${JSON.stringify({ kind: 'plan_resumed', plan: PLAN, round: 1, title: 'Returns', answers: 1 })}\n\n- Who pays? => The customer`;
-const turn = { userId: USER, conversationId: CONVO, plan: PLAN, round: 1, since: 1_772_000_000_000, input };
+const turn = {
+  userId: USER,
+  conversationId: CONVO,
+  plan: PLAN,
+  round: 1,
+  since: 1_772_000_000_000,
+  input,
+};
 
 const ask = (body = turn, key = 'planning-key-'.repeat(3)) =>
   request(app).post('/api/tenant/plan-turn').set('authorization', `Bearer ${key}`).send(body);
@@ -147,7 +158,13 @@ it('waits while the chat is answering, then follows that answer', async () => {
 
 it('never runs a round whose note is already in the chat, and says how that turn went', async () => {
   await ask().expect(200);
-  mockMessages.push({ messageId: 'n1', parentMessageId: 'm2', isCreatedByUser: true, text: input, createdAt: 3 });
+  mockMessages.push({
+    messageId: 'n1',
+    parentMessageId: 'm2',
+    isCreatedByUser: true,
+    text: input,
+    createdAt: 3,
+  });
   const again = dispatch();
   await expect(again.run()).resolves.toMatchObject({ status: 'settled' });
   expect(again.posted).toEqual([]);

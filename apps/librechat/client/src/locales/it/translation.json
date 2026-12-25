@@ -8838,7 +8838,7 @@
   "com_ui_plan_waits_approval": "Aspetta il tuo sì",
   "com_ui_plan_waits_filing": "Sta creando le schede",
   "com_ui_plan_waits_turn": "Riprende con le tue risposte",
-  "com_ui_plan_waits_other": "Aspetta chi l'ha avviato",
+  "com_ui_plan_waits_someone": "Aspetta chi l'ha avviato",
   "com_ui_plan_stopped_allowance": "Fermo: il credito è finito",
   "com_ui_plan_stopped_gone": "Fermo: la sua chat non c'è più",
   "com_ui_plan_stopped_error": "Fermo: l'ultimo passo non è riuscito",

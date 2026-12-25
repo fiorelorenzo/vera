@@ -6,7 +6,7 @@ import { CodeXml, CircleHelp } from 'lucide-react';
 import { useRecoilState, useRecoilValue } from 'recoil';
 import { useTenantAsks } from '~/hooks/useTenantAsks';
 import { QUESTIONS_BUTTON_ID, QUESTIONS_PANEL_ID } from './ids';
-import { isCode, planOf } from './questionRows';
+import { isCode, isOfThisChat } from './questionRows';
 import { useLocalize } from '~/hooks';
 import store from '~/store';
 
@@ -17,8 +17,7 @@ export default function WaitingLine() {
   const conversationId = useRecoilValue(store.conversationByIndex(0))?.conversationId;
   /* The questions of this chat's own plan are drawn with it (`Plans/PlanLine`). */
   const questions = asks.filter(
-    (ask) =>
-      ask.kind === 'gate' && ask.status === 'pending' && planOf(ask)?.chat !== conversationId,
+    (ask) => ask.kind === 'gate' && ask.status === 'pending' && !isOfThisChat(ask, conversationId),
   );
   const open = panel === 'questions';
   const Icon = questions.every(isCode) ? CodeXml : CircleHelp;

@@ -44,7 +44,7 @@ export function usePlanWaits(plan: Plan): string {
     return localize(STOPPED[waits.reason ?? 'error']);
   }
   if (!plan.mine && waits.kind !== 'turn' && waits.kind !== 'filing') {
-    return localize('com_ui_plan_waits_other');
+    return localize('com_ui_plan_waits_someone');
   }
   if (waits.kind === 'answers') {
     return localize('com_ui_plan_waits_answers', { count: waits.count ?? 1 });

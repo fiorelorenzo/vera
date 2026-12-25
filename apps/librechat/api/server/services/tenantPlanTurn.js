@@ -22,12 +22,17 @@ const USER = /^[0-9a-f]{24}$/;
 const CONVERSATION = /^[A-Za-z0-9_-]{1,64}$/;
 const PLAN = /^plan-[0-9a-f]{16}$/;
 /** What a failed turn's words say when there was no allowance left for it. */
-const ALLOWANCE = /token_balance|balance|rate.?limit|usage.?limit|quota|insufficient|\b429\b|credit/i;
+const ALLOWANCE =
+  /token_balance|balance|rate.?limit|usage.?limit|quota|insufficient|\b429\b|credit/i;
 
 /** The host's request, or the reason it is refused. */
 function parseTurn(body) {
   const { userId, conversationId, plan, round, since, input } = body ?? {};
-  if (!USER.test(userId ?? '') || !CONVERSATION.test(conversationId ?? '') || !PLAN.test(plan ?? '')) {
+  if (
+    !USER.test(userId ?? '') ||
+    !CONVERSATION.test(conversationId ?? '') ||
+    !PLAN.test(plan ?? '')
+  ) {
     return { error: 'userId, conversationId and plan are required' };
   }
   if (!Number.isInteger(round) || round < 1 || !Number.isSafeInteger(since) || since < 0) {
@@ -136,7 +141,10 @@ async function planTurn(request, deps) {
   }
   if (delivery.status === 'dead' || delivery.status === 'capability_dead') {
     const status = delivery.lastError?.status;
-    return { state: 'failed', reason: status === 404 ? 'gone' : reasonOf(delivery.lastError?.message) };
+    return {
+      state: 'failed',
+      reason: status === 404 ? 'gone' : reasonOf(delivery.lastError?.message),
+    };
   }
   if (delivery.status === 'succeeded') {
     /* Admitted: its note is saved as the turn starts. No note and nothing running is a turn that never got there. */
