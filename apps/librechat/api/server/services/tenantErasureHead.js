@@ -63,7 +63,13 @@ const SWEEP = {
 
 /** The same, for the collections kept with no model. */
 const RAW_SWEEP = {
-  account: { mcp_authorization_fence_retries: ['userId'] },
+  account: {
+    mcp_authorization_fence_retries: ['userId'],
+    /** The apps they let in (`outside/`): the cascade removes them (`eraseOutsideUser`), this is what finds one left over. */
+    tenantoutsideaccesses: ['userId'],
+    tenantoutsidechoices: ['userId'],
+    tenantoutsidestates: ['accountId'],
+  },
   chats: { quickprompts: ['user'], agent_paused_jobs: ['userId'], mcp_last_tool_lists: ['userId'] },
 };
 

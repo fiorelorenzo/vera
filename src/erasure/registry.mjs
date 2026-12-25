@@ -27,7 +27,7 @@ export const STORES = [
   {
     id: "account", by: "head", how: "erase",
     holds: "the account, password hash, sessions (company sign-in's too), passkeys, API keys of their own, stored connector tokens, per-person settings, bans, the addresses they had",
-    models: ["User", "Session", "Passkey", "Token", "Key", "PluginAuth", "AgentApiKey", "RefreshTokenBridge", "HookSettings", "Config", "TenantInvited", "TenantAccessEnded", "TenantAddressChange", "VeraSession"],
+    models: ["User", "Session", "Passkey", "Token", "Key", "PluginAuth", "AgentApiKey", "RefreshTokenBridge", "HookSettings", "Config", "TenantInvited", "TenantAccessEnded", "TenantAddressChange", "VeraSession", "TenantOutsideAccess", "TenantOutsideChoice", "TenantOutsideState"],
     collections: ["mcp_authorization_fence_retries", "logs", "tenantaddresses"],
     services: ["mongodb"], backup: ["head"],
   },
@@ -110,7 +110,7 @@ export const STORES = [
     id: "plumbing", by: "none", how: "keep",
     holds: "the installation's own configuration and working files: who set up a team channel or a sync is an account id there; what remembers erased accounts holds opaque ids and fingerprints",
     why: "it is the installation's, and an account id or a fingerprint names nobody once the account is gone",
-    models: ["Role", "AccessRole", "AgentCategory", "Banner", "AgentChannel", "ChannelScope", "ResponseScope", "MCPName", "ResourceLock", "OpenIDRefreshFlight", "SkillSyncCredential", "SkillSyncStatus", "SlackInstallGeneration", "SlackRoute", "SlackWorkspace", "TenantErasure"],
+    models: ["Role", "AccessRole", "AgentCategory", "Banner", "AgentChannel", "ChannelScope", "ResponseScope", "MCPName", "ResourceLock", "OpenIDRefreshFlight", "SkillSyncCredential", "SkillSyncStatus", "SlackInstallGeneration", "SlackRoute", "SlackWorkspace", "TenantErasure", "TenantOutsideKeys"],
     collections: ["tenanterasedaccounts", "tenanterasurelocks", "keyv", "librechatCredentialMetadata", "__transaction_test__"],
     services: ["docker-guard-sandbox", "docker-guard-settings", "docker-guard-monitor"],
     state: ["erased-accounts.json", "erased-entries.json", "agents.json", "audit.key", "broker.key", "browser-gate.key", "sandbox-egress.key", "sandbox-jobs.key", "credentials.json", "compose.env", "config.json", "maintenance", "model-catalog.json", "model-tests.json", "preflight-", "rekey.json", "self-monitor", "status.json", "tool-costs.json", "tool-watch", "tool-watch.json", "tool-words.cases.json", "tokenizer.json", "tokenizer_config.json", "special_tokens_map.json"],
