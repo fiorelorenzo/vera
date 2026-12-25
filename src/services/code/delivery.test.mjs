@@ -243,7 +243,7 @@ test("commits pushed after the proof are not merged on the yes given before them
   clock.at += 60_000;
   await ticks();
   assert.deepEqual([github.done, card().state], [[], "delivering"]);
-  assert.match((await questions.list({ status: "pending" })).gates[0].question, /changed after the approval/);
+  assert.match((await questions.list({ status: "pending" })).gates[0].question, /Since then: the branch changed/);
 
   const merged = await setup(t, { merge: "ask" });
   await merged.service.handoff(merged.claim, done);

@@ -27,6 +27,9 @@ const KEPT_MS = 90 * 24 * 3600_000;
 const DAY_MS = 24 * 3600_000;
 const PRIORITY = { blocking: 1, high: 2, medium: 3, low: 4 };
 const ESTIMATE = { low: 1, medium: 2, high: 3, blocking: 3 };
+/** The words teams use for each kind of finding in their group for kinds, the likeliest first. */
+const KIND_WORDS = { bug: ["bug", "fix"], feature: ["feature", "enhancement"], improvement: ["improvement", "refactor", "chore"], debt: ["refactor", "chore"] };
+const TYPE_WORDS = new Set(Object.values(KIND_WORDS).flat());
 /** What a drafted card's words may take, as the person edits them: the head refuses an answer past 8000 characters. */
 const MAX_DRAFT = 6000;
 /** Each of the three parts of a finding, so that the draft that holds them all is whole in that field. */
@@ -41,6 +44,25 @@ const alike = (a, b) => {
   const shared = [...x].filter((word) => y.has(word)).length;
   return shared / Math.max(1, x.size + y.size - shared);
 };
+
+const groupOf = (label) => label.group?.toLowerCase();
+const isArea = (label) => groupOf(label) === "area" || label.name.toLowerCase().startsWith("area:");
+
+/**
+ * The kind's and the areas' labels of a new card. The kind comes from the workspace's group for kinds (`type`, or the one the source card's own
+ * kind is in), where a second label of that group would be refused; only a team without one gets a loose label. The area is the one the run
+ * named when the team has it, else the source card's.
+ */
+function kindAndAreas({ kind, area }, { labels, teamLabels }) {
+  const named = (name, among = teamLabels) => among.find((l) => l.name.toLowerCase() === name.toLowerCase());
+  const own = labels.find((l) => l.group && TYPE_WORDS.has(l.name.toLowerCase()));
+  const group = teamLabels.some((l) => groupOf(l) === "type") ? "type" : own && groupOf(own);
+  // Without a group, GitHub's own word stands for the two kinds that are neither a bug nor a debt.
+  const words = group ? KIND_WORDS[kind] : [kind, ...(kind === "feature" || kind === "improvement" ? ["enhancement"] : [])];
+  const kinds = group ? teamLabels.filter((l) => groupOf(l) === group) : teamLabels;
+  const asked = area && (named(`area:${area}`) ?? named(area, teamLabels.filter((l) => !l.group || (groupOf(l) !== group && groupOf(l) !== "repo"))));
+  return [words.map((word) => named(word, kinds)).find(Boolean), ...(asked ? [asked] : labels.filter(isArea))];
+}
 
 /** What the project's policy says of a finding before the guards: a `high` or `blocking` bug is filed, everything else is asked. */
 const policyOf = (project, { kind, severity }) => project.findings?.[kind] ?? (kind === "bug" && PRIORITY[severity] <= 2 ? "auto" : "ask");
@@ -57,7 +79,7 @@ const policyOf = (project, { kind, severity }) => project.findings?.[kind] ?? (k
  * @param {ReturnType<typeof import("../../render/chat-strings.mjs").chatStrings>["code"]} deps.strings
  * @param {(card: { person?: string, identifier: string, title: string, url: string, source: string }) => void} [deps.filed] - a card filed without asking (`filed.mjs`).
  */
-export function createFindings({ store, board, projects, installations, tracker, questions, askee, strings, filed = () => {}, now = Date.now, log = () => {} }) {
+export function createFindings({ place, store, board, projects, installations, tracker, questions, askee, strings, filed = () => {}, now = Date.now, log = () => {} }) {
   const all = () => store.state.findings ?? {};
   const busy = new Set();
 
@@ -89,23 +111,26 @@ export function createFindings({ store, board, projects, installations, tracker,
     return ["auto", "policy"];
   }
 
+  /** What is written on the tracker of a finding: the phrasebook of the card it was found beside. */
+  const on = (finding) => place(finding);
+
   /** The card's words before anything about where they come from: what the person is shown, and may change. */
-  const draftOf = (finding) => `**Observed.** ${finding.observed}\n\n**Needed.** ${finding.needed}\n\n**Done when.** ${finding.doneWhen}`;
+  const draftOf = (finding) => on(finding).findings.draft(finding.observed, finding.needed, finding.doneWhen);
   const description = (finding, source) =>
     [
       finding.draft ?? draftOf(finding),
       finding.evidence.length ? `**Evidence.**\n${finding.evidence.map((line) => `- ${line}`).join("\n")}` : "",
-      strings.findings.foundOn(source.identifier, source.url),
+      on(finding).findings.foundOn(source.identifier, source.url),
     ]
       .filter(Boolean)
       .join("\n\n");
 
-  /** The source card's project, milestone and repository labels, a type label by kind and the area's, from the labels the team already has. */
+  /** The source card's project, milestone and repository labels, and a label for the kind and the area, from the labels the team already has. */
   function cardOf(finding, source) {
-    const named = (name) => source.teamLabels.find((l) => l.name.toLowerCase() === name.toLowerCase());
-    // GitHub's own word for the two that are neither a bug nor a debt.
-    const kind = named(finding.kind) ?? (finding.kind === "feature" || finding.kind === "improvement" ? named("enhancement") : null);
-    const labels = [...keptLabels(source.labels, projects.find(({ id }) => id === finding.project)), kind, finding.area ? (named(`area:${finding.area}`) ?? named(finding.area)) : null];
+    const kept = keptLabels(source.labels, projects.find(({ id }) => id === finding.project));
+    // A tracker takes one label of a group: a group a kept label is in gets no second one.
+    const taken = new Set(kept.map(groupOf).filter(Boolean));
+    const labels = [...kept, ...kindAndAreas(finding, source).filter((l) => l && !taken.has(groupOf(l)))];
     return {
       id: idOf(finding.key),
       teamId: source.teamId,
@@ -135,9 +160,9 @@ export function createFindings({ store, board, projects, installations, tracker,
         .sort((a, b) => b.score - a.score);
       if (near) {
         record(key, { status: "duplicate", url: near.url, identifier: near.identifier, auto: false }, [
-          comment("same", `${strings.findings.seenAgain(source.identifier, source.url)}\n\n${description(finding, source)}`, near.id),
+          comment("same", `${on(finding).findings.seenAgain(source.identifier, source.url)}\n\n${description(finding, source)}`, near.id),
           { about: "relate", kind: "relate", other: near.id },
-          comment("said", strings.findings.already(finding.title, near.identifier, near.url)),
+          comment("said", on(finding).findings.already(finding.title, near.identifier, near.url)),
         ]);
         return true;
       }
@@ -197,7 +222,7 @@ export function createFindings({ store, board, projects, installations, tracker,
       const answer = content?.answer ?? gate.resolution.trim();
       // Anything but a yes leaves the tracker alone.
       if (answer !== gate.options[0]) {
-        record(key, { status: "discarded" }, [comment("said", strings.findings.discarded(finding.title))]);
+        record(key, { status: "discarded" }, [comment("said", on(finding).findings.discarded(finding.title))]);
         return;
       }
       const changed = text(content?.title, 200);
@@ -214,7 +239,7 @@ export function createFindings({ store, board, projects, installations, tracker,
       // Asked before the search, which would have published it: the search comes now.
       if (finding.why === "public" && (await seen(key, finding, to, source))) return;
       const { id, identifier, url } = await to.createIssue(cardOf(finding, source));
-      record(key, { status: "filed", identifier, url }, [{ about: "relate", kind: "relate", other: id }, comment("said", strings.findings.filed(finding.title, identifier, url))]);
+      record(key, { status: "filed", identifier, url }, [{ about: "relate", kind: "relate", other: id }, comment("said", on(finding).findings.filed(finding.title, identifier, url))]);
       // A card the person was asked about needs no telling.
       if (finding.auto) filed({ person: finding.person, identifier, title: finding.title, url, source: finding.sourceName ?? source.identifier });
     },
@@ -229,7 +254,7 @@ export function createFindings({ store, board, projects, installations, tracker,
       while (finding && !DONE.has(finding.status) && tracker(finding.installation) && !waits(finding) && (await STEPS[finding.status](key, finding))) finding = all()[key];
     } catch (error) {
       log({ level: "warn", msg: "finding not handled", finding: key, error: error.message });
-      if (error.kind === "permanent") record(key, { status: "failed", error: error.message }, [comment("said", strings.findings.failed(all()[key].title, error.message))]);
+      if (error.kind === "permanent") record(key, { status: "failed", error: error.message }, [comment("said", on(all()[key]).findings.failed(all()[key].title, error.message))]);
       else record(key, { ...later(all()[key]), ...(error.resetAt ? { notBefore: error.resetAt } : {}) });
     } finally {
       busy.delete(key);
@@ -273,7 +298,7 @@ export function createFindings({ store, board, projects, installations, tracker,
       if (!all()[key]) {
         if (Object.values(all()).filter((other) => other.run === card.run && other.card === card.id).length >= PER_RUN) return { ok: false, say: `Not taken: a run reports at most ${PER_RUN} findings. Put the rest in your summary.` };
         const repo = text(input.repo, 200);
-        const of = { ...finding, key, installation: card.installation, card: card.id, identifierOfSource: card.identifier ?? card.id, sourceName: cardName(card), person: card.person, run: card.run, project: project.id, at: now(), outside: Boolean(repo) && !project.repos.some((r) => r.repo.toLowerCase() === repo.toLowerCase()) };
+        const of = { ...finding, key, installation: card.installation, card: card.id, identifierOfSource: card.identifier ?? card.id, sourceName: cardName(card), person: card.person, language: card.language, run: card.run, project: project.id, at: now(), outside: Boolean(repo) && !project.repos.some((r) => r.repo.toLowerCase() === repo.toLowerCase()) };
         const [mode, why] = decide(project, of);
         store.update((state) => {
           state.findings ??= {};

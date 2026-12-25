@@ -137,7 +137,7 @@ The proxy is started again by `veractl up` when its routes change. A delivery is
 | The card is taken back, closed or cancelled | the queued or running card is cancelled and the session told so; a running claim's next heartbeat is refused |
 | Stop, in the session | the same; a delivery that has not merged yet merges nothing, and says so on the card. After the merge, the delivery goes on |
 | The app loses a team | that team's cards are cancelled |
-| A reply in the session | a note that replies are not read here yet: a question is answered in Vera |
+| A reply in the session | the answer to the run's open question, where it was asked in that session and the reply is written after it, by whom it was put to or the installation's owner; another delegator is told who was asked, and one after the answer that it is already answered. Else, on a card whose pull request waits, one more round; anywhere else a note that a question is answered in Vera |
 
 What the service says is a `thought`, which leaves the session at work, only where the card is in hand; everywhere else it is a `response`, which closes it. It is written ahead of whatever else waits for the tracker.
 
@@ -204,6 +204,7 @@ No question of Vera Code expires (`gates.pendingTtlHours` is not theirs): it sta
 
 | `facts[].type` | Its other fields |
 | --- | --- |
+| `again` | `code` (`conflict`, `checks`, `review`, `reply`, `changed`, `correction`), `yes` (the person had said yes), `base` for a conflict, `words` for a correction |
 | `size` | `files`, `additions`, `deletions` |
 | `checks` | `passed`, `failed`, at the handoff |
 | `base` | `branch` |
@@ -218,7 +219,22 @@ No question of Vera Code expires (`gates.pendingTtlHours` is not theirs): it sta
 | `public` | none: what is filed is read by others |
 | `cards` | `titles` |
 
-The run writes `askTitle` and `askSummary` in `handoff_ready`, in the installation's language (`locale.default`), which its brief names. Every word a run or a tracker wrote is made plain text with no markup and no address, and bounded; an address in `links` is only one the service holds.
+The run writes `askTitle` and `askSummary` in `handoff_ready`, in the installation's language (`locale.default`), which its brief names. Each round's words name it too. A handoff without them, or with a blank one, is sent back with that language named, at most twice; then it passes with the card's title, and as summary the first sentence of the card where that is one short sentence of plain text.
+
+A merge asked after a round, or after a yes that no longer holds, says why: the fact `again`, and in the plain question a sentence of the service's own between the title and what is asked. Every word a run or a tracker wrote is made plain text with no markup and no address, and bounded; an address in `links` is only one the service holds.
+
+## Two languages
+
+What a person is asked or told in Vera and by push is in their language (the installation's `locale.default`): questions and `about`, pushes, the status the chat draws. What is written where a card lives is in the card's: its comments and session messages, Jira's status comment, the sentences on a pull request, a filed finding, and what the run is told to write in (commit messages, pull request, comments, the `summary` of a handoff). `askTitle` and `askSummary` are the person's. So is `ask_owner`'s question; where the card's language is another, the run gives it in both (`cardQuestion`, `cardOptions`: as many options, in the same order), the person is asked in theirs and the card's session shows the card's. One that leaves them out is refused once, then the session only says, in the card's language, to answer it in Vera, with the link. A reply on the card answers it: in the Linear session it was asked in, or as a mention in Jira, written after the question, by whom it was put to or the installation's owner. No other question is ever answered from a tracker. Words that name one option and no other, in either language, give the run that option and the words. On a GitHub issue the session's sentence links to Vera and nothing of the question. A plan's cards are as the voice wrote them, and it is asked to write in the language of the card beside.
+
+A card's language is, in order:
+
+1. `code.projects[].language`, where it is not `auto` (the default);
+2. what its title and description are written in, by counting function words with code, addresses and identifiers left out: at least two, and twice as many as of any other language, else it says nothing (hyphenated words and words that are also English ones count for no other language);
+3. what most of the project's cards on the board are written in;
+4. English.
+
+It is kept on the card once decided, so a card never changes half way; one that was only fallen back on may still be read again until the first comment is written there. Vera's own sentences exist in English and Italian: a card in another language gets the English ones, and its run is told to write in that language.
 
 ## After the handoff
 
@@ -260,7 +276,7 @@ code:
       installation: client-jira
       team: SHOP                              # required: the Jira project's key
       states: { started: In Progress, review: In Review, done: Done }   # each optional: a transition, or the status it leads to, by name
-      language: it                            # en or it; unset, the installation's
+      language: it                            # auto (default: each card's own), en or it
       repos: [{ repo: example/shop, branch: main }]
       credential: GITHUB_TOKEN_SHOP
 ```
@@ -467,7 +483,8 @@ A run reports a bug, a missing feature, an improvement or a debt it met beside i
 
 - An open card of the team with a near title gets a comment and a relation instead of a second card.
 - A finding is asked about, whatever the policy says, when it belongs to a repository that is not the project's, when it rests only on a note or document in the repository, or past `perRun` (3) or `perDay` (10) cards filed without asking.
-- The new card takes the source card's team, project, milestone, `repo` label and the label that makes it the project's (`code.projects[].label`), a label named after its kind and one for its area when the team has them, a priority from its severity and, where the team estimates, an estimate. It is related to the source card, which is told in a comment what became of each finding. A card filed without asking is told with no push of its own: it is a ticket card in the chat, and a person who asked for it gets the day's titles in one push, through a notice the code service leaves beside the gates and the escalation service sends.
+- The new card takes the source card's team, project, milestone, `repo` label and the label that makes it the project's (`code.projects[].label`), a label for its kind and one for its area when the team has them (see below), a priority from its severity and, where the team estimates, an estimate. It is related to the source card, which is told in a comment what became of each finding. A card filed without asking is told with no push of its own: it is a ticket card in the chat, and a person who asked for it gets the day's titles in one push, through a notice the code service leaves beside the gates and the escalation service sends.
+- Where the workspace keeps kinds in a label group (one named `type`, else the group of the source card's own kind label), the kind is a label of that group: a bug is `bug` or `fix`, a feature `feature` or `enhancement`, an improvement `improvement`, `refactor` or `chore`, a debt `refactor` or `chore`. Without such a group it is the loose label named after the kind (`enhancement` also stands for a feature or an improvement). The area is the one the run named when the team has it, else the source card's `area:` labels. Where the project's label is in one of those groups, the card gets no second label of that group.
 - The question has two answers, file and discard. Until it is answered nothing is filed or discarded.
 - A run reports at most 10 findings; more are refused.
 - A tracker that does not answer is asked again after 30 seconds, then twice as long each time, up to an hour; nothing is asked while its token is refused or its budget spent.

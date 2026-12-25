@@ -313,6 +313,11 @@ function canReachConnector(user, serverName) {
   return allows(accessOf(user).connectors, String(serverName));
 }
 
+/** Whether `serverName` is a service of the installation itself (memory included) and not a connector. */
+function isServiceServer(serverName) {
+  return Object.hasOwn(tenantAccess()?.serviceServers ?? {}, serverName);
+}
+
 /** Whether `serverName` is a Google Workspace server of this installation, by what the tenant file declares of it. */
 function isGoogleServer(serverName) {
   return tenantAccess()?.googleServers?.includes(serverName) === true;
@@ -692,6 +697,7 @@ module.exports = {
   canUseVoice,
   canPickVoice,
   canReachConnector,
+  isServiceServer,
   isGoogleServer,
   reachableServers,
   settingsAccess,

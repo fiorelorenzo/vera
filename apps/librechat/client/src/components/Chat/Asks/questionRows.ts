@@ -135,9 +135,35 @@ function factOf(fact: Fact, localize: Localize): RowFact | null {
   }
 }
 
+const AGAIN_CODES = ['conflict', 'checks', 'review', 'reply', 'changed', 'correction'] as const;
+
+/** Why it is asked a second time, as the sentence of the open row and the few words of the closed line. */
+function againOf(about: AskAbout, localize: Localize): { line: string; note: string } | null {
+  const fact = about.facts.find((each) => each.type === 'again');
+  const code = AGAIN_CODES.find((each) => each === fact?.code);
+  if (fact == null || code == null) {
+    return null;
+  }
+  const what = localize(`com_ui_question_again_${code}`, {
+    0: String(fact.base ?? fact.words ?? ''),
+  });
+  return {
+    line: fact.yes
+      ? localize('com_ui_question_again_yes', { 0: what })
+      : `${what.charAt(0).toUpperCase()}${what.slice(1)}.`,
+    note: localize('com_ui_question_again_note', {
+      0: localize(`com_ui_question_again_short_${code}`),
+    }),
+  };
+}
+
 /** The one thing about it worth reading before it is opened. */
 function noteOf(about: AskAbout, localize: Localize): string | undefined {
   const has = (type: string) => about.facts.find((fact) => fact.type === type);
+  const again = againOf(about, localize);
+  if (again != null) {
+    return again.note;
+  }
   if (has('run-stopped')) {
     return localize('com_ui_question_note_stopped');
   }
@@ -246,7 +272,10 @@ export function rowOfAsk(ask: AboutAsk, localize: Localize, answer: Answer): Ini
         : localize(TITLE_KEY[about.kind], { 0: about.title }),
     ...(note !== '' && { note }),
     state: about.facts.some((fact) => fact.type === 'run-stopped') ? 'blocking' : 'waiting',
-    summary: about.kind === 'choice' ? about.title : about.summary,
+    summary:
+      about.kind === 'choice'
+        ? about.title
+        : [againOf(about, localize)?.line, about.summary].filter(Boolean).join(' ') || undefined,
     facts: about.facts.flatMap((fact) => factOf(fact, localize) ?? []),
     links: about.links.map((link) => ({ label: localize(LINK_KEY[link.type]), url: link.url })),
     draft: draftOf(ask, wordFields),

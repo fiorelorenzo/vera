@@ -3,14 +3,34 @@
 // answers with the sentence the agent is given back.
 import { plainText } from "../../shared/question.mjs";
 import { EXPIRED_RESOLUTION } from "../escalation/gate-store.mjs";
-import { askAgain, cardLink, makeAbout, refOf, titleOf } from "./about.mjs";
+import { SUMMARY_MAX, TITLE_MAX, askAgain, cardRead, makeAbout, refOf, titleOf } from "./about.mjs";
+import { appPath } from "../../shared/push-path.mjs";
+import { languageName } from "./language.mjs";
 import { add } from "./outbox.mjs";
 
 const MAX_OPTIONS = 6;
 const MAX_TEXT = 8000;
+/** How often a handoff that names no `askTitle` or `askSummary` is sent back before the card's own words are used: work is never stuck on it. */
+const UNNAMED_MAX = 2;
 
 const text = (value, max = MAX_TEXT) => (typeof value === "string" ? value.trim().slice(0, max) : "");
 const list = (value) => (Array.isArray(value) ? value.map((item) => text(item, 500)).filter(Boolean).slice(0, 20) : []);
+const choices = (value) => list(value).map((option) => option.slice(0, 200)).slice(0, MAX_OPTIONS);
+
+/** Whether `person` may answer the open question `ask` from the card: whom it was put to, or the installation's owner. */
+export const mayAnswer = (ask, person, owner) => !ask.to || person === ask.to || person === owner?.toLowerCase();
+
+/**
+ * What a reply written on the card answers to the open question `ask`: its own words, and where they name one option and no other, in either
+ * language, that option in the person's words ahead of them. The words go along, since the two lists may not be in one order.
+ */
+export function replyTo(ask, reply) {
+  const plain = (value) => value.trim().replace(/[.!]+$/, "").toLowerCase();
+  const named = new Set([ask.cardOptions, ask.options].flatMap((options) => (options ?? []).flatMap((option, index) => (plain(option) === plain(reply) ? [index] : []))));
+  const option = named.size === 1 ? ask.options[[...named][0]] : undefined;
+  if (option === undefined) return reply;
+  return option === reply ? option : `${option}\n\nWritten on the card: ${reply}`;
+}
 const gone = { ok: false, say: "This run no longer holds its card: stop working." };
 
 /**
@@ -23,7 +43,7 @@ const gone = { ok: false, say: "This run no longer holds its card: stop working.
  * @param {ReturnType<typeof import("./askee.mjs").createAskee>} deps.askee
  * @param {ReturnType<typeof import("../../render/chat-strings.mjs").chatStrings>["code"]} deps.strings
  */
-export function createRunTools({ store, board, handoff, tracker, questions, askee, strings, now = Date.now }) {
+export function createRunTools({ place, languages, appUrl, installations = [], owner, store, board, handoff, tracker, questions, askee, strings, now = Date.now }) {
   /** Says something on the card: in its agent session when it has one, else as a comment. */
   const tell = (claim, event, body, type) => board.say(claim, event, board.holds(claim)?.sessionId ? { kind: "activity", content: { type, body } } : { kind: "comment", body });
 
@@ -39,31 +59,55 @@ export function createRunTools({ store, board, handoff, tracker, questions, aske
       const question = text(input.question);
       if (!question) return { ok: false, say: "Ask a question: `question` is empty." };
       const context = text(input.context);
-      const body = `${strings.asks(card.identifier ?? card.id, question)}${context ? `\n\n${context}` : ""}`;
+      const options = choices(input.options);
+      const body = `${strings.asks(refOf(card), question)}${context ? `\n\n${context}` : ""}`;
+      // Held from here on: two calls of one turn must not make two.
       asking.add(claim.key);
+      // The card's session is read where the card lives: where its language is not the person's, the run says the same question in both.
+      const tag = await languages.ensure(claim.key);
+      const other = tag !== strings.tag;
+      const cardQuestion = text(input.cardQuestion);
+      const cardOptions = choices(input.cardOptions);
+      const both = other && Boolean(cardQuestion) && cardOptions.length === options.length;
+      if (other && !both && !card.unsaid) {
+        store.update((state) => (state.cards[claim.key].unsaid = true));
+        asking.delete(claim.key);
+        return { ok: false, say: `Not asked yet. The card is written in ${languageName(tag)}: ask again with \`cardQuestion\` and \`cardOptions\` too, the same question and the same options in ${languageName(tag)}, as many and in the same order.` };
+      }
+      const whom = askee.of(card);
       let gateId;
       try {
-        const options = list(input.options).map((option) => option.slice(0, 200)).slice(0, MAX_OPTIONS);
         const about = makeAbout({
           kind: "choice",
           title: titleOf(card),
           summary: plainText(question, 500),
           card: refOf(card),
           facts: [{ type: "run-stopped" }],
-          links: [["card", await cardLink(tracker, card)]],
+          links: [["card", (await cardRead(tracker, card)).url]],
           // Each is its own label: made plain, `> 10` and `< 10` would read the same.
           answers: options.map((value) => ({ value })),
         });
-        ({ gateId } = await questions.create({ question: body, options, ...askee.of(card), form: { code: true, about } }));
+        ({ gateId } = await questions.create({ question: body, options, ...whom, form: { code: true, about } }));
       } finally {
         asking.delete(claim.key);
       }
-      if (!board.asked(claim, gateId, question)) {
+      const to = (whom.userId ? card.person : owner)?.toLowerCase();
+      if (!board.asked(claim, gateId, question, { options, ...(both ? { cardOptions } : {}), sessionId: card.sessionId, to, at: now() })) {
         // The claim went while the question was made: nobody would read its answer, so it leaves the phone.
         await questions.resolve({ gateId, resolution: strings.unanswered, closed: "withdrawn" });
         return gone;
       }
-      tell(claim, `ask/${gateId}`, body, "elicitation");
+      store.update((state) => delete state.cards[claim.key].unsaid);
+      const listed = (said, among) => [said, among.map((option) => `- ${option}`).join("\n")].filter(Boolean).join("\n\n");
+      let session = body;
+      if (both) session = listed(place(card).asks(refOf(card), cardQuestion), cardOptions);
+      // A run that would not say it in the card's language: the session says where to read it, and nothing in another.
+      else if (other) {
+        // An issue of GitHub may be anybody's to read: it gets the address of Vera and nothing of the question's.
+        const readByAnybody = installations.find(({ id }) => id === card.installation)?.tracker === "github";
+        session = place(card).askedInVera(refOf(card), appUrl?.(readByAnybody ? "/" : appPath({ ask: gateId })));
+      }
+      tell(claim, `ask/${gateId}`, session, "elicitation");
       return { ok: true, say: "Sent. End your turn now: the answer comes as your next message, maybe hours from now." };
     },
 
@@ -86,7 +130,8 @@ export function createRunTools({ store, board, handoff, tracker, questions, aske
           store.update((state) => (state.cards[key].ask.gate = gateId));
           continue;
         }
-        board.answered(key, gate ? gate.resolution : strings.unanswered);
+        // What the run is told, not the person: a resolution the service wrote itself is put in the words of the card.
+        board.answered(key, gate ? gate.resolution : place(card).unanswered);
       }
     },
 
@@ -98,17 +143,23 @@ export function createRunTools({ store, board, handoff, tracker, questions, aske
       if (asking.has(claim.key) || (held.ask && held.ask.answer === undefined)) return { ok: false, say: "Your question to the owner is not answered yet: end your turn and hand off after the answer." };
       const summary = text(input.summary);
       if (!summary) return { ok: false, say: "A handoff says what was done: `summary` is empty." };
+      const unnamed = !plainText(input.askTitle, TITLE_MAX) || !plainText(input.askSummary, SUMMARY_MAX);
+      if (unnamed && (held.unnamed ?? 0) < UNNAMED_MAX) {
+        store.update((state) => (state.cards[claim.key].unnamed = (held.unnamed ?? 0) + 1));
+        return { ok: false, say: `Not handed off yet. The person is asked about your change with your \`askTitle\` and \`askSummary\`: give both, written in ${strings.languageName}, then hand off again. \`askTitle\` names the change in a few words, \`askSummary\` says in one or two sentences what it does for them. No markup, no address.` };
+      }
       const result = await handoff(claim, observed, input);
       if (!result) return gone;
       if (!result.ok) return { ok: false, say: `Not handed off yet. Do what is missing, then hand off again:\n${result.missing.map((line) => `- ${line}`).join("\n")}` };
       const sections = [
-        [strings.validation, list(input.validation)],
-        [strings.risks, list(input.risks)],
-        [strings.followups, list(input.followups)],
+        [place(held).validation, list(input.validation)],
+        [place(held).risks, list(input.risks)],
+        [place(held).followups, list(input.followups)],
       ].filter(([, items]) => items.length);
       store.update((state) => {
         const card = state.cards[claim.key];
         delete card.ask;
+        delete card.unnamed;
         // The claim is over, so the outbox is written directly.
         const body = [summary, ...sections.map(([title, items]) => `${title}\n${items.map((item) => `- ${item}`).join("\n")}`)].join("\n\n");
         add(state, { key: `${claim.key}/${card.run}/handoff`, installation: card.installation, card: card.id, sessionId: card.sessionId, ...(card.sessionId ? { kind: "activity", content: { type: "response", body } } : { kind: "comment", body }) }, now());
@@ -118,8 +169,9 @@ export function createRunTools({ store, board, handoff, tracker, questions, aske
 
     /** The run cannot finish the card: the card says so and leaves the queue. */
     failed(claim, reason) {
-      if (!board.holds(claim)) return false;
-      tell(claim, "failed", strings.failedRun(reason), "error");
+      const card = board.holds(claim);
+      if (!card) return false;
+      tell(claim, "failed", place(card).failedRun(reason), "error");
       return board.release(claim);
     },
 
