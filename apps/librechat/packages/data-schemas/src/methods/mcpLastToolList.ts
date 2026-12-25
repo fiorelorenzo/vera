@@ -14,6 +14,16 @@ export interface MCPLastToolList extends MCPLastToolListScope {
   tools: string;
 }
 
+/** A note that a server did not answer a person (`api`'s `mcp/holds.ts`), in the row of the list it takes the place of. */
+export interface MCPServerHoldRow {
+  needsSignIn: boolean;
+  failures: number;
+  /** Before this the server is not tried. */
+  retryAt: Date;
+  /** When the note stops standing; the database removes the row then. */
+  expireAt: Date;
+}
+
 /** The people who hold kept lists, with what says whether they still may. `person` is null once the account is gone or ended. */
 export interface MCPLastToolListHolder {
   userId: string;
@@ -26,6 +36,13 @@ export interface MCPLastToolListMethods {
   /** Keeps nothing for a person whose access has ended or whose account is gone or being deleted. */
   saveMCPLastToolList: (list: MCPLastToolList) => Promise<void>;
   findMCPLastToolListHolders: () => Promise<MCPLastToolListHolder[]>;
+  findMCPServerHold: (scope: MCPLastToolListScope, key: string) => Promise<MCPServerHoldRow | null>;
+  /** Writes the note where the list was, under the same access rule. */
+  saveMCPServerHold: (
+    note: MCPLastToolListScope & MCPServerHoldRow & { key: string },
+  ) => Promise<void>;
+  /** Removes a note and never a list. */
+  deleteMCPServerHold: (scope: MCPLastToolListScope) => Promise<void>;
   /** Every list of a person, or only those of the named servers. */
   deleteMCPLastToolLists: (userId: string, serverNames?: readonly string[]) => Promise<void>;
   /**
@@ -35,7 +52,9 @@ export interface MCPLastToolListMethods {
   pruneMCPLastToolLists: (current: Array<{ serverName: string; key: string }>) => Promise<void>;
 }
 
-type ListDocument = MCPLastToolList & { _id: string };
+type ListDocument = MCPLastToolListScope & { _id: string; key: string } & Partial<
+    Pick<MCPLastToolList, 'tools'> & MCPServerHoldRow
+  >;
 
 const listId = (userId: string, serverName: string): string =>
   JSON.stringify([String(userId), serverName]);
@@ -65,21 +84,68 @@ export function createMCPLastToolListMethods(
       )
       .toArray();
 
+  let expiryIndexed: Promise<string> | undefined;
+
+  /** Writes a person's row for a server, leaving of it only what was written. */
+  async function write(
+    { userId, serverName }: MCPLastToolListScope,
+    set: { key: string } & Partial<Pick<MCPLastToolList, 'tools'> & MCPServerHoldRow>,
+    unset: Partial<Record<'tools' | keyof MCPServerHoldRow, ''>>,
+  ): Promise<void> {
+    const _id = listId(userId, serverName);
+    await collection().updateOne(
+      { _id },
+      { $set: { userId: String(userId), serverName, ...set }, $unset: unset },
+      { upsert: true },
+    );
+    /** Read after the write: an access that ends from here on removes the row itself, one that ended before is seen here. */
+    if ((await peopleWithAccess([String(userId)])).length === 0) {
+      await collection().deleteOne({ _id });
+    }
+  }
+
   return {
+    async findMCPServerHold({ userId, serverName }, key) {
+      const found = await collection().findOne({
+        _id: listId(userId, serverName),
+        key,
+        expireAt: { $gt: new Date() },
+      });
+      return found?.retryAt != null && found.expireAt != null
+        ? {
+            needsSignIn: found.needsSignIn === true,
+            failures: found.failures ?? 1,
+            retryAt: found.retryAt,
+            expireAt: found.expireAt,
+          }
+        : null;
+    },
+    async saveMCPServerHold({ userId, serverName, key, needsSignIn, failures, retryAt, expireAt }) {
+      /** Only rows with `expireAt` expire: a kept list has none. */
+      expiryIndexed ??= collection().createIndex({ expireAt: 1 }, { expireAfterSeconds: 0 });
+      await expiryIndexed;
+      await write(
+        { userId, serverName },
+        { key, needsSignIn, failures, retryAt, expireAt },
+        { tools: '' },
+      );
+    },
+    async deleteMCPServerHold({ userId, serverName }) {
+      await collection().deleteOne({
+        _id: listId(userId, serverName),
+        retryAt: { $exists: true },
+      });
+    },
     async findMCPLastToolList({ userId, serverName }, key) {
       const found = await collection().findOne({ _id: listId(userId, serverName), key });
       return found?.tools ?? null;
     },
     async saveMCPLastToolList({ userId, serverName, key, tools }) {
-      await collection().updateOne(
-        { _id: listId(userId, serverName) },
-        { $set: { userId: String(userId), serverName, key, tools } },
-        { upsert: true },
+      await write(
+        { userId, serverName },
+        { key, tools },
+        { needsSignIn: '', failures: '', retryAt: '', expireAt: '' },
       );
-      /** Read after the write: an access that ends from here on removes the row itself, one that ended before is seen here. */
-      if ((await peopleWithAccess([String(userId)])).length === 0) {
-        await collection().deleteOne({ _id: listId(userId, serverName) });
-      }
     },
     async findMCPLastToolListHolders() {
       const rows = await collection()
