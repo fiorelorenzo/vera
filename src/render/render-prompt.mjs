@@ -205,37 +205,6 @@ to do it are that voice's own: it has the skills and the accounts for the job an
 so name no mailbox, address, site or tool the person did not name themselves.
 `;
 
-/**
- * What each voice this one hands work to reaches, by the names the tenant gives its connectors: the subagent tool only lists names and descriptions, and a voice
- * answered that it could not read a mailbox another one reads.
- */
-function reachLines(tenant, voice) {
-  return voice.subagents.childVoices.flatMap((id) => {
-    const child = tenant.voices.find((one) => one.id === id);
-    // A voice of one person is only spawned by a voice of the same one (`tenant.mjs`), so its line reaches nobody else; a helper is not another voice.
-    if (!child || child.helperOf) return [];
-    const servers = tenant.servers.filter((server) => child.servers.includes(server.name) && [undefined, "browser"].includes(featureOf(server)));
-    return servers.length > 0 ? [`- ${textIn(tenant, child.label)}: ${servers.map((server) => `\`${server.name}\``).join(", ")}`] : [];
-  });
-}
-
-const otherVoicesReach = (lines) => `
-
-The voices you may hand work to reach these, through their own connectors:
-
-${lines.join("\n")}
-
-Before you say that something cannot be reached or checked, look at that list. When the check is part of what the person asked, hand it to the voice that
-reaches it, at once, without asking whether you should. Say it cannot be reached only when none of them does, or the subagent tool does not offer that voice.
-`;
-
-/** The block of a voice that hands work over, about what the other voices reach: "" where it hands none or none has a connector. */
-export function otherVoicesNote(tenant, voice) {
-  if (!voice.subagents || voice.helperOnly) return "";
-  const lines = reachLines(tenant, voice);
-  return lines.length > 0 ? otherVoicesReach(lines) : "";
-}
-
 /** For a voice that can hand a browser's screen over: when it asks. Put off to the end, the request is lost with whatever stops the run first. */
 const LOGIN_WALL = `
 
@@ -407,7 +376,7 @@ export function renderPrompt(tenant, voiceId, { tenantDir, asks } = {}) {
   if (asks ?? voice.asks) rendered += ASKING;
   const sends = askingSends(tenant, voice);
   if (sends.length > 0) rendered += sendRule(sends);
-  if (voice.subagents && !voice.helperOnly) rendered += BRIEFING + otherVoicesNote(tenant, voice);
+  if (voice.subagents && !voice.helperOnly) rendered += BRIEFING;
   if (voice.helpers) rendered += helperWork(voice.helpers);
   if (handsScreensOver(tenant, voice)) rendered += LOGIN_WALL;
 

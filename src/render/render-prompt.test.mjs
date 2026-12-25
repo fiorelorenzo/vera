@@ -180,20 +180,6 @@ test("only a voice that spawns others is told how to brief them, and only one th
   });
 });
 
-test("a voice that hands work over is told what each other voice reaches, and a voice that hands none over is told nothing of it", () => {
-  withTenant("tenant.homebase.fixture.yaml", {}, (tenant, tenantDir) => {
-    const chat = tenant.voices.find((v) => v.id === "chat");
-    const child = tenant.voices.find((v) => v.id === chat.subagents.childVoices[0]);
-    const rendered = renderPrompt(tenant, "chat", { tenantDir });
-    const line = rendered.split("\n").find((l) => l.startsWith(`- ${child.label}: `));
-    assert.ok(line, "the child's line");
-    for (const server of tenant.servers.filter((s) => child.servers.includes(s.name) && [undefined, "browser"].includes(featureOf(s)))) assert.ok(line.includes(`\`${server.name}\``), server.name);
-    for (const server of tenant.servers.filter((s) => child.servers.includes(s.name) && featureOf(s) === "memory")) assert.ok(!line.includes(`\`${server.name}\``), "the product's own are not a reach");
-    assert.match(rendered, /Before you say that something cannot be reached or checked, look at that list\./);
-    assert.doesNotMatch(renderPrompt(tenant, child.id, { tenantDir }), /voices you may hand work to reach/);
-  });
-});
-
 test("a voice's prompt carries the surface sections it can use: by its marker, by the servers the heading names, or for everybody", () => {
   const text = [
     "Intro for all.\n\n",

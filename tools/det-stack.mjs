@@ -30,7 +30,6 @@ import { loadTenant } from "../src/tenant/tenant.mjs";
 import { renderLibrechat } from "../src/render/render-librechat.mjs";
 import { renderEnv } from "../src/render/render-env.mjs";
 import { textIn } from "../src/render/tenant-text.mjs";
-import { otherVoicesNote } from "../src/render/render-prompt.mjs";
 import { agentModelFields, agentToolKeys, offeredToolKeys } from "../src/providers/model-providers.mjs";
 import { autoEagerKeys } from "../src/tenant/auto-eager.mjs";
 import { composeEnvContent } from "../src/cli/lib/render.mjs";
@@ -203,7 +202,7 @@ async function createAgents(origin, headers, tenant) {
       name: textIn(tenant, voice.label),
       description: textIn(tenant, voice.description),
       ...agentModelFields(tenant, voice, { maxContextTokens: tenant.models.defaults.maxContextTokens, maxOutputTokens: tenant.models.defaults.maxOutputTokens }),
-      instructions: `Fixture prompt for the ${voice.id} voice.${otherVoicesNote(tenant, voice)}`,
+      instructions: `Fixture prompt for the ${voice.id} voice.`,
       tools: agentToolKeys(voice, mounted),
       tool_options: Object.fromEntries(mounted.filter((t) => !eager.includes(t)).map((t) => [t, { defer_loading: true }])),
       ...(voice.subagents
