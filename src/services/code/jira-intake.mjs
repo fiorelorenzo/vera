@@ -47,7 +47,7 @@ export function createJiraIntake({ languages, owner, store, board, tracker, inst
     const held = store.state.cards[key];
     // A mention written before the question is no answer to it.
     if (held?.ask && held.ask.answer === undefined && !(comment.at < held.ask.at)) {
-      if (!mayAnswer(held.ask, person, owner)) return say(installation.id, issue.id, "askedOther", undefined, held.run, held.ask.to);
+      if (!mayAnswer(held.ask, person, owner)) return say(installation.id, issue.id, "askedOther", undefined, held.run);
       // Answered on the phone in the meantime, or otherwise refused: that answer stands.
       return questions.resolve({ gateId: held.ask.gate, resolution: replyTo(held.ask, comment.text).slice(0, MAX_RESOLUTION) }).catch((error) => log({ level: "warn", msg: "jira answer not taken", card: key, error: error.message }));
     }

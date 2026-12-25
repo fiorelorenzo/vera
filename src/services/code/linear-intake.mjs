@@ -160,7 +160,7 @@ export function createLinearIntake({ languages, questions, store, board, tracker
           const told = (body) => say(event.sessionId, "thought", body, event.id);
           if (answers) {
             if (ask.answer !== undefined) return told(says.alreadyAnswered);
-            if (!mayAnswer(ask, person, owner)) return told(says.askedOther(ask.to));
+            if (!mayAnswer(ask, person, owner)) return told(says.askedOther);
             try {
               await questions.resolve({ gateId: ask.gate, resolution: replyTo(ask, event.text).slice(0, MAX_RESOLUTION) });
               return told(says.answered);

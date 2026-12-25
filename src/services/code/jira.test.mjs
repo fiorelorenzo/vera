@@ -219,7 +219,7 @@ test("a question is asked on the phone and not in the card, and a mention answer
   jira.comment(one, ADA, mention, words(" the first"));
   await tick(3);
   assert.equal(jira.card().ask.answer, undefined, "another delegator was asked");
-  assert.match(said()[0], /Aspetto la risposta di bo@example\.com/);
+  assert.match(said()[0], /Aspetto la risposta di un.altra persona/);
   delete jira.card().ask.to;
 
   jira.comment(one, ADA, mention, words(" the total"));
