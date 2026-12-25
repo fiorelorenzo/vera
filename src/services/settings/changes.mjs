@@ -25,6 +25,7 @@ import { NO_CATALOG, additionCapabilities, additionsOf } from "./connector-adds.
 import { isDatabaseServer } from "./connector-catalog/database.mjs";
 import { isInstallServer, isMessagingServer, isOwnServer, refsOfServer } from "./servers.mjs";
 import { foreignProblems, personalVerdict, refsOfPersonal } from "./personal.mjs";
+import { outsideProblems } from "./outside.mjs";
 import { secretProblems } from "./secret-rules.mjs";
 
 export class ChangeError extends Error {
@@ -177,9 +178,9 @@ async function connectorProblems(before, after, resolve, replaced = new Set(), c
   for (const server of after.servers ?? []) {
     const prior = priorServers.get(server.name);
     if (prior && JSON.stringify(prior) === JSON.stringify(server)) continue;
-    // Which machines receive a connector says nothing of where it is or how it signs in, so it may change on one the head could not add: one on the installation's own address, which
-    // reaches no machine until the file names it, web search, or a process.
-    const unscoped = ({ machines: _machines, ...rest }) => JSON.stringify(rest);
+    // Which machines receive a connector, and how far it may be opened outside Vera, say nothing of where it is or how it signs in, so they may change on one the head could not add:
+    // one on the installation's own address, which reaches no machine until the file names it, web search, or a process.
+    const unscoped = ({ machines: _machines, outside: _outside, ...rest }) => JSON.stringify(rest);
     if (prior && unscoped(prior) === unscoped(server)) continue;
     const at = `servers: "${server.name}"`;
     if (isOwnServer(server) || server.name === "websearch" || isBrowserMount(server.name)) {
@@ -461,6 +462,7 @@ export async function prepareChange({ text, ops = [], afterText: given, files = 
     problems.push(...codeKeyProblems(before, after));
     problems.push(...secretProblems(before, after, { credentials: after.credentials, managed: new Set([...managed, ...codeRefsOf(after)]), editable: editableRefs(after), personal: refsOfPersonal(after, "", { others: true }), newRef: NEW_REF }));
     problems.push(...(own !== null ? own.problems : foreignProblems(before, after, actor)));
+    problems.push(...outsideProblems(before, after));
     // The providers, their models and what may pick them. A reference to a provider or model that was never there is the schema's.
     if (paths.some((path) => ["models", "voices", "roles", "access"].includes(path[0]))) {
       const models = await modelProblems({ before, after, managed, newRef: NEW_REF, checkUrl: (url) => checkConnectorUrl(url, resolve), replaced: new Set(replacedRefs) });

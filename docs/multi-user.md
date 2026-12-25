@@ -68,6 +68,7 @@ A role edited in the file applies to the next call, and nothing the head signs c
 | `browsers.add` | make a new, empty browser profile (using it is `browser.use`) |
 | `sharing` | share one of one's own chats, read only, with chosen colleagues or a role of the installation ("Chats shared with colleagues" below); off for the built-in member role, on for administrators |
 | `sharing.public` | open a shared chat to anyone who has the link, without signing in; needs `sharing` and `sharing.publicLinks`; administrators only until a role is given it |
+| `outside.connect` | let an app into Vera as oneself and make a key for a program, where `features.outside` is on; administrators only until a role is given it |
 | `secrets.write` | name a key a connected machine may read, say which machines and which person may, and set its value; reading a key needs the grant on the key, never this capability |
 
 Some grants hold others, so no installation loses anything when a capability is split out: `settings.write` holds `connectors.add_supported`, `connectors.add_custom` and `browsers.add`; `browser.use` holds `browsers.add`. The rule is `IMPLIED` in `src/tenant/capabilities.mjs`, and the head carries the same table (a spec compares the two). In the Settings area, People and roles shows such a switch ticked and fixed, naming the grant that holds it.
