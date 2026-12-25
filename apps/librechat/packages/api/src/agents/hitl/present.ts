@@ -230,6 +230,12 @@ export function checkPresented(
     );
   }
   for (const component of read.surface.components.values()) {
+    /** Nothing answers a draft surface, so what was typed beside the draft would never be read. */
+    if (hasDraft && inputOf(component) != null) {
+      throw new PresentError(
+        `The surface was not shown: "${component.id}" takes input beside a message draft, which nothing can submit. Leave it out; ask with ask_user_question.`,
+      );
+    }
     const event = (component.action as { event?: Record<string, unknown> } | undefined)?.event;
     if (event == null) {
       continue;

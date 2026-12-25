@@ -15,14 +15,95 @@ const KEPT: Readonly<Record<string, true>> = Object.fromEntries(
     .split(' ')
     .map((tag) => [tag, true]),
 );
-/** Elements whose content is not text the recipient reads. */
-const DROPPED: Readonly<Record<string, true>> = Object.fromEntries(
-  'SCRIPT STYLE HEAD TEMPLATE NOSCRIPT IFRAME OBJECT EMBED SVG MATH AUDIO VIDEO CANVAS'
-    .split(' ')
-    .map((tag) => [tag, true]),
-);
+/** The only content no recipient reads. Every other element that is not kept gives up its text, so no word is left out. */
+const DROPPED: Readonly<Record<string, true>> = {
+  SCRIPT: true,
+  STYLE: true,
+  HEAD: true,
+  TEMPLATE: true,
+};
 /** What a kept element may carry of its `style`: nothing that could hide a word or load an address. */
 const STYLES = ['font-weight', 'font-style', 'text-decoration', 'text-align'];
+/** Attributes of a control whose words the recipient reads in it. */
+const CONTROL_WORDS = ['value', 'placeholder', 'alt'];
+
+const COLOURS: Readonly<Record<string, string>> = {
+  white: 'rgb(255,255,255)',
+  '#fff': 'rgb(255,255,255)',
+  '#ffffff': 'rgb(255,255,255)',
+  black: 'rgb(0,0,0)',
+  '#000': 'rgb(0,0,0)',
+  '#000000': 'rgb(0,0,0)',
+};
+
+const colour = (value: string | null | undefined): string => {
+  const compact = (value ?? '').replace(/\s/g, '').toLowerCase();
+  return COLOURS[compact] ?? compact;
+};
+
+interface StyleRule {
+  selector: string;
+  style: CSSStyleDeclaration;
+}
+
+const declarations = (text: string): CSSStyleDeclaration => {
+  const probe = document.createElement('span');
+  probe.setAttribute('style', text);
+  return probe.style;
+};
+
+/** The rules of the mail's own style sheets, read without applying them to anything. */
+function styleRules(source: Document): StyleRule[] {
+  const rules: StyleRule[] = [];
+  for (const sheet of Array.from(source.querySelectorAll('style'))) {
+    const text = (sheet.textContent ?? '').replace(/\/\*[\s\S]*?\*\//g, '');
+    for (const [, selector, body] of text.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+      rules.push({ selector: selector.trim(), style: declarations(body) });
+    }
+  }
+  return rules;
+}
+
+const isZero = (value: string): boolean => value !== '' && parseFloat(value) === 0;
+
+/** The nearest ground colour set on the element or above it; a mail's page is white. */
+function groundOf(element: Element): string {
+  for (let at: Element | null = element; at != null; at = at.parentElement) {
+    const { style } = at as HTMLElement;
+    const set = style?.backgroundColor || style?.background || at.getAttribute('bgcolor');
+    if (set) return colour(set);
+  }
+  return COLOURS.white;
+}
+
+/** Whether the mail's own markup or style keeps this element from being read, as far as that is cheap to tell. */
+function isHidden(element: Element, rules: StyleRule[]): boolean {
+  if (element.hasAttribute('hidden') || element.getAttribute('type') === 'hidden') return true;
+  const styles = rules
+    .filter(({ selector }) => {
+      try {
+        return element.matches(selector);
+      } catch {
+        return false;
+      }
+    })
+    .map(({ style }) => style);
+  const own = (element as HTMLElement).style;
+  if (own) styles.push(own);
+  return styles.some((style) => {
+    const text = colour(style.color || element.getAttribute('color'));
+    return (
+      style.display === 'none' ||
+      style.visibility === 'hidden' ||
+      isZero(style.opacity) ||
+      isZero(style.fontSize) ||
+      (style.overflow === 'hidden' &&
+        [style.width, style.height, style.maxWidth, style.maxHeight].some(isZero)) ||
+      text === 'transparent' ||
+      (text !== '' && text === colour(style.backgroundColor || groundOf(element)))
+    );
+  });
+}
 
 export interface MailLink {
   text: string;
@@ -38,46 +119,65 @@ const FRAME_HEAD = [
   '[data-link]{color:LinkText;text-decoration:underline}</style>',
 ].join('');
 
+export interface MailDocument {
+  srcDoc: string;
+  links: MailLink[];
+  /** Some words the recipient will not see, or not at once, are on the card and marked. */
+  hidden: boolean;
+}
+
 /** Null when the HTML cannot be read, so the caller shows its source. */
 export function mailDocument(
   html: string,
-  imageLabel: string,
+  labels: { image: string; hidden: string },
   reveal: (text: string) => string,
-): { srcDoc: string; links: MailLink[] } | null {
+  /** A chat that reads HTML keeps the message's own line breaks; a mail client folds them. */
+  keepsBreaks = false,
+): MailDocument | null {
   try {
     const source = new DOMParser().parseFromString(html, 'text/html');
     const target = document.implementation.createHTMLDocument('');
+    const rules = styleRules(source);
     const links: MailLink[] = [];
-    const copy = (from: Node, into: Node): void => {
+    let hidden = false;
+    const write = (into: Node, text: string) =>
+      into.appendChild(target.createTextNode(reveal(text)));
+    const copy = (from: Node, into: Node, marked: boolean): void => {
       if (from.nodeType === 3) {
-        into.appendChild(target.createTextNode(reveal(from.nodeValue ?? '')));
+        write(into, from.nodeValue ?? '');
         return;
       }
       if (from.nodeType === 8) {
         /* Outlook conditional comments are markup some clients render: write them out. */
         const data = from.nodeValue ?? '';
-        if (/^\s*\[if\b/i.test(data)) {
-          into.appendChild(target.createTextNode(reveal(`<!--${data}-->`)));
-        }
+        if (/^\s*\[if\b/i.test(data)) write(into, `<!--${data}-->`);
         return;
       }
       if (from.nodeType !== 1) return;
       const element = from as Element;
       const tag = element.tagName.toUpperCase();
       if (DROPPED[tag] === true) return;
+      const hides = !marked && isHidden(element, rules);
+      const wrapper = (): Element => {
+        const span = into.appendChild(target.createElement('span'));
+        if (hides) span.setAttribute('data-hidden', '');
+        return span;
+      };
+      if (hides) hidden = true;
       if (tag === 'IMG') {
         const named = [element.getAttribute('alt'), element.getAttribute('src')]
           .map((value) => value?.trim())
           .filter(Boolean)
           .join(' ');
-        into.appendChild(target.createTextNode(reveal(`[${imageLabel} ${named}]`)));
+        write(hides ? wrapper() : into, `[${labels.image} ${named}]`);
         return;
       }
       const href = tag === 'A' || tag === 'AREA' ? element.getAttribute('href')?.trim() : undefined;
-      let parent = into;
+      let parent: Node = into;
       if (href) {
-        parent = into.appendChild(target.createElement('span'));
-        (parent as Element).setAttribute('data-link', '');
+        const link = wrapper();
+        link.setAttribute('data-link', '');
+        parent = link;
       } else if (KEPT[tag] === true) {
         const kept = target.createElement(tag.toLowerCase());
         const style = (element as HTMLElement).style;
@@ -89,17 +189,37 @@ export function mailDocument(
           const value = element.getAttribute(name);
           if (value) kept.setAttribute(name, value);
         }
+        if (hides) kept.setAttribute('data-hidden', '');
         parent = into.appendChild(kept);
+      } else if (hides) {
+        parent = wrapper();
       }
-      element.childNodes.forEach((child) => copy(child, parent));
+      for (const name of CONTROL_WORDS) {
+        const value = tag === 'INPUT' ? element.getAttribute(name) : null;
+        if (value) write(parent, `[${value}]`);
+      }
+      for (const name of ['action', 'formaction']) {
+        const value = element.getAttribute(name)?.trim();
+        if (value) write(parent, `[${name} ${value}] `);
+      }
+      element.childNodes.forEach((child) => copy(child, parent, marked || hides));
       if (href) {
         const text = parent.textContent?.trim() ?? '';
-        if (text === '') parent.appendChild(target.createTextNode(reveal(href)));
+        if (text === '') write(parent, href);
         else if (text !== href) links.push({ text, href: reveal(href) });
       }
     };
-    source.body.childNodes.forEach((child) => copy(child, target.body));
-    return { srcDoc: `${FRAME_HEAD}${target.body.innerHTML}`, links };
+    source.documentElement.childNodes.forEach((child) => copy(child, target.body, false));
+    const styles = [
+      `[data-hidden]::before{content:${JSON.stringify(`[${labels.hidden}] `).replace(/</g, '\\3c ')};color:GrayText;font-style:italic}`,
+      '[data-hidden]{outline:1px dashed GrayText}',
+      keepsBreaks ? 'body{white-space:pre-wrap}' : '',
+    ].join('');
+    return {
+      srcDoc: `${FRAME_HEAD}<style>${styles}</style>${target.body.innerHTML}`,
+      links,
+      hidden,
+    };
   } catch {
     return null;
   }
@@ -127,25 +247,33 @@ export function MailFrame({ srcDoc, title }: { srcDoc: string; title: string }) 
 
 export type ChatDialect = 'whatsapp' | 'slack' | 'telegram-md';
 
-/** A marker counts where it does not sit inside a word, as the chat apps read it. */
-const marked = (marker: string): string => {
+/** A marker counts where it does not sit inside a word, as the chat apps read it; `within` is what it may reach across. */
+const marked = (marker: string, within = '[\\s\\S]'): string => {
   /** The character itself, without the escape, for the two classes. */
   const char = marker.slice(-1);
-  return `(?<![\\w${char}])${marker}(?=\\S)([\\s\\S]*?\\S)${marker}(?![\\w${char}])`;
+  return `(?<![\\w${char}])${marker}(?=\\S)(${within}*?\\S)${marker}(?![\\w${char}])`;
 };
 
-type Mark = 'code' | 'strong' | 'em' | 's' | 'link';
+type Mark = 'code' | 'strong' | 'em' | 's' | 'link' | 'url';
 
-const CODE: Array<[Mark, string]> = [
+/** An address is left as written: its underscores and stars mark nothing. It comes first, with the code spans. */
+const VERBATIM: Array<[Mark, string]> = [
+  ['url', '(https?:\\/\\/[^\\s<>]+)'],
   ['code', '```([\\s\\S]+?)```'],
   ['code', '`([^`\\n]+)`'],
 ];
 const MARKDOWN_LINK: [Mark, string] = ['link', '\\[([^\\]\\n]+)\\]\\(([^)\\s]+)\\)'];
 
 const DIALECTS: Readonly<Record<ChatDialect, Array<[Mark, string]>>> = {
-  whatsapp: [...CODE, ['strong', marked('\\*')], ['em', marked('_')], ['s', marked('~')]],
+  /** WhatsApp's emphasis ends with its line. */
+  whatsapp: [
+    ...VERBATIM,
+    ['strong', marked('\\*', '[^\\n]')],
+    ['em', marked('_', '[^\\n]')],
+    ['s', marked('~', '[^\\n]')],
+  ],
   slack: [
-    ...CODE,
+    ...VERBATIM,
     MARKDOWN_LINK,
     ['strong', marked('\\*\\*')],
     ['strong', marked('__')],
@@ -154,7 +282,7 @@ const DIALECTS: Readonly<Record<ChatDialect, Array<[Mark, string]>>> = {
     ['em', marked('_')],
   ],
   'telegram-md': [
-    ...CODE,
+    ...VERBATIM,
     MARKDOWN_LINK,
     ['strong', marked('\\*\\*')],
     ['em', marked('__')],
@@ -176,7 +304,9 @@ export function formatChat(text: string, dialect: ChatDialect): React.ReactNode 
     }) as [Mark, string];
     const inner = match[group];
     out.push(text.slice(last, match.index));
-    if (mark === 'code') {
+    if (mark === 'url') {
+      out.push(inner);
+    } else if (mark === 'code') {
       out.push(<code className="font-mono">{inner}</code>);
     } else if (mark === 'link') {
       out.push(

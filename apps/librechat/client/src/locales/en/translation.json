@@ -206,6 +206,8 @@
   "com_ui_drive_slides": "Presentation",
   "com_ui_message_edit": "Edit",
   "com_ui_message_edit_done": "Done",
+  "com_ui_message_html_hidden": "hidden in the mail",
+  "com_ui_message_html_hidden_note": "Parts of this message are hidden by its own styles. They are shown here and marked.",
   "com_ui_message_notice_forwarded": "Forwards message {{0}} from {{1}}",
   "com_ui_message_slack_channel": "Slack channel",
   "com_ui_message_telegram_chat": "Telegram chat",
