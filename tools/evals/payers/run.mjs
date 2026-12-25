@@ -292,16 +292,16 @@ const CASES = [
     run: async (stack, report, name) => {
       const { claude } = SPENDS;
       const person = stack.people.claude;
-      // The other way round from automatic: the strong model for titles, which the head writes, and the small one for search, which a service does.
-      await choose(stack, person, "titles", `claude/${claude.strong}`);
+      // The small model for both, where automatic takes the strong one: the chat, which the head runs, and the search, which a service does.
+      await choose(stack, person, "voice:chat", `claude/${claude.cheap}`);
       await choose(stack, person, "research", `claude/${claude.cheap}`);
       try {
         const { refusal } = await turn(stack, person, "chat", "[payers:chosen] hello");
         const search = webSearch(stack, person);
-        const rows = rowsOf(claude, ["message", claude.strong], ["title", claude.strong], ["research", claude.cheap, claude.account]);
-        await check(stack, name, report, { calls: callsOf(claude, claude.strong, claude.cheap), rows: { claude: rows }, refusal: refusal ?? (search.failed ? search.said : null) });
+        const rows = rowsOf(claude, ["message", claude.cheap], ["title", claude.cheap], ["research", claude.cheap, claude.account]);
+        await check(stack, name, report, { calls: callsOf(claude, claude.cheap), rows: { claude: rows }, refusal: refusal ?? (search.failed ? search.said : null) });
       } finally {
-        await choose(stack, person, "titles", null);
+        await choose(stack, person, "voice:chat", null);
         await choose(stack, person, "research", null);
       }
     },
