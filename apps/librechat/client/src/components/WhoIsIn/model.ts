@@ -14,6 +14,8 @@ export type OutsideFunction = {
   level: Level;
   /** The levels something is served at today; empty where nothing is yet. */
   served: Level[];
+  /** A connector the person has to sign in to before an app gets anything of it. */
+  signIn?: boolean;
 };
 
 export type AppAccess = {

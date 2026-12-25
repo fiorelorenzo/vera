@@ -189,6 +189,30 @@ async function answerMatter(userId, key, state, options, now = Date.now()) {
 }
 
 /**
+ * The `<kind>|<ref>` of the items of a shared box that another of its voices has a matter on and `voice` has not: two clients'
+ * `PROJ-1` on two accounts are two things. Compared in code only: no word of another voice's matter leaves it, and no round is
+ * given it.
+ * @param {Record<string, string[]>} shared by kind of source, the other voices that read the same box
+ */
+async function otherVoicesSources(userId, voice, shared) {
+  if (Object.keys(shared).length === 0) {
+    return new Set();
+  }
+  const own = new Set();
+  const theirs = [];
+  for (const row of await db.getPersonMatters(userId)) {
+    for (const { kind, ref } of row.sources) {
+      if (row.voice === voice) {
+        own.add(`${kind}|${ref}`);
+      } else if (shared[kind]?.includes(row.voice)) {
+        theirs.push(`${kind}|${ref}`);
+      }
+    }
+  }
+  return new Set(theirs.filter((key) => !own.has(key)));
+}
+
+/**
  * Settles the voice's matters that rest only on sources of `kind` of which none is among `waiting`: what they waited on is
  * done, and the next time it waits it is a new matter.
  */
@@ -227,6 +251,7 @@ module.exports = {
   closedKeys,
   noteMatter,
   answerMatter,
+  otherVoicesSources,
   setMatterState,
   settleGone,
   sameAsFound,

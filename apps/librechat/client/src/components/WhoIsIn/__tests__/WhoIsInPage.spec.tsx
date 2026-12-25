@@ -100,6 +100,38 @@ describe('who is in', () => {
     expect(screen.queryByText('Nora')).toBeNull();
   });
 
+  it('names each connector, says which the administrator keeps closed and which needs a sign-in', async () => {
+    const connector = (name: string, more = {}) => ({
+      id: `connector:${name}`,
+      kind: 'connector',
+      name,
+      most: 'read',
+      level: 'closed',
+      served: ['closed', 'read'],
+      ...more,
+    });
+    serve({
+      ...answers(),
+      '/tenant/outside/functions': {
+        functions: [
+          connector('Calendar', { level: 'read' }),
+          connector('Mail', { signIn: true }),
+          connector('Payments', { most: 'closed', signIn: true }),
+        ],
+      },
+    });
+    render(<WhoIsInPage />);
+    expect(await screen.findByRole('combobox', { name: 'Calendar' })).toHaveValue('read');
+    const row = (name: string) => screen.getByText(name, { selector: 'span[id]' }).closest('li');
+    expect(within(row('Mail') as HTMLElement).getByRole('link')).toHaveAttribute(
+      'href',
+      '/settings?area=my-connections',
+    );
+    expect(row('Payments')).toHaveTextContent('Closed by your administrator');
+    expect(within(row('Payments') as HTMLElement).queryByRole('link')).toBeNull();
+    expect(within(row('Calendar') as HTMLElement).queryByRole('link')).toBeNull();
+  });
+
   it('says which kind could not be read instead of leaving it out', async () => {
     serve({ ...answers(), '/api-keys': refused(500) });
     render(<WhoIsInPage />);

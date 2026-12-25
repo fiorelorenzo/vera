@@ -1,6 +1,7 @@
 /**
- * TENANT-ONLY. What Vera has for the person, on the new chat screen where the suggestions are: the rows that wait, the one that
- * stops something first and open, and under them the quiet lines of what was done. While nothing waits the suggestions stay.
+ * TENANT-ONLY. What Vera has for the person, on the new chat screen where the suggestions are: the rows that wait, in two groups
+ * (what waits for their answer, what was found for them), and under them the quiet lines of what was done. On a wide screen a row
+ * opens in place, the first of them from the start; on a phone each opens in a sheet. While nothing waits the suggestions stay.
  */
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
@@ -12,7 +13,7 @@ import { useLocalize } from '~/hooks';
 import RowList from './RowList';
 import store from '~/store';
 
-/** On a phone this many rows show and the rest is one line, so the composer stays near. */
+/** On a phone this many rows of each group show and the rest is one line, so the composer stays near. */
 const PHONE_ROWS = 2;
 
 export default function Initiative({ fallback }: { fallback: ReactNode }) {
@@ -50,6 +51,8 @@ export default function Initiative({ fallback }: { fallback: ReactNode }) {
         pinsComposer
         limit={phone ? PHONE_ROWS : undefined}
         openBlocking
+        grouped
+        sheet={phone}
         focusId={focus}
         onFocused={() => setFocus(null)}
         className="mt-4 max-w-2xl"

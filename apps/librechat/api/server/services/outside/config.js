@@ -39,6 +39,7 @@ function outsideConfig(env = process.env) {
         functions: value.functions ?? {},
         connectors: Array.isArray(value.connectors) ? value.connectors : [],
         voices: Array.isArray(value.voices) ? value.voices : [],
+        never: new Set(Array.isArray(value.never) ? value.never : []),
       });
     }
   } catch {

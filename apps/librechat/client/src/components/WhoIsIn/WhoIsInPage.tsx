@@ -5,6 +5,7 @@
  * press or all together.
  */
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { Button, ClaudeIcon, OpenAIMinimalIcon, Switch } from '@librechat/client';
 import { KeyRound, Laptop, Link2, UserRound } from 'lucide-react';
 import {
@@ -368,7 +369,10 @@ export default function WhoIsInPage() {
               const labelId = `who-fn-${fn.id}`;
               return (
                 <li key={fn.id} className="flex flex-wrap items-center justify-between gap-2 py-3">
-                  <span id={labelId} className="min-w-0 text-sm font-medium break-words">
+                  <span
+                    id={labelId}
+                    className="min-w-0 flex-1 basis-20 text-sm font-medium break-words"
+                  >
                     {nameOf(fn)}
                   </span>
                   {levels.length > 1 ? (
@@ -390,6 +394,15 @@ export default function WhoIsInPage() {
                       {localize('com_who_admin_closed')}
                     </span>
                   )}
+                  {/* A line of its own: beside the name it would push the level onto the next one. */}
+                  {fn.signIn && levels.length > 1 ? (
+                    <Link
+                      to="/settings?area=my-connections"
+                      className="text-text-secondary basis-full text-xs underline"
+                    >
+                      {localize('com_who_sign_in')}
+                    </Link>
+                  ) : null}
                 </li>
               );
             })}
