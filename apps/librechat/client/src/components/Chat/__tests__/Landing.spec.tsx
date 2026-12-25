@@ -80,8 +80,8 @@ jest.mock('~/utils', () => ({
 
 let mockFaceOnLanding = false;
 jest.mock('~/components/Face', () => ({
-  useIsRootAgent: () => mockFaceOnLanding,
-  RootAvatar: ({ fallback }: { fallback: React.ReactNode }) => (
+  useVoiceLook: () => (mockFaceOnLanding ? { look: { character: 'bob' } } : undefined),
+  VoiceAvatar: ({ fallback }: { fallback: React.ReactNode }) => (
     <span data-testid="landing-face">{fallback}</span>
   ),
 }));
@@ -228,19 +228,19 @@ describe('Landing face', () => {
     mockFaceOnLanding = false;
   });
 
-  it('draws the root voice as a large face above its name, stacked, where the person sees the face', () => {
+  it('draws a voice with a look as a large face above its name, stacked', () => {
     mockFaceOnLanding = true;
     const { container } = renderLanding();
     expect(screen.getByTestId('landing-face')).toBeInTheDocument();
-    expect(container.querySelector('.size-24')).not.toBeNull();
+    expect(container.querySelector('.size-32')).not.toBeNull();
     expect(container.querySelector('.md\\:flex-row')).toBeNull();
   });
 
-  it('keeps the voice its own icon, small and beside the name, with the face off', () => {
+  it('keeps a voice with no look its own icon, small and beside the name', () => {
     const { container } = renderLanding();
     expect(screen.queryByTestId('landing-face')).not.toBeInTheDocument();
     expect(screen.getByTestId('convo-icon')).toBeInTheDocument();
-    expect(container.querySelector('.size-24')).toBeNull();
+    expect(container.querySelector('.size-32')).toBeNull();
   });
 
   it('never replaces the temporary chat glyph', () => {

@@ -61,7 +61,7 @@ const { isMemoryBrowserConfigured } = require('~/server/services/memoryBrowser')
 const { isArtifactsConfigured } = require('~/server/services/publishedArtifacts');
 const { isWorkspaceFilesConfigured } = require('~/server/services/workspaceFiles');
 const { isQuickPromptsEnabled } = require('~/server/services/quickPrompts/config');
-const { getTenantFace } = require('~/server/services/tenantFace');
+const { liveTenantFace, liveIcons } = require('~/server/services/tenantFace');
 const { isGuest } = require('~/server/services/guestRole');
 
 const router = express.Router();
@@ -413,10 +413,12 @@ router.get('/', async function (req, res) {
         endpoint: EModelEndpoint.agents,
       }),
       turnstile: appConfig?.turnstileConfig,
-      /** TENANT-ONLY: only the voices the signed-in person's role allows. */
-      modelSpecs: sanitizeModelSpecs(
-        excludeHiddenModelSpecs(
-          filterModelSpecs(req.user, appConfig?.modelSpecs, getTenantTexts()),
+      /** TENANT-ONLY: only the voices the signed-in person's role allows, each with the picture its agent has now. */
+      modelSpecs: await liveIcons(
+        sanitizeModelSpecs(
+          excludeHiddenModelSpecs(
+            filterModelSpecs(req.user, appConfig?.modelSpecs, getTenantTexts()),
+          ),
         ),
       ),
       balance: balanceConfig,
@@ -531,8 +533,8 @@ router.get('/', async function (req, res) {
       payload.projectVoices = projectVoices(payload.modelSpecs?.list);
     }
 
-    /** TENANT-ONLY: the root voice's face (its palette entry and the lines the tenant wrote for it), when the tenant has it on. */
-    const face = getTenantFace();
+    /** TENANT-ONLY: the faces (the root voice's palette entry and lines, the looks of this person's voices), when the tenant has them on. */
+    const face = await liveTenantFace(req.user, appConfig?.modelSpecs);
     if (face) {
       payload.face = face;
     }

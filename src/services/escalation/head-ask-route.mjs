@@ -40,18 +40,21 @@ function leaseOf(gate) {
 const refuse = (status, code, reason) => ({ status, body: { ok: false, code, reason } });
 const ok = (extra) => ({ status: 200, body: { ok: true, ...extra } });
 
+/** A question Vera Code asked: its own flag, or the drafted card of a finding. */
+const codeAsk = (gate) => Boolean(gate.form?.code || gate.form?.source === "finding");
+
 /**
  * A question that is the person's whatever their role says: their own machine's, a key's their machine asked for, or one of Vera Code about a card
  * they delegated (`code`, or the drafted card of a finding). Whose it is, is checked apart from this.
  */
-const ownAsk = (gate) => Boolean(gate.form?.ask || gate.form?.lease?.machine || gate.form?.code || gate.form?.source === "finding");
+const ownAsk = (gate) => Boolean(gate.form?.ask || gate.form?.lease?.machine) || codeAsk(gate);
 
 /**
  * What was answered, for the head's ledger, when the question is one of Vera Code: its title, its card and the answer chosen, in the
  * words its button had. Words the person typed are not part of it. Null for any other question.
  */
 function askedOf(gate, answer) {
-  if (!gate.form?.code && gate.form?.source !== "finding") return null;
+  if (!codeAsk(gate)) return null;
   const about = isAbout(gate.form.about) ? gate.form.about : null;
   const label = about?.answers.find((each) => each.value === answer)?.label ?? (gate.options?.includes(answer) ? answer : undefined);
   return {
@@ -109,7 +112,7 @@ export function createHeadAsks({ tenant, secrets, listGates, getGate, resolveGat
         asks.push({
           id: gate.id, kind: "gate", status, question: String(gate.question ?? "").slice(0, QUESTION_SHOWN), options: gate.options ?? [], profile: null,
           requestedSchema: schemaOfGate(gate),
-          ...(isAbout(gate.form?.about) ? { about: gate.form.about } : {}),
+          ...(codeAsk(gate) ? { code: true } : {}), ...(isAbout(gate.form?.about) ? { about: gate.form.about } : {}),
           createdAt: gate.createdAt, ...(leaseOf(gate) ? { lease: leaseOf(gate) } : {}), ...(gate.form?.ask?.name ? { from: String(gate.form.ask.name).slice(0, 60) } : {}),
         });
     }

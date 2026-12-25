@@ -12,6 +12,7 @@ import { buildApprovalPreview, parseArguments, resolveEffectiveArguments } from 
 import { pendingApprovalActionFamily } from '@librechat/chat/react';
 import type { Agents } from 'librechat-data-provider';
 import { ArgumentsPreview, readsAsMessage } from '~/components/Chat/approval/ArgumentsPreview';
+import { approvalWording, fileApprovalWording } from '~/components/Chat/approval/wording';
 import SecondReadLine from '~/components/Chat/approval/SecondReadLine';
 import ToolIcon, { getToolIconType } from '~/components/Chat/Messages/Content/ToolOutput/ToolIcon';
 import {
@@ -20,6 +21,7 @@ import {
 } from '~/components/Chat/Messages/Content/ApprovalContext';
 import { ChatContext } from '~/Providers/ChatContext';
 import { resolveConnector, useMCPConnectors } from '~/hooks/MCP';
+import { useMCPServersQuery } from '~/data-provider';
 import { useLocalize } from '~/hooks';
 import ActionCard from './ActionCard';
 import { useDrawnCardClaim } from './drawnCards';
@@ -75,6 +77,7 @@ export default function ComposedApprovalCard({
   /** The composer points to this card only while it is mounted: a card nobody can see must not hold the question. */
   useDrawnCardClaim(conversationId, card.id);
   const connectors = useMCPConnectors();
+  const { data: mcpServers } = useMCPServersQuery();
   const {
     setDecision,
     getDecisionDraft,
@@ -117,6 +120,13 @@ export default function ComposedApprovalCard({
       connector={serverId != null ? resolveConnector(connectors, serverId) : undefined}
     />
   );
+
+  const fileText =
+    request != null ? fileApprovalWording(request.name, request.arguments, localize) : null;
+  const wording =
+    (request != null
+      ? approvalWording(request.name, mcpServers, localize, request.description)
+      : null) ?? (fileText != null ? { description: fileText } : undefined);
 
   const status = getStatus(actionId) as SubmitStatus;
   const pressed = card.buttons.find((button) => button.id === pressedId);
@@ -169,6 +179,7 @@ export default function ComposedApprovalCard({
       decidedAt={decidedAt.current}
       failure={state === 'failed' ? localize('com_ui_approval_error') : undefined}
       compact={compact}
+      wording={wording}
       notice={<SecondReadLine actionId={actionId} toolCallId={toolCallId} className="mt-3" />}
       draft={
         isMessage && request != null && preview != null ? (

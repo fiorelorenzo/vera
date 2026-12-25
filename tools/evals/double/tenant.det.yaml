@@ -343,6 +343,7 @@ voices:
       - read_note_mcp_double
       - create_note_mcp_double
       - purge_notes_mcp_double
+      - read_secret_mcp_vault
     ceiling: 20000
 
   # The write-gate voice: the mail and WhatsApp send tools carry the names the

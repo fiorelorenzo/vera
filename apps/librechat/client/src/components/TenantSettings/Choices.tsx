@@ -1,5 +1,6 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
+import { disabledWithinFillClasses } from '@librechat/client';
 import { cn } from '~/utils';
 
 /**
@@ -133,11 +134,30 @@ export type ChoiceOption = {
   hint?: string;
   /** What the choice looks like: a picture, a swatch. Plain words when there is none. */
   preview?: ReactNode;
+  /** The preview says it (a colour swatch): the name stays for the screen reader and as a tooltip. */
+  hideLabel?: boolean;
 };
+
+/** How a list is laid out: a few `cards`, short `chips`, or a scrolling grid of `tiles` for many pictures. */
+const LAYOUTS = {
+  cards: 'grid grid-cols-3 gap-2',
+  chips: 'flex flex-wrap gap-2',
+  swatches: 'grid grid-cols-5 gap-1 @md:grid-cols-9',
+  tiles: 'grid max-h-96 grid-cols-3 gap-2 overflow-y-auto p-px @md:grid-cols-4 @xl:grid-cols-6',
+} as const;
+
+const PILL = {
+  box: 'border-border-light flex w-full rounded-lg border bg-transparent text-sm hover:bg-surface-hover peer-checked:border-text-primary peer-checked:bg-surface-tertiary motion-safe:transition-colors motion-safe:duration-150',
+  chips: 'min-h-11 items-center gap-2 px-3 py-1.5',
+  swatches: 'min-h-11 items-center justify-center text-center',
+  cards: 'min-h-11 flex-col items-center gap-2 px-2 py-3 text-center',
+  tiles: 'min-h-11 flex-col items-center gap-2 px-2 py-3 text-center',
+} as const;
 
 /**
  * A few choices that are better seen than named, each with a preview of what it gives. `cards` stack the preview over the words;
- * `chips` put a small preview beside them, for a longer list (the colours).
+ * `chips` put a small preview beside them, for a longer list; `swatches` are nine colours on one row where the container is wide
+ * enough; `tiles` are cards in a scrolling grid (the faces).
  */
 export function ChoiceList({
   label,
@@ -155,23 +175,23 @@ export function ChoiceList({
   value: string | undefined;
   onChange: (value: string) => void;
   disabled?: boolean;
-  variant?: 'cards' | 'chips';
+  variant?: keyof typeof LAYOUTS;
 }) {
   const name = useId();
-  const cards = variant === 'cards';
   return (
     <div
       role="radiogroup"
       aria-label={labelledBy ? undefined : label}
       aria-labelledby={labelledBy}
-      className={cn(cards ? 'grid grid-cols-3 gap-2' : 'flex flex-wrap gap-2')}
+      className={LAYOUTS[variant]}
     >
       {options.map((option) => (
         <label
           key={option.value}
           className={cn(
-            'relative flex',
+            'relative flex rounded-lg',
             disabled ? 'cursor-not-allowed opacity-60' : 'cursor-pointer',
+            disabledWithinFillClasses,
           )}
         >
           <input
@@ -184,18 +204,11 @@ export function ChoiceList({
             onChange={() => onChange(option.value)}
           />
           <span
-            className={cn(
-              'border-border-light flex w-full rounded-lg border bg-transparent text-sm',
-              'hover:bg-surface-hover peer-checked:border-text-primary peer-checked:bg-surface-tertiary',
-              'motion-safe:transition-colors motion-safe:duration-150',
-              FOCUS,
-              cards
-                ? 'min-h-11 flex-col items-center gap-2 px-2 py-3 text-center'
-                : 'min-h-11 items-center gap-2 px-3 py-1.5',
-            )}
+            title={option.hideLabel ? option.label : undefined}
+            className={cn(PILL.box, FOCUS, PILL[variant])}
           >
             {option.preview}
-            <span className="min-w-0">
+            <span className={cn('min-w-0', option.hideLabel && 'sr-only')}>
               <span className="block font-medium break-words">{option.label}</span>
               {option.hint ? (
                 <span className="text-text-secondary hidden text-xs sm:block">{option.hint}</span>
@@ -205,5 +218,37 @@ export function ChoiceList({
         </label>
       ))}
     </div>
+  );
+}
+
+/** One switch that reads as a chip, beside a group of them: a native checkbox. */
+export function ToggleChip({
+  label,
+  checked,
+  onChange,
+  disabled,
+}: {
+  label: string;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+  disabled?: boolean;
+}) {
+  return (
+    <label
+      className={cn(
+        'relative flex rounded-lg',
+        disabled ? 'cursor-not-allowed opacity-60' : 'cursor-pointer',
+        disabledWithinFillClasses,
+      )}
+    >
+      <input
+        type="checkbox"
+        checked={checked}
+        disabled={disabled}
+        className="peer sr-only"
+        onChange={(e) => onChange(e.target.checked)}
+      />
+      <span className={cn(PILL.box, PILL.chips, FOCUS, 'font-medium')}>{label}</span>
+    </label>
   );
 }

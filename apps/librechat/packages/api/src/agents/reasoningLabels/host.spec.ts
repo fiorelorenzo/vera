@@ -1,7 +1,11 @@
+import { AIMessage, HumanMessage } from '@langchain/core/messages';
+import { CallbackManager } from '@langchain/core/callbacks/manager';
+import type { CallbackHandlerMethods } from '@langchain/core/callbacks/base';
 import { GraphEvents } from '@librechat/agents';
 import { ContentTypes, StepTypes, ReasoningLabelEvents } from 'librechat-data-provider';
 import {
   createReasoningLabelHostWiring,
+  generateReasoningLabelRevision,
   getLabelUsageSequenceSeed,
   type CreateReasoningLabelHostWiringOptions,
 } from './host';
@@ -19,6 +23,56 @@ function createHost(
     ...overrides,
   });
 }
+
+describe('reasoning label usage', () => {
+  it('is in before the revision is billed, though its handler takes a while', async () => {
+    const written: Record<string, unknown>[] = [];
+    const answered = await generateReasoningLabelRevision({
+      payload: {
+        visibleReasoning: 'thinking',
+        reasoningStepId: 'step',
+        revision: 1,
+        status: 'streaming',
+        charLimit: 80,
+        signal: new AbortController().signal,
+      },
+      run: {
+        generateReasoningLabel: async ({
+          chainOptions,
+        }: {
+          chainOptions?: { callbacks?: unknown };
+        }) => {
+          const delayed = (chainOptions?.callbacks as CallbackHandlerMethods[]).map((handler) => ({
+            ...handler,
+            handleLLMEnd: async (...args: Parameters<NonNullable<typeof handler.handleLLMEnd>>) => {
+              await new Promise((resolve) => setTimeout(resolve, 20));
+              return handler.handleLLMEnd?.(...args);
+            },
+          }));
+          const [run] = await CallbackManager.configure(delayed)!.handleChatModelStart(
+            { lc: 1, type: 'not_implemented', id: [] },
+            [[new HumanMessage('hi')]],
+          );
+          const message = new AIMessage({ content: 'ok', response_metadata: { tokens: 7 } });
+          await run.handleLLMEnd({ generations: [[{ text: 'ok', message } as never]] });
+          return { label: 'Checking' };
+        },
+      },
+      resolveModel: async () => ({ provider: 'openAI', clientOptions: { model: 'label' } }),
+      recordUsage: async ({
+        collectedMetadata,
+      }: {
+        collectedMetadata: Record<string, unknown>[];
+      }) => {
+        written.push(...collectedMetadata);
+      },
+    } as unknown as Parameters<typeof generateReasoningLabelRevision>[0]);
+
+    await answered.collectUsage?.();
+
+    expect(written).toEqual([{ tokens: 7 }]);
+  });
+});
 
 describe('reasoning label host', () => {
   it('seeds shared usage from the highest run-global reasoning high-water', () => {

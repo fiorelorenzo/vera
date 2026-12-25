@@ -14,7 +14,7 @@
  * Priority, highest first: waiting for the person, driving a browser, using a tool, writing or thinking (while the turn streams),
  * a browser a worker moves between turns, failed, idle. A turn that ended in an error reads `failed` until the next one starts.
  */
-import { ContentTypes } from 'librechat-data-provider';
+import { Constants, ContentTypes } from 'librechat-data-provider';
 import type { Agents, TMessageContentParts } from 'librechat-data-provider';
 import { resolveToolCallPhase } from '@librechat/chat';
 import {
@@ -31,8 +31,11 @@ export type Activity =
   | { kind: 'idle' }
   | { kind: 'writing' }
   | { kind: 'thinking' }
-  /** `connector` is the MCP server the tool belongs to, `''` for a tool that is none's (a built-in one). */
-  | { kind: 'tool'; connector: string; tool: string }
+  /**
+   * `connector` is the MCP server the tool belongs to, `''` for a tool that is none's (a built-in one). `agent` is the other agent
+   * the work is handed to by a subagent or a handoff.
+   */
+  | { kind: 'tool'; connector: string; tool: string; agent?: string }
   /**
    * A browser profile is being driven. `by: 'chat'` is this conversation's own call (`tool` says which), `by: 'other'` is
    * a profile the live service says moved lately while no call of the chat is running (a dispatched worker).
@@ -116,6 +119,23 @@ interface RunningCall {
   connector: string;
   tool: string;
   browser: boolean;
+  agent?: string;
+}
+
+/** `subagent_type` of a subagent call's arguments, which may still be streaming; `self` is a copy of the caller. */
+const SUBAGENT_TYPE = /"subagent_type"\s*:\s*"([^"]+)"/;
+
+/** The other agent a subagent call or a handoff gives the work to. */
+function handedTo(call: Record<string, unknown>, name: string): string | undefined {
+  if (name.startsWith(Constants.LC_TRANSFER_TO_)) {
+    return name.slice(Constants.LC_TRANSFER_TO_.length);
+  }
+  if (name !== Constants.SUBAGENT) {
+    return undefined;
+  }
+  const args = typeof call.args === 'string' ? call.args : JSON.stringify(call.args ?? '');
+  const type = SUBAGENT_TYPE.exec(args)?.[1];
+  return type === 'self' ? undefined : type;
 }
 
 /** The newest call of the message with no result yet, or `null`. */
@@ -146,10 +166,12 @@ function runningCall(parts: ActivityInputs['parts'], submitting: boolean): Runni
     }
     const name = typeof call.name === 'string' ? call.name : '';
     const mount = splitMountedTool(name, call.mcpServerName);
+    const agent = handedTo(call, name);
     return {
       connector: mount?.server ?? '',
       tool: mount?.tool ?? name,
       browser: mount != null && isBrowserServer(mount.server),
+      ...(agent != null ? { agent } : {}),
     };
   }
   return null;
@@ -238,7 +260,9 @@ export function sameActivity(a: Activity, b: Activity): boolean {
   }
   switch (a.kind) {
     case 'tool':
-      return b.kind === 'tool' && a.connector === b.connector && a.tool === b.tool;
+      return (
+        b.kind === 'tool' && a.connector === b.connector && a.tool === b.tool && a.agent === b.agent
+      );
     case 'browser':
       return b.kind === 'browser' && a.profile === b.profile && a.by === b.by && a.tool === b.tool;
     case 'waiting':
@@ -305,7 +329,12 @@ export function activityOf(inputs: ActivityInputs): {
   } else if (call?.browser) {
     activity = { kind: 'browser', profile: call.connector, by: 'chat', tool: call.tool };
   } else if (call != null) {
-    activity = { kind: 'tool', connector: call.connector, tool: call.tool };
+    activity = {
+      kind: 'tool',
+      connector: call.connector,
+      tool: call.tool,
+      ...(call.agent != null ? { agent: call.agent } : {}),
+    };
   } else if (inputs.submitting) {
     // The chat's own turn names what it does; the feed also moves for the chat's own browser calls, so it speaks only between turns.
     activity = lastKind(inputs.parts) === 'text' ? { kind: 'writing' } : { kind: 'thinking' };

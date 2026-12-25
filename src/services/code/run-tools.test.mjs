@@ -75,7 +75,7 @@ test("a run that dies with its question out waits for the answer, and a forgotte
 
 test("a handoff goes back with what is missing, and when it passes the card says what was done", async (t) => {
   const { service, claim, said } = await setup(t);
-  const input = { summary: "Added the button.", validation: ["unit tests: 3 passed"], risks: [] };
+  const input = { askTitle: "The button", askSummary: "There is a button now.", summary: "Added the button.", validation: ["unit tests: 3 passed"], risks: [] };
   const missing = await service.tools.handoff(claim, { head: HEAD, openItems: ["docs"] }, input);
   assert.deepEqual([missing.ok, /open items: docs/.test(missing.say)], [false, true]);
   assert.equal((await service.tools.handoff(claim, { head: HEAD, openItems: [] }, { summary: " " })).ok, false);

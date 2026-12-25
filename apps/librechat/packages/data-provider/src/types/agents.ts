@@ -631,7 +631,7 @@ export namespace Agents {
     toolCallId: string;
     /**
      * `composing`: drawn at once from the call alone, the facts band and the plain yes and no, the composer not yet answered (title and
-     * note empty). `composed`: the composer's title, note and labels are in it. A composer that fails removes the card instead.
+     * note empty). `composed`: the composer's title, note and labels are in it. A composer that fails leaves it `composed` with no title, note or model.
      */
     status: 'composing' | 'composed';
     title: string;

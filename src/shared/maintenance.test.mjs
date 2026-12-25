@@ -37,10 +37,25 @@ test("a change keeps the check quiet while it works and counts from its end; one
 
 test("the heartbeat goes on while the holder waits for a command without letting its own timers run", (t) => {
   const state = mkdtempSync(join(tmpdir(), "maintenance-"));
-  t.after(() => rmSync(state, { recursive: true, force: true }));
   const done = holdMaintenance(state, "up", { every: 20 });
-  t.after(done);
-  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1500);
-  const beat = readdirSync(maintenanceDir(state)).find((name) => name.endsWith(".beat"));
-  assert.ok(Date.now() - Date.parse(readFileSync(join(maintenanceDir(state), beat), "utf8")) < 1000);
+  // Stopped before its directory goes: a beat written during the removal would fail it.
+  t.after(() => {
+    done();
+    rmSync(state, { recursive: true, force: true, maxRetries: 3 });
+  });
+  const dir = maintenanceDir(state);
+  /** The time of the thread's last beat; NaN while there is none, or while it is being written. */
+  const beatAt = () => {
+    const name = readdirSync(dir).find((each) => each.endsWith(".beat"));
+    return name ? Date.parse(readFileSync(join(dir, name), "utf8")) : NaN;
+  };
+  // The wait blocks this thread, as waiting for a command does: no timer of it can write the beats seen here.
+  const pause = new Int32Array(new SharedArrayBuffer(4));
+  const deadline = Date.now() + 30_000;
+  let first;
+  for (let beat = beatAt(); !(beat > first); beat = beatAt()) {
+    first ||= beat;
+    assert.ok(Date.now() < deadline, first ? "the heartbeat stopped after one beat" : "no heartbeat");
+    Atomics.wait(pause, 0, 0, 10);
+  }
 });

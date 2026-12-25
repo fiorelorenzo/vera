@@ -23,11 +23,12 @@ import { parse as parseYaml } from "yaml";
 import { LIBRECHAT_OWN_TOOLS, loadToolCosts } from "../../shared/tool-cost.mjs";
 import { INITIATIVE_EVERY, OIDC_CREDENTIAL_REFS, isTenantEmail, parseTenantText } from "../../tenant/tenant.mjs";
 import { checkOpenIdConfig } from "../../cli/lib/doctor-openid.mjs";
+import { faceConfigOf } from "../../tenant/face-config.mjs";
 import { CAPABILITY, CLASS_ORDER, annotateSchema } from "./fields.mjs";
 import { ChangeError, IMAGE_FILE, TEXT_FILE, isInstallServer, prepareChange } from "./changes.mjs";
 import { isForeignVoiceFile, isMine, isPersonal, ownerOf, refsOfPersonal, touchesOwned, withoutPersonal } from "./personal.mjs";
 import { createConnections } from "./connections.mjs";
-import { initiativeReads, initiativeSources } from "./initiative-sources.mjs";
+import { initiativeReads, initiativeSources, listedByRound, toolUse } from "./initiative-sources.mjs";
 import { createMachineConnectors } from "./machine-connectors.mjs";
 import { createBrokerClient } from "../../secrets/broker-client.mjs";
 import { createSecrets } from "./secrets.mjs";
@@ -46,7 +47,7 @@ import { catalog as shippedCatalog } from "./connector-catalog/index.mjs";
 import { isDatabaseServer } from "./connector-catalog/database.mjs";
 import { MAX_TOOLS, classifyTools, createDiscover } from "./connector-discover.mjs";
 import { checkProblem, openConnectorChecks, openConnectorPending } from "./connector-checks.mjs";
-import { changesOf, markSeen, readWatch } from "../../shared/tool-watch.mjs";
+import { changesOf, markSeen, readWatch, recordListed } from "../../shared/tool-watch.mjs";
 import { createLogos } from "../../render/logos.mjs";
 import { svgProblem } from "../../render/brand/svg-safety.mjs";
 import { canReachServer } from "../../tenant/scope.mjs";
@@ -181,7 +182,19 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
   /** Which of the listed tools a round may call (`initiative-sources.mjs`); none while the configuration does not load. */
   async function initiativeToolReads(caller, body) {
     const { tenant } = await current();
-    return tenant === null ? { reads: {} } : initiativeReads(tenant, caller, body, readWatch(stateDir));
+    if (tenant === null) return { reads: {} };
+    // What the head has just listed is the only look at a connector a person signs in to: kept before it is judged.
+    return initiativeReads(tenant, caller, body, recordListed({ stateDir, tenant, listed: listedByRound(tenant, caller, body) }));
+  }
+
+  /**
+   * How the faces are drawn and what each voice wears, for the head, which asks as it serves a page and for any signed-in person: it
+   * is what every one of them sees. Nothing where the file has no faces or does not load.
+   */
+  async function face() {
+    const { tenant } = await current();
+    const config = tenant === null ? undefined : faceConfigOf(tenant);
+    return config ? { style: config.style, looks: config.looks } : {};
   }
 
   async function state(caller) {
@@ -216,6 +229,8 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
         connectorChecks: connectorChecks.read(connectors),
         // What each connector changed since somebody last looked: the rules that match nothing and the tools nobody sorted (`shared/tool-watch.mjs`).
         toolWatch: changesOf(stateDir, (cur.tenant.servers ?? []).filter((server) => !isPersonal(server)).map((server) => server.name)),
+        // How many tools of each connector Vera's own rounds use, and why the rest are skipped.
+        toolUse: cur.tenant.features.initiative === true ? toolUse(cur.tenant, (cur.tenant.servers ?? []).filter((server) => !isPersonal(server)), readWatch(stateDir)) : {},
         // The servers that are the installation's own services or a person's browser: not connectors, so a role's picker leaves them out.
         ownServices: (cur.tenant.servers ?? []).filter((server) => isOwnService(server) || isPersonal(server)).map((server) => server.name),
       };
@@ -488,7 +503,7 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
     const { enable, disable } = serviceChanges(tenantNow.features, verdict.tenant.features);
     // An undo is not checked: it is what a failed check does.
     const after = signInChange !== null && kind === "change" ? signInCheck(caller, commit, signInChange) : undefined;
-    const queued = jobs.enqueue({ restart, services: verdict.services, roles, enable, disable, commit, actor: caller, summary: summaryText, after });
+    const queued = jobs.enqueue({ restart, services: verdict.services, roles, pictures: verdict.pictures, enable, disable, commit, actor: caller, summary: summaryText, after });
     audit.record({
       actor: caller,
       action,
@@ -659,7 +674,7 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
       if (old.status !== "failed") throw new ChangeError("only a job that failed is run again", { code: "conflict", status: 409 });
       // A job whose change was put back has nothing left to run again.
       if (old.guard?.reverted) throw new ChangeError("that change was put back: make it again", { code: "conflict", status: 409 });
-      const queued = jobs.enqueue({ restart: old.restart, services: old.services, roles: old.roles, enable: old.enable, disable: old.disable, commit: old.commit, actor: caller, summary: old.summary, doctor: old.doctor !== false });
+      const queued = jobs.enqueue({ restart: old.restart, services: old.services, roles: old.roles, pictures: old.pictures, enable: old.enable, disable: old.disable, commit: old.commit, actor: caller, summary: old.summary, doctor: old.doctor !== false });
       audit.record({ actor: caller, action: "apply", target: old.id, outcome: "ok", detail: { restart: old.restart, job: queued.id } });
       return { job: queued };
     });
@@ -1303,5 +1318,5 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
     });
   }
 
-  return { signIn, initiative, initiativeProbes, initiativeToolReads, state, schema, textFile, imageFile, tools, history, diff, audit: auditLog, jobs: jobList, job, change, undo, importText, retry, browsers, connections, machineConnectors, secrets, storage, connectorLogo, connectorCatalogView, connectorCatalogLogo, discoverConnector, proposeTools, classifyConnector, endAccess, changeAddress, recordGuestEvent, recordConnectorCheck, markToolsSeen, keepCheck: (name, body) => connectorChecks.record(name, body), testConnector, testModel, refreshModels, listPlanModels, catalogAction, scheduleModelRefresh, stopModelRefresh: () => catalog.stop(), scheduleBrowserAccounts: (options) => browsers.start(options), stopBrowserAccounts: () => browsers.stop() };
+  return { signIn, face, initiative, initiativeProbes, initiativeToolReads, state, schema, textFile, imageFile, tools, history, diff, audit: auditLog, jobs: jobList, job, change, undo, importText, retry, browsers, connections, machineConnectors, secrets, storage, connectorLogo, connectorCatalogView, connectorCatalogLogo, discoverConnector, proposeTools, classifyConnector, endAccess, changeAddress, recordGuestEvent, recordConnectorCheck, markToolsSeen, keepCheck: (name, body) => connectorChecks.record(name, body), testConnector, testModel, refreshModels, listPlanModels, catalogAction, scheduleModelRefresh, stopModelRefresh: () => catalog.stop(), scheduleBrowserAccounts: (options) => browsers.start(options), stopBrowserAccounts: () => browsers.stop() };
 }

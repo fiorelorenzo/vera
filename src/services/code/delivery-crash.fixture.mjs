@@ -58,7 +58,7 @@ if (card.state === "delivering" && !github.repo.moved) {
 
 for (let i = 0; i < 7; i += 1) {
   // The person says yes to the merge they are first asked about, and has not answered a later one yet.
-  for (const gate of (await questions.list({ status: "pending" })).gates) if (!gate.question.includes("changed after the approval")) await questions.resolve({ gateId: gate.id, resolution: gate.options[0] });
+  for (const gate of (await questions.list({ status: "pending" })).gates) if (!gate.question.includes("You had already said yes")) await questions.resolve({ gateId: gate.id, resolution: gate.options[0] });
   await service.tick();
   at += RECHECK_MS;
 }

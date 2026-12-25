@@ -3,11 +3,13 @@
 // answers with the sentence the agent is given back.
 import { plainText } from "../../shared/question.mjs";
 import { EXPIRED_RESOLUTION } from "../escalation/gate-store.mjs";
-import { askAgain, cardLink, makeAbout, refOf, titleOf } from "./about.mjs";
+import { SUMMARY_MAX, TITLE_MAX, askAgain, cardRead, makeAbout, refOf, titleOf } from "./about.mjs";
 import { add } from "./outbox.mjs";
 
 const MAX_OPTIONS = 6;
 const MAX_TEXT = 8000;
+/** How often a handoff that names no `askTitle` or `askSummary` is sent back before the card's own words are used: work is never stuck on it. */
+const UNNAMED_MAX = 2;
 
 const text = (value, max = MAX_TEXT) => (typeof value === "string" ? value.trim().slice(0, max) : "");
 const list = (value) => (Array.isArray(value) ? value.map((item) => text(item, 500)).filter(Boolean).slice(0, 20) : []);
@@ -50,7 +52,7 @@ export function createRunTools({ store, board, handoff, tracker, questions, aske
           summary: plainText(question, 500),
           card: refOf(card),
           facts: [{ type: "run-stopped" }],
-          links: [["card", await cardLink(tracker, card)]],
+          links: [["card", (await cardRead(tracker, card)).url]],
           // Each is its own label: made plain, `> 10` and `< 10` would read the same.
           answers: options.map((value) => ({ value })),
         });
@@ -98,6 +100,11 @@ export function createRunTools({ store, board, handoff, tracker, questions, aske
       if (asking.has(claim.key) || (held.ask && held.ask.answer === undefined)) return { ok: false, say: "Your question to the owner is not answered yet: end your turn and hand off after the answer." };
       const summary = text(input.summary);
       if (!summary) return { ok: false, say: "A handoff says what was done: `summary` is empty." };
+      const unnamed = !plainText(input.askTitle, TITLE_MAX) || !plainText(input.askSummary, SUMMARY_MAX);
+      if (unnamed && (held.unnamed ?? 0) < UNNAMED_MAX) {
+        store.update((state) => (state.cards[claim.key].unnamed = (held.unnamed ?? 0) + 1));
+        return { ok: false, say: `Not handed off yet. The person is asked about your change with your \`askTitle\` and \`askSummary\`: give both, written in ${strings.languageName}, then hand off again. \`askTitle\` names the change in a few words, \`askSummary\` says in one or two sentences what it does for them. No markup, no address.` };
+      }
       const result = await handoff(claim, observed, input);
       if (!result) return gone;
       if (!result.ok) return { ok: false, say: `Not handed off yet. Do what is missing, then hand off again:\n${result.missing.map((line) => `- ${line}`).join("\n")}` };
@@ -109,6 +116,7 @@ export function createRunTools({ store, board, handoff, tracker, questions, aske
       store.update((state) => {
         const card = state.cards[claim.key];
         delete card.ask;
+        delete card.unnamed;
         // The claim is over, so the outbox is written directly.
         const body = [summary, ...sections.map(([title, items]) => `${title}\n${items.map((item) => `- ${item}`).join("\n")}`)].join("\n\n");
         add(state, { key: `${claim.key}/${card.run}/handoff`, installation: card.installation, card: card.id, sessionId: card.sessionId, ...(card.sessionId ? { kind: "activity", content: { type: "response", body } } : { kind: "comment", body }) }, now());

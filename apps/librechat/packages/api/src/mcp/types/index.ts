@@ -464,4 +464,6 @@ export interface ToolDiscoveryResult {
   oauthRequired: boolean;
   oauthUrl: string | null;
   authenticationKind?: 'oauth' | 'obo' | 'server';
+  /** TENANT-ONLY: see `MCPConnectionFactory`'s `ToolDiscoveryResult`. */
+  unauthenticated?: boolean;
 }
