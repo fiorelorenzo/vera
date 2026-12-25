@@ -22,7 +22,7 @@
 //   - `voices[].subagents`   <- `childVoices` / `allowSelf` on the `chat` entry in `VOICES`
 //   - `voices[].softDefault` <- `softDefault` on the same `VOICES` entries
 //   - `models.defaults`      <- `MAX_CONTEXT`/`MAX_OUTPUT`, hardcoded before, homed here
-import { isCodeService } from "./service-servers.mjs";
+import { isCodeService, isPlanningService } from "./service-servers.mjs";
 import { parseTarget } from "../services/websearch/url-guard.mjs";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -1236,6 +1236,10 @@ const FeaturesSchema = z
     // Default false. Needs a `projects` server entry (the loopback URL the service binds), the `PROJECTS_API_KEY` credential
     // (its bearer) and the database password, since a project's record is the head's.
     projects: z.boolean().default(false),
+    // `planning` service, plans that last for days and go on by themselves when answered (`src/services/planning`,
+    // docs/servers/planning.md). Default false. Needs a `planning` server entry (the loopback URL the service binds), the
+    // `PLANNING_API_KEY` credential (its bearer), the database password and `escalation`, which carries the questions.
+    planning: z.boolean().default(false),
     // `workspace` service, a file area per person with a folder per voice (`src/services/workspace`,
     // docs/servers/workspace.md). Default false. Needs a `workspace` server entry (the loopback URL the
     // service binds) and the `WORKSPACE_API_KEY` credential (its bearer). Its files live under the install's data directory.
@@ -1302,6 +1306,8 @@ const OutsideSchema = z
 
 // Vera Code's own settings (`features.code`, docs/servers/code.md). Every field has a default.
 export const DEFAULT_CODE_PORT = 8329;
+/** The port of the planning service (`features.planning`, docs/servers/planning.md). */
+export const DEFAULT_PLANNING_PORT = 8337;
 const CODE_ID = /^[a-z0-9][a-z0-9-]*$/;
 const codeId = () => z.string().regex(CODE_ID, "an id is lowercase letters, digits and hyphens, like `personal-linear`");
 const CodeInstallationSchema = z
@@ -1514,6 +1520,7 @@ export const SERVER_FEATURE = {
   watch: "watch",
   pages: "pages",
   projects: "projects",
+  planning: "planning",
   artifacts: "artifacts",
   workspace: "workspace",
   code: "code",
@@ -1522,10 +1529,10 @@ export const SERVER_FEATURE = {
 /** The `features` flag that gates `server`, or undefined: a memory server by its `memory` field, any other by its name. */
 /** `projects` is a likely name for somebody else's server too: only the one with this service's bearer is the product's. */
 export const isProjectsService = (server) => server.name === "projects" && server.auth?.ref === "PROJECTS_API_KEY";
-export { isCodeService };
+export { isCodeService, isPlanningService };
 export const featureOf = (server) => {
   if (server.memory) return "memory";
-  if ((server.name === "projects" && !isProjectsService(server)) || (server.name === "code" && !isCodeService(server))) return undefined;
+  if ((server.name === "projects" && !isProjectsService(server)) || (server.name === "code" && !isCodeService(server)) || (server.name === "planning" && !isPlanningService(server))) return undefined;
   return SERVER_FEATURE[server.name];
 };
 
@@ -2008,8 +2015,8 @@ function checkRoles(tenant, ctx) {
 // names what to change. Pages and artifacts are per person (their documents carry the user they were made for), so they
 // run like the rest.
 const SHARED_SERVICES = ["dispatch", "escalation", "skills", "watch", "pages", "projects", "artifacts", "workspace"];
-/** The two names a third party's server may carry too: only the product's own is shared. */
-const NAMED_BY_BEARER = { projects: isProjectsService, code: isCodeService };
+/** The names a third party's server may carry too: only the product's own is shared. */
+const NAMED_BY_BEARER = { projects: isProjectsService, code: isCodeService, planning: isPlanningService };
 function checkAccess(tenant, ctx) {
   const issue = (path, message) => ctx.addIssue({ code: "custom", path, message });
   const voiceIds = new Set((tenant.voices ?? []).map((v) => v.id));
@@ -2877,6 +2884,18 @@ export const TenantSchema = z
         ctx.addIssue({ code: "custom", path: ["servers"], message: 'server "projects" must be streamable-http on http://127.0.0.1:<port>/mcp, the only address the service binds' });
       } else if (projects.auth.kind !== "header" || projects.auth.ref !== "PROJECTS_API_KEY" || projects.healthcheck?.tool !== "list_projects") {
         ctx.addIssue({ code: "custom", path: ["servers"], message: 'server "projects" must use header auth with ref PROJECTS_API_KEY and healthcheck tool list_projects, so doctor can prove it with a real call' });
+      }
+    }
+    if (tenant.features.planning) {
+      if (!credentialRefs.has("PLANNING_API_KEY")) ctx.addIssue({ code: "custom", path: ["credentials"], message: 'features.planning requires the credential "PLANNING_API_KEY" (the bearer token of the planning service)' });
+      if (!tenant.features.escalation) ctx.addIssue({ code: "custom", path: ["features", "planning"], message: "features.planning asks you questions, which reach you through features.escalation" });
+      const planning = tenant.servers.find((s) => s.name === "planning");
+      if (!planning) {
+        ctx.addIssue({ code: "custom", path: ["servers"], message: 'features.planning requires a server named "planning" (its loopback URL is the port the service binds)' });
+      } else if (!loopbackServerPort(planning)) {
+        ctx.addIssue({ code: "custom", path: ["servers"], message: 'server "planning" must be streamable-http on http://127.0.0.1:<port>/mcp, the only address the service binds' });
+      } else if (!isPlanningService(planning) || planning.healthcheck?.tool !== "plan_status") {
+        ctx.addIssue({ code: "custom", path: ["servers"], message: 'server "planning" must use header auth with ref PLANNING_API_KEY and healthcheck tool plan_status, so doctor can prove it with a real call' });
       }
     }
     // The chat's `code_status` is Vera Code's own server, and optional: with no `code` server entry no voice has the tool.

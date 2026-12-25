@@ -9,7 +9,7 @@
 // value). The result is validated by `TenantSchema` in the tests, so a schema change that this
 // file no longer satisfies fails there rather than at somebody's first install.
 import { stringify } from "yaml";
-import { ARTIFACTS_CREDENTIAL, ARTIFACTS_WRITE_TOOLS, FEATURE_KEYS, OIDC_CREDENTIAL_REFS, OIDC_PROVIDERS, OIDC_SESSION_SECRET_REF, WORKSPACE_CREDENTIAL } from "../tenant/tenant.mjs";
+import { ARTIFACTS_CREDENTIAL, ARTIFACTS_WRITE_TOOLS, DEFAULT_PLANNING_PORT, FEATURE_KEYS, OIDC_CREDENTIAL_REFS, OIDC_PROVIDERS, OIDC_SESSION_SECRET_REF, WORKSPACE_CREDENTIAL } from "../tenant/tenant.mjs";
 import { MEMORY_GATE_PORT } from "../services/memory-gate/gate-key.mjs";
 import { acmeAddressProblem, isPrivateAddress, isProxyRange, listenAddresses } from "../tenant/compose-profile.mjs";
 import { isAnthropicBedrockModel } from "../providers/bedrock-invoke.mjs";
@@ -157,7 +157,7 @@ export function presetFeatures(preset) {
   return { ...standard, browser: true, browserPanel: true, budgetGuard: true, workspace: true };
 }
 
-const PORTS = { escalation: 8321, websearch: 8320, watch: 8324, pages: 8325, projects: 8335, workspace: 8330, artifacts: 8327, browser: 9391, memory: MEMORY_GATE_PORT };
+const PORTS = { escalation: 8321, websearch: 8320, watch: 8324, pages: 8325, projects: 8335, planning: DEFAULT_PLANNING_PORT, workspace: 8330, artifacts: 8327, browser: 9391, memory: MEMORY_GATE_PORT };
 
 /** The credentials a tenant carries, by ref: the file name each lives in and how its value is made. */
 const CREDENTIAL_FILES = {
@@ -174,6 +174,7 @@ const CREDENTIAL_FILES = {
   WATCH_API_KEY: { file: "watch.token", recipe: "hex32" },
   PAGES_API_KEY: { file: "pages.token", recipe: "hex32" },
   PROJECTS_API_KEY: { file: "projects.token", recipe: "hex32" },
+  PLANNING_API_KEY: { file: "planning.token", recipe: "hex32" },
   [WORKSPACE_CREDENTIAL]: { file: "workspace.token", recipe: "hex32" },
   [ARTIFACTS_CREDENTIAL]: { file: "artifacts.token", recipe: "hex32" },
   SETTINGS_API_KEY: { file: "settings.token", recipe: "hex32" },
@@ -251,6 +252,7 @@ export function buildTenant(answers) {
   if (features.watch) { need("WATCH_API_KEY"); mount(header("watch", PORTS.watch, { healthcheck: { tool: "watch_list", args: {} } })); }
   if (features.pages) { need("PAGES_API_KEY"); mount(header("pages", PORTS.pages, { auth: { kind: "header", header: "Authorization", ref: "PAGES_API_KEY", scheme: "Bearer" }, healthcheck: { tool: "page_list", args: {} } })); }
   if (features.projects) { need("PROJECTS_API_KEY"); mount(header("projects", PORTS.projects, { auth: { kind: "header", header: "Authorization", ref: "PROJECTS_API_KEY", scheme: "Bearer" }, healthcheck: { tool: "list_projects", args: {} } })); }
+  if (features.planning) { need("PLANNING_API_KEY"); mount(header("planning", PORTS.planning, { healthcheck: { tool: "plan_status", args: {} }, writeTools: [] })); }
   if (features.workspace) { need(WORKSPACE_CREDENTIAL); mount(header("workspace", PORTS.workspace, { timeout: 360000, auth: { kind: "header", header: "Authorization", ref: WORKSPACE_CREDENTIAL, scheme: "Bearer" }, healthcheck: { tool: "workspace_list", args: {} } })); }
   if (features.artifacts) { need(ARTIFACTS_CREDENTIAL); mount(header("artifacts", PORTS.artifacts, { auth: { kind: "header", header: "Authorization", ref: ARTIFACTS_CREDENTIAL, scheme: "Bearer" }, healthcheck: { tool: "list_artifacts", args: {} }, writeTools: [...ARTIFACTS_WRITE_TOOLS] })); }
   if (features.memory) {

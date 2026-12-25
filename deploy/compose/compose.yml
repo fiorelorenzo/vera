@@ -65,7 +65,7 @@ x-service-env: &service-env
   BROWSER_GATE_KEY_FILE: /run/vera/browser-gate.key
   # Where a service that asks the secrets broker reads the broker's service key, and where the broker listens (`BROKER_PORT`, the loopback; the same address for all).
   BROKER_KEY_FILE: /run/vera/broker.key
-  # Where a service that verifies a signed identity reads the head's identity key (mounted only into those that do: escalation, watch, browser-live, browser-broker, pages, workspace, artifacts, memory-gate, code,
+  # Where a service that verifies a signed identity reads the head's identity key (mounted only into those that do: escalation, watch, browser-live, browser-broker, pages, projects, planning, workspace, artifacts, memory-gate, code,
   # skills; and web search, which checks who a call is for).
   VERA_IDENTITY_KEY_FILE: /run/vera/identity.key
   # The code the image carries (read-only); the services read it from here, never from a home.
@@ -1085,6 +1085,22 @@ services:
       - ${VERA_STATE:-/nonexistent}/svc/projects/credentials:/run/vera/credentials:ro
       - *identity-mount
       - ${VERA_STATE:-/nonexistent}/agents.json:/run/vera/agents.json:ro
+
+  # Plans that last for days (docs/servers/planning.md): loopback only, kept in the head's database. It reads the questions from the gate store under
+  # the services' home and, read-only, the drawings from the artifacts directory.
+  planning:
+    <<: *service
+    container_name: vera-planning
+    labels:
+      com.vera.inputs: ${VERA_INPUTS_PLANNING:-none}
+    profiles: [planning]
+    command: ["node", "src/install/run-service.mjs", "planning"]
+    volumes:
+      - *svc-home
+      - *tenant-mount
+      - ${VERA_STATE:-/nonexistent}/svc/planning/credentials:/run/vera/credentials:ro
+      - *identity-mount
+      - ${VERA_ARTIFACTS:-/nonexistent}:/run/vera/artifacts:ro
 
   # Every person's files, one folder per voice (docs/servers/workspace.md): loopback only, no port is published (the service shares the
   # host's network and binds 127.0.0.1), and its data is the data directory's `workspace` folder, which the backup carries as its own tree.

@@ -29,6 +29,7 @@ export function identityServers(tenant) {
     // Not by name alone: a third party's server called `projects` is never handed a signed identity.
     else if (server.name === "projects" && server.auth?.ref === "PROJECTS_API_KEY") out[server.name] = "projects";
     else if (server.name === "code" && server.auth?.ref === "CODE_API_KEY") out[server.name] = "code";
+    else if (server.name === "planning" && server.auth?.ref === "PLANNING_API_KEY") out[server.name] = "planning";
     else if (server.name === "artifacts") out[server.name] = "artifacts";
     else if (server.name === "skills") out[server.name] = "skills";
     else if (server.name === "workspace") out[server.name] = "workspace";

@@ -55,7 +55,7 @@ export const NEW_REF = /^CONN_[A-Z0-9_]{1,50}$/;
 const CREDENTIAL_FILE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 
 /** What the install itself reads from a credential file, so the head can neither replace nor rename it. */
-const FIXED_REFS = ["SETTINGS_API_KEY", "WATCH_API_KEY", "PAGES_API_KEY", "PROJECTS_API_KEY", "CODE_API_KEY", "ARTIFACTS_API_KEY", "SKILLS_API_KEY"];
+const FIXED_REFS = ["SETTINGS_API_KEY", "WATCH_API_KEY", "PAGES_API_KEY", "PROJECTS_API_KEY", "PLANNING_API_KEY", "CODE_API_KEY", "ARTIFACTS_API_KEY", "SKILLS_API_KEY"];
 
 export { isInstallServer, refsOfServer };
 
