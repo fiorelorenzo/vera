@@ -231,6 +231,25 @@ describe('the erasure job', () => {
     expect(eraseHead).toHaveBeenCalledWith(expect.objectContaining({ devices: 2 }));
   });
 
+  it('counts the devices the lockout cut off once, however often the head’s part is run again', async () => {
+    targets = { ...TARGETS, stores: { ...TARGETS.stores, head: ['account', 'devices'] } };
+    lockOut = jest.fn(async () => ({ devices: 2 }));
+    let left = 1;
+    eraseHead = jest.fn(async ({ devices }) => ({
+      account: { state: left-- > 0 ? 'failed' : 'done' },
+      devices: { state: 'done', count: devices },
+    }));
+    const jobs = erasures();
+    const { ref } = await ask(jobs);
+    await jobs.run(ref);
+
+    clock += 31_000;
+    await erasures().tick();
+    expect(eraseHead).toHaveBeenCalledTimes(2);
+    const { stores } = await jobs.get(ref);
+    expect(stores.find((store) => store.id === 'devices').count).toBe(2);
+  });
+
   it('erases nothing while the person cannot be locked out', async () => {
     lockOut = jest.fn(async () => {
       throw new Error('sessions');

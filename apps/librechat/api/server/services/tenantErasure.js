@@ -409,6 +409,10 @@ function createErasures(deps) {
         devices: job.devices ?? 0,
       });
       apply(job, results);
+      /** Counted now: a later run of the head's part adds only what it finds itself. */
+      if (results.devices) {
+        job.devices = 0;
+      }
       fail(
         head.filter((store) => !(store.id in results)),
         'no_answer',
