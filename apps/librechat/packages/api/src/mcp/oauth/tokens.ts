@@ -707,21 +707,19 @@ export class MCPTokenStorage {
       }
 
       /**
-       * TENANT-ONLY: the sign-in's identity. A refresh carries the one of the record it renews (none for a record older than it), and
-       * only an interactive authorization makes one. The same exchange stored twice keeps its first.
+       * TENANT-ONLY: the sign-in's identity. An interactive authorization makes one and a refresh carries it on; a refresh of a record
+       * older than it makes it, being the same person's same grant. The same exchange stored twice keeps its first.
        */
-      let signInId: string | undefined;
+      let signInId: string;
       if (expectedCredentialSetId) {
-        signInId = getSignInId(existingRefreshToken);
+        signInId = getSignInId(existingRefreshToken) ?? randomUUID();
       } else {
         signInId =
           (getCredentialSetId(existingAccessToken) === credentialSetId
             ? getSignInId(existingAccessToken)
             : undefined) ?? randomUUID();
       }
-      if (signInId) {
-        tokenMetadata.sign_in_id = signInId;
-      }
+      tokenMetadata.sign_in_id = signInId;
 
       const updateIfCurrent = async (
         existingToken: IToken,

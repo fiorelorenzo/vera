@@ -251,13 +251,18 @@ describe('the list of a server that signs the person in', () => {
     await expect(count()).resolves.toBe(0);
   });
 
-  it('is none for records older than the identity', async () => {
-    await listed();
+  it('is kept for a sign-in older than the identity from its first refresh on', async () => {
+    const signedIn = await store();
     await mongoose.connection
       .collection('tokens')
       .updateMany({}, { $unset: { 'metadata.sign_in_id': '' } });
-
     await expect(restarted().load(under)).resolves.toBeNull();
+
+    const refreshed = await store(signedIn.credential_set_id);
+    await restarted().save({ ...under, tools: tools('a'), signInId: refreshed.sign_in_id });
+
+    expect(refreshed.sign_in_id).toEqual(expect.any(String));
+    await expect(restarted().load(under)).resolves.toEqual(tools('a'));
   });
 
   it('leaves the note of a refused server when it finds no sign-in', async () => {
