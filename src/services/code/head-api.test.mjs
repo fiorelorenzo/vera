@@ -19,7 +19,13 @@ async function setup(t) {
   const tracker = fakeTracker();
   const created = [];
   Object.assign(tracker, {
-    readSource: async () => ({ identifier: "APP-1", teamId: "team", projectId: "proj", labels: [{ id: "l-repo", name: "app", group: "repo" }] }),
+    readSource: async () => ({
+      identifier: "APP-1",
+      teamId: "team",
+      projectId: "proj",
+      labels: [{ id: "l-repo", name: "app", group: "repo" }, { id: "l-own", name: "bug", group: "type" }],
+      teamLabels: [{ id: "l-bug", name: "bug", group: "type" }, { id: "l-feature", name: "feature", group: "type" }, { id: "l-web", name: "area:web", group: null }, { id: "l-api", name: "area:api", group: null }],
+    }),
     createIssue: async (input) => (created.push(input), { id: input.id, identifier: `APP-${created.length + 1}`, url: "https://linear.app/x" }),
   });
   const questions = createGateBroker({ dir: () => join(dir, "gates"), now });
@@ -66,7 +72,7 @@ test("a card is put first, and back, by its own person or by who administers, an
 
 test("a plan writes nothing until the person says yes, and then each card once", async (t) => {
   const { service, questions, created } = await setup(t);
-  const plan = { beside: "APP-1", title: "Export", cards: [{ title: "Exporter", description: "d" }, { title: "Button", description: "d" }] };
+  const plan = { beside: "APP-1", title: "Export", cards: [{ title: "Exporter", description: "d", area: "api" }, { title: "Button", description: "d", kind: "bug", area: "area:web" }] };
   assert.equal((await service.propose({ email: "bo@example.com" }, plan)).ok, false);
   assert.equal((await service.propose({ email: ADA }, plan)).ok, true);
   await service.tick();
@@ -76,13 +82,24 @@ test("a plan writes nothing until the person says yes, and then each card once",
   await questions.resolve({ gateId: gate.id, resolution: "Create them" });
   await service.tick();
   await service.tick();
-  assert.deepEqual(created.map((card) => [card.title, card.teamId, card.projectId]), [["Exporter", "team", "proj"], ["Button", "team", "proj"]]);
+  assert.deepEqual(created.map((card) => [card.title, card.teamId, card.projectId, card.labelIds]), [
+    ["Exporter", "team", "proj", ["l-repo", "l-feature", "l-api"]],
+    ["Button", "team", "proj", ["l-repo", "l-bug", "l-web"]],
+  ]);
 
   await service.propose({ email: ADA }, plan);
   const [second] = (await questions.list({ status: "pending" })).gates;
   await questions.resolve({ gateId: second.id, resolution: "Drop" });
   await service.tick();
   assert.equal(created.length, 2);
+});
+
+test("a plan with a card that would get no area is refused with the team's areas, and nobody is asked", async (t) => {
+  const { service, questions } = await setup(t);
+  const refused = await service.propose({ email: ADA }, { beside: "APP-1", title: "Export", cards: [{ title: "Exporter", description: "d", area: "web" }, { title: "Button", description: "d", area: "nowhere" }] });
+  assert.equal(refused.ok, false);
+  assert.match(refused.say, /area:web, area:api/);
+  assert.equal((await questions.list({})).gates.length, 0);
 });
 
 test("a filed card is a ticket until put away, and pushed only once a day to a person who asked", async (t) => {
