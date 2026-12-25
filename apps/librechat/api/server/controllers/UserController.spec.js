@@ -52,6 +52,7 @@ jest.mock('~/models', () => {
     deleteAllUserMemories: jest.fn().mockResolvedValue(undefined),
     deleteMattersByUser: jest.fn().mockResolvedValue(0),
     deleteInitiativeCheckByUser: jest.fn().mockResolvedValue(0),
+    deleteMCPLastToolLists: jest.fn(),
     deleteSchedulesByUser: jest.fn().mockResolvedValue(undefined),
     deleteTransactions: jest.fn().mockResolvedValue(undefined),
     deleteAclEntries: jest.fn().mockResolvedValue(undefined),

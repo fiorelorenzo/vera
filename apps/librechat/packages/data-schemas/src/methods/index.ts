@@ -45,6 +45,11 @@ export {
   type MCPAuthorizationFenceRetryStorage,
 } from './mcpAuthorizationFenceRetry';
 import {
+  createMCPLastToolListMethods,
+  type MCPLastToolListHolder,
+  type MCPLastToolListMethods,
+} from './mcpLastToolList';
+import {
   createRefreshTokenBridgeMethods,
   type RefreshTokenBridgeMethods,
 } from './refreshTokenBridge';
@@ -325,6 +330,8 @@ export {
   AgentQueuedTurnLaneRetiredError,
 };
 
+export { createMCPLastToolListMethods, type MCPLastToolListHolder, type MCPLastToolListMethods };
+
 export type AllMethods = PermissionPrincipalStorage &
   SubagentContentMethods &
   ToolApprovalGrantStorage &
@@ -384,6 +391,7 @@ export type AllMethods = PermissionPrincipalStorage &
   ConfigMethods &
   PrincipalMethods &
   MCPAuthorityMethods &
+  MCPLastToolListMethods &
   InsightsMethods;
 
 /** Dependencies injected from the api layer into createMethods */
@@ -647,6 +655,7 @@ export function createMethods(
     ...createConfigMethods(mongoose),
     ...createPrincipalMethods(mongoose),
     /* MCP authority proofs */
+    ...createMCPLastToolListMethods(mongoose),
     ...createMCPAuthorityMethods(mongoose),
     /* Insights */
     ...createInsightsMethods(mongoose),
