@@ -23,6 +23,44 @@ disk grants nothing. A person who is not in the project, a paused link and a rem
 access service could not ask GitHub about is read for ten minutes after it was last checked and good, then refused until it can be checked.
 The project of a chat is the one in its identity; a request that names another is refused.
 
+## The tools
+
+A voice reads the code of its chat's project with four tools of the MCP server `code-reader`:
+
+| Tool | What it answers |
+| --- | --- |
+| `repo_tree` | the repositories, or a folder's files at the branch's latest commit, as many levels deep as fit in 300 lines |
+| `repo_search` | a regular expression or (`literal`) a text, under a folder, a file or a pattern, in every linked repository unless one is named; with `name`, where an identifier is defined and where it is used |
+| `repo_read` | up to 10 files or ranges in one call, each `path`, `path:40` or `path:40-90` |
+| `repo_history` | the commits of the branch or of a file, who last wrote some lines, what a commit changed, what a pull request changes |
+
+`repo_tree` is loaded from the start and the other three wait behind `tool_search`, so a voice pays about 400 tokens a turn for the
+reader, and about 1,900 once it has loaded all four (estimated as `src/shared/tool-cost.mjs` does). A voice whose ceiling has no room
+for the door keeps it behind `tool_search` too.
+
+The person, the project and the voice come from the head's signed identity alone. A chat outside a project, or of a project with no
+linked repository, is told in one sentence how to get there.
+
+Each answer names the repository and the commit it read, is bounded, and says what it left out and how to go on. A conversation
+goes on at the commit it started on for 15 minutes, so that its line numbers agree; `repo_tree` brings the copy up to date whenever it
+is asked. When GitHub cannot be reached, the last copy is read and the answer says so.
+
+**Definitions** are found by text: the lines that hold the name as a word, told apart by a few patterns for the language of the file
+(`definitions.mjs`: JavaScript and TypeScript, Python, Go, Rust, Ruby, PHP, the JVM languages, C and C++, shell, SQL). It misses a
+re-export or a destructuring that renames, a computed or generated name, and a signature that runs over several lines in a language
+with no keyword for functions; symbols that share a name are not told apart.
+
+**In the chat**, a step's row says what was read (`Read api/orders/status.ts, lines 40-60`), and a `path:line` the answer cites in
+code marks opens that line on GitHub at the commit it was read at. The head builds the address from the lines of the tools' answers
+that name the repository and the files, never from an address in a repository or in the model's text, and only for a file that answer
+read or found.
+
+### Mounting
+
+With `features.codeReader` on, the loader adds the server `code-reader` (on `codeReader.port`) to the voices that mount the `projects`
+server, or to every voice where none does: turning the feature on in Settings is all it takes, and no tenant file names it. A file that
+declares a server `code-reader` with the reader's bearer says itself which voices get it.
+
 ## The copy
 
 One bare repository per GitHub repository id and branch, under `/var/lib/vera/code-reader` on the volume `code-reader-copies`, which no other
@@ -39,7 +77,7 @@ Two fetches run at once and sixteen wait; four reads run at once, two of one pro
 request is refused. Refreshes of a link asked before its fetch starts are one fetch. A regular expression whose counts unfold into too much is
 refused.
 
-There is no index and no work tree. Search is `git grep` on the commit, history is `git log` and `git blame`, a file is read from git's
+There is no index and no work tree. Search is `git grep` on the commit, history is `git log`, `git blame` and `git diff-tree`, a file is read from git's
 objects. Only tracked files exist there, so what the repository ignores is never searched. Reads run in a second git directory of the copy
 that borrows its objects and knows of no remote: a git that knows one (2.56) tries to get the left-out files from it before searching, and
 fails. A file whose earlier version was too large has no `blame`, and a rename is not followed past a commit that removed a large file.
@@ -69,10 +107,11 @@ Loopback, bearer `CODE_READER_API_KEY`:
 | --- | --- |
 | `POST /v1/refresh { project, repository }` | brings the copy to the branch's head; answers `{ commit, at, files, truncated }`. Needs the signed identity of a chat of that project |
 | `POST /v1/forget { project, repository? }` | erases what is held for one link, or for all of a project's |
+| `POST /mcp` | the tools of a voice (above), with the same signed identity |
 | `GET /status` | how many copies, and their size |
 
-`repository` is the link's own id. The reading functions (tree, search, read by lines, log, blame) are `reader.mjs`; the tools of a voice are
-built on them.
+`repository` is the link's own id. The reading functions (tree, search, read by lines, usages, log, blame, changes) are `reader.mjs`; the
+tools of a voice (`tools.mjs`) are built on them. A pull request is asked of GitHub with the link's read token (`pulls.mjs`).
 
 ## How long it takes
 
