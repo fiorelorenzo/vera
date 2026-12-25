@@ -104,3 +104,31 @@ test("apply --class pictures uploads a voice's picture only when it changed, and
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("a picture job whose sync failed uploads the picture when it is tried again, though the drawing is then the same", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "apply-retry-"));
+  const stateDir = join(dir, "state");
+  const saved = process.env.VERA_TENANT_DIR;
+  try {
+    for (const [rel, text] of Object.entries(tenantFiles(buildTenant({ domain: "vera.example.test", adminEmail: "admin@vera.example.test" })))) {
+      mkdirSync(dirname(join(dir, "tenant", rel)), { recursive: true });
+      writeFileSync(join(dir, "tenant", rel), text);
+    }
+    mkdirSync(stateDir);
+    process.env.VERA_TENANT_DIR = join(dir, "tenant");
+    const render = async () => {
+      mkdirSync(join(dir, "tenant", "build", "avatars"), { recursive: true });
+      writeFileSync(join(dir, "tenant", "build", "avatars", "chat.png"), "a logo");
+    };
+    const restart = { run: () => ({ status: 0 }), wait: async () => true };
+    const asked = [];
+    const apply = (exitCode) => runApply({ repoRoot: PRODUCT, tenant: "vera", class: "pictures" }, () => {}, { stateDir, render, sync: (a) => (asked.push(a.avatars), { exitCode }), restart });
+    await assert.rejects(apply(1), /sync-agents\.mjs exited 1/);
+    assert.equal((await apply(0)).exitCode, 0, "the retry");
+    assert.equal((await apply(0)).exitCode, 0, "and once more");
+    assert.deepEqual(asked, [true, true], "the retry uploads it; after that there is nothing to do");
+  } finally {
+    saved === undefined ? delete process.env.VERA_TENANT_DIR : (process.env.VERA_TENANT_DIR = saved);
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

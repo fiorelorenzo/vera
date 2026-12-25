@@ -914,10 +914,13 @@ test("a voice's pictures cannot be turned on where no provider makes one", async
 const face = (index, character, more = {}) => ({ op: "set", path: ["voices", index, "avatar"], value: { kind: "character", character, ...more } });
 const looksOf = (s) => faceConfigOf(loadTenant(s.dir));
 const stepsOf = (result) => result.job.steps.map((x) => x.spec);
+/** The fixture with the Settings service on, which is what serves faces to a running head. */
+const withService = (text) => text.replace(/^features:\n/m, "features:\n  settings: true\n").replace(/^credentials:\n/m, "credentials:\n  SETTINGS_API_KEY: settings.token\n");
+const makeFaces = () => makeSettings({ tenantText: withService });
 const PICTURES = [{ kind: "apply", class: "pictures" }];
 
 test("a voice is given a face and the style changes: nothing restarts, only a changed still picture is drawn, and it is undone the same way", async (t) => {
-  const s = await makeSettings();
+  const s = await makeFaces();
   t.after(s.cleanup);
   const original = readFileSync(join(s.dir, "tenant.yaml"), "utf8");
   const before = await s.settings.state(ADMIN);
@@ -944,7 +947,7 @@ test("a voice is given a face and the style changes: nothing restarts, only a ch
 });
 
 test("a change between characters or of the style has nothing to apply at all", async (t) => {
-  const s = await makeSettings();
+  const s = await makeFaces();
   t.after(s.cleanup);
   const result = await s.settings.change(ADMIN, { ops: [face(0, "zoe"), face(2, "cat", { color: "sky" }), { op: "set", path: ["brand", "faceStyle"], value: "duo" }] });
   assert.equal(result.restart, "live");
@@ -955,13 +958,28 @@ test("a change between characters or of the style has nothing to apply at all", 
 });
 
 test("a face saved with a change that needs a restart is applied by the heavier of the two", async (t) => {
-  const s = await makeSettings();
+  const s = await makeFaces();
   t.after(s.cleanup);
   const synced = await s.settings.change(ADMIN, { ops: [face(1, "owl"), { op: "set", path: ["voices", 0, "label"], value: "Aria Two" }] });
   assert.equal(synced.restart, "sync");
   assert.deepEqual(stepsOf(synced), [{ kind: "apply", class: "sync", roles: false }], "the sync draws the picture on its way");
   const rendered = await s.settings.change(ADMIN, { ops: [face(1, "bear"), { op: "set", path: ["welcome"], value: "Ciao" }] });
   assert.equal(rendered.restart, "render");
+});
+
+test("without the Settings service a face reaches the head only by a render, whoever writes the file", async (t) => {
+  const s = await makeSettings();
+  t.after(s.cleanup);
+  const write = (from, to) => s.settings.importText(ADMIN, readFileSync(join(s.dir, "tenant.yaml"), "utf8").replace(from, to));
+  const character = await write("character: rossella", "character: nora");
+  assert.equal(character.restart, "render");
+  assert.ok(stepsOf(character).some((step) => step.class === "render"));
+  await s.jobs.idle();
+  const style = await write(/^brand:\n/m, "brand:\n  faceStyle: ink\n");
+  assert.equal(style.restart, "render");
+  await s.jobs.idle();
+  const undone = await s.settings.undo(ADMIN, { commit: style.commit });
+  assert.equal(undone.restart, "render");
 });
 
 test("the faces the head is told are none where the tenant turned them off", async (t) => {

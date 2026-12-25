@@ -1030,11 +1030,14 @@ only the picture below.
 
 **Nothing restarts.** These fields are of class `live`, and so is the whole avatar of a voice that wears a face or wore one. The head
 asks this service for the faces (`GET /v1/face`) as it serves its startup config, keeps the answer 5 seconds and drops it when a
-change goes through it, so the page that saved reads the new faces at once and every other at its next config read. `TENANT_FACE`,
-which a render writes, is what the head serves when there is no Settings service or it does not answer: it holds the faces of the last
-render. A voice still has a still picture (the agent's own, the picker's icon address), which for every character is its initial, so
+change goes through it, so the page that saved reads the new faces at once and every other at its next config read. When the service
+does not answer, the head serves what it last answered. `TENANT_FACE`, which a render writes, is what the head serves when there is
+no Settings service or it has not answered since it started: it holds the faces of the last render. So without `features.settings`,
+where a file changes by `veractl config import` or `undo`, a face or the style is of class `render`. Either way a person is sent the
+looks of the voices they may use and no other, and a guest the main voice's. A voice still has a still picture (the agent's own, the picker's icon address), which for every character is its initial, so
 only a voice that takes or gives up a face has a picture to draw: `veractl apply --class pictures` draws the avatars and syncs the
-agents with `--avatars` when a PNG differs, with no restart, and the head serves the picture each agent has now.
+agents with `--avatars` when a PNG differs, with no restart. The head serves the picture each agent has now, in the picker and on
+the messages sent from then on. A sync that fails leaves the upload recorded, so trying again uploads it.
 
 ## A voice's picture
 

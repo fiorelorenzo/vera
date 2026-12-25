@@ -15,7 +15,7 @@ import { KIND_SPEC, credentialOf } from "../../providers/model-providers.mjs";
 import { contrastRatio } from "../../render/brand/contrast.mjs";
 import { svgProblem } from "../../render/brand/svg-safety.mjs";
 import { isBrowserMount } from "../../../guard/gated-tools.mjs";
-import { CAPABILITY, changedPaths, classify, fieldFor, policyFor } from "./fields.mjs";
+import { CAPABILITY, CLASS_ORDER, changedPaths, classify, fieldFor, policyFor } from "./fields.mjs";
 import { agentProblems, codeChange } from "./code.mjs";
 import { OpsError, applyOps, getAt, pathToString } from "./ops.mjs";
 import { MAX_IMAGE_SIDE, MIN_IMAGE_SIDE, imageSize } from "./image-size.mjs";
@@ -487,6 +487,10 @@ export async function prepareChange({ text, ops = [], afterText: given, files = 
   const faced = facedVoices(before, after);
   const classification = classify([...paths, ...referrers.flat(), ...folderClass].filter((path) => !(path[0] === "voices" && path[2] === "avatar" && faced.has(path[1]))));
   const pictures = [...faced].some((i) => stillOf(before.voices[i].avatar) !== stillOf(after.voices[i].avatar));
+  // Only a Settings service serves the faces to a running head. A file changed without one (`veractl config import`, `undo`) reaches the
+  // head in `TENANT_FACE`, which a render writes.
+  const faceChanged = paths.some((path) => (path[0] === "brand" && path[1] === "faceStyle") || (path[0] === "voices" && path[2] === "avatar" && faced.has(path[1])));
+  const restart = faceChanged && !tenant.features.settings ? CLASS_ORDER[Math.max(CLASS_ORDER.indexOf(classification.restart), CLASS_ORDER.indexOf("render"))] : classification.restart;
 
   const summary = paths.map((path) => {
     const field = fieldFor(path);
@@ -496,5 +500,5 @@ export async function prepareChange({ text, ops = [], afterText: given, files = 
   });
   for (const file of checked) summary.push({ path: file.path, label: null, group: null, kind: file.bytes === null ? "removed" : "file", before: undefined, after: file.bytes === null ? undefined : `${file.bytes.length} bytes` });
 
-  return { afterText, paths, summary, files: checked, capabilities: [...capabilities], restart: classification.restart, services: classification.services, pictures, tenant };
+  return { afterText, paths, summary, files: checked, capabilities: [...capabilities], restart, services: classification.services, pictures, tenant };
 }

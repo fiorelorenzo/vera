@@ -21,7 +21,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { CliError } from "./errors.mjs";
 import { runSync } from "./sync.mjs";
-import { avatarDigests, avatarsChanged, avatarsPending, clearAvatarsPending } from "./avatars.mjs";
+import { avatarDigests, avatarsChanged, avatarsPending, uploadingPictures } from "./avatars.mjs";
 import { defaultOutDir, runRender } from "./render.mjs";
 import { AGENTS_FILE, recreateForNewAgents, restartHead, runSyncRoles, runUp } from "./up.mjs";
 import { resolveTenant } from "./tenant-resolve.mjs";
@@ -72,21 +72,20 @@ export async function runApply({ repoRoot, tenant: tenantId, class: restartClass
       // The sync keeps the picture an agent already has unless told otherwise, so it is told when the drawing just changed.
       const drawn = avatarDigests(tenantDir);
       await (deps.render ?? runRender)({ repoRoot, tenant: tenantId, target: "avatars" }, log);
-      // A render that left its sync to this step recorded whether it drew a new picture (`--skip-sync`): its comparison counts too, and its
-      // record goes only once the sync that uploads the pictures has succeeded.
+      // A picture an earlier step or a failed sync left to upload counts with what this one drew (`uploadingPictures`).
       const stateDir = deps.stateDir ?? defaultOutDir(tenantId);
-      const pending = avatarsPending(stateDir);
-      const avatars = pending || avatarsChanged(drawn, avatarDigests(tenantDir));
-      if (restartClass === "pictures" && !avatars) {
+      const changed = avatarsChanged(drawn, avatarDigests(tenantDir));
+      if (restartClass === "pictures" && !changed && !avatarsPending(stateDir)) {
         log("no voice's picture changed");
         return { exitCode };
       }
-      if (avatars) log("a voice's picture changed: the sync uploads the pictures again");
       const agentsFile = join(stateDir, AGENTS_FILE);
       const agentsBefore = existsSync(agentsFile) ? readFileSync(agentsFile, "utf8") : null;
-      const synced = (deps.sync ?? runSync)({ repoRoot, tenant: tenantId, write: true, record: false, avatars }, log);
+      const synced = uploadingPictures(stateDir, changed, (avatars) => {
+        if (avatars) log("a voice's picture changed: the sync uploads the pictures again");
+        return (deps.sync ?? runSync)({ repoRoot, tenant: tenantId, write: true, record: false, avatars }, log);
+      });
       if (synced.exitCode !== 0) throw new CliError(`sync-agents.mjs exited ${synced.exitCode}`, { exitCode: 1 });
-      if (pending) clearAvatarsPending(stateDir);
       const recreated = await recreateForNewAgents({ repoRoot, tenantId, compose, outDir: stateDir, before: agentsBefore }, log, { render: deps.render, up: deps.up });
       if (!recreated && restartClass === "sync") await restartHead({ repoRoot, tenantId, compose }, log, deps.restart);
     }
