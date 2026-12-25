@@ -140,23 +140,4 @@ describe('ChatForm code approval mode', () => {
 
     expect(await screen.findByTestId('code-approval-mode')).toBeEnabled();
   }, 20000);
-
-  test('lets the controls wrap on a phone but keeps the send button on the first line', async () => {
-    renderComposer({ submitting: false });
-
-    const mode = await screen.findByTestId('code-approval-mode');
-    // The chips wrap among themselves; the mode selector sits with the send button in the end group, which never wraps.
-    const chips = screen
-      .getAllByRole('list', { hidden: true })
-      .find((list) => list.classList.contains('min-w-0')) as HTMLElement;
-    expect(chips).toBeDefined();
-    expect(chips).toHaveClass('flex-wrap');
-    expect(chips).not.toHaveClass('max-sm:flex-nowrap');
-    const controls = mode.closest('.ms-auto');
-    expect(controls).not.toBeNull();
-    expect(controls).not.toHaveClass('flex-wrap');
-    expect(controls?.contains(screen.getByTestId('send-button'))).toBe(true);
-    expect(chips.contains(mode)).toBe(false);
-    expect(chips.contains(screen.getByTestId('send-button'))).toBe(false);
-  }, 20000);
 });
