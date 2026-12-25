@@ -15,7 +15,9 @@ import { useLocalize } from '~/hooks';
 
 export type MCPAppAction =
   | { kind: 'tool'; serverName: string; toolName: string; argumentsText: string }
-  | { kind: 'message'; serverName: string; text: string };
+  | { kind: 'message'; serverName: string; text: string }
+  /** TENANT-ONLY. Opened by the person's press on the dialog's own button, never by the message that asked. */
+  | { kind: 'link'; serverName: string; url: string };
 
 type Pending = {
   action: MCPAppAction;
@@ -72,7 +74,13 @@ export function useMCPAppApproval(maxPending = DEFAULT_MCP_APP_OPERATION_LIMITS.
     pending: pending?.action ?? null,
     request,
     cancel,
-    approve: () => pending?.settle(true),
+    approve: () => {
+      /** Within the press itself, which is what lets the browser open it. */
+      if (pending?.action.kind === 'link') {
+        window.open(pending.action.url, '_blank', 'noopener,noreferrer');
+      }
+      pending?.settle(true);
+    },
   };
 }
 
@@ -101,25 +109,35 @@ export function MCPAppApproval({
         <AlertDialogHeader>
           <AlertDialogTitle>
             {localize(
-              action?.kind === 'tool'
-                ? 'com_ui_mcp_app_confirm_tool'
-                : 'com_ui_mcp_app_confirm_message',
+              (
+                {
+                  tool: 'com_ui_mcp_app_confirm_tool',
+                  message: 'com_ui_mcp_app_confirm_message',
+                  link: 'com_ui_mcp_app_confirm_link',
+                } as const
+              )[action?.kind ?? 'message'],
             )}
           </AlertDialogTitle>
           <AlertDialogDescription>
-            {localize('com_ui_mcp_app_action_warning')}{' '}
+            {localize(
+              action?.kind === 'link'
+                ? 'com_ui_mcp_app_link_warning'
+                : 'com_ui_mcp_app_action_warning',
+            )}{' '}
             {action?.kind === 'message' && <>{localize('com_ui_mcp_app_message_tool_context')} </>}
             {localize('com_ui_mcp_app_cancel_pauses')}
           </AlertDialogDescription>
         </AlertDialogHeader>
         {action && (
           <div className="text-text-primary max-h-64 overflow-auto text-sm">
-            <p className="font-semibold">
-              {action.serverName}
+            <p className="font-semibold break-all">
+              {action.kind === 'link' ? new URL(action.url).host : action.serverName}
               {action.kind === 'tool' ? ` / ${action.toolName}` : ''}
             </p>
             <pre className="mt-2 break-all whitespace-pre-wrap">
-              {action.kind === 'tool' ? action.argumentsText : action.text}
+              {action.kind === 'tool' && action.argumentsText}
+              {action.kind === 'message' && action.text}
+              {action.kind === 'link' && action.url}
             </pre>
           </div>
         )}
@@ -130,7 +148,13 @@ export function MCPAppApproval({
           )}
           <Button onClick={approve}>
             {localize(
-              action?.kind === 'tool' ? 'com_ui_mcp_app_run_tool' : 'com_ui_mcp_app_send_message',
+              (
+                {
+                  tool: 'com_ui_mcp_app_run_tool',
+                  message: 'com_ui_mcp_app_send_message',
+                  link: 'com_ui_mcp_app_open_link',
+                } as const
+              )[action?.kind ?? 'message'],
             )}
           </Button>
         </AlertDialogFooter>

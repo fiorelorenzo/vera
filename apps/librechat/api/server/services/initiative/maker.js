@@ -86,13 +86,13 @@ const tool = (name, description, properties) => ({
 });
 
 /** The tools a maker of a voice with this workspace has, and no other. */
-function makerTools({ run }) {
+function makerTools({ run, read }) {
   return [
     tool('write_file', 'Write a text file into the folder of this matter.', {
       path: string,
       content: string,
     }),
-    tool('read_file', 'Read back a file of this matter.', { path: string }),
+    ...(read ? [tool('read_file', 'Read back a file of this matter.', { path: string })] : []),
     ...(run
       ? [
           tool(

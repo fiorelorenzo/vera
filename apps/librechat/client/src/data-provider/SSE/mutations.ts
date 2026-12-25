@@ -1,5 +1,5 @@
-import { useMutation } from '@tanstack/react-query';
-import { apiBaseUrl, EModelEndpoint } from 'librechat-data-provider';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { apiBaseUrl, EModelEndpoint, QueryKeys } from 'librechat-data-provider';
 import type { Agents, TMessage, TEphemeralAgent, CodeApprovalMode } from 'librechat-data-provider';
 import type { AbortStreamParams, AbortStreamResponse } from '@librechat/chat/react';
 import { useChatTransport } from '~/Providers/ChatTransportContext';
@@ -108,8 +108,11 @@ export const submitToolApproval = async (
  * Mirrors {@link useAbortStreamMutation}; the resumed stream arrives on the SSE.
  */
 export function useSubmitToolApprovalMutation() {
+  const queryClient = useQueryClient();
   return useMutation({
     mutationFn: submitToolApproval,
+    /** TENANT-ONLY: the decision is stored before the run resumes, so the call's line can be read now. */
+    onSuccess: () => queryClient.invalidateQueries([QueryKeys.approvalDecisions]),
   });
 }
 

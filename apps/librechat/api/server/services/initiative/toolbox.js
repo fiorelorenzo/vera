@@ -351,6 +351,9 @@ async function createToolbox({ person, voice, agentId, contextOf, fetchReads, no
     cited: (url) => listedPages.has(url),
     remember: (text) => recorded.push(text.toLowerCase()),
     hasRead: (ref) => sawSource(answers, ref),
+    /** A file is opened by a call that named it and worked, however short it is, or seen in a list. */
+    opened: (ref) =>
+      answers.some(({ asked }) => asked.includes(ref.toLowerCase())) || sawSource(answers, ref),
     versionOf: (ref) => versions.get(ref) ?? null,
     async use(name, args, signal) {
       const tool = tools.get(name);

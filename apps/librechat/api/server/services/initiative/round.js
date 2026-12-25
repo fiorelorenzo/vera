@@ -155,18 +155,31 @@ async function runRound(round, { contextOf, loadPerson, initiativeFor, zoneOf })
     if (MAX_MS - (Date.now() - started) < MIN_MAKE_MS || !(await mayWrite())) {
       break;
     }
-    const prepared = await makeWork({
-      person,
-      voice: voice.id,
-      workspace: voice.workspace,
-      matter,
-      call: await modelFor(round, makerTools(voice.workspace)),
-      signal,
-    });
-    if (prepared && (await mayWrite())) {
+    let prepared = null;
+    try {
+      prepared = await makeWork({
+        person,
+        voice: voice.id,
+        workspace: voice.workspace,
+        matter,
+        call: await modelFor(round, makerTools(voice.workspace)),
+        signal,
+      });
+    } catch (error) {
+      /** The plan filling up is no fault of the matter: it keeps its tries. */
+      logger.warn(`[initiative] ${person.id}: a matter of ${voice.id} failed (${error?.message})`);
+      if (error?.message === 'window') {
+        break;
+      }
+    }
+    /**
+     * A matter that was not made counts a try and stays with its record, so the reading is not paid again for it: the round has
+     * done its own work.
+     */
+    if (await mayWrite()) {
       await matters.prepareMatter(person.id, matter.key, [
         { kind: 'brief', text: matter.brief },
-        ...prepared,
+        ...(prepared ?? [{ kind: 'attempt', ref: String(matter.attempts + 1) }]),
       ]);
     }
     if (await accountGone(person.id)) {

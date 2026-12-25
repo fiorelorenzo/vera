@@ -74,7 +74,42 @@ const LINKED = "that file is hard-linked to another name: it is refused like a s
 const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
 
 /** The caps of an offline run's directory, in and out. */
-export const SCRATCH = Object.freeze({ files: 50, inputs: 10, depth: 2, fileBytes: 25 * 1024 ** 2, totalBytes: 50 * 1024 ** 2, runBytes: 500 * 1024 ** 2 });
+export const SCRATCH = Object.freeze({ entries: 5000, files: 50, inputs: 10, depth: 2, fileBytes: 25 * 1024 ** 2, totalBytes: 50 * 1024 ** 2, runBytes: 500 * 1024 ** 2 });
+/** What an offline run's files may be called to be copied back: documents, sheets, pages and pictures. */
+const SCRATCH_TYPES = /\.(?:md|txt|csv|tsv|json|html|css|xml|ya?ml|docx|xlsx|pptx|odt|ods|odp|pdf|png|jpe?g|gif|webp|svg|ics|eml)$/i;
+/** Control characters and the ones that change how a name reads (bidirectional marks among them). */
+const UNREADABLE_NAME = /[\p{Cc}\p{Cf}]/u;
+
+/**
+ * Walks what an offline run left. `bytes` is Infinity when something cannot be read or there are too many entries to count, so a
+ * folder the run shut counts as over the cap. `reopen`, only once the container is gone, opens every folder to the service first
+ * (the run's user is the service's own): while it runs, a folder could be swapped for a link between the listing and the change.
+ */
+async function walkTree(dir, { reopen = false } = {}, seen = { entries: 0, bytes: 0 }) {
+  let entries;
+  try {
+    if (reopen) await chmod(dir, 0o777).catch(() => {});
+    entries = await readdir(dir, { withFileTypes: true });
+  } catch (error) {
+    if (error.code !== "ENOENT") seen.bytes = Infinity;
+    return seen;
+  }
+  for (const entry of entries) {
+    seen.entries += 1;
+    if (seen.entries > SCRATCH.entries) seen.bytes = Infinity;
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) await walkTree(path, { reopen }, seen);
+    else seen.bytes += (await lstat(path).catch(() => null))?.size ?? 0;
+  }
+  return seen;
+}
+
+/** Removes a tree an offline run had its hands on. */
+async function removeTree(dir) {
+  await walkTree(dir, { reopen: true });
+  await rm(dir, { recursive: true, force: true });
+}
+
 const SCRATCH_FOLDER = /^Vera\/[^/.\\][^/\\]{0,80}$/;
 
 export function createWorkspace({ dir, quotaBytes = DEFAULTS.quotaBytes, maxTextBytes = DEFAULTS.maxTextBytes, maxBinaryBytes = DEFAULTS.maxBinaryBytes, maxImageBytes = DEFAULTS.maxImageBytes, maxSaveBytes = DEFAULTS.maxSaveBytes, trashDays = DEFAULTS.trashDays, runWaitMs = DEFAULTS.runWaitMs, runSettleMs = DEFAULTS.runSettleMs, now = Date.now, beforeMove = null }) {
@@ -242,7 +277,7 @@ export function createWorkspace({ dir, quotaBytes = DEFAULTS.quotaBytes, maxText
   async function plainFiles(base, rel = "", depth = 0, found = { files: [], skipped: [] }) {
     for (const entry of await readdir(join(base, rel), { withFileTypes: true }).catch(() => [])) {
       const path = rel ? `${rel}/${entry.name}` : entry.name;
-      if (found.files.length + found.skipped.length >= SCRATCH.files) break;
+      if (found.files.length + found.skipped.length >= SCRATCH.entries) break;
       if (entry.name.startsWith(".")) continue;
       if (entry.isDirectory() && depth < SCRATCH.depth) await plainFiles(base, path, depth + 1, found);
       else if (entry.isFile()) found.files.push(path);
@@ -637,29 +672,37 @@ export function createWorkspace({ dir, quotaBytes = DEFAULTS.quotaBytes, maxText
       await chmod(dir, 0o777);
       const given = new Map();
       const missing = [];
-      let bytes = 0;
-      const copy = async (from, to, mode) => {
-        const buffer = await plainBytes(from, Math.min(SCRATCH.fileBytes, SCRATCH.totalBytes - bytes));
-        if (!buffer) return false;
-        bytes += buffer.length;
-        await mkdir(dirname(join(dir, to)), { recursive: true });
-        // Each folder of a copy is open to the run's user as the directory itself is.
-        for (let at = dirname(to); at !== "."; at = dirname(at)) await chmod(join(dir, at), 0o777);
-        await writeFile(join(dir, to), buffer, { mode });
-        await chmod(join(dir, to), mode);
-        given.set(to, buffer);
-        return true;
-      };
-      for (const path of (await plainFiles(at.abs)).files) await copy(join(at.abs, path), path, 0o666);
-      for (const path of inputs) {
-        const from = await resolve(caller, path, { allowEmpty: false });
-        if (!from.ok || !from.st?.isFile() || !(await copy(from.abs, `inputs/${from.segs.at(-1)}`, 0o444))) missing.push(path);
+      try {
+        let bytes = 0;
+        const copy = async (from, to, mode) => {
+          const buffer = await plainBytes(from, Math.min(SCRATCH.fileBytes, SCRATCH.totalBytes - bytes));
+          if (!buffer) return false;
+          bytes += buffer.length;
+          await mkdir(dirname(join(dir, to)), { recursive: true });
+          // Each folder of a copy is open to the run's user as the directory itself is.
+          for (let at = dirname(to); at !== "."; at = dirname(at)) await chmod(join(dir, at), 0o777);
+          await writeFile(join(dir, to), buffer, { mode });
+          await chmod(join(dir, to), mode);
+          given.set(to, buffer);
+          return true;
+        };
+        for (const path of (await plainFiles(at.abs)).files.slice(0, SCRATCH.files)) await copy(join(at.abs, path), path, 0o666);
+        for (const path of inputs) {
+          const from = await resolve(caller, path, { allowEmpty: false });
+          // Two files of one name in different folders both arrive.
+          let to = from.ok && from.st?.isFile() ? `inputs/${from.segs.at(-1)}` : null;
+          for (let n = 2; to && given.has(to); n += 1) to = `inputs/${n}-${from.segs.at(-1)}`;
+          if (!to || !(await copy(from.abs, to, 0o444))) missing.push(path);
+        }
+        return { ok: true, scratch: { name, dir, folder, given, missing } };
+      } catch (error) {
+        await removeTree(dir).catch(() => {});
+        return fsFail(error);
       }
-      return { ok: true, scratch: { name, dir, folder, given, missing } };
     },
 
     /** What an offline run's directory holds, in bytes. */
-    measureScratch: (scratch) => usedBytes(scratch.dir),
+    measureScratch: async (scratch) => (await walkTree(scratch.dir)).bytes,
 
     /**
      * Copies what an offline run made into its folder and removes its directory: regular files only, under the caps, each replaced file going to the trash. What `inputs/`
@@ -671,11 +714,16 @@ export function createWorkspace({ dir, quotaBytes = DEFAULTS.quotaBytes, maxText
       const modified = [];
       const skipped = [];
       try {
+        await walkTree(scratch.dir, { reopen: true });
         const found = await plainFiles(scratch.dir);
         skipped.push(...found.skipped);
         let bytes = 0;
         for (const path of found.files) {
           if (path.startsWith("inputs/")) continue;
+          if (created.length + modified.length >= SCRATCH.files || !SCRATCH_TYPES.test(path) || UNREADABLE_NAME.test(path)) {
+            skipped.push(path);
+            continue;
+          }
           const buffer = await plainBytes(join(scratch.dir, path), Math.min(SCRATCH.fileBytes, SCRATCH.totalBytes - bytes));
           if (!buffer) {
             skipped.push(path);
@@ -688,14 +736,15 @@ export function createWorkspace({ dir, quotaBytes = DEFAULTS.quotaBytes, maxText
           if (saved.ok) (before ? modified : created).push(saved.path);
           else skipped.push(path);
         }
-        return { ok: true, created, modified, skipped };
+        // The names are the run's: shown with what would change how they read taken out, and not all of thousands.
+        return { ok: true, created, modified, skipped: skipped.slice(0, 100).map((path) => path.replace(new RegExp(UNREADABLE_NAME, "gu"), "?")) };
       } finally {
-        await rm(scratch.dir, { recursive: true, force: true }).catch(() => {});
+        await removeTree(scratch.dir).catch(() => {});
       }
     },
 
     /** Removes what a service that died left of its offline runs. */
-    sweepScratch: () => rm(scratchRoot, { recursive: true, force: true }),
+    sweepScratch: () => removeTree(scratchRoot),
 
     async usage(caller) {
       const r = await resolve(caller, "");

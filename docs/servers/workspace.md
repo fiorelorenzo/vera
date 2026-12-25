@@ -164,7 +164,7 @@ with the signed `voice` claim, like every voice tool: the Files page runs nothin
 
 - The service makes a fresh directory for the run under `scratch/` of the workspace directory, outside every person's folders, and that directory at `/work` is the run's only mount (`HOME` is the tmpfs).
 - Into it go copies of the files of `folder` (one folder under `Vera/`) and, read-only under `inputs/`, of the voice's files named in `inputs`.
-- When the run has ended, the regular files it made or changed are copied into `folder`: no link, no device, no hidden name, at most 50 files, 25 MiB each and 50 MiB together. `inputs/` is never copied back. The directory is removed.
+- When the run has ended, the regular files it made or changed are copied into `folder`: no link, no device, no hidden name, only documents, sheets, pages and pictures by their extension, no control or direction character in the name, at most 50 files, 25 MiB each and 50 MiB together; what is left out is named in `notCopied`. A folder the run shut is opened again before it is measured or removed, and one that cannot be read, or more than 5,000 entries, counts as over the run's size limit. `inputs/` is never copied back. The directory is removed.
 - There is no egress directory, so no way to any host, and no leased key (`secrets` is refused). The container carries the label `com.vera.sandbox.offline`, and the sandbox guard refuses one with that label that has any other mount or a lease token.
 
 ## Files from a browser

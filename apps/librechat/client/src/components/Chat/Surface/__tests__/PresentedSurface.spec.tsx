@@ -1,5 +1,5 @@
 import React from 'react';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { presentSurface } from 'librechat-data-provider';
 import PresentedSurfaceCard, { PresentedToolCall, RetiredCard } from '../PresentedSurface';
 import { presentedFromArgs, presentedFromQuestions } from '../presented';
@@ -89,8 +89,14 @@ describe('a surface that waits', () => {
         failed={false}
       />,
     );
-    expect(screen.getByTestId('action-card-folded')).toHaveTextContent('Prepare the draft');
-    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+    const line = screen.getByTestId('action-card-folded');
+    expect(line).toHaveTextContent('Prepare the draft');
+    /** The line is the only thing to press, and it opens to what the card held, who pressed and nothing to decide. */
+    expect(screen.getAllByRole('button')).toEqual([line]);
+    fireEvent.click(line);
+    const record = screen.getByTestId('presented-surface-record');
+    expect(record).toBeInTheDocument();
+    expect(within(record).getByRole('button', { name: 'Prepare the draft' })).toBeDisabled();
   });
 
   it('draws nothing from the stored call while the run still waits on it', () => {

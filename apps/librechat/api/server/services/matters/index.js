@@ -190,6 +190,10 @@ async function settleGone(userId, voice, kind, waiting, now = Date.now()) {
   }
 }
 
+/** Whether what `sources` say now is what they said when the matter was last found. */
+const sameAsFound = (matter, sources) =>
+  matter.over !== true && !changed(matter, fingerprintOf(sources));
+
 /** Every matter of one voice of the person, as recorded. */
 const voiceMatters = (userId, voice) => db.getVoiceMatters(userId, voice);
 
@@ -211,6 +215,7 @@ module.exports = {
   noteMatter,
   setMatterState,
   settleGone,
+  sameAsFound,
   voiceMatters,
   prepareMatter,
   clearMatters,
