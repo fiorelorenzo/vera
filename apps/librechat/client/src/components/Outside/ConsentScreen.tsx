@@ -222,7 +222,7 @@ export default function ConsentScreen({
       <Title>{title}</Title>
       <p className="text-text-secondary mt-1 text-center break-words">
         {localize('com_outside_you_are', { name: person.name })}{' '}
-        <Button type="button" variant="hyperlink" onClick={onSwitch}>
+        <Button type="button" variant="hyperlink" size="bare" className="inline" onClick={onSwitch}>
           {localize('com_outside_not_you')}
         </Button>
       </p>
