@@ -1,6 +1,6 @@
 import { AIMessage, HumanMessage } from '@langchain/core/messages';
 import { CallbackManager } from '@langchain/core/callbacks/manager';
-import type { BaseCallbackHandlerMethods } from '@langchain/core/callbacks/base';
+import type { CallbackHandlerMethods } from '@langchain/core/callbacks/base';
 import { GraphEvents } from '@librechat/agents';
 import { ContentTypes, StepTypes, ReasoningLabelEvents } from 'librechat-data-provider';
 import {
@@ -37,18 +37,18 @@ describe('reasoning label usage', () => {
         signal: new AbortController().signal,
       },
       run: {
-        generateReasoningLabel: async ({ chainOptions }) => {
-          const delayed = (chainOptions?.callbacks as BaseCallbackHandlerMethods[]).map(
-            (handler) => ({
-              ...handler,
-              handleLLMEnd: async (
-                ...args: Parameters<NonNullable<typeof handler.handleLLMEnd>>
-              ) => {
-                await new Promise((resolve) => setTimeout(resolve, 20));
-                return handler.handleLLMEnd?.(...args);
-              },
-            }),
-          );
+        generateReasoningLabel: async ({
+          chainOptions,
+        }: {
+          chainOptions?: { callbacks?: unknown };
+        }) => {
+          const delayed = (chainOptions?.callbacks as CallbackHandlerMethods[]).map((handler) => ({
+            ...handler,
+            handleLLMEnd: async (...args: Parameters<NonNullable<typeof handler.handleLLMEnd>>) => {
+              await new Promise((resolve) => setTimeout(resolve, 20));
+              return handler.handleLLMEnd?.(...args);
+            },
+          }));
           const [run] = await CallbackManager.configure(delayed)!.handleChatModelStart(
             { lc: 1, type: 'not_implemented', id: [] },
             [[new HumanMessage('hi')]],
@@ -59,7 +59,11 @@ describe('reasoning label usage', () => {
         },
       },
       resolveModel: async () => ({ provider: 'openAI', clientOptions: { model: 'label' } }),
-      recordUsage: async ({ collectedMetadata }) => {
+      recordUsage: async ({
+        collectedMetadata,
+      }: {
+        collectedMetadata: Record<string, unknown>[];
+      }) => {
         written.push(...collectedMetadata);
       },
     } as unknown as Parameters<typeof generateReasoningLabelRevision>[0]);
