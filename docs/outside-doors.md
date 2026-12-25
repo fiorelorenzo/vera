@@ -69,7 +69,7 @@ The agent API and the channel routes are upstream's. The agent API comes under t
 
 ## Planned: outside apps at `/mcp`, and keys for programs
 
-A **function** is memory, skills, projects, each connector or each voice. It is closed, read only, or read and write (a voice is closed or open). The administrator sets the most each function may be opened to; a person opens functions within that, once for every tool that signs in as them: a machine of theirs, an app on the web, a program with a key. There is no list of apps. What holds per tool is who it is, when it came last, closing that one alone, and that a write asks in Vera.
+A **function** is memory, skills, projects, each connector or each voice. It has one switch with four levels, each holding the ones before it (a voice is closed or open): **closed**; **read**; **write**, which creates and changes what is the person's (drafts, notes, files, calendar entries with no guests, issues); **send**, which is what reaches another person and cannot be taken back (a mail, a message, an invitation, sharing or publishing). The administrator sets the most each function may be opened to; a person opens functions within that, once for every tool that signs in as them: a machine of theirs, an app on the web, a program with a key. There is no list of apps. What holds per tool is who it is, when it came last and closing that one alone. Where the level allows a write or a send, nothing asks: the protection is the level, the record and closing the tool. What the chat's own approval cards do does not change.
 
 Browsers, lent keys, rules and skills synced to disk, notifications and questions, artifacts and Vera Code are what only a paired machine does. They are not functions, and stay per machine as they are today.
 
@@ -78,10 +78,10 @@ Browsers, lent keys, rules and skills synced to disk, notifications and question
 | # | The head refuses | Test (card) |
 | --- | --- | --- |
 | P1 | apps and program keys altogether while `features.outside` is off: `/mcp`, the authorization endpoints and their metadata answer 404. Paired machines go on | LOR-1839, LOR-1840 |
-| P2 | a function past the administrator's limit or the person's switch, a write on a read only one, at once for every tool already in, machines included | LOR-1839, LOR-1844 |
+| P2 | a function past the administrator's limit or the person's level, at once for every tool already in, machines included | LOR-1839, LOR-1844 |
 | P3 | a person whose role may not let apps in, and a guest, at consent and at every call | LOR-1839, LOR-1840 |
 | P4 | anything gained from the update itself. A function a machine reaches that day is **as today**: each machine paired before keeps exactly what it had, and no app, program key or later machine gets anything from it | LOR-1839 |
-| P5 | going back to "as today" once a function was set to closed, read or read and write | LOR-1839 |
+| P5 | going back to "as today" once a function was set to closed, read, write or send | LOR-1839 |
 | P6 | giving anybody anything by raising a limit: only the person's own switch adds | LOR-1839, LOR-1844 |
 | P7 | giving an app or a program a connector's credential, a key's value, or one of the things only a machine does | LOR-1841, LOR-1842 |
 
@@ -93,7 +93,7 @@ Browsers, lent keys, rules and skills synced to disk, notifications and question
 | S2 | a `redirect_uri` that is not exactly one of the client's (loopback ports aside, as RFC 8252) and any scheme but `https` or loopback `http` | security best practices, "Redirect URI Validation" | LOR-1840 |
 | S3 | an authorization response without `iss`; metadata that does not say `authorization_response_iss_parameter_supported` | RFC 9207 | LOR-1840 |
 | S4 | issuing a code without the person's consent for **that client**: a new client or a changed redirect URI asks again | "Confused deputy" | LOR-1840 |
-| S5 | a consent page that can be framed, that has no CSRF protection, or does not say who asks (the name as the app's own claim), the host the person returns to, what it will reach now and later, and until when | best practices "Consent UI" | LOR-1840 |
+| S5 | a consent page that can be framed, that has no CSRF protection, or does not say who asks (the name as the app's own claim), the host the person returns to, what it will reach now and later, what it may write or send, that nothing will ask, and until when | best practices "Consent UI" | LOR-1840 |
 | S6 | a token request without `resource` naming this installation's `/mcp`, or one naming another | RFC 8707 | LOR-1840 |
 | S7 | an access token that lives more than minutes; a refresh token used twice (the whole grant ends) | OAuth 2.1 §4.3, RFC 9700 §4.14 | LOR-1840 |
 | S8 | a Client ID Metadata Document that is not HTTPS with a path, whose `client_id` is not its own URL, that resolves to a private, loopback or link-local address, redirects there, is larger than a few KB or takes more than seconds. Any public `https` address may ask, so no list of hosts stands behind this guard | CIMD draft §6; "SSRF Against Authorization Servers" | LOR-1840 |
@@ -109,24 +109,27 @@ Browsers, lent keys, rules and skills synced to disk, notifications and question
 | M1 | a request without a token, with 401 and `WWW-Authenticate` naming the protected resource metadata (RFC 9728) | authorization spec | LOR-1841 |
 | M2 | an expired, revoked or foreign token, and a token whose audience is not `/mcp` of this installation; it never passes a token it received to anything | "Token Passthrough", "Token Handling" | LOR-1841, LOR-1842 |
 | M3 | an `Origin` header that is not allowed (DNS rebinding) | Streamable HTTP transport | LOR-1841 |
-| M4 | a tool of a function that is not open to this person: not listed, and refused when called by name; checked at every call against the role, the sections, the limit, the person's switch and the connector tool's state | rules P2, P3 | LOR-1841 |
-| M5 | a write on a function that is read only: the tool is not listed, and refused by name | | LOR-1842 |
+| M4 | a tool of a function that is not open to this person: not listed, and refused when called by name; checked at every call against the role, the sections, the limit, the person's level and the connector tool's state | rules P2, P3 | LOR-1841 |
+| M5 | a tool above the function's level: not listed, and refused by name; where one tool does both (an event with or without guests), the call's arguments decide | | LOR-1842, LOR-1843 |
 | M6 | an argument that names a person, an archive or a path: the head fills them from the token | design; OWASP MCP02 | LOR-1841 |
 | M7 | answering with an address, a path or a host name of the installation, a credential or a key's value | design rule | LOR-1841, LOR-1842 |
 | M8 | a connector tool whose name, description or schema changed since it was accepted: it leaves the list until the administrator accepts it again | OWASP MCP03 | LOR-1842 |
 | M9 | a handle (a run, a draft, a page) that was made for another person, whatever the token says | "State Handle Hijacking" | LOR-1841 |
 
-### Writes, records and limits
+### Writing, sending, records and limits
+
+No question is asked before a write or a send, so these rules are what stands in for one. A tool that reads a hostile text can act on it within the levels that are open.
 
 | # | The head refuses | Test (card) |
 | --- | --- | --- |
-| W1 | **every** write, from every tool, without a yes given in Vera that shows the tool's name and the real arguments; no answer is a no. A machine writing on a function still "as today" asks nothing, as before the update | LOR-1843 |
-| W2 | a yes used for another call: changed arguments, another tool, a second time | LOR-1843 |
-| W3 | a write the tool alone claims was confirmed (its own dialog or a remembered yes counts for nothing) | LOR-1843 |
-| R1 | a call with no record (person, tool, function, outcome, time; never contents) | LOR-1845 |
+| W1 | a write under a level below write, and a send under a level below send: turning on write never turns on send | LOR-1843 |
+| W2 | a connector tool the catalog does not classify, at any level | LOR-1842 |
+| W3 | a payment, and a deletion that cannot be undone, at any level | LOR-1842 |
+| W4 | a write or a send by a voice asked from outside that goes further than the levels open | LOR-1848 |
+| R1 | a call with no record (person, tool, function, outcome, time; never contents), so every write and send is there under the tool's name | LOR-1845 |
 | R2 | calls past the per-tool and per-person limits of rate, size and time, without slowing the chat | LOR-1845 |
 
-One question is open: whether the owner's own paired machines save memory without asking. A coding agent saves memories often, and by W1 each save asks once memory is set to read and write. Until it is answered W1 has no exception.
+A paired machine on a function still "as today" keeps what it had, sending included: W1 to W3 apply from the moment the function is given a level.
 
 ### Ends
 
@@ -154,11 +157,11 @@ One question is open: whether the owner's own paired machines save memory withou
 | An app nobody knows asking to enter | S5, S8, S11, S12 |
 | A token meant for another service, or ours replayed elsewhere | S6, M2, S3 |
 | Consent skipped (static client, remembered cookie, clickjacking) | S4, S5 |
-| A hostile text makes a tool write | W1, W2, W3, M5 |
+| A hostile text makes a tool write or send | W1, W3, M5, D5, R1: within the levels open, nothing stops it |
 | One person reaching another | E2, E3, M6, M9, T15 |
 | A malicious client description reaching inside the installation | S8 |
 | A compromised app reading everything open | M4, P2, D5, R2 |
 
-The OWASP MCP Top 10 entries these cover: MCP01 tokens (E4, E6, S7), MCP02 excessive permissions (M4, M5), MCP03 tool poisoning (M8), MCP06 prompt injection through content (W1, W2, W3), MCP07 authorization (M1, M2), MCP08 audit (R1), MCP10 context over-sharing (M6, M7). Supply chain (MCP04), command injection (MCP05) and unlisted servers (MCP09) are outside this page.
+The OWASP MCP Top 10 entries these cover: MCP01 tokens (E4, E6, S7), MCP02 excessive permissions (M4, M5, W1), MCP03 tool poisoning (M8), MCP06 prompt injection through content (W1, W3, only in part), MCP07 authorization (M1, M2), MCP08 audit (R1), MCP10 context over-sharing (M6, M7). Supply chain (MCP04), command injection (MCP05) and unlisted servers (MCP09) are outside this page.
 
 LOR-1847 turns every row of "Planned" into a test in CI, runs the MCP conformance suite, and has someone who did not write the doors review them.
