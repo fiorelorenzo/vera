@@ -44,6 +44,19 @@ function startFake() {
           return;
         }
         seen.push({ method: req.method, url: req.url, headers: req.headers, body: text === "" ? null : JSON.parse(text) });
+        // Hindsight's answers when the archive's work waits for its payer: the two MCP tools and the REST write of a correction.
+        if (req.url.includes("waiting=")) {
+          const error = `Fact extraction deferred by provider quota: 1/1 chunks failed. First failures: chunk 0: ProviderRateLimitResetError: ${WAITS}. Provider detail: ${WAITS}`;
+          res.writeHead(200, { "content-type": "application/json" });
+          const answer = req.url.includes("waiting=reflect") ? { error: WAITS, text: "" } : { status: "error", message: error };
+          res.end(JSON.stringify({ jsonrpc: "2.0", id: 1, result: { content: [{ type: "text", text: JSON.stringify(answer) }], structuredContent: answer } }));
+          return;
+        }
+        if (req.method === "POST" && /\/memories$/.test(req.url) && seen.at(-1).body?.async === false) {
+          res.writeHead(500, { "content-type": "application/json" });
+          res.end(JSON.stringify({ detail: `ProviderRateLimitResetError: ${WAITS}` }));
+          return;
+        }
         const toolResult = /[?&]result=(error|success|flagged)-(json|sse)/.exec(req.url);
         if (toolResult) {
           const [, kind, shape] = toolResult;
@@ -71,6 +84,8 @@ function startFake() {
     server.listen(0, "127.0.0.1", () => resolve(server));
   });
 }
+
+const WAITS = "vera-memory-waits{no account or key is given to the person it is for}";
 
 beforeEach(async () => {
   seen = [];
@@ -441,3 +456,12 @@ test("what a project chat retains carries the project's tag, set by the head's c
     for (const request of seen) assert.ok(!JSON.stringify(request.body).includes("vera/projectTag"), "Hindsight never sees it");
   });
 });
+
+for (const tool of ["sync_retain", "reflect"]) {
+  test(`${tool} on an archive with nothing to pay with says why in plain words, as an error`, async () => {
+    const res = await call(`/mcp/sam/?waiting=${tool}`, { body: rpc(tool, { content: "a", query: "a" }) });
+    assert.equal(res.json.result.isError, true);
+    assert.deepEqual(res.json.result.content, [{ type: "text", text: "Nothing was done, because no account or key is given to the person it is for. Ask again once that changes." }]);
+    assert.equal(res.json.result.structuredContent, undefined);
+  });
+}

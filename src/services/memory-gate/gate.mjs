@@ -36,6 +36,7 @@ import { bankExists, ensureMemoryDefense } from "./defense.mjs";
 import { bankClient } from "./cleanup.mjs";
 import { versionOf } from "../memory-map/payload.mjs";
 import { answerConflict, listDismissedConflicts, listOpenConflicts, listSettledConflicts, undoSettled } from "./conflicts.mjs";
+import { waitingWords } from "./payer.mjs";
 import { LIBRARY_ANSWER_KINDS, kindOf, reconcileRuleRecords } from "./library-answers.mjs";
 import { PAUSED_MESSAGE } from "./pause.mjs";
 import { hasOpenConflicts, markRecall, markToolResult } from "./conflict-marks.mjs";
@@ -242,12 +243,35 @@ function flagErrorResult(message) {
 }
 
 /**
+ * A tool result of Hindsight's (`sync_retain`, `reflect`) that failed because the archive's work waits for its payer says so in plain words, as an error.
+ * Returns whether it changed anything.
+ */
+function sayWaiting(message) {
+  const result = message?.result;
+  if (!result || typeof result !== "object" || !Array.isArray(result.content)) return false;
+  let said = false;
+  for (const part of result.content) {
+    const words = part?.type === "text" ? waitingWords(part.text) : null;
+    if (words === null) continue;
+    part.text = words;
+    said = true;
+  }
+  if (said) {
+    result.isError = true;
+    // The same text a second time, as the tool's structured answer: a caller that reads it instead would see Hindsight's own.
+    delete result.structuredContent;
+  }
+  return said;
+}
+
+/**
  * One answer message made what the gate gives its caller: an error-status tool result flagged, the gate's own tools after Hindsight's on the last page of a tool list
  * (`rewrite.tools`), the default budget written into the recall tool, a recall result marked with its open conflicts (`rewrite.mark`, the conflict records of the bank) and cut to
  * what the model needs (`rewrite.recalls`: the recalls of the request by id, see `guardMcp`). Returns whether it changed anything.
  */
 function rewriteMessage(message, rewrite) {
-  let changed = flagErrorResult(message);
+  let changed = sayWaiting(message);
+  changed = flagErrorResult(message) || changed;
   const result = message?.result;
   if (!result || typeof result !== "object") return changed;
   if (Array.isArray(result.tools)) for (const tool of result.tools) if (describeBudget(tool)) changed = true;
@@ -545,7 +569,7 @@ export async function startGate({ port = 8333, hindsightUrl, hindsightKey, headK
     } catch (err) {
       if (err instanceof Refusal) throw err;
       if ([400, 404, 409, 422].includes(err?.status)) throw new Refusal(err.status, `memory gate: ${err.message}`);
-      if (err?.status === 502 && err.expose === true) throw new Refusal(502, `memory gate: ${err.message}`);
+      if (err?.waiting === true || (err?.status === 502 && err.expose === true)) throw new Refusal(502, `memory gate: ${err.message}`);
       throw new Refusal(502, "memory gate: Hindsight could not carry the answer out, nothing was closed");
     } finally {
       answering.delete(key);

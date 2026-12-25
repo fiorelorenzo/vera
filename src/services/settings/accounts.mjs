@@ -242,8 +242,11 @@ export function createAccounts({ audit, tenantNow, docNow, can, credentialRoot, 
   async function list(caller) {
     const tenant = await tenantOrThrow(caller, "account.list");
     const proxy = await proxyOf(tenant);
-    if (proxy.state !== "up") return { proxy: { state: proxy.state }, services: [], accounts: [] };
     const admin = isAdmin(tenant, caller);
+    // An administrator is told whose memory waits, also where there is no proxy (every plan is then keys'); a proxy that does not answer says nothing either way.
+    const waiting = admin && proxy.state !== "down" ? await memoryWaiting(tenant, proxy.state === "up" ? proxy.accounts : []) : null;
+    const memory = waiting === null ? {} : { memoryWaiting: waiting };
+    if (proxy.state !== "up") return { proxy: { state: proxy.state }, services: [], accounts: [], ...memory };
     const visible = proxy.accounts.filter((account) => admin || isMine(account, caller) || holds(tenant, account, caller));
     const accounts = await Promise.all(
       visible.map(async (account) => {
@@ -266,7 +269,18 @@ export function createAccounts({ audit, tenantNow, docNow, can, credentialRoot, 
     );
     accounts.sort((a, b) => a.service.localeCompare(b.service) || String(a.addedAt).localeCompare(String(b.addedAt)) || a.id.localeCompare(b.id));
     const services = PROXY_SERVICES.filter((service) => visible.some((account) => account.service === service && account.state === "ok" && holds(tenant, account, caller)));
-    return { proxy: { state: "up" }, services, accounts, ...(admin ? { people: peopleOfTenant(tenant), roles: rolesOfTenant(tenant), serviceHolders: ACCOUNT_SERVICE_IDS.map((id) => serviceHolder(id)) } : {}) };
+    return { proxy: { state: "up" }, services, accounts, ...(admin ? { people: peopleOfTenant(tenant), roles: rolesOfTenant(tenant), serviceHolders: ACCOUNT_SERVICE_IDS.map((id) => serviceHolder(id)) } : {}), ...memory };
+  }
+
+  /**
+   * The people whose own memory archive waits because nothing of theirs can run the memory job (docs/servers/hindsight.md, "Who pays for memory work"): no account
+   * or key given, or none that can do it and works. A plan near its window is not listed, since it only waits for the reset. Null without memory.
+   */
+  async function memoryWaiting(tenant, proxyAccounts) {
+    if (!tenant.features.memory) return null;
+    const usable = proxyAccounts.filter((account) => account.state === "ok").map((account) => ({ ...choiceAccount(account), state: account.state }));
+    const doc = await docNow();
+    return peopleOfTenant(tenant).filter((email) => resolveModel(doc, "memory", { held: modelsHeld(tenant, email, { accounts: usable, job: "memory" }) })?.ref === null);
   }
 
   // ---- the picker ----------------------------------------------------------------------------------------------------
