@@ -115,7 +115,7 @@ After the reader, up to two of the matters it found worth preparing are made (`m
 | tool | what it is |
 | --- | --- |
 | `write_file`, `read_file` | the folder `Vera/<date>-<matter>` of the voice's [workspace](../servers/workspace.md) |
-| `run_code` | a sandbox run that is [offline](../servers/workspace.md#offline-runs): no network and no leased key, set by the head and enforced by the service and its container guard |
+| `run_code` | a sandbox run that is [offline](../servers/workspace.md#offline-runs): no network, no leased key, and not the voice's folder but a copy of the matter's folder and, read-only, of the files the record names; set by the head and enforced by the service and its container guard |
 | `ask_person` | the one thing only the person knows; it ends the making |
 | `done` | the files that are the work |
 

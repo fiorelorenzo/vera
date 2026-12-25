@@ -66,7 +66,14 @@ describe('the maker', () => {
     expect(asked[1]).toEqual([
       'acme',
       'workspace_run',
-      { runtime: 'shell', code: 'ls', timeoutSeconds: 120, offline: true },
+      {
+        runtime: 'shell',
+        code: 'ls',
+        timeoutSeconds: 120,
+        offline: true,
+        folder: FOLDER,
+        inputs: [],
+      },
     ]);
   });
 

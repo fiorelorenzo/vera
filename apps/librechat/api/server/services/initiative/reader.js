@@ -26,6 +26,7 @@ const KINDS = {
   calendar: 'calendar',
   tracker: 'tracker',
   chat: 'topic',
+  file: 'file',
   web: 'web',
   other: 'other',
 };
@@ -97,7 +98,7 @@ const HAND_OVER_TOOL = {
                   ref: {
                     type: 'string',
                     description:
-                      'The id of the mail, event, item or chat as the tool gave it, or the address of the page.',
+                      'The id of the mail, event, item or chat as the tool gave it, the path of a workspace file, or the address of the page.',
                   },
                 },
               },

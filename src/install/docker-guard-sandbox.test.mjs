@@ -284,14 +284,17 @@ test("a run that holds a lease token is allowed where it has its person's socket
   }
 });
 
-test("an offline run carries its second label and may have no egress directory and no lease token", () => {
+test("an offline run is given one directory of its own, and no folder, home, socket or key", () => {
   const way = sandboxPolicyFromTenant(tenant(), { image: IMAGE, workspaceRoot: ROOT, egressRoot: "/run/vera/sockets" });
-  const body = (extra) => sandboxCreateBody({ image: IMAGE, runtime: "shell", code: "true", binds: sandboxBinds(ROOT, PERSON, "chat"), caps: capsOf(JOBS), offline: true, ...extra });
+  const own = `${ROOT}/scratch/${"a".repeat(32)}:/work`;
+  const body = (extra) => sandboxCreateBody({ image: IMAGE, runtime: "shell", code: "true", binds: [own], caps: capsOf(JOBS), offline: true, ...extra });
   assert.equal(checkSandboxCreate(way, NAME, body()), null);
-  const socket = sandboxBinds(ROOT, PERSON, "chat", "/run/vera/sockets");
-  assert.match(checkSandboxCreate(way, NAME, body({ binds: socket })), /offline run has no way out/);
-  assert.match(checkSandboxCreate(way, NAME, body({ binds: socket, leaseToken: `jt_${"a".repeat(64)}` })), /offline run has no way out/);
-  const faked = body();
-  faked.Labels["com.vera.sandbox.offline"] = "false";
-  assert.match(checkSandboxCreate(way, NAME, faked), /offline/);
+  for (const binds of [sandboxBinds(ROOT, PERSON, "chat"), [own, `/run/vera/sockets/u-${PERSON}:/run/vera/egress:ro`], [`${ROOT}/people/u-${PERSON}/files/chat:/work`], [`${ROOT}/scratch/${"a".repeat(32)}/..:/work`], [`${ROOT}:/work`]]) {
+    assert.match(checkSandboxCreate(way, NAME, body({ binds })), /one directory of its own/, binds.join(" "));
+  }
+  const keyed = body();
+  keyed.Env.push(`VERA_LEASE_TOKEN=jt_${"a".repeat(64)}`);
+  assert.match(checkSandboxCreate(way, NAME, keyed), /no key/);
+  const online = sandboxCreateBody({ image: IMAGE, runtime: "shell", code: "true", binds: [own], caps: capsOf(JOBS) });
+  assert.notEqual(checkSandboxCreate(way, NAME, online), null);
 });

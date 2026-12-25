@@ -160,7 +160,12 @@ with the signed `voice` claim, like every voice tool: the Files page runs nothin
 
 ### Offline runs
 
-`workspace_run` takes one argument that is not in its schema, `offline`, which the head sets for the runs of Vera's rounds ([Initiative](../head/new-chat.md#initiative-veras-own-rounds)). An offline run gets no egress directory, so no way to any host, and no leased key (`secrets` is refused with it). The container carries the label `com.vera.sandbox.offline`, and the sandbox guard refuses one with that label that has the egress bind or a lease token.
+`workspace_run` takes three arguments that are not in its schema, `offline`, `folder` and `inputs`, which the head sets for the runs of Vera's rounds ([Initiative](../head/new-chat.md#initiative-veras-own-rounds)). An offline run never sees the voice's folder or home:
+
+- The service makes a fresh directory for the run under `scratch/` of the workspace directory, outside every person's folders, and that directory at `/work` is the run's only mount (`HOME` is the tmpfs).
+- Into it go copies of the files of `folder` (one folder under `Vera/`) and, read-only under `inputs/`, of the voice's files named in `inputs`.
+- When the run has ended, the regular files it made or changed are copied into `folder`: no link, no device, no hidden name, at most 50 files, 25 MiB each and 50 MiB together. `inputs/` is never copied back. The directory is removed.
+- There is no egress directory, so no way to any host, and no leased key (`secrets` is refused). The container carries the label `com.vera.sandbox.offline`, and the sandbox guard refuses one with that label that has any other mount or a lease token.
 
 ## Files from a browser
 

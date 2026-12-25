@@ -9,7 +9,7 @@ import { createServer as createHttpServer } from "node:http";
 import { createServer as createHttpsServer } from "node:https";
 import { isIP } from "node:net";
 import { createSecureContext } from "node:tls";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { needs } from "../../../deploy/test-sandbox/prerequisites.mjs";
@@ -213,6 +213,7 @@ describe("a run's way out, in a real container", { skip: SKIP }, () => {
     const out = await sandbox.run(A, {
       runtime: "shell",
       offline: true,
+      folder: "Vera/matter",
       code: [
         "echo $(ls /sys/class/net)",
         "ls /run/vera/egress 2>/dev/null | wc -l",
@@ -227,8 +228,40 @@ describe("a run's way out, in a real container", { skip: SKIP }, () => {
     assert.deepEqual(lines(out), ["lo", "0", "no-proxy no-token", "failed", "failed", "failed"]);
     assert.equal(hits.web.length + hits.api.length, before, "no request reached a stand-in");
     assert.deepEqual(refusals, [], "the guard refused nothing the service asked");
-    const keyed = await sandbox.run(A, { runtime: "shell", code: "true", offline: true, secrets: ["linear-api"] });
+    const keyed = await sandbox.run(A, { runtime: "shell", code: "true", offline: true, folder: "Vera/matter", secrets: ["linear-api"] });
     assert.equal(keyed.ok, false);
     assert.match(keyed.error, /offline run leases no key/);
+  });
+
+  test("an offline run sees neither the voice's folder nor its home, and what it leaves is copied only as regular files into its own folder", async () => {
+    const files = join(dir, "data", "people", "u-uA", "files", "chat");
+    mkdirSync(files, { recursive: true });
+    writeFileSync(join(files, "theirs.txt"), "the person's own");
+    writeFileSync(join(files, "facts.csv"), "total,40");
+    const out = await sandbox.run(A, {
+      runtime: "shell",
+      offline: true,
+      folder: "Vera/2026-03-02-abcdef12",
+      inputs: ["facts.csv", "not-there.csv"],
+      code: [
+        "find /work /home/sandbox -type f 2>/dev/null | sort",
+        "cat ../theirs.txt theirs.txt 2>/dev/null; rm -rf ../theirs.txt theirs.txt 2>/dev/null",
+        "echo changed > inputs/facts.csv 2>/dev/null || echo input-read-only",
+        "cp inputs/facts.csv draft.md",
+        "ln -s /etc/passwd passwd-link; ln -s ../.. up; mkfifo pipe",
+        "chmod -R a+rwX /work 2>/dev/null; true",
+      ].join("\n"),
+    });
+    assert.equal(out.ok, true, out.error);
+    assert.deepEqual(lines(out), ["/work/inputs/facts.csv", "input-read-only"], "only the copy it was given");
+    assert.deepEqual(out.files.created, ["Vera/2026-03-02-abcdef12/draft.md"]);
+    assert.deepEqual(out.files.inputsNotFound, ["not-there.csv"]);
+    assert.deepEqual([...out.files.notCopied].sort(), ["passwd-link", "pipe", "up"]);
+    assert.deepEqual(readdirSync(join(files, "Vera", "2026-03-02-abcdef12")), ["draft.md"]);
+    assert.equal(readFileSync(join(files, "theirs.txt"), "utf8"), "the person's own");
+    assert.equal(readFileSync(join(files, "facts.csv"), "utf8"), "total,40");
+    assert.deepEqual(readdirSync(join(dir, "data", "scratch")), [], "the run's directory is removed");
+    const outside = await sandbox.run(A, { runtime: "shell", code: "true", offline: true, folder: "../other" });
+    assert.equal(outside.ok, false);
   });
 });

@@ -8,8 +8,15 @@
 // the only way out. The code is the command's own argument (`python3 -c`, `node -e`, `bash -c`), so nothing is staged on the host.
 
 export const SANDBOX_LABEL = "com.vera.sandbox";
-/** The second label of an offline run (`offline` of `workspace_run`): the guard then allows it no way out and no key, whatever else the create body asks. */
+/**
+ * The second label of an offline run (`offline` of `workspace_run`). The guard then allows it one mount and no other, a directory the service made for that run alone under
+ * `scratch/` of the workspace directory: no voice's folder, no home, no way out and no key, whatever else the create body asks.
+ */
 export const SANDBOX_OFFLINE_LABEL = "com.vera.sandbox.offline";
+export const SANDBOX_SCRATCH = "scratch";
+export const SANDBOX_SCRATCH_NAME = "[0-9a-f]{32}";
+/** An offline run has no home: what a library writes for itself goes to the tmpfs. */
+export const SANDBOX_OFFLINE_ENV = Object.freeze(["HOME=/tmp", "MPLBACKEND=Agg", "LANG=C.UTF-8"]);
 export const SANDBOX_PREFIX = (tenantId) => `vera-sandbox-${tenantId}--`;
 export const SANDBOX_USER = "1000:1000";
 /** The shape of a person's id (the head's user id, after `u-` in the directory name) and of a voice's name: what a bind source may hold, which the guard and the service both hold to. */
@@ -71,7 +78,7 @@ export function sandboxCreateBody({ image, runtime, code, binds, caps, leaseToke
     Image: image,
     User: SANDBOX_USER,
     Labels: { [SANDBOX_LABEL]: "true", ...(offline ? { [SANDBOX_OFFLINE_LABEL]: "true" } : {}) },
-    Env: [...SANDBOX_ENV, ...(leaseToken ? [`${SANDBOX_LEASE_TOKEN_ENV}=${leaseToken}`] : [])],
+    Env: offline ? [...SANDBOX_OFFLINE_ENV] : [...SANDBOX_ENV, ...(leaseToken ? [`${SANDBOX_LEASE_TOKEN_ENV}=${leaseToken}`] : [])],
     Cmd: [...SANDBOX_RUNTIMES[runtime], code],
     WorkingDir: SANDBOX_WORK,
     HostConfig: {

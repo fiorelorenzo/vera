@@ -12,7 +12,8 @@
 // Who runs comes only from the signed identity (`caller`), as for the file tools; the caps are the tenant's `workspace.jobs`, which the guard enforces too.
 import { randomBytes } from "node:crypto";
 import { MAX_JOB_SECRETS, SECRET_NAME } from "../../secrets/secret-schema.mjs";
-import { SANDBOX_LABEL, SANDBOX_MAX_CODE_BYTES, SANDBOX_PREFIX, SANDBOX_RUNTIMES, capsOf, sandboxBinds, sandboxCreateBody } from "./sandbox-shape.mjs";
+import { SCRATCH } from "./workspace.mjs";
+import { SANDBOX_LABEL, SANDBOX_MAX_CODE_BYTES, SANDBOX_PREFIX, SANDBOX_RUNTIMES, SANDBOX_SCRATCH, SANDBOX_WORK, capsOf, sandboxBinds, sandboxCreateBody } from "./sandbox-shape.mjs";
 
 /** What a run's answer carries of each stream: the end of it, where an error is. */
 export const OUTPUT_TAIL_BYTES = 64 * 1024;
@@ -86,13 +87,13 @@ export function createSandbox({ workspace, docker, tenantId, image, hostRoot, eg
   }
 
   /** A container that would not go keeps its person's slot, its voice's lock and its memory until a later try removes it: the voice's files stay closed to every tool and to the next run. */
-  function hold(id, run, userId, key) {
-    stuck.set(id, { run, userId, key });
+  function hold(id, settle, userId, key) {
+    stuck.set(id, { settle, userId, key });
     stuckTimer ??= setInterval(async () => {
       for (const [stuckId, entry] of [...stuck]) {
         if (!(await discard(stuckId, { tries: 1 }))) continue;
         stuck.delete(stuckId);
-        const settled = await workspace.endRun(entry.run);
+        const settled = await entry.settle();
         if (!settled.ok) log({ level: "error", msg: "a late run could not be settled: its snapshot is kept", snapshot: settled.snapshot, error: settled.error });
         release(entry.userId, entry.key);
       }
@@ -169,9 +170,10 @@ export function createSandbox({ workspace, docker, tenantId, image, hostRoot, eg
     return { error };
   };
 
-  function argsProblem({ runtime, code, timeoutSeconds, secrets, offline }) {
+  function argsProblem({ runtime, code, timeoutSeconds, secrets, offline, folder, inputs }) {
     if (offline !== undefined && typeof offline !== "boolean") return "offline is true or false";
     if (offline && secrets?.length) return "an offline run leases no key";
+    if (!offline && (folder !== undefined || inputs !== undefined)) return "folder and inputs belong to an offline run";
     if (typeof runtime !== "string" || !Object.hasOwn(SANDBOX_RUNTIMES, runtime)) return `runtime is one of ${Object.keys(SANDBOX_RUNTIMES).join(", ")}`;
     if (typeof code !== "string" || code.trim() === "") return "code must be a non-empty string";
     if (code.includes("\0")) return "code must not contain a NUL byte";
@@ -188,7 +190,7 @@ export function createSandbox({ workspace, docker, tenantId, image, hostRoot, eg
    * The container's life: created, started, waited on until it ends or the time is up (then killed), read, and removed whatever happened. While it goes the disk is measured, and the run is
    * killed when the person's files pass their quota or the home passes its limit. Fills `outcome` and sets `outcome.container` when the container could not be removed.
    */
-  async function execute({ runtime, code, voice, userId, email, seconds, run, keys, offline }, outcome) {
+  async function execute({ runtime, code, voice, userId, email, seconds, run, keys, scratch }, outcome) {
     let container = null;
     let timer = null;
     const watch = { stopped: false, timer: null, wake: null };
@@ -196,7 +198,7 @@ export function createSandbox({ workspace, docker, tenantId, image, hostRoot, eg
     try {
       // The person's socket is made ready first: a service that does not answer, or that cannot make it, costs the run its network and nothing else, and the answer says so.
       let egressRoot = null;
-      if (offline) outcome.noNetwork = "this run is offline";
+      if (scratch) outcome.noNetwork = "this run is offline";
       else if (egress) {
         const ready = await egress.control.ensure({ userId, email });
         if (ready.ok) egressRoot = egress.root;
@@ -207,7 +209,7 @@ export function createSandbox({ workspace, docker, tenantId, image, hostRoot, eg
       }
       // The lease socket is in the person's directory: a run that was given keys and not that directory could not use them, so it does not start.
       if (keys && egressRoot === null) throw new Error(`the keys of this run are leased through the egress service's socket, which is not available${outcome.noNetwork ? `: ${outcome.noNetwork}` : ""}`);
-      container = await docker.create(`${prefix}${randomBytes(6).toString("hex")}`, sandboxCreateBody({ image, runtime, code, binds: sandboxBinds(hostRoot, userId, voice, egressRoot), caps, offline, ...(keys ? { leaseToken: keys.token } : {}) }));
+      container = await docker.create(`${prefix}${randomBytes(6).toString("hex")}`, sandboxCreateBody({ image, runtime, code, binds: scratch ? [`${hostRoot}/${SANDBOX_SCRATCH}/${scratch.name}:${SANDBOX_WORK}`] : sandboxBinds(hostRoot, userId, voice, egressRoot), caps, offline: Boolean(scratch), ...(keys ? { leaseToken: keys.token } : {}) }));
       live.add(container);
       await docker.start(container);
       const stopped = docker.wait(container);
@@ -227,9 +229,9 @@ export function createSandbox({ workspace, docker, tenantId, image, hostRoot, eg
           });
           if (watch.stopped) break;
           const began = Date.now();
-          const used = await workspace.measureRun(run).catch(() => null);
+          const used = await (scratch ? workspace.measureScratch(scratch).then((bytes) => ({ scratchBytes: bytes })) : workspace.measureRun(run)).catch(() => null);
           if (!used) continue;
-          const reason = used.filesBytes > used.quotaBytes ? `the person's files passed their ${used.quotaBytes} byte quota (${used.filesBytes} bytes)` : used.homeBytes > jobs.homeMb * 1024 ** 2 ? `the voice's home passed its ${jobs.homeMb} MiB limit (${used.homeBytes} bytes)` : null;
+          const reason = scratch ? (used.scratchBytes > SCRATCH.runBytes ? `the run's directory passed ${SCRATCH.runBytes} bytes` : null) : used.filesBytes > used.quotaBytes ? `the person's files passed their ${used.quotaBytes} byte quota (${used.filesBytes} bytes)` : used.homeBytes > jobs.homeMb * 1024 ** 2 ? `the voice's home passed its ${jobs.homeMb} MiB limit (${used.homeBytes} bytes)` : null;
           if (reason) {
             outcome.limit = reason;
             docker.kill(container).catch(() => {});
@@ -266,9 +268,9 @@ export function createSandbox({ workspace, docker, tenantId, image, hostRoot, eg
      * Runs `code` with `runtime` on the calling voice's folder and answers with what it printed, how it ended and what it did to the files.
      * @param {{ userId: string, voice?: string }} caller
      */
-    async run(caller, { runtime, code, timeoutSeconds, secrets, offline = false } = {}) {
+    async run(caller, { runtime, code, timeoutSeconds, secrets, offline = false, folder, inputs } = {}) {
       if (!caller?.voice) return fail("a run belongs to a voice: the Files page runs nothing");
-      const problem = argsProblem({ runtime, code, timeoutSeconds, secrets, offline });
+      const problem = argsProblem({ runtime, code, timeoutSeconds, secrets, offline, folder, inputs });
       if (problem) return fail(problem);
       if (!image) return fail("this installation has no sandbox image: its release names none and the tenant file sets none");
       const { userId, voice } = caller;
@@ -294,20 +296,22 @@ export function createSandbox({ workspace, docker, tenantId, image, hostRoot, eg
           if (leased.error) return fail(leased.error);
           keys = leased.keys;
         }
-        const begun = await workspace.beginRun(caller, { homeBytes: jobs.homeMb * 1024 ** 2, seconds });
+        // An offline run is given a directory of its own and never the voice's folder, so there is nothing to snapshot.
+        const begun = offline ? await workspace.beginScratch(caller, { folder, inputs }) : await workspace.beginRun(caller, { homeBytes: jobs.homeMb * 1024 ** 2, seconds });
         if (!begun.ok) return begun;
         const started = Date.now();
         const outcome = { exitCode: null, timedOut: false, stdout: Buffer.alloc(0), stderr: Buffer.alloc(0), stdoutBytes: 0, stderrBytes: 0, error: null };
-        await execute({ runtime, code, voice, userId, email: caller.email, seconds, run: begun.run, keys, offline }, outcome);
+        await execute({ runtime, code, voice, userId, email: caller.email, seconds, run: begun.run, keys, scratch: begun.scratch }, outcome);
+        const settle = () => (begun.scratch ? workspace.endScratch(caller, begun.scratch) : workspace.endRun(begun.run));
         // The container is gone (or, below, will be kept and its voice locked): what it was given ends now, before anything else is settled.
         const keysWarning = await keys?.end();
         if (outcome.container) {
           // It may still be running and writing: the voice stays locked, nothing is snapshotted over it, and the call fails.
           held = true;
-          hold(outcome.container, begun.run, userId, key);
+          hold(outcome.container, settle, userId, key);
           return fail("the run's container could not be removed: this voice's files and runs stay closed until it is (the service keeps trying)");
         }
-        const settled = await workspace.endRun(begun.run);
+        const settled = await settle();
         if (!settled.ok) log({ level: "error", msg: "a run could not be settled: its snapshot is kept", snapshot: settled.snapshot, error: settled.error });
         if (outcome.error && outcome.exitCode === null && !outcome.timedOut) return fail(`the sandbox could not run this: ${outcome.error}`);
         return {
@@ -326,7 +330,9 @@ export function createSandbox({ workspace, docker, tenantId, image, hostRoot, eg
           ...(outcome.error ? { warning: `the run's output could not be read in full: ${outcome.error}` } : {}),
           ...(outcome.noNetwork ? { network: `none for this run: ${outcome.noNetwork}` } : {}),
           ...(keysWarning ? { keysWarning } : {}),
-          files: settled.ok
+          files: settled.ok && begun.scratch
+            ? { created: settled.created, modified: settled.modified, ...(settled.skipped.length ? { notCopied: settled.skipped } : {}), ...(begun.scratch.missing.length ? { inputsNotFound: begun.scratch.missing } : {}) }
+            : settled.ok
             ? {
                 created: settled.created,
                 modified: settled.modified,
@@ -351,6 +357,7 @@ export function createSandbox({ workspace, docker, tenantId, image, hostRoot, eg
      * failure to connect is tried again a few times.
      */
     async sweep({ attempts = 5, delayMs = 2000 } = {}) {
+      await workspace.sweepScratch?.();
       let ids;
       for (let attempt = 1; ; attempt++) {
         try {
