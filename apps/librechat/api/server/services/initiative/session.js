@@ -22,8 +22,9 @@ class SourceError extends Error {}
  * @param {object} args
  * @param {{ id: string }} args.person
  * @param {(user: object) => Promise<object | null>} args.contextOf `{ req, setup }` of a person (`machineConnectors.contextOf`)
+ * @param {string} [args.agentId] the voice's agent, for a session that calls as one voice
  */
-function createSession({ person, contextOf }) {
+function createSession({ person, contextOf, agentId }) {
   let context = null;
   const connections = new Map();
 
@@ -64,6 +65,7 @@ function createSession({ person, contextOf }) {
       config: held.setup.mcpConfig[server],
       tool,
       args,
+      agentId,
       signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     });
     if (raw == null || raw.isError === true) {
