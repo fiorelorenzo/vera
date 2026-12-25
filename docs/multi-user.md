@@ -210,7 +210,7 @@ The calls are under `/api/tenant/invites` (404 without the tenant layer): `POST 
 
 ## Ending a person's access
 
-Taking an address out of every role is not the end of a person's access: they fall to the built-in member role and keep their session until their refresh token runs out (`access.sessionDays`, 90 days unless set). **Remove access** in People and roles (the row of a person in a role; `users.manage`, never the owner, never oneself, and only for someone who holds nothing the caller does not hold) ends it the same day, completely. It has its own confirmation, and it is an action, not a staged change. The confirmation says before the button that the roster change restarts the assistant and reaches everyone who uses the installation, in the Settings bar's own words for the restart class of `roles[].members` (`render`) and for who it reaches; `reach.parity.test.ts` fails when the service gives that path another class (`tools/settings-restart-classes.mjs`).
+Taking an address out of every role is not the end of a person's access: they fall to the built-in member role and keep their session until their refresh token runs out (`access.sessionDays`, 90 days unless set). **Remove access** in People and roles (the row of a person in a role; `users.manage`, never the owner, never oneself, and only for someone who holds nothing the caller does not hold) ends it the same day, completely, and keeps their data: the confirmation says so and offers erasing instead ("Erasing a person"). It has its own confirmation, and it is an action, not a staged change. The confirmation says before the button that the roster change restarts the assistant and reaches everyone who uses the installation, in the Settings bar's own words for the restart class of `roles[].members` (`render`) and for who it reaches; `reach.parity.test.ts` fails when the service gives that path another class (`tools/settings-restart-classes.mjs`).
 
 What it does, in this order (`POST /api/tenant/people/end-access`, `api/server/services/tenantEndAccess.js`):
 
@@ -230,6 +230,33 @@ If step 5 fails (the Settings service is down, the file moved) the person is alr
 **Adding the person again** is the ordinary Add person: the address goes back into a role and the invite link is made. The same account comes back, with its id and so its records: under a password the link sets a new password and clears the mark when it is used; under company sign-in making the invite clears it. A Reset password link is never offered for an ended account. The History entry of the removal has no Undo: undoing only the file would leave the head's half in place.
 
 `access.sessionDays` is the lifetime of the head's refresh token (`REFRESH_TOKEN_EXPIRY`, rendered in milliseconds), a whole number of days from 1 to 365, 90 when unset. `sessionDays` is absolute per session (a refresh does not extend it) and applies only to sessions created after the head restarts on the new value; sessions already open keep their expiry. A person's access token still lasts a day, and removing access does not wait for either. It is under Advanced in People and roles and is a render change (the head is recreated).
+
+## Erasing a person
+
+Ending a person's access keeps what they left: their chats, memory, files, browser profiles and connected accounts stay for the owner to reassign. Erasing is the other thing, and it cannot be undone. A person asks for it themselves (Settings, the account's "Delete account", their address typed, their second factor when they have one; `ALLOW_ACCOUNT_DELETION` still says whether the button is there), or an administrator with `users.manage` asks it for a member (People and roles: "Erase their data instead" in the Remove access dialog, or "Erase" beside an account whose access ended). The owner is never erased, nor the account the host's own jobs sign in with, and an administrator erases only someone who holds nothing they do not hold.
+
+**One registry says what holds something of a person** (`src/erasure/registry.mjs`): each store, what it holds, how it is erased and who does it. Its test fails when a service, a volume or a part of a backup is in no entry, and the head's own spec fails the same way for a database model. A new store is added there, with its erasure.
+
+**The job** (`api/server/services/tenantErasure.js`, the `TenantErasure` collection) runs in this order, and is taken up again after a restart, a crash or a failure:
+
+1. The person is locked out, by the steps of "Ending a person's access", and the guests they invited are ended. Nothing is erased until this holds.
+2. Each host service erases its own, one at a time: escalation, Vera Code, the workspace, artifacts, pages, watch, projects, skills, the memory gate, and Settings last, because its change restarts the assistant. A service is asked at `POST /erase` on its own address with no key: only the head's signed identity of audience `erasure`, which only the head's erasure code signs (no MCP header placeholder, tool or model can ask for that audience). Each store answers `done`, `nothing`, `failed` or `kept`.
+3. Once every service has answered, the head erases its own: the account and everything the upstream deletion cascade removes, then a sweep by account id of what the cascade does not walk, their files and pictures, their push subscriptions, and their name in the audit log.
+
+A store that fails is asked again after 30 seconds, then 2 minutes, 10 minutes and every hour; the rest is not repeated. The record an administrator reads (People and roles, "Erasing") names nobody: an opaque id (`erased-…`, derived from the account id with the installation's identity key), who asked (the person or an administrator), and each store's outcome, with "Retry now".
+
+**What is passed on.** A project shared with colleagues becomes the owner's, without its tracker links. An artifact somebody else can open stays, with no author, no public link and no answers of theirs. A team skill or a shared agent or prompt they wrote stays, without their name. A shared page history, a project's or the team skills', is rewritten so no version holds their address.
+
+**What stays, and why.**
+
+- **Audit records** (the head's, the Settings service's, the secrets broker's), with the person replaced by the opaque id and each chain sealed again: a record that can be erased is not one. A chain that did not verify before is left as it is, and the store says it failed.
+- **Backups**, until they expire or are deleted: a backup is one encrypted file and is not rewritten.
+- **What was added to the shared memory**, which carries only the account id.
+- **Server and service logs**, until they rotate, and the usage guard's own log.
+- **What already left the installation**: sent messages, tracker cards, requests to model providers, the team Google server's token store, and copies on the person's own computers (their key is revoked).
+- **The tenant history in a repository the operator pushes to**: the local history is left as it is too, and the store says so (`kept`).
+
+A service that is switched off cannot be asked. The Settings service looks at its files, and if they still hold something of the person the store fails with words: switch the service on, or remove the files.
 
 ## A person's address changes
 

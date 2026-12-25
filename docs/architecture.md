@@ -184,3 +184,16 @@ A fresh machine loses all of this unless it is restored. The paths below are on 
 | `proxy-data` | re-issued on start; a fresh ACME account counts against the certificate authority's limits |
 
 Not in a copy, because each can be made again: the images, the search index and caches. Not in a copy either, because the coding work that wrote them is gone: the run records and worktrees of earlier releases (`home/.local/state/agent-pickup`), their repository clones (`home/projects`) and the sealed GitHub App records (`settings/github`); `veractl coding-data` exports the run records and removes the three ([cli.md](cli.md#coding-data)). A restore of an older copy that carries them reads past them. The update state (`<state>/update/`, `head-switch/`) is not in a copy either: a restored installation has no update history and runs what `install.env` names until the next update. The pull token for the registry (`credentials/<id>/registry-login`) is in the credentials, and has to be given again if the registry has revoked it.
+
+### What erasing a person removes
+
+`src/erasure/registry.mjs` is the list, and its test holds it to the services, the volumes and the backup's parts ([multi-user.md](multi-user.md#erasing-a-person) says who may ask, the order and what is passed on).
+
+| Where | Erased | Stays |
+| --- | --- | --- |
+| the head's database, `uploads`, `images` | the account, conversations, files, creations only theirs, grants, usage, paired machines, channels | shared projects (the owner's now), shared agents, prompts and skills without their name, the audit log under an opaque id |
+| Hindsight | their own archive and what the cleanup keeps of it | the shared memory |
+| the host services' state, `workspace/`, artifacts, the skills copy | their questions, delegated cards, files, artifacts, pages, projects, skills and watches | what others can open, without their name; histories rewritten |
+| browser profile volumes, OpenWA, Telegram, `gws-accounts`, the subscription proxy | their profiles and connected accounts, signed out | |
+| the tenant directory, `settings/`, the secrets broker's ledger | their address, voices, connectors and keys; their name in history and audit records | a history the operator pushes to a remote |
+| backups, logs, outside services | | all of it, until it expires or rotates |
