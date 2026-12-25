@@ -468,17 +468,6 @@
       "count": 4
     }
   },
-  "client/src/components/Face/Face.tsx": {
-    "shadcn/no-arbitrary-values": {
-      "count": 1
-    },
-    "shadcn/no-inline-styles": {
-      "count": 3
-    },
-    "shadcn/no-unknown-classes": {
-      "count": 25
-    }
-  },
   "client/src/components/Input/Generations/Regenerate.tsx": {
     "shadcn/no-restyle": {
       "count": 1
