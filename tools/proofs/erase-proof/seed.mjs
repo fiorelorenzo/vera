@@ -117,7 +117,7 @@ const kinds = {
     const key = credentialReader(tenant)("HINDSIGHT_API_KEY");
     for (const p of people) {
       const bank = bankFor(tenant, { userId: p.id });
-      const res = await fetch(hindsightUrlFor() + "/v1/default/banks/" + bank, { method: "PUT", headers: { authorization: "Bearer " + key, "content-type": "application/json" }, body: JSON.stringify({ mission: mark(p, "memory") }) });
+      const res = await fetch(hindsightUrlFor() + "/v1/default/banks/" + bank, { method: "PUT", headers: { authorization: "Bearer " + key, "content-type": "application/json" }, body: JSON.stringify({ name: mark(p, "memory"), mission: mark(p, "memory") }) });
       if (!res.ok) throw new Error("Hindsight answered " + res.status + " to a bank");
     }
     done.memory = both;
@@ -143,7 +143,8 @@ const get = async (path) => {
   return res.json();
 };
 const listed = await get("/v1/default/banks");
-for (const bank of listed.banks ?? []) console.log(JSON.stringify([bank.bank_id, await get("/v1/default/banks/" + bank.bank_id + "/profile")]));
+// What a bank says of itself; its counts and times are left out, which change under another person's feet.
+for (const bank of listed.banks ?? []) console.log(JSON.stringify([bank.bank_id, bank.name ?? null, bank.mission ?? null]));
 process.exit(0);
 `;
 
@@ -297,7 +298,7 @@ const { connectDb } = require('~/db');
       await add('transactions', { user: id(p.id), context: mark('usage'), model: 'proof', tokenType: 'prompt', rawAmount: -9900000, tokenValue: -9900000 });
       await db.collection('balances').updateOne({ user: id(p.id) }, { $set: { proofNote: mark('usage') } }, { upsert: true });
       await add('machines', { user: id(p.id), id: 'proofmachine-' + p.name, name: mark('machines'), keyHash: 'proof-hash-' + p.name, keyPrefix: 'vm_proof', os: 'linux', hostname: 'proof-host-' + p.name });
-      await add('channelidentities', { userId: id(p.id), platform: 'proof', externalId: 'ext-' + p.name, displayName: mark('channels') });
+      await add('channelidentities', { tenantId: 'proof', identity: { tenantId: 'proof', channelId: 'proof', channelRevision: '1', teamId: 'team', externalUserId: 'ext-' + p.name, agentId: 'agent' }, linkId: 'link-' + p.name, revision: '1', state: 'revoked', ticketHash: 'ticket-' + p.name, ticketExpiresAtMs: 0, expiresAtMs: 0, userId: p.id, accountLabel: mark('channels') });
       const file = '/app/tenant-push/subscriptions.json';
       const subscriptions = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : [];
       subscriptions.push({ userId: p.id, endpoint: 'https://push.example.test/' + mark('devices'), keys: { p256dh: 'x', auth: 'y' } });
@@ -368,9 +369,9 @@ doc.addIn(["roles"], node({ name: "proof-staff", capabilities: {}, members: [ada
 doc.addIn(["roles"], node({ name: "zzbea-roster-item", capabilities: {}, members: [bea.email], grants }));
 for (const [index, p] of people.entries()) {
   const mark = (index === 0 ? "zzada-" : "zzbea-") + "connectors-item";
-  doc.addIn(["servers"], node({ name: "proof-" + p.name, owner: p.email, title: mark, transport: { kind: "streamable-http", url: "https://example.com/mcp" }, auth: { kind: "none" }, chatMenu: false, timeout: 60000, identity: "vera" }));
+  doc.addIn(["servers"], node({ name: "proof-" + p.name, owner: p.email, title: mark, transport: { kind: "streamable-http", url: "https://example.com/mcp" }, auth: { kind: "none" }, chatMenu: false, timeout: 60000, identity: "vera", gateUnclassified: true }));
   writeFileSync(join(L.credentialDir, "google-client-" + p.name + ".secret"), JSON.stringify({ installed: { client_id: "proof.apps.googleusercontent.com", client_secret: "invented", redirect_uris: ["http://localhost"] } }) + "\\n", { mode: 0o600 });
-  doc.addIn(["servers"], node({ name: "google-" + p.name, owner: p.email, transport: { kind: "streamable-http", url: "http://127.0.0.1:" + (8771 + index) + "/mcp" }, auth: { kind: "none" }, chatMenu: false, timeout: 60000, identity: "vera", hosted: { kind: "google-workspace", clientFile: "google-client-" + p.name + ".secret" } }));
+  doc.addIn(["servers"], node({ name: "google-" + p.name, owner: p.email, transport: { kind: "streamable-http", url: "http://127.0.0.1:" + (8771 + index) + "/mcp" }, auth: { kind: "none" }, chatMenu: false, timeout: 60000, identity: "vera", gateUnclassified: true, hosted: { kind: "google-workspace", clientFile: "google-client-" + p.name + ".secret" } }));
 }
 // Every connector is mounted on a voice, or no later change is accepted.
 for (const name of ["projects", ...people.flatMap((p) => ["proof-" + p.name, "google-" + p.name])]) doc.addIn(["voices", 0, "servers"], name);

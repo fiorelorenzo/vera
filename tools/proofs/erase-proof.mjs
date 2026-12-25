@@ -127,13 +127,18 @@ async function ask(method, route, o = {}, wanted = [200, 201, 204]) {
   return answer.body;
 }
 const healthy = () => until("the head answers", async () => (await dx(["wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3080/health"], { must: false })).code === 0, 300);
-/** Waits for every change Settings is applying, and for the head it may have restarted. */
+const reported = new Set();
+/** Waits for every change Settings is applying, and for the head it may have restarted; a change that could not be applied is a failure. */
 async function settle(admin) {
-  await until("the settings changes are applied", async () => {
-    const { jobs } = await ask("GET", "/api/tenant/settings/jobs", { token: admin });
-    const open = jobs.filter((job) => job.status === "queued" || job.status === "running");
-    return open.length === 0;
+  const jobs = await until("the settings changes are applied", async () => {
+    const answer = await ask("GET", "/api/tenant/settings/jobs", { token: admin });
+    return answer.jobs.every((job) => job.status !== "queued" && job.status !== "running") && answer;
   }, 600, 5);
+  for (const job of jobs.jobs.filter((each) => each.status === "failed" && !reported.has(each.id))) {
+    reported.add(job.id);
+    const step = job.steps?.find((each) => each.status === "failed");
+    fail(`Settings could not apply "${job.summary}": ${job.message ?? ""} ${JSON.stringify(step ?? {}).slice(-900)}`);
+  }
   await healthy();
   await sleep(5000);
 }
