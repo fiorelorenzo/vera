@@ -80,6 +80,8 @@ function addedNames(path, prior, voice) {
 export function additionCapabilities(path, additions, after) {
   if (additions.servers.length === 0) return null;
   if (path[0] === "servers" && typeof path[1] === "number") {
+    // What the connector may be opened to outside Vera is the administrator's setting, not a part of adding it.
+    if (path[2] === "outside") return null;
     const kind = additions.byIndex.get(path[1]);
     return kind === undefined ? null : [capabilityOfKind(kind)];
   }

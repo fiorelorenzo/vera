@@ -30,6 +30,11 @@ export const ADMIN_TERMS: Record<string, TranslationKeys[]> = {
     'com_tenant_settings_code_runs',
     'com_tenant_settings_code_machines',
   ],
+  outside: [
+    'com_tenant_settings_outside_functions',
+    'com_tenant_settings_outside_levels',
+    'com_tenant_settings_outside_limits',
+  ],
   login: [
     'com_tenant_settings_login_company',
     'com_tenant_settings_login_who',

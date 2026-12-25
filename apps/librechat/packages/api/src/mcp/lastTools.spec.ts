@@ -89,6 +89,71 @@ describe('kept tool lists', () => {
   });
 });
 
+describe('the note of a server that did not answer', () => {
+  const hold = {
+    needsSignIn: true,
+    failures: 2,
+    retryAt: Date.now() + 60_000,
+    expireAt: Date.now() + 120_000,
+  };
+  const count = () => mongoose.connection.collection('mcp_last_tool_lists').countDocuments();
+
+  it('takes the place of the list, and the next list takes its own back', async () => {
+    const kept = lists();
+    await kept.save({ ...scope, tools: tools('a') });
+
+    await kept.saveHold({ ...scope, hold });
+    await expect(kept.load(scope)).resolves.toBeNull();
+    await expect(kept.loadHold(scope)).resolves.toEqual(hold);
+
+    await kept.save({ ...scope, tools: tools('a') });
+    await expect(kept.loadHold(scope)).resolves.toBeNull();
+    await kept.releaseHold(scope.userId, scope.serverName);
+    await expect(count()).resolves.toBe(1);
+  });
+
+  it('asks for the expiry index again after it could not be made', async () => {
+    const collection = mongoose.connection.collection('mcp_last_tool_lists');
+    const created = jest
+      .spyOn(Object.getPrototypeOf(collection), 'createIndex')
+      .mockRejectedValueOnce(new Error('not now'));
+    const kept = lists();
+
+    await expect(kept.saveHold({ ...scope, hold })).rejects.toThrow('not now');
+    await kept.saveHold({ ...scope, hold });
+
+    expect(created).toHaveBeenCalledTimes(2);
+    await expect(kept.loadHold(scope)).resolves.toEqual(hold);
+    created.mockRestore();
+  });
+
+  it('stands under one build and configuration, and not past its time', async () => {
+    await lists().saveHold({ ...scope, hold });
+    await expect(lists('r2').loadHold(scope)).resolves.toBeNull();
+    await expect(lists().loadHold({ ...scope, configGeneration: 'g2' })).resolves.toBeNull();
+
+    await lists().saveHold({ ...scope, hold: { ...hold, expireAt: Date.now() - 1 } });
+    await expect(lists().loadHold(scope)).resolves.toBeNull();
+  });
+
+  it('goes with a release, a removal and a prune, and is written for nobody who ended', async () => {
+    const kept = lists();
+    await kept.saveHold({ ...scope, hold });
+    await kept.releaseHold(scope.userId, scope.serverName);
+    await kept.saveHold({ ...scope, hold });
+    await kept.remove(scope.userId, [scope.serverName]);
+    await kept.saveHold({ ...scope, hold });
+    await kept.prune([{ serverName: scope.serverName, configGeneration: 'g2' }]);
+    await expect(count()).resolves.toBe(0);
+
+    await mongoose.connection
+      .collection('users')
+      .updateOne({ _id: people.u1 }, { $set: { accessEndedAt: new Date() } });
+    await kept.saveHold({ ...scope, hold });
+    await expect(count()).resolves.toBe(0);
+  });
+});
+
 describe('who keeps a list', () => {
   it('writes none for a person who is gone or whose access has ended', async () => {
     const kept = lists();

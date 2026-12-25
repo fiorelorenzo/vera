@@ -84,6 +84,8 @@ export function classify(paths) {
 // is an explicit refusal, and no match is a refusal too.
 const RULES = [
   ["features", CAPABILITY.write],
+  // What may be opened outside Vera and for how long; a level once set is never unset (`outside.mjs`).
+  ["outside", CAPABILITY.write],
   ["features.settings", null],
   // Who may sign in: a write capability here, and the owner's alone besides (`sign-in.mjs`, `guard`). The method and the provider stay a command's.
   ["auth.allowedDomains", CAPABILITY.write],

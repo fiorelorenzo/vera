@@ -7,6 +7,7 @@ import {
   Boxes,
   ChevronRight,
   CodeXml,
+  Globe,
   History as HistoryIcon,
   KeyRound,
   Palette,
@@ -50,6 +51,7 @@ import type { Staged } from './ops';
 import Connections from './areas/Connections';
 import Features from './areas/Features';
 import Code from './areas/Code';
+import Outside from './areas/Outside';
 import Models from './areas/Models';
 import General from './areas/General';
 import History from './areas/History';
@@ -126,6 +128,13 @@ const AREAS: Area[] = [
     title: 'com_tenant_settings_area_code',
     text: 'com_tenant_settings_area_code_text',
     View: Code,
+  },
+  {
+    id: 'outside',
+    icon: Globe,
+    title: 'com_tenant_settings_area_outside',
+    text: 'com_tenant_settings_area_outside_text',
+    View: Outside,
   },
   {
     id: 'models',
@@ -301,10 +310,15 @@ export default function SettingsView() {
   const access = startupConfig?.settingsAccess;
   const refused = state.isError && (errorStatus(state.error) ?? 500) < 500;
   const isAdmin = enabled && !refused && (access?.read ?? state.isSuccess);
+  /** Only while the saved configuration has access from outside on (`features.outside`): off, the area leaves no trace. */
+  const outsideOn =
+    (state.data?.config as { features?: { outside?: boolean } } | undefined)?.features?.outside ===
+    true;
   const areas = AREAS.filter(
     (a) =>
       (a.id !== 'skills' || startupConfig?.teamSkillsEnabled === true) &&
       (a.id !== 'code' || startupConfig?.codeEnabled === true) &&
+      (a.id !== 'outside' || outsideOn) &&
       (a.id !== 'backup' || (access?.owner ?? backups.isSuccess)) &&
       (a.id !== 'updates' || (access?.write ?? (updates.isSuccess || updates.data !== undefined))),
   );
@@ -340,6 +354,7 @@ export default function SettingsView() {
   const offerPending = (id: string): boolean => {
     if (startupFailed || denied || state.isError) return false;
     if (startupConfig === undefined) return true;
+    if (id === 'outside') return !state.isSuccess;
     if (id !== 'backup' && id !== 'updates') return false;
     if ((id === 'backup' ? access?.owner : access?.write) !== undefined) return false;
     if (!state.isSuccess) return true;

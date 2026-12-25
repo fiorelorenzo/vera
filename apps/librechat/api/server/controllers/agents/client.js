@@ -9,6 +9,8 @@ const {
   createTurnTimer,
   startDeferredRefreshes,
   markTurnStartup,
+  timeTurnPhase,
+  describeSlowTurn,
   isEnabled,
   checkAccess,
   buildRunToolSet,
@@ -3421,9 +3423,13 @@ class AgentClient extends BaseClient {
       runtimeAgentPreparations.set(agent, pending);
       return pending;
     };
-    await Promise.all(
-      allAgents.map(({ agent, agentId }) =>
-        prepareRuntimeAgentOnce(agent, agentScopedContext.get(agentId)),
+    await timeTurnPhase(
+      this.options.req,
+      'instructions',
+      Promise.all(
+        allAgents.map(({ agent, agentId }) =>
+          prepareRuntimeAgentOnce(agent, agentScopedContext.get(agentId)),
+        ),
       ),
     );
     this.modelBoundMemoryContexts = [...modelBoundMemoryContexts];
@@ -3785,7 +3791,7 @@ class AgentClient extends BaseClient {
 
   /** Reuses the exact memory authorization/load promise for planning and prompt construction. */
   getSharedMemoryContext() {
-    this.memoryContextPromise ??= this.useMemory();
+    this.memoryContextPromise ??= timeTurnPhase(this.options.req, 'memory', this.useMemory());
     return this.memoryContextPromise;
   }
 
@@ -5057,7 +5063,15 @@ class AgentClient extends BaseClient {
     /** A continued answer adds to the times it had; the time between the two runs was the person's. */
     const earlier = this.continued ? this.currentMessages?.at(-1)?.metadata?.timing : undefined;
     this.turnTimer = createTurnTimer({
-      onFirstAnswer: () => startDeferredRefreshes(this.options.req),
+      onFirstAnswer: () => {
+        startDeferredRefreshes(this.options.req);
+        /** A continued answer's start is an earlier turn's: its time would say nothing. */
+        const slow =
+          !earlier && describeSlowTurn(this.options.req, this.turnTimer?.snapshot()?.calls[0]);
+        if (slow) {
+          logger.info(`[AgentClient] ${slow}`);
+        }
+      },
       startedAt,
       paused: earlier && { timing: earlier, askedAt: earlier.endedAt ?? startedAt },
       onChange: keepTurnTiming(this),

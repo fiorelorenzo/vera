@@ -53,6 +53,7 @@ import {
   activeExpirationFilter,
   buildRetentionVisibilityFilter,
   createFallbackRetentionDate,
+  openSharedLinkFilter,
 } from '~/utils/retention';
 import {
   refreshChatProjectStatsForUser,
@@ -3640,7 +3641,7 @@ export function createConversationMethods(
       const shares = await SharedLink.find({
         user,
         conversationId: { $in: conversations.map((convo) => convo.conversationId) },
-        ...activeExpirationFilter<ISharedLink>(),
+        ...openSharedLinkFilter<ISharedLink>(),
       })
         .select('conversationId')
         .lean();
@@ -3703,7 +3704,7 @@ export function createConversationMethods(
        server dedupes and returns nothing else. Covered by `{ user, conversationId }`. */
     const sharedIds = await SharedLink.find({
       user,
-      ...activeExpirationFilter<ISharedLink>(),
+      ...openSharedLinkFilter<ISharedLink>(),
     }).distinct('conversationId');
 
     return sharedIds.filter(

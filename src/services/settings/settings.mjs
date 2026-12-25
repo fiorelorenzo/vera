@@ -26,6 +26,8 @@ import { checkOpenIdConfig } from "../../cli/lib/doctor-openid.mjs";
 import { faceConfigOf } from "../../tenant/face-config.mjs";
 import { CAPABILITY, CLASS_ORDER, annotateSchema } from "./fields.mjs";
 import { ChangeError, IMAGE_FILE, TEXT_FILE, isInstallServer, prepareChange } from "./changes.mjs";
+import { keepOutside } from "./outside.mjs";
+import { canSend } from "./tool-levels.mjs";
 import { isForeignVoiceFile, isMine, isPersonal, ownerOf, refsOfPersonal, touchesOwned, withoutPersonal } from "./personal.mjs";
 import { createConnections } from "./connections.mjs";
 import { initiativeReads, initiativeSources, listedByRound, toolUse } from "./initiative-sources.mjs";
@@ -234,6 +236,8 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
         toolUse: cur.tenant.features.initiative === true ? toolUse(cur.tenant, (cur.tenant.servers ?? []).filter((server) => !isPersonal(server)), readWatch(stateDir)) : {},
         // The servers that are the installation's own services or a person's browser: not connectors, so a role's picker leaves them out.
         ownServices: (cur.tenant.servers ?? []).filter((server) => isOwnService(server) || isPersonal(server)).map((server) => server.name),
+        // The connectors with a tool that sends, the only ones the `send` level of access from outside adds anything to.
+        sendConnectors: (cur.tenant.servers ?? []).filter(canSend).map((server) => server.name),
       };
     });
   }
@@ -655,7 +659,7 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
         if (entry.kind === "access") throw new ChangeError("ending a person's access or changing their address is not undone here: add the person again, or change the address back, from People and roles", { code: "conflict", status: 409 });
         const plan = await store.planUndo(entry.id);
         if (plan.conflicts.length > 0) throw new ChangeError(`later changes touch the same settings as this one (${plan.conflicts.join(", ")}); undo the later ones first`, { code: "conflict", status: 409 });
-        const afterText = plan.files.has("tenant.yaml") ? plan.files.get("tenant.yaml").toString("utf8") : cur.text;
+        const afterText = plan.files.has("tenant.yaml") ? keepOutside(cur.text, plan.files.get("tenant.yaml").toString("utf8")) : cur.text;
         const checkedFiles = [...plan.files.entries()].filter(([path]) => path !== "tenant.yaml").map(([path, bytes]) => ({ path, bytes, kind: path.endsWith(".md") ? "text" : "image" }));
         const verdict = await prepareChange({ text: cur.text, afterText, checkedFiles, trusted, actor: caller.email, personal, authorize: (caps) => authorizeChange(caller, cur.tenant, caps, false, action), ...(connectorCatalog ? { catalog: connectorCatalog } : {}), ...(resolveHost ? { resolve: resolveHost } : {}) });
         return await commitChange({ caller, cur, verdict, note, kind: "undo", action, extraTrailers: { Undoes: entry.id, ...(personal || touchesOwned(cur.tenant, verdict.tenant) ? { Personal: "1" } : {}) }, subject: say(languageOf(cur.tenant), "undo", { subject: entry.fields?.length ? subjectFor(entry.fields, languageOf(cur.tenant)) : entry.subject }).slice(0, 100), trusted });

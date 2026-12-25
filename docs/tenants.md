@@ -73,6 +73,7 @@ Every top-level key is listed here. `req` means the loader refuses the file with
 | `features` | yes | one switch per optional part of the product |
 | `credentials`, `secrets` | `credentials` yes | credential names and files; keys a paired machine may read |
 | `deploy`, `inbox`, `retention`, `sharing`, `storage`, `spend`, `memory`, `gates` | no | ingress, inbound messages, conversation lifetime, shared-chat link lifetime, where files are kept, allowances, memory tuning, question lifetimes |
+| `outside` | no | how far each function may be opened to apps and programs outside Vera |
 | `containerBrowser` | no | browser containers |
 | `settings`, `skills`, `artifacts`, `browserPanel`, `quickPrompts`, `skillTrees` | no | the blocks of the features of the same name |
 
@@ -198,7 +199,7 @@ roles:
     connectors: [crm]
 ```
 
-This is the model of who may do what; [multi-user.md](multi-user.md) explains it in full: grants (`settings.read`, `settings.write`, `credentials.write`, `users.manage`, `browser.use`, `skills.create`, `connectors.add_supported`, `connectors.add_custom`, `browsers.add`, `secrets.write`, `sharing`, `sharing.guests`), `sections`, `voicePicker`, `models`, and what the loader refuses. `roles[].capabilities` and `roles[].system` carry the head's own per-feature and admin permissions (validated against the head's lists); a role holds exactly what it names. A role name must not be `user`, `admin`, `members` or `permissions`, and one person holds exactly one role. At most one role is `admin: true`, and it carries no grants of its own.
+This is the model of who may do what; [multi-user.md](multi-user.md) explains it in full: grants (`settings.read`, `settings.write`, `credentials.write`, `users.manage`, `browser.use`, `outside.connect`, `skills.create`, `connectors.add_supported`, `connectors.add_custom`, `browsers.add`, `secrets.write`, `sharing`, `sharing.guests`), `sections`, `voicePicker`, `models`, and what the loader refuses. `roles[].capabilities` and `roles[].system` carry the head's own per-feature and admin permissions (validated against the head's lists); a role holds exactly what it names. A role name must not be `user`, `admin`, `members` or `permissions`, and one person holds exactly one role. At most one role is `admin: true`, and it carries no grants of its own.
 
 Roles are applied by the sync (`veractl apply --class sync --roles`), not at start, because the head has no yaml for custom roles. The head reads who holds a role from its environment, so a change of members is a render.
 
@@ -441,12 +442,27 @@ One switch per optional part. A flag turns on a Compose service, a server mount,
 | `settings` | `settings`: the Settings area's host side | the credential `SETTINGS_API_KEY`; someone holding `settings.*` |
 | `subscriptionProxy` | `subscription-proxy`: each person's Claude or ChatGPT plan | required by any `subscription` provider |
 | `code` | `code`: Vera Code, which takes the tracker cards delegated to Vera ([servers/code.md](servers/code.md)) | a `code.installations` entry per tracker, each naming in `credentials` its app's secrets (Linear, GitHub) or its service account's API token (Jira, with the `site`); with none the service is idle. Which of a person's machines takes a project's cards follows `code.projects[].chrome`, `.nestedContainers`, `.memoryMb` and `.runners`, and `code.imageArchitectures` ([servers/code.md](servers/code.md), "Which machine takes a card") |
+| `outside` | none yet: apps and programs outside Vera may be let in ([outside-doors.md](outside-doors.md)) | the Settings area shows Open outside only while it is on; paired machines are not touched by it |
 | `selfMonitor` | `self-monitor`: tells the owner when a part stops working | `access.ownerUserId`, to tell anyone |
 | `quickPrompts` | none: a background job in the head that writes suggested first messages | `models.services.quickPrompts`, or the title model |
 | `initiative` | none: Vera's own rounds: the check for what is new runs, and a round reads and records matters (`initiative.every`, `models.services.initiative`) | a Settings service to read them live |
 | `face` | none: the voices' animated faces (`voices[].avatar`, `brand.faceStyle`) | on by default; off, the head draws the mark |
 
 The proxy has no flag: the public door is not something a tenant turns off.
+
+### `outside`, `servers[].outside`, `voices[].outside`
+
+The most each function may be opened to outside Vera, read with `features.outside` and set in the Settings area, Open outside. A level is `closed`, `read`, `write` (what is the person's) or `send` (what reaches another person), each holding the ones before it.
+
+- `outside.memory`, `outside.skills`, `outside.projects`: `closed`, `read` or `write`.
+- `outside.personalConnectors`: the most for every connector a person added for themselves.
+- `servers[].outside`: the most for one connector of the installation. An installation service or a person's connector takes none.
+- `voices[].outside`: `open` or `closed`; unset is closed.
+- `outside.maxDays`: the longest an app or a program key may be let in for, 1 to 90 days, 90 unless set.
+
+A level left out is **as today**: each paired machine keeps what it had (its own switches and `servers[].machines`), and nothing else receives it. The Settings service refuses to unset a level once set, and an undo leaves every level as it is and puts back the rest. No app or program is served yet, and no level changes what a machine reaches yet.
+
+Who may let an app in or make a key for a program is the role capability `outside.connect` (administrators always, guests never).
 
 ### `deploy`, `inbox`, `retention`, `sharing`, `storage`, `spend`, `memory`, `gates`
 

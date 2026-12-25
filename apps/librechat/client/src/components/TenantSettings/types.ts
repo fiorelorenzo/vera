@@ -233,6 +233,8 @@ export type SettingsState = {
   personal?: PersonalConnector[];
   /** The servers that are the installation's own services or a person's browser: not connectors a role picks. */
   ownServices?: string[];
+  /** The connectors with a tool that sends; absent from a service that predates it. */
+  sendConnectors?: string[];
 };
 
 /**

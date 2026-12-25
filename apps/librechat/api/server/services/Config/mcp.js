@@ -7,6 +7,7 @@ const {
   setCachedAppServerTools,
   setCachedToolsIfCurrent,
   getMCPToolsCacheGeneration,
+  whileMCPToolsCacheGeneration,
   renewMCPToolsCacheGeneration,
   getNextAppToolsPublicationRevision,
   lastToolLists,
@@ -43,6 +44,7 @@ module.exports = {
   cacheMCPServerTools,
   updateMCPServerTools,
   getMCPToolsCacheGeneration,
+  whileMCPToolsCacheGeneration,
   renewMCPToolsCacheGeneration,
   getNextAppToolsPublicationRevision,
 };
