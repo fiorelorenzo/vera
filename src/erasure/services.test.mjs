@@ -90,6 +90,24 @@ test("a history that stays loses only who made their versions: what was written,
   assert.equal(await rewriteAuthors({ dir, person: ada }), 0);
 });
 
+test("a folder taken out of a history is named nowhere in its repository afterwards, the index included", async (t) => {
+  const dir = temp(t);
+  const env = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_AUTHOR_NAME: "x", GIT_AUTHOR_EMAIL: "x@example.com", GIT_COMMITTER_NAME: "x", GIT_COMMITTER_EMAIL: "x@example.com" };
+  const git = (...args) => execFileSync("git", args, { cwd: dir, encoding: "utf8", env });
+  git("init", "-q", "-b", "main");
+  for (const who of [ADA, GRACE]) {
+    mkdirSync(join(dir, "people", who), { recursive: true });
+    writeFileSync(join(dir, "people", who, "note.md"), "a note\n");
+    git("add", "-A");
+    git("commit", "-q", "-m", "a version");
+  }
+  rmSync(join(dir, "people", ADA), { recursive: true });
+
+  await rewriteAuthors({ dir, person: ada, folder: `people/${ADA}` });
+  assert.ok(!readFileSync(join(dir, ".git", "index")).includes(ADA));
+  assert.equal(git("status", "--porcelain").trim(), "");
+});
+
 test("the erasure door opens only to the head's erasure identity, for an account that is not the owner's", async (t) => {
   const calls = [];
   const tenant = { access: { owner: "owner@example.com", ownerUserId: OWNER } };

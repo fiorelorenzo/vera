@@ -9,7 +9,7 @@
 // nobody without the key can go from it back to the account.
 import { execFile, spawn } from "node:child_process";
 import { createHmac } from "node:crypto";
-import { chmodSync, readFileSync, readdirSync, realpathSync, statSync } from "node:fs";
+import { chmodSync, readFileSync, readdirSync, realpathSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { writeFileAtomic } from "../secrets/vault.mjs";
 
@@ -332,7 +332,11 @@ export async function rewriteAuthors({ dir, person, folder = null, git = "git" }
   }
   if (map.size === 0) return 0;
   await moveRefs(git, dir, map);
-  if (strip) await run(git, dir, ["reset", "-q"]);
+  if (strip) {
+    // Made from nothing: an index that is only reset keeps the folder's name in its cache of trees.
+    rmSync((await text(["rev-parse", "--absolute-git-dir"])).trim() + "/index", { force: true });
+    await run(git, dir, ["reset", "-q"]);
+  }
   await forgetUnreachable(git, dir);
   return map.size;
 }
