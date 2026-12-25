@@ -37,9 +37,12 @@ const SubagentThreadPanel = lazyWithRecovery(() =>
 export default function Presentation({
   children,
   routePending = false,
+  newChat = false,
 }: {
   children: React.ReactNode;
   routePending?: boolean;
+  /** The new chat screen, which shows the waiting questions itself. */
+  newChat?: boolean;
 }) {
   const artifacts = useRecoilValue(store.artifactsState);
   const artifactsVisibility = useRecoilValue(store.artifactsVisibility);
@@ -164,6 +167,7 @@ export default function Presentation({
                 </SidePanelGroup>
                 {/* Product patch: the right panel slot (the browser and a subagent's thread), beside the artifacts slot and not in it. */}
                 <RightPanelHost
+                  newChat={newChat}
                   subagent={subagentElement}
                   onCloseSubagent={resetSelectedSubagent}
                 />

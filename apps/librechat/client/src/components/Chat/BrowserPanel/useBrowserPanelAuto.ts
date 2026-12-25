@@ -41,6 +41,8 @@ export default function useBrowserPanelAuto(): void {
   /** A subagent's thread the person is reading holds the slot: the header's browser button says what the browser is doing. */
   const reading = useAtomValue(activeSubagentPanel)?.host === 'conversation';
   const open = panel === 'browser';
+  /** The questions the person opened hold the slot as a subagent's thread does: the browser does not take it from under them. */
+  const answering = panel === 'questions';
   /** The turn the person closed the panel in, while it ran; nothing opens it again until the next turn. */
   const held = useRef<number | null>(null);
   const handledDrive = useRef<number | null>(null);
@@ -101,8 +103,8 @@ export default function useBrowserPanelAuto(): void {
     if (!available) {
       return;
     }
-    // The person closed it during this turn, or is reading a subagent: the browser button says so instead.
-    if (held.current === state.turn || (reading && mode !== 'sheet')) {
+    // The person closed it during this turn, or is reading a subagent or answering: the browser button says so instead.
+    if (held.current === state.turn || ((reading || answering) && mode !== 'sheet')) {
       return;
     }
     if (mode === 'sheet') {

@@ -8,6 +8,7 @@ let mockStartupConfig: Record<string, unknown> = {};
 let mockInsightsAccess = true;
 let mockSchedules: Array<{ unseenRuns?: number }> = [];
 let mockScheduleAccess = true;
+let mockWaiting = 0;
 
 jest.mock('librechat-data-provider/react-query', () => ({
   useUserKeyQuery: () => ({ data: { expiresAt: undefined } }),
@@ -24,6 +25,9 @@ jest.mock('~/components/UnifiedSidebar/ConversationsSection', () => ({
 }));
 jest.mock('~/components/PublishedArtifacts/usePublishedArtifacts', () => ({
   useOpenArtifactsCount: () => 0,
+}));
+jest.mock('~/components/ApprovalLedger/useWaiting', () => ({
+  useWaiting: () => ({ count: mockWaiting }),
 }));
 jest.mock('~/hooks/Nav/useSideNavLinks', () => ({
   __esModule: true,
@@ -47,6 +51,15 @@ const ids = () =>
   renderHook(() => useUnifiedSidebarLinks(), { wrapper }).result.current.map((l) => l.id);
 
 describe('useUnifiedSidebarLinks page entries', () => {
+  it('carries on the approvals icon the number of things that wait, and says it', () => {
+    mockStartupConfig = {};
+    mockWaiting = 3;
+    const entry = links().find((l) => l.id === 'approvals');
+    expect(entry?.badge).toBe(3);
+    expect(entry?.badgeLabel).toBe('com_ledger_nav_aria_other:3');
+    mockWaiting = 0;
+  });
+
   it('always offers the approval ledger and hides memory when the browser is off', () => {
     mockStartupConfig = {};
     const result = ids();

@@ -95,7 +95,7 @@ export function createDelivery({ store, board, projects, github, gate, questions
   };
   /** Ends a delivery whose card was cancelled, and takes its question off the phone. */
   async function abandon(key, delivery) {
-    if (delivery.question) await questions.resolve({ gateId: delivery.question, resolution: strings.no }).catch(() => {});
+    if (delivery.question) await questions.resolve({ gateId: delivery.question, resolution: strings.no, closed: "withdrawn" }).catch(() => {});
     stop(key, { about: delivery.revert ? "revert-answer" : delivery.step, body: delivery.merged ? strings.cancelledMerged : strings.cancelled(delivery.url) });
   }
 
@@ -255,7 +255,7 @@ export function createDelivery({ store, board, projects, github, gate, questions
     const { delivery } = store.state.cards[key];
     const pull = await github(project).pull(delivery.repo, delivery.number).catch(() => null);
     if (pull?.merged) return false;
-    if (delivery.question) await questions.resolve({ gateId: delivery.question, resolution: strings.no }).catch(() => {});
+    if (delivery.question) await questions.resolve({ gateId: delivery.question, resolution: strings.no, closed: "withdrawn" }).catch(() => {});
     leave(key, delivery.stop ? strings.stoppedMerge(delivery.url) : strings.stuck(delivery.url));
     return true;
   }
@@ -638,7 +638,7 @@ export function createDelivery({ store, board, projects, github, gate, questions
   async function giveUp(key, error) {
     const { delivery, person } = store.state.cards[key];
     const { question, step, revert: opened } = delivery;
-    if (question) await questions.resolve({ gateId: question, resolution: strings.no }).catch(() => {});
+    if (question) await questions.resolve({ gateId: question, resolution: strings.no, closed: "withdrawn" }).catch(() => {});
     let body = strings.failed[step](error.message);
     if (opened?.number !== undefined) body = strings.verify.revertFailed(opened.url, error.message);
     else if (opened) body = strings.verify.noRevert(error.message);
@@ -653,7 +653,7 @@ export function createDelivery({ store, board, projects, github, gate, questions
     const { step } = delivery;
     const project = projectOf(card.project);
     if (!project) {
-      if (delivery.question) await questions.resolve({ gateId: delivery.question, resolution: strings.no }).catch(() => {});
+      if (delivery.question) await questions.resolve({ gateId: delivery.question, resolution: strings.no, closed: "withdrawn" }).catch(() => {});
       return stop(key, { about: step, body: strings.projectGone });
     }
     if (delivery.revert || delivery.verify) {
@@ -681,7 +681,7 @@ export function createDelivery({ store, board, projects, github, gate, questions
     if (mode === "never") return step === "merge" ? stop(key, { about: "merge", body: strings.leftToMerge(delivery.url) }) : next(key, step, undefined, step === "preview" ? "skipped" : undefined);
     try {
       if (step === "merge" && delivery.stop) {
-        if (delivery.question) await questions.resolve({ gateId: delivery.question, resolution: strings.no }).catch(() => {});
+        if (delivery.question) await questions.resolve({ gateId: delivery.question, resolution: strings.no, closed: "withdrawn" }).catch(() => {});
         clock(key);
         return void (await halted(key));
       }
@@ -728,7 +728,7 @@ export function createDelivery({ store, board, projects, github, gate, questions
       log({ level: "warn", msg: "delivery step failed", card: key, step, error: error.message });
       if (isFinal(error)) {
         const { question } = store.state.cards[key].delivery;
-        if (question) await questions.resolve({ gateId: question, resolution: strings.no }).catch(() => {});
+        if (question) await questions.resolve({ gateId: question, resolution: strings.no, closed: "withdrawn" }).catch(() => {});
         stop(key, { about: step, body: strings.failed[step](error.message) });
         push(key, "stopped");
       } else {

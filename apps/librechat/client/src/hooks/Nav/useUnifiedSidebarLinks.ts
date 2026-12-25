@@ -19,6 +19,7 @@ import { useGetEndpointsQuery, useGetStartupConfig, useInsightsAccessQuery } fro
 import ConversationsSection from '~/components/UnifiedSidebar/ConversationsSection';
 import { useOpenArtifactsCount } from '~/components/PublishedArtifacts/usePublishedArtifacts';
 import useSchedulesEntry from '~/components/Schedules/useSchedulesEntry';
+import { useWaiting } from '~/components/ApprovalLedger/useWaiting';
 import useSideNavLinks from '~/hooks/Nav/useSideNavLinks';
 import useTenantSections from '~/hooks/Nav/useTenantSections';
 import { getRoutePanelLinks } from './routePanels';
@@ -55,6 +56,7 @@ export default function useUnifiedSidebarLinks() {
   const filesEnabled = startupConfig?.workspaceFilesEnabled === true && sees('files');
   const approvalsEnabled = sees('approvals');
   const openArtifacts = useOpenArtifactsCount(artifactsEnabled && !!user);
+  const { count: waiting } = useWaiting(artifactsEnabled && !!user);
   /** Chat pianificate: a page of the rail, with a count of the results the person has not opened. */
   const schedules = useSchedulesEntry(interfaceConfig);
   const { data: insightsAccess, isLoading: isInsightsAccessLoading } = useInsightsAccessQuery(
@@ -188,6 +190,11 @@ export default function useUnifiedSidebarLinks() {
               label: '',
               icon: ClipboardCheck,
               id: 'approvals',
+              badge: waiting,
+              badgeLabel: localize(
+                waiting === 1 ? 'com_ledger_nav_aria_one' : 'com_ledger_nav_aria_other',
+                { count: waiting },
+              ),
               onClick: () => {
                 if (!location.pathname.startsWith('/approvals')) {
                   navigate('/approvals');
@@ -250,6 +257,7 @@ export default function useUnifiedSidebarLinks() {
     filesEnabled,
     memoryBrowserEnabled,
     approvalsEnabled,
+    waiting,
     schedules.enabled,
     schedules.unseen,
     localize,
