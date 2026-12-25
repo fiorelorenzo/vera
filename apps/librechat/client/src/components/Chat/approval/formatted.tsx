@@ -114,7 +114,7 @@ const FRAME_HEAD = [
   '<!doctype html><meta charset="utf-8">',
   `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">`,
   '<meta name="color-scheme" content="light">',
-  '<style>html{background:Canvas;color:CanvasText;font:14px/1.5 system-ui,sans-serif}body{margin:8px;overflow-wrap:anywhere}',
+  '<style>html{background:Canvas;color:CanvasText;font:14px/1.5 system-ui,sans-serif}body{margin:0;padding:8px;display:flow-root;overflow-wrap:anywhere}',
   'blockquote{margin:0 0 0 8px;padding-left:8px;border-left:2px solid GrayText}td,th{vertical-align:top;padding:2px 4px}',
   '[data-link]{color:LinkText;text-decoration:underline}</style>',
 ].join('');
@@ -239,7 +239,8 @@ export function MailFrame({ srcDoc, title }: { srcDoc: string; title: string }) 
       style={{ height }}
       onLoad={(event) => {
         const content = event.currentTarget.contentDocument;
-        if (content) setHeight(content.documentElement.scrollHeight);
+        /* The body's height, not the root's: the root is never shorter than the frame it starts in. */
+        if (content) setHeight(content.body.offsetHeight);
       }}
     />
   );
