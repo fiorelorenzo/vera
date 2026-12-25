@@ -24,6 +24,9 @@ const STRINGS = {
     // named no sender and whose tenant has no persona name to stand in (`librechat-say.mjs`).
     legal: { privacy: "Privacy", terms: "Terms" },
     pushTitle: "Vera",
+    // The push for a reply that ended while the person was not looking (`services/notify/notifications.mjs`): a chat with no title yet,
+    // an answer with no line of its own, a turn that stopped on an error.
+    reply: { untitled: "New chat", temporary: "Temporary chat", ready: "The reply is ready.", interrupted: "Answer interrupted. Run it again." },
     // The push the budget guard sends once per window and threshold. `window` is the window's own name.
     usageAlert: {
       spend: "Pay-per-use spending",
@@ -432,6 +435,7 @@ const STRINGS = {
   it: {
     legal: { privacy: "Privacy", terms: "Termini" },
     pushTitle: "Assistente",
+    reply: { untitled: "Nuova chat", temporary: "Chat temporanea", ready: "La risposta è pronta.", interrupted: "Risposta interrotta. Da rilanciare." },
     usageAlert: {
       spend: "La spesa a consumo",
       window: { "5h": "finestra di 5 ore", "7d": "finestra settimanale", "30d": "finestra di 30 giorni", extra: "uso extra", budget: "credito" },

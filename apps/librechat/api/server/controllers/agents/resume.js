@@ -65,6 +65,7 @@ const {
 const { recordApprovalDecisions } = require('~/server/services/approvalLedger');
 const { notifyBrowserDecisions } = require('~/server/services/browserGateNotify');
 const { notifyPauseAnswered } = require('~/server/services/chatPauseNotify');
+const { notifyReplyEnded } = require('~/server/services/tenantReplyNotify'); // TENANT-ONLY
 const { recordApplied, forgetApplied, wasApplied } = require('~/server/services/resumeReplay');
 const { disposeClient } = require('~/server/cleanup');
 const { decryptMetadata } = require('~/server/services/ActionService');
@@ -758,6 +759,10 @@ async function finalizeResumedTurn({
 
     terminalPublicationStarted = true;
     await GenerationJobManager.publishTerminalClaim(terminalClaim, finalEvent);
+    /** TENANT-ONLY: an answer finished after an approval reaches the person who is not looking (LOR-1861). */
+    if (!meta.scheduleId) {
+      void notifyReplyEnded({ req, conversationId, content, startedAt: job.createdAt });
+    }
   } catch (error) {
     if (!terminalPublicationStarted) {
       try {
@@ -2413,6 +2418,9 @@ const ResumeAgentController = async (req, res, next, initializeClient, addTitle)
             },
             'failed resume finalization',
           );
+        }
+        if (!scheduleId && errorFinalized) {
+          void notifyReplyEnded({ req, conversationId, failed: true }); // TENANT-ONLY
         }
         if (scheduleId && errorFinalized) {
           const balanceRefusal = err?.message?.includes(ViolationTypes.TOKEN_BALANCE);

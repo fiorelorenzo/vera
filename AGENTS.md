@@ -80,7 +80,7 @@ src/
   services/       one directory per service of an installation, each a compose service:
     escalation/     pushes an agent's question (or a handoff, or a password request) to the phone through Vera and takes the answer inside the app (question
                     cards, the browser panel's screen); holds the gate store (`gate-store.mjs`, a file-backed store this service owns) and the browser gate's
-                    decision, whose question is asked in the chat (`browser-gate*.mjs`, `chat-decision`); pushes a new artifact once (`artifacts-watch.mjs`,
+                    decision, whose question is asked in the chat (`browser-gate*.mjs`, `chat-decision`); pushes a chat's reply that ended while the person was not looking (`chat-reply-route.mjs`), pushes a new artifact once (`artifacts-watch.mjs`,
                     `features.artifacts`); serves the browser handoff tools (`request_handoff`, `end_handoff`, `list_browser_profiles`) to a voice's `escalation`
                     server, a browser mount's `--handoff-tools`, the panel's "take control" and a connected machine's relay (`handoff-mcp.mjs`)
     notify/         the push sender and the chat poster the other services share (`web-push.mjs`, `push-routing.mjs`, `librechat-say.mjs`); not a service of its own

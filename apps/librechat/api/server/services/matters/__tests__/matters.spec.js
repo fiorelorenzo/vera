@@ -47,6 +47,23 @@ const proposable = async (found = finding(), at = NOW + DAY) =>
   (await openFindings(ALICE, [found], at)).length === 1;
 
 describe('the matters of a person', () => {
+  it('removes with a deleted chat what rests on it alone, and nothing of anyone else', async () => {
+    const conversations = mongoose.connection.collection('conversations');
+    await conversations.insertMany([
+      { user: ALICE, conversationId: 'c-1' },
+      { user: ALICE, conversationId: 'c-2' },
+    ]);
+    const alone = (ref) => ({ voice: 'vera', title: 'A chat', sources: [{ kind: 'topic', ref }] });
+    await noteMatter(ALICE, alone('c-1'), NOW);
+    const kept = [
+      await noteMatter(ALICE, alone('c-2'), NOW),
+      await noteMatter(ALICE, matter(), NOW),
+      await noteMatter(BOB, alone('c-1'), NOW),
+    ];
+    await db.deleteConvos(ALICE, { conversationId: 'c-1' });
+    expect((await matters.find().toArray()).map((m) => m.key).sort()).toEqual(kept.sort());
+  });
+
   it('keeps one record for the same matter found twice, whatever order its sources come in', async () => {
     const key = await noteMatter(ALICE, matter(), NOW);
     const again = matter();

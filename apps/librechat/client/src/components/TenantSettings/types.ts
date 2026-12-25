@@ -78,7 +78,8 @@ export type ModelCatalogUse =
         | 'cards'
         | 'summaries'
         | 'writing'
-        | 'secondRead';
+        | 'secondRead'
+        | 'initiative';
     };
 
 /** One place a picture can be made (`src/providers/picture-routes.mjs`); `credential` is the key it spends, none for a plan. */

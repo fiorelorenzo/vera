@@ -68,6 +68,7 @@ import { tenantSafeBulkWrite } from '~/utils/tenantBulkWrite';
 import { runAfterTransaction } from '~/utils/postCommit';
 import { isValidObjectIdString } from '~/utils/objectId';
 import { decrementTagCounts } from './conversationTag';
+import { deleteChatMatters } from './matter';
 import logger from '~/config/winston';
 
 const ACTOR_CHECKPOINT_FIELDS = [
@@ -4370,6 +4371,13 @@ export function createConversationMethods(
         });
       } catch {
         logger.warn('[deleteConvos] Remembered approval cleanup failed.');
+      }
+
+      /** TENANT-ONLY: a matter that rests only on a deleted chat goes with it. */
+      try {
+        await deleteChatMatters(mongoose, user, conversationIds);
+      } catch {
+        logger.warn('[deleteConvos] Matter cleanup failed.');
       }
 
       // conversationIds lets callers run sibling cleanup that lives in higher layers
