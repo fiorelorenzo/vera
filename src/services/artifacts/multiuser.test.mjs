@@ -535,6 +535,22 @@ test("the owner turns the public link on and off: one stable secret while it is 
   assert.equal(stored(s, "a-share").publicToken, again.publicToken);
 });
 
+test("a public link ends 90 days after it is made, unless its owner removes the end, and renewing gives it back", async (t) => {
+  let now = Date.parse("2027-01-01T00:00:00Z");
+  const s = await start(t, { now: () => now });
+  await s.rest(A, "POST", "/artifacts", shareBody({ expiresInDays: null }));
+  const on = await (await setPublic(s, A, "a-share", { enabled: true })).json();
+  assert.equal(on.publicExpiresAt, "2027-04-01T00:00:00Z");
+  const kept = await (await setPublic(s, A, "a-share", { enabled: true, expires: false })).json();
+  assert.equal("publicExpiresAt" in kept, false);
+  assert.equal(kept.publicToken, on.publicToken, "the address does not change");
+  now = Date.parse("2027-06-01T00:00:00Z");
+  const renewed = await (await setPublic(s, A, "a-share", { enabled: true, expires: true })).json();
+  assert.equal(renewed.publicExpiresAt, "2027-08-30T00:00:00Z");
+  await setPublic(s, A, "a-share", { enabled: false });
+  assert.equal("publicExpiresAt" in stored(s, "a-share"), false);
+});
+
 test("nobody but the owner turns the link on or off, and a person it is shared with is told whether it is public but never the secret", async (t) => {
   const s = await start(t);
   await s.rest(A, "POST", "/artifacts", shareBody());

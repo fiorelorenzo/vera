@@ -166,6 +166,7 @@ jest.mock('~/models', () => ({
   getSharedLinks: jest.fn(),
   getSharedLink: jest.fn(),
   findOwnedSharedLink: jest.fn(),
+  setSharedLinkEnd: jest.fn(),
   findShareConversationRetention: jest.fn(),
   getSharedLinkFile: jest.fn(),
   backfillSharedLinkFiles: jest.fn(),
@@ -235,6 +236,7 @@ const {
   createSharedLink,
   updateSharedLink,
   findOwnedSharedLink,
+  setSharedLinkEnd,
   findShareConversationRetention,
   getSharedLinks,
   getSharedLinkFile,
@@ -2253,14 +2255,16 @@ describe('share routes with the tenant layer', () => {
     expect(createSharedLink).toHaveBeenCalledTimes(2);
   });
 
-  it('stamps the installation lifetime on the link, 30 days unless the installation says otherwise', async () => {
+  it('gives the link the installation lifetime as its own end, 30 days unless the installation says otherwise', async () => {
     const before = Date.now();
     await request(buildApp({ user: ann }))
       .post('/api/share/convo-123')
       .send({ targetMessageId: 'msg-123' });
-    const [, , , expiredAt] = createSharedLink.mock.calls[0];
-    expect(expiredAt.getTime() - before).toBeGreaterThanOrEqual(30 * DAY_MS - 1000);
-    expect(expiredAt.getTime() - before).toBeLessThan(30 * DAY_MS + 60_000);
+    const [, , , retention, , , end] = createSharedLink.mock.calls[0];
+    /* Nothing retention would delete the link for: it closes, and its owner can renew it. */
+    expect(retention).toBeUndefined();
+    expect(end.getTime() - before).toBeGreaterThanOrEqual(30 * DAY_MS - 1000);
+    expect(end.getTime() - before).toBeLessThan(30 * DAY_MS + 60_000);
     expect(mockGetSharedLinkExpiration).not.toHaveBeenCalled();
 
     process.env.TENANT_SHARE_EXPIRY_DAYS = '7';
@@ -2269,14 +2273,58 @@ describe('share routes with the tenant layer', () => {
     await request(buildApp({ user: ann }))
       .post('/api/share/convo-123')
       .send({ targetMessageId: 'msg-123' });
-    const [, , , sooner] = createSharedLink.mock.calls[0];
+    const sooner = createSharedLink.mock.calls[0][6];
     expect(sooner.getTime() - again).toBeLessThan(7 * DAY_MS + 60_000);
     expect(mockGrantCreationPermissions).toHaveBeenLastCalledWith(
       'link-123',
       'user-ann',
       false,
-      sooner,
+      undefined,
     );
+  });
+
+  describe('the end of a link', () => {
+    beforeEach(() => {
+      findOwnedSharedLink.mockResolvedValue({ _id: 'link-123', conversationId: 'convo-123' });
+      mockHasPublicPermission.mockResolvedValue(false);
+      setSharedLinkEnd.mockResolvedValue(true);
+    });
+
+    it('is renewed for the installation lifetime, the grants no longer ending with the old one', async () => {
+      const before = Date.now();
+      const response = await request(buildApp({ user: ann }))
+        .put('/api/share/share-123/expiry')
+        .send({ expires: true });
+
+      expect(response.status).toBe(200);
+      const [user, shareId, end] = setSharedLinkEnd.mock.calls[0];
+      expect([user, shareId]).toEqual(['user-ann', 'share-123']);
+      expect(end.getTime() - before).toBeGreaterThanOrEqual(30 * DAY_MS - 1000);
+      expect(response.body.expiredAt).toBe(end.toISOString());
+      expect(mockUpdateSharedLinkPermissionsExpiration).toHaveBeenCalledWith('link-123', null);
+    });
+
+    it('is removed on that link', async () => {
+      const response = await request(buildApp({ user: ann }))
+        .put('/api/share/share-123/expiry')
+        .send({ expires: false });
+
+      expect(response.body).toEqual({ shareId: 'share-123' });
+      expect(setSharedLinkEnd).toHaveBeenCalledWith('user-ann', 'share-123', null);
+    });
+
+    it('is changed by its owner alone, who holds sharing', async () => {
+      findOwnedSharedLink.mockResolvedValue(null);
+      const stranger = await request(buildApp({ user: ann }))
+        .put('/api/share/share-123/expiry')
+        .send({ expires: false });
+      expect(stranger.status).toBe(404);
+      const plain = await request(buildApp({ user: bob }))
+        .put('/api/share/share-123/expiry')
+        .send({ expires: false });
+      expect(plain.status).toBe(403);
+      expect(setSharedLinkEnd).not.toHaveBeenCalled();
+    });
   });
 
   it('shares no file unless the person asked for them, and is never public from the start', async () => {

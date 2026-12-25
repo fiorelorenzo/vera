@@ -250,6 +250,10 @@ async function isPublicLink(slug, token) {
   ) {
     return false;
   }
+  /* A link past its end says nothing either: the artifact and the token stay, so its owner can renew it. */
+  if (raw.publicExpiresAt != null && !(Date.parse(raw.publicExpiresAt) > Date.now())) {
+    return false;
+  }
   return crypto.timingSafeEqual(Buffer.from(raw.publicToken), Buffer.from(token));
 }
 
@@ -368,7 +372,12 @@ async function readManifest(slug, user) {
     ...(role === 'owner' &&
     typeof raw.publicToken === 'string' &&
     PUBLIC_TOKEN.test(raw.publicToken)
-      ? { publicToken: raw.publicToken }
+      ? {
+          publicToken: raw.publicToken,
+          ...(typeof raw.publicExpiresAt === 'string'
+            ? { publicExpiresAt: raw.publicExpiresAt }
+            : {}),
+        }
       : {}),
     /**
      * What it asks and what was answered: `answered` of `total` count the REQUIRED questions only (the list's
@@ -492,7 +501,13 @@ async function listArtifacts(user) {
         if (thumb != null) {
           await thumb.handle.close();
         }
-        const { questions: _asked, share, publicToken: _secret, ...summary } = manifest;
+        const {
+          questions: _asked,
+          share,
+          publicToken: _secret,
+          publicExpiresAt: _end,
+          ...summary
+        } = manifest;
         return {
           ...summary,
           ...(share == null ? {} : { shared: share.everyone || share.users.length > 0 }),

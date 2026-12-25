@@ -26,6 +26,7 @@ import {
   fetchConversationMessages,
   useCreateSharedLinkMutation,
   useDeleteSharedLinkMutation,
+  useSharedLinkExpiryMutation,
   useGetStartupConfig,
   useUpdateSharedLinkMutation,
 } from '~/data-provider';
@@ -39,6 +40,7 @@ import useLang from '~/hooks/useLang';
 import { formatDay } from '~/utils/format';
 import { computeShareChanges, dedupeNewShares, principalKey } from './shareChanges';
 import { UnifiedPeopleSearch } from './PeoplePicker';
+import LinkExpiry from './LinkExpiry';
 import GuestInvite from './GuestInvite';
 import { useGuests } from './useGuests';
 import type { Guest } from './useGuests';
@@ -180,7 +182,7 @@ function PreviewBody({
  * Shares one of the person's own chats, read only, with chosen people and roles of the installation (`docs/multi-user.md`, "Chats shared
  * with colleagues"). What a person it is shared with opens is a copy of the chat as it was when it was shared or last updated: the messages
  * and the tool results, the attached files only if they were ticked. Nobody else can open it unless they chose "anyone with the link" where the installation and their role allow it, and stopping the sharing ends access at once;
- * the copy also stops working after the installation's lifetime for links. The words follow the artifacts' General access dialog.
+ * a new link stops working after the installation's lifetime for links, unless its owner renews it or removes that end. The words follow the artifacts' General access dialog.
  */
 export default function ChatShare({
   conversationId,
@@ -196,7 +198,6 @@ export default function ChatShare({
   triggerRef?: React.RefObject<HTMLButtonElement>;
 }) {
   const localize = useLocalize();
-  const lang = useLang();
   const { user } = useAuthContext();
   const { showToast } = useToastContext();
   const queryClient = useQueryClient();
@@ -282,12 +283,12 @@ export default function ChatShare({
   const { mutateAsync: create } = useCreateSharedLinkMutation();
   const { mutateAsync: update } = useUpdateSharedLinkMutation();
   const remove = useDeleteSharedLinkMutation();
+  const expiry = useSharedLinkExpiryMutation();
 
   const changes = computeShareChanges(held, chosen);
   const peopleChanged = changes.updated.length > 0 || changes.removed.length > 0;
   const filesChanged = share?.success === true && (share.snapshotFiles === true) !== files;
   const publicChanged = anyone !== heldPublic;
-  const expiresOn = share?.expiredAt ? formatDay(share.expiredAt, lang) : null;
 
   const fail = (error: unknown) => {
     console.error('Failed to share the chat:', error);
@@ -425,12 +426,6 @@ export default function ChatShare({
       count: held.length,
     });
   })();
-  let expiryLine: string | null = null;
-  if (expiresOn != null) {
-    expiryLine = localize('com_chat_share_expires_on', { date: expiresOn });
-  } else if (expiryDays != null) {
-    expiryLine = localize('com_chat_share_expires_in', { days: expiryDays });
-  }
   const canSave =
     (chosen.length > 0 || anyone || publicChanged) &&
     (share?.success !== true || peopleChanged || filesChanged || publicChanged);
@@ -576,9 +571,21 @@ export default function ChatShare({
           </div>
         ) : null}
 
-        <p data-testid="chat-share-expiry" className="text-text-secondary text-xs">
-          {expiryLine}
-        </p>
+        {share?.success === true && expiryDays != null ? (
+          <LinkExpiry
+            testId="chat-share-expiry"
+            until={share.expiredAt}
+            days={expiryDays}
+            busy={busy || expiry.isLoading}
+            onChange={(expires) => expiry.mutate({ shareId, expires }, { onError: fail })}
+          />
+        ) : (
+          <p data-testid="chat-share-expiry" className="text-text-secondary text-xs">
+            {expiryDays != null
+              ? localize('com_chat_share_expires_in', { days: expiryDays })
+              : null}
+          </p>
+        )}
 
         {failed ? (
           <p role="alert" data-testid="chat-share-error" className="text-status-error text-sm">

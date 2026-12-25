@@ -72,7 +72,7 @@ async function getShare(slug, user, { findUsers }) {
   const people = await peopleByIds(manifest.share.users, { findUsers });
   return {
     status: 200,
-    body: { everyone: manifest.share.everyone, people, publicPath: publicPathOf(manifest) },
+    body: { everyone: manifest.share.everyone, people, ...publicLinkOf(manifest) },
   };
 }
 
@@ -81,6 +81,16 @@ const publicPathOf = (manifest) =>
   typeof manifest.publicToken === 'string'
     ? `/api/artifacts/public/${manifest.slug}/${manifest.publicToken}/`
     : null;
+
+/** The link as the dialog says it: its address, when it stops opening, and when the artifact itself goes. */
+const publicLinkOf = (manifest) =>
+  manifest == null || publicPathOf(manifest) == null
+    ? { publicPath: null }
+    : {
+        publicPath: publicPathOf(manifest),
+        publicExpiresAt: manifest.publicExpiresAt ?? null,
+        artifactExpiresAt: manifest.expiresAt ?? null,
+      };
 
 /**
  * Turns the public link of `slug` on or off (`enabled`, the one field read from the body). The service mints and removes the secret as
@@ -91,17 +101,21 @@ async function setPublicLink(slug, body, user) {
   if (refused) {
     return refused;
   }
-  if (typeof body?.enabled !== 'boolean') {
+  const { enabled, expires } = body ?? {};
+  if (typeof enabled !== 'boolean' || (expires !== undefined && typeof expires !== 'boolean')) {
     return invalid('INVALID_PUBLIC');
   }
-  const result = await callService(slug, 'public', { enabled: body.enabled }, user);
+  const result = await callService(
+    slug,
+    'public',
+    { enabled, ...(expires !== undefined && { expires }) },
+    user,
+  );
   if (result.status < 200 || result.status >= 300) {
     return refusal(result);
   }
   const manifest = await readManifest(slug, user);
-  return manifest == null
-    ? NOT_FOUND
-    : { status: 200, body: { publicPath: publicPathOf(manifest) } };
+  return manifest == null ? NOT_FOUND : { status: 200, body: publicLinkOf(manifest) };
 }
 
 /**
@@ -158,7 +172,7 @@ async function shareArtifact(slug, body, user, { findUsers, claimGuests = async 
   const after = await readManifest(slug, user);
   return {
     status: 200,
-    body: { everyone, people, publicPath: after == null ? null : publicPathOf(after) },
+    body: { everyone, people, ...publicLinkOf(after) },
   };
 }
 

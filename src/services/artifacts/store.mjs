@@ -22,7 +22,7 @@
 // `roleOf` is the one rule every call goes by: owner (writes, answers, shares, closes), reader (reads, records their own
 // opening), or nobody, for whom the artifact is "not found" in every call. A publish over another person's id, or over one
 // that is only shared with the caller, is refused as taken. Every method that serves a caller takes it last; the in-process
-// sweep names none and sees everything. `artifact.json` also holds, written only here: `share?`, `seenBy?`, `publicToken?` (the view-only link anyone holding it may open, the owner's to turn on and off).
+// sweep names none and sees everything. `artifact.json` also holds, written only here: `share?`, `seenBy?`, `publicToken?` (the view-only link anyone holding it may open, the owner's to turn on and off), `publicExpiresAt?` (when that link stops opening, the artifact kept; absent is a link with no end of its own).
 import { mkdtempSync } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
@@ -225,7 +225,7 @@ async function readRegular(file, max) {
  * @param {() => number} [opts.now]
  * @param {{ owns: (record: { userId?: string }, caller: object) => boolean, stamp: (caller: object) => object }} opts.access who owns what (`serviceAccess`)
  */
-export function createArtifactStore({ dir, retentionDays = 14, maxBytes = 32 * 1024 * 1024, thumbnail = null, now = Date.now, access, records = null }) {
+export function createArtifactStore({ dir, retentionDays = 14, linkDays = 90, maxBytes = 32 * 1024 * 1024, thumbnail = null, now = Date.now, access, records = null }) {
   if (!path.isAbsolute(dir)) throw new Error("the artifacts directory must be an absolute path");
   let chain = Promise.resolve();
   /** One mutation at a time. A failed one does not poison the chain. */
@@ -305,6 +305,7 @@ export function createArtifactStore({ dir, retentionDays = 14, maxBytes = 32 * 1
       ...(typeof m.userId === "string" && m.userId ? { userId: m.userId } : {}),
       ...(readShare(m.share) ? { share: readShare(m.share) } : {}),
       ...(typeof m.publicToken === "string" && PUBLIC_TOKEN.test(m.publicToken) ? { publicToken: m.publicToken } : {}),
+      ...(typeof m.publicExpiresAt === "string" ? { publicExpiresAt: m.publicExpiresAt } : {}),
       ...(seenByOf(m.seenBy) ? { seenBy: seenByOf(m.seenBy) } : {}),
     };
   }
@@ -320,9 +321,9 @@ export function createArtifactStore({ dir, retentionDays = 14, maxBytes = 32 * 1
   }
 
   /** What a caller is shown: the manifest without the stamp, with its `role`. The owner also sees `share` (always) and `seenBy`; a reader sees neither, nor the conversation it was made from, and `seen`/`seenAt` are the reader's own. */
-  function viewFor({ userId: _userId, share: shared, seenBy, publicToken, legacyExpiry: _legacy, ...rest }, caller) {
+  function viewFor({ userId: _userId, share: shared, seenBy, publicToken, publicExpiresAt, legacyExpiry: _legacy, ...rest }, caller) {
     if (roleOf({ userId: _userId, share: shared }, caller) === "owner") {
-      return { ...rest, role: "owner", public: Boolean(publicToken), ...(publicToken ? { publicToken } : {}), share: shared ?? { everyone: false, users: [] }, ...(seenBy ? { seenBy } : {}) };
+      return { ...rest, role: "owner", public: Boolean(publicToken), ...(publicToken ? { publicToken, ...(publicExpiresAt ? { publicExpiresAt } : {}) } : {}), share: shared ?? { everyone: false, users: [] }, ...(seenBy ? { seenBy } : {}) };
     }
     // The owner's conversation is theirs: a reader gets the artifact, not where it came from.
     const { conversationId: _conversation, postDue: _due, ...visible } = rest;
@@ -656,18 +657,26 @@ export function createArtifactStore({ dir, retentionDays = 14, maxBytes = 32 * 1
   }
 
   /**
-   * Turn the public view-only link of `slug` on or off, `{ enabled: boolean }`. Owner only, like `share`: the signed identity
-   * decides, never a field of the body. On mints a token the first time and keeps it while it is on (asking again does not rotate the
-   * link); off removes it, so the old address is a 404 at once and a later "on" is a new address. Resolves the owner's view, whose
+   * Turn the public view-only link of `slug` on or off, `{ enabled: boolean, expires?: boolean }`. Owner only, like `share`: the signed
+   * identity decides, never a field of the body. On mints a token the first time and keeps it while it is on (asking again does not rotate
+   * the link); off removes it, so the old address is a 404 at once and a later "on" is a new address. A new link ends after `linkDays`;
+   * on a link that is on, `expires: true` renews that end (one that had passed included) and `false` removes it. Resolves the owner's view, whose
    * `publicToken` is what the head builds the address from. A reader sees only `public` (whether it is on), never the token.
    */
   function setPublic(slug, input, caller) {
     if (!input || typeof input !== "object" || Array.isArray(input)) throw fail(400, "invalid_body", "the body must be a JSON object");
     if (typeof input.enabled !== "boolean") throw fail(400, "invalid_field", "enabled must be true or false");
+    if (input.expires !== undefined && typeof input.expires !== "boolean") throw fail(400, "invalid_field", "expires must be true or false");
     return mutate(slug, caller, "publish it", (manifest) => {
-      if (!input.enabled) return delete manifest.publicToken;
-      if (typeof manifest.publicToken === "string" && PUBLIC_TOKEN.test(manifest.publicToken)) return false;
-      manifest.publicToken = randomBytes(24).toString("base64url");
+      if (!input.enabled) {
+        delete manifest.publicExpiresAt;
+        return delete manifest.publicToken;
+      }
+      const on = typeof manifest.publicToken === "string" && PUBLIC_TOKEN.test(manifest.publicToken);
+      if (on && input.expires === undefined) return false;
+      if (!on) manifest.publicToken = randomBytes(24).toString("base64url");
+      if (input.expires === false) delete manifest.publicExpiresAt;
+      else manifest.publicExpiresAt = isoSeconds(now() + linkDays * 86400 * 1000);
       return true;
     });
   }

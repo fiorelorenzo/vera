@@ -1099,7 +1099,7 @@ describe('sharing an artifact from its page', () => {
   it('turns the public link on from the choice and leaves the share it saves untouched', () => {
     open({ everyone: false, people: [BEA] });
     fireEvent.click(screen.getByTestId('artifact-share-access-link'));
-    expect(publish).toHaveBeenLastCalledWith(true);
+    expect(publish).toHaveBeenLastCalledWith({ enabled: true });
     expect(save).not.toHaveBeenCalled();
   });
 
@@ -1110,7 +1110,7 @@ describe('sharing an artifact from its page', () => {
       'Public: anyone with the link can view it.',
     );
     fireEvent.click(screen.getByTestId('artifact-share-access-people'));
-    expect(publish).toHaveBeenLastCalledWith(false, expect.anything());
+    expect(publish).toHaveBeenLastCalledWith({ enabled: false }, expect.anything());
     const { onSuccess } = publish.mock.calls[0][1] as { onSuccess: () => void };
     onSuccess();
     expect(save).not.toHaveBeenCalled();
