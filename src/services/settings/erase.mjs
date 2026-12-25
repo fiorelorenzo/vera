@@ -5,15 +5,15 @@
 //      are read from the tenant file, so they come before it changes.
 //   2. browsers: every profile of theirs, stopped and removed with its logins.
 //   3. the tenant file, once 1 and 2 held: their entries leave it, with their voices, connectors and keys and the credentials nothing else uses.
-//   4. the configuration's history, once 3 held: it becomes the one version there is now, so nothing from before can be undone to (and no version
-//      of it holds them). Where it is pushed somewhere or holds work that is not this installation's, it is kept and the reason said.
+//   4. the configuration's history is kept as it is: every administrator's undo and record of changes. It is reported kept, and an undo of an older
+//      change is refused where it would put their access back (`erased-entries.mjs`).
 //   5. records, once 3 held: every field of the audit trail, the jobs and the secrets broker's records that is exactly their address or id names them
 //      by an opaque id. Text is never searched.
 //
 // It also answers for the services the tenant has switched off, which nobody can ask: whether what they held of this person is still on disk.
 import { existsSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { basename, join } from "node:path";
-import { countTree, fieldReplacer, redactTree, shortenHistory, versionCount } from "../../erasure/forget.mjs";
+import { countTree, fieldReplacer, redactTree } from "../../erasure/forget.mjs";
 import { ERASURE_SERVICES, erasureTargets, storesOf } from "../../erasure/registry.mjs";
 import { failed, kept, outcome } from "../../erasure/route.mjs";
 import { secretFilePath } from "../../secrets/secret-files.mjs";
@@ -88,18 +88,18 @@ const LEFT_BEHIND = {
  *   linkedAccounts: { remove: Function },
  *   store: { init: Function },
  *   audit: { redact: Function, record: Function },
- *   jobs: { forgetFinished: Function },
+ *   erasedEntries: { add: Function },
  *   broker?: { forget: Function } | null,
  *   tenantNow: () => Promise<object | null>,
  *   configNow: () => Promise<object>,
  *   context: () => { svcState: string, tenantId: string, workspaceDir?: string, artifactsDir?: string, skillsDir?: string, svcSkillsDir?: string },
  *   stateDir: string, dataDir: string, clientsDir: string,
  *   fileOfCredential: (tenant: object, ref: string) => string | null,
- *   fetchFn?: typeof fetch, git?: string,
+ *   fetchFn?: typeof fetch,
  * }} deps `stateDir` is the service's own `settings/` directory
  * @returns {{ erase: (person: object) => Promise<object>, remaining: (person: object) => Promise<Record<string, number>> }}
  */
-export function createSettingsEraser({ settings, accounts, linkedAccounts, store, audit, jobs, broker = null, tenantNow, configNow, context, stateDir, dataDir, clientsDir, fileOfCredential, fetchFn = fetch, git }) {
+export function createSettingsEraser({ settings, accounts, linkedAccounts, store, audit, erasedEntries, broker = null, tenantNow, configNow, context, stateDir, dataDir, clientsDir, fileOfCredential, fetchFn = fetch }) {
   /** Account id to the token directories its erasure removed, so they can be looked for again. */
   const removedHomes = new Map();
 
@@ -170,16 +170,6 @@ export function createSettingsEraser({ settings, accounts, linkedAccounts, store
     return { connectors: done.connectors, roster: done.roster };
   }
 
-  /** One version of the configuration from now on. A finished job describes a change that can no longer be undone, so it goes with the history. */
-  const eraseHistory = () =>
-    settings.exclusive(async () => {
-      const { root, prefix } = await store.init();
-      const done = await shortenHistory({ dir: root, prefix, ...(git ? { git } : {}) });
-      if (done.kept) return kept(done.kept);
-      jobs.forgetFinished();
-      return outcome(done.shortened ? 1 : 0);
-    });
-
   /** Every kept record names them by the opaque id: how many places changed. */
   async function eraseRecords(person) {
     const replace = fieldReplacer(person);
@@ -233,24 +223,22 @@ export function createSettingsEraser({ settings, accounts, linkedAccounts, store
       results.browsers = failed(words(error));
       ready = false;
     }
+    results["config-history"] = kept("history");
     const waiting = "waits for the accounts and browsers, which are found through the configuration";
-    const later = ["connectors", "roster", "config-history", "records"];
+    const later = ["connectors", "roster", "records"];
     if (!ready) return { ...results, ...Object.fromEntries(later.map((id) => [id, failed(waiting)])) };
     try {
       const done = await eraseConfiguration(person);
       results.connectors = outcome(done.connectors);
       results.roster = outcome(done.roster);
     } catch (error) {
-      return { ...results, ...Object.fromEntries(later.map((id) => [id, failed(id === "connectors" || id === "roster" ? words(error) : "waits for the configuration")])) };
+      return { ...results, ...Object.fromEntries(later.map((id) => [id, failed(id === "records" ? "waits for the configuration" : words(error))])) };
     }
     try {
-      results["config-history"] = await eraseHistory();
-    } catch (error) {
-      results["config-history"] = failed(words(error));
-    }
-    try {
+      // Before the records: from here an undo of an older change may not put their entries back.
+      await settings.exclusive(async () => erasedEntries.add(person, await store.head()));
       results.records = outcome(await eraseRecords(person));
-      audit.record({ actor: ERASER, action: "access.erase", target: person.opaque, outcome: "ok", detail: { history: results["config-history"].detail ?? results["config-history"].state } });
+      audit.record({ actor: ERASER, action: "access.erase", target: person.opaque, outcome: "ok", detail: { history: "kept" } });
     } catch (error) {
       results.records = failed(words(error));
     }
@@ -264,13 +252,11 @@ export function createSettingsEraser({ settings, accounts, linkedAccounts, store
     const left = eraseConfigOps(config, person.addresses);
     const homes = [...(removedHomes.get(person.userId) ?? [])].filter((home) => existsSync(home)).length;
     const broken = broker ? await broker.forget({ addresses: person.addresses, userId: person.userId, opaque: person.opaque }) : { records: 0, entries: 0 };
-    const { root } = await store.init();
     return {
       "linked-accounts": homes + (await accounts.countPerson(person)),
       browsers: await settings.browsers.countPerson(person.addresses),
       connectors: left.ops.length,
       roster: left.ops.length,
-      "config-history": Math.max(0, (await versionCount({ dir: root, ...(git ? { git } : {}) })) - 1),
       records: countTree(stateDir, person) + broken.records + broken.entries,
     };
   }

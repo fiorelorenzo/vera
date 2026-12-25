@@ -3,7 +3,7 @@
 //
 //   records        audit trails and ledgers: a field that is exactly their id or address becomes an opaque id (`fieldReplacer`, `redactTree`).
 //   histories      projects and skills that stay: only the author of a version is replaced (`rewriteAuthors`). What anyone wrote stays as written.
-//   configuration  the person's own entries leave the current state, then the history becomes one version from that moment (`shortenHistory`).
+//   configuration  the person's own entries leave the current state. Its history is kept as it is: every administrator's undo and record of changes.
 //
 // The opaque id is derived from the account id with the installation's identity key, so every service writes the same one without being told it, and
 // nobody without the key can go from it back to the account.
@@ -332,48 +332,4 @@ export async function rewriteAuthors({ dir, person, folder = null, git = "git" }
 /** How many versions, over every ref and reflog, still hold a file under `folder`. */
 export async function versionsHolding({ dir, folder, git = "git" }) {
   return Number((await gitIn(git, dir)(["rev-list", "--all", "--reflog", "--count", "--", folder])).trim());
-}
-
-const SHORTENED = "History shortened after a person was erased";
-const AUTHOR = { GIT_AUTHOR_NAME: "Vera", GIT_AUTHOR_EMAIL: "erasure@vera.invalid", GIT_COMMITTER_NAME: "Vera", GIT_COMMITTER_EMAIL: "erasure@vera.invalid" };
-
-/**
- * Makes the history of the repository whose top is `dir` one version, the one it holds now: nothing before this moment can be undone to. The working
- * tree and index are not touched.
- *
- * It is left as it is, with the reason, where the history is not only this installation's to shorten: `remote` (it is pushed somewhere), `stash`,
- * `worktrees`, `branches` (other branches or tags hold work of their own) or `shared` (another tenant's configuration is in it, `prefix` being ours).
- * @returns {Promise<{ kept: string | null, shortened: boolean }>}
- */
-export async function shortenHistory({ dir, prefix = "", git = "git" }) {
-  const text = gitIn(git, dir);
-  await assertTop(text, dir);
-  const quiet = (args) => run(git, dir, args).then((out) => out.toString("utf8"), () => null);
-  const keep = (kept) => ({ kept, shortened: false });
-  const head = (await quiet(["rev-parse", "-q", "--verify", "HEAD"]))?.trim();
-  if (!head) return { kept: null, shortened: false };
-  if ((await text(["remote"])).trim() !== "") return keep("remote");
-  if ((await quiet(["rev-parse", "-q", "--verify", "refs/stash"])) !== null) return keep("stash");
-  if ((await text(["worktree", "list", "--porcelain"])).split("\n").filter((line) => line.startsWith("worktree ")).length > 1) return keep("worktrees");
-  const tenants = (await text(["ls-tree", "-r", "-z", "--name-only", "HEAD"])).split("\0").filter((path) => /(^|\/)tenant\.ya?ml$/.test(path));
-  if (prefix !== "" && tenants.some((path) => !path.startsWith(prefix))) return keep("shared");
-  const branch = (await quiet(["symbolic-ref", "-q", "HEAD"]))?.trim() ?? null;
-  const refs = (await text(["for-each-ref", "--format=%(refname) %(objectname) %(*objectname)"])).split("\n").filter(Boolean).map((line) => line.split(" "));
-  for (const [name, oid, peeled] of refs) {
-    if (name === branch) continue;
-    if ((await quiet(["merge-base", "--is-ancestor", peeled || oid, "HEAD"])) === null) return keep("branches");
-  }
-  const one = (await text(["rev-list", "--all", "--count"])).trim() === "1" && (await text(["log", "-1", "--format=%s"])).trim() === SHORTENED;
-  if (one) return { kept: null, shortened: false };
-  const tree = (await text(["rev-parse", "HEAD^{tree}"])).trim();
-  const next = (await text(["commit-tree", tree, "-m", SHORTENED], { env: AUTHOR })).trim();
-  await run(git, dir, branch ? ["update-ref", branch, next] : ["update-ref", "--no-deref", "HEAD", next]);
-  for (const [name] of refs) if (name !== branch) await run(git, dir, ["update-ref", "-d", name]);
-  await forgetUnreachable(git, dir);
-  return { kept: null, shortened: true };
-}
-
-/** How many versions the repository at `dir` holds, over every ref and reflog. */
-export async function versionCount({ dir, git = "git" }) {
-  return Number((await gitIn(git, dir)(["rev-list", "--all", "--reflog", "--count"])).trim());
 }
