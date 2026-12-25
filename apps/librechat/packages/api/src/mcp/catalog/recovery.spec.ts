@@ -2227,3 +2227,50 @@ it('recovers a catalog without loading an unused shadowed user API key', async (
   expect(loadUserMCPAuthMap).not.toHaveBeenCalled();
   expect(discoverServerTools).toHaveBeenCalledTimes(1);
 });
+
+describe('a list of tools asked twice (LOR-1881)', () => {
+  const servers = [
+    {
+      serverName: 'held',
+      serverConfig: serverConfig('held'),
+      capabilityProfile: MCP_APPS_CAPABILITY_PROFILE,
+    },
+  ];
+  const listed = (discovery: { tools: Tool[] | null; oauthRequired?: boolean }) => {
+    const cache = new Map<string, LCAvailableTools>();
+    const discoverServerTools = jest.fn().mockResolvedValue(discovery);
+    const deps: MCPServerCatalogLoaderDeps = {
+      getCachedServerTools: async (_userId, serverName) => cache.get(serverName) ?? null,
+      getServerToolFunctionsSnapshot: async () => ({ tools: null }),
+      cacheServerTools: async ({ serverName, serverTools }) => {
+        cache.set(serverName, serverTools);
+      },
+      loadUserMCPAuthMap: jest.fn(),
+      discoverServerTools,
+      formatServerTools: () => availableTools('held-tool'),
+      getRecoveryGeneration: async () => 'generation-1',
+      recoveryTracker,
+    };
+    const ask = () => loadMCPServerCatalogs({ user, servers }, deps);
+    return { ask, discoverServerTools };
+  };
+
+  it('connects a server once and answers it from the cache afterwards', async () => {
+    const { ask, discoverServerTools } = listed({ tools: [] });
+
+    await ask();
+    const again = await ask();
+
+    expect(discoverServerTools).toHaveBeenCalledTimes(1);
+    expect(again.serverTools.get('held')).toEqual(availableTools('held-tool'));
+  });
+
+  it('does not keep what was listed without the authorization of the person', async () => {
+    const { ask, discoverServerTools } = listed({ tools: [], oauthRequired: true });
+
+    await ask();
+    await ask();
+
+    expect(discoverServerTools).toHaveBeenCalledTimes(2);
+  });
+});

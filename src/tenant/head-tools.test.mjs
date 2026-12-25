@@ -1,7 +1,7 @@
 // The sync reads a server's tools from the head, and an empty answer is a server the head has not connected to, not a server with no tools.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { namesIn, toolsOf } from "./head-tools.mjs";
+import { namesIn, toolReader } from "./head-tools.mjs";
 
 const headers = { authorization: "Bearer x" };
 
@@ -29,7 +29,7 @@ function head({ server, tools, answers, listedAfter }) {
 const run = (server, h, over = {}) => {
   const sleeps = [];
   const lines = [];
-  return toolsOf(server, { base: "http://head.invalid", headers, fetchImpl: h.fetchImpl, sleep: async (ms) => sleeps.push(ms), log: (l) => lines.push(l), ...over }).then((names) => ({ names, sleeps, lines }), (error) => ({ error, sleeps, lines }));
+  return toolReader({ base: "http://head.invalid", headers, fetchImpl: h.fetchImpl, sleep: async (ms) => sleeps.push(ms), log: (l) => lines.push(l), ...over })(server).then((names) => ({ names, sleeps, lines }), (error) => ({ error, sleeps, lines }));
 };
 
 test("a server the head already lists is read with one request and no reinitialize", async () => {
@@ -72,6 +72,14 @@ test("a reinitialize the head refuses outright is waited out like one it could n
   const h = head({ server: "gws-a", tools: ["x"], answers: [{ status: 403, error: "no" }], listedAfter: 99 });
   const { error } = await run("gws-a", h);
   assert.match(error.message, /answered 403/);
+});
+
+test("the head is asked once for every server it lists, and again only after a reinitialize", async () => {
+  const h = head({ server: "gws-a", tools: ["search"], answers: [{ success: true }], listedAfter: 0 });
+  const read = toolReader({ base: "http://head.invalid", headers, fetchImpl: h.fetchImpl, log: () => {} });
+  await read("gws-a");
+  await read("gws-a");
+  assert.deepEqual(h.calls, ["GET /api/mcp/tools"]);
 });
 
 test("a tool name is read without the server's suffix, whatever characters the server's name has", () => {

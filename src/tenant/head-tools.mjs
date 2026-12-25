@@ -23,23 +23,29 @@ export function namesIn(inventory, server) {
 }
 
 /**
- * The names of the tools `server` mounts, from the head at `base`.
+ * A reader of the tools each server mounts, from the head at `base`. The head answers every server at once, and building that answer is
+ * costly while its lists are not in memory, so it is asked once for all the servers of a sync and again only after a reinitialize.
  *
- * @param {string} server
  * @param {{ base: string, headers: Record<string, string>, fetchImpl?: typeof fetch, sleep?: (ms: number) => Promise<void>, log?: (line: string) => void }} args
- * @returns {Promise<string[]>}
+ * @returns {(server: string) => Promise<string[]>}
  */
-export async function toolsOf(server, { base, headers, fetchImpl = fetch, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), log = console.log }) {
+export function toolReader({ base, headers, fetchImpl = fetch, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), log = console.log }) {
+  let held = null;
+  const inventory = () => (held ??= fetchImpl(`${base}/api/mcp/tools`, { headers }).then((res) => res.json()));
+  return (server) => toolsOf(server, { base, headers, fetchImpl, sleep, log, inventory, stale: () => (held = null) });
+}
+
+async function toolsOf(server, { base, headers, fetchImpl, sleep, log, inventory, stale }) {
   let said = "the head was not asked to reinitialize it";
   for (let attempt = 1; attempt <= ATTEMPTS; attempt++) {
-    const inventory = await (await fetchImpl(`${base}/api/mcp/tools`, { headers })).json();
-    const names = namesIn(inventory, server);
+    const names = namesIn(await inventory(), server);
     if (names.length) return names;
     if (attempt === ATTEMPTS) break;
     log(`${server}: no tools yet, reinitializing its connection (attempt ${attempt})`);
     const res = await fetchImpl(`${base}/api/mcp/${encodeURIComponent(server)}/reinitialize`, { method: "POST", headers, body: "{}" });
     const answer = await res.json().catch(() => ({}));
     said = res.ok ? (answer.message ?? `answered ${res.status}`) : `answered ${res.status}`;
+    stale();
     // A reinitialize that connected has filled the head's tool list: ask again at once. One that did not (the server is still starting, or the head could not reach it) is given time.
     if (!(res.ok && answer.success === true)) await sleep(3000 * attempt);
   }
