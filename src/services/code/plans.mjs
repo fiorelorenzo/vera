@@ -1,7 +1,9 @@
 // A plan a voice proposes before anything is written to the tracker (docs/servers/code.md, "In the chat"): the person sees its cards and answers
 // one question, from the card in Vera or from the phone. Only on a yes are they created, beside a delegated card of theirs, whose team, project,
 // milestone and labels they take.
+import { plainText } from "../../shared/question.mjs";
 import { EXPIRED_RESOLUTION } from "../escalation/gate-store.mjs";
+import { makeAbout } from "./about.mjs";
 import { idOf } from "./outbox.mjs";
 
 export const MAX_PLAN_CARDS = 20;
@@ -14,7 +16,7 @@ const text = (value, max) => (typeof value === "string" ? value.trim().slice(0, 
 /** Every card of a plan, each title short enough that the question shows them all. */
 function listed(cards) {
   const room = Math.floor(3400 / cards.length);
-  return cards.map(({ title }) => `- ${title.length > room ? `${title.slice(0, room)}…` : title}`).join("\n");
+  return cards.map(({ title }) => `- ${plainText(title, room) ?? "-"}`).join("\n");
 }
 
 /**
@@ -71,7 +73,15 @@ export function createPlans({ store, tracker, questions, strings, notify = () =>
       const cards = (Array.isArray(input.cards) ? input.cards : []).map((card) => ({ title: text(card?.title, 200), description: text(card?.description, 4000) })).filter((card) => card.title);
       if (!title || !cards.length || cards.length > MAX_PLAN_CARDS) return { ok: false, say: `A plan has a title and from 1 to ${MAX_PLAN_CARDS} cards, each with a title.` };
       const options = [strings.plan.create, strings.plan.drop];
-      const { gateId } = await questions.create({ question: strings.plan.question(title, listed(cards)), options, form: { code: true }, ...(caller.userId ? { userId: caller.userId } : {}) });
+      const about = makeAbout({
+        kind: "plan",
+        title: plainText(title, 200) ?? found.identifier ?? found.id,
+        facts: [{ type: "cards", titles: cards.map((card) => plainText(card.title, 200) ?? "-") }],
+        answers: [{ value: options[0], consequence: "cards-created" }, { value: options[1], consequence: "nothing-created" }],
+      });
+      // The cards follow the sentence: who reads only this text must see what they say yes to.
+      const question = `${about.title}\n${strings.plan.question(cards.length)}\n\n${listed(cards)}`;
+      const { gateId } = await questions.create({ question, options, form: { code: true, about }, ...(caller.userId ? { userId: caller.userId } : {}) });
       const plan = { gate: gateId, installation: found.installation, beside: found.id, title, cards, person: who, at: now(), status: "asking" };
       store.update((state) => {
         state.plans ??= {};
@@ -93,7 +103,7 @@ export function createPlans({ store, tracker, questions, strings, notify = () =>
             const gate = gates.find((candidate) => candidate.id === plan.gate);
             if (gate?.status === "pending") continue;
             // Anything but a yes leaves the tracker alone.
-            const yes = gate && gate.resolution !== EXPIRED_RESOLUTION && gate.resolution === strings.plan.create;
+            const yes = gate && gate.resolution !== EXPIRED_RESOLUTION && gate.resolution === gate.options[0];
             change(id, { status: yes ? "creating" : "dropped" });
             if (!yes) continue;
           }

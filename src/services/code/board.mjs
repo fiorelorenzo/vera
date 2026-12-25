@@ -298,7 +298,7 @@ export function createBoard({ store, tracker, projects = [], architectures = ARC
         // A run cut off may open one until its claim would have lapsed: the branch is searched only then.
         const after = card.claim && !open?.number ? now() + lease : 0;
         (card.replaced ??= []).push({ repo: open?.repo, number: open?.number, url: open?.url, branch: card.branch, after });
-        for (const field of ["claim", "delivery", "ask", "pinned", "holder", "session", "followUp", "pr", "again", "doneAt", "notBefore", "started", "waits", "rework", "merged"]) delete card[field];
+        for (const field of ["claim", "delivery", "ask", "pinned", "holder", "session", "followUp", "pr", "again", "doneAt", "notBefore", "started", "waits", "rework", "merged", "change"]) delete card[field];
         card.branch = `${card.branch.replace(/-r\d+$/, "")}-r${attempt}`;
         card.run = `${card.run.split("/")[0]}/a${attempt}`;
         Object.assign(card, { attempt, state: "queued" });
@@ -539,12 +539,14 @@ export function createBoard({ store, tracker, projects = [], architectures = ARC
     holds: (claim) => claimed(store.state, claim),
 
     /** The run's work passed its handoff: the claim ends and the card is the service's to deliver (`delivery.mjs`). */
-    handOff(claim, delivery) {
+    handOff(claim, delivery, change) {
       if (!claimed(store.state, claim)) return false;
       store.update((state) => {
         const card = state.cards[claim.key];
         card.state = "delivering";
         card.delivery = delivery;
+        // What the run changed, as a question about it says it: kept past the delivery, for the rounds after it.
+        card.change = change;
         // What outlives the delivery: the pull request a later round is for, and the runner and session it goes on in.
         const { repo, number, url } = delivery;
         card.pr = { ...card.pr, repo, number, url, holder: card.holder, session: card.session, lookAt: 0, stopped: false };

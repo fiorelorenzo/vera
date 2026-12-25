@@ -2,6 +2,8 @@
 // the project's policy (`code.projects[].findings`), looks for an open card on the same thing, and files through the tracker adapter. Every
 // finding is kept in the state with what became of it and why.
 import { cardName } from "./board.mjs";
+import { plainText } from "../../shared/question.mjs";
+import { SUMMARY_MAX, makeAbout } from "./about.mjs";
 import { createHash } from "node:crypto";
 import { EXPIRED_RESOLUTION } from "../escalation/gate-store.mjs";
 import { archiveClosed } from "./archive.mjs";
@@ -145,6 +147,7 @@ export function createFindings({ store, board, projects, installations, tracker,
     async new(key, finding) {
       const to = tracker(finding.installation);
       const source = await to.readSource(finding.card);
+      record(key, { sourceUrl: source.url });
       // Where others read what is filed (a public repository, a client's Jira), a run's account of a flaw leaves only on the owner's yes, unless the project says `auto` for its kind.
       if (source.public && projects.find(({ id }) => id === finding.project)?.findings?.[finding.kind] !== "auto") {
         record(key, { status: "asking", mode: "ask", auto: false, why: "public" });
@@ -156,7 +159,8 @@ export function createFindings({ store, board, projects, installations, tracker,
     },
 
     async asking(key, finding) {
-      const question = strings.findings.question(finding.sourceName ?? finding.identifierOfSource, finding.kind, finding.title, `${finding.observed}\n\n${finding.needed}\n\n${finding.doneWhen}`);
+      const title = plainText(finding.title, 200) ?? finding.identifierOfSource;
+      const question = `${title}\n${strings.findings.question(finding.identifierOfSource, finding.kind)}`;
       const { gates } = await questions.list({});
       const gate = finding.gate ? gates.find((g) => g.id === finding.gate) : gates.find((g) => g.question === question && Date.parse(g.createdAt) >= finding.at);
       if (!gate && !finding.gate) {
@@ -171,7 +175,17 @@ export function createFindings({ store, board, projects, installations, tracker,
           },
           required: ["answer"],
         };
-        const { gateId } = await questions.create({ question, options, form: { requestedSchema, source: "finding" }, ...askee.of(finding) });
+        const about = makeAbout({
+          kind: "finding",
+          title,
+          summary: plainText(finding.observed, SUMMARY_MAX),
+          card: finding.identifierOfSource,
+          // `public`: what is filed is read by others.
+          facts: [{ type: "finding", kind: finding.kind, severity: finding.severity }, ...(finding.why === "public" ? [{ type: "public" }] : [])],
+          links: [["card", finding.sourceUrl]],
+          answers: [{ value: options[0], consequence: "filed" }, { value: options[1], consequence: "discarded" }],
+        });
+        const { gateId } = await questions.create({ question, options, form: { requestedSchema, source: "finding", about }, ...askee.of(finding) });
         record(key, { gate: gateId });
         return;
       }
@@ -179,13 +193,13 @@ export function createFindings({ store, board, projects, installations, tracker,
       const content = gate?.answer?.content;
       const answer = content?.answer ?? (gate && gate.resolution !== EXPIRED_RESOLUTION ? gate.resolution.trim() : "");
       // Anything but a yes leaves the tracker alone.
-      if (answer !== strings.findings.file) {
+      if (!gate || answer !== gate.options[0]) {
         record(key, { status: "discarded" }, [comment("said", strings.findings.discarded(finding.title))]);
         return;
       }
-      const title = text(content?.title, 200);
+      const changed = text(content?.title, 200);
       const draft = text(content?.description, MAX_DRAFT);
-      record(key, { status: "filing", ...(title ? { title } : {}), ...(draft ? { draft } : {}) });
+      record(key, { status: "filing", ...(changed ? { title: changed } : {}), ...(draft ? { draft } : {}) });
       return true;
     },
 

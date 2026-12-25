@@ -145,6 +145,41 @@ Questions are answered in Vera, not in the issue: a comment is not read yet.
 
 A run's questions, a delivery's and a finding's go to the person who delegated the card, on their own devices, while the card's installation still lists them and Vera knows which user they are (a machine of theirs says it). Otherwise they go to the owner. A release to production, and a merge that changes workflows or actions, is asked of the delegator only when they hold `users.manage`; else the owner is asked and told whose card it is.
 
+## What a question carries
+
+Every question Vera Code asks has its plain `question` and, beside it, `about`: the same question as data, which `GET /api/tenant/asks` returns for a surface to draw. The plain text stands on its own for who reads only that (the push, an older app): the title, then one sentence that names the card and asks, with no address. A plan lists its cards under it, and a run's own question is as the run wrote it.
+
+| Field of `about` | What it is |
+| --- | --- |
+| `v` | the version of this shape, 1; a surface that does not know it reads `question` |
+| `kind` | `merge`, `workflows` (a merge that changes workflows or actions), `preview`, `release`, `revert`, `round`, `plan`, `finding`, `choice` (a run's own question) |
+| `title` | the run's short name of its change, else the card's or finding's whole title, else the card's id |
+| `summary` | optional: what the change does, in one or two sentences of the run's; for a finding what was observed, for a `choice` the run's question |
+| `card` | optional: the card's id |
+| `facts` | typed facts, below |
+| `links` | `{ type, url }`, `type` one of `change` (the pull request, or the revert's), `card`, `preview` (a preview that passed its check); https only |
+| `answers` | `{ value, label, consequence?, text? }` in the order to offer them |
+
+`value` is what is sent back as `content.answer`, one of the gate's options, and the first is the yes. `label` says the action. `consequence` is what follows: `merged`, `merged-and-released`, `left-open`, `new-round`, `preview-made`, `no-preview`, `released`, `not-released`, `reverted`, `revert-left-open`, `cards-created`, `nothing-created`, `filed`, `discarded`. `text` (`{ name, label, required, maxLength }`) is a field that goes with that answer, as `content.text`; a required one left empty is refused and the question stays open. A `choice` with no `answers` is answered with a line of text.
+
+| `facts[].type` | Its other fields |
+| --- | --- |
+| `size` | `files`, `additions`, `deletions` |
+| `checks` | `passed`, `failed`, at the handoff |
+| `base` | `branch` |
+| `preview` | `state`: `pull-request`, `after-merge`, `started`, `ready`, `skipped` |
+| `workflows`, `review-standing` | none |
+| `deploys-base` | `workflow`, `branch` |
+| `release-failed` | `detail`: what the check found, with no address |
+| `rounds` | `done` |
+| `reason` | `text`: why another round would start |
+| `run-stopped` | none: a run waits for the answer |
+| `finding` | `kind`, `severity` |
+| `public` | none: what is filed is read by others |
+| `cards` | `titles` |
+
+The run writes `askTitle` and `askSummary` in `handoff_ready`, in the installation's language (`locale.default`), which its brief names. Every word a run or a tracker wrote is made plain text with no markup and no address, and bounded; an address in `links` is only one the service holds.
+
 ## After the handoff
 
 A pull request a run opened brings its card back, as one more round on the same branch and, on the runner that has it, the same session:
@@ -155,6 +190,7 @@ A pull request a run opened brings its card back, as one more round on the same 
 | A review of the owner, a member or a collaborator asks for changes | who, and what they wrote |
 | New comments on an open review thread, from the same people | each with its file and line |
 | A listed person replies in the card's Linear session, or mentions the account on a Jira card | their words |
+| The person asked to merge asks for a correction | their words; the merge question ends there and the next handoff asks again. It counts as one of the rounds but is never refused by the limit |
 
 The service looks at a pull request every five minutes while it waits (the card is done with it still open, or its merge waits for a yes): one GraphQL request each look, so ten open pull requests cost 120 requests an hour, and no webhook of GitHub is needed. What one look finds makes one round. Bots start nothing, the runs' own App among them, and neither does a stranger's comment on a public repository, a closed or merged pull request, or a card that was stopped, taken back or closed. After `rounds` rounds (`code.projects[].rounds`, 3) the person is asked once whether to have one more.
 
@@ -332,7 +368,7 @@ A handoff that passes ends the run's claim, and the service delivers with the pr
 | `workflow:<file>` | yes | yes | dispatches the workflow on the base branch |
 | `tag:<pattern>` | | yes | tags the merged commit; `{sha}` and `{date}` are filled in |
 
-Only what passed the handoff is delivered: a pull request with other commits or another base, merged or not, ends the delivery, and GitHub refuses a merge whose head moved. A pull request that changes `.github/workflows/**` or `.github/actions/**` is asked about even with `merge: auto`, saying why. A card cancelled in the tracker before the merge stops it, and a card delegated again during a delivery is queued when the delivery ends. A `workflow:` production step deploys the head of the base branch, and its question says so. An `ask` is a question in Vera (yes or no), pushed like any other, so a project needs `features.escalation`; a question nobody answers before it expires counts as no. Each outcome is a comment on the card. A refusal from GitHub ends the delivery with its reason; an outage, an expired token or a base branch that moved under the merge is retried. `never` for merge stops there and leaves the pull request to you.
+Only what passed the handoff is delivered: a pull request with other commits or another base, merged or not, ends the delivery, and GitHub refuses a merge whose head moved. A pull request that changes `.github/workflows/**` or `.github/actions/**` is asked about even with `merge: auto`, saying why. A card cancelled in the tracker before the merge stops it, and a card delegated again during a delivery is queued when the delivery ends. A `workflow:` production step deploys the head of the base branch, and its question says so. An `ask` is a question in Vera ("What a question carries"), pushed like any other, so a project needs `features.escalation`; a merge can also be answered with a correction ("After the handoff"), and a question nobody answers before it expires counts as no. Each outcome is a comment on the card. A refusal from GitHub ends the delivery with its reason; an outage, an expired token or a base branch that moved under the merge is retried. `never` for merge stops there and leaves the pull request to you.
 
 ## Verification
 

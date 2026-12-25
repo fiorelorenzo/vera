@@ -1,7 +1,9 @@
 // What a run may ask of the service while it works (docs/servers/code.md, "What a run can do"): ask the owner, hand off, read its own card
 // and put a link on it. The runner calls these for its run's host tools, under the run's claim; the run itself holds no tracker token. Each
 // answers with the sentence the agent is given back.
+import { plainText } from "../../shared/question.mjs";
 import { EXPIRED_RESOLUTION } from "../escalation/gate-store.mjs";
+import { cardLink, makeAbout, refOf, titleOf } from "./about.mjs";
 import { add } from "./outbox.mjs";
 
 const MAX_OPTIONS = 6;
@@ -41,7 +43,17 @@ export function createRunTools({ store, board, handoff, tracker, questions, aske
       asking.add(claim.key);
       let gateId;
       try {
-        ({ gateId } = await questions.create({ question: body, options: list(input.options).map((option) => option.slice(0, 200)).slice(0, MAX_OPTIONS), ...askee.of(card), form: { code: true } }));
+        const options = list(input.options).map((option) => option.slice(0, 200)).slice(0, MAX_OPTIONS);
+        const about = makeAbout({
+          kind: "choice",
+          title: titleOf(card),
+          summary: plainText(question, 500),
+          card: refOf(card),
+          facts: [{ type: "run-stopped" }],
+          links: [["card", await cardLink(tracker, card)]],
+          answers: options.map((value) => ({ value, label: plainText(value, 200) ?? value })),
+        });
+        ({ gateId } = await questions.create({ question: body, options, ...askee.of(card), form: { code: true, about } }));
       } finally {
         asking.delete(claim.key);
       }
@@ -80,7 +92,7 @@ export function createRunTools({ store, board, handoff, tracker, questions, aske
       if (asking.has(claim.key) || (held.ask && held.ask.answer === undefined)) return { ok: false, say: "Your question to the owner is not answered yet: end your turn and hand off after the answer." };
       const summary = text(input.summary);
       if (!summary) return { ok: false, say: "A handoff says what was done: `summary` is empty." };
-      const result = await handoff(claim, observed);
+      const result = await handoff(claim, observed, input);
       if (!result) return gone;
       if (!result.ok) return { ok: false, say: `Not handed off yet. Do what is missing, then hand off again:\n${result.missing.map((line) => `- ${line}`).join("\n")}` };
       const sections = [

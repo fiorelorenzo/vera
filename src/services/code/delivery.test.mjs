@@ -107,7 +107,7 @@ test("a passing handoff is merged and its preview runs with no human step, and p
   const restarted = open();
   await ticks(restarted);
   assert.equal((await questions.list({})).gates.length, 1);
-  assert.equal((await answer("Yes")).question, `Release ${URL_OF_PULL} to production for APP-1? deploy.yml deploys the head of main, with everything else that is in it.`);
+  assert.equal((await answer("Release")).question, "APP-1\nRelease APP-1 to production, with everything else in main, which deploy.yml deploys?");
   await ticks(restarted);
   assert.deepEqual(github.done.at(-1), ["dispatch", "deploy.yml", "main"]);
   assert.equal(card(restarted).state, "done");
@@ -161,7 +161,7 @@ test("commits pushed after the proof are never released, merged by someone or no
   await service.handoff(claim, done);
   await ticks();
   github.pushed = "d".repeat(40);
-  await answer("Yes");
+  await answer("Merge");
   await ticks();
   assert.deepEqual([github.done, card().state], [[], "done"]);
   assert.match(comments()[0], /no longer what passed the handoff/);
@@ -173,7 +173,7 @@ test("a change to workflows is asked about even when merges are automatic", asyn
   await service.handoff(claim, done);
   await ticks();
   assert.deepEqual(github.done, []);
-  assert.match((await answer("Yes")).question, /changes workflows or actions.*not merged on its own/);
+  assert.match((await answer("Merge")).question, /changes workflows or actions.*merge it for APP-1/);
   await ticks();
   assert.equal(github.done[0][0], "merge");
 });
@@ -193,7 +193,7 @@ test("a delegation that arrives during a delivery queues the card when it ends",
   await service.handoff(claim, done);
   assert.equal(service.board.enqueue({ installation: "lin", delivery: "d2", sessionId: "s2", card: { id: "c1", priority: 1, createdAt: "2026-01-01T00:00:00Z" } }).queued, false);
   await ticks();
-  await answer("No");
+  await answer("Do not merge");
   await ticks();
   assert.deepEqual([card().state, card().run, card().sessionId, card().delivery], ["queued", "d2", "s2", undefined]);
 });
@@ -237,9 +237,9 @@ test("a release whose address keeps answering 500 ends with its revert open and 
   await past(run, 10 * 60_000);
   await past(run, 0);
   const { gates } = await run.questions.list({});
-  assert.deepEqual(gates.map((gate) => gate.question), [`The release of APP-1 failed its check: ${HEALTH} answered 500. I opened the revert ${URL_OF_REVERT}. Merge it?`]);
+  assert.deepEqual(gates.map((gate) => gate.question), ["APP-1\nThe release of APP-1 failed its check and the revert is open: merge the revert?"]);
   assert.deepEqual(run.github.done.filter(([kind]) => kind !== "tag"), [["merge", 7, HEAD, "squash"], ["revert", 7]], "nothing of the revert is merged unasked");
-  await run.answer("Yes");
+  await run.answer("Merge");
   await run.ticks();
   assert.deepEqual(run.github.done.at(-1), ["merge", 8, REVERT_HEAD, "squash"]);
   assert.equal(run.card().state, "done");

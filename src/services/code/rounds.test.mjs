@@ -83,7 +83,7 @@ test("when the rounds are used the person is asked once, and a yes grants one mo
   const open = async () => (await questions.list({})).gates.filter((gate) => gate.status === "pending");
   const [asked] = await open();
   assert.match(asked.question, /has had 1 rounds/);
-  await questions.resolve({ gateId: asked.id, resolution: "Yes" });
+  await questions.resolve({ gateId: asked.id, resolution: "One more round" });
   assert.equal((await look()).state, "queued");
   await deliver(await claim());
   github.seen = red("c3");
@@ -106,12 +106,12 @@ test("a review that still stands is passed by every later round, whatever starts
 test("a yes to the merge that came in meanwhile is not withdrawn by a round", async (t) => {
   const { service, github, questions, key } = await handedOff(t, { delivery: { merge: "ask", preview: { trigger: "none" }, production: { trigger: "none", mode: "ask" } } });
   const [gate] = (await questions.list({})).gates;
-  await questions.resolve({ gateId: gate.id, resolution: "Yes" });
+  await questions.resolve({ gateId: gate.id, resolution: "Merge" });
   github.seen = { ...quiet(), checks: [{ name: "test", failed: true, pending: false, summary: "boom" }] };
   service.store.update((state) => (state.cards[key].pr.lookAt = 0));
   await service.rounds.advance();
   assert.equal(service.store.state.cards[key].state, "delivering");
-  assert.equal((await questions.list({})).gates[0].resolution, "Yes");
+  assert.equal((await questions.list({})).gates[0].resolution, "Merge");
   });
 
 test("a granted round that cannot start now is tried again", async (t) => {
@@ -119,7 +119,7 @@ test("a granted round that cannot start now is tried again", async (t) => {
   github.seen = { ...quiet(), checks: [{ name: "test", failed: true, pending: false, summary: "boom" }] };
   await look();
   const [asked] = (await questions.list({})).gates.filter((gate) => gate.status === "pending");
-  await questions.resolve({ gateId: asked.id, resolution: "Yes" });
+  await questions.resolve({ gateId: asked.id, resolution: "One more round" });
   const read = tracker.readCard;
   tracker.readCard = async () => {
     throw new Error("the tracker is away");

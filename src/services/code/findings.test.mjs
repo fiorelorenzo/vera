@@ -73,7 +73,7 @@ test("a feature becomes a question with the drafted card, filed only on yes", as
   const { gates } = await questions.list({ status: "pending" });
   assert.equal(gates.length, 2);
   const of = (title) => gates.find((gate) => gate.question.includes(title));
-  await questions.resolve({ gateId: of("Export").id, resolution: "File it" });
+  await questions.resolve({ gateId: of("Export").id, resolution: "File the card" });
   await questions.resolve({ gateId: of("Import").id, resolution: "no, leave it" });
   await service.tick();
   await service.tick();
@@ -125,9 +125,9 @@ test("the drafted card is filed with the person's changes, and only a card filed
   await report({ kind: "feature", title: "Export to CSV" });
   const [gate] = (await questions.list({ status: "pending" })).gates;
   const { properties } = gate.form.requestedSchema;
-  assert.deepEqual([properties.answer.enum, properties.title.default], [["File it", "Discard"], "Export to CSV"]);
+  assert.deepEqual([properties.answer.enum, properties.title.default], [["File the card", "Discard"], "Export to CSV"]);
   assert.match(properties.description.default, /\*\*Done when\.\*\* d/);
-  const content = { answer: "File it", title: "Export a table to CSV", description: "My own words." };
+  const content = { answer: "File the card", title: "Export a table to CSV", description: "My own words." };
   await questions.resolve({ gateId: gate.id, resolution: JSON.stringify(content), answer: { action: "accept", content } });
   await service.tick();
   assert.equal(created[0].title, "Export a table to CSV");

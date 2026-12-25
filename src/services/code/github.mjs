@@ -15,7 +15,7 @@ const FACTS = `query($owner: String!, $name: String!, $ref: String!, $branch: St
   repository(owner: $owner, name: $name) {
     ref(qualifiedName: $ref) { target { oid } }
     pullRequests(headRefName: $branch, baseRefName: $base, states: OPEN, first: 10) { nodes {
-      number url isDraft isCrossRepository reviewDecision headRefOid
+      number url isDraft isCrossRepository reviewDecision headRefOid additions deletions changedFiles
       reviewThreads(first: 100, after: $threads) { nodes { isResolved } pageInfo { hasNextPage endCursor } }
       commits(last: 1) { nodes { commit { oid statusCheckRollup { contexts(first: 100, after: $checks) { nodes {
         ... on CheckRun { name status conclusion }
@@ -221,7 +221,7 @@ export function createGitHub({ token, fetch: send = fetch, url = GITHUB_URL }) {
         const contexts = commit?.statusCheckRollup?.contexts;
         unresolved += threads.nodes.filter((thread) => !thread.isResolved).length;
         checks.push(...(contexts?.nodes ?? []).map(checkOf));
-        pull = { number: node.number, url: node.url, head: commit?.oid === node.headRefOid ? node.headRefOid : (commit?.oid ?? null), draft: node.isDraft, changesRequested: node.reviewDecision === "CHANGES_REQUESTED" };
+        pull = { number: node.number, url: node.url, head: commit?.oid === node.headRefOid ? node.headRefOid : (commit?.oid ?? null), draft: node.isDraft, changesRequested: node.reviewDecision === "CHANGES_REQUESTED", files: node.changedFiles, additions: node.additions, deletions: node.deletions };
         if (!threads.pageInfo.hasNextPage && !contexts?.pageInfo.hasNextPage) {
           return { head, pull: { ...pull, unresolvedThreads: unresolved, checks, required: await requiredChecks(repo, base), changesWorkflows: await changesWorkflows(repo, pull.number) } };
         }
