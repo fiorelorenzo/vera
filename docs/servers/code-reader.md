@@ -38,7 +38,8 @@ objects. Only tracked files exist there, so what the repository ignores is never
 
 Copies go when their last link is removed (`POST /v1/forget`, and again on the next question of the project), after `keepDays` without use,
 and least recently used first when they pass `diskGiB`. A copy in use is removed only once the reading ends. They are not in the backup: each
-is made again when it is next needed.
+is made again when it is next needed. Turning the feature off stops the service and leaves the volume; `docker volume rm
+vera_code-reader-copies` removes what it holds.
 
 ## A repository is untrusted
 
