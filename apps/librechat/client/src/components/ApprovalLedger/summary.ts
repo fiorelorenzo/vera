@@ -69,9 +69,6 @@ export function summarize(row: LedgerRow): LedgerSummary {
   if (row.state === 'answered') {
     return { main: 'com_ledger_summary_answered' };
   }
-  if (row.waiting === true) {
-    return { main: 'com_ledger_summary_waiting' };
-  }
   if (row.state === 'pending') {
     return {
       main: 'com_ledger_summary_pending',

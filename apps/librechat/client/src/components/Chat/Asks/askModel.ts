@@ -3,6 +3,7 @@
  * password may look like, and how long a request has left. No React, no I/O.
  */
 import type { TenantAsk } from '~/hooks/useTenantAsks';
+import type { TranslationKeys } from '~/hooks';
 
 /** The shape the escalation service enforces (`secret-store.mjs`): 8 to 1024 characters on one line. The field only
  * decides whether to enable its button; the service decides for real. */
@@ -37,6 +38,15 @@ export function asksInScope(asks: TenantAsk[], scope: AskScope, browserPanel = t
   }
   return asks.filter((ask) => ask.profile === scope.profile);
 }
+
+/** What the service's refusal of an answer reads as. */
+export const ERROR_KEY: Record<string, TranslationKeys> = {
+  answered: 'com_ui_ask_gate_error_answered',
+  closed: 'com_ui_ask_gate_error_answered',
+  'no-ask': 'com_ui_ask_gate_error_answered',
+  invalid: 'com_ui_ask_gate_error_invalid',
+  unreachable: 'com_ui_ask_error_unreachable',
+};
 
 /** Whole minutes left until `expiresAt` (never below zero), or null when the date does not parse. */
 export function minutesLeft(expiresAt: string, now: number): number | null {

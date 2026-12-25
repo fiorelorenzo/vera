@@ -323,7 +323,7 @@ export function serviceValues(tenant, { clientsDir }) {
 
 /**
  * The compose services this tenant runs: one per enabled row of `service-values.mjs`'s `SERVICE_FEATURE`, without the ingress
- * (the `proxy`/`tunnel` services), in the table's order.
+ * (the `proxy` service), in the table's order.
  *
  * @param {ReturnType<typeof serviceValues>} values
  * @returns {string[]}

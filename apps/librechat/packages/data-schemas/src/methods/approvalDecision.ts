@@ -102,6 +102,8 @@ export class LedgerCursorError extends Error {
   }
 }
 
+const MAX_CONVERSATION_DECISIONS = 500;
+
 const escapeRegex = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 export type ApprovalDecisionMethods = {
@@ -114,6 +116,11 @@ export type ApprovalDecisionMethods = {
   settleApprovalOutcome: (input: t.SettleApprovalOutcomeInput) => Promise<boolean>;
   /** One page of the ledger, newest first, with the counts the filter chips show. */
   listApprovalLedger: (input: t.ListApprovalLedgerInput) => Promise<t.ApprovalLedgerPage>;
+  /** One person's decisions in one chat, for the line each decided call keeps in the thread. */
+  listConversationDecisions: (input: {
+    user: string;
+    conversationId: string;
+  }) => Promise<t.ApprovalDecision[]>;
 };
 
 export function createApprovalDecisionMethods(
@@ -246,5 +253,25 @@ export function createApprovalDecisionMethods(
     };
   }
 
-  return { recordApprovalDecisions, settleApprovalOutcome, listApprovalLedger };
+  async function listConversationDecisions({
+    user,
+    conversationId,
+  }: {
+    user: string;
+    conversationId: string;
+  }): Promise<t.ApprovalDecision[]> {
+    const ApprovalDecision = mongoose.models.ApprovalDecision as Model<t.IApprovalDecision>;
+    return ApprovalDecision.find({ conversationId, user })
+      .sort({ decidedAt: -1 })
+      .limit(MAX_CONVERSATION_DECISIONS)
+      .select('toolCallId name decision reason outcome withheld messageId decidedAt')
+      .lean<t.ApprovalDecision[]>();
+  }
+
+  return {
+    recordApprovalDecisions,
+    settleApprovalOutcome,
+    listApprovalLedger,
+    listConversationDecisions,
+  };
 }

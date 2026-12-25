@@ -65,3 +65,15 @@ test("a voice's round gets its own servers, its memory with its own tag and the 
   assert.deepEqual([acme.servers, acme.memory, acme.web], [["board"], [{ server: "memory", tags: ["client:acme"] }], "websearch"]);
   assert.deepEqual([chat.servers, chat.memory, chat.web], [["post"], [], null]);
 });
+
+test("the maker obeys a list that names a workspace tool with or without the server's own name", () => {
+  const workspace = (extra = {}) => ({ name: "workspace", transport: { url: "http://127.0.0.1:8330/mcp", kind: "streamable-http" }, auth: { kind: "header" }, ...extra });
+  const maker = (server, voice = {}) => ask(tenant([{ id: "chat", servers: ["workspace"], ...voice }], [server])).voices[0].workspace;
+  assert.deepEqual(maker(workspace()), { run: true, read: true });
+  for (const name of ["run", "workspace_run"]) assert.equal(maker(workspace({ writeTools: [name] })).run, false, name);
+  for (const name of ["write", "workspace_write"]) {
+    assert.equal(maker(workspace({ approval: { ask: [name] } })), null, name);
+    assert.equal(maker(workspace(), { deny: { workspace: [name] } }), null, name);
+  }
+  assert.equal(maker(workspace(), { keep: { workspace: ["write_mcp_workspace"] } }).run, false);
+});

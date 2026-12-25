@@ -2,13 +2,16 @@
 // `node tools/evals/run-det.mjs [--scenario <id>] [--base <image>] [--api-port <n>] [--keep]`:
 // boots the throwaway stack with the model and MCP doubles
 // (`tools/det-stack.mjs`), runs every deterministic scenario against it
-// (`det.mjs`), tears the stack down, and exits 0 only when each scenario passed or is a named
-// known gap. No gateway, no subscription, no live deployment. `pnpm run eval:det` is the entry.
+// (`det.mjs`), tears the stack down, then boots a second one with plans and a key for five invented people
+// and runs the payer scenarios on it (`payers/run.mjs`; `--scenario payers` for those alone). It exits 0 only when each scenario passed
+// or is a named known gap. No gateway, no subscription, no live deployment. `pnpm run eval:det` is the entry.
 import { fileURLToPath } from "node:url";
 import { loadDetScenarios, runDetScenario } from "./det.mjs";
 import { DET_API_PORT, startDetStack } from "../det-stack.mjs";
+import { startPayerStack } from "./payers/stack.mjs";
+import { runPayerScenarios } from "./payers/run.mjs";
 
-const USAGE = "usage: node tools/evals/run-det.mjs [--scenario <id>] [--base <image>] [--api-port <n>] [--keep]";
+const USAGE = "usage: node tools/evals/run-det.mjs [--scenario <id>|payers] [--base <image>] [--api-port <n>] [--keep]";
 
 export function parseArgs(argv) {
   const flags = { scenario: undefined, base: undefined, apiPort: DET_API_PORT, keep: false };
@@ -36,10 +39,29 @@ export function parseArgs(argv) {
 
 const LABEL = { pass: "PASS", fail: "FAIL", gap: "KNOWN GAP", "gap-closed": "GAP CLOSED" };
 
+/** The value of `--scenario` that names the payer scenarios, which run on their own stack. */
+const PAYERS = "payers";
+
 async function main(argv) {
   const flags = parseArgs(argv);
   // Fails on a typo before anything is booted.
-  const scenarios = loadDetScenarios({ scenarioId: flags.scenario });
+  const scenarios = flags.scenario === PAYERS ? [] : loadDetScenarios({ scenarioId: flags.scenario });
+  let red = 0;
+  if (scenarios.length > 0) red += await runScripted(flags, scenarios);
+  if (flags.scenario === undefined || flags.scenario === PAYERS) red += await runPayers(flags);
+  return red === 0 ? 0 : 1;
+}
+
+async function runPayers(flags) {
+  const stack = await startPayerStack({ base: flags.base, apiPort: flags.apiPort, keep: flags.keep });
+  try {
+    return await runPayerScenarios(stack);
+  } finally {
+    stack.stop();
+  }
+}
+
+async function runScripted(flags, scenarios) {
   const stack = await startDetStack({ base: flags.base, apiPort: flags.apiPort, keep: flags.keep });
   try {
     // `client.mjs` and `transcript.mjs` read these when they load, which is why they are
@@ -65,7 +87,7 @@ async function main(argv) {
       if (result.verdict === "fail" || result.verdict === "gap-closed") red++;
     }
     console.log(`${scenarios.length - red}/${scenarios.length} scenarios as expected`);
-    return red === 0 ? 0 : 1;
+    return red;
   } finally {
     stack.stop();
   }

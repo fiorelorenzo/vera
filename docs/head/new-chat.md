@@ -55,9 +55,39 @@ last activity and where it stands, so a changed setting or new activity in a con
 
 **Notes.** A message the system posted into a conversation (a closed handoff, a schedule's notice, a watch alert, an artifact's answers: all through `routes/tenant.js`) carries `metadata.note`, and the digest's "where it stands" is the last reply that is no note (`services/tenantNotes.js`). Notes stored before the mark are told by their shape: an empty `text`, no `tokenCount` and no `metadata`.
 
+## Rows of what waits
+
+Where the quick prompts are, `Landing` mounts `Chat/Initiative/Initiative.tsx`. It draws the rows of `useInitiativeRows`
+(`data-provider/Initiative/rows.ts`) and, while there is none, the quick prompts it was given as they are. A row is an `InitiativeRow`
+(`Chat/Initiative/types.ts`): kind, voice, icon, title, note, state (`blocking`, `waiting`, `done`), summary, facts, links, items, a
+switch, draft fields, actions (each with what follows from it, and the words it takes) and how it opens (in place, or at an address).
+The list (`RowList.tsx`, `Row.tsx`) knows nothing of any source: what has such things maps them to rows.
+
+Two sources fill it today, both of Vera Code (`docs/servers/code.md`, "What a question carries"): the questions that carry `about`
+(`Chat/Asks/questionRows.ts`) and the cards filed without asking (`Chat/Code/filedRow.ts`, one `done` row). Questions without `about`
+(a connected machine's, a key's) and password requests stay the cards above the composer (`Chat/Asks/ChatQuestions.tsx`).
+
+- What stops something is first and open. A phone shows two rows and one line for the rest. `done` rows are quiet lines under the
+  list, never counted, and by themselves leave the quick prompts in place.
+- While something waits the composer band is sticky (`ChatView`, on the list's `data-initiative`).
+- Nothing moves under the person (`RowList.tsx`): order and the open row are fixed when rows first arrive, later rows come last and
+  closed, the phone's limit hides no row already shown, and an ended row (answered here or elsewhere, withdrawn, or gone from its
+  source) keeps its height until pointer and focus have left the whole list, then folds (a touch leaves when something else is
+  touched). One never drawn leaves at once, and a folded id its source dropped is new if it comes back. The line for the rest says
+  when one of them stops a job. What was typed on a row and not sent is kept in memory
+  by question id.
+- "New chat screen" is what the pane says it is (`getChatPaneView`), decided once in `ChatView` for the line and for the right panel:
+  the router stays at `/c/new` for a chat started there. The browser panel does not open over the questions on a computer.
+- A notification's `?ask=<id>` opens and focuses its row (`store.askFocus`, set by `RightPanelHost`).
+- The same rows are in the right panel of a chat that has begun, opened from one line above the composer (`WaitingLine.tsx`,
+  `QuestionsPanel.tsx`), and at the top of the Approvals page (`docs/head/approval-ledger.md`).
+
+**Specs.** `Chat/Initiative/__tests__/` (the order, the phone, the suggestions; open, answer, a refusal, words and another button,
+keyboard), `Chat/Asks/__tests__/WaitingLine.spec.tsx`, `Chat/Code/__tests__/CodeCards.spec.tsx` (the filed row).
+
 ## Initiative: Vera's own rounds
 
-Vera checks for something new by herself, and a round **reads and records matters**: it prepares no work and shows nothing yet. The settings are read live, so a change applies to the next check with no restart.
+Vera checks for something new by herself, and a round **records matters and prepares drafts** in the person's files; nothing shows on the new chat screen yet. The settings are read live, so a change applies to the next check with no restart.
 
 | Setting | Who | Where |
 | --- | --- | --- |
@@ -107,6 +137,29 @@ A round's model looks around for one person in one voice and hands over a record
 - **Limits.** 24 model calls, 60 tool calls of which 10 web searches, 300,000 tokens and 5 minutes a round, connecting included. A round that reaches one, or fails, writes nothing and is asked once more; it stays pending until it ends. Before each round of a pass and before writing, the person and their switch are asked again.
 - **One person's share of a pass.** A person's rounds take at most 10 minutes of a pass (`check.js`); those left are kept and asked first at the next check, as is one the plan's window stopped.
 - **Cost.** Every call is booked with `context: "initiative"`, the web search included, on an account background work may spend; the window is asked again at each step, and the model client does not retry by itself, since a retry would not ask as background work.
+
+### The maker
+
+After the reader, up to two of the matters it found worth preparing are made (`maker.js`), within the same five minutes. The maker is another model run that is given one matter's record and nothing else of the reader's: no connector, no browser, no web, no memory.
+
+| tool | what it is |
+| --- | --- |
+| `write_file`, `read_file` | the folder `Vera/<date>-<matter>` of the voice's [workspace](../servers/workspace.md) |
+| `run_code` | a sandbox run that is [offline](../servers/workspace.md#offline-runs): no network, no leased key, and not the voice's folder but a copy of the matter's folder and, read-only, of the files the record names; set by the head and enforced by the service and its container guard |
+| `ask_person` | the one thing only the person knows; it ends the making |
+| `done` | the files that are the work |
+
+- The files are the person's own: nothing is shared, published or sent. They are on the Files page of the voice, and the matter's record names them (`prepared`), or holds the question.
+- A voice that does not mount the workspace, or whose `deny` or `keep` leaves out `workspace_write`, records matters and makes nothing; without `workspace_run` it writes text files only.
+- A matter that has its work keeps it when found again, until one of its sources says something else; then it is made again. One that was not finished is tried once more by a later round that finds it still open.
+
+### The last pass
+
+After a person's rounds, one call with **no tools** reads the open matters of every voice (`lastPass.js`), orders them by deadline and consequence, groups those that are one thing or that clash, and writes the opening line in the person's language (the page's at their last message, else the installation's). The answer is reduced to an order and groups of the matters it was given and short plain texts with no address, IBAN, phone number or long run of digits (such a text is dropped): it cannot make a matter or an action. With nothing open there is no call and no line.
+
+It is the only run that sees more than one voice. What it says is kept with the person's check record (`initiativechecks.brief`), not as matters, and no reader or maker is ever given it.
+
+`GET /api/tenant/initiative/matters` is what a screen reads (`feed.js`): `{ line, rows, checked }`, `line` being `{ text, about }` with the matters it speaks of. A row is `{ id, voice, voiceLabel, title, summary, deadline?, state: "blocking" | "waiting", work, sources, note?, also? }`, in the pass's order, a group as one row with its `note` and the others under `also`; `work` is files of the voice's workspace (`{ kind: "file", path }`) or the one question (`{ kind: "question", text }`, which makes the row blocking). `checked` is what was found settled in the last 48 hours. A matter closed since the pass is gone from the answer. A group's note goes when any of the group is closed or of a voice taken away; the line goes when a matter it speaks of is closed, or any matter the pass read is no longer the person's. "Clear suggestions" removes it too.
 
 
 ## Matters: what Vera noticed, and what became of it

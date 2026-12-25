@@ -1375,7 +1375,7 @@ services:
       DOCKER_GUARD_UPSTREAM: /var/run/docker.sock
       DOCKER_GUARD_PROJECT: ${COMPOSE_PROJECT_NAME:-vera}
       # What the project runs (each service's `image:` above, as it is interpolated), and the repository of the head's image, whose tag a rebuild moves.
-      DOCKER_GUARD_IMAGES: ${VERA_SERVICES_IMAGE:-vera-services:latest},mongo:8.0.20,getmeili/meilisearch:v1.35.1,ghcr.io/taylorwilsdon/google_workspace_mcp:1.28.0@sha256:56f120ec6d04bcf70176ebd2515572cffd00f3359955d2b0a5ef7437fc0c8856,eceasy/cli-proxy-api:v8.1.36@sha256:cc04dd9b0833ab67d6648d460adf6d8d8258aba7f13f86bf28df6e20bfa81417,ghcr.io/vectorize-io/hindsight:1.2.1@sha256:d2bc230a714e933affd63753e181a0579328fdcbbc021800a76e0bc7b6e76b31,ghcr.io/rmyndharis/openwa:0.34.0@sha256:8b236650c35cbd5bbfc373914c07a13f63388e18cf6b7fd4a76ede36a48c1fa3,${VERA_TELEGRAM_IMAGE:-telegram-mcp:3.3.1-43e4eb3},${VERA_PROXY_IMAGE:-caddy:2.10-alpine@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d},${VERA_TUNNEL_IMAGE:-cloudflare/cloudflared:2025.9.1@sha256:4604b477520dc8322af5427da68b44f0bf814938e9d2e4814f2249ee4b03ffdf}
+      DOCKER_GUARD_IMAGES: ${VERA_SERVICES_IMAGE:-vera-services:latest},mongo:8.0.20,getmeili/meilisearch:v1.35.1,ghcr.io/taylorwilsdon/google_workspace_mcp:1.28.0@sha256:56f120ec6d04bcf70176ebd2515572cffd00f3359955d2b0a5ef7437fc0c8856,eceasy/cli-proxy-api:v8.1.36@sha256:cc04dd9b0833ab67d6648d460adf6d8d8258aba7f13f86bf28df6e20bfa81417,ghcr.io/vectorize-io/hindsight:1.2.1@sha256:d2bc230a714e933affd63753e181a0579328fdcbbc021800a76e0bc7b6e76b31,ghcr.io/rmyndharis/openwa:0.34.0@sha256:8b236650c35cbd5bbfc373914c07a13f63388e18cf6b7fd4a76ede36a48c1fa3,${VERA_TELEGRAM_IMAGE:-telegram-mcp:3.3.1-43e4eb3},${VERA_PROXY_IMAGE:-caddy:2.10-alpine@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d}
       DOCKER_GUARD_HEAD_IMAGE: ${LIBRECHAT_IMAGE:-vera-librechat:tenant}
       # The host directories a container of the project mounts: the same variables the services above mount them from.
       DOCKER_GUARD_BIND_ROOTS: ${VERA_HOME:-/nonexistent}:${VERA_SVC_HOME:-/nonexistent}:${VERA_STATE:-/nonexistent}:${VERA_DATA:-/nonexistent}:${VERA_REPO:-/nonexistent}:${VERA_CONFIG_HOME:-/nonexistent}:${VERA_TENANT_DIR:-/nonexistent}:${VERA_CLIENTS_DIR:-/nonexistent}:${VERA_PUSH_STATE:-/nonexistent}:${VERA_SKILLS:-/nonexistent}:${VERA_SKILLS_PRODUCT:-/nonexistent}:${VERA_ARTIFACTS:-/nonexistent}:${VERA_BEDROCK:-/nonexistent}:${VERA_MEMORY_SOCKETS:-/nonexistent}:${VERA_SANDBOX_SOCKETS:-/nonexistent}
@@ -1423,31 +1423,6 @@ services:
       - ${VERA_STATE:-/dev/null}/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
       - proxy-data:/data
       - proxy-config:/config
-    mem_limit: 256m
-
-  # The public door of `deploy.ingress.kind` `tunnel`: cloudflared dials out, so no port is opened. The token
-  # is a credential file the render copies into `tunnel.env` (0600) next to the other rendered secrets; a locally managed tunnel's credentials go there too.
-  tunnel:
-    image: ${VERA_TUNNEL_IMAGE:-cloudflare/cloudflared:2025.9.1@sha256:4604b477520dc8322af5427da68b44f0bf814938e9d2e4814f2249ee4b03ffdf}
-    container_name: vera-tunnel
-    restart: ${COMPOSE_RESTART_POLICY:-unless-stopped}
-    profiles: [tunnel]
-    labels:
-      com.vera.routes: ${VERA_TUNNEL_DIGEST:-none}
-    network_mode: host
-    init: true
-    read_only: true
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
-    user: "65532:65532"
-    env_file:
-      - ${VERA_STATE:-/dev/null}/tunnel.env
-    # A locally managed tunnel: the render writes its routes to `tunnel/config.yml` and its credentials to `tunnel.env` (TUNNEL_CRED_CONTENTS), and cloudflared
-    # finds the routes at /etc/cloudflared/config.yml, where it looks by default. A remotely managed tunnel (TUNNEL_TOKEN) has no file there, and its routes are Cloudflare's.
-    volumes:
-      - ${VERA_STATE:-/dev/null}/tunnel:/etc/cloudflared:ro
-    pids_limit: 256
-    command: ["tunnel", "--no-autoupdate", "run"]
     mem_limit: 256m
 
 volumes:

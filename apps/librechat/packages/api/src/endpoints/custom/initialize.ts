@@ -20,6 +20,7 @@ import { resolveModelTransportTimeouts } from '~/agents/config';
 import { extractDefaultParams } from '~/endpoints/openai/llm';
 import { isUserProvided, checkUserKeyExpiry } from '~/utils';
 import { subscriptionFetch } from '~/utils/subscriptionPrefix';
+import { streamUsageFetch } from '~/utils/streamUsage';
 import { withSupportedEffort } from '~/endpoints/reasoning';
 import { getOpenAIConfig } from '~/endpoints/openai/config';
 import { getScopedTokenConfigKey } from '~/endpoints/keys';
@@ -409,6 +410,13 @@ export async function initializeCustom(
       options.useLegacyContent = true;
       options.endpointTokenConfig = endpointTokenConfig;
       /** TENANT-ONLY: a subscription model's calls carry the person's prefix in `model` (docs/head/settings.md, "The subscription prefix"). */
+      /** TENANT-ONLY: an endpoint that refuses `stream_options` keeps its turns (`streamUsageFetch`). */
+      if (!userProvidesURL) {
+        options.configOptions = {
+          ...options.configOptions,
+          fetch: streamUsageFetch(endpoint, options.configOptions?.fetch),
+        };
+      }
       const prefixedFetch = subscriptionFetch({
         endpoint,
         user,

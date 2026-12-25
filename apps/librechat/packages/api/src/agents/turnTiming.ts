@@ -30,11 +30,14 @@ export function createTurnTimer({
   startedAt,
   paused,
   onChange,
+  onFirstAnswer,
 }: {
   startedAt: number;
   paused?: { timing?: Agents.TurnTiming; askedAt: number };
   /** Told what is recorded as each call goes, so that an answer stopped half way has it too. */
   onChange?: (timing: Agents.TurnTiming) => void;
+  /** Told once, when the first model call has answered or failed: what can wait until the call has left starts then. */
+  onFirstAnswer?: () => void;
 }): TurnTimer {
   const earlier = paused?.timing;
   const timing: Agents.TurnTiming = {
@@ -47,7 +50,15 @@ export function createTurnTimer({
   }
   const open = new Map<string, Agents.ModelCallTiming>();
   const changed = (): void => onChange?.(timing);
+  let answered = false;
+  const firstAnswer = (): void => {
+    if (!answered) {
+      answered = true;
+      onFirstAnswer?.();
+    }
+  };
   const end = (runId: string): void => {
+    firstAnswer();
     const call = open.get(runId);
     if (call != null) {
       call.endedAt = Date.now();
@@ -74,6 +85,7 @@ export function createTurnTimer({
         if (call != null && call.firstTokenAt == null) {
           call.firstTokenAt = Date.now();
           changed();
+          firstAnswer();
         }
       },
       handleLLMEnd: (_output, runId) => end(runId),

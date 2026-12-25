@@ -437,6 +437,7 @@ describe('createMCPToolCacheService', () => {
         serverName: 'tenant',
         configGeneration: getMCPToolCatalogGeneration(tenantConfig),
         publicationGeneration: 'connection-generation',
+        keepAcrossRestarts: true,
       });
     });
 

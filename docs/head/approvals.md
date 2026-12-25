@@ -28,6 +28,10 @@ All `TENANT-ONLY`. What leaves in a person's name is written by `models.services
 - **Limits.** A draft a voice writes as prose, not on a surface, stays as written (the prompt tells voices to use the surface). Text typed into a page cannot be told new from edited.
 - **Specs.** `packages/api/src/agents/writer/writer.spec.ts`, `writer/wiring.spec.ts`, `api/server/services/textWriter/__tests__/textWriter.spec.js`.
 
+## A decided call keeps its line
+
+`client/src/components/Chat/ActionCard/decisions.tsx` reads the chat's decisions once (`GET /api/approvals/decisions`, `ChatView`'s `DecisionsProvider`), refetched when a card is submitted; `DecidedCall.tsx`, mounted by `Part.tsx`'s `wrapTool` beside the call's row, draws the line, and `groupToolCalls.ts` keeps such a call out of a collapsed group. A delegated voice's decided calls get their lines under its row (`DelegatedDecisions.tsx`, which asks for the run's stored part where the message has a decision). A row is matched by call id and response message. It is read again when the thread mounts, when a run ends and when the window returns; a refused or unknown outcome never shows the done tick; a long call held as a preview is fetched whole when its line opens. An edited call's sent fields are read from the note `editedNote` puts in its result (`data-provider/src/decidedCall.ts`). A presented surface's folded line opens from its own stored call (`PresentedSurface.tsx`); the answer stamp says when (`answeredAt`, `resume.ts`). A shared link has no decisions, so it shows the steps alone.
+
 ## Surfaces a voice presents
 
 All `TENANT-ONLY`; what the tool does and every rule it keeps is in `docs/write-approval-gate.md` ("Surfaces a voice presents").
@@ -86,7 +90,7 @@ A subagent's tool call is not a part of the thread: the thread draws the subagen
 
 The rule now is the browser band's: the composer's review panel stands down only while a mounted card holds the question. `ComposedApprovalCard` declares its card id while it is mounted (`drawnCardIdsFamily` in `ActionCard/drawnCards.ts`, claimed in a layout effect, one entry per mounted copy), and `Chat/approval/Review.tsx` draws the pointer, and hides the review button, only when the pending action's card id is declared. A call whose card is not drawn, for any reason (a subagent's call, a card that threw, a second chat pane), is answered by the review panel, which draws every request of the pause from the pending action and so also after a reload. A card that is drawn (a subagent's panel left open after a reload) still takes the question, and the pointer scrolls to it.
 
-The approvals log counts the call too (`docs/head/approval-ledger.md`, "Calls waiting for an answer"). Specs: `Review.test.tsx` ("a call the card composer worded"), `ComposedApprovalCard.spec.tsx` ("the question the composer leaves to a card"), and `subagentApprovalReload.e2e.spec.js`, which pauses a real subagent on a gated call, reads the status route a reload rebuilds from (the pause, the nested call, the card and no server-only binding) and the ledger route (the call counted as pending), approves over the real resume route and checks the child continued and the count fell.
+The Approvals page lists the chat as waiting (`docs/head/approval-ledger.md`, "What waits, at its top"). Specs: `Review.test.tsx` ("a call the card composer worded"), `ComposedApprovalCard.spec.tsx` ("the question the composer leaves to a card"), and `subagentApprovalReload.e2e.spec.js`, which pauses a real subagent on a gated call, reads the status route a reload rebuilds from (the pause, the nested call, the card and no server-only binding) and the waiting route (the chat listed), approves over the real resume route and checks the child continued and the chat left the list.
 
 ### A subagent's steps from before the pause are kept
 

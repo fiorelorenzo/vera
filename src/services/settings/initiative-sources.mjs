@@ -2,10 +2,10 @@
 // only read, for the head to compare with what it saw before. A probe belongs to a kind of connector (a catalog entry), never to a server's
 // name, so any installation's mail, calendar or tracker is covered once it is one the catalog knows.
 //
-//   GET  /v1/initiative/sources  { voices: [{ id, sources: [{ server, kind, prepare?, tools, pattern? }], servers, memory, web }] }: the
+//   GET  /v1/initiative/sources  { voices: [{ id, sources: [{ server, kind, prepare?, tools, pattern? }], servers, memory, web, workspace }] }: the
 //                                voices the signed-in person may use and, for each, the probes of the connectors it mounts and the person
 //                                reaches, and what a round of it may read: `servers` to ask for their tools, `memory` with the voice's
-//                                tags, `web` the web server where the voice has it
+//                                tags, `web` the web server where the voice has it, `workspace` what the maker may do in the voice's folder
 //   POST /v1/initiative/reads    { voice, tools: { <server>: [{ name, readOnly }] } } -> { reads: { <server>: [names] } }: of the tools the
 //                                servers list, those a round may call
 //
@@ -14,7 +14,7 @@
 // Pure: no I/O.
 import { canUseVoice, normalizeEmail } from "../../tenant/capabilities.mjs";
 import { isBrowserMount } from "../../../guard/gated-tools.mjs";
-import { catalogEntry, isListedUnsafe, isRead } from "../../tenant/helpers.mjs";
+import { catalogEntry, isListedUnsafe, isRead, toolNames } from "../../tenant/helpers.mjs";
 import { voiceTags } from "../../tenant/memory-bank.mjs";
 import { isLocalService, isOwnService } from "../../tenant/service-servers.mjs";
 import { acceptedHint, emptyWatch } from "../../shared/tool-watch.mjs";
@@ -60,8 +60,21 @@ function probesOf(tenant, voice, server) {
 /** The server a voice reads the web through: a round asks it for `web_search` and `web_fetch`, its own tools aside. */
 const WEB = "websearch";
 
-const held = (voice, server, tool) =>
-  holdsTool({ name: server.name, voices: [{ deny: voice.deny?.[server.name] ?? [], keep: voice.keep?.[server.name] ?? null }] }, tool);
+/** Whether the voice's lists hold `tool`: kept under any of its names where it has a list to keep, else denied under none of them. */
+function held(voice, server, tool) {
+  const keep = voice.keep?.[server.name] ?? null;
+  const connector = { name: server.name, voices: [{ deny: voice.deny?.[server.name] ?? [], keep }] };
+  const may = (name) => holdsTool(connector, name);
+  return keep === null ? toolNames(server, tool).every(may) : toolNames(server, tool).some(may);
+}
+
+/** What a round's maker may do in the voice's own folder: write files, and run code offline. */
+function makerOf(voice, mounted) {
+  const workspace = mounted.find((server) => server.name === "workspace");
+  const may = (tool) => held(voice, workspace, tool) && !isListedUnsafe(workspace, tool);
+  if (!workspace || !may("workspace_write")) return null;
+  return { run: may("workspace_run"), read: may("workspace_read") };
+}
 
 /** The voices the person may use, each with the servers it mounts that they reach. */
 function reachedVoices(tenant, email) {
@@ -97,6 +110,7 @@ export function initiativeSources(tenant, caller) {
       .filter((server) => server.memory !== undefined && held(voice, server, "recall"))
       .map((server) => ({ server: server.name, tags: voiceTags(tenant, voice.id) ?? [] })),
     web: mounted.some((server) => server.name === WEB) ? WEB : null,
+    workspace: makerOf(voice, mounted),
   }));
   return { voices };
 }
