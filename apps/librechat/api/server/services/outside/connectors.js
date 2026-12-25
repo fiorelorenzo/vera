@@ -24,6 +24,8 @@ const NAME_MAX = 52;
 const DESCRIPTION_MAX = 1000;
 const SCHEMA_MAX = 10_000;
 const TEXT_MAX = 40_000;
+/** More than a link or a token is long. */
+const SPLIT_MAX = 4096;
 const SETTINGS_TIMEOUT_MS = 10_000;
 const CALL_TIMEOUT_MS = 30_000;
 const FIND = 'find_connector_tools';
@@ -199,21 +201,41 @@ async function secretsOf(person, server, config) {
 }
 
 /**
- * The connection's secrets, strings shaped like a credential and links to files on the installation, taken out of what a connector
- * answered. A file link is anything under the server's own `fileLinks` prefixes: whoever holds one can fetch the file.
+ * The connection's secrets, strings shaped like a credential and links to files on the installation, taken out of a text. A file
+ * link is any run without spaces that holds one of the server's own `fileLinks` prefixes: whoever has one can fetch the file.
+ * Every step is linear in the text: a connector chooses it.
  */
-function redact(text, secrets, config) {
-  const prefixes = (config.fileLinks ?? []).map((prefix) =>
-    prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'),
-  );
-  const links = prefixes.length ? new RegExp(`\\S*(?:${prefixes.join('|')})\\S+`, 'g') : null;
+function redact(text, secrets, prefixes) {
   const clean = secrets.reduce((out, secret) => out.replaceAll(secret, '[removed]'), text);
-  return (links ? clean.replace(links, '[removed]') : clean)
+  const linked = (word) =>
+    prefixes.some((prefix) => {
+      const at = word.indexOf(prefix);
+      return at >= 0 && at + prefix.length < word.length;
+    });
+  return (
+    prefixes.length ? clean.replace(/\S+/g, (word) => (linked(word) ? '[removed]' : word)) : clean
+  )
     .replace(/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{8,}/g, '$1 [removed]')
     .replace(
       /((?:authorization|cookie|api[-_]?key|access[-_]?token|refresh[-_]?token|client[-_]?secret|password)["']?\s*[:=]\s*["']?)(?!Bearer\b|Basic\b)[^\s"',;}]{6,}/gi,
       '$1[removed]',
     );
+}
+
+/**
+ * A connector's answer as an app gets it: redacted, then cut to `TEXT_MAX`. Only the start of a long one is looked at, and the end of
+ * that window is dropped, since a secret or a link the window splits matches nothing.
+ */
+function cleanAnswer(whole, secrets, prefixes) {
+  const slack = secrets.reduce((most, secret) => Math.max(most, secret.length), SPLIT_MAX);
+  const window = TEXT_MAX + 2 * slack;
+  const cut = whole.length > window;
+  const redacted = redact(cut ? whole.slice(0, window) : whole, secrets, prefixes);
+  const text = cut ? redacted.slice(0, -slack) : redacted;
+  return {
+    text: text.slice(0, TEXT_MAX),
+    ...(cut || text.length > TEXT_MAX ? { more: true } : {}),
+  };
 }
 
 /** One call of a listed tool: its arguments judged again, then made as the person. */
@@ -253,11 +275,10 @@ async function invoke(person, context, { entry, tool }, args) {
     texts.length === 0 && raw.structuredContent != null
       ? JSON.stringify(raw.structuredContent)
       : texts.map((part) => part.text).join('\n');
-  const text = redact(whole, await secretsOf(person, entry.name, config), config);
+  const secrets = await secretsOf(person, entry.name, config);
   return {
     connector: config.title || entry.name,
-    text: text.slice(0, TEXT_MAX),
-    ...(text.length > TEXT_MAX ? { more: true } : {}),
+    ...cleanAnswer(whole, secrets, config.fileLinks ?? []),
     /** Pictures, files and links are not passed on. */
     ...(content.length > texts.length ? { omitted: content.length - texts.length } : {}),
   };
@@ -419,4 +440,4 @@ async function connectorTools(person, names, asked) {
   return tools.length > LISTED_MAX ? [...tools, ...finder(tools)] : tools;
 }
 
-module.exports = { connectorTools, awaitingSignIn, exposedName, USE };
+module.exports = { connectorTools, awaitingSignIn, cleanAnswer, exposedName, USE };

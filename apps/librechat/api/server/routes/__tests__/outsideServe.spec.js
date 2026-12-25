@@ -1139,6 +1139,44 @@ describe('connectors', () => {
     spy.mockRestore();
   });
 
+  it('cleans any answer in a moment, and lets nothing out through the cut of a long one', () => {
+    const { cleanAnswer } = require('~/server/services/outside/connectors');
+    const secret = `key-${'9f8e7d6c'.repeat(8)}`;
+    const prefixes = ['/attachments/', '/files/v1/'];
+    const hostile = [
+      'x'.repeat(1_000_000),
+      '/attachments'.repeat(90_000),
+      '/attachment/'.repeat(90_000),
+      `${'/'.repeat(1_000_000)}`,
+      'Bearer '.repeat(150_000),
+      `Bearer${' '.repeat(1_000_000)}`,
+      'password'.repeat(130_000),
+      `cookie${' '.repeat(1_000_000)}:`,
+      `token: ${'api_key" '.repeat(110_000)}`,
+    ];
+    for (const whole of hostile) {
+      const from = performance.now();
+      const { text } = cleanAnswer(whole, [secret], prefixes);
+      expect([whole.slice(0, 20), performance.now() - from < 200]).toEqual([
+        whole.slice(0, 20),
+        true,
+      ]);
+      expect(text.length).toBeLessThanOrEqual(40_000);
+    }
+    /* A secret at every place a cut could split it, behind text that shrinks when redacted. */
+    for (let at = 39_900; at < 60_000; at += 97) {
+      const head = `${secret} `.repeat(150);
+      const whole =
+        `${head}${'a '.repeat(30_000)}`.slice(0, at) + `${secret} ${'b '.repeat(9_000)}`;
+      expect([at, cleanAnswer(whole, [secret], prefixes).text.includes('key-')]).toEqual([
+        at,
+        false,
+      ]);
+    }
+    const link = 'see https://vera.example.com/attachments/abc, or /attachments/ alone';
+    expect(cleanAnswer(link, [], prefixes).text).toBe('see [removed] or /attachments/ alone');
+  });
+
   it('says which connector the person has to sign in to before an app gets anything of it', async () => {
     const signedIn = async () =>
       (await (await switches(users.ada)).json()).functions.find(
