@@ -16,6 +16,8 @@ import { canUseVoice, normalizeEmail } from "../../tenant/capabilities.mjs";
 import { isBrowserMount } from "../../../guard/gated-tools.mjs";
 import { catalogEntry, isListedUnsafe, isRead } from "../../tenant/helpers.mjs";
 import { voiceTags } from "../../tenant/memory-bank.mjs";
+import { isLocalService, isOwnService } from "../../tenant/service-servers.mjs";
+import { acceptedHint, emptyWatch } from "../../shared/tool-watch.mjs";
 import { canReachServer } from "../../tenant/scope.mjs";
 import { holdsTool } from "./machine-connectors.mjs";
 
@@ -79,8 +81,15 @@ function reachedVoices(tenant, email) {
     }));
 }
 
-/** A server whose tools a round may be offered: no memory (recall is its own, tagged), no web and no browser. */
-const readable = (server) => server.memory === undefined && server.name !== WEB && !isBrowserMount(server.name);
+/**
+ * A public search or fetch service rather than the person's own data: what a round asks it leaves for a third party, so it is left out.
+ * The catalog names the ones it knows; a remote server that takes no sign-in can hold nothing of anybody's.
+ */
+const isPublicService = (server, tenant) =>
+  catalogEntry(server, tenant)?.publicService === true || (server.auth?.kind === "none" && !isOwnService(server) && !isLocalService(server));
+
+/** A server whose tools a round may be offered: no memory (recall is its own, tagged), no web, no browser and no public service. */
+const readable = (tenant) => (server) => server.memory === undefined && server.name !== WEB && !isBrowserMount(server.name) && !isPublicService(server, tenant);
 
 /**
  * @param {object} tenant the loaded tenant
@@ -90,7 +99,7 @@ export function initiativeSources(tenant, caller) {
   const voices = reachedVoices(tenant, normalizeEmail(caller?.email)).map(({ voice, mounted }) => ({
     id: voice.id,
     sources: mounted.flatMap((server) => probesOf(tenant, voice, server)),
-    servers: mounted.filter(readable).map((server) => server.name),
+    servers: mounted.filter(readable(tenant)).map((server) => server.name),
     memory: mounted
       .filter((server) => server.memory !== undefined && held(voice, server, "recall"))
       .map((server) => ({ server: server.name, tags: voiceTags(tenant, voice.id) ?? [] })),
@@ -102,20 +111,20 @@ export function initiativeSources(tenant, caller) {
 
 /**
  * Of the tools a voice's servers list, those a round may call: the catalog or the tenant file classifies them as reads, or the server
- * declares `readOnlyHint`; never one the file lists as a write, that asks or is refused, or that the voice does not hold. A name alone
+ * declared `readOnlyHint` when the connector was accepted (`shared/tool-watch.mjs`); never one the file lists as a write, that asks or is refused, or that the voice does not hold. A name alone
  * is never evidence.
  * @param {object} tenant
  * @param {{ email?: string }} caller
  * @param {{ voice?: string, tools?: Record<string, { name?: string, readOnly?: boolean }[]> }} body
  */
-export function initiativeReads(tenant, caller, body) {
+export function initiativeReads(tenant, caller, body, watch = emptyWatch()) {
   const found = reachedVoices(tenant, normalizeEmail(caller?.email)).find(({ voice }) => voice.id === body?.voice);
   const reads = {};
-  for (const server of found?.mounted.filter(readable) ?? []) {
+  for (const server of found?.mounted.filter(readable(tenant)) ?? []) {
     const listed = body.tools?.[server.name];
     if (!Array.isArray(listed)) continue;
     reads[server.name] = listed
-      .filter(({ name, readOnly } = {}) => typeof name === "string" && held(found.voice, server, name) && !isListedUnsafe(server, name) && (readOnly === true || isRead(server, name, tenant)))
+      .filter(({ name, readOnly } = {}) => typeof name === "string" && held(found.voice, server, name) && !isListedUnsafe(server, name) && (isRead(server, name, tenant) || (readOnly === true && acceptedHint(watch, server, name))))
       .map(({ name }) => name);
   }
   return { reads };

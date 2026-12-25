@@ -24,6 +24,12 @@ const MAX_KNOWN = 30;
 const MAX_MADE = 2;
 const MIN_MAKE_MS = 30 * 1000;
 
+/** Whether the account is deleted or being deleted: not one whose access only ended, whose records stay. */
+async function accountGone(userId) {
+  const found = await db.getUserById(userId, 'email +agentTriggerDeletionStartedAt');
+  return found == null || found.agentTriggerDeletionStartedAt != null;
+}
+
 /** A call of the round's model with `definitions`, on a background account, booked in the ledger as `initiative`. */
 async function modelFor({ person, ref }, definitions) {
   const { clientFor, spend, usageOf } = require('~/server/services/quickPrompts/model');
@@ -32,7 +38,11 @@ async function modelFor({ person, ref }, definitions) {
     throw new Error('no_model');
   }
   const { model, appConfig, user } = await clientFor(
-    { model: ref, maxOutputTokens: MAX_OUTPUT_TOKENS },
+    /**
+     * No retry of the client's own: a second try would ask for accounts again, and not as background work. A step that fails
+     * ends the round.
+     */
+    { model: ref, maxOutputTokens: MAX_OUTPUT_TOKENS, noRetry: true },
     person,
     target,
   );
@@ -90,19 +100,29 @@ async function knownMatters({ person, voice }) {
  * source had, empty for `day`; what they are is for the round to read, since the check keeps no word of them
  * @param {string} round.ref the model, `<provider id>/<model id>[#<account id>]`
  * @param {Date} round.at
- * @param {object} deps `{ contextOf, loadPerson, zoneOf }`
+ * @param {object} deps `{ contextOf, loadPerson, initiativeFor, zoneOf }`
+ * @returns {Promise<{ ended: string, matters: number }>}
  */
-async function runRound(round, { contextOf, loadPerson, zoneOf }) {
+async function runRound(round, { contextOf, loadPerson, initiativeFor, zoneOf }) {
   const { person, voice, agentId, reason, news, at } = round;
   await db.addInitiativeRound(person.id, { voice: voice.id, reason, news, at });
+  /** Whether the person is still here and their rounds still run: asked again before anything is written for them. */
+  const mayWrite = async () => {
+    if ((await loadPerson(person.id)) == null) {
+      return false;
+    }
+    const answer = await initiativeFor(person);
+    return answer.runs || !['off', 'person_off'].includes(answer.reason);
+  };
   /** Reading and making share the round's minutes. */
   const started = Date.now();
   const signal = AbortSignal.timeout(MAX_MS);
   const outcome = await readRound(
     { ...round, voice: voice.id, signal },
     {
-      toolboxFor: () =>
+      toolboxFor: ({ signal }) =>
         createToolbox({
+          signal,
           person,
           voice,
           agentId,
@@ -113,7 +133,8 @@ async function runRound(round, { contextOf, loadPerson, zoneOf }) {
       modelFor,
       knownMatters,
       matters,
-      loadPerson,
+      mayWrite,
+      accountGone,
       zoneOf,
     },
   );
@@ -121,11 +142,11 @@ async function runRound(round, { contextOf, loadPerson, zoneOf }) {
     `[initiative] ${person.id}: the round of ${voice.id} ended (${outcome.ended}, ${outcome.matters} matters)`,
   );
   if (!voice.workspace) {
-    return;
+    return outcome;
   }
   /** What is not made now keeps its record: the next round that finds it still open makes it. */
   for (const matter of outcome.toMake.slice(0, MAX_MADE)) {
-    if (MAX_MS - (Date.now() - started) < MIN_MAKE_MS) {
+    if (MAX_MS - (Date.now() - started) < MIN_MAKE_MS || !(await mayWrite())) {
       break;
     }
     const prepared = await makeWork({
@@ -136,13 +157,18 @@ async function runRound(round, { contextOf, loadPerson, zoneOf }) {
       call: await modelFor(round, makerTools(voice.workspace)),
       signal,
     });
-    if (prepared && (await loadPerson(person.id)) != null) {
+    if (prepared && (await mayWrite())) {
       await matters.prepareMatter(person.id, matter.key, [
         { kind: 'brief', text: matter.brief },
         ...prepared,
       ]);
     }
+    if (await accountGone(person.id)) {
+      await matters.clearMatters(person.id);
+      break;
+    }
   }
+  return outcome;
 }
 
 module.exports = { modelFor, knownMatters, runRound };

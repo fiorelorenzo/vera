@@ -197,4 +197,28 @@ describe('the check for something new', () => {
     await after(HOUR);
     expect((await after(HOUR)).map(([voice]) => voice)).toEqual(['chat']);
   });
+
+  it('asks again before each round, and stops for a person who left or switched the rounds off meanwhile', async () => {
+    let off = false;
+    const { check, runRound } = setup({
+      initiativeFor: async () =>
+        off ? { runs: false, reason: 'person_off' } : { runs: true, ref: 'p/m', account: null },
+    });
+    runRound.mockImplementation(async () => {
+      off = true;
+    });
+    await check.tick();
+    expect(runRound).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks once more a round that ended on a limit', async () => {
+    const { world, runRound, after } = setup();
+    world.matters = new Set();
+    await after(0);
+    world.items.post = ['m2', 'm1'];
+    runRound.mockResolvedValue({ ended: 'steps' });
+    expect((await after(HOUR)).map(([voice]) => voice)).toEqual(['chat']);
+    expect((await after(HOUR)).map(([voice]) => voice)).toEqual(['chat']);
+    expect(await after(HOUR)).toEqual([]);
+  });
 });

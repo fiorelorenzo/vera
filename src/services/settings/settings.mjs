@@ -181,7 +181,7 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
   /** Which of the listed tools a round may call (`initiative-sources.mjs`); none while the configuration does not load. */
   async function initiativeToolReads(caller, body) {
     const { tenant } = await current();
-    return tenant === null ? { reads: {} } : initiativeReads(tenant, caller, body);
+    return tenant === null ? { reads: {} } : initiativeReads(tenant, caller, body, readWatch(stateDir));
   }
 
   async function state(caller) {

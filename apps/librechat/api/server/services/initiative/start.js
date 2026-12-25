@@ -96,7 +96,7 @@ function startInitiativeCheck() {
       runRound: async (round) =>
         runRound(
           { ...round, agentId: (await voiceAgents())[round.voice.id] },
-          { contextOf, loadPerson, zoneOf },
+          { contextOf, loadPerson, initiativeFor, zoneOf },
         ),
       store: db,
     });

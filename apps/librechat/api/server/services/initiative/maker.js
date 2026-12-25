@@ -9,9 +9,11 @@
 const { logger } = require('@librechat/data-schemas');
 const { identityHeaders } = require('~/server/services/tenantIdentity');
 const { runLoop } = require('./loop');
+const { plain } = require('./reader');
 
 const MAX_STEPS = 12;
 const MAX_TOKENS = 150_000;
+const MAX_CALLS = 30;
 const RUN_SECONDS = 120;
 const CALL_TIMEOUT_MS = (RUN_SECONDS + 30) * 1000;
 const MAX_RESULT_CHARS = 20_000;
@@ -186,7 +188,7 @@ async function makeWork({
     },
     async ask_person({ question }) {
       return typeof question === 'string' && question.trim() !== ''
-        ? { done: [{ kind: 'question', text: question.slice(0, 1000) }] }
+        ? { done: [{ kind: 'question', text: plain(question).slice(0, 1000) }] }
         : 'error: ask one question';
     },
     async done(args) {
@@ -226,6 +228,8 @@ async function makeWork({
     },
     maxSteps: MAX_STEPS,
     maxTokens: MAX_TOKENS,
+    maxCalls: MAX_CALLS,
+    last: ['done', 'ask_person'],
     signal,
   });
   if (outcome.ended !== 'done') {

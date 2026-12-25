@@ -155,8 +155,8 @@ async function handleMessage(msg, headers) {
   }
   if (method === "tools/call") {
     const { name, arguments: args } = params ?? {};
-    const { isError, text, image } = await callTool(name, args ?? {}, headers);
-    return { body: rpcResult(id, { content: [{ type: "text", text }, ...(image ? [{ type: "image", ...image }] : [])], isError }) };
+    const { isError, text, image, structured } = await callTool(name, args ?? {}, headers);
+    return { body: rpcResult(id, { content: [{ type: "text", text }, ...(image ? [{ type: "image", ...image }] : [])], isError, ...(structured ? { structuredContent: structured } : {}) }) };
   }
   if (method === "ping") {
     return { body: rpcResult(id, {}) };

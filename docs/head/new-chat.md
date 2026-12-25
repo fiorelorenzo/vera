@@ -97,16 +97,16 @@ A round's model looks around for one person in one voice and hands over a record
 
 | tool | what it is |
 | --- | --- |
-| the voice's connectors | the tools the Settings service says only read (`POST /v1/initiative/reads`): classified as reads by the catalog or the tenant file, or declaring `readOnlyHint`; never one listed in `writeTools`, `approval.ask` or `approval.deny`, held back by the voice's `deny` or `keep`, or that the tool policy would ask about |
-| `recall` | the voice's memory, with the voice's own tags added by the head, whatever the model asks |
+| the voice's connectors | the tools the Settings service says only read (`POST /v1/initiative/reads`): classified as reads by the catalog or the tenant file, or declaring `readOnlyHint` when the connector was accepted (one that declares it later is listed in Settings until somebody looks); never one listed in `writeTools`, `approval.ask` or `approval.deny`, held back by the voice's `deny` or `keep`, or that the tool policy would ask about. A public search or fetch service (marked in the catalog, or a remote server with no sign-in) is left out |
+| `recall` | the voice's memory, with the voice's own tags added by the head, whatever the model asks; a voice with no client gets nothing tagged `client:*` |
 | `my_chats` | what the person wrote to the voice in the last seven days |
-| `web_search`, `web_fetch` | where the voice mounts `websearch`; `web_fetch` opens only a page the search listed, compared whole |
+| `web_search`, `web_fetch` | where the voice mounts `websearch`; `web_fetch` opens only a page the search provider cited, compared whole, taken from the answer's data and never from its words |
 
-- **Addresses.** Any other argument carrying an address the search did not list is refused. A search query may carry no host at all, a bare domain included, and no long random-looking run found in what the round has read, so an address or a code a mail carries is neither opened nor sent. What a model rewrites in its own words is not caught by this.
-- **The record.** `hand_over` takes up to 20 matters in a fixed shape (title, why, open or settled, sources, deadline, the work worth preparing), checked by a schema. They are written with `services/matters`: a settled one is stored as settled, and one the person used, refused or put off stays so. The voice's recorded matters are given to the next round to check again.
-- **Limits.** 24 model calls, 300,000 tokens and 5 minutes a round (`reader.js`). A round that reaches one writes nothing.
+- **Addresses.** A search query may carry no host, address or IP, and no long random-looking run found in what the round has read. A connector's arguments are held to the same (a mail address is a search term, and an argument that names one item, such as an id or a path, may hold its code but never a URL). What a model rewrites in its own words is not caught: it can still reach a search engine as a query.
+- **The record.** `hand_over` takes up to 20 matters in a fixed shape (title, why, open or settled, sources, deadline, the work worth preparing), checked by a schema; a web source must be a page the search listed, and text is kept as plain text. A matter is settled only when the round read one of its sources, with the time each source last changed where the connector says it, so a later change reopens it. They are written with `services/matters`; one the person used, refused or put off stays so. The recorded matters are given to the next round as data, apart from its instructions.
+- **Limits.** 24 model calls, 60 tool calls of which 10 web searches, 300,000 tokens and 5 minutes a round, connecting included. A round that reaches one writes nothing and is asked once more. Before each round of a pass and before writing, the person and their switch are asked again.
 - **One person's share of a pass.** A person's rounds take at most 10 minutes of a pass (`check.js`); those left are kept and asked first at the next check, as is one the plan's window stopped.
-- **Cost.** Every call is booked with `context: "initiative"`, the web search included, on an account background work may spend; the window is asked again at each step.
+- **Cost.** Every call is booked with `context: "initiative"`, the web search included, on an account background work may spend; the window is asked again at each step, and the model client does not retry by itself, since a retry would not ask as background work.
 
 ### The maker
 

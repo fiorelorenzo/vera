@@ -163,4 +163,4 @@ function createReader({ person, contextOf, agents, now }) {
   };
 }
 
-module.exports = { createReader };
+module.exports = { createReader, records };
