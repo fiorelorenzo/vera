@@ -6,7 +6,7 @@
  * rules are testable without a render.
  */
 
-export type RightPanelId = 'browser' | 'subagent';
+export type RightPanelId = 'browser' | 'subagent' | 'questions';
 
 /** How the open panel sits: beside the chat, or as a bottom sheet on a phone. */
 export type RightPanelMode = 'column' | 'sheet';
@@ -16,12 +16,15 @@ export interface RightPanelIntent {
   /** `auto`: the head raised it itself (a handoff the assistant asked for), not the person's tap; its screen opens in the
    * panel, never full screen over the chat. */
   browser?: { profile: string; control: boolean; ask: string | null; auto?: boolean };
+  /** A question of no browser profile, which a notification asked for. */
+  ask?: string;
   stamp: number;
 }
 
 export const PANEL_DEFAULT_WIDTH: Record<RightPanelId, number> = {
   browser: 440,
   subagent: 440,
+  questions: 440,
 };
 export const PANEL_MIN_WIDTH = 320;
 export const PANEL_MAX_WIDTH = 720;
@@ -110,8 +113,8 @@ export const DEEP_LINK_PARAMS = ['browser', 'control', 'ask'] as const;
 
 /**
  * What the query string asks the slot to open, or `null`. `?browser=<profile>` opens the browser panel on it (with
- * `&control=1` on its screen view and `&ask=<gate>` on that question). A malformed value is ignored,
- * so nothing unchecked reaches a lookup.
+ * `&control=1` on its screen view and `&ask=<gate>` on that question); `?ask=<gate>` alone names a question of no profile. A
+ * malformed value is ignored, so nothing unchecked reaches a lookup.
  */
 export function intentFromSearch(search: string, stamp: number): RightPanelIntent | null {
   const params = new URLSearchParams(search);
@@ -124,7 +127,7 @@ export function intentFromSearch(search: string, stamp: number): RightPanelInten
       stamp,
     };
   }
-  return null;
+  return profile == null && validAsk != null ? { ask: validAsk, stamp } : null;
 }
 
 /** The query string without the deep-link parameters; `null` when none was there. */

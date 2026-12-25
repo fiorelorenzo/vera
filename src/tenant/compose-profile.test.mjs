@@ -34,25 +34,13 @@ test("deploy.ingress is read as set; an unknown kind is refused", () => {
   assert.throws(() => load((d) => { composeOn(d); d.deploy.ingress = { kind: "carrier-pigeon" }; }));
 });
 
-test("a tunnel names the credential that holds its token, and only a tunnel does", () => {
-  assert.throws(() => load((d) => { composeOn(d); d.deploy.ingress = { kind: "tunnel" }; }), /needs tunnelTokenRef/);
-  assert.throws(() => load((d) => { composeOn(d); d.deploy.ingress = { kind: "tunnel", tunnelTokenRef: "NOPE" }; }), /undefined credential "NOPE"/);
-  const ok = load((d) => { composeOn(d); d.credentials.TUNNEL_TOKEN = "tunnel.secret"; d.deploy.ingress = { kind: "tunnel", tunnelTokenRef: "TUNNEL_TOKEN" }; });
-  assert.equal(ok.deploy.ingress.tunnelTokenRef, "TUNNEL_TOKEN");
-  assert.throws(() => load((d) => { composeOn(d); d.credentials.TUNNEL_TOKEN = "t"; d.deploy.ingress = { kind: "acme", tunnelTokenRef: "TUNNEL_TOKEN" }; }), /only used with kind "tunnel"/);
-});
-
-test("a tunnel is remotely managed (a token) or locally managed (a credentials file and the tunnel's id), never both, never half of the second", () => {
-  const ID = "2f6c1d0e-8b3a-4c57-9e41-0a7d5b6c3f18";
-  const tunnel = (ingress) => (d) => { composeOn(d); Object.assign(d.credentials, { TUNNEL_TOKEN: "tunnel.secret", TUNNEL_CREDENTIALS: "tunnel.json" }); d.deploy.ingress = { kind: "tunnel", ...ingress }; };
-  const ok = load(tunnel({ tunnelCredentialsRef: "TUNNEL_CREDENTIALS", tunnelId: ID }));
-  assert.deepEqual([ok.deploy.ingress.tunnelCredentialsRef, ok.deploy.ingress.tunnelId], ["TUNNEL_CREDENTIALS", ID]);
-  assert.throws(() => load(tunnel({ tunnelCredentialsRef: "TUNNEL_CREDENTIALS" })), /needs tunnelId/);
-  assert.throws(() => load(tunnel({ tunnelId: ID })), /needs tunnelCredentialsRef/);
-  assert.throws(() => load(tunnel({ tunnelCredentialsRef: "NOPE", tunnelId: ID })), /undefined credential "NOPE"/);
-  assert.throws(() => load(tunnel({ tunnelCredentialsRef: "TUNNEL_CREDENTIALS", tunnelId: "not-a-uuid" })), /tunnel's UUID/);
-  assert.throws(() => load(tunnel({ tunnelTokenRef: "TUNNEL_TOKEN", tunnelCredentialsRef: "TUNNEL_CREDENTIALS", tunnelId: ID })), /name one/);
-  assert.throws(() => load((d) => { composeOn(d); Object.assign(d.credentials, { TUNNEL_CREDENTIALS: "tunnel.json" }); d.deploy.ingress = { kind: "internal", tunnelCredentialsRef: "TUNNEL_CREDENTIALS", tunnelId: ID }; }), /only used with kind "tunnel"/);
+test("a tenant still on the Cloudflare tunnel does not load, saying to use acme and what to delete, one sentence per field", () => {
+  const tunnel = { kind: "tunnel", tunnelCredentialsRef: "TUNNEL_CREDENTIALS", tunnelId: "2f6c1d0e-8b3a-4c57-9e41-0a7d5b6c3f18" };
+  assert.throws(
+    () => load((d) => { composeOn(d); d.deploy.ingress = tunnel; }),
+    (err) => err.issues.map((i) => i.path.join(".")).join() === "deploy.ingress.kind,deploy.ingress.tunnelCredentialsRef,deploy.ingress.tunnelId" && err.issues.every((i) => /Cloudflare tunnel was removed: use deploy\.ingress\.kind acme/.test(i.message)),
+  );
+  assert.throws(() => load((d) => { composeOn(d); d.deploy.ingress = { kind: "acme", tunnelTokenRef: "TUNNEL_TOKEN" }; }), /deploy\.ingress\.tunnelTokenRef: the Cloudflare tunnel was removed/);
 });
 
 test("a certificate contact is an email and only for acme", () => {

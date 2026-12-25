@@ -78,16 +78,28 @@ async function archiveOf(dir, { tenantId = "vera", entries, secret = PASS, skipF
 }
 
 /** A real tar of a few files, as a tree entry carries it. */
-async function tarOf(files) {
+async function tarOf(files, paths = ["."]) {
   const dir = mkdtempSync(join(tmpdir(), "tar-"));
   for (const [rel, text, mode] of files) {
     mkdirSync(join(dir, rel, ".."), { recursive: true });
     writeFileSync(join(dir, rel), text, { mode: mode ?? 0o644 });
   }
   const chunks = [];
-  for await (const c of treeSource({ base: dir, paths: ["."] }, { docker: createDocker(), what: "test" })) chunks.push(c);
+  for await (const c of treeSource({ base: dir, paths }, { docker: createDocker(), what: "test" })) chunks.push(c);
   return Buffer.concat(chunks);
 }
+
+test("a backup made on the Cloudflare tunnel is refused in words, before the installation is looked at or changed", async () => {
+  const fx = installation();
+  const docker = fakeEngine();
+  const tenant = "id: vera\ndeploy:\n  ingress:\n    kind: tunnel\n    tunnelTokenRef: TUNNEL_TOKEN\n";
+  const file = await archiveOf(fx.root, { entries: [{ meta: { kind: "tree", key: "tenant", paths: ["vera"], whole: false }, bytes: await tarOf([["vera/tenant.yaml", tenant]], ["vera"]) }] });
+  await assert.rejects(
+    restoreBackup({ open: () => createReadStream(file), secret: PASS, stateDir: fx.state, docker, deps: deps() }),
+    (err) => err instanceof RestoreError && /Cloudflare tunnel was removed: use deploy\.ingress\.kind acme/.test(err.message) && /release it was taken under/.test(err.message),
+  );
+  assert.deepEqual(docker.calls, []);
+});
 
 test("a copy whose files are in a bucket names the bucket, and is refused before anything changes when the bucket does not answer", async () => {
   const fx = installation();

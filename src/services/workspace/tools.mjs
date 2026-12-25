@@ -19,7 +19,8 @@ const ALLOWED = {
   workspace_import: ["url", "path", "overwrite"],
   workspace_save_attachment: ["file_id", "path", "overwrite"],
   workspace_send_to_chat: ["path"],
-  workspace_run: ["runtime", "code", "timeoutSeconds", "secrets"],
+  /* `offline`, `folder` and `inputs` are not in the schema: they are the head's own, for the runs of Vera's rounds (docs/servers/workspace.md, "Offline runs"). */
+  workspace_run: ["runtime", "code", "timeoutSeconds", "secrets", "offline", "folder", "inputs"],
 };
 
 /**

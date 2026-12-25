@@ -49,6 +49,18 @@ beforeEach(async () => {
 });
 
 describe('approval decisions', () => {
+  it('lists an answered question of Vera Code with what was asked, as answered', async () => {
+    const question = { title: 'Save the model', card: 'DEMO-1', answer: 'Merge' };
+    await methods.recordApprovalDecisions([
+      input({ decision: 'respond', server: undefined, tool: 'vera_code', question }),
+    ]);
+
+    const page = await methods.listApprovalLedger({ user });
+
+    expect(page.rows).toHaveLength(1);
+    expect(page.rows[0]).toMatchObject({ state: 'answered', question });
+  });
+
   it('stores the decision as its code, with the decider and the time', async () => {
     const before = Date.now();
     await methods.recordApprovalDecisions([input({ decision: 'reject', reason: 'wrong client' })]);

@@ -93,8 +93,8 @@ describe('deep links', () => {
     expect(intentFromSearch('?browser=work&control=true', 4)?.browser?.control).toBe(false);
   });
 
-  it('?ask=<gate> or ?task=<run> alone opens nothing: no panel exists for them', () => {
-    expect(intentFromSearch('?ask=gate-1', 5)).toBeNull();
+  it('?ask=<gate> alone names a question of no profile; ?task=<run> alone opens nothing', () => {
+    expect(intentFromSearch('?ask=gate-1', 5)).toEqual({ ask: 'gate-1', stamp: 5 });
     expect(intentFromSearch('?task=ENG-672', 6)).toBeNull();
   });
 

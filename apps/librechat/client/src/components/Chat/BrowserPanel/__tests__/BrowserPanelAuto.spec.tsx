@@ -149,7 +149,7 @@ interface Controls {
   submitting: (value: boolean) => void;
   messages: (list: TMessage[]) => void;
   pending: (action: Agents.PendingAction | null) => void;
-  person: (panel: 'browser' | null) => void;
+  person: (panel: 'browser' | 'questions' | null) => void;
 }
 let controls: Controls;
 const readout: {
@@ -296,6 +296,16 @@ describe('the head opens the browser panel when the assistant drives a browser',
     await step(() => controls.messages([assistant([done(navigate), done(click)], 'Opened it.')]));
     expect(intentSets).toBe(1);
     expect(readout.panel).toBe('browser');
+  });
+
+  it('leaves the slot to the questions the person is answering', async () => {
+    mount();
+    await step(() => controls.person('questions'));
+    await step(() => controls.submitting(true));
+    await step(() => controls.messages([assistant([navigate])]));
+    expect(readout.panel).toBe('questions');
+    await step(() => controls.pending(approval('call-2', 'click_mcp_browser')));
+    expect(readout.panel).toBe('questions');
   });
 
   it('a call to a tool of another connector opens nothing', async () => {

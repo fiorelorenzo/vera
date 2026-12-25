@@ -4,7 +4,7 @@
 // owner believes he configured.
 //
 //   models    { roles: { default, smol?, slow?, plan?, task?, commit?, advisor? }, byCardType?: { <type>: { <role>: model } } }
-//             each model `provider/model`, with `:level` for a thinking level
+//             each model `anthropic/<id>` or `openai/<id>`, with `:level` for a thinking level
 //   advisor   { enabled?, cadence?: "turn" | "end", instructions? }: a second model reviewing the run, `models.roles.advisor`
 //   limits    { maxCostUsd?, wallClockMin? }
 //   settings  further omp settings, nested or dotted, for an administrator: never one Vera sets itself
@@ -24,8 +24,12 @@ const CADENCE = { turn: "turn", end: "agent-end" };
 const ROLE_NAMES = { default: "the main model", smol: "the model for small jobs", slow: "the model for hard jobs", plan: "the planning model", task: "the subagents' model", commit: "the commit message model", advisor: "the reviewer's model" };
 const LIMIT_NAMES = { maxCostUsd: "The most spent on one card", wallClockMin: "The longest a run may last, in minutes," };
 export const REVIEWER = "vera-reviewer";
+/** The protocols a run's model calls can take, each the provider a model is written under, and where the head's relay takes it. */
+export const PROTOCOLS = Object.freeze({ anthropic: "/models/anthropic", openai: "/models/openai/v1" });
 
 const isRecord = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+const callable = (model) => typeof model === "string" && Object.keys(PROTOCOLS).some((protocol) => model.startsWith(`${protocol}/`) && model.length > protocol.length + 1);
+
 /** Records merge, anything else is replaced. */
 const merge = (under = {}, over = {}) => Object.fromEntries([...Object.entries(under), ...Object.entries(over).map(([key, value]) => [key, isRecord(value) && isRecord(under[key]) ? merge(under[key], value) : value])]);
 
@@ -61,7 +65,7 @@ function problemsOf(agent) {
   for (const [at, set] of [["models.roles", roles], ...Object.entries(byCardType).map(([type, set]) => [`models.byCardType.${type}`, block(set, `models.byCardType.${type}`)])]) {
     for (const [role, model] of Object.entries(set)) {
       if (!ROLES.includes(role)) no(`${at}.${role} is not a role`, `A run has no role called "${role}" to give a model to.`);
-      else if (typeof model !== "string" || !model.includes("/")) no(`${at}.${role} is ${JSON.stringify(model)}, not provider/model`, `Write ${ROLE_NAMES[role]} as provider/model, for example anthropic/claude-sonnet-5.`);
+      else if (!callable(model)) no(`${at}.${role} is ${JSON.stringify(model)}, not anthropic/<id> or openai/<id>`, `Write ${ROLE_NAMES[role]} as anthropic/<id> or openai/<id>, for example anthropic/claude-sonnet-5.`);
     }
   }
   const { cadence, enabled, instructions } = isRecord(agent.advisor) ? agent.advisor : {};

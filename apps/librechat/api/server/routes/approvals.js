@@ -1,14 +1,14 @@
 const express = require('express');
 const { logger, SystemCapabilities, APPROVAL_LEDGER_STATES } = require('@librechat/data-schemas');
 const { hasCapability } = require('~/server/middleware/roles/capabilities');
-const { listApprovalLedger } = require('~/server/services/approvalLedger');
+const { listApprovalLedger, listWaitingChats } = require('~/server/services/approvalLedger');
 const { requireJwtAuth } = require('~/server/middleware');
 const { requireSection } = require('~/server/services/tenantAccess');
 const db = require('~/models');
 
 /**
  * Product patch: the approval ledger page's data (docs/head/approval-ledger.md, "The approval ledger page").
- * Read-only: nothing is approved, rejected or retried from here.
+ * Read-only: nothing is approved, rejected or retried from here. `/waiting` names what still waits.
  */
 const router = express.Router();
 
@@ -21,6 +21,18 @@ const text = (value) => {
   }
   return typeof value === 'string' ? value : null;
 };
+
+/** The viewer's own chats paused on an approval or a question, for the page's list of what waits. Own, whoever asks. */
+router.get('/waiting', requireJwtAuth, requireSection('approvals'), async (req, res) => {
+  try {
+    res.json({
+      chats: await listWaitingChats({ viewerId: req.user.id, tenantId: req.user.tenantId }),
+    });
+  } catch (error) {
+    logger.error('[approvals/waiting] could not list the waiting chats', error);
+    res.status(500).json({ code: 'WAITING_UNAVAILABLE' });
+  }
+});
 
 /** The viewer's own decisions in one chat: what keeps a decided call's line in the thread after a reload. */
 router.get('/decisions', requireJwtAuth, async (req, res) => {
@@ -85,7 +97,6 @@ router.get('/ledger', requireJwtAuth, requireSection('approvals'), async (req, r
     res.json(
       await listApprovalLedger({
         viewerId: req.user.id,
-        tenantId: req.user.tenantId,
         canReadAll,
         state,
         q,

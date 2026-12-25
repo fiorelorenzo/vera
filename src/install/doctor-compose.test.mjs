@@ -35,7 +35,15 @@ test("each expected service passes only as a running container that is not unhea
   assert.ok(checkComposeServices(tenant, { ...where, psFn: () => null }).every((r) => r.reason === "docker compose could not be asked"));
 });
 
-test("ingress: kind none asks the head directly, internal asks the proxy for the tenant's own name, acme and tunnel ask the public name", async () => {
+test("a container the Cloudflare tunnel left is named as a warning, never a failure", () => {
+  const tenant = composeTenant({ features: "minimal", ingress: { kind: "none" } });
+  const up = { state: "running", health: null };
+  const rows = checkComposeServices(tenant, { ...where, psFn: () => new Map([["websearch", up], ["activator", up], ["docker-guard-lazy", up], ["tunnel", up]]) });
+  assert.deepEqual(rows.filter((r) => r.status !== "pass").map((r) => [r.name, r.status]), [["vera-tunnel", "warn"]]);
+  assert.match(rows[0].reason, /docker rm -f vera-tunnel/);
+});
+
+test("ingress: kind none asks the head directly, internal asks the proxy for the tenant's own name, acme asks the public name", async () => {
   const none = composeTenant({ features: "minimal", ingress: { kind: "none" } });
   assert.equal((await checkIngress(none, { headFn: async () => 200, publicFn: async () => assert.fail("no public name") })).status, "pass");
   assert.equal((await checkIngress(none, { headFn: async () => 0, publicFn: async () => {} })).status, "fail");
@@ -48,7 +56,7 @@ test("ingress: kind none asks the head directly, internal asks the proxy for the
   assert.match((await checkIngress(internal, { probeFn: async () => ({ error: "ECONNREFUSED" }), publicFn: async () => {} })).reason, /did not answer on 127\.0\.0\.1:443 \(ECONNREFUSED\)/);
   assert.match((await checkIngress(internal, { probeFn: async () => ({ status: 502 }), publicFn: async () => {} })).reason, /answered 502/);
 
-  for (const kind of ["acme", "tunnel"]) {
+  for (const kind of ["acme"]) {
     const tenant = composeTenant({ features: "minimal", ingress: { kind } });
     assert.deepEqual(await checkIngress(tenant, { publicFn: async (d) => ({ status: "pass", reason: d }) }), { status: "pass", reason: "vera.example.test" });
   }
@@ -134,7 +142,7 @@ test("the apps row: internal asks the proxy on this machine, and where Apps are 
   const asked = [];
   await checkAppsHost(internal, { probeFn: async (host, { path }) => (asked.push(`${host}${path}`), { error: "ECONNREFUSED" }), publicFn: none });
   assert.deepEqual(asked, ["apps.vera.example.test/api/mcp/sandbox"]);
-  for (const ingress of [{ kind: "tunnel" }, { kind: "none" }, { kind: "private", address: "10.0.1.5", trustedProxies: ["10.0.0.0/24"] }]) {
+  for (const ingress of [{ kind: "none" }, { kind: "private", address: "10.0.1.5", trustedProxies: ["10.0.0.0/24"] }]) {
     const got = await checkAppsHost(composeTenant({ features: "minimal", ingress }), { probeFn: none, publicFn: none });
     assert.equal(got.status, "skipped", ingress.kind);
   }

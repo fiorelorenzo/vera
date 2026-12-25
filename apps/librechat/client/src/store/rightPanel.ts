@@ -51,9 +51,13 @@ const rightPanel = atom<RightPanelId | null>({
       if (browserWasOpen()) {
         setSelf('browser');
       }
-      onSet((next) => {
+      onSet((next, previous) => {
         if (announcedAutoChanges > 0) {
           announcedAutoChanges -= 1;
+          return;
+        }
+        /* The questions are a visit, not a way of working: they leave what is remembered of the browser panel alone. */
+        if (next === 'questions' || previous === 'questions') {
           return;
         }
         try {
@@ -90,7 +94,11 @@ const sidebarShown = selector<boolean>({
   get: ({ get }) => get(settings.sidebarExpanded) && get(sidebarFold) !== 'folded',
 });
 
+/** The question a notification asked for, until the surface that draws it has brought it into view. */
+const askFocus = atom<string | null>({ key: 'askFocus', default: null });
+
 export default {
+  askFocus,
   sidebarFold,
   sidebarShown,
   rightPanel,

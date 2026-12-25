@@ -21,11 +21,11 @@ export type LedgerRow = {
   decidedAt: string;
   tool: string;
   server: string | null;
-  /** What the person chose on the card, as a code; null for a call still waiting for an answer. */
-  decision: 'approve' | 'reject' | 'edit' | 'respond' | null;
+  /** What the person chose on the card, as a code. */
+  decision: 'approve' | 'reject' | 'edit' | 'respond';
   state: LedgerState;
-  /** The call is paused and nobody has answered yet: `decidedAt` is when it began to wait. Only on the viewer's own, `pending` rows. */
-  waiting?: true;
+  /** A question of Vera Code the person answered: what was asked and the answer chosen. Such a row has no conversation. */
+  question?: { title: string; card?: string; answer?: string };
   /** What the server answered once the approved call ran. */
   outcome: 'done' | 'failed' | 'unknown' | null;
   /** The call was approved but the receipts did not run it. */

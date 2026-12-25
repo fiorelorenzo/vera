@@ -109,6 +109,8 @@ async function readPrompts(user, now = Date.now()) {
 async function clearSuggestions(userId) {
   await clearSet(userId);
   await clearMatters(userId);
+  /** What the last pass wrote speaks of the matters that are gone. */
+  await require('~/models').clearInitiativeBrief(userId);
 }
 
 module.exports = {
