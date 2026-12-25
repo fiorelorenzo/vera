@@ -42,6 +42,7 @@ import { loadTenant } from "../../tenant/tenant.mjs";
 import { artifactsDirFor } from "../../tenant/artifacts-dir.mjs";
 import { tenantDir } from "../../tenant/tenant-dir.mjs";
 import { chatStrings, escalationText } from "../../render/chat-strings.mjs";
+import { notificationsIn } from "../notify/notifications.mjs";
 import { pushTitle } from "../notify/librechat-say.mjs";
 import { ownsRecord, recipientOf } from "../../tenant/scope.mjs";
 import { escalationHealthy } from "./browser-gate.mjs";
@@ -225,10 +226,11 @@ function heldAnswer(held, { requestedBy, userId }) {
 
 // Best-effort: a chat that is down must not turn a closed handoff into a thrown error, the
 // same rule `sayQuietly` states for itself.
-async function announce({ text, conversationId, userId = null }) {
+async function announce({ text, conversationId, userId = null, notification = null }) {
   try {
     const { sayQuietly } = await import(pathToFileURL(LIBRECHAT_SAY).href);
-    const said = await sayQuietly({ text, from: "handoff", conversationId: conversationId ?? null, userId });
+    /** The line stays in the chat; a push goes out only for a handoff that ended while something still waits for it. */
+    const said = await sayQuietly({ text, from: "handoff", conversationId: conversationId ?? null, userId, push: notification !== null, ...(notification ? { notification } : {}) });
     if (!said?.ok) log(`chat announce failed: ${said?.error}`);
   } catch (e) {
     log(`chat announce threw: ${e.message}`);
@@ -259,6 +261,20 @@ async function profileMount(profile, { listProfiles, getTenant }) {
 
 async function profileDisplayName(profile, deps) {
   return (await profileMount(profile, deps)).label;
+}
+
+/** The push for a handoff closed unanswered, with what is blocked; null for a screen the person took themselves, which nothing waits for. */
+export async function blockedNotice({ profile, requestedBy, reason }, { listProfiles = () => browserProfiles.list(), getTenant = tenant } = {}) {
+  if (requestedBy === "person") return null;
+  const label = await profileDisplayName(profile, { listProfiles, getTenant });
+  return notificationsIn(getTenant().locale.default).screenBlocked({ label, reason });
+}
+
+/** What a handoff gate's push says: the browser it hands over, by the name the panel shows, and why. Null when no open handoff has that gate. */
+export async function handoffNoticeOf(gateId) {
+  const record = openHandoffOfGate(gateId);
+  if (!record) return null;
+  return { label: await profileDisplayName(record.profile, { listProfiles: () => browserProfiles.list(), getTenant: tenant }), reason: record.reason };
 }
 
 /**
@@ -349,6 +365,7 @@ async function pollAndClose({ id, profile, gateId, deadline, conversationId, req
       if (await resumeAfterHandoff({ id, profile, requestedBy, conversationId, userId, answer: mine.resolution ?? null, fallback: line })) {
         return { resumed: true, reply: mine.resolution ?? null };
       }
+      // He closed it himself: the line stays in the chat and nothing is pushed.
       await announce({ text: line, conversationId, userId });
       return { resumed: true, reply: mine.resolution ?? null };
     }
@@ -364,6 +381,7 @@ async function pollAndClose({ id, profile, gateId, deadline, conversationId, req
     text: await expiredLine({ profile, requestedBy }),
     conversationId,
     userId,
+    notification: await blockedNotice({ profile, requestedBy, reason: readRecord(profile)?.reason }),
   });
   return { resumed: false, blocked: true, reason: "no answer within the window" };
 }
@@ -644,7 +662,7 @@ export async function reapHandoffs({ profiles = browserProfiles, gates = gateBro
     if (why === "its browser stopped" || why === "its screen is shut") {
       await resolveGate(cur, `closed: ${why}`);
       // The poller stands down on a record closed by somebody else, so whoever was waiting learns it from here.
-      await announce({ text: chatStrings(tenantLocale()).handoffStopped(cur.profile), conversationId: cur.conversationId, userId: cur.userId ?? null });
+      await announce({ text: chatStrings(tenantLocale()).handoffStopped(cur.profile), conversationId: cur.conversationId, userId: cur.userId ?? null, notification: await blockedNotice(cur) });
     }
     log(`reaped handoff ${cur.id} (${cur.profile}): ${why}`);
     return { id: cur.id, profile: cur.profile, why, revoked: true };

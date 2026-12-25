@@ -2,16 +2,21 @@
  * TENANT-ONLY. Every question a chat pauses on reaches the person's phone (LOR-1612): a tool
  * approval, a subagent's included, and a question the voice asked. The escalation service pushes,
  * once per pause and not for a browser call it already pushed; answering takes the push down.
+ * The push names the chat and what is asked; of a temporary chat it names neither.
  * A model's question is also kept there as a record with its schema and its answer (LOR-1550).
  * Best effort: nothing here holds or fails a run.
  */
 const { logger } = require('@librechat/data-schemas');
+const { isTemporaryRecord, isTemporaryTurn } = require('@librechat/api');
 const { announcePause, closePausePush } = require('~/server/services/TenantEscalationClient');
+const db = require('~/models');
 
 /** The service reads no longer a report: a pause over more calls is pushed by its first ones. */
 const MAX_CALLS = 20;
 
 const MAX_QUESTION_CHARS = 500;
+/** The title a chat has before it is named. */
+const UNNAMED = 'New Chat';
 const MAX_ANSWER_CHARS = 16000;
 
 /** What the model asked as a form schema (MCP elicitation), one string per question: the record the service keeps of it. */
@@ -55,7 +60,43 @@ const waitingCalls = (pendingAction) => {
   return [payload?.tool_call_id ?? actionId];
 };
 
-async function report(send, user, conversationId, pendingAction, resumeValue, language) {
+/** What an approval is of, in a few words: the card's own title once written, else who it goes to, else the tool by its name. */
+const approvalOf = (pendingAction, cardTitle) => {
+  if (cardTitle) {
+    return cardTitle;
+  }
+  const recipient = pendingAction.card?.facts?.find((fact) => fact.kind === 'recipient');
+  if (recipient) {
+    return recipient.value;
+  }
+  const name = pendingAction.payload.action_requests?.[0]?.name ?? '';
+  const [tool, server] = name.split('_mcp_');
+  return `${tool.replaceAll('_', ' ')}${server ? ` (${server})` : ''}`;
+};
+
+/** What the push says of a pause: the chat's title and what is asked, or that the chat is temporary. */
+const wordsOf = async ({ user, conversationId, pendingAction, req, cardTitle }) => {
+  let convo;
+  try {
+    convo = await db.getConvo(user.id, conversationId);
+  } catch (error) {
+    /** Not known to be kept: the pause is still pushed, with no words of the chat. */
+    logger.warn(`[chatPauseNotify] no chat title for ${conversationId}: ${error.message}`);
+    return { temporary: true };
+  }
+  if ((convo != null && isTemporaryRecord(convo)) || isTemporaryTurn(req)) {
+    return { temporary: true };
+  }
+  const title = convo?.title === UNNAMED ? null : convo?.title;
+  const { payload } = pendingAction;
+  if (payload?.type === 'tool_approval') {
+    return { title, what: approvalOf(pendingAction, cardTitle) };
+  }
+  const question = payload?.question?.question ?? payload?.questions?.[0]?.question;
+  return { title, question: String(question ?? '').slice(0, MAX_QUESTION_CHARS) };
+};
+
+async function report(send, { user, conversationId, pendingAction, resumeValue, asked }) {
   /** A head with no key to the service has none to push through. */
   if (!process.env.BROWSER_GATE_KEY || !user || !pendingAction) {
     return;
@@ -67,7 +108,8 @@ async function report(send, user, conversationId, pendingAction, resumeValue, la
       toolUseIds: waitingCalls(pendingAction),
       kind: pendingAction.payload?.type === 'tool_approval' ? 'approval' : 'question',
       /** The push is written in it; without one the service writes in the installation's. */
-      language,
+      language: asked?.language,
+      ...(asked ? await wordsOf({ user, conversationId, pendingAction, ...asked }) : {}),
       ...recordOf(pendingAction.payload, resumeValue),
     });
   } catch (error) {
@@ -75,10 +117,15 @@ async function report(send, user, conversationId, pendingAction, resumeValue, la
   }
 }
 
-const notifyPauseAsked = ({ user, conversationId, pendingAction, language }) =>
-  report(announcePause, user, conversationId, pendingAction, undefined, language);
+const notifyPauseAsked = ({ user, conversationId, pendingAction, language, req, cardTitle }) =>
+  report(announcePause, {
+    user,
+    conversationId,
+    pendingAction,
+    asked: { language, req, cardTitle },
+  });
 
 const notifyPauseAnswered = ({ user, conversationId, pendingAction, resumeValue = null }) =>
-  report(closePausePush, user, conversationId, pendingAction, resumeValue);
+  report(closePausePush, { user, conversationId, pendingAction, resumeValue });
 
 module.exports = { notifyPauseAsked, notifyPauseAnswered };
