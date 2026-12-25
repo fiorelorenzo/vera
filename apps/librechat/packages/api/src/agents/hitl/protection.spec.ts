@@ -134,6 +134,38 @@ describe('assertResumeRuntimeContentAllowed', () => {
     expect(dependencies.getFiles).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    ['no content filter', {}],
+    ['a content filter that reads no history', { filters: { files: { pii: { fields: ['name'] } } } }],
+  ])(
+    'resumes a temporary chat past its first message, whose earlier message is stored, with %s',
+    async (_, appConfig) => {
+      const dependencies = createDependencies();
+      dependencies.getAgentCheckpointer.mockResolvedValue({
+        getTuple: jest.fn().mockResolvedValue({
+          checkpoint: {
+            channel_values: {
+              messages: ['first', 'second'].map((sourceMessageId) => ({
+                role: 'human',
+                additional_kwargs: { sourceMessageId },
+              })),
+            },
+          },
+        }),
+      });
+      const first = { messageId: 'first', isCreatedByUser: true, text: 'hello' };
+      const second = { messageId: 'second', isCreatedByUser: true, text: 'send it' };
+      dependencies.getMessages.mockResolvedValue([first, second]);
+
+      await expect(
+        assertResumeRuntimeContentAllowed(
+          { ...createInput(appConfig), storedMessages: [second] },
+          dependencies,
+        ),
+      ).resolves.toEqual({ resolvedFiles: [], checkpointFiles: [] });
+    },
+  );
+
   it('hydrates checkpoint-bound files when content filters are inactive', async () => {
     const dependencies = createDependencies();
     dependencies.getAgentCheckpointer.mockResolvedValue({
