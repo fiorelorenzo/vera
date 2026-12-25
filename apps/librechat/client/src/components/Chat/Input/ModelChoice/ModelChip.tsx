@@ -182,7 +182,7 @@ export default function ModelChip({
               aria-busy={saving}
               className={cn(
                 composerChipClasses(),
-                'max-w-full min-w-0',
+                'max-w-full min-w-0 group-data-[compact]/composer:min-w-9',
                 'focus-visible:ring-ring-primary focus-visible:ring-2 focus-visible:outline-none',
                 isOpen && 'bg-surface-hover',
                 (disabled || saving) && 'cursor-not-allowed opacity-50',
@@ -195,7 +195,8 @@ export default function ModelChip({
             <CircleAlert className="text-status-warning size-3.5 shrink-0" aria-hidden="true" />
           )}
           {!saving && needsPlan == null && <ProviderGlyph className="size-3.5" choice={current} />}
-          <span className="max-w-[7rem] min-w-0 truncate sm:max-w-[12rem]">
+          {/* Gives way to the logo alone when the row is short (`useComposerFit`), never cut to fit. */}
+          <span className="max-w-[12rem] min-w-0 truncate group-data-[compact]/composer:sr-only">
             {shortModelName(inUse.label)}
           </span>
           {service != null && next.isLoading && <InlineMark className="size-3.5" />}
