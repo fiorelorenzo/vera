@@ -28,6 +28,7 @@ export type CodeProject = {
     production?: { trigger?: string; mode?: Delivery; verify?: Verify };
   };
   nestedContainers?: boolean;
+  language?: string;
   chrome?: boolean;
   runners?: string[];
   atOnce?: unknown;
