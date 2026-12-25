@@ -38,17 +38,17 @@ describe('GET /api/tenant/memory-payer/person', () => {
       name: 'Alex',
     });
     const byId = await ask({ id: PERSON });
-    expect(byId.body).toEqual({ userId: PERSON, email: 'alex@example.com' });
+    expect(byId.body).toEqual({ person: { userId: PERSON, email: 'alex@example.com' } });
     expect(mockFindUser).toHaveBeenLastCalledWith({ _id: PERSON }, 'email role');
     await ask({ email: 'Alex@Example.com' });
     expect(mockFindUser).toHaveBeenLastCalledWith({ email: 'alex@example.com' }, 'email role');
   });
 
-  it('answers 404 for a guest and for an account that is gone', async () => {
+  it('names nobody for a guest and for an account that is gone', async () => {
     mockFindUser.mockResolvedValueOnce({ _id: PERSON, email: 'gwen@outside.test', role: 'GUEST' });
-    expect((await ask({ id: PERSON })).status).toBe(404);
+    expect((await ask({ id: PERSON })).body).toEqual({ person: null });
     mockFindUser.mockResolvedValueOnce(null);
-    expect((await ask({ id: PERSON })).status).toBe(404);
+    expect((await ask({ id: PERSON })).body).toEqual({ person: null });
   });
 
   it('opens to the gate key alone and to one well formed person', async () => {

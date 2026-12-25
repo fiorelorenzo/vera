@@ -1,8 +1,9 @@
 /**
  * TENANT-ONLY: whose a memory archive is, as an address, for the memory gate, which names the person a call on their archive is paid by
  * (`src/services/memory-gate/payer.mjs`, docs/servers/hindsight.md, "Who pays for memory work"). No session: the gate presents the key the head
- * already holds for it (`MEMORY_GATE_KEY`). Answers one person's id and address, never a list and nothing else of theirs; an account that is gone,
- * or a guest's (for whom nothing is spent), is a 404. Must never reach a pr/* branch.
+ * already holds for it (`MEMORY_GATE_KEY`). Answers `{ person: { userId, email } }`, one person and nothing else of theirs, never a list;
+ * `{ person: null }` for an account that is gone or a guest's (for whom nothing is spent). Never a 404, so that a gate asking a head that has no
+ * such route yet (an update in progress) does not read its answer as "gone". Must never reach a pr/* branch.
  */
 const { createHash, timingSafeEqual } = require('node:crypto');
 const express = require('express');
@@ -38,9 +39,9 @@ router.get('/person', async (req, res) => {
       'email role',
     );
     if (!user?.email || user.role === SystemRoles.GUEST) {
-      return res.status(404).json({ message: 'No such person' });
+      return res.json({ person: null });
     }
-    return res.json({ userId: String(user._id), email: user.email });
+    return res.json({ person: { userId: String(user._id), email: user.email } });
   } catch (error) {
     logger.error('[tenant/memory-payer] could not read a person', error);
     return res.status(500).json({ message: 'Could not read the person' });

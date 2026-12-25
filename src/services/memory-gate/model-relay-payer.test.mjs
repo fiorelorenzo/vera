@@ -62,7 +62,7 @@ async function install() {
       const query = new URL(url).searchParams;
       asked.push(Object.fromEntries(query));
       const person = Object.values(PEOPLE).find((each) => each.userId === query.get("id") || each.email === query.get("email"));
-      return person ? { ok: true, status: 200, json: async () => person } : { ok: false, status: 404 };
+      return { ok: true, status: 200, json: async () => ({ person: person ?? null }) };
     },
   });
   const payer = createMemoryPayer({ tenant: () => tenant, jobs: double.jobs, people });

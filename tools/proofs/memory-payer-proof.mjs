@@ -158,7 +158,7 @@ async function main() {
     }
     const query = new URL(req.url, "http://head.invalid").searchParams;
     const person = Object.values(PEOPLE).find((each) => each.userId === query.get("id") || each.email === query.get("email"));
-    return person ? reply(res, 200, person) : reply(res, 404, {});
+    return reply(res, 200, { person: person ?? null });
   });
   cleanups.push(() => models.server.close(), () => head.server.close());
 

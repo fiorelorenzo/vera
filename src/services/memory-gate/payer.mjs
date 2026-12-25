@@ -20,18 +20,17 @@ export const formatOf = (provider) => (provider.kind === "subscription" ? (provi
 
 /**
  * The head's answer to "who is this person": `{ userId, email }`, or null for an account that is gone or a guest's. Asked with the gate's own key, the one
- * the head already holds (`MEMORY_GATE_KEY`).
+ * the head already holds (`MEMORY_GATE_KEY`). Anything but that answer (a head restarting, one of the release before this route) waits.
  *
  * @param {{ token: () => string, url?: string, fetch?: typeof fetch }} deps
  * @returns {(who: { id: string } | { email: string }) => Promise<{ userId: string, email: string } | null>}
  */
 export function createHeadPeople({ token, url = HEAD_URL, fetch: fetchImpl = globalThis.fetch }) {
   return async (who) => {
-    let response;
     try {
-      response = await fetchImpl(`${url}/api/tenant/memory-payer/person?${new URLSearchParams(who)}`, { headers: { authorization: `Bearer ${token()}` }, redirect: "error", signal: AbortSignal.timeout(TIMEOUT_MS) });
-      if (response.status === 404) return null;
-      if (response.ok) return await response.json();
+      const response = await fetchImpl(`${url}/api/tenant/memory-payer/person?${new URLSearchParams(who)}`, { headers: { authorization: `Bearer ${token()}` }, redirect: "error", signal: AbortSignal.timeout(TIMEOUT_MS) });
+      const answer = response.ok ? await response.json() : undefined;
+      if (answer?.person !== undefined) return answer.person;
     } catch {
       // A head that does not answer and one that answers an error are the same: whose archive this is cannot be told.
     }
