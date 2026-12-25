@@ -8359,5 +8359,21 @@
   "com_tenant_settings_code_verify_revert": "Open a revert and ask me",
   "com_tenant_settings_code_verify_notify": "Only tell me",
   "com_tenant_settings_code_rework": "State that starts a card over",
-  "com_tenant_settings_code_rework_none": "None"
+  "com_tenant_settings_code_rework_none": "None",
+  "com_tenant_settings_code_label": "Label of its cards",
+  "com_tenant_settings_code_label_none": "Every card of the team",
+  "com_tenant_settings_code_label_field": "Label, when projects share a team (optional)",
+  "com_tenant_settings_code_limits": "Cards at once",
+  "com_tenant_settings_code_limits_help": "The lowest number applies, from the next card on. Lowering one stops no card in hand.",
+  "com_tenant_settings_code_limit_total": "In all, at most",
+  "com_tenant_settings_code_limit_total_help": "Keep it at 1 for now: with more, two cards that change the same files stop at the merge.",
+  "com_tenant_settings_code_limit_wrong": "Write a whole number from 1 to {{most}}.",
+  "com_tenant_settings_code_limit_machine": "On {{name}}, at most",
+  "com_tenant_settings_code_limit_machine_memory": "{{gb}} GB of memory.",
+  "com_tenant_settings_code_limit_machine_ceiling": "The machine itself takes at most {{ceiling}}.",
+  "com_tenant_settings_code_limit_machine_fewer_none": "Its memory is not enough for any card: one can need up to {{gb}} GB.",
+  "com_tenant_settings_code_limit_machine_fewer_one": "Its memory is enough for {{count}} card at a time, not {{asked}}: a card can need up to {{gb}} GB.",
+  "com_tenant_settings_code_limit_machine_fewer_other": "Its memory is enough for {{count}} cards at a time, not {{asked}}: a card can need up to {{gb}} GB.",
+  "com_tenant_settings_code_limit_project": "Cards at once, at most",
+  "com_tenant_settings_code_limit_project_none": "No limit of its own"
 }

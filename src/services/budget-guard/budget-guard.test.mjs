@@ -73,7 +73,7 @@ test("windows: each person's accounts and the allowance are read, kept for the h
       proxy.usage.set(nobodys, claudeUsage({ five: 0.99, week: 0.99 }));
       const pushed = [];
       const deps = {
-        tenant: { ...TENANT, spend: { perUser: { start: 1, refill: 10_000_000, interval: { value: 1, unit: "weeks" } } } },
+        tenant: { ...TENANT, locale: { default: "en", timezone: "Europe/Rome" }, spend: { perUser: { start: 1, refill: 10_000_000, interval: { value: 1, unit: "weeks" } } } },
         spend: async () => [{ userId: "u2", costUsd: 1 }],
         push: async (payload, opts) => pushed.push({ payload, opts }),
         now: () => Date.parse("2026-10-22T10:00:00Z"),

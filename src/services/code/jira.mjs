@@ -4,6 +4,7 @@
 // is `jira-intake.mjs`.
 import { jiraCall } from "./jira-api.mjs";
 import { jiraIssues, wiki } from "./jira-issues.mjs";
+import { byLabel } from "./project-of.mjs";
 import { TrackerError } from "./tracker.mjs";
 
 const API = "https://api.atlassian.com/ex/jira";
@@ -14,7 +15,13 @@ export const JIRA_NOTICES = Object.freeze({ noTransition: "notMoved", failed: "w
 const STATUS = "vera.status";
 const COMMENT = "vera.comment";
 const PRIORITIES = { Highest: 1, High: 2, Medium: 3, Low: 4, Lowest: 4 };
-const FIELDS = "assignee,status,resolution,project,summary,description,priority,created,creator";
+const FIELDS = "assignee,status,resolution,project,summary,description,priority,created,creator,labels,duedate,issuelinks";
+const labelsOf = (issue) => (issue.fields.labels ?? []).map((name) => ({ name, group: null }));
+/** The issues that block this one and are not done: the inward side of a `Blocks` link, whatever the site calls its type. */
+const blockersOf = (issue) =>
+  (issue.fields.issuelinks ?? [])
+    .filter(({ type, inwardIssue }) => inwardIssue && (same(type.name, "Blocks") || same(type.inward, "is blocked by")) && inwardIssue.fields.status.statusCategory.key !== "done")
+    .map(({ inwardIssue }) => ({ id: inwardIssue.id, identifier: inwardIssue.key }));
 const MAX_PAGES = 20;
 const PAGE = 100;
 
@@ -71,10 +78,16 @@ export function createJira({ site, token, projects, delegators = [], words, tell
   const trusted = (comment) => listed.has(comment.author?.accountId) && listed.has((comment.updateAuthor ?? comment.author).accountId);
   let self = null;
   const me = async () => (self ??= (await call("GET", "/rest/api/3/myself")).accountId);
+  /** A site without Jira Software has no `Rank` to order by: found out once. */
+  let unranked = false;
 
   const issuePath = (card) => `/rest/api/3/issue/${encodeURIComponent(card)}`;
   const read = (card, fields = FIELDS) => call("GET", `${issuePath(card)}?fields=${fields}`);
-  const projectOf = (issue) => projects.find((project) => same(project.team, issue.fields.project.key));
+  /** The project of an issue's key and labels; the first of its key where the labels do not say, whose words and transitions then serve. */
+  const projectOf = (issue) => {
+    const own = projects.filter((project) => same(project.team, issue.fields.project.key));
+    return byLabel(own, labelsOf(issue)).project ?? own[0];
+  };
 
   /** A page of an issue's comments, newest first. */
   const commentPage = (card, from = 0) => call("GET", `${issuePath(card)}/comment?orderBy=-created&maxResults=${PAGE}&startAt=${from}&expand=properties`);
@@ -90,9 +103,9 @@ export function createJira({ site, token, projects, delegators = [], words, tell
   }
 
   /** The one status comment says the latest thing. */
-  async function status({ card, say, url }) {
-    const project = projectOf(await read(card, "project"));
-    const body = adf(words(project?.language)[say](), url);
+  async function status({ card, say, url, about }) {
+    const project = projectOf(await read(card, "project,labels"));
+    const body = adf(words(project?.language)[say](about), url);
     const kept = await own(card, STATUS);
     if (kept) await call("PUT", `${issuePath(card)}/comment/${kept.id}`, { body });
     else await call("POST", `${issuePath(card)}/comment`, { body, properties: [{ key: STATUS, value: {} }] });
@@ -100,7 +113,7 @@ export function createJira({ site, token, projects, delegators = [], words, tell
 
   /** The project's transition of that name, taken once. One that is not there is the owner's to hear of, and nothing is written on the card. */
   async function transition(card, phase = "done") {
-    const issue = await read(card, "project,status,summary");
+    const issue = await read(card, "project,status,summary,labels");
     const name = projectOf(issue)?.states?.[phase];
     if (!name || same(issue.fields.status.name, name)) return;
     const { transitions } = await call("GET", `${issuePath(card)}/transitions`);
@@ -205,6 +218,7 @@ export function createJira({ site, token, projects, delegators = [], words, tell
         title: fields.summary,
         words: { title: fields.summary, description: textOfAdf(fields.description) },
         team: fields.project.key,
+        labels: labelsOf(issue),
         state: fields.status.name,
         delegated: fields.assignee?.accountId === account,
         closed,
@@ -212,7 +226,28 @@ export function createJira({ site, token, projects, delegators = [], words, tell
         canceled: closed && !same(fields.status.name, project?.states?.done) && fields.resolution?.name !== "Done",
         priority: PRIORITIES[fields.priority?.name] ?? 0,
         createdAt: new Date(fields.created).toISOString(),
+        due: fields.duedate ?? null,
+        blockedBy: blockersOf(issue),
       };
+    },
+
+    /** Many issues at once by id, with each one's place in the board's rank among them where the site ranks. */
+    async readCards(cards) {
+      const account = await me();
+      const jql = `id in (${cards.join(",")})`;
+      let found;
+      if (!unranked) {
+        try {
+          found = await this.search(`${jql} ORDER BY Rank ASC`);
+        } catch (error) {
+          if (error.kind !== "permanent") throw error;
+        }
+      }
+      if (!found) {
+        found = await this.search(jql);
+        unranked = true;
+      }
+      return new Map(found.issues.map((issue, position) => [issue.id, { ...this.cardOf(issue, account), ...(unranked ? {} : { position }) }]));
     },
 
     async readCard(card) {

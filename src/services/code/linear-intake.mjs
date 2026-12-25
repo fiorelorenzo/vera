@@ -4,6 +4,7 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { GITHUB_WEBHOOK_PATH, githubEventOf, signsGitHub } from "./github-intake.mjs";
 import { add } from "./outbox.mjs";
+import { byLabel } from "./project-of.mjs";
 
 export const WEBHOOK_PATH = "/hooks/linear";
 export const WEBHOOK_PATHS = [WEBHOOK_PATH, GITHUB_WEBHOOK_PATH];
@@ -84,11 +85,13 @@ export function createLinearIntake({ store, board, tracker, secretOf, installati
     return found ? (found.person ?? found.email).toLowerCase() : null;
   };
 
-  const projectOf = (installation, team) => {
+  /** `{ project }` of a card of `team` with these labels, or `{ refused, labels }` (`project-of.mjs`). */
+  const projectOf = (installation, team, labels) => {
     const own = projects.filter((project) => project.installation === installation.id);
     // An issue's project is the one that works its repository.
-    if (isGitHub(installation)) return own.find((project) => project.repos.some(({ repo }) => repo.toLowerCase() === team.toLowerCase()));
-    return own.find((project) => project.team === team) ?? own.find((project) => !project.team);
+    if (isGitHub(installation)) return { project: own.find((project) => project.repos.some(({ repo }) => repo.toLowerCase() === team.toLowerCase())) };
+    const teamed = own.filter((project) => project.team === team);
+    return byLabel(teamed.length ? teamed : own.filter((project) => !project.team), labels);
   };
 
   /** The session a delegation without a session event is answered in: the one Linear made for it, else one still open, else a new one. */
@@ -146,6 +149,7 @@ export function createLinearIntake({ store, board, tracker, secretOf, installati
     const linear = tracker(installation.id);
     // The card as it is now decides, not what an event said of it a moment or an hour ago.
     const card = await linear.readCard(cardId);
+    board.learn(key, card);
     if (event.type === "status") {
       const held = store.state.cards[key];
       const named = projects.find(({ id }) => id === held?.project)?.states?.rework;
@@ -182,12 +186,15 @@ export function createLinearIntake({ store, board, tracker, secretOf, installati
     if (!person) return answer("response", says.notAllowed);
     if (card.closed) return answer("response", says.finished);
     if (!card.delegated) return answer("response", says.notDelegated);
-    const project = projectOf(installation, event.team);
-    if (!project) return answer("response", says.noProject);
-    // A mention on a card already in hand leaves the run in the session it has.
+    // A card already in hand keeps its project, whatever its labels say now.
     const held = store.state.cards[key];
-    if (event.mention && held && held.state !== "done") return answer(kindIn(sessionId), says.already);
-    const { queued } = board.enqueue({ installation: installation.id, project: project.id, delivery: event.id, sessionId, person, card: { id: cardId, identifier: event.identifier, title: card.title, words: event.words, priority: card.priority, createdAt: card.createdAt, team: event.teamId } });
+    const inHand = held && held.state !== "done";
+    // A mention on a card already in hand leaves the run in the session it has.
+    if (event.mention && inHand) return answer(kindIn(sessionId), says.already);
+    const { project, refused, labels } = inHand ? { project: projects.find(({ id }) => id === held.project) } : projectOf(installation, event.team, card.labels);
+    if (refused) return answer("response", says[refused](labels.join(", ")));
+    if (!project) return answer("response", says.noProject);
+    const { queued } = board.enqueue({ installation: installation.id, project: project.id, delivery: event.id, sessionId, person, card: { id: cardId, identifier: event.identifier, title: card.title, words: event.words, priority: card.priority, createdAt: card.createdAt, team: event.teamId, due: card.due, position: card.position, blockedBy: card.blockedBy } });
     // Delegated while already in its rework state: this delegation is the new start.
     const inRework = project.states?.rework;
     if (inRework) board.seenInRework(key, card.state?.toLowerCase() === inRework.toLowerCase());

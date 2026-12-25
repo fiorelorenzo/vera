@@ -68,6 +68,7 @@ const service = createCodeService({
   installations: tenant.code.installations,
   trackers,
   projects: tenant.code.projects,
+  limits: tenant.code.limits,
   github: (project) => githubs.get(project.id),
   app,
   agent: tenant.code.agent,

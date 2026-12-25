@@ -1,6 +1,8 @@
 // What `code_status` answers: the cards delegated by one person, as they are now on the service's board, so that a chat says where the work stands from the service
 // and not from memory. Read only, and one person's alone: a card nobody's name is on is the owner's.
 
+import { ordered } from "./queue.mjs";
+
 /** The finished cards told: the latest ones, of the month the board keeps them. */
 const DONE_SHOWN = 10;
 /** A run writes its question after reading the card, so it is passed on short and named as the run's words. */
@@ -45,6 +47,8 @@ function told(card, at, reports) {
     ...(card.checked ? { checked: card.checked } : {}),
     ...(state === "queued" && card.notBefore > at ? { heldUntil: new Date(card.notBefore).toISOString(), heldFor: "a usage limit" } : {}),
     ...(state === "queued" && card.waits?.why ? { waits: card.waits.why } : {}),
+    ...(state === "queued" && card.blockedBy?.length ? { blockedBy: card.blockedBy.map(({ identifier }) => identifier) } : {}),
+    ...(state !== "done" && card.first ? { first: true } : {}),
     ...(state === "done" ? { finishedAt: new Date(card.doneAt).toISOString() } : {}),
   };
 }
@@ -62,10 +66,13 @@ function told(card, at, reports) {
 export function overview({ board, status, email, owner, project, now, trackerDown }) {
   const who = email.toLowerCase();
   const mine = (person) => (person ?? owner)?.toLowerCase() === who;
-  const all = Object.values(board.cards)
-    .filter((card) => mine(card.person) && (!project || card.project === project))
-    .map((card) => told(card, now, board.reports))
-    .sort((a, b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state) || String(b.finishedAt ?? "").localeCompare(String(a.finishedAt ?? "")));
+  // The queued cards are told in the order they are taken.
+  const places = new Map(ordered(board.cards).map(({ key }, at) => [key, at]));
+  const all = Object.entries(board.cards)
+    .filter(([, card]) => mine(card.person) && (!project || card.project === project))
+    .map(([key, card]) => [places.get(key) ?? 0, told(card, now, board.reports)])
+    .sort(([at, a], [bt, b]) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state) || String(b.finishedAt ?? "").localeCompare(String(a.finishedAt ?? "")) || at - bt)
+    .map(([, card]) => card);
   const done = all.filter((card) => card.state === "done");
   const cards = [...all.filter((card) => card.state !== "done"), ...done.slice(0, DONE_SHOWN)];
   /** A card is on its runner while claimed, a question out or not. */

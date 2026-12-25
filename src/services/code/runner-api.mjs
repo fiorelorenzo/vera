@@ -12,9 +12,13 @@ const MAX_CAPACITY = 16;
 const count = (value, max) => (Number.isInteger(value) && value > 0 ? Math.min(value, max) : 0);
 const word = (value) => (typeof value === "string" ? value.slice(0, 200) : undefined);
 
-/** What a runner says of itself, held to the fields that are read. */
+/**
+ * What a runner says of itself, held to the fields that are read. One that `followsSettings` has no number of its own, so only Settings
+ * limits it; the `capacity` of 1 it also says is for a service that does not know the word.
+ */
 const reportOf = (report = {}) => ({
-  capacity: count(report.capacity, MAX_CAPACITY),
+  capacity: report.followsSettings === true ? MAX_CAPACITY : count(report.capacity, MAX_CAPACITY),
+  ...(report.followsSettings === true ? { followsSettings: true } : {}),
   canRun: report.canRun === true,
   reason: word(report.reason),
   freeMemoryMb: count(report.freeMemoryMb, 2 ** 31),

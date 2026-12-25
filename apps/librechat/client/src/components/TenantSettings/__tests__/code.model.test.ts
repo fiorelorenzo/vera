@@ -5,9 +5,11 @@ import {
   idFor,
   minutesOf,
   publishing,
+  memoryFits,
   stageCheck,
   stageCode,
   unsetCode,
+  withMachineLimit,
 } from '../code/model';
 
 const config = {
@@ -17,6 +19,26 @@ const config = {
     ],
   },
 };
+
+describe('how many cards at once', () => {
+  it('changes one machine’s number whatever the case of its name, and takes the list away with the last', () => {
+    const one = withMachineLimit(undefined, 'Desk', 2);
+    expect(one).toEqual([{ name: 'Desk', atOnce: 2 }]);
+    expect(withMachineLimit(one, 'desk', 3)).toEqual([{ name: 'Desk', atOnce: 3 }]);
+    expect(withMachineLimit(one, 'laptop', 1)).toHaveLength(2);
+    expect(withMachineLimit(one, 'DESK', undefined)).toBeUndefined();
+  });
+
+  it('says how many a machine’s memory holds only where a project says what a card needs', () => {
+    const project = config.code.projects[0];
+    expect(memoryFits(16000, [{ ...project, memoryMb: 6000 }, project])).toEqual({
+      fits: 2,
+      needs: 6000,
+    });
+    expect(memoryFits(16000, [project])).toBeNull();
+    expect(memoryFits(null, [{ ...project, memoryMb: 6000 }])).toBeNull();
+  });
+});
 
 describe('the Code area’s staged changes', () => {
   it('keeps what was staged of one project when another is added, and writes the list once', () => {

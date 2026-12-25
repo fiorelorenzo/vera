@@ -8,6 +8,8 @@ import { TrackerError } from "./tracker.mjs";
 const TYPES = { bug: ["Bug", "Task"], feature: ["Story", "New Feature", "Task"], improvement: ["Improvement", "Task"], debt: ["Task", "Story"] };
 const PRIORITIES = { 1: "Highest", 2: "High", 3: "Medium", 4: "Low" };
 const marker = (id) => `vera-${id}`;
+/** A label's id beside the issue types', which are what `createIssue` is otherwise given. */
+const LABEL = "label:";
 
 /** The card's markdown as Jira's wiki markup, for the little the service writes: bold and links. */
 export const wiki = (text) => text.replace(/\*\*(.+?)\*\*/g, "*$1*").replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, "[$1|$2]");
@@ -31,7 +33,7 @@ export function jiraIssues({ api, site, authorization, fetch: send = fetch, call
   return {
     /** `teamId` is the project's key, and each of `teamLabels` is the issue type a kind of finding becomes. */
     async readSource(key) {
-      const { key: name = key, fields } = await call("GET", `/rest/api/2/issue/${encodeURIComponent(key)}?fields=project,parent`);
+      const { key: name = key, fields } = await call("GET", `/rest/api/2/issue/${encodeURIComponent(key)}?fields=project,parent,labels`);
       const project = fields.project.key;
       const { issueTypes } = await call("GET", `/rest/api/3/issue/createmeta/${encodeURIComponent(project)}/issuetypes`);
       const teamLabels = Object.entries(TYPES).flatMap(([kind, names]) => {
@@ -41,7 +43,7 @@ export function jiraIssues({ api, site, authorization, fetch: send = fetch, call
       // The new issue joins the source's epic; a sub-task's parent is no place for it.
       const parent = fields.parent?.fields?.issuetype?.hierarchyLevel > 0 ? fields.parent.key : null;
       // A client reads what is filed on their site, so a run's words go there only on a yes, unless the project says `auto` (`findings.mjs`).
-      return { identifier: name, url: `${site}/browse/${name}`, public: true, teamId: project, estimates: false, projectId: parent, milestoneId: null, labels: [], teamLabels };
+      return { identifier: name, url: `${site}/browse/${name}`, public: true, teamId: project, estimates: false, projectId: parent, milestoneId: null, labels: (fields.labels ?? []).map((label) => ({ id: `${LABEL}${label}`, name: label, group: null })), teamLabels };
     },
 
     searchIssues: ({ teamId, title }) => search(`project = ${quoted(teamId)} AND statusCategory != Done AND summary ~ ${quoted(title.replace(/[^\p{L}\p{N} ]+/gu, " ").trim())}`),
@@ -50,13 +52,14 @@ export function jiraIssues({ api, site, authorization, fetch: send = fetch, call
     async createIssue({ id, teamId, title, description, priority, labelIds = [], projectId }) {
       const [known] = await search(`project = ${quoted(teamId)} AND labels = ${quoted(marker(id))}`);
       if (known) return known;
-      const [type] = labelIds;
+      const type = labelIds.find((each) => !each.startsWith(LABEL));
       if (!type) throw new TrackerError("permanent", `the project ${teamId} has no issue type for this kind of finding`);
+      const labels = [marker(id), ...labelIds.filter((each) => each.startsWith(LABEL)).map((each) => each.slice(LABEL.length))];
       // A priority is set only where the project's create screen has one: elsewhere Jira refuses the whole issue.
       const { fields } = await call("GET", `/rest/api/3/issue/createmeta/${encodeURIComponent(teamId)}/issuetypes/${type}`);
       const level = fields.find((field) => field.key === "priority")?.allowedValues?.find((value) => value.name === PRIORITIES[priority]);
       const made = await call("POST", "/rest/api/2/issue", {
-        fields: { project: { key: teamId }, issuetype: { id: type }, summary: title, description: wiki(description), labels: [marker(id)], ...(level ? { priority: { id: level.id } } : {}), ...(projectId ? { parent: { key: projectId } } : {}) },
+        fields: { project: { key: teamId }, issuetype: { id: type }, summary: title, description: wiki(description), labels, ...(level ? { priority: { id: level.id } } : {}), ...(projectId ? { parent: { key: projectId } } : {}) },
       });
       return { id: made.id ?? made.key, identifier: made.key, title, url: `${site}/browse/${made.key}` };
     },

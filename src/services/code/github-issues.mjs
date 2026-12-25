@@ -118,6 +118,17 @@ export function createGitHubIssues({ app, delegators = [], fetch: send = fetch, 
   }
   const labelNames = (of) => of.labels.map((label) => label.name);
 
+  /** The open issues GitHub says block this one, of whatever repository. */
+  async function blockersOf(repo, number) {
+    const some = await call(repo, "GET", `/repos/${repo}/issues/${number}/dependencies/blocked_by?per_page=100`);
+    return some
+      .filter((of) => of.state === "open")
+      .map((of) => {
+        const at = of.repository_url.split("/").slice(-2).join("/");
+        return { id: cardIdOf(at, of.number), identifier: identifierOf(at, of.number) };
+      });
+  }
+
   /** A comment under `id`, posted once however often it is asked. */
   async function post(card, id, body) {
     const { repo, number } = issueOf(card);
@@ -170,7 +181,11 @@ export function createGitHubIssues({ app, delegators = [], fetch: send = fetch, 
         if (error.kind !== "permanent") throw error;
         return { delegated: false, closed: true, canceled: true, priority: 0, createdAt: new Date(now()).toISOString() };
       }
-      return { title: of.title, delegated: labelNames(of).includes(LABEL), closed: of.state === "closed", canceled: of.state === "closed" && of.state_reason !== "completed", priority: 0, createdAt: of.created_at };
+      // The issue says how many open ones block it (`blocked_by`; `total_blocked_by` counts the closed too), so the list is asked for only
+      // where one does.
+      const dependencies = of.issue_dependencies_summary;
+      const blocked = dependencies ? { blockedBy: dependencies.blocked_by ? await blockersOf(repo, number) : [] } : {};
+      return { title: of.title, delegated: labelNames(of).includes(LABEL), closed: of.state === "closed", canceled: of.state === "closed" && of.state_reason !== "completed", priority: 0, createdAt: of.created_at, ...blocked };
     },
 
     async describeCard(card) {
