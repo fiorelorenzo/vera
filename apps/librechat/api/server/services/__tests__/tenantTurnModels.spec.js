@@ -19,7 +19,7 @@ describe('a Settings service that does not answer in time', () => {
     process.env = environment;
   });
 
-  it('is waited for once a request, and asked again by the next one', async () => {
+  it('is not waited for again right after by the same request, and is asked by the next one', async () => {
     mockFetch.mockRejectedValue(timeout());
     const user = { id: 'u1' };
     await expect(fetchChoices(user)).resolves.toBeNull();

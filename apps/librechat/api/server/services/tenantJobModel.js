@@ -73,14 +73,13 @@ async function jobModel(user, job, { voice, caller, exclude }) {
  * @param {object} user whose job it is
  * @param {string} job
  * @param {string} ref the installation's model for the job
- * @param {{ chat?: string | null, own?: string | null }} [chat] the chat the job reads, where it reads one: its model and its voice's
  * @returns {Promise<string>}
  */
-async function modelForPerson(user, job, ref, chat) {
+async function modelForPerson(user, job, ref) {
   if (!settingsConfigured()) {
     return ref;
   }
-  return (await fetchJobModel(user, job, chat))?.ref ?? ref;
+  return (await fetchJobModel(user, job))?.ref ?? ref;
 }
 
 /**
@@ -89,25 +88,16 @@ async function modelForPerson(user, job, ref, chat) {
  * where it answers that. `config` as it is with no Settings service or no answer.
  * @param {object | undefined} user whose turn it is
  * @param {{ enabled?: boolean, provider?: string, model?: string, parameters?: object } | undefined} config
- * @param {object} [agent] the initialized agent the turn runs on
  */
-async function summarizationFor(user, config, agent) {
+async function summarizationFor(user, config) {
   if (config?.enabled === false || user == null || !settingsConfigured()) {
     return config;
   }
-  const chat = refOfRun(agent);
   const asked = await turnAnswer(user, 'summaries');
-  /* The turn's answer holds while the run stayed on the provider it was asked about (a schedule's may not). */
-  const answered =
-    asked != null &&
-    (asked.answer == null || resolveRef(asked.chat)?.providerId === resolveRef(chat)?.providerId);
-  const answer = answered
-    ? asked.answer
-    : await fetchJobModel(user, 'summaries', {
-        chat,
-        own: chat,
-        account: user.subscriptionAccount,
-      });
+  const answer =
+    asked === undefined
+      ? await fetchJobModel(user, 'summaries', { account: user.subscriptionAccount })
+      : asked.answer;
   const target = resolveRef(answer?.ref);
   if (target == null && answer?.source !== 'follows') {
     return config;
@@ -128,7 +118,4 @@ async function summarizationFor(user, config, agent) {
   };
 }
 
-/** The chat an initialized agent runs: the model it is on and its voice's own. */
-const chatOfRun = (agent) => ({ chat: refOfRun(agent), own: refOfVoice(agent) });
-
-module.exports = { chatOfRun, jobModel, jobNamed, modelForPerson, refOfRun, summarizationFor };
+module.exports = { jobModel, jobNamed, modelForPerson, refOfRun, summarizationFor };

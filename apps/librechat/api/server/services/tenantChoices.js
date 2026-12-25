@@ -30,8 +30,8 @@ function settingsService() {
 const settingsConfigured = () => settingsService() !== null;
 
 /**
- * When a question of a request last timed out, by its `user` object, which lives as long as it: a service that hangs is waited for
- * once, not again by the next question of the same moment.
+ * When a question of a request last timed out, by its `user` object, which lives as long as it. A question asked within the next
+ * `TIMEOUT_MS` is not sent; one already in flight, or asked later, waits for a hanging service again.
  * @type {WeakMap<object, number>}
  */
 const timedOut = new WeakMap();

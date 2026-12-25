@@ -379,8 +379,9 @@ export function createAccounts({ audit, tenantNow, docNow, can, credentialRoot, 
   /**
    * `resolveModel` for one job of `email`'s over `holdings`, with the model they chose for it (`choices`) and with `reason` widened by what
    * only the service knows. `talking` is a chat with a voice: what is theirs counts whether or not it works, so a signed-out account is named
-   * by the turn and not silently left. While the proxy does not answer, a model on a key they hold is answered as usual, and a chat that is
-   * meant to be on a plan's model is picked no other, so the turn waits for the proxy.
+   * by the turn and not silently left. While the proxy does not answer, a model on a key they hold is answered as usual, and a chat that the
+   * file or Vera's own pick puts on a plan's model is picked no other, so the turn waits for the proxy. A plan model the person chose cannot
+   * be checked then and is left aside, so a voice the file puts on a key answers them on that key.
    */
   function resolveFor(tenant, doc, email, job, { proxy, accounts, paying }, { own, chat, choices, talking = false, ...options }) {
     const held = (usable) => modelsHeld(tenant, email, { accounts: usable, job, own });
@@ -393,7 +394,7 @@ export function createAccounts({ audit, tenantNow, docNow, can, credentialRoot, 
     // A chat's model is picked from what is theirs; where no account that works holds it, the refusal of the turn says why.
     if (answer.ref !== null && proxy.state !== "down") return held(paying).has(answer.ref) ? answer : { ...answer, reason: "account_unavailable" };
     if (proxy.state === "down") {
-      // With no plan readable, what was answered is a key's. It stands where they chose it, or where the chat was not on a plan's model.
+      // With no plan readable, what was answered is a key's. It stands where they chose that key model, or where the file and Vera's pick have the chat on no plan's.
       const meant = options.kept ?? (tenant.voices ?? []).find((voice) => `voice:${voice.id}` === job)?.model;
       const onPlan = subscriptionProviders(tenant).some((provider) => provider.id === splitModelRef(meant?.split("#")[0])?.providerId);
       return answer.ref !== null && (answer.source === "person" || !onPlan) ? answer : { job: answer.job, ref: null, reason: "proxy_unreachable" };

@@ -174,19 +174,25 @@ test("a delegated run keeps its key model for a person who may talk to the voice
   assert.equal(run(doc, "nothing@example.com", "voice:posts", { accounts: [] }), "key/gpt-4-mini");
 });
 
-test("a job that reads a conversation takes the file's model only on the chat's provider, and the person's own choice anywhere", () => {
-  const titles = { model: "claude/claude-sonnet-5" };
-  const doc = tenant({ models: { services: { titles, summaries: titles, research: titles } } });
+test("only the title keeps to the chat's provider: the file's model for it counts there, the person's own choice anywhere", () => {
+  const named = { model: "claude/claude-sonnet-5" };
+  const doc = tenant({ models: { services: { titles: named, summaries: named, cards: named } } });
   const held = modelsHeld(doc, "both@example.com", { accounts: ACCOUNTS });
   const on = (job, options) => resolveModel(doc, job, { held, chat: "chatgpt/gpt-5", ...options });
 
   assert.deepEqual(on("titles"), { job: "titles", ref: "chatgpt/gpt-5-nano", source: "automatic" });
-  assert.equal(on("cards").ref, "chatgpt/gpt-5-nano");
-  assert.deepEqual(on("summaries"), { job: "summaries", ref: null, source: "follows" });
   assert.equal(on("titles", { chat: "claude/claude-opus-5" }).ref, "claude/claude-sonnet-5");
   assert.equal(on("titles", { choice: "claude/claude-sonnet-5" }).ref, "claude/claude-sonnet-5");
-  // A job that reads no conversation takes the file's model wherever the chat is.
-  assert.equal(on("research").ref, "claude/claude-sonnet-5");
+  for (const job of ["summaries", "cards", "quickPrompts"]) assert.equal(on(job).ref, "claude/claude-sonnet-5", job);
+});
+
+test("cards and quick prompts of a file that names no model for them stay on the installation's key default, whatever the chat is on", () => {
+  const key = provider("key", "openai", ["gpt-4-nano", "gpt-4"]);
+  const plan = provider("plan", "subscription", ["claude-haiku-4"], { service: "claude" });
+  const doc = tenant({ providers: [key, plan], voices: [{ id: "chat", softDefault: true, model: "key/gpt-4" }] });
+  const held = new Set(["key/gpt-4", "key/gpt-4-nano", "plan/claude-haiku-4"]);
+
+  for (const job of ["cards", "quickPrompts"]) assert.equal(resolveModel(doc, job, { held, chat: "plan/claude-haiku-4" }).ref, "key/gpt-4-nano", job);
 });
 
 test("a delegated run and a helper keep the key default of a file that names none, whatever else the person's grants hold", () => {

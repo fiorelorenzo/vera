@@ -658,7 +658,7 @@ describe('a voice on a plan, with no choice made', () => {
     expect(asked()).toEqual([
       [
         { job: 'voice:chat', talking: true, kept: undefined, route: true },
-        { job: 'summaries', own: 'chatgpt/gpt-5-codex' },
+        { job: 'summaries' },
         { job: 'titles', own: 'chatgpt/gpt-5-codex', route: true },
       ],
     ]);
@@ -735,7 +735,7 @@ describe('a voice on a plan, with no choice made', () => {
     expect(result.user.subscriptionRefusal).toBe('no_model');
   });
 
-  it('asks no voice where this chat chose a model: the summaries on the choice, the title on the voice', async () => {
+  it('asks no voice where this chat chose a model, and judges the title on the voice’s own', async () => {
     answers({ ref: 'openai/gpt-5' });
     const chosen = await run({
       conversation: { conversationId: 'c1', modelOverride: 'openai/gpt-5-mini' },
@@ -743,7 +743,7 @@ describe('a voice on a plan, with no choice made', () => {
     expect(chosen.agent.model).toBe('gpt-5-mini');
     await run({ conversation: null, body: { modelOverride: 'openai/gpt-5-mini' } });
     const own = 'chatgpt/gpt-5-codex';
-    const summaries = { job: 'summaries', chat: 'openai/gpt-5-mini', own };
+    const summaries = { job: 'summaries' };
     expect(asked()).toEqual([
       [summaries],
       [summaries, { job: 'titles', chat: own, own, route: true }],

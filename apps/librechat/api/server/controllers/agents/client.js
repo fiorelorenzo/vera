@@ -285,7 +285,6 @@ const {
 const { resolveConfigServers, getAccessibleMcpServerNames } = require('~/server/services/MCP');
 const { getMCPServerTools } = require('~/server/services/Config');
 const { waitingCardFor, finishCard } = require('~/server/services/cardComposer');
-const { chatOfRun } = require('~/server/services/tenantJobModel');
 const { textWriterFor } = require('~/server/services/textWriter');
 const { secondReadFor } = require('~/server/services/secondRead');
 const { withoutModelOverride } = require('~/server/services/tenantModel');
@@ -5027,13 +5026,7 @@ class AgentClient extends BaseClient {
       cardWords:
         waiting == null
           ? undefined
-          : {
-              payload: interruptPayload,
-              person: this.options.req?.user,
-              language,
-              /* TENANT-ONLY: the card is written from the call of this chat, on a model judged on its provider. */
-              chat: chatOfRun(this.options.agent),
-            },
+          : { payload: interruptPayload, person: this.options.req?.user, language },
       interruptId: interrupt.interruptId,
       interruptType: interrupt.payload.type,
       discoveredTools,

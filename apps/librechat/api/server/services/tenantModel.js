@@ -573,13 +573,11 @@ async function resolveTurnModel({
   const keptOwn =
     applied == null &&
     [turnRef, conversationRef, projectRef].some((ref) => ref?.split('#')[0] === own);
-  /** What else this turn asks the service a model for: the summaries of the chat's model and, for a new conversation, the title, which
-   *  is judged on the voice's model whatever the chat chose (`titleModelFor`). With no `chat` both take what the voice is answered. */
+  /** What else this turn asks the service a model for: the summaries and, for a new conversation, the title, which is judged on the
+   *  voice's model whatever the chat chose (`titleModelFor`): with no `chat`, on what the voice is answered. */
   const beside = (chat, account) => [
-    ...(req.config?.summarization?.enabled === false
-      ? []
-      : [{ job: 'summaries', chat, own, account }]),
-    ...(isNew ? [{ job: 'titles', chat: chat && own, own, account, route: true }] : []),
+    ...(req.config?.summarization?.enabled === false ? [] : [{ job: 'summaries', account }]),
+    ...(isNew ? [{ job: 'titles', chat, own, account, route: true }] : []),
   ];
   /** A choice of the voice's own model is not looked for elsewhere: on a plan where nothing of the person's serves it, the turn is
    *  refused, and the title is not asked for (`titleConvo`). */
@@ -603,7 +601,7 @@ async function resolveTurnModel({
           beside: beside(),
         });
   if (voice == null && req.user != null && own != null && settingsConfigured()) {
-    const others = beside(applied?.ref ?? own, applied?.account ?? undefined);
+    const others = beside(own, applied?.account ?? undefined);
     if (others.length > 0) {
       askTurn(req.user, others);
     }
