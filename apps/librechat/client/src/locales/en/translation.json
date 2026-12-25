@@ -392,7 +392,7 @@
   "com_ui_project_code_error_bad_folder": "That folder does not exist on the branch.",
   "com_ui_project_code_error_forbidden": "Your GitHub account cannot read this repository.",
   "com_ui_project_code_error_not_installed": "The GitHub app is not installed on this repository. Add it on GitHub, then link again.",
-  "com_ui_project_code_error_too_many": "A project links at most 10 repositories.",
+  "com_ui_project_code_error_limit": "A project links at most 10 repositories.",
   "com_ui_project_code_folder": "Folder (optional)",
   "com_ui_project_code_link": "Link a repository",
   "com_ui_project_code_missing": "Not in the list? Add it to the app on GitHub.",
