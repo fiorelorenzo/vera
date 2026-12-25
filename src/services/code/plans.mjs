@@ -3,11 +3,11 @@
 // milestone and labels they take.
 import { plainText } from "../../shared/question.mjs";
 import { EXPIRED_RESOLUTION } from "../escalation/gate-store.mjs";
-import { makeAbout } from "./about.mjs";
+import { askAgain, makeAbout } from "./about.mjs";
 import { idOf } from "./outbox.mjs";
 
 export const MAX_PLAN_CARDS = 20;
-/** A plan nobody answered and every finished one are forgotten after this. */
+/** A finished plan is forgotten after this; one still asked waits for its answer. */
 const KEPT_MS = 30 * 24 * 3600_000;
 const MAX_RETRY_MS = 3600_000;
 
@@ -85,7 +85,7 @@ export function createPlans({ store, tracker, questions, strings, notify = () =>
       const plan = { gate: gateId, installation: found.installation, beside: found.id, title, cards, person: who, at: now(), status: "asking" };
       store.update((state) => {
         state.plans ??= {};
-        for (const [old, { at }] of Object.entries(state.plans)) if (now() - at > KEPT_MS) delete state.plans[old];
+        for (const [old, { at }] of Object.entries(state.plans)) if (now() - at > KEPT_MS && state.plans[old].status !== "asking" && state.plans[old].status !== "creating") delete state.plans[old];
         state.plans[gateId] = plan;
       });
       return { ok: true, say: "The plan is put to the person as a question. Nothing is in the tracker until they say yes; do not ask them again.", plan };
@@ -102,8 +102,12 @@ export function createPlans({ store, tracker, questions, strings, notify = () =>
           if (plan.status === "asking") {
             const gate = gates.find((candidate) => candidate.id === plan.gate);
             if (gate?.status === "pending") continue;
+            if (gate?.resolution === EXPIRED_RESOLUTION) {
+              change(id, { gate: (await askAgain(questions, gate)).gateId });
+              continue;
+            }
             // Anything but a yes leaves the tracker alone.
-            const yes = gate && gate.resolution !== EXPIRED_RESOLUTION && gate.resolution === gate.options[0];
+            const yes = gate && gate.resolution === gate.options[0];
             change(id, { status: yes ? "creating" : "dropped" });
             if (!yes) continue;
           }

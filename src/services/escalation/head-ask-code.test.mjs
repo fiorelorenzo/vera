@@ -37,6 +37,8 @@ test("a question of Vera Code carries what it is about, another asker's stays as
   const answer = (content) => asks.answerGate({ gateId: "code", action: "accept", content }, member);
   assert.equal((await asks.answerGate({ gateId: "code", optionIndex: 1 }, member)).status, 400);
   assert.equal((await answer({ answer: "Ask for a correction", text: "  " })).status, 400);
+  // Words typed, then the yes tapped: they are not dropped with it.
+  assert.equal((await answer({ answer: "Merge", text: "rename it first" })).status, 400);
   assert.deepEqual(resolved, []);
   assert.equal((await answer({ answer: "Ask for a correction", text: "Keep the old default" })).status, 200);
   assert.deepEqual(resolved[0][2].content, { answer: "Ask for a correction", text: "Keep the old default" });

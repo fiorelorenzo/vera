@@ -35,7 +35,8 @@ The installer asks for what the command line left out. Everything it asks it als
 | --- | --- | --- |
 | `--domain` | the hostname the head is served on | asked |
 | `--ingress` | `acme`, `internal`, `tunnel`, `private` or `none` | `acme` |
-| `--listen-address`, `--listen-port`, `--trusted-proxy` | with `--ingress private`: the address and port to listen on, and the load balancer's ranges (repeatable) | port 80 |
+| `--listen-address` | the address to listen on: one private one with `private`; with `acme` optional, one address or an IPv4 and an IPv6 (repeatable) ([below](#listening-on-named-addresses)) | `acme`: every address |
+| `--listen-port`, `--trusted-proxy` | with `--ingress private`: the port on that address, and the load balancer's ranges (repeatable) | port 80 |
 | `--acme-email` | contact of the certificate account | none |
 | `--apps-host` | the second name MCP Apps views are served from; with `private` or `none`, passing it says you serve it ([below](#the-name-mcp-apps-are-served-from)) | `apps.<domain>` |
 | `--tunnel-token-file` | file with the Cloudflare tunnel token (`tunnel`) | `$TUNNEL_TOKEN` |
@@ -234,6 +235,36 @@ For a remotely managed tunnel, create the tunnel and a public hostname pointing 
 Whichever the kind, the head is told one client address, the one the proxy in front saw, so its limits on sign-ins and messages and its bans count per client. A proxy of your own (`none`) has to add the client's address at the end of `X-Forwarded-For`. Cloudflare's proxy in front of the project's own proxy or of a balancer, without the tunnel, needs Cloudflare's address ranges listed as trusted there, or everyone behind one of its edges shares the limits.
 
 The proxy sets security headers, an upload ceiling and long timeouts for a streamed answer, and the authorization server's fixed paths for a tenant with an `oauth-user` server (`src/install/caddy.mjs`).
+
+### What the proxy answers
+
+With `acme` and `internal`, port 80 redirects the installation's own names (`domain` and the Apps name) to HTTPS and closes the connection for anything else, the machine's bare address included. On 443 the proxy holds certificates for those names alone, so a handshake that asks for another name, or names none, fails. TLS 1.2 or later is required, which is Caddy's default and not a setting. The certificate authority's HTTP challenge is answered as always.
+
+### Listening on named addresses
+
+The proxy listens on every address of the machine. Where something else already holds port 80 or 443 on one of them (a VPN's own listener, say), that fails: name the addresses the proxy is reached at, and it binds those alone.
+
+```yaml
+deploy:
+  ingress:
+    kind: acme
+    address: [203.0.113.5, "2001:db8::5"]   # one address, or one IPv4 and one IPv6, of this machine's interfaces
+```
+
+They are addresses of the machine's own interfaces: behind a provider's one-to-one NAT that is the private address, not the public one. Every address `domain` resolves to has to reach one of them.
+
+### Trying a certificate authority first
+
+While DNS and ports are still being set up, `acmeCa` asks another ACME directory, so that failed attempts do not count against Let's Encrypt's rate limits:
+
+```yaml
+deploy:
+  ingress:
+    kind: acme
+    acmeCa: https://acme-staging-v02.api.letsencrypt.org/directory
+```
+
+Browsers do not trust a staging certificate, and `doctor` warns instead of failing while the proxy serves one. Remove the line and run `veractl up` for the real certificate.
 
 ### The name MCP Apps are served from
 

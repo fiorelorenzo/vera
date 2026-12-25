@@ -19,7 +19,7 @@
 //     linking it into place.
 // A gate is pending until its answer file exists. Resolved gates are removed by `prune()` after a
 // week, and a gate nobody answered after two days is answered `expired` by it, so the directory
-// does not grow and a dead question does not stay answerable forever. A file that cannot be parsed
+// does not grow and a dead question does not stay answerable forever (but for the ones their maker withdraws itself, see `prune`). A file that cannot be parsed
 // (it cannot be a torn write, only a damaged disk or a hand edit) is skipped and named in `list`'s
 // `unreadable`, so one bad file does not hide every other gate and is not silently dropped either.
 import { randomUUID } from "node:crypto";
@@ -334,8 +334,12 @@ export function createGateBroker({ dir = defaultGatesDir, now = Date.now } = {})
     const t = now();
     const { gates } = await list({});
     for (const g of gates) {
-      /** An artifact's record lasts as long as its artifact, which cancels it (`artifacts/records.mjs`). */
-      if (g.status === "pending" && g.form?.source !== "artifact" && t - Date.parse(g.createdAt) > pendingTtlMs) {
+      /**
+       * An artifact's record lasts as long as its artifact, which cancels it (`artifacts/records.mjs`). A question of Vera Code stays until it
+       * is answered or the code service withdraws it: nobody answering is never a no.
+       */
+      const lasts = g.form?.source === "artifact" || g.form?.source === "finding" || g.form?.code === true;
+      if (g.status === "pending" && !lasts && t - Date.parse(g.createdAt) > pendingTtlMs) {
         try {
           await resolve({ gateId: g.id, resolution: EXPIRED_RESOLUTION, closed: "expired" });
           expired += 1;

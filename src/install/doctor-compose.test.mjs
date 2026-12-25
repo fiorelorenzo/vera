@@ -139,3 +139,29 @@ test("the apps row: internal asks the proxy on this machine, and where Apps are 
     assert.equal(got.status, "skipped", ingress.kind);
   }
 });
+
+test("with a certificate authority of the operator's own, a head this machine cannot verify is a warning when the proxy completes the handshake", async () => {
+  const acmeCa = "https://acme-staging-v02.api.letsencrypt.org/directory";
+  const tenant = composeTenant({ features: "minimal" }, (t) => (t.deploy.ingress = { kind: "acme", acmeCa, address: "203.0.113.5" }));
+  const untrusted = async () => ({ status: "fail", reason: "fetch failed" });
+  const asked = [];
+  const warned = await checkIngress(tenant, { publicFn: untrusted, probeFn: async (domain, { host }) => (asked.push([domain, host]), { status: 200, issuer: "(STAGING) R1" }) });
+  assert.equal(warned.status, "warn");
+  assert.match(warned.reason, /\(STAGING\) R1.*remove acmeCa/);
+  assert.deepEqual(asked, [["vera.example.test", "203.0.113.5"]]);
+  assert.equal((await checkIngress(tenant, { publicFn: untrusted, probeFn: async () => ({ error: "handshake failure" }) })).status, "fail");
+  // Without it, a certificate nothing trusts stays a failure and the proxy is not asked.
+  const plain = composeTenant({ features: "minimal" });
+  assert.equal((await checkIngress(plain, { publicFn: untrusted, probeFn: async () => assert.fail("not asked") })).status, "fail");
+});
+
+test("the schema takes an address for acme and private alone, and an https directory for acme alone", () => {
+  const load = (ingress) => () => composeTenant({ features: "minimal" }, (t) => (t.deploy.ingress = ingress));
+  assert.deepEqual(load({ kind: "acme", address: ["2001:db8::5", "203.0.113.5"] })().deploy.ingress.address, ["2001:db8::5", "203.0.113.5"]);
+  assert.throws(load({ kind: "acme", address: ["203.0.113.5", "203.0.113.6"] }), /one IPv4 and one IPv6/);
+  assert.throws(load({ kind: "acme", address: "0.0.0.0" }), /not an address of this machine/);
+  assert.throws(load({ kind: "internal", address: "10.0.1.5" }), /only used with kind "acme" or "private"/);
+  assert.throws(load({ kind: "private", address: ["10.0.1.5"], trustedProxies: ["10.0.0.0/24"] }), /one address, not a list/);
+  assert.throws(load({ kind: "acme", acmeCa: "http://ca.example.test/directory" }), /https URL/);
+  assert.throws(load({ kind: "internal", acmeCa: "https://ca.example.test/directory" }), /only used with kind "acme"/);
+});

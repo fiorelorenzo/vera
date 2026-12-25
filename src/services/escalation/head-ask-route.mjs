@@ -165,6 +165,8 @@ export function createHeadAsks({ tenant, secrets, listGates, getGate, resolveGat
     // An answer that carries the person's words is nothing without them, and the question stays open.
     const chosen = isAbout(gate.form?.about) ? gate.form.about.answers.find((each) => each.value === given.answer) : null;
     if (chosen?.text?.required && !String(given[chosen.text.name] ?? "").trim()) return refuse(400, "invalid", "this answer says what to change");
+    // Words typed for another answer would be lost with a yes.
+    if (chosen && !chosen.text && gate.form.about.answers.some((each) => each.text && String(given[each.text.name] ?? "").trim())) return refuse(400, "invalid", "this answer takes no words: ask for the correction, or clear them");
     const answer = { action: "accept", content: given };
 
     const verdict = await decideGate({

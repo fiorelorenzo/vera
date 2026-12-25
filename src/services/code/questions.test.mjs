@@ -73,9 +73,10 @@ function check(gate, kind, title) {
   assert.equal(about.kind, kind);
   assert.ok(isAbout(about), kind);
   assert.deepEqual(about.answers.map((each) => each.value), gate.options);
-  const words = [gate.question, about.title, about.summary ?? "", ...about.answers.map((each) => each.label)].join(" ");
+  // Under a finding's first paragraph is what would be filed, as the run wrote it.
+  const words = [kind === "finding" ? gate.question.split("\n\n")[0] : gate.question, about.title, about.summary ?? "", ...about.answers.map((each) => each.label)].join(" ");
   assert.doesNotMatch(words, /https?:|www\.|javascript:|evil|<img|\*\*|\u202E/, kind);
-  assert.ok((about.summary ?? "").length <= 500 && gate.question.length < 5000, kind);
+  assert.ok((about.summary ?? "").length <= 500 && gate.question.length < 6000, kind);
   if (title) assert.equal(about.title, title);
   assert.ok(gate.question.startsWith(`${about.title}\n`), kind);
   for (const { url } of about.links) assert.match(url, /^https:\/\/(github\.com\/acme|linear\.app\/acme|app\.example\.com)\//, kind);
