@@ -187,13 +187,13 @@ Not in a copy, because each can be made again: the images, the search index and 
 
 ### What erasing a person removes
 
-`src/erasure/registry.mjs` is the list, and its test holds it to the services, the volumes and the backup's parts ([multi-user.md](multi-user.md#erasing-a-person) says who may ask, the order and what is passed on).
+`src/erasure/registry.mjs` is the list, and its test holds it to the services, the volumes, the backup's parts, the database models and collections and the services' state files ([multi-user.md](multi-user.md#erasing-a-person) says who may ask, the order and what is passed on).
 
 | Where | Erased | Stays |
 | --- | --- | --- |
-| the head's database, `uploads`, `images` | the account, conversations, files, creations only theirs, grants, usage, paired machines, channels | shared projects (the owner's now), shared agents, prompts and skills without their name, the audit log under an opaque id |
+| the head's database, search indexes, `uploads`, `images`, a bucket or container | the account, conversations, files, creations only theirs, grants, usage, paired machines, channels | projects ever shared (the owner's now), shared agents, prompts and skills without their name, the audit log under an opaque id |
 | Hindsight | their own archive and what the cleanup keeps of it | the shared memory |
-| the host services' state, `workspace/`, artifacts, the skills copy | their questions, delegated cards, files, artifacts, pages, projects, skills and watches | what others can open, without their name; histories rewritten |
-| browser profile volumes, OpenWA, Telegram, `gws-accounts`, the subscription proxy | their profiles and connected accounts, signed out | |
-| the tenant directory, `settings/`, the secrets broker's ledger | their address, voices, connectors and keys; their name in history and audit records | a history the operator pushes to a remote |
+| the host services' state, `workspace/`, artifacts, the skills copy | their questions, delegated cards, files, artifacts, pages, projects, skills and watches | what others can open; in a shared history, their versions under an opaque id |
+| browser profile volumes, OpenWA, Telegram, `gws-accounts`, the subscription proxy | their profiles and connected accounts, signed out | a plan others use (the owner's now); access a provider would not revoke |
+| the tenant directory, `settings/`, the secrets broker's ledger | their address, voices, connectors and keys; their fields in audit records | earlier versions of the configuration, for undo |
 | backups, logs, outside services | | all of it, until it expires or rotates |
