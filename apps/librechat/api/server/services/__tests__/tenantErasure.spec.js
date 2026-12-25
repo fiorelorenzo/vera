@@ -8,7 +8,9 @@ const path = require('path');
 const mongoose = require('mongoose');
 const { MongoMemoryServer } = require('mongodb-memory-server');
 const { createModels, createMethods } = require('@librechat/data-schemas');
-const { createErasures } = require('../tenantErasure');
+const { createErasures, erasingAddresses, isErasingAddress } = require('../tenantErasure');
+const records = require('../tenantErasureRecords');
+const { createFileEraser } = require('../tenantErasureFiles');
 const { SWEEP, createHeadEraser } = require('../tenantErasureHead');
 const { signIdentity, erasureHeaders, erasedIdOf, fillIdentity } = require('../tenantIdentity');
 
@@ -34,6 +36,7 @@ let server;
 let models;
 
 beforeAll(async () => {
+  process.env.VERA_IDENTITY_KEY = KEY;
   server = await MongoMemoryServer.create();
   await mongoose.connect(server.getUri());
   models = createModels(mongoose);
@@ -43,6 +46,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await mongoose.disconnect();
   await server?.stop();
+  delete process.env.VERA_IDENTITY_KEY;
 });
 
 afterEach(async () => {
@@ -82,21 +86,31 @@ describe('the erasure job', () => {
   let answers;
   let lockOut;
   let eraseHead;
+  let targets;
+  let released;
 
   const done = (ids) => Object.fromEntries(ids.map((id) => [id, { state: 'done', count: 1 }]));
 
   function erasures() {
     return createErasures({
-      targets: () => TARGETS,
+      targets: () => targets,
+      records,
       lockOut,
       eraseHead,
+      holdAddress: async () => asked.push('hold'),
+      releaseAddress: async (email) => released.push(email),
       opaqueOf: (userId) => `erased-${userId.slice(0, 12)}`,
       sign: ({ userId }) => ({ 'x-vera-identity': userId }),
       now: () => clock,
-      fetchFn: async (url) => {
-        const name = Object.keys(TARGETS.services).find((key) => TARGETS.services[key] === url);
+      fetchFn: async (url, { method }) => {
+        const [base, over] = url.split(/\/done$/);
+        const name = Object.keys(targets.services).find((key) => targets.services[key] === base);
+        if (over !== undefined || method !== 'POST') {
+          asked.push(`${name} ${over === undefined ? method : 'done'}`);
+          return { ok: true, json: async () => ({ ok: true }) };
+        }
         asked.push(name);
-        const answer = answers[name]?.shift() ?? done(TARGETS.stores[name]);
+        const answer = (await answers[name]?.shift()) ?? done(targets.stores[name]);
         if (answer instanceof Error) {
           throw answer;
         }
@@ -109,7 +123,11 @@ describe('the erasure job', () => {
     clock = Date.parse('2026-12-01T10:00:00Z');
     asked = [];
     answers = {};
-    lockOut = jest.fn(async () => asked.push('lockout'));
+    released = [];
+    targets = TARGETS;
+    lockOut = jest.fn(async () => {
+      asked.push('lockout');
+    });
     eraseHead = jest.fn(async () => {
       asked.push('head');
       return done(TARGETS.stores.head);
@@ -119,13 +137,24 @@ describe('the erasure job', () => {
   const ask = (jobs, userId = ADA) =>
     jobs.request({ userId, email: 'Ada@example.com', by: 'member', requestedBy: OWNER });
   const state = (view, id) => view.stores.find((store) => store.id === id).state;
+  const unreachable = () => Object.assign(new Error('refused'), { code: 'ECONNREFUSED' });
+  const SERVICES_DONE = ['code done', 'projects done', 'settings done'];
 
   it('locks the person out, asks each service with Settings last, then the head, and keeps no trace of who it was', async () => {
     const jobs = erasures();
     const { ref } = await ask(jobs);
     const view = await jobs.run(ref);
 
-    expect(asked).toEqual(['lockout', 'code', 'projects', 'settings', 'head']);
+    expect(asked).toEqual([
+      'hold',
+      'lockout',
+      'code',
+      'projects',
+      'settings',
+      'head',
+      ...SERVICES_DONE,
+    ]);
+    expect(released).toEqual(['ada@example.com']);
     expect(view.state).toBe('done');
     expect(state(view, 'watches')).toBe('nothing');
     expect(JSON.stringify(view)).not.toMatch(/ada@example\.com/i);
@@ -159,21 +188,23 @@ describe('the erasure job', () => {
     clock += 31_000;
     /** Another head, or this one after a restart. */
     await erasures().tick();
-    expect(asked).toEqual(['projects', 'head']);
+    expect(asked).toEqual(['projects', 'head', ...SERVICES_DONE]);
     expect((await jobs.get(ref)).state).toBe('done');
   });
 
   it('is taken up where it stopped when the head dies in the middle, once the dead run’s lease lapses', async () => {
     const jobs = erasures();
     const { ref } = await ask(jobs);
-    /** What a head that was stopped while Settings applied leaves behind. */
+    /** What a head that was stopped while Settings applied leaves behind: the lease too. */
+    await mongoose.connection
+      .collection('tenanterasurelocks')
+      .insertOne({ _id: 'erasure', holder: 'the dead one', until: new Date(clock + 120_000) });
     await mongoose.models.TenantErasure.updateOne(
       { ref },
       {
         $set: {
           state: 'running',
           locked: true,
-          leaseUntil: new Date(clock + 120_000),
           'stores.$[done].state': 'done',
         },
       },
@@ -185,7 +216,7 @@ describe('the erasure job', () => {
 
     clock += 121_000;
     await jobs.tick();
-    expect(asked).toEqual(['settings', 'head']);
+    expect(asked).toEqual(['settings', 'head', 'settings done']);
     expect((await jobs.get(ref)).state).toBe('done');
   });
 
@@ -197,7 +228,7 @@ describe('the erasure job', () => {
     const { ref } = await ask(jobs);
     const view = await jobs.run(ref);
 
-    expect(asked).toEqual([]);
+    expect(asked).toEqual(['hold']);
     expect(eraseHead).not.toHaveBeenCalled();
     expect(view.state).toBe('waiting');
   });
@@ -216,9 +247,124 @@ describe('the erasure job', () => {
 
     asked = [];
     const view = await jobs.retry(ref);
-    expect(asked).toEqual(['settings', 'head']);
+    expect(asked.slice(0, 2)).toEqual(['settings', 'head']);
     expect(state(view, 'watches')).toBe('nothing');
     expect(view.state).toBe('done');
+  });
+});
+
+describe('what an unfinished erasure holds back', () => {
+  let asked;
+  let released;
+  let answer;
+  const jobsFor = (targets = TARGETS) =>
+    createErasures({
+      targets: () => targets,
+      records,
+      lockOut: jest.fn(async () => ({ devices: 0 })),
+      eraseHead: async () => ({
+        account: { state: 'done' },
+        chats: { state: 'done' },
+      }),
+      holdAddress: async () => undefined,
+      releaseAddress: async (email) => released.push(email),
+      sign: ({ userId }) => ({ 'x-vera-identity': userId }),
+      fetchFn: async (url, { method }) => {
+        asked.push(`${method} ${url}`);
+        const results = await answer(url, method);
+        return { ok: true, json: async () => ({ results }) };
+      },
+    });
+  const all = (url) => {
+    const name = Object.keys(TARGETS.services).find((key) => TARGETS.services[key] === url);
+    return Object.fromEntries((TARGETS.stores[name] ?? []).map((id) => [id, { state: 'done' }]));
+  };
+  const down = async () => {
+    throw Object.assign(new Error('refused'), { code: 'ECONNREFUSED' });
+  };
+  const ask = (jobs, userId = ADA, email = 'ada@example.com') =>
+    jobs.request({ userId, email, by: 'member', requestedBy: OWNER });
+
+  beforeEach(() => {
+    asked = [];
+    released = [];
+    answer = async (url) => all(url);
+  });
+
+  it('refuses before anything is locked where there is no Settings service to finish it', async () => {
+    const { settings, ...services } = TARGETS.services;
+    const jobs = jobsFor({ ...TARGETS, services });
+    expect(await ask(jobs)).toEqual({ ok: false, status: 409, code: 'needs_settings' });
+    expect(await mongoose.models.TenantErasure.countDocuments()).toBe(0);
+    expect(await records.isErased(ADA)).toBe(false);
+  });
+
+  it('keeps the address from being given again, and the account out of background work, until it is over', async () => {
+    answer = down;
+    const jobs = jobsFor();
+    const { ref } = await ask(jobs);
+    await jobs.run(ref);
+    expect([...(await erasingAddresses())]).toEqual(['ada@example.com']);
+    expect(await isErasingAddress(' Ada@Example.com ')).toBe(true);
+    expect(await records.isErased(ADA)).toBe(true);
+
+    answer = async (url) => all(url);
+    await jobs.retry(ref);
+    expect(await isErasingAddress('ada@example.com')).toBe(false);
+    expect(released).toEqual(['ada@example.com']);
+    expect(await records.isErased(ADA)).toBe(true);
+  });
+
+  it('can be cancelled while nothing is erased, telling each service it asked, and not after', async () => {
+    answer = down;
+    const jobs = jobsFor();
+    const { ref } = await ask(jobs);
+    expect((await jobs.run(ref)).cancellable).toBe(true);
+
+    asked = [];
+    answer = async () => ({});
+    const cancelled = await jobs.cancel(ref, OWNER);
+    expect(cancelled.erasure.state).toBe('cancelled');
+    expect(asked.map((call) => call.split(' ')[0])).toEqual(['DELETE', 'DELETE', 'DELETE']);
+    expect(await records.isErased(ADA)).toBe(false);
+    expect(released).toEqual(['ada@example.com']);
+
+    answer = async (url) => (url === TARGETS.services.projects ? down() : all(url));
+    const second = await ask(jobsFor(), 'b'.repeat(24), 'bea@example.com');
+    await jobs.run(second.ref);
+    expect(await jobs.cancel(second.ref, OWNER)).toEqual({
+      ok: false,
+      status: 409,
+      code: 'too_late',
+    });
+  });
+
+  it('runs one erasure at a time for the whole installation, whichever head asks', async () => {
+    let release;
+    const held = new Promise((resolve) => {
+      release = resolve;
+    });
+    let reached;
+    const first = new Promise((resolve) => {
+      reached = resolve;
+    });
+    answer = async (url) => {
+      reached();
+      await held;
+      return all(url);
+    };
+    const one = jobsFor();
+    const other = jobsFor();
+    const ada = await ask(one);
+    const bea = await ask(other, 'b'.repeat(24), 'bea@example.com');
+    const running = one.run(ada.ref);
+    await first;
+
+    const waiting = await other.run(bea.ref);
+    expect(waiting.stores.every((store) => store.state === 'pending')).toBe(true);
+    expect(asked).toHaveLength(1);
+    release();
+    await running;
   });
 });
 
@@ -234,20 +380,39 @@ describe('the head’s own records', () => {
     fs.rmSync(root, { recursive: true, force: true });
   });
 
+  let search;
+  let revoke;
+  beforeEach(() => {
+    search = { erase: jest.fn(async () => 0), count: jest.fn(async () => 0) };
+    revoke = jest.fn(async () => ({ failed: 0, shared: 0 }));
+  });
+
   const eraser = () =>
     createHeadEraser({
       mongoose,
+      records,
+      search,
+      files: createFileEraser({
+        folders: { images: path.join(root, 'images'), uploads: path.join(root, 'uploads') },
+        env: {},
+      }),
+      decrypt: (value) => value,
       ownerAccountId: async () => OWNER,
       /** Stands for upstream's cascade, which its own specs cover: the account and the chat projects still under its name. */
       eraseAccount: async (userId) => {
         await mongoose.models.ChatProject.collection.deleteMany({ user: userId });
         return (await models.User.deleteOne({ _id: userId })).deletedCount === 1;
       },
-      revokeConnectorTokens: async () => 0,
+      revokeConnectorTokens: revoke,
       forgetPushState: push,
       redactAudit: audit,
-      folders: { images: path.join(root, 'images'), uploads: path.join(root, 'uploads') },
     });
+  const person = (userId = ADA, email = 'ada@example.com') => ({
+    userId,
+    email,
+    addresses: [email],
+    opaque: 'erased-ada',
+  });
 
   it('names only models the head has', () => {
     for (const specs of Object.values(SWEEP)) {
@@ -338,11 +503,7 @@ describe('the head’s own records', () => {
       );
     const before = await theirs(GRACE);
 
-    const results = await eraser()({
-      userId: ADA,
-      email: 'ada@example.com',
-      opaque: 'erased-ada',
-    });
+    const results = await eraser()(person());
 
     expect(await theirs(ADA)).toEqual([]);
     expect(await theirs(GRACE)).toEqual(before);
@@ -359,19 +520,84 @@ describe('the head’s own records', () => {
     expect(results.chats.count).toBeGreaterThan(0);
     expect(audit).toHaveBeenLastCalledWith({
       userId: ADA,
-      email: 'ada@example.com',
+      addresses: ['ada@example.com'],
       opaque: 'erased-ada',
     });
     expect(push).toHaveBeenLastCalledWith(ADA);
+  });
+
+  it('passes a project that was ever shared to the owner, though nobody can read it now', async () => {
+    const { shared } = await seed(ADA, 'ada@example.com');
+    await records.rememberShared([shared]);
+    await mongoose.models.AclEntry.collection.deleteMany({ resourceId: shared });
+
+    await eraser()(person());
+
+    const passed = await mongoose.models.ChatProject.collection.findOne({ _id: shared });
+    expect(passed?.user).toBe(OWNER);
+  });
+
+  it('runs no cascade while the search index cannot be cleared', async () => {
+    await seed(ADA, 'ada@example.com');
+    search.erase.mockRejectedValue(new Error('search_off'));
+    await expect(eraser()(person())).rejects.toThrow('search_off');
+    expect(await models.User.countDocuments({ _id: ADA })).toBe(1);
+  });
+
+  it('says a store is not done when something of theirs is found again, or access stays at a provider', async () => {
+    await seed(ADA, 'ada@example.com');
+    search.count.mockResolvedValue(2);
+    revoke.mockResolvedValue({ failed: 0, shared: 1 });
+
+    const results = await eraser()(person());
+
+    expect(results.chats).toMatchObject({ state: 'failed', detail: 'remaining' });
+    expect(results.account).toMatchObject({ state: 'kept', detail: 'shared_provider' });
+  });
+
+  it('removes their company sign-in sessions and keeps the picture of an agent that stays', async () => {
+    await seed(ADA, 'ada@example.com');
+    await mongoose.connection.collection('verasessions').insertMany([
+      { _id: 's-ada', data: JSON.stringify({ openidTokens: {}, user: { id: ADA } }) },
+      { _id: 's-bea', data: JSON.stringify({ user: { id: 'b'.repeat(24) } }) },
+    ]);
+    const kept = path.join(root, 'images', ADA, 'agent-face.png');
+    fs.writeFileSync(kept, 'x');
+    await mongoose.models.Agent.collection.insertOne({
+      id: 'agent_kept',
+      author: new mongoose.Types.ObjectId(ADA),
+      authorName: 'Ada',
+      avatar: { filepath: `/images/${ADA}/agent-face.png?manual=true` },
+      support_contact: { name: 'Ada', email: 'ada@example.com' },
+      versions: [{ authorName: 'Ada', support_contact: { email: 'ada@example.com' } }],
+    });
+    /** Upstream's cascade leaves an agent others can use; this stand-in leaves every agent. */
+    await eraser()(person());
+
+    expect(
+      (await mongoose.connection.collection('verasessions').find().toArray()).map((s) => s._id),
+    ).toEqual(['s-bea']);
+    expect(fs.existsSync(kept)).toBe(true);
+    expect(fs.existsSync(path.join(root, 'images', ADA, 'picture.png'))).toBe(false);
+    const agent = await mongoose.models.Agent.collection.findOne({ id: 'agent_kept' });
+    expect(JSON.stringify(agent)).not.toMatch(/ada@example\.com|"Ada"/);
+  });
+
+  it('matches no address that another account has held', async () => {
+    await records.rememberAddress('b'.repeat(24), 'x@example.com');
+    await records.rememberAddress(ADA, 'x@example.com');
+    await records.rememberAddress(ADA, 'old@example.com');
+    expect(await records.exclusiveAddresses(ADA, 'ada@example.com')).toEqual([
+      'ada@example.com',
+      'old@example.com',
+    ]);
   });
 
   it('erases nothing for an id that is not an account id', async () => {
     await seed(ADA, 'ada@example.com');
     const before = await everything();
     for (const userId of ['', undefined, '../..', 'a'.repeat(23), { $ne: null }]) {
-      await expect(
-        eraser()({ userId, email: 'ada@example.com', opaque: 'erased-ada' }),
-      ).rejects.toThrow();
+      await expect(eraser()({ ...person(), userId })).rejects.toThrow();
     }
     expect(await everything()).toEqual(before);
     expect(fs.existsSync(path.join(root, 'images', ADA))).toBe(true);

@@ -97,6 +97,26 @@ describe('invite and reset links', () => {
   const reset = (as, email) => invites.mint({ actor: actor(as), email, kind: 'reset' });
 
   describe('an invite', () => {
+    it('is neither made nor used for an address that is being erased', async () => {
+      await Role.create({ name: 'Support', permissions: {} });
+      const made = await invite('boss@example.com', 'sam@example.com');
+      const Erasure = require('../tenantErasure');
+      const held = jest.spyOn(Erasure, 'isErasingAddress').mockResolvedValue(true);
+      try {
+        expect(await invite('boss@example.com', 'sam@example.com')).toMatchObject({
+          status: 409,
+          code: 'erasing',
+        });
+        expect(await invites.redeem({ token: made.token, password: FIRST })).toMatchObject({
+          status: 409,
+          code: 'erasing',
+        });
+        expect(await User.countDocuments({ email: 'sam@example.com' })).toBe(0);
+      } finally {
+        held.mockRestore();
+      }
+    });
+
     it('makes the account with the role the file gives, signs nobody else in, and works once', async () => {
       await Role.create({ name: 'Support', permissions: {} });
       const made = await invite('boss@example.com', 'Sam@Example.com');

@@ -7,19 +7,22 @@ const mockRequest = jest.fn();
 const mockRun = jest.fn();
 const mockFactor = jest.fn();
 const mockFindOne = jest.fn();
+const mockCancel = jest.fn();
+let mockServices;
 
 jest.mock('@librechat/data-schemas', () => ({
   logger: { warn: jest.fn(), error: jest.fn(), info: jest.fn(), debug: jest.fn() },
 }));
 jest.mock('@librechat/api', () => ({ clearSessionHintCookie: jest.fn() }));
 jest.mock('~/server/services/tenantErasure', () => ({
-  targetsFromEnv: () => ({ services: {}, stores: { head: [] } }),
+  targetsFromEnv: () => ({ services: mockServices, stores: { head: [] } }),
   defaultErasures: () => ({
     request: (...args) => mockRequest(...args),
     run: (...args) => mockRun(...args),
     get: async () => null,
     list: async () => [],
     retry: async () => null,
+    cancel: (...args) => mockCancel(...args),
   }),
 }));
 jest.mock('~/server/controllers/UserController', () => ({
@@ -61,6 +64,7 @@ afterAll(() => {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockServices = { settings: 'http://127.0.0.1:1/erase' };
   mockFactor.mockResolvedValue({ ok: true });
   mockRequest.mockResolvedValue({ ok: true, ref: 'r1' });
   mockRun.mockResolvedValue({ ref: 'r1', state: 'done', stores: [] });
@@ -68,6 +72,21 @@ beforeEach(() => {
 });
 
 describe('a person’s own deletion', () => {
+  it('is refused, and says why, where nothing could finish it', async () => {
+    mockServices = {};
+    mockUser = ADA;
+    expect((await request(app).get('/delete')).body).toEqual({
+      erases: true,
+      allowed: false,
+      reason: 'needs_settings',
+    });
+    const res = await request(app).delete('/delete').send({ confirm: ADA.email });
+    expect(res.status).toBe(409);
+    expect(res.body.code).toBe('needs_settings');
+    expect(mockRequest).not.toHaveBeenCalled();
+    expect(upstream).not.toHaveBeenCalled();
+  });
+
   it('never erases the owner', async () => {
     mockUser = OWNER;
     const res = await request(app).delete('/delete').send({ confirm: OWNER.email });
@@ -151,5 +170,20 @@ describe('an administrator erasing a member', () => {
       by: 'member',
       requestedBy: ADMIN.id,
     });
+  });
+});
+
+describe('cancelling an erasure', () => {
+  it('takes users.manage and answers the job’s refusal as it is', async () => {
+    mockCancel.mockResolvedValue({ ok: false, status: 409, code: 'too_late' });
+    mockUser = ADA;
+    expect((await request(app).post('/people/erasures/r1/cancel')).status).toBe(403);
+    expect(mockCancel).not.toHaveBeenCalled();
+
+    mockUser = ADMIN;
+    const res = await request(app).post('/people/erasures/r1/cancel');
+    expect(res.status).toBe(409);
+    expect(res.body.code).toBe('too_late');
+    expect(mockCancel).toHaveBeenCalledWith('r1', ADMIN.id);
   });
 });
