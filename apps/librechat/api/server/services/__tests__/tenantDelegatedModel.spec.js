@@ -231,6 +231,15 @@ describe('the model a title is written with', () => {
     ]);
   });
 
+  it('is the job’s model for a run Vera moved, though no title model sits on its endpoint', async () => {
+    answers('codex/gpt-small');
+    const own = { endpoint: 'chatgpt', model: 'gpt-strong' };
+    await expect(
+      titleModelFor({ user: { ...USER }, endpoint: 'chatgpt', own, moved: true }),
+    ).resolves.toEqual({ endpoint: 'chatgpt', model: 'gpt-small' });
+    expect(fetchJobModel.mock.calls[0][1]).toBe('titles');
+  });
+
   it('is the title model on a key, whoever asks', async () => {
     expect(await title({ switching: false, preferred: 'A' }, undefined, 'anthropic')).toBe(
       'claude-sonnet-5',

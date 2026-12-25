@@ -85,12 +85,12 @@ const TEXTS = {
   en: {
     refusal: 'This model is not available to you.',
     note: (source) =>
-      `Model choice: the model chosen for this ${SUBJECTS.en[source] ?? 'conversation'} is not available to this person, so this turn runs on the voice's own model. Say so once, in one short sentence at the start of your reply, and do not repeat it.`,
+      `Model choice: the model chosen for this ${SUBJECTS.en[source] ?? 'conversation'} is not available to this person, so this turn runs on the default model. Say so once, in one short sentence at the start of your reply, and do not repeat it.`,
   },
   it: {
     refusal: 'Questo modello non è disponibile per te.',
     note: (source) =>
-      `Scelta del modello: il modello scelto per ${SUBJECTS.it[source] ?? 'questa conversazione'} non è disponibile per questa persona, quindi questo turno usa il modello della voce. Dillo una volta sola, in una frase breve all'inizio della risposta, e non ripeterlo.`,
+      `Scelta del modello: il modello scelto per ${SUBJECTS.it[source] ?? 'questa conversazione'} non è disponibile per questa persona, quindi questo turno usa il modello predefinito. Dillo una volta sola, in una frase breve all'inizio della risposta, e non ripeterlo.`,
   },
 };
 
@@ -375,7 +375,8 @@ const onModel = (agent, target) => ({
  * its own model, and so does everything without a Settings service. For a voice on a plan the service answers, with that plan's accounts
  * in the same request: the model the chat is already on (`kept`), the voice's while it is theirs, else the best they have
  * (`resolveModel`). `{ agent, ref }`: the run's copy of the agent, and the reference where it is not the voice's own, which the
- * conversation keeps. Nothing usable leaves the voice's own, and tells the model client why (`subscriptionFetch`).
+ * conversation keeps. Nothing usable leaves the voice's own, and tells the model client why (`subscriptionFetch`). With no answer (the
+ * service or the proxy away) the chat stays on `kept`: on a plan `route` still decides who pays, on a key only while it is granted.
  * @param {object} params
  * @param {object} params.user the verified session's user, the object the model clients are built from
  * @param {object} params.agent the stored agent of the voice
@@ -392,13 +393,16 @@ async function voiceModelFor({ user, agent, appConfig, kept }) {
     return null;
   }
   const answer = await fetchJobModel(user, `voice:${voice}`, { talking: true, kept, route: true });
-  if (answer?.ref === null) {
+  if (answer?.reason != null) {
     user.subscriptionRefusal = answer.reason;
   }
-  /** A service that did not answer leaves the chat on the model it was on: `route` still decides who pays. */
-  const ref = answer == null ? kept : answer.ref;
+  const silent = answer == null || answer.reason === 'proxy_unreachable';
+  const ref = silent ? kept : answer.ref;
   const target = resolveRef(ref);
-  if (target == null) {
+  if (
+    target == null ||
+    (silent && target.providerKind !== 'subscription' && !(await mayPick(user, ref)))
+  ) {
     return { agent };
   }
   keepRoute(user, target, answer?.route);

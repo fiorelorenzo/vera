@@ -109,7 +109,7 @@ function targetFor(user, job, turn) {
   return once(user, `job ${job}`, async () => {
     const account = user.subscriptionAccount;
     const answer = await fetchJobModel(user, job, { ...turn, account, route: true });
-    if (answer == null) {
+    if (answer == null || answer.reason === 'proxy_unreachable') {
       return undefined;
     }
     const target = resolveRef(answer.ref);
@@ -122,21 +122,25 @@ function targetFor(user, job, turn) {
 
 /**
  * The model a title of `user`'s is written on: `model` of `endpoint`, the configured title model, while their turn could be routed to it;
- * else the cheapest they have, the chat's provider first; else the conversation's own (`own`).
+ * else the cheapest they have, the chat's provider first; else the conversation's own (`own`). A run Vera moved to another model
+ * (`moved`) asks the service at once: the configured title model sits on the voice's endpoint, not on the one the run is on.
  * @param {object} params
  * @param {object} params.user the verified session's user
  * @param {string} params.endpoint the endpoint the title model runs on
- * @param {string} params.model the configured title model
+ * @param {string} [params.model] the configured title model
+ * @param {boolean} [params.moved]
  * @param {{ endpoint: string, model: string }} params.own what the conversation runs on
  * @returns {Promise<{ endpoint: string, model: string }>}
  */
-async function titleModelFor({ user, endpoint, model, own }) {
-  if (model === own.model && endpoint === own.endpoint) {
-    return own;
-  }
-  const target = resolveRef(refOfAgent({ provider: endpoint, model }));
-  if (target?.providerKind !== 'subscription' || (await planServes(user, target))) {
-    return { endpoint, model };
+async function titleModelFor({ user, endpoint, model, own, moved }) {
+  if (!moved) {
+    if (model === own.model && endpoint === own.endpoint) {
+      return own;
+    }
+    const target = resolveRef(refOfAgent({ provider: endpoint, model }));
+    if (target?.providerKind !== 'subscription' || (await planServes(user, target))) {
+      return { endpoint, model };
+    }
   }
   const chat = refOfAgent({ provider: own.endpoint, model: own.model });
   const theirs = settingsConfigured() ? await targetFor(user, 'titles', { chat }) : null;

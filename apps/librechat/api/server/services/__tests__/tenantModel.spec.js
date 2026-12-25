@@ -689,6 +689,31 @@ describe('a voice on a plan, with no choice made', () => {
     expect(result.automatic).toBe('openai/gpt-5-mini');
   });
 
+  it('treats a proxy that does not answer as no answer, keeping the chat’s model and the reason', async () => {
+    answers({ ref: null, reason: 'proxy_unreachable' });
+    const autoModel = { agent_id: 'agent_vera', ref: 'openai/gpt-5-mini' };
+    const result = await run({ conversation: { conversationId: 'c1', autoModel } });
+    expect(result.agent.model).toBe('gpt-5-mini');
+    expect(result.automatic).toBe('openai/gpt-5-mini');
+    expect(result.user.subscriptionRefusal).toBe('proxy_unreachable');
+  });
+
+  it('keeps a key model with no answer only while it is granted, a plan model always', async () => {
+    answers(null);
+    const autoModel = { agent_id: 'agent_vera', ref: 'openai/gpt-5-mini' };
+    const conversation = { conversationId: 'c1', autoModel };
+    const agent = stored();
+    const refused = await run({ agent, conversation, user: { ...OLGA } });
+    expect(refused.agent).toBe(agent);
+    expect(refused.automatic).toBeUndefined();
+    const onPlan = { agent_id: 'agent_vera', ref: 'chatgpt/gpt-5-codex' };
+    const planned = await run({
+      conversation: { conversationId: 'c1', autoModel: onPlan },
+      user: { ...OLGA },
+    });
+    expect(planned.agent.model).toBe('gpt-5-codex');
+  });
+
   it('leaves the voice’s model and tells the model client why, when nothing of theirs can answer', async () => {
     answers({ ref: null, reason: 'no_model' });
     const agent = stored();

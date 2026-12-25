@@ -341,7 +341,10 @@ export function createAccounts({ audit, tenantNow, docNow, can, credentialRoot, 
     const granted = talking ? held(accounts) : undefined;
     const answerFor = (usable) => resolveModel(doc, job, { ...options, held: held(usable), granted, talking });
     const answer = answerFor(paying);
-    if (answer === null || (answer.ref !== null && !(talking && proxy.state === "down"))) return answer;
+    if (answer === null) return answer;
+    if (answer.ref !== null && !talking) return answer;
+    // A chat's model is picked from what is theirs; where no account that works holds it, the refusal of the turn says why.
+    if (answer.ref !== null && proxy.state !== "down") return held(paying).has(answer.ref) ? answer : { ...answer, reason: "account_unavailable" };
     if (proxy.state === "down") return { job: answer.job, ref: null, reason: "proxy_unreachable" };
     return answerFor(accounts).ref === null ? answer : { job: answer.job, ref: null, reason: "account_unavailable" };
   }

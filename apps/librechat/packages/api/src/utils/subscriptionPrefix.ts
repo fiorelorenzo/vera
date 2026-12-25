@@ -72,6 +72,7 @@ export const SUBSCRIPTION_REFUSALS: Readonly<Record<string, string>> = {
 const REASON_CODES: Readonly<Record<string, string>> = {
   no_model: SUBSCRIPTION_NO_MODEL_CODE,
   account_unavailable: SUBSCRIPTION_UNAVAILABLE_CODE,
+  proxy_unreachable: SUBSCRIPTION_AWAY_CODE,
 };
 
 /** How long the accounts asked with the model are good for the first call. */

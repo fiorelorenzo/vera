@@ -237,6 +237,7 @@ describe('subscriptionFetch', () => {
   it.each([
     ['no_model', SUBSCRIPTION_NO_MODEL_CODE],
     ['account_unavailable', SUBSCRIPTION_UNAVAILABLE_CODE],
+    ['proxy_unreachable', SUBSCRIPTION_AWAY_CODE],
   ])('refuses in the words of the reason %s the head found for the voice', async (reason, code) => {
     const base = ok();
     const who = { ...user, subscriptionRefusal: reason };

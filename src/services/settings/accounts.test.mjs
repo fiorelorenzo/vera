@@ -802,3 +802,11 @@ test("asking for a chat's model answers its accounts too, and the picker names t
   await r.proxy.close();
   assert.deepEqual(await r.accounts.model(DAN, "voice:helper", { talking: true, withRoute: true }), { job: "voice:helper", ref: null, reason: "proxy_unreachable" });
 });
+
+test("a chat whose account is signed out is answered that model with the reason, so nothing moves it to another plan", async (t) => {
+  const r = await rig();
+  t.after(() => r.done());
+  r.proxy.add({ provider: "codex", email: "gone@example.com", note: noted(DAN), prefix: prefixOf(DAN), status: "error" });
+  const answer = await r.accounts.model(DAN, "voice:helper", { talking: true, withRoute: true });
+  assert.deepEqual([answer.ref, answer.reason, answer.route.accounts], ["chatgpt/gpt-5-codex", "account_unavailable", []]);
+});

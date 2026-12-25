@@ -231,8 +231,8 @@ const modelIdOf = (ref) => splitModelRef(bare(ref))?.modelId;
  *   `automatic`      the best model for the job among theirs, the chat's provider first, another only when that one cannot do it.
  *
  * `held` is every reference the person may run now (`modelsHeld` over the accounts that work), `granted` every one that is theirs, working
- * or not (`held` when absent): a chat keeps the administrator's model when the account for it is signed out, so the turn says so, while
- * nothing else is answered but a model that works. The chat's provider is the one of `chat`, the model the conversation the job belongs to
+ * or not (`held` when absent). A chat (`talking`) takes the administrator's model and the automatic one from `granted`, so a signed-out
+ * account is named by the turn and never silently left for another; every other job is answered only a model that works. The chat's provider is the one of `chat`, the model the conversation the job belongs to
  * runs on; with none, the one of the model this person's own chat voice resolves to. A model of `exclude` is never picked, whichever
  * provider serves it (a second read is not made by the model that made the call). `talking` reads a delegated voice as the person talks to
  * it (`talked`), not as another voice hands it work.
@@ -263,7 +263,7 @@ export function resolveModel(doc, job, { held, granted = held, kept, choice, cha
     if (asked && each.choosable !== false && may(choice) && can(each, choice)) return { ref: choice, source: "person" };
     if (asked && may(kept) && can(each, kept)) return { ref: kept, source: "chat" };
     if (open(granted, each.configured)) return { ref: each.configured, source: "administrator" };
-    const ref = defaultRef(doc, provider, each.want, (from, model) => may(`${from.id}/${model.id}`) && each.fits(from, model));
+    const ref = defaultRef(doc, provider, each.want, (from, model) => open(talking ? granted : held, `${from.id}/${model.id}`) && each.fits(from, model));
     return ref === null ? null : { ref, source: "automatic" };
   };
   const talks = table.jobs.find((each) => each.id === table.talks);

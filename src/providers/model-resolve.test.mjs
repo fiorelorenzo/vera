@@ -127,6 +127,12 @@ test("a chat with a voice stays on the model Vera picked for it, keeps the admin
   assert.equal(talk("voice:chat", { held: held(working), granted: held(ACCOUNTS) }).ref, "claude/claude-opus-5");
   assert.equal(run(doc, email, "voice:chat", { accounts: working }), "chatgpt/gpt-5");
   assert.equal(talk("voice:chat", { held: new Set(), granted: new Set() }).reason, "no_model");
+
+  // A voice that names no model: the signed-out account is still the chat's, and a person with only the other plan gets theirs.
+  const unnamed = tenant();
+  const picked = (who) => resolveModel(unnamed, "voice:chat", { held: modelsHeld(unnamed, who, { accounts: working }), granted: modelsHeld(unnamed, who, { accounts: ACCOUNTS }), talking: true }).ref;
+  assert.equal(picked(email), "claude/claude-opus-5");
+  assert.equal(picked("chatgpt@example.com"), "chatgpt/gpt-5");
 });
 
 test("there is no answer for a job there is none of", () => {
