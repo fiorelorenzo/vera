@@ -243,18 +243,19 @@ export function createBoard({ store, tracker, projects = [], limits = {}, archit
   async function rereadOf(installation, entries) {
     if (spent.get(installation) > now() || quiet.get(installation) > now()) return [];
     const from = tracker(installation);
-    if (from.readCards) {
+    // An installation taken out of the configuration may still have cards here: they are read, and fail, one by one.
+    if (from?.readCards) {
       const some = entries.slice(0, REREAD_MAX);
       try {
         const found = await from.readCards(some.map(({ card }) => card.id));
         for (const { key, card } of some) if (found.has(card.id)) apply(key, found.get(card.id));
         return [];
       } catch (error) {
+        log({ level: "warn", msg: "waiting cards not read in one request", installation, error: error.message });
         // One card the tracker refuses fails the whole read (a deleted issue in Jira): read one by one, it is found and dropped.
         if (error.kind !== "permanent") {
           refused(installation, error);
           quiet.set(installation, now() + REREAD_MS);
-          log({ level: "warn", msg: "waiting cards not read, ordered as last known", installation, error: error.message });
           return [];
         }
       }
@@ -745,6 +746,8 @@ export function createBoard({ store, tracker, projects = [], limits = {}, archit
         const { repo, number, url } = delivery;
         card.pr = { ...card.pr, repo, number, url, holder: card.holder, session: card.session, lookAt: 0, stopped: false };
         delete card.followUp;
+        // Worked: a later round takes its turn by the rest of the order.
+        delete card.first;
         delete card.claim;
       });
       return true;
