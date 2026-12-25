@@ -266,7 +266,7 @@ export function ActionButton({
       {...shared}
       intent={intent}
       loading={pressed && busy}
-      className="h-auto min-h-9 max-w-full [overflow-wrap:anywhere] whitespace-normal"
+      className="h-auto min-h-10 max-w-full [overflow-wrap:anywhere] whitespace-normal"
     >
       {content}
     </CardButton>

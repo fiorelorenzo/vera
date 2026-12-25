@@ -403,7 +403,7 @@ export default function Row({
                         asChild
                         variant="primary"
                         className={cn(
-                          'h-auto min-h-10 w-full [overflow-wrap:anywhere] whitespace-normal',
+                          'h-auto min-h-10 w-full text-center [overflow-wrap:anywhere] whitespace-normal',
                           !longActions && 'sm:w-auto sm:self-start',
                         )}
                       >
