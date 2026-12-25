@@ -1,4 +1,4 @@
-// The model calls of a job a host service does for ONE person (the skills learner, project notes, `web_search`, `web_research`): on the
+// The model calls of a job a host service does for ONE person (the skills learner, project notes, `web_search`, `web_research`, the work on their memory archive): on the
 // model the resolver gives that person for the job, and on that person's own account or key. Whose data it is decides who pays.
 //
 // Who the person is comes from two places and never from a request's body or a model's output: the identity the head signed for the call
@@ -43,6 +43,8 @@ const WAITING = {
   account_unavailable: "the account that would pay is not working right now",
   proxy_unreachable: "the subscription proxy does not answer, so the person's plans cannot be read",
   settings_unavailable: "the Settings service did not answer, so what the person may use cannot be told",
+  no_person: "the person whose archive it is has no account in the installation any more",
+  head_unavailable: "the head did not answer, so whose archive it is cannot be told",
   window: `the plan that would pay is above ${BACKGROUND_WINDOW_LIMIT * 100}% of its window, which is kept for chats`,
 };
 
@@ -68,7 +70,7 @@ function unusableSentence(plan, unavailable) {
 /**
  * @param {object} deps
  * @param {() => import("../tenant/tenant.mjs").Tenant} deps.tenant - the loaded tenant, read at each job.
- * @param {"websearch" | "skills" | "projects"} deps.aud - the service: the audience of the identities it sends, and the one Settings knows its bearer by.
+ * @param {"websearch" | "skills" | "projects" | "memory"} deps.aud - the service: the audience of the identities it sends, and the one Settings knows its bearer by.
  * @param {(tenant: object) => string} deps.bearer - the service's own key, which Settings accepts for this audience.
  * @param {{ record: (row: object) => Promise<void> }} deps.ledger - where each call is counted (`createJobLedger`).
  * @param {(tenant: object) => object} [deps.document] - the tenant file as written, without the loader's defaults (read only where there is no Settings service).
@@ -129,20 +131,18 @@ export function createPersonJobs({
   }
 
   /**
-   * The session of `job` for one person: `{ userId, modelId, provider, call(request) }`, where `call` is the provider client's with the model
-   * set, and writes the call's row in the ledger under that person, with the account that paid. The model and the accounts are settled here,
-   * once, so a long run stays on them. Throws `JobWaitingError`.
+   * What `job` runs on for one person: the model and, on a plan, the accounts, settled once. `subscription` is how the proxy is reached on those
+   * accounts (undefined on a key). For a caller that sends the call itself (the memory relay); `open` sends it with the provider client.
    *
    * @param {object} request
-   * @param {"skills" | "research"} request.job
+   * @param {"skills" | "research" | "memory"} request.job
    * @param {string} [request.identity] - the identity header of a chat tool's call, as the head signed it.
    * @param {{ userId: string, email: string } | null} [request.person] - the owner of the record a background job is about.
    * @param {string} [request.voice] - the voice of the conversation or library the job is about; a forwarded identity may name it itself.
    * @param {string} [request.chat] - the model the conversation runs on, when it was picked for it.
    * @param {boolean} [request.background] - nobody is waiting: held while the plan is nearly used up.
-   * @param {string} [request.projectId] - the project the rows are of.
    */
-  async function open({ job, identity, person, voice, chat, background = false, projectId }) {
+  async function settle({ job, identity, person, voice, chat, background = false }) {
     const tenant = tenantNow();
     const who = identityOf(tenant, { identity, person });
     const own = tenant.voices.find((entry) => entry.id === (voice ?? who.voice))?.model;
@@ -165,15 +165,27 @@ export function createPersonJobs({
         prefixes: async () => accounts.map((entry) => entry.prefix),
       };
     }
-    const client = providerClientFor(provider, { readCredential: readCredentialFor(tenant), fetchImpl, subscription, aws: { dir: bedrockCredentialsDir(env.HOME ?? homedir(), tenant.id) } });
-    async function call(request) {
-      const out = await client.call({ ...request, model: modelId });
-      const accountId = accounts.find((entry) => entry.prefix === out.accountPrefix)?.id;
-      await ledger.record({ job, userId: who.userId, projectId, providerId: provider.id, providerKind: provider.kind, model: modelId, accountId, usage: out.usage });
-      return out;
-    }
-    return { userId: who.userId, modelId, provider, call };
+    return { tenant, userId: who.userId, provider, modelId, accounts, subscription };
   }
 
-  return { open };
+  /**
+   * The session of `job` for one person: `{ userId, modelId, provider, call(request) }`, where `call` is the provider client's with the model
+   * set, and writes the call's row in the ledger under that person, with the account that paid. The model and the accounts are settled here,
+   * once, so a long run stays on them. Throws `JobWaitingError`.
+   *
+   * @param {Parameters<typeof settle>[0] & { projectId?: string }} request - `projectId`: the project the rows are of.
+   */
+  async function open({ projectId, ...request }) {
+    const { tenant, userId, provider, modelId, accounts, subscription } = await settle(request);
+    const client = providerClientFor(provider, { readCredential: readCredentialFor(tenant), fetchImpl, subscription, aws: { dir: bedrockCredentialsDir(env.HOME ?? homedir(), tenant.id) } });
+    async function call(payload) {
+      const out = await client.call({ ...payload, model: modelId });
+      const accountId = accounts.find((entry) => entry.prefix === out.accountPrefix)?.id;
+      await ledger.record({ job: request.job, userId, projectId, providerId: provider.id, providerKind: provider.kind, model: modelId, accountId, usage: out.usage });
+      return out;
+    }
+    return { userId, modelId, provider, call };
+  }
+
+  return { open, settle };
 }

@@ -22,7 +22,7 @@ import { renderCaddyfile } from "./caddy.mjs";
 import { renderTunnelConfig, tunnelCredentialContents } from "./tunnel.mjs";
 import { HOSTED_CONTAINERS, INPUT_SERVICES, INPUT_DIGESTS, SERVICES, TENANT_INPUTS, credentialEntriesOf, enabledServices, inputsVarOf, serviceValues } from "./service-spec.mjs";
 import { DEFAULT_MONGO_URI, MONGO_USER } from "../shared/mongo-uri.mjs";
-import { HINDSIGHT_ENV_FILE, HINDSIGHT_LOOPBACK, HINDSIGHT_RELAY_SERVICE, hindsightEnv, loopbackPortsOf, memoryRelayed, runsHindsight } from "../services/memory-gate/hindsight-compose.mjs";
+import { HINDSIGHT_ENV_FILE, HINDSIGHT_LOOPBACK, HINDSIGHT_RELAY_SERVICE, MEMORY_PAYER_DIR, MEMORY_PAYER_FILE, MEMORY_PAYER_SOURCE, hindsightEnv, loopbackPortsOf, runsHindsight } from "../services/memory-gate/hindsight-compose.mjs";
 import { hostedAccounts, hostedOf, telegramAccounts } from "../tenant/hosted-servers.mjs";
 import { HEAD_PORT, NEXT_PORT, writeSwitch } from "./update/head-switch.mjs";
 import { currentRecord } from "./update/state.mjs";
@@ -156,9 +156,8 @@ export const DEFAULT_IMAGES = {
 export function profilesFor(tenant, values) {
   const profiles = enabledServices(values);
   // The memory gate's own Hindsight is a service of the project with no `run-service.mjs` (a third party's image), started with the gate.
-  if (values.features.memory && runsHindsight(tenant)) profiles.push("hindsight");
-  // A memory model on a plan or on Bedrock is reached through the gate's relay socket, which this service puts on a port of Hindsight's bridge.
-  if (values.features.memory && memoryRelayed(tenant)) profiles.push(HINDSIGHT_RELAY_SERVICE.profile);
+  // The relay is how Hindsight reaches the gate: who pays for a person's archive, and the installation's model on a plan or on Bedrock.
+  if (values.features.memory && runsHindsight(tenant)) profiles.push("hindsight", HINDSIGHT_RELAY_SERVICE.profile);
   // The opt-in publication of that Hindsight on the host's loopback.
   if (loopbackPortsOf(tenant) && profiles.includes("hindsight")) profiles.push(HINDSIGHT_LOOPBACK.profile);
   const kind = tenant.deploy.ingress?.kind ?? "acme";
@@ -210,6 +209,8 @@ export function composeProfileLines(tenant, { home, tenantDir, clientsDir, env, 
   lines.push(...mongoAuthLines(tenant, { clientsDir, outDir, data }));
   const loopback = loopbackPortsOf(tenant);
   if (loopback) lines.push(`VERA_HINDSIGHT_LOOPBACK_API=${loopback.api}`, `VERA_HINDSIGHT_LOOPBACK_UI=${loopback.ui}`);
+  // The extension is read when Hindsight starts, and compose does not look at a mounted file: its digest is a label of the container.
+  if (runsHindsight(tenant)) lines.push(`VERA_INPUTS_HINDSIGHT=${createHash("sha256").update(readFileSync(MEMORY_PAYER_SOURCE)).digest("hex").slice(0, 16)}`);
   // The head listens on a port of its own and `head-switch` owns 3080, so that a second head can run beside it while an update is checked (`update/head-switch.mjs`).
   // The next release's head image is named only while an update is in the middle of putting it in place (`<state>/image.next`).
   lines.push(`VERA_HEAD_PORT=${HEAD_PORT}`, `VERA_HEAD_NEXT_PORT=${NEXT_PORT}`);
@@ -398,9 +399,16 @@ export function renderComposeProfile(tenant, { outDir, home, svcHome = join(dirn
     writeFileSync(path, next, { mode: 0o600 });
     chmodSync(path, 0o600);
     wrote.push(path);
+    const payerDir = join(outDir, MEMORY_PAYER_DIR);
+    mkdirSync(payerDir, { recursive: true });
+    chmodSync(payerDir, 0o755);
+    writeFileSync(join(payerDir, MEMORY_PAYER_FILE), readFileSync(MEMORY_PAYER_SOURCE));
+    chmodSync(join(payerDir, MEMORY_PAYER_FILE), 0o644);
+    wrote.push(join(payerDir, MEMORY_PAYER_FILE));
   } else {
     // Memory switched off (or never on): the file with the keys goes with it.
     rmSync(hindsightEnvPath(outDir), { force: true });
+    rmSync(join(outDir, MEMORY_PAYER_DIR), { recursive: true, force: true });
   }
   return wrote;
 }

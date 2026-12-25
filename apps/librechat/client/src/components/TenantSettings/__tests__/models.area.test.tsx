@@ -24,9 +24,16 @@ jest.mock('~/hooks', () => {
 jest.mock('~/data-provider', () => ({
   useGetStartupConfig: () => ({ data: { subscriptionProxyEnabled: false } }),
 }));
+/** What the accounts read answers when it is asked at all. */
+let mockAnswer: unknown;
 jest.mock('../accounts/useAccounts', () => ({
   ...jest.requireActual('../accounts/useAccounts'),
-  useAccounts: () => ({ isLoading: false, isError: false, data: undefined, refetch: jest.fn() }),
+  useAccounts: (enabled: boolean) => ({
+    isLoading: false,
+    isError: false,
+    data: enabled ? mockAnswer : undefined,
+    refetch: jest.fn(),
+  }),
 }));
 jest.mock('../usage/useUsage', () => ({
   useUsageWindows: () => ({
@@ -153,6 +160,7 @@ const setup = (over: Props = {}) => {
 beforeEach(() => {
   jest.clearAllMocks();
   mockSaveError = null;
+  mockAnswer = undefined;
 });
 
 describe('the keys of the accounts and keys table, from the service state', () => {
@@ -542,5 +550,39 @@ describe('removing a provider', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Manage Claude' }));
     expect(screen.getByRole('button', { name: 'Remove the provider' })).toBeDisabled();
     expect(screen.getByText(/needs at least one/)).toBeTruthy();
+  });
+});
+
+describe('whose memory waits, on an installation with no plan', () => {
+  const memoryJob = {
+    id: 'memory',
+    kind: 'memory',
+    group: 'alone',
+    name: 'com_tenant_settings_services_name_memory',
+    help: 'com_tenant_settings_services_help_memory',
+    path: ['models', 'routing', 'memoryAgent'],
+    fallback: 'claude/claude-haiku-5',
+    holder: 'memory' as const,
+  };
+  const answer = {
+    proxy: { state: 'off' },
+    services: [],
+    accounts: [],
+    memoryWaiting: ['ada@example.com'],
+  };
+
+  it('is read and named on the memory row when memory is on, and nothing of the plans appears', () => {
+    mockAnswer = answer;
+    setup({
+      state: state({ config: { ...config, features: { memory: true } }, modelJobs: [memoryJob] }),
+    });
+    expect(screen.getByTestId('memory-waiting').textContent).toContain('ada@example.com');
+    expect(screen.queryByText(/proxy/i)).toBeNull();
+  });
+
+  it('is not asked with memory off', () => {
+    mockAnswer = answer;
+    setup({ state: state({ modelJobs: [memoryJob] }) });
+    expect(screen.queryByTestId('memory-waiting')).toBeNull();
   });
 });

@@ -174,7 +174,8 @@ test("a service's own bearer opens the model of its job and the accounts route, 
   const access = await loadAccess({ tenantFile: join(tenant.dir, "tenant.yaml"), identityKey: IDENTITY_KEY });
   const WS = "w".repeat(40);
   const SK = "s".repeat(40);
-  const server = createServer({ settings: {}, accounts: r.accounts, bearer: () => KEY, serviceKey: (credential) => ({ WEBSEARCH_API_KEY: WS, SKILLS_API_KEY: SK })[credential] ?? "", identify: access.identify });
+  const GK = "g".repeat(40);
+  const server = createServer({ settings: {}, accounts: r.accounts, bearer: () => KEY, serviceKey: (credential) => ({ WEBSEARCH_API_KEY: WS, SKILLS_API_KEY: SK, MEMORY_GATE_KEY: GK })[credential] ?? "", identify: access.identify });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   t.after(async () => {
     server.close();
@@ -207,6 +208,8 @@ test("a service's own bearer opens the model of its job and the accounts route, 
   assert.deepEqual([learning.status, learning.json.job, learning.json.ref], [200, "skills", "claude/claude-sonnet-4-8"]);
   assert.equal((await send("/v1/accounts/model", { bearer: SK, aud: "skills", as: DAN })).json.ref, null, "somebody given nothing has no model");
   assert.equal((await send("/v1/accounts/model", { bearer: SK, aud: "websearch" })).status, 401, "one service's identity does not go with another's bearer");
+  const memory = await send("/v1/accounts/model?background=1", { bearer: GK, aud: "memory" });
+  assert.deepEqual([memory.status, memory.json.job, typeof memory.json.ref], [200, "memory", "string"], "the gate's key opens the memory job of the archive's person");
 
   // An identity the service could not have been given: signed for the Settings service, another audience, forged, absent, or signed with another key.
   for (const [what, options] of [["a Settings identity", { aud: "settings" }], ["a dispatch identity", { aud: "dispatch" }], ["a forged one", { identity: "forged" }], ["none", {}], ["another key", { identity: signIdentity({ uid: ANN.userId, email: ANN.email, aud: "websearch" }, "z".repeat(32)) }]]) {
