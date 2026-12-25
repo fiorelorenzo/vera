@@ -71,12 +71,12 @@ export function createDelivery({ place, store, board, projects, github, gate, qu
     store.update((state) => {
       const card = state.cards[key];
       if (say) add(state, { key: `${key}/${card.run}/delivery/${say.about}`, installation: card.installation, card: card.id, kind: "comment", body: say.body }, now());
-      change(card.delivery, card);
+      change(card.delivery, card, state);
     });
   const next = (key, step, say, preview) =>
     record(
       key,
-      (delivery, card) => {
+      (delivery, card, state) => {
         if (preview) delivery.preview = preview;
         const following = STEPS[STEPS.indexOf(step) + 1];
         if (following) {
@@ -85,12 +85,12 @@ export function createDelivery({ place, store, board, projects, github, gate, qu
           delete delivery.since;
           delete delivery.verify;
         } else {
-          endCard(card, now());
+          endCard(state, key, now());
         }
       },
       say,
     );
-  const stop = (key, say) => record(key, (_delivery, card) => endCard(card, now()), say);
+  const stop = (key, say) => record(key, (_delivery, _card, state) => endCard(state, key, now()), say);
   const cancelled = async (card) => {
     const of = tracker(card.installation);
     if (!of) throw new TrackerError("permanent", `the tracker installation ${card.installation} is no longer configured`);

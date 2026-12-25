@@ -110,7 +110,7 @@ capability:
 | --- | --- |
 | `features.*` (not `features.settings`), `persona.{name,pronoun,description}`, `owner`, `welcome`, `footer`, `helpUrl`, `locale`, `brand`, `legal`, `voices`, `servers`, `models` (the providers, their model lists and prices, the routing, the defaults, the title model), `spend.alerts` (the shares of a limit window at which the administrators are told) | `settings.write` |
 | `code`: projects, the agent's settings (checked as a run would read them), delivery | `settings.write` |
-| `code`: delegators (who may start work, and as whom), a project's nested containers | `users.manage` |
+| `code`: delegators (who may start work, and as whom), a project's nested containers and its switch for taking ready cards | `users.manage` |
 | `code`: the names of credentials (a project's GitHub token, the trackers' apps, the runs' GitHub App) | `credentials.write` |
 | `code`: publishing to production by itself (`delivery.production.mode: auto` with a trigger), turned on, or with it on any change to what is published or what it passes first (delivery, checks, CI, proofs, repositories) | `users.manage` as well |
 | `credentials` (the names and file names, and the values through the vault) | `credentials.write` |

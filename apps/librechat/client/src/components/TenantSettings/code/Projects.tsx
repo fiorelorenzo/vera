@@ -188,6 +188,8 @@ function Project({ project, index, ...p }: Props & { project: CodeProject; index
   }));
   const stored = (p.state.config as { code?: CodeConfig }).code?.projects?.[index];
   const tracker = p.draft.installations?.find(({ id }) => id === project.installation)?.tracker;
+  /** While it takes ready cards, what says which ones is for who manages the people. */
+  const locked = project.takeReady === true && !may('users.manage');
   const preview = parseTrigger(project.delivery?.preview?.trigger).kind;
   const production = project.delivery?.production;
   const trigger = parseTrigger(production?.trigger);
@@ -209,7 +211,7 @@ function Project({ project, index, ...p }: Props & { project: CodeProject; index
     <>
       <Row label={localize('com_tenant_settings_code_repos')} source={p.source(at('repos'))}>
         <Chips
-          disabled={!p.canWrite}
+          disabled={!p.canWrite || locked}
           items={project.repos.map(({ repo, branch }) => ({
             key: repo,
             text: `${repo} · ${branch ?? 'main'}`,
@@ -230,6 +232,44 @@ function Project({ project, index, ...p }: Props & { project: CodeProject; index
           }
         />
       </Row>
+      <SwitchRow
+        label={localize('com_tenant_settings_code_take_ready')}
+        help={localize(`com_tenant_settings_code_take_ready_help_${tracker ?? 'linear'}`)}
+        source={p.source(at('takeReady'))}
+        checked={project.takeReady === true}
+        disabled={!p.canWrite || !may('users.manage')}
+        onChange={(on) => setOr(at('takeReady'), on, false)}
+      />
+      {tracker === 'github' ? (
+        <TypedRow
+          label={localize('com_tenant_settings_code_ready_label')}
+          value={project.readyLabel}
+          stored={stored?.readyLabel}
+          parse={(text) => text.trim() || undefined}
+          valid={() => true}
+          problem=""
+          placeholder={localize('com_tenant_settings_code_ready_label_none')}
+          source={p.source(at('readyLabel'))}
+          disabled={!p.canWrite || !may('users.manage')}
+          inputMode="text"
+          onChange={(value) => set(at('readyLabel'), value)}
+        />
+      ) : null}
+      {tracker === 'jira' && project.takeReady ? (
+        <TypedRow
+          label={localize('com_tenant_settings_code_ready_state')}
+          value={project.states?.ready}
+          stored={stored?.states?.ready}
+          parse={(text) => text.trim() || undefined}
+          valid={() => true}
+          problem=""
+          placeholder={localize('com_tenant_settings_code_ready_state_none')}
+          source={p.source(at('states', 'ready'))}
+          disabled={!p.canWrite || !may('users.manage')}
+          inputMode="text"
+          onChange={(value) => set(at('states', 'ready'), value)}
+        />
+      ) : null}
       <Row
         label={localize('com_tenant_settings_code_token')}
         help={localize('com_tenant_settings_code_token_help')}
@@ -311,7 +351,7 @@ function Project({ project, index, ...p }: Props & { project: CodeProject; index
           problem=""
           placeholder={localize('com_tenant_settings_code_label_none')}
           source={p.source(at('label'))}
-          disabled={!p.canWrite}
+          disabled={!p.canWrite || locked}
           inputMode="text"
           onChange={(value) => set(at('label'), value)}
         />

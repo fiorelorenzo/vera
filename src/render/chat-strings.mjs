@@ -449,6 +449,7 @@ const STRINGS = {
       // What Vera Code says in a card's session in the tracker when it is delegated, stopped or taken back (`services/code/linear-intake.mjs`).
       intake: {
         queued: "Received. The card is in the queue, and a runner takes it when it has room.",
+        taken: "I took this card by myself, because this project takes its ready cards. To take it back, remove me as its delegate.",
         already: "Received. I already have this card.",
         notAllowed: "I cannot start this: you are not on the list of people who may give me work here.",
         finished: "This card is already finished, so there is nothing to start.",
@@ -468,6 +469,7 @@ const STRINGS = {
         tooLate: "This work is already merged, so it is not started over.",
         github: {
           notDelegated: "Add the `vera` label to the issue and I will take it.",
+          taken: "I took this issue by myself, because this project takes its ready ones. To take it back, remove the `vera` label.",
           noProject: "No project of mine works this repository, so I cannot work on this issue.",
           unassigned: "The `vera` label is gone, so I stopped.",
           edited: "The title or the description was changed by somebody who may not give me work, so I stopped. Add the `vera` label again to have me work it as it is now.",
@@ -478,6 +480,7 @@ const STRINGS = {
         status: {
           queued: () => "Received. I will start as soon as I can.",
           working: () => "I am working on this.",
+          taken: () => "I took this by myself from To Do and I am working on it. To take it back, assign it to someone else.",
           waiting: () => "I am waiting for an answer before going on.",
           askedOther: () => "I am waiting for somebody else's answer: only theirs, or the owner's, is taken.",
           ready: () => "The change is ready and on its way:",
@@ -488,6 +491,7 @@ const STRINGS = {
           unassigned: () => "This is no longer assigned to me, so I stopped.",
           moved: () => "This was moved to another project, so I stopped. Assign it to me again to start.",
           closed: () => "This was closed, so I stopped.",
+          stopped: () => "Stopped.",
           notAllowed: () => "I cannot start this: whoever assigned it to me is not on the list of people who may give me work.",
           noProject: () => "I do not work on this project.",
           noLabel: (labels) => `I cannot tell which repository this is for. Give it one of these labels and assign it to me again: ${labels}.`,
@@ -937,6 +941,7 @@ const STRINGS = {
       projectGone: "Il suo progetto non è più configurato, quindi la consegna si ferma qui.",
       intake: {
         queued: "Ricevuto. La scheda è in coda e un runner la prende appena ha posto.",
+        taken: "Ho preso questa scheda da sola, perché il progetto prende le sue schede pronte. Per riprendertela, toglimi come delegata.",
         already: "Ricevuto. Ho già questa scheda.",
         notAllowed: "Non posso iniziare: non sei nell'elenco di chi può affidarmi lavoro qui.",
         finished: "Questa scheda è già chiusa, quindi non c'è niente da iniziare.",
@@ -956,6 +961,7 @@ const STRINGS = {
         tooLate: "Questo lavoro è già stato unito, quindi non ricomincio.",
         github: {
           notDelegated: "Aggiungi l'etichetta `vera` alla issue e la prendo in carico.",
+          taken: "Ho preso questa issue da sola, perché il progetto prende quelle pronte. Per riprendertela, togli l'etichetta `vera`.",
           noProject: "Nessun mio progetto lavora su questo repository, quindi non posso lavorare a questa issue.",
           unassigned: "L'etichetta `vera` non c'è più, quindi mi sono fermata.",
           edited: "Il titolo o la descrizione sono stati cambiati da chi non può affidarmi lavoro, quindi mi sono fermata. Rimetti l'etichetta `vera` per farmela lavorare com'è ora.",
@@ -965,6 +971,7 @@ const STRINGS = {
         status: {
           queued: () => "Ricevuto. Inizio appena posso.",
           working: () => "Ci sto lavorando.",
+          taken: () => "L'ho presa da sola da To Do e ci sto lavorando. Per riprendertela, assegnala a qualcun altro.",
           waiting: () => "Aspetto una risposta prima di proseguire.",
           askedOther: () => "Aspetto la risposta di un'altra persona: vale solo la sua, o quella del proprietario.",
           ready: () => "La modifica è pronta ed è in consegna:",
@@ -975,6 +982,7 @@ const STRINGS = {
           unassigned: () => "La scheda non è più assegnata a me, quindi mi sono fermata.",
           moved: () => "La scheda è stata spostata in un altro progetto, quindi mi sono fermata. Riassegnamela per iniziare.",
           closed: () => "La scheda è stata chiusa, quindi mi sono fermata.",
+          stopped: () => "Mi sono fermata.",
           notAllowed: () => "Non posso iniziare: chi me l'ha assegnata non è nell'elenco di chi può affidarmi lavoro.",
           noProject: () => "Non lavoro su questo progetto.",
           noLabel: (labels) => `Non so per quale repository sia. Mettile una di queste etichette e riassegnamela: ${labels}.`,
