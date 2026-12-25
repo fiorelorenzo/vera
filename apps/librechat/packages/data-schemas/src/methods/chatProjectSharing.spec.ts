@@ -73,9 +73,9 @@ it('keeps a member’s chat in a project whose owner’s access ended, listed am
 
   expect((await methods.listChatProjects(member)).projects).toEqual([]);
   expect(await closedChatProjects(mongoose, member)).toEqual(new Set([id]));
-  expect((await Conversation.findOne({ conversationId: 'closed-chat' }).lean())?.chatProjectId).toBe(
-    id,
-  );
+  expect(
+    (await Conversation.findOne({ conversationId: 'closed-chat' }).lean())?.chatProjectId,
+  ).toBe(id);
 });
 
 it('gives a member the project and its own chats in it, and nothing to change or to a third person', async () => {

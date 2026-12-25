@@ -55,9 +55,7 @@ export function ErasureFacts({ self = false }: { self?: boolean }) {
           <ul className="text-text-secondary mt-1 list-disc space-y-1 pl-5">
             {section.items.map((item) => (
               <li key={item}>
-                {localize(
-                  (self && OF_THE_PERSON[item] ? `${item}_self` : item) as TranslationKeys,
-                )}
+                {localize((self && OF_THE_PERSON[item] ? `${item}_self` : item) as TranslationKeys)}
               </li>
             ))}
           </ul>

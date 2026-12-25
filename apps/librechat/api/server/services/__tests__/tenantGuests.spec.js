@@ -111,7 +111,11 @@ describe('guests from outside the installation', () => {
     it('is not made for an address that is being erased, until that is over', async () => {
       const jobs = mongoose.connection.collection('tenanterasures');
       await jobs.insertOne({ ref: 'r', state: 'waiting', email: 'gwen@outside.test' });
-      expect(await invite('Gwen@Outside.test')).toEqual({ ok: false, status: 409, code: 'erasing' });
+      expect(await invite('Gwen@Outside.test')).toEqual({
+        ok: false,
+        status: 409,
+        code: 'erasing',
+      });
       expect(await accountOf('gwen@outside.test')).toBeNull();
 
       await jobs.updateOne({ ref: 'r' }, { $set: { state: 'done' }, $unset: { email: '' } });

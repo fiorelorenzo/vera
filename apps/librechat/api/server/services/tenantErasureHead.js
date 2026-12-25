@@ -361,7 +361,12 @@ function createHeadEraser(deps) {
     const stillGranted = notRevoked ?? sharedGrant;
     results.account = {
       ...done(
-        before.account + sessions.length + bans.length + invited + pendingChange + (hadAccount ? 1 : 0),
+        before.account +
+          sessions.length +
+          bans.length +
+          invited +
+          pendingChange +
+          (hadAccount ? 1 : 0),
       ),
       ...(stillGranted ? { state: 'kept', detail: stillGranted } : {}),
     };
@@ -412,7 +417,9 @@ function createHeadEraser(deps) {
         /** `either` answers an `$or` of its own, so the two conditions are joined, not merged. */
         $and: [
           either(['author']),
-          { $or: [{ authorName: { $ne: opaque } }, { 'support_contact.email': { $in: addresses } }] },
+          {
+            $or: [{ authorName: { $ne: opaque } }, { 'support_contact.email': { $in: addresses } }],
+          },
         ],
       }),
       grants:

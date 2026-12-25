@@ -252,9 +252,7 @@ describe('the erasure job', () => {
 
   it('can no longer be cancelled once a service was sent the request, though its answer never came', async () => {
     let seen;
-    answers.projects = [
-      Object.assign(new Error('reset'), { cause: { code: 'ECONNRESET' } }),
-    ];
+    answers.projects = [Object.assign(new Error('reset'), { cause: { code: 'ECONNRESET' } })];
     const jobs = erasures();
     const { ref } = await ask(jobs);
     /** Read while the first service is being asked: a head that dies now must find it written. */
@@ -302,10 +300,7 @@ describe('the erasure job', () => {
     const jobs = erasures();
     const { ref } = await ask(jobs);
     await jobs.run(ref);
-    expect([...(await erasingAddresses())].sort()).toEqual([
-      'ada@example.com',
-      'old@example.com',
-    ]);
+    expect([...(await erasingAddresses())].sort()).toEqual(['ada@example.com', 'old@example.com']);
     expect(await jobs.release(ref)).toMatchObject({ ok: false, code: 'too_early' });
 
     account = 'done';
