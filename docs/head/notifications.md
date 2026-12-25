@@ -12,7 +12,7 @@ Not told this way: a turn paused on a question (its own push, above), a turn the
 
 A temporary chat puts neither its words nor a title made from them in a notification: the head sends neither, and the push says "Temporary chat" and that the reply is ready, or that it was interrupted.
 
-Presence is per device and not per chat, and a device counts as looking only while its page is focused and was touched in the last minute. A desktop where an answer is being read without a touch for a minute therefore counts as away, and every device is pushed at once. The head also tells the open pages (`reply` on the inbox stream): the page showing that chat, visible and focused, reports it seen, which keeps a held-back phone push from being sent and closes one already delivered, so a phone can buzz for an answer that was being read and then lose the notification. A device that takes pushes gets no second notification from the page (`useReplyAlerts`).
+Presence is per device and not per chat, and a device counts as looking only while its page is focused and was touched in the last minute. A desktop where an answer is being read without a touch for a minute therefore counts as away, and every device is pushed at once. The head also tells the open pages (`reply` on the inbox stream): the page showing that chat, visible, focused and touched in the last minute, reports it seen (an untouched one waits for the next touch), which keeps a held-back phone push from being sent and closes one already delivered, so a phone can buzz for an answer that was being read and lose the notification at the next touch. A device that takes pushes gets no second notification from the page (`useReplyAlerts`).
 
 A head with no key to the escalation service reports nothing. A device with a push subscription then gets no notification for a reply at all: the server sends none, and the page leaves it to the server.
 
@@ -119,7 +119,8 @@ is invisible), except the device that reported a click, which closed its own not
    gate's tag is accepted and ignored: its link has to stay on the other devices until the question is
    answered. A click on anything with a conversation also counts as that conversation seen.
 2. *The conversation is on screen.* `useTenantInbox.ts` posts `POST /api/tenant/notifications/seen`
-   (JWT) with the open conversation when the tab is visible and focused: when the page comes back into
+   (JWT) with the open conversation when the tab is visible and focused and was touched in the last minute
+   (an untouched page reports at its next touch): when the page comes back into
    view, when the route changes to a conversation, and, forced, when a message lands in the open one.
    Debounced 1.5 s; a repeat for the same conversation inside 15 s is not sent. The close names the
    conversation's chat tag, and the worker also closes the conversation's browser
