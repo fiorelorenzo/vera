@@ -1,14 +1,12 @@
 // Writes every asset the mark generator produces for one tenant: a PNG per voice (what
-// `sync-agents.mjs` uploads as the agent avatar), the tenant's own `mark.svg`, and the PWA
-// icon set (192, 512, a maskable 512, and three favicon
-// sizes), all drawn from the root voice's face. Only the light theme is written to disk — LibreChat has no per-theme icon slot to
-// swap into — but every hue still ships a dark pair in `brand.palette` for a themed surface
-// that reads it directly (a future login page).
+// `sync-agents.mjs` uploads as the agent avatar), the tenant's own `mark.svg`, the PWA
+// icon set (192, 512, a maskable 512, two favicons and the apple-touch icon) and the notification
+// badge, the last three drawn from `brand.mark`. A face is never the brand. Only the light theme is
+// written to disk: LibreChat has no per-theme icon slot to swap into.
 import { readFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { join, extname } from "node:path";
 import sharp from "sharp";
-import { renderAvatarSvg, renderAvatarPng, renderBadgeSvg } from "./avatar.mjs";
-import { renderFaceSvg, renderFaceMaskableSvg } from "./face.mjs";
+import { renderAvatarSvg, renderAvatarPng, renderBadgeSvg, renderMaskableSvg } from "./avatar.mjs";
 import { textIn } from "../tenant-text.mjs";
 import { tenantDirFor } from "../../tenant/install.mjs";
 import { svgProblem } from "./svg-safety.mjs";
@@ -96,19 +94,14 @@ export async function renderAvatars(tenant, { outDir, tenantDir } = {}) {
   const markSvg = renderAvatarSvg(markSpec, tenant.brand.palette, { theme: "light" });
   writeFileSync(join(out, "mark.svg"), markSvg);
 
-  // The app icon and the favicons are the root voice's face (idle, the mark's hue, light theme: a manifest icon is one
-  // image); the badge below stays the mark's silhouette.
-  const faceSvg = renderFaceSvg(tenant.brand.palette, tenant.brand.mark.hue, { expression: "idle", theme: "light" });
-  for (const size of [192, 512]) {
-    writeFileSync(join(brandDir, `icon-${size}.png`), await renderAvatarPng(faceSvg, size));
+  for (const [name, size] of [["icon-192", 192], ["icon-512", 512], ["favicon-16", 16], ["favicon-32", 32]]) {
+    writeFileSync(join(brandDir, `${name}.png`), await renderAvatarPng(markSvg, size));
   }
-  const maskableSvg = renderFaceMaskableSvg(tenant.brand.palette, tenant.brand.mark.hue, { expression: "idle", theme: "light" });
+  const appleSvg = renderAvatarSvg(markSpec, tenant.brand.palette, { theme: "light", shape: "bleed" });
+  writeFileSync(join(brandDir, "favicon-180.png"), await renderAvatarPng(appleSvg, 180));
+  const maskableSvg = renderMaskableSvg(markSpec, tenant.brand.palette, { theme: "light" });
   writeFileSync(join(brandDir, "icon-maskable-512.svg"), maskableSvg);
   writeFileSync(join(brandDir, "icon-maskable-512.png"), await renderAvatarPng(maskableSvg, 512));
-
-  for (const size of [16, 32, 180]) {
-    writeFileSync(join(brandDir, `favicon-${size}.png`), await renderAvatarPng(faceSvg, size));
-  }
 
   const badgeSvg = renderBadgeSvg(markSpec);
   writeFileSync(join(brandDir, "badge-96.svg"), badgeSvg);

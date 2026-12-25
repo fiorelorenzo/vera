@@ -9,7 +9,12 @@
 import sharp from "sharp";
 
 const GRID = 64;
-const SQUARE = { x: 2, y: 2, w: 60, h: 60, rx: 10 };
+// The mark's tile fills the whole grid and has no ring; its corners are the only shape it has.
+const TILE_RX = 14;
+// Vera's V, one open stroke with the right arm taller, and the size it is drawn at on a tile.
+const CHECK_PATH = "M17 20 L30.5 46 L47 16";
+const CHECK_WIDTH = 8.4;
+const CHECK_SCALE = 0.86;
 const RING_WIDTH = 1.5;
 // The 40-of-64 safe zone a logo or a letter is fitted into, centred (`docs/decisions.md`):
 // inset 12 on every side of the 64 grid.
@@ -17,7 +22,7 @@ const SAFE = { x: 12, y: 12, w: 40, h: 40 };
 // The disc variant: LibreChat crops every agent avatar to a circle, so the tile the
 // picker and the chat bubble actually show is a disc, and a square logo fits a circle of radius
 // 30 up to a 44-of-64 box (44/2 * sqrt(2) = 31.1, inside the ring at 29.25). The square stays for
-// the PWA icon set and mark.svg, where the OS applies its own mask.
+// the PWA icon set and mark.svg, on the full tile.
 const DISC = { cx: 32, cy: 32, r: 30 };
 const DISC_SAFE = { x: 10, y: 10, w: 44, h: 44 };
 const MASKABLE_SIZE = 512;
@@ -37,9 +42,9 @@ function resolveColors(hue, palette, theme) {
   return theme === "dark" ? entry.dark : entry;
 }
 
-/** The `check` glyph: one open stroke, right arm taller, so it reads as a V and a check. */
+/** The `check` glyph: the V, scaled about the centre of the grid. */
 function drawCheck(fg) {
-  return `<path d="M19 22 L31 44 L46 16" fill="none" stroke="${fg}" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>`;
+  return `<path d="${CHECK_PATH}" fill="none" stroke="${fg}" stroke-width="${CHECK_WIDTH}" stroke-linecap="round" stroke-linejoin="round" transform="translate(32 32) scale(${CHECK_SCALE}) translate(-32 -32)"/>`;
 }
 
 function drawInitial(letter, fg) {
@@ -75,12 +80,13 @@ function drawContent(spec, fg, safe = SAFE) {
 }
 
 /**
- * The avatar square: a rounded, ringed tile carrying one voice's (or the tenant's own) mark.
- * Used for `<voice>.svg`/`.png`, `mark.svg`, and the non-maskable PWA/favicon sizes.
+ * One voice's (or the tenant's own) mark on its tile: a ringed disc for a voice's avatar, a plain
+ * rounded square for `mark.svg` and the PWA/favicon sizes, a square with no corners for the
+ * apple-touch icon (iOS rounds it itself and paints a transparent corner black).
  *
  * @param {{kind: string, glyph?: string, logo?: string, letter?: string, hue: string, logoMarkup?: string, logoViewBox?: number[], raster?: {dataUri: string, width: number, height: number}}} spec
  * @param {Record<string, {fg: string, bg: string, ring: string, dark: {fg: string, bg: string, ring: string}}>} palette
- * @param {{theme?: "light" | "dark", shape?: "square" | "disc"}} [options] - `disc` for what
+ * @param {{theme?: "light" | "dark", shape?: "square" | "disc" | "bleed"}} [options] - `disc` for what
  *   LibreChat shows (it crops avatars to a circle); `square` (default) for the PWA and the mark.
  * @returns {string} an SVG document, viewBox `0 0 64 64`.
  */
@@ -89,7 +95,7 @@ export function renderAvatarSvg(spec, palette, { theme = "light", shape = "squar
   const tile =
     shape === "disc"
       ? `<circle cx="${DISC.cx}" cy="${DISC.cy}" r="${DISC.r - RING_WIDTH / 2}" fill="${colors.bg}" stroke="${colors.ring}" stroke-width="${RING_WIDTH}"/>`
-      : `<rect x="${SQUARE.x}" y="${SQUARE.y}" width="${SQUARE.w}" height="${SQUARE.h}" rx="${SQUARE.rx}" fill="${colors.bg}" stroke="${colors.ring}" stroke-width="${RING_WIDTH}"/>`;
+      : `<rect width="${GRID}" height="${GRID}"${shape === "bleed" ? "" : ` rx="${TILE_RX}"`} fill="${colors.bg}"/>`;
   const content = drawContent(spec, colors.fg, shape === "disc" ? DISC_SAFE : SAFE);
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${GRID} ${GRID}" width="${GRID}" height="${GRID}">${tile}${content}</svg>`;
 }

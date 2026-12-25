@@ -54,12 +54,13 @@ export function VoiceAvatar({
     content = (
       <svg viewBox="0 0 64 64" aria-hidden="true" className="h-[60%] w-[60%]">
         <path
-          d="M19 22 L31 44 L46 16"
+          d="M17 20 L30.5 46 L47 16"
           fill="none"
           stroke="currentColor"
-          strokeWidth="6"
+          strokeWidth="8.4"
           strokeLinecap="round"
           strokeLinejoin="round"
+          transform="translate(32 32) scale(0.86) translate(-32 -32)"
         />
       </svg>
     );

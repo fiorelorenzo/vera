@@ -4,10 +4,10 @@
 // tenant's own palette: this file resolves a named hue against `brand.palette` like `avatar.mjs` does and writes no
 // colour of its own.
 //
-// Two consumers read the same drawing. This module writes the static still of each expression (the render sheets, the
-// icons still to be decided, anything outside the head). The head draws the live face from its own copy of the
-// geometry, `apps/librechat/client/src/components/Face/faceSpec.js`, which cannot import from here (the fork builds
-// from its own directory); `face.test.mjs` fails when the two copies differ by a coordinate.
+// Two consumers read the same drawing. This module writes the static still of each expression (the render sheets,
+// anything outside the head); no icon is drawn from it, a face is never the brand. The head draws the live face from
+// its own copy of the geometry, `apps/librechat/client/src/components/Face/faceSpec.js`, which cannot import from here
+// (the fork builds from its own directory); `face.test.mjs` fails when the two copies differ by a coordinate.
 //
 // Nothing in this file reads the filesystem or `sharp`, so `tenant.mjs` can take the expression names from it.
 
@@ -101,11 +101,9 @@ function drawFace(palette, hue, expression, theme, shape) {
   const { fg, bg, ring } = colorsOf(palette, hue, theme);
   const { tile, disc, eyes, brows, mouths } = FACE_GEOMETRY;
   const base =
-    shape === "bare"
-      ? ""
-      : shape === "disc"
-        ? `<circle cx="${disc.cx}" cy="${disc.cy}" r="${disc.r}" fill="${bg}" stroke="${ring}" stroke-width="${disc.ring}"/>`
-        : `<rect x="${tile.x}" y="${tile.y}" width="${tile.size}" height="${tile.size}" rx="${tile.rx}" fill="${bg}" stroke="${ring}" stroke-width="${tile.ring}"/>`;
+    shape === "disc"
+      ? `<circle cx="${disc.cx}" cy="${disc.cy}" r="${disc.r}" fill="${bg}" stroke="${ring}" stroke-width="${disc.ring}"/>`
+      : `<rect x="${tile.x}" y="${tile.y}" width="${tile.size}" height="${tile.size}" rx="${tile.rx}" fill="${bg}" stroke="${ring}" stroke-width="${tile.ring}"/>`;
   const eye =
     parts.eyes === "open"
       ? [eyes.open.left, eyes.open.right].map(([cx, cy]) => `<circle cx="${cx}" cy="${cy}" r="${eyes.open.r}" fill="${fg}"/>`).join("")
@@ -113,28 +111,18 @@ function drawFace(palette, hue, expression, theme, shape) {
   const brow = parts.brows === null ? "" : stroke(brows[parts.brows].left, brows[parts.brows].width, fg) + stroke(brows[parts.brows].right, brows[parts.brows].width, fg);
   const mouth = stroke(mouths[parts.mouth].d, mouths[parts.mouth].width, fg);
   const face = `<g${moved(parts.pose.face)}>${brow}<g${moved(parts.pose.eyes)}>${eye}</g>${mouth}</g>`;
-  return { bg, content: `${base}${face}${drawExtra(parts.extra, fg, shape === "bare" ? "square" : shape)}` };
+  return `${base}${face}${drawExtra(parts.extra, fg, shape)}`;
 }
 
 /**
  * One expression of the face as a still: the pose the live face rests in, with no movement. `shape: "disc"` is the
- * circle LibreChat crops a voice's avatar to; `"square"` is the tile of the PWA set; `"bare"` is the face with no tile
- * and no ring (the maskable icon's content).
+ * circle LibreChat crops a voice's avatar to; `"square"` is the tile of the sheet.
  *
  * @param {Record<string, {fg: string, bg: string, ring: string, dark: {fg: string, bg: string, ring: string}}>} palette
  * @param {string} hue - a key of `palette`
- * @param {{expression?: string, theme?: "light" | "dark", shape?: "square" | "disc" | "bare"}} [options]
+ * @param {{expression?: string, theme?: "light" | "dark", shape?: "square" | "disc"}} [options]
  * @returns {string} an SVG document, viewBox `0 0 64 64`
  */
 export function renderFaceSvg(palette, hue, { expression = "idle", theme = "light", shape = "square" } = {}) {
-  const { content } = drawFace(palette, hue, expression, theme, shape);
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${GRID} ${GRID}" width="${GRID}" height="${GRID}">${content}</svg>`;
-}
-
-/** The Android maskable icon: the bare face scaled into the 80% safe zone, centred on the hue's `bg` filling the whole square. */
-export function renderFaceMaskableSvg(palette, hue, { expression = "idle", theme = "light", size = 512, safeRatio = 0.8 } = {}) {
-  const { bg, content } = drawFace(palette, hue, expression, theme, "bare");
-  const scale = Math.round(((size * safeRatio) / GRID) * 1e4) / 1e4;
-  const offset = Math.round(((size - size * safeRatio) / 2) * 1e4) / 1e4;
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${size} ${size}" width="${size}" height="${size}"><rect width="${size}" height="${size}" fill="${bg}"/><g transform="translate(${offset} ${offset}) scale(${scale})">${content}</g></svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${GRID} ${GRID}" width="${GRID}" height="${GRID}">${drawFace(palette, hue, expression, theme, shape)}</svg>`;
 }
