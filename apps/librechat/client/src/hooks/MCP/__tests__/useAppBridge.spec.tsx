@@ -49,6 +49,7 @@ class FakeAppBridge {
   onlistresources?: RequestHandler;
   onlistresourcetemplates?: RequestHandler;
   onmessage?: RequestHandler;
+  onrequestdisplaymode?: RequestHandler;
 
   constructor(
     _transport: unknown,
@@ -275,6 +276,68 @@ describe('useAppBridge', () => {
     document.body.innerHTML = '';
     document.documentElement.className = '';
     document.documentElement.removeAttribute('style');
+  });
+
+  /** TENANT-ONLY: an artifact's page, which no MCP server stands behind. */
+  describe("a view of the head's own page", () => {
+    function Harness({
+      resource,
+      onDisplayMode,
+    }: {
+      resource: UIResource;
+      onDisplayMode: (mode: string) => void;
+    }) {
+      const frame = useMCPAppFrame(resource, { defaultHeight: 320 });
+      useAppBridge({
+        iframeRef: frame.iframeRef,
+        resource,
+        toolArgs: undefined,
+        toolResult: undefined,
+        attempt: 0,
+        active: frame.active,
+        onSizeChanged: frame.onSizeChanged,
+        standalone: { displayMode: 'inline', onDisplayMode },
+      });
+      return <MCPAppFrame frame={frame} resource={resource} title="Sketch" />;
+    }
+
+    it('is handed its page with no binding to validate, and may call nothing', async () => {
+      const onDisplayMode = jest.fn();
+      const opened = jest.spyOn(window, 'open').mockReturnValue(null);
+      render(
+        <QueryClientProvider client={client}>
+          <MCPAppsPolicyProvider startupConfig={enabledConfig} ready userId="user-1">
+            <Harness
+              resource={makeResource({ serverBinding: undefined, text: '<p>page</p>' })}
+              onDisplayMode={onDisplayMode}
+            />
+          </MCPAppsPolicyProvider>
+        </QueryClientProvider>,
+      );
+      await flush();
+      const bridge = latest();
+      await act(async () => bridge.emit('sandboxready'));
+      await flush();
+
+      expect(bridge.resourceReady).toEqual([
+        expect.objectContaining({ html: '<p>page</p>', sandbox: 'allow-scripts allow-forms' }),
+      ]);
+      expect(mockValidateBinding).not.toHaveBeenCalled();
+      expect(mockFetchHtml).not.toHaveBeenCalled();
+      expect(Object.keys(bridge.capabilities).sort()).toEqual(['logging', 'openLinks']);
+      for (const handler of [bridge.oncalltool, bridge.onmessage, bridge.onreadresource]) {
+        expect(handler).toBeUndefined();
+      }
+      await bridge.onopenlink?.({ url: 'https://example.com/a' }, requestExtra());
+      await bridge.onopenlink?.({ url: 'javascript:alert(1)' }, requestExtra());
+      expect(opened.mock.calls).toEqual([
+        ['https://example.com/a', '_blank', 'noopener,noreferrer'],
+      ]);
+      await bridge.onrequestdisplaymode?.({ mode: 'inline' }, requestExtra());
+      expect(onDisplayMode).toHaveBeenCalledWith('inline');
+      expect(screen.getByTitle('Sketch')).toBeInTheDocument();
+      opened.mockRestore();
+    });
   });
 
   describe('ordering', () => {

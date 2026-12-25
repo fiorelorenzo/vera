@@ -115,6 +115,10 @@ export type UseAppBridgeParams = {
   onLoaded?: () => void;
   onTeardown?: () => void;
   onFailed?: () => void;
+  /** TENANT-ONLY. A page the head itself built from something of the person's (an artifact): no MCP server stands behind it, so there is no
+   *  binding to validate and nothing it may call. It can open a web link and ask for another display mode, and that is all. A prop of the
+   *  head's own component, never a field of the resource, which a server writes. */
+  standalone?: { displayMode: 'inline' | 'fullscreen'; onDisplayMode: (mode: string) => void };
 };
 
 /** Maps the MCP Apps standard host style tokens onto LibreChat's theme CSS variables. Apps keep
@@ -134,6 +138,12 @@ const HOST_STYLE_VAR_MAP: Partial<Record<McpUiStyleVariableKey, string>> = {
   '--color-border-danger': '--border-destructive',
 };
 
+/** TENANT-ONLY. The head's faces, under the names the specification gives them. */
+const HOST_FONT_VAR_MAP: Partial<Record<McpUiStyleVariableKey, string>> = {
+  '--font-sans': '--theme-font-family',
+  '--font-mono': '--theme-mono-font-family',
+};
+
 function readHostTheme(): 'light' | 'dark' {
   return document.documentElement.classList.contains('dark') ? 'dark' : 'light';
 }
@@ -142,6 +152,13 @@ function buildHostStyleVariables(): McpUiStyles {
   const variables: Partial<Record<McpUiStyleVariableKey, string>> = {};
   for (const [specVar, lcVar] of Object.entries(HOST_STYLE_VAR_MAP)) {
     const value = readThemeColor(lcVar);
+    if (value) {
+      variables[specVar as McpUiStyleVariableKey] = value;
+    }
+  }
+  const root = getComputedStyle(document.documentElement);
+  for (const [specVar, lcVar] of Object.entries(HOST_FONT_VAR_MAP)) {
+    const value = root.getPropertyValue(lcVar).trim();
     if (value) {
       variables[specVar as McpUiStyleVariableKey] = value;
     }
@@ -165,6 +182,7 @@ export function useAppBridge({
   onLoaded,
   onTeardown,
   onFailed,
+  standalone,
 }: UseAppBridgeParams) {
   const { ask } = useOptionalMessagesOperations();
   // Read-only views (shared transcripts, /search) must not let the embedded app proxy tool calls
@@ -198,12 +216,15 @@ export function useAppBridge({
   onLoadedRef.current = onLoaded;
   onTeardownRef.current = onTeardown;
   onFailedRef.current = onFailed;
+  const standaloneRef = useRef(standalone);
+  standaloneRef.current = standalone;
   useEffect(() => {
     const iframe = iframeRef.current;
     const serverName = resource.serverName;
     if (!iframe || !serverName || !active) return;
     const serverBinding = resource.serverBinding;
-    if (!serverBinding) {
+    const own = standaloneRef.current != null;
+    if (!serverBinding && !own) {
       iframe.removeAttribute('src');
       iframe.removeAttribute('allow');
       onFailedRef.current?.();
@@ -278,8 +299,8 @@ export function useAppBridge({
       platform: 'web' as const,
       locale,
       timeZone,
-      displayMode: 'inline' as const,
-      availableDisplayModes: ['inline' as const],
+      displayMode: standaloneRef.current?.displayMode ?? ('inline' as const),
+      availableDisplayModes: own ? ['inline' as const, 'fullscreen' as const] : ['inline' as const],
       containerDimensions: { width: Math.round(bounds.width), maxHeight: MAX_APP_VIEW_HEIGHT },
       styles: { variables: buildHostStyleVariables() },
     };
@@ -291,7 +312,7 @@ export function useAppBridge({
         logging: {},
         // Display-only views advertise no host-bound action capabilities so a well-behaved app
         // disables those affordances rather than issuing calls the host ignores.
-        ...(!readOnly
+        ...(!readOnly && !own
           ? {
               serverTools: {},
               serverResources: {},
@@ -358,7 +379,7 @@ export function useAppBridge({
       });
     };
 
-    const interactive = !readOnly;
+    const interactive = !readOnly && !own;
     // SDK callbacks may already be queued when a View closes or a peer starts teardown.
     // Deny new work and propagate View disposal to in-flight authenticated reads/lists.
     const liveRequestSignal = (signal: AbortSignal): AbortSignal => {
@@ -372,7 +393,12 @@ export function useAppBridge({
       if (signal.aborted || viewAbort.signal.aborted || cancelled) {
         return { isError: true };
       }
-      if (!isAllowedAppLink(url, effectiveCspRef.current, cspLimits)) {
+      /** An artifact's page opens any web link, as on its own page; the browser still asks for a press before it opens one. */
+      if (
+        own
+          ? !/^https?:\/\//i.test(url)
+          : !isAllowedAppLink(url, effectiveCspRef.current, cspLimits)
+      ) {
         logger.warn('[MCP App] Blocked open-link outside the declared egress domains');
         return { isError: true };
       }
@@ -384,6 +410,13 @@ export function useAppBridge({
         return { isError: true };
       }
     };
+
+    if (own) {
+      bridge.onrequestdisplaymode = async ({ mode }) => {
+        standaloneRef.current?.onDisplayMode(mode);
+        return { mode };
+      };
+    }
 
     // Host-bound actions (tool calls, resource reads/lists, model messages) run with the viewer's
     // auth, so they are only wired in interactive views, never in shared transcripts or /search.
@@ -487,6 +520,9 @@ export function useAppBridge({
 
     const resolveResource = async (): Promise<ResolvedResource | null> => {
       const inlineHtml = getInlineResourceHtml(resource);
+      if (own) {
+        return inlineHtml ? { html: inlineHtml, csp: resource.csp, permissions: undefined } : null;
+      }
       // Inline mcp-app resources already carry their HTML, so use it directly instead of a
       // resources/read round trip, but validate their persisted server binding before loading it.
       if (inlineHtml) {
