@@ -49,6 +49,7 @@ const {
   getSharedLinks,
   getSharedLink,
   findOwnedSharedLink,
+  setSharedLinkEnd,
   findShareConversationRetention,
   getSharedLinkFile,
   backfillSharedLinkFiles,
@@ -127,14 +128,12 @@ const checkSharedLinksAccess = generateCheckAccess({
 });
 
 /**
- * TENANT-ONLY: with the tenant layer active a link's lifetime is the installation's (`sharing.expiryDays`, 30 days unless set), stamped on
- * every link whether or not the chat itself expires, and a conversation that is gone is still `undefined`, which is a 404 as upstream.
+ * TENANT-ONLY: with the tenant layer active a link's lifetime is its own (`sharing.expiryDays`, 30 days unless set), whether or not the
+ * chat itself expires. It closes the link and keeps it (`closesAt`), so the owner can renew it or remove the end, and nothing is stamped
+ * for retention to delete.
  */
 const DAY_MS = 24 * 60 * 60 * 1000;
-const resolveTenantExpiration = async (req, conversationId) => {
-  const convo = await findShareConversationRetention(req.user.id, conversationId);
-  return convo ? new Date(Date.now() + shareExpiryDays() * DAY_MS) : undefined;
-};
+const newEnd = () => new Date(Date.now() + shareExpiryDays() * DAY_MS);
 
 /**
  * TENANT-ONLY: whether a link carries the chat's files. Upstream shares them unless the sharer unticks the box; here nothing but
@@ -154,9 +153,23 @@ const resolveUpstreamExpiration = (req, conversationId) =>
   );
 
 const resolveSharedLinkExpiration = (req, conversationId) =>
-  tenantActive()
-    ? resolveTenantExpiration(req, conversationId)
-    : resolveUpstreamExpiration(req, conversationId);
+  tenantActive() ? undefined : resolveUpstreamExpiration(req, conversationId);
+
+/** Required here: the service's own imports reach the caches, which the route does not otherwise load. */
+const isPublicLinkGrant = (resourceId) =>
+  require('~/server/services/PermissionService').hasPublicPermission({
+    resourceType: ResourceType.SHARED_LINK,
+    resourceId,
+    requiredPermissions: PermissionBits.VIEW,
+  });
+
+/** TENANT-ONLY: changing a public link republishes it, so it takes what making it public takes. */
+const mayNotRepublish = async (req, link) =>
+  Boolean(link?._id) &&
+  tenantActive() &&
+  !canSharePublicly(req.user) &&
+  (await isPublicLinkGrant(link._id));
+const PUBLIC_REFUSAL = { code: 'CAPABILITY_NOT_GRANTED', capability: 'sharing.public' };
 
 /**
  * Shared messages
@@ -593,6 +606,26 @@ if (allowSharedLinks) {
 /**
  * Shared links
  */
+/**
+ * TENANT-ONLY: each row says whether anyone can open it (the list then offers no removing of its end). The record's id, which the
+ * question takes, does not leave the server.
+ */
+const markPublicLinks = async (links) => {
+  if (!tenantActive() || links.length === 0) {
+    return links.map(({ _id, ...link }) => link);
+  }
+  const { findPubliclyAccessibleResources } = require('~/server/services/PermissionService');
+  const open = new Set(
+    (
+      await findPubliclyAccessibleResources({
+        resourceType: ResourceType.SHARED_LINK,
+        requiredPermissions: PermissionBits.VIEW,
+      })
+    ).map(String),
+  );
+  return links.map(({ _id, ...link }) => (open.has(_id) ? { ...link, public: true } : link));
+};
+
 router.get('/', requireJwtAuth, async (req, res) => {
   try {
     const sortBy =
@@ -632,7 +665,7 @@ router.get('/', requireJwtAuth, async (req, res) => {
     );
 
     res.status(200).send({
-      links: result.links,
+      links: await markPublicLinks(result.links),
       nextCursor: result.nextCursor,
       hasNextPage: result.hasNextPage,
     });
@@ -705,13 +738,18 @@ router.post(
         legacyPii: req.config?.messageFilter?.pii,
       });
 
+      /* TENANT-ONLY: a link gets its own end after the preflight, which is absent where no filter is set. */
+      let rest = contentPreflight == null ? [] : [contentPreflight];
+      if (tenantActive()) {
+        rest = [contentPreflight ?? undefined, newEnd()];
+      }
       const created = await createSharedLink(
         req.user.id,
         req.params.conversationId,
         targetMessageId,
         expiredAt,
         snapshotFiles,
-        ...(contentPreflight == null ? [] : [contentPreflight]),
+        ...rest,
       );
       if (created) {
         await grantCreationPermissions(created._id, req.user.id, grantPublic, expiredAt);
@@ -755,23 +793,14 @@ router.patch(
 
       let expiredAt;
       const existing = await findOwnedSharedLink(req.user.id, req.params.shareId);
-      /* TENANT-ONLY: updating a public link renews its expiry, so it takes what making it public takes. */
-      if (
-        existing?._id &&
-        tenantActive() &&
-        !canSharePublicly(req.user) &&
-        /* Required here: the service's own imports reach the caches, which the route does not otherwise load. */
-        (await require('~/server/services/PermissionService').hasPublicPermission({
-          resourceType: ResourceType.SHARED_LINK,
-          resourceId: existing._id,
-          requiredPermissions: PermissionBits.VIEW,
-        }))
-      ) {
-        return res
-          .status(403)
-          .json({ code: 'CAPABILITY_NOT_GRANTED', capability: 'sharing.public' });
+      if (await mayNotRepublish(req, existing)) {
+        return res.status(403).json(PUBLIC_REFUSAL);
       }
-      if (existing?.conversationId) {
+      /* TENANT-ONLY: updating a link with an end renews it; one whose owner removed the end keeps none. */
+      const ends = tenantActive() && Boolean(existing?.closesAt ?? existing?.expiredAt);
+      if (ends) {
+        expiredAt = null;
+      } else if (existing?.conversationId) {
         expiredAt = await resolveSharedLinkExpiration(req, existing.conversationId);
       }
       if (expiredAt != null && !isActiveExpirationDate(expiredAt)) {
@@ -800,6 +829,7 @@ router.patch(
         snapshotFiles,
         contentPreflight,
         beforePublish,
+        ...(ends ? [newEnd()] : []),
       );
       if (!updatedShare) {
         return res.status(404).end();
@@ -814,6 +844,49 @@ router.patch(
         logger.error('Error updating shared link:', error);
       }
       return sendShareServiceError(req, res, error, 'Error updating shared link', 'update');
+    }
+  },
+);
+
+/**
+ * TENANT-ONLY: `{ expires: true }` renews the link for the installation's lifetime, one that had closed included; `false` removes its
+ * end, on this link alone. The same gates as updating it: either way it is published again.
+ */
+router.put(
+  '/:shareId/expiry',
+  requireJwtAuth,
+  requireSharing,
+  configMiddleware,
+  checkSharedLinksAccess,
+  async (req, res) => {
+    try {
+      const { expires } = req.body ?? {};
+      if (typeof expires !== 'boolean') {
+        return res.status(400).json({ message: 'expires must be a boolean' });
+      }
+      const existing = tenantActive()
+        ? await findOwnedSharedLink(req.user.id, req.params.shareId)
+        : null;
+      if (!existing?._id) {
+        return res.status(404).json({ message: 'Share not found' });
+      }
+      if (await mayNotRepublish(req, existing)) {
+        return res.status(403).json(PUBLIC_REFUSAL);
+      }
+      /* A link anyone can open always ends: the installation's lifetime is its cap. */
+      if (!expires && (await isPublicLinkGrant(existing._id))) {
+        return res.status(400).json({ error: 'Bad Request', code: 'PUBLIC_LINK_NEEDS_END' });
+      }
+      const closesAt = expires ? newEnd() : null;
+      /* The grants carried the old end, and would be removed when it came. */
+      await updateSharedLinkPermissionsExpiration(existing._id, null);
+      await setSharedLinkEnd(req.user.id, req.params.shareId, closesAt);
+      return res
+        .status(200)
+        .json({ shareId: req.params.shareId, ...(closesAt && { expiredAt: closesAt }) });
+    } catch (error) {
+      logger.error('Error changing the expiry of a shared link:', error);
+      return res.status(500).json({ message: 'Error changing the expiry' });
     }
   },
 );

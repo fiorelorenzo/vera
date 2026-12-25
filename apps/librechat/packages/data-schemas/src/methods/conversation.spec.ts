@@ -5394,8 +5394,10 @@ describe('Conversation Operations', () => {
         user: string;
         shareId: string;
         expiredAt?: Date | null;
+        closesAt?: Date;
       }>;
       const baseTime = new Date('2026-03-01T00:00:00.000Z');
+      const closedShare = await createConvoWithTimestamps(4, baseTime, baseTime);
       const shared = await createConvoWithTimestamps(1, baseTime, baseTime);
       const unshared = await createConvoWithTimestamps(2, baseTime, baseTime);
       const expiredShare = await createConvoWithTimestamps(3, baseTime, baseTime);
@@ -5412,6 +5414,12 @@ describe('Conversation Operations', () => {
           shareId: `share-${uuidv4()}`,
           expiredAt: new Date('2020-01-01T00:00:00.000Z'),
         },
+        {
+          conversationId: closedShare!.conversationId,
+          user: 'user123',
+          shareId: `share-${uuidv4()}`,
+          closesAt: new Date('2020-01-01T00:00:00.000Z'),
+        },
       ]);
 
       const result = await methods.getConvosByCursor('user123', { limit: 25 });
@@ -5420,6 +5428,7 @@ describe('Conversation Operations', () => {
       expect(byId.get(shared!.conversationId)?.isShared).toBe(true);
       expect(byId.get(unshared!.conversationId)?.isShared).toBe(false);
       expect(byId.get(expiredShare!.conversationId)?.isShared).toBe(false);
+      expect(byId.get(closedShare!.conversationId)?.isShared).toBe(false);
 
       await SharedLink.deleteMany({ user: 'user123' });
       await Conversation.deleteMany({ user: 'user123' });

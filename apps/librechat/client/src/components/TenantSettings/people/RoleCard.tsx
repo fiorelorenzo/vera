@@ -57,6 +57,7 @@ function AccessFields({
         onChange={(next) => onChange([...base, 'grants'], next)}
         disabled={!canManage}
         everything={admin}
+        outside={config.features?.outside === true}
       />
       <SectionsPicker
         value={at('sections')}

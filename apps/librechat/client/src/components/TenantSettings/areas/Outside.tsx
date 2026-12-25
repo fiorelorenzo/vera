@@ -15,7 +15,14 @@ const DURATIONS = [7, 30, 90];
 const AS_TODAY = '';
 
 type Config = {
-  servers?: { name: string; title?: string; owner?: string; personal?: boolean }[];
+  servers?: {
+    name: string;
+    title?: string;
+    owner?: string;
+    personal?: boolean;
+    auth?: { ref?: string };
+    outside?: string;
+  }[];
   voices?: { id: string; label?: string | { en?: string; it?: string }; owner?: string }[];
   roles?: { name: string; admin?: boolean; grants?: string[] }[];
   access?: { member?: { grants?: string[] } };
@@ -36,6 +43,7 @@ export default function Outside(p: AreaProps) {
   const read = (path: Path) => currentValue(p.state.config, p.staged, path);
   const dirty = (path: Path) => JSON.stringify(path) in p.staged.edits;
   const own = new Set(p.state.ownServices ?? []);
+  const sends = new Set(p.state.sendConnectors ?? []);
   const level = (id: string) => localize(`com_tenant_settings_outside_${id}` as TranslationKeys);
 
   const fixed: Level[] = (['memory', 'skills', 'projects'] as const).map((key) => ({
@@ -46,14 +54,19 @@ export default function Outside(p: AreaProps) {
     unset: AS_TODAY,
   }));
   const connectors: Level[] = (config.servers ?? []).flatMap((server, index) =>
-    server.owner || server.personal || own.has(server.name)
+    // The projects service is the Projects row above; the service's own list does not name it, since a role picks connectors, not that.
+    server.owner ||
+    server.personal ||
+    own.has(server.name) ||
+    (server.name === 'projects' && server.auth?.ref === 'PROJECTS_API_KEY')
       ? []
       : [
           {
             id: `server-${server.name}`,
             path: ['servers', index, 'outside'],
             name: server.title ?? server.name,
-            options: LEVELS,
+            // A connector with nothing to send stops at write; a `send` already saved for it stays shown.
+            options: sends.has(server.name) || server.outside === 'send' ? LEVELS : KEPT_LEVELS,
             unset: AS_TODAY,
           },
         ],

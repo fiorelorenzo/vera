@@ -287,6 +287,11 @@ export interface MCPCatalogStore {
     userId: string;
     serverName: string;
   }) => Promise<string | undefined>;
+  /** TENANT-ONLY: runs `work` while a person's generation for a server is still `publicationGeneration`, behind its queue. */
+  whileMCPToolsCacheGeneration: (
+    scope: { userId: string; serverName: string; publicationGeneration: string },
+    work: () => Promise<void>,
+  ) => Promise<boolean>;
   renewMCPToolsCacheGeneration: (scope: {
     userId: string;
     serverName: string;
@@ -834,6 +839,21 @@ export function createMCPCatalogStore(deps: CatalogStoreDeps): MCPCatalogStore {
     );
   }
 
+  async function whileMCPToolsCacheGeneration(
+    scope: { userId: string; serverName: string; publicationGeneration: string },
+    work: () => Promise<void>,
+  ): Promise<boolean> {
+    const cache = await getReadyCache();
+    return withUserQueue(scope.userId, scope.serverName, async () => {
+      const key = ToolCacheKeys.MCP_SERVER_GENERATION(scope.userId, scope.serverName);
+      if ((await cache.get(key)) !== scope.publicationGeneration) {
+        return false;
+      }
+      await work();
+      return true;
+    });
+  }
+
   async function renewMCPToolsCacheGeneration(scope: {
     userId: string;
     serverName: string;
@@ -1054,6 +1074,7 @@ export function createMCPCatalogStore(deps: CatalogStoreDeps): MCPCatalogStore {
     setCachedToolsIfCurrent,
     getMCPToolsCacheGeneration,
     renewMCPToolsCacheGeneration,
+    whileMCPToolsCacheGeneration,
     setCachedToolsWithinGlobalLock,
     getCachedAppServerTools,
     getNextAppToolsPublicationRevision,

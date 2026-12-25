@@ -544,6 +544,14 @@ export function updateSharedLink(
   });
 }
 
+/** TENANT-ONLY: `true` renews the link for the installation's lifetime, `false` removes its end. */
+export function setSharedLinkExpiry(
+  shareId: string,
+  expires: boolean,
+): Promise<{ shareId: string; expiredAt?: string }> {
+  return request.put(endpoints.sharedLinkExpiry(shareId), { expires });
+}
+
 export function deleteSharedLink(shareId: string): Promise<m.TDeleteSharedLinkResponse> {
   return request.delete(endpoints.shareMessages(shareId));
 }

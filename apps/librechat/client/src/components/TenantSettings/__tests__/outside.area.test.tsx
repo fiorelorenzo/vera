@@ -22,8 +22,10 @@ const config = {
   outside: { memory: 'read' },
   servers: [
     { name: 'mail', title: 'Mail' },
+    { name: 'sheets', title: 'Sheets' },
     { name: 'hers', owner: 'ada@example.com' },
     { name: 'watch' },
+    { name: 'projects', auth: { ref: 'PROJECTS_API_KEY' } },
   ],
   voices: [{ id: 'chat', label: 'Chat' }],
 };
@@ -39,7 +41,7 @@ function Area() {
         lang: 'en',
         canWrite: true,
         staged,
-        state: { config, ownServices: ['watch'] },
+        state: { config, ownServices: ['watch'], sendConnectors: ['mail'] },
         onChange: (path: (string | number)[], value: unknown) =>
           setStaged((now) => {
             const edits = { ...now.edits };
@@ -72,6 +74,8 @@ describe('the area of what may be opened outside', () => {
     render(<Area />);
     expect(screen.queryByRole('combobox', { name: 'hers' })).toBeNull();
     expect(screen.queryByRole('combobox', { name: 'watch' })).toBeNull();
+    expect(screen.queryByRole('combobox', { name: 'projects' })).toBeNull();
+    expect(offered('Sheets')).toEqual(['As today', 'Closed', 'Read', 'Write']);
     expect(offered('Ask Chat')).toEqual(['Closed', 'Open']);
   });
 });

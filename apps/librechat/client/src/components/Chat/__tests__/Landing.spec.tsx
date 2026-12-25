@@ -10,6 +10,7 @@ let mockAgentsMap: Record<string, any> | undefined;
 let mockAssistantMap: Record<string, any> | undefined;
 let mockInterfaceConfig: Record<string, unknown> = {};
 
+let mockMatters: { line: { text: string; about: string[] } | null } | undefined;
 jest.mock('librechat-data-provider', () => ({
   EModelEndpoint: {
     azureOpenAI: 'azureOpenAI',
@@ -79,7 +80,9 @@ jest.mock('~/utils', () => ({
 }));
 
 let mockFaceOnLanding = false;
+let mockRoot: string | undefined;
 jest.mock('~/components/Face', () => ({
+  useIsRootVoice: (agentId?: string) => agentId === mockRoot,
   useVoiceLook: () => (mockFaceOnLanding ? { look: { character: 'bob' } } : undefined),
   VoiceAvatar: ({ fallback }: { fallback: React.ReactNode }) => (
     <span data-testid="landing-face">{fallback}</span>
@@ -89,6 +92,12 @@ jest.mock('~/components/Face', () => ({
 jest.mock('~/components/Chat/GetStarted', () => () => null);
 jest.mock('~/components/Chat/Input/ConversationStarters', () => () => null);
 jest.mock('~/components/Chat/Initiative/Initiative', () => () => null);
+jest.mock('~/components/Chat/Initiative/HeldMatters', () => () => null);
+jest.mock('~/components/Chat/Initiative/matterRows', () => ({
+  useMatters: () => mockMatters,
+  aboutTitles: () => 'Call at eleven',
+  useOpenMatter: () => {},
+}));
 jest.mock('~/components/Endpoints/ConvoIcon', () => () => <span data-testid="convo-icon" />);
 
 function renderLanding({ isTemporary = false }: { isTemporary?: boolean } = {}) {
@@ -166,6 +175,39 @@ describe('Landing heading', () => {
     expect(screen.getByText('Portal Remote Agent')).toBeInTheDocument();
     expect(screen.queryByText('Welcome')).not.toBeInTheDocument();
     expect(screen.queryByTestId('landing-identity-pending')).not.toBeInTheDocument();
+  });
+});
+
+describe("Vera's opening line", () => {
+  beforeEach(() => {
+    mockConversation = { endpoint: 'agents', agent_id: 'agent-1' };
+    mockAgentsMap = { 'agent-1': { id: 'agent-1', name: 'Portal Remote Agent' } };
+  });
+  afterEach(() => {
+    mockMatters = undefined;
+  });
+
+  afterAll(() => {
+    mockRoot = undefined;
+  });
+
+  it("takes the root voice's heading, with what it speaks of under it", () => {
+    mockRoot = 'agent-1';
+    mockMatters = { line: { text: 'You are in two places at eleven.', about: ['a'] } };
+    renderLanding();
+    expect(screen.getByText('You are in two places at eleven.')).toBeInTheDocument();
+    expect(screen.getByText('com_ui_matter_line_about')).toBeInTheDocument();
+    expect(screen.queryByText('Portal Remote Agent')).not.toBeInTheDocument();
+  });
+
+  it('does not take the heading of another voice, and is not shown in a temporary chat', () => {
+    mockRoot = 'agent-2';
+    mockMatters = { line: { text: 'You are in two places at eleven.', about: ['a'] } };
+    renderLanding();
+    expect(screen.getByText('Portal Remote Agent')).toBeInTheDocument();
+    mockRoot = 'agent-1';
+    renderLanding({ isTemporary: true });
+    expect(screen.queryByText('You are in two places at eleven.')).not.toBeInTheDocument();
   });
 });
 

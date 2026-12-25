@@ -34,7 +34,9 @@ export type CodeProject = {
   atOnce?: unknown;
   memoryMb?: unknown;
   rounds?: unknown;
-  states?: { rework?: string };
+  states?: { rework?: string; ready?: string };
+  takeReady?: boolean;
+  readyLabel?: string;
 };
 
 export type CodeInstallation = {
@@ -56,7 +58,7 @@ export type CodeConfig = {
     advisor?: { enabled?: boolean };
     limits?: { maxCostUsd?: unknown; wallClockMin?: unknown };
   };
-  githubApp?: { privateKey: string };
+  githubApp?: { appId?: number | string; privateKey: string };
   image?: string;
 };
 

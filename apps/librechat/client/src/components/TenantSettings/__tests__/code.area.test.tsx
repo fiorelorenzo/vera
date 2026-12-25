@@ -21,6 +21,12 @@ jest.mock('~/hooks', () => {
 jest.mock('~/hooks/AuthContext', () => ({
   useAuthContext: () => ({ user: { email: 'ada@example.com' } }),
 }));
+jest.mock('../code/useCodeAdmin', () => ({
+  useCodeChecks: () => ({ data: undefined }),
+  useCodeWrite: () => ({ mutate: jest.fn(), isLoading: false, error: null }),
+  startLinear: jest.fn(),
+  finishLinear: jest.fn(),
+}));
 jest.mock('../code/useCodeSetup', () => ({
   useCodeSetup: () => ({
     data: {
@@ -66,6 +72,7 @@ describe('the models and the token of a run', () => {
       revision: 'r1',
       capabilities: ['settings.read', 'settings.write', 'credentials.write'],
       config: {
+        features: { code: true },
         models: {
           providers: [
             { id: 'claude', kind: 'subscription', service: 'claude' },
@@ -168,6 +175,7 @@ describe('the models and the token of a run', () => {
 describe('the number of cards at once', () => {
   const state = {
     config: {
+      features: { code: true },
       code: {
         limits: { atOnce: 1 },
         projects: [
@@ -243,4 +251,37 @@ describe('the number of cards at once', () => {
     expect(screen.queryByRole('alert')).toBeNull();
     expect(sent()).toEqual([]);
   });
+});
+
+it('turns on taking ready cards only for who may manage people, and says what it does', async () => {
+  const user = userEvent.setup();
+  const state = (capabilities: string[]) => ({
+    capabilities,
+    credentials: [],
+    config: {
+      features: { code: true },
+      code: {
+        projects: [
+          {
+            id: 'site',
+            installation: 'linear',
+            repos: [{ repo: 'acme/site' }],
+            credential: 'github-token',
+          },
+        ],
+      },
+    },
+  });
+  const sent = () => buildRequest(held, 'r1', '').ops;
+  const name = 'Takes ready cards by itself';
+  const { unmount } = render(<Area state={state([])} />);
+  expect(screen.getByRole('switch', { name })).toBeDisabled();
+  unmount();
+
+  render(<Area state={state(['users.manage'])} />);
+  expect(screen.getByText(/as if you had delegated them to her/)).toBeInTheDocument();
+  await user.click(screen.getByRole('switch', { name }));
+  expect(sent()).toEqual([{ op: 'set', path: ['code', 'projects', 0, 'takeReady'], value: true }]);
+  await user.click(screen.getByRole('switch', { name }));
+  expect(sent()).toEqual([]);
 });

@@ -487,6 +487,10 @@ router.get('/', async function (req, res) {
        * voice on a plan answers them with where they chose none, by agent id; empty when nothing is granted or the service cannot be asked.
        */
       ...(await pickerOf(req.user, appConfig)),
+      /** TENANT-ONLY: Vera's rounds are on for the installation, so the new chat screen asks what they prepared. */
+      initiativeEnabled: await require('~/server/services/initiative').initiativeAvailable(
+        req.user,
+      ),
       /** TENANT-ONLY: every model's label by endpoint and id, so a voice's own model reads by name, not id, whatever the role lists. */
       modelLabels: modelLabelsOf(),
       scheduleModels: scheduleModelsOf(),

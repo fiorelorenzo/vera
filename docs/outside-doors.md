@@ -65,7 +65,7 @@ The agent API and the channel routes are upstream's. The agent API comes under t
 - A machine key has no end date (LOR-1846).
 - An artifact ticket is not bound to a person, and a public artifact link and a watch outlive Remove access ([multi-user.md](multi-user.md), "Ending a person's access").
 - No single page lists what can enter (LOR-1844).
-- A chat link ends `sharing.expiryDays` after it was made or updated (30 unless the tenant sets it) and nobody can lift that date for one link; a public artifact link lives as long as its artifact, which may be for ever ([artifacts.md](servers/artifacts.md)). Neither is the 90 days of rule D4 (LOR-1844).
+- A chat link ends `sharing.expiryDays` after it was made or updated (30 unless the tenant sets it), and its owner can renew it or, where signed-in people alone open it, remove that end. A new public artifact link ends after 90 days unless removed ([artifacts.md](servers/artifacts.md)); one made before has no end of its own (LOR-1844).
 - The agent API takes keys that may never expire and are under none of the rules below (LOR-1839, LOR-1846).
 
 ## Outside apps at `/mcp`, and keys for programs
@@ -125,6 +125,10 @@ The apps the product knows (Claude, Claude Code, ChatGPT) are a list in `service
 | M8 | a connector tool whose name, description or schema changed since it was accepted: it leaves the list until the administrator accepts it again | OWASP MCP03 | LOR-1842 |
 | M9 | a handle (a run, a draft, a page) that was made for another person, whatever the token says | "State Handle Hijacking" | LOR-1841 |
 
+### Which level a tool belongs to
+
+`src/services/settings/tool-levels.mjs` answers it. For a connector of the catalog, the vendor's tools are classified by hand (`connector-catalog/levels.mjs`, and the entry's `readTools`); a test fails when a tool of the recorded lists has none. A tool whose arguments decide (an event with or without guests, a share or a change of access) is judged on each call, with the strict answer when they do not say. A tenant file adds only reads (`readTools`) and refusals (`approval.deny`): `writeTools` says that a tool asks in the chat, not how far it reaches, so on a connector the catalog does not know nothing beyond reading is offered. Vendors whose tool list was never recorded offer their read tools only.
+
 ### Writing, sending, records and limits
 
 No question is asked before a write or a send, so these rules are what stands in for one. A tool that reads a hostile text can act on it within the levels that are open.
@@ -147,7 +151,7 @@ A paired machine on a function still "as today" keeps what it had, sending inclu
 | D1 | an app's access or a program key past its date (90 days at most) | `routes/__tests__/outside.spec.js`, "D1: refuses a length past ...", "D1: on its day ..."; a program key is LOR-1846 |
 | D2 | a program key made before these rules, from the update on | LOR-1846 |
 | D3 | a machine key that was not used until its end date; a machine in use renews it and notices nothing | LOR-1846 |
-| D4 | a shared link made after the update, 90 days later, unless the person removed that link's expiry. A link made before keeps the lifetime it was made with | LOR-1844 |
+| D4 | a shared link past its end: a chat link after `sharing.expiryDays`, a public artifact link made after the update after 90 days. Its owner can remove the end, except on a chat anyone can open. A link made before keeps the lifetime it was made with | LOR-1844 |
 | D5 | the next request of the one tool a person closed, and a stream of its in progress within a bound; their other tools go on | LOR-1844 |
 
 ### Keys for programs

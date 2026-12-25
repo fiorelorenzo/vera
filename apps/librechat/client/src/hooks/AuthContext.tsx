@@ -383,7 +383,7 @@ const AuthContextProvider = ({
             baseUrl && (rawPath === baseUrl || rawPath.startsWith(baseUrl + '/'))
               ? rawPath.slice(baseUrl.length) || '/'
               : rawPath;
-          const currentUrl = `${strippedPath}${window.location.search}`;
+          const currentUrl = `${strippedPath}${window.location.search}${window.location.hash}`;
           const fallbackRedirect = isSafeRedirect(currentUrl) ? currentUrl : '/c/new';
           const redirect =
             getPostLoginRedirect(new URLSearchParams(window.location.search)) ?? fallbackRedirect;

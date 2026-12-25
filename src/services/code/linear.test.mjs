@@ -25,7 +25,7 @@ test("a comment is created under the entry's id, and the token is read for each 
 
 test("a card is the run's while it is delegated to the token's own user and not finished", async () => {
   const card = (delegate, type, archivedAt = null) => createLinear({ token: () => "t", fetch: answer(200, { data: { viewer: { id: "vera" }, issue: { priority: 2, createdAt: "2026-01-01T00:00:00Z", archivedAt, dueDate: null, prioritySortOrder: -12.5, delegate, state: { type }, inverseRelations: { nodes: [] }, labels: { nodes: [{ name: "web", parent: { name: "repo" } }] } } } }) }).readCard("c");
-  assert.deepEqual(await card({ id: "vera" }, "started"), { delegated: true, closed: false, canceled: false, priority: 2, createdAt: "2026-01-01T00:00:00Z", due: null, position: -12.5, blockedBy: [], labels: [{ name: "web", group: "repo" }] });
+  assert.deepEqual(await card({ id: "vera" }, "started"), { delegated: true, otherDelegate: false, assignees: [], ready: false, closed: false, canceled: false, priority: 2, createdAt: "2026-01-01T00:00:00Z", due: null, position: -12.5, blockedBy: [], labels: [{ name: "web", group: "repo" }] });
   assert.equal((await card({ id: "someone" }, "started")).delegated, false);
   assert.equal((await card(null, "started")).delegated, false);
   assert.equal((await card({ id: "vera" }, "completed")).closed, true);
@@ -71,4 +71,59 @@ test("unarchived cards are counted over every page, the finished ones with when 
   ];
   const linear = createLinear({ token: () => "t", fetch: async () => answer(200, { data: { issues: pages.shift() } })() });
   assert.deepEqual(await linear.unarchived(), { total: 3, closed: [{ id: "a", closedAt: "2026-01-02T00:00:00Z" }, { id: "c", closedAt: "2026-01-01T00:00:00Z" }] });
+});
+
+test("the ready cards are those of the teams in an unstarted state, and taking one delegates it in a session", async () => {
+  const sent = [];
+  const node = { id: "c1", identifier: "APP-1", title: "Export", priority: 2, createdAt: "2026-01-01T00:00:00Z", archivedAt: null, dueDate: null, prioritySortOrder: 1, delegate: { id: "another-agent" }, assignee: { email: "ada@example.com" }, state: { type: "unstarted" }, inverseRelations: { nodes: [] }, labels: { nodes: [] }, team: { id: "team-1", key: "APP" } };
+  const linear = createLinear({
+    token: () => "t",
+    fetch: async (_url, init) => {
+      const { query, variables } = JSON.parse(init.body);
+      sent.push([query, variables]);
+      if (query.includes("issues(")) return answer(200, { data: { viewer: { id: "vera" }, issues: { nodes: [node], pageInfo: { hasNextPage: false } } } })();
+      if (query.includes("issueUpdate")) return answer(200, { data: { issueUpdate: { success: true } } })();
+      if (query.includes("agentSessionCreateOnIssue")) return answer(200, { data: { agentSessionCreateOnIssue: { agentSession: { id: "new" } } } })();
+      if (query.includes("agentSessions")) return answer(200, { data: { agentSessions: { nodes: [] } } })();
+      return answer(200, { data: { viewer: { id: "vera" } } })();
+    },
+  });
+  const { cards, complete } = await linear.readyCards([{ team: "APP" }]);
+  assert.deepEqual(sent[0][1].filter, { state: { type: { eq: "unstarted" } }, team: { key: { in: ["APP"] } } });
+  assert.deepEqual([complete, cards[0].id, cards[0].teamKey, cards[0].team, cards[0].ready, cards[0].otherDelegate, cards[0].assignees], [true, "c1", "APP", "team-1", true, true, ["ada@example.com"]]);
+  // A project with no team takes what no other names: no team narrows the search then.
+  await linear.readyCards([{ team: "APP" }, {}]);
+  assert.deepEqual(sent.at(-1)[1].filter, { state: { type: { eq: "unstarted" } } });
+  assert.deepEqual(await linear.take("c1"), { sessionId: "new" });
+  assert.deepEqual(sent.find(([query]) => query.includes("issueUpdate"))[1], { id: "c1", input: { delegateId: "vera" } });
+});
+
+test("the app had a card where it stands only when it was delegated to it since it last entered its state", async () => {
+  const had = async (entered, history) => createLinear({ token: () => "t", fetch: answer(200, { data: { viewer: { id: "vera" }, issue: { stateHistory: { nodes: [{ startedAt: entered }] }, newest: { nodes: history }, oldest: { nodes: history.toReversed() } } } }) }).vet("c");
+  const delegated = (createdAt, id = "vera") => ({ createdAt, toDelegate: { id } });
+  assert.deepEqual(await had("2026-01-01", [delegated("2026-02-01")]), { takenBefore: true });
+  assert.deepEqual(await had("2026-02-01", [delegated("2026-02-01")]), { takenBefore: true }, "moved there and delegated in one");
+  // Moved away and back since: a new span, whatever entry of the history the move was folded into.
+  assert.deepEqual(await had("2026-03-01", [delegated("2026-02-01"), { createdAt: "2026-01-15", toDelegate: null }]), { takenBefore: false });
+  assert.deepEqual(await had("2026-01-01", [delegated("2026-02-01", "another")]), { takenBefore: false });
+});
+
+test("a delegation is given back only where it is the app's, and a session that fails says the card was written", async () => {
+  const sent = [];
+  let delegate = "somebody";
+  const linear = createLinear({
+    token: () => "t",
+    fetch: async (_url, init) => {
+      const { query } = JSON.parse(init.body);
+      sent.push(query);
+      if (query.includes("agentSessions")) return answer(200, { errors: [{ message: "no", extensions: { code: "INPUT_ERROR" } }] })();
+      return answer(200, { data: { viewer: { id: "vera" }, issue: { delegate: { id: delegate } } } })();
+    },
+  });
+  await linear.giveBack("c");
+  assert.equal(sent.filter((query) => query.includes("issueUpdate")).length, 0);
+  delegate = "vera";
+  await linear.giveBack("c");
+  assert.equal(sent.filter((query) => query.includes("issueUpdate")).length, 1);
+  await assert.rejects(linear.take("c"), { kind: "permanent", written: true });
 });

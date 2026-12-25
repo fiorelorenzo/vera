@@ -153,15 +153,19 @@ export function createCredentials({ env = process.env } = {}) {
   }
 
   const check = (tenant, ref) => why(tenant, ref);
+  /** Whether `ref` is the key of the GitHub App Vera Code's runs use, and so may be a PEM file. */
+  const isPem = (tenant, ref) => tenant?.code?.githubApp?.privateKey === ref;
 
   /** Why a value is not deleted from the head, or null. The OAuth client of company sign-in is replaced, never deleted: with it gone nobody can sign in, and the way back is the operator's file edit. */
   const removal = (tenant, ref) => (tenant?.auth?.kind === "oidc" && OIDC_CREDENTIAL_REFS.includes(ref) ? `${ref} is the OAuth client of the sign-in: replace its value, it is not deleted from here (without it nobody can sign in)` : null);
 
   /** Validates a value without keeping it: a reason it is refused, or null. */
-  function checkValue(value) {
+  function checkValue(value, { pem = false } = {}) {
     if (typeof value !== "string" || value.trim().length === 0) return "type the credential";
     if (Buffer.byteLength(value, "utf8") > MAX_CREDENTIAL_BYTES) return `a credential is at most ${MAX_CREDENTIAL_BYTES / 1024} KB`;
-    if (/[\r\n\0]/.test(value.replace(/\r?\n$/, ""))) return "a credential is one line: it has a line break or an unreadable character";
+    // A GitHub App's private key is its PEM file as GitHub gave it, and only that may have lines: it goes to the code service's own file, never to an environment.
+    const lines = pem && /^-----BEGIN [A-Z ]*PRIVATE KEY-----\n[A-Za-z0-9+/=\n]+-----END [A-Z ]*PRIVATE KEY-----\n?$/.test(value);
+    if (!lines && /[\r\n\0]/.test(value.replace(/\r?\n$/, ""))) return "a credential is one line: it has a line break or an unreadable character";
     return null;
   }
 
@@ -188,10 +192,11 @@ export function createCredentials({ env = process.env } = {}) {
     check,
     removal,
     checkValue,
+    isPem,
     /** Encrypts `value` into the credential's file. Returns when it was written. */
     set(tenant, ref, value, { installation = false } = {}) {
       // `installation`: the bearer of a browser mount this service generated, which belongs to the installation (`settings.mjs`, `commitChange`); only its value is checked.
-      const why = (installation ? null : check(tenant, ref)) ?? checkValue(value);
+      const why = (installation ? null : check(tenant, ref)) ?? checkValue(value, { pem: isPem(tenant, ref) });
       if (why) throw new Error(why);
       writeVaultCredential(fileOf(tenant, ref), value.replace(/\r?\n$/, ""), { aad: credentialAad(tenant.id, ref), env });
     },

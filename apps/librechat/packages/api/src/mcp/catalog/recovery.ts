@@ -24,7 +24,7 @@ let activeCatalogWork = 0;
  * default no more released discoveries may still run than there are catalog slots, the most work a
  * stalled dependency could hold before discoveries were released.
  */
-const DEFAULT_RECOVERY_POLICY: MCPServerCatalogRecoveryPolicy = {
+export const DEFAULT_RECOVERY_POLICY: MCPServerCatalogRecoveryPolicy = {
   discoveryBackoffMs: [5 * 60_000, 10 * 60_000, 20 * 60_000, 30 * 60_000],
   discoveryTimeoutMs: 3_000,
   discoverySettleGraceMs: 10_000,

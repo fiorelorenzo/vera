@@ -16,8 +16,21 @@ export interface MCPLastToolLists {
   save: (scope: MCPLastToolListScope & { tools: LCAvailableTools }) => Promise<void>;
   remove: (userId: string, serverNames?: readonly string[]) => Promise<void>;
   holders: () => Promise<MCPLastToolListHolder[]>;
+  /** The note that a server did not answer (`holds.ts`): in place of the list, under the same key, and removed with it. */
+  loadHold: (scope: MCPLastToolListScope) => Promise<MCPKeptHold | null>;
+  saveHold: (scope: MCPLastToolListScope & { hold: MCPKeptHold }) => Promise<void>;
+  releaseHold: (userId: string, serverName: string) => Promise<void>;
   /** Removes every list that is not of one of these servers in one of these configurations, a person's own servers aside. */
   prune: (servers: Array<{ serverName: string; configGeneration: string }>) => Promise<void>;
+}
+
+export interface MCPKeptHold {
+  needsSignIn: boolean;
+  failures: number;
+  /** Epoch milliseconds before which the server is not tried. */
+  retryAt: number;
+  /** Epoch milliseconds after which the note no longer stands. */
+  expireAt: number;
 }
 
 export interface MCPLastToolListScope {
@@ -61,6 +74,31 @@ export function createMCPLastToolLists(
     },
     remove: (userId, serverNames) => methods.deleteMCPLastToolLists(userId, serverNames),
     holders: () => methods.findMCPLastToolListHolders(),
+    async loadHold({ userId, serverName, configGeneration }) {
+      const found = await methods.findMCPServerHold(
+        { userId, serverName },
+        keyOf(configGeneration),
+      );
+      return (
+        found && {
+          ...found,
+          retryAt: found.retryAt.getTime(),
+          expireAt: found.expireAt.getTime(),
+        }
+      );
+    },
+    async saveHold({ userId, serverName, configGeneration, hold }) {
+      await methods.saveMCPServerHold({
+        userId,
+        serverName,
+        key: keyOf(configGeneration),
+        needsSignIn: hold.needsSignIn,
+        failures: hold.failures,
+        retryAt: new Date(hold.retryAt),
+        expireAt: new Date(hold.expireAt),
+      });
+    },
+    releaseHold: (userId, serverName) => methods.deleteMCPServerHold({ userId, serverName }),
     prune: (servers) =>
       methods.pruneMCPLastToolLists(
         servers.map(({ serverName, configGeneration }) => ({

@@ -1069,6 +1069,18 @@ export const useUpdateSharedLinkMutation = (
   );
 };
 
+/** TENANT-ONLY: renews a link or removes its end; the list and the dialog of its chat are read again. */
+export const useSharedLinkExpiryMutation = (): UseMutationResult<
+  { shareId: string; expiredAt?: string },
+  unknown,
+  { shareId: string; expires: boolean }
+> => {
+  const queryClient = useQueryClient();
+  return useMutation(({ shareId, expires }) => dataService.setSharedLinkExpiry(shareId, expires), {
+    onSuccess: () => queryClient.invalidateQueries([QueryKeys.sharedLinks]),
+  });
+};
+
 export const useDeleteSharedLinkMutation = (
   options?: t.DeleteSharedLinkOptions,
 ): UseMutationResult<

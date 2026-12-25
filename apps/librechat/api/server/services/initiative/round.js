@@ -18,7 +18,7 @@ const { MAX_MS, readRound } = require('./reader');
 const { makerTools, makeWork } = require('./maker');
 const { createToolbox } = require('./toolbox');
 const { lastPass } = require('./lastPass');
-const { openMatters } = require('./feed');
+const { ofRounds, openMatters } = require('./feed');
 
 const MAX_OUTPUT_TOKENS = 8192;
 const MAX_KNOWN = 30;
@@ -78,7 +78,7 @@ async function modelFor({ person, ref }, definitions) {
 
 /** The voice's matters still to be checked, as the model is given them. */
 async function knownMatters({ person, voice }) {
-  const rows = await db.getVoiceMatters(person.id, voice);
+  const rows = (await db.getVoiceMatters(person.id, voice)).filter(ofRounds);
   const closed = await matters.closedKeys(
     person.id,
     rows.map((row) => row.key),

@@ -6,7 +6,12 @@ import { createServer } from 'http';
 import { Providers } from '@librechat/agents';
 import { HumanMessage } from '@librechat/agents/langchain/messages';
 import type { AddressInfo } from 'net';
-import { createTurnTimer, markTurnStartup } from '~/agents/turnTiming';
+import {
+  createTurnTimer,
+  markTurnStartup,
+  timeTurnPhase,
+  describeSlowTurn,
+} from '~/agents/turnTiming';
 import { createRun } from '~/agents/run';
 import { buildAbortedResponseMetadata } from '~/agents/usage';
 
@@ -184,4 +189,21 @@ it('says once when the first model call has answered', () => {
   callback.handleLLMEnd({} as never, 'one');
 
   expect(onFirstAnswer).toHaveBeenCalledTimes(1);
+});
+
+describe('the line of a slow turn', () => {
+  const req = { turnStartedAt: 1_000_000, turnStartup: { initialized: 2500 } };
+
+  it('says where the time went, in numbers only', async () => {
+    const turn: typeof req & { turnPhases?: Record<string, number> } = { ...req };
+    await timeTurnPhase(turn, 'memory', Promise.resolve());
+
+    expect(describeSlowTurn(turn, { sentAt: 1_003_000, firstTokenAt: 1_004_500 })).toMatch(
+      /^Slow turn: 4\.5 s to the model's first answer \(tools 2\.5 s, memory 0\.0 s, instructions n\/a, model 1\.5 s\)$/,
+    );
+  });
+
+  it('is not written for a turn answered within three seconds', () => {
+    expect(describeSlowTurn(req, { sentAt: 1_002_000, firstTokenAt: 1_003_000 })).toBeUndefined();
+  });
 });

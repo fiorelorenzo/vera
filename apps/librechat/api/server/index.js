@@ -553,6 +553,8 @@ const startServer = async () => {
   app.use('/api/tenant/browser', routes.tenantBrowser);
   /** TENANT-ONLY: the question cards' reads and answers: a password request, a gate no run's panel answers. */
   app.use('/api/tenant/asks', routes.tenantAsks);
+  // Before `tenantCode`, which asks a session of every request: Linear's callback holds none.
+  app.use('/api/tenant/code', routes.tenantCodeSetup);
   app.use('/api/tenant/code', routes.tenantCode);
   /** TENANT-ONLY: the person's take-over of a Chrome profile's screen, ticket and done (its WebSocket is attached below). */
   app.use('/api/tenant/screen', routes.tenantScreen);

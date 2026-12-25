@@ -32,10 +32,10 @@ const URL_ADDRESS =
  * search term and a file name is not a host.
  */
 const HOST_ADDRESS =
-  /(?<![\w@-])(?<![\w-][./])(?:(?:\d{1,3}\.){3}\d{1,3}|(?:[\w-]+\.)+(?!(?:pdf|docx?|xlsx?|pptx?|txt|csv|json|ya?ml|xml|html?|png|jpe?g|md)\b)(?:[a-z]{2,}|xn--[a-z0-9-]+))(?![\w-]|\.\w|@)[/?#]?[^\s"'<>]*/gi;
+  /(?<![\p{L}\p{N}_@-])(?<![\p{L}\p{N}_-][./])(?:(?:\d{1,3}\.){3}\d{1,3}|(?:[\p{L}\p{M}\p{N}_-]+\.)+(?!(?:pdf|docx?|xlsx?|pptx?|txt|csv|json|ya?ml|xml|html?|png|jpe?g|md)\b)(?:\p{L}[\p{L}\p{M}]+|xn--[a-z0-9-]+))(?![\p{L}\p{N}_-]|\.[\p{L}\p{N}_]|@)[/?#]?[^\s"'<>]*/giu;
 /** A host anywhere, mail addresses included, and an IP address: what a search query may not hold. */
 const ANY_HOST =
-  /(?<![\w-])(?:[\w-]+\.)+(?!(?:pdf|docx?|xlsx?|pptx?|txt|csv|json|html?|png|jpe?g)\b)(?:[a-z]{2,}|xn--[a-z0-9-]+)(?![\w-])|(?<![\w.])(?:\d{1,3}\.){3}\d{1,3}(?![\w.])|(?:[0-9a-f]{1,4}:){3,}[0-9a-f:]*/i;
+  /(?<![\p{L}\p{N}_-])(?:[\p{L}\p{M}\p{N}_-]+\.)+(?!(?:pdf|docx?|xlsx?|pptx?|txt|csv|json|html?|png|jpe?g)\b)(?:\p{L}[\p{L}\p{M}]+|xn--[a-z0-9-]+)(?![\p{L}\p{N}_-])|(?<![\p{L}\p{N}_.])(?:\d{1,3}\.){3}\d{1,3}(?![\p{L}\p{N}_.])|(?:[0-9a-f]{1,4}:){3,}[0-9a-f:]*/iu;
 /** A run that may be a code, a token or data put into one word. */
 const LONG_RUN = /[A-Za-z0-9+/_=-]{16,}/g;
 /** An argument that names one item. */
@@ -219,7 +219,8 @@ async function recentChats(person, agentId, now) {
  *   cited: (url: string) => boolean, hasRead: (ref: string) => boolean, versionOf: (ref: string) => string | null }>}
  */
 async function createToolbox({ person, voice, agentId, contextOf, fetchReads, now, signal }) {
-  const session = createSession({ person, contextOf });
+  /** Every call is the voice's: the workspace refuses one that names none, and the web search picks its model by it. */
+  const session = createSession({ person, contextOf, agentId });
   /** A connector that does not answer in the round's time is left out, like one that is down. */
   const toolsOf = (server) =>
     new Promise((resolve) => {
