@@ -219,6 +219,8 @@ async function sweep() {
   if (!config) {
     return;
   }
+  /* First: nothing below may keep a switch past a lowered limit waiting. */
+  await lowerChoices(config);
   const due = await accessModel()
     .find(
       {
@@ -235,7 +237,6 @@ async function sweep() {
   for (const userId of await accessModel().distinct('userId', { endedAt: null })) {
     await endIfNoLongerAllowed(userId, await getUserById(userId, PERSON_FIELDS));
   }
-  await lowerChoices(config);
 }
 
 /** The feature is off: every open access ends, and nothing issued stays. */

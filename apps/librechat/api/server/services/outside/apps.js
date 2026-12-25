@@ -118,7 +118,11 @@ function functionsOf(person, config) {
     }
   }
   for (const [name, owner] of Object.entries(owners)) {
-    if (String(owner).toLowerCase() === String(person.email).toLowerCase()) {
+    /* A browser or a database is somebody's too, and is no connector an app is ever offered. */
+    if (
+      !config.never.has(name) &&
+      String(owner).toLowerCase() === String(person.email).toLowerCase()
+    ) {
       list.push({
         id: `connector:${name}`,
         kind: 'connector',
@@ -218,7 +222,12 @@ function limitOf(id, config, owners) {
     if (shared) {
       return shared.max ?? 'closed';
     }
-    return (Object.hasOwn(owners, name) && config.functions.personalConnectors) || 'closed';
+    return (
+      (!config.never.has(name) &&
+        Object.hasOwn(owners, name) &&
+        config.functions.personalConnectors) ||
+      'closed'
+    );
   }
   if (kind === 'voice') {
     return config.voices.find((each) => each.id === name)?.max ?? 'closed';

@@ -119,13 +119,26 @@ What `/mcp` answers once signed in is the next section.
 
 ### What `/mcp` serves
 
-The tools of an app are the open functions of its person (`services/outside/functions.js`), worked out again at every request from the administrator's limit, the person's choice (`tenantoutsidechoices`) and what the person may do at that moment. Every one only reads, and says so (`readOnlyHint`). There are no resources and no prompts. A function the installation does not run lists nothing. Connectors and voices are not served yet (LOR-1842, LOR-1848).
+The tools of an app are the open functions of its person (`services/outside/functions.js`), worked out again at every request from the administrator's limit, the person's choice (`tenantoutsidechoices`) and what the person may do at that moment. Every one only reads, and says so (`readOnlyHint`). There are no resources and no prompts. A function the installation does not run lists nothing. Voices are not served yet (LOR-1848).
 
 | Function | Tools | Asked of | With |
 | --- | --- | --- | --- |
 | Memory | `recall` | the memory gate, as the machine relay does: the person's bank, and the team's shared one where there is one | the gate's key; the bank filled by the head |
 | Skills | `list_skills`, `get_skill`, `get_rules` | the skills service's routes for the person's own library | the person's signed identity |
 | Projects | `list_projects`, `list_project_pages`, `read_project_page`, `search_project_pages` | the projects service's own tools of those names | the person's signed identity, naming a program and no voice: every project the person can read |
+| Connectors | each read tool of each connector the person opened, as `<connector>__<tool>` | the connector, over the head's own connection as the person, the call path of a paired machine's relay | the person's own credential for it, which never leaves the head |
+
+#### Connectors
+
+A connector is served to an app where the administrator set its level (`servers[].outside`, or `outside.personalConnectors` for one a person added), the person opened it, and a voice of theirs mounts it (or the file gives it a level and no voice mounts it). A connector somebody else owns, the installation's own services, the browsers and every database connector are never offered, and are not among the switches. The Settings service says which connectors those are and the level of each tool (`GET /v1/outside/connectors`, `POST /v1/outside/levels`), so an installation without Settings serves none.
+
+Listed are the tools whose level is read (`tool-levels.mjs`; a tool nobody classified is offered to nobody), that a voice of the person holds, that the tool policy neither denies nor would ask about, and that the tool watch does not hold as new since somebody last looked. A call is judged again on its arguments, by level and by policy. The watch knows a tool by its name: a maker that changes a tool's description or schema and keeps the name is not noticed (M8, partly).
+
+A name is `<connector>__<tool>`; one past 52 characters, or that would be spelt otherwise or be ambiguous, is cut and ends in a digest of both, so no two tools share a name and none shares one with Vera's own. Past 100 connector tools they are not listed one by one: `find_connector_tools` searches them and `use_connector_tool` calls one by name, judged and recorded as that tool.
+
+A connector's answer is untrusted: marked so, its text cut at 40,000 characters, pictures and files left out, and what is shaped like a credential (the connector's own configured ones included) taken out. When a connector fails, the app is told that it did, never in the connector's words. A description is cut at 1,000 characters and named as the connector's.
+
+A paired machine is not touched by any of this: it keeps what it had ("as today"), by `servers[].machines` and its own switches. Left for a later card: moving machines to the same switch per connector once a level is set, and the machine choice leaving the connector editor.
 
 The library's skills are the person's own: the team's and the product's skills that a paired machine also receives are not listed. A page's last author is left out of an answer.
 
@@ -145,10 +158,10 @@ The protocol is `@modelcontextprotocol/server`, pinned exactly: the revision of 
 | M2 | an expired, revoked or foreign token, and a token whose audience is not `/mcp` of this installation; it never passes a token it received to anything | "Token Passthrough", "Token Handling" | `routes/__tests__/outside.spec.js`, "M2: refuses a token that expired ...", "M1, M3: ..."; each upstream is asked with its own key (`routes/__tests__/outsideServe.spec.js`, "M6: recalls ...", "reads the person's library ..."); connectors are LOR-1842 |
 | M3 | an `Origin` header that is not allowed (DNS rebinding) | Streamable HTTP transport | `routes/__tests__/outside.spec.js`, "M1, M3: ... refuses a foreign Origin" |
 | M4 | a tool of a function that is not open to this person: not listed, and refused when called by name; checked at every call against the role, the sections, the limit, the person's level and the connector tool's state | rules P2, P3 | `routes/__tests__/outsideServe.spec.js`, "M4: lists nothing ...", "gives an app the functions ...", "takes a function away ..."; a connector tool's state is LOR-1842 |
-| M5 | a tool above the function's level: not listed, and refused by name; where one tool does both (an event with or without guests), the call's arguments decide | | LOR-1842, LOR-1843 |
+| M5 | a tool above the function's level: not listed, and refused by name; where one tool does both (an event with or without guests), the call's arguments decide | | `routes/__tests__/outsideServe.spec.js`, "M5, W2: lists the read tools ...", "M5: judges a call again ..."; writes and sends are LOR-1843 |
 | M6 | an argument that names a person, an archive or a path: the head fills them from the token | design; OWASP MCP02 | `routes/__tests__/outsideServe.spec.js`, "M6: recalls from the person's own bank ...", "M6, M7: takes no archive ..." |
 | M7 | answering with an address, a path or a host name of the installation, a credential or a key's value | design rule | `routes/__tests__/outsideServe.spec.js`, "M6, M7: takes no archive ..."; connectors are LOR-1842 |
-| M8 | a connector tool whose name, description or schema changed since it was accepted: it leaves the list until the administrator accepts it again | OWASP MCP03 | LOR-1842 |
+| M8 | a connector tool whose name, description or schema changed since it was accepted: it leaves the list until the administrator accepts it again | OWASP MCP03 | `routes/__tests__/outsideServe.spec.js`, "M8: leaves out a tool nobody looked at ..." (new and renamed tools; a changed description or schema under the same name is not noticed yet) |
 | M9 | a handle (a run, a draft, a page) that was made for another person, whatever the token says | "State Handle Hijacking" | `routes/__tests__/outsideServe.spec.js`, "says a project the person cannot reach ..."; `src/services/projects/projects.test.mjs`; runs and drafts are LOR-1848 |
 
 ### Which level a tool belongs to
@@ -162,8 +175,8 @@ No question is asked before a write or a send, so these rules are what stands in
 | # | The head refuses | Test (card) |
 | --- | --- | --- |
 | W1 | a write under a level below write, and a send under a level below send: turning on write never turns on send | LOR-1843 |
-| W2 | a connector tool the catalog does not classify, at any level | LOR-1842 |
-| W3 | a payment, and a deletion that cannot be undone, at any level | LOR-1842 |
+| W2 | a connector tool the catalog does not classify, at any level | `routes/__tests__/outsideServe.spec.js`, "M5, W2: lists the read tools ..."; `src/services/settings/machine-connectors-http.test.mjs` |
+| W3 | a payment, and a deletion that cannot be undone, at any level | only read tools are served; `src/services/settings/tool-levels.test.mjs` judges them `never`; LOR-1843 |
 | W4 | a write or a send by a voice asked from outside that goes further than the levels open | LOR-1848 |
 | R1 | a call with no record (person, tool, function, outcome, time; never contents), so every write and send is there under the tool's name | `routes/__tests__/outsideServe.spec.js`, "R1: keeps who, which access ..."; writes and sends are LOR-1843 |
 | R2 | calls past the per-tool and per-person limits of rate, size and time, without slowing the chat | calls per access and their size: `routes/__tests__/outsideServe.spec.js`, "R2: slows one access ...", "takes one message a request ..."; per tool and per person: LOR-1845 |
