@@ -227,6 +227,44 @@ function Project({ project, index, ...p }: Props & { project: CodeProject; index
           }
         />
       </Row>
+      <SwitchRow
+        label={localize('com_tenant_settings_code_take_ready')}
+        help={localize(`com_tenant_settings_code_take_ready_help_${tracker ?? 'linear'}`)}
+        source={p.source(at('takeReady'))}
+        checked={project.takeReady === true}
+        disabled={!p.canWrite || !may('users.manage')}
+        onChange={(on) => setOr(at('takeReady'), on, false)}
+      />
+      {tracker === 'github' ? (
+        <TypedRow
+          label={localize('com_tenant_settings_code_ready_label')}
+          value={project.readyLabel}
+          stored={stored?.readyLabel}
+          parse={(text) => text.trim() || undefined}
+          valid={() => true}
+          problem=""
+          placeholder={localize('com_tenant_settings_code_ready_label_none')}
+          source={p.source(at('readyLabel'))}
+          disabled={!p.canWrite}
+          inputMode="text"
+          onChange={(value) => set(at('readyLabel'), value)}
+        />
+      ) : null}
+      {tracker === 'jira' && project.takeReady ? (
+        <TypedRow
+          label={localize('com_tenant_settings_code_ready_state')}
+          value={project.states?.ready}
+          stored={stored?.states?.ready}
+          parse={(text) => text.trim() || undefined}
+          valid={() => true}
+          problem=""
+          placeholder={localize('com_tenant_settings_code_ready_state_none')}
+          source={p.source(at('states', 'ready'))}
+          disabled={!p.canWrite}
+          inputMode="text"
+          onChange={(value) => set(at('states', 'ready'), value)}
+        />
+      ) : null}
       <Row
         label={localize('com_tenant_settings_code_token')}
         help={localize('com_tenant_settings_code_token_help')}

@@ -48,7 +48,7 @@ const config = {
 
 let held: Staged = EMPTY_STAGED;
 
-function Shell() {
+function Shell({ capabilities = [] as string[] }) {
   const [staged, setStaged] = React.useState<Staged>(EMPTY_STAGED);
   held = staged;
   return (
@@ -58,7 +58,7 @@ function Shell() {
         canWrite: true,
         staged,
         onFile: setStaged,
-        state: { config, capabilities: [], credentials: [] },
+        state: { config, capabilities, credentials: [] },
       } as unknown as AreaProps)}
     />
   );
@@ -121,5 +121,20 @@ it('keeps a refused number on screen and says why, until it is put right', async
 
   await user.keyboard('{Control>}a{/Control}{Backspace}');
   expect(screen.queryByRole('alert')).toBeNull();
+  expect(sent()).toEqual([]);
+});
+
+it('turns on taking ready cards only for who may manage people, and says what it does', async () => {
+  const user = userEvent.setup();
+  const { unmount } = render(<Shell />);
+  const name = 'Takes ready cards by itself';
+  expect(screen.getByRole('switch', { name })).toBeDisabled();
+  unmount();
+
+  render(<Shell capabilities={['users.manage']} />);
+  expect(screen.getByText(/as if you had delegated them to her/)).toBeInTheDocument();
+  await user.click(screen.getByRole('switch', { name }));
+  expect(sent()).toEqual([{ op: 'set', path: ['code', 'projects', 0, 'takeReady'], value: true }]);
+  await user.click(screen.getByRole('switch', { name }));
   expect(sent()).toEqual([]);
 });
