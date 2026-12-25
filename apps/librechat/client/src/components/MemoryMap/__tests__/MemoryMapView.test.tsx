@@ -72,6 +72,7 @@ jest.mock('../useMemoryMap', () => ({
   useMapLayout: () => mockLayout(),
   useMapPoint: (_version: string, index: number | null) => mockPoint(index),
   useMapSnippets: () => ({ data: undefined }),
+  useMapLinks: () => ({ data: undefined }),
 }));
 
 const mockCanvas = {
@@ -81,6 +82,7 @@ const mockCanvas = {
   flyToPoint: jest.fn(),
   focus: jest.fn(),
   centre: jest.fn(),
+  show: jest.fn(),
 };
 let mockCanvasProps: Record<string, any>;
 jest.mock('../MapCanvas', () => ({
@@ -181,6 +183,7 @@ it('opens a memory in a popup beside its point, which follows it, flips near an 
   expect(screen.getByRole('dialog', { name: 'Memory' })).toBeInTheDocument();
   expect(screen.getByTestId('detail')).toHaveAttribute('data-project', 'homebase');
   expect(mockCanvas.centre).not.toHaveBeenCalled();
+  expect(mockCanvas.show).toHaveBeenCalledWith(0);
 
   frameAt(300, 350);
   expect(popup().style.transform).toBe('translate3d(318px, 294px, 0)');

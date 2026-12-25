@@ -1,6 +1,6 @@
 /**
- * The map's points and lines on WebGL: one draw call for the lines, then one for every point, so that the lines are always under the points
- * (and the labels, a canvas above). No library: two programs and three buffers.
+ * The map's points and links on WebGL: a draw call for each layer of links and one for every point, all under the labels (a canvas above).
+ * The open memory's links are the one layer drawn over the points, which would cover the short ones. No library: two programs, a buffer each.
  */
 import type { Camera, Size } from './camera';
 import { PROJECT_COLOURS } from './colours';
@@ -8,7 +8,14 @@ import type { Layout } from './payload';
 
 /** `r, g, b` from 0 to 1. */
 export type Rgb = [number, number, number];
-export type Colours = { series: Rgb[]; grey: Rgb; line: Rgb };
+export type Colours = { series: Rgb[]; grey: Rgb; link: Rgb; ink: Rgb; ground: Rgb };
+
+/** The layers of links, in the order they are drawn; those of `OVER` after the points. */
+export const UNDER = ['projects', 'themes', 'near', 'focus'] as const;
+export const OVER = ['halo', 'open'] as const;
+export type LayerName = (typeof UNDER)[number] | (typeof OVER)[number];
+/** A layer as drawn: its colour, its opacity and its width in CSS pixels. */
+export type Stroke = { colour: Rgb; alpha: number; width: number };
 
 /** How a point is drawn: as it is, dimmed because a filter leaves it out, or not at all because it was removed. */
 export const POINT = { shown: 0, dimmed: 1, gone: 2 } as const;
@@ -50,21 +57,67 @@ void main() {
   gl_FragColor = vec4(v_colour.rgb * a, a);
 }`;
 
+/** A link as two triangles: each corner is one end of it, moved to the side of the line by half the width, in screen pixels. */
 const LINE_VERTEX = `
 attribute vec2 a_pos;
+attribute vec2 a_other;
+attribute float a_side;
+attribute float a_strength;
 uniform vec3 u_camera;
 uniform vec2 u_view;
+uniform float u_width;
+varying float v_strength;
 void main() {
   vec2 p = (a_pos - u_camera.xy) * u_camera.z;
+  vec2 along = (a_other - a_pos) * u_camera.z;
+  float span = max(length(along), 0.001);
+  p += vec2(-along.y, along.x) / span * a_side * u_width * 0.5;
   gl_Position = vec4(p.x * 2.0 / u_view.x, -p.y * 2.0 / u_view.y, 0.0, 1.0);
+  v_strength = a_strength;
 }`;
 
 const LINE_FRAGMENT = `
 precision mediump float;
 uniform vec4 u_colour;
+varying float v_strength;
 void main() {
-  gl_FragColor = vec4(u_colour.rgb * u_colour.a, u_colour.a);
+  float a = u_colour.a * v_strength;
+  gl_FragColor = vec4(u_colour.rgb * a, a);
 }`;
+
+/** Per corner: where it is, the other end, the side and the strength. */
+const CORNER = 6;
+/** The corners of a link's two triangles, as `[from the first end, side]`. */
+const CORNERS = [
+  [true, 1],
+  [true, -1],
+  [false, -1],
+  [false, -1],
+  [true, -1],
+  [false, 1],
+] as const;
+
+/** Segments `x1, y1, x2, y2, strength` as the corners of their triangles. */
+export function corners(segments: number[]): Float32Array {
+  const count = segments.length / 5;
+  const out = new Float32Array(count * CORNERS.length * CORNER);
+  let at = 0;
+  for (let from = 0; from < count * 5; from += 5) {
+    for (const [first, side] of CORNERS) {
+      const near = first ? from : from + 2;
+      const far = first ? from + 2 : from;
+      out[at] = segments[near];
+      out[at + 1] = segments[near + 1];
+      out[at + 2] = segments[far];
+      out[at + 3] = segments[far + 1];
+      /** Seen from the second end the line runs the other way, and so does its side. */
+      out[at + 4] = side;
+      out[at + 5] = segments[from + 4];
+      at += CORNER;
+    }
+  }
+  return out;
+}
 
 function program(gl: WebGLRenderingContext, vertex: string, fragment: string): WebGLProgram {
   const out = gl.createProgram() as WebGLProgram;
@@ -101,10 +154,11 @@ export function createRenderer(canvas: HTMLCanvasElement) {
     colour: gl.createBuffer(),
     theme: gl.createBuffer(),
     state: gl.createBuffer(),
-    lines: gl.createBuffer(),
   };
+  const layers = new Map(
+    [...UNDER, ...OVER].map((name) => [name, { buffer: gl.createBuffer(), vertices: 0 }]),
+  );
   let count = 0;
-  let lineCount = 0;
 
   const fill = (buffer: WebGLBuffer | null, data: ArrayBufferView) => {
     gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
@@ -124,6 +178,40 @@ export function createRenderer(canvas: HTMLCanvasElement) {
     return at;
   };
   const uniform = (of: WebGLProgram, name: string) => gl.getUniformLocation(of, name);
+
+  const drawLinks = (
+    names: readonly LayerName[],
+    camera: Camera,
+    size: Size,
+    strokes: Partial<Record<LayerName, Stroke>>,
+  ) => {
+    gl.useProgram(lines);
+    gl.uniform3f(uniform(lines, 'u_camera'), camera.x, camera.y, camera.k);
+    gl.uniform2f(uniform(lines, 'u_view'), size.width, size.height);
+    for (const name of names) {
+      const layer = layers.get(name);
+      const stroke = strokes[name];
+      if (!layer || !stroke || layer.vertices === 0 || stroke.alpha <= 0) continue;
+      gl.bindBuffer(gl.ARRAY_BUFFER, layer.buffer);
+      const used = (
+        [
+          ['a_pos', 2, 0],
+          ['a_other', 2, 2],
+          ['a_side', 1, 4],
+          ['a_strength', 1, 5],
+        ] as const
+      ).map(([attributeName, length, offset]) => {
+        const at = gl.getAttribLocation(lines, attributeName);
+        gl.enableVertexAttribArray(at);
+        gl.vertexAttribPointer(at, length, gl.FLOAT, false, CORNER * 4, offset * 4);
+        return at;
+      });
+      gl.uniform1f(uniform(lines, 'u_width'), stroke.width);
+      gl.uniform4f(uniform(lines, 'u_colour'), ...stroke.colour, stroke.alpha);
+      gl.drawArrays(gl.TRIANGLES, 0, layer.vertices);
+      used.forEach((at) => gl.disableVertexAttribArray(at));
+    }
+  };
 
   return {
     /** The points of a layout: where each is, its project's colour and its theme. */
@@ -145,33 +233,31 @@ export function createRenderer(canvas: HTMLCanvasElement) {
     states(values: Uint8Array) {
       fill(buffers.state, values);
     },
-    /** Segments as `x1, y1, x2, y2` in map units. */
-    segments(values: number[]) {
-      lineCount = values.length / 2;
-      fill(buffers.lines, new Float32Array(values));
+    /** The links of one layer, as segments `x1, y1, x2, y2, strength` in map units. */
+    links(name: LayerName, segments: number[]) {
+      const layer = layers.get(name);
+      if (!layer) return;
+      layer.vertices = (segments.length / 5) * CORNERS.length;
+      fill(layer.buffer, corners(segments));
     },
     draw(
       camera: Camera,
       size: Size,
       ratio: number,
       colours: Colours,
-      { pointSize, focus }: { pointSize: number; focus: number },
+      {
+        pointSize,
+        focus,
+        strokes,
+      }: { pointSize: number; focus: number; strokes: Partial<Record<LayerName, Stroke>> },
     ) {
       gl.viewport(0, 0, canvas.width, canvas.height);
       gl.clearColor(0, 0, 0, 0);
       gl.clear(gl.COLOR_BUFFER_BIT);
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-      if (lineCount > 0) {
-        gl.useProgram(lines);
-        const at = attribute(lines, 'a_pos', buffers.lines, 2, gl.FLOAT);
-        gl.uniform3f(uniform(lines, 'u_camera'), camera.x, camera.y, camera.k);
-        gl.uniform2f(uniform(lines, 'u_view'), size.width, size.height);
-        gl.uniform4f(uniform(lines, 'u_colour'), ...colours.line, 0.55);
-        gl.drawArrays(gl.LINES, 0, lineCount);
-        gl.disableVertexAttribArray(at);
-      }
       if (count === 0) return;
+      drawLinks(UNDER, camera, size, strokes);
       gl.useProgram(points);
       const used = [
         attribute(points, 'a_pos', buffers.pos, 2, gl.UNSIGNED_SHORT),
@@ -187,10 +273,12 @@ export function createRenderer(canvas: HTMLCanvasElement) {
       gl.uniform3f(uniform(points, 'u_grey'), ...colours.grey);
       gl.drawArrays(gl.POINTS, 0, count);
       used.forEach((at) => gl.disableVertexAttribArray(at));
+      drawLinks(OVER, camera, size, strokes);
     },
     /** Frees what the page holds on the card. */
     dispose() {
       Object.values(buffers).forEach((buffer) => gl.deleteBuffer(buffer));
+      layers.forEach(({ buffer }) => gl.deleteBuffer(buffer));
       gl.deleteProgram(points);
       gl.deleteProgram(lines);
     },
