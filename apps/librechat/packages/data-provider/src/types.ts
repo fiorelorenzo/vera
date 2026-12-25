@@ -335,8 +335,6 @@ export type TUser = {
   personalization?: {
     memories?: boolean;
     statefulCodeEnvironment?: StatefulCodeEnvironment;
-    /** TENANT-ONLY: the person's model for work another voice hands to a voice. */
-    delegatedModels?: Array<{ voice: string; model: string }>;
   };
   createdAt: string;
   updatedAt: string;

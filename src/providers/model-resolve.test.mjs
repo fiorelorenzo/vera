@@ -135,6 +135,81 @@ test("a chat with a voice stays on the model Vera picked for it, keeps the admin
   assert.equal(picked("chatgpt@example.com"), "chatgpt/gpt-5");
 });
 
+test("a chat keeps the person's choice when its account is signed out; handed work does not, and a delegated voice talked to reads no choice", () => {
+  const doc = tenant();
+  const email = "both@example.com";
+  const all = modelsHeld(doc, email, { accounts: ACCOUNTS });
+  const working = modelsHeld(doc, email, { accounts: ACCOUNTS.filter((account) => account.service !== "claude") });
+  const choice = "claude/claude-haiku-4-5";
+  const signedOut = (job, options) => resolveModel(doc, job, { held: working, granted: all, choice, ...options });
+
+  assert.deepEqual(signedOut("voice:chat", { talking: true }), { job: "voice:chat", ref: choice, source: "person" });
+  assert.equal(signedOut("voice:posts").source, "automatic");
+  assert.deepEqual(resolveModel(doc, "voice:posts", { held: all, choice, talking: true }), { job: "voice:posts", ref: "claude/claude-opus-5", source: "automatic" });
+  assert.equal(resolveModel(doc, "voice:posts", { held: all, choice }).ref, choice);
+});
+
+test("summaries and scheduled chats with no model chosen follow the conversation and the voice, and name one once somebody chose it", () => {
+  const doc = tenant();
+  const held = modelsHeld(doc, "claude@example.com", { accounts: ACCOUNTS });
+  assert.deepEqual(resolveModel(doc, "summaries", { held }), { job: "summaries", ref: null, source: "follows" });
+  assert.deepEqual(resolveModel(doc, "schedules", { held }), { job: "schedules", ref: null, source: "follows" });
+  assert.deepEqual(resolveModel(doc, "summaries", { held, choice: "claude/claude-haiku-4-5" }), { job: "summaries", ref: "claude/claude-haiku-4-5", source: "person" });
+  assert.equal(resolveModel(doc, "summaries", { held: new Set() }).reason, "no_model");
+});
+
+test("a job the head runs on the installation's key model has that model without a grant", () => {
+  const titles = { model: "key/gpt-4-nano" };
+  const doc = tenant({ models: { services: { titles, writing: titles } } });
+  assert.equal(run(doc, "nothing@example.com", "titles", { accounts: [] }), "key/gpt-4-nano");
+  // The writer's model is asked for by grant, as before.
+  assert.equal(run(doc, "nothing@example.com", "writing", { accounts: [] }), "no_model");
+});
+
+test("a delegated run keeps its key model for a person who may talk to the voice handing the work, not to the one doing it", () => {
+  const doc = {
+    ...tenant({ voices: [{ id: "chat", softDefault: true, model: "key/gpt-4", subagents: { childVoices: ["posts"] } }, { id: "posts", model: "key/gpt-4", delegatedModel: "key/gpt-4-mini" }] }),
+    access: { owner: "owner@example.com", member: { voices: ["chat"] } },
+  };
+  assert.equal(run(doc, "nothing@example.com", "voice:posts", { accounts: [] }), "key/gpt-4-mini");
+});
+
+test("only the title keeps to the chat's provider: the file's model for it counts there, the person's own choice anywhere", () => {
+  const named = { model: "claude/claude-sonnet-5" };
+  const doc = tenant({ models: { services: { titles: named, summaries: named, cards: named } } });
+  const held = modelsHeld(doc, "both@example.com", { accounts: ACCOUNTS });
+  const on = (job, options) => resolveModel(doc, job, { held, chat: "chatgpt/gpt-5", ...options });
+
+  assert.deepEqual(on("titles"), { job: "titles", ref: "chatgpt/gpt-5-nano", source: "automatic" });
+  assert.equal(on("titles", { chat: "claude/claude-opus-5" }).ref, "claude/claude-sonnet-5");
+  assert.equal(on("titles", { choice: "claude/claude-sonnet-5" }).ref, "claude/claude-sonnet-5");
+  for (const job of ["summaries", "cards", "quickPrompts"]) assert.equal(on(job).ref, "claude/claude-sonnet-5", job);
+});
+
+test("cards and quick prompts of a file that names no model for them stay on the installation's key default, whatever the chat is on", () => {
+  const key = provider("key", "openai", ["gpt-4-nano", "gpt-4"]);
+  const plan = provider("plan", "subscription", ["claude-haiku-4"], { service: "claude" });
+  const doc = tenant({ providers: [key, plan], voices: [{ id: "chat", softDefault: true, model: "key/gpt-4" }] });
+  const held = new Set(["key/gpt-4", "key/gpt-4-nano", "plan/claude-haiku-4"]);
+
+  for (const job of ["cards", "quickPrompts"]) assert.equal(resolveModel(doc, job, { held, chat: "plan/claude-haiku-4" }).ref, "key/gpt-4-nano", job);
+});
+
+test("a delegated run and a helper keep the key default of a file that names none, whatever else the person's grants hold", () => {
+  const key = provider("key", "openai", ["gpt-4-nano", "gpt-4-mini", "gpt-4"], { grants: [{ who: "some@example.com", models: ["gpt-4-nano"] }] });
+  const doc = {
+    ...tenant({ providers: [key], voices: [{ id: "chat", softDefault: true, subagents: { childVoices: ["posts"] } }, { id: "posts" }] }),
+    servers: [{ name: "docs", gateUnclassified: true, readTools: ["read_doc"] }],
+  };
+  doc.voices[0].servers = ["docs"];
+  // As the loader writes them: the default of each on the installation's provider.
+  const loaded = { ...doc, voices: [{ ...doc.voices[0], model: "key/gpt-4" }, { ...doc.voices[1], model: "key/gpt-4", delegatedModel: "key/gpt-4-mini" }], models: { ...doc.models, routing: { readingAgent: "key/gpt-4-mini" } } };
+  const run = (job) => resolveModel(doc, job, { held: modelsHeld(loaded, "some@example.com", { job }) }).ref;
+
+  assert.equal(run("voice:posts"), "key/gpt-4-mini");
+  assert.equal(run("reading"), "key/gpt-4-mini");
+});
+
 test("there is no answer for a job there is none of", () => {
   assert.equal(resolveModel(tenant(), "laundry", { held: new Set() }), null);
   assert.equal(resolveModel(tenant(), null, { held: new Set() }), null);

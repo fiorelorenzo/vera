@@ -52,14 +52,17 @@ export default function useModelChoice(conversation: TConversation | null | unde
   const { data: startupConfig } = useGetStartupConfig();
   const labels = startupConfig?.modelLabels;
   const resolved = agentId ? startupConfig?.voiceModels?.[agentId] : undefined;
+  /* The model the person chose for this voice goes before the one Vera picked for the chat. */
+  const chosen = agentId ? startupConfig?.chosenVoiceModels?.[agentId] : undefined;
   /* The model Vera picked for this chat; a chat not yet saved has none, whatever its state carries over. */
   const auto = conversation?.autoModel;
   const kept =
-    conversation?.conversationId != null &&
+    chosen ??
+    (conversation?.conversationId != null &&
     conversation.conversationId !== Constants.NEW_CONVO &&
     auto?.agent_id === agentId
       ? auto?.ref
-      : undefined;
+      : undefined);
 
   return useMemo(() => {
     const voice = agentId ? answeringModel({ choices, agent, labels, kept, resolved }) : null;
