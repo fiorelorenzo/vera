@@ -66,6 +66,7 @@ const STRINGS = {
         done: (name) => `${name}: done`,
         problem: (name) => `${name}: problem`,
       },
+      plan: { questions: (count) => `${count} questions wait for you.` },
       code: {
         title: "Question from Vera Code",
         kinds: {
@@ -83,7 +84,6 @@ const STRINGS = {
           releaseFailed: "Release check failed",
           stopped: "Delivery stopped",
           notMerged: "Not merged yet",
-          planFailed: "Plan not created",
           notMoved: "Card not moved",
           workFailed: "Work not finished",
           edited: "Card edited by others",
@@ -294,21 +294,33 @@ const STRINGS = {
     },
     // The alerts `watch-mcp/watch.mjs` owes. `failure` is keyed by `FetchFailure.kind`, a
     // fixed vocabulary: the watched server's own words never reach a sentence.
+    // What a plan asks and says (`services/planning`): the words of its questions, of a proposal and of why it stopped.
+    planning: {
+      send: "Answer",
+      skip: "You decide",
+      answerField: "Your answer",
+      create: "Create them",
+      drop: "Drop",
+      createQuestion: (count) => (count === 1 ? "Create this card?" : `Create these ${count} cards?`),
+      cardColumn: "Card",
+      proposalNote: "Nothing is in the tracker until you answer the question.",
+      stopped: {
+        allowance: "It could not go on: no allowance is left. Try again from the plan.",
+        gone: "It could not go on: its chat is gone.",
+        error: "It could not go on. Try again from the plan.",
+        access: "Stopped: the project is not yours to read any more.",
+        filing: "The cards were not all created. Try again from the plan.",
+      },
+    },
     // What Vera Code asks and says while it delivers a finished card (`services/code/delivery.mjs`): the questions on the phone and the comments on the card.
     code: {
       stopped: (who) => `Stopped from the chat by ${who}.`,
-      plan: {
-        question: (count) => (count === 1 ? "Create this card?" : `Create these ${count} cards?`),
-        create: "Create them",
-        drop: "Drop",
-      },
       surface: {
         openInTracker: "Open in the tracker",
         trackerDown: (id, problem) =>
           problem === "auth"
             ? `Vera can no longer sign in to the tracker "${id}", so no card is picked up. Check the credentials of its app or service account.`
             : `Vera cannot reach the tracker "${id}" and keeps trying. Nothing is lost; if it lasts, check the tracker's status page.`,
-        planNote: "Nothing is in the tracker until you answer the question.",
         title: "Vera Code",
         nothing: "No card is delegated.",
         states: { "waiting-for-you": "Waiting for you", running: "Running", delivering: "Being delivered", queued: "Queued", done: "Done" },
@@ -587,6 +599,7 @@ const STRINGS = {
         done: (name) => `${name}: finito`,
         problem: (name) => `${name}: problema`,
       },
+      plan: { questions: (count) => `${count} domande aspettano te.` },
       code: {
         title: "Domanda di Vera Code",
         kinds: {
@@ -604,7 +617,6 @@ const STRINGS = {
           releaseFailed: "Controllo del rilascio fallito",
           stopped: "Consegna ferma",
           notMerged: "Non ancora unita",
-          planFailed: "Piano non creato",
           notMoved: "Scheda non spostata",
           workFailed: "Lavoro non finito",
           edited: "Scheda modificata da altri",
@@ -791,20 +803,32 @@ const STRINGS = {
         "File resolution failed": "un file che usa non è stato trovato",
       },
     },
+    // What a plan asks and says (`services/planning`): the words of its questions, of a proposal and of why it stopped.
+    planning: {
+      send: "Rispondi",
+      skip: "Decidi tu",
+      answerField: "La tua risposta",
+      create: "Creale",
+      drop: "Lascia stare",
+      createQuestion: (count) => (count === 1 ? "Creo questa scheda?" : `Creo queste ${count} schede?`),
+      cardColumn: "Scheda",
+      proposalNote: "Niente va nel tracker finché non rispondi alla domanda.",
+      stopped: {
+        allowance: "Non ha potuto proseguire: il credito è finito. Riprova dal piano.",
+        gone: "Non ha potuto proseguire: la sua chat non c'è più.",
+        error: "Non ha potuto proseguire. Riprova dal piano.",
+        access: "Fermo: non puoi più leggere il progetto.",
+        filing: "Non tutte le schede sono state create. Riprova dal piano.",
+      },
+    },
     code: {
       stopped: (who) => `Fermata dalla chat da ${who}.`,
-      plan: {
-        question: (count) => (count === 1 ? "Creo questa scheda?" : `Creo queste ${count} schede?`),
-        create: "Creale",
-        drop: "Lascia stare",
-      },
       surface: {
         openInTracker: "Apri nel tracker",
         trackerDown: (id, problem) =>
           problem === "auth"
             ? `Vera non riesce più ad accedere al tracker "${id}", quindi non prende schede. Controlla le credenziali della sua app o del suo account di servizio.`
             : `Vera non raggiunge il tracker "${id}" e continua a provare. Non si perde nulla; se dura, guarda la pagina di stato del tracker.`,
-        planNote: "Niente va nel tracker finché non rispondi alla domanda.",
         title: "Vera Code",
         nothing: "Nessuna scheda delegata.",
         states: { "waiting-for-you": "In attesa di te", running: "In esecuzione", delivering: "In consegna", queued: "In coda", done: "Fatta" },
