@@ -43,8 +43,12 @@ function setup(overrides = {}) {
     if (world.down.has(source.server)) {
       throw new Error('needs_sign_in');
     }
-    return source.kind === 'chats' ? [] : world.items[source.server];
+    return source.kind === 'chats'
+      ? []
+      : world.items[source.server].map((id) => ({ hash: id, id }));
   });
+  read.heads = async (_source, ids) =>
+    new Map(ids.map((id) => [id, { from: 'a@example.com', subject: `about ${id}` }]));
   const make = () =>
     createInitiativeCheck({
       candidates: async () => [person.id],
@@ -265,5 +269,74 @@ describe('the check for something new', () => {
     });
     await check.tick();
     expect(world.lastPass).not.toHaveBeenCalled();
+  });
+
+  /** Two voices reading one inbox through two connector entries of the same account. */
+  const shared = () => {
+    const inbox = (server) => ({ server, kind: 'mail', account: 'acc' });
+    const sortItems = jest.fn(async ({ items }) => ({
+      voices: items.map(({ subject }) => (subject.includes('m2') ? 'acme' : 'chat')),
+      cost: { calls: 1, promptTokens: 10, completionTokens: 2 },
+    }));
+    const built = setup({
+      fetchSources: async () => [
+        { id: 'chat', sources: [inbox('post')] },
+        { id: 'acme', sources: [inbox('copy')] },
+      ],
+      hasMatters: async () => false,
+      sortItems,
+    });
+    built.world.items = { post: ['m1'], copy: ['m1'] };
+    return { ...built, sortItems, inbox };
+  };
+  const give = (world, ids) => {
+    world.items = { post: ids, copy: ids };
+  };
+
+  it('gives each new mail of a shared inbox to one voice, asked once, before any round', async () => {
+    const { world, after, runRound, sortItems } = shared();
+    await after(0);
+    give(world, ['m3', 'm2', 'm1']);
+    await after(HOUR);
+    expect(sortItems).toHaveBeenCalledTimes(1);
+    expect(sortItems.mock.calls[0][0].items).toEqual([
+      { subject: 'about m3', from: 'a@example.com' },
+      { subject: 'about m2', from: 'a@example.com' },
+    ]);
+    expect(
+      runRound.mock.calls.map(([round]) => [round.voice.id, round.items, round.others, round.cost]),
+    ).toEqual([
+      [
+        'chat',
+        [{ kind: 'mail', id: 'm3' }],
+        [{ kind: 'mail', id: 'm2' }],
+        { calls: 1, promptTokens: 10, completionTokens: 2 },
+      ],
+      ['acme', [{ kind: 'mail', id: 'm2' }], [{ kind: 'mail', id: 'm3' }], undefined],
+    ]);
+  });
+
+  it('asks no round of a voice with nothing left to it', async () => {
+    const { world, after } = shared();
+    await after(0);
+    give(world, ['m3', 'm1']);
+    expect(await after(HOUR)).toEqual([['chat', 'new', [{ kind: 'mail', count: 1 }]]]);
+  });
+
+  it('brings back once what a round at its limit never looked at', async () => {
+    const { world, after, runRound } = shared();
+    await after(0);
+    give(world, ['m3', 'm1']);
+    runRound.mockResolvedValue({
+      ended: 'handed_over',
+      limit: 'tokens',
+      unseen: [{ kind: 'mail', id: 'm3' }],
+    });
+    await after(HOUR);
+    await after(HOUR);
+    expect(runRound.mock.calls.map(([round]) => [round.voice.id, round.items])).toEqual([
+      ['chat', [{ kind: 'mail', id: 'm3' }]],
+    ]);
+    expect(await after(HOUR)).toEqual([]);
   });
 });

@@ -95,3 +95,13 @@ test("a connector's tools are counted as used or skipped, each skipped one for o
   assert.deepEqual(toolUse(doc, [own], watch), { board: { used: 1, writes: 1, unheld: 1, undeclared: 2, unaccepted: 1 } });
   assert.deepEqual(toolUse(doc, [own]), { board: { listed: false } });
 });
+
+test("two entries of one account are told by the file as one, never by their names, and mail says how to describe an item", () => {
+  const same = { ...google, name: "drive", identity: "personal" };
+  const other = { ...google, name: "work", identity: "work" };
+  const answer = ask(tenant([{ id: "chat", servers: ["post", "drive", "work"] }], [{ ...google, identity: "personal" }, same, other]));
+  const mails = answer.voices[0].sources.filter((source) => source.kind === "mail");
+  assert.equal(mails[0].account, mails[1].account);
+  assert.notEqual(mails[0].account, mails[2].account);
+  assert.equal(mails[0].head.tool, "get_gmail_messages_content_batch");
+});

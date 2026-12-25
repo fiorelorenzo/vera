@@ -44,7 +44,8 @@ describe('what a source holds', () => {
     const items = await read('chat', mail);
     expect(items).toHaveLength(2);
     expect(await read('acme', mail)).toEqual(items);
-    expect(JSON.stringify(items)).not.toMatch(/abc|secret/);
+    /** An item carries its id, which a tool takes, and no word of it. */
+    expect(JSON.stringify(items)).not.toMatch(/secret/);
     expect(mockConnect).toHaveBeenCalledTimes(1);
     expect(mockInvoke).toHaveBeenCalledTimes(1);
     expect(mockInvoke.mock.calls[0][0].args).toEqual({ after: '2026-02-28T08:00:00.000Z' });
@@ -151,4 +152,24 @@ it('says why a source was not read, in no word of the connector’s but the kind
   const failed = await reader()('chat', mail).catch((error) => error);
   expect(failed.message).toBe('call_failed');
   expect(failed.why).toBe('search answered an error (too complex)');
+});
+
+it('asks sender and subject of the items given, many at a time, and nothing where the source has no way', async () => {
+  mockInvoke.mockImplementation(async ({ args }) =>
+    answer(
+      args.ids
+        .map((id) => `Message ID: ${id}\nSubject: about ${id}\nFrom: a@example.com\n`)
+        .join('---\n'),
+    ),
+  );
+  const head = {
+    tool: 'batch',
+    args: { ids: '{ids}' },
+    pattern: 'Message ID: (\\w+)\\nSubject: (.*)\\nFrom: (.*)',
+  };
+  const ids = Array.from({ length: 30 }, (_, i) => `m${i}`);
+  const found = await reader().heads({ ...mail, head }, ids);
+  expect(mockInvoke).toHaveBeenCalledTimes(2);
+  expect(found.get('m29')).toEqual({ from: 'a@example.com', subject: 'about m29' });
+  expect((await reader().heads(mail, ids)).size).toBe(0);
 });

@@ -13,6 +13,8 @@ export interface IInitiativeResult {
   limit?: string;
   calls?: number;
   promptTokens?: number;
+  /** Of the new items the round was given, how many it never looked at before its limit. */
+  unseen?: number;
   /** Of the prompt tokens, those the provider read from its cache. */
   cacheReadTokens?: number;
   completionTokens?: number;
@@ -27,7 +29,17 @@ export interface IInitiativeRound extends IInitiativeResult {
 }
 
 /** A round that is due and not asked yet. */
+/** A new item by the id its connector's tools take: a mail, an event, a tracker item. */
+export interface IInitiativeItem {
+  kind: string;
+  id: string;
+}
+
 export type IInitiativePending = Pick<IInitiativeRound, 'voice' | 'reason' | 'news'> & {
+  /** The new items that are this round's own. */
+  items?: IInitiativeItem[];
+  /** The items of its shared inboxes that were given to other voices. */
+  others?: IInitiativeItem[];
   /** It already failed once. */
   retried?: boolean;
 };

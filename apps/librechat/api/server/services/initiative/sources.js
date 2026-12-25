@@ -7,16 +7,22 @@
  */
 const { createHash } = require('node:crypto');
 const mongoose = require('mongoose');
+const { logger } = require('@librechat/data-schemas');
 const { SourceError, createSession, textOf } = require('./session');
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MAX_ITEMS = 200;
+const HEADS_AT_ONCE = 25;
 
 const hashOf = (value) => createHash('sha256').update(value).digest('base64url').slice(0, 22);
 
 /** `args` with the instants and what `prepare` found put in their places. */
 function filled(args, values) {
   if (typeof args === 'string') {
+    const whole = /^\{(\w+)\}$/.exec(args)?.[1];
+    if (whole && Array.isArray(values[whole])) {
+      return values[whole];
+    }
     return args.replace(/\{(\w+)\}/g, (all, name) => values[name] ?? all);
   }
   if (Array.isArray(args)) {
@@ -61,14 +67,45 @@ function parsed(text) {
   }
 }
 
-/** The items of an answer: what `pattern` cuts out of its text (its groups, or the whole match), else the records of its JSON. */
+/** The titles of the records of a JSON answer, by their id (a Jira issue's summary). */
+function titlesOf(value, found = new Map()) {
+  if (value === null || typeof value !== 'object') {
+    return found;
+  }
+  const id = value.id ?? value.key ?? value.identifier;
+  const title = value.fields?.summary ?? value.title;
+  if (id != null && typeof title === 'string') {
+    found.set(String(id), title);
+  }
+  for (const child of Object.values(value)) {
+    titlesOf(child, found);
+  }
+  return found;
+}
+
+/**
+ * The items of an answer: what `pattern` cuts out of its text (its groups, or the whole match), else the records of its JSON.
+ * Each is `{ hash, id, subject? }`: `id` is what a tool would be asked by, `subject` what the answer says of it, never kept.
+ */
 function itemsOf(raw, pattern) {
   if (pattern) {
-    return [...textOf(raw).matchAll(new RegExp(pattern, 'gm'))].map((m) =>
-      m.length > 1 ? m.slice(1).join('|') : m[0],
-    );
+    return [...textOf(raw).matchAll(new RegExp(pattern, 'gm'))].map((m) => {
+      const item = m.length > 1 ? m.slice(1).join('|') : m[0];
+      /** A calendar's item is its whole line, which names its id and its title. */
+      const line = /\bID: ([^|\n]+?) \|/.exec(item);
+      return {
+        hash: hashOf(item),
+        id: line?.[1] ?? item.split('|')[0],
+        ...(line && { subject: item }),
+      };
+    });
   }
-  return records(raw.structuredContent ?? parsed(textOf(raw)));
+  const value = raw.structuredContent ?? parsed(textOf(raw));
+  const titles = titlesOf(value);
+  return records(value).map((item) => {
+    const id = item.split('|')[0];
+    return { hash: hashOf(item), id, ...(titles.has(id) && { subject: titles.get(id) }) };
+  });
 }
 
 /**
@@ -149,11 +186,11 @@ function createReader({ person, contextOf, agents, now }) {
       .sort({ createdAt: -1 })
       .limit(MAX_ITEMS)
       .toArray();
-    return messages.map((message) => message.messageId);
+    return messages.map(({ messageId }) => ({ hash: hashOf(messageId), id: messageId }));
   }
 
-  /** The hashes of what `source` of `voice` holds now; throws when it cannot be read. */
-  return async function read(voice, source) {
+  /** What `source` of `voice` holds now; throws when it cannot be read. */
+  async function read(voice, source) {
     const items = await (source.kind === 'chats' ? chatItems(voice) : connectorItems(source)).catch(
       (error) => {
         throw error instanceof SourceError
@@ -161,8 +198,37 @@ function createReader({ person, contextOf, agents, now }) {
           : new SourceError('call_failed', [error?.name, error?.code].filter(Boolean).join(' '));
       },
     );
-    return items.slice(0, MAX_ITEMS).map(hashOf);
+    return items.slice(0, MAX_ITEMS);
+  }
+
+  /**
+   * Sender and subject of these items of `source`, by id; none where the source says nothing of them or cannot be asked.
+   * @returns {Promise<Map<string, { from?: string, subject?: string }>>}
+   */
+  read.heads = async function heads({ server, head }, ids) {
+    const found = new Map();
+    if (!head) {
+      return found;
+    }
+    try {
+      await session.tools(server);
+      for (let at = 0; at < ids.length; at += HEADS_AT_ONCE) {
+        const values = { ...instants, ids: ids.slice(at, at + HEADS_AT_ONCE) };
+        const raw = await call(server, head.tool, filled(head.args, values));
+        for (const [, id, subject, from] of textOf(raw).matchAll(new RegExp(head.pattern, 'gm'))) {
+          found.set(id, { from, subject });
+        }
+      }
+    } catch (error) {
+      /** An item nothing is known of goes to the general voice. */
+      logger.info(
+        `[initiative] ${person.id}: the new items could not be described (${error?.message})`,
+      );
+    }
+    return found;
   };
+
+  return read;
 }
 
 module.exports = { createReader, records };

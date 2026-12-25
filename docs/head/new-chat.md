@@ -159,6 +159,14 @@ Every five minutes the head (`api/server/services/initiative`, `check.js`) takes
 - While the rounds do not run for a person, nothing is read and no cursor moves, so what arrived meanwhile is news afterwards.
 - A round (`round.js`) is recorded as asked (the last 50 a person) and runs the reader.
 
+### One new item, one voice
+
+Where several voices read one inbox or tracker through the same account, each new item goes to one of them before any round (`triage.js`). The account is told by the Settings service from the file, never by a server's name: its address (or command), hosted account, `identity` and credential, hashed. One call with no tools per box, on the sender and subject of each new item (mail; a calendar line or an issue's summary otherwise) and on what each voice is for (its label and description); the general voice, the one the person's new chats start on, takes what is unsure, what the answer gives to no voice listed, and everything when the call fails or nothing is known of an item. A round is told its own items by id and no round is asked for a voice left with nothing. A matter claims no item given to another voice (the item is left out of its sources, and a matter with none left is dropped), and so is one on a mail, event or tracker item another voice already has a matter on: one thing is never two matters.
+
+The sender and subject are written by others. The call has nothing to call, and whatever it answers an item goes to exactly one of the voices that already read it, so a hostile subject can choose among those, its own item's or another's, and can neither make one disappear nor reach anything more. A voice given a wrong item sees what it could already read.
+
+An item a round at its limit never looked at (for a mail, never asked for by its id) is counted on the round's record (`unseen`) and given back once at the next check.
+
 ### The reader
 
 A round's model looks around for one person in one voice and hands over a record. It can only call what the code builds for it (`toolbox.js`): there is no tool that writes, no browser and no sandbox in the list. Every call is made as the voice's own agent, since the workspace refuses a call that names no voice and the web search picks its model by it. `__tests__/hostile.spec.js` runs a whole round with instructions planted in a mail, an event and a web page and a model that obeys them: no write outside the matter's folder, no request to the planted address, nothing of another voice.

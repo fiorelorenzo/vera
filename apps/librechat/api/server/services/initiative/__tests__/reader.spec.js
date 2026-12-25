@@ -765,6 +765,94 @@ describe('a round of reading', () => {
     });
   });
 
+  it('records nothing of another voice’s item, and never a second matter on one', async () => {
+    await matters.noteMatter(person.id, {
+      voice: 'chat',
+      sources: [{ kind: 'mail', ref: 'recorded-1' }],
+      title: 'Already there',
+    });
+    const of = (title, ref) => ({
+      ...matter('x', 'open', title),
+      sources: [{ kind: 'mail', ref }],
+    });
+    const outcome = await readRound(
+      {
+        person,
+        voice: 'acme',
+        reason: 'new',
+        news: [],
+        others: [{ kind: 'mail', id: 'theirs-1' }],
+      },
+      {
+        toolboxFor: () => toolbox(),
+        modelFor: async () => async () => ({
+          message: say('hand_over', {
+            matters: [
+              of('Theirs', 'theirs-1'),
+              of('Twice', 'recorded-1'),
+              {
+                ...of('Ours', 'ours-1'),
+                sources: [
+                  { kind: 'mail', ref: 'ours-1' },
+                  { kind: 'mail', ref: 'theirs-1' },
+                ],
+              },
+            ],
+          }),
+          used: 1,
+        }),
+        knownMatters: async () => [],
+        matters,
+        mayWrite: async () => true,
+        accountGone: async () => false,
+        zoneOf: async () => 'UTC',
+      },
+    );
+    expect(outcome.matters).toBe(1);
+    const kept = Object.keys(await states());
+    expect(kept).toContain('Ours');
+    expect(kept).not.toContain('Theirs');
+    expect(kept).not.toContain('Twice');
+    const ours = await mongoose.connection.collection('matters').findOne({ title: 'Ours' });
+    expect(ours.sources.map(({ ref }) => ref)).toEqual(['ours-1']);
+  });
+
+  it('says which of its new items a round at its limit never looked at', async () => {
+    let seen;
+    const outcome = await readRound(
+      {
+        person,
+        voice: 'acme',
+        reason: 'new',
+        news: [{ kind: 'mail', count: 2 }],
+        items: [
+          { kind: 'mail', id: 'm1' },
+          { kind: 'mail', id: 'm2' },
+        ],
+      },
+      {
+        toolboxFor: () => toolbox(),
+        modelFor: async () => async (messages, _signal, closing) => {
+          seen = messages[0].content;
+          return {
+            message: closing
+              ? say('hand_over', { matters: [] })
+              : say('post__search_mail', { messageId: 'm1' }),
+            used: 30_000,
+          };
+        },
+        knownMatters: async () => [],
+        matters,
+        mayWrite: async () => true,
+        accountGone: async () => false,
+        zoneOf: async () => 'UTC',
+      },
+    );
+    expect(seen).toContain('mail: m1, m2');
+    expect(outcome.limit).toBe('tokens');
+    expect(outcome.unseen).toEqual([{ kind: 'mail', id: 'm2' }]);
+  });
+
   it('stops inside one reply at its call limit', async () => {
     const many = new AIMessage({
       content: '',

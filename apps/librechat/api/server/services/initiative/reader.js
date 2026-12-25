@@ -125,12 +125,26 @@ const HAND_OVER_TOOL = {
   },
 };
 
-function instructions({ voice, reason, news, now, zone, catalog }) {
+/** The new items that are the round's own, by kind, as ids its tools take. */
+function ownItems(items = []) {
+  const kinds = new Map();
+  for (const { kind, id } of items) {
+    kinds.set(kind, [...(kinds.get(kind) ?? []), id]);
+  }
+  return [...kinds].map(([kind, ids]) => `${kind}: ${ids.join(', ')}`).join('; ');
+}
+
+function instructions({ voice, reason, news, items, now, zone, catalog }) {
   const found = news.map((entry) => `${entry.count} new in ${entry.kind}`).join(', ');
   return [
     `You are the person's assistant "${voice}", looking around on your own. Nobody is waiting for an answer and nobody reads what you write outside ${HAND_OVER}.`,
     `It is ${new Date(now).toISOString()}; the person is in the time zone ${zone}.`,
     reason === 'day' ? "The person's day is starting." : `Something arrived: ${found}.`,
+    ...(items?.length
+      ? [
+          `The new items that are yours, by id (${ownItems(items)}). Look at each. Another new item of the same inbox or tracker is another assistant's: report nothing that rests only on it.`,
+        ]
+      : []),
     'What would a great assistant who knows this person do now? Follow a trail as far as it goes. You can only read.',
     'Give `work` only where something can be prepared for them (a reply, a document, a sheet, a page) or where one thing only they know is missing: someone else prepares it from your record alone, so put in it every fact it needs.',
     'Before you report a matter, look for its current state: a thing already answered, paid, done or past is settled.',
@@ -253,11 +267,26 @@ function soundOf(args, toolbox, known) {
  * Writes the record as the voice's matters. A matter the person used, refused or put off stays as it is.
  * @returns {Promise<{ written: number, toMake: object[] }>} `toMake`: the open matters with work worth preparing and none yet
  */
-async function keep(personId, voice, record, matters, toolbox, mayWrite) {
+async function keep(personId, voice, record, matters, toolbox, mayWrite, others = []) {
+  /**
+   * One thing is one matter: what rests only on items given to another voice is that voice's, and a mail, event or item another
+   * voice already has a matter on is not recorded a second time here.
+   */
+  const given = new Set(others.map(({ id }) => id));
+  const elsewhere = await matters.otherVoicesSources(personId, voice);
   /** What already asks the person on this screen is not said twice: a matter resting only on it is left out. */
-  const fresh = record.matters.filter(
-    (matter) => !matter.sources.every((source) => toolbox.asked?.(source)),
-  );
+  const fresh = record.matters
+    /** A matter claims no item given to another voice, even beside its own: that voice's matter on it would be dropped. */
+    .map((matter) => ({
+      ...matter,
+      sources: matter.sources.filter((source) => !given.has(source.ref)),
+    }))
+    .filter(
+      (matter) =>
+        matter.sources.length > 0 &&
+        !matter.sources.every((source) => toolbox.asked?.(source)) &&
+        !matter.sources.some((source) => elsewhere.has(`${source.kind}|${source.ref}`)),
+    );
   const findings = fresh.map((matter) => {
     const sources = matter.sources.map(({ kind, ref }) => ({ kind: KINDS[kind], ref }));
     /** A version only when every source has one: a partial one would look like a change the next time. */
@@ -330,7 +359,7 @@ async function keep(personId, voice, record, matters, toolbox, mayWrite) {
  * @returns {Promise<{ ended: 'handed_over' | 'steps' | 'tokens' | 'time' | 'gone' | 'no_record', matters: number }>}
  */
 async function readRound(round, deps) {
-  const { person, voice, reason, news } = round;
+  const { person, voice, reason, news, items, others = [] } = round;
   const signal = round.signal ?? AbortSignal.timeout(MAX_MS);
   /** Counted from the round's start: connecting and listing the tools take of the same minutes. */
   const closeAt = (round.started ?? Date.now()) + MAX_MS * 0.7;
@@ -342,6 +371,7 @@ async function readRound(round, deps) {
     voice,
     reason,
     news,
+    items,
     now: Date.now(),
     zone: await deps.zoneOf(person),
     catalog: toolbox.catalog,
@@ -371,12 +401,24 @@ async function readRound(round, deps) {
     closeAt,
     signal,
   });
+  /** Of its own new items, those a round at its limit never looked at: they come back at the next check. */
+  const rested = new Set(
+    (outcome.value?.matters ?? []).flatMap((m) => m.sources).map((s) => s.ref),
+  );
+  const unseen =
+    outcome.limit || LIMITS.has(outcome.ended)
+      ? (items ?? []).filter(
+          ({ kind, id }) =>
+            !rested.has(id) && !(kind === 'mail' ? toolbox.lookedAt(id) : toolbox.hasRead(id)),
+        )
+      : [];
   if (outcome.ended !== 'done') {
     logger.debug(`[initiative] ${person.id}: a round of ${voice} ended (${outcome.ended})`);
     return {
       ended: outcome.ended === 'silent' ? 'no_record' : outcome.ended,
       matters: 0,
       toMake: [],
+      ...(unseen.length > 0 ? { unseen } : {}),
     };
   }
   /** Asked again after the reading: nobody who left, or switched the rounds off, gets anything written. */
@@ -390,6 +432,7 @@ async function readRound(round, deps) {
     deps.matters,
     toolbox,
     () => deps.mayWrite(person),
+    others,
   );
   /** And after the writes, so an account deleted meanwhile keeps nothing. */
   if (await deps.accountGone(person.id)) {
@@ -401,6 +444,7 @@ async function readRound(round, deps) {
     ...(outcome.limit ? { limit: outcome.limit } : {}),
     matters: written,
     toMake,
+    ...(unseen.length > 0 ? { unseen } : {}),
   };
 }
 

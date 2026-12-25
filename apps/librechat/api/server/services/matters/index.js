@@ -188,6 +188,24 @@ async function answerMatter(userId, key, state, options, now = Date.now()) {
   return setMatterState(userId, key, state, options, now);
 }
 
+/** The kinds of source that are one thing whoever reads it: a chat is a voice's own, a path or a page is not an item. */
+const SHARED_KINDS = new Set(['mail', 'calendar', 'tracker']);
+
+/**
+ * The `<kind>|<ref>` of the mails, events and tracker items the person's other voices have matters on. Compared in code only:
+ * no word of another voice's matter leaves it, and no round is given it.
+ */
+async function otherVoicesSources(userId, voice) {
+  const rows = await db.getPersonMatters(userId);
+  return new Set(
+    rows
+      .filter((row) => row.voice !== voice)
+      .flatMap((row) => row.sources)
+      .filter((source) => SHARED_KINDS.has(source.kind))
+      .map((source) => `${source.kind}|${source.ref}`),
+  );
+}
+
 /**
  * Settles the voice's matters that rest only on sources of `kind` of which none is among `waiting`: what they waited on is
  * done, and the next time it waits it is a new matter.
@@ -227,6 +245,7 @@ module.exports = {
   closedKeys,
   noteMatter,
   answerMatter,
+  otherVoicesSources,
   setMatterState,
   settleGone,
   sameAsFound,

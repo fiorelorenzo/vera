@@ -501,6 +501,8 @@ async function createToolbox({
     asked: asking.rests,
     remember: (text) => recorded.push(text.toLowerCase()),
     hasRead: (ref) => sawSource(answers, ref),
+    /** Whether a call asked for this item by its id: a list that only names it has not looked at it. */
+    lookedAt: (id) => answers.some(({ asked }) => asked.includes(String(id).toLowerCase())),
     /** A file source: a mail or a page that names a path does not make it a file of the person's. */
     opened: (ref) => files.has(asPath(ref)),
     versionOf: (ref) => versions.get(ref) ?? null,
