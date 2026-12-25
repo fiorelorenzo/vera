@@ -107,7 +107,7 @@ function createReader({ person, contextOf, agents, now }) {
       const raw = await call(server, prepare.tool, prepare.args);
       const found = new RegExp(prepare.pattern).exec(textOf(raw))?.[1];
       if (!found) {
-        throw new SourceError('call_failed');
+        throw new SourceError('call_failed', `${prepare.tool} named no ${prepare.as}`);
       }
       values[prepare.as] = found;
     }
@@ -156,7 +156,9 @@ function createReader({ person, contextOf, agents, now }) {
   return async function read(voice, source) {
     const items = await (source.kind === 'chats' ? chatItems(voice) : connectorItems(source)).catch(
       (error) => {
-        throw error instanceof SourceError ? error : new SourceError('call_failed');
+        throw error instanceof SourceError
+          ? error
+          : new SourceError('call_failed', [error?.name, error?.code].filter(Boolean).join(' '));
       },
     );
     return items.slice(0, MAX_ITEMS).map(hashOf);

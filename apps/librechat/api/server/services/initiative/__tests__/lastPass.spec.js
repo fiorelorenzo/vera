@@ -198,4 +198,20 @@ describe('the last pass', () => {
     const known = await knownMatters({ person, voice: 'acme' });
     expect(known.map((matter) => matter.title)).not.toContain('An old suggestion');
   });
+
+  it('shows no matter beside the question that now asks about what it rests on', async () => {
+    const before = await feed();
+    const asked = await matters.noteMatter('alice', {
+      voice: 'acme',
+      sources: [{ kind: 'tracker', ref: 'ACME-7' }],
+      title: 'Merge it',
+      prepared: [{ kind: 'brief', text: 'why' }],
+    });
+    const list = (refs) =>
+      feedFor({ userId: 'alice', voices: ['acme', 'rebase'], labels: {}, asked: refs });
+    expect((await list([])).rows.map((row) => row.id)).toContain(asked);
+    const narrowed = await list([{ ref: 'ACME-7' }]);
+    expect(narrowed.rows).toHaveLength(before.rows.length);
+    expect(narrowed.rows.map((row) => row.id)).not.toContain(asked);
+  });
 });
