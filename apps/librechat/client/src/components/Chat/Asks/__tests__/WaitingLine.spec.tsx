@@ -17,7 +17,6 @@ jest.mock('../AskStack', () => ({
   __esModule: true,
   default: ({ scope }: { scope: string }) => <div data-testid={`stack-${scope}`} />,
 }));
-jest.mock('../../Code/FiledCards', () => () => <div data-testid="filed" />);
 
 const gate = (id: string, over: object = {}): TenantAsk => ({
   id,
@@ -61,7 +60,6 @@ it('adds one line to a chat that has begun, with how many wait, and opens them i
 
   expect(screen.getByRole('status').textContent).toBe('2 questions from Vera Code');
   expect(screen.queryByTestId('stack-unscoped')).toBeNull();
-  expect(screen.queryByTestId('filed')).toBeNull();
 
   const open = screen.getByRole('button', { name: 'Open: 2 questions from Vera Code' });
   expect(open.getAttribute('aria-expanded')).toBe('false');
@@ -94,6 +92,5 @@ it('leaves the new chat screen as it was', () => {
   mockAsks = [gate('a', { about })];
   draw(false);
   expect(screen.getByTestId('stack-unscoped')).toBeTruthy();
-  expect(screen.getByTestId('filed')).toBeTruthy();
   expect(screen.queryByRole('button')).toBeNull();
 });

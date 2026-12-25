@@ -1,14 +1,15 @@
 /**
  * TENANT-ONLY. What waits for the person and belongs to no browser profile (a run's question, a drafted card, a plan) above the composer.
- * In a chat that has begun it is one line that opens them in the right panel; on the new chat screen they are drawn here, with the
- * cards filed for the person. A push opens the app with `?ask=<id>`, which brings that question into view (`store.askFocus`).
+ * In a chat that has begun it is one line that opens them in the right panel. On the new chat screen the questions that say what
+ * they are about are rows of its list (`Chat/Initiative`); the others are drawn here. A push opens the app with `?ask=<id>`, which brings that question into view (`store.askFocus`).
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useRecoilState } from 'recoil';
 import { useBrowserPanelEnabled } from '~/hooks/useBrowserLive';
-import FiledCards from '../Code/FiledCards';
+import type { TenantAsk } from '~/hooks/useTenantAsks';
 import { useLocalize } from '~/hooks';
+import { hasAbout } from './questionRows';
 import WaitingLine from './WaitingLine';
 import AskStack from './AskStack';
 import store from '~/store';
@@ -55,6 +56,8 @@ function StartedChat(): ReactNode {
   );
 }
 
+const isCard = (ask: TenantAsk) => !hasAbout(ask);
+
 function NewChat(): ReactNode {
   const localize = useLocalize();
   const { ref, more, measure } = useMoreBelow();
@@ -66,8 +69,7 @@ function NewChat(): ReactNode {
       className="mx-auto flex max-h-[45vh] w-full max-w-3xl shrink-0 flex-col overflow-y-auto px-3 empty:hidden xl:max-w-4xl"
       data-testid="chat-questions"
     >
-      <AskStack scope="unscoped" focusId={focus} onFocused={() => setFocus(null)} />
-      <FiledCards />
+      <AskStack scope="unscoped" filter={isCard} focusId={focus} onFocused={() => setFocus(null)} />
       {more ? (
         <p
           aria-hidden="true"

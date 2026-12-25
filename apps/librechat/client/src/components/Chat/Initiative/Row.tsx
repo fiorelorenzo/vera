@@ -136,20 +136,24 @@ export default function Row({ row, open, onOpenChange, onSettled, takeFocus = fa
   };
 
   const busy = phase.at === 'sending';
+  const quiet = row.state === 'done';
   const meta = [row.voice, row.note].filter(Boolean).join(' · ');
   const text = (
     <>
       <span
         aria-hidden="true"
-        className="border-border-light text-text-secondary grid size-8 shrink-0 place-items-center rounded-full border"
+        className={cn(
+          'text-text-secondary grid shrink-0 place-items-center',
+          quiet ? 'size-4' : 'border-border-light size-8 rounded-full border',
+        )}
       >
         <row.icon className="size-4" />
       </span>
       <span className="min-w-0 flex-1">
         <span
           className={cn(
-            'block text-sm [overflow-wrap:anywhere]',
-            row.state === 'done' ? 'text-text-secondary' : 'text-text-primary font-medium',
+            'block [overflow-wrap:anywhere]',
+            quiet ? 'text-text-secondary text-xs' : 'text-text-primary text-sm font-medium',
             !open && 'line-clamp-2',
           )}
         >
@@ -179,7 +183,7 @@ export default function Row({ row, open, onOpenChange, onSettled, takeFocus = fa
         aria-expanded={open}
         aria-controls={open ? bodyId : undefined}
         onClick={() => onOpenChange(!open)}
-        className={lineClasses}
+        className={cn(lineClasses, quiet && 'gap-2 rounded-lg py-1.5')}
       >
         {text}
         <ChevronDown
@@ -196,7 +200,11 @@ export default function Row({ row, open, onOpenChange, onSettled, takeFocus = fa
         </p>
       )}
       {open && (
-        <div id={bodyId} className="px-3 pb-4 sm:pl-14" data-testid="row-body">
+        <div
+          id={bodyId}
+          className={cn('px-3 pb-4', quiet ? 'pl-9' : 'sm:pl-14')}
+          data-testid="row-body"
+        >
           {row.summary != null && (
             <p className="text-text-primary text-sm [overflow-wrap:anywhere]">{row.summary}</p>
           )}

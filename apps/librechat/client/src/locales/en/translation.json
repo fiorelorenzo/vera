@@ -2207,7 +2207,6 @@
   "com_ui_code_fact_finished": "Finished",
   "com_ui_code_fact_project": "Project",
   "com_ui_code_fact_runner": "Runner",
-  "com_ui_code_filed": "Filed {{0}}",
   "com_ui_code_gone": "This card is no longer on the board.",
   "com_ui_code_more_below": "More below, scroll",
   "com_ui_code_open_card": "Open card",
@@ -8471,5 +8470,8 @@
   "com_ui_question_line_hide": "Close",
   "com_ui_question_line_open": "Open: {{0}}",
   "com_ui_question_line_close": "Close: {{0}}",
-  "com_ui_question_panel_close": "Close the questions"
+  "com_ui_question_panel_close": "Close the questions",
+  "com_ui_code_filed_count_one": "I filed {{count}} card without asking",
+  "com_ui_code_filed_count_other": "I filed {{count}} cards without asking",
+  "com_ui_code_filed_none": "Cards filed without asking: you are told once a day"
 }

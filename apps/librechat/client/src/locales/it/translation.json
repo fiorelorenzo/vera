@@ -1595,7 +1595,6 @@
   "com_ui_code_fact_finished": "Finita",
   "com_ui_code_fact_project": "Progetto",
   "com_ui_code_fact_runner": "Macchina",
-  "com_ui_code_filed": "Creata {{0}}",
   "com_ui_code_gone": "Questa scheda non è più in coda.",
   "com_ui_code_more_below": "Altro sotto, scorri",
   "com_ui_code_open_card": "Apri la scheda",
@@ -8518,5 +8517,8 @@
   "com_ui_question_line_hide": "Chiudi",
   "com_ui_question_line_open": "Apri: {{0}}",
   "com_ui_question_line_close": "Chiudi: {{0}}",
-  "com_ui_question_panel_close": "Chiudi le domande"
+  "com_ui_question_panel_close": "Chiudi le domande",
+  "com_ui_code_filed_count_one": "Ho aperto {{count}} scheda senza chiedere",
+  "com_ui_code_filed_count_other": "Ho aperto {{count}} schede senza chiedere",
+  "com_ui_code_filed_none": "Schede aperte senza chiedere: te lo dico una volta al giorno"
 }

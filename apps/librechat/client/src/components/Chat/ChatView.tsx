@@ -34,6 +34,7 @@ import { TraceSurface } from './Trace';
 import AskHost from './AskHost';
 import Landing from './Landing';
 import Header from './Header';
+import { cn } from '~/utils';
 import store from '~/store';
 
 type ChatViewProps = {
@@ -209,7 +210,11 @@ function ChatViewPane({
                                 />
                               </div>
                             )}
-                            landingBandClassName={centerFormOnLanding ? 'sm:mb-auto' : undefined}
+                            /* Under rows that wait (`Initiative`) the composer stays on screen, however many there are. */
+                            landingBandClassName={cn(
+                              '[:has([data-initiative])~&]:sticky [:has([data-initiative])~&]:bottom-0 [:has([data-initiative])~&]:bg-surface-canvas',
+                              centerFormOnLanding && 'sm:mb-auto',
+                            )}
                             renderFooter={renderFooter}
                           />
                         </TraceSurface>

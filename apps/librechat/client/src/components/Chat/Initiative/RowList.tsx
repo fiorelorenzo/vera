@@ -1,6 +1,6 @@
 /**
- * TENANT-ONLY. A list of rows: what is stopped first, then what waits, then what was done, each opening on its own. A row that
- * ended folds away with the movement of a card and is not drawn again.
+ * TENANT-ONLY. A list of rows: what is stopped first, then what waits, each opening on its own, and under them, as quiet lines,
+ * what was done. A row that ended folds away with the movement of a card and is not drawn again.
  */
 import { useEffect, useRef, useState } from 'react';
 import { Reveal } from '../Reveal';
@@ -18,6 +18,8 @@ export interface RowListProps {
   /** The row a notification asked for: opened, brought into view and focused once. */
   focusId?: string | null;
   onFocused?: () => void;
+  /** A row folded away. */
+  onGone?: (id: string) => void;
   /** Rows shown before the rest becomes one line; rows that only report are never counted. */
   limit?: number;
   /** Whether the first row that stops something starts open. */
@@ -30,12 +32,13 @@ export default function RowList({
   label,
   focusId = null,
   onFocused,
+  onGone,
   limit,
   openBlocking = false,
   className,
 }: RowListProps) {
   const localize = useLocalize();
-  const root = useRef<HTMLUListElement>(null);
+  const root = useRef<HTMLDivElement>(null);
   /** What the person opened and closed; a row they never touched follows its default. */
   const [opened, setOpened] = useState<Record<string, boolean>>({});
   const [closing, setClosing] = useState<readonly string[]>([]);
@@ -75,46 +78,52 @@ export default function RowList({
   if (ordered.length === 0) {
     return null;
   }
+  const item = (row: InitiativeRow) => (
+    <li key={row.id}>
+      <Reveal
+        animate
+        open={!closing.includes(row.id)}
+        onClosed={() => {
+          setGone((current) => [...current, row.id]);
+          onGone?.(row.id);
+        }}
+        testId="row-reveal"
+      >
+        <Row
+          row={row}
+          open={opened[row.id] ?? row.id === startsOpen}
+          onOpenChange={(open) => setOpened((current) => ({ ...current, [row.id]: open }))}
+          onSettled={() => setClosing((current) => [...current, row.id])}
+          takeFocus={focused === row.id}
+        />
+      </Reveal>
+    </li>
+  );
+  const quiet = shown.filter((row) => row.state === 'done');
   return (
-    <ul
-      ref={root}
-      aria-label={label}
-      className={cn(
-        'border-border-light divide-border-light bg-surface-primary w-full divide-y overflow-hidden rounded-xl border text-left',
-        className,
+    <div ref={root} className={cn('flex w-full flex-col gap-2 text-left', className)}>
+      {shown.length > quiet.length && (
+        <ul
+          aria-label={label}
+          className="border-border-light divide-border-light bg-surface-primary w-full divide-y overflow-hidden rounded-xl border"
+          data-testid="row-list"
+        >
+          {shown.filter((row) => row.state !== 'done').map(item)}
+          {hidden.length > 0 && (
+            <li>
+              <button
+                type="button"
+                aria-expanded={false}
+                onClick={() => setAll(true)}
+                className="text-text-primary hover:bg-surface-hover focus-visible:ring-ring-primary w-full px-3 py-3 text-center text-sm font-medium underline underline-offset-4 focus-visible:ring-2 focus-visible:outline-none focus-visible:ring-inset"
+              >
+                {localize('com_ui_row_more', { count: hidden.length })}
+              </button>
+            </li>
+          )}
+        </ul>
       )}
-      data-testid="row-list"
-    >
-      {shown.map((row) => (
-        <li key={row.id}>
-          <Reveal
-            animate
-            open={!closing.includes(row.id)}
-            onClosed={() => setGone((current) => [...current, row.id])}
-            testId="row-reveal"
-          >
-            <Row
-              row={row}
-              open={opened[row.id] ?? row.id === startsOpen}
-              onOpenChange={(open) => setOpened((current) => ({ ...current, [row.id]: open }))}
-              onSettled={() => setClosing((current) => [...current, row.id])}
-              takeFocus={focused === row.id}
-            />
-          </Reveal>
-        </li>
-      ))}
-      {hidden.length > 0 && (
-        <li>
-          <button
-            type="button"
-            aria-expanded={false}
-            onClick={() => setAll(true)}
-            className="text-text-primary hover:bg-surface-hover focus-visible:ring-ring-primary w-full px-3 py-3 text-center text-sm font-medium underline underline-offset-4 focus-visible:ring-2 focus-visible:outline-none focus-visible:ring-inset"
-          >
-            {localize('com_ui_row_more', { count: hidden.length })}
-          </button>
-        </li>
-      )}
-    </ul>
+      {quiet.length > 0 && <ul className="w-full">{quiet.map(item)}</ul>}
+    </div>
   );
 }

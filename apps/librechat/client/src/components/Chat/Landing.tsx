@@ -8,6 +8,7 @@ import { useChatContext, useAgentsMapContext, useAssistantsMapContext } from '~/
 import Description from '~/components/ui/Description';
 import GetStarted from '~/components/Chat/GetStarted';
 import ConversationStarters from '~/components/Chat/Input/ConversationStarters';
+import Initiative from '~/components/Chat/Initiative/Initiative';
 import { useGetEndpointsQuery, useGetStartupConfig } from '~/data-provider';
 import { getIconEndpoint, getEntity, getModelSpec } from '~/utils';
 import { useLocalize, useAuthContext, useGreeting } from '~/hooks';
@@ -257,7 +258,7 @@ export default function Landing({ centerFormOnLanding }: { centerFormOnLanding: 
           />
         )}
         <GetStarted />
-        <ConversationStarters />
+        <Initiative fallback={<ConversationStarters />} />
       </div>
     </div>
   );
