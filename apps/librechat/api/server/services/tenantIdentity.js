@@ -111,18 +111,29 @@ function seal(claims, key) {
 
 /**
  * The headers of one call that erases a person, or null when nothing can be signed. It takes the id and address of the account being
- * erased, not a session: an administrator erases a member, and a guest's account is erased like any other.
+ * erased, not a session: an administrator erases a member, and a guest's account is erased like any other. `addresses` are the ones
+ * a service may match: theirs alone.
  */
-function erasureHeaders({ userId, email }, { now = Date.now(), key = identityKey() } = {}) {
+function erasureHeaders({ userId, email, addresses }, { now = Date.now(), key = identityKey() } = {}) {
   const uid = String(userId ?? '');
-  const address = String(email ?? '')
-    .trim()
-    .toLowerCase();
-  if (!key || !UID.test(uid) || !EMAIL.test(address)) {
+  const normal = (value) =>
+    String(value ?? '')
+      .trim()
+      .toLowerCase();
+  const address = normal(email);
+  const matched = (addresses ?? [address]).map(normal);
+  if (!key || !UID.test(uid) || !EMAIL.test(address) || !matched.every((each) => EMAIL.test(each))) {
     return null;
   }
   const iat = Math.floor(now / 1000);
-  const claims = { uid, email: address, iat, exp: iat + DEFAULT_TTL_SEC, aud: ERASURE_AUDIENCE };
+  const claims = {
+    uid,
+    email: address,
+    addresses: matched,
+    iat,
+    exp: iat + DEFAULT_TTL_SEC,
+    aud: ERASURE_AUDIENCE,
+  };
   return { [IDENTITY_HEADER]: seal(claims, key) };
 }
 

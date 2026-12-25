@@ -47,6 +47,35 @@ export async function sharedChatProjects(
       shared.set(id, 'viewer');
     }
   }
+  return withoutEndedOwners(mongoose, shared);
+}
+
+/**
+ * A grant of someone whose access ended opens nothing. The grant itself stays: it says what was shared, which decides what an
+ * erasure passes on.
+ */
+async function withoutEndedOwners(
+  mongoose: Parameters<typeof sharedChatProjects>[0],
+  shared: Map<string, ChatProjectShare>,
+): Promise<Map<string, ChatProjectShare>> {
+  if (shared.size === 0) {
+    return shared;
+  }
+  const ChatProject = mongoose.models.ChatProject as Model<IChatProjectDocument>;
+  const User = mongoose.models.User as Model<IUser>;
+  const owned = await ChatProject.find({ _id: { $in: [...shared.keys()] } })
+    .select('user')
+    .lean<Array<{ _id: Types.ObjectId; user: string }>>();
+  const owners = owned.map((project) => String(project.user)).filter(isValidObjectIdString);
+  const ended = await User.find({ _id: { $in: owners }, accessEndedAt: { $ne: null } })
+    .select('_id')
+    .lean<Array<{ _id: Types.ObjectId }>>();
+  const gone = new Set(ended.map((user) => String(user._id)));
+  for (const project of owned) {
+    if (gone.has(String(project.user))) {
+      shared.delete(String(project._id));
+    }
+  }
   return shared;
 }
 

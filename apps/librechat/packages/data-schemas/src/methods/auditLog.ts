@@ -204,28 +204,25 @@ function computeEntryHash(entry: HashableEntry): string {
   return createHash('sha256').update(stableStringify(canonical)).digest('hex');
 }
 
-/** TENANT-ONLY: who an erased person was, and what stands for them from now on. */
+/** TENANT-ONLY: who an erased person was, and what stands for them from now on. `addresses` are the ones that are theirs alone. */
 export interface AuditPerson {
   userId: string;
-  email: string;
+  addresses: string[];
   opaque: string;
 }
 
-/** TENANT-ONLY: an entry as it reads once the person is gone: their id and address replaced, and where it came from dropped when they acted. */
-function redactionOf({ userId, email, opaque }: AuditPerson) {
-  const address = email.trim().toLowerCase();
-  const pattern = address
-    ? new RegExp(
-        `(?<![A-Za-z0-9._%+-])${escapeRegex(address)}(?![A-Za-z0-9-]|\\.[A-Za-z0-9])`,
-        'gi',
-      )
-    : null;
+/**
+ * TENANT-ONLY: an entry as it reads once the person is gone: a field that is exactly their id or address replaced, and where it
+ * came from dropped when they acted. Text is never searched.
+ */
+function redactionOf({ userId, addresses, opaque }: AuditPerson) {
+  const theirs = new Set(addresses.map((address) => address.trim().toLowerCase()).filter(Boolean));
   const scrub = <T>(value: T): T => {
     if (typeof value === 'string') {
       if (value === userId) {
         return opaque as T;
       }
-      return (pattern ? value.replace(pattern, `${opaque}@erased.invalid`) : value) as T;
+      return (theirs.has(value.trim().toLowerCase()) ? `${opaque}@erased.invalid` : value) as T;
     }
     if (Array.isArray(value)) {
       return value.map(scrub) as T;

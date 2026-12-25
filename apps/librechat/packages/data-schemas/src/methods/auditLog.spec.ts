@@ -655,10 +655,15 @@ describe('redactAuditPerson (TENANT-ONLY)', () => {
   });
 
   it('names the erased person by the opaque id, keeps everyone else, and the chain still verifies', async () => {
-    const person = { userId: String(ada), email: 'ada@example.com', opaque };
+    const person = { userId: String(ada), addresses: ['ada@example.com'], opaque };
+    await methods.recordAuditEntry(
+      act(grace, 'grace@example.com', { metadata: { note: "asked o'ada@example.com" } }),
+    );
     expect(await methods.redactAuditPerson(person)).toBeGreaterThan(0);
 
-    const [first, second, third] = await chain();
+    const [first, second, third, fourth] = await chain();
+    /** Text that merely contains the address is another's words, or another address. */
+    expect(fourth.metadata).toEqual({ note: "asked o'ada@example.com" });
     expect(first.actor.name).toBe('grace@example.com');
     expect(first.context?.ip).toBe('10.0.0.1');
     expect(second.actor).toMatchObject({ id: opaque, name: opaque });
@@ -678,7 +683,7 @@ describe('redactAuditPerson (TENANT-ONLY)', () => {
     await AuditLog.collection.updateOne({ _id: second._id }, { $set: { outcome: 'denied' } });
 
     await expect(
-      methods.redactAuditPerson({ userId: String(grace), email: 'grace@example.com', opaque }),
+      methods.redactAuditPerson({ userId: String(grace), addresses: ['grace@example.com'], opaque }),
     ).rejects.toThrow('does not verify');
     expect((await chain())[0].actor.name).toBe('grace@example.com');
   });

@@ -12,7 +12,8 @@
  *      sessions, the re-dated cutoff, the cached document;
  *   3. the person's machines stop answering (a machine key reaches the person's memory, skills and secrets with no session);
  *   4. the chats they shared are unshared: their shared links and the grants on them are deleted, so nobody keeps reading what a person
- *      without access shared (a link is also refused at every view while its owner's access has ended);
+ *      without access shared (a link is also refused at every view while its owner's access has ended). The grants on their projects
+ *      stay, and open nothing while their access is ended: they say what was shared, which decides what an erasure passes on;
  *   5. their pending invite or reset link and their company sign-in authorisation are dropped.
  *
  * Their records (conversations, voices, browser profiles, memory) stay where they are, for the owner to reassign. The tenant file (the
@@ -51,7 +52,6 @@ function createEndAccess(deps) {
     'deleteApiKeys',
     'deleteSharedLinks',
     'deleteToolLists',
-    'unshareProjects',
   ]) {
     deps[optional] ??= async () => undefined;
   }
@@ -86,11 +86,11 @@ function createEndAccess(deps) {
   }
 
   /**
-   * The ending itself, for whoever already decided it may happen (`end`, and the erasure of a person, `tenantErasure.js`). `keep` names
-   * steps to leave out: an erasure keeps the grants on the person's shared projects, which say which of them colleagues read.
-   * @param {{ account: { _id: unknown, accessEndedAt?: Date, tenantId?: string } | null, email: string, by: string, keep?: string[] }} args
+   * The ending itself, for whoever already decided it may happen (`end`, and the erasure of a person, `tenantErasure.js`). `devices`
+   * is how many push subscriptions it removed.
+   * @param {{ account: { _id: unknown, accessEndedAt?: Date, tenantId?: string } | null, email: string, by: string }} args
    */
-  async function lockOut({ account, email, by, keep = [] }) {
+  async function lockOut({ account, email, by }) {
     // The mark first: from here the person is locked out, whatever else fails.
     let userId = null;
     let stampedAt;
@@ -114,10 +114,8 @@ function createEndAccess(deps) {
     // Everything after the mark runs whatever one step does; the steps that failed are named, and asking again repeats them all.
     const failures = [];
     let machines = 0;
+    let devices = 0;
     const step = async (name, run) => {
-      if (keep.includes(name)) {
-        return undefined;
-      }
       try {
         return await run();
       } catch (error) {
@@ -131,16 +129,15 @@ function createEndAccess(deps) {
       machines = (await step('machines', () => revokeMachines(account._id))) ?? 0;
       await step('connections', () => deps.closeConnections(userId));
       await step('generations', () => deps.abortGenerations(userId, account.tenantId));
-      await step('push', () => deps.forgetPushState(userId));
+      devices = (await step('push', () => deps.forgetPushState(userId))) ?? 0;
       await step('schedules', () => deps.pauseSchedules(account._id));
       await step('apiKeys', () => deps.deleteApiKeys(account._id));
       await step('sharedLinks', () => deps.deleteSharedLinks(userId));
-      await step('projects', () => deps.unshareProjects(userId));
       await step('toolLists', () => deps.deleteToolLists(userId));
     }
     await step('invites', () => forgetInvites(email));
     logger.info(`[tenant/end-access] access of ${email} ended by ${by}`);
-    return { ok: true, email, userId, machines, failures };
+    return { ok: true, email, userId, machines, devices, failures };
   }
 
   return { end, lockOut };
@@ -181,16 +178,6 @@ function defaultEndAccess() {
         require('@librechat/api').deleteAllSharedLinksWithCleanup(String(userId), {
           awaitCleanup: true,
         }),
-      unshareProjects: async (userId) => {
-        const mongoose = require('mongoose');
-        const { unshareChatProjects, detachUnsharedChats } = require('@librechat/data-schemas');
-        const owned = await mongoose.models.ChatProject.find({ user: userId }, '_id').lean();
-        const ids = owned.map((project) => String(project._id));
-        await unshareChatProjects(mongoose, ids);
-        for (const id of ids) {
-          await detachUnsharedChats(mongoose, id);
-        }
-      },
     });
   }
   return shared;
