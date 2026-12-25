@@ -76,6 +76,9 @@ async function quiet(stack, ms = 5_000) {
   }
 }
 
+/** The conversation a title call was about, by the number on its chat's first message. */
+const conversationOf = (stack, call) => stack.chats?.get(/User: [^\n]*(#\d+)/.exec(call.text)?.[1]) ?? "unknown";
+
 /** Every model call that writes a title has its own ledger row: one a person, one message per kind whose rows fall short. */
 function titlesBilled(stack) {
   const calls = stack.proxy("/calls").filter((call) => call.text.includes("Write a title for this conversation"));
@@ -84,7 +87,11 @@ function titlesBilled(stack) {
     const spends = SPENDS[kind];
     const asked = spends === null ? 0 : calls.filter((call) => accountOf(stack, call) === spends.account).length;
     const billed = stack.mongo(`db.transactions.countDocuments({ user: ObjectId(${JSON.stringify(stack.people[kind].id)}), tokenType: "prompt", context: "title" })`);
-    if (billed !== asked) failures.push(`${kind}: ${asked} title call(s), ${billed} title row(s) in the ledger`);
+    if (billed !== asked) {
+      const made = calls.filter((call) => spends !== null && accountOf(stack, call) === spends.account).map((call) => `${conversationOf(stack, call)} ${call.status ?? "unanswered"} ${call.at}`);
+      const written = stack.mongo(`db.transactions.find({ user: ObjectId(${JSON.stringify(stack.people[kind].id)}), tokenType: "prompt", context: "title" }, { _id: 0, conversationId: 1 }).toArray()`).map((row) => row.conversationId);
+      failures.push(`${kind}: ${asked} title call(s), ${billed} title row(s) in the ledger; calls (conversation, status, time): ${JSON.stringify(made)}; rows: ${JSON.stringify(written)}`);
+    }
   }
   return failures;
 }

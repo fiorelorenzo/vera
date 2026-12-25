@@ -4678,6 +4678,8 @@ describe('AgentClient - titleConvo', () => {
       async (content, title) => {
         /* What the structured parser does with a reply that holds no tool call. */
         mockRun.generateTitle.mockImplementation(async ({ clientOptions }) => {
+          /* Awaited by the library, so a second attempt's usage is in before the rows are written. */
+          expect(clientOptions.callbacks[0].awaitHandlers).toBe(true);
           await clientOptions.callbacks[0].handleLLMEnd({
             generations: [[{ message: { content } }]],
           });

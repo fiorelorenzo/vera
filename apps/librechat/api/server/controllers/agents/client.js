@@ -31,6 +31,7 @@ const {
   applyContextToAgent,
   isMemoryAgentEnabled,
   recordCollectedUsage,
+  refusesStreamUsage,
   resolveRunUsageContext,
   getScheduleMCPExecution,
   createScheduledMCPPolicyRecorder,
@@ -4209,6 +4210,14 @@ class AgentClient extends BaseClient {
      *  `undefined` is its meaningful value. Reading that as "no override" is
      *  what silently restored the primary's custom rates. */
     const overrideTokenConfig = crossEndpoint === true;
+    /** TENANT-ONLY: an endpoint that refuses to report token counts still has its turn written, with unknown tokens (LOR-1879). */
+    if (
+      context === 'message' &&
+      collectedUsage?.length === 0 &&
+      refusesStreamUsage(this.options.agent?.endpoint)
+    ) {
+      collectedUsage = [{ input_tokens: 0, output_tokens: 0 }];
+    }
     const result = await recordCollectedUsage(
       {
         spendTokens: db.spendTokens,
@@ -6867,6 +6876,8 @@ class AgentClient extends BaseClient {
        *  attempt fails, and that call is spent too, so it is counted and written in the ledger like the first. */
       clientOptions.callbacks = [
         {
+          /* Run before the call returns, not in the background: the rows below are written from what it collects. */
+          awaitHandlers: true,
           handleLLMEnd: (output, ...rest) => {
             reply = output?.generations?.[0]?.[0]?.message?.content;
             return handleLLMEnd(output, ...rest);
