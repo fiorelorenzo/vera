@@ -380,16 +380,27 @@ export default function Row({
                 const pressed = phase.at === 'sending' && phase.id === action.id;
                 return (
                   <div key={action.id} className="flex flex-col gap-1 sm:max-w-48">
-                    <CardButton
-                      intent={index === 0 ? 'primary' : 'secondary'}
-                      className="w-full [overflow-wrap:anywhere] whitespace-normal sm:w-auto sm:self-start"
-                      aria-describedby={action.consequence != null ? describedBy : undefined}
-                      disabled={busy && !pressed}
-                      loading={pressed}
-                      onClick={() => void press(action)}
-                    >
-                      {action.label}
-                    </CardButton>
+                    {action.to != null ? (
+                      /** A press that only goes somewhere is a link: it can be opened in a new tab. */
+                      <Button
+                        asChild
+                        variant="primary"
+                        className="w-full [overflow-wrap:anywhere] whitespace-normal sm:w-auto sm:self-start"
+                      >
+                        <Link to={action.to}>{action.label}</Link>
+                      </Button>
+                    ) : (
+                      <CardButton
+                        intent={index === 0 ? 'primary' : 'secondary'}
+                        className="w-full [overflow-wrap:anywhere] whitespace-normal sm:w-auto sm:self-start"
+                        aria-describedby={action.consequence != null ? describedBy : undefined}
+                        disabled={busy && !pressed}
+                        loading={pressed}
+                        onClick={() => void press(action)}
+                      >
+                        {action.label}
+                      </CardButton>
+                    )}
                     {action.consequence != null && (
                       <span id={describedBy} className="text-text-secondary text-xs">
                         {action.consequence}

@@ -110,7 +110,11 @@ export default function RowList({
   const asked = ordered.filter((row) => row.state !== 'done');
   const quiet = ordered.filter((row) => row.state === 'done');
   if (startsOpen.current === undefined && asked.length > 0) {
-    startsOpen.current = openBlocking && asked[0].state === 'blocking' ? asked[0].id : null;
+    /** The first thing stops something, or it is the main matter: it starts open, its work in view. */
+    startsOpen.current =
+      openBlocking && (asked[0].state === 'blocking' || asked[0].kind === 'matter')
+        ? asked[0].id
+        : null;
   }
   const target = focusId != null && ordered.some((row) => row.id === focusId) ? focusId : null;
 

@@ -4,7 +4,7 @@
  */
 import type { LucideIcon } from 'lucide-react';
 
-export type InitiativeKind = 'question' | 'filed';
+export type InitiativeKind = 'question' | 'filed' | 'matter' | 'checked';
 
 /** `blocking`: something is stopped until the person answers. `done`: nothing is asked, and the row is a quiet line. */
 export type InitiativeState = 'blocking' | 'waiting' | 'done';
@@ -34,6 +34,8 @@ export interface RowAction {
   consequence?: string;
   /** Words that go with this action and with no other. */
   text?: { label: string; required: boolean; maxLength: number };
+  /** An address the press goes to instead of running anything. */
+  to?: string;
   /** Rejects with an `Error` whose message is what the person reads. */
   run: (input: RowActionInput) => Promise<void>;
 }

@@ -8,6 +8,8 @@
  *   PUT /api/tenant/initiative   { enabled }: sets this person's switch
  *   GET /api/tenant/initiative/matters   { line, rows, checked }: what the rounds hold for this person (`services/initiative/feed.js`),
  *                                empty while the rounds do not run for them
+ *   POST /api/tenant/initiative/matters/:id   { action: 'done' | 'put_off' | 'not_interested' }: what the person says of one of
+ *                                their matters, recorded on it; put off returns the next morning
  *
  * The person is `req.user` of the verified session, never a query or a body.
  */
@@ -16,7 +18,9 @@ const { logger } = require('@librechat/data-schemas');
 const { requireJwtAuth } = require('~/server/middleware');
 const { fetchInitiative, fetchInitiativeSources } = require('~/server/services/tenantChoices');
 const { feedFor } = require('~/server/services/initiative/feed');
-const { personWants } = require('~/server/services/initiative');
+const { initiativeOn, personWants } = require('~/server/services/initiative');
+const { MORNING_HOUR, localTime, zoneOf } = require('~/server/services/initiative/timezone');
+const { setMatterState } = require('~/server/services/matters');
 const { updateUser } = require('~/models');
 
 const router = express.Router();
@@ -43,12 +47,7 @@ router.get('/', async (req, res) => {
 
 router.get('/matters', async (req, res) => {
   try {
-    const [installation, enabled] = await Promise.all([
-      fetchInitiative(req.user),
-      personWants(req.user.id),
-    ]);
-    const voices =
-      installation?.on === true && enabled ? await fetchInitiativeSources(req.user) : null;
+    const voices = (await initiativeOn(req.user)) ? await fetchInitiativeSources(req.user) : null;
     if (voices == null) {
       return res.json({ line: null, rows: [], checked: [] });
     }
@@ -63,6 +62,31 @@ router.get('/matters', async (req, res) => {
   } catch (error) {
     logger.error(`[tenant/initiative] the matters could not be read: ${error?.message ?? error}`);
     return res.status(500).json({ error: 'could not read the matters' });
+  }
+});
+
+/** The state each thing the person says of a matter puts it in. */
+const ACTIONS = { done: 'used', put_off: 'put_off', not_interested: 'refused' };
+
+/** The next morning in the person's time zone: when a matter put off comes back. */
+async function nextMorning(person, now) {
+  const { hour, minute } = localTime(await zoneOf(person), now);
+  return new Date(now + ((24 - hour + MORNING_HOUR) * 60 - minute) * 60_000);
+}
+
+router.post('/matters/:id', express.json({ limit: '1kb' }), async (req, res) => {
+  const { action } = req.body ?? {};
+  if (!Object.hasOwn(ACTIONS, action) || !/^[0-9a-f]{64}$/.test(req.params.id)) {
+    return res.status(400).json({ error: 'action must be done, put_off or not_interested' });
+  }
+  try {
+    const returnAt = action === 'put_off' ? await nextMorning(req.user, Date.now()) : undefined;
+    /** Only a matter of this person is found: the store carries the person in every query. */
+    const moved = await setMatterState(req.user.id, req.params.id, ACTIONS[action], { returnAt });
+    return moved ? res.json({ ok: true }) : res.status(404).json({ error: 'no such matter' });
+  } catch (error) {
+    logger.error(`[tenant/initiative] a matter could not be moved: ${error?.message ?? error}`);
+    return res.status(500).json({ error: 'could not record that' });
   }
 });
 

@@ -15,10 +15,10 @@ const {
   fetchInitiativeSources,
 } = require('~/server/services/tenantChoices');
 const { initiativeFor } = require('.');
-const { createInitiativeCheck, localTime } = require('./check');
+const { createInitiativeCheck } = require('./check');
 const { createReader } = require('./sources');
 const { runRound, runLastPass } = require('./round');
-const { isZone } = require('./timezone');
+const { localTime, zoneOf } = require('./timezone');
 
 const ACTIVE_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
 const MAX_CANDIDATES = 200;
@@ -34,17 +34,6 @@ async function candidates() {
     ])
     .toArray();
   return rows.map((row) => row._id).filter((id) => typeof id === 'string' && id !== '');
-}
-
-/** The person's time zone: their browser's, else the installation's, else UTC. */
-async function zoneOf(person) {
-  const found = await db.getUserById(person.id, 'personalization.timezone');
-  const own = found?.personalization?.timezone;
-  const installation = (process.env.TENANT_TIMEZONE ?? '').trim();
-  if (isZone(own)) {
-    return own;
-  }
-  return isZone(installation) ? installation : 'UTC';
 }
 
 /** The language of the person's last message, else the installation's. */

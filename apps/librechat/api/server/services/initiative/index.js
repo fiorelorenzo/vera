@@ -56,4 +56,10 @@ async function initiativeFor(user) {
   return { runs: true, ref: model.ref, account, everyMinutes };
 }
 
-module.exports = { initiativeFor, personWants };
+/** Whether Vera's rounds are on for this person: the installation has them on and the person did not switch theirs off. */
+async function initiativeOn(user) {
+  const installation = await fetchInitiative(user);
+  return installation?.on === true && (await personWants(String(user.id ?? user._id)));
+}
+
+module.exports = { initiativeFor, initiativeOn, personWants };

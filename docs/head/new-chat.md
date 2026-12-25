@@ -39,6 +39,8 @@ A voice the work is handed to shows its face only when it is one of the picker's
 
 ## Quick prompts: suggested first messages under the greeting
 
+For a person whose rounds are on ("Initiative" below: the installation's switch and their own) the job computes no set and calls no model, and a set it wrote before is not shown; the tenant's fixed prompts still show to a person with no history.
+
 The tenant file renders one variable, `TENANT_QUICK_PROMPTS` (`{ max, model, fallback }`); without it the route answers 404, `/api/config` says `quickPromptsEnabled: false`, no job is armed and the screen draws nothing.
 
 **The screen.** `client/src/components/Chat/Landing.tsx` no longer draws the voice's description (`entity.description`, a model spec's description, the
@@ -91,7 +93,7 @@ Where the quick prompts are, `Landing` mounts `Chat/Initiative/Initiative.tsx`. 
 switch, draft fields, actions (each with what follows from it, and the words it takes) and how it opens (in place, or at an address).
 The list (`RowList.tsx`, `Row.tsx`) knows nothing of any source: what has such things maps them to rows.
 
-Two sources fill it today, both of Vera Code (`docs/servers/code.md`, "What a question carries"): the questions that carry `about`
+A third source is the matters of Vera's rounds (`Chat/Initiative/matterRows.ts`, "What the screen shows" below). Two sources of Vera Code fill it too (`docs/servers/code.md`, "What a question carries"): the questions that carry `about`
 (`Chat/Asks/questionRows.ts`) and the cards filed without asking (`Chat/Code/filedRow.ts`, one `done` row). Questions without `about`
 (a connected machine's, a key's) and password requests stay the cards above the composer (`Chat/Asks/ChatQuestions.tsx`).
 
@@ -115,7 +117,7 @@ keyboard), `Chat/Asks/__tests__/WaitingLine.spec.tsx`, `Chat/Code/__tests__/Code
 
 ## Initiative: Vera's own rounds
 
-Vera checks for something new by herself, and a round **records matters and prepares drafts** in the person's files; nothing shows on the new chat screen yet. The settings are read live, so a change applies to the next check with no restart.
+Vera checks for something new by herself, and a round **records matters and prepares drafts** in the person's files; the new chat screen shows them. The settings are read live, so a change applies to the next check with no restart.
 
 | Setting | Who | Where |
 | --- | --- | --- |
@@ -124,7 +126,7 @@ Vera checks for something new by herself, and a round **records matters and prep
 | model (`models.services.initiative.model`; unset, the middle one each person has) | administrator | Settings, Models and accounts, the Initiative row; no person chooses it |
 | on or off for themselves (on by default) | each person | their Account settings, Suggestions; drawn only while the installation has it on |
 
-`initiativeFor(person)` (`api/server/services/initiative`) is the one answer: `{ runs: true, ref, everyMinutes }`, or `{ runs: false, reason }` with `unavailable` (no Settings service to ask), `off`, `person_off`, or why no model of theirs runs it. The installation's part comes from the Settings service (`GET /v1/initiative`), the model from the resolver (`GET /v1/accounts/model?job=initiative`, a job nobody may choose), the person's switch from their user record (`personalization.initiative`), set by `PUT /api/tenant/initiative`. The quick prompts job does not read these: its cards are not the rounds.
+`initiativeFor(person)` (`api/server/services/initiative`) is the one answer: `{ runs: true, ref, everyMinutes }`, or `{ runs: false, reason }` with `unavailable` (no Settings service to ask), `off`, `person_off`, or why no model of theirs runs it. The installation's part comes from the Settings service (`GET /v1/initiative`), the model from the resolver (`GET /v1/accounts/model?job=initiative`, a job nobody may choose), the person's switch from their user record (`personalization.initiative`), set by `PUT /api/tenant/initiative`. The quick prompts job reads only whether they are on for a person, and then leaves that person alone.
 
 While the plan that would pay is above 80% of a window the answer is `runs: false, reason: "window"`, with `resetsAt` when the reset is known: the model is asked as background work, and a plan account with it.
 
@@ -189,6 +191,10 @@ It is the only run that sees more than one voice. What it says is kept with the 
 
 `GET /api/tenant/initiative/matters` is what a screen reads (`feed.js`): `{ line, rows, checked }`, `line` being `{ text, about }` with the matters it speaks of. A row is `{ id, voice, voiceLabel, title, summary, deadline?, state: "blocking" | "waiting", work, sources, note?, also? }`, in the pass's order, a group as one row with its `note` and the others under `also`; `work` is files of the voice's workspace (`{ kind: "file", path }`) or the one question (`{ kind: "question", text }`, which makes the row blocking). `checked` is what was found settled in the last 48 hours. A matter closed since the pass is gone from the answer. A group's note goes when any of the group is closed or of a voice taken away; the line goes when a matter it speaks of is closed, or any matter the pass read is no longer the person's. "Clear suggestions" removes it too.
 
+
+### What the screen shows
+
+`useMatterRows` (`Chat/Initiative/matterRows.ts`) maps the answer above to rows of the list: one row per matter or group, the first open when no run is stopped, its deadline, prepared files and question as facts, the matters grouped with it as items. "Open in chat" is a link to `/c/new?spec=<voice>&prompt=...`: the voice, and the title, summaries, files and sources in the composer, not sent. "Done", "Tomorrow" and "Not interested" are `POST /api/tenant/initiative/matters/:id` `{ action: "done" | "put_off" | "not_interested" }`, for every matter of the row; put off returns at 06:00 of the person's next day. `checked` is one quiet line. The opening line takes the greeting's place on the root voice's new chat, not in a temporary chat, with the titles it speaks of under it; with no line the greeting is as before.
 
 ## Matters: what Vera noticed, and what became of it
 

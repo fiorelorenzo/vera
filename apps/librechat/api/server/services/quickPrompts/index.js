@@ -63,6 +63,7 @@ function startQuickPromptsJob() {
     job = createQuickPromptsJob({
       loadUser: loadPerson,
       rootVoiceOf,
+      engineOn: (person) => require('~/server/services/initiative').initiativeOn(person),
       sources: { listMemory },
       complete: async (request, person) => {
         const { modelForPerson } = require('~/server/services/tenantJobModel');
@@ -95,6 +96,7 @@ async function readPrompts(user, now = Date.now()) {
     config,
     now,
     deps: {
+      engineOn: await require('~/server/services/initiative').initiativeOn(user),
       getSet,
       closedKeys,
       hasHistory: async (userId) =>

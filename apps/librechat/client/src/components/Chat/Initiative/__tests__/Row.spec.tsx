@@ -414,7 +414,7 @@ it.each([
 ])('drops at once a row never drawn that was %s, and the count with it', (_how, ended) => {
   const seen = [merge({ id: 'a' }), merge({ id: 'b' })];
   const view = draw(<Harness asks={[...seen, merge({ id: 'c' })]} limit={2} />);
-  expect(screen.getByRole('button', { name: '1 more question' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: '1 more' })).toBeTruthy();
 
   view.rerender(
     <MemoryRouter>
@@ -422,6 +422,6 @@ it.each([
     </MemoryRouter>,
   );
 
-  expect(screen.queryByRole('button', { name: /more question/ })).toBeNull();
+  expect(screen.queryByRole('button', { name: /^1 more$/ })).toBeNull();
   expect(screen.getAllByTestId('row')).toHaveLength(2);
 });

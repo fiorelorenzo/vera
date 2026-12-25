@@ -10,6 +10,7 @@ let mockAgentsMap: Record<string, any> | undefined;
 let mockAssistantMap: Record<string, any> | undefined;
 let mockInterfaceConfig: Record<string, unknown> = {};
 
+let mockMatters: { line: { text: string; about: string[] } | null } | undefined;
 jest.mock('librechat-data-provider', () => ({
   EModelEndpoint: {
     azureOpenAI: 'azureOpenAI',
@@ -89,6 +90,10 @@ jest.mock('~/components/Face', () => ({
 jest.mock('~/components/Chat/GetStarted', () => () => null);
 jest.mock('~/components/Chat/Input/ConversationStarters', () => () => null);
 jest.mock('~/components/Chat/Initiative/Initiative', () => () => null);
+jest.mock('~/components/Chat/Initiative/matterRows', () => ({
+  useMatters: () => mockMatters,
+  aboutTitles: () => 'Call at eleven',
+}));
 jest.mock('~/components/Endpoints/ConvoIcon', () => () => <span data-testid="convo-icon" />);
 
 function renderLanding({ isTemporary = false }: { isTemporary?: boolean } = {}) {
@@ -166,6 +171,24 @@ describe('Landing heading', () => {
     expect(screen.getByText('Portal Remote Agent')).toBeInTheDocument();
     expect(screen.queryByText('Welcome')).not.toBeInTheDocument();
     expect(screen.queryByTestId('landing-identity-pending')).not.toBeInTheDocument();
+  });
+});
+
+describe("Vera's opening line", () => {
+  beforeEach(() => {
+    mockConversation = { endpoint: 'agents', agent_id: 'agent-1' };
+    mockAgentsMap = { 'agent-1': { id: 'agent-1', name: 'Portal Remote Agent' } };
+  });
+  afterEach(() => {
+    mockMatters = undefined;
+  });
+
+  it('does not take the heading of another voice, and is not shown in a temporary chat', () => {
+    mockMatters = { line: { text: 'You are in two places at eleven.', about: ['a'] } };
+    renderLanding();
+    expect(screen.getByText('Portal Remote Agent')).toBeInTheDocument();
+    renderLanding({ isTemporary: true });
+    expect(screen.queryByText('You are in two places at eleven.')).not.toBeInTheDocument();
   });
 });
 
