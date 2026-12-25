@@ -8494,5 +8494,7 @@
   "com_ui_row_gone": "No longer waiting.",
   "com_ui_row_not_needed": "It is no longer needed.",
   "com_ui_waiting_checking": "Checking what waits…",
-  "com_ui_waiting_failed": "Some of what waits could not be checked. Reload to try again."
+  "com_ui_waiting_failed": "Some of what waits could not be checked. Reload to try again.",
+  "com_ui_row_more_stopped_one": "{{count}} more question, a job is stopped",
+  "com_ui_row_more_stopped_other": "{{count}} more questions, a job is stopped"
 }

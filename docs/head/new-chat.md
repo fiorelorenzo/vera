@@ -72,7 +72,9 @@ Two sources fill it today, both of Vera Code (`docs/servers/code.md`, "What a qu
 - While something waits the composer band is sticky (`ChatView`, on the list's `data-initiative`).
 - Nothing moves under the person (`RowList.tsx`): order and the open row are fixed when rows first arrive, later rows come last and
   closed, the phone's limit hides no row already shown, and an ended row (answered here or elsewhere, withdrawn, or gone from its
-  source) keeps its height until pointer and focus have left it, then folds. What was typed on a row and not sent is kept in memory
+  source) keeps its height until pointer and focus have left the whole list, then folds (a touch leaves when something else is
+  touched). One never drawn leaves at once, and a folded id its source dropped is new if it comes back. The line for the rest says
+  when one of them stops a job. What was typed on a row and not sent is kept in memory
   by question id.
 - "New chat screen" is what the pane says it is (`getChatPaneView`), decided once in `ChatView` for the line and for the right panel:
   the router stays at `/c/new` for a chat started there. The browser panel does not open over the questions on a computer.

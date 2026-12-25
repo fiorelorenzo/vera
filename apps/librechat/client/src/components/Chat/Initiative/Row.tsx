@@ -4,7 +4,7 @@
  * never dropped by pressing another button. It draws the row it is given and depends on nothing around it, so any list may hold it.
  */
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import type { FocusEvent, KeyboardEvent } from 'react';
+import type { KeyboardEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { Button, disabledFillClasses } from '@librechat/client';
 import { CardButton } from '@librechat/chat/components';
@@ -13,7 +13,7 @@ import type { InitiativeRow, RowAction } from './types';
 import { useLocalize } from '~/hooks';
 import { cn } from '~/utils';
 
-/** A row that was acted on, or that ended elsewhere, stays this long after the person left it before it folds away. */
+/** A row that was acted on, or that ended elsewhere, stays this long after the person left its list before it folds away. */
 export const SETTLED_LINGER_MS = 4000;
 
 /** What was written on a row and not sent, kept in memory for the visit: the panel that held the row may be replaced or closed. */
@@ -43,11 +43,20 @@ export interface RowProps {
   onOpenChange: (open: boolean) => void;
   /** It said what became of it: the list may fold it away. */
   onSettled: () => void;
+  /** The person's pointer or keyboard is still on the list: an ended row stays as it is. */
+  attended: boolean;
   /** Opened from outside (a notification): the line takes the keyboard. */
   takeFocus?: boolean;
 }
 
-export default function Row({ row, open, onOpenChange, onSettled, takeFocus = false }: RowProps) {
+export default function Row({
+  row,
+  open,
+  onOpenChange,
+  onSettled,
+  attended,
+  takeFocus = false,
+}: RowProps) {
   const localize = useLocalize();
   const bodyId = useId();
   const fieldId = useId();
@@ -62,8 +71,6 @@ export default function Row({ row, open, onOpenChange, onSettled, takeFocus = fa
   const [draft, setDraft] = useState(() => unsent.get(row.id)?.draft ?? {});
   /** The field was just asked for, so it takes the keyboard; one that comes back with its words does not. */
   const asksForField = useRef(false);
-  const [pointerIn, setPointerIn] = useState(false);
-  const [focusIn, setFocusIn] = useState(false);
   /** Its height while it could still be acted on: an ended row keeps it, so nothing under it moves. */
   const height = useRef(0);
 
@@ -96,14 +103,14 @@ export default function Row({ row, open, onOpenChange, onSettled, takeFocus = fa
   });
 
   useEffect(() => {
-    if (!ended || pointerIn || focusIn) {
+    if (!ended || attended) {
       return undefined;
     }
     const timer = window.setTimeout(onSettled, SETTLED_LINGER_MS);
     return () => window.clearTimeout(timer);
-    // `onSettled` is a new function at each render of the list: the clock starts when the row ends or the person leaves it.
+    // `onSettled` is a new function at each render of the list: the clock starts when the row ends or the person leaves the list.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ended, pointerIn, focusIn]);
+  }, [ended, attended]);
 
   useEffect(() => {
     if (typed !== '' || Object.keys(draft).length > 0) {
@@ -215,21 +222,9 @@ export default function Row({ row, open, onOpenChange, onSettled, takeFocus = fa
     </>
   );
 
-  const presence = {
-    onPointerEnter: () => setPointerIn(true),
-    onPointerLeave: () => setPointerIn(false),
-    onFocus: () => setFocusIn(true),
-    onBlur: (event: FocusEvent) => {
-      const next = event.relatedTarget;
-      if (!(next instanceof Node && event.currentTarget.contains(next))) {
-        setFocusIn(false);
-      }
-    },
-  };
-
   if (row.opens !== 'here') {
     return (
-      <div ref={root} data-testid="row" data-row-id={row.id} {...presence}>
+      <div ref={root} data-testid="row" data-row-id={row.id}>
         <Link to={row.opens.to} className={lineClasses}>
           {text}
           <ChevronRight aria-hidden="true" className="text-text-secondary size-4 shrink-0" />
@@ -245,7 +240,6 @@ export default function Row({ row, open, onOpenChange, onSettled, takeFocus = fa
       data-row-id={row.id}
       style={ended && open && height.current > 0 ? { minHeight: height.current } : undefined}
       onKeyDown={onKeyDown}
-      {...presence}
     >
       <button
         ref={line}

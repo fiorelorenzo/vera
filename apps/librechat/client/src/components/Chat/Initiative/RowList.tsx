@@ -2,7 +2,8 @@
  * TENANT-ONLY. A list of rows: what is stopped first, then what waits, each opening on its own, and under them, as quiet lines,
  * what was done. Once on screen nothing moves under the person by itself: a row keeps the place it first had, what arrives later
  * comes after it, closed, and the only row open from the start is chosen once. A row that ended, here or elsewhere, folds away with
- * the movement of a card only when the person has left it, and is not drawn again.
+ * the movement of a card only when the person has left the list; one never drawn leaves at once. A folded row its source dropped is
+ * forgotten, so the same id coming back is a new row.
  */
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
@@ -57,21 +58,51 @@ export default function RowList({
   const [gone, setGone] = useState<readonly string[]>([]);
   const [all, setAll] = useState(false);
   const [focused, setFocused] = useState<string | null>(null);
+  /** Whether the pointer or the keyboard is on the list: no row folds under the person meanwhile. */
+  const [pointerIn, setPointerIn] = useState(false);
+  const [focusIn, setFocusIn] = useState(false);
+
+  const live = new Set(rows.map((row) => row.id));
+  const forgotten = closing.filter((id) => !live.has(id));
+  if (forgotten.length > 0) {
+    for (const id of forgotten) {
+      held.current.delete(id);
+      drawn.current.delete(id);
+      if (startsOpen.current === id) {
+        startsOpen.current = null;
+      }
+    }
+    const kept = (ids: readonly string[]) => ids.filter((id) => !forgotten.includes(id));
+    setClosing(kept);
+    setGone(kept);
+    setOpened((current) =>
+      Object.fromEntries(Object.entries(current).filter(([id]) => !forgotten.includes(id))),
+    );
+    if (focused != null && forgotten.includes(focused)) {
+      setFocused(null);
+    }
+  }
 
   /* A row already there keeps its place (`Map.set`); the ones that arrive together are ordered among themselves. */
   for (const row of [...rows].sort((a, b) => ORDER[a.state] - ORDER[b.state])) {
     held.current.set(row.id, row);
   }
-  const live = new Set(rows.map((row) => row.id));
   for (const [id, row] of held.current) {
-    if (live.has(id)) {
-      continue;
+    let closed = row.closed;
+    if (!live.has(id)) {
+      if (row.state === 'done') {
+        held.current.delete(id);
+        continue;
+      }
+      if (closed == null) {
+        /* Its source let it go: it says so where it is, and leaves when the person has. */
+        closed = localize('com_ui_row_gone');
+        held.current.set(id, { ...row, closed });
+      }
     }
-    if (row.state === 'done') {
+    /* Nobody saw it: there is nothing to say, and nothing to count. */
+    if (closed != null && !drawn.current.has(id)) {
       held.current.delete(id);
-    } else if (row.closed == null) {
-      /* Its source let it go: it says so where it is, and leaves when the person has. */
-      held.current.set(id, { ...row, closed: localize('com_ui_row_gone') });
     }
   }
 
@@ -89,9 +120,11 @@ export default function RowList({
   }
   const shown: InitiativeRow[] = [];
   let hidden = 0;
+  let stopped = false;
   for (const row of asked) {
     if (!drawn.current.has(row.id) && row.id !== target && row.id !== focused && room <= 0) {
       hidden += 1;
+      stopped ||= row.state === 'blocking';
       continue;
     }
     if (!drawn.current.has(row.id)) {
@@ -116,6 +149,27 @@ export default function RowList({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [target]);
 
+  /* A touch ends where it started, so it has left only once something else is touched. */
+  useEffect(() => {
+    if (!pointerIn) {
+      return undefined;
+    }
+    const elsewhere = (event: Event) => {
+      if (!(event.target instanceof Node && root.current?.contains(event.target))) {
+        setPointerIn(false);
+      }
+    };
+    document.addEventListener('pointerdown', elsewhere);
+    return () => document.removeEventListener('pointerdown', elsewhere);
+  }, [pointerIn]);
+
+  /* What held the keyboard may have left the page without saying so (the line for the rest, once opened). */
+  useEffect(() => {
+    if (focusIn && root.current?.contains(document.activeElement) !== true) {
+      setFocusIn(false);
+    }
+  }, [focusIn, rows, all]);
+
   if (ordered.length === 0) {
     return <>{idle}</>;
   }
@@ -132,6 +186,7 @@ export default function RowList({
           open={opened[row.id] ?? row.id === startsOpen.current}
           onOpenChange={(open) => setOpened((current) => ({ ...current, [row.id]: open }))}
           onSettled={() => setClosing((current) => [...current, row.id])}
+          attended={pointerIn || focusIn}
           takeFocus={focused === row.id}
         />
       </Reveal>
@@ -144,6 +199,19 @@ export default function RowList({
         ref={root}
         className={cn('flex w-full flex-col gap-2 text-left', className)}
         data-initiative={pinsComposer && asked.length > 0 ? '' : undefined}
+        onPointerEnter={() => setPointerIn(true)}
+        onPointerLeave={(event) => {
+          if (event.pointerType !== 'touch') {
+            setPointerIn(false);
+          }
+        }}
+        onFocus={() => setFocusIn(true)}
+        onBlur={(event) => {
+          const next = event.relatedTarget;
+          if (!(next instanceof Node && event.currentTarget.contains(next))) {
+            setFocusIn(false);
+          }
+        }}
       >
         {asked.length > 0 && (
           <ul
@@ -160,7 +228,9 @@ export default function RowList({
                   onClick={() => setAll(true)}
                   className="text-text-primary hover:bg-surface-hover focus-visible:ring-ring-primary w-full px-3 py-3 text-center text-sm font-medium underline underline-offset-4 focus-visible:ring-2 focus-visible:outline-none focus-visible:ring-inset"
                 >
-                  {localize('com_ui_row_more', { count: hidden })}
+                  {localize(stopped ? 'com_ui_row_more_stopped' : 'com_ui_row_more', {
+                    count: hidden,
+                  })}
                 </button>
               </li>
             )}

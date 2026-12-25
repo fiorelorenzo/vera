@@ -8541,5 +8541,7 @@
   "com_ui_row_gone": "Non aspetta più.",
   "com_ui_row_not_needed": "Non serve più rispondere.",
   "com_ui_waiting_checking": "Controllo che cosa aspetta…",
-  "com_ui_waiting_failed": "Non sono riuscita a controllare tutto quello che aspetta. Ricarica per riprovare."
+  "com_ui_waiting_failed": "Non sono riuscita a controllare tutto quello che aspetta. Ricarica per riprovare.",
+  "com_ui_row_more_stopped_one": "{{count}} altra domanda, un lavoro è fermo",
+  "com_ui_row_more_stopped_other": "Altre {{count}} domande, un lavoro è fermo"
 }
