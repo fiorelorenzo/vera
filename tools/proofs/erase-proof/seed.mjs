@@ -70,6 +70,9 @@ const kinds = {
     await write(ada.projects.shared, ada, "status.md", "keptada-projects-item\\n");
     await write(ada.projects.shared, bea, "notes.md", mark(bea, "projects") + "-in-the-shared-one\\n");
     await write(bea.projects.alone, bea, "status.md", mark(bea, "projects") + "\\n");
+    // Shared once and taken back the way an earlier release did, which left no record: only what Bea wrote says so.
+    await write(ada.projects.unshared, ada, "status.md", "keptada-projects-unshared\\n");
+    await write(ada.projects.unshared, bea, "notes.md", mark(bea, "projects") + "-in-the-unshared-one\\n");
     done.projects = { gone: true, stays: true, bea: true };
   },
   async skills() {
@@ -324,9 +327,30 @@ const { connectDb } = require('~/db');
     const shared = await add('chatprojects', { user: ada.id, name: 'keptada-shared-projects-item' });
     projects[ada.name].shared = String(shared);
     await add('aclentries', { principalType: 'user', principalModel: 'User', principalId: id(bea.id), resourceType: 'project', resourceId: shared, permBits: 3, grantedBy: id(ada.id) });
+    projects[ada.name].unshared = String(await add('chatprojects', { user: ada.id, name: 'keptada-shared-projects-unshared' }));
     const beas = await add('chatprojects', { user: bea.id, name: 'zzbea-grants-item' });
     await add('aclentries', { principalType: 'user', principalModel: 'User', principalId: id(ada.id), resourceType: 'project', resourceId: beas, permBits: 1, grantedBy: id(bea.id) });
     await add('systemgrants', { principalType: 'user', principalId: id(ada.id), capability: 'zzada-grants-item' });
+    // Access each gave an app from outside (outside/ in the head), as it writes it; Bea's has ended, or a restart of the head would end it itself.
+    for (const p of people) {
+      const app = (p === ada ? 'zzada-' : 'zzbea-') + 'account-outside-app';
+      await add('tenantoutsideaccesses', { grantId: 'grant-' + p.name, userId: p.id, clientId: 'app', name: app, createdAt: new Date(), expiresAt: new Date(Date.now() + 864e5), endedAt: new Date(), endedReason: 'app' });
+      await add('tenantoutsidechoices', { userId: p.id, levels: { ['connector:' + app]: 'read' } });
+      await add('tenantoutsidecalls', { userId: p.id, grantId: 'grant-' + p.name, clientId: 'app', tool: app, function: null, outcome: 'ok', at: new Date() });
+    }
+    // Ada signed in to a connector whose provider refuses to take the access back.
+    const { MCPTokenStorage } = require('@librechat/api');
+    await MCPTokenStorage.storeTokens({
+      userId: ada.id,
+      serverName: 'proof-oauth',
+      tokens: { access_token: 'proof-oauth-access', refresh_token: 'proof-oauth-refresh', token_type: 'Bearer', expires_in: 86400 },
+      createToken: models.createToken,
+      updateToken: models.updateToken,
+      deleteTokens: models.deleteTokens,
+      findToken: models.findToken,
+      clientInfo: { client_id: 'proof', client_secret: 'invented' },
+      metadata: { server_url: 'http://127.0.0.1:4480/mcp', token_endpoint: 'http://127.0.0.1:4480/token', revocation_endpoint: 'http://127.0.0.1:4480/revoke' },
+    });
     const both = { gone: true, bea: true };
     console.log('SEEDED:' + JSON.stringify({ projects, stores: {
       account: both, chats: both, usage: both, machines: both, channels: both, devices: both,
@@ -384,8 +408,12 @@ for (const [index, p] of people.entries()) {
   writeFileSync(join(L.credentialDir, "google-client-" + p.name + ".secret"), JSON.stringify({ installed: { client_id: "proof.apps.googleusercontent.com", client_secret: "invented", redirect_uris: ["http://localhost"] } }) + "\\n", { mode: 0o600 });
   doc.addIn(["servers"], node({ name: "google-" + p.name, owner: p.email, transport: { kind: "streamable-http", url: "http://127.0.0.1:" + (8771 + index) + "/mcp" }, auth: { kind: "none" }, chatMenu: false, timeout: 60000, identity: "vera", gateUnclassified: true, hosted: { kind: "google-workspace", clientFile: "google-client-" + p.name + ".secret" } }));
 }
+// A connector of Ada's that signs in at a provider (the double on 4480), which refuses every revocation.
+secret("PROOF_OAUTH_ID", "proof-oauth-id.secret", "proof");
+secret("PROOF_OAUTH_SECRET", "proof-oauth-secret.secret");
+doc.addIn(["servers"], node({ name: "proof-oauth", owner: ada.email, title: "zzada-connectors-oauth", transport: { kind: "streamable-http", url: "http://127.0.0.1:4480/mcp" }, auth: { kind: "oauth", authorizationUrl: "http://127.0.0.1:4480/authorize", tokenUrl: "http://127.0.0.1:4480/token", clientIdRef: "PROOF_OAUTH_ID", clientSecretRef: "PROOF_OAUTH_SECRET" }, chatMenu: false, timeout: 60000, identity: "vera", gateUnclassified: true }));
 // Every connector is mounted on a voice, or no later change is accepted.
-for (const name of ["projects", ...people.flatMap((p) => ["proof-" + p.name, "google-" + p.name])]) doc.addIn(["voices", 0, "servers"], name);
+for (const name of ["projects", "proof-oauth", ...people.flatMap((p) => ["proof-" + p.name, "google-" + p.name])]) doc.addIn(["voices", 0, "servers"], name);
 writeFileSync(file, String(doc));
 const git = (...args) => execFileSync("git", ["-c", "user.email=proof@example.test", "-c", "user.name=proof", "-c", "safe.directory=*", "-C", L.tenantsRoot, ...args], { encoding: "utf8" });
 git("add", "-A");

@@ -234,6 +234,7 @@ const jsonFile = async (path, empty) => {
 };
 const ALERTS = `${ROOT}/home/.local/state/vera-budget/alerts.json`;
 const browserVolumes = async (profile) => (await dx(["docker", "volume", "ls", "--quiet", "--filter", `label=com.vera.browser.profile=${profile}`])).stdout.split("\n").filter(Boolean).length;
+const refused = async () => (await dx(["cat", "/root/proof/stub/oauth-requests.jsonl"], { must: false })).stdout;
 const revocations = async () => (await dx(["cat", "/root/proof/stub/requests.jsonl"], { must: false })).stdout.split("\n").filter(Boolean).map((line) => new URLSearchParams(JSON.parse(line).body).get("token"));
 
 // ---- what each person does themselves --------------------------------------------------------------------------------------------------
@@ -450,6 +451,19 @@ async function proof() {
   const tenantFile = /\/vera\/tenants\/vera\/tenant\.yaml$/;
   // Bea's roster is her entries in the tenant file: what jobs and the doctor print about her role afterwards is no part of it.
   const entries = (hits, needle) => JSON.stringify(linesIn(hits, tenantFile, needle).map((hit) => hit.text).sort());
+  // A project unshared by the old way, which only Bea's page says was ever shared, passes on with what she wrote.
+  const unshared = [
+    check(linesIn(afterwards, /./, "keptada-projects-unshared").length > 0, "the project Bea wrote in after it was unshared was destroyed"),
+    check(linesIn(afterwards, /./, "-in-the-unshared-one").length > 0, "what Bea wrote in the unshared project is gone"),
+    check(linesIn(afterwards, /database\.jsonl$/, "keptada-shared-projects-unshared").length > 0, "the record of the unshared project is gone"),
+  ];
+  seeded["shared-projects"] = { ...seeded["shared-projects"], checks: unshared };
+  // The provider that answers no: asked, and the record says the access stands.
+  const account = record.stores.find((each) => each.id === "account");
+  seeded.account = { ...seeded.account, checks: [
+    check((await refused()).includes("proof-oauth-refresh"), "the connector's provider was not asked to revoke Ada's token"),
+    check(account?.detail === "not_revoked", `a refused revocation reads ${account?.state} ${account?.detail ?? ""}`),
+  ] };
   seeded.roster = { beaChecked: true, checks: [
     check(linesIn(before, tenantFile, ada.email).length > 0, "the tenant file held no entry of Ada before"),
     check(linesIn(afterwards, tenantFile, ada.email).length === 0, "the tenant file still names Ada"),
