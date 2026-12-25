@@ -75,9 +75,11 @@ function renderAuthorHeader({
       {align === 'end' && (
         <MessageTimestamp value={timestamp} className="me-auto shrink-0 font-normal" />
       )}
+      {/* A voice's drawn face (a canvas) takes a larger slot, so what it does can be read, and is not cut: its hair rises over
+          the disc. Every answer of that voice has it, so nothing moves when one stops being the newest. */}
       <span
         aria-hidden="true"
-        className="flex size-6 shrink-0 items-center justify-center overflow-hidden rounded-full"
+        className="flex size-6 shrink-0 items-center justify-center overflow-hidden rounded-full has-[canvas]:size-10 has-[canvas]:overflow-visible"
       >
         {icon}
       </span>

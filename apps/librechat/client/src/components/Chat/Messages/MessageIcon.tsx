@@ -54,7 +54,7 @@ const MessageIcon = memo(({ iconData, assistant, agent }: MessageIconProps) => {
   /** The answer in progress: the newest one of the open chat, never of a shared copy. */
   const answer = iconData?.isLatest === true && iconData.isCreatedByUser !== true && !isSharedConvo;
   /** Which voice's face is drawn: an agent's message names its agent as its model. */
-  const agentId = isAgentsEndpoint(iconData?.endpoint) ? iconData?.model : undefined;
+  const agentId = isAgentsEndpoint(iconData?.endpoint) ? (iconData?.model ?? undefined) : undefined;
   const endpoint = useMemo(
     () => getIconEndpoint({ endpointsConfig, iconURL, endpoint: iconData?.endpoint }),
     [endpointsConfig, iconURL, iconData?.endpoint],

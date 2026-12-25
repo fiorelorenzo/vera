@@ -126,7 +126,7 @@ export class Puppet {
   /** The pose of the state with no movement: every spring already where the state wants it. */
   settle(at = STILL_AT) {
     this.since = at;
-    this.t = 0;
+    this.t = at;
     this.blink = 0;
     this.clip = null;
     const T = this.targets(at);

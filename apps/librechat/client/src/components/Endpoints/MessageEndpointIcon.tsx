@@ -58,14 +58,7 @@ const MessageEndpointIcon: React.FC<IconProps> = (props) => {
         iconURL={iconURL}
         motion={answer ? 'answer' : undefined}
         frame={(face) => (
-          <div className="relative flex h-6 w-6 items-center justify-center">
-            <div
-              style={{ width: pxToRem(size), height: pxToRem(size) }}
-              className={cn('shrink-0', props.className ?? '')}
-            >
-              {face}
-            </div>
-          </div>
+          <div className={cn('size-10 shrink-0', props.className ?? '')}>{face}</div>
         )}
         fallback={
           iconURL ? (

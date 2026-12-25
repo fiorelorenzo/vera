@@ -71,7 +71,9 @@ const ConvoIconURL: React.FC<ConvoIconURLProps> = ({
       motion={answer ? 'answer' : undefined}
       running={faceWorking}
       conversationId={faceConversationId}
-      frame={(face) => <div className={context === 'menu-item' ? 'size-5' : 'size-full'}>{face}</div>}
+      frame={(face) => (
+        <div className={context === 'menu-item' ? 'size-5' : 'size-full'}>{face}</div>
+      )}
       fallback={
         faceWorking ? (
           <RunningLoader />
