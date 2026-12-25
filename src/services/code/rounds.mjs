@@ -9,6 +9,8 @@ import { add } from "./outbox.mjs";
 /** How often a pull request is looked at: one GraphQL request each. */
 export const LOOK_EVERY_MS = 5 * 60_000;
 export const ROUNDS = 3;
+/** How long a card back with its run only to check its branch keeps its repository's turn. */
+const HOLD_MS = 30 * 60_000;
 const LOG_LINES = 60;
 const TEXT = 2000;
 const KEPT_SEEN = 500;
@@ -22,7 +24,10 @@ const tail = (value) => value.trimEnd().split("\n").slice(-LOG_LINES).join("\n")
 /** Whether a card with a pull request waits for somebody, so that a look at it cannot cross a merge being done. */
 const waiting = (card) => card.state === "done" || (card.state === "delivering" && card.delivery.step === "merge" && Boolean(card.delivery.question));
 
-const standing = (pull) => pull.reviews.some((review) => review.state === "CHANGES_REQUESTED" && trusted(review));
+const asksChanges = (review) => review.state === "CHANGES_REQUESTED" && trusted(review);
+const standing = (pull) => pull.reviews.some(asksChanges);
+/** What stands against a pull request, by name: a review that asks for changes, and every open thread (`delivery.mjs`). */
+export const objections = (pull) => [...pull.reviews.filter(asksChanges).map((review) => `review:${review.id}`), ...pull.threads.filter((thread) => !thread.resolved).map((thread) => `thread:${thread.id ?? thread.comments[0]?.id}`)];
 
 /**
  * What is new on the pull request: `{ seen, parts, why, reviewAsked }`, `parts` empty where nothing asks for a round. Failed checks are told once
@@ -88,6 +93,8 @@ export function createRounds({ store, board, projects, github, tracker, question
    */
   async function round(key, news, more = 0) {
     const card = store.state.cards[key];
+    // Stopped by the person, or its pull request forgotten: nothing queues it again.
+    if (!card?.pr || card.pr.stopped) return false;
     const project = projects.find(({ id }) => id === card.project);
     const fresh = await tracker(card.installation).readCard(card.id);
     // Taken back or closed since: it stays so.
@@ -96,7 +103,8 @@ export function createRounds({ store, board, projects, github, tracker, question
     const done = card.pr.round ?? 0;
     const seen = [...(card.pr.seen ?? []), ...news.seen].slice(-KEPT_SEEN);
     const granted = (card.pr.granted ?? 0) + more;
-    if (done >= limit + granted) {
+    // One made only to check the branch again (`delivery.mjs`) is none of the card's rounds.
+    if (!news.free && done >= limit + granted) {
       if (card.pr.asked) {
         return change(key, (held, state) => {
           tell(state, held, key, "rounds-used", words.used(done, news.why));
@@ -138,24 +146,38 @@ export function createRounds({ store, board, projects, github, tracker, question
         return last ? `${text}\n\n\`\`\`\n${last}\n\`\`\`` : text;
       }),
     );
-    change(key, (held, state) => {
-      const number = done + 1;
+    return change(key, (held, state) => {
+      // Stopped while the logs were read.
+      if (!held.pr || held.pr.stopped) return false;
+      const number = news.free ? done : done + 1;
+      const free = (held.pr.free ?? 0) + (news.free ? 1 : 0);
+      // The runner tells a round's words to a session it resumes by their number, which only grows.
+      const turn = number + free;
       withdraw(state, held);
-      held.pr = { ...held.pr, round: number, seen, granted };
-      // Asked for a correction while "one more round?" was out: nobody answered that, so it may be asked again.
-      if (news.answered && held.pr.waiting) delete held.pr.asked;
+      held.pr = { ...held.pr, round: number, seen, granted, ...(free ? { free } : {}) };
+      // Asked for a correction, or sent to check the branch, while "one more round?" was out: nobody answered that, so it may be asked again.
+      if ((news.answered || news.free) && held.pr.waiting) delete held.pr.asked;
       delete held.pr.waiting;
+      // A yes does not outlive the round: only the service's own check of the branch carries it, for the very commit it was given on.
+      delete held.approved;
+      delete held.reask;
+      if (news.free) {
+        if (news.approved) held.approved = news.approved;
+        if (news.reask) held.reask = true;
+        // One that had the repository's turn keeps it for a while (`delivery.mjs`), so that it does not come back to a base that moved again.
+        if (held.delivery.turn) held.hold = { repo: held.delivery.repo.toLowerCase(), until: now() + HOLD_MS, queuedAt: held.delivery.queuedAt };
+      } else delete held.updates;
       delete held.delivery;
       delete held.doneAt;
       delete held.notBefore;
       held.state = "queued";
       held.holder = held.pr.holder;
       held.session = held.pr.session;
-      held.run = `${held.run.split("/r")[0]}/r${number}`;
-      held.followUp = { round: number, reviewAsked: news.reviewAsked, text: words.told(held.pr.url, logs.join("\n\n")) };
-      tell(state, held, key, "round", words.started(number, limit + granted, news.why));
+      held.run = `${held.run.split("/r")[0]}/r${turn}`;
+      held.followUp = { round: turn, reviewAsked: news.reviewAsked, text: words.told(held.pr.url, logs.join("\n\n")) };
+      tell(state, held, key, "round", news.free ? words.again(news.why) : words.started(number, limit + granted, news.why));
+      return true;
     });
-    return true;
   }
 
   /** The answer to "one more round?": yes grants one. */

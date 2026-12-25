@@ -7,36 +7,41 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chatStrings } from "../../render/chat-strings.mjs";
 import { createGateBroker } from "../escalation/gate-store.mjs";
-import { MAX_UPDATES, RECHECK_MS, RECHECK_WAIT_MS } from "./delivery.mjs";
+import { CHECKS_GRACE_MS, IDLE_MS, MAX_UPDATES, RECHECK_MS, TURN_MS } from "./delivery.mjs";
 import { fakeRepository } from "./github.fixture.mjs";
+import { find } from "./status.mjs";
 import { createCodeService } from "./service.mjs";
 import { fakeTracker } from "./tracker.fixture.mjs";
 
 const strings = chatStrings("en").code;
+const url = (number) => `https://github.com/acme/app/pull/${number}`;
+const passing = [{ name: "test", conclusion: "success" }];
+const review = { id: "r1", state: "CHANGES_REQUESTED", body: "not like this", authorAssociation: "OWNER", author: { login: "ada", __typename: "User" } };
 
-async function setup(t, { merge = "ask", project: more = {} } = {}) {
+async function setup(t, { merge = "ask", method = "merge", project: more = {} } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "code-update-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const clock = { at: Date.parse("2026-03-04T10:00:00Z") };
   const now = () => clock.at;
   /** What the checks of a commit say, by its files. */
-  const world = { checks: () => [{ name: "test", conclusion: "success" }] };
+  const world = { checks: () => passing };
   const github = fakeRepository({ ci: (files) => world.checks(files) });
   const tracker = fakeTracker();
   const questions = createGateBroker({ dir: () => join(dir, "gates"), now });
-  const project = { id: "app", checks: [], proofs: {}, ci: true, rounds: 3, repos: [{ repo: "acme/app", branch: "main" }], delivery: { merge, method: "merge", preview: { trigger: "none" }, production: { trigger: "none" } }, ...more };
+  const project = { id: "app", checks: [], proofs: {}, ci: true, rounds: 3, repos: [{ repo: "acme/app", branch: "main" }], delivery: { merge, method, preview: { trigger: "none" }, production: { trigger: "none" } }, ...more };
   const notices = [];
   const service = createCodeService({ stateDir: dir, owner: "ada@example.com", installations: [{ id: "lin" }], trackers: new Map([["lin", tracker]]), projects: [project], github: () => github.github, questions, strings, notify: (text) => notices.push(text), now });
 
   /** A card delegated and claimed by a run, which writes `files` on its branch, opens the pull request and hands off. */
   const run = async (id, files) => {
     service.board.enqueue({ installation: "lin", project: "app", delivery: `d-${id}`, card: { id, identifier: id.toUpperCase(), priority: 1, createdAt: "2026-01-01T00:00:00Z" } });
-    const claim = await service.board.assign({ runner: "box", capacity: 4 });
+    const claim = await assign();
     github.push(claim.branch, files);
     github.open(claim.branch);
     await handoff(claim);
     return claim;
   };
+  const assign = () => service.board.assign({ runner: "box", capacity: 4 });
   const handoff = async (claim) => {
     const head = github.sha(claim.branch);
     const checks = project.checks.map((command) => ({ command, sha: head, exitCode: 0 }));
@@ -57,17 +62,19 @@ async function setup(t, { merge = "ask", project: more = {} } = {}) {
     for (const gate of await pending()) await questions.resolve({ gateId: gate.id, resolution: gate.options[0] });
   };
   /** The run, back for a round, merges the base into its branch by hand, as `solved` says the files are then. */
-  const solve = async (claim, solved) => {
-    const branch = github.sha(claim.branch);
-    const main = github.sha("main");
-    github.repo.refs[`heads/${claim.branch}`] = github.commit([branch, main], { ...github.files(main), ...solved });
+  const solve = (claim, solved) => {
+    github.repo.refs[`heads/${claim.branch}`] = github.commit([github.sha(claim.branch), github.sha("main")], { ...github.files("main"), ...solved });
   };
   const comments = () => tracker.data.applied.flatMap((entry) => (entry.kind === "comment" ? [entry.body] : []));
-  return { service, github, world, run, handoff, ticks, card, pending, yes, solve, comments, notices, clock, questions };
+  const merged = () => github.repo.merged.map(({ number }) => number);
+  return { service, github, world, run, assign, handoff, ticks, card, pending, yes, solve, comments, notices, clock, questions, merged };
 }
 
+/** Its checks still running on whatever holds `file` with the content `moved`. */
+const running = (files) => [{ name: "test", conclusion: files["b.txt"] === "moved" ? null : "success" }];
+
 test("two cards that change the same lines both reach the base, the second checked on top of the first, and asked again for what it solved", async (t) => {
-  const { service, github, run, handoff, ticks, card, pending, yes, solve } = await setup(t);
+  const { github, run, assign, handoff, ticks, card, pending, yes, solve } = await setup(t);
   await run("a-1", { "a.txt": "first" });
   const second = await run("a-2", { "a.txt": "second" });
   await ticks();
@@ -80,10 +87,10 @@ test("two cards that change the same lines both reach the base, the second check
   assert.match(card("a-2").followUp.text, /conflicts[\s\S]*- a\.txt[\s\S]*merge `origin\/main`/);
   const landed = github.sha("main");
 
-  const again = await service.board.assign({ runner: "box", capacity: 4 });
+  const again = await assign();
   assert.equal(again.key, "lin:a-2");
   assert.equal(again.branch, second.branch);
-  await solve(again, { "a.txt": "first and second" });
+  solve(again, { "a.txt": "first and second" });
   const solved = await handoff(again);
   assert.ok(github.holds(solved, landed), "what was checked at the handoff sits on top of the first");
   await ticks();
@@ -111,7 +118,7 @@ test("a base that moved is merged in and checked again before the merge, under t
   assert.deepEqual(github.repo.commits[updated].parents, [approved, github.sha("main")]);
   assert.equal(github.repo.merged.length, 1, "not merged while its checks run");
 
-  world.checks = () => [{ name: "test", conclusion: "success" }];
+  world.checks = () => passing;
   await ticks();
   assert.equal(card("b-2").state, "done");
   assert.equal(github.repo.merged[1].sha, updated);
@@ -121,90 +128,317 @@ test("a base that moved is merged in and checked again before the merge, under t
 });
 
 test("while one delivery brings its branch up to date, the next into the repository waits its turn", async (t) => {
-  const { github, world, run, ticks, card } = await setup(t, { merge: "auto" });
+  const { github, world, run, ticks, card, merged } = await setup(t, { merge: "auto" });
   await run("c-1", { "a.txt": "one" });
   await run("c-2", { "b.txt": "two" });
   await run("c-3", { "c.txt": "three" });
   github.push("main", { "other.txt": "somebody else's" });
   world.checks = (files) => [{ name: "test", conclusion: files["other.txt"] ? null : "success" }];
-  const merges = () => github.repo.asked.filter((call) => call === "POST /merges").length;
+  const updates = () => github.repo.asked.filter((call) => call === "POST /merges").length;
   await ticks(6);
-  assert.equal(merges(), 1, "only the one with the turn was brought up to date");
-  assert.equal(github.repo.merged.length, 0);
-  world.checks = () => [{ name: "test", conclusion: "success" }];
+  assert.equal(updates(), 1, "only the one with the turn was brought up to date");
+  assert.equal(merged().length, 0);
+  world.checks = () => passing;
   await ticks(12);
   assert.deepEqual(["c-1", "c-2", "c-3"].map((id) => card(id).state), ["done", "done", "done"]);
-  assert.equal(github.repo.merged.length, 3);
+  assert.equal(merged().length, 3);
 });
 
 test("checks that fail on top of the base send the card back to its run with their names, and nothing is merged", async (t) => {
-  const { service, github, world, run, ticks, card } = await setup(t, { merge: "auto" });
+  const { world, github, run, assign, ticks, card, merged } = await setup(t, { merge: "auto" });
   world.checks = (files) => [{ name: "test", conclusion: files["a.txt"] === "mine" && files["b.txt"] === "moved" ? "failure" : "success" }];
   await run("d-1", { "a.txt": "mine" });
   github.push("main", { "b.txt": "moved" });
   await ticks();
   assert.equal(card("d-1").state, "queued");
   assert.match(card("d-1").followUp.text, /pull the branch[\s\S]*The check `test` failed with `main` merged in/);
-  assert.equal(github.repo.merged.length, 0);
-  assert.equal((await service.board.assign({ runner: "box", capacity: 4 })).followUp.round, 1);
+  assert.equal(merged().length, 0);
+  assert.equal((await assign()).followUp.round, 1);
 });
 
-test("a base that moves under every update leaves the pull request to the person after so many, and so do checks that never report", async (t) => {
-  const moving = await setup(t, { merge: "auto" });
-  await moving.run("e-1", { "a.txt": "mine" });
-  moving.github.push("main", { "b.txt": "0" });
-  for (let i = 1; i <= MAX_UPDATES + 3; i += 1) {
-    await moving.ticks(1);
-    moving.github.push("main", { "b.txt": String(i) });
+test("a conflict or a failed check with the rounds used up leaves the pull request open, asks for one more round and tells the person", async (t) => {
+  for (const [theirs, said] of [[{ "a.txt": "theirs" }, strings.notMergedConflict], [{ "b.txt": "moved" }, strings.notMergedChecks]]) {
+    const { github, world, run, ticks, card, pending, notices, merged } = await setup(t, { merge: "auto", project: { rounds: 0 } });
+    world.checks = (files) => [{ name: "test", conclusion: files["b.txt"] === "moved" ? "failure" : "success" }];
+    await run("e-1", { "a.txt": "mine" });
+    github.push("main", theirs);
+    await ticks();
+    assert.equal(card("e-1").state, "done");
+    assert.equal(merged().length, 0);
+    assert.match((await pending())[0].question, /Another round\?/);
+    assert.deepEqual(notices, [said(url(1), "main")]);
   }
-  assert.equal(moving.card("e-1").state, "done");
-  assert.equal(moving.github.repo.merged.length, 0);
-  assert.equal(moving.github.repo.asked.filter((call) => call === "POST /merges").length, MAX_UPDATES);
-  assert.deepEqual(moving.notices, [strings.keepsMoving("https://github.com/acme/app/pull/1", "main")]);
-
-  const silent = await setup(t, { merge: "auto" });
-  await silent.run("e-2", { "a.txt": "mine" });
-  silent.github.push("main", { "b.txt": "moved" });
-  silent.world.checks = () => [];
-  await silent.ticks();
-  silent.clock.at += RECHECK_WAIT_MS;
-  await silent.ticks();
-  assert.equal(silent.card("e-2").state, "done");
-  assert.equal(silent.github.repo.merged.length, 0);
-  assert.deepEqual(silent.notices, [strings.checksSilent("https://github.com/acme/app/pull/1", "test")]);
 });
 
-test("an update a person asked GitHub for is merged, and anything else pushed onto the branch ends the delivery", async (t) => {
-  const { github, run, ticks, card, yes, comments } = await setup(t);
-  const clean = await run("f-1", { "a.txt": "mine" });
-  const slipped = await run("f-2", { "c.txt": "mine" });
+test("a pull request the card no longer knows of is left open, not looped on", async (t) => {
+  const { service, github, run, ticks, card, merged } = await setup(t, { merge: "auto" });
+  await run("e-2", { "a.txt": "mine" });
+  service.store.update((state) => delete state.cards["lin:e-2"].pr);
+  github.push("main", { "a.txt": "theirs" });
   await ticks();
-  github.push("main", { "b.txt": "moved" });
-  const { tip } = await github.github.drift("acme/app", "main", github.sha(clean.branch));
-  await github.github.mergeInto("acme/app", clean.branch, tip, "Update branch");
-  const extra = github.commit([github.sha(slipped.branch), tip], { ...github.files("main"), "c.txt": "mine", "d.txt": "extra" });
-  github.repo.refs[`heads/${slipped.branch}`] = extra;
-  await yes();
-  await ticks(6);
-  assert.deepEqual([card("f-1").state, card("f-2").state], ["done", "done"]);
-  assert.deepEqual(github.repo.merged.map(({ number }) => number), [1]);
-  assert.ok(comments().includes(strings.failed.merge(strings.moved)));
+  assert.deepEqual([card("e-2").state, merged()], ["done", []]);
 });
 
-test("with no checks on GitHub the run is asked for the project's on top of the base, and the yes holds for the commit it was given on", async (t) => {
-  const { service, github, world, run, handoff, ticks, card, pending, yes } = await setup(t, { project: { ci: false, checks: ["make test"] } });
-  world.checks = () => [];
+test("a base that moves under every update leaves the pull request to the person after so many", async (t) => {
+  const { github, run, ticks, card, notices, merged } = await setup(t, { merge: "auto" });
+  await run("f-1", { "a.txt": "mine" });
+  github.push("main", { "b.txt": "0" });
+  for (let i = 1; i <= MAX_UPDATES + 3; i += 1) {
+    await ticks(1);
+    github.push("main", { "b.txt": String(i) });
+  }
+  assert.equal(card("f-1").state, "done");
+  assert.equal(merged().length, 0);
+  assert.equal(github.repo.asked.filter((call) => call === "POST /merges").length, MAX_UPDATES);
+  assert.deepEqual(notices, [strings.keepsMoving(url(1), "main")]);
+});
+
+test("a yes given while one more round is asked about merges, and the question for the round goes", async (t) => {
+  const { github, run, ticks, card, pending, questions, merged, service, clock } = await setup(t, { project: { rounds: 0 } });
   await run("g-1", { "a.txt": "mine" });
+  await ticks(1);
+  // A reviewer's thread while the merge question is open: the rounds are used up, so one more is asked about.
+  github.repo.pulls[1].threads = ["t1"];
+  clock.at += 5 * 60_000;
+  await service.tick();
+  const open = await pending();
+  assert.equal(open.length, 2);
+  const merge = open.find((gate) => !/Another round/.test(gate.question));
+  await questions.resolve({ gateId: merge.id, resolution: merge.options[0] });
   await ticks();
+  assert.deepEqual([card("g-1").state, merged(), (await pending()).length], ["done", [1], 0]);
+});
+
+test("Stop while a delivery waits merges nothing and queues nothing again, and the card says so", async (t) => {
+  const { github, world, run, ticks, card, service, comments, merged, assign } = await setup(t, { merge: "auto" });
+  await run("h-1", { "a.txt": "mine" });
+  github.push("main", { "b.txt": "moved" });
+  world.checks = running;
+  await ticks();
+  const canStop = () => find({ board: service.store.state, email: "ada@example.com", owner: "ada@example.com", card: "H-1", now: 0 }).told.canStop;
+  assert.equal(canStop(), true);
+  assert.equal(service.board.stop("lin:h-1"), "cancelled");
+  // The checks would now fail, which without the Stop is a round.
+  world.checks = () => [{ name: "test", conclusion: "failure" }];
+  await ticks(8);
+  assert.deepEqual([card("h-1").state, merged(), await assign()], ["done", [], null]);
+  assert.ok(comments().includes(strings.stoppedMerge(url(1))));
+});
+
+for (const [what, stands] of [["a review that asks for changes", { reviews: [review] }], ["a new comment thread", { threads: ["t1"] }]]) {
+  test(`${what} that comes while a delivery waits ends it: nothing is merged`, async (t) => {
+    const { github, world, run, ticks, yes, comments, notices, merged } = await setup(t);
+    await run("i-1", { "a.txt": "mine" });
+    await ticks(1);
+    github.push("main", { "b.txt": "moved" });
+    world.checks = running;
+    await yes();
+    await ticks();
+    Object.assign(github.repo.pulls[1], stands);
+    world.checks = () => passing;
+    await ticks();
+    assert.equal(merged().length, 0);
+    assert.ok(comments().includes(strings.objected(url(1))));
+    assert.ok(notices.includes(strings.objected(url(1))));
+  });
+}
+
+test("a commit the service did not make is not covered by the yes: its checks first, then asked again, once", async (t) => {
+  const { github, world, run, ticks, card, yes, pending, comments, merged } = await setup(t);
+  const clean = await run("j-1", { "a.txt": "mine" });
+  const slipped = await run("j-2", { "c.txt": "mine" });
+  await ticks(1);
+  // Somebody presses "Update branch" on one, and somebody pushes a commit onto the other.
+  github.push("main", { "b.txt": "moved" });
+  await github.github.mergeInto("acme/app", clean.branch, github.sha("main"), "Update branch");
+  github.push(slipped.branch, { "d.txt": "extra" });
+  world.checks = (files) => [{ name: "test", conclusion: files["d.txt"] ? null : "success" }];
+  await yes();
+  await ticks();
+  assert.equal(merged().length, 0);
+  assert.equal(card("j-2").state, "delivering");
+  let open = await pending();
+  assert.equal(open.length, 1, "asked only once its checks have passed");
+  assert.match(open[0].question, /changed after the approval/);
+  assert.equal(open[0].form.about.summary.startsWith("The branch changed after the approval."), true);
+  assert.ok(comments().includes(strings.changed(url(1))));
+
+  world.checks = () => passing;
+  await ticks();
+  open = await pending();
+  assert.equal(open.length, 2);
+  assert.equal(merged().length, 0);
+  await yes();
+  await ticks(8);
+  assert.deepEqual([card("j-1").state, card("j-2").state, merged().sort()], ["done", "done", [1, 2]]);
+  assert.equal(github.files("main")["d.txt"], "extra");
+});
+
+test("with automatic merges a commit pushed after the handoff is merged only once it passes what a handoff passes", async (t) => {
+  const { github, world, run, ticks, card, pending, merged } = await setup(t, { merge: "auto" });
+  const claim = await run("k-1", { "a.txt": "mine" });
+  const pushed = github.push(claim.branch, { "d.txt": "extra" });
+  world.checks = (files) => [{ name: "test", conclusion: files["d.txt"] ? null : "success" }];
+  await ticks();
+  assert.equal(merged().length, 0);
+  world.checks = () => passing;
+  await ticks();
+  assert.deepEqual([card("k-1").state, github.repo.merged[0].sha, (await pending()).length], ["done", pushed, 0]);
+});
+
+test("GitHub showing the commit from before its own update for a moment does not end the delivery", async (t) => {
+  const { github, run, ticks, card, merged } = await setup(t, { merge: "auto" });
+  const claim = await run("l-1", { "a.txt": "mine" });
+  const approved = github.sha(claim.branch);
+  github.push("main", { "b.txt": "moved" });
+  github.repo.pulls[1].shows = approved;
+  await ticks(3);
+  assert.notEqual(github.sha(claim.branch), approved);
+  assert.equal(card("l-1").state, "delivering");
+  delete github.repo.pulls[1].shows;
+  await ticks();
+  assert.deepEqual([card("l-1").state, merged()], ["done", [1]]);
+});
+
+test("a project that rebases gets no merge commit: the run rebases, and what it hands off is asked about", async (t) => {
+  const { github, run, assign, handoff, ticks, card, yes, pending, merged } = await setup(t, { method: "rebase" });
+  await run("m-1", { "a.txt": "mine" });
+  await ticks(1);
   github.push("main", { "b.txt": "moved" });
   await yes();
   await ticks();
-  assert.equal(card("g-1").state, "queued");
-  assert.match(card("g-1").followUp.text, /run the project's checks/);
-  const again = await service.board.assign({ runner: "box", capacity: 4 });
+  assert.equal(card("m-1").state, "queued");
+  assert.match(card("m-1").followUp.text, /git rebase origin\/main/);
+  assert.equal(github.repo.asked.includes("POST /merges"), false);
+  const again = await assign();
+  github.repo.refs[`heads/${again.branch}`] = github.commit([github.sha("main")], { ...github.files("main"), "a.txt": "mine" });
   await handoff(again);
+  await ticks(1);
+  assert.match((await pending())[0].question, /changed after the approval/);
+  await yes();
+  await ticks();
+  assert.deepEqual([card("m-1").state, merged()], ["done", [1]]);
+});
+
+test("a base that changed workflows the token may not write is said so, with the permission it needs", async (t) => {
+  const { github, run, ticks, card, notices } = await setup(t, { merge: "auto" });
+  await run("n-1", { "a.txt": "mine" });
+  github.push("main", { ".github/workflows/ci.yml": "on: push" });
+  github.repo.refuses = { status: 403, message: "Resource not accessible by personal access token" };
+  await ticks();
+  assert.equal(card("n-1").state, "done");
+  assert.deepEqual(notices, [strings.needsWorkflows(url(1), "main")]);
+});
+
+test("a turn whose checks say nothing new is given to the next card, and the one that had it waits behind", async (t) => {
+  const { github, world, run, ticks, card, clock, notices, merged } = await setup(t, { merge: "auto" });
+  await run("o-1", { "a.txt": "stuck" });
+  await run("o-2", { "b.txt": "fine" });
+  github.push("main", { "other.txt": "moved" });
+  world.checks = (files) => [{ name: "test", conclusion: files["a.txt"] === "stuck" && files["other.txt"] ? null : "success" }];
+  await ticks();
+  assert.equal(merged().length, 0);
+  clock.at += IDLE_MS;
+  await ticks(8);
+  assert.deepEqual(merged(), [2]);
+  assert.equal(card("o-1").state, "delivering", "behind, not ended");
+  assert.deepEqual(notices, [strings.requeued(url(1), "test")]);
+});
+
+test("a turn is not held for more than so long in all, however much its checks move", async (t) => {
+  const { github, world, run, ticks, card, clock, merged } = await setup(t, { merge: "auto" });
+  await run("o-3", { "a.txt": "slow" });
+  await run("o-4", { "b.txt": "fine" });
+  github.push("main", { "other.txt": "moved" });
+  // Another step still running every ten minutes: something moves, and nothing ends.
+  world.checks = (files) => [...passing, ...(files["a.txt"] === "slow" && files["other.txt"] ? [{ name: `step-${Math.floor(clock.at / 600_000)}`, conclusion: null }] : [])];
+  for (let waited = 0; waited < TURN_MS - 600_000; waited += 600_000) {
+    clock.at += 600_000;
+    await ticks(1);
+  }
+  assert.equal(merged().length, 0, "still moving, and within its time");
+  clock.at += 600_000;
+  await ticks(8);
+  assert.deepEqual([merged(), card("o-3").state], [[2], "delivering"]);
+});
+
+test("a turn is given up after failures in a row, and a check that never shows up is waited for only so long", async (t) => {
+  const failing = await setup(t, { merge: "auto" });
+  await failing.run("p-1", { "a.txt": "one" });
+  await failing.run("p-2", { "b.txt": "two" });
+  failing.github.push("main", { "other.txt": "moved" });
+  const real = failing.github.github.mergeInto;
+  failing.github.github.mergeInto = async (repo, branch, ...rest) => {
+    if (branch.includes("p-1")) throw Object.assign(new Error("GitHub answered 401: Bad credentials"), { status: 401 });
+    return real(repo, branch, ...rest);
+  };
+  await failing.ticks(20);
+  assert.deepEqual(failing.merged(), [2]);
+  assert.equal(failing.card("p-1").state, "delivering");
+
+  const gone = await setup(t, { merge: "auto" });
+  gone.world.checks = (files) => [...passing, ...(files["b.txt"] === "moved" ? [] : [{ name: "opened-only", conclusion: "success" }])];
+  await gone.run("p-3", { "a.txt": "mine" });
+  gone.github.push("main", { "b.txt": "moved" });
+  await gone.ticks();
+  assert.equal(gone.merged().length, 0, "it is given time to show up");
+  gone.clock.at += CHECKS_GRACE_MS;
+  await gone.ticks();
+  assert.deepEqual(gone.merged(), [1]);
+});
+
+test("where the handoff had checks, an updated branch with none reported is never merged", async (t) => {
+  const { github, world, run, ticks, clock, card, merged } = await setup(t, { merge: "auto", project: { ci: false } });
+  await run("q-1", { "a.txt": "mine" });
+  github.push("main", { "b.txt": "moved" });
+  world.checks = () => [];
+  await ticks();
+  clock.at += CHECKS_GRACE_MS + IDLE_MS;
+  await ticks();
+  assert.deepEqual([merged(), card("q-1").state], [[], "delivering"]);
+});
+
+test("a merge refused because the base had just moved is brought up to date and made", async (t) => {
+  const { github, run, ticks, card, merged } = await setup(t, { merge: "auto" });
+  await run("r-1", { "a.txt": "mine" });
+  github.repo.lands = { "b.txt": "landed just then" };
+  await ticks(6);
+  assert.deepEqual([card("r-1").state, merged(), github.files("main")["b.txt"]], ["done", [1], "landed just then"]);
+});
+
+test("with no checks on GitHub the run is asked for the project's on top of the base, in no round of the card's, and the yes holds for that commit", async (t) => {
+  const { github, world, run, assign, handoff, ticks, card, pending, yes } = await setup(t, { project: { ci: false, checks: ["make test"], rounds: 0 } });
+  world.checks = () => [];
+  await run("s-1", { "a.txt": "mine" });
+  await ticks(1);
+  github.push("main", { "b.txt": "moved" });
+  await yes();
+  await ticks();
+  assert.equal(card("s-1").state, "queued", "although the card has no round left");
+  assert.match(card("s-1").followUp.text, /run the project's checks/);
+  await handoff(await assign());
   await ticks();
   assert.equal((await pending()).length, 0);
-  assert.equal(card("g-1").state, "done");
-  assert.equal(github.files("main")["a.txt"], "mine");
+  assert.deepEqual([card("s-1").state, github.files("main")["a.txt"]], ["done", "mine"]);
+});
+
+test("the yes is not carried to a handoff a review asks changes of, nor past another round", async (t) => {
+  const { github, world, run, assign, handoff, ticks, pending, yes, service, merged } = await setup(t, { project: { ci: false, checks: ["make test"] } });
+  world.checks = () => [];
+  await run("u-1", { "a.txt": "mine" });
+  await ticks(1);
+  github.push("main", { "b.txt": "moved" });
+  await yes();
+  await ticks();
+  const again = await assign();
+  github.repo.pulls[1].reviews = [review];
+  // The round was told of the review, so the handoff passes with it standing.
+  service.store.update((state) => {
+    state.cards["lin:u-1"].followUp.reviewAsked = true;
+    state.cards["lin:u-1"].pr.seen.push("review:r1");
+  });
+  await handoff(again);
+  await ticks(1);
+  assert.equal(merged().length, 0);
+  assert.match((await pending())[0].question, /changed after the approval|still asks for changes/);
 });

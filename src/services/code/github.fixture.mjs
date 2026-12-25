@@ -77,7 +77,8 @@ export function fakeRepository({ file, ci = () => [{ name: "test", conclusion: "
     save();
     return number;
   };
-  const headOf = (pull) => pull.merged ? pull.head : repo.refs[`heads/${pull.branch}`];
+  /** What the pull request shows as its head: a test may leave it on an earlier commit, as GitHub does for a moment after a push. */
+  const headOf = (pull) => (pull.merged ? pull.head : (pull.shows ?? repo.refs[`heads/${pull.branch}`]));
   const pullOf = (branch) => Object.entries(repo.pulls).find(([, pull]) => pull.branch === branch && pull.state === "open");
 
   function answer(method, path, query, body) {
@@ -89,13 +90,16 @@ export function fakeRepository({ file, ci = () => [{ name: "test", conclusion: "
       if (variables.number !== undefined) {
         const pull = repo.pulls[variables.number];
         const nodes = checksOf(headOf(pull));
-        return ok({ data: { repository: { pullRequest: { state: pull.merged ? "MERGED" : pull.state.toUpperCase(), headRefOid: headOf(pull), latestReviews: { nodes: [] }, reviewThreads: { nodes: [] }, commits: { nodes: [{ commit: { statusCheckRollup: { contexts: { nodes } } } }] } } } } });
+        const latestReviews = { nodes: pull.reviews ?? [] };
+        const said = (id) => ({ id: `${id}-1`, body: "why this?", path: "a.txt", line: 1, authorAssociation: "OWNER", author: { login: "ada", __typename: "User" } });
+        const reviewThreads = { nodes: (pull.threads ?? []).map((id) => ({ id, isResolved: false, comments: { nodes: [said(id)] } })) };
+        return ok({ data: { repository: { pullRequest: { state: pull.merged ? "MERGED" : pull.state.toUpperCase(), headRefOid: headOf(pull), latestReviews, reviewThreads, commits: { nodes: [{ commit: { statusCheckRollup: { contexts: { nodes } } } }] } } } } });
       }
       const found = pullOf(variables.branch);
       const head = found && headOf(found[1]);
       const page = { pageInfo: { hasNextPage: false, endCursor: null } };
       const nodes = found
-        ? [{ number: Number(found[0]), url: `https://github.com/acme/app/pull/${found[0]}`, isDraft: false, isCrossRepository: false, reviewDecision: null, headRefOid: head, additions: 1, deletions: 0, changedFiles: 1, reviewThreads: { nodes: [], ...page }, commits: { nodes: [{ commit: { oid: head, statusCheckRollup: { contexts: { nodes: checksOf(head), ...page } } } }] } }]
+        ? [{ number: Number(found[0]), url: `https://github.com/acme/app/pull/${found[0]}`, isDraft: false, isCrossRepository: false, reviewDecision: found[1].reviews?.some((review) => review.state === "CHANGES_REQUESTED") ? "CHANGES_REQUESTED" : null, headRefOid: head, additions: 1, deletions: 0, changedFiles: 1, reviewThreads: { nodes: (found[1].threads ?? []).map(() => ({ isResolved: false })), ...page }, commits: { nodes: [{ commit: { oid: head, statusCheckRollup: { contexts: { nodes: checksOf(head), ...page } } } }] } }]
         : [];
       return ok({ data: { repository: { ref: repo.refs[`heads/${variables.branch}`] ? { target: { oid: repo.refs[`heads/${variables.branch}`] } } : null, pullRequests: { nodes } } } });
     }
@@ -117,6 +121,7 @@ export function fakeRepository({ file, ci = () => [{ name: "test", conclusion: "
       return ok(null, 204);
     }
     if (route === "/merges") {
+      if (repo.refuses) return ok({ message: repo.refuses.message }, repo.refuses.status);
       const [into, head] = [repo.refs[`heads/${body.base}`], resolve(body.head)];
       if (ancestors(into).includes(head)) return ok(null, 204);
       const contents = merge(into, head);
@@ -136,6 +141,12 @@ export function fakeRepository({ file, ci = () => [{ name: "test", conclusion: "
     }
     if ((match = /^\/pulls\/(\d+)\/merge$/.exec(route))) {
       const pull = repo.pulls[match[1]];
+      // Somebody else's merge landing between the service's look and its own.
+      if (repo.lands) {
+        push("main", repo.lands);
+        delete repo.lands;
+        return ok({ message: "Pull Request is not mergeable" }, 405);
+      }
       if (body.sha !== headOf(pull)) return ok({ message: "Head branch was modified. Review and try the merge again." }, 409);
       const base = repo.refs[`heads/${pull.base}`];
       const contents = merge(base, body.sha);
@@ -147,7 +158,8 @@ export function fakeRepository({ file, ci = () => [{ name: "test", conclusion: "
       repo.merged.push({ number: Number(match[1]), sha: body.sha });
       return ok({ sha: pull.mergeSha });
     }
-    if (/^\/branches\//.test(route)) return ok({ protection: {} });
+    if (route === "/actions/runs") return ok({ workflow_runs: [] });
+    if (/^\/branches\//.test(route)) return ok({ protection: { required_status_checks: { contexts: repo.required ?? [] } } });
     if (/^\/rules\/branches\//.test(route)) return ok([]);
     return ok({ message: "Not Found" }, 404);
   }

@@ -110,7 +110,7 @@ The proxy and a locally managed tunnel are started again by `veractl up` when th
 | A delegation that makes no session (through the API, or of a card that had one) | only an Inbox notification arrives: the service takes the session Linear made or one still open, or creates one |
 | The delegator is not on the list, or no project takes the team | a refusal in the session; nothing is queued |
 | The card is taken back, closed or cancelled | the queued or running card is cancelled and the session told so; a running claim's next heartbeat is refused |
-| Stop, in the session | the same; a card already being delivered is left to the delivery, which checks the card before it merges |
+| Stop, in the session | the same; a delivery that has not merged yet merges nothing, and says so on the card. After the merge, the delivery goes on |
 | The app loses a team | that team's cards are cancelled |
 | A reply in the session | a note that replies are not read here yet: a question is answered in Vera |
 
@@ -206,7 +206,7 @@ A pull request a run opened brings its card back, as one more round on the same 
 | New comments on an open review thread, from the same people | each with its file and line |
 | A listed person replies in the card's Linear session, or mentions the account on a Jira card | their words |
 | The person asked to merge asks for a correction | their words; the merge question ends there and the next handoff asks again. It counts as one of the rounds but is never refused by the limit |
-| The merge cannot be made on top of the base as it is now ("Merging on top of what is there") | the files both sides changed, or the checks that failed once the base was merged in |
+| The merge cannot be made as it is ("Merging on top of what is there") | the files both sides changed, the checks that failed, or that the branch has to be rebased or checked again |
 
 The service looks at a pull request every five minutes while it waits (the card is done with it still open, or its merge waits for a yes): one GraphQL request each look, so ten open pull requests cost 120 requests an hour, and no webhook of GitHub is needed. What one look finds makes one round. Bots start nothing, the runs' own App among them, and neither does a stranger's comment on a public repository, a closed or merged pull request, or a card that was stopped, taken back or closed. After `rounds` rounds (`code.projects[].rounds`, 3) the person is asked once whether to have one more.
 
@@ -472,26 +472,33 @@ A handoff that passes ends the run's claim, and the service delivers with the pr
 | `workflow:<file>` | yes | yes | dispatches the workflow on the base branch |
 | `tag:<pattern>` | | yes | tags the merged commit; `{sha}` and `{date}` are filled in |
 
-Only what passed the handoff is delivered, apart from the base merged into it (below): a pull request with other commits or another base, merged or not, ends the delivery, and GitHub refuses a merge whose head moved. A pull request that changes `.github/workflows/**` or `.github/actions/**` is asked about even with `merge: auto`, saying why. A card cancelled in the tracker before the merge stops it, and one cancelled while a later question waits stops what is left, and a card delegated again during a delivery is queued when the delivery ends. A `workflow:` production step deploys the head of the base branch, and its question says so. An `ask` is a question in Vera ("What a question carries"), pushed like any other, so a project needs `features.escalation`; a merge can also be answered with a correction ("After the handoff"). Nobody answering is never a no ("What a question carries"). Each outcome is a comment on the card. A refusal from GitHub ends the delivery with its reason; an outage, an expired token or a base branch that moved under the merge is retried. `never` for merge stops there and leaves the pull request to you.
+Only what passed the handoff is delivered, apart from the base merged into it (below): a pull request with another base, or merged with other commits, ends the delivery, and GitHub refuses a merge whose head moved. A pull request that changes `.github/workflows/**` or `.github/actions/**` is asked about even with `merge: auto`, saying why. A card cancelled in the tracker before the merge stops it, and one cancelled while a later question waits stops what is left, and a card delegated again during a delivery is queued when the delivery ends. A `workflow:` production step deploys the head of the base branch, and its question says so. An `ask` is a question in Vera ("What a question carries"), pushed like any other, so a project needs `features.escalation`; a merge can also be answered with a correction ("After the handoff"). Nobody answering is never a no ("What a question carries"). Each outcome is a comment on the card. A refusal from GitHub ends the delivery with its reason; an outage, an expired token or a base branch that moved under the merge is retried. `never` for merge stops there and leaves the pull request to you.
 
 ### Merging on top of what is there
 
-A branch whose base has moved since its checks ran is brought up to date before it is merged, so a card is checked on top of the cards merged before it. The deliveries into one repository do this one at a time, from the update to the merge; the others wait their turn. A `merge: ask` is asked first, and the yes is kept.
+A branch whose base has moved since its checks ran is brought up to date before it is merged, so a card is checked on top of the cards merged before it. The deliveries into one repository do this one at a time, in the order they got there, from the update to the merge. A `merge: ask` is asked first, and the yes is kept.
 
-1. The service merges the base's last commit into the card's branch with GitHub's merge API, with the project's `credential` (**Contents** write, the permission the merge itself needs). The push starts the pull request's workflows again.
-2. It waits for the checks: every one that reported at the handoff and every one the base requires, at least one unless the project says `ci: false`.
+1. The service merges the base's last commit into the card's branch with GitHub's merge API, with the project's `credential`. The push starts the pull request's workflows again.
+2. It waits for the checks: those the base branch requires by name, or where it requires none, those that reported at the handoff and run on a push, for ten minutes at most for one that never shows up. Every check that reports must pass, and where the handoff had checks, none at all is never enough.
 3. It merges. If the base moved again meanwhile, it starts over, five times at most.
 
-The yes given to the merge covers an update that changed nothing of the work: a commit with two parents, the approved commit and one the base holds, whose tree is the one GitHub makes of those two. The service reads this from GitHub and takes nobody's word for it. An update it made itself is checked against the parents GitHub answered with; one it does not know (made just before a restart, or with the "Update branch" button) it redoes on a branch of its own, `vera-check/<commit>`, compares the trees and deletes the branch. Anything else on the pull request ends the delivery.
+A project with `method: rebase` gets no merge commit: the run is asked to rebase its branch, and what it hands off is a new handoff, so a `merge: ask` asks again.
+
+The token needs **Contents** read and write for this, as for the merge itself, and **Workflows** read and write where the base branch may change `.github/workflows/**` while a card waits: GitHub lets no token without it write those files, and the delivery then leaves the pull request open and says so. **Actions** read, where the token has it, keeps checks of workflows that do not run on a push (on a review or a comment) from being waited for.
+
+**What a yes covers.** The commit that was asked about, or the one GitHub answered the service's own update with, checked to be that commit and the base and nothing else. Any other head (a push, the "Update branch" button, or an update the service made and was stopped before writing down) is first held to what a handoff is held to: its checks, or, where the project has `checks` or `proofs` of its own, a run that checks it and hands off again. Then a `merge: ask` asks again and says the branch changed after the approval; a `merge: auto` merges it. An approval belongs to one handoff: any new round or handoff ends it, apart from a round the service makes only to run the project's checks on its own update, when the run hands that very commit off.
+
+It also ends, and nothing is merged, when a review asks for changes or a comment thread is opened after the yes (the card's next round starts as in "After the handoff"), and when the person presses Stop, at any point before the merge.
 
 | What happens | What the service does |
 | --- | --- |
 | The base conflicts with the branch | a round, with the files both sides changed; the next handoff is delivered as a new one, so a `merge: ask` asks again |
-| A check fails once the base is merged in | a round, with the check and its log |
-| The project has `ci: false` and `checks` of its own | a round that has the run check the updated branch; if the run hands that same commit off, the yes still holds |
-| The checks have not all reported after two hours, or the base moved under five updates | the pull request stays open and the person is told |
+| A check fails | a round, with the check and its log |
+| The project has `ci: false` and `checks` of its own | after an update, a round that has the run check the branch |
+| A turn gets nothing new from its checks for 30 minutes, lasts two hours, or fails five times in a row | the card goes behind the others waiting and tries again; the person is told once |
+| The base moved under five updates, the branch kept changing, or the token lacks Workflows | the pull request stays open and the person is told |
 
-These rounds count like any other (`rounds`). Once they are used up the person is asked for one more, and the delivery ends with the pull request open.
+A round made only to rebase or to check the branch again is not one of the card's `rounds`, and the card keeps its repository's turn for up to 30 minutes of it. The others count, and once they are used up the person is asked for one more while the delivery ends with the pull request open. A yes to the merge while that question is open merges, and takes the question away. Every end or wait that needs the person is pushed to their devices as well as written on the card.
 
 ## Verification
 

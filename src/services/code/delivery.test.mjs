@@ -52,13 +52,12 @@ function fakeGitHub() {
       if (error) throw error;
       done.push(call);
     },
-    facts: async () => ({ head: HEAD, pull: { number: 7, url: URL_OF_PULL, head: HEAD, draft: false, changesRequested: false, unresolvedThreads: 0, checks: [{ name: "ci", state: "success" }], required: [], changesWorkflows: fake.changesWorkflows } }),
+    facts: async () => ({ head: fake.pushed, pull: { number: 7, url: URL_OF_PULL, head: fake.pushed, draft: false, changesRequested: false, unresolvedThreads: 0, checks: [{ name: "ci", state: "success" }], required: [], changesWorkflows: fake.changesWorkflows } }),
     workflowRuns: [],
     pull: async (_repo, number) => ({ merged: (number === 7 && merged) || fake.byHand[number] === "merged", closed: Boolean(fake.byHand[number]), mergeSha: MERGED, head: fake.pushed, base: "main" }),
     watch: async () => ({ open: true, head: HEAD, checks: [], reviews: [], threads: [] }),
     // The base has not moved (`delivery-update.test.mjs` covers one that has).
     drift: async () => ({ behind: 0 }),
-    isUpdate: async () => false,
     merge: async (_repo, number, sha, method) => (fake.act("merge", number, sha, method), (merged = true), MERGED),
     runs: async () => fake.workflowRuns,
     revert: async (_repo, number) => (fake.act("revert", number), { number: 8, url: URL_OF_REVERT, sha: REVERT_HEAD }),
@@ -233,15 +232,29 @@ test("an outage is retried later, a refusal ends the delivery with its reason", 
   assert.deepEqual([github.done, card().state, comments()], [[], "done", ["The merge failed: Pull Request is not mergeable"]]);
 });
 
-test("commits pushed after the proof are never released, merged by someone or not", async (t) => {
-  const { service, claim, github, comments, card, answer, ticks } = await setup(t, { merge: "ask" });
+test("commits pushed after the proof are not merged on the yes given before them, and merged by someone are never released", async (t) => {
+  const pushed = "d".repeat(40);
+  const { service, claim, github, comments, card, answer, questions, ticks, clock } = await setup(t, { merge: "ask" });
   await service.handoff(claim, done);
   await ticks();
-  github.pushed = "d".repeat(40);
+  github.pushed = pushed;
   await answer("Merge");
   await ticks();
-  assert.deepEqual([github.done, card().state], [[], "done"]);
-  assert.match(comments()[0], /no longer what passed the handoff/);
+  clock.at += 60_000;
+  await ticks();
+  assert.deepEqual([github.done, card().state], [[], "delivering"]);
+  assert.match((await questions.list({ status: "pending" })).gates[0].question, /changed after the approval/);
+
+  const merged = await setup(t, { merge: "ask" });
+  await merged.service.handoff(merged.claim, done);
+  await merged.ticks();
+  merged.github.pushed = pushed;
+  merged.github.byHand[7] = "merged";
+  merged.clock.at += 60_000;
+  await merged.ticks();
+  assert.deepEqual([merged.github.done, merged.card().state], [[], "done"]);
+  assert.match(merged.comments()[0], /no longer what passed the handoff/);
+  assert.ok(comments().some((body) => body.includes("did not pass the handoff")));
 });
 
 test("a change to workflows is asked about even when merges are automatic", async (t) => {

@@ -18,7 +18,7 @@ const FACTS = `query($owner: String!, $name: String!, $ref: String!, $branch: St
       number url isDraft isCrossRepository reviewDecision headRefOid additions deletions changedFiles
       reviewThreads(first: 100, after: $threads) { nodes { isResolved } pageInfo { hasNextPage endCursor } }
       commits(last: 1) { nodes { commit { oid statusCheckRollup { contexts(first: 100, after: $checks) { nodes {
-        ... on CheckRun { name status conclusion }
+        ... on CheckRun { name status conclusion checkSuite { databaseId } }
         ... on StatusContext { context state }
       } pageInfo { hasNextPage endCursor } } } } } }
     } }
@@ -29,7 +29,7 @@ const WATCH = `query($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) { pullRequest(number: $number) {
     state headRefOid
     latestReviews(first: 30) { nodes { id state body authorAssociation author { login __typename } } }
-    reviewThreads(last: 100) { nodes { isResolved comments(last: 20) { nodes { id body path line authorAssociation author { login __typename } } } } }
+    reviewThreads(last: 100) { nodes { id isResolved comments(last: 20) { nodes { id body path line authorAssociation author { login __typename } } } } }
     commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100) { nodes {
       ... on CheckRun { name status conclusion databaseId summary }
       ... on StatusContext { context state description }
@@ -41,15 +41,17 @@ const WATCH = `query($owner: String!, $name: String!, $number: Int!) {
 const AUTOMATION = /^\.github\/(workflows|actions)\//;
 /** GitHub lists no more files than this for a pull request. */
 const MAX_FILES = 3000;
-/** The branches the service makes to redo a merge and compare it, and removes at once. */
-const SCRATCH = "vera-check";
+/** The events whose workflow runs start again when a branch is pushed to. */
+const ON_PUSH = new Set(["push", "pull_request", "pull_request_target"]);
 
 const PASSED = new Set(["SUCCESS", "NEUTRAL", "SKIPPED"]);
 /** A check run or a commit status, as passed, failed or still running. */
 const checkOf = (node) => {
   if (node.context !== undefined) return { name: node.context, state: node.state === "SUCCESS" ? "success" : node.state === "PENDING" || node.state === "EXPECTED" ? "pending" : "failure" };
-  if (node.status !== "COMPLETED") return { name: node.name, state: "pending" };
-  return { name: node.name, state: PASSED.has(node.conclusion) ? "success" : "failure" };
+  // The check suite, by which the workflow run that made it is found.
+  const run = { name: node.name, ...(node.checkSuite ? { suite: node.checkSuite.databaseId } : {}) };
+  if (node.status !== "COMPLETED") return { ...run, state: "pending" };
+  return { ...run, state: PASSED.has(node.conclusion) ? "success" : "failure" };
 };
 
 export function createGitHub({ token, fetch: send = fetch, url = GITHUB_URL }) {
@@ -87,19 +89,6 @@ export function createGitHub({ token, fetch: send = fetch, url = GITHUB_URL }) {
     return true;
   }
 
-  /**
-   * Merges `head` (a commit) into `branch`: the merge commit as `{ sha, parents, tree }`, `{ conflict: true }` where GitHub cannot, or null
-   * where the branch holds it already.
-   */
-  async function mergeInto(repo, branch, head, message) {
-    const { status, data } = await call("POST", `/repos/${repo}/merges`, { base: branch, head, commit_message: message }, [409]);
-    if (status === 409) return { conflict: true };
-    return status === 204 ? null : { sha: data.sha, parents: data.parents.map((parent) => parent.sha), tree: data.commit.tree.sha };
-  }
-
-  /** Removes a branch that may not be there. */
-  const unbranch = (repo, branch) => call("DELETE", `/repos/${repo}/git/refs/heads/${branch}`, undefined, [404, 422]);
-
   /** The checks the base branch requires, from its protection and from the rulesets that reach it. */
   async function requiredChecks(repo, branch) {
     const name = encodeURIComponent(branch);
@@ -130,11 +119,19 @@ export function createGitHub({ token, fetch: send = fetch, url = GITHUB_URL }) {
           return { name: check, failed: state === "failure", pending: state === "pending", job: node.databaseId, summary: node.summary ?? node.description ?? "" };
         }),
         reviews: pull.latestReviews.nodes,
-        threads: pull.reviewThreads.nodes.map(({ isResolved, comments }) => ({ resolved: isResolved, comments: comments.nodes })),
+        threads: pull.reviewThreads.nodes.map(({ id, isResolved, comments }) => ({ id, resolved: isResolved, comments: comments.nodes })),
       };
     },
 
-    mergeInto,
+    /**
+     * Merges `head` (a commit) into `branch`: the merge commit as `{ sha, parents }`, `{ conflict: true }` where GitHub cannot, or null where
+     * the branch holds it already.
+     */
+    async mergeInto(repo, branch, head, message) {
+      const { status, data } = await call("POST", `/repos/${repo}/merges`, { base: branch, head, commit_message: message }, [409]);
+      if (status === 409) return { conflict: true };
+      return status === 204 ? null : { sha: data.sha, parents: data.parents.map((parent) => parent.sha) };
+    },
 
     /** How far `sha` is from the branch `base`: the commits it lacks (`behind`), the base's last (`tip`) and where the two parted (`fork`). */
     async drift(repo, base, sha) {
@@ -142,28 +139,20 @@ export function createGitHub({ token, fetch: send = fetch, url = GITHUB_URL }) {
       return { behind: data.behind_by, tip: data.base_commit.sha, fork: data.merge_base_commit.sha };
     },
 
+    /** Whether the base changed a workflow since the two parted (`fork` to `tip`): merging it needs the Workflows permission. */
+    async bringsWorkflows(repo, fork, tip) {
+      const { data } = await call("GET", `/repos/${repo}/compare/${fork}...${tip}`);
+      return (data.files ?? []).some((file) => file.filename.startsWith(".github/workflows/"));
+    },
+
     /**
-     * Whether `sha` is `from` with nothing but the base branch merged into it: a commit of two parents, `from` and one the base holds, whose
-     * tree is the one GitHub itself makes of those two, merged again on a branch made for it. Who made the commit and what it says of itself
-     * count for nothing.
+     * Of the `checks` of `sha`, the names of those that report again after a push: all but the ones a workflow run of another event made (a
+     * review, a comment, a dispatch). A token that may not read the runs counts them all.
      */
-    async isUpdate(repo, sha, from, base) {
-      const { data: commit } = await call("GET", `/repos/${repo}/git/commits/${sha}`);
-      if (commit.parents.length !== 2 || commit.parents[0].sha !== from) return false;
-      const onto = commit.parents[1].sha;
-      const { data: held } = await call("GET", `/repos/${repo}/compare/${onto}...${encodeURIComponent(base)}`);
-      if (held.status !== "ahead" && held.status !== "identical") return false;
-      const scratch = `${SCRATCH}/${sha.slice(0, 12)}`;
-      // One left by a life cut short is made again.
-      await unbranch(repo, scratch);
-      await call("POST", `/repos/${repo}/git/refs`, { ref: `refs/heads/${scratch}`, sha: from });
-      try {
-        const made = await mergeInto(repo, scratch, onto, "Merge to compare");
-        // The parents are checked too: somebody else may have written the branch meanwhile.
-        return Boolean(made && !made.conflict && made.parents[0] === from && made.parents[1] === onto && made.tree === commit.tree.sha);
-      } finally {
-        await unbranch(repo, scratch);
-      }
+    async rerunning(repo, sha, checks) {
+      const { status, data } = await call("GET", `/repos/${repo}/actions/runs?head_sha=${sha}&per_page=100`, undefined, [403, 404]);
+      const other = new Set(status === 200 ? data.workflow_runs.filter((run) => !ON_PUSH.has(run.event)).map((run) => run.check_suite_id) : []);
+      return checks.filter((check) => !other.has(check.suite)).map((check) => check.name);
     },
 
     /** The files the pull request changes that the base changed too since the two parted (`fork` to `tip`): where a conflict is. */
