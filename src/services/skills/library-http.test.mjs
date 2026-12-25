@@ -2,7 +2,8 @@
 // identity names; a body or a path never chooses whose library is read or written.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createStore } from "./store.mjs";
@@ -85,6 +86,25 @@ test("a refused write answers 400 with the lint's problems", async () => {
     assert.equal(r.status, 400);
     assert.equal(r.body.code, "refused");
     assert.match(r.body.problems.map((p) => p.message).join("\n"), /Use when/);
+  });
+});
+
+/** Every file under `dir`, the git repository included, with what it holds. */
+const held = (dir) =>
+  readdirSync(dir, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => join(entry.parentPath, entry.name))
+    .sort()
+    .map((path) => `${path} ${createHash("sha256").update(readFileSync(path)).digest("hex")}`);
+
+test("the reads an app outside Vera makes change nothing of the library, nor of one never written", async () => {
+  await withApi(async ({ call, dir }) => {
+    assert.equal((await call("PUT", "/v1/library/skills/checking-ci-before-merge", { who: `${A}:ada@example.com`, body: skill })).status, 200);
+    const before = held(dir);
+    for (const who of [`${A}:ada@example.com`, `${B}:bea@example.com`]) {
+      for (const path of ["/v1/library/skills", "/v1/library/rules", "/v1/library/skills/checking-ci-before-merge"]) await call("GET", path, { who });
+    }
+    assert.deepEqual(held(dir), before);
   });
 });
 

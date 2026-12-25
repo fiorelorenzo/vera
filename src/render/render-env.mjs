@@ -21,9 +21,10 @@ import { normalizeClientLocale } from "./client-locales.mjs";
 import { textIn, tenantTextsOf } from "./tenant-text.mjs";
 import { faceConfigOf } from "../tenant/face-config.mjs";
 import { appsSandbox } from "../tenant/apps-host.mjs";
-import { DEFAULT_SESSION_DAYS, OIDC_SESSION_SECRET_REF, SETTINGS_CREDENTIAL, CODE_REF_PREFIX, appCredentials, oidcIssuer, loopbackServerPort } from "../tenant/tenant.mjs";
+import { DEFAULT_SESSION_DAYS, OIDC_SESSION_SECRET_REF, SETTINGS_CREDENTIAL, CODE_REF_PREFIX, appCredentials, oidcIssuer, isProjectsService, loopbackServerPort } from "../tenant/tenant.mjs";
 import { oidcButtonLabel } from "./oidc-label.mjs";
 import { isBrowserMount } from "../../guard/gated-tools.mjs";
+import { isOwnService } from "../tenant/service-servers.mjs";
 import { ensureBrowserGateKey, BROWSER_GATE_KEY_ENV } from "../secrets/browser-gate-key.mjs";
 import { ensureIdentityKey, IDENTITY_KEY_ENV } from "../secrets/identity-key.mjs";
 import { ensureMemoryGateKey, MEMORY_GATE_KEY_ENV } from "../services/memory-gate/gate-key.mjs";
@@ -221,6 +222,25 @@ function faceValue(tenant) {
   return face === undefined ? "" : `'${JSON.stringify(face).replaceAll("'", "\\u0027")}'`;
 }
 
+/**
+ * `TENANT_OUTSIDE`: what the head is told about letting apps in (`features.outside`, docs/outside-doors.md): the longest access,
+ * the most each function may be opened to, and the connectors and voices of the installation with their names. A person's own
+ * connectors are in `TENANT_ACCESS`'s `serverOwners`. One JSON object in single quotes like `TENANT_TEXTS`.
+ */
+function outsideValue(tenant) {
+  const { maxDays, ...functions } = tenant.outside;
+  const value = {
+    maxDays,
+    functions,
+    connectors: tenant.servers
+      // The same rule the loader takes a level on: not a person's, not one of the installation's own services.
+      .filter((server) => server.owner === undefined && !isOwnService(server) && !isProjectsService(server))
+      .map((server) => ({ name: server.name, title: textIn(tenant, server.title) ?? server.name, max: server.outside })),
+    voices: tenant.voices.filter((voice) => voice.owner === undefined).map((voice) => ({ id: voice.id, name: textIn(tenant, voice.label), max: voice.outside })),
+  };
+  return `'${JSON.stringify(value).replaceAll("'", "\\u0027")}'`;
+}
+
 /** `TENANT_PICTURE_ROUTES`: `pictureRoutes` as one JSON array in single quotes like `TENANT_TEXTS`. */
 const pictureRoutesValue = (tenant) => `'${JSON.stringify(pictureRoutes(tenant)).replaceAll("'", "\\u0027")}'`;
 
@@ -392,6 +412,8 @@ function templateValues(tenant, { agentIds = {} } = {}) {
     tenantTexts: tenantTextsValue(tenant),
     // Only read inside the `face` block, which only renders with `features.face`.
     faceJson: faceValue(tenant),
+    // Only read inside the `outside` block, which only renders with `features.outside`.
+    outsideJson: outsideValue(tenant),
     // Only read inside the `pictures` block, which renders when a voice has `pictures: true`.
     pictureRoutesJson: pictureRoutesValue(tenant),
     // Only read inside the `quickPrompts` block, which only renders with `features.quickPrompts`.

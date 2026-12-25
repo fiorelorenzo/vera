@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parse } from "yaml";
-import { DEFAULT_IMAGES, composeProfileLines, profilesFor, renderComposeProfile, sandboxImageOf } from "./render-compose.mjs";
+import { DEFAULT_IMAGES, composeProfileLines, dropForeignEmpty, profilesFor, renderComposeProfile, sandboxImageOf } from "./render-compose.mjs";
 import { credentialFilesOf, serviceSpec, serviceValues } from "./service-spec.mjs";
 import { WHERE, composeTenant } from "./fixture.mjs";
 
@@ -188,6 +188,11 @@ test("rendering writes the Caddyfile for acme, nothing for no proxy, and creates
     for (const sub of ["images", "uploads", "logs", "mongo"]) assert.ok(existsSync(join(dir, "data", sub)), sub);
     assert.ok(existsSync(join(dir, "push")) && existsSync(join(dir, "home/.cache/tmp")));
 
+    // Search runs as the services' user and its folder is mounted: one the daemon had to make would be root's, and search would not start.
+    const searching = composeTenant({ features: "minimal", ingress: { kind: "none" } }, (t) => { t.features.meilisearch = true; t.credentials.MEILI_MASTER_KEY = "meili.secret"; });
+    renderComposeProfile(searching, { outDir: join(dir, "state4"), home: join(dir, "home"), data: join(dir, "searching"), pushState: join(dir, "push"), clientsDir: dir });
+    assert.ok(existsSync(join(dir, "searching", "meilisearch")));
+
     const none = composeTenant({ features: "minimal", ingress: { kind: "none" } });
     const out3 = join(dir, "state3");
     mkdirSync(out3);
@@ -349,10 +354,10 @@ test("a service builds the database address from its password file when it reads
   }
 });
 
-test("only the two services that read the database are given its password; the password's file is the copy they were given", () => {
-  for (const n of ["skills", "routine-notify"]) assert.ok(credentialFilesOf(n, composeTenant({ features: "full", browserEgress: ["example.com"] }, (t) => { t.features.skills = true; t.skills = {}; t.credentials.SKILLS_API_KEY = "skills.token"; })).includes("mongo-password.secret"), n);
+test("only the services that read the database are given its password; the password's file is the copy they were given", () => {
+  for (const n of ["skills", "routine-notify", "budget-guard"]) assert.ok(credentialFilesOf(n, composeTenant({ features: "full", browserEgress: ["example.com"] }, (t) => { t.features.skills = true; t.skills = {}; t.credentials.SKILLS_API_KEY = "skills.token"; })).includes("mongo-password.secret"), n);
   const t = composeTenant({ features: "standard" });
-  for (const n of ["websearch", "budget-guard", "watch", "pages", "artifacts", "escalation", "browser-broker"]) assert.ok(!credentialFilesOf(n, t).includes("mongo-password.secret"), `${n} has no database password`);
+  for (const n of ["websearch", "watch", "pages", "artifacts", "escalation", "browser-broker"]) assert.ok(!credentialFilesOf(n, t).includes("mongo-password.secret"), `${n} has no database password`);
   const v = serviceValues(t, WHERE);
   assert.equal(v.mongoPasswordFile, `${WHERE.clientsDir}/${t.id}/mongo-password.secret`);
 });
@@ -600,5 +605,22 @@ test("each head writes its logs in the folder the installation keeps, not in one
   for (const name of ["api", "api-next"]) {
     const dir = services[name].environment.find((line) => line.startsWith("LIBRECHAT_LOG_DIR="))?.split("=")[1];
     assert.ok(dir && services[name].volumes.some((volume) => volume.endsWith(`/logs:${dir}`)), name);
+  }
+});
+
+test("a data folder the daemon made as root is made again only when it is empty", () => {
+  const root = mkdtempSync(join(tmpdir(), "foreign-"));
+  try {
+    const [empty, full] = [join(root, "empty"), join(root, "full")];
+    mkdirSync(empty);
+    mkdirSync(full);
+    writeFileSync(join(full, "data.ms"), "kept");
+    const somebodyElse = process.getuid() + 1;
+    dropForeignEmpty(empty);
+    assert.ok(existsSync(empty), "its own is left");
+    for (const dir of [empty, full, join(root, "missing")]) dropForeignEmpty(dir, somebodyElse);
+    assert.deepEqual([existsSync(empty), existsSync(join(full, "data.ms"))], [false, true]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
   }
 });

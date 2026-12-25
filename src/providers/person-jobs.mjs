@@ -118,7 +118,7 @@ export function createPersonJobs({
   async function modelOf(tenant, who, { job, own, chat, background }) {
     if (tenant.features.settings) return ask(tenant, who.header, "/v1/accounts/model", { job, own, chat, background: background ? "1" : "" });
     const held = modelsHeld(tenant, who.email, { job, own });
-    return resolveModel(document(tenant), job, { held, chat }) ?? { ref: null, reason: "no_capable_model" };
+    return resolveModel(document(tenant), job, { held, chat: chat ?? own }) ?? { ref: null, reason: "no_capable_model" };
   }
 
   /** The person's accounts of the plan `service` for `model`, in the order to try them: `[{ id, prefix }]`. */
@@ -146,7 +146,7 @@ export function createPersonJobs({
     const tenant = tenantNow();
     const who = identityOf(tenant, { identity, person });
     const own = tenant.voices.find((entry) => entry.id === (voice ?? who.voice))?.model;
-    const answer = await modelOf(tenant, who, { job, own, chat: chat ?? own, background });
+    const answer = await modelOf(tenant, who, { job, own, chat, background });
     if (!answer?.ref) throw new JobWaitingError(answer?.reason ?? "settings_unavailable", { resetsAt: answer?.resetsAt });
     const { providerId, modelId, accountId } = splitChoiceRef(answer.ref) ?? {};
     const provider = tenant.models.providers.find((entry) => entry.id === providerId);

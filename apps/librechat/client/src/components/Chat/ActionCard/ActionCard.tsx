@@ -259,6 +259,7 @@ export default function ActionCard<B extends ActionCardButton = ActionCardButton
                 <div key={button.id} className="flex min-w-0 flex-col items-start gap-1">
                   <CardButton
                     intent={BUTTON_INTENT[button.effect]}
+                    className="h-auto min-h-10 max-w-full [overflow-wrap:anywhere] whitespace-normal"
                     disabled={working && !pressed}
                     loading={working && pressed}
                     data-effect={button.effect}

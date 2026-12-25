@@ -161,7 +161,7 @@ async function waitForHealth(url, timeoutMs) {
  *   caller syncs later, after it restarted the services a sync reads tools from (the Settings service's render plan restarts them between the two)
  * @param {(line: string) => void} [log]
  */
-export async function runUp({ repoRoot, tenant: tenantId, compose: composeArg, dryRun = false, doctor = true, sync = true }, log = console.log, { syncRoles = runSyncRoles } = {}) {
+export async function runUp({ repoRoot, tenant: tenantId, compose: composeArg, dryRun = false, doctor = true, sync = true }, log = console.log, deps = {}) {
   const { tenant, tenantDir } = resolveTenant(tenantId);
   const compose = composeFileFor({ repoRoot, compose: composeArg });
   const outDir = defaultOutDir(tenantId);
@@ -184,27 +184,30 @@ export async function runUp({ repoRoot, tenant: tenantId, compose: composeArg, d
 
   const done = holdMaintenance(outDir, "up");
   try {
-    return await converge({ repoRoot, tenantId, tenantDir, compose, outDir, doctor, sync }, log, { syncRoles });
+    return await converge({ repoRoot, tenantId, tenant, tenantDir, compose, outDir, doctor, sync }, log, deps);
   } finally {
     done();
   }
 }
 
-/** What `runUp` does once it is known to change the installation, which the installation's own check is told for as long as it takes. */
-async function converge({ repoRoot, tenantId, tenantDir, compose, outDir, doctor, sync }, log, { syncRoles }) {
-  const startedBefore = headStartedAt(compose, outDir);
+/**
+ * What `runUp` does once it is known to change the installation, which the installation's own check is told for as long as it takes.
+ * `deps` are test seams for the steps that need a running install.
+ */
+async function converge({ repoRoot, tenantId, tenant, tenantDir, compose, outDir, doctor, sync }, log, deps) {
+  const startedBefore = (deps.startedAt ?? headStartedAt)(compose, outDir);
   const drawn = avatarDigests(tenantDir);
-  await runRender({ repoRoot, tenant: tenantId, target: "all", out: outDir }, log);
+  await (deps.render ?? runRender)({ repoRoot, tenant: tenantId, target: "all", out: outDir }, log);
 
   // The directories of Unix sockets exist, owned by the administrator's uid (the services', 1000), before compose bind-mounts them: a source the daemon finds missing is made as root.
   const root = parseEnvFile(readFileSync(join(outDir, "compose.env"), "utf8")).VERA_ROOT;
   if (root) ensureSocketDirs(root);
-  const composeResult = await upServices({ repoRoot, tenantId, compose, outDir }, log);
+  const composeResult = await (deps.up ?? upServices)({ repoRoot, tenantId, compose, outDir }, log);
   if (composeResult.status !== 0) throw new CliError(`docker compose up failed (exit ${composeResult.status})`, { exitCode: 1 });
 
   // What `up -d` started has to be ready before the head connects to it and the sync asks for its tools, and the head has to run the config just rendered (the head,
   // not the file as it was before this run: the installer renders before it calls this, and an earlier run that stopped after its render left the file ahead of the head).
-  await settleAfterUp({ compose, outDir, startedBefore, restart: () => restartHead({ repoRoot, tenantId, compose }, log), log });
+  await (deps.settle ?? settleAfterUp)({ compose, outDir, startedBefore, restart: () => restartHead({ repoRoot, tenantId, compose }, log), log });
 
   const changed = avatarsChanged(drawn, avatarDigests(tenantDir));
   if (!sync) {
@@ -216,23 +219,23 @@ async function converge({ repoRoot, tenantId, tenantDir, compose, outDir, doctor
   const agentsBefore = readOrNull(join(outDir, AGENTS_FILE));
   const syncResult = uploadingPictures(outDir, changed, (avatars) => {
     if (avatars) log("a voice's picture changed: the sync uploads the pictures again");
-    return runSync({ repoRoot, tenant: tenantId, write: true, record: false, avatars }, log);
+    return (deps.sync ?? runSync)({ repoRoot, tenant: tenantId, write: true, record: false, avatars }, log);
   });
   if (syncResult.exitCode !== 0) throw new CliError(`sync-agents.mjs exited ${syncResult.exitCode}`, { exitCode: 1 });
 
   // A head made again for the new agents has read what the sync wrote: it is not restarted a second time.
-  if (!(await recreateForNewAgents({ repoRoot, tenantId, compose, outDir, before: agentsBefore }, log))) await restartHead({ repoRoot, tenantId, compose }, log);
+  if (!(await (deps.recreate ?? recreateForNewAgents)({ repoRoot, tenantId, compose, outDir, before: agentsBefore }, log))) await restartHead({ repoRoot, tenantId, compose }, log);
 
   // The head's roles follow the tenant file on every update, not only when a role is changed in Settings: a release that adds a permission bit reaches the roles here.
-  syncRoles({ tenantDir }, log);
+  (deps.syncRoles ?? runSyncRoles)({ tenantDir }, log);
 
-  await bindOwnerIfNeeded({ tenant, tenantDir }, log);
-  await refuseLeftoverAccounts({ tenant });
+  await (deps.bind ?? bindOwnerIfNeeded)({ tenant, tenantDir }, log);
+  await (deps.leftovers ?? refuseLeftoverAccounts)({ tenant });
 
   // The Settings service runs the doctor itself, as a step of its own, after it has installed the units a feature switch added:
   // a doctor run before that reports the new unit as inactive and fails a change that is fine.
   if (!doctor) return { exitCode: 0 };
-  return runDoctor({ repoRoot, tenant: tenantId, compose }, log);
+  return (deps.doctor ?? runDoctor)({ repoRoot, tenant: tenantId, compose }, log);
 }
 
 /** The voice id -> agent id map the sync keeps beside the rendered config. */

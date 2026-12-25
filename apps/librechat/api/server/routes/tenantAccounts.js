@@ -11,7 +11,7 @@
  *
  * Only the routes in `ROUTES` are forwarded, by method and exact shape; anything else is the app's 404. The body sent on
  * is rebuilt from the fields the service reads (`service`; `state` and `redirectUrl`; `state` and `choice`; `name` and `grants`
- * (`who`, `models`); `service`, `autoSwitch` and `account`), never passed through, and the only query names forwarded are `state`,
+ * (`who`, `models`); `service`, `autoSwitch` and `account`; `job` and `ref`), never passed through, and the only query names forwarded are `state`,
  * `service` and, on `choices`, `person`. The service's `route` read (the
  * prefixes a turn tries) is the model client's own call (`packages/api/src/utils/subscriptionPrefix.ts`) and is not a
  * route here: no browser can ask for a prefix. The person's own `Authorization` and cookies are never forwarded. A session that
@@ -46,6 +46,8 @@ const ROUTES = [
   ['GET', /^\/preferences\/?$/, 'preferences'],
   ['PUT', /^\/preferences\/?$/, 'setPreferences'],
   ['GET', /^\/choices\/?$/, 'choices'],
+  ['GET', /^\/jobs\/?$/, 'jobs'],
+  ['PUT', /^\/jobs\/?$/, 'setJob'],
   ['PUT', /^\/([^/]+)\/access\/?$/, 'access'],
   ['DELETE', /^\/([^/]+)$/, 'remove'],
 ];
@@ -148,6 +150,18 @@ function plan(req, route) {
         return [400, 'bad_service', 'service must be claude or codex'];
       }
       return { path: `/v1/accounts/next?service=${service}` };
+    }
+    case 'jobs':
+      return { path: '/v1/accounts/jobs' };
+    case 'setJob': {
+      const { job, ref } = req.body ?? {};
+      if (typeof job !== 'string' || job === '' || job.length > MAX_MODEL_CHARS) {
+        return [400, 'bad_job', 'job must name a kind of work'];
+      }
+      if (ref !== null && (typeof ref !== 'string' || ref === '' || ref.length > MAX_MODEL_CHARS)) {
+        return [400, 'bad_model', 'ref must name a model, or be null'];
+      }
+      return { path: '/v1/accounts/jobs', body: { job, ref } };
     }
     case 'preferences':
       return { path: '/v1/accounts/preferences' };

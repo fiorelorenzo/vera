@@ -1,11 +1,9 @@
 jest.mock('../tenantChoices', () => ({
   fetchChoices: jest.fn(),
   fetchJobModel: jest.fn(),
+  fetchTurnModels: jest.fn(),
   keepRoute: jest.fn(),
   settingsConfigured: jest.fn(),
-}));
-jest.mock('../tenantAccess', () => ({
-  canUseVoice: (user, voice) => !user?.denied?.includes(voice),
 }));
 jest.mock('@librechat/api', () => ({
   accountPrefixes: jest.fn(),
@@ -14,13 +12,15 @@ jest.mock('@librechat/api', () => ({
   getModelMaxTokens: (model) => (model === 'gpt-small' ? 128000 : undefined),
 }));
 const { accountPrefixes } = require('@librechat/api');
-const { fetchChoices, fetchJobModel, keepRoute, settingsConfigured } = require('../tenantChoices');
 const {
-  delegatedAgent,
-  delegatedVoicesOf,
-  createDelegatedModelHandler,
-  titleModelFor,
-} = require('../tenantDelegatedModel');
+  fetchChoices,
+  fetchJobModel,
+  fetchTurnModels,
+  keepRoute,
+  settingsConfigured,
+} = require('../tenantChoices');
+const { askTurn } = require('../tenantTurnModels');
+const { delegatedAgent, titleModelFor } = require('../tenantDelegatedModel');
 
 const PROVIDERS = {
   anthropic: {
@@ -104,6 +104,13 @@ describe('a delegated run of a voice', () => {
     expect(accountPrefixes).not.toHaveBeenCalled();
   });
 
+  it('runs on what the service answers for the person on a key too, their choice before the installation’s', async () => {
+    answers('claude/claude-opus-5');
+    const agent = stored('agent_posts');
+    await expect(run(agent)).resolves.toBe(agent);
+    expect(fetchJobModel.mock.calls[0][1]).toBe('voice:posts');
+  });
+
   it('keeps its own model when its voice has none set for delegated work, or it is no voice', async () => {
     for (const id of ['agent_chat', 'agent_personal']) {
       const agent = stored(id);
@@ -137,7 +144,6 @@ describe('a delegated run on a plan', () => {
       model_parameters: { model: 'gpt-small', maxContextTokens: 128000 },
     });
     expect(fetchJobModel).toHaveBeenCalledWith(user, 'voice:posts', {
-      choice: null,
       account: 'mine.json',
       route: true,
     });
@@ -156,15 +162,15 @@ describe('a delegated run on a plan', () => {
     expect(await run(agent)).toBe(agent);
   });
 
-  it('runs a helper on the model the service answers for its job, the helper’s own off a plan', async () => {
+  it('runs a helper on the model the service answers for its job, on a key too, and on its own with no service', async () => {
     process.env.TENANT_HELPER_JOBS = JSON.stringify({ agent_helper: 'reading' });
     answers('codex/gpt-small');
     const helper = { ...stored('agent_helper', 'plan'), model: 'claude-sonnet-5' };
     await expect(run(helper)).resolves.toMatchObject({ provider: 'chatgpt', model: 'gpt-small' });
     expect(fetchJobModel.mock.calls[0][1]).toBe('reading');
     fetchJobModel.mockClear();
-    const onKey = stored('agent_helper');
-    expect(await run(onKey)).toBe(onKey);
+    await expect(run(stored('agent_helper'))).resolves.toMatchObject({ model: 'gpt-small' });
+    fetchJobModel.mockClear();
     settingsConfigured.mockReturnValue(false);
     expect(await run(helper)).toBe(helper);
     expect(fetchJobModel).not.toHaveBeenCalled();
@@ -227,7 +233,7 @@ describe('the model a title is written with', () => {
     ).resolves.toEqual({ endpoint: 'chatgpt', model: 'gpt-small' });
     expect(fetchJobModel.mock.calls[0].slice(1)).toEqual([
       'titles',
-      { chat: 'plan/claude-opus-5', account: undefined, route: true },
+      { chat: 'plan/claude-opus-5', own: 'plan/claude-opus-5', account: undefined, route: true },
     ]);
   });
 
@@ -240,72 +246,43 @@ describe('the model a title is written with', () => {
     expect(fetchJobModel.mock.calls[0][1]).toBe('titles');
   });
 
-  it('is the title model on a key, whoever asks', async () => {
+  it('takes what the turn was answered without asking again, unless the run is on another provider', async () => {
+    fetchTurnModels.mockResolvedValue([{ job: 'titles', ref: 'claude/claude-sonnet-5' }]);
+    const user = { ...USER };
+    askTurn(user, [{ job: 'titles', chat: 'claude/claude-opus-5' }]);
+    const own = { endpoint: 'anthropic', model: 'claude-opus-5' };
+    await expect(titleModelFor({ user, endpoint: 'anthropic', own })).resolves.toEqual({
+      endpoint: 'anthropic',
+      model: 'claude-sonnet-5',
+    });
+    expect(fetchJobModel).not.toHaveBeenCalled();
+    answers('codex/gpt-small');
+    await expect(
+      titleModelFor({
+        user,
+        endpoint: 'chatgpt',
+        own: { endpoint: 'chatgpt', model: 'gpt-small' },
+      }),
+    ).resolves.toEqual({ endpoint: 'chatgpt', model: 'gpt-small' });
+    expect(fetchJobModel.mock.calls[0][1]).toBe('titles');
+  });
+
+  it('is the title model on a key where the service does not answer', async () => {
     expect(await title({ switching: false, preferred: 'A' }, undefined, 'anthropic')).toBe(
       'claude-sonnet-5',
     );
   });
-});
 
-describe("a person's own model for delegated work", () => {
-  const granted = () =>
-    fetchChoices.mockResolvedValue([{ providerId: 'claude', models: [{ id: 'claude-opus-5' }] }]);
-  const choosing = (model) => ({
-    ...USER,
-    personalization: { delegatedModels: [{ voice: 'posts', model }] },
-  });
-
-  it('asks the service with it, and runs on what it answers', async () => {
+  it('is what the service answers on a key, their choice before the configured title model', async () => {
     answers('claude/claude-opus-5');
-    const agent = stored('agent_posts');
-    await expect(run(agent, choosing('claude/claude-opus-5'))).resolves.toBe(agent);
-    expect(fetchJobModel.mock.calls[0][2]).toMatchObject({ choice: 'claude/claude-opus-5' });
+    expect(await title({}, undefined, 'anthropic')).toBe('claude-opus-5');
   });
 
-  it("takes the installation's where the service does not answer", async () => {
-    await expect(
-      run(stored('agent_posts'), choosing('claude/claude-opus-5')),
-    ).resolves.toMatchObject({ model: 'claude-sonnet-5' });
-  });
-
-  it('lists the delegated voices the role allows, with the installation model named', () => {
-    expect(delegatedVoicesOf(USER)).toEqual([{ voice: 'posts', label: 'Claude Sonnet 5' }]);
-    expect(delegatedVoicesOf({ ...USER, denied: ['posts'] })).toEqual([]);
-  });
-
-  const put = async (body, user = USER) => {
-    const updateUser = jest.fn().mockResolvedValue({});
-    const res = { status: jest.fn().mockReturnThis(), json: jest.fn() };
-    await createDelegatedModelHandler(updateUser)({ user, body, headers: {} }, res);
-    return { updateUser, status: res.status.mock.calls[0][0] };
-  };
-
-  it('stores a granted model, and null takes the choice out', async () => {
-    granted();
-    const set = await put({ voice: 'posts', model: 'claude/claude-opus-5' });
-    expect(set.status).toBe(200);
-    expect(set.updateUser).toHaveBeenCalledWith('u1', {
-      'personalization.delegatedModels': [{ voice: 'posts', model: 'claude/claude-opus-5' }],
-    });
-    const cleared = await put({ voice: 'posts', model: null }, choosing('claude/claude-opus-5'));
-    expect(cleared.updateUser).toHaveBeenCalledWith('u1', {
-      'personalization.delegatedModels': [],
-    });
-  });
-
-  it('refuses a model the person was not granted, and a voice that is not theirs or not delegated', async () => {
-    granted();
-    for (const [body, user] of [
-      [{ voice: 'posts', model: 'claude/claude-sonnet-5' }, USER],
-      [{ voice: 'chat', model: null }, USER],
-      [
-        { voice: 'posts', model: null },
-        { ...USER, denied: ['posts'] },
-      ],
-    ]) {
-      const refused = await put(body, user);
-      expect(refused.status).toBe(403);
-      expect(refused.updateUser).not.toHaveBeenCalled();
-    }
+  it('is the conversation’s model on the title endpoint where none is configured and no service answers', async () => {
+    settingsConfigured.mockReturnValue(false);
+    const own = { endpoint: 'plan', model: 'claude-opus-5' };
+    await expect(titleModelFor({ user: { ...USER }, endpoint: 'anthropic', own })).resolves.toEqual(
+      { endpoint: 'anthropic', model: 'claude-opus-5' },
+    );
   });
 });

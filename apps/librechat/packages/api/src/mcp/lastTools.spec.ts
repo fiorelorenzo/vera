@@ -1,16 +1,25 @@
 import mongoose from 'mongoose';
 import { MongoMemoryServer } from 'mongodb-memory-server';
-import { createMCPLastToolListMethods } from '@librechat/data-schemas';
+import { createModels, createMethods, createMCPLastToolListMethods } from '@librechat/data-schemas';
 import type { LCAvailableTools } from './types';
 import {
   isKeptAcrossRestarts,
   createMCPLastToolLists,
+  readMCPSignIn,
   refreshAfterFirstCall,
   startDeferredRefreshes,
 } from './lastTools';
 import { createMCPCatalogStore } from './catalog/store';
+import { MCPTokenStorage } from './oauth/tokens';
 import { createMCPToolCacheService } from './tools';
 import type { ParsedServerConfig } from './types';
+
+/** The token records hold their secrets encrypted with the installation's key, which no spec has. */
+jest.mock('@librechat/data-schemas', () => ({
+  ...jest.requireActual('@librechat/data-schemas'),
+  encryptV2: async (value: string) => value,
+  decryptV2: async (value: string) => value,
+}));
 
 const tools = (name: string): LCAvailableTools => ({
   [name]: {
@@ -127,9 +136,10 @@ describe('the note of a server that did not answer', () => {
     created.mockRestore();
   });
 
-  it('stands under one build and configuration, and not past its time', async () => {
+  it('outlives an update, under one configuration, and not past its time', async () => {
     await lists().saveHold({ ...scope, hold });
-    await expect(lists('r2').loadHold(scope)).resolves.toBeNull();
+    await lists('r2').prune([{ serverName: scope.serverName, configGeneration: 'g1' }]);
+    await expect(lists('r2').loadHold(scope)).resolves.toEqual(hold);
     await expect(lists().loadHold({ ...scope, configGeneration: 'g2' })).resolves.toBeNull();
 
     await lists().saveHold({ ...scope, hold: { ...hold, expireAt: Date.now() - 1 } });
@@ -151,6 +161,122 @@ describe('the note of a server that did not answer', () => {
       .updateOne({ _id: people.u1 }, { $set: { accessEndedAt: new Date() } });
     await kept.saveHold({ ...scope, hold });
     await expect(count()).resolves.toBe(0);
+  });
+});
+
+describe('the list of a server that signs the person in', () => {
+  const under = { ...scope, underSignIn: true };
+  const count = () => mongoose.connection.collection('mcp_last_tool_lists').countDocuments();
+  const identifier = `mcp:${scope.serverName}`;
+  let methods: ReturnType<typeof createMethods>;
+  beforeAll(() => {
+    createModels(mongoose);
+    methods = createMethods(mongoose);
+  });
+
+  /** What a sign-in, or a refresh of `set`, leaves in the token records. */
+  const store = async (expectedCredentialSetId?: string, expires_in = 3600) =>
+    MCPTokenStorage.storeTokens({
+      userId: scope.userId,
+      serverName: scope.serverName,
+      tokens: { access_token: 'a', refresh_token: 'r', token_type: 'Bearer', expires_in },
+      createToken: methods.createToken,
+      updateToken: methods.updateToken,
+      findToken: methods.findToken,
+      deleteTokens: methods.deleteTokens,
+      clientInfo: { client_id: 'c' },
+      expectedCredentialSetId,
+    });
+  /** A new process: nothing of the last one but what the database holds. */
+  const restarted = () =>
+    createMCPLastToolLists(
+      createMCPLastToolListMethods(mongoose),
+      () => 'r2',
+      (userId, serverName) => readMCPSignIn({ userId, serverName, findToken: methods.findToken }),
+    );
+  const listed = async () => {
+    const signedIn = await store();
+    await restarted().save({ ...under, tools: tools('a'), signInId: signedIn.sign_in_id });
+    return signedIn;
+  };
+
+  it('outlives a token refresh and a restart, so the next message connects nothing', async () => {
+    const signedIn = await listed();
+
+    /** As a refresh does it: the cached list is invalidated, then the new tokens are stored. */
+    await restarted().invalidate(scope.userId, scope.serverName);
+    const refreshed = await store(signedIn.credential_set_id);
+
+    expect(refreshed.credential_set_id).not.toBe(signedIn.credential_set_id);
+    expect(refreshed.sign_in_id).toBe(signedIn.sign_in_id);
+    await expect(restarted().load(under)).resolves.toEqual(tools('a'));
+  });
+
+  it("is nobody else's after another interactive sign-in", async () => {
+    await listed();
+    await store();
+
+    await expect(restarted().load(under)).resolves.toBeNull();
+    await expect(count()).resolves.toBe(0);
+  });
+
+  it('is written only by a connection that used the sign-in the person holds', async () => {
+    const before = await store();
+    await store();
+
+    await restarted().save({ ...under, tools: tools('a'), signInId: before.sign_in_id });
+    await restarted().save({ ...under, tools: tools('a') });
+
+    await expect(count()).resolves.toBe(0);
+  });
+
+  it('is offered no more once the refresh was refused, the credential rejected or it expired', async () => {
+    for (const field of ['refused_refresh_set_id', 'rejected_credential_set_id'] as const) {
+      const signedIn = await listed();
+      await MCPTokenStorage.markAuthorizationRejected({
+        userId: scope.userId,
+        serverName: scope.serverName,
+        credentialSetId: signedIn.credential_set_id as string,
+        findToken: methods.findToken,
+        updateToken: methods.updateToken,
+        field,
+      });
+      await expect(restarted().load(under)).resolves.toBeNull();
+      await expect(count()).resolves.toBe(0);
+    }
+    await listed();
+    await methods.deleteTokens({ userId: scope.userId, identifier });
+    await methods.deleteTokens({ userId: scope.userId, identifier: `${identifier}:refresh` });
+    await expect(restarted().load(under)).resolves.toBeNull();
+    await expect(count()).resolves.toBe(0);
+  });
+
+  it('is kept for a sign-in older than the identity from its first refresh on', async () => {
+    const signedIn = await store();
+    await mongoose.connection
+      .collection('tokens')
+      .updateMany({}, { $unset: { 'metadata.sign_in_id': '' } });
+    await expect(restarted().load(under)).resolves.toBeNull();
+
+    const refreshed = await store(signedIn.credential_set_id);
+    await restarted().save({ ...under, tools: tools('a'), signInId: refreshed.sign_in_id });
+
+    expect(refreshed.sign_in_id).toEqual(expect.any(String));
+    await expect(restarted().load(under)).resolves.toEqual(tools('a'));
+  });
+
+  it('leaves the note of a refused server when it finds no sign-in', async () => {
+    const hold = {
+      needsSignIn: true,
+      failures: 1,
+      retryAt: Date.now(),
+      expireAt: Date.now() + 60_000,
+    };
+    await restarted().saveHold({ ...scope, hold });
+
+    await restarted().load(under);
+
+    await expect(restarted().loadHold(scope)).resolves.toEqual(hold);
   });
 });
 
@@ -193,12 +319,12 @@ describe('who keeps a list', () => {
     await expect(kept.load({ ...scope, serverName: 'mine' })).resolves.not.toBeNull();
   });
 
-  it('is no server that signs the person in as it connects', () => {
+  it('is no server that acts on behalf of the person', () => {
     const config = { type: 'streamable-http', url: 'https://a.example.test/mcp' };
 
     expect(isKeptAcrossRestarts(config as ParsedServerConfig)).toBe(true);
     expect(isKeptAcrossRestarts({ ...config, requiresOAuth: true } as ParsedServerConfig)).toBe(
-      false,
+      true,
     );
     expect(
       isKeptAcrossRestarts({ ...config, obo: { scopes: 'x' } } as unknown as ParsedServerConfig),
@@ -282,14 +408,13 @@ describe('reading a kept list', () => {
     expect(first.configGeneration).not.toBe(second.configGeneration);
   });
 
-  it('reads none for a server that signs the person in', async () => {
+  it('asks for the list of a server that signs the person in under their sign-in', async () => {
     const getLastTools = jest.fn().mockResolvedValue(tools('a'));
     const { getLastMCPServerTools } = service(getLastTools);
 
-    await expect(
-      getLastMCPServerTools('u1', 'srv', { ...config, requiresOAuth: true }, 'apps'),
-    ).resolves.toBeNull();
-    expect(getLastTools).not.toHaveBeenCalled();
+    await getLastMCPServerTools('u1', 'srv', { ...config, requiresOAuth: true }, 'apps');
+
+    expect(getLastTools).toHaveBeenCalledWith(expect.objectContaining({ underSignIn: true }));
   });
 });
 

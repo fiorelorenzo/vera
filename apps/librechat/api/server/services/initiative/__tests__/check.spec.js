@@ -230,13 +230,17 @@ describe('the check for something new', () => {
     expect(runRound).toHaveBeenCalledTimes(1);
   });
 
-  it('asks once more a round that ended on a limit', async () => {
+  it('asks once more a round that ran out with nothing, and none that handed over', async () => {
     const { world, runRound, after } = setup();
     world.matters = new Set();
     await after(0);
     world.items.post = ['m2', 'm1'];
     runRound.mockResolvedValue({ ended: 'steps' });
     expect((await after(HOUR)).map(([voice]) => voice)).toEqual(['chat']);
+    expect((await after(HOUR)).map(([voice]) => voice)).toEqual(['chat']);
+    expect(await after(HOUR)).toEqual([]);
+    world.items.post = ['m3', 'm2', 'm1'];
+    runRound.mockResolvedValue({ ended: 'handed_over', limit: 'steps', matters: 0 });
     expect((await after(HOUR)).map(([voice]) => voice)).toEqual(['chat']);
     expect(await after(HOUR)).toEqual([]);
   });

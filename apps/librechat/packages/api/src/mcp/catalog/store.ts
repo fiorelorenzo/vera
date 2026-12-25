@@ -227,7 +227,7 @@ export interface CatalogStoreDeps {
   waitForRedis?: () => Promise<void>;
   userConnectionIdleTimeout?: number | string;
   /** TENANT-ONLY: each person's lists as they are kept across restarts (`../lastTools.ts`). */
-  lastToolLists?: Pick<MCPLastToolLists, 'save' | 'remove'>;
+  lastToolLists?: Pick<MCPLastToolLists, 'save' | 'invalidate'>;
 }
 
 export interface CachedToolsOptions {
@@ -245,6 +245,10 @@ export interface GuardedToolsOptions extends CachedToolsOptions {
   publicationGeneration: string;
   /** TENANT-ONLY: set by the writer, who knows the server's configuration (`../lastTools.ts`, `isKeptAcrossRestarts`). */
   keepAcrossRestarts?: boolean;
+  /** TENANT-ONLY: the server signs the person in (`../lastTools.ts`, `signsInByOAuth`). */
+  underSignIn?: boolean;
+  /** TENANT-ONLY: the sign-in of the connection that read the list. */
+  signInId?: string;
 }
 
 interface GuardedEntry {
@@ -1062,7 +1066,7 @@ export function createMCPCatalogStore(deps: CatalogStoreDeps): MCPCatalogStore {
       }
       await cache.delete(ToolCacheKeys.MCP_SERVER(userId, serverName));
       /** Not caught: a list that cannot be removed fails the sign-out or removal that asked for it. */
-      await deps.lastToolLists?.remove(userId, [serverName]);
+      await deps.lastToolLists?.invalidate(userId, serverName);
       return generation;
     });
   }

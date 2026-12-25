@@ -9,20 +9,19 @@ const {
   ToolCacheKeys,
   createMCPCatalogStore,
   createMCPLastToolLists,
+  deferMCPLastToolListMethods,
+  readMCPSignIn,
 } = require('@librechat/api');
 const getLogStores = require('~/cache/getLogStores');
 
 /** TENANT-ONLY (LOR-1704): the lists a restart does not lose. The models are asked for when used: they load through this file. */
 const db = () => require('~/models');
-const lastToolLists = createMCPLastToolLists({
-  findMCPLastToolList: (...args) => db().findMCPLastToolList(...args),
-  saveMCPLastToolList: (...args) => db().saveMCPLastToolList(...args),
-  deleteMCPLastToolLists: (...args) => db().deleteMCPLastToolLists(...args),
-  pruneMCPLastToolLists: (...args) => db().pruneMCPLastToolLists(...args),
-  findMCPServerHold: (...args) => db().findMCPServerHold(...args),
-  saveMCPServerHold: (...args) => db().saveMCPServerHold(...args),
-  deleteMCPServerHold: (...args) => db().deleteMCPServerHold(...args),
-});
+const lastToolLists = createMCPLastToolLists(
+  deferMCPLastToolListMethods(db),
+  undefined,
+  (userId, serverName) =>
+    readMCPSignIn({ userId, serverName, findToken: (...args) => db().findToken(...args) }),
+);
 
 const store = createMCPCatalogStore({
   lastToolLists,

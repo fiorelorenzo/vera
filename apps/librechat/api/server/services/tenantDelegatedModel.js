@@ -4,27 +4,19 @@
  * What the runs beside a chat run on: a voice another one hands work to, its browser and reading helpers, and the title. A voice is one
  * stored agent with one model, the strong one it answers a person with; a voice that names no model of its own in the tenant file runs a
  * delegated job on `TENANT_DELEGATED_MODELS` (`{ "<voice id>": "<provider id>/<model id>" }`, one entry per delegated voice, rendered by
- * the host from `src/providers/model-jobs.mjs`). A person may choose their own for each of those voices
- * (`personalization.delegatedModels`). The voice -> agent map is the rendered `modelSpecs` (the spec's `name` is the voice id). The
- * stored agent is never touched: this is a per-run copy, made where a subagent's record is read, so its description, its pricing and its
- * run all see one model.
+ * the host from `src/providers/model-jobs.mjs`). The voice -> agent map is the rendered `modelSpecs` (the spec's `name` is the voice id).
+ * The stored agent is never touched: this is a per-run copy, made where a subagent's record is read, so its description, its pricing and
+ * its run all see one model.
  *
- * Off a plan, the installation's model needs no listing and nothing is asked. Where a plan is involved the Settings service answers for
- * the person (`fetchJobModel`, the job `voice:<id>`, `browser`, `reading` or `titles`): their choice, the installation's while it is
- * theirs, else the best they have, so a person with any single plan never has to choose. With no answer the run keeps the model it has,
- * or the installation's where `planServes`.
+ * The Settings service answers for the person (`fetchJobModel`, the job `voice:<id>`, `browser`, `reading` or `titles`): their choice,
+ * the installation's while it is theirs, else the best they have, so a person with any single plan never has to choose. With no Settings
+ * service, or no answer, the run keeps the model it has, or the installation's (on a plan only where `planServes`).
  */
 const { accountPrefixes } = require('@librechat/api');
+const { Constants } = require('librechat-data-provider');
 const { fetchChoices, fetchJobModel, keepRoute, settingsConfigured } = require('./tenantChoices');
-const {
-  resolveRef,
-  refOfAgent,
-  onModel,
-  mayPick,
-  overrideRefusal,
-  modelLabelsOf,
-} = require('./tenantModel');
-const { canUseVoice } = require('./tenantAccess');
+const { resolveRef, refOfAgent, onModel, mayPick } = require('./tenantModel');
+const { turnAnswer } = require('./tenantTurnModels');
 
 const parsed = new Map();
 
@@ -102,28 +94,48 @@ async function planServes(user, target) {
 }
 
 /**
- * The model of `job` for `user`, its plan accounts answered in the same request and kept for the run's first call: the target, null
- * where nothing of theirs can do the job, or undefined where the service did not answer. Asked once a request for one job.
+ * The target of a job's `answer`, its plan accounts kept for the run's first call: null where nothing of theirs can do the job, or
+ * undefined where the service did not answer.
  */
+function targetOf(user, answer, account) {
+  if (answer == null || answer.reason === 'proxy_unreachable') {
+    return undefined;
+  }
+  const target = resolveRef(answer.ref);
+  if (target != null) {
+    keepRoute(user, target, answer.route, account);
+  }
+  return target;
+}
+
+/** The model of `job` for `user` (`targetOf`), its accounts asked in the same request. Asked once a request for one job. */
 function targetFor(user, job, turn) {
   return once(user, `job ${job}`, async () => {
     const account = user.subscriptionAccount;
     const answer = await fetchJobModel(user, job, { ...turn, account, route: true });
-    if (answer == null || answer.reason === 'proxy_unreachable') {
-      return undefined;
-    }
-    const target = resolveRef(answer.ref);
-    if (target != null) {
-      keepRoute(user, target, answer.route, account);
-    }
-    return target;
+    return targetOf(user, answer, account);
   });
 }
 
 /**
- * The model a title of `user`'s is written on: `model` of `endpoint`, the configured title model, while their turn could be routed to it;
- * else the cheapest they have, the chat's provider first; else the conversation's own (`own`). A run Vera moved to another model
- * (`moved`) asks the service at once: the configured title model sits on the voice's endpoint, not on the one the run is on.
+ * The title's target for a chat on `chat`: what the turn was answered, where it asked about a chat on that provider, else asked now (a
+ * run moved to another provider since, a schedule's).
+ */
+async function titleTarget(user, chat) {
+  const asked = await turnAnswer(user, 'titles');
+  const answered =
+    asked != null &&
+    (asked.answer == null || resolveRef(asked.chat)?.providerId === resolveRef(chat)?.providerId);
+  return answered
+    ? targetOf(user, asked.answer, user.subscriptionAccount)
+    : targetFor(user, 'titles', { chat, own: chat });
+}
+
+/**
+ * The model a title of `user`'s is written on: what the Settings service answers for them (their choice first, the chat's provider
+ * first). With no Settings service or no answer, `model` of `endpoint`, the configured title model, while their turn could be routed to
+ * it; else the conversation's own (`own`). A run Vera moved to another model (`moved`) then stays on it: the configured title model sits
+ * on the voice's endpoint, not on the one the run is on. With no title model configured, the conversation's model on `endpoint`.
  * @param {object} params
  * @param {object} params.user the verified session's user
  * @param {string} params.endpoint the endpoint the title model runs on
@@ -133,18 +145,25 @@ function targetFor(user, job, turn) {
  * @returns {Promise<{ endpoint: string, model: string }>}
  */
 async function titleModelFor({ user, endpoint, model, own, moved }) {
-  if (!moved) {
-    if (model === own.model && endpoint === own.endpoint) {
-      return own;
-    }
-    const target = resolveRef(refOfAgent({ provider: endpoint, model }));
-    if (target?.providerKind !== 'subscription' || (await planServes(user, target))) {
-      return { endpoint, model };
+  if (user != null && settingsConfigured()) {
+    const theirs = await titleTarget(
+      user,
+      refOfAgent({ provider: own.endpoint, model: own.model }),
+    );
+    if (theirs !== undefined) {
+      return theirs == null ? own : { endpoint: theirs.endpoint, model: theirs.modelId };
     }
   }
-  const chat = refOfAgent({ provider: own.endpoint, model: own.model });
-  const theirs = settingsConfigured() ? await targetFor(user, 'titles', { chat }) : null;
-  return theirs == null ? own : { endpoint: theirs.endpoint, model: theirs.modelId };
+  if (moved || (model === own.model && endpoint === own.endpoint)) {
+    return own;
+  }
+  if (model == null || model === Constants.CURRENT_MODEL) {
+    return { endpoint, model: own.model };
+  }
+  const target = resolveRef(refOfAgent({ provider: endpoint, model }));
+  return target?.providerKind !== 'subscription' || (await planServes(user, target))
+    ? { endpoint, model }
+    : own;
 }
 
 /** The voice `agentId` is, when it is one another voice delegates to. */
@@ -153,33 +172,22 @@ function delegatedVoiceOf(appConfig, agentId) {
   return spec && Object.hasOwn(delegatedModels(), spec.name) ? spec.name : null;
 }
 
-/** The reference `user` chose for delegated work of `voice`, or null. */
-const chosenBy = (user, voice) =>
-  user?.personalization?.delegatedModels?.find((entry) => entry.voice === voice)?.model ?? null;
-
-/** Whether `user`'s delegated run may go to `target`: always off a plan, else only where their turn would find an account. */
+/** Whether `user`'s run may go to `target`: always off a plan, else only where their turn would find an account. */
 const reaches = async (user, target) =>
   target.providerKind !== 'subscription' || (await planServes(user, target));
 
-const onPlan = (target) => target?.providerKind === 'subscription';
-
 /**
- * Where a delegated run of `voice` goes: off a plan and with no choice of their own, the installation's; else what the Settings service
- * answers for them, their choice first; null where the voice keeps its own.
+ * Where a delegated run of `voice` goes: what the Settings service answers for them; with no Settings service or no answer, the
+ * installation's. Null where the voice keeps its own.
  */
-async function delegatedTarget(user, voice, agent) {
-  const choice = chosenBy(user, voice);
-  const installed = resolveRef(delegatedModels()[voice]);
-  if (
-    user != null &&
-    settingsConfigured() &&
-    (choice != null || onPlan(installed) || onPlan(resolveRef(refOfAgent(agent))))
-  ) {
-    const theirs = await targetFor(user, `voice:${voice}`, { choice });
+async function delegatedTarget(user, voice) {
+  if (user != null && settingsConfigured()) {
+    const theirs = await targetFor(user, `voice:${voice}`);
     if (theirs !== undefined) {
       return theirs;
     }
   }
+  const installed = resolveRef(delegatedModels()[voice]);
   return installed != null && (await reaches(user, installed)) ? installed : null;
 }
 
@@ -199,64 +207,19 @@ const onTarget = (agent, target) =>
 async function delegatedAgent({ user, appConfig, agent }) {
   const job = helperJobs()[agent?.id];
   if (job !== undefined) {
-    /** A helper's agent is stored on its own faster model: off a plan, or without a service, it runs on it. */
-    if (user == null || !settingsConfigured() || !onPlan(resolveRef(refOfAgent(agent)))) {
+    /** A helper's agent is stored on its own faster model: with no service, or nothing of theirs, it runs on it. */
+    if (user == null || !settingsConfigured()) {
       return agent;
     }
     return onTarget(agent, await targetFor(user, job));
   }
   const voice = delegatedVoiceOf(appConfig, agent?.id);
-  return voice == null ? agent : onTarget(agent, await delegatedTarget(user, voice, agent));
+  return voice == null ? agent : onTarget(agent, await delegatedTarget(user, voice));
 }
-
-/**
- * What Settings lists under the person's own models: each delegated voice their role lets them talk to, and the name of the model the
- * installation runs its delegated work on (`label`, null when there is none).
- */
-function delegatedVoicesOf(user) {
-  const labels = modelLabelsOf();
-  return Object.entries(delegatedModels())
-    .filter(([voice]) => canUseVoice(user, voice))
-    .map(([voice, ref]) => {
-      const target = resolveRef(ref);
-      return { voice, label: labels[target?.endpoint]?.[target.modelId] ?? null };
-    });
-}
-
-/**
- * `PUT /api/user/delegated-models`, `{ voice, model }`: stores the signed-in person's model for delegated work of one voice, `null` going back
- * to the installation's. The voice has to be a delegated one their role allows, and the model one they were granted.
- * @param {(userId: string, update: object) => Promise<object | null>} updateUser
- */
-const createDelegatedModelHandler = (updateUser) => async (req, res) => {
-  const { voice, model } = req.body ?? {};
-  if (typeof voice !== 'string' || (model !== null && typeof model !== 'string')) {
-    return res.status(400).json({ message: 'voice and model are required' });
-  }
-  if (!delegatedVoicesOf(req.user).some((entry) => entry.voice === voice)) {
-    return res.status(403).json({ message: 'This voice is not available to you.' });
-  }
-  const refusal = model === null ? null : await overrideRefusal(req.user, model, req);
-  if (refusal != null) {
-    return res.status(403).json({ message: refusal });
-  }
-  const others = (req.user.personalization?.delegatedModels ?? []).filter(
-    (entry) => entry.voice !== voice,
-  );
-  const delegatedModelsNext = model === null ? others : [...others, { voice, model }];
-  const updated = await updateUser(req.user.id, {
-    'personalization.delegatedModels': delegatedModelsNext,
-  });
-  if (!updated) {
-    return res.status(404).json({ message: 'User not found' });
-  }
-  return res.status(200).json({ delegatedModels: delegatedModelsNext });
-};
 
 module.exports = {
   delegatedAgent,
-  delegatedVoicesOf,
-  createDelegatedModelHandler,
   titleModelFor,
   planServes,
+  targetFor,
 };

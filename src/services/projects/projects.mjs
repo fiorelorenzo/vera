@@ -7,6 +7,9 @@ import { ProjectError, isPagePath } from "./store.mjs";
 /** The person's own frame, edited like a project: `/v1/projects/frame/...`. */
 export const FRAME = "frame";
 
+/** The machine the head names for an app outside Vera (`services/outside/functions.js`): a reader that starts nothing. */
+export const OUTSIDE_CALLER = "outside-app";
+
 /** The one voice that reaches every project of the person. */
 export const CHAT_VOICE = "chat";
 
@@ -65,10 +68,10 @@ export function createProjects({ store, records, frame = () => ({}), proposals, 
 
   /**
    * A repository a project has never had starts from its owner's frame, else the installation's. Someone who only reads it leaves
-   * it unstarted.
+   * it unstarted, and so does an app outside Vera.
    */
   async function seed(caller, project) {
-    if (project.access === "viewer" || store.exists(project.id)) return;
+    if (project.access === "viewer" || caller.machine === OUTSIDE_CALLER || store.exists(project.id)) return;
     const own = `${FRAME}-${project.userId}`;
     const mine = project.id === own ? [] : await store.files(own);
     const changes = mine.length

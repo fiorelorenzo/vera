@@ -1314,6 +1314,11 @@ export const AUDIT_ACTIONS = [
   'skill_credential.deleted',
   'passkey.registered',
   'passkey.removed',
+  /** TENANT-ONLY: an app outside Vera given access by a person, and that access ended (docs/outside-doors.md). */
+  'outside_access.granted',
+  'outside_access.ended',
+  /** TENANT-ONLY: the levels of what a person opened to apps changed; target `{ type: 'outside_function', id: <userId> }`. */
+  'outside_function.changed',
   /** Reads of the audit log itself and retention purges. */
   'audit.read',
   'audit.exported',
@@ -1359,6 +1364,9 @@ export const AUDIT_ACTION_CATEGORY: Record<AuditAction, AuditCategory> = {
   'skill_credential.deleted': 'credential',
   'passkey.registered': 'auth',
   'passkey.removed': 'auth',
+  'outside_access.granted': 'auth',
+  'outside_access.ended': 'auth',
+  'outside_function.changed': 'auth',
   'audit.read': 'audit',
   'audit.exported': 'audit',
   'audit.purged': 'audit',

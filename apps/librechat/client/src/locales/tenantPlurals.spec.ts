@@ -27,3 +27,14 @@ describe('the Settings footer count', () => {
     );
   });
 });
+
+/** Our two locales quote with straight double quotes. */
+describe('the quotes of our locales', () => {
+  it('has no angle quotes in English or Italian', () => {
+    for (const dictionary of [English, Italian] as Dictionary[]) {
+      expect(
+        Object.keys(dictionary).filter((key) => /[\u00ab\u00bb]/.test(dictionary[key])),
+      ).toEqual([]);
+    }
+  });
+});

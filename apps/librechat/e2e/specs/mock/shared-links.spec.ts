@@ -23,6 +23,7 @@ type SharedLinkDoc = {
   shareId: string;
   isPublic?: boolean;
   expiredAt?: Date;
+  closesAt?: Date;
   createdAt: Date;
   updatedAt: Date;
 };
@@ -258,16 +259,18 @@ test.describe('shared chats', () => {
       );
       const { shareId } = (await created.json()) as { shareId: string };
 
-      /** The link stops working after the installation's days: 30 unless it says otherwise. */
+      /** The link stops working after the installation's days: 30 unless it says otherwise. Its end closes it and keeps the
+       *  record, so nothing is stamped for the database to delete it by. */
       const { client, db } = await connectToE2EDb();
       try {
         const stored = await waitForSharedLink(
           db.collection<SharedLinkDoc>('sharedlinks'),
           shareId,
         );
-        const lifetime = (stored.expiredAt?.getTime() ?? 0) - Date.now();
+        const lifetime = (stored.closesAt?.getTime() ?? 0) - Date.now();
         expect(lifetime).toBeGreaterThan(29 * DAY_MS);
         expect(lifetime).toBeLessThanOrEqual(30 * DAY_MS);
+        expect(stored.expiredAt).toBeUndefined();
       } finally {
         await client.close();
       }
@@ -278,6 +281,19 @@ test.describe('shared chats', () => {
         colleaguePage.getByTestId('messages-view').getByText(message, { exact: true }),
       ).toBeVisible();
       await expect(colleaguePage.getByRole('textbox', { name: 'Message input' })).toHaveCount(0);
+
+      /** Past its end it answers as a link that does not exist, and opens again once its end is ahead. */
+      const clock = await connectToE2EDb();
+      try {
+        const links = clock.db.collection<SharedLinkDoc>('sharedlinks');
+        const { closesAt } = await waitForSharedLink(links, shareId);
+        await links.updateOne({ shareId }, { $set: { closesAt: new Date(Date.now() - 1000) } });
+        expect((await openShared(colleaguePage, shareId)).status()).toBe(404);
+        await links.updateOne({ shareId }, { $set: { closesAt } });
+        expect((await openShared(colleaguePage, shareId)).status()).toBe(200);
+      } finally {
+        await clock.client.close();
+      }
 
       /** Another member of the installation gets what a link that never existed gets. */
       expect((await openShared(strangerPage, shareId)).status()).toBe(404);

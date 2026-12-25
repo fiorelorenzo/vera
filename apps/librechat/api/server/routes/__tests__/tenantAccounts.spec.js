@@ -126,6 +126,19 @@ describe('/api/tenant/accounts', () => {
     ]);
   });
 
+  it("reads and writes the signed-in person's own list, rebuilding the body and naming nobody else", async () => {
+    await request(app).get('/api/tenant/accounts/jobs?person=bob%40example.com').expect(200);
+    await request(app)
+      .put('/api/tenant/accounts/jobs')
+      .send({ job: 'titles', ref: 'claude/claude-opus-5', uid: 'u-bob' })
+      .expect(200);
+    await request(app).put('/api/tenant/accounts/jobs').send({ job: 'titles' }).expect(400);
+    expect(upstream.seen.map((c) => `${c.method} ${c.url} ${c.body}`)).toEqual([
+      'GET /v1/accounts/jobs ',
+      'PUT /v1/accounts/jobs {"job":"titles","ref":"claude/claude-opus-5"}',
+    ]);
+  });
+
   it('answers 404 outside the allowlist, by method and by path, and sends nothing', async () => {
     await request(app).put('/api/tenant/accounts').expect(404);
     await request(app).post('/api/tenant/accounts').send({}).expect(404);

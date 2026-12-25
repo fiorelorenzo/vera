@@ -4,6 +4,7 @@ const esModules = [
   '@librechat/agents',
   'openid-client',
   'oauth4webapi',
+  'oidc-provider',
   'jose',
   '@langchain/langgraph',
   '@langchain/langgraph-checkpoint',

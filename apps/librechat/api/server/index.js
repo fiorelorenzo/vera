@@ -396,6 +396,11 @@ const startServer = async () => {
       res.set(csp.headerName, csp.headerValue);
       updatedIndexHtml = applyCspNonce(updatedIndexHtml, csp.nonce);
     }
+    /** TENANT-ONLY: a page that must never be framed (the request screen) adds its own policy beside the installation's. */
+    if (res.locals.neverFramed) {
+      res.append('Content-Security-Policy', "frame-ancestors 'none'");
+      res.set('X-Frame-Options', 'DENY');
+    }
 
     res.type('html');
     res.send(updatedIndexHtml);
@@ -427,6 +432,11 @@ const startServer = async () => {
    * from the head's own image, `/app/connect` (docs/head/machines.md, "Machines: the client").
    */
   app.use(require('./routes/connectAssets'));
+  /**
+   * TENANT-ONLY: the sign-in of apps outside Vera and `/mcp`, with no session of the head (`features.outside`, docs/outside-doors.md).
+   * Before the body parsers: the authorization server reads its own bodies.
+   */
+  app.use(require('./routes/outside'));
   app.use(express.json({ limit: '3mb' }));
   app.use(express.urlencoded({ extended: true, limit: '3mb' }));
   app.use(excludeRumBodyParser(express.json({ limit: '3mb' })));
@@ -493,6 +503,13 @@ const startServer = async () => {
    */
   app.use(guestGate);
 
+  /**
+   * TENANT-ONLY: the request screen of an app that asks to come in, and its answer (`routes/outsideConsent.js`). Ahead of the
+   * sign-in routes below, whose login limiter counts every request that reaches them.
+   */
+  app.get('/oauth/interaction/:uid', routes.outsideConsent.page, sendIndexHtml);
+  app.use('/oauth/interaction', routes.outsideConsent);
+
   /* Pre-auth tenant context for unauthenticated routes that need tenant scoping.
    * The reverse proxy / auth gateway sets `X-Tenant-Id` header for multi-tenant deployments. */
   app.use('/oauth', preAuthTenantMiddleware, routes.oauth);
@@ -530,6 +547,8 @@ const startServer = async () => {
   app.use('/api/tenant/invites', routes.tenantInvites);
   /** TENANT-ONLY: a person's guests from outside the installation: invite one from a share dialog, list and end one's own. */
   app.use('/api/tenant/guests', routes.tenantGuests);
+  /** TENANT-ONLY: the person's switches for what tools outside Vera may reach. */
+  app.use('/api/tenant/outside/functions', routes.outsideFunctions);
   /** TENANT-ONLY: the out-of-band message channel for this deployment. */
   app.use('/api/tenant', routes.tenant);
   /** TENANT-ONLY: the live browser panel's stream, pictures and handoff (404 unless TENANT_BROWSER_PANEL). */
@@ -700,6 +719,8 @@ const startServer = async () => {
       require('./services/initiative/start').startInitiativeCheck();
       /** TENANT-ONLY: ends the guests whose days ran out (sessions, grants), once a minute; a request or a sign-in is refused from the first moment either way. */
       require('./services/tenantGuests').startGuestSweep();
+      /** TENANT-ONLY: records the end of an app's access whose day has passed, where apps may be let in. */
+      require('./services/outside/access').startOutsideSweep();
       serverReady = true;
       logger.info('Server readiness checks passing.');
     } catch (initErr) {
