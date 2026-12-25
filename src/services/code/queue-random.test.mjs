@@ -137,7 +137,8 @@ function world(t, seed) {
     if (rank(a) !== rank(b)) return rank(a) < rank(b);
     const [dx, dy] = [x.due ?? "9999", y.due ?? "9999"];
     if (dx !== dy) return dx < dy;
-    if (x.position !== undefined && y.position !== undefined && x.installation === y.installation && x.position !== y.position) return x.position < y.position;
+    // A place on the board is among cards of one priority, so it says nothing between a card and one raised to its priority.
+    if (x.position !== undefined && y.position !== undefined && x.installation === y.installation && x.priority === y.priority && x.position !== y.position) return x.position < y.position;
     // Board positions of one tracker say nothing of another's, so age decides only between cards that neither board places.
     return x.position === undefined && y.position === undefined && x.createdAt < y.createdAt;
   };

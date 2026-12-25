@@ -35,11 +35,14 @@ export function ordered(cards) {
   return onBoard(list);
 }
 
-/** A board's positions are one tracker's: among cards equal so far, those of each tracker take the places they hold by age in its board's order. */
+/**
+ * A position compares only between cards of one tracker and one priority of their own: among cards equal so far, those take the places
+ * they hold by age in their board's order, and any other keeps its turn by age (a card raised by one it blocks, or another tracker's).
+ */
 function onBoard(list) {
   const places = new Map();
   for (const [at, { card, rank }] of list.entries()) {
-    const group = `${card.first ?? 0}/${rank}/${card.due ?? ""}/${card.installation}`;
+    const group = `${card.first ?? 0}/${rank}/${card.due ?? ""}/${card.installation}/${rankOf(card.priority)}`;
     if (!places.has(group)) places.set(group, []);
     places.get(group).push(at);
   }

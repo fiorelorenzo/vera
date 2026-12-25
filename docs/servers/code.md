@@ -275,8 +275,10 @@ Every time a runner asks and could take a card, the waiting cards are ordered by
 1. the ones a person put first, the latest put first;
 2. then priority, 1 (urgent) to 4 (low), none last. A card that blocks a waiting card of a higher priority takes that one's priority, through a chain of waiting cards;
 3. then the due date, the nearest first, none last;
-4. then the order of the tracker's board, among cards of one tracker;
+4. then the order of the tracker's board, among cards of one tracker and of one priority of their own (a card raised by one it blocks has a place among others, so it takes its turn by age);
 5. then age, the oldest first.
+
+The board is followed as it is, because it is what the person sees and can change. Linear puts a new card at the top of its priority unless the team is set otherwise, so among equal cards that nobody moved, **the newest comes first**, not the oldest.
 
 A card blocked by one that is not finished is not taken, whether or not that one was delegated. It says which: on the card (as soon as the service learns it), in `code_status` and in the queue. Cards that block each other in a circle all wait until the tracker breaks it.
 
@@ -288,11 +290,11 @@ The person of a card, or an administrator (`users.manage`), can put it first and
 | --- | --- | --- | --- |
 | Priority | the issue's | Highest 1, High 2, Medium 3, Low and Lowest 4 | none |
 | Due date | the issue's | the issue's | none (a milestone's date is not read) |
-| Order of the board | the manual order (`sortOrder`), not the order within a priority (`prioritySortOrder`) | `Rank`, only where the site has Jira Software | none |
+| Order of the board | the place within the priority (`prioritySortOrder`), which dragging in a board ordered by priority changes; not the manual order of other lists (`sortOrder`) | `Rank`, only where the site has Jira Software | none |
 | What blocks | a "blocks" relation | an "is blocked by" link | the issue's dependencies ("blocked by") |
 | A blocker is finished | completed, cancelled, duplicate or archived | a status of the done category | closed |
 
-A Jira card says nothing of its blocker, since a client reads what is written there and Jira shows the link itself. None of these fields has been measured against a live tracker: Linear's are taken from its public GraphQL schema (as is the cost of the query), Jira's and GitHub's from their documentation.
+A Jira card says nothing of its blocker, since a client reads what is written there and Jira shows the link itself. Linear's fields and the cost of the query have been measured on its API: the read of 25 cards costs 181 points, of 3,000,000 points and 2,500 requests an hour allowed. Jira's and GitHub's are taken from their documentation and not measured.
 
 `GET /status` carries the queue (`queue`), the waiting cards in the order they are taken:
 

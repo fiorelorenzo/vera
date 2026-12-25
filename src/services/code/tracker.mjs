@@ -1,7 +1,7 @@
 // What the code service needs of a tracker, whichever it is (`linear.mjs`, `github-issues.mjs`):
 //
 //   readCard(id)        -> { title, delegated, closed, canceled, priority, createdAt, labels?, due?, position?, blockedBy? }: the card as it is now.
-//                       `due` is `YYYY-MM-DD` or null, `position` its place on the board (lower first), `blockedBy` the `{ id, identifier }` of the
+//                       `due` is `YYYY-MM-DD` or null, `position` its place on the board among those of its priority (lower first), `blockedBy` the `{ id, identifier }` of the
 //                       unfinished cards that block it. What a tracker does not give is left out, and what was known of it stays.
 //   readCards(ids)      optional: the same for many cards in as few requests as the tracker allows, as a Map by id. One it does not give is left out.
 //   describeCard(id)    -> what a run reads of its card: title, description, state and comments.

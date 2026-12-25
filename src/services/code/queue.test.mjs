@@ -77,6 +77,17 @@ test("put first, priority, due date, the board, age; a blocker takes the priorit
   assert.deepEqual(taken, ["chosen", "root", "sooner", "later", "high", "low", "old"], "what a blocker holds back is not taken, finished or not on this board");
 });
 
+test("a card raised by one it blocks takes its turn by age among those of that priority: its place on the board is of another", async (t) => {
+  for (const [born, order] of [["2026-01-03T00:00:00Z", ["DRAGGED", "URGENT", "ROOT"]], ["2025-12-01T00:00:00Z", ["ROOT", "DRAGGED", "URGENT"]]]) {
+    const { card, board } = setup(t);
+    card("dragged", { priority: 1, position: 5 }, "2026-01-02T00:00:00Z");
+    // Far up or far down among the low ones, which says nothing among the urgent.
+    card("root", { priority: 4, position: born < "2026" ? 100 : -100 }, born);
+    card("urgent", { priority: 1, position: 9, blockedBy: [blocker("root")] }, "2026-01-01T00:00:00Z");
+    assert.deepEqual(board.queue().map(({ card }) => card), order);
+  }
+});
+
 test("a tracker that does not answer leaves the last known order, and never gives a card known to be blocked", async (t) => {
   const { card, change, take, tracker, board, clock } = setup(t);
   card("a", { priority: 1, blockedBy: [blocker("x")] });

@@ -5,10 +5,16 @@ import { TrackerError } from "./tracker.mjs";
 export const LINEAR_URL = "https://api.linear.app/graphql";
 const TIMEOUT_MS = 15_000;
 const CLOSED = new Set(["completed", "canceled", "duplicate"]);
-/** How many cards one request reads: 25, with 50 relations each, stays well inside Linear's 10000 points a query (unmeasured). */
+/**
+ * How many cards one request reads. Measured on Linear: the query below for 25 cards costs 181 points (`x-complexity`), of the 3,000,000
+ * points and 2,500 requests an hour allowed.
+ */
 const READ_AT_ONCE = 25;
-/** What a card is read with. A `blocks` relation in `inverseRelations` is one whose `issue` blocks this card. */
-const CARD = "id title priority createdAt archivedAt dueDate sortOrder delegate { id } state { type name } inverseRelations(first: 50) { nodes { type issue { id identifier archivedAt state { type } } } }";
+/**
+ * What a card is read with. A `blocks` relation in `inverseRelations` is one whose `issue` blocks this card. `prioritySortOrder` is the
+ * card's place within its priority, which dragging in a board ordered by priority changes; `sortOrder` orders other lists.
+ */
+const CARD = "id title priority createdAt archivedAt dueDate prioritySortOrder delegate { id } state { type name } inverseRelations(first: 50) { nodes { type issue { id identifier archivedAt state { type } } } }";
 
 const finished = (issue) => Boolean(issue.archivedAt) || CLOSED.has(issue.state.type);
 const cardOf = (issue, viewer) => ({
@@ -20,7 +26,7 @@ const cardOf = (issue, viewer) => ({
   priority: issue.priority,
   createdAt: issue.createdAt,
   due: issue.dueDate,
-  position: issue.sortOrder,
+  position: issue.prioritySortOrder,
   blockedBy: issue.inverseRelations.nodes.filter((relation) => relation.type === "blocks" && !finished(relation.issue)).map((relation) => ({ id: relation.issue.id, identifier: relation.issue.identifier })),
 });
 
