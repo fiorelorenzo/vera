@@ -401,22 +401,22 @@ test("an administrator gives an account to a service next to people: `service:<i
   const r = await rig();
   try {
     const one = r.proxy.add({ provider: "claude", email: "one@example.com" });
-    assert.deepEqual(await r.accounts.give(OWNER, one, { grants: [ANN.email, "Service:Research", "service:skills", "service:research", "service:translation"] }), { id: one, name: null, grants: ["ann@example.com", "service:research", "service:skills"].map((who) => ({ who, models: ["*"] })) });
-    assert.deepEqual(poolOfNote(r.proxy.credentials.get(one).note).holders, [ANN.email, "service:research", "service:skills"]);
+    assert.deepEqual(await r.accounts.give(OWNER, one, { grants: [ANN.email, "Service:Memory", "service:skills", "service:research", "service:memory", "service:translation"] }), { id: one, name: null, grants: ["ann@example.com", "service:memory"].map((who) => ({ who, models: ["*"] })) });
+    assert.deepEqual(poolOfNote(r.proxy.credentials.get(one).note).holders, [ANN.email, "service:memory"], "the jobs done for a person hold no account: what an earlier release wrote for them is dropped");
     // The account stays with its prefix: the service reads the proxy's own list with it (core/service-subscription.mjs).
     assert.equal(r.proxy.prefixes.get(one), accountPrefixOf(one));
 
     // Titles are paid by the person whose chat it is; an unknown service is not a holder either.
     await assert.rejects(r.accounts.give(OWNER, one, { grants: ["service:titles"] }), { code: "invalid", status: 400 });
     await assert.rejects(r.accounts.give(OWNER, one, { grants: ["service:nap"] }), { code: "invalid", status: 400 });
-    await assert.rejects(r.accounts.give(OWNER, one, { grants: [{ who: "service:skills", models: ["claude-opus-4-8"] }] }), { code: "invalid", status: 400 });
+    await assert.rejects(r.accounts.give(OWNER, one, { grants: [{ who: "service:memory", models: ["claude-opus-4-8"] }] }), { code: "invalid", status: 400 });
 
     // A service holder is no person: it routes nobody (no email matches it), and the administrator's list names it among the holders and offers it next to people.
     assert.deepEqual((await r.accounts.route(ANN, "claude")).accounts.map((a) => a.id), [one]);
     assert.deepEqual((await r.accounts.route(CAT, "claude")).accounts.map((a) => a.id), []);
     const listed = await r.accounts.list(OWNER);
-    assert.deepEqual(listed.accounts.find((a) => a.id === one).grants.map((g) => g.who), [ANN.email, "service:research", "service:skills"]);
-    assert.deepEqual(listed.serviceHolders, ["service:skills", "service:research", "service:memory"]);
+    assert.deepEqual(listed.accounts.find((a) => a.id === one).grants.map((g) => g.who), [ANN.email, "service:memory"]);
+    assert.deepEqual(listed.serviceHolders, ["service:memory"]);
     assert.equal((await r.accounts.list(ANN)).serviceHolders, undefined, "a person who is not an administrator is told nothing about who holds what");
   } finally {
     await r.done();
@@ -718,7 +718,7 @@ test("a note from before grants (emails only, every model) keeps working; a pers
   try {
     const v2 = r.proxy.add({ provider: "claude", email: "v2@example.com", note: JSON.stringify({ o: OWNER.userId, e: OWNER.email, v: 2, g: [ANN.email, "service:skills"] }) });
     assert.deepEqual((await r.accounts.route(ANN, "claude", { model: SONNET })).accounts.map((a) => a.id), [v2]);
-    assert.deepEqual((await r.accounts.list(OWNER)).accounts.find((a) => a.id === v2).grants, [{ who: ANN.email, models: ["*"] }, { who: "service:skills", models: ["*"] }]);
+    assert.deepEqual((await r.accounts.list(OWNER)).accounts.find((a) => a.id === v2).grants, [{ who: ANN.email, models: ["*"] }], "a holder of before is not shown");
     r.proxy.add({ provider: "claude", email: "for-bob@example.com", note: pooled(OWNER, [BOB]) });
     // Bob's role lists no model, but an account is given to him: he may sign in to one of his own for that plan, and for no other.
     const started = await r.accounts.startSignIn(BOB, { service: "codex" }).catch((error) => error);

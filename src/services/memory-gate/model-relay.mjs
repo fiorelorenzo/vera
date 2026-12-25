@@ -1,12 +1,12 @@
 // How the compose install's Hindsight spends a plan. Hindsight runs on its own bridge, where the host's loopback (the subscription proxy's only address) is not,
-// and a plan's accounts are given to a holder: the memory role is one (`service:memory`, Settings, Models and accounts), the way research and the learner are. This is the
+// and a plan's accounts are given to a holder: the memory role is one (`service:memory`, Settings, Models and accounts). This is the
 // part between them, a host service (the memory gate's process, which shares the host's network namespace, so it reaches the proxy's loopback) that listens on a Unix socket,
 // which the `hindsight-relay` service forwards a port of Hindsight's bridge to (no packet from the bridge to the host's own address, which a host firewall drops):
 //
 //   Hindsight --(its own key, model `claude-haiku-5-5`)--> relay --(the proxy's client key, model `<prefix>/claude-haiku-5-5`)--> subscription proxy
 //
 // The relay is what makes the account the memory role's and nobody else's: it asks the proxy which accounts name `service:memory` (`createServiceSubscription`), puts the first
-// one's prefix on the model and, when that account answers with a limit or a signed-out error, the next one's, exactly as a service does. Hindsight holds neither the proxy's
+// one's prefix on the model and, when that account answers with a limit or a signed-out error, the next one's, as the provider client does. Hindsight holds neither the proxy's
 // client key nor a prefix, so an account given to or taken from the role takes effect on the next request with no restart, and Hindsight cannot name another account. It
 // serves one path set (the plan's own: Messages for Claude, Chat Completions and Responses for ChatGPT), only with Hindsight's own key, and nothing of the proxy's
 // management API.

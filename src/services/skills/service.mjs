@@ -26,12 +26,12 @@ export const AGENTS_WATCH_MS = 1000;
  * @param {string} [args.sourcesTmpDir]  where a source is fetched and read: a directory of the service's own on a real disk
  * @param {typeof import("./sources.mjs").gitFetch} [args.fetchSource]  how a source is fetched; the tests' is a local repository
  * @param {ReturnType<import("./mongo.mjs").createMongo>} args.mongo
- * @param {Function|null} args.complete  gateway `complete`, or null when the harness has no gateway
+ * @param {Function|null} args.modelFor  the learner's model session of one person (`createLearner`), or null when the tenant has no learner model
  * @param {(headers: Record<string, unknown>, capability?: string) => object} args.authorize  the signed identity of a call (`named` in `server.mjs`): every chat tool acts as that person
  * @param {(event: object) => void} [args.log]
  * @param {string} [args.repoRoot]    the vera checkout whose `skills/` trees the head also loads (default: this one)
  */
-export function createService({ tenant, dir, agentsFile, learnerStatePath, learnerLogPath, sourcesStatePath = null, sourcesTmpDir, fetchSource, mongo, complete, authorize, log = () => {}, repoRoot = PRODUCT_REPO_ROOT }) {
+export function createService({ tenant, dir, agentsFile, learnerStatePath, learnerLogPath, sourcesStatePath = null, sourcesTmpDir, fetchSource, mongo, modelFor, authorize, log = () => {}, repoRoot = PRODUCT_REPO_ROOT }) {
   const cfg = tenant.skills;
   const voices = tenant.voices.map((v) => ({ id: v.id, label: textIn(tenant, v.label) }));
   const voiceIds = voices.map((v) => v.id);
@@ -81,11 +81,11 @@ export function createService({ tenant, dir, agentsFile, learnerStatePath, learn
     productSkills: () => readProductSkills(MACHINE_TREES, repoRoot).filter((s) => !s.error).map((s) => ({ name: s.name, description: s.description })),
   });
 
-  const learner = complete
+  const learner = modelFor
     ? createLearner({
         store,
         mongo,
-        complete,
+        modelFor,
         voices,
         agentIds,
         config: cfg.learner,
@@ -124,7 +124,7 @@ export function createService({ tenant, dir, agentsFile, learnerStatePath, learn
     timers.push(setInterval(refreshSources, SOURCES_TICK_SECONDS * 1000));
     for (const t of timers) t.unref?.();
     learner?.start();
-    if (!learner) log({ level: "warn", msg: "no model gateway: skills are served and editable, but nothing learns automatically" });
+    if (!learner) log({ level: "warn", msg: "no learner model: skills are served and editable, but nothing learns automatically" });
   }
   function stop() {
     for (const t of timers) clearInterval(t);
@@ -155,7 +155,7 @@ export function createService({ tenant, dir, agentsFile, learnerStatePath, learn
     return {
       repo,
       libraries: libraries(),
-      learner: learner ? { model: learner.config.model, reflectionsToday: learner.state.reflectionsToday, mutationsToday: learner.state.mutationsToday, lastPrune: learner.state.lastPrune ?? null, lastReview: learner.state.lastReview } : null,
+      learner: learner ? { waiting: Object.values(learner.state.waiting).map(({ reason, resetsAt, since }) => ({ reason, resetsAt, since })), reflectionsToday: learner.state.reflectionsToday, mutationsToday: learner.state.mutationsToday, lastPrune: learner.state.lastPrune ?? null, lastReview: learner.state.lastReview } : null,
       agents: Object.keys(agentIds()),
       scope: lastScope,
     };

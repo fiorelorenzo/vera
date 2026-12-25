@@ -191,13 +191,12 @@ function jobTable(doc) {
     service("secondRead", "behind", "capable", capable(canCall), { fits: canCall, pays: "person" }),
     service("research", "alone", "capable", capable(canSearch), {
       fits: canSearch,
-      holder: "research",
-      stops: key("services_none_research"),
+      pays: "person",
       note: key("services_research_only"),
       kinds: NATIVE_SEARCH_KINDS,
       ...(searches ? {} : { inactive: "research" }),
     }),
-    service("skills", "alone", "capable", capable(canCall), { fits: canCall, holder: "skills", stops: key("services_none_skills"), ...(doc?.features?.skills || doc?.features?.projects ? {} : { inactive: "skills" }) }),
+    service("skills", "alone", "capable", capable(canCall), { fits: canCall, pays: "person", ...(doc?.features?.skills || doc?.features?.projects ? {} : { inactive: "skills" }) }),
     entry("memory", "alone", "capable", ["models", "routing", "memoryAgent"], routing.memoryAgent, capable(remembers), { fits: remembers, holder: "memory", stops: key("services_none_memory") }),
     entry("schedules", "alone", "strong", ["models", "routing", "schedules"], routing.schedules, chatRef, {
       // Unset, each scheduled chat runs on its own voice's model, which `fallback` names for the chat voice.

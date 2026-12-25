@@ -16,11 +16,11 @@ import { randomBytes } from "node:crypto";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { loadTenant } from "../../tenant/tenant.mjs";
-import { modelGatewayFor } from "../../providers/provider-gateway.mjs";
+import { createPersonJobs } from "../../providers/person-jobs.mjs";
 import { resolveCredentialPath } from "../../render/render-env.mjs";
 import { clientsDir, tenantDirFor } from "../../tenant/install.mjs";
 import { skillsDirFor } from "../../tenant/skills-dir.mjs";
-import { createMongo } from "./mongo.mjs";
+import { createMongo, personOf } from "./mongo.mjs";
 import { createService } from "./service.mjs";
 import { serveMcp } from "./mcp-http.mjs";
 import { createTeamRoutes } from "./team-http.mjs";
@@ -62,11 +62,6 @@ const token = readFileSync(tokenFile, "utf8").trim();
 
 const log = (event) => process.stdout.write(`${JSON.stringify({ at: new Date().toISOString(), ...event })}\n`);
 
-// The learner's model is the `skills` service's (`models.services.skills`), reached wherever that model sits (a key, a plan with the accounts
-// given to this service): no model set, no learner.
-const gateway = modelGatewayFor(tenant);
-const complete = tenant.models.services.skills?.model ? (args) => gateway.complete({ ...args, service: "skills" }) : null;
-
 const mongo = createMongo();
 // The team skills' API, and the identity every chat tool acts as. The tenant file is read again for every request, so a
 // role changed in Settings takes effect on the next call; the last good copy stands when the file is mid-edit.
@@ -79,6 +74,12 @@ const currentTenant = () => {
   }
   return lastTenant;
 };
+// The learner runs each pass on the `skills` job's model for the person whose conversation or library it is, on their own account
+// (`providers/person-jobs.mjs`); nobody waits for it, so it is held while their plan is nearly used up. No learner model listed, no learner.
+const jobs = createPersonJobs({ tenant: currentTenant, aud: "skills", bearer: () => token });
+const modelFor = tenant.models.services.skills?.model
+  ? async ({ key, voice, chat }) => jobs.open({ job: "skills", person: await personOf(mongo, key), voice, chat, background: true })
+  : null;
 const authorizeIdentity = createAuthorizer({ tenant: currentTenant, tenantId, aud: "skills" });
 // Every change has an author, so a call with no identity is refused even on a one-user installation.
 const named = (headers, capability) => {
@@ -99,7 +100,7 @@ const service = createService({
   // A fetched repository is read from the state directory, on the box's real disk, not from /tmp (a memory filesystem on some boxes).
   sourcesTmpDir: join(stateDir, "skills", "fetch"),
   mongo,
-  complete,
+  modelFor,
   authorize: named,
   log,
 });

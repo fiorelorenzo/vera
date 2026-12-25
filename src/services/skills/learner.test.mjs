@@ -36,7 +36,7 @@ const busy = (n = 4) => [
 /** A skill a person wrote or the learner kept earlier, put straight into that person's library. */
 const put = (store, key, over, audience = { voices: ["chat"], agents: false }, origin = "authored") => store.library(key).write({ ...skill(over), audience, origin }, personActor(key), { why: "fixture" });
 
-async function rig({ script, messages = busy(), config = {}, io = {}, now, conversations: given } = {}) {
+async function rig({ script, messages = busy(), config = {}, io = {}, now, conversations: given, modelFor } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "skills-learner-"));
   const store = createStore({ dir: join(dir, "repo"), knownVoices: VOICES.map((v) => v.id) });
   await store.init();
@@ -52,7 +52,7 @@ async function rig({ script, messages = busy(), config = {}, io = {}, now, conve
   const learner = createLearner({
     store,
     mongo: { db: async () => ({}) },
-    complete,
+    modelFor: modelFor ?? (async () => ({ call: complete })),
     voices: VOICES,
     agentIds: () => ({ chat: "agent-chat", acme: "agent-acme" }),
     config: { maxTurns: 6, ...config },
@@ -70,7 +70,7 @@ async function rig({ script, messages = busy(), config = {}, io = {}, now, conve
       ...io,
     },
   });
-  return { learner, store, seen, conversations, dir, log: () => readFileSync(join(dir, "learner.log.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l)), done: () => rmSync(dir, { recursive: true, force: true }) };
+  return { learner, store, seen, conversations, complete, dir, log: () => readFileSync(join(dir, "learner.log.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l)), done: () => rmSync(dir, { recursive: true, force: true }) };
 }
 
 test("a reflection that finds a lesson writes a skill into the person's library, scoped to the voice, with the conversation as its origin", async () => {
@@ -176,15 +176,61 @@ test("a trivial conversation never reaches the model", async () => {
   }
 });
 
-test("a service that cannot be called (no account given to it) skips the conversation without counting a failure and tries again when it is fixed; no model is named to the gateway", async () => {
-  const refusal = Object.assign(new Error('no Claude account is given to the "skills" service: give it one in Settings, Models and accounts'), { name: "ServiceUnavailableError", code: "no_account" });
-  const r = await rig({ script: [() => { throw refusal; }, () => { throw refusal; }, () => { throw refusal; }, () => { throw refusal; }, reply(use("finish", { learned: false, summary: "fixed" }))] });
+test("a reflection that cannot be paid for waits with the reason in the log, without counting a failure, and runs when the window has reset, however long ago the chat was", async () => {
+  let held = true;
+  let listed = true;
+  const asked = [];
+  const waiting = Object.assign(new Error("the plan that would pay is above 80% of its window"), { name: "JobWaitingError", reason: "window", resetsAt: "2026-10-23T18:00:00Z" });
+  const conversations = [{ conversationId: "conv-1", agentId: "agent-chat", voice: "chat", key: OWNER, updatedAt: new Date("2026-09-29T10:00:00Z") }];
+  let complete;
+  const r = await rig({
+    script: [reply(use("finish", { learned: false, summary: "nothing" }))],
+    conversations,
+    io: { findIdle: async () => (listed ? conversations : []) },
+    modelFor: async (job) => {
+      asked.push(job);
+      if (held) throw waiting;
+      return { call: complete };
+    },
+  });
+  complete = r.complete;
   try {
     for (let i = 0; i < 4; i += 1) assert.equal((await r.learner.tick()).reflected, 0);
-    assert.equal(r.learner.state.failures["conv-1"], undefined, "three failures would give the conversation up for good; this is not one");
-    const out = await r.learner.tick();
-    assert.equal(out.reflected, 1, "the account was given: the same conversation is reflected on now");
-    assert.ok(r.seen.every((call) => !("model" in call)), "the service's model is the gateway's to choose, not the learner's");
+    assert.equal(r.seen.length, 0);
+    assert.equal(r.learner.state.failures["conv-1"], undefined);
+    assert.deepEqual(r.log().map((entry) => [entry.kind, entry.key, entry.reason]), [["waiting", OWNER, "window"]], "said once, to the person whose it is");
+
+    // The conversation is older than the lookback by now: it is still owed.
+    listed = false;
+    held = false;
+    assert.equal((await r.learner.tick()).reflected, 1);
+    assert.deepEqual(asked.at(-1), { key: OWNER, voice: "chat", chat: undefined });
+    assert.deepEqual(r.learner.state.waiting, {});
+    assert.equal((await r.learner.tick()).reflected, 0);
+  } finally {
+    r.done();
+  }
+});
+
+test("one person's wait holds only their own reflections", async () => {
+  const conversations = [
+    { conversationId: "conv-1", agentId: "agent-chat", voice: "chat", key: OWNER, updatedAt: new Date("2026-09-29T09:00:00Z") },
+    { conversationId: "conv-2", agentId: "agent-chat", voice: "chat", key: MEMBER, updatedAt: new Date("2026-09-29T10:00:00Z") },
+  ];
+  let complete;
+  const r = await rig({
+    script: [reply(use("finish", { learned: false, summary: "nothing" }))],
+    conversations,
+    modelFor: async ({ key }) => {
+      if (key === OWNER) throw Object.assign(new Error("no account is given"), { name: "JobWaitingError", reason: "no_model" });
+      return { call: complete };
+    },
+  });
+  complete = r.complete;
+  try {
+    assert.equal((await r.learner.tick()).reflected, 1);
+    assert.deepEqual(Object.keys(r.learner.state.waiting), ["conv-1"]);
+    assert.match((await r.learner.reflect({ conversationId: "conv-1", force: true })).skipped, /it waits: no account is given/);
   } finally {
     r.done();
   }

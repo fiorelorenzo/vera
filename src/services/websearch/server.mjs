@@ -12,9 +12,9 @@
 //     The one tool that reads a page the model was given an address of: the provider's own search cites pages, it does not
 //     open an arbitrary one.
 //
-//   web_search({ query, limit?, recency? }) -> the research model's provider searching with its own native tool, the answer and then the
-//     pages it cited (provider-search.mjs). For a voice on a provider with no native search (an openai-compatible endpoint, the omp
-//     gateway) when the tenant has a research model on one that has. Nothing is spawned: this unit never runs omp.
+//   web_search({ query, limit?, recency? }) -> a provider searching with its own native tool, the answer and then the pages it cited
+//     (provider-search.mjs), on the research model and account of the signed-in person who asked. For a voice on a provider with no native
+//     search (an openai-compatible endpoint, the omp gateway). Nothing is spawned: this unit never runs omp.
 //
 //   web_research({ question, context? }) -> a multi-round research run: plans searches, searches, opens the pages itself through the same
 //     reader as `web_fetch`, iterates within caps (rounds, pages, tokens, seconds) and answers a markdown report with numbered sources, as the
@@ -34,9 +34,10 @@ import { createServer } from "node:http";
 import { randomBytes } from "node:crypto";
 import { readFileSync, writeFileSync, existsSync, mkdirSync, chmodSync } from "node:fs";
 import { dirname } from "node:path";
-import { NO_TENANT_MESSAGE, serverTokenFile, tenantDir } from "../../tenant/tenant-dir.mjs";
+import { serverTokenFile, tenantDir } from "../../tenant/tenant-dir.mjs";
 import { loadTenant } from "../../tenant/tenant.mjs";
 import { credentialReader } from "../../secrets/credential-reader.mjs";
+import { createPersonJobs } from "../../providers/person-jobs.mjs";
 import { createWebSearch } from "./provider-search.mjs";
 import { createWebResearch } from "./research-tool.mjs";
 import { webFetchTool } from "./web-fetch.mjs";
@@ -77,7 +78,7 @@ const TOOLS = [
   {
     name: "web_search",
     description:
-      "Search the web and get back a short answer plus sources. Fast, a few seconds: for a quick lookup, not research. A broad or multi-source question is not answered by searching here again and again: give it to `web_research`, which reads the pages and answers a report with sources. Only a voice whose own model cannot search the web is given this tool.",
+      "Search the web and get back a short answer plus sources. Fast, a few seconds: for a quick lookup, not research. A broad or multi-source question is not answered by searching here again and again: give it to `web_research`, which reads the pages and answers a report with sources. Runs on the signed-in person's own model account. Only a voice whose own model cannot search the web is given this tool.",
     inputSchema: {
       type: "object",
       properties: {
@@ -103,33 +104,19 @@ const TOOLS = [
   },
 ];
 
-// The `web_search` tool of this tenant (`provider-search.mjs`), built from the tenant on the first call and kept. A tenant that cannot be
-// loaded (or none configured at all, a proof run next to the unit) or whose key is not provisioned yet answers a tool error, and the
-// service stays up: `web_fetch` needs no tenant.
-let searchState;
-function webSearch() {
-  if (!searchState) {
-    try {
-      const tenant = loadTenant(tenantDir());
-      searchState = { search: createWebSearch({ tenant, readCredential: credentialReader(tenant) }) };
-    } catch (e) {
-      return { error: e.message === NO_TENANT_MESSAGE ? "no tenant configured: web_search needs the tenant's research model" : String(e.message || e) };
-    }
-  }
-  return searchState;
-}
-
-// `web_research` acts as the person whose identity (audience `websearch`) the head put in the call: this service forwards it to the Settings service, which verifies it,
-// and holds no key that signs one. The tenant is read at each call.
-const webResearch = createWebResearch({ tenant: () => loadTenant(tenantDir()) });
+// `web_search` and `web_research` act as the person whose identity (audience `websearch`) the head put in the call, on their own model and
+// account (`providers/person-jobs.mjs`). The tenant is read at each call, and a tenant that cannot be loaded (or none configured at all, a
+// proof run next to the unit) answers a tool error while the service stays up: `web_fetch` needs no tenant.
+const tenantNow = () => loadTenant(tenantDir());
+const jobs = createPersonJobs({ tenant: tenantNow, aud: "websearch", bearer: (tenant) => credentialReader(tenant)("WEBSEARCH_API_KEY") });
+const webSearch = createWebSearch({ jobs });
+const webResearch = createWebResearch({ tenant: tenantNow, jobs });
 
 async function callTool(name, args, headers) {
   if (name === "web_search") {
     const query = String(args?.query ?? "").trim();
     if (!query) return { isError: true, text: "query is required" };
-    const { search, error } = webSearch();
-    if (!search) return { isError: true, text: error };
-    return search.webSearch({ query, limit: args?.limit, recency: args?.recency });
+    return webSearch.webSearch({ query, limit: args?.limit, recency: args?.recency }, headers);
   }
   if (name === "web_fetch") return webFetchTool(args);
   if (name === "web_research") return webResearch.webResearch(args, headers);

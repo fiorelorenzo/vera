@@ -18,12 +18,7 @@ const words = {
   plan: (service: string) => (service === 'claude' ? 'Claude plan' : 'ChatGPT plan'),
   window: (id: string) => (id === '5h' ? '5-hour window' : 'Weekly window'),
   uses: () => 'Vera',
-  service: (id: string) =>
-    ({
-      skills: 'Learned skills',
-      research: 'Web research',
-      titles: 'Conversation titles',
-    })[id] ?? id,
+  service: (id: string) => ({ memory: 'Memory' })[id] ?? id,
 };
 
 const slotWords = {
@@ -369,30 +364,30 @@ describe('what needs the administrator', () => {
             models: [{ id: 'p', label: 'P' }],
           },
         ],
-        services: { research: { model: 'plan/p' } },
+        routing: { memoryAgent: 'plan/p' },
       },
     };
-    const job = (id: 'research' | 'skills') => ({
-      id,
-      kind: id,
+    const job = {
+      id: 'memory',
+      kind: 'memory',
       group: 'alone',
       help: '',
-      holder: id,
-      path: ['models', 'services', id, 'model'],
+      holder: 'memory' as const,
+      path: ['models', 'routing', 'memoryAgent'],
       fallback: null,
-    });
+    };
     const read = (who: string[]) => ({
       proxy: { state: 'up' as const },
       services: [],
       accounts: [account({ id: 'plan-a', grants: who.map((w) => ({ who: w, models: ['*'] })) })],
       people: ['ada@example.com'],
-      serviceHolders: ['service:skills', 'service:research'],
+      serviceHolders: ['service:memory'],
     });
     /** The strip for `config` over `accounts`, with the thresholds out of the way so only the services speak. */
     const strip = (over: Partial<AttentionInput>) =>
       attentionOf(
         input({
-          jobs: [job('research'), job('skills')],
+          jobs: [job],
           config: plan,
           credentials: [keyRow('ANTHROPIC_API_KEY')],
           alerts: [0.99, 1],
@@ -403,30 +398,30 @@ describe('what needs the administrator', () => {
 
     it('is on the strip while no account is given to it, with the service named', () => {
       const items = strip({});
-      expect(items.map((item) => item.id)).toEqual(['service:research:account']);
+      expect(items.map((item) => item.id)).toEqual(['service:memory:account']);
       expect(items[0]).toMatchObject({
         level: 'warn',
         section: 'accounts',
         key: 'com_tenant_settings_pool_att_service_no_account',
-        values: { name: 'Web research' },
+        values: { name: 'Memory' },
       });
     });
 
     it('is not on the strip once an account is given to it', () => {
-      expect(strip({ accounts: read(['ada@example.com', 'service:research']) })).toEqual([]);
+      expect(strip({ accounts: read(['ada@example.com', 'service:memory']) })).toEqual([]);
     });
 
     it('is not on the strip when the account given to it is of the other plan', () => {
-      const other = read(['service:research']);
+      const other = read(['service:memory']);
       other.accounts = [
         account({
           id: 'gpt-a',
           service: 'codex',
-          grants: [{ who: 'service:research', models: ['*'] }],
+          grants: [{ who: 'service:memory', models: ['*'] }],
         }),
       ];
       expect(strip({ accounts: other }).map((item) => item.id)).toEqual([
-        'service:research:account',
+        'service:memory:account',
       ]);
     });
 
@@ -441,23 +436,22 @@ describe('what needs the administrator', () => {
 
     it('is not on the strip for a service on an API key, or one with no model', () => {
       expect(attentionOf(input({ alerts: [0.99, 1] }))).toEqual([]);
-      expect(strip({ config: { ...plan, models: { ...plan.models, services: {} } } })).toEqual([]);
+      expect(strip({ config: { ...plan, models: { ...plan.models, routing: {} } } })).toEqual([]);
     });
 
     it('reads the staged model: one chosen and not saved yet is judged, one switched off is not', () => {
-      const free = { ...plan, models: { ...plan.models, services: {} } };
-      const staged = stage(EMPTY_STAGED, free, ['models', 'services', 'skills', 'model'], 'plan/p');
-      expect(strip({ config: free, staged }).map((item) => item.id)).toEqual([
-        'service:skills:account',
-      ]);
-      const off = stage(EMPTY_STAGED, plan, ['models', 'services', 'research', 'model'], undefined);
-      expect(strip({ staged: off })).toEqual([]);
+      const free = { ...plan, models: { ...plan.models, routing: {} } };
+      const path = ['models', 'routing', 'memoryAgent'];
+      expect(
+        strip({ config: free, staged: stage(EMPTY_STAGED, free, path, 'plan/p') }).map((i) => i.id),
+      ).toEqual(['service:memory:account']);
+      expect(strip({ staged: stage(EMPTY_STAGED, plan, path, undefined) })).toEqual([]);
     });
 
     it('is never asked for an account when it is the titles: the person whose chat it is pays', () => {
       const titles = {
         ...plan,
-        models: { ...plan.models, services: { titles: { model: 'plan/p' } } },
+        models: { ...plan.models, routing: {}, services: { titles: { model: 'plan/p' } } },
       };
       expect(strip({ config: titles })).toEqual([]);
     });

@@ -10,13 +10,13 @@ import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileS
 import { randomBytes } from "node:crypto";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import { modelGatewayFor } from "../../providers/provider-gateway.mjs";
+import { createPersonJobs } from "../../providers/person-jobs.mjs";
 import { loadTenant } from "../../tenant/tenant.mjs";
 import { installationFrame } from "./frame.mjs";
 import { serverTokenFile, tenantDir } from "../../tenant/tenant-dir.mjs";
 import { serviceAccess } from "../../tenant/service-access.mjs";
 import { serveMcp } from "../skills/mcp-http.mjs";
-import { createMongo } from "../skills/mongo.mjs";
+import { createMongo, personOf } from "../skills/mongo.mjs";
 import { createHttp } from "./http.mjs";
 import { createPass, PASS_DEFAULTS } from "./pass.mjs";
 import { createProjects } from "./projects.mjs";
@@ -60,11 +60,21 @@ const projects = createProjects({ store, records, frame, proposals, memory: () =
 // A write a restart cut off leaves a lock, or changes staged for the next commit: put every repository back before serving.
 await store.recover();
 
-// Quiet project chats are read by the learner's model, on its account: the same kind of job, and nothing more to set up.
-const current = tenant();
-if (current?.models?.services?.skills?.model) {
-  const gateway = modelGatewayFor(current);
-  const pass = createPass({ mongo, records, store, proposals, complete: (args) => gateway.complete(args), statePath: join(stateDir, "pass.json"), log });
+// Quiet project chats are read by the learner's job (`skills`), on the model and account of the person whose chat it is
+// (`providers/person-jobs.mjs`): the same kind of job, and nothing more to set up. The chat's voice is the one `agents.json` gives its agent.
+const agentsFile = process.env.VERA_AGENTS_FILE ?? join(homedir(), ".local", "state", "vera", tenant()?.id ?? "vera", "agents.json");
+function voiceOf(agentId) {
+  try {
+    return Object.entries(JSON.parse(readFileSync(agentsFile, "utf8"))).find(([, id]) => id === agentId)?.[0];
+  } catch {
+    return undefined;
+  }
+}
+let pass = null;
+if (tenant()?.models?.services?.skills?.model) {
+  const jobs = createPersonJobs({ tenant, aud: "projects", bearer: () => token });
+  const modelFor = async ({ userId, chat }) => jobs.open({ job: "skills", person: await personOf(mongo, userId), voice: voiceOf(chat.agent_id), chat: chat.modelOverride, background: true });
+  pass = createPass({ mongo, records, store, proposals, modelFor, statePath: join(stateDir, "pass.json"), log });
   setInterval(() => pass.tick().catch((error) => log({ level: "error", msg: "project pass failed", error: String(error.message) })), PASS_DEFAULTS.tickSeconds * 1000).unref();
 } else {
   log({ level: "warn", msg: "no learner model is set (models.services.skills.model): quiet project chats are not read and no page updates are proposed" });
@@ -78,7 +88,7 @@ const server = serveMcp({
   tools: tools.definitions,
   call: tools.call,
   http: createHttp({ projects, authorize: access.authorize, fileBytes: store.limits.fileBytes, log }),
-  status: () => ({ repositories: readdirSync(join(stateDir, "repos")).length }),
+  status: () => ({ repositories: readdirSync(join(stateDir, "repos")).length, waiting: pass?.waiting() ?? [] }),
   onListening: (addr) => log({ level: "info", msg: "projects server listening", host: addr.address, port: addr.port }),
 });
 

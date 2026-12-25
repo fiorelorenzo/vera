@@ -17,6 +17,9 @@
 //     skill, under the same lint, budget, commit and undo as any edit; a tool it cannot reach (the voice's workspace, a skill the person wrote)
 //     becomes a proposal for the person that names the voice, the file, what the run patched and the change to make (`propose_tool_fix`), never
 //     a standing instruction of a skill, which the next run would carry out as a patch of its own.
+//   - WHO PAYS: the person whose conversation or library it is, on their own model and account (`modelFor`). Nobody is waiting for a
+//     reflection, so it is held while their plan is nearly used up. A conversation whose person has nothing to pay with now is kept in the
+//     state file with the reason, written to the learner log for them, and tried again at every look until it runs: nothing is lost.
 //
 // Most reflections end with `learned: false`, which is correct: a lesson that will not recur,
 // or that no rule could be violated against, is not a skill.
@@ -31,6 +34,12 @@ import { collectUsage } from "./usage.mjs";
 
 /** A prune run deletes at most this many skills, whatever the daily budget still allows. */
 const PRUNE_PER_RUN = 3;
+
+/** How long a conversation waits for something to pay for it before it is let go: a plan's longest window is a week. */
+const WAIT_KEEP_MS = 30 * 86_400_000;
+
+/** Whether an error says the model cannot be called now (nothing was spent and nothing failed). */
+const waits = (err) => err?.name === "JobWaitingError" || err?.name === "ServiceUnavailableError";
 
 export const LEARNER_DEFAULTS = Object.freeze({
   idleMinutes: 15,
@@ -160,7 +169,8 @@ const REVIEW_TOOLS = TOOLS.filter((t) => t.name !== "propose_tool_fix");
  * @param {object} deps
  * @param {ReturnType<import("./store.mjs").createStore>} deps.store
  * @param {ReturnType<import("./mongo.mjs").createMongo>} deps.mongo
- * @param {(args: object) => Promise<{content: any[], stopReason: string|null, usage: {inputTokens: number, outputTokens: number}}>} deps.complete
+ * @param {(job: {key: string, voice: string, chat?: string}) => Promise<{call: (args: object) => Promise<{content: any[], stopReason: string|null, usage: {inputTokens: number, outputTokens: number}}>}>} deps.modelFor
+ *   the model session of the person `key` for a pass of `voice` (`chat`, the model their conversation runs on); throws a `JobWaitingError` when it cannot be paid for now.
  * @param {Array<{id: string, label: string}>} deps.voices
  * @param {() => Record<string, string>} deps.agentIds  voice id -> agent id, read fresh each call
  * @param {Partial<typeof LEARNER_DEFAULTS>} [deps.config]
@@ -169,19 +179,8 @@ const REVIEW_TOOLS = TOOLS.filter((t) => t.name !== "propose_tool_fix");
  * @param {(event: object) => void} [deps.log]
  * @param {() => Date} [deps.now]
  */
-export function createLearner({ store, mongo, complete, voices, agentIds, config: override, statePath, logPath = null, log = () => {}, now = () => new Date(), io = {} }) {
+export function createLearner({ store, mongo, modelFor, voices, agentIds, config: override, statePath, logPath = null, log = () => {}, now = () => new Date(), io = {} }) {
   const cfg = { ...LEARNER_DEFAULTS, ...override };
-  // A service that cannot be called (no account given to it, a key not set up) is a setting to change, not a failure of the conversation
-  // it was reflecting on: skip and say why once per reason, and the conversation is tried again when the setting is fixed.
-  const told = new Set();
-  const unavailable = (err) => {
-    if (err?.name !== "ServiceUnavailableError") return false;
-    if (!told.has(err.message)) {
-      told.add(err.message);
-      log({ level: "warn", msg: "the skills service cannot call its model, so nothing is learned until that is fixed", error: err.message });
-    }
-    return true;
-  };
   // The four reads the loop makes of the conversation store, injectable so the loop's own
   // decisions (what to reflect on, what to skip, what to do with the answer) can be tested
   // against scripted conversations instead of a Mongo.
@@ -190,7 +189,7 @@ export function createLearner({ store, mongo, complete, voices, agentIds, config
     loadMessages,
     collectUsage,
     conversation: async (conversationId) =>
-      (await mongo.db()).collection("conversations").findOne({ conversationId }, { projection: { agent_id: 1, user: 1, isTemporary: 1, updatedAt: 1 } }),
+      (await mongo.db()).collection("conversations").findOne({ conversationId }, { projection: { agent_id: 1, user: 1, isTemporary: 1, updatedAt: 1, expiredAt: 1, modelOverride: 1 } }),
     ...io,
   };
   const voiceIds = voices.map((v) => v.id);
@@ -207,6 +206,10 @@ export function createLearner({ store, mongo, complete, voices, agentIds, config
     }
   }
   let state = loadState();
+  /** conversation id -> `{ voice, key, chat, force, reason, resetsAt, since }`: what is owed a reflection and has nothing to pay for it yet. */
+  state.waiting ??= {};
+  /** `<key>/<voice>` -> the reason a periodic review was last held, so it is logged when it changes and not at every look. */
+  const heldReviews = new Map();
   function saveState() {
     mkdirSync(dirname(statePath), { recursive: true });
     const tmp = `${statePath}.tmp`;
@@ -245,10 +248,25 @@ export function createLearner({ store, mongo, complete, voices, agentIds, config
     return { byVoice, agentToVoice };
   }
 
+  /** Writes why a pass of `key` is held, for the person (`recentActivity`) and the operator. */
+  function sayWaiting({ key, voice, conversationId }, err) {
+    record({ at: now().toISOString(), kind: "waiting", key, voice, ...(conversationId ? { conversationId } : {}), reason: err.reason ?? err.code, summary: err.message });
+    log({ level: "info", msg: "learning waits", voice, ...(conversationId ? { conversationId } : {}), reason: err.reason ?? err.code, why: err.message });
+  }
+
+  /** Keeps a conversation that cannot be paid for now, and says why once per reason. */
+  function queue(conversationId, { voice, key, chat, force }, err) {
+    const before = state.waiting[conversationId];
+    const reason = err.reason ?? err.code;
+    state.waiting[conversationId] = { voice, key, chat, force: force || before?.force === true, reason, resetsAt: err.resetsAt ?? null, since: before?.since ?? now().toISOString() };
+    if (before?.reason !== reason) sayWaiting({ key, voice, conversationId }, err);
+    saveState();
+  }
+
   // --- the model loop -------------------------------------------------------------------------
 
   /** Runs one tool-using pass and returns what it did. `actor` fixes what the model may touch. */
-  async function runPass({ system, prompt, lib, actor, meta, maxTurns = cfg.maxTurns, tools = TOOLS }) {
+  async function runPass({ session, system, prompt, lib, actor, meta, maxTurns = cfg.maxTurns, tools = TOOLS }) {
     const messages = [{ role: "user", content: prompt }];
     const actions = [];
     const proposals = [];
@@ -287,7 +305,7 @@ export function createLearner({ store, mongo, complete, voices, agentIds, config
     };
 
     for (let turn = 0; turn < maxTurns; turn += 1) {
-      const response = await complete({ system, messages, tools, maxTokens: 6000 });
+      const response = await session.call({ system, messages, tools, maxTokens: 6000 });
       inputTokens += response.usage.inputTokens;
       outputTokens += response.usage.outputTokens;
       const uses = response.content.filter((b) => b.type === "tool_use");
@@ -358,14 +376,15 @@ export function createLearner({ store, mongo, complete, voices, agentIds, config
   /** One reflection: build the prompt, run the pass, write the log line and the bookkeeping. The
    * attempt is counted before the pass, so a pass that throws after spending tokens still uses up
    * a slot of the day's budget. */
-  async function doReflection({ conversationId, voice, key, messages, stats, updatedAt }) {
+  async function doReflection({ session, conversationId, voice, key, messages, stats, updatedAt }) {
     const started = Date.now();
     state.reflectionsToday += 1;
     saveState();
-    const result = await runPass(await reflectInput({ conversationId, voice, key, messages }));
+    const result = await runPass({ session, ...(await reflectInput({ conversationId, voice, key, messages })) });
     const entry = { at: now().toISOString(), kind: "reflection", conversationId, key, voice, stats, learned: result.learned, summary: result.summary, ...(result.proposals.length ? { proposals: result.proposals } : {}), actions: result.actions, inputTokens: result.inputTokens, outputTokens: result.outputTokens, ms: Date.now() - started };
     record(entry);
     state.reflected[conversationId] = { at: entry.at, messages: stats.messages, updatedAt };
+    delete state.waiting[conversationId];
     saveState();
     return entry;
   }
@@ -389,7 +408,16 @@ export function createLearner({ store, mongo, complete, voices, agentIds, config
     const stats = conversationStats(messages);
     if (!force && !isNonTrivial(stats, cfg)) return { skipped: "too little happened", stats };
     if (force) state.forcedToday = (state.forcedToday ?? 0) + 1;
-    return doReflection({ conversationId, voice, key, messages, stats, updatedAt: convo.updatedAt?.toISOString?.() ?? null });
+    const chat = convo.modelOverride ?? undefined;
+    let session;
+    try {
+      session = await modelFor({ key, voice, chat });
+    } catch (err) {
+      if (!waits(err)) throw err;
+      queue(conversationId, { voice, key, chat, force }, err);
+      return { skipped: `it waits: ${err.message}. It will run by itself once that changes` };
+    }
+    return doReflection({ session, conversationId, voice, key, messages, stats, updatedAt: convo.updatedAt?.toISOString?.() ?? null });
   }
 
   async function reflectInput({ conversationId, voice, key, messages }) {
@@ -476,8 +504,10 @@ export function createLearner({ store, mongo, complete, voices, agentIds, config
       "",
       "Review this catalog. Read a skill before you merge, rewrite or delete it.",
     ].join("\n");
+    const session = await modelFor({ key, voice });
+    heldReviews.delete(marker);
     const started = Date.now();
-    const result = await runPass({ system: REVIEW_SYSTEM, prompt, lib, actor, meta: { why: "periodic review" }, maxTurns: 16, tools: REVIEW_TOOLS });
+    const result = await runPass({ session, system: REVIEW_SYSTEM, prompt, lib, actor, meta: { why: "periodic review" }, maxTurns: 16, tools: REVIEW_TOOLS });
     const entry = { at: now().toISOString(), kind: "review", key, voice, learned: result.learned, summary: result.summary, actions: result.actions, inputTokens: result.inputTokens, outputTokens: result.outputTokens, ms: Date.now() - started };
     record(entry);
     state.lastReview[marker] = entry.at;
@@ -507,7 +537,13 @@ export function createLearner({ store, mongo, complete, voices, agentIds, config
         try {
           await review(key, voice);
         } catch (err) {
-          if (unavailable(err)) return;
+          if (waits(err)) {
+            // Due again at the next look: only this person's waits, the next one's review runs.
+            const reason = err.reason ?? err.code;
+            if (heldReviews.get(marker) !== reason) sayWaiting({ key, voice }, err);
+            heldReviews.set(marker, reason);
+            continue;
+          }
           log({ level: "error", msg: "review failed", key, voice, error: String(err.message) });
           state.lastReview[marker] = now().toISOString(); // do not retry a failing review every tick
           saveState();
@@ -518,6 +554,24 @@ export function createLearner({ store, mongo, complete, voices, agentIds, config
 
   // --- the scheduler --------------------------------------------------------------------------
 
+  /** The conversations that wait and fell out of the lookback window, as candidates; what is gone or has waited too long is let go. */
+  async function stillWaiting(candidates) {
+    const listed = new Set(candidates.map((c) => c.conversationId));
+    const out = [];
+    for (const [conversationId, wait] of Object.entries(state.waiting)) {
+      if (listed.has(conversationId)) continue;
+      const convo = now().getTime() - Date.parse(wait.since) > WAIT_KEEP_MS ? null : await data.conversation(conversationId);
+      if (!convo || convo.isTemporary || convo.expiredAt) {
+        delete state.waiting[conversationId];
+        continue;
+      }
+      // A conversation that is going on is not reflected on; its turn comes when it is quiet.
+      if (convo.updatedAt && now().getTime() - convo.updatedAt.getTime() < cfg.idleMinutes * 60_000) continue;
+      out.push({ conversationId, voice: wait.voice, key: wait.key, chat: convo.modelOverride ?? wait.chat, updatedAt: convo.updatedAt });
+    }
+    return out;
+  }
+
   async function tick() {
     if (running) return { skipped: "previous tick still running" };
     running = true;
@@ -525,18 +579,25 @@ export function createLearner({ store, mongo, complete, voices, agentIds, config
       rollDay();
       const { agentToVoice } = agentMaps();
       if (Object.keys(agentToVoice).length === 0) return { skipped: "no voice agents known yet" };
-      const candidates = await data.findIdle({
+      const idle = await data.findIdle({
         mongo,
         agentToVoice,
         idleMs: cfg.idleMinutes * 60_000,
         notBefore: new Date(now().getTime() - cfg.lookbackHours * 3_600_000),
       });
+      const candidates = [...idle, ...(await stillWaiting(idle))];
+      /** What was refused at this look, so one person's many conversations ask once. */
+      const refused = new Map();
       let reflected = 0;
       for (const c of candidates) {
         const prev = state.reflected[c.conversationId];
         const seenAt = c.updatedAt?.toISOString?.() ?? null;
-        if (prev && prev.updatedAt === seenAt) continue;
-        if ((state.failures[c.conversationId]?.n ?? 0) >= 3) continue;
+        const forced = state.waiting[c.conversationId]?.force === true;
+        if (!forced && prev && prev.updatedAt === seenAt) continue;
+        if ((state.failures[c.conversationId]?.n ?? 0) >= 3) {
+          delete state.waiting[c.conversationId];
+          continue;
+        }
         // A conversation that names no person has no library to learn into.
         if (!c.key) {
           state.reflected[c.conversationId] = { at: now().toISOString(), messages: 0, updatedAt: seenAt, skipped: "no person" };
@@ -544,11 +605,11 @@ export function createLearner({ store, mongo, complete, voices, agentIds, config
         }
         const messages = await data.loadMessages(mongo, c.conversationId);
         const stats = conversationStats(messages);
-        if (prev && stats.messages < prev.messages + 4) {
+        if (!forced && prev && stats.messages < prev.messages + 4) {
           state.reflected[c.conversationId] = { ...prev, updatedAt: seenAt };
           continue;
         }
-        if (!isNonTrivial(stats, cfg)) {
+        if (!forced && !isNonTrivial(stats, cfg)) {
           state.reflected[c.conversationId] = { at: now().toISOString(), messages: stats.messages, updatedAt: seenAt, skipped: "trivial" };
           continue;
         }
@@ -556,12 +617,19 @@ export function createLearner({ store, mongo, complete, voices, agentIds, config
           log({ level: "info", msg: "daily reflection budget spent", maxPerDay: cfg.maxPerDay });
           break;
         }
+        const who = `${c.key}/${c.voice}/${c.chat ?? ""}`;
         try {
-          const entry = await doReflection({ conversationId: c.conversationId, voice: c.voice, key: c.key, messages, stats, updatedAt: seenAt });
+          if (refused.has(who)) throw refused.get(who);
+          const session = await modelFor({ key: c.key, voice: c.voice, chat: c.chat });
+          const entry = await doReflection({ session, conversationId: c.conversationId, voice: c.voice, key: c.key, messages, stats, updatedAt: seenAt });
           reflected += 1;
           log({ level: "info", msg: "reflection done", conversationId: c.conversationId, voice: c.voice, learned: entry.learned, summary: entry.summary });
         } catch (err) {
-          if (unavailable(err)) break;
+          if (waits(err)) {
+            refused.set(who, err);
+            queue(c.conversationId, { voice: c.voice, key: c.key, chat: c.chat }, err);
+            continue;
+          }
           state.failures[c.conversationId] = { n: (state.failures[c.conversationId]?.n ?? 0) + 1, at: now().toISOString() };
           log({ level: "error", msg: "reflection failed", conversationId: c.conversationId, error: String(err.message) });
         }
