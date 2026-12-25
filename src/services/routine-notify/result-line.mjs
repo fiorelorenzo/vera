@@ -42,6 +42,8 @@ function plain(line) {
  */
 export function firstLineOf(message, max = RESULT_LINE_MAX) {
   for (const raw of textOf(message).split(/\r?\n/)) {
+    // A code fence's own line (and its language) says nothing.
+    if (/^\s*(```|~~~)/.test(raw)) continue;
     const line = plain(raw);
     if (line === "" || /^[-=_*\s]+$/.test(line)) continue;
     if (line.length <= max) return line;

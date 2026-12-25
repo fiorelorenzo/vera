@@ -146,8 +146,13 @@ function deviceKind(): 'mobile' | 'desktop' {
   return /Android|iPhone|iPad|iPod|Mobile/i.test(ua) || iPadAsMac ? 'mobile' : 'desktop';
 }
 
+const TOUCH_EVENTS = ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart'] as const;
+
+/** When the page was last touched: presence and the seen report both read it. Starting either counts as a touch. */
+let lastTouch = Date.now();
+
 function startPresence(token: string): () => void {
-  let lastTouch = Date.now();
+  lastTouch = Date.now();
   let lastReported: boolean | null = null;
   let lastSentAt = 0;
   const report = (event?: Event) => {
@@ -177,15 +182,14 @@ function startPresence(token: string): () => void {
     report();
   };
 
-  const touchEvents = ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart'] as const;
   const stateEvents = ['focus', 'blur', 'visibilitychange', 'pagehide'] as const;
-  touchEvents.forEach((name) => window.addEventListener(name, touch, { passive: true }));
+  TOUCH_EVENTS.forEach((name) => window.addEventListener(name, touch, { passive: true }));
   stateEvents.forEach((name) => window.addEventListener(name, report));
   const timer = window.setInterval(report, 15_000);
   report();
 
   return () => {
-    touchEvents.forEach((name) => window.removeEventListener(name, touch));
+    TOUCH_EVENTS.forEach((name) => window.removeEventListener(name, touch));
     stateEvents.forEach((name) => window.removeEventListener(name, report));
     window.clearInterval(timer);
   };
@@ -199,7 +203,8 @@ function startPresence(token: string): () => void {
  * and, forced, when a message lands in the open one; a repeat for the same conversation inside
  * `SEEN_REPEAT_MS` is not sent again. A short debounce folds the focus, visibility and route events
  * that arrive together into one request. The host sends nothing when nothing is pending, so a report
- * is cheap.
+ * is cheap. A page nobody touched within `ACTIVE_WINDOW_MS` may have nobody in front of it (a request
+ * sent, then left on screen): its report waits for the next touch.
  */
 const SEEN_DEBOUNCE_MS = 1_500;
 const SEEN_REPEAT_MS = 15_000;
@@ -207,19 +212,26 @@ const SEEN_REPEAT_MS = 15_000;
 export function startSeen(token: string): { report: (force?: boolean) => void; stop: () => void } {
   let timer: number | undefined;
   let forced = false;
+  let held = false;
   let lastId: string | null = null;
   let lastAt = 0;
+  lastTouch = Date.now();
   const report = (force = false) => {
     forced = forced || force;
     window.clearTimeout(timer);
     timer = window.setTimeout(() => {
-      const wasForced = forced;
-      forced = false;
       const id = openConversationId();
-      if (!id || document.visibilityState !== 'visible' || !document.hasFocus()) {
+      const onScreen = !!id && document.visibilityState === 'visible' && document.hasFocus();
+      const now = Date.now();
+      held = onScreen && now - lastTouch >= ACTIVE_WINDOW_MS;
+      if (held) {
         return;
       }
-      const now = Date.now();
+      const wasForced = forced;
+      forced = false;
+      if (!onScreen) {
+        return;
+      }
       if (!wasForced && id === lastId && now - lastAt < SEEN_REPEAT_MS) {
         return;
       }
@@ -234,8 +246,16 @@ export function startSeen(token: string): { report: (force?: boolean) => void; s
     }, SEEN_DEBOUNCE_MS);
   };
   const onState = () => report();
+  const onTouch = () => {
+    lastTouch = Date.now();
+    if (held) {
+      held = false;
+      report();
+    }
+  };
   const stateEvents = ['focus', 'visibilitychange'] as const;
   stateEvents.forEach((name) => window.addEventListener(name, onState));
+  TOUCH_EVENTS.forEach((name) => window.addEventListener(name, onTouch, { passive: true }));
   report();
 
   return {
@@ -243,6 +263,7 @@ export function startSeen(token: string): { report: (force?: boolean) => void; s
     stop: () => {
       window.clearTimeout(timer);
       stateEvents.forEach((name) => window.removeEventListener(name, onState));
+      TOUCH_EVENTS.forEach((name) => window.removeEventListener(name, onTouch));
     },
   };
 }
@@ -368,6 +389,25 @@ export default function useTenantInbox(isAuthenticated: boolean) {
         void queryClient.invalidateQueries({ queryKey: [QueryKeys.activeJobs] });
         if (typeof conversationId === 'string' && conversationId !== '') {
           void queryClient.invalidateQueries({ queryKey: [QueryKeys.messages, conversationId] });
+        }
+      });
+
+      /** A reply ended somewhere: in the chat on screen it is seen, so its notification goes down or is never sent. */
+      sse.addEventListener('reply', (e: MessageEvent) => {
+        let payload: unknown = null;
+        try {
+          payload = JSON.parse(e.data);
+        } catch (error) {
+          logger.error('TenantInbox', 'unparseable reply event', error);
+          return;
+        }
+        if (
+          payload != null &&
+          typeof payload === 'object' &&
+          'conversationId' in payload &&
+          payload.conversationId === openConversationId()
+        ) {
+          seen.report(true);
         }
       });
 
