@@ -7,7 +7,8 @@ name: Nightly
 #   fork-jest     every jest spec of the fork's seven workspaces, upstream's included, in shards
 #   e2e           every spec of the fork's mock Playwright suite, upstream's included, in eight shards
 #   image         the fork's base image built from this commit, then `boot` (the overlay that ships, booted with every surface requested), `det` (the deterministic scenarios) and `oidc` (company sign-in against a fake provider)
-#   install       the install proof from the registry (`deploy/install/registry-proof.sh`)
+#   install       the install proof from the registry (`deploy/install/registry-proof.sh`), and the erasure proof on an installation of this commit
+#                 (`deploy/install/erase-proof.sh`)
 #   runner        the contract lane of the pinned omp (`runner/contract.test.mjs`): a pull request runs it only when the runner or the pin changed
 #
 # A night that fails opens an issue naming the test (`deploy/ci/nightly-report.mjs`), or adds to the one that is open. A test that passed only on a retry does not fail the night it
@@ -346,6 +347,44 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
+  # Erasing a person, on a throwaway installation of this commit in a Docker-in-Docker host: needs no published release (`docs/multi-user.md`, "Erasing a person").
+  erase:
+    name: erasure proof
+    needs: lanes
+    if: contains(fromJSON(needs.lanes.outputs.on), 'install')
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      # The head, the services and Hindsight are each held twice, on the runner and in the host: make room for them.
+      - name: Free disk space
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc
+
+      - name: Build the fork's base image
+        run: node deploy/fork/base-image.mjs --no-release-tag
+
+      - name: Erase a person on a throwaway installation and search for them
+        run: deploy/install/erase-proof.sh --log "$RUNNER_TEMP/erase-proof.log"
+
+      - name: Keep the proof's log
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: erase-proof-log
+          path: ${{ runner.temp }}/erase-proof.log
+          retention-days: 14
+          if-no-files-found: ignore
+
   # The pinned omp against the recorded RPC transcripts, with a model stub on loopback: no account, no model, no credential.
   runner:
     name: runner contract
@@ -380,7 +419,7 @@ jobs:
     name: report
     # A night someone cancelled is not a failed night.
     if: ${{ !cancelled() }}
-    needs: [lanes, fork-lint, fork-jest, e2e, image, install, runner]
+    needs: [lanes, fork-lint, fork-jest, e2e, image, install, erase, runner]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
