@@ -48,6 +48,7 @@ jest.mock('~/server/services/Endpoints/agents', () => ({
 
 jest.mock('~/models', () => ({
   updateFilesUsage: jest.fn(),
+  getAgents: jest.fn(),
 }));
 const { updateFilesUsage } = require('~/models');
 
@@ -1063,4 +1064,42 @@ describe('buildEndpointOption - enforced server continuations', () => {
       expect(next).not.toHaveBeenCalled();
     },
   );
+});
+
+describe("buildEndpointOption - a voice's picture drawn again with no restart", () => {
+  const specs = {
+    enforce: true,
+    list: [
+      {
+        name: 'chat',
+        iconURL: '/images/a/deleted.png',
+        preset: { endpoint: EModelEndpoint.agents, agent_id: 'agent_a' },
+      },
+    ],
+  };
+
+  afterEach(() => {
+    delete process.env.TENANT_SETTINGS_URL;
+    delete process.env.TENANT_SETTINGS_API_KEY;
+  });
+
+  it('stamps what is said with the picture the agent has now', async () => {
+    process.env.TENANT_SETTINGS_URL = 'http://127.0.0.1:8340';
+    process.env.TENANT_SETTINGS_API_KEY = 'settings-key';
+    mockGetEndpointsConfig.mockResolvedValue({});
+    require('~/models').getAgents.mockResolvedValue([
+      { id: 'agent_a', avatar: { filepath: '/images/a/now.png' } },
+    ]);
+    const req = createReq(
+      { endpoint: EModelEndpoint.agents, spec: 'chat', iconURL: '/images/a/deleted.png' },
+      { modelSpecs: specs },
+    );
+
+    await buildEndpointOption(req, createRes(), jest.fn());
+
+    expect(req.body.endpointOption.iconURL).toBe('/images/a/now.png');
+    /* The answer's own stamp is read off the request's config (`agents/request.js`). */
+    expect(req.config.modelSpecs.list[0].iconURL).toBe('/images/a/now.png');
+    expect(specs.list[0].iconURL).toBe('/images/a/deleted.png');
+  });
 });

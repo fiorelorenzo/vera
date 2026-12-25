@@ -167,6 +167,34 @@ describe('the one clock', () => {
     expect(queued.size).toBe(0);
   });
 
+  it('draws many still faces over several frames, not all at once', () => {
+    const { mountFace } = load();
+    const context = Object.getPrototypeOf(document.createElement('canvas').getContext('2d'));
+    /* A still face costs a slow phone this long. */
+    jest.spyOn(context, 'clearRect').mockImplementation(() => {
+      paints++;
+      now += 4;
+    });
+    const faces = Array.from({ length: 9 }, () => canvas());
+    faces.forEach((face) => mountFace(face, { ...OPTIONS, still: true }));
+    sight(faces.map((target) => ({ target, isIntersecting: true })));
+    expect(paints).toBeLessThan(3);
+    const drawn: number[] = [];
+    while (queued.size > 0 && drawn.length < 9) {
+      const before = paints;
+      run();
+      drawn.push(paints - before);
+    }
+    expect(paints).toBe(9);
+    expect(Math.max(...drawn)).toBeLessThanOrEqual(2);
+    expect(queued.size).toBe(0);
+
+    /* Scrolled away and back, they are already drawn. */
+    sight(faces.map((target) => ({ target, isIntersecting: false })));
+    sight(faces.map((target) => ({ target, isIntersecting: true })));
+    expect(paints).toBe(9);
+  });
+
   it('under reduced motion draws one still pose per state, and follows the setting when it changes', () => {
     reducedMotion = true;
     const { mountFace } = load();
