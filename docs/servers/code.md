@@ -108,6 +108,9 @@ the command line's `http://localhost/vera/linear`.
 Connecting it is a trip through the browser, held by the service (`src/services/code/setup.mjs`, asked by the head with its key in the person's
 name, `POST /head/setup/<op>`):
 
+The trip starts only on the installation's main domain, where Linear sends the browser back; from a domain alias `linear/start` answers
+`main_domain` with the address to use.
+
 1. `linear/start` answers the approval page of Linear for an installation, with a state of its own, kept in memory for that person and for the
    value the head put in the browser's HttpOnly cookie.
 2. Linear sends the browser to the head's `/api/tenant/code/linear/callback`, which holds no session and does nothing but hand `state`, `code`

@@ -56,6 +56,11 @@ export function codeChange(before, after, paths, own) {
     if (own.has(ref) && !had.has(ref)) problems.push({ path: "code", message: `the credential ${ref} belongs to the installation and Vera Code is not pointed at it from the head` });
   }
 
+  // The App's key has lines, which the head's environment cannot hold: its entry goes with the App that named it.
+  const key = before.code?.githubApp?.privateKey;
+  const named = JSON.stringify({ ...after, credentials: undefined });
+  if (key && after.credentials?.[key] !== undefined && !named.includes(`"${key}"`)) problems.push({ path: "code.githubApp", message: `remove the credential ${key} in the same change: nothing uses it once the App no longer does` });
+
   const published = new Map((before.code?.projects ?? []).map((project) => [project.id, publishing(project)]));
   for (const project of after.code?.projects ?? []) {
     const now = publishing(project);

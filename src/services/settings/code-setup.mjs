@@ -2,16 +2,21 @@
 // project's delivery token and the voices that get the chat's tools (docs/servers/settings.md, "Setting up Vera Code"). Each is one change of
 // the tenant file, made by the service from a few checked values: the caller never names a path, a credential or a file, and a value is
 // sealed in the vault and never answered back. All of them take an administrator: settings.write, credentials.write and users.manage.
-import { createPrivateKey, randomBytes } from "node:crypto";
+import { createHash, createPrivateKey, randomBytes } from "node:crypto";
 import { createGitHubApp } from "../code/github-app.mjs";
 import { tokenProblem } from "../code/github-check.mjs";
-import { DEFAULT_CODE_PORT, appCredentials, isCodeService } from "../../tenant/tenant.mjs";
+import { credentialOf } from "../../providers/model-providers.mjs";
+import { CODE_REF_PREFIX, DEFAULT_CODE_PORT, appCredentials, isCodeService } from "../../tenant/tenant.mjs";
+import { refsOfServer } from "./servers.mjs";
 import { ChangeError } from "./changes.mjs";
 import { CAPABILITY } from "./fields.mjs";
 
 const ADMIN = [CAPABILITY.write, CAPABILITY.credentials, CAPABILITY.users];
 const LINEAR_KEYS = { clientId: "Client ID", clientSecret: "Client secret", webhookSecret: "Webhook signing secret" };
-const APP_KEY = { ref: "CONN_CODE_GITHUB_APP_KEY", file: "code-github-app.pem" };
+const APP_KEY = { ref: `${CODE_REF_PREFIX}GITHUB_APP_KEY`, file: "code-github-app.pem" };
+const LINEAR_REFS = { clientId: `${CODE_REF_PREFIX}LINEAR_CLIENT_ID`, clientSecret: `${CODE_REF_PREFIX}LINEAR_CLIENT_SECRET`, webhookSecret: `${CODE_REF_PREFIX}LINEAR_WEBHOOK_SECRET` };
+/** A project's token: its id, cut, with a hash of the whole of it, so two long ids never share one. */
+const tokenRef = (id) => `${CODE_REF_PREFIX}TOKEN_${id.toUpperCase().replaceAll("-", "_").slice(0, 30)}_${createHash("sha256").update(id).digest("hex").slice(0, 8).toUpperCase()}`;
 /** The bearer of the chat's Vera Code tools, the installation's own: made here when a voice first gets them. */
 export const CODE_TOOLS_REF = "CODE_API_KEY";
 
@@ -68,21 +73,41 @@ export function createCodeSetup({ change, current, can, credentials, audit, fetc
       },
     });
 
-  /** A `credentials` entry for `ref` when the file lists none; refused when something else already uses the name. */
-  const entry = (cur, ref, file) => (Object.hasOwn(cur.config.credentials ?? {}, ref) ? [] : [{ op: "set", path: ["credentials", ref], value: file }]);
+  /**
+   * A `credentials` entry for `ref` when the file lists none. Refused when anything but the field being written names it already (`field`
+   * is its path in `code`), so no value typed here replaces somebody else's.
+   */
+  const entry = (cur, ref, file, field) => {
+    const servers = (cur.tenant.servers ?? []).filter((server) => !isCodeService(server));
+    const code = structuredClone(cur.tenant.code);
+    for (const path of field ? [field] : []) {
+      const at = path.slice(0, -1).reduce((node, key) => node?.[key], code);
+      if (at) delete at[path.at(-1)];
+    }
+    const others = [
+      ...servers.flatMap(refsOfServer),
+      ...(cur.tenant.models?.providers ?? []).map(credentialOf),
+      ...code.installations.flatMap(({ app }) => appCredentials(app ?? {})),
+      ...code.projects.map((project) => project.credential),
+      code.githubApp?.privateKey,
+    ];
+    if (others.includes(ref)) throw invalid(`the credential ${ref} is already used elsewhere in the configuration: change that first`);
+    return Object.hasOwn(cur.config.credentials ?? {}, ref) ? [] : [{ op: "set", path: ["credentials", ref], value: file }];
+  };
 
   return {
     /** The keys of Vera's app in Linear: adds the installation, or replaces the keys of the one this made. */
     async linear(caller, body) {
       await gate(caller, "code.linear");
       const values = Object.fromEntries(Object.entries(LINEAR_KEYS).map(([field, name]) => [field, key(body?.[field], name)]));
-      const refs = { clientId: "CONN_CODE_LINEAR_CLIENT_ID", clientSecret: "CONN_CODE_LINEAR_CLIENT_SECRET", webhookSecret: "CONN_CODE_LINEAR_WEBHOOK_SECRET" };
+      const refs = LINEAR_REFS;
       const request = { credentials: Object.entries(refs).map(([field, ref]) => ({ ref, action: "set", value: values[field] })) };
       return apply(caller, "code.linear", request, (cur) => {
         const installations = cur.tenant.code.installations;
         const linear = installations.find((each) => each.tracker === "linear");
         if (linear && appCredentials(linear.app).some((ref) => !Object.values(refs).includes(ref))) throw invalid("Linear is already set up with keys the configuration names itself: change them in the tracker's row");
-        const ops = Object.entries(refs).flatMap(([field, ref]) => entry(cur, ref, `code-linear-${field.toLowerCase()}.secret`));
+        const own = installations.indexOf(linear);
+        const ops = Object.entries(refs).flatMap(([field, ref]) => entry(cur, ref, `code-linear-${field.toLowerCase()}.secret`, linear && ["installations", own, "app", field]));
         if (linear) return ops;
         const id = installations.some((each) => each.id === "linear") ? "linear-app" : "linear";
         const added = { id, tracker: "linear", app: refs };
@@ -107,10 +132,16 @@ export function createCodeSetup({ change, current, can, credentials, audit, fetc
         if (error.status === 401 || error.status === 404) throw invalid("GitHub refuses this App ID and private key: check that the .pem file is this App's", "privateKey");
         throw invalid("GitHub did not answer, so the key could not be checked and nothing was saved");
       }
-      return apply(caller, "code.github-app", { credentials: [{ ref: APP_KEY.ref, action: "set", value: pem }] }, (cur) => [
-        ...entry(cur, APP_KEY.ref, APP_KEY.file),
-        { op: "set", path: ["code", "githubApp"], value: { appId: Number(appId), privateKey: APP_KEY.ref } },
-      ]);
+      return apply(caller, "code.github-app", { credentials: [{ ref: APP_KEY.ref, action: "set", value: pem }] }, (cur) => {
+        const was = cur.tenant.code.githubApp?.privateKey;
+        const named = JSON.stringify({ ...cur.config, credentials: undefined, code: { ...cur.config.code, githubApp: undefined } });
+        return [
+          ...entry(cur, APP_KEY.ref, APP_KEY.file, ["githubApp", "privateKey"]),
+          { op: "set", path: ["code", "githubApp"], value: { appId: Number(appId), privateKey: APP_KEY.ref } },
+          // The key it replaces goes with it: a PEM nothing names would be a line of the head's environment, which holds none.
+          ...(was && was !== APP_KEY.ref && !named.includes(`"${was}"`) ? [{ op: "unset", path: ["credentials", was] }] : []),
+        ];
+      });
     },
 
     /** A project's delivery token, tried on each of its repositories before it is saved. */
@@ -123,11 +154,11 @@ export function createCodeSetup({ change, current, can, credentials, audit, fetc
         const problem = await tokenProblem(value, repo, { fetch: send });
         if (problem) throw invalid(TOKEN_REFUSALS[problem](repo), "value");
       }
-      const ref = `CONN_CODE_TOKEN_${id.toUpperCase().replaceAll("-", "_")}`.slice(0, 55);
+      const ref = tokenRef(id);
       return apply(caller, "code.token", { credentials: [{ ref, action: "set", value }] }, (cur) => {
         const index = cur.tenant.code.projects.findIndex((each) => each.id === id);
         if (index < 0) throw new ChangeError("there is no such project", { code: "not_found", status: 404 });
-        return [...entry(cur, ref, `code-token-${id}.secret`), { op: "set", path: ["code", "projects", index, "credential"], value: ref }];
+        return [...entry(cur, ref, `code-token-${id}.secret`, ["projects", index, "credential"]), { op: "set", path: ["code", "projects", index, "credential"], value: ref }];
       });
     },
 

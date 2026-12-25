@@ -627,14 +627,19 @@ refused. A value is sealed in the vault, goes to the code service's own copy of 
 
 | `POST` | Body | Checked first | Writes |
 | --- | --- | --- | --- |
-| `/v1/code/linear` | `{ clientId, clientSecret, webhookSecret }` | each one line with no spaces | the Linear installation and its `CONN_CODE_LINEAR_*` credentials; again, only the values |
-| `/v1/code/github-app` | `{ appId, privateKey }` | an RSA PEM that GitHub takes for that App (`GET /app`) | `code.githubApp` and `CONN_CODE_GITHUB_APP_KEY` |
-| `/v1/code/projects/:id/token` | `{ value }` | the token reads each repository of the project and may write it | `CONN_CODE_TOKEN_<ID>` and the project's `credential` |
+| `/v1/code/linear` | `{ clientId, clientSecret, webhookSecret }` | each one line with no spaces | the Linear installation and its `VERA_CODE_LINEAR_*` credentials; again, only the values |
+| `/v1/code/github-app` | `{ appId, privateKey }` | an RSA PEM that GitHub takes for that App (`GET /app`) | `code.githubApp` and `VERA_CODE_GITHUB_APP_KEY` |
+| `/v1/code/projects/:id/token` | `{ value }` | the token reads each repository of the project and may write it | `VERA_CODE_TOKEN_<ID>_<hash>` and the project's `credential` |
 | `/v1/code/voices` | `{ voices }` | the voices exist | the `code` server with `CODE_API_KEY` (made once, random), mounted on those voices; with none, the server is taken out |
 
 Whether a token may write is told by asking GitHub for a branch at a commit that does not exist, which creates nothing: 422 where the token
 may write, 403 or 404 where it may not. Reading the repository would not tell, since GitHub answers a fine-grained token with its owner's
 permissions. The private key is the one credential that may have lines.
+
+Their credentials are named `VERA_CODE_...`, a family no connector or provider can create, so none of their keys is ever replaced from here.
+A change from the head that would make a connector or a model provider share a credential with `code` is refused, a key of `code` is lent to no
+machine and no run, and a `VERA_CODE_` entry nothing names is kept out of the head's environment. Removing or replacing the App takes its
+key's entry with it.
 
 ## The model of every job
 

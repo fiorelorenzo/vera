@@ -64,7 +64,8 @@ describe('connecting Vera in Linear from Settings', () => {
     const [cookie] = started.headers['set-cookie'];
     expect(cookie).toMatch(/HttpOnly/);
     expect(cookie).toMatch(/Path=\/api\/tenant\/code\/linear/);
-    const { binding } = asked[0].body;
+    const { binding, host } = asked[0].body;
+    expect(host).toBe('127.0.0.1');
     expect(binding).toMatch(/^[0-9a-f]{64}$/);
     expect(started.body).not.toHaveProperty('binding');
 

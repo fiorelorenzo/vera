@@ -6,7 +6,8 @@ import { join } from "node:path";
 import { parse, stringify } from "yaml";
 import { readCredential } from "../../secrets/vault.mjs";
 import { credentialAad } from "../../secrets/vault.mjs";
-import { ADMIN, EDITOR, makeSettings } from "./test-support.mjs";
+import { withheldReason } from "./secret-withheld.mjs";
+import { ADMIN, EDITOR, FIXTURE, makeSettings } from "./test-support.mjs";
 
 const PEM = generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey.export({ type: "pkcs1", format: "pem" });
 // Built here, not written out: a literal that looks like a key stops the secret scan.
@@ -45,21 +46,21 @@ const github = ({ app = 200, write = 422 } = {}) => {
 const file = (s) => parse(readFileSync(join(s.dir, "tenant.yaml"), "utf8"));
 const value = (s, ref) => readCredential(join(s.clients, "homebase", file(s).credentials[ref]), { aad: credentialAad("homebase", ref), env: s.env });
 const trail = (s) => readFileSync(join(s.state, "audit.jsonl"), "utf8");
-const refused = (promise, status, match) => assert.rejects(promise, (error) => error.status === status && match.test(error.message));
+const refused = (promise, status, match) => assert.rejects(promise, (error) => error.status === status && [error.message, ...(error.problems ?? []).map((problem) => problem.message)].some((text) => match.test(text)));
 
 test("the three keys of Linear add the installation, sealed, and no key is answered or recorded", async (t) => {
   const s = await makeSettings({ tenantText: on() });
   t.after(s.cleanup);
   await refused(s.settings.codeSetup.linear(EDITOR, KEYS), 403, /administrator/);
   const result = await s.settings.codeSetup.linear(ADMIN, KEYS);
-  assert.deepEqual(file(s).code.installations, [{ id: "linear", tracker: "linear", app: { clientId: "CONN_CODE_LINEAR_CLIENT_ID", clientSecret: "CONN_CODE_LINEAR_CLIENT_SECRET", webhookSecret: "CONN_CODE_LINEAR_WEBHOOK_SECRET" } }]);
-  assert.equal(value(s, "CONN_CODE_LINEAR_CLIENT_SECRET"), KEYS.clientSecret);
+  assert.deepEqual(file(s).code.installations, [{ id: "linear", tracker: "linear", app: { clientId: "VERA_CODE_LINEAR_CLIENT_ID", clientSecret: "VERA_CODE_LINEAR_CLIENT_SECRET", webhookSecret: "VERA_CODE_LINEAR_WEBHOOK_SECRET" } }]);
+  assert.equal(value(s, "VERA_CODE_LINEAR_CLIENT_SECRET"), KEYS.clientSecret);
   assert.doesNotMatch(readFileSync(join(s.clients, "homebase", "code-linear-clientsecret.secret"), "utf8"), /lin-secret/);
   for (const text of [JSON.stringify(result), trail(s), JSON.stringify(await s.settings.state(ADMIN))]) assert.doesNotMatch(text, /lin-(client|secret|hook)-/);
   // A second time replaces the values and adds nothing.
   await s.settings.codeSetup.linear(ADMIN, { ...KEYS, clientSecret: made("other") });
   assert.equal(file(s).code.installations.length, 1);
-  assert.equal(value(s, "CONN_CODE_LINEAR_CLIENT_SECRET"), made("other"));
+  assert.equal(value(s, "VERA_CODE_LINEAR_CLIENT_SECRET"), made("other"));
 });
 
 test("nothing is set up while Vera Code is off, or from a key with spaces in it", async (t) => {
@@ -82,8 +83,8 @@ test("the GitHub App is saved with its PEM only when GitHub takes it", async (t)
   await refused(s.settings.codeSetup.githubApp(ADMIN, { appId: "123", privateKey: "not a key" }), 422, /\.pem/);
   await refused(s.settings.codeSetup.githubApp(EDITOR, { appId: "123", privateKey: PEM }), 403, /administrator/);
   await s.settings.codeSetup.githubApp(ADMIN, { appId: "123", privateKey: PEM.replaceAll("\n", "\r\n") });
-  assert.deepEqual(file(s).code.githubApp, { appId: 123, privateKey: "CONN_CODE_GITHUB_APP_KEY" });
-  assert.equal(value(s, "CONN_CODE_GITHUB_APP_KEY"), PEM.trimEnd());
+  assert.deepEqual(file(s).code.githubApp, { appId: 123, privateKey: "VERA_CODE_GITHUB_APP_KEY" });
+  assert.equal(value(s, "VERA_CODE_GITHUB_APP_KEY"), PEM.trimEnd());
   assert.doesNotMatch(trail(s), /PRIVATE KEY/);
 });
 
@@ -98,8 +99,9 @@ test("a project's token is saved only when it may write its repository", async (
   await refused(s.settings.codeSetup.projectToken(EDITOR, "app", { value: "github_pat_0123456789" }), 403, /administrator/);
   assert.deepEqual(git.seen, [], "nobody but an administrator sends a token anywhere");
   await s.settings.codeSetup.projectToken(ADMIN, "app", { value: "github_pat_0123456789" });
-  assert.equal(file(s).code.projects[0].credential, "CONN_CODE_TOKEN_APP");
-  assert.equal(value(s, "CONN_CODE_TOKEN_APP"), "github_pat_0123456789");
+  const ref = file(s).code.projects[0].credential;
+  assert.match(ref, /^VERA_CODE_TOKEN_APP_[0-9A-F]{8}$/);
+  assert.equal(value(s, ref), "github_pat_0123456789");
 });
 
 test("choosing a voice writes the code server and its key, and unchoosing the last takes the server away", async (t) => {
@@ -117,4 +119,64 @@ test("choosing a voice writes the code server and its key, and unchoosing the la
   assert.ok(!file(s).voices[0].servers.includes("code"));
   await s.settings.codeSetup.voices(ADMIN, { voices: [voice.id] });
   assert.equal(value(s, "CODE_API_KEY"), key, "the key is made once");
+});
+
+/** A connector of the head's own that signs in with `ref`. */
+const holding = (ref, more = (tenant) => tenant) => (text) => {
+  const tenant = parse(more(text));
+  tenant.credentials[ref] = "held.secret";
+  tenant.servers.push({ name: "code-github-app", transport: { kind: "streamable-http", url: "https://mcp.example.com/mcp" }, auth: { kind: "header", header: "Authorization", ref, scheme: "Bearer" }, healthcheck: { tool: "ping", args: {} }, chatMenu: false, timeout: 1000, identity: "homebase", writeTools: [] });
+  tenant.voices[0].servers.push("code-github-app");
+  return stringify(tenant);
+};
+
+test("a key typed here never replaces one a connector signs in with", async (t) => {
+  // A connector may hold any `CONN_` name, so Vera Code's keys are not among them.
+  const s = await makeSettings({ tenantText: holding("CONN_CODE_GITHUB_APP_KEY", on()), codeFetch: github().fetch });
+  t.after(s.cleanup);
+  await s.settings.codeSetup.githubApp(ADMIN, { appId: "123", privateKey: PEM });
+  assert.equal(file(s).servers.find((server) => server.name === "code-github-app").auth.ref, "CONN_CODE_GITHUB_APP_KEY");
+  assert.equal(file(s).code.githubApp.privateKey, "VERA_CODE_GITHUB_APP_KEY");
+  // And where a hand edit gave a connector one of Vera Code's names, nothing is written over it.
+  const held = await makeSettings({ tenantText: holding("VERA_CODE_GITHUB_APP_KEY", on()), codeFetch: github().fetch });
+  t.after(held.cleanup);
+  await refused(held.settings.codeSetup.githubApp(ADMIN, { appId: "123", privateKey: PEM }), 422, /already used elsewhere/);
+});
+
+test("no connector is given a key of Vera Code, and Vera Code is pointed at none of a connector's", async (t) => {
+  const s = await makeSettings({ tenantText: holding("CONN_HELD", withProject) });
+  t.after(s.cleanup);
+  const at = file(s).servers.findIndex((server) => server.name === "code-github-app");
+  const change = (ops) => s.settings.change(ADMIN, { ops });
+  await refused(change([{ op: "set", path: ["servers", at, "auth", "ref"], value: "GH" }]), 403, /cannot share the credential GH/);
+  await refused(change([{ op: "set", path: ["code", "projects", 0, "credential"], value: "CONN_HELD" }]), 403, /cannot share the credential CONN_HELD/);
+});
+
+test("replacing the App takes the old key's entry with it, and two long projects get a token each", async (t) => {
+  const handMade = (text) => {
+    const tenant = parse(withProject(text));
+    tenant.credentials.OLD_APP_KEY = "old-app.pem";
+    tenant.code.githubApp = { appId: 1, privateKey: "OLD_APP_KEY" };
+    const long = "a".repeat(40);
+    /** Two ids that differ only in their last character, past where a credential's name is cut. */
+    tenant.code.projects = ["1", "2"].map((tail) => ({ id: `${long}${tail}`, installation: "lin", team: `T${tail}`, repos: [{ repo: `example/${tail}` }], credential: "GH" }));
+    return stringify(tenant);
+  };
+  const s = await makeSettings({ tenantText: handMade, codeFetch: github().fetch });
+  t.after(s.cleanup);
+  await s.settings.codeSetup.githubApp(ADMIN, { appId: "123", privateKey: PEM });
+  assert.equal(file(s).credentials.OLD_APP_KEY, undefined);
+  for (const { id } of file(s).code.projects) await s.settings.codeSetup.projectToken(ADMIN, id, { value: "github_pat_0123456789" });
+  const [one, two] = file(s).code.projects.map((project) => project.credential);
+  assert.notEqual(one, two);
+  // Taken away by an ordinary change, the App's entry goes in the same one.
+  await refused(s.settings.change(ADMIN, { ops: [{ op: "unset", path: ["code", "githubApp"] }] }), 403, /remove the credential VERA_CODE_GITHUB_APP_KEY/);
+});
+
+test("a key of Vera Code is lent to no machine or run, also where a hand edit made a connector share it", () => {
+  const config = parse(holding("CONN_HELD", withProject)(readFileSync(FIXTURE, "utf8")));
+  config.code.projects[0].credential = "CONN_HELD";
+  assert.match(withheldReason(config, config, { credential: "CONN_HELD" }), /not given to a machine/);
+  config.code.projects[0].credential = "GH";
+  assert.equal(withheldReason(config, config, { credential: "CONN_HELD" }), null);
 });

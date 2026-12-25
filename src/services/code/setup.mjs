@@ -10,6 +10,16 @@ const CHECKS_MS = 60_000;
 
 export const callbackUrl = (domain) => `https://${domain}/api/tenant/code/linear/callback`;
 
+/** Whether a person is an administrator by the tenant file as it is now, so one appointed or dismissed counts at once; nobody where it does not load. */
+export const administersFrom = (load, can) => (email) => {
+  try {
+    const tenant = load();
+    return ["settings.write", "credentials.write", "users.manage"].every((capability) => can(tenant, email, capability));
+  } catch {
+    return false;
+  }
+};
+
 const digest = (text) => createHash("sha256").update(String(text)).digest();
 const same = (a, b) => timingSafeEqual(digest(a), digest(b));
 
@@ -83,7 +93,9 @@ export function createSetup({ domain, linear, administers, app, projects, tokenO
 
   const OPS = {
     /** The page of Linear where the app is approved. `binding` is what the head keeps in the administrator's browser. */
-    "linear/start"({ email, installation, binding }) {
+    "linear/start"({ email, installation, binding, host }) {
+      // Linear sends the browser back to the main domain, where a cookie set on another of the installation's addresses is not.
+      if (typeof host !== "string" || host.toLowerCase() !== domain.toLowerCase()) return [409, { error: "main_domain", domain }];
       const vera = linear.get(installation);
       if (!vera) return [404, { error: "no such installation" }];
       if (typeof binding !== "string" || binding.length < 32) return [400, { error: "a binding is required" }];

@@ -26,7 +26,7 @@ import { readCodeKey } from "./key.mjs";
 import { appOf, credentialReader } from "./linear-app.mjs";
 import { codeMcp } from "./mcp.mjs";
 import { createCodeService } from "./service.mjs";
-import { createSetup } from "./setup.mjs";
+import { administersFrom, createSetup } from "./setup.mjs";
 import { overview } from "./status.mjs";
 
 const TICK_MS = 2000;
@@ -120,7 +120,7 @@ const mcp = tenant.servers.some(isCodeService)
     })
   : undefined;
 
-const administers = (email) => ["settings.write", "credentials.write", "users.manage"].every((capability) => can(tenant, email, capability));
+const administers = administersFrom(() => loadTenant(process.env.VERA_TENANT_DIR), can);
 const setup = createSetup({ domain: tenant.domain, linear: linearApps, administers, app, projects: tenant.code.projects, tokenOf: ({ credential }) => credentialReader(tenant, credential)(), log });
 
 const server = serveCode({ setup, mcp,  port, status: service.status, runs: service.runs, runners: service.runners, head: service.head, webhook: service.intake, key: () => readCodeKey(join(clientsDir(), tenant.id)), onListening: (addr) => log({ level: "info", msg: "code service listening", host: addr.address, port: addr.port }) });
