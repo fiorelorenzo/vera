@@ -80,7 +80,11 @@ export function notificationsIn(locale) {
     },
 
     /** A screen handed to the person: `label` is the browser, `reason` why. */
-    screen: ({ label, reason }) => notification(titled(s.screen.title, label), sentence(reason) || s.screen.waiting),
+    screen: ({ label, reason }) => {
+      const said = sentence(reason);
+      /* A reason at the limit is said whole, without the full stop that would cut its last word. */
+      return notification(titled(s.screen.title, label), (said.length > TEXT_MAX ? factOf(reason) : said) || s.screen.waiting);
+    },
 
     /** A screen closed unanswered while something still waits for it. */
     screenBlocked: ({ label, reason }) => notification(titled(s.screen.closed, label), factOf(reason) ? s.screen.blocked(factOf(reason).replace(/[.\s]+$/, "")) : s.screen.blockedBare),

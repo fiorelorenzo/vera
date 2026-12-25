@@ -43,5 +43,5 @@ export async function headRequestHandoff(args, { enabled, requestHandoff, reason
   log(`take control of ${profile} granted in ${Date.now() - startedAt} ms (browser ${startedHandoffAt - startedAt}, handoff ${Date.now() - startedHandoffAt})`);
   // Not awaited: the outcome runs for the length of the handoff window.
   Promise.resolve(result.outcome).catch((e) => log(`handoff ${result.id} outcome failed: ${e.message}`));
-  return { isError: false, text: JSON.stringify({ granted: true, deadline: result.deadline }) };
+  return { isError: false, text: JSON.stringify({ granted: true, deadline: result.deadline, ...(result.asked ? { asked: result.asked } : {}) }) };
 }
