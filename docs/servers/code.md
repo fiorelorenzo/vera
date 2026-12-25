@@ -283,7 +283,7 @@ The board is followed as it is, because it is what the person sees and can chang
 
 A card blocked by one that is not finished is not taken, whether or not that one was delegated. It says which: on the card (as soon as the service learns it), in `code_status` and in the queue. Cards that block each other in a circle all wait until the tracker breaks it.
 
-The person of a card, or an administrator (`users.manage`), can put it first and take that back: `POST /head/first` with `{ email, card, on }` on the service's port, `card` being its identifier or the queue's `key`. No screen calls it yet.
+The person of a card, or an administrator (`users.manage`), can put it first and take that back: `POST /head/first` with `{ email, card, on }` on the service's port, `card` being its identifier or the queue's `key`. The head's queue page calls it (`docs/head/code-queue.md`).
 
 **Reading the trackers.** What an event carries of a card is kept when it arrives (in Linear every event the card is read for, in Jira every poll). Before a choice the waiting cards are read again: Linear in one query per 25 cards and Jira in one JQL search, at most 100 per tracker; GitHub one by one, at most 30, and it is asked for an issue's blockers only where the issue says it has open ones. Past those numbers the longest unread are read, so every card has its turn. The card about to be taken is then read once more on its own, and if that changes the order the choice is made again.
 
@@ -307,7 +307,7 @@ A spent request budget is waited out. A tracker that does not answer leaves the 
 
 A Jira card says nothing of its blocker, since a client reads what is written there and Jira shows the link itself. Linear's fields and the cost of the query have been measured on its API: the read of 25 cards costs 181 points, of 3,000,000 points and 2,500 requests an hour allowed. Jira's and GitHub's are taken from their documentation and not measured.
 
-`POST /head/queue` with `{ email }`, under the key the head shares with the service, answers `{ queue }`: the waiting cards in the order they are taken, the person's own, or everyone's for an administrator. Each is:
+`POST /head/queue` with `{ email }`, under the key the head shares with the service, answers `{ queue, working, atOnce, all }`, the person's own cards, or everyone's for an administrator, which `all` says. `queue` is the waiting cards in the order they are taken. Each is:
 
 ```json
 {
@@ -321,11 +321,12 @@ A Jira card says nothing of its blocker, since a client reads what is written th
   "raisedBy": "APP-15",
   "due": "2026-05-01",
   "first": true,
+  "pr": "https://github.com/acme/app/pull/41",
   "reasons": [{ "code": "blocked", "by": ["APP-9"] }]
 }
 ```
 
-`title`, `raisedTo` and `raisedBy` (the priority it has from a card it blocks), `due` and `first` are there only when there is something to say. `reasons` says why it does not start now; with none, the next machine that asks may take it.
+`title`, `raisedTo` and `raisedBy` (the priority it has from a card it blocks), `due`, `first`, `pr` (the pull request of an earlier round) and `gate` (the open question of a card with the `question` reason) are there only when there is something to say. `reasons` says why it does not start now; with none, the next machine that asks may take it.
 
 | `code` | With | The card waits for |
 | --- | --- | --- |
@@ -339,6 +340,17 @@ A Jira card says nothing of its blocker, since a client reads what is written th
 | `total-limit`, `project-limit` | `limit` | fewer cards to be worked, in all or of its project |
 | `machine-full` | `machine` | that machine to have room |
 | `machines-full` | | any of its person's machines to have room |
+
+`working` is the cards past the queue, with `key`, `card`, `title`, `project`, `person`, `pr` and `first` as above, a `stage`, the `machine` of one a run holds, and `gate` when it waits for a person's answer:
+
+| `stage` | The card |
+| --- | --- |
+| `running` | is held by a run; with a `gate`, the run asked and its turn has not ended |
+| `merge`, `preview`, `production` | is at that step of its delivery, the question that step asks in `gate` |
+| `verify` | has a release being checked |
+| `round` | is finished and waits for a yes to one more round |
+
+`atOnce` is `{ held, limit }`: the cards runs hold now, everyone's, and `code.limits.atOnce`. `POST /head/link` with `{ email, card }` answers `{ url }`, the card's address in its tracker, asked of the tracker then, or `{}` where it does not answer.
 
 ## Which machine takes a card
 

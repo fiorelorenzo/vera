@@ -201,6 +201,35 @@ export function createBoard({ store, tracker, projects = [], limits = {}, archit
     return reasons;
   };
 
+  /** What the queue's page says of any card of the board, waiting or in hand. */
+  const basics = (key, card) => ({
+    key,
+    card: card.identifier ?? card.id,
+    ...(card.title ? { title: card.title } : {}),
+    project: card.project,
+    person: card.person ?? owner,
+    ...(card.pr?.url ? { pr: card.pr.url } : {}),
+    ...(card.first ? { first: true } : {}),
+    ...(card.taken ? { taken: card.taken } : {}),
+  });
+
+  /**
+   * Where a card that is past the queue stands, and the open question it waits on: a run on a machine, a delivery step, or the "one more
+   * round?" of a finished one. Null for any other.
+   */
+  const handOf = (state, card) => {
+    if (card.state === "claimed") {
+      const { runner } = card.claim;
+      const gate = card.ask && card.ask.answer === undefined ? card.ask.gate : undefined;
+      return { stage: "running", machine: state.reports[runner]?.name ?? card.machine ?? nameOf(runner, {}), gate };
+    }
+    if (card.state === "delivering") {
+      const { verify, step, question, url } = card.delivery;
+      return { stage: verify ? "verify" : step, pr: url, gate: question };
+    }
+    return card.state === "done" && card.pr?.waiting ? { stage: "round", gate: card.pr.waiting.gate } : null;
+  };
+
   // What the trackers said last is on the cards, so a tracker that does not answer leaves the order as it was. What follows only holds back
   // requests, and a restart may forget it.
   /** Until when a tracker is asked for nothing: its request budget is spent, or it is not answering at all. */
@@ -386,17 +415,31 @@ export function createBoard({ store, tracker, projects = [], limits = {}, archit
     queue() {
       const { state } = store;
       return ordered(state.cards).map(({ key, card, rank, from }) => ({
-        key,
-        card: card.identifier ?? card.id,
-        ...(card.title ? { title: card.title } : {}),
-        project: card.project,
-        person: card.person ?? owner,
+        ...basics(key, card),
         priority: card.priority ?? 0,
         ...(from ? { raisedTo: rank, raisedBy: from } : {}),
         ...(card.due ? { due: card.due } : {}),
-        ...(card.first ? { first: true } : {}),
+        ...(card.state === "awaiting-owner" && card.ask?.gate ? { gate: card.ask.gate } : {}),
         reasons: reasonsOf(state, key, card),
       }));
+    },
+
+    /** The cards past the queue (`handOf`), oldest delegation first: a claimed one with a `gate` asked and still holds its machine. */
+    working() {
+      const { state } = store;
+      return Object.entries(state.cards)
+        .sort(([, a], [, b]) => (a.delegatedAt ?? 0) - (b.delegatedAt ?? 0))
+        .flatMap(([key, card]) => {
+          const hand = handOf(state, card);
+          if (!hand) return [];
+          const { stage, machine, pr, gate } = hand;
+          return [{ ...basics(key, card), stage, ...(machine ? { machine } : {}), ...(pr ? { pr } : {}), ...(gate ? { gate } : {}) }];
+        });
+    },
+
+    /** How many cards runs hold now, and the most Settings lets them (`code.limits.atOnce`). */
+    atOnce() {
+      return { held: claims(store.state).length, ...(limits.atOnce ? { limit: limits.atOnce } : {}) };
     },
 
     /** What a runner last said of itself. */

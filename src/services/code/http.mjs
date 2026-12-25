@@ -89,7 +89,7 @@ export function serveCode({ port, status, runs, runners, head, webhook, key, mcp
       const body = await readBody(req).catch(() => null);
       if (!body) return send(res, 400, { error: "a JSON body is required" });
       try {
-        return send(res, ...head.handle(req.url.slice("/head/".length), body));
+        return send(res, ...(await head.handle(req.url.slice("/head/".length), body)));
       } catch (error) {
         return send(res, 500, { error: error.message });
       }

@@ -1,5 +1,7 @@
-// What the head asks for a signed-in person (docs/servers/code.md, "In the chat"): the run a card draws live, its stop, the cards filed
-// without asking and how they are told. The head says who (`email`); the key it shares with this service says it is the head.
+// What the head asks for a signed-in person (docs/servers/code.md, "In the chat" and "The order of the queue"): the run a card draws live,
+// its stop, the queue's page, the cards filed without asking and how they are told. The head says who (`email`); the key it shares with
+// this service says it is the head.
+import { cardLink } from "./about.mjs";
 import { add } from "./outbox.mjs";
 import { find } from "./status.mjs";
 
@@ -9,10 +11,22 @@ import { find } from "./status.mjs";
  * @param {ReturnType<typeof import("./board.mjs").createBoard>} deps.board
  * @param {ReturnType<typeof import("./filed.mjs").createFiled>} deps.filed
  * @param {ReturnType<typeof import("../../render/chat-strings.mjs").chatStrings>["code"]} deps.strings
+ * @param {(installation: string) => { describeCard: (id: string) => Promise<{ url: string }> }} [deps.tracker]
  * @param {(email: string) => boolean} [deps.administers] - whether this person may see everyone's queue and put anyone's card first.
  */
-export function createHeadApi({ store, board, filed, strings, owner, administers = () => false, now = Date.now }) {
+export function createHeadApi({ store, board, filed, strings, tracker, owner, administers = () => false, now = Date.now }) {
   const run = (email, card) => find({ board: store.state, email, owner, card, now: now() });
+
+  /**
+   * The `[key, card]` this person may act on, by its identifier or the key the queue names it by. Two trackers may use one identifier: the
+   * person's own is meant before anyone else's, which only who administers reaches.
+   */
+  const named = (email, card, cards) => {
+    const wanted = card.toLowerCase();
+    const matches = cards.filter(([key, held]) => key === card || (held.identifier ?? held.id).toLowerCase() === wanted);
+    const who = email.toLowerCase();
+    return matches.find(([, held]) => (held.person ?? owner)?.toLowerCase() === who) ?? (administers(email) ? matches[0] : undefined);
+  };
 
   const OPS = {
     run: ({ email, card }) => {
@@ -30,26 +44,31 @@ export function createHeadApi({ store, board, filed, strings, owner, administers
       store.update((state) => add(state, { key: `${key}/${held.run}/stopped`, installation: held.installation, card: held.id, sessionId: held.sessionId, ...(held.sessionId ? { kind: "activity", content: { type: "response", body: strings.stopped(email) } } : { kind: "comment", body: strings.stopped(email) }) }, now()));
       return [200, run(email, card).told];
     },
-    /**
-     * Puts a waiting card before the others (`on`), or takes that back: for the person the card is of, and for who administers. `card` is
-     * its identifier or the key the queue names it by.
-     */
+    /** Puts a waiting card before the others (`on`), or takes that back: for the person the card is of, and for who administers. */
     first({ email, card, on }) {
       if (typeof on !== "boolean" || typeof card !== "string") return [400, { error: "a card and `on` are required" }];
-      const wanted = card.toLowerCase();
-      const named = Object.entries(store.state.cards).filter(([key, held]) => held.state !== "done" && (key === card || (held.identifier ?? held.id).toLowerCase() === wanted));
-      // Two trackers may use one identifier: the person's own is meant before anyone else's.
-      const who = email.toLowerCase();
-      const found = named.find(([, held]) => (held.person ?? owner)?.toLowerCase() === who) ?? (administers(email) ? named[0] : undefined);
+      const found = named(email, card, Object.entries(store.state.cards).filter(([, held]) => held.state !== "done"));
       if (!found) return [404, { error: "no such card" }];
       board.first(found[0], on);
       return [200, { first: on }];
     },
-    /** The waiting cards in the order they are taken (`board.queue`): the person's own, and everyone's to who administers. */
+    /**
+     * The waiting cards in the order they are taken (`board.queue`) and those past the queue (`board.working`): the person's own, and
+     * everyone's to who administers, which `all` says. `atOnce` counts everyone's runs, since the limit is theirs together.
+     */
     queue({ email }) {
       const who = email.toLowerCase();
       const all = administers(email);
-      return [200, { queue: board.queue().filter(({ person }) => all || person?.toLowerCase() === who) }];
+      const seen = ({ person }) => all || person?.toLowerCase() === who;
+      return [200, { queue: board.queue().filter(seen), working: board.working().filter(seen), atOnce: board.atOnce(), all }];
+    },
+    /** The card's address in its tracker, asked of it when a person opens the card; none where it does not answer. */
+    async link({ email, card }) {
+      if (typeof card !== "string") return [400, { error: "a card is required" }];
+      const found = named(email, card, Object.entries(store.state.cards));
+      if (!found) return [404, { error: "no such card" }];
+      const url = await cardLink(tracker, found[1]);
+      return [200, url?.startsWith("https://") ? { url } : {}];
     },
     filed: ({ email }) => [200, filed.of(email)],
     dismiss: ({ email, id }) => (filed.dismiss(email, id), [200, filed.of(email)]),
