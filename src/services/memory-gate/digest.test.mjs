@@ -59,19 +59,17 @@ test("a person with three open questions gets one push that opens the Maintenanc
   await digest.tick();
   assert.equal(sent.length, 1);
   assert.equal(sent[0].userId, "u-bo");
-  assert.equal(sent[0].payload.text, "3 open questions.");
+  assert.deepEqual([sent[0].payload.from, sent[0].payload.text], ["3 questions about memory", "Facts that contradict each other."]);
   assert.equal(sent[0].payload.path, "/memory?view=maintenance");
   assert.ok(isAppPath(sent[0].payload.path) && isTag(sent[0].payload.tag));
-  assert.match(sent[0].payload.from, /memory upkeep/);
 });
 
-test("what was set aside automatically in the last week is counted, older settlements and other people's are not", async () => {
-  seed("home-u-bo", settled("s1", 2), settled("s2", 5), settled("old", 9), open("q1"));
-  seed("home-u-cy", settled("old2", 20));
+test("what the cleanup settled by itself asks nothing: a person with no open question is told nothing", async () => {
+  seed("home-u-bo", settled("s1", 2), settled("s2", 5));
   const digest = digestOf();
   clock = SLOT_PASSED;
   await digest.tick();
-  assert.deepEqual(sent.map((s) => [s.userId, s.payload.text]), [["u-bo", "1 open question, 2 memories set aside automatically this week."]]);
+  assert.deepEqual(sent, []);
 });
 
 test("a question the re-check closed as not a contradiction is no open question and no change: a person with nothing else is told nothing", async () => {
@@ -90,8 +88,8 @@ test("an administrator hears about the group archive in the same push, a member 
   const digest = digestOf(t);
   clock = SLOT_PASSED;
   await digest.tick();
-  const byUser = Object.fromEntries(sent.map((s) => [s.userId, s.payload.text]));
-  assert.deepEqual(byUser, { "u-ada": "1 open question. Group archive: 2 open questions.", "u-bo": "Group archive: 2 open questions." });
+  const byUser = Object.fromEntries(sent.map((s) => [s.userId, s.payload.from]));
+  assert.deepEqual(byUser, { "u-ada": "3 questions about memory", "u-bo": "2 questions about memory" });
   assert.equal(sent.length, 2, "one push per person, and none for the member with nothing of their own");
 });
 
@@ -108,8 +106,7 @@ test("the words follow the tenant's language", async () => {
   const digest = digestOf(tenant({ locale: { default: "it-IT", timezone: "UTC" } }));
   clock = SLOT_PASSED;
   await digest.tick();
-  assert.equal(sent[0].payload.text, "1 domanda aperta, 2 memorie messe da parte in automatico questa settimana.");
-  assert.match(sent[0].payload.from, /manutenzione della memoria/);
+  assert.deepEqual([sent[0].payload.from, sent[0].payload.text], ["1 domanda sulla memoria", "Informazioni che si contraddicono."]);
 });
 
 test("a restart in the same week pushes nobody twice, and the next week's slot pushes again", async () => {

@@ -8,17 +8,15 @@
 //   - a password request: `/c/new?browser=<profile>&ask=<gateId>`, the browser panel on the request;
 //   - a screen handoff: whatever `handoffPath` says (the browser panel with its screen control open);
 //   - any other gate: `/c/new?ask=<gateId>`, the question card.
-import { plainPreview } from "../../render/chat-strings.mjs";
+//
+// What the push says is worded by the gate's kind (`services/notify/notifications.mjs`), from the facts the gate and the service hold:
+// the site of a password, the browser and reason of a handoff, the machine that asks, what a question of Vera Code is about.
 import { appPath } from "../../shared/push-path.mjs";
 import { gateTag } from "../../shared/push-tags.mjs";
+import { notificationsIn } from "../notify/notifications.mjs";
 
-/** The question as a notification line: its first paragraph (the details below it are for the card),
- * as plain text, with every address removed. */
-export function previewOf(question) {
-  const lead = String(question ?? "").trim().split(/\n[ \t]*\n/)[0];
-  const text = lead.replace(/https?:\/\/\S+/g, "").replace(/\s*(?:->|→)\s*$/gm, "");
-  return plainPreview(text);
-}
+/** The first paragraph of a gate's question: the details below it are for the card. */
+const leadOf = (question) => String(question ?? "").trim().split(/\n[ \t]*\n/)[0];
 
 /** What `decisionId` holds for a delivered gate. The field kept its name from the days a link was minted (an id naming a
  * link file); a record that has any value there is "already delivered", and the poller reads only that. */
@@ -29,18 +27,31 @@ export const HANDOFF_LINK_GRACE_MS = 30_000;
 /**
  * @param {object} deps
  * @param {(payload: object, opts?: { userId: string }) => Promise<{ sent: number, failed?: string[], reason?: string }>} deps.push - `pushToEveryDevice`; given `{ userId }` it reaches that person's devices only
- * @param {() => string} deps.from - the push title (the persona's name)
- * @param {(name: string) => string} [deps.fromMachine] - the words a connected machine's question opens with
- * @param {(gate: object) => { profile: string }|null} [deps.askOf] - the password request a gate stands for: the profile it is about
+ * @param {() => string} [deps.persona] - the name the product goes by
+ * @param {() => string} [deps.locale]
+ * @param {(gate: object) => { profile: string, host: string }|null} [deps.askOf] - the password request a gate stands for: the profile and site it is about
+ * @param {(gate: object) => Promise<{ label: string, reason: string }|null>} [deps.handoffOf] - the browser a handoff gate hands over, by its name, and why
  * @param {() => boolean} [deps.browserPanel] - `features.browserPanel`: with no panel, a password request opens the question card instead (`?ask=` alone)
  * @param {(gate: object, reason: string) => Promise<void>} [deps.expire] - closes a gate that can never be answered (a password request this service no longer remembers, a screen handoff that is not open)
  * @param {(gate: object) => string|null} [deps.handoffPath] - the path a screen handoff's push opens (`handoff.mjs`)
  * @param {() => number} [deps.now]
  */
-export function createGateDelivery({ push, from, fromMachine = (name) => `From ${name}`, askOf = () => null, handoffPath = () => null, browserPanel = () => true, expire = async () => {}, now = Date.now }) {
+export function createGateDelivery({ push, persona = () => "Vera", locale = () => "en", askOf = () => null, handoffOf = async () => null, handoffPath = () => null, browserPanel = () => true, expire = async () => {}, now = Date.now }) {
   // A push goes to the person the gate is for and to nobody else. Without one (an unstamped gate) the call
   // has no recipient argument and the transport picks the owner.
   const pushFor = (userId, payload) => (userId ? push(payload, { userId }) : push(payload));
+
+  /** The two lines of a gate's push. */
+  async function wordsOf(gate) {
+    const say = notificationsIn(locale());
+    if (gate.kind === "password") return say.password({ host: askOf(gate).host, persona: persona() });
+    if (gate.kind === "handoff") return say.screen((await handoffOf(gate)) ?? { label: persona(), reason: "" });
+    const { ask, lease, code, source, about } = gate.form ?? {};
+    if (ask) return say.machineQuestion({ machine: ask.name, question: leadOf(gate.question) });
+    if (lease) return say.machineKey({ machine: lease.asker, secret: lease.secret, minutes: (Date.parse(lease.expiresAt) - now()) / 60_000 });
+    if (code === true || source === "finding") return say.codeQuestion({ about, question: leadOf(gate.question) });
+    return say.question({ question: leadOf(gate.question) });
+  }
 
   /** The path the tap opens and the tag the notification lives under, for a gate that is not a screen handoff. */
   function standalone(gate) {
@@ -82,10 +93,7 @@ export function createGateDelivery({ push, from, fromMachine = (name) => `From $
     }
     let sent;
     try {
-      // A machine's question leads with the machine's name, so it cannot pass for the assistant's own however long it is.
-      const machine = gate.form?.ask?.name;
-      const preview = previewOf(gate.question);
-      sent = await pushFor(userId, { from: from(), text: machine ? `${fromMachine(machine)}: ${preview}` : preview, path: target.path, tag: target.tag });
+      sent = await pushFor(userId, { ...(await wordsOf(gate)), path: target.path, tag: target.tag });
     } catch (err) {
       throw new Error(`push failed (${err.message})`);
     }

@@ -11,6 +11,20 @@ const CARD_TOOLS = new Set(["present", "present_card"]);
 
 const isStep = (part) => part?.type === "tool_call" && !CARD_TOOLS.has(part.tool_call?.name);
 
+/** Whether the answer draws a card for the person after its last step: something to read, although it has no line of its own. */
+export function presentsCard(message) {
+  if (!Array.isArray(message?.content)) return false;
+  return message.content.slice(message.content.findLastIndex(isStep) + 1).some((part) => part?.type === "tool_call" && CARD_TOOLS.has(part.tool_call?.name));
+}
+
+/** Whether the message says anything at all, a step's preamble included: text, or a card. */
+export function saysSomething(message) {
+  if (!Array.isArray(message?.content)) return Boolean(message?.text?.trim?.());
+  return message.content.some((part) =>
+    part?.type === "text" ? Boolean((typeof part.text === "string" ? part.text : part.text?.value)?.trim()) : part?.type === "tool_call" && CARD_TOOLS.has(part.tool_call?.name),
+  );
+}
+
 /** The text parts after the last step, in the order they were written; a reasoning part is the model's own thinking and is never shown. */
 function textOf(message) {
   if (Array.isArray(message?.content)) {

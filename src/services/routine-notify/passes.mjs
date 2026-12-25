@@ -30,9 +30,9 @@ export function resolvePasses({ tenant, stateDir, userId = null }) {
  * reach counts as handled: there is nowhere to put it, and the notices behind it must still go out.
  */
 export function sendFor({ say, strings, tenant, userId, log = () => {} }) {
-  return async ({ text, conversationId }) => {
+  return async ({ text, conversationId, notification }) => {
     try {
-      return await say({ text, from: strings.from, conversationId, userId }, { tenant });
+      return await say({ text, from: strings.from, conversationId, userId, notification }, { tenant });
     } catch (error) {
       if (error?.code !== NO_DEVICE) throw error;
       log({ level: "warn", msg: "notice dropped: no conversation and no device to notify", user: userId, error: String(error.message) });

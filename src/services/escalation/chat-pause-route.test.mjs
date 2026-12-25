@@ -18,7 +18,6 @@ function harness({ announced = () => false, locale = "en", broker = undefined } 
     push: async (message, to) => void pushes.push({ ...message, ...to }),
     close: async (tags, to) => void closes.push({ tags, ...to }),
     announced,
-    from: () => "Aria",
     locale: () => locale,
     gates: () => broker,
   });
@@ -57,9 +56,36 @@ test("a question is worded as one, in the installation's language", async () => 
   const { route, pushes } = harness({ locale: "it" });
 
   await route.asked(pause({ kind: "question" }), CALLER);
+  await route.asked(pause({ actionId: "action-2", toolUseIds: ["toolu_3"], kind: "question", title: "Post di gennaio", question: "Quale immobile nel prossimo post?" }), CALLER);
   await settled();
 
-  assert.match(pushes[0].text, /risposta/);
+  assert.deepEqual(pushes.map(({ from, text }) => [from, text]), [
+    ["Nuova chat", "C'è una domanda in attesa."],
+    ["Post di gennaio", "Quale immobile nel prossimo post?"],
+  ]);
+});
+
+test("an approval names the chat and what is approved; a temporary chat is named by neither", async () => {
+  const { route, pushes } = harness();
+
+  await route.asked(pause({ title: "Demo with Ada", what: "mail to Ada Byron" }), CALLER);
+  await route.asked(pause({ actionId: "action-2", toolUseIds: ["toolu_3"], title: "Secret plan", what: "delete the plan", temporary: true }), CALLER);
+  await settled();
+
+  assert.deepEqual(pushes.map(({ from, text }) => [from, text]), [
+    ["Demo with Ada", "To approve: mail to Ada Byron."],
+    ["Temporary chat", "An action waits for your approval."],
+  ]);
+});
+
+test("a pause reported after its answer is not pushed", async () => {
+  const { route, pushes } = harness();
+
+  await route.answered(pause(), CALLER);
+  assert.deepEqual(await route.asked(pause(), CALLER), { ok: true, pushed: false });
+  await settled();
+
+  assert.deepEqual(pushes, []);
 });
 
 test("the push is in the language the head names, else the installation's, whose tag carries a region", async () => {

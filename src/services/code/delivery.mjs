@@ -5,6 +5,7 @@
 import { MAX_ANSWER_TEXT, plainText } from "../../shared/question.mjs";
 import { EXPIRED_RESOLUTION } from "../escalation/gate-store.mjs";
 import { SUMMARY_MAX, TITLE_MAX, cardLink, changeFacts, makeAbout, refOf, titleOf } from "./about.mjs";
+import { notificationsIn } from "../notify/notifications.mjs";
 import { endCard } from "./board.mjs";
 import { add } from "./outbox.mjs";
 import { TrackerError } from "./tracker.mjs";
@@ -34,11 +35,11 @@ const isFinal = (error) => error.kind === "permanent" || (error.status >= 400 &&
  * @param {ReturnType<typeof import("./askee.mjs").createAskee>} deps.askee
  * @param {ReturnType<typeof import("../../render/chat-strings.mjs").chatStrings>["code"]} deps.strings
  * @param {(installation: string) => { readCard: (id: string) => Promise<{ canceled: boolean }> }} deps.tracker
- * @param {(text: string, person?: string) => void} [deps.notify] - to the person's devices.
+ * @param {(notice: { from: string, text: string }, person?: string) => void} [deps.notify] - to the person's devices.
  * @param {(key: string, gate: string, text: string) => Promise<boolean>} deps.correct - sends a card back to its run with what the person wants changed (`rounds.mjs`).
  * @param {object} [deps.fetching] - test hooks of the web reader, for the address a release is checked at.
  */
-export function createDelivery({ store, board, projects, github, gate, questions, askee, strings, tracker, correct, notify = () => {}, fetching, now = Date.now, log = () => {} }) {
+export function createDelivery({ store, board, projects, github, gate, questions, askee, strings, words = notificationsIn("en"), tracker, correct, notify = () => {}, fetching, now = Date.now, log = () => {} }) {
   const projectOf = (id) => projects.find((project) => project.id === id);
 
   /** Changes a card's delivery and, with `say`, owes the tracker a comment about it, in one write. */
@@ -243,7 +244,7 @@ export function createDelivery({ store, board, projects, github, gate, questions
       const body = strings.verify.failed[step](said);
       const { person } = store.state.cards[key];
       stop(key, { about: `verify-${step}`, body });
-      return notify(body, person);
+      return notify(words.codeNotice({ kind: "releaseFailed", subject: store.state.cards[key].title }), person);
     }
     record(key, (stored) => (stored.revert = { said }), { about: `verify-${step}`, body: strings.verify.failed[step](said) });
   }
@@ -306,7 +307,7 @@ export function createDelivery({ store, board, projects, github, gate, questions
     else if (opened) body = strings.verify.noRevert(error.message);
     else if (delivery.verify) body = strings.verify.unchecked(error.message);
     stop(key, { about: opened ? "revert-answer" : step, body });
-    if (opened || delivery.verify) notify(body, person);
+    if (opened || delivery.verify) notify(words.codeNotice({ kind: "stopped", subject: store.state.cards[key].title }), person);
   }
 
   async function advance(key) {

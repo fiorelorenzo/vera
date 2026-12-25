@@ -49,7 +49,6 @@ function harness({ rules = matchedRules, audit, pages = PAGES, text } = {}) {
     listPages: async () => pages,
     push: async (p) => { pushes.push(p); },
     close: async (tags) => { closes.push(tags); },
-    from: () => "Aria",
     ...(text ? { text } : {}),
   });
   return { route, pushes, closes };
@@ -106,9 +105,8 @@ test("preflight asks once per toolUseId: the same reply byte for byte, one push,
   assert.equal(JSON.stringify(third), JSON.stringify(first));
   await new Promise((r) => setImmediate(r));
   assert.equal(pushes.length, 1);
-  assert.deepEqual([pushes[0].from, pushes[0].conversationId, pushes[0].path, pushes[0].tag], ["Aria", "conv-1", "/c/conv-1", "browser-ask-toolu_1"]);
+  assert.deepEqual([pushes[0].from, pushes[0].conversationId, pushes[0].path, pushes[0].tag], ["Confirm on dashboard.example.test", "conv-1", "/c/conv-1", "browser-ask-toolu_1"]);
   assert.equal(pushes[0].url, undefined, "a push opens a path of the app, never an address");
-  assert.ok(pushes[0].text.includes("dashboard.example.test"));
   assert.equal(readLast(audit.file, 5).length, 1);
   // Another conversation or user cannot read the ask back.
   assert.equal((await route.preflight(pre({ conversationId: "conv-2" }))).decision, "deny");
@@ -747,7 +745,7 @@ test("the open pages are read with the bearer of the profile that answers on the
 test("an open question pins its profile at the broker and the answer releases it", async (t) => {
   const calls = [];
   const holds = { hold: async (a) => calls.push(["hold", a]), release: async (a) => calls.push(["release", a]) };
-  const route = createRoute({ classify, matchedRules, audit: tempLog(t), listPages: async () => PAGES, from: () => "Aria", holds, challengeDeps: { profileForPort: async () => "acme" } });
+  const route = createRoute({ classify, matchedRules, audit: tempLog(t), listPages: async () => PAGES, holds, challengeDeps: { profileForPort: async () => "acme" } });
   assert.equal((await route.preflight(pre())).decision, "ask");
   await new Promise((r) => setImmediate(r));
   assert.equal(calls.length, 1);
@@ -764,7 +762,7 @@ test("an open question pins its profile at the broker and the answer releases it
 test("an open question can be told to the broker again with the time it has left, and an answered one cannot", async (t) => {
   let t0 = 1_700_000_000_000;
   const holds = { hold: async () => {}, release: async () => {} };
-  const route = createRoute({ classify, matchedRules, audit: tempLog(t), listPages: async () => PAGES, from: () => "Aria", holds, now: () => t0, askMs: 60 * 60_000, challengeDeps: { profileForPort: async () => "acme" } });
+  const route = createRoute({ classify, matchedRules, audit: tempLog(t), listPages: async () => PAGES, holds, now: () => t0, askMs: 60 * 60_000, challengeDeps: { profileForPort: async () => "acme" } });
   assert.deepEqual(route.openHolds(), []);
   assert.equal((await route.preflight(pre())).decision, "ask");
   await new Promise((r) => setImmediate(r));

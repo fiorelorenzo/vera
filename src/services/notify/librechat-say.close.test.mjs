@@ -292,15 +292,17 @@ test("a delayed wave to the phone adds it to the tag's devices instead of replac
   assert.deepEqual(r.sent.map((s) => s.endpoint).sort(), ["https://push/mac", "https://push/phone"]);
 });
 
-test("a forced close (a gate, pushed to every device) goes to every device even when the ledger lost it", async () => {
+test("a close goes to the devices that took the notification: one gate taken by the phone is closed on the phone alone", async () => {
+  await pushed("gate-g7", null, NOW - 1000, ["https://push/phone"]);
   const r = recorder();
-  const out = await closeNotifications({ tags: ["gate-lost"], force: true }, { send: r.send, now: NOW });
-  assert.equal(r.sent.length, 3);
-  assert.deepEqual(r.sent[0].payload.tags, ["gate-lost"]);
-  assert.equal(out.sent, 3);
-  const unforced = recorder();
-  const none = await closeNotifications({ tags: ["gate-lost2"] }, { send: unforced.send, now: NOW });
-  assert.match(none.reason, /nothing pending/);
+  const out = await closeNotifications({ tags: ["gate-g7"] }, { send: r.send, now: NOW });
+  assert.deepEqual(r.sent.map((sent) => sent.endpoint), ["https://push/phone"]);
+  assert.equal(out.sent, 1);
+});
+
+test("a close of a tag the ledger does not know sends nothing, a gate's included", async () => {
+  const out = await closeNotifications({ tags: ["gate-lost"] }, { send: async () => { throw new Error("must not be called"); }, now: NOW });
+  assert.match(out.reason, /nothing pending/);
 });
 
 test("a close file the container wrote cannot take down a gate's or a browser question's notification", async () => {
