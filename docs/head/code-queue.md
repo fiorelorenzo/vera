@@ -18,10 +18,10 @@ A reason code the page does not know reads "Cannot start yet" and puts the card 
 
 A card opens to its address in the tracker (asked when it is opened) and its pull request, and, when it waits for an answer, to the question as the same row the chat answers it in. A question that went to somebody else is only said to be out.
 
-- **Do this first** is on every card of Next but the top one, and "Take off the top" on a card that was put first.
+- **Do this first** is on every card of Next but the top one, and "Take off the top" on a card that was put first. It goes from a card that has started, which the service refuses as well.
 - **At once, at most** is `code.limits.atOnce`. Who holds `settings.write`, with the Settings service there, changes it with the arrows: the same change Settings saves, with its job's status under it. Everyone else reads it.
-- The page asks the service again every 5 seconds while the tab is visible, nothing in a hidden one, and at once when the person's open questions change. The sidebar asks once a minute.
-- While the pointer or the keyboard is on a card, every card keeps its place; new ones wait. Moves are animated, and still with reduced motion. A screen reader hears a move once.
+- The page asks the service again every 5 seconds while the tab is visible, nothing in a hidden one, and at once when the person's open questions change. The sidebar asks once a minute. An answer of a service older than the page reads as one that is not answering.
+- While the pointer is over a card or the keyboard is on one, every card keeps its place; new ones wait. The focus a click or a tap leaves behind holds nothing. Moves are animated, and still with reduced motion. A screen reader hears a move once.
 
 ## Where it is
 

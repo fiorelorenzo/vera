@@ -2,9 +2,19 @@ import { RecoilRoot } from 'recoil';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { QueryKeys, request } from 'librechat-data-provider';
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import type { CodeQueueView, QueuedCard, WorkingCard } from '~/hooks/useCodeQueue';
 import { AuthContext } from '~/hooks/AuthContext';
+import useQueueEntry from '../useQueueEntry';
 import QueueView from '../QueueView';
 
 jest.mock('~/components/Chat/Menus/OpenSidebar', () => () => null);
@@ -76,12 +86,26 @@ beforeEach(() => {
 
 afterEach(cleanup);
 
-function show() {
+function codeClient() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   client.setQueryData([QueryKeys.startupConfig, true, 'default'], {
     codeEnabled: true,
     escalationEnabled: true,
   });
+  return client;
+}
+
+/** Focus as a click or a tap leaves it in a browser, which jsdom cannot tell from the keyboard's. */
+const clickFocus = (element: HTMLElement) => {
+  const matches = element.matches.bind(element);
+  jest
+    .spyOn(element, 'matches')
+    .mockImplementation((selector) => selector !== ':focus-visible' && matches(selector));
+  act(() => element.focus());
+};
+
+function show() {
+  const client = codeClient();
   render(
     <QueryClientProvider client={client}>
       <RecoilRoot>
@@ -215,6 +239,60 @@ describe('the queue of Vera Code', () => {
     expect(titles('Next')).toEqual(['APP-3', 'APP-2']);
     act(() => line.blur());
     await waitFor(() => expect(titles('Next')).toEqual(['APP-2']));
+  });
+
+  it('is not held by the focus a click or a tap leaves behind, before or after "Do this first"', async () => {
+    served = view({ queue: [queued('APP-1'), queued('APP-2')] });
+    onFirst = () => {
+      served = view({ queue: [queued('APP-2', { first: true }), queued('APP-1')] });
+    };
+    const { update } = show();
+    const line = await screen.findByRole('button', { name: /Title of APP-1/, expanded: false });
+    clickFocus(line);
+    await update(view({ queue: [queued('APP-2'), queued('APP-1')] }));
+    await waitFor(() => expect(titles('Next')).toEqual(['APP-2', 'APP-1']));
+
+    await update(view({ queue: [queued('APP-1'), queued('APP-2')] }));
+    const first = await screen.findByRole('button', { name: 'Do this first: Title of APP-2' });
+    fireEvent.pointerOver(first);
+    clickFocus(first);
+    await act(async () => {
+      fireEvent.click(first, { detail: 1 });
+    });
+    await waitFor(() => expect(titles('Next')).toEqual(['APP-2', 'APP-1']));
+    await update(view({ queue: [queued('APP-1'), queued('APP-2')] }));
+    await waitFor(() => expect(titles('Next')).toEqual(['APP-1', 'APP-2']));
+  });
+
+  it('takes "Do this first" away from a card that started while it kept its place', async () => {
+    served = view({ queue: [queued('APP-1'), queued('APP-2')] });
+    const { update } = show();
+    const first = await screen.findByRole('button', { name: 'Do this first: Title of APP-2' });
+    act(() => first.focus());
+    await update(view({ working: [working('APP-2')], queue: [queued('APP-1')] }));
+    expect(titles('Next')).toEqual(['APP-1', 'APP-2']);
+    await waitFor(() => expect(first).toBeDisabled());
+    expect(first).toHaveClass('invisible');
+    expect(
+      screen.getByRole('button', { name: /Title of APP-2.*APP-2/, expanded: false }),
+    ).toHaveFocus();
+  });
+
+  it('shows the service as down, and offers no sidebar entry, for the answer of an older service', async () => {
+    served = { queue: [] } as never;
+    show();
+    expect(await screen.findByText('Vera Code is not answering')).toBeInTheDocument();
+    cleanup();
+    const client = codeClient();
+    const { result } = renderHook(() => useQueueEntry(), {
+      wrapper: ({ children }) => (
+        <QueryClientProvider client={client}>
+          <AuthContext.Provider value={{ token: 't' } as never}>{children}</AuthContext.Provider>
+        </QueryClientProvider>
+      ),
+    });
+    await waitFor(() => expect(client.getQueryState(['codeQueue'])?.status).toBe('error'));
+    expect(result.current).toBe(false);
   });
 
   it('asks again by itself while the tab is visible, and nothing in a hidden one', async () => {

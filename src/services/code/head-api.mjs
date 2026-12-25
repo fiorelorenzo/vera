@@ -1,8 +1,9 @@
 // What the head asks for a signed-in person (docs/servers/code.md, "In the chat" and "The order of the queue"): the run a card draws live,
 // its stop, the queue's page, the cards filed without asking and how they are told. The head says who (`email`); the key it shares with
 // this service says it is the head.
-import { cardLink } from "./about.mjs";
+import { cardRead } from "./about.mjs";
 import { add } from "./outbox.mjs";
+import { waiting } from "./queue.mjs";
 import { find } from "./status.mjs";
 
 /**
@@ -44,11 +45,15 @@ export function createHeadApi({ store, board, filed, strings, tracker, owner, ad
       store.update((state) => add(state, { key: `${key}/${held.run}/stopped`, installation: held.installation, card: held.id, sessionId: held.sessionId, ...(held.sessionId ? { kind: "activity", content: { type: "response", body: strings.stopped(email) } } : { kind: "comment", body: strings.stopped(email) }) }, now()));
       return [200, run(email, card).told];
     },
-    /** Puts a waiting card before the others (`on`), or takes that back: for the person the card is of, and for who administers. */
+    /**
+     * Puts a waiting card before the others (`on`), or takes that back: for the person the card is of, and for who administers. One that
+     * has started has no turn to move, and is said to have (409).
+     */
     first({ email, card, on }) {
       if (typeof on !== "boolean" || typeof card !== "string") return [400, { error: "a card and `on` are required" }];
       const found = named(email, card, Object.entries(store.state.cards).filter(([, held]) => held.state !== "done"));
       if (!found) return [404, { error: "no such card" }];
+      if (!waiting(found[1])) return [409, { error: "the card has started" }];
       board.first(found[0], on);
       return [200, { first: on }];
     },
@@ -67,7 +72,7 @@ export function createHeadApi({ store, board, filed, strings, tracker, owner, ad
       if (typeof card !== "string") return [400, { error: "a card is required" }];
       const found = named(email, card, Object.entries(store.state.cards));
       if (!found) return [404, { error: "no such card" }];
-      const url = await cardLink(tracker, found[1]);
+      const { url } = await cardRead(tracker, found[1]);
       return [200, url?.startsWith("https://") ? { url } : {}];
     },
     filed: ({ email }) => [200, filed.of(email)],

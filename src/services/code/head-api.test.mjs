@@ -137,6 +137,17 @@ test("the page is told the cards in hand, the open question each waits on and th
   assert.deepEqual([waiting.card, waiting.gate, waiting.reasons[0]], ["APP-1", "g-run", { code: "question" }]);
 });
 
+test("a card that started is not put first, nor taken off the top: there is no turn left to move", async (t) => {
+  const { service, head } = await setup(t);
+  for (const state of ["claimed", "delivering"]) {
+    service.store.update((board) => (board.cards["lin:c1"].state = state));
+    for (const on of [true, false]) assert.equal(head("first", { card: "APP-1", on })[0], 409, state);
+    assert.equal(service.store.state.cards["lin:c1"].first, undefined);
+  }
+  service.store.update((board) => (board.cards["lin:c1"].state = "awaiting-owner"));
+  assert.equal(head("first", { card: "APP-1", on: true })[0], 200, "one that waits for an answer still has its turn");
+});
+
 test("a card's address is asked of its tracker for who may see the card, and none is told where it does not answer", async (t) => {
   const { service } = await setup(t);
   let url = "https://linear.app/x/APP-1";

@@ -16,7 +16,7 @@ import type { SettingsState } from '~/components/TenantSettings/types';
 import type { CodeQueueView } from '~/hooks/useCodeQueue';
 import { GROUPS, groupsOf, isWorking, keepPlaces, lineOf, movesBetween, nameOf } from './model';
 import { problemText, useJob, useSaveChange } from '~/components/TenantSettings/useTenantSettings';
-import { useGateRows } from '~/components/Chat/Asks/questionRows';
+import { useQuestionRows } from '~/components/Chat/Asks/questionRows';
 import { JobStatus } from '~/components/TenantSettings/JobStatus';
 import { useCardLink, useCodeQueue } from '~/hooks/useCodeQueue';
 import { useAuthContext, useLocalize } from '~/hooks';
@@ -41,8 +41,8 @@ const linkClasses =
 const frameClasses = 'border-border-medium overflow-hidden rounded-xl border';
 
 /**
- * The groups as they are drawn: the live ones, except that while the pointer or the keyboard is on a card every card keeps its place.
- * `release` takes the live order at once, for a move the person asked for.
+ * The groups as they are drawn: the live ones, except that while the pointer is over a card or the keyboard is on one every card keeps its
+ * place. Focus that a click or a tap left behind holds nothing. `release` takes the live order at once, for a move the person asked for.
  */
 function useStill(live: Groups | undefined, root: RefObject<HTMLElement>) {
   const [pointer, setPointer] = useState(false);
@@ -52,7 +52,11 @@ function useStill(live: Groups | undefined, root: RefObject<HTMLElement>) {
   const onCard = (target: EventTarget | null) =>
     target instanceof Element && target.closest('[data-card]') != null;
   /* A card that left took the keyboard with it, and no blur says so: what has focus is asked. */
-  const held = pointer || (focus && onCard(document.activeElement));
+  const held =
+    pointer ||
+    (focus &&
+      onCard(document.activeElement) &&
+      document.activeElement?.matches(':focus-visible') === true);
   if (live != null) {
     shown.current = held && shown.current != null ? keepPlaces(shown.current, live) : live;
   }
@@ -60,6 +64,7 @@ function useStill(live: Groups | undefined, root: RefObject<HTMLElement>) {
     groups: live == null ? undefined : shown.current,
     release: () => {
       shown.current = undefined;
+      setPointer(false);
       setReleased((n) => n + 1);
     },
     handlers: {
@@ -126,7 +131,7 @@ export default function QueueView() {
   const { user } = useAuthContext();
   const { view, loading, failed, retry, putFirst } = useCodeQueue();
   const { asks, answered, answerGate } = useTenantAsks();
-  const rows = useGateRows(asks, answerGate);
+  const rows = useQuestionRows(asks, answerGate);
   const root = useRef<HTMLDivElement>(null);
   const live = useMemo(() => (view == null ? undefined : groupsOf(view)), [view]);
   const { groups, release, handlers } = useStill(live, root);
@@ -167,7 +172,10 @@ export default function QueueView() {
     const card = [...(root.current?.querySelectorAll<HTMLElement>('[data-card]') ?? [])].find(
       (element) => element.dataset.card === key,
     );
-    (card?.querySelector<HTMLElement>('[data-action]') ?? card?.querySelector('button'))?.focus();
+    (
+      card?.querySelector<HTMLElement>('[data-action]:not(:disabled)') ??
+      card?.querySelector('button')
+    )?.focus();
   });
 
   /* A question asked, answered or closed moves a card: the queue is read again without waiting for its turn. */
@@ -198,16 +206,21 @@ export default function QueueView() {
   );
   const context = { localize, lang, asked, email: user?.email, titles };
 
-  const move = async (card: AnyCard) => {
+  /** `keyboard`: the button was pressed without a pointer, so focus is put back on it once it has been disabled and moved. */
+  const move = async (card: AnyCard, keyboard: boolean) => {
     setBusy(card.key);
     setRefused(null);
     const after = await putFirst(card.key, !card.first);
     setBusy(null);
+    if (keyboard) {
+      follow.current = card.key;
+    }
     if (after == null) {
       setRefused(card.key);
+      /* Refused for a card that started meanwhile: the queue says where it is now. */
+      void retry();
       return;
     }
-    follow.current = card.key;
     release();
   };
 
@@ -285,7 +298,8 @@ export default function QueueView() {
                               card.first ? 'com_code_queue_undo_first' : 'com_code_queue_do_first',
                             ),
                             busy: busy === card.key,
-                            run: () => void move(card),
+                            gone: live?.[group].some(({ key }) => key === card.key) !== true,
+                            run: (keyboard: boolean) => void move(card, keyboard),
                           }
                         : undefined
                     }
@@ -371,7 +385,8 @@ function Card({
   line: string;
   open: boolean;
   onToggle: () => void;
-  action?: { label: string; busy: boolean; run: () => void };
+  /** `gone`: the card has left this group while it kept its place: there is nothing to move. */
+  action?: { label: string; busy: boolean; gone: boolean; run: (keyboard: boolean) => void };
   refused: boolean;
   question?: InitiativeRow;
   asksKnown: boolean;
@@ -379,7 +394,15 @@ function Card({
   const localize = useLocalize();
   const bodyId = useId();
   const toggle = useRef<HTMLButtonElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
   const Icon = card.gate ? CircleHelp : ICONS[group];
+  const gone = action?.gone === true;
+  /* A button that goes with the keyboard on it leaves the keyboard on its card. */
+  useLayoutEffect(() => {
+    if (gone && document.activeElement === button.current) {
+      toggle.current?.focus();
+    }
+  }, [gone]);
   return (
     <li
       data-card={card.key}
@@ -429,14 +452,19 @@ function Card({
         </button>
         {action != null && (
           <Button
+            ref={button}
             type="button"
             variant="secondary"
             size="sm"
             data-action=""
             aria-label={`${action.label}: ${nameOf(card)}`}
-            disabled={action.busy}
-            onClick={action.run}
-            className="mb-3 ml-11 min-h-11 shrink-0 self-start sm:mr-3 sm:mb-0 sm:ml-0 sm:min-h-9 sm:self-center"
+            disabled={action.busy || gone}
+            onClick={(event) => action.run(event.detail === 0)}
+            /* One that went keeps its room, so nothing under the pointer moves. */
+            className={cn(
+              'mb-3 ml-11 min-h-11 shrink-0 self-start sm:mr-3 sm:mb-0 sm:ml-0 sm:min-h-9 sm:self-center',
+              gone && 'invisible',
+            )}
           >
             {action.label}
           </Button>

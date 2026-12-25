@@ -286,7 +286,7 @@ The board is followed as it is, because it is what the person sees and can chang
 
 A card blocked by one that is not finished is not taken, whether or not that one was delegated. It says which: on the card (as soon as the service learns it), in `code_status` and in the queue. Cards that block each other in a circle all wait until the tracker breaks it.
 
-The person of a card, or an administrator (`users.manage`), can put it first and take that back: `POST /head/first` with `{ email, card, on }` on the service's port, `card` being its identifier or the queue's `key`. The head's queue page calls it (`docs/head/code-queue.md`).
+The person of a card, or an administrator (`users.manage`), can put it first and take that back: `POST /head/first` with `{ email, card, on }` on the service's port, `card` being its identifier or the queue's `key`, while the card waits: one that has started is refused (409). The head's queue page calls it (`docs/head/code-queue.md`).
 
 **Reading the trackers.** What an event carries of a card is kept when it arrives (in Linear every event the card is read for, in Jira every poll). Before a choice the waiting cards are read again: Linear in one query per 25 cards and Jira in one JQL search, at most 100 per tracker; GitHub one by one, at most 30, and it is asked for an issue's blockers only where the issue says it has open ones. Past those numbers the longest unread are read, so every card has its turn. The card about to be taken is then read once more on its own, and if that changes the order the choice is made again.
 

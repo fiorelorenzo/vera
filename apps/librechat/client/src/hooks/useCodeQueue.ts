@@ -70,7 +70,9 @@ export function useCodeQueue(refetchInterval: number = QUEUE_POLL_MS) {
     CODE_QUEUE_KEY,
     async () => {
       const { status, json } = await askCode<CodeQueueView>(token, '/queue');
-      if (status !== 200) {
+      /* A service older than this page (during an upgrade) answers the waiting cards alone: that is no queue it can draw. */
+      const whole = Array.isArray(json.queue) && Array.isArray(json.working) && json.atOnce != null;
+      if (status !== 200 || !whole) {
         throw new Error(`code queue answered ${status}`);
       }
       return json;
