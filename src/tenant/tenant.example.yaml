@@ -73,6 +73,8 @@ brand:
     kind: glyph
     glyph: initial
     hue: graphite
+  # Optional: how the faces of the voices are drawn: `flat` (the default), `ink`, `mini`, `line` or `duo`.
+  faceStyle: flat
   pwa:
     # The PWA manifest needs real values, so these four are literal, not tokens.
     name: Vera
@@ -300,13 +302,15 @@ voices:
     # `prompts/memory.md` and the opening rules block (a tenant-neutral set, which each person's own
     # rules replace in the head).
     prompt: "prompts/voice/chat.md"
-    # `kind: glyph` on a voice only accepts a name the generator can actually draw
-    # (`KNOWN_GLYPHS` in tenant.mjs); `kind: logo` (shown here) takes any path, relative to
-    # this tenant's directory, to that voice's own SVG or PNG mark.
+    # A `character` is a face the head draws live (`characters.mjs`; `brand.faceStyle` sets how all of them are drawn). The voice a
+    # new chat opens on takes only a woman, and wears `bob` when its avatar is none. `color`, `accessory` (`none` takes off the
+    # character's own) and `glasses` are optional; unset, the character's own. It names no `hue`.
     avatar:
-      kind: logo
-      logo: brand/logo.svg
-      hue: graphite
+      kind: character
+      character: nora
+      color: plum
+      accessory: clip
+      glasses: true
     model: claude/claude-opus-5
     # The mount list for this voice: which of the `servers` above it reaches.
     servers:
@@ -347,11 +351,12 @@ voices:
     label: Support
     description: A narrower voice for one client's own surfaces, isolated from the rest.
     prompt: "prompts/voice/support.md"
-    # `kind: initial` (no `glyph`/`logo`) is the bare fallback: a letter in Inter 600, for a
-    # voice with neither a hand-drawn glyph nor a client logo yet.
+    # Any other voice takes any character, a creature included, or, as before, a picture with a `hue` of the palette:
+    # `{ kind: initial, hue: accent }` (a bare letter), `{ kind: glyph, glyph: check, hue: accent }` or
+    # `{ kind: logo, logo: brand/logo.svg, hue: accent }` (an SVG or PNG of this directory).
     avatar:
-      kind: initial
-      hue: accent
+      kind: character
+      character: fox
     model: claude/claude-opus-5
     servers:
       - example-browser
@@ -416,7 +421,9 @@ features:
   # conversations, open runs, schedules and memory. The model is `models.services.quickPrompts`, by default the title model; it
   # must not sit on a `subscription` provider. The `quickPrompts:` block holds the maximum and the fixed prompts for a new person.
   quickPrompts: false
-  # The root voice's animated face, drawn from `brand.palette`. On by default; off, the head draws the mark.
+  # The voices' animated faces (the characters of `voices[].avatar`, the root voice's `bob` by default), standing in for the
+  # root voice's mark wherever the mark appears. On by default. Off, the head draws the mark and nobody is offered a face; each
+  # person can also turn it off for themselves in their device preferences.
   face: true
   # Each person signs in to their own Claude or ChatGPT plan from Settings (the subscription proxy, a container on loopback);
   # a `subscription` provider spends only the plan of the person whose turn it is. A `subscription` provider needs it.
@@ -457,8 +464,8 @@ credentials:
 # Optional. Vera runs only as a compose installation: every
 # service of the product is a container of one compose project and a reverse proxy of its own terminates TLS.
 # `ingress` is how the head is reached from outside (docs/install.md): `acme` (the default: a public
-# certificate, ports 80 and 443 reachable), `internal` (the proxy's own CA, for a LAN or a test), `tunnel` (a Cloudflare
-# tunnel dials out, no port is opened) or `none` (the head stays on loopback).
+# certificate, ports 80 and 443 reachable), `internal` (the proxy's own CA, for a LAN or a test), `private` (plain HTTP
+# behind a load balancer) or `none` (the head stays on loopback).
 # deploy:
 #   ingress:
 #     kind: acme

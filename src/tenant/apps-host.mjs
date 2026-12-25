@@ -12,7 +12,7 @@ export const HOSTNAME = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-
 /**
  * `host` is the name the sandbox page is served on: `deploy.ingress.appsHost`, else `apps.<domain>`. `on` is whether the head is pointed at it: the
  * installation's own proxy holds the certificate (`acme`, `internal`), or the operator named the host, which says their balancer or proxy serves it
- * (`private`, `none`). Null where there can be none: a tunnel, or a head reached by an address rather than a name.
+ * (`private`, `none`). Null where there can be none: a head reached by an address rather than a name.
  *
  * @param {{ domain: string, deploy?: { ingress?: { kind?: string, appsHost?: string } } }} tenant
  * @returns {{ host: string, on: boolean } | null}
@@ -20,7 +20,6 @@ export const HOSTNAME = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-
 export function appsSandbox(tenant) {
   const ingress = tenant.deploy?.ingress;
   const kind = ingress?.kind ?? "acme";
-  if (kind === "tunnel") return null;
   const domain = tenant.domain.replace(/\.$/, "");
   const host = ingress?.appsHost ?? (!isIP(domain) && HOSTNAME.test(domain) ? `apps.${domain}` : null);
   if (host === null) return null;

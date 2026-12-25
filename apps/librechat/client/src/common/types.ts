@@ -380,6 +380,11 @@ export type IconProps = Pick<t.TMessage, 'isCreatedByUser' | 'model'> &
     assistantName?: string;
     agentName?: string;
     error?: boolean;
+    /** The voice drawn, where the caller knows its agent. */
+    agentId?: string;
+    /** The newest answer of the open chat, whose face moves. */
+    answer?: boolean;
+    branch?: string;
   };
 
 export type Option = Record<string, unknown> & {

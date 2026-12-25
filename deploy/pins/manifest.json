@@ -94,16 +94,6 @@
         { "file": "src/install/service-spec.mjs", "pattern": "caddy:2\\.10-alpine@sha256:(?<digest>[0-9a-f]{64})" }
       ]
     },
-    "cloudflared": {
-      "scope": "deploy",
-      "source": { "kind": "github-release", "repo": "cloudflare/cloudflared" },
-      "image": { "ref": "cloudflare/cloudflared", "tag": "{version}" },
-      "changelog": "https://github.com/cloudflare/cloudflared/compare/{from}...{version}",
-      "sites": [
-        { "file": "deploy/compose/compose.yml", "pattern": "cloudflare/cloudflared:(?<version>[0-9.]+)@sha256:(?<digest>[0-9a-f]{64})" },
-        { "file": "src/install/render-compose.mjs", "pattern": "cloudflare/cloudflared:(?<version>[0-9.]+)@sha256:(?<digest>[0-9a-f]{64})" }
-      ]
-    },
     "docker-dind": {
       "scope": "deploy",
       "source": { "kind": "floating-tag" },

@@ -30,7 +30,7 @@ export const switchPaths = (stateDir) => ({ dir: join(stateDir, "head-switch"), 
  * except `X-Forwarded-For`, which the head is given as one address: the head trusts one hop, and the door is that hop. Left alone, Caddy appends its own peer, so the head read
  * `127.0.0.1` for everyone and its limits on sign-ins and messages and its bans were shared by all (LOR-1738). The one address is the last one of the list that is not this
  * machine's (`trusted_proxies_strict`, read from the right: what a client wrote itself stands further left), which every proxy in front puts there: the project's own,
- * Cloudflare's through the tunnel, an operator's. A request that names none came from this machine and is `127.0.0.1`.
+ * an operator's. A request that names none came from this machine and is `127.0.0.1`.
  */
 export function renderSwitchCaddyfile({ port }) {
   if (![HEAD_PORT, NEXT_PORT].includes(port)) throw new Error(`head-switch: ${port} is not one of the two head ports (${HEAD_PORT}, ${NEXT_PORT})`);
@@ -50,7 +50,7 @@ export function renderSwitchCaddyfile({ port }) {
     "\t}",
     "}",
     "",
-    // No host in the site address: the tunnel and the proxy forward the public hostname, and a site named `127.0.0.1` matches only that Host, so
+    // No host in the site address: the proxy forwards the public hostname, and a site named `127.0.0.1` matches only that Host, so
     // every public request got Caddy's empty 200 (measured on the owner's install on 2026-11-02). `bind` keeps it on the loopback.
     `http://:${DOOR_PORT} {`,
     "\tbind 127.0.0.1",

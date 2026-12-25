@@ -6,7 +6,7 @@ import ConvoIconURL from '~/components/Endpoints/ConvoIconURL';
 import { cn, getEntity, getIconEndpoint } from '~/utils';
 import { useProviderIcon } from '~/hooks/Endpoint';
 import { isImageURL } from '~/utils/icons';
-import { RootAvatar } from '~/components/Face';
+import { VoiceAvatar } from '~/components/Face';
 
 /** Callers frame the mark at two thirds of the round container around it. */
 const artScale = 2 / 3;
@@ -14,34 +14,26 @@ const artScale = 2 / 3;
 const entityAvatarClassName = 'bg-avatar-placeholder h-full w-full rounded-full object-cover';
 
 function AgentAvatar({
+  agentId,
   avatar,
   agentName,
   className,
   size,
 }: {
+  agentId?: string | null;
   avatar: string;
   agentName: string;
   className: string;
   size?: number;
 }) {
-  if (agentName && avatar) {
-    return (
-      <RootAvatar
-        iconURL={avatar}
-        fallback={
-          <img
-            src={avatar}
-            className={entityAvatarClassName}
-            alt={agentName}
-            width="80"
-            height="80"
-          />
-        }
-      />
+  const art =
+    agentName && avatar ? (
+      <img src={avatar} className={entityAvatarClassName} alt={agentName} width="80" height="80" />
+    ) : (
+      <Feather className={cn(agentName === '' ? 'icon-2xl' : '', className)} size={size} />
     );
-  }
 
-  return <Feather className={cn(agentName === '' ? 'icon-2xl' : '', className)} size={size} />;
+  return <VoiceAvatar agentId={agentId} iconURL={avatar} fallback={art} />;
 }
 
 function AssistantAvatar({
@@ -128,6 +120,7 @@ export default function ConvoIcon({
         assistantName={name}
         agentAvatar={avatar}
         agentName={name}
+        agentId={isAgent ? conversation?.agent_id : undefined}
         context={context}
       />
     );
@@ -136,7 +129,13 @@ export default function ConvoIcon({
   const renderArt = () => {
     if (isAgent) {
       return (
-        <AgentAvatar avatar={avatar ?? ''} agentName={name} className={className} size={size} />
+        <AgentAvatar
+          agentId={conversation?.agent_id}
+          avatar={avatar ?? ''}
+          agentName={name}
+          className={className}
+          size={size}
+        />
       );
     }
 

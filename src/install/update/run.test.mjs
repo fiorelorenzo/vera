@@ -88,6 +88,7 @@ function world({ current = "1.0.0", doctor = [0], layoutDoor = true, health = {}
       }
       // The engine ANDs repeated filters, so a query that names two services finds nothing.
       const filters = args.flatMap((a, i) => (args[i - 1] === "--filter" ? [String(a)] : []));
+      if (args[0] === "ps" && filters.includes("label=com.docker.compose.service=tunnel")) return out(left.containers.filter(([, , service]) => service === "tunnel").map(([id]) => id).join("\n"));
       if (args[0] === "ps" && args.some((a) => String(a).startsWith("{{.ID}}"))) {
         if (listFails) return { code: 1, stdout: "", stderr: "Cannot connect to the Docker daemon" };
         const labelsOf = ([, , service]) => ({ "com.docker.compose.project": "vera", "com.docker.compose.service": service });
@@ -329,6 +330,22 @@ test("what the previous release left of the coding agents' services is removed o
   }
 });
 
+test("the container and files the Cloudflare tunnel left are removed once the new release has passed its check", async () => {
+  const w = world({ leftover: { containers: [["c9", "vera-tunnel", "tunnel"]], attached: [], networks: [], volumes: [] } });
+  writeFileSync(join(w.L.state, "tunnel.env"), "TUNNEL_TOKEN=x\n");
+  mkdirSync(join(w.L.state, "tunnel"), { recursive: true });
+  try {
+    const result = await runUpdate({ layout: w.L, plan: { id: "u-leftover", kind: "update", target: target("1.1.0"), options: FAST }, io: w.io });
+    assert.equal(result.outcome, "done");
+    const check = indexOfCall(w.calls, /run .* doctor /);
+    const removal = indexOfCall(w.calls, /^docker rm -f c9$/);
+    assert.ok(check > -1 && removal > check);
+    assert.equal(existsSync(join(w.L.state, "tunnel.env")) || existsSync(join(w.L.state, "tunnel")), false);
+  } finally {
+    w.cleanup();
+  }
+});
+
 test("a run that outlasts the bounded wait is said and cut short with the service, and the release is in place either way", async () => {
   const w = world({ runs: ["run-a"], leftover: LEFTOVER() });
   try {
@@ -418,6 +435,22 @@ test("a rollback leaves the agents' services alone: the release it goes back to 
   try {
     assert.equal((await runUpdate({ layout: w.L, plan: { id: "r3", kind: "rollback", target: { version: "1.0.0", images: images("a") }, options: FAST }, io: w.io })).outcome, "done");
     assert.deepEqual(retired(w), []);
+  } finally {
+    w.cleanup();
+  }
+});
+
+test("an update is refused while the tenant file names something the new release no longer has, before any container or file is touched", async () => {
+  const w = world();
+  try {
+    writeFileSync(join(w.L.tenantDir, "tenant.yaml"), "id: t\ndeploy:\n  ingress:\n    kind: tunnel\n    tunnelTokenRef: TUNNEL_TOKEN\n");
+    const env = readFileSync(w.L.installEnv, "utf8");
+    const result = await runUpdate({ layout: w.L, plan: { id: "u-tunnel", kind: "update", target: target("1.1.0"), options: FAST }, io: w.io });
+    assert.equal(result.outcome, "failed");
+    assert.match(result.message, /Cloudflare tunnel was removed: use deploy\.ingress\.kind acme/);
+    assert.match(result.message, /Nothing was changed/);
+    assert.equal(w.calls.filter((l) => /compose|run /.test(l)).length, 0, "no container was touched");
+    assert.equal(readFileSync(w.L.installEnv, "utf8"), env);
   } finally {
     w.cleanup();
   }

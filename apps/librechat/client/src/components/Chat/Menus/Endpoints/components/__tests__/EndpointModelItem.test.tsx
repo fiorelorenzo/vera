@@ -10,6 +10,11 @@ const mockEndpointsConfig = {
   OpenRouter: { order: 1, providerId: ProviderId.openrouter },
 } as unknown as TEndpointsConfig;
 
+/* A surface's picture outside the app's providers: no voice has a face here. */
+jest.mock('~/components/Face', () => ({
+  VoiceAvatar: ({ fallback }: { fallback: React.ReactNode }) => fallback,
+}));
+
 jest.mock('~/components/Chat/Menus/Endpoints/ModelSelectorContext', () => ({
   useModelSelectorContext: () => ({
     handleSelectModel: mockHandleSelectModel,

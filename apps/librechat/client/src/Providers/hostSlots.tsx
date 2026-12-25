@@ -16,6 +16,7 @@ import { parseBrowserReturned } from '~/components/Chat/Messages/Content/Parts/b
 import BrowserReturned from '~/components/Chat/Messages/Content/BrowserReturned';
 import { useMCPConnectors, resolveConnector } from '~/hooks/MCP';
 import { useIsRootAgent } from '~/components/Face';
+import { liveFace } from '~/components/Face/live';
 import store from '~/store';
 
 /** Lazy: its module carries the markdown renderer, which no page may load at boot. */
@@ -25,8 +26,9 @@ const UnfinishedMessage = lazy(() =>
   })),
 );
 
-const WorkingRow = lazy(() =>
-  import('~/components/Face/LiveFace').then((module) => ({ default: module.WorkingRow })),
+const WorkingRow = liveFace<{ fallback: ReactNode }>(
+  (module) => module.WorkingRow,
+  ({ fallback }) => <>{fallback}</>,
 );
 
 /** A tool call's glyph: the product logo of the connector it went through, else the glyph of its kind. */
@@ -72,7 +74,7 @@ export function RootVoiceWorkingRow({ fallback }: { fallback: ReactNode }) {
       className="flex min-h-[1.25rem] flex-col items-start gap-3 overflow-visible"
     >
       <Suspense fallback={null}>
-        <WorkingRow />
+        <WorkingRow fallback={fallback} />
       </Suspense>
     </div>
   );

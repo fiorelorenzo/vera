@@ -215,7 +215,7 @@ const modelIdsOf = (provider) => provider?.models.map((model) => model.id).join(
  */
 const modelProvidersValue = (tenant) => `'${JSON.stringify(modelProviderMap(tenant)).replaceAll("'", "\\u0027")}'`;
 
-/** `TENANT_FACE`: the root voice's face for the head (`face-config.mjs`), one JSON object in single quotes like `TENANT_TEXTS`. */
+/** `TENANT_FACE`: the voices' faces for the head (`face-config.mjs`), one JSON object in single quotes like `TENANT_TEXTS`. */
 function faceValue(tenant) {
   const face = faceConfigOf(tenant);
   return face === undefined ? "" : `'${JSON.stringify(face).replaceAll("'", "\\u0027")}'`;

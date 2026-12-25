@@ -3,12 +3,12 @@
  * buttons with the loader in the pressed one, the failure line, the status line and the one line a decided card folds to. Every
  * string arrives already said in the person's language, so the package holds no wording of its own.
  */
-import { useId, useState } from 'react';
 import { ChevronDown, TriangleAlert } from 'lucide-react';
-import { Button, cn } from '@librechat/client';
+import { Button, Collapsible, CollapsibleContent, CollapsibleTrigger, cn } from '@librechat/client';
 import type { ComponentProps, ReactNode } from 'react';
 import { CARD_CHIP_CLASS, CARD_STATE_ICON } from './state';
 import type { CardState } from './state';
+import { CARD_DRAWS_IN } from './Motion';
 
 /** The heading row: a mark or a logo, the title, and what sits at its end (the chip, a close button, a countdown). */
 export function CardHeader({
@@ -64,7 +64,12 @@ export function CardChip({
       )}
       data-testid={testId}
     >
-      <Icon aria-hidden="true" className="size-3.5" />
+      {/* Keyed on the state, so the new icon draws in when the state changes. */}
+      <Icon
+        key={state}
+        aria-hidden="true"
+        className={cn('group-data-[changed]/card:motion-safe:zoom-in-50 size-3.5', CARD_DRAWS_IN)}
+      />
       {label}
     </span>
   );
@@ -208,18 +213,18 @@ export function CardFolded({
   children?: ReactNode;
 }): ReactNode {
   const Icon = CARD_STATE_ICON[state];
-  const [open, setOpen] = useState(false);
-  const panelId = useId();
   const line = (
     <>
       <Icon
+        key={state}
         aria-hidden="true"
         className={cn(
-          'size-4 shrink-0',
+          'group-data-[changed]/card:motion-safe:zoom-in-50 size-4 shrink-0',
+          CARD_DRAWS_IN,
           state === 'done' ? 'text-status-success' : 'text-text-secondary',
         )}
       />
-      <span className="text-text-primary min-w-0 flex-1 truncate font-medium">
+      <span className="text-text-primary min-w-0 flex-1 truncate text-sm font-medium">
         {title}
         {outcome != null && outcome !== '' && (
           <span className="text-text-secondary font-normal" data-testid="action-card-outcome">
@@ -233,33 +238,32 @@ export function CardFolded({
   );
   if (children == null) {
     return (
-      <div className="flex min-w-0 items-center gap-2 text-sm" data-testid="action-card-folded">
+      <div
+        className={cn('flex min-w-0 items-center gap-2 text-sm', CARD_DRAWS_IN)}
+        data-testid="action-card-folded"
+      >
         {line}
       </div>
     );
   }
   return (
-    <>
-      <button
-        type="button"
-        className="focus-visible:ring-ring-primary flex w-full min-w-0 items-center gap-2 rounded-md text-left text-sm focus-visible:ring-2 focus-visible:outline-none"
-        data-testid="action-card-folded"
-        aria-expanded={open}
-        aria-controls={panelId}
-        onClick={() => setOpen((current) => !current)}
-      >
-        {line}
-        <ChevronDown
-          aria-hidden="true"
-          className={cn(
-            'text-text-secondary duration-motion-enter size-4 shrink-0 transition-transform motion-reduce:transition-none',
-            !open && '-rotate-90',
-          )}
-        />
-      </button>
-      <div id={panelId} className="mt-3" hidden={!open}>
-        {open && children}
-      </div>
-    </>
+    <div className={cn(CARD_DRAWS_IN)}>
+      <Collapsible>
+        <CollapsibleTrigger
+          appearance="disclosure"
+          className="group/line flex w-full min-w-0 items-center text-left"
+          data-testid="action-card-folded"
+        >
+          {line}
+          <ChevronDown
+            aria-hidden="true"
+            className="text-text-secondary duration-motion-enter size-4 shrink-0 -rotate-90 transition-transform group-data-[state=open]/line:rotate-0 motion-reduce:transition-none"
+          />
+        </CollapsibleTrigger>
+        <CollapsibleContent motion="height" className="overflow-hidden">
+          <div className="pt-3">{children}</div>
+        </CollapsibleContent>
+      </Collapsible>
+    </div>
   );
 }
