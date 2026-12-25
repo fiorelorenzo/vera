@@ -14,6 +14,7 @@ import { embeddingIsLocal } from "../services/memory-gate/embedding-model.mjs";
 import { createHash } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { resolveCredentialPath } from "../render/render-env.mjs";
 import { configHome, subscriptionProxyPort } from "../tenant/install.mjs";
 import { proxyConfig } from "../providers/subscription-proxy.mjs";
@@ -81,6 +82,16 @@ export function serviceInputsDigest(name, tenant, { clientsDir }) {
   }
   for (const key of TENANT_INPUTS[name] ?? []) hash.update(`${key}\0${JSON.stringify(tenant[key] ?? null)}\0`);
   if (INPUT_DIGESTS[name]) hash.update(`\0${JSON.stringify(INPUT_DIGESTS[name](tenant))}\0`);
+  return hash.digest("hex").slice(0, 16);
+}
+
+/**
+ * A short digest of the Python of a folder of `sidecars/`, which a third party's image runs from a mount: compose does not look at mounted files, so its container
+ * carries this as a label and is made again when an update changes the code.
+ */
+export function sidecarDigest(name, dir = fileURLToPath(new URL(`../../sidecars/${name}`, import.meta.url))) {
+  const hash = createHash("sha256");
+  for (const file of readdirSync(dir).filter((f) => f.endsWith(".py")).sort()) hash.update(`${file}\0`).update(readFileSync(join(dir, file))).update("\0");
   return hash.digest("hex").slice(0, 16);
 }
 
@@ -218,8 +229,9 @@ export function composeProfileLines(tenant, { home, tenantDir, clientsDir, env, 
   if (nextImage) lines.push(`LIBRECHAT_IMAGE_NEXT=${nextImage}`);
   // `up -d` recreates a container only when its definition changed, and the accounts a hosted Google container runs, and the client file of each, are bind-mounted files. The digest of what it
   // was given is a label of the container (compose.yml), so an account added or a client file replaced from the Settings area makes the next `up` start it again on them.
+  if (hostedOf(tenant, "google-workspace").length || tenant.servers.some((server) => server.auth?.kind === "oauth-user")) lines.push(`VERA_GWS_CODE_DIGEST=${sidecarDigest("gws")}`);
   if (hostedOf(tenant, "google-workspace").length) lines.push(`VERA_GWS_ACCOUNTS_DIGEST=${gwsAccountsDigest(tenant, { clientsDir })}`);
-  if (hostedOf(tenant, "telegram").length) lines.push(`VERA_TELEGRAM_GATE_DIGEST=${telegramGateDigest(tenant)}`);
+  if (hostedOf(tenant, "telegram").length) lines.push(`VERA_TELEGRAM_GATE_DIGEST=${telegramGateDigest(tenant)}`, `VERA_TELEGRAM_CODE_DIGEST=${sidecarDigest("telegram")}`);
   const routes = routesDigest(tenant);
   if (routes) lines.push(`${routes.variable}=${routes.digest}`);
   // Vera Code leaves no trace in an installation that does not have it on, not even this line.

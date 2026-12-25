@@ -311,6 +311,9 @@ services:
     # the digest must move together, docs/servers/gws.md owns the upgrade procedure.
     image: ghcr.io/taylorwilsdon/google_workspace_mcp:1.28.0@sha256:56f120ec6d04bcf70176ebd2515572cffd00f3359955d2b0a5ef7437fc0c8856
     container_name: vera-gws
+    # The digest of the mounted `sidecars/gws`, so an update that changes that code makes this container again (`render-compose.mjs`, `sidecarDigest`).
+    labels:
+      com.vera.sidecar: ${VERA_GWS_CODE_DIGEST:-none}
     # `sidecars/gws/thumbnail.py` adds the one tool of Vera's own (a Drive file's thumbnail, for the head's previews) and then
     # runs the image's own `main.py`, which keeps every other tool and the whole of the authorization server.
     entrypoint: ["/app/.venv/bin/python", "/opt/gws/thumbnail.py"]
@@ -438,6 +441,7 @@ services:
     # look at, so an account added or a client file replaced from the Settings area would otherwise leave this container running the old ones after `up -d`.
     labels:
       com.vera.gws-accounts: ${VERA_GWS_ACCOUNTS_DIGEST:-none}
+      com.vera.sidecar: ${VERA_GWS_CODE_DIGEST:-none}
     user: "1000:1000"
     read_only: true
     cap_drop: [ALL]
@@ -532,6 +536,9 @@ services:
       target: production
     image: ${VERA_TELEGRAM_IMAGE:-telegram-mcp:3.3.1-43e4eb3}
     container_name: vera-telegram-mcp
+    # The digest of the mounted `sidecars/telegram` (`render-compose.mjs`, `sidecarDigest`), as on `gws`.
+    labels:
+      com.vera.sidecar: ${VERA_TELEGRAM_CODE_DIGEST:-none}
     restart: ${COMPOSE_RESTART_POLICY:-unless-stopped}
     profiles:
       - telegram
