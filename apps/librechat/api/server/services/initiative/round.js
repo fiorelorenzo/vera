@@ -13,11 +13,17 @@ const {
   fetchInitiativeReads,
 } = require('~/server/services/tenantChoices');
 const { resolveRef } = require('~/server/services/tenantModel');
-const { readRound } = require('./reader');
+const { MAX_MS, readRound } = require('./reader');
 const { createToolbox } = require('./toolbox');
 
 const MAX_OUTPUT_TOKENS = 8192;
 const MAX_KNOWN = 30;
+
+/** Whether the account is deleted or being deleted: not one whose access only ended, whose records stay. */
+async function accountGone(userId) {
+  const found = await db.getUserById(userId, 'email +agentTriggerDeletionStartedAt');
+  return found == null || found.agentTriggerDeletionStartedAt != null;
+}
 
 /** A call of the round's model with `definitions`, on a background account, booked in the ledger as `initiative`. */
 async function modelFor({ person, ref }, definitions) {
@@ -27,7 +33,11 @@ async function modelFor({ person, ref }, definitions) {
     throw new Error('no_model');
   }
   const { model, appConfig, user } = await clientFor(
-    { model: ref, maxOutputTokens: MAX_OUTPUT_TOKENS },
+    /**
+     * No retry of the client's own: a second try would ask for accounts again, and not as background work. A step that fails
+     * ends the round.
+     */
+    { model: ref, maxOutputTokens: MAX_OUTPUT_TOKENS, noRetry: true },
     person,
     target,
   );
@@ -85,16 +95,18 @@ async function knownMatters({ person, voice }) {
  * source had, empty for `day`; what they are is for the round to read, since the check keeps no word of them
  * @param {string} round.ref the model, `<provider id>/<model id>[#<account id>]`
  * @param {Date} round.at
- * @param {object} deps `{ contextOf, loadPerson, zoneOf }`
+ * @param {object} deps `{ contextOf, loadPerson, initiativeFor, zoneOf }`
+ * @returns {Promise<{ ended: string, matters: number }>}
  */
-async function runRound(round, { contextOf, loadPerson, zoneOf }) {
+async function runRound(round, { contextOf, loadPerson, initiativeFor, zoneOf }) {
   const { person, voice, agentId, reason, news, at } = round;
   await db.addInitiativeRound(person.id, { voice: voice.id, reason, news, at });
   const outcome = await readRound(
-    { ...round, voice: voice.id },
+    { ...round, voice: voice.id, signal: AbortSignal.timeout(MAX_MS) },
     {
-      toolboxFor: () =>
+      toolboxFor: ({ signal }) =>
         createToolbox({
+          signal,
           person,
           voice,
           agentId,
@@ -105,13 +117,21 @@ async function runRound(round, { contextOf, loadPerson, zoneOf }) {
       modelFor,
       knownMatters,
       matters,
-      loadPerson,
+      mayWrite: async () => {
+        if ((await loadPerson(person.id)) == null) {
+          return false;
+        }
+        const answer = await initiativeFor(person);
+        return answer.runs || !['off', 'person_off'].includes(answer.reason);
+      },
+      accountGone,
       zoneOf,
     },
   );
   logger.info(
     `[initiative] ${person.id}: the round of ${voice.id} ended (${outcome.ended}, ${outcome.matters} matters)`,
   );
+  return outcome;
 }
 
 module.exports = { modelFor, knownMatters, runRound };

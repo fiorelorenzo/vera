@@ -127,8 +127,18 @@ export function observe(previous, server, voices, tools) {
   const unsorted = server.gateUnclassified
     ? []
     : listed.filter((tool) => !sorted(tool) && !reads.includes(toolWords(tool.short)) && (hold || !known.includes(toolWords(tool.short)))).map((tool) => tool.short);
+  // The tools that declared `readOnlyHint` when the connector was accepted: what Vera's own rounds believe (`acceptedHint`). The first
+  // look with annotations sets them; one that declares it later is listed until somebody looks. A list without annotations changes nothing.
+  const annotated = tools.some((tool) => tool.readOnly !== undefined);
+  const declared = annotated
+    ? [...new Set(listed.filter((tool) => tool.readOnly === true).map((tool) => toolWords(tool.short)))].sort()
+    : previous?.declared;
+  const hinted = previous?.hinted ?? declared;
+  if (!server.gateUnclassified) unsorted.push(...listed.filter((tool) => tool.readOnly === true && !hinted.includes(toolWords(tool.short)) && !sorted(tool)).map((tool) => tool.short));
   return {
     present,
+    ...(declared ? { declared } : {}),
+    ...(hinted ? { hinted } : {}),
     known,
     reads,
     matched,
@@ -144,7 +154,17 @@ export function observe(previous, server, voices, tools) {
 /** The entry after somebody looked: what is listed is known, and a rule that matches nothing is not waited for any more. */
 export function seen(entry) {
   const quiet = new Set(entry.quiet.map(({ list, rule }) => `${list}:${rule}`));
-  return { ...entry, known: [...new Set(entry.present.map(toolWords))].sort(), matched: entry.matched.filter((id) => !quiet.has(id)), unmatched: [], quiet: [], hold: false, unclassified: [] };
+  return { ...entry, ...(entry.declared ? { hinted: entry.declared } : {}), known: [...new Set(entry.present.map(toolWords))].sort(), matched: entry.matched.filter((id) => !quiet.has(id)), unmatched: [], quiet: [], hold: false, unclassified: [] };
+}
+
+/**
+ * Whether a server's own `readOnlyHint` on `tool` is one somebody accepted: declared already when the connector was last accepted.
+ * Nothing is accepted of a connector no look has seen. The installation's own services change with the product and are believed.
+ * @param {ReturnType<typeof readWatch>} state
+ */
+export function acceptedHint(state, server, tool) {
+  if (!isWatchedServer(server)) return true;
+  return state.servers[server.name]?.hinted?.includes(toolWords(short(tool, server.name))) === true;
 }
 
 /** Whether there is something to look at. */

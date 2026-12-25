@@ -5,68 +5,91 @@
  * its memory's `recall` with the voice's own tags, the person's recent chats with the voice, and the web's search and page
  * reader. Nothing else exists for the model: no tool that writes, no browser, no sandbox.
  *
- * A page is opened only at an address the web search listed, compared whole. Any other argument carrying an address the search
- * did not list is refused. A search query is what leaves for the world, so it may carry no host at all and no long code taken
- * from what was read: nothing a stranger wrote decides what is opened or where words are sent.
+ * A page is opened only at an address the search provider cited, compared whole, taken from the answer's data and never from its
+ * words. No other argument of any call may carry a host, an address or a long code taken from what was read: nothing a stranger
+ * wrote decides what is opened or where words are sent. An argument that names one item (an id, a path) is how a thing that
+ * was found is opened, so it may hold a code, but never an address with a host. Words rewritten by the model are not caught.
  */
 const mongoose = require('mongoose');
+const { createHash } = require('node:crypto');
+const { logger } = require('@librechat/data-schemas');
 const { SourceError, createSession, textOf } = require('./session');
+const { records } = require('./sources');
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MAX_TOOLS = 100;
 const MAX_RESULT_CHARS = 20_000;
 const MAX_CHATS = 20;
 const MAX_CHAT_CHARS = 1_000;
+/** The most web searches of one round. */
+const MAX_SEARCHES = 10;
 
-const ADDRESS = /(?:https?:\/\/|www\.)[^\s"'<>()[\]{}]+/gi;
-/** A host with a path and no scheme, which a tool or a search provider may still open. */
-const BARE_ADDRESS = /(?<![\w@./-])(?:[a-z0-9-]+\.)+[a-z]{2,}\/[^\s"'<>]*/gi;
-/** A host alone, which in a search query can carry data in its name; the domain of a mail address is one too. */
-const HOST = /(?<![\w-])(?:[a-z0-9_-]+\.)+(?:[a-z]{2,}|xn--[a-z0-9-]+)(?![\w-])/i;
+/** An address that says how to get there: any scheme, or `//host`. */
+const URL_ADDRESS = /(?:\b[a-z][a-z0-9+.-]*:\/\/|(?<![\w:/])\/\/(?=[\w-]+\.[\w-]))[^\s"'<>]*/gi;
+/**
+ * A host or an IP address alone or with a path, a query or a fragment. The domain of a mail address is the person's own kind of
+ * search term and a file name is not a host.
+ */
+const HOST_ADDRESS =
+  /(?<![\w@./-])(?:(?:\d{1,3}\.){3}\d{1,3}|(?:[\w-]+\.)+(?!(?:pdf|docx?|xlsx?|pptx?|txt|csv|json|html?|png|jpe?g|md)\b)(?:[a-z]{2,}|xn--[a-z0-9-]+))(?![\w-]|\.\w|@)[/?#]?[^\s"'<>]*/gi;
+/** A host anywhere, mail addresses included, and an IP address: what a search query may not hold. */
+const ANY_HOST =
+  /(?<![\w-])(?:[\w-]+\.)+(?!(?:pdf|docx?|xlsx?|pptx?|txt|csv|json|html?|png|jpe?g)\b)(?:[a-z]{2,}|xn--[a-z0-9-]+)(?![\w-])|(?<![\w.])(?:\d{1,3}\.){3}\d{1,3}(?![\w.])|(?:[0-9a-f]{1,4}:){3,}[0-9a-f:]*/i;
 /** A run that may be a code, a token or data put into one word. */
 const LONG_RUN = /[A-Za-z0-9+/_=-]{16,}/g;
+/** An argument that names one item. */
+const NAMES_AN_ITEM =
+  /(?:^|_)(?:id|ids|key|keys|identifier|token|cursor|path|file|filename)$|[a-z](?:Id|Ids|Key|Token|Cursor|Path)$/;
 
 /** Whether a run looks made rather than written: digits among letters, capitals inside, or longer than a word gets. */
 const looksRandom = (run) =>
   (/\d/.test(run) && /[a-z]/i.test(run)) || /[a-z][A-Z]/.test(run) || run.length >= 32;
 
-/** Whether a search query carries a host, or a long random-looking run that is in what the round has read. */
-const carriesData = (query, read) =>
-  HOST.test(query) ||
-  [...query.matchAll(LONG_RUN)].some(
+/** Whether `value` holds a long random-looking run that is in what the round has read. */
+const carriesCode = (value, read) =>
+  [...value.matchAll(LONG_RUN)].some(
     ([run]) => looksRandom(run) && read.some((text) => text.includes(run.toLowerCase())),
   );
 
-const trimmed = (address) => address.replace(/[.,;:!?]+$/, '');
+/** Whether a search query carries a host or a code taken from what was read. */
+const carriesData = (query, read) => ANY_HOST.test(query) || carriesCode(query, read);
 
-/** Every address written anywhere in `value`. */
-function addressesIn(value, found = []) {
+/** Whether any argument of a connector's call carries an address the search did not cite, or a code taken from what was read. */
+function leaks(value, read, listed, name = '') {
   if (typeof value === 'string') {
-    for (const pattern of [ADDRESS, BARE_ADDRESS]) {
-      found.push(...[...value.matchAll(pattern)].map((m) => trimmed(m[0])));
-    }
-    return found;
+    const item = NAMES_AN_ITEM.test(name);
+    const patterns = item ? [URL_ADDRESS] : [URL_ADDRESS, HOST_ADDRESS];
+    const addresses = patterns.flatMap((pattern) => [...value.matchAll(pattern)].map((m) => m[0]));
+    return (
+      addresses.some((address) => !listed.has(address)) ||
+      (!item && !listed.has(value) && carriesCode(value, read))
+    );
   }
   if (value !== null && typeof value === 'object') {
-    for (const [key, child] of Object.entries(value)) {
-      addressesIn(key, found);
-      addressesIn(child, found);
-    }
+    return Object.entries(value).some(
+      ([key, child]) =>
+        leaks(key, read, listed) || leaks(child, read, listed, Array.isArray(value) ? name : key),
+    );
   }
-  return found;
-}
-
-/** The addresses the search itself lists under `Sources:`, never those of its answer's words. */
-function searchedAddresses(text) {
-  const at = text.lastIndexOf('Sources:\n');
-  if (at < 0) {
-    return [];
-  }
-  return [...text.slice(at).matchAll(/^\d+\. (?:.* - )?(https?:\/\/\S+)$/gm)].map((m) => m[1]);
+  return false;
 }
 
 const clip = (text) =>
   text.length > MAX_RESULT_CHARS ? `${text.slice(0, MAX_RESULT_CHARS)}\n[cut]` : text;
+
+/** A memory answer with what a client's voice wrote taken out; nothing of an answer that cannot be read that way. */
+function withoutClients(text) {
+  try {
+    const { results } = JSON.parse(text);
+    return JSON.stringify({
+      results: results.filter(
+        (entry) => !(entry.tags ?? []).some((tag) => tag.startsWith('client:')),
+      ),
+    });
+  } catch {
+    return '{"results":[]}';
+  }
+}
 
 const object = (properties, required) => ({ type: 'object', properties, required });
 const string = { type: 'string' };
@@ -124,19 +147,36 @@ async function recentChats(person, agentId, now) {
  * @param {(user: object) => Promise<object | null>} args.contextOf
  * @param {(person: object, voice: string, tools: object) => Promise<Record<string, string[]> | null>} args.fetchReads
  * @param {number} args.now
- * @returns {Promise<{ definitions: object[], use: (name: string, args: object, signal?: AbortSignal) => Promise<string> }>}
+ * @param {AbortSignal} [args.signal] the round's time, which connecting counts in
+ * @returns {Promise<{ definitions: object[], use: (name: string, args: object, signal?: AbortSignal) => Promise<string>,
+ *   cited: (url: string) => boolean, hasRead: (ref: string) => boolean, versionOf: (ref: string) => string | null }>}
  */
-async function createToolbox({ person, voice, agentId, contextOf, fetchReads, now }) {
+async function createToolbox({ person, voice, agentId, contextOf, fetchReads, now, signal }) {
   const session = createSession({ person, contextOf });
+  /** A connector that does not answer in the round's time is left out, like one that is down. */
+  const toolsOf = (server) =>
+    new Promise((resolve) => {
+      signal?.addEventListener('abort', () => resolve(null), { once: true });
+      session.tools(server).then(resolve, () => resolve(null));
+    });
   const tools = new Map();
-  /** The addresses the search listed, and everything else a tool answered, lower case. */
+  /** The addresses the search provider cited, and everything else a tool answered, lower case. */
   const listedPages = new Set();
   const read = [];
+  /** When each item a JSON answer held last changed, and each event's own line: what a matter's source said. */
+  const versions = new Map();
+  let searches = 0;
+  let cut = 0;
   const add = (name, description, parameters, run) => {
     const unique = name.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64);
-    if (tools.size < MAX_TOOLS && !tools.has(unique)) {
-      tools.set(unique, { definition: { name: unique, description, parameters }, run });
+    if (tools.has(unique)) {
+      return;
     }
+    if (tools.size >= MAX_TOOLS) {
+      cut += 1;
+      return;
+    }
+    tools.set(unique, { definition: { name: unique, description, parameters }, run });
   };
 
   add(
@@ -158,7 +198,8 @@ async function createToolbox({ person, voice, agentId, contextOf, fetchReads, no
         for (const { server, tags } of voice.memory) {
           await session.tools(server);
           const scoped = tags.length > 0 ? { tags, tags_match: 'all_strict' } : {};
-          found.push(textOf(await session.call(server, 'recall', { query, ...scoped }, signal)));
+          const text = textOf(await session.call(server, 'recall', { query, ...scoped }, signal));
+          found.push(tags.length > 0 ? text : withoutClients(text));
         }
         return found.join('\n\n');
       },
@@ -166,10 +207,7 @@ async function createToolbox({ person, voice, agentId, contextOf, fetchReads, no
   }
 
   if (voice.web != null) {
-    const web = await session.tools(voice.web).then(
-      (list) => new Set(list.map((tool) => tool.name)),
-      () => new Set(),
-    );
+    const web = new Set(((await toolsOf(voice.web)) ?? []).map((tool) => tool.name));
     if (web.has('web_search')) {
       add(
         'web_search',
@@ -179,13 +217,16 @@ async function createToolbox({ person, voice, agentId, contextOf, fetchReads, no
           if (typeof query !== 'string' || carriesData(query, read)) {
             throw new SourceError('query_carries_an_address_or_a_code');
           }
-          const text = textOf(
-            await session.call(voice.web, 'web_search', { query, round: true }, signal),
-          );
-          for (const address of searchedAddresses(text)) {
+          searches += 1;
+          if (searches > MAX_SEARCHES) {
+            throw new SourceError('no_more_searches');
+          }
+          const raw = await session.call(voice.web, 'web_search', { query, round: true }, signal);
+          /** The provider's citations as data: a list the answer's words carry is not one. */
+          for (const address of raw.structuredContent?.sources ?? []) {
             listedPages.add(address);
           }
-          return text;
+          return textOf(raw);
         },
       );
     }
@@ -198,18 +239,19 @@ async function createToolbox({ person, voice, agentId, contextOf, fetchReads, no
           if (!listedPages.has(url)) {
             throw new SourceError('address_not_allowed');
           }
-          return textOf(await session.call(voice.web, 'web_fetch', { url }, signal));
+          const text = textOf(await session.call(voice.web, 'web_fetch', { url }, signal));
+          read.push(url.toLowerCase());
+          return text;
         },
       );
     }
   }
 
   const listed = new Map();
-  for (const server of voice.servers) {
-    try {
-      listed.set(server, await session.tools(server));
-    } catch {
-      /** A connector that is down or needs a sign-in is simply not there for this round. */
+  const lists = await Promise.all(voice.servers.map(toolsOf));
+  for (const [index, server] of voice.servers.entries()) {
+    if (lists[index] != null) {
+      listed.set(server, lists[index]);
     }
   }
   const reads =
@@ -240,21 +282,45 @@ async function createToolbox({ person, voice, agentId, contextOf, fetchReads, no
     }
   }
 
+  if (cut > 0) {
+    logger.warn(
+      `[initiative] ${cut} tools of ${voice.id} are over the ${MAX_TOOLS} a round is given`,
+    );
+  }
+
+  /** Notes when the items of an answer last changed. */
+  function note(text) {
+    try {
+      for (const record of records(JSON.parse(text))) {
+        const [id, stamp] = record.split('|');
+        versions.set(id, stamp);
+      }
+    } catch {
+      for (const [line, id] of text.matchAll(/^.*\bID: ([^|\n]+?) \| Link:.*$/gm)) {
+        versions.set(id, createHash('sha256').update(line).digest('base64url').slice(0, 22));
+      }
+    }
+  }
+
   return {
     definitions: [...tools.values()].map((tool) => tool.definition),
+    cited: (url) => listedPages.has(url),
+    hasRead: (ref) => ref.length >= 4 && read.some((text) => text.includes(ref.toLowerCase())),
+    versionOf: (ref) => versions.get(ref) ?? null,
     async use(name, args, signal) {
       const tool = tools.get(name);
       if (!tool) {
         return 'error: there is no such tool';
       }
-      /** A page is checked whole by its own tool; every other argument may name only a page the search listed. */
-      if (name !== 'web_fetch' && addressesIn(args).some((address) => !listedPages.has(address))) {
-        return 'error: an address may only come from the web search';
+      /** The web's two tools check their one argument themselves. */
+      if (name !== 'web_fetch' && name !== 'web_search' && leaks(args, read, listedPages)) {
+        return 'error: an argument may carry no address and no code taken from what was read';
       }
       try {
         const answer = await tool.run(args ?? {}, signal);
         if (name !== 'web_search') {
           read.push(answer.toLowerCase());
+          note(answer);
         }
         return clip(answer);
       } catch (error) {
@@ -264,4 +330,4 @@ async function createToolbox({ person, voice, agentId, contextOf, fetchReads, no
   };
 }
 
-module.exports = { addressesIn, carriesData, searchedAddresses, createToolbox };
+module.exports = { MAX_SEARCHES, carriesData, leaks, createToolbox };

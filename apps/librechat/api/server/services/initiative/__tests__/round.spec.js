@@ -2,6 +2,7 @@ const mockInvoke = jest.fn();
 const mockSpend = jest.fn().mockResolvedValue();
 const mockFetchJobModel = jest.fn();
 const mockKeepRoute = jest.fn();
+const mockClientFor = jest.fn().mockReturnValue(true);
 
 jest.mock('~/models', () => ({}));
 jest.mock('~/server/services/matters', () => ({}));
@@ -14,11 +15,12 @@ jest.mock('~/server/services/tenantModel', () => ({
   resolveRef: () => ({ providerKind: 'subscription', modelId: 'sonnet', endpoint: 'anthropic' }),
 }));
 jest.mock('~/server/services/quickPrompts/model', () => ({
-  clientFor: async () => ({
-    model: { bindTools: () => ({ invoke: (...args) => mockInvoke(...args) }) },
-    appConfig: {},
-    user: {},
-  }),
+  clientFor: async (request) =>
+    mockClientFor(request) && {
+      model: { bindTools: () => ({ invoke: (...args) => mockInvoke(...args) }) },
+      appConfig: {},
+      user: {},
+    },
   spend: (...args) => mockSpend(...args),
   usageOf: () => ({ promptTokens: 7, completionTokens: 3 }),
 }));
@@ -29,6 +31,7 @@ const person = { id: 'alice' };
 
 it('books every step as initiative on a background account, and stops when the plan fills up', async () => {
   const call = await modelFor({ person, ref: 'claude/sonnet' }, []);
+  expect(mockClientFor).toHaveBeenCalledWith(expect.objectContaining({ noRetry: true }));
   mockInvoke.mockResolvedValue({ content: '' });
   mockFetchJobModel.mockResolvedValueOnce({
     ref: 'claude/sonnet',

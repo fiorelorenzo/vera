@@ -18,6 +18,7 @@ export const initiativeCheckSchema: Schema<IInitiativeCheckDocument> =
             voice: { type: String, required: true },
             reason: { type: String, enum: ['new', 'day'], required: true },
             news: [new Schema({ kind: String, count: Number }, { _id: false })],
+            retried: { type: Boolean },
           },
           { _id: false },
         ),

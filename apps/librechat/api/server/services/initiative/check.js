@@ -9,13 +9,15 @@
  *            baseline and is not news. A source that cannot be read keeps its cursor and stops nothing else; it is tried again
  *            at the next check, never sooner.
  *   claim    one atomic write of `checkedAt`, so two heads (a roll keeps two up) never check one person at once.
+ *   again    before each round the person and whether their rounds run are asked again. A round the plan's window stopped
+ *            waits; one that ended on a limit, with nothing written, is asked once more.
  *   budget   a person's rounds take at most `PERSON_BUDGET_MS` of a pass; what is left is kept as `pending` and asked at
  *            the next check, so one person never holds the others for long.
  *   waiting  while the rounds do not run for a person (off, no model, the plan above 80%) nothing is read and no cursor
  *            moves, so what arrived meanwhile is news when they run again.
  */
 const { logger } = require('@librechat/data-schemas');
-const { MAX_MS } = require('./reader');
+const { LIMITS, MAX_MS } = require('./reader');
 
 const MINUTE_MS = 60 * 1000;
 const DAY_MS = 24 * 60 * MINUTE_MS;
@@ -57,7 +59,7 @@ function localTime(zone, at) {
  * @param {(user: object) => Promise<object>} deps.initiativeFor
  * @param {(user: object) => Promise<string>} deps.zoneOf the person's time zone
  * @param {(user: object, now: number) => Promise<(voice: string, source: object) => Promise<string[]>>} deps.readerFor
- * @param {(round: object) => Promise<void>} deps.runRound
+ * @param {(round: object) => Promise<{ ended: string } | void>} deps.runRound
  * @param {(person: object, voice: string, day: string, zone: string) => Promise<boolean>} deps.hasMatters whether the voice has
  * a matter the start of `day` is worth a round for
  * @param {object} deps.store the `InitiativeCheck` methods
@@ -127,6 +129,8 @@ function createInitiativeCheck({
       for (const { kind, count } of waiting?.news ?? []) {
         counts.set(kind, (counts.get(kind) ?? 0) + count);
       }
+      /** News that arrived since gives the round its second chance back. */
+      const retried = waiting?.retried === true && counts.size === (waiting.news?.length ?? 0);
       if (
         counts.size === 0 &&
         !waiting &&
@@ -137,13 +141,19 @@ function createInitiativeCheck({
       due.push({
         voice,
         waited: waiting != null,
+        retried,
         reason: counts.size > 0 ? 'new' : 'day',
         news: [...counts].map(([kind, count]) => ({ kind, count })),
       });
     }
     /** Those that waited go first, so a voice late in the list is not left behind for good. */
     due.sort((a, b) => Number(b.waited) - Number(a.waited));
-    const kept = ({ voice, reason, news }) => ({ voice: voice.id, reason, news });
+    const kept = ({ voice, reason, news, retried }) => ({
+      voice: voice.id,
+      reason,
+      news,
+      ...(retried ? { retried } : {}),
+    });
     /**
      * Saved before any round, with every round due as pending: a failure or a head that stops never asks an earlier voice
      * again, and loses none that was not asked yet.
@@ -156,23 +166,38 @@ function createInitiativeCheck({
     const started = now();
     const later = [];
     let rounds = 0;
-    for (const [index, { voice, reason, news }] of due.entries()) {
+    let current = answer;
+    for (const [index, { voice, reason, news, retried }] of due.entries()) {
       const round = { voice, reason, news };
-      if (index > 0 && now() - started + MAX_MS > PERSON_BUDGET_MS) {
-        later.push(...due.slice(index).map(kept));
-        break;
+      if (index > 0) {
+        if (now() - started + MAX_MS > PERSON_BUDGET_MS) {
+          later.push(...due.slice(index).map(kept));
+          break;
+        }
+        /** The rounds before took minutes: the person may have left or switched them off, and the plan filled up. */
+        if ((await loadPerson(person.id)) == null) {
+          break;
+        }
+        current = await initiativeFor(person);
+        if (!current.runs) {
+          later.push(...due.slice(index).map(kept));
+          break;
+        }
       }
       await store.saveInitiativeCheck(person.id, {
         pending: [...later, ...due.slice(index + 1).map(kept)],
       });
       try {
-        await runRound({
+        const outcome = await runRound({
           ...round,
           person,
-          ref: answer.ref,
-          account: answer.account,
+          ref: current.ref,
+          account: current.account,
           at: new Date(at),
         });
+        if (LIMITS.has(outcome?.ended) && !retried) {
+          later.push(kept({ ...round, retried: true }));
+        }
         rounds += 1;
       } catch (error) {
         log.warn(
@@ -180,7 +205,7 @@ function createInitiativeCheck({
         );
         /** The plan filled up while it ran: it waits like the others. */
         if (error?.message === 'window') {
-          later.push(kept(round));
+          later.push(kept({ ...round, retried }));
         }
       }
     }

@@ -124,6 +124,12 @@ async function clientFor(request, person, target) {
   } else if (!/\bo[1-9](?:[-.]|\b)/i.test(target.modelId)) {
     clientOptions.maxTokens = ceiling;
   }
+  if (request.noRetry === true) {
+    clientOptions.maxRetries = 0;
+    if (clientOptions.clientOptions != null) {
+      clientOptions.clientOptions = { ...clientOptions.clientOptions, maxRetries: 0 };
+    }
+  }
   const model = initializeModel({
     provider,
     clientOptions: { ...clientOptions, streaming: false },
@@ -136,7 +142,7 @@ async function clientFor(request, person, target) {
  * @param {{ system: string, user: string, model: string, context?: string, signal?: AbortSignal, quick?: boolean, maxOutputTokens?: number,
  *   ledger?: { conversationId?: string, messageId?: string, agentId?: string, projectId?: string } }} request `model` is a reference,
  * `<provider id>/<model id>`; `context` names the ledger row (`quick-prompts` by default) and the service in a refusal; `signal`
- * stops the call early (the approval card composer's budget), on top of the 60 second ceiling; `quick` has it think as little as it can; `maxOutputTokens` raises the
+ * `noRetry` has the client try once, whatever it would retry by itself; stops the call early (the approval card composer's budget), on top of the 60 second ceiling; `quick` has it think as little as it can; `maxOutputTokens` raises the
  * ceiling of a long answer; `ledger` files the row under a turn
  * @param {{ _id?: unknown, id?: string, email?: string, role?: string }} person
  * @param {Function} [routes] the accounts a person may spend (the Settings service's route), injectable for a spec
