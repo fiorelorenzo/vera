@@ -24,20 +24,26 @@ a chat is the one in its identity; a request that names another is refused.
 
 ## The copy
 
-One bare repository per GitHub repository id, under `/var/lib/vera/code-reader` on the volume `code-reader-copies`, which no other service
-mounts. Projects that link the same repository share it. No answer says who else does, and a project's first request fetches its branch
-itself, so what it reads does not depend on what another project asked.
+One bare repository per GitHub repository id and branch, under `/var/lib/vera/code-reader` on the volume `code-reader-copies`, which no other
+service mounts. Projects that link the same branch share it; another branch is another copy, so what one costs or lacks never changes what
+another project gets. No answer says who else has a copy, and a project's first request fetches its branch itself.
 
 A copy is brought to the head of the linked branch before an analysis (`POST /v1/refresh`), in two steps when it is new: the last commit
 first, which is enough to read and search, then the history. A file over 2 MB is never fetched, and answers say it was left out. A repository
 whose history does not fit its limits keeps its last commit alone (`log` then says so, `blame` is refused); one that does not fit at all is
-refused. A force push replaces the branch.
+refused, and not downloaded again for an hour (ten minutes for one GitHub did not finish sending). A history that came too slowly is asked
+for again later. A force push replaces the branch.
+
+Two fetches run at once and sixteen wait; four reads run at once, two of one project, with a bounded queue behind them. Past a queue the
+request is refused. Refreshes of a link asked before its fetch starts are one fetch. A regular expression whose counts unfold into too much is
+refused.
 
 There is no index and no work tree. Search is `git grep` on the commit, history is `git log` and `git blame`, a file is read from git's
 objects. Only tracked files exist there, so what the repository ignores is never searched.
 
 Copies go when their last link is removed (`POST /v1/forget`, and again on the next question of the project), after `keepDays` without use,
-and least recently used first when they pass `diskGiB`. A copy in use is removed only once the reading ends. They are not in the backup: each
+and least recently used first when they pass `diskGiB`, checked after every refresh and when the service starts. A copy in use is removed
+only once the reading ends. They are not in the backup: each
 is made again when it is next needed. Turning the feature off stops the service and leaves the volume; `docker volume rm
 vera_code-reader-copies` removes what it holds.
 
@@ -49,6 +55,7 @@ vera_code-reader-copies` removes what it holds.
 - A read is offline (`GIT_NO_LAZY_FETCH`). Only a fetch reaches GitHub, over HTTPS alone, with a token limited to the linked repository,
   which is read from a pipe: it is in no argument, variable, file or log.
 - Every fetch and read has a time limit and every answer a size limit, so a repository built to unpack into millions of files ends at them.
+- `blame` follows a file to where it came from: a line last written outside the linked folder is shown without who and when.
 - The service has no home, a read-only root and no capability; it is given its own bearer and the key that verifies identities, nothing else.
 
 ## Interface
@@ -57,7 +64,7 @@ Loopback, bearer `CODE_READER_API_KEY`:
 
 | Request | What it does |
 | --- | --- |
-| `POST /v1/refresh { project, repository }` | brings the copy to the branch's head; answers `{ commit, at, files, truncated }`. Needs the signed identity |
+| `POST /v1/refresh { project, repository }` | brings the copy to the branch's head; answers `{ commit, at, files, truncated }`. Needs the signed identity of a chat of that project |
 | `POST /v1/forget { project, repository? }` | erases what is held for one link, or for all of a project's |
 | `GET /status` | how many copies, and their size |
 
@@ -83,10 +90,12 @@ about 700 MB here, a minute at 100 Mbit/s. A first copy has 15 minutes.
 ## Hosted
 
 - **The runtime.** The service runs git through `src/shared/runtime`, a first interface with one adapter: a process inside the service's own
-  container, walled in by Docker. A hosted installation adds an adapter that runs the same request in a container or machine of its own.
+  container. That adapter confines nothing by itself: no memory, process or network limit beyond what Docker puts around the whole service,
+  which is on the host's network. It is for git reading a repository, and must never run a repository's own code: running a project's checks
+  (LOR-1903) needs an adapter that starts a container or machine of its own, which a hosted installation adds the same way.
 - **The volume.** One per tenant, holding caches alone: losing it costs one slow first request per repository. No backup, no migration.
 - **More than one instance.** A volume belongs to one process: its locks and its count of readers are in memory. A second instance gets its
   own volume and its own copies, and needs no coordination to be correct, since every request asks the access service. Route by repository id
   so that two instances do not both copy the same one. `forget` must reach every instance; one that misses it erases the copy on the
   project's next request or after `keepDays`.
-- **No timers.** Eviction runs after a refresh, not on a clock.
+- **No timers.** Eviction runs after a refresh and at start, not on a clock.

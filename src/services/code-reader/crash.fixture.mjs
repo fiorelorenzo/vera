@@ -6,4 +6,5 @@ import { createGit } from "./git.mjs";
 const [root, remote, token] = process.argv.slice(2);
 const git = createGit({ runtime: createProcessRuntime(), protocols: "http" });
 const copies = createCopies({ root, git });
-await copies.refresh({ repositoryId: 11, fullName: "acme/app", remote, branch: "main", link: `${"a".repeat(24)}/l1`, token });
+const grant = async () => ({ token, fullName: "acme/app", repositoryId: 11, branch: "main" });
+await copies.refresh({ repositoryId: 11, remote, branch: "main", link: `${"a".repeat(24)}/l1`, grant });

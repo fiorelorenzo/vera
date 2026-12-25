@@ -1,21 +1,24 @@
-// The copies: one bare repository per GitHub repository id, shared by the projects that link it, under `<root>/repos/<id>/`.
+// The copies: one bare repository per GitHub repository id and branch, shared by the projects that link that branch, under
+// `<root>/repos/<id>-<hash of the branch>/`. Branches are kept apart so that what one costs or lacks never changes what another gets.
 //
 //   git/        the bare repository. Its config is written here, whole, before every fetch: nothing of the repository's own reaches it.
-//   meta.json   the links that use the copy (`<project>/<link>` -> branch), its size and whether its history is kept. Its modification time is
-//               when it was last used. It never leaves the service: no answer says who else has a copy.
+//   meta.json   the repository, the branch, the links that use the copy (`<project>/<link>`), its size and whether its history is kept. Its
+//               modification time is when it was last used. It never leaves the service: no answer says who else has a copy.
 //
 // A copy is a cache. It is not backed up, it is made again when missing, and it belongs to one process: the volume is this service's alone, so
 // an installation that runs two of them gives each its own.
 //
-// A copy holds, for each linked branch, every file under `maxFileBytes`: first the branch's last commit alone (enough to read and search),
-// then its history (for `log` and `blame`), which is left out when it does not fit the limits.
+// A copy holds every file under `maxFileBytes`: first the branch's last commit alone (enough to read and search), then its history (for `log`
+// and `blame`), which is left out when it does not fit the limits.
 import { createHash, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, renameSync } from "node:fs";
 import { readdir, readFile, rename, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { CodeReaderError, complete } from "./errors.mjs";
+import { createGate } from "./gate.mjs";
 
 export const LIMITS = Object.freeze({
-  /** One repository's copy on disk. */
+  /** One copy on disk. */
   repositoryBytes: 4 * 1024 ** 3,
   /** All the copies together; past it the least recently used go. */
   totalBytes: 20 * 1024 ** 3,
@@ -25,23 +28,27 @@ export const LIMITS = Object.freeze({
   maxFileBytes: 2 * 1024 * 1024,
   /** One fetch, from start to end. */
   fetchMs: 15 * 60_000,
-  /** Fetches at once, of different repositories: each may take a few hundred MB of memory. */
+  /** Fetches at once, of different copies: each may take a few hundred MB of memory. */
   fetches: 2,
+  /** Fetches that wait for one of those; past it a new one is refused. */
+  waiting: 16,
+  /** How long a repository found too large is refused without being downloaded again. */
+  tooLargeMs: 3600_000,
+  /** The same for one GitHub did not finish sending in time. */
+  slowMs: 10 * 60_000,
 });
 
 /** Fetched packs beyond this many are put together. */
 const PACKS = 20;
 const WATCH_MS = 250;
+/** The one ref of a copy: the branch's own name never becomes a path or an argument. */
+export const HEAD_REF = "refs/vera/head";
+const COPY_NAME = /^(\d+)-[0-9a-f]{32}$/;
 
-/** `code` is `not_found`, `paused` (with `reason`), `invalid`, `too_large` or `unavailable`. */
-export class CodeReaderError extends Error {
-  constructor(code, message, reason) {
-    super(message);
-    this.name = "CodeReaderError";
-    this.code = code;
-    if (reason) this.reason = reason;
-  }
-}
+const keyOf = (id, branch) => {
+  if (!Number.isSafeInteger(id) || id <= 0) throw new CodeReaderError("invalid", "not a repository id");
+  return `${id}-${createHash("sha256").update(branch).digest("hex").slice(0, 32)}`;
+};
 
 /** A branch name git would accept. One that starts with `-` is valid and is only ever passed inside `refs/heads/<name>`. */
 export function isBranch(name) {
@@ -55,22 +62,23 @@ export function isBranch(name) {
 
 const FULL_NAME = /^[A-Za-z0-9][A-Za-z0-9-]{0,38}\/(?!\.{1,2}$)[A-Za-z0-9._-]{1,100}$/;
 
-/** The local name of a branch: its own name never becomes a path or an argument. */
-export const refOf = (branch) => `refs/vera/${createHash("sha256").update(branch).digest("hex").slice(0, 32)}`;
-
-/** Why a fetch failed, from what git said. `corrupt` is everything this does not know: the copy may be at fault. */
+/**
+ * Why a fetch failed, from what git said. `oversize` is a fact about the repository, `timeout` may not be, and `corrupt` is everything this
+ * does not know: the copy may be at fault.
+ */
 function failureOf(result, limits) {
-  if (result.timedOut) return new CodeReaderError("too_large", `GitHub did not finish sending this repository within ${Math.round(limits.fetchMs / 60_000)} minutes`);
-  if (result.aborted) return Object.assign(new CodeReaderError("too_large", `this repository is larger than the ${Math.round(limits.repositoryBytes / 1024 ** 2)} MB a copy may take`), { oversize: true });
+  const failure = (code, message, more) => Object.assign(new CodeReaderError(code, message), more);
+  if (result.timedOut) return failure("unavailable", `GitHub did not finish sending this repository within ${Math.ceil(limits.fetchMs / 60_000)} minutes`, { timeout: true });
+  if (result.aborted) return failure("too_large", `this repository is larger than the ${Math.round(limits.repositoryBytes / 1024 ** 2)} MB a copy may take`, { oversize: true });
   const said = result.stderr;
-  if (/couldn't find remote ref/i.test(said)) return new CodeReaderError("not_found", "the linked branch is not on GitHub any more");
-  if (/authentication failed|could not read (username|password)|returned error: 40[13]|invalid username/i.test(said)) return new CodeReaderError("unavailable", "GitHub refused the read access");
-  if (/repository '.*' not found|returned error: 404/i.test(said)) return new CodeReaderError("not_found", "GitHub has no such repository");
-  if (/no space left/i.test(said)) return new CodeReaderError("unavailable", "there is no room left for copies of repositories");
+  if (/couldn't find remote ref/i.test(said)) return failure("not_found", "the linked branch is not on GitHub any more");
+  if (/authentication failed|could not read (username|password)|returned error: 40[13]|invalid username/i.test(said)) return failure("unavailable", "GitHub refused the read access");
+  if (/repository '.*' not found|returned error: 404/i.test(said)) return failure("not_found", "GitHub has no such repository");
+  if (/no space left/i.test(said)) return failure("unavailable", "there is no room left for copies of repositories");
   if (/unable to access|could not resolve host|failed to connect|connection (refused|reset|timed out)|early eof|rpc failed|unexpected disconnect|hung up|returned error: 5\d\d|transfer closed|curl \d+/i.test(said)) {
-    return new CodeReaderError("unavailable", "GitHub could not be reached");
+    return failure("unavailable", "GitHub could not be reached");
   }
-  return Object.assign(new CodeReaderError("unavailable", "the copy of this repository could not be updated"), { corrupt: true });
+  return failure("unavailable", "the copy of this repository could not be updated", { corrupt: true });
 }
 
 async function sizeOf(dir) {
@@ -103,83 +111,74 @@ export function createCopies({ root, git, limits: overrides, now = Date.now, log
   mkdirSync(repos, { recursive: true, mode: 0o700 });
   mkdirSync(trash, { recursive: true, mode: 0o700 });
 
-  /** Per repository: `chain` serialises what writes, `readers` and `writers` keep a copy from being removed under them, `doomed` removes it after. */
+  /** Per copy: `chain` serialises what writes, `readers` and `writers` keep it from being removed under them, `doomed` removes it after. */
   const states = new Map();
-  const stateOf = (id) => {
-    let state = states.get(id);
-    if (!state) states.set(id, (state = { chain: Promise.resolve(), readers: 0, writers: 0, doomed: false }));
+  const stateOf = (key) => {
+    let state = states.get(key);
+    if (!state) states.set(key, (state = { chain: Promise.resolve(), readers: 0, writers: 0, doomed: false }));
     return state;
   };
-  function locked(id, fn) {
-    const state = stateOf(id);
+  function locked(key, fn) {
+    const state = stateOf(key);
     state.writers += 1;
     const run = state.chain.then(fn);
     state.chain = run.then(() => {}, () => {}).then(() => {
       state.writers -= 1;
-      settle(id);
+      settle(key);
     });
     return run;
   }
 
-  let fetching = 0;
-  const waiting = [];
-  async function slot(fn) {
-    while (fetching >= limits.fetches) await new Promise((resolve) => waiting.push(resolve));
-    fetching += 1;
-    try {
-      return await fn();
-    } finally {
-      fetching -= 1;
-      waiting.shift()?.();
-    }
-  }
+  const slot = createGate({ running: limits.fetches, waiting: limits.waiting });
+  /** The refreshes of a link that have not started fetching yet: a second one asked meanwhile is the same one. */
+  const pending = new Map();
+  /** Copies not to fetch for a while: `key` -> `{ until, error }`. And those whose history is not to be asked for. */
+  const refused = new Map();
+  const historyLater = new Map();
 
-  const dirOf = (id) => {
-    if (!Number.isSafeInteger(id) || id <= 0) throw new CodeReaderError("invalid", "not a repository id");
-    return join(repos, String(id));
-  };
-  const gitDirOf = (id) => join(dirOf(id), "git");
-  const metaOf = (id) => join(dirOf(id), "meta.json");
+  const dirOf = (key) => join(repos, key);
+  const gitDirOf = (key) => join(dirOf(key), "git");
+  const metaOf = (key) => join(dirOf(key), "meta.json");
 
-  async function readMeta(id) {
+  async function readMeta(key) {
     try {
-      const meta = JSON.parse(await readFile(metaOf(id), "utf8"));
+      const meta = JSON.parse(await readFile(metaOf(key), "utf8"));
       return { links: {}, ...meta };
     } catch {
       return { links: {} };
     }
   }
-  async function writeMeta(id, meta) {
-    const file = metaOf(id);
+  async function writeMeta(key, meta) {
+    const file = metaOf(key);
     await writeFile(`${file}.tmp`, JSON.stringify(meta), { mode: 0o600 });
     await rename(`${file}.tmp`, file);
-    await touch(id);
+    await touch(key);
   }
-  const touch = (id) => utimes(metaOf(id), new Date(now()), new Date(now())).catch(() => {});
+  const touch = (key) => utimes(metaOf(key), new Date(now()), new Date(now())).catch(() => {});
 
   /** Gone from where anybody looks in one step, then deleted. */
-  function remove(id) {
-    const target = join(trash, `${id}-${randomBytes(6).toString("hex")}`);
+  function remove(key) {
+    const target = join(trash, `${key}-${randomBytes(6).toString("hex")}`);
     try {
-      renameSync(dirOf(id), target);
+      renameSync(dirOf(key), target);
     } catch (error) {
       if (error.code === "ENOENT") return Promise.resolve();
       throw error;
     }
-    log({ level: "info", msg: "copy removed", repositoryId: id });
+    log({ level: "info", msg: "copy removed", copy: key });
     return rm(target, { recursive: true, force: true });
   }
 
   /** A copy nobody links any more goes once nothing is on it. */
-  function settle(id) {
-    const state = states.get(id);
+  function settle(key) {
+    const state = states.get(key);
     if (!state || state.readers > 0 || state.writers > 0) return;
-    if (state.doomed) remove(id).catch((error) => log({ level: "error", msg: "removing a copy failed", repositoryId: id, error: error.message }));
-    states.delete(id);
+    if (state.doomed) remove(key).catch((error) => log({ level: "error", msg: "removing a copy failed", copy: key, error: error.message }));
+    states.delete(key);
   }
 
-  async function prepare(id, url) {
-    const gitDir = gitDirOf(id);
+  async function prepare(key, url) {
+    const gitDir = gitDirOf(key);
     mkdirSync(gitDir, { recursive: true, mode: 0o700 });
     await clearLeftovers(gitDir);
     if (!existsSync(join(gitDir, "objects"))) {
@@ -197,7 +196,7 @@ export function createCopies({ root, git, limits: overrides, now = Date.now, log
   }
 
   /** One `git fetch`, stopped when it takes too long or grows the copy past its limit. */
-  async function fetchOnce(gitDir, { ref, branch, origin, token, extra, deadline }) {
+  async function fetchOnce(gitDir, { branch, origin, token, extra, deadline }) {
     const full = new AbortController();
     let measuring = false;
     const watch = setInterval(async () => {
@@ -207,7 +206,7 @@ export function createCopies({ root, git, limits: overrides, now = Date.now, log
       measuring = false;
     }, WATCH_MS);
     try {
-      const args = ["fetch", "--quiet", "--no-tags", "--no-recurse-submodules", "--no-write-fetch-head", ...extra, `--filter=blob:limit=${limits.maxFileBytes}`, "origin", `+refs/heads/${branch}:${ref}`];
+      const args = ["fetch", "--quiet", "--no-tags", "--no-recurse-submodules", "--no-write-fetch-head", ...extra, `--filter=blob:limit=${limits.maxFileBytes}`, "origin", `+refs/heads/${branch}:${HEAD_REF}`];
       const result = await git.remote(gitDir, args, { token, origin, timeoutMs: Math.max(1, deadline - Date.now()), signal: full.signal });
       // A small repository can finish between two looks.
       if (result.code === 0 && (await sizeOf(gitDir)) <= limits.repositoryBytes) return;
@@ -219,60 +218,56 @@ export function createCopies({ root, git, limits: overrides, now = Date.now, log
     }
   }
 
-  async function update(id, { url, origin, branch, link, token }) {
-    const gitDir = await prepare(id, url);
-    const ref = refOf(branch);
-    const meta = await readMeta(id);
-    const deadline = Date.now() + limits.fetchMs;
+  async function update(key, { repositoryId, url, origin, branch, link, token }) {
+    const gitDir = await prepare(key, url);
+    const meta = await readMeta(key);
     const shallow = join(gitDir, "shallow");
-    const empty = (await git.read(gitDir, ["for-each-ref", "--count=1", "refs/vera/"])).stdout.length === 0;
-    const one = { ref, branch, origin, token, deadline };
-    // A first copy takes the last commit alone, so that reading is possible whatever the history weighs; a repository whose history did not fit stays that way.
-    await fetchOnce(gitDir, { ...one, extra: empty || meta.history === false ? ["--depth=1"] : [] });
+    const present = await git.read(gitDir, ["for-each-ref", "--count=1", HEAD_REF]);
+    // git refuses a ref whose object is gone: the copy is at fault, and made again.
+    if (present.code > 0) throw Object.assign(new CodeReaderError("unavailable", "the copy of this repository could not be updated"), { corrupt: true });
+    const empty = complete(present).stdout.length === 0;
+    const one = { branch, origin, token, deadline: Date.now() + limits.fetchMs };
+    // A first copy takes the last commit alone, so that reading is possible whatever the history weighs; one without history stays so.
+    await fetchOnce(gitDir, { ...one, extra: empty || existsSync(shallow) ? ["--depth=1"] : [] });
 
-    if (meta.history !== false && existsSync(shallow)) {
+    if (meta.history !== false && existsSync(shallow) && !(historyLater.get(key) > now())) {
       try {
         await fetchOnce(gitDir, { ...one, extra: ["--unshallow"] });
       } catch (error) {
-        // Too much history is a fact about the repository, remembered; a network that failed is tried again next time. Either way the last commit is there to read.
-        if (error.code === "too_large") meta.history = false;
+        // Too much history is a fact about the repository, remembered; a network that failed or was slow is tried again later. Either way the last commit is there to read.
+        if (error.oversize) meta.history = false;
+        if (error.timeout) historyLater.set(key, now() + limits.slowMs);
         await clearLeftovers(gitDir);
-        log({ level: "warn", msg: "history left out", repositoryId: id, why: error.message });
+        log({ level: "warn", msg: "history left out", repositoryId, why: error.message });
         // It arrived whole between two looks at its size: start over with the last commit alone.
-        if (meta.history === false && !existsSync(shallow) && stateOf(id).readers === 0) {
+        if (meta.history === false && !existsSync(shallow) && stateOf(key).readers === 0) {
           await rm(gitDir, { recursive: true, force: true });
-          await prepare(id, url);
+          await prepare(key, url);
           await fetchOnce(gitDir, { ...one, extra: ["--depth=1"] });
         }
       }
     }
 
-    meta.links[link] = branch;
-    meta.repositoryId = id;
-    const wanted = new Set(Object.values(meta.links).map(refOf));
-    const held = (await git.read(gitDir, ["for-each-ref", "--format=%(refname)", "refs/vera/"])).stdout.toString().split("\n").filter(Boolean);
-    for (const name of held) if (!wanted.has(name)) await git.read(gitDir, ["update-ref", "-d", name]);
-
     const packs = (await readdir(join(gitDir, "objects", "pack"))).filter((name) => name.endsWith(".pack")).length;
-    if (packs > PACKS && stateOf(id).readers === 0) await git.read(gitDir, ["gc", "--quiet", "--prune=now"], { timeoutMs: limits.fetchMs });
+    if (packs > PACKS && stateOf(key).readers === 0) await git.read(gitDir, ["gc", "--quiet", "--prune=now"], { timeoutMs: limits.fetchMs });
 
-    meta.bytes = await sizeOf(dirOf(id));
-    await writeMeta(id, meta);
+    const head = complete(await git.read(gitDir, ["rev-parse", "--verify", `${HEAD_REF}^{commit}`]));
+    meta.links[link] = true;
+    Object.assign(meta, { repositoryId, branch, bytes: await sizeOf(dirOf(key)) });
+    await writeMeta(key, meta);
     // Somebody links it again, whatever was about to remove it.
-    stateOf(id).doomed = false;
-    const head = await git.read(gitDir, ["rev-parse", "--verify", `${ref}^{commit}`]);
+    stateOf(key).doomed = false;
     return { commit: head.stdout.toString().trim(), history: !existsSync(shallow) };
   }
 
   async function list() {
     const found = [];
-    for (const name of await readdir(repos)) {
-      const id = Number(name);
-      if (!Number.isSafeInteger(id)) continue;
-      const meta = await readMeta(id);
-      const used = (await stat(metaOf(id)).catch(() => null))?.mtimeMs;
+    for (const key of await readdir(repos)) {
+      if (!COPY_NAME.test(key)) continue;
+      const meta = await readMeta(key);
+      const used = (await stat(metaOf(key)).catch(() => null))?.mtimeMs;
       // No meta yet: a first copy being made, or one a crash cut off, aged by its directory.
-      found.push({ id, meta, used: used ?? (await stat(dirOf(id)).catch(() => null))?.mtimeMs ?? 0, bytes: meta.bytes ?? (await sizeOf(dirOf(id))) });
+      found.push({ key, meta, used: used ?? (await stat(dirOf(key)).catch(() => null))?.mtimeMs ?? 0, bytes: meta.bytes ?? (await sizeOf(dirOf(key))) });
     }
     return found;
   }
@@ -285,87 +280,136 @@ export function createCopies({ root, git, limits: overrides, now = Date.now, log
     let total = all.reduce((sum, copy) => sum + copy.bytes, 0);
     for (const copy of all) {
       if (now() - copy.used <= limits.idleMs && total <= limits.totalBytes) continue;
-      const state = states.get(copy.id);
-      if (copy.id === keep || (state && (state.readers > 0 || state.writers > 0))) continue;
+      const state = states.get(copy.key);
+      if (copy.key === keep || (state && (state.readers > 0 || state.writers > 0))) continue;
       total -= copy.bytes;
-      await remove(copy.id);
+      await remove(copy.key);
+    }
+  }
+  const evict = (keep) => sweep(keep).catch((error) => log({ level: "error", msg: "eviction failed", error: error.message }));
+
+  /** The fetch of one refresh, once it has its turn: the token is minted here, so that waiting never uses it up. */
+  async function bring(key, { repositoryId, branch, link, remote, grant }) {
+    const given = await grant();
+    if (given.repositoryId !== repositoryId || given.branch !== branch) throw new CodeReaderError("unavailable", "the link changed just now: try again");
+    if (typeof given.fullName !== "string" || !FULL_NAME.test(given.fullName)) throw new CodeReaderError("invalid", "not a repository name");
+    const request = { repositoryId, url: `${remote}/${given.fullName}.git`, origin: new URL(remote).origin, branch, link, token: given.token };
+    const done = (answer) => ({ ...answer, folder: given.folder });
+    try {
+      return done(await update(key, request));
+    } catch (error) {
+      await clearLeftovers(gitDirOf(key));
+      let made = Object.keys((await readMeta(key)).links).length > 0;
+      try {
+        // Made again from nothing, once, when nobody reads it: a copy git cannot update although GitHub answered, or one that outgrew its
+        // limit with what earlier branch heads left in it.
+        if (made && (error.corrupt || error.oversize) && stateOf(key).readers === 0) {
+          made = false;
+          await remove(key);
+          return done(await update(key, request));
+        }
+        throw error;
+      } catch (final) {
+        if (final.timeout) refused.set(key, { until: now() + limits.slowMs, error: final });
+        else if (final.oversize && !made) refused.set(key, { until: now() + limits.tooLargeMs, error: final });
+        if (!made && stateOf(key).readers === 0) await remove(key);
+        throw final;
+      }
     }
   }
 
+  const started = evict();
+
   return {
     limits,
+    /** The eviction run when the service starts. */
+    started,
 
     /**
-     * Brings the copy to the branch's head, making it when there is none.
-     * @returns {Promise<{ commit: string, history: boolean }>}
+     * Brings the copy of a link's branch to its head, making it when there is none. `grant` mints the read access and is called when the
+     * fetch starts.
+     * @param {{ repositoryId: number, branch: string, link: string, remote: string, grant: () => Promise<{ token: string, fullName: string, repositoryId: number, branch: string, folder?: string }> }} request
+     * @returns {Promise<{ commit: string, history: boolean, folder?: string }>}
      */
-    async refresh({ repositoryId: id, fullName, remote, branch, link, token }) {
-      if (typeof fullName !== "string" || !FULL_NAME.test(fullName)) throw new CodeReaderError("invalid", "not a repository name");
-      if (!isBranch(branch)) throw new CodeReaderError("invalid", "not a branch name");
-      dirOf(id);
-      const request = { url: `${remote}/${fullName}.git`, origin: new URL(remote).origin, branch, link, token };
-      const answer = await locked(id, () =>
-        slot(async () => {
-          try {
-            return await update(id, request);
-          } catch (error) {
-            const made = Object.keys((await readMeta(id)).links).length > 0;
-            // Made again from nothing, once, when nobody reads it: a copy git cannot update although GitHub answered, or one that outgrew
-            // its limit with what earlier branch heads left in it.
-            if (made && (error.corrupt || error.oversize) && stateOf(id).readers === 0) {
-              await remove(id);
-              return await update(id, request);
-            }
-            if (!made && stateOf(id).readers === 0) await remove(id);
-            throw error;
-          }
-        }),
-      );
-      await sweep(id).catch((error) => log({ level: "error", msg: "eviction failed", error: error.message }));
-      return answer;
+    async refresh(request) {
+      if (!isBranch(request.branch)) throw new CodeReaderError("invalid", "not a branch name");
+      const key = keyOf(request.repositoryId, request.branch);
+      const no = refused.get(key);
+      if (no?.until > now()) throw new CodeReaderError(no.error.code, no.error.message);
+      const same = `${key}|${request.link}`;
+      const waiting = pending.get(same);
+      if (waiting) return waiting;
+      let succeeded = false;
+      const run = (async () => {
+        try {
+          const answer = await locked(key, () =>
+            slot("fetch", () => {
+              // From here on a new request is a new fetch: a push made meanwhile must be in its answer.
+              pending.delete(same);
+              return bring(key, request);
+            }),
+          );
+          succeeded = true;
+          return answer;
+        } finally {
+          await evict(succeeded ? key : undefined);
+        }
+      })();
+      pending.set(same, run);
+      // One refused a place never started: it must not be handed to the next.
+      run.catch(() => pending.get(same) === run && pending.delete(same));
+      return run;
     },
 
     /**
-     * Runs `fn` on the copy's branch while holding it: it is not removed until `fn` ends. Null when this link never brought the branch here,
+     * Runs `fn` on a link's copy while holding it: it is not removed until `fn` ends. Null when this link never brought the branch here,
      * so what one project reads never depends on what another one fetched.
      * @template T
-     * @param {(copy: { gitDir: string, head: string, history: boolean }) => Promise<T>} fn
+     * @param {(copy: { gitDir: string, head: string, history: boolean, tooLarge: boolean }) => Promise<T>} fn
      * @returns {Promise<T | null>}
      */
     async use(id, link, branch, fn) {
-      const gitDir = gitDirOf(id);
-      const state = stateOf(id);
+      const key = keyOf(id, branch);
+      const gitDir = gitDirOf(key);
+      const state = stateOf(key);
       if (state.doomed) return null;
       state.readers += 1;
       try {
-        if ((await readMeta(id)).links[link] !== branch) return null;
-        const head = await git.read(gitDir, ["rev-parse", "--quiet", "--verify", `${refOf(branch)}^{commit}`]);
+        const meta = await readMeta(key);
+        if (!meta.links[link]) return null;
+        const head = complete(await git.read(gitDir, ["rev-parse", "--quiet", "--verify", `${HEAD_REF}^{commit}`]), [0, 1, 128]);
         if (head.code !== 0) return null;
-        await touch(id);
-        return await fn({ gitDir, head: head.stdout.toString().trim(), history: !existsSync(join(gitDir, "shallow")) });
+        await touch(key);
+        return await fn({ gitDir, head: head.stdout.toString().trim(), history: !existsSync(join(gitDir, "shallow")), tooLarge: meta.history === false });
       } finally {
         state.readers -= 1;
-        settle(id);
+        settle(key);
       }
     },
 
     /**
-     * Forgets the links of a project: the one named, or all but those in `keep`. A copy left with no link is removed, once nothing reads it.
-     * @param {{ project: string, link?: string, keep?: Iterable<string> }} which
+     * Forgets the links of a project: the one named, or all but those in `keep` (a link that moved to another branch or repository leaves
+     * the copy it had). A copy left with no link is removed, once nothing reads it.
+     * @param {{ project: string, link?: string, keep?: { id: string, repositoryId: number, branch: string }[] }} which
      */
     async forget({ project, link, keep }) {
-      const kept = new Set([...(keep ?? [])].map((id) => `${project}/${id}`));
-      const drops = (key) => (link ? key === `${project}/${link}` : key.startsWith(`${project}/`) && !kept.has(key));
-      for (const { id, meta } of await list()) {
+      const kept = new Map((keep ?? []).map((each) => [`${project}/${each.id}`, each]));
+      const drops = (meta) => (name) => {
+        if (link !== undefined) return name === `${project}/${link}`;
+        if (!name.startsWith(`${project}/`)) return false;
+        const still = kept.get(name);
+        return still?.repositoryId !== meta.repositoryId || still.branch !== meta.branch;
+      };
+      for (const { key, meta } of await list()) {
         // One being fetched may be about to take the link: wait for it too.
-        if (!Object.keys(meta.links).some(drops) && !states.get(id)?.writers) continue;
-        await locked(id, async () => {
-          const current = await readMeta(id);
-          const dropped = Object.keys(current.links).filter(drops);
+        if (!Object.keys(meta.links).some(drops(meta)) && !states.get(key)?.writers) continue;
+        await locked(key, async () => {
+          const current = await readMeta(key);
+          const dropped = Object.keys(current.links).filter(drops(current));
           if (dropped.length === 0) return;
-          for (const key of dropped) delete current.links[key];
-          if (Object.keys(current.links).length === 0) stateOf(id).doomed = true;
-          await writeMeta(id, current);
+          for (const name of dropped) delete current.links[name];
+          if (Object.keys(current.links).length === 0) stateOf(key).doomed = true;
+          await writeMeta(key, current);
         });
       }
     },

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, writeFileSync } from "node:fs";
+import { readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
@@ -43,7 +43,8 @@ after(async () => {
   await rig.close();
 });
 
-const identity = (name, claims = {}) => signIdentity({ uid: name, email: `${name}@example.com`, aud: "code-read", ...claims }, identityKey);
+/** The identity of a chat of the project the person is in, as the head signs it. */
+const identity = (name, claims = {}) => signIdentity({ uid: name, email: `${name}@example.com`, aud: "code-read", project: name === "bo" ? BOREAS : APOLLO, ...claims }, identityKey);
 
 async function post(path, body, { who, key = bearer } = {}) {
   const response = await fetch(`${base}${path}`, { method: "POST", headers: { authorization: `Bearer ${key}`, ...(who ? { "x-vera-identity": who } : {}) }, body: JSON.stringify(body) });
@@ -62,10 +63,21 @@ test("a member refreshes their project's repository, and nobody else does", asyn
   assert.equal((await post("/v1/refresh", mine, { who: identity("ada"), key: `${bearer}x` })).status, 401);
 });
 
-test("the project of the chat's identity is the one asked about", async () => {
-  const chat = identity("ada", { project: APOLLO });
-  assert.equal((await post("/v1/refresh", { repository: "l1" }, { who: chat })).status, 200);
-  assert.equal((await post("/v1/refresh", { project: BOREAS, repository: "l2" }, { who: chat })).status, 404);
+test("the project of the chat's identity is the one asked about, and no body can name one", async () => {
+  assert.equal((await post("/v1/refresh", { repository: "l1" }, { who: identity("ada") })).status, 200);
+  assert.equal((await post("/v1/refresh", { project: BOREAS, repository: "l2" }, { who: identity("ada") })).status, 404);
+  // A chat outside every project, asked by a member: the body's project is not believed.
+  const outside = identity("ada", { project: undefined });
+  const answer = await post("/v1/refresh", { project: APOLLO, repository: "l1" }, { who: outside });
+  assert.deepEqual([answer.status, answer.body.code, answer.body.commit], [404, "not_found", undefined]);
+});
+
+test("a forget that names no link by a string erases nothing", async () => {
+  await post("/v1/refresh", { repository: "l1" }, { who: identity("ada") });
+  for (const repository of [5, "", null, ["l1"]]) {
+    assert.equal((await post("/v1/forget", { project: APOLLO, repository })).status, 400, JSON.stringify(repository));
+  }
+  assert.equal(readdirSync(join(rig.root, "repos")).length, 1);
 });
 
 test("a paused link says why, and a removed one is erased", async () => {
@@ -77,5 +89,5 @@ test("a paused link says why, and a removed one is erased", async () => {
   assert.equal((await post("/v1/forget", { project: APOLLO, repository: "l1" }, { key: "wrong" })).status, 401);
   assert.equal((await post("/v1/forget", { project: APOLLO })).status, 200);
   assert.equal((await post("/v1/forget", { project: BOREAS, repository: "l2" })).status, 200);
-  assert.equal(existsSync(join(rig.root, "repos", "11")), false);
+  assert.deepEqual(readdirSync(join(rig.root, "repos")), []);
 });

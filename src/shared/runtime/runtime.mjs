@@ -2,9 +2,12 @@
 // nor a variable, and limits on time and on what comes back. A caller holds this interface and never starts a process itself, so that where the
 // program runs can change without the caller.
 //
-// One adapter so far, `createProcessRuntime`: a child process of the service's own container. The walls are Docker's (compose.yml: a read-only
-// root, no capability, limits on memory and processes, one writable volume). An installation that must run the program elsewhere, in a container
-// or a machine of its own, adds an adapter that answers `run` the same way.
+// One adapter so far, `createProcessRuntime`: a child process of the service's own container. It confines NOTHING of its own: the program has
+// no limit on memory or processes beyond the container's, reaches whatever network the container reaches (the services run on the host's
+// network, so every loopback service too) and reads and writes whatever the service can. The only walls are Docker's around the whole service
+// (compose.yml: a read-only root, no capability, limits on memory and processes, one writable volume). It is right for a program the service
+// trusts, reading data it does not. It must NEVER run code of a repository (a project's checks, its scripts, its build: LOR-1903): that needs
+// an adapter that runs the request in a container or a machine of its own, with no key, its own limits and a list of hosts it may reach.
 import { spawn } from "node:child_process";
 
 /** What of stderr is kept: enough for the line that says why, never a flood a hostile input can grow. */

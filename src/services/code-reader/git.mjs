@@ -14,6 +14,7 @@ const SAFE = [
   "core.bigFileThreshold=8m",
   "core.deltaBaseCacheLimit=64m",
   "pack.threads=2",
+  "grep.threads=2",
   "gc.auto=0",
   "maintenance.auto=false",
   "fetch.recurseSubmodules=false",

@@ -18,7 +18,9 @@ after(() => Promise.all(rigs.map((each) => each.close())));
 
 const ada = { project: APOLLO, repository: "l1", identity: "ada" };
 const bo = { project: BOREAS, repository: "l2", identity: "bo" };
-const copiesOn = (r) => readdirSync(join(r.root, "repos"));
+/** The repository ids of the copies on the volume, one entry per copy. */
+const copiesOn = (r) => readdirSync(join(r.root, "repos")).map((name) => name.split("-")[0]).sort();
+const gitDirOf = (r, id) => join(r.root, "repos", readdirSync(join(r.root, "repos")).find((name) => name.startsWith(`${id}-`)), "git");
 
 async function until(condition, what) {
   for (let i = 0; i < 400; i += 1) {
@@ -169,6 +171,54 @@ describe("who reads", () => {
     assert.deepEqual(copiesOn(r), []);
   });
 
+  test("one project's branch never changes what another one gets", async () => {
+    const r = await rig({ limits: { repositoryBytes: 200_000 } });
+    const repo = r.server.repo("acme/app");
+    r.link(APOLLO, "l1", 13, "acme/app");
+    const theirs = r.link(BOREAS, "l2", 13, "acme/app", { branch: "heavy" });
+    const one = await repo.commit({ "a.txt": "one\n" }, "one");
+    const two = await repo.commit({ "a.txt": "two\n" }, "two");
+    repo.git("checkout", "--quiet", "-b", "heavy");
+    for (let i = 0; i < 6; i += 1) {
+      writeFileSync(join(repo.work, "data.txt"), i < 5 ? randomBytes(60_000).toString("base64") : "small\n");
+      repo.git("add", "-A");
+      repo.git("commit", "--quiet", "-m", `heavy ${i}`);
+    }
+    repo.publish("heavy");
+
+    await r.reader.refresh(ada);
+    await r.reader.refresh(bo);
+    assert.match((await r.reader.log(bo)).leftOut.join(), /too large for its history/);
+    const mine = await r.reader.log(ada);
+    assert.deepEqual([mine.commits.map((c) => c.commit), mine.leftOut], [[two, one], []]);
+    assert.equal((await r.reader.blame({ ...ada, path: "a.txt" })).lines[0].commit, two);
+    assert.deepEqual(copiesOn(r), ["13", "13"]);
+
+    // A link moved to the other branch leaves the copy it had.
+    theirs.branch = "main";
+    assert.equal((await r.reader.refresh(bo)).commit, two);
+    await until(() => copiesOn(r).length === 1, "the branch nobody links to go");
+  });
+
+  test("a line that came from outside the linked folder keeps who wrote it to itself", async () => {
+    const r = await rig();
+    const repo = r.server.repo("acme/mono");
+    r.link(APOLLO, "l1", 12, "acme/mono", { folder: "apps/web" });
+    const body = Array.from({ length: 12 }, (_, i) => `export const value${i} = ${i};`).join("\n");
+    const outside = await repo.commit({ "apps/api/plans.js": `${body}\n` }, "layoffs in march");
+    repo.git("rm", "--quiet", "apps/api/plans.js");
+    const inside = await repo.commit({ "apps/web/util.js": `${body}\nexport const web = true;\n` }, "move to web");
+    await r.reader.refresh(ada);
+
+    const blamed = await r.reader.blame({ ...ada, path: "apps/web/util.js" });
+    assert.equal(blamed.lines.length, 13);
+    assert.deepEqual(blamed.lines[0], { line: 1, outside: true, text: "export const value0 = 0;" });
+    assert.deepEqual(blamed.lines[12], { line: 13, commit: inside, text: "export const web = true;" });
+    assert.deepEqual(Object.keys(blamed.commits), [inside]);
+    assert.doesNotMatch(JSON.stringify(blamed), new RegExp(`${outside}|layoffs`));
+    assert.match(blamed.leftOut.join(), /outside apps\/web\//);
+  });
+
   test("a paused or removed link answers nothing from the copy it left", async () => {
     const r = await rig();
     const repo = r.server.repo("acme/app");
@@ -256,7 +306,7 @@ describe("limits", () => {
     });
     await reading;
     await r.reader.refresh({ ...ada, repository: "l3" });
-    assert.deepEqual(copiesOn(r).sort(), ["21", "22"]);
+    assert.deepEqual(copiesOn(r), ["21", "22"]);
     release();
     assert.equal(await read, "one\n");
     await r.copies.sweep();
@@ -292,7 +342,7 @@ describe("limits", () => {
     r.link(APOLLO, "l1", 11, "acme/app");
     await repo.commit({ "a.txt": randomBytes(90_000).toString("base64") });
     await r.reader.refresh(ada);
-    const packs = join(r.root, "repos", "11", "git", "objects", "pack");
+    const packs = join(gitDirOf(r, 11), "objects", "pack");
     rmSync(packs, { recursive: true });
     const second = await repo.commit({ "a.txt": "small\n" }, "second");
     assert.equal((await r.reader.refresh(ada)).commit, second);
@@ -337,7 +387,7 @@ describe("a fetch cut off", () => {
   const child = fileURLToPath(new URL("./crash.fixture.mjs", import.meta.url));
 
   for (const [name, first] of [["the first copy", false], ["a refresh", true]]) {
-    test(`a crash in the middle of ${name} leaves a copy that the next call repairs`, async () => {
+    test(`a crash in the middle of ${name} leaves a copy that the next call repairs`, async (t) => {
       const r = await rig();
       const repo = r.server.repo("acme/app");
       r.link(APOLLO, "l1", 11, "acme/app");
@@ -347,6 +397,8 @@ describe("a fetch cut off", () => {
 
       r.server.hold(true);
       const crashing = spawn(process.execPath, [child, r.root, r.server.url, r.token], { stdio: "inherit" });
+      // Its arguments name the token: a test that fails must not leave it for the next one to find.
+      t.after(() => crashing.kill("SIGKILL"));
       await until(() => r.server.held > 0 && filesUnder(r.root).some((file) => /tmp_pack|\.lock$/.test(file)), "a fetch half done");
       // The whole container dies: the service and every git it started.
       const gits = processesNaming(r.root).filter((p) => p.args.includes("--git-dir="));
@@ -378,7 +430,7 @@ describe("a fetch cut off", () => {
     await r.reader.refresh(ada);
     await repo.commit({ "a.txt": "after\n", "blob.bin": randomBytes(200_000) });
     r.server.hold(true);
-    await assert.rejects(r.reader.refresh(ada), { code: "too_large" });
+    await assert.rejects(r.reader.refresh(ada), { code: "unavailable", message: /did not finish sending/ });
     const read = await r.reader.read({ ...ada, path: "a.txt" });
     assert.deepEqual([read.commit, read.lines], [old, ["before"]]);
   });
@@ -481,7 +533,7 @@ describe("a hostile repository", () => {
     await r.reader.refresh(ada);
     assert.equal(existsSync(pwned), false, "something of the repository was run");
     // Nothing was ever written beside the copy's own objects: no work tree, no hook, no setting of the repository's.
-    const gitDir = join(r.root, "repos", "31", "git");
+    const gitDir = gitDirOf(r, 31);
     assert.doesNotMatch(readFileSync(join(gitDir, "config"), "utf8"), /fsmonitor|\[filter|\[diff|hooksPath/);
     assert.equal(existsSync(join(gitDir, "hooks")), false);
     assert.deepEqual(readdirSync(gitDir).sort().filter((name) => ["a\nb", "-rf", ".gitattributes"].includes(name)), []);

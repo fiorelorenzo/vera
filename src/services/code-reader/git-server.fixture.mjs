@@ -9,7 +9,8 @@ import { join } from "node:path";
 
 const IDENT = { GIT_AUTHOR_NAME: "Ada Example", GIT_AUTHOR_EMAIL: "ada@example.com", GIT_COMMITTER_NAME: "Ada Example", GIT_COMMITTER_EMAIL: "ada@example.com" };
 const ENV = { PATH: process.env.PATH, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", ...IDENT };
-const HOLD_AFTER = 48 * 1024;
+// More than the largest packet a pack is sent in (64 KiB): a whole one has to arrive before git writes any of it.
+const HOLD_AFTER = 100 * 1024;
 
 export async function startGitServer({ token }) {
   const root = mkdtempSync(join(tmpdir(), "git-server-"));
