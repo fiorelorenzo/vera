@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parse } from "yaml";
-import { DEFAULT_IMAGES, composeProfileLines, profilesFor, renderComposeProfile, sandboxImageOf } from "./render-compose.mjs";
+import { DEFAULT_IMAGES, composeProfileLines, dropForeignEmpty, profilesFor, renderComposeProfile, sandboxImageOf } from "./render-compose.mjs";
 import { credentialFilesOf, serviceSpec, serviceValues } from "./service-spec.mjs";
 import { WHERE, composeTenant } from "./fixture.mjs";
 
@@ -605,5 +605,22 @@ test("each head writes its logs in the folder the installation keeps, not in one
   for (const name of ["api", "api-next"]) {
     const dir = services[name].environment.find((line) => line.startsWith("LIBRECHAT_LOG_DIR="))?.split("=")[1];
     assert.ok(dir && services[name].volumes.some((volume) => volume.endsWith(`/logs:${dir}`)), name);
+  }
+});
+
+test("a data folder the daemon made as root is made again only when it is empty", () => {
+  const root = mkdtempSync(join(tmpdir(), "foreign-"));
+  try {
+    const [empty, full] = [join(root, "empty"), join(root, "full")];
+    mkdirSync(empty);
+    mkdirSync(full);
+    writeFileSync(join(full, "data.ms"), "kept");
+    const somebodyElse = process.getuid() + 1;
+    dropForeignEmpty(empty);
+    assert.ok(existsSync(empty), "its own is left");
+    for (const dir of [empty, full, join(root, "missing")]) dropForeignEmpty(dir, somebodyElse);
+    assert.deepEqual([existsSync(empty), existsSync(join(full, "data.ms"))], [false, true]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
   }
 });

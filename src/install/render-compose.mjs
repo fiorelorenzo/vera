@@ -10,7 +10,7 @@
 // function that writes.
 import { embeddingIsLocal } from "../services/memory-gate/embedding-model.mjs";
 import { createHash } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, rmdirSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { resolveCredentialPath } from "../render/render-env.mjs";
@@ -274,6 +274,11 @@ export function mongoAuthLines(tenant, { clientsDir, outDir, data }) {
 export const caddyfilePath = (outDir) => join(outDir, "caddy", "Caddyfile");
 export const hindsightEnvPath = (outDir) => join(outDir, HINDSIGHT_ENV_FILE);
 
+/** Removes an empty directory that belongs to another user, so that the render makes it as its own. */
+export function dropForeignEmpty(dir, uid = process.getuid()) {
+  if (existsSync(dir) && statSync(dir).uid !== uid && readdirSync(dir).length === 0) rmdirSync(dir);
+}
+
 /**
  * Writes the profile's own rendered files and creates what compose would otherwise create as root: the head's bind
  * sources and the box's scratch directory. Never overwrites a credential.
@@ -286,6 +291,8 @@ export function renderComposeProfile(tenant, { outDir, home, svcHome = join(dirn
   const wrote = [];
   // The directories compose bind-mounts are the box's, made by a real render. A preflight (the Settings service asking whether a change renders) makes none of them.
   if (!preflight) {
+    // Installations of before this folder was made here have one the daemon made as root, where the search engine could write nothing: an empty one is made again.
+    if (tenant.features.meilisearch) dropForeignEmpty(join(data, "meilisearch"));
     // `<state>/settings` holds the Settings service's records; the settings guard mounts it read-only to read the owner's backup directory, and a bind source compose finds missing is made by the daemon, as root.
     for (const dir of [join(data, "images"), join(data, "uploads"), join(data, "logs"), join(data, "mongo"), ...(tenant.features.meilisearch ? [join(data, "meilisearch")] : []), ...(tenant.features.workspace ? [join(data, "workspace")] : []), pushState, join(outDir, "settings"), join(outDir, "self-monitor"), join(outDir, "maintenance"), join(outDir, "tool-watch")]) mkdirSync(dir, { recursive: true });
     // The skills service, the memory gate and the projects service read the sync's voice -> agent map as one file mounted from here (compose.yml): it exists before the first `up`, or the

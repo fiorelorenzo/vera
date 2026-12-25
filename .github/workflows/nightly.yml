@@ -24,7 +24,7 @@ on:
         required: false
         default: ''
       release:
-        description: 'install lane: the published release to install (default: the variable NIGHTLY_INSTALL_RELEASE)'
+        description: 'install lane: the published release to install (default: the variable NIGHTLY_INSTALL_RELEASE, else the newest release)'
         required: false
         default: ''
       arch:
@@ -40,7 +40,7 @@ env:
     fork-jest   on
     e2e         on
     image       on
-    install     off   # needs a release already published to the registry (`release.yml`): set the repository variable NIGHTLY_INSTALL_RELEASE to its version, then switch on
+    install     on
     runner      on
 
 concurrency:
@@ -70,7 +70,7 @@ jobs:
           bad=$(awk 'NF != 2 || ($2 != "on" && $2 != "off")' <<<"$rows")
           [ -z "$bad" ] || { echo "LANES lines must read '<lane> on|off':"; echo "$bad"; exit 1; }
           on=$(awk '$2 == "on" { print $1 }' <<<"$rows" | jq -R . | jq -sc .)
-          # A manual run may name the lanes itself, which overrides the list (the install lane is `off` by default).
+          # A manual run may name the lanes itself, which overrides the list.
           if [ -n "$LANES_INPUT" ]; then on=$(tr ',' '\n' <<<"$LANES_INPUT" | sed 's/[[:space:]]//g' | awk 'NF' | jq -R . | jq -sc .); fi
           case "${ARCH_INPUT:-amd64}" in
             amd64) arches='[{"arch":"amd64","runner":"ubuntu-latest"}]' ;;
@@ -299,8 +299,8 @@ jobs:
         run: node tools/proofs/memory-payer-proof.mjs
 
   # The install proof from a registry (`CONTRIBUTING.md`, "Proofs of the install path"): in a Docker-in-Docker host that starts empty, `install.sh --registry <prefix> --release
-  # <version>`, then doctor, a sign-in as the first administrator and a chat turn answered by a model double. It installs images that are already published, so it needs a release
-  # in the registry (`release.yml` publishes one) and its version in the repository variable NIGHTLY_INSTALL_RELEASE; until the first release is published, the lane stays `off`.
+  # <version>`, then doctor, a sign-in as the first administrator and a chat turn answered by a model double. It installs images that are already published (`release.yml`): the
+  # newest release, unless a manual run or the repository variable NIGHTLY_INSTALL_RELEASE names another.
   install:
     name: install proof from the registry (${{ matrix.arch }})
     needs: lanes
@@ -334,8 +334,12 @@ jobs:
       - run: pnpm install --frozen-lockfile
 
       - name: Install the release from the registry in a host that starts empty and use it
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          [ -n "$RELEASE" ] || { echo "set the repository variable NIGHTLY_INSTALL_RELEASE to a published release's version, or pass release when running by hand"; exit 1; }
+          [ -n "$RELEASE" ] || RELEASE=$(gh release list --limit 1 --exclude-drafts --json tagName --jq '.[0].tagName | ltrimstr("v")')
+          [ -n "$RELEASE" ] || { echo "no release is published yet: publish one, or switch the install lane off"; exit 1; }
+          echo "installing release $RELEASE"
           deploy/install/registry-proof.sh --registry "$VERA_REGISTRY" --release "$RELEASE" --log "$RUNNER_TEMP/registry-proof.log"
 
       - name: Keep the proof's log
