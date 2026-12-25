@@ -149,11 +149,15 @@ describe('cardComposer', () => {
     for (const extra of cases) {
       const { state, emitted, finish } = pause();
       expect(await finish(extra)).toBe(true);
-      expect(state.pending.card).toBeUndefined();
-      expect(state.pending.cardBinding).toBeUndefined();
+      expect(state.pending.card).toMatchObject({ status: 'composed', title: '', model: '' });
+      expect(state.pending.card.buttons.map((button) => button.effect)).toEqual([
+        'approve',
+        'decline',
+      ]);
+      expect(state.pending.cardBinding).toBeDefined();
       expect(state.pending.payload).toBe(PAYLOAD);
       expect(emitted).toHaveLength(1);
-      expect(emitted[0].card).toBeUndefined();
+      expect(emitted[0].card).toMatchObject({ status: 'composed' });
     }
     expect(aborted).toBe(true);
   });

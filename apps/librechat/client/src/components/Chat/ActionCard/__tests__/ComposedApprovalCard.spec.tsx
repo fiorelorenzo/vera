@@ -10,7 +10,7 @@ import type { Agents } from 'librechat-data-provider';
 import ApprovalProvider from '~/components/Chat/Messages/Content/ApprovalContext';
 import { ChatContext } from '~/Providers/ChatContext';
 import { ThreadToolApproval } from '~/components/Chat/Messages/Content/ToolApproval';
-import { PendingToolApprovalPanel } from '~/components/Chat/approval/Review';
+import { ApprovalPointerLine, PendingToolApprovalPanel } from '~/components/Chat/approval/Review';
 import ApprovalPointer from '../ApprovalPointer';
 import ComposedApprovalCard from '../ComposedApprovalCard';
 import { drawnCardIdsFamily } from '../drawnCards';
@@ -314,6 +314,7 @@ describe('the composer next to the thread', () => {
                   args={{ to: 'ada@example.com' }}
                 />
               )}
+              <ApprovalPointerLine conversationId={CONVERSATION} />
               <PendingToolApprovalPanel conversationId={CONVERSATION} />
             </ApprovalProvider>
           </ChatContext.Provider>
