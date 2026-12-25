@@ -6,9 +6,14 @@
  * code, `style` how every face is drawn and `looks` the character each voice wears, by voice id. Absent or unreadable, there is no
  * face: the config answer carries none and the head draws the mark as before. A `style` or a look that is not well formed is left
  * out and the rest kept; which ids the head can draw is the page's to know (`client/src/components/Face/ids.js`).
+ *
+ * A person is told the looks of the voices they may use and of no other, a voice of somebody else's included; a guest the main
+ * voice's alone.
  */
 const { z } = require('zod');
 const { logger } = require('@librechat/data-schemas');
+const { canUseVoice } = require('~/server/services/tenantAccess');
+const { isGuest } = require('~/server/services/guestRole');
 
 /** The expressions the tenant may write words for (`FACE_EXPRESSIONS` in `src/render/brand/face.mjs`). */
 const EXPRESSIONS = [
@@ -77,4 +82,30 @@ function getTenantFace() {
   return value;
 }
 
-module.exports = { getTenantFace };
+/**
+ * The looks `user` may be told of, out of every voice's.
+ * @param {{ id?: string, _id?: unknown, email?: string, role?: string }} user
+ * @param {Record<string, object | undefined>} looks by voice id
+ * @param {{ list?: { name?: string, softDefault?: boolean }[] } | undefined} modelSpecs every voice, before any cut by role
+ */
+function looksOf(user, looks, modelSpecs) {
+  const list = modelSpecs?.list ?? [];
+  const main =
+    list.find((spec) => spec.softDefault === true) ?? (list.length === 1 ? list[0] : null);
+  const guest = isGuest(user);
+  return Object.fromEntries(
+    Object.entries(looks).filter(([id]) => (guest ? id === main?.name : canUseVoice(user, id))),
+  );
+}
+
+/**
+ * The face a signed-in person is sent: `TENANT_FACE`, its looks cut to their own voices.
+ * @param {{ id?: string, _id?: unknown, email?: string, role?: string }} user
+ * @param {{ list?: { name?: string, softDefault?: boolean }[] } | undefined} modelSpecs every voice, before any cut by role
+ */
+function tenantFaceFor(user, modelSpecs) {
+  const face = getTenantFace();
+  return face?.looks ? { ...face, looks: looksOf(user, face.looks, modelSpecs) } : face;
+}
+
+module.exports = { tenantFaceFor };

@@ -538,6 +538,34 @@ describe('GET /api/config', () => {
         expect((await request(createApp(mockUser)).get('/api/config')).body.face).toEqual(face);
       });
 
+      it("should tell each person the looks of their own voices, never of somebody else's, and a guest the main one's", async () => {
+        process.env.TENANT_ACCESS = JSON.stringify({
+          owner: 'owner@example.com',
+          member: { grants: [], voices: ['*'], connectors: ['*'], voicePicker: true },
+          roles: [],
+          voiceOwners: { diary: 'ada@example.com', notes: 'bea@example.com' },
+        });
+        const specs = {
+          list: [{ name: 'chat', softDefault: true }, { name: 'diary' }, { name: 'notes' }],
+        };
+        mockGetAppConfig.mockResolvedValue({ ...baseAppConfig, modelSpecs: specs });
+        const looks = {
+          chat: { character: 'bob' },
+          diary: { character: 'fox' },
+          notes: { character: 'owl' },
+        };
+        process.env.TENANT_FACE = JSON.stringify({ ...face, looks });
+        const ada = { ...mockUser, id: 'ada', email: 'ada@example.com' };
+        const bea = { ...mockUser, id: 'bea', email: 'bea@example.com' };
+        const guest = { id: 'g1', email: 'guest@example.com', role: 'GUEST' };
+        const sees = async (user) =>
+          Object.keys((await request(createApp(user)).get('/api/config')).body.face.looks).sort();
+        expect(await sees(ada)).toEqual(['chat', 'diary']);
+        expect(await sees(bea)).toEqual(['chat', 'notes']);
+        expect(await sees(mockUser)).toEqual(['chat']);
+        expect(await sees(guest)).toEqual(['chat']);
+      });
+
       it('should say nothing of a face the tenant turned off or wrote badly, so the head draws the mark', async () => {
         mockGetAppConfig.mockResolvedValue(baseAppConfig);
         const before = (await request(createApp(mockUser)).get('/api/config')).text;
