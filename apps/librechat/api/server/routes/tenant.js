@@ -25,6 +25,7 @@ const { watch: watchConnection } = require('~/server/services/liveConnections');
 const { createInboxOrder, TIMING: TURN_TIMING } = require('~/server/services/tenantInboxTurn');
 const db = require('~/models');
 const { parseResume, resumeConversation } = require('~/server/services/tenantResume');
+const { NOTE_METADATA } = require('~/server/services/tenantNotes');
 
 const router = express.Router();
 
@@ -231,6 +232,7 @@ async function insertMessage({
       text: '',
       error: false,
       unfinished: false,
+      metadata: NOTE_METADATA,
     },
     { context: 'POST /api/tenant/inbox' },
   );
