@@ -334,6 +334,35 @@ function finder(tools) {
   ];
 }
 
+/** Which of the connectors `names` the person has to sign in to first; none that cannot be told. */
+async function awaitingSignIn(person, names) {
+  if (names.length === 0) {
+    return new Set();
+  }
+  const { contextOf } = require('~/server/services/machineConnectors');
+  const { needsSignIn } = require('~/server/services/tenantMcpCall');
+  const context = await contextOf(person);
+  if (context === null) {
+    return new Set();
+  }
+  const needed = await Promise.all(
+    names.map(async (name) => {
+      if (context.setup.mcpConfig?.[name] == null) {
+        return false;
+      }
+      try {
+        return await needsSignIn({ req: context.req, server: name, setup: context.setup });
+      } catch (error) {
+        logger.warn(
+          `[outside] the sign-in of ${name} could not be read: ${error?.name ?? 'Error'}`,
+        );
+        return false;
+      }
+    }),
+  );
+  return new Set(names.filter((_name, index) => needed[index]));
+}
+
 /**
  * The tools of the connectors `names` (the ones the person has open now) for this request. `asked` is the name a call gives: only the
  * connectors it can belong to are then connected to. Listing (no `asked`) past `LISTED_MAX` answers the finder in their place.
@@ -390,4 +419,4 @@ async function connectorTools(person, names, asked) {
   return tools.length > LISTED_MAX ? [...tools, ...finder(tools)] : tools;
 }
 
-module.exports = { connectorTools, exposedName, USE };
+module.exports = { connectorTools, awaitingSignIn, exposedName, USE };

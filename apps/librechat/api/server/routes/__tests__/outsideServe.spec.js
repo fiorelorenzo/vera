@@ -11,12 +11,15 @@ const passport = require('passport');
 const { MongoMemoryServer } = require('mongodb-memory-server');
 
 /** The head's own MCP layer, stood in for below the call path a machine's relay shares. */
-const mockMcp = { setup: { mcpConfig: {} }, policy: undefined, tools: {} };
+const mockMcp = { setup: { mcpConfig: {} }, policy: undefined, tools: {}, status: {} };
 const mockCallTool = jest.fn();
 const mockConnected = jest.fn();
 jest.mock('~/server/services/MCP', () => ({
   getMCPSetupData: async () => mockMcp.setup,
-  getServerConnectionStatus: async () => ({ connectionState: 'connected' }),
+  getServerConnectionStatus: async (_user, server) => ({
+    connectionState: 'connected',
+    ...mockMcp.status[server],
+  }),
   resolveConfigServers: async () => ({}),
 }));
 jest.mock('~/server/services/Tools/mcp', () => ({
@@ -663,7 +666,7 @@ describe('the person’s switches', () => {
         name: 'Calendar',
         most: 'write',
         level: 'closed',
-        served: [],
+        ...READ,
       },
       {
         id: 'connector:mail.of.ada',
@@ -671,7 +674,7 @@ describe('the person’s switches', () => {
         name: 'mail.of.ada',
         most: 'closed',
         level: 'closed',
-        served: [],
+        ...READ,
       },
       { id: 'voice:nora', kind: 'voice', name: 'Nora', most: 'open', level: 'closed', served: [] },
     ]);
@@ -974,6 +977,7 @@ describe('connectors', () => {
     mockMcp.setup = { mcpConfig: {} };
     mockMcp.policy = undefined;
     mockMcp.tools = {};
+    mockMcp.status = {};
     mockCallTool.mockReset();
     mockConnected.mockReset();
     offer('calendar', ['list_events', 'create_event', 'send_invite', 'novel', 'hidden_read']);
@@ -1133,6 +1137,19 @@ describe('connectors', () => {
     }
     expect(data.text).not.toContain('/attachments/');
     spy.mockRestore();
+  });
+
+  it('says which connector the person has to sign in to before an app gets anything of it', async () => {
+    const signedIn = async () =>
+      (await (await switches(users.ada)).json()).functions.find(
+        (each) => each.id === 'connector:calendar',
+      );
+    expect(await signedIn()).not.toHaveProperty('signIn');
+    mockMcp.status.calendar = { requiresOAuth: true, authorizationState: 'needs_auth' };
+    expect(await signedIn()).toMatchObject({ signIn: true, served: ['closed', 'read'] });
+    mockMcp.status.calendar = { configurationState: 'needs_configuration' };
+    expect(await signedIn()).toMatchObject({ signIn: true });
+    expect(mockConnected).not.toHaveBeenCalled();
   });
 
   it('a call of a found tool connects only that tool’s connector', async () => {

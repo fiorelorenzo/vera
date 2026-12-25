@@ -137,6 +137,8 @@ A name is `<connector>__<tool>`; one past 52 characters, or that would be spelt 
 
 A connector's answer is untrusted: marked so, its text cut at 40,000 characters, pictures and files left out, and taken out of it: the secrets of the person's connection (configured headers, env and client secret, the address's user, password and query, the values they filled in, their sign-in's tokens), what else is shaped like a credential, and any link under the server's `fileLinks`. When a connector fails, the app is told that it did, never in the connector's words. A description is cut at 1,000 characters and named as the connector's.
 
+On the person's page each connector they reach has its own switch, at closed or read; one the administrator keeps closed says so, and one they have to sign in to says that and leads to their connections (`signIn` in `GET /api/tenant/outside/functions`, read from the connection's status without connecting).
+
 A paired machine is not touched by any of this: it keeps what it had ("as today"), by `servers[].machines` and its own switches. Left for a later card: moving machines to the same switch per connector once a level is set, and the machine choice leaving the connector editor.
 
 The library's skills are the person's own: the team's and the product's skills that a paired machine also receives are not listed. A page's last author is left out of an answer.
