@@ -58,7 +58,7 @@ export type CodeConfig = {
     advisor?: { enabled?: boolean };
     limits?: { maxCostUsd?: unknown; wallClockMin?: unknown };
   };
-  githubApp?: { privateKey: string };
+  githubApp?: { appId?: number | string; privateKey: string };
   image?: string;
 };
 

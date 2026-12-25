@@ -103,6 +103,13 @@ test("undoing a save that set a first level with something else puts the rest ba
   assert.equal(after.voices[0].outside, "open");
 });
 
+test("the state names the connectors that can send", async (t) => {
+  const { s } = await installation(t);
+  const { sendConnectors } = await s.settings.state(ADMIN);
+  assert.ok(sendConnectors.includes("linear-homebase"));
+  assert.ok(!sendConnectors.includes("watch") && !sendConnectors.includes("meetings"));
+});
+
 test("only who may change settings writes it", async (t) => {
   const { save } = await installation(t);
   await assert.rejects(save([set(["outside", "memory"], "read")], READER), { status: 403 });

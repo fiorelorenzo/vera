@@ -19,6 +19,8 @@ const LINEAR_REFS = { clientId: `${CODE_REF_PREFIX}LINEAR_CLIENT_ID`, clientSecr
 const tokenRef = (id) => `${CODE_REF_PREFIX}TOKEN_${id.toUpperCase().replaceAll("-", "_").slice(0, 30)}_${createHash("sha256").update(id).digest("hex").slice(0, 8).toUpperCase()}`;
 /** The bearer of the chat's Vera Code tools, the installation's own: made here when a voice first gets them. */
 export const CODE_TOOLS_REF = "CODE_API_KEY";
+/** The history's kind of a change that took a replaced key's entry away. */
+export const CODE_KEYS_KIND = "code-keys";
 
 const invalid = (message, path, code = "invalid") => new ChangeError(message, { code, status: 422, problems: [{ ...(path ? { path } : {}), message }] });
 
@@ -61,17 +63,33 @@ export function createCodeSetup({ change, current, can, credentials, audit, fetc
   }
 
   /** One change made from `plan(cur)`, which may refuse; `action` is what the audit trail calls it. */
-  const apply = (caller, action, request, plan) =>
-    change(caller, request, {
-      internal: {
-        action,
-        plan: (cur) => {
-          if (!administers(cur.tenant, caller)) throw refuse();
-          if (!cur.tenant.features.code) throw invalid("turn Vera Code on first");
-          return plan(cur);
-        },
+  const apply = (caller, action, request, plan) => {
+    const internal = {
+      action,
+      plan: (cur) => {
+        if (!administers(cur.tenant, caller)) throw refuse();
+        if (!cur.tenant.features.code) throw invalid("turn Vera Code on first");
+        return plan(cur, internal);
       },
-    });
+    };
+    return change(caller, request, { internal });
+  };
+
+  /**
+   * The op that takes away the entry of `was`, a key a field of `code` no longer points at, when nothing else names it: left there it would
+   * be a line of the head's environment. Its value was typed once and is not kept by the file, so the change is marked as one that is not
+   * undone (`CODE_KEYS_KIND`).
+   */
+  const retire = (cur, was, next, field, internal) => {
+    if (!was || was === next) return [];
+    const code = structuredClone(cur.config.code ?? {});
+    const at = field.slice(0, -1).reduce((node, key) => node?.[key], code);
+    if (at) delete at[field.at(-1)];
+    const rest = JSON.stringify({ ...cur.config, credentials: undefined, code });
+    if (new RegExp(`(?<![A-Za-z0-9_])${was.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![A-Za-z0-9_])`).test(rest)) return [];
+    internal.kind = CODE_KEYS_KIND;
+    return [{ op: "unset", path: ["credentials", was] }];
+  };
 
   /**
    * A `credentials` entry for `ref` when the file lists none. Refused when anything but the field being written names it already (`field`
@@ -132,16 +150,11 @@ export function createCodeSetup({ change, current, can, credentials, audit, fetc
         if (error.status === 401 || error.status === 404) throw invalid("GitHub refuses this App ID and private key: check that the .pem file is this App's", "privateKey");
         throw invalid("GitHub did not answer, so the key could not be checked and nothing was saved");
       }
-      return apply(caller, "code.github-app", { credentials: [{ ref: APP_KEY.ref, action: "set", value: pem }] }, (cur) => {
-        const was = cur.tenant.code.githubApp?.privateKey;
-        const named = JSON.stringify({ ...cur.config, credentials: undefined, code: { ...cur.config.code, githubApp: undefined } });
-        return [
-          ...entry(cur, APP_KEY.ref, APP_KEY.file, ["githubApp", "privateKey"]),
-          { op: "set", path: ["code", "githubApp"], value: { appId: Number(appId), privateKey: APP_KEY.ref } },
-          // The key it replaces goes with it: a PEM nothing names would be a line of the head's environment, which holds none.
-          ...(was && was !== APP_KEY.ref && !named.includes(`"${was}"`) ? [{ op: "unset", path: ["credentials", was] }] : []),
-        ];
-      });
+      return apply(caller, "code.github-app", { credentials: [{ ref: APP_KEY.ref, action: "set", value: pem }] }, (cur, internal) => [
+        ...entry(cur, APP_KEY.ref, APP_KEY.file, ["githubApp", "privateKey"]),
+        { op: "set", path: ["code", "githubApp"], value: { appId: Number(appId), privateKey: APP_KEY.ref } },
+        ...retire(cur, cur.tenant.code.githubApp?.privateKey, APP_KEY.ref, ["githubApp", "privateKey"], internal),
+      ]);
     },
 
     /** A project's delivery token, tried on each of its repositories before it is saved. */
@@ -155,10 +168,15 @@ export function createCodeSetup({ change, current, can, credentials, audit, fetc
         if (problem) throw invalid(TOKEN_REFUSALS[problem](repo), "value");
       }
       const ref = tokenRef(id);
-      return apply(caller, "code.token", { credentials: [{ ref, action: "set", value }] }, (cur) => {
+      return apply(caller, "code.token", { credentials: [{ ref, action: "set", value }] }, (cur, internal) => {
         const index = cur.tenant.code.projects.findIndex((each) => each.id === id);
         if (index < 0) throw new ChangeError("there is no such project", { code: "not_found", status: 404 });
-        return [...entry(cur, ref, `code-token-${id}.secret`, ["projects", index, "credential"]), { op: "set", path: ["code", "projects", index, "credential"], value: ref }];
+        const field = ["projects", index, "credential"];
+        return [
+          ...entry(cur, ref, `code-token-${id}.secret`, field),
+          { op: "set", path: ["code", ...field], value: ref },
+          ...retire(cur, cur.tenant.code.projects[index].credential, ref, field, internal),
+        ];
       });
     },
 

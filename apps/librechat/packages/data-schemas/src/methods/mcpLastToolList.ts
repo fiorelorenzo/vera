@@ -1,4 +1,5 @@
 import type { Collection, Document, ObjectId } from 'mongodb';
+import { buildIndexWithRetry } from '~/utils/retry';
 
 const COLLECTION_NAME = 'mcp_last_tool_lists';
 
@@ -122,12 +123,13 @@ export function createMCPLastToolListMethods(
     },
     async saveMCPServerHold({ userId, serverName, key, needsSignIn, failures, retryAt, expireAt }) {
       /** Only rows with `expireAt` expire: a kept list has none. */
-      expiryIndexed ??= collection()
-        .createIndex({ expireAt: 1 }, { expireAfterSeconds: 0 })
-        .catch((error: unknown) => {
-          expiryIndexed = undefined;
-          throw error;
-        });
+      expiryIndexed ??= buildIndexWithRetry(
+        () => collection().createIndex({ expireAt: 1 }, { expireAfterSeconds: 0 }),
+        `createIndex(${COLLECTION_NAME}.expireAt)`,
+      ).catch((error: unknown) => {
+        expiryIndexed = undefined;
+        throw error;
+      });
       await expiryIndexed;
       await write(
         { userId, serverName },
