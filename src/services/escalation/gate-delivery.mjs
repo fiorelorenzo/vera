@@ -46,7 +46,9 @@ export function createGateDelivery({ push, persona = () => "Vera", locale = () =
     const say = notificationsIn(locale());
     if (gate.kind === "password") return say.password({ host: askOf(gate).host, persona: persona() });
     if (gate.kind === "handoff") return say.screen((await handoffOf(gate)) ?? { label: persona(), reason: "" });
-    const { ask, lease, code, source, about } = gate.form ?? {};
+    const { ask, lease, code, source, about, plan } = gate.form ?? {};
+    // A plan's proposal asks as Vera Code's plans did (`about.kind` "plan"); its other questions are titled by the plan.
+    if (plan) return about.kind === "plan" ? say.codeQuestion({ about, question: leadOf(gate.question) }) : say.planQuestion({ about, count: plan.count });
     if (ask) return say.machineQuestion({ machine: ask.name, question: leadOf(gate.question) });
     if (lease) return say.machineKey({ machine: lease.asker, secret: lease.secret, minutes: (Date.parse(lease.expiresAt) - now()) / 60_000 });
     if (code === true || source === "finding") return say.codeQuestion({ about, question: leadOf(gate.question) });
