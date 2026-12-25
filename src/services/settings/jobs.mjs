@@ -20,7 +20,8 @@ const DOCTOR = { kind: "apply", class: "doctor" };
 const RENDER = { kind: "apply", class: "render", roles: false, doctor: false, sync: false };
 
 /**
- * The steps for a restart class. `roles` adds the roles sync; `rebuild` is `queue` or `run`; `enable` and `disable` are the
+ * The steps for a restart class. `roles` adds the roles sync; `pictures` says a voice's still picture changed, which a class that
+ * syncs nothing then draws and uploads with nothing restarted; `rebuild` is `queue` or `run`; `enable` and `disable` are the
  * services a feature switch adds or takes away (`feature-services.mjs`), started, or stopped and removed, by the `services` step. `doctor: false` leaves the
  * closing doctor out of a render: a Telegram key saved before anybody signed in renders and starts everything, and the doctor would fail on the one
  * thing that is not there yet, the login the person makes next.
@@ -36,18 +37,20 @@ export function planFor(request) {
   return plan;
 }
 
-function basePlan({ restart, services = [], roles = false, rebuild = "queue", enable = [], disable = [], doctor = true }) {
+function basePlan({ restart, services = [], roles = false, pictures = false, rebuild = "queue", enable = [], disable = [], doctor = true }) {
   // Restarting the Settings service from a job it is running would end the job: the operator does that one.
   const gone = new Set([...disable, OWN_SERVICE]);
   const restarts = services.filter((service) => !gone.has(service)).map((service) => ({ kind: "restartService", service }));
   const toggle = { kind: "services", enable, disable };
+  // A roles sync is an agent sync, which draws and uploads the pictures on its way.
+  const agents = roles ? [{ kind: "apply", class: "sync", roles: true }] : pictures ? [{ kind: "apply", class: "pictures" }] : [];
   switch (restart) {
     case "live":
-      return roles ? [{ kind: "apply", class: "sync", roles: true }] : [];
+      return agents;
     case "sync":
       return [{ kind: "apply", class: "sync", roles }];
     case "service":
-      return [...restarts, ...(roles ? [{ kind: "apply", class: "sync", roles: true }] : [])];
+      return [...restarts, ...agents];
     // The doctor is the last step, after the services a feature switch added are started: run inside `up` it would report
     // the new service inactive and fail a change that is fine. The sync comes after the restarts: run inside `up` it asked the head
     // for a new browser's tools while the broker still ran the old tenant, and failed the change (measured renaming a browser, 2026-11-21).
@@ -164,12 +167,12 @@ export function createJobs({ dir, executor, now = () => new Date(), rebuild = "q
 
   /**
    * Queues a job for a restart class. Returns the job (status `queued`, or already `done` when there is nothing to run).
-   * @param {{ restart: string, services?: string[], roles?: boolean, enable?: string[], disable?: string[], commit?: string|null, actor?: object, summary?: string, doctor?: boolean,
+   * @param {{ restart: string, services?: string[], roles?: boolean, pictures?: boolean, enable?: string[], disable?: string[], commit?: string|null, actor?: object, summary?: string, doctor?: boolean,
    *   after?: (result: { applied: boolean }) => Promise<null | { code: string, reason: string, reverted: boolean }> }} request
    */
-  function enqueue({ restart, services = [], roles = false, enable = [], disable = [], commit = null, actor = null, summary = "", doctor = true, after }) {
+  function enqueue({ restart, services = [], roles = false, pictures = false, enable = [], disable = [], commit = null, actor = null, summary = "", doctor = true, after }) {
     const id = `${now().toISOString().replace(/[-:.TZ]/g, "").slice(0, 14)}-${randomBytes(3).toString("hex")}`;
-    const steps = planFor({ restart, services, roles, rebuild, enable, disable, doctor }).map((spec) => ({ label: label(spec), spec, status: "pending" }));
+    const steps = planFor({ restart, services, roles, pictures, rebuild, enable, disable, doctor }).map((spec) => ({ label: label(spec), spec, status: "pending" }));
     const job = {
       id,
       createdAt: now().toISOString(),
@@ -179,6 +182,7 @@ export function createJobs({ dir, executor, now = () => new Date(), rebuild = "q
       restart,
       services,
       roles,
+      pictures,
       enable,
       disable,
       doctor,

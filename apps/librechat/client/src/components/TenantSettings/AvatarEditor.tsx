@@ -20,6 +20,8 @@ type Props = {
   canWrite: boolean;
   onChange: (path: Path, value: unknown) => void;
   onFile: (updater: (staged: Staged) => Staged) => void;
+  /** Inside the face editor, which already says what these choices are about. */
+  headless?: boolean;
 };
 
 const KINDS = ['logo', 'glyph', 'initial'] as const;
@@ -28,7 +30,8 @@ const KINDS = ['logo', 'glyph', 'initial'] as const;
  * A voice's picture, as the person sees it everywhere: what it shows (the logo or image they upload, a drawn mark, the first letter),
  * one colour from the installation's palette by its name, and a live preview of the result before anything is saved. An image is
  * validated here (type, size, pixels), kept until the person saves, then stored in the tenant's `brand/avatars` folder; the voice's
- * picture is drawn from it and uploaded to the voice's agent when the change is applied.
+ * picture is drawn from it and uploaded to the voice's agent when the change is applied. A voice that wears a face
+ * (`voices/FaceEditor.tsx`) has none of these chosen until one is picked.
  */
 export function AvatarEditor({
   index,
@@ -39,6 +42,7 @@ export function AvatarEditor({
   canWrite,
   onChange,
   onFile,
+  headless = false,
 }: Props) {
   const localize = useLocalize();
   const path: Path = ['voices', index, 'avatar'];
@@ -55,7 +59,8 @@ export function AvatarEditor({
   const knownLogo = avatar.logo || stagedLogo || original?.logo || '';
   // "An image" picked while the voice has none: shown as the choice, staged only once an image is chosen (a logo kind with no file would be refused).
   const [asksForImage, setAskForImage] = useState(false);
-  const kind = asksForImage && !avatar.logo ? 'logo' : (avatar.kind ?? 'initial');
+  const written = avatar.kind === 'character' ? undefined : (avatar.kind ?? 'initial');
+  const kind = asksForImage && !avatar.logo ? 'logo' : written;
 
   const set = (next: AvatarSpec) => onChange(path, next);
   const dropStagedImage = () => {
@@ -120,10 +125,14 @@ export function AvatarEditor({
 
   return (
     <div className="flex flex-col gap-4 py-3">
-      <div className="min-w-0">
-        <h4 className="text-sm font-medium">{localize('com_tenant_settings_avatar')}</h4>
-        <p className="text-text-secondary text-xs">{localize('com_tenant_settings_avatar_help')}</p>
-      </div>
+      {headless ? null : (
+        <div className="min-w-0">
+          <h4 className="text-sm font-medium">{localize('com_tenant_settings_avatar')}</h4>
+          <p className="text-text-secondary text-xs">
+            {localize('com_tenant_settings_avatar_help')}
+          </p>
+        </div>
+      )}
 
       <div className="flex flex-col gap-1.5">
         <p className="text-sm font-medium">{localize('com_tenant_settings_avatar_kind')}</p>
@@ -168,7 +177,7 @@ export function AvatarEditor({
         </div>
       ) : null}
 
-      {hues.length > 0 ? (
+      {kind !== undefined && hues.length > 0 ? (
         <div className="flex flex-col gap-1.5">
           <p className="text-sm font-medium">{localize('com_tenant_settings_avatar_hue')}</p>
           <ChoiceList

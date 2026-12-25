@@ -414,7 +414,7 @@ A voice has the tools of the servers it names and no others. `prompt` says how t
 - men: `teo`, `nico`, `leo`, `malik`, `ugo`, `kenji`, `elio`, `axel`, `dario`, `tobia`, `omar`, `bruno`;
 - creatures: `fox`, `owl`, `cat`, `robot`, `cloud`, `bubble`, `panda`, `rabbit`, `bear`, `lion`, `tiger`, `dog`, `frog`, `penguin`, `octopus`, `dragon`, `alien`, `ghost`, `star`, `flame`, `mushroom`, `cactus`, `sun`, `planet`.
 
-`color` is `petrol`, `blue`, `plum`, `coral`, `mustard`, `sage`, `sky` or `graphite`; `accessory` is `clip`, `flower`, `bow`, `band`, `beret`, `cap`, `headphones`, `crown`, `santa` or `none` (takes off the character's own); `glasses` is `true` or `false`. Each left out is the character's own. Where only a still picture will do (the agent's own picture, the picker's icon address), a character voice gets its initial in the mark's hue.
+`color` is `petrol`, `blue`, `plum`, `coral`, `mustard`, `sage`, `sky` or `graphite`; `accessory` is `clip`, `flower`, `bow`, `band`, `beret`, `cap`, `headphones`, `crown`, `santa` or `none` (takes off the character's own); `glasses` is `true` or `false`. Each left out is the character's own. Where only a still picture will do (the agent's own picture, the picker's icon address), a character voice gets its initial in the mark's hue. An administrator chooses all of this on the voice's page in Settings, where the main voice is offered only the women ([servers/settings.md](servers/settings.md), "A voice's face").
 
 Every `servers`, `deny`, `keep` and `childVoices` name must exist. A voice's prompt is assembled from the tenant's shared blocks and its own file; a voice's agent is created and kept in step by `veractl sync`.
 
@@ -566,7 +566,7 @@ Retired when coding left Vera (LOR-1280, LOR-1294): `features.dispatch` and the 
 
 | `restart` | What to do | Examples |
 | --- | --- | --- |
-| `live` | nothing: read each time it is used | `servers[].healthcheck`, `domainAliases` |
+| `live` | nothing: read each time it is used (a voice that takes or gives up a face has its still picture drawn and uploaded, `veractl apply --class pictures`, with no restart) | `servers[].healthcheck`, `domainAliases`, a voice's face (`voices[].avatar` of kind `character`), `brand.faceStyle` |
 | `sync` | `veractl sync --write` (and the role sync), then restart the head's `api` container behind the door, which keeps answering | a voice, its mounts, its prompt, its avatar |
 | `service` | restart the named services | the `gates.*` lifetimes, `browserPanel.*`, `skills.limits` and `learner`, `owner` |
 | `render` | `veractl up`: re-render, recreate, sync, then restart the named services | what a renderer writes into `librechat.yaml`, `librechat.env`, `secrets.env` or the Compose environment; `features.*`; roles' members |

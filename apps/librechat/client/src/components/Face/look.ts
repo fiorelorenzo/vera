@@ -36,15 +36,19 @@ export function parseLook(written: TFaceLook | undefined): FaceLook | undefined 
 }
 
 /**
- * The look of one voice, or `undefined` when it has none (it keeps its image). The root voice always has one: its own, else the
- * default, since it takes only a woman's face.
+ * What a voice wears out of what its tenant chose, or `undefined` for none (it keeps its image). The root voice always has a
+ * look: its own, else the default, since it takes only a woman's face.
  */
-export function lookOf(face: TFaceConfig, voiceId: string, isRoot: boolean): FaceLook | undefined {
-  const look = parseLook(face.looks?.[voiceId]);
+export function wornBy(own: FaceLook | undefined, isRoot: boolean): FaceLook | undefined {
   if (!isRoot) {
-    return look;
+    return own;
   }
-  return look != null && known(WOMEN, look.character) != null ? look : ROOT_LOOK;
+  return own != null && known(WOMEN, own.character) != null ? own : ROOT_LOOK;
 }
 
-export const styleOf = (face: TFaceConfig): FaceStyle => known(FACE_STYLES, face.style) ?? 'flat';
+/** The look of one voice of the head's config. */
+export const lookOf = (face: TFaceConfig, voiceId: string, isRoot: boolean): FaceLook | undefined =>
+  wornBy(parseLook(face.looks?.[voiceId]), isRoot);
+
+export const styleOf = (face: { style?: unknown }): FaceStyle =>
+  known(FACE_STYLES, face.style) ?? 'flat';

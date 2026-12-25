@@ -4,6 +4,7 @@
 // Neither is enough alone, and neither comes from the body.
 //
 //   GET    /health                       liveness, no secrets, no auth
+//   GET    /v1/face                      { style, looks }: how the faces are drawn and what each voice wears, for any signed-in person
 //   GET    /v1/initiative                { on, everyMinutes }: whether Vera's own rounds are on and how often she looks, for any signed-in person
 //   GET    /v1/initiative/sources        { voices }: what Vera's check asks each voice's connectors, for the signed-in person (`initiative-sources.mjs`)
 //   POST   /v1/initiative/reads          { voice, tools } -> { reads }: of the tools listed, those a round may call (same file)
@@ -266,6 +267,7 @@ export function createServer({ settings, accounts, linkedAccounts, googleAccount
       }
       if (req.method === "GET" && seg[0] === "state" && seg.length === 1) return send(200, await settings.state(caller));
       if (req.method === "GET" && seg[0] === "schema" && seg.length === 1) return send(200, await settings.schema(caller));
+      if (req.method === "GET" && seg[0] === "face" && seg.length === 1) return send(200, await settings.face());
       if (req.method === "GET" && seg[0] === "initiative" && seg.length === 1) return send(200, await settings.initiative());
       if (req.method === "GET" && seg[0] === "initiative" && seg.length === 2 && seg[1] === "sources") return send(200, await settings.initiativeProbes(caller));
       if (req.method === "POST" && seg[0] === "initiative" && seg.length === 2 && seg[1] === "reads") return send(200, await settings.initiativeToolReads(caller, await readJson(req)));

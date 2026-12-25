@@ -15,7 +15,7 @@ import { KIND_SPEC, credentialOf } from "../../providers/model-providers.mjs";
 import { contrastRatio } from "../../render/brand/contrast.mjs";
 import { svgProblem } from "../../render/brand/svg-safety.mjs";
 import { isBrowserMount } from "../../../guard/gated-tools.mjs";
-import { CAPABILITY, changedPaths, classify, fieldFor, policyFor } from "./fields.mjs";
+import { CAPABILITY, CLASS_ORDER, changedPaths, classify, fieldFor, policyFor } from "./fields.mjs";
 import { agentProblems, codeChange } from "./code.mjs";
 import { OpsError, applyOps, getAt, pathToString } from "./ops.mjs";
 import { MAX_IMAGE_SIDE, MIN_IMAGE_SIDE, imageSize } from "./image-size.mjs";
@@ -343,6 +343,21 @@ export function checkFiles(files = []) {
   });
 }
 
+// ---- faces -----------------------------------------------------------------------------------------------------------
+
+/** The indexes of the voices, the same before and after, whose avatar is a character on either side. */
+function facedVoices(before, after) {
+  const faced = new Set();
+  for (const [i, voice] of (after.voices ?? []).entries()) {
+    const was = before.voices?.[i];
+    if (was?.id === voice.id && (was.avatar?.kind === "character" || voice.avatar?.kind === "character")) faced.add(i);
+  }
+  return faced;
+}
+
+/** What decides a voice's still picture: every character draws the same one, the voice's initial (`render-avatars.mjs`). */
+const stillOf = (avatar) => (avatar?.kind === "character" ? "character" : JSON.stringify(avatar));
+
 // ---- the whole verdict -----------------------------------------------------------------------------------------------
 
 const clip = (value) => {
@@ -362,7 +377,7 @@ const clip = (value) => {
  * path, and adding or changing a connector needs the capability of its kind, removing one needs none.
  *
  * @param {{ text: string, ops?: object[], afterText?: string, files?: object[], checkedFiles?: object[], replacedRefs?: string[], trusted?: boolean, actor?: string|null, personal?: boolean, catalog?: { match: (server: object) => unknown }, authorize?: (capabilities: Set<string>) => void, resolve?: (host: string) => Promise<Array<{address: string}>> }} input
- * @returns {Promise<{ afterText: string, paths: Array<Array<string|number>>, summary: object[], files: object[], capabilities: string[], restart: string, services: string[], tenant: object }>}
+ * @returns {Promise<{ afterText: string, paths: Array<Array<string|number>>, summary: object[], files: object[], capabilities: string[], restart: string, services: string[], pictures: boolean, tenant: object }>}
  *   A `ChangeError` carries every problem found.
  */
 export async function prepareChange({ text, ops = [], afterText: given, files = [], checkedFiles, replacedRefs = [], trusted = false, actor = null, personal = false, catalog = NO_CATALOG, authorize, resolve = (host) => lookup(host, { all: true }) }) {
@@ -455,17 +470,27 @@ export async function prepareChange({ text, ops = [], afterText: given, files = 
   if (low.length > 0) throw new ChangeError(low[0].message, { code: "invalid", status: 422, problems: low });
 
   // A file a change writes belongs to whichever field refers to it; a file nothing refers to takes its folder's class.
-  const referring = checked.flatMap((file) => {
+  const referrers = checked.map((file) => {
     const leaves = [];
     const walk = (node, path) => {
       if (node === file.path) leaves.push(path);
       else if (node && typeof node === "object") for (const [k, v] of Object.entries(node)) walk(v, [...path, Array.isArray(node) ? Number(k) : k]);
     };
     walk(after, []);
+    // A file a change takes away was named by what the file said before it (an undo of an image).
+    if (file.bytes === null) walk(before, []);
     return leaves;
   });
-  const folderClass = checked.filter((f) => !referring.some((p) => getAt(after, p) === f.path)).map((f) => (f.path.startsWith("prompts/") ? ["voices", 0, "prompt"] : ["brand"]));
-  const classification = classify([...paths, ...referring, ...folderClass]);
+  const folderClass = checked.filter((_, i) => referrers[i].length === 0).map((f) => (f.path.startsWith("prompts/") ? ["voices", 0, "prompt"] : ["brand"]));
+  // The head reads the faces while it runs (`GET /v1/face`), so the avatar of a voice that wears one, or did, restarts nothing: at
+  // most its still picture (the agent's, the picker's) is drawn and uploaded again.
+  const faced = facedVoices(before, after);
+  const classification = classify([...paths, ...referrers.flat(), ...folderClass].filter((path) => !(path[0] === "voices" && path[2] === "avatar" && faced.has(path[1]))));
+  const pictures = [...faced].some((i) => stillOf(before.voices[i].avatar) !== stillOf(after.voices[i].avatar));
+  // Only a Settings service serves the faces to a running head. A file changed without one (`veractl config import`, `undo`) reaches the
+  // head in `TENANT_FACE`, which a render writes.
+  const faceChanged = paths.some((path) => (path[0] === "brand" && path[1] === "faceStyle") || (path[0] === "voices" && path[2] === "avatar" && faced.has(path[1])));
+  const restart = faceChanged && !tenant.features.settings ? CLASS_ORDER[Math.max(CLASS_ORDER.indexOf(classification.restart), CLASS_ORDER.indexOf("render"))] : classification.restart;
 
   const summary = paths.map((path) => {
     const field = fieldFor(path);
@@ -475,5 +500,5 @@ export async function prepareChange({ text, ops = [], afterText: given, files = 
   });
   for (const file of checked) summary.push({ path: file.path, label: null, group: null, kind: file.bytes === null ? "removed" : "file", before: undefined, after: file.bytes === null ? undefined : `${file.bytes.length} bytes` });
 
-  return { afterText, paths, summary, files: checked, capabilities: [...capabilities], restart: classification.restart, services: classification.services, tenant };
+  return { afterText, paths, summary, files: checked, capabilities: [...capabilities], restart, services: classification.services, pictures, tenant };
 }

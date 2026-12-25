@@ -1,8 +1,10 @@
-// `veractl apply --tenant <id> --class sync|render|doctor [--roles] [--skip-doctor] [--dry-run]`: what the Settings service asks the
+// `veractl apply --tenant <id> --class sync|pictures|render|doctor [--roles] [--skip-doctor] [--dry-run]`: what the Settings service asks the
 // host to do after it committed a change, one command so the service never composes host steps itself.
 //
 //   --class sync     the change is to agents (a voice, its prompt, its tools, its picture): draw the avatars, `sync --write`, restart the head's api
 //                    container so it reads the new modelSpecs (behind the door: `head-roll.mjs` keeps 3080 answering), wait for it. `veractl up` ends the same way.
+//   --class pictures only a voice's still picture changed (it was given a face, or gave one up): draw the avatars and, when a PNG differs,
+//                    `sync --write` them, with nothing restarted: the head serves each agent's current picture (`tenantFace.js`, `liveIcons`).
 //   --class doctor   only the health check (what the service runs last, after the units a change added are installed)
 //   --skip-doctor    with render: everything `up` does except its final doctor
 //   --skip-sync      with render: stop once the head runs what was rendered (no sync, no doctor). The Settings service then restarts the
@@ -19,20 +21,20 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { CliError } from "./errors.mjs";
 import { runSync } from "./sync.mjs";
-import { avatarDigests, avatarsChanged, avatarsPending, clearAvatarsPending } from "./avatars.mjs";
+import { avatarDigests, avatarsChanged, avatarsPending, uploadingPictures } from "./avatars.mjs";
 import { defaultOutDir, runRender } from "./render.mjs";
 import { AGENTS_FILE, recreateForNewAgents, restartHead, runSyncRoles, runUp } from "./up.mjs";
 import { resolveTenant } from "./tenant-resolve.mjs";
 import { runDoctor, composeFileFor } from "./doctor.mjs";
 
 /**
- * @param {{ repoRoot: string, tenant: string, class: "sync"|"render", roles?: boolean, compose?: string, dryRun?: boolean, skipDoctor?: boolean, skipSync?: boolean }} args
+ * @param {{ repoRoot: string, tenant: string, class: "sync"|"pictures"|"render"|"doctor", roles?: boolean, compose?: string, dryRun?: boolean, skipDoctor?: boolean, skipSync?: boolean }} args
  * @param {(line: string) => void} [log]
  * @param {{ render?: Function, sync?: Function, syncRoles?: Function, restart?: { run?: Function, wait?: Function } }} [deps] test seams for the steps that need a running install
  * @returns {Promise<{ exitCode: number }>}
  */
 export async function runApply({ repoRoot, tenant: tenantId, class: restartClass, roles = false, compose: composeArg, dryRun = false, skipDoctor = false, skipSync = false }, log = console.log, deps = {}) {
-  if (!["sync", "render", "doctor"].includes(restartClass)) throw new CliError(`apply: --class must be sync, render or doctor, not "${restartClass}"`, { exitCode: 2 });
+  if (!["sync", "pictures", "render", "doctor"].includes(restartClass)) throw new CliError(`apply: --class must be sync, pictures, render or doctor, not "${restartClass}"`, { exitCode: 2 });
   const { tenant, tenantDir } = resolveTenant(tenantId);
   const compose = composeFileFor({ repoRoot, compose: composeArg });
 
@@ -53,7 +55,7 @@ export async function runApply({ repoRoot, tenant: tenantId, class: restartClass
     else {
       log(`[dry-run] render avatars --tenant ${tenantId} (a voice's picture is drawn before the sync uploads it)`);
       log(`[dry-run] sync --write --tenant ${tenantId}`);
-      log(`[dry-run] docker compose ... restart the head (the next head answers while it restarts; plain docker compose restart api where there is no door), then wait for it`);
+      if (restartClass === "sync") log(`[dry-run] docker compose ... restart the head (the next head answers while it restarts; plain docker compose restart api where there is no door), then wait for it`);
     }
     if (rolesHere) log(`[dry-run] node src/render/sync-roles.mjs --write (VERA_TENANT_DIR=${tenantDir})`);
     return { exitCode: 0 };
@@ -70,19 +72,22 @@ export async function runApply({ repoRoot, tenant: tenantId, class: restartClass
       // The sync keeps the picture an agent already has unless told otherwise, so it is told when the drawing just changed.
       const drawn = avatarDigests(tenantDir);
       await (deps.render ?? runRender)({ repoRoot, tenant: tenantId, target: "avatars" }, log);
-      // A render that left its sync to this step recorded whether it drew a new picture (`--skip-sync`): its comparison counts too, and its
-      // record goes only once the sync that uploads the pictures has succeeded.
+      // A picture an earlier step or a failed sync left to upload counts with what this one drew (`uploadingPictures`).
       const stateDir = deps.stateDir ?? defaultOutDir(tenantId);
-      const pending = avatarsPending(stateDir);
-      const avatars = pending || avatarsChanged(drawn, avatarDigests(tenantDir));
-      if (avatars) log("a voice's picture changed: the sync uploads the pictures again");
+      const changed = avatarsChanged(drawn, avatarDigests(tenantDir));
+      if (restartClass === "pictures" && !changed && !avatarsPending(stateDir)) {
+        log("no voice's picture changed");
+        return { exitCode };
+      }
       const agentsFile = join(stateDir, AGENTS_FILE);
       const agentsBefore = existsSync(agentsFile) ? readFileSync(agentsFile, "utf8") : null;
-      const synced = (deps.sync ?? runSync)({ repoRoot, tenant: tenantId, write: true, record: false, avatars }, log);
+      const synced = uploadingPictures(stateDir, changed, (avatars) => {
+        if (avatars) log("a voice's picture changed: the sync uploads the pictures again");
+        return (deps.sync ?? runSync)({ repoRoot, tenant: tenantId, write: true, record: false, avatars }, log);
+      });
       if (synced.exitCode !== 0) throw new CliError(`sync-agents.mjs exited ${synced.exitCode}`, { exitCode: 1 });
-      if (pending) clearAvatarsPending(stateDir);
       const recreated = await recreateForNewAgents({ repoRoot, tenantId, compose, outDir: stateDir, before: agentsBefore }, log, { render: deps.render, up: deps.up });
-      if (!recreated) await restartHead({ repoRoot, tenantId, compose }, log, deps.restart);
+      if (!recreated && restartClass === "sync") await restartHead({ repoRoot, tenantId, compose }, log, deps.restart);
     }
 
     if (rolesHere) (deps.syncRoles ?? runSyncRoles)({ tenantDir }, log);

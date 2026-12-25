@@ -1,5 +1,8 @@
 import { useContext } from 'react';
 import { ThemeContext } from '@librechat/client';
+import { Face } from '~/components/Face';
+import type { FaceStyle } from '~/components/Face';
+import type { FaceLook } from '~/components/Face/look';
 import { cn } from '~/utils';
 import type { Staged } from './ops';
 import { useSettingsImage } from './useTenantSettings';
@@ -19,6 +22,7 @@ const SIZES = {
  * drawn check, a logo or the first letter of its name inside, in the palette's ink for the theme in use. It is composed here from the
  * configuration, so a change that is only staged (a new kind, a colour, an image just chosen) shows before it is saved. A logo is shown
  * through an `<img>` (a staged one from its data URL, a stored one from the service), never as markup of the tenant's in the page.
+ * A voice that wears a face (`face`) is that face, still.
  */
 export function VoiceAvatar({
   spec,
@@ -28,6 +32,7 @@ export function VoiceAvatar({
   size = 'md',
   className,
   decorative,
+  face,
 }: {
   spec: AvatarSpec;
   palette: Palette | undefined;
@@ -38,6 +43,8 @@ export function VoiceAvatar({
   className?: string;
   /** Drawn beside words that already say it (a choice, a swatch): hidden from screen readers instead of named twice. */
   decorative?: boolean;
+  /** What the voice wears, where faces are on. */
+  face?: { look: FaceLook; faceStyle: FaceStyle };
 }) {
   const { resolvedMode } = useContext(ThemeContext);
   const entry = spec.hue ? palette?.[spec.hue] : undefined;
@@ -66,6 +73,19 @@ export function VoiceAvatar({
     );
   } else {
     content = <span aria-hidden="true">{letter}</span>;
+  }
+
+  if (face) {
+    return (
+      <span
+        role={decorative ? undefined : 'img'}
+        aria-label={decorative ? undefined : name}
+        aria-hidden={decorative ? true : undefined}
+        className={cn('inline-flex shrink-0', SIZES[size], className)}
+      >
+        <Face still look={face.look} faceStyle={face.faceStyle} />
+      </span>
+    );
   }
 
   return (

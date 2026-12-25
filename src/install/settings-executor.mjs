@@ -3,7 +3,7 @@
 // the only one. Five steps:
 //
 //   preflight    render a copy of the changed tenant to see that it renders (`veractl render all --preflight`)
-//   apply        `veractl apply --class sync|render|doctor`, which runs `docker compose up`
+//   apply        `veractl apply --class sync|pictures|render|doctor`, which runs `docker compose up`
 //   restartService  `docker compose restart <service>`: a service reads the tenant once at start, and restarting the
 //                container starts it again
 //   services     a feature switch turned services on or off: `up -d` the ones it added (those the render put in
@@ -95,7 +95,7 @@ export function composeExecutor({ tenantId, repoRoot = CODE_ROOT, env = process.
           return run(process.execPath, [cli, "render", "all", "--tenant", tenantId, "--out", step.out, "--preflight"], { env: childEnv, timeoutMs: TIMEOUT_MS.preflight, cwd: repoRoot });
         }
         case "apply": {
-          if (!["sync", "render", "doctor"].includes(step.class)) return { ok: false, code: null, output: `refused: unknown class ${String(step.class)}` };
+          if (!["sync", "pictures", "render", "doctor"].includes(step.class)) return { ok: false, code: null, output: `refused: unknown class ${String(step.class)}` };
           const args = [cli, "apply", "--tenant", tenantId, "--class", step.class, ...(step.roles ? ["--roles"] : []), ...(step.doctor === false ? ["--skip-doctor"] : []), ...(step.sync === false ? ["--skip-sync"] : [])];
           return run(process.execPath, args, { env: baseEnv(), timeoutMs: TIMEOUT_MS.apply, cwd: repoRoot });
         }

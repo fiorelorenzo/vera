@@ -1,7 +1,11 @@
 jest.mock('~/cache/getLogStores');
+const mockFetchFace = jest.fn();
+const mockSettingsConfigured = jest.fn(() => false);
 const mockFetchPicker = jest.fn();
 jest.mock('~/server/services/tenantChoices', () => ({
   fetchPicker: (...args) => mockFetchPicker(...args),
+  fetchFace: (...args) => mockFetchFace(...args),
+  settingsConfigured: () => mockSettingsConfigured(),
 }));
 
 const mockGetAppConfig = jest.fn();
@@ -43,6 +47,7 @@ const request = require('supertest');
 const express = require('express');
 const { SystemCapabilities, configCapability } = require('@librechat/data-schemas');
 const configRoute = require('../config');
+const { forgetLiveFace } = require('~/server/services/tenantFace');
 
 function createApp(user) {
   const app = express();
@@ -538,6 +543,25 @@ describe('GET /api/config', () => {
         expect((await request(createApp(mockUser)).get('/api/config')).body.face).toEqual(face);
       });
 
+      it('should carry the style and the looks the Settings service holds now, with nothing restarted', async () => {
+        mockGetAppConfig.mockResolvedValue(baseAppConfig);
+        process.env.TENANT_FACE = JSON.stringify({
+          ...face,
+          style: 'flat',
+          looks: { chat: { character: 'bob' } },
+        });
+        process.env.VERA_IDENTITY_KEY = 'i'.repeat(40);
+        mockSettingsConfigured.mockReturnValue(true);
+        mockFetchFace.mockResolvedValue({ style: 'ink', looks: { chat: { character: 'nora' } } });
+        try {
+          const sent = (await request(createApp(mockUser)).get('/api/config')).body.face;
+          expect(sent).toEqual({ ...face, style: 'ink', looks: { chat: { character: 'nora' } } });
+        } finally {
+          mockSettingsConfigured.mockReturnValue(false);
+          delete process.env.VERA_IDENTITY_KEY;
+        }
+      });
+
       it("should tell each person the looks of their own voices, never of somebody else's, and a guest the main one's", async () => {
         process.env.TENANT_ACCESS = JSON.stringify({
           owner: 'owner@example.com',
@@ -560,10 +584,27 @@ describe('GET /api/config', () => {
         const guest = { id: 'g1', email: 'guest@example.com', role: 'GUEST' };
         const sees = async (user) =>
           Object.keys((await request(createApp(user)).get('/api/config')).body.face.looks).sort();
-        expect(await sees(ada)).toEqual(['chat', 'diary']);
-        expect(await sees(bea)).toEqual(['chat', 'notes']);
-        expect(await sees(mockUser)).toEqual(['chat']);
-        expect(await sees(guest)).toEqual(['chat']);
+        const expectCut = async () => {
+          expect(await sees(ada)).toEqual(['chat', 'diary']);
+          expect(await sees(bea)).toEqual(['chat', 'notes']);
+          expect(await sees(mockUser)).toEqual(['chat']);
+          expect(await sees(guest)).toEqual(['chat']);
+        };
+
+        /* The rendered faces, then the ones the Settings service answers. */
+        await expectCut();
+        process.env.VERA_IDENTITY_KEY = 'i'.repeat(40);
+        mockSettingsConfigured.mockReturnValue(true);
+        mockFetchFace.mockResolvedValue({ style: 'ink', looks });
+        forgetLiveFace();
+        try {
+          await expectCut();
+          expect(mockFetchFace).toHaveBeenCalled();
+        } finally {
+          mockSettingsConfigured.mockReturnValue(false);
+          delete process.env.VERA_IDENTITY_KEY;
+          forgetLiveFace();
+        }
       });
 
       it('should say nothing of a face the tenant turned off or wrote badly, so the head draws the mark', async () => {

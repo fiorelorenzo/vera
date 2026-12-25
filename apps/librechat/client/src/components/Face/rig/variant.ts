@@ -7,23 +7,12 @@ import type { FaceColor } from '../ids';
 import type { Character } from './types';
 import type { FaceLook } from '../look';
 import { CHARACTERS } from './characters';
+import { FACE_HUES } from '../hues';
 import { mix } from './draw';
-
-/** Per colour: the disc, the accent, the clothes and their shade. */
-const HUES: Record<FaceColor, [string, string, string, string]> = {
-  petrol: ['#d5ebe5', '#12856f', '#14806c', '#0d6455'],
-  blue: ['#dbe3f8', '#3a55b4', '#3a55b4', '#2a3f8c'],
-  plum: ['#ecdcf0', '#83418f', '#83418f', '#64306e'],
-  coral: ['#fde0d8', '#d24a37', '#e0604c', '#bb4534'],
-  mustard: ['#fbeabd', '#a87008', '#dfa426', '#b98212'],
-  sage: ['#e4ecd6', '#5b7f3a', '#6b8f49', '#527036'],
-  sky: ['#d3e8f5', '#1f77ab', '#2c86bb', '#1d6793'],
-  graphite: ['#e3e4e8', '#4a4c5a', '#43454f', '#30323a'],
-};
 
 /** The character in a voice's colour: a person's clothes, a creature's scarf, bow, lamp or body. */
 function dyed(k: Character, color: FaceColor): Character {
-  const [bg, accent, b, d] = HUES[color];
+  const [bg, accent, b, d] = FACE_HUES[color];
   const n: Character = { ...k, bg, accent };
   const hand = k.hand ? { ...k.hand, sleeve: b, cuff: d } : k.hand;
   if (k.body === 'human' || k.body === 'owl') {
@@ -65,8 +54,8 @@ export function characterOf({ character, color, accessory, glasses }: FaceLook):
     n.acc = { type: 'clip', color: '#f4b942' };
   } else if (accessory) {
     const worn = own.body === 'human' && own.torso ? own.torso.base : own.accent;
-    const b = color ? HUES[color][2] : worn;
-    const d = color ? HUES[color][3] : mix(b, '#000000', 0.22);
+    const b = color ? FACE_HUES[color][2] : worn;
+    const d = color ? FACE_HUES[color][3] : mix(b, '#000000', 0.22);
     n.acc = { type: accessory === 'headphones' ? 'phones' : accessory, color: b, dark: d };
   }
   if (glasses !== undefined) {
