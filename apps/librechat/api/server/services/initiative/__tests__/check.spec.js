@@ -36,6 +36,7 @@ beforeEach(() => checks.deleteMany({}));
 
 function setup(overrides = {}) {
   const world = { t: MORNING, items: { post: ['m1'], board: ['t1'], chats: [] }, down: new Set() };
+  world.matters = new Set(['chat', 'acme']);
   const runRound = jest.fn().mockResolvedValue();
   const read = jest.fn(async (_voice, source) => {
     if (world.down.has(source.server)) {
@@ -53,6 +54,7 @@ function setup(overrides = {}) {
       zoneOf: async () => 'Europe/Rome',
       readerFor: async () => read,
       runRound,
+      hasMatters: async (_person, voice) => world.matters.has(voice),
       store,
       now: () => world.t,
       log: { info: jest.fn(), warn: jest.fn() },
@@ -63,7 +65,7 @@ function setup(overrides = {}) {
     world.t += ms;
     runRound.mockClear();
     await check.tick();
-    return runRound.mock.calls.map(([round]) => [round.voice, round.reason, round.news]);
+    return runRound.mock.calls.map(([round]) => [round.voice.id, round.reason, round.news]);
   };
   return { world, check, make, runRound, read, after };
 }
@@ -158,11 +160,82 @@ describe('the check for something new', () => {
     ]);
   });
 
-  it('goes on when a round fails and does not ask the other voices again', async () => {
+  it('goes on when a round fails, asks that voice once more and no other', async () => {
     const { check, runRound, after } = setup();
-    runRound.mockRejectedValueOnce(new Error('boom'));
+    runRound.mockRejectedValueOnce(new Error('429'));
     await check.tick();
     expect(runRound).toHaveBeenCalledTimes(2);
+    runRound.mockRejectedValueOnce(new Error('429'));
+    expect((await after(HOUR)).map(([voice]) => voice)).toEqual(['chat']);
+    expect(await after(HOUR)).toEqual([]);
+  });
+
+  it('keeps a round pending until it has ended', async () => {
+    const { check, runRound } = setup();
+    const during = [];
+    runRound.mockImplementation(async ({ voice }) => {
+      const found = await checks.findOne({ user: person.id });
+      during.push([voice.id, found.pending.map((round) => round.voice)]);
+    });
+    await check.tick();
+    expect(during).toEqual([
+      ['chat', ['chat', 'acme']],
+      ['acme', ['acme']],
+    ]);
+    expect((await checks.findOne({ user: person.id })).pending).toEqual([]);
+  });
+
+  it('asks no model as the day starts for a voice with nothing to check', async () => {
+    const { world, after } = setup();
+    world.matters = new Set(['acme']);
+    expect((await after(0)).map(([voice]) => voice)).toEqual(['acme']);
+  });
+
+  it("leaves what does not fit a person's minutes to the next check, losing nothing", async () => {
+    const { world, runRound, after } = setup();
+    world.matters = new Set();
+    await after(0);
+    world.items.post = ['m2', 'm1'];
+    world.items.board = ['t2', 't1'];
+    runRound.mockImplementationOnce(async () => {
+      world.t += 9 * 60 * 1000;
+    });
+    expect((await after(HOUR)).map(([voice]) => voice)).toEqual(['chat']);
+    expect(await after(HOUR)).toEqual([['acme', 'new', [{ kind: 'tracker', count: 1 }]]]);
+    expect(await after(HOUR)).toEqual([]);
+  });
+
+  it('asks again later a round the plan stopped', async () => {
+    const { world, runRound, after } = setup();
+    world.matters = new Set();
+    await after(0);
+    world.items.post = ['m2', 'm1'];
+    runRound.mockRejectedValueOnce(new Error('window'));
+    await after(HOUR);
+    expect((await after(HOUR)).map(([voice]) => voice)).toEqual(['chat']);
+  });
+
+  it('asks again before each round, and stops for a person who left or switched the rounds off meanwhile', async () => {
+    let off = false;
+    const { check, runRound } = setup({
+      initiativeFor: async () =>
+        off ? { runs: false, reason: 'person_off' } : { runs: true, ref: 'p/m', account: null },
+    });
+    runRound.mockImplementation(async () => {
+      off = true;
+    });
+    await check.tick();
+    expect(runRound).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks once more a round that ended on a limit', async () => {
+    const { world, runRound, after } = setup();
+    world.matters = new Set();
+    await after(0);
+    world.items.post = ['m2', 'm1'];
+    runRound.mockResolvedValue({ ended: 'steps' });
+    expect((await after(HOUR)).map(([voice]) => voice)).toEqual(['chat']);
+    expect((await after(HOUR)).map(([voice]) => voice)).toEqual(['chat']);
     expect(await after(HOUR)).toEqual([]);
   });
 });

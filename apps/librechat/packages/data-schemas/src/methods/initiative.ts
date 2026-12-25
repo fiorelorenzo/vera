@@ -1,5 +1,10 @@
 import type { Model } from 'mongoose';
-import type { IInitiativeCheck, IInitiativeCursor, IInitiativeRound } from '~/types';
+import type {
+  IInitiativeCheck,
+  IInitiativeCursor,
+  IInitiativePending,
+  IInitiativeRound,
+} from '~/types';
 
 /** The most rounds asked for that are kept of one person. */
 const KEPT_ROUNDS = 50;
@@ -14,10 +19,10 @@ export interface InitiativeCheckMethods {
     dueBefore: Date,
     now: Date,
   ) => Promise<IInitiativeCheck | null>;
-  /** What a claimed check saw, and the person's local day once its start had its rounds. */
+  /** What a claimed check saw, the rounds still to ask, and the person's local day once its start had its rounds. */
   saveInitiativeCheck: (
     user: string,
-    found: { cursors: IInitiativeCursor[]; day?: string },
+    found: { cursors?: IInitiativeCursor[]; pending?: IInitiativePending[]; day?: string },
   ) => Promise<void>;
   addInitiativeRound: (user: string, round: IInitiativeRound) => Promise<void>;
   deleteInitiativeCheckByUser: (user: string) => Promise<void>;
@@ -50,12 +55,8 @@ export function createInitiativeCheckMethods(
         throw error;
       }
     },
-    async saveInitiativeCheck(user, { cursors, day }) {
-      await checks().updateOne(
-        { user },
-        { $set: { cursors, ...(day ? { day } : {}) } },
-        { runValidators: true },
-      );
+    async saveInitiativeCheck(user, found) {
+      await checks().updateOne({ user }, { $set: found }, { runValidators: true });
     },
     async addInitiativeRound(user, round) {
       await checks().updateOne(

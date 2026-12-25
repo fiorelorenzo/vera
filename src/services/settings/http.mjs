@@ -6,6 +6,7 @@
 //   GET    /health                       liveness, no secrets, no auth
 //   GET    /v1/initiative                { on, everyMinutes }: whether Vera's own rounds are on and how often she looks, for any signed-in person
 //   GET    /v1/initiative/sources        { voices }: what Vera's check asks each voice's connectors, for the signed-in person (`initiative-sources.mjs`)
+//   POST   /v1/initiative/reads          { voice, tools } -> { reads }: of the tools listed, those a round may call (same file)
 //   GET    /v1/state                     revision, configuration, credentials (set / not set), recent jobs, the caller's capabilities
 //   GET    /v1/file?path=prompts/...md   the text of a prompt or a legal page, for the editor
 //   GET    /v1/image?path=brand/...      { path, exists, type, base64 } a picture of the tenant's brand folder, for a voice's avatar
@@ -267,6 +268,7 @@ export function createServer({ settings, accounts, linkedAccounts, googleAccount
       if (req.method === "GET" && seg[0] === "schema" && seg.length === 1) return send(200, await settings.schema(caller));
       if (req.method === "GET" && seg[0] === "initiative" && seg.length === 1) return send(200, await settings.initiative());
       if (req.method === "GET" && seg[0] === "initiative" && seg.length === 2 && seg[1] === "sources") return send(200, await settings.initiativeProbes(caller));
+      if (req.method === "POST" && seg[0] === "initiative" && seg.length === 2 && seg[1] === "reads") return send(200, await settings.initiativeToolReads(caller, await readJson(req)));
       if (req.method === "GET" && seg[0] === "tools" && seg.length === 1) return send(200, await settings.tools(caller));
       if (seg[0] === "sign-in") {
         if (req.method === "GET" && seg.length === 1) return send(200, await settings.signIn.view(caller));
