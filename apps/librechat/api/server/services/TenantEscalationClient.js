@@ -281,9 +281,19 @@ const announcePause = (user, pause) =>
 const closePausePush = (user, pause) =>
   askCall(user, '/chat-pause/answered', pause, '/chat-pause/answered');
 
+/** A chat's reply ended: the service pushes it to the person when they are not looking. */
+const reportReplyEnded = (user, reply) =>
+  askCall(user, '/chat-reply/ended', reply, '/chat-reply/ended');
+
+/** A connected service's sign-in ended, or works again: the service tells the person once. */
+const reportSignIn = (user, report) =>
+  askCall(user, '/connection/sign-in', report, '/connection/sign-in');
+
 module.exports = {
+  reportSignIn,
   announcePause,
   closePausePush,
+  reportReplyEnded,
   listAsks,
   openAsksStream,
   submitSecret,

@@ -19,7 +19,7 @@ function publishing(project) {
   const production = project.delivery?.production;
   if (production?.mode !== "auto" || !production.trigger || production.trigger === "none") return null;
   // The whole delivery, since a preview of the branch production deploys from publishes too, and every gate before it.
-  return JSON.stringify([project.delivery, project.checks ?? [], project.ci ?? true, project.proofs ?? {}, project.repos, project.installation, project.team ?? null]);
+  return JSON.stringify([project.delivery, project.checks ?? [], project.ci ?? true, project.proofs ?? {}, project.repos, project.installation, project.team ?? null, project.label ?? null]);
 }
 
 /** The names of `credentials` that Vera Code's settings point at. */

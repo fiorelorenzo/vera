@@ -7,6 +7,7 @@ const { getBufferString, HumanMessage } = require('@librechat/agents/langchain/m
 const {
   createRun,
   createTurnTimer,
+  startDeferredRefreshes,
   markTurnStartup,
   isEnabled,
   checkAccess,
@@ -30,6 +31,7 @@ const {
   applyContextToAgent,
   isMemoryAgentEnabled,
   recordCollectedUsage,
+  refusesStreamUsage,
   resolveRunUsageContext,
   getScheduleMCPExecution,
   createScheduledMCPPolicyRecorder,
@@ -2247,6 +2249,7 @@ class AgentClient extends BaseClient {
           iconURL: this.options.iconURL,
           chatProjectId: this.options.req?.chatProjectContext?.projectId,
           modelOverride: this.options.modelOverride,
+          autoModel: this.options.autoModel,
           endpoint: this.options.endpoint,
           agent_id: this.options.agent.id,
           modelLabel: this.options.modelLabel,
@@ -4207,6 +4210,14 @@ class AgentClient extends BaseClient {
      *  `undefined` is its meaningful value. Reading that as "no override" is
      *  what silently restored the primary's custom rates. */
     const overrideTokenConfig = crossEndpoint === true;
+    /** TENANT-ONLY: an endpoint that refuses to report token counts still has its turn written, with unknown tokens (LOR-1879). */
+    if (
+      context === 'message' &&
+      collectedUsage?.length === 0 &&
+      refusesStreamUsage(this.options.agent?.endpoint)
+    ) {
+      collectedUsage = [{ input_tokens: 0, output_tokens: 0 }];
+    }
     const result = await recordCollectedUsage(
       {
         spendTokens: db.spendTokens,
@@ -4672,33 +4683,51 @@ class AgentClient extends BaseClient {
       { expectedCreatedAt: this.jobCreatedAt },
     );
     this.exposedApprovalActionId = staged.pendingAction.actionId;
-    /** A scheduled run announces its first pause itself; one after an answer is pushed here. */
-    if (this.options.req?._isScheduledFire !== true || this.options.req?._pushesOwnPause === true) {
-      void notifyPauseAsked({
-        user: this.options.req?.user,
-        conversationId: this.conversationId,
-        pendingAction: staged.pendingAction,
-        language: personLanguage(this.options.req?.headers),
-      });
-    }
     logger.debug(
       `[AgentClient] Paused ${staged.streamId} for ${staged.interruptType} (action ${staged.pendingAction.actionId})`,
     );
+    let composed = null;
+    let cardTitle;
     if (staged.cardWords != null) {
       // The words of the card on screen: asked after the pause is exposed, never before it, and never awaited by it.
-      this.cardFinished = finishCard({
+      composed = this.cardFinished = finishCard({
         ...staged.cardWords,
         streamId: staged.streamId,
         pendingAction: staged.pendingAction,
         approvals: GenerationJobManager.approvals,
         expectedCreatedAt: this.jobCreatedAt,
-        emit: (data) =>
-          GenerationJobManager.emitChunk(
+        emit: (data) => {
+          cardTitle = data.card?.title;
+          return GenerationJobManager.emitChunk(
             staged.streamId,
             { event: ApprovalEvents.ON_PENDING_ACTION, data },
             { expectedCreatedAt: this.jobCreatedAt },
-          ),
+          );
+        },
       });
+    }
+    /** A scheduled run announces its first pause itself; one after an answer is pushed here. An approval's push says what is approved,
+     * so it waits for the card's words (a few seconds at most); a question is its own words and is recorded at once. */
+    if (this.options.req?._isScheduledFire !== true || this.options.req?._pushesOwnPause === true) {
+      const words = staged.pendingAction.payload?.type === 'tool_approval' ? composed : null;
+      /** Read now: the controller disposes of the client once the run is paused, and the words come later than that. */
+      const { req } = this.options;
+      const user = req?.user;
+      const language = personLanguage(req?.headers);
+      const conversationId = this.conversationId;
+      /** A card that could not be written still leaves the push to go. */
+      void Promise.resolve(words)
+        .catch(() => null)
+        .then(() =>
+          notifyPauseAsked({
+            user,
+            conversationId,
+            pendingAction: staged.pendingAction,
+            language,
+            req,
+            cardTitle,
+          }),
+        );
     }
     return true;
   }
@@ -5018,6 +5047,7 @@ class AgentClient extends BaseClient {
     /** A continued answer adds to the times it had; the time between the two runs was the person's. */
     const earlier = this.continued ? this.currentMessages?.at(-1)?.metadata?.timing : undefined;
     this.turnTimer = createTurnTimer({
+      onFirstAnswer: () => startDeferredRefreshes(this.options.req),
       startedAt,
       paused: earlier && { timing: earlier, askedAt: earlier.endedAt ?? startedAt },
       onChange: keepTurnTiming(this),
@@ -5951,6 +5981,7 @@ class AgentClient extends BaseClient {
   }) {
     /** TENANT-ONLY: the wait on the person ends here. */
     this.turnTimer = createTurnTimer({
+      onFirstAnswer: () => startDeferredRefreshes(this.options.req),
       startedAt: this.options.req.turnStartedAt ?? Date.now(),
       paused,
       onChange: keepTurnTiming(this),
@@ -6691,6 +6722,13 @@ class AgentClient extends BaseClient {
       return;
     }
 
+    /** TENANT-ONLY: nothing of the person's can answer this chat (`tenantModel`), so it is refused, and a refused chat gets no title:
+     *  one would spend another of their accounts on it. A proxy away for a moment is no refusal, the chat stays on its model. */
+    const refusal = req?.user?.subscriptionRefusal;
+    if (refusal != null && refusal !== 'proxy_unreachable') {
+      return;
+    }
+
     const appConfig = req.config;
     let endpoint = agent.endpoint;
 
@@ -6732,14 +6770,22 @@ class AgentClient extends BaseClient {
       }
     }
 
-    if (titleConfig.titleModel && titleConfig.titleModel !== Constants.CURRENT_MODEL) {
-      /** TENANT-ONLY: a title model on a plan this person cannot be routed to leaves the title on the conversation's own. */
-      clientOptions.model = await titleModelFor({
+    /** TENANT-ONLY: whether Vera moved this run to a model of the person's (`autoModel`). */
+    const moved = this.options.autoModel != null;
+    if (moved || (titleConfig.titleModel && titleConfig.titleModel !== Constants.CURRENT_MODEL)) {
+      /** TENANT-ONLY: a title model on a plan this person cannot be routed to is one they have instead (`titleModelFor`). */
+      const title = await titleModelFor({
         user: req?.user,
         endpoint,
         model: titleConfig.titleModel,
-        own: clientOptions.model,
+        own: { endpoint: agent.endpoint, model: clientOptions.model },
+        moved,
       });
+      clientOptions.model = title.model;
+      if (title.endpoint !== endpoint) {
+        endpoint = title.endpoint;
+        titleProviderConfig = getProviderConfig({ provider: endpoint, appConfig });
+      }
     }
 
     const options = await titleProviderConfig.getOptions({
@@ -6831,6 +6877,18 @@ class AgentClient extends BaseClient {
       await requirePrivateTextAdmission(req, abortController.signal);
       /** TENANT-ONLY: the content of what the title model answered, when it answered (`titleFromReply`). */
       let reply;
+      /** TENANT-ONLY: on the model, not on the run: `generateTitle` asks a second time without the run's callbacks when the first
+       *  attempt fails, and that call is spent too, so it is counted and written in the ledger like the first. */
+      clientOptions.callbacks = [
+        {
+          /* Run before the call returns, not in the background: the rows below are written from what it collects. */
+          awaitHandlers: true,
+          handleLLMEnd: (output, ...rest) => {
+            reply = output?.generations?.[0]?.[0]?.message?.content;
+            return handleLLMEnd(output, ...rest);
+          },
+        },
+      ];
       const structured =
         titleConfig.titleMethod === TitleMethod.FUNCTIONS ||
         titleConfig.titleMethod === TitleMethod.STRUCTURED;
@@ -6846,14 +6904,6 @@ class AgentClient extends BaseClient {
         chainOptions: {
           runName: 'TitleRun',
           signal: abortController.signal,
-          callbacks: [
-            {
-              handleLLMEnd: (output, ...rest) => {
-                reply = output?.generations?.[0]?.[0]?.message?.content;
-                return handleLLMEnd(output, ...rest);
-              },
-            },
-          ],
           configurable: {
             thread_id: this.conversationId,
             user_id: this.user ?? this.options.req.user?.id,

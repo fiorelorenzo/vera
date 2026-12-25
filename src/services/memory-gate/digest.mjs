@@ -1,30 +1,27 @@
-// The weekly memory digest: once a week each person who has open questions about memories that contradict each other, or memories the cleanup set aside by itself
-// in the last week, gets ONE push with the counts, which opens the Memory page's Maintenance tab (`/memory?view=maintenance`). A person with nothing of either gets nothing.
-// An administrator's push carries the group archive's counts as a second sentence of the same push (never a second push), so a person is never woken twice.
+// The weekly memory digest: once a week each person who has open questions about memories that contradict each other gets ONE push with how many, which opens
+// the Memory page's Maintenance tab (`/memory?view=maintenance`). A person with no open question gets nothing: what the cleanup settled by itself asks nothing.
+// An administrator's count includes the group archive's questions (never a second push), so a person is never woken twice.
 //
-// The counts are the ones the Maintenance tab shows: the open records of the archive (`listOpenConflicts`) and what was settled without the person in the last seven days
-// (`listSettledConflicts`, the cleanup's own settlements and a voice's corrections). An archive the person paused is left out, and so is everything when the tenant's
-// `memory.cleanup.schedule` is `off`, which is the person turning the upkeep off.
+// The count is the one the Maintenance tab shows: the open records of the archive (`listOpenConflicts`). An archive the person paused is left out, and so is
+// everything when the tenant's `memory.cleanup.schedule` is `off`, which is the person turning the upkeep off.
 //
 // Its own weekly slot (09:00 in `locale.timezone`, else UTC, so a phone is not woken at the cleanup's 04:30), and its state beside the cleanup's, `digest.json` in the cleanup's
 // directory: the slot that was last told. The slot is written BEFORE the pushes, so a restart in the middle of a pass tells nobody twice (a person whose push failed waits for next week).
-// The words are the tenant's language (`chatStrings(locale).memoryDigest`), the push the one every service sends (`pushToEveryDevice`, to the person's devices only).
+// The words are the tenant's language (`services/notify/notifications.mjs`), the push the one every service sends (`pushToEveryDevice`, to the person's devices only).
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { cleanupSettings, isDue } from "./cleanup-schedule.mjs";
-import { listOpenConflicts, listSettledConflicts } from "./conflicts.mjs";
+import { listOpenConflicts } from "./conflicts.mjs";
 import { bankFor, groupBank } from "../../tenant/memory-bank.mjs";
 import { normalizeEmail, ownerEmail, roleOf } from "../../tenant/capabilities.mjs";
 import { ownerUserIdOf } from "../../tenant/scope.mjs";
 import { peopleOf } from "../../providers/usage-windows.mjs";
-import { chatStrings } from "../../render/chat-strings.mjs";
+import { notificationsIn } from "../notify/notifications.mjs";
 import { memoryMaintenancePath } from "../../shared/push-path.mjs";
 import { memoryDigestTag } from "../../shared/push-tags.mjs";
 
 /** The local time of the weekly slot. */
 export const DIGEST_AT = "09:00";
-/** What counts as "automatic changes of the last week": the window the Maintenance tab lists. */
-export const CHANGES_WINDOW_MS = 7 * 86_400_000;
 
 /** The slot last told, from `digest.json` of `dir` (null before the first). */
 export function readDigestState(dir) {
@@ -73,32 +70,20 @@ export function createDigest({ dir, conflicts, pauses = { isPaused: () => false 
 
   const send = push ?? (async (payload, options) => (await import("../notify/librechat-say.mjs")).pushToEveryDevice(payload, options));
 
-  /** `{ open, changes }` of an archive the person has not paused. */
-  function countsOf(bank) {
-    if (bank === null || pauses.isPaused(bank)) return { open: 0, changes: 0 };
-    const sinceIso = new Date(now() - CHANGES_WINDOW_MS).toISOString();
-    return { open: listOpenConflicts(conflicts, bank).length, changes: listSettledConflicts(conflicts, bank, { since: sinceIso }).length };
-  }
+  /** How many questions are open in an archive the person has not paused. */
+  const openIn = (bank) => (bank === null || pauses.isPaused(bank) ? 0 : listOpenConflicts(conflicts, bank).length);
 
-  /** The push for `person`, or null when neither of their archives has anything to say. */
+  /** The push for `person`, or null when neither of their archives has an open question. */
   function messageFor(person) {
-    let mine = { open: 0, changes: 0 };
+    let mine = 0;
     try {
-      mine = countsOf(bankFor(tenant, { userId: person.userId, isOwner: person.isOwner }));
+      mine = openIn(bankFor(tenant, { userId: person.userId, isOwner: person.isOwner }));
     } catch {
       // No personal memory server, or a user id that is no bank name: this person has no archive of their own.
     }
-    const group = person.admin ? countsOf(groupBank(tenant)) : { open: 0, changes: 0 };
-    const words = chatStrings(tenant.locale?.default).memoryDigest;
-    const mineItems = words.items(mine);
-    const groupItems = words.items(group);
-    if (mineItems.length === 0 && groupItems.length === 0) return null;
-    return {
-      from: words.title(tenant.persona?.name ?? chatStrings(tenant.locale?.default).pushTitle),
-      text: words.body(mineItems, groupItems),
-      path: memoryMaintenancePath(),
-      tag: memoryDigestTag(),
-    };
+    const open = mine + (person.admin ? openIn(groupBank(tenant)) : 0);
+    if (open === 0) return null;
+    return { ...notificationsIn(tenant.locale?.default).memory({ open }), path: memoryMaintenancePath(), tag: memoryDigestTag() };
   }
 
   /** Tells every person who has something to hear, once each; resolves with how many were told. Not gated by the clock (the weekly look is `tick`). */

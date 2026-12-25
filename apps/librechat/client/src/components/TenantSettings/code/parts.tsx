@@ -12,12 +12,15 @@ export function Row({
   help,
   source,
   problem,
+  note,
   children,
 }: {
   label: string;
   help?: string;
   source: string;
   problem?: string | null;
+  /** A warning about a value that is fine to write: said, and not as an error. */
+  note?: string | null;
   children: ReactNode | ((labelId: string) => ReactNode);
 }) {
   const labelId = useId();
@@ -26,6 +29,11 @@ export function Row({
       <div className="flex flex-col items-start gap-1 md:items-end">
         {typeof children === 'function' ? children(labelId) : children}
         <span className="text-text-secondary text-xs">{source}</span>
+        {note ? (
+          <p role="status" className="text-status-warning mt-0.5 text-xs md:text-right">
+            {note}
+          </p>
+        ) : null}
       </div>
     </SettingRow>
   );
@@ -195,6 +203,8 @@ export function Chips({
 /** A value typed as text: what is typed stays on screen, whatever it reads as, with why a run would refuse it under it. */
 export function TypedRow({
   label,
+  help,
+  note,
   value,
   stored,
   parse,
@@ -208,6 +218,9 @@ export function TypedRow({
   onChange,
 }: {
   label: string;
+  help?: string;
+  /** What is to be said of a value that is fine to write. */
+  note?: string | null;
   value: unknown;
   /** What the file holds now, so only what this person changed is said to be unsaved. */
   stored: unknown;
@@ -228,7 +241,9 @@ export function TypedRow({
   return (
     <Row
       label={label}
+      help={help}
       problem={wrong ? problem : null}
+      note={wrong ? null : note}
       source={wrong ? localize('com_tenant_settings_code_source_unsaved') : source}
     >
       {(labelId) => (

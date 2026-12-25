@@ -243,7 +243,7 @@ A `bedrock` provider on a host with no EC2 instance role (a server of its own, a
 why the model does not answer (a wrong region, an unknown id, access denied, expired or refused credentials, no answer in fifteen seconds). Bedrock being busy, slow, unreachable or in error,
 and a model that no voice, route or service uses, are warnings; the rest fail. The identity is printed without its account id. `--offline` skips it. The model test of the Settings area does the same for a saved provider ([servers/settings.md](servers/settings.md)).
 
-A `subscription` provider needs `features.subscriptionProxy` and spends the Claude or ChatGPT plan of the person whose turn it is: each person signs in to their own account in Settings, and the head adds that person's private prefix to the model of every turn ([servers/subscription-proxy.md](servers/subscription-proxy.md)). A person with no account for the service is not offered those models. A service with no person (skills, research, memory) pays with the accounts given to it, never a person's.
+A `subscription` provider needs `features.subscriptionProxy` and spends the Claude or ChatGPT plan of the person whose turn it is: each person signs in to their own account in Settings, and the head adds that person's private prefix to the model of every turn ([servers/subscription-proxy.md](servers/subscription-proxy.md)). A person with no account for the service is not offered those models. A job done for a person (the learner, project notes, web search and research) spends that person's accounts too; memory alone pays with the accounts given to it.
 
 `providers[].grants` says who uses an API key and with which models: `[{ who, models }]` with `who` a lowercase email or `role:<role name>` (`role:member` is everyone in no declared role) and `models` the ids the provider lists, or `["*"]` (the default). An administrator may use every model of every key. A voice's picture (`voices[].pictures`) spends a key with `grants` only for the people a grant of every model, or of the picture model, names; anyone else's goes to the next route. A `subscription` provider takes no grants (a plan's people are given on each account). `roles[].models` and `access.member.models` list the models besides a voice's own that a role may pick.
 
@@ -258,18 +258,21 @@ A `subscription` provider needs `features.subscriptionProxy` and spends the Clau
 | quick prompts | `services.quickPrompts` | the title model the file names, else the cheapest |
 | web research (`web_search`, `web_research`) | `services.research` | a capable model of the chat's provider, else of the next one with a search tool; only with a `websearch` server |
 | the skills learner | `services.skills` | a capable model; only with `features.skills` |
-| memory extraction and cleanup | `routing.memoryAgent` | a capable model of the chat's provider |
+| memory extraction and cleanup (the group's archive; a person's own runs on theirs, servers/hindsight.md) | `routing.memoryAgent` | a capable model of the chat's provider |
 | summaries of a long conversation | `services.summaries` | the model the conversation runs on |
 | text that leaves in a person's name | `services.writing` | the strongest model of the chat's provider |
 | second read of payments and deletions | `services.secondRead` | a capable model of the chat's provider, never the one that made the call |
+| Vera's own rounds (`features.initiative`; a round reads and records matters) | `services.initiative` | the middle model each person has; no person chooses it |
 
 The chat's provider is the one of the voice a new conversation opens on (`softDefault`), else the first provider. "Strongest", "faster", "capable" and "cheapest" are read from the family word in a model id (`opus`, `sonnet`, `haiku`, `mini`, `nano`, `flash`, ...), then its version, then its `price` where the file gives one; an id with none of those words counts as a full model. A provider that cannot do a job is passed over (research needs `anthropic`, `openai`, `google` or a plan, and no `baseURL`; the learner no `vertex`; memory with `features.memory`, which is Hindsight, no `vertex` and on `bedrock` an Anthropic model); when none can, the job has no model, and a render with Hindsight on and no memory model says why. A voice stays one agent: the faster model of a delegated voice is applied by the head to the delegated run only (`TENANT_DELEGATED_MODELS`), and naming `voices[].model` sets both. Each person may choose another for the delegated work of their own chats (Settings, Account, "Models for your chats"): one row per delegated voice their role lets them talk to, the installation's first and then only the models they were granted, kept on their user record and checked against the grant and the plan route on every run. A job on an API-key provider pays with that provider's key; on a `subscription` provider research, the learner and memory pay with the accounts given to them in Settings, Models and accounts, and the rest with the plan of the person whose chat it is. A default needs no listing in a role. On a plan, a delegated run or a title whose model the person's turn could not be routed to (no account of theirs holds it, or the account they picked does not) stays on the voice's or the conversation's model; an approval card keeps its fixed wording and quick prompts are skipped.
 
 `services.translation` is retired (coding left Vera): a file that still has it loads, and it is ignored.
 
-**The model of a job, for one person.** Text in a person's name and the second read are asked of the Settings service per person (`GET /v1/accounts/model`), and the first of these wins: what the person chose for the job, what the file names for it if the person may use it, the best model for the job among the ones they may use. Their chat's provider comes first; another of their providers is used only when that one cannot do the job. A person may use the models their accounts and keys grant them, and, on an API key, the own model of the voice of the conversation (for a delegated job, of the delegated voice), which needs no grant; no other voice's. With none the job does not run for that person. Every other job still takes the default above.
+**The model of a job, for one person.** A chat with a voice on a plan, its delegated runs and helpers, the title, the approval card, the quick prompts, the text in a person's name and the second read are asked of the Settings service per person (`GET /v1/accounts/model`), and the first of these wins: what the person chose for the job, what the file names for it if the person may use it, the best model for the job among the ones they may use. Their chat's provider comes first; another of their providers is used only when that one cannot do the job. A person may use the models their accounts and keys grant them, and, on an API key, the own model of the voice of the conversation (for a delegated job, of the delegated voice), which needs no grant; no other voice's. With none the job does not run for that person, and a turn says why. Learning, research, memory, summaries and the memory agent still take the default above.
 
-What happens to the two asked jobs:
+A chat with a voice adds one step: a model Vera picked for it stays while the person may use it (the answer and the conversation record it). A chat's model, the administrator's or the best of theirs, is picked whether or not its account works, so a signed-out account is said by the turn instead of the chat moving. A voice on an API key answers on its own model and nothing is asked. A title, a card and the quick prompts run on the installation's model while it is theirs, else on the cheapest of theirs.
+
+What happens to the text in a person's name and the second read:
 
 - **The Settings service answers** (`features.settings`): the model above, or nothing where the job stopped.
 - **It is configured and does not answer**: the job does not run for that turn. The voice's text stands, and a payment or a deletion is marked as not re-read.
@@ -299,7 +302,7 @@ AWS only caches a prefix above the model's minimum (512 to 4,096 tokens), and re
 | `subscription` | always: a plan runs wherever the vendor runs it |
 | `openai-compatible` | it has no `residencyAttestation` |
 
-Every service model (`research`, `skills`, `titles`, `quickPrompts`, `cards`, `summaries`, `writing`, `secondRead`) and the memory model (`routing.memoryAgent`) is a model of some provider, so a service on a refused provider refuses the file. Web research stays unavailable on such a tenant: only `anthropic`, `openai`, `google` and a plan can search, and all are refused, so leave `services.research` out (no default is picked for it either). `providers[].residencyAttestation` (only on `openai-compatible`) is the operator's written statement of where the endpoint runs and on what terms, for example the contract and the EU region; Vera cannot see that from the file, so it takes the statement, and `veractl doctor` prints a `residency` row listing every provider that rests on one. A Bedrock account should also deny `global.` profiles with an SCP: the file check cannot see the account's policy. Settings shows the field as "Data residency" ("Residenza dei dati").
+Every service model (`research`, `skills`, `titles`, `quickPrompts`, `cards`, `summaries`, `writing`, `secondRead`, `initiative`) and the memory model (`routing.memoryAgent`) is a model of some provider, so a service on a refused provider refuses the file. Web research stays unavailable on such a tenant: only `anthropic`, `openai`, `google` and a plan can search, and all are refused, so leave `services.research` out (no default is picked for it either). `providers[].residencyAttestation` (only on `openai-compatible`) is the operator's written statement of where the endpoint runs and on what terms, for example the contract and the EU region; Vera cannot see that from the file, so it takes the statement, and `veractl doctor` prints a `residency` row listing every provider that rests on one. A Bedrock account should also deny `global.` profiles with an SCP: the file check cannot see the account's policy. Settings shows the field as "Data residency" ("Residenza dei dati").
 
 ### `servers`
 
@@ -388,7 +391,7 @@ voices:
     description: "The everyday register: asks instead of assuming, remembers, gets things done."
     softDefault: true                  # a new conversation opens here; at most one voice
     prompt: prompts/voice/chat.md
-    avatar: { kind: logo, logo: brand/logo.svg, hue: graphite }   # glyph | logo | initial
+    avatar: { kind: character, character: nora, color: plum }      # glyph | logo | initial | character
     model: claude/claude-opus-5         # optional: see `models`, "The model of every job"
     servers: [example-tracker, memory]
     deny: { example-tracker: [delete_workspace] }                 # tools this voice never gets
@@ -404,6 +407,14 @@ A voice has the tools of the servers it names and no others. `prompt` says how t
 `pictures: true` (default off) lets the voice make new pictures with `generate_picture`, the head's own tool, priced against `ceiling`. The route is picked at each picture, in this order: the person's ChatGPT plan (the accounts given to them, as for text), an `openai` key, an `openai-compatible` provider that names a `pictureModel` (an Azure deployment at `https://<resource>.openai.azure.com/openai/v1`), `vertex` (on the EU endpoint under `models.residency: eu`, else the global one), a `google` key. Under EU residency Vertex comes first. A route that gives this person no picture (no account, a limit, a refused key, a model it does not serve) passes to the next; a description the provider refuses ends there. The load refuses `pictures: true` where no provider can make one. `providers[].pictureModel` replaces a kind's default (`gpt-image-2`; `gemini-3.1-flash-image` on Vertex and Gemini).
 
 `owner: <email>` makes a voice one person's alone. It mounts only servers owned by the same person and the installation's own services; the load refuses any other, and a shared voice cannot list an owned voice among its subagents ([multi-user.md](multi-user.md)). A voice's avatar `hue` and `brand.mark.hue` must be palette entries; `kind: glyph` takes only a glyph the generator can draw (`check`); `initial` is a letter.
+
+`kind: character` gives the voice a face, drawn live by the head: `{ kind: character, character: <id>, color?, accessory?, glasses? }`, with no `hue`. One style draws them all, `brand.faceStyle`: `flat` (default), `ink`, `mini`, `line` or `duo`. The voice a new chat opens on takes only a woman, and wears `bob` when its avatar is not a character; a man or a creature there is refused. Every other voice takes any of the 63:
+
+- women: `bob`, `rossella`, `scarlett`, `carmen`, `ginevra`, `bianca`, `nora`, `livia`, `agata`, `zoe`, `amira`, `viola`, `mei`, `ines`, `greta`, `dalia`, `priya`, `aisha`, `zuri`, `naomi`, `marta`, `luna`, `kira`, `tessa`, `rosa`, `sole`, `neve`;
+- men: `teo`, `nico`, `leo`, `malik`, `ugo`, `kenji`, `elio`, `axel`, `dario`, `tobia`, `omar`, `bruno`;
+- creatures: `fox`, `owl`, `cat`, `robot`, `cloud`, `bubble`, `panda`, `rabbit`, `bear`, `lion`, `tiger`, `dog`, `frog`, `penguin`, `octopus`, `dragon`, `alien`, `ghost`, `star`, `flame`, `mushroom`, `cactus`, `sun`, `planet`.
+
+`color` is `petrol`, `blue`, `plum`, `coral`, `mustard`, `sage`, `sky` or `graphite`; `accessory` is `clip`, `flower`, `bow`, `band`, `beret`, `cap`, `headphones`, `crown`, `santa` or `none` (takes off the character's own); `glasses` is `true` or `false`. Each left out is the character's own. Where only a still picture will do (the agent's own picture, the picker's icon address), a character voice gets its initial in the mark's hue.
 
 Every `servers`, `deny`, `keep` and `childVoices` name must exist. A voice's prompt is assembled from the tenant's shared blocks and its own file; a voice's agent is created and kept in step by `veractl sync`.
 
@@ -432,15 +443,16 @@ One switch per optional part. A flag turns on a Compose service, a server mount,
 | `code` | `code`: Vera Code, which takes the tracker cards delegated to Vera ([servers/code.md](servers/code.md)) | a `code.installations` entry per tracker, each naming in `credentials` its app's secrets (Linear, GitHub) or its service account's API token (Jira, with the `site`); with none the service is idle. Which of a person's machines takes a project's cards follows `code.projects[].chrome`, `.nestedContainers`, `.memoryMb` and `.runners`, and `code.imageArchitectures` ([servers/code.md](servers/code.md), "Which machine takes a card") |
 | `selfMonitor` | `self-monitor`: tells the owner when a part stops working | `access.ownerUserId`, to tell anyone |
 | `quickPrompts` | none: a background job in the head that writes suggested first messages | `models.services.quickPrompts`, or the title model |
-| `face` | none: the root voice's animated face, drawn from the palette | on by default; off, the head draws the mark |
+| `initiative` | none: Vera's own rounds: the check for what is new runs, and a round reads and records matters (`initiative.every`, `models.services.initiative`) | a Settings service to read them live |
+| `face` | none: the voices' animated faces (`voices[].avatar`, `brand.faceStyle`) | on by default; off, the head draws the mark |
 
-The proxy (or the tunnel's `cloudflared`) has no flag: the public door is not something a tenant turns off.
+The proxy has no flag: the public door is not something a tenant turns off.
 
 ### `deploy`, `inbox`, `retention`, `sharing`, `storage`, `spend`, `memory`, `gates`
 
 ```yaml
 deploy:
-  ingress: { kind: acme, email: ops@example.com }     # acme | internal | tunnel | none (install.md, Public access)
+  ingress: { kind: acme, email: ops@example.com }     # acme | internal | private | none (install.md, Public access)
 inbox:
   senders:
     - { name: inbox, tokenRef: INBOX_TOKEN, userId: "64f0c0ffee0000000000abcd", email: owner@example.com }
@@ -461,10 +473,10 @@ memory:
 gates: { pendingTtlHours: 48, resolvedTtlDays: 7 }
 ```
 
-- `deploy.ingress.appsHost`: the second name MCP Apps views are served from, `apps.<domain>` unless set; with `private` or `none`, setting it is what turns Apps on; not with `tunnel`, nor one of the head's own names ([install.md](install.md#the-name-mcp-apps-are-served-from)).
+- `deploy.ingress.appsHost`: the second name MCP Apps views are served from, `apps.<domain>` unless set; with `private` or `none`, setting it is what turns Apps on; never one of the head's own names ([install.md](install.md#the-name-mcp-apps-are-served-from)).
 - `deploy.ingress.address`: with `private`, which needs it, one private address; with `acme`, optional, one address of the machine or a list of one IPv4 and one IPv6, which the proxy then listens on alone ([install.md](install.md#listening-on-named-addresses)).
 - `deploy.ingress.acmeCa`: with `acme`, another ACME directory than Let's Encrypt's, such as its staging one; an `https` URL ([install.md](install.md#trying-a-certificate-authority-first)).
-- `deploy.ingress`: `email` only with `acme`; `tunnelTokenRef` (remotely managed) or `tunnelCredentialsRef` with `tunnelId` (locally managed) only with `tunnel`, and exactly one of the two ways ([install.md](install.md#public-access)).
+- `deploy.ingress`: `email` only with `acme`; `port` and `trustedProxies` only with `private` ([install.md](install.md#public-access)).
 - `inbox.senders`: one row per sender the inbound route accepts, each with its own token (`tokenRef` names a credential) and the user whose conversation it lands in. `email` lets a service that knows someone only by email find their sender; name it on every sender with several people. Without `inbox`, the route answers 503.
 - `retention`: decides how long a conversation survives before the data exists. `temporary` expires only temporary chats; `all` gives every conversation and message an expiry. Unset, the head's own default applies, which is a decision nobody made.
 - `sharing.guestDays`, `sharing.guestMaxDays`, `sharing.guestsPerPerson`: how long a guest from outside the installation lasts unless its inviter picks another length (30 days), the longest an inviter may pick (90) and how many guests one person may have at a time (10); who may invite one is the `sharing.guests` capability, administrators until a role is given it ([multi-user.md](multi-user.md), "Guests").
@@ -517,6 +529,7 @@ A grant names a person, a role, a surface (`machine:<id>`) or one run, and a rea
 | `artifacts` | `dir`, `retentionDays` (14), `noticeDays` (10, less than `retentionDays`), `maxBytes` (33554432, 64 KiB to 256 MiB) | `features.artifacts` |
 | `browserPanel` | `neverPicture` (host patterns the panel never photographs, added to a built-in list of password managers, banks and account pages), `neverPictureWords`, `pictures` (per browser mount, `on` or `off`), `machineProfiles` | `features.browserPanel` |
 | `quickPrompts` | `max` (4, 1 to 8), `fallback` (fixed prompts for a person with no conversation yet) | `features.quickPrompts` |
+| `initiative` | `every` (`1h`; `30m`, `3h` or `1d`) | `features.initiative` |
 | `skillTrees` | `head` (mount the shared and head trees into the head), `voices` (the voices that see the head's product skills; unset every voice, empty none) | always; it only narrows |
 
 ### `code.projects[].delivery`

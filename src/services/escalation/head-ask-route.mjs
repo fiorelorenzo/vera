@@ -21,7 +21,7 @@
 //     gets the first answer's receipt.
 import { ownsRecord } from "../../tenant/scope.mjs";
 import { decideGate } from "./approval-decisions.mjs";
-import { MAX_ANSWER_TEXT, checkContent, resolutionOf, schemaOfGate } from "../../shared/question.mjs";
+import { MAX_ANSWER_TEXT, checkContent, isAbout, resolutionOf, schemaOfGate } from "../../shared/question.mjs";
 
 const GATE_ID = /^[A-Za-z0-9._:-]{1,128}$/;
 const KEY = /^[A-Za-z0-9._:-]{1,80}$/;
@@ -45,6 +45,21 @@ const ok = (extra) => ({ status: 200, body: { ok: true, ...extra } });
  * they delegated (`code`, or the drafted card of a finding). Whose it is, is checked apart from this.
  */
 const ownAsk = (gate) => Boolean(gate.form?.ask || gate.form?.lease?.machine || gate.form?.code || gate.form?.source === "finding");
+
+/**
+ * What was answered, for the head's ledger, when the question is one of Vera Code: its title, its card and the answer chosen, in the
+ * words its button had. Words the person typed are not part of it. Null for any other question.
+ */
+function askedOf(gate, answer) {
+  if (!gate.form?.code && gate.form?.source !== "finding") return null;
+  const about = isAbout(gate.form.about) ? gate.form.about : null;
+  const label = about?.answers.find((each) => each.value === answer)?.label ?? (gate.options?.includes(answer) ? answer : undefined);
+  return {
+    title: about?.title ?? String(gate.question).split("\n")[0].slice(0, 500),
+    ...(about?.card ? { card: about.card } : {}),
+    ...(label ? { answer: label } : {}),
+  };
+}
 
 const passwordStatus = (status) => ({ pending: "pending", submitted: "answered", filled: "answered", cancelled: "cancelled", expired: "expired", refused: "expired" })[status] ?? "expired";
 
@@ -88,10 +103,13 @@ export function createHeadAsks({ tenant, secrets, listGates, getGate, resolveGat
         if (!mine(caller, gate.userId)) continue;
         // A machine's question says it was closed by its flag, so a person's own words are never read as that.
         const lapsed = gate.form?.ask ? Boolean(gate.closed) : String(gate.resolution ?? "").startsWith("expired");
-        const status = gate.status === "pending" ? "pending" : lapsed ? "expired" : "answered";
+        // One its asker took back was answered by nobody.
+        const ended = gate.closed === "withdrawn" ? "cancelled" : lapsed ? "expired" : "answered";
+        const status = gate.status === "pending" ? "pending" : ended;
         asks.push({
           id: gate.id, kind: "gate", status, question: String(gate.question ?? "").slice(0, QUESTION_SHOWN), options: gate.options ?? [], profile: null,
           requestedSchema: schemaOfGate(gate),
+          ...(isAbout(gate.form?.about) ? { about: gate.form.about } : {}),
           createdAt: gate.createdAt, ...(leaseOf(gate) ? { lease: leaseOf(gate) } : {}), ...(gate.form?.ask?.name ? { from: String(gate.form.ask.name).slice(0, 60) } : {}),
         });
     }
@@ -150,7 +168,12 @@ export function createHeadAsks({ tenant, secrets, listGates, getGate, resolveGat
     if (!gate || gate.kind !== "gate") return refuse(404, "no-ask", "there is no such question for you");
     if (!mine(caller, gate.userId) || (machineOnly && !ownAsk(gate))) return refuse(404, "no-ask", "there is no such question for you");
     const posted = (state.postedGates[gateId] ??= { runId: gate.runId ?? null, postedAt: new Date(now()).toISOString() });
-    const replay = () => (key && posted.resolvedKey === key ? ok({ replay: true, gateId }) : refuse(409, "answered", "this question was already answered"));
+    /** A retry of an answer that landed says again what was answered: the head's record of it may be the thing that was lost. */
+    const replay = () => {
+      if (!key || posted.resolvedKey !== key) return refuse(409, "answered", "this question was already answered");
+      const asked = askedOf(gate, gate.answer?.content?.answer ?? content?.answer ?? gate.options?.[optionIndex] ?? text?.trim());
+      return ok({ replay: true, gateId, ...(asked ? { asked } : {}) });
+    };
     if (posted.resolvedAt || gate.status !== "pending") return replay();
     const options = gate.options ?? [];
     if (options.length > 0 && hasText) return refuse(400, "invalid", "this question is answered with one of its options");
@@ -161,6 +184,11 @@ export function createHeadAsks({ tenant, secrets, listGates, getGate, resolveGat
     const given = enveloped ? typed : { answer: hasOption ? options[optionIndex] : text.trim() };
     const why = checkContent(schemaOfGate(gate), given);
     if (why !== null) return refuse(400, "invalid", why);
+    // An answer that carries the person's words is nothing without them, and the question stays open.
+    const chosen = isAbout(gate.form?.about) ? gate.form.about.answers.find((each) => each.value === given.answer) : null;
+    if (chosen?.text?.required && !String(given[chosen.text.name] ?? "").trim()) return refuse(400, "invalid", "this answer says what to change");
+    // Words typed for another answer would be lost with a yes.
+    if (chosen && !chosen.text && gate.form.about.answers.some((each) => each.text && String(given[each.text.name] ?? "").trim())) return refuse(400, "invalid", "this answer takes no words: ask for the correction, or clear them");
     const answer = { action: "accept", content: given };
 
     const verdict = await decideGate({
@@ -177,7 +205,8 @@ export function createHeadAsks({ tenant, secrets, listGates, getGate, resolveGat
     });
     if (verdict !== "resolved") return replay();
     log(`gate ${gateId} answered from the head`);
-    return ok({ replay: false, gateId });
+    const asked = askedOf(gate, given.answer);
+    return ok({ replay: false, gateId, ...(asked ? { asked } : {}) });
   }
 
   return { list, submitSecret, cancelSecret, answerGate };

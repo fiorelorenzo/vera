@@ -50,6 +50,9 @@ const glideTimeout = 700;
 const attachThreshold = 150;
 const detachThreshold = 24;
 
+/** A row that opens more below itself and is closed now. A menu or a dialog opens over the thread, so it is not one. */
+const CLOSED_DISCLOSURE = '[aria-expanded="false"]:not([aria-haspopup])';
+
 const prefersReducedMotion = () =>
   typeof window !== 'undefined' &&
   typeof window.matchMedia === 'function' &&
@@ -85,6 +88,8 @@ export default function useMessageScrolling({
   const lastScrollTopRef = useRef(-1);
   const wasSubmittingRef = useRef(false);
   const suppressNextResizeFollowRef = useRef(false);
+  /** The last press was on a closed row: the reader is opening it, wherever that leaves them. */
+  const openedRowRef = useRef(false);
   /** The conversation whose newest message has already been landed on, so the
    *  stream deltas that follow cannot re-take a reader who scrolled away. */
   const landedConversationRef = useRef<string | null>(null);
@@ -298,7 +303,7 @@ export default function useMessageScrolling({
          *  their own thread as still riding the stream, and handing them back to the
          *  bottom they deliberately left. Where the interaction actually left them
          *  decides it, so one that kept them on the end keeps streaming. */
-        isStuckRef.current = isNearBottomRef.current;
+        isStuckRef.current = !openedRowRef.current && isNearBottomRef.current;
         return;
       }
 
@@ -339,8 +344,19 @@ export default function useMessageScrolling({
       return;
     }
 
-    const suppressNextResizeFollow = () => {
+    const suppressNextResizeFollow = (event: Event) => {
       suppressNextResizeFollowRef.current = true;
+      /** Opening something is reading it. A panel rolls open a few pixels a frame, each well inside the near-bottom band, so
+       *  its height cannot tell: following would carry the row just opened off the screen. Scrolling back down follows again. */
+      const activates = !(event instanceof KeyboardEvent) || ['Enter', ' '].includes(event.key);
+      openedRowRef.current =
+        activates &&
+        event.target instanceof Element &&
+        event.target.closest(CLOSED_DISCLOSURE) != null;
+      if (openedRowRef.current) {
+        isStuckRef.current = false;
+        glideInterruptedRef.current = true;
+      }
     };
 
     contentEl.addEventListener('pointerdown', suppressNextResizeFollow, true);

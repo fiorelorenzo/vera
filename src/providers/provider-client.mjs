@@ -87,6 +87,12 @@ const safeParse = (text) => {
   }
 };
 
+/** `more` added to `total`, a count at a time. */
+function addUsage(total, more) {
+  for (const [name, count] of Object.entries(more)) total[name] = (total[name] ?? 0) + count;
+  return total;
+}
+
 /** A cited page: http(s) only (a source list is shown to people and read by models, never a `javascript:` or `file:` link). */
 function addSource(sources, url, title) {
   if (typeof url !== "string" || !/^https?:\/\//i.test(url) || sources.some((s) => s.url === url)) return;
@@ -136,7 +142,13 @@ const anthropic = {
     return {
       content,
       stopReason: data?.stop_reason ?? null,
-      usage: { inputTokens: data?.usage?.input_tokens ?? 0, outputTokens: data?.usage?.output_tokens ?? 0 },
+      // Anthropic counts what the prompt cache read and wrote beside `input_tokens`; the other APIs count it inside their input.
+      usage: {
+        inputTokens: data?.usage?.input_tokens ?? 0,
+        outputTokens: data?.usage?.output_tokens ?? 0,
+        ...(data?.usage?.cache_read_input_tokens ? { cacheReadTokens: data.usage.cache_read_input_tokens } : {}),
+        ...(data?.usage?.cache_creation_input_tokens ? { cacheWriteTokens: data.usage.cache_creation_input_tokens } : {}),
+      },
       sources,
       searches,
       // A paused server-tool turn is continued by sending Vera's own blocks back.
@@ -457,8 +469,7 @@ export function createProviderClient({ provider, readCredential, fetchImpl, subs
       }
       total.content.push(...parsed.content);
       total.stopReason = parsed.stopReason;
-      total.usage.inputTokens += parsed.usage.inputTokens;
-      total.usage.outputTokens += parsed.usage.outputTokens;
+      addUsage(total.usage, parsed.usage);
       total.searches += parsed.searches;
       for (const source of parsed.sources) addSource(total.sources, source.url, source.title);
       if (!parsed.resume || turn >= MAX_PAUSE_CONTINUATIONS || Date.now() >= deadline) {
@@ -483,7 +494,7 @@ export function createProviderClient({ provider, readCredential, fetchImpl, subs
    * @param {number} [request.maxTokens]
    * @param {number} [request.timeoutMs]
    * @param {{ maxUses?: number }} [request.webSearch] - turn on the provider's native web search tool.
-   * @returns {Promise<{content: Array<Record<string, unknown>>, stopReason: string | null, usage: {inputTokens: number, outputTokens: number}, sources: Array<{url: string, title: string}>, searches: number}>}
+   * @returns {Promise<{content: Array<Record<string, unknown>>, stopReason: string | null, usage: {inputTokens: number, outputTokens: number, cacheReadTokens?: number, cacheWriteTokens?: number}, sources: Array<{url: string, title: string}>, searches: number, accountPrefix?: string}>}
    */
   async function call(request) {
     const { model, messages, tools, toolChoice, webSearch } = request;
@@ -500,7 +511,7 @@ export function createProviderClient({ provider, readCredential, fetchImpl, subs
     if (called(first)) return first;
     const second = await send(asked);
     if (!called(second)) throw new ProviderCallError(provider, `answered twice without calling the "${toolChoice}" tool (${second.stopReason})`);
-    return { ...second, usage: { inputTokens: first.usage.inputTokens + second.usage.inputTokens, outputTokens: first.usage.outputTokens + second.usage.outputTokens } };
+    return { ...second, usage: addUsage({ ...first.usage }, second.usage) };
   }
 
   /** `request` as it is, to the provider: one account after the other for a plan. */
@@ -543,7 +554,8 @@ export function createProviderClient({ provider, readCredential, fetchImpl, subs
     let last;
     for (const prefix of prefixes) {
       try {
-        return await attempt({ ...request, model: `${prefix}/${model}` }, { key, secrets: [key, ...prefixes], proxyUrl: plan.url });
+        // `accountPrefix` says which of the accounts answered: what the ledger's row names.
+        return { ...(await attempt({ ...request, model: `${prefix}/${model}` }, { key, secrets: [key, ...prefixes], proxyUrl: plan.url })), accountPrefix: prefix };
       } catch (err) {
         if (err instanceof ProviderCallError && NEXT_ACCOUNT_STATUSES.includes(err.status)) {
           last = err;

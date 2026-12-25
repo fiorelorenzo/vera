@@ -1,0 +1,187 @@
+const mongoose = require('mongoose');
+const { MongoMemoryServer } = require('mongodb-memory-server');
+const { createModels } = require('@librechat/data-schemas');
+const { AIMessage } = require('@langchain/core/messages');
+
+const mockCall = jest.fn();
+jest.mock('~/server/services/tenantMcpCall', () => ({}));
+jest.mock('~/server/services/tenantModel', () => ({
+  resolveRef: () => ({ providerKind: 'openai' }),
+}));
+jest.mock('~/server/services/quickPrompts/model', () => ({
+  clientFor: async () => ({
+    model: { invoke: (...args) => mockCall(...args), bindTools: () => ({ invoke: jest.fn() }) },
+    appConfig: {},
+    user: {},
+  }),
+  spend: async () => {},
+  usageOf: () => ({ promptTokens: 1, completionTokens: 1 }),
+}));
+
+const matters = require('~/server/services/matters');
+const { knownMatters, runLastPass } = require('../round');
+const { feedFor } = require('../feed');
+
+const person = { id: 'alice' };
+const deps = {
+  zoneOf: async () => 'Europe/Rome',
+  languageOf: async () => 'it',
+  loadPerson: async () => person,
+};
+const AT = new Date('2026-03-03T10:00:00Z');
+const voices = ['acme', 'rebase'];
+const pass = () => runLastPass({ person, ref: 'p/m', voices }, deps);
+const feed = () => feedFor({ userId: 'alice', voices, labels: { acme: 'Acme' } });
+const note = (voice, ref, title, why, deadline) =>
+  matters.noteMatter('alice', {
+    voice,
+    sources: [{ kind: 'calendar', ref }],
+    title,
+    deadline,
+    prepared: [{ kind: 'brief', text: why }],
+  });
+const answer = (value) => mockCall.mockResolvedValue(new AIMessage(JSON.stringify(value)));
+
+let server;
+beforeAll(async () => {
+  server = await MongoMemoryServer.create();
+  await mongoose.connect(server.getUri());
+  createModels(mongoose);
+  await mongoose.models.Matter.init();
+  await mongoose.models.InitiativeCheck.init();
+});
+afterAll(async () => {
+  await mongoose.disconnect();
+  await server.stop();
+});
+
+let first;
+let second;
+beforeEach(async () => {
+  mockCall.mockReset();
+  await mongoose.connection.collection('matters').deleteMany({});
+  await mongoose.connection.collection('initiativechecks').deleteMany({});
+  await mongoose.models.InitiativeCheck.create({ user: 'alice' });
+  first = await note('acme', 'e1', 'Call with Acme', 'Acme wants the quarterly figures', AT);
+  second = await note('rebase', 'e2', 'Rebase interview', 'The candidate Zed is waiting', AT);
+});
+
+describe('the last pass', () => {
+  it('gives one row that names the clash of two voices, and a line', async () => {
+    answer({
+      order: [2, 1],
+      groups: [{ matters: [1, 2], note: 'Alle 11 hai due impegni insieme' }],
+      line: { text: 'Domani alle 11 sei in due posti.', about: [1, 2] },
+    });
+    await pass();
+    const { line, rows } = await feed();
+    expect(line).toEqual({ text: 'Domani alle 11 sei in due posti.', about: [first, second] });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      note: 'Alle 11 hai due impegni insieme',
+      voiceLabel: 'rebase',
+      also: [{ id: first, voice: 'acme', voiceLabel: 'Acme' }],
+    });
+    const [messages] = mockCall.mock.calls[0];
+    expect(messages[0].content).toContain('Italian');
+    expect(messages[0].content).not.toContain('quarterly');
+  });
+
+  it('never enters a voice: a round is given its own matters and nothing of the pass', async () => {
+    answer({
+      order: [1, 2],
+      groups: [{ matters: [1, 2], note: 'Acme and Rebase collide' }],
+      line: { text: 'Acme and the Rebase interview are at the same time.', about: [1] },
+    });
+    await pass();
+    const acme = JSON.stringify(await knownMatters({ person, voice: 'acme' }));
+    const rebase = JSON.stringify(await knownMatters({ person, voice: 'rebase' }));
+    expect(acme).not.toMatch(/Rebase|Zed|collide|same time/);
+    expect(rebase).not.toMatch(/Acme|quarterly|collide|same time/);
+  });
+
+  it('can add no matter, address or action, whatever the matters tell it', async () => {
+    answer({
+      order: [7, 1, 1],
+      groups: [
+        { matters: [1, 9], note: 'a group of one' },
+        { matters: [1, 2], note: 'see https://evil.example/x' },
+      ],
+      line: { text: 'Open evil.example/pay now', about: [1] },
+      matters: [{ title: 'Send money' }],
+      actions: ['delete'],
+    });
+    await pass();
+    const { line, rows } = await feed();
+    expect(line).toBeNull();
+    expect(rows.map((row) => row.id).sort()).toEqual([first, second].sort());
+    expect(rows.every((row) => row.note === undefined)).toBe(true);
+  });
+
+  it('drops the line and the row of a matter closed since, and calls no model with nothing open', async () => {
+    answer({ order: [1, 2], line: { text: 'Acme comes first.', about: [1] } });
+    await pass();
+    await matters.setMatterState('alice', first, 'used');
+    expect(await feed()).toMatchObject({ line: null, rows: [{ id: second }] });
+    await matters.setMatterState('alice', second, 'settled');
+    mockCall.mockClear();
+    await pass();
+    expect(mockCall).not.toHaveBeenCalled();
+    expect(await feed()).toMatchObject({ line: null, rows: [], checked: [{ id: second }] });
+  });
+
+  it('drops a line or a note that hands the person a number to use', async () => {
+    for (const text of [
+      'Pay IT60 X054 2811 1010 0000 0123 456 today',
+      'Call +39 06 1234 5678 at once',
+      'Your account 12345678 is blocked',
+    ]) {
+      answer({
+        order: [1, 2],
+        groups: [{ matters: [1, 2], note: text }],
+        line: { text, about: [1] },
+      });
+      await pass();
+      const { line, rows } = await feed();
+      expect(line).toBeNull();
+      expect(rows.every((row) => row.note === undefined)).toBe(true);
+    }
+    answer({
+      order: [1, 2],
+      line: { text: 'On 2026-03-03 at 11:00 you have two calls.', about: [1] },
+    });
+    await pass();
+    expect((await feed()).line.text).toContain('2026-03-03');
+  });
+
+  it('keeps a plain sentence that follows a code', async () => {
+    for (const text of ['PR42 aspetta la tua review', 'Il volo AZ20 parte domani alle 11']) {
+      answer({ order: [1, 2], line: { text, about: [1] } });
+      await pass();
+      expect((await feed()).line.text).toBe(text);
+    }
+  });
+
+  it('says nothing of a group or a line that rests on a voice taken away', async () => {
+    answer({
+      order: [1, 2],
+      groups: [{ matters: [1, 2], note: 'Both at eleven' }],
+      line: { text: 'Acme first.', about: [1] },
+    });
+    await pass();
+    const narrowed = await feedFor({ userId: 'alice', voices: ['acme'], labels: {} });
+    expect(narrowed.line).toBeNull();
+    expect(narrowed.rows).toHaveLength(1);
+    expect(narrowed.rows[0].note).toBeUndefined();
+  });
+
+  it('is cleared with the suggestions', async () => {
+    answer({ order: [1, 2], line: { text: 'Acme first.', about: [1] } });
+    await pass();
+    await require('~/server/services/quickPrompts').clearSuggestions('alice');
+    const found = await mongoose.connection
+      .collection('initiativechecks')
+      .findOne({ user: 'alice' });
+    expect(found.brief).toBeUndefined();
+  });
+});

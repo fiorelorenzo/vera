@@ -15,10 +15,10 @@ const FACTS = `query($owner: String!, $name: String!, $ref: String!, $branch: St
   repository(owner: $owner, name: $name) {
     ref(qualifiedName: $ref) { target { oid } }
     pullRequests(headRefName: $branch, baseRefName: $base, states: OPEN, first: 10) { nodes {
-      number url isDraft isCrossRepository reviewDecision headRefOid
+      number url isDraft isCrossRepository reviewDecision headRefOid additions deletions changedFiles
       reviewThreads(first: 100, after: $threads) { nodes { isResolved } pageInfo { hasNextPage endCursor } }
       commits(last: 1) { nodes { commit { oid statusCheckRollup { contexts(first: 100, after: $checks) { nodes {
-        ... on CheckRun { name status conclusion }
+        ... on CheckRun { name status conclusion checkSuite { databaseId } }
         ... on StatusContext { context state }
       } pageInfo { hasNextPage endCursor } } } } } }
     } }
@@ -29,7 +29,7 @@ const WATCH = `query($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) { pullRequest(number: $number) {
     state headRefOid
     latestReviews(first: 30) { nodes { id state body authorAssociation author { login __typename } } }
-    reviewThreads(last: 100) { nodes { isResolved comments(last: 20) { nodes { id body path line authorAssociation author { login __typename } } } } }
+    reviewThreads(last: 100) { nodes { id isResolved comments(last: 20) { nodes { id body path line authorAssociation author { login __typename } } } } }
     commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100) { nodes {
       ... on CheckRun { name status conclusion databaseId summary }
       ... on StatusContext { context state description }
@@ -41,13 +41,18 @@ const WATCH = `query($owner: String!, $name: String!, $number: Int!) {
 const AUTOMATION = /^\.github\/(workflows|actions)\//;
 /** GitHub lists no more files than this for a pull request. */
 const MAX_FILES = 3000;
+/** The events whose workflow runs start again when a branch is pushed to. */
+const ON_PUSH = new Set(["push", "pull_request", "pull_request_target"]);
 
 const PASSED = new Set(["SUCCESS", "NEUTRAL", "SKIPPED"]);
 /** A check run or a commit status, as passed, failed or still running. */
 const checkOf = (node) => {
-  if (node.context !== undefined) return { name: node.context, state: node.state === "SUCCESS" ? "success" : node.state === "PENDING" || node.state === "EXPECTED" ? "pending" : "failure" };
-  if (node.status !== "COMPLETED") return { name: node.name, state: "pending" };
-  return { name: node.name, state: PASSED.has(node.conclusion) ? "success" : "failure" };
+  // `running` marks a pending one somebody is at work on, not one still queued or expected.
+  if (node.context !== undefined) return { name: node.context, state: node.state === "SUCCESS" ? "success" : node.state === "PENDING" || node.state === "EXPECTED" ? "pending" : "failure", ...(node.state === "PENDING" ? { running: true } : {}) };
+  // The check suite, by which the workflow run that made it is found.
+  const run = { name: node.name, ...(node.checkSuite ? { suite: node.checkSuite.databaseId } : {}) };
+  if (node.status !== "COMPLETED") return { ...run, state: "pending", ...(node.status === "IN_PROGRESS" ? { running: true } : {}) };
+  return { ...run, state: PASSED.has(node.conclusion) ? "success" : "failure" };
 };
 
 export function createGitHub({ token, fetch: send = fetch, url = GITHUB_URL }) {
@@ -115,8 +120,53 @@ export function createGitHub({ token, fetch: send = fetch, url = GITHUB_URL }) {
           return { name: check, failed: state === "failure", pending: state === "pending", job: node.databaseId, summary: node.summary ?? node.description ?? "" };
         }),
         reviews: pull.latestReviews.nodes,
-        threads: pull.reviewThreads.nodes.map(({ isResolved, comments }) => ({ resolved: isResolved, comments: comments.nodes })),
+        threads: pull.reviewThreads.nodes.map(({ id, isResolved, comments }) => ({ id, resolved: isResolved, comments: comments.nodes })),
       };
+    },
+
+    /**
+     * Merges `head` (a commit) into `branch`: the merge commit as `{ sha, parents }`, `{ conflict: true }` where GitHub cannot, or null where
+     * the branch holds it already.
+     */
+    async mergeInto(repo, branch, head, message) {
+      const { status, data } = await call("POST", `/repos/${repo}/merges`, { base: branch, head, commit_message: message }, [409]);
+      if (status === 409) return { conflict: true };
+      return status === 204 ? null : { sha: data.sha, parents: data.parents.map((parent) => parent.sha) };
+    },
+
+    /** How far `sha` is from the branch `base`: the commits it lacks (`behind`), the base's last (`tip`) and where the two parted (`fork`). */
+    async drift(repo, base, sha) {
+      const { data } = await call("GET", `/repos/${repo}/compare/${encodeURIComponent(base)}...${sha}`);
+      return { behind: data.behind_by, tip: data.base_commit.sha, fork: data.merge_base_commit.sha };
+    },
+
+    /** Whether the base changed a workflow since the two parted (`fork` to `tip`): merging it needs the Workflows permission. */
+    async bringsWorkflows(repo, fork, tip) {
+      const { data } = await call("GET", `/repos/${repo}/compare/${fork}...${tip}`);
+      return (data.files ?? []).some((file) => file.filename.startsWith(".github/workflows/"));
+    },
+
+    /**
+     * Of the `checks` of `sha`, the names of those that report again after a push: all but the ones a workflow run of another event made (a
+     * review, a comment, a dispatch). A token that may not read the runs counts them all.
+     */
+    async rerunning(repo, sha, checks) {
+      const { status, data } = await call("GET", `/repos/${repo}/actions/runs?head_sha=${sha}&per_page=100`, undefined, [403, 404]);
+      const other = new Set(status === 200 ? data.workflow_runs.filter((run) => !ON_PUSH.has(run.event)).map((run) => run.check_suite_id) : []);
+      return checks.filter((check) => !other.has(check.suite)).map((check) => check.name);
+    },
+
+    /** The files the pull request changes that the base changed too since the two parted (`fork` to `tip`): where a conflict is. */
+    async changedByBoth(repo, number, fork, tip) {
+      const { data } = await call("GET", `/repos/${repo}/compare/${fork}...${tip}`);
+      const theirs = new Set((data.files ?? []).map((file) => file.filename));
+      const both = [];
+      for (let page = 1; page <= 3; page += 1) {
+        const { data: files } = await call("GET", `/repos/${repo}/pulls/${number}/files?per_page=100&page=${page}`);
+        both.push(...files.flatMap(({ filename }) => (theirs.has(filename) ? [filename] : [])));
+        if (files.length < 100) break;
+      }
+      return both;
     },
 
     async comment(repo, number, body) {
@@ -141,7 +191,7 @@ export function createGitHub({ token, fetch: send = fetch, url = GITHUB_URL }) {
 
     async pull(repo, number) {
       const { data } = await call("GET", `/repos/${repo}/pulls/${number}`);
-      return { merged: data.merged, mergeSha: data.merge_commit_sha, head: data.head.sha, base: data.base.ref };
+      return { merged: data.merged, closed: data.state === "closed", mergeSha: data.merge_commit_sha, head: data.head.sha, base: data.base.ref };
     },
 
     /** Merges the pull request only while its head is `sha`, the commit that was checked. */
@@ -221,7 +271,7 @@ export function createGitHub({ token, fetch: send = fetch, url = GITHUB_URL }) {
         const contexts = commit?.statusCheckRollup?.contexts;
         unresolved += threads.nodes.filter((thread) => !thread.isResolved).length;
         checks.push(...(contexts?.nodes ?? []).map(checkOf));
-        pull = { number: node.number, url: node.url, head: commit?.oid === node.headRefOid ? node.headRefOid : (commit?.oid ?? null), draft: node.isDraft, changesRequested: node.reviewDecision === "CHANGES_REQUESTED" };
+        pull = { number: node.number, url: node.url, head: commit?.oid === node.headRefOid ? node.headRefOid : (commit?.oid ?? null), draft: node.isDraft, changesRequested: node.reviewDecision === "CHANGES_REQUESTED", files: node.changedFiles, additions: node.additions, deletions: node.deletions };
         if (!threads.pageInfo.hasNextPage && !contexts?.pageInfo.hasNextPage) {
           return { head, pull: { ...pull, unresolvedThreads: unresolved, checks, required: await requiredChecks(repo, base), changesWorkflows: await changesWorkflows(repo, pull.number) } };
         }

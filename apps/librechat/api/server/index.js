@@ -555,10 +555,13 @@ const startServer = async () => {
   app.use('/api/tenant/library', routes.tenantLibrary);
   /** TENANT-ONLY: what was spent and on what, from the spend ledger. */
   app.use('/api/tenant/usage', routes.tenantUsage);
+  /** TENANT-ONLY: whose a memory archive is, for the memory gate, with its key and no session. */
+  app.use('/api/tenant/memory-payer', routes.tenantMemoryPayer);
   /** TENANT-ONLY: the person's own Claude and ChatGPT plan accounts, a proxy to the Settings service's accounts API (404 unless TENANT_SETTINGS_URL). */
   app.use('/api/tenant/accounts', routes.tenantAccounts);
   /** TENANT-ONLY: a person's quick prompts and their "Clear suggestions". */
   app.use('/api/tenant/quick-prompts', routes.tenantQuickPrompts);
+  app.use('/api/tenant/initiative', routes.tenantInitiative);
   /** TENANT-ONLY: what the Settings People view needs from the head: profiles (`settings.read`) and memory counts (`users.manage`). */
   app.use('/api/tenant/people', routes.tenantPeople);
   /** TENANT-ONLY: every person's machines, for the administrators (`users.manage`); `/api/machines` is the person's own. */
@@ -691,6 +694,8 @@ const startServer = async () => {
       }
       /** TENANT-ONLY: arms the quick prompts job where the tenant turned the feature on; never stops the head. */
       require('./services/quickPrompts').startQuickPromptsJob();
+      /** TENANT-ONLY: arms the check for something new, which starts Vera's rounds; never stops the head. */
+      require('./services/initiative/start').startInitiativeCheck();
       /** TENANT-ONLY: ends the guests whose days ran out (sessions, grants), once a minute; a request or a sign-in is refused from the first moment either way. */
       require('./services/tenantGuests').startGuestSweep();
       serverReady = true;

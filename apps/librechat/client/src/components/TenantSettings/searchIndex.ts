@@ -26,6 +26,7 @@ export const ADMIN_TERMS: Record<string, TranslationKeys[]> = {
   code: [
     'com_tenant_settings_code_trackers',
     'com_tenant_settings_code_projects',
+    'com_tenant_settings_code_limits',
     'com_tenant_settings_code_runs',
     'com_tenant_settings_code_machines',
   ],

@@ -5,6 +5,7 @@ import type { TMessage, TReasoningOverride } from 'librechat-data-provider';
 import { useChatContext, useChatFormContext, useAddedChatContext } from '~/Providers';
 import { useGetLatestMessage } from '~/hooks/Messages/useLatestMessage';
 import { useAuthContext } from '~/hooks/AuthContext';
+import { departFace } from '~/components/Face/loadRig';
 import { mainTextareaId } from '~/common';
 import store from '~/store';
 
@@ -66,6 +67,7 @@ export default function useSubmitMessage() {
       if (submitted === false) {
         return false;
       }
+      departFace();
       methods.reset();
     },
     [ask, methods, addedConvo, setMessages, getMessages, getLatestMessage],

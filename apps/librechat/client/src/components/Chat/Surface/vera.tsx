@@ -5,6 +5,8 @@ import { Textarea } from '@librechat/client';
 import {
   SURFACE_LIMITS,
   childRefs,
+  readAction,
+  resolveOpenTarget,
   displayText,
   referenceOf,
   readPointer,
@@ -22,6 +24,7 @@ import type { ToolResultCardData } from '~/components/Chat/Messages/Content/Tool
 import { ToolResultCardView } from '~/components/Chat/Messages/Content/ToolResultCards/ToolResultCard';
 import { BrowserSessionOfProfile } from '~/components/Chat/Messages/Content/ToolResultCards/BrowserSessions';
 import { GalleryContext, useSurface } from './context';
+import ArtifactInline from '~/components/PublishedArtifacts/inline/ArtifactInline';
 import { ActionButton } from './layout';
 import SurfaceImage from './SurfaceImage';
 import DriveDetails, { DriveThumbnail } from './DriveDetails';
@@ -30,6 +33,9 @@ import { Children, Node } from './Node';
 import { useInput } from './inputs';
 import { useLocalize } from '~/hooks';
 import { cn } from '~/utils';
+
+/** The page of one artifact, the address its preview opens. */
+const ARTIFACT_PATH = /^\/artifacts\/([a-z0-9][a-z0-9-]{1,62})$/;
 
 interface Fact {
   label: string;
@@ -129,6 +135,13 @@ export function ObjectPreview({ component, scope }: NodeProps): ReactNode {
       {openLabel}
     </ActionButton>
   );
+  /** A card whose button opens one of the person's artifacts also opens it here, where MCP Apps run. */
+  const action = missing ? null : readAction(component, data, scope);
+  const artifact =
+    action?.name === 'open'
+      ? ARTIFACT_PATH.exec(resolveOpenTarget(action.context.url)?.href ?? '')?.[1]
+      : undefined;
+  const inline = artifact !== undefined && <ArtifactInline slug={artifact} title={title} />;
   const body = (
     <span className="min-w-0 flex-1">
       <span
@@ -151,6 +164,7 @@ export function ObjectPreview({ component, scope }: NodeProps): ReactNode {
         {picture}
         <FactList facts={facts} />
         {open !== false && <div>{open}</div>}
+        {inline}
         {drive != null && <DriveDetails file={drive} />}
       </div>
     );
@@ -188,6 +202,7 @@ export function ObjectPreview({ component, scope }: NodeProps): ReactNode {
       )}
       <FactList facts={facts} />
       {open !== false && <div>{open}</div>}
+      {inline}
       {drive != null && <DriveDetails file={drive} />}
     </div>
   );

@@ -41,6 +41,8 @@ function fakeGitHub() {
   const done = [];
   let merged = false;
   const fake = {
+    /** What a person did on GitHub: the number of the pull request and `merged` or `closed`. */
+    byHand: {},
     changesWorkflows: false,
     pushed: HEAD,
     done,
@@ -50,9 +52,12 @@ function fakeGitHub() {
       if (error) throw error;
       done.push(call);
     },
-    facts: async () => ({ head: HEAD, pull: { number: 7, url: URL_OF_PULL, head: HEAD, draft: false, changesRequested: false, unresolvedThreads: 0, checks: [{ name: "ci", state: "success" }], required: [], changesWorkflows: fake.changesWorkflows } }),
+    facts: async () => ({ head: fake.pushed, pull: { number: 7, url: URL_OF_PULL, head: fake.pushed, draft: false, changesRequested: false, unresolvedThreads: 0, checks: [{ name: "ci", state: "success" }], required: [], changesWorkflows: fake.changesWorkflows } }),
     workflowRuns: [],
-    pull: async (_repo, number) => ({ merged: number === 7 ? merged : false, mergeSha: MERGED, head: fake.pushed, base: "main" }),
+    pull: async (_repo, number) => ({ merged: (number === 7 && merged) || fake.byHand[number] === "merged", closed: Boolean(fake.byHand[number]), mergeSha: MERGED, head: fake.pushed, base: "main" }),
+    watch: async () => ({ open: true, head: HEAD, checks: [], reviews: [], threads: [] }),
+    // The base has not moved (`delivery-update.test.mjs` covers one that has).
+    drift: async () => ({ behind: 0 }),
     merge: async (_repo, number, sha, method) => (fake.act("merge", number, sha, method), (merged = true), MERGED),
     runs: async () => fake.workflowRuns,
     revert: async (_repo, number) => (fake.act("revert", number), { number: 8, url: URL_OF_REVERT, sha: REVERT_HEAD }),
@@ -77,7 +82,7 @@ async function setup(t, delivery = {}, address = fakeAddress([200]), who = {}) {
     delivery: { merge: "auto", method: "squash", preview: { trigger: "branch:preview", mode: "auto" }, production: { trigger: "workflow:deploy.yml", mode: "ask" }, ...delivery },
   };
   const notices = [];
-  const open = () => createCodeService({ notify: (text, _person, userId) => notices.push(userId ? `${userId}: ${text}` : text), fetching: address.fetching, userIdOf: () => who.userId ?? null, stateDir: dir, installations: [{ id: "lin", delegators: who.person ? [{ email: who.person }] : [] }], trackers: new Map([["lin", tracker]]), projects: [project], github: () => github, questions, strings: chatStrings("en").code, now });
+  const open = (locale = "en") => createCodeService({ notify: ({ from, text }, _person, userId) => notices.push(userId ? `${userId}: ${from}: ${text}` : `${from}: ${text}`), fetching: address.fetching, userIdOf: () => who.userId ?? null, stateDir: dir, installations: [{ id: "lin", delegators: who.person ? [{ email: who.person }] : [] }], trackers: new Map([["lin", tracker]]), projects: [project], github: () => github, questions, strings: chatStrings(locale).code, now });
   const service = open();
   service.board.enqueue({ installation: "lin", project: "app", delivery: "d1", person: who.person, card: { id: "c1", identifier: "APP-1", priority: 1, createdAt: "2026-01-01T00:00:00Z" } });
   const claim = await service.board.assign({ runner: "r", capacity: 1 });
@@ -107,7 +112,7 @@ test("a passing handoff is merged and its preview runs with no human step, and p
   const restarted = open();
   await ticks(restarted);
   assert.equal((await questions.list({})).gates.length, 1);
-  assert.equal((await answer("Yes")).question, `Release ${URL_OF_PULL} to production for APP-1? deploy.yml deploys the head of main, with everything else that is in it.`);
+  assert.equal((await answer("Release")).question, "APP-1\nRelease APP-1 to production, with everything else in main, which deploy.yml deploys?");
   await ticks(restarted);
   assert.deepEqual(github.done.at(-1), ["dispatch", "deploy.yml", "main"]);
   assert.equal(card(restarted).state, "done");
@@ -128,9 +133,80 @@ test("anything but yes is no: the merge is left alone, and so is everything afte
   await service.handoff(claim, done);
   await ticks();
   assert.deepEqual(github.done, []);
-  await answer("expired: nobody answered");
+  await answer("Do not merge");
   await ticks();
   assert.deepEqual([github.done, card().state, comments()], [[], "done", ["Not merged, as you chose."]]);
+});
+
+test("a merge question nobody answered for three days is still open, and still merges", async (t) => {
+  const { service, claim, github, questions, answer, ticks, clock } = await setup(t, { merge: "ask" });
+  await service.handoff(claim, done);
+  await ticks();
+  clock.at += 72 * 3600_000;
+  await questions.prune();
+  await ticks();
+  assert.equal((await questions.list({ status: "pending" })).gates.length, 1);
+  await answer("Merge");
+  await ticks();
+  assert.equal(github.done[0][0], "merge");
+});
+
+test("a merge question that had already expired is asked again once, and is not a no", async (t) => {
+  const { service, claim, github, questions, card, answer, ticks } = await setup(t, { merge: "ask" });
+  await service.handoff(claim, done);
+  await ticks();
+  await answer("expired: nobody answered");
+  await ticks();
+  await ticks();
+  const { gates } = await questions.list({});
+  assert.deepEqual([gates.length, gates.filter((gate) => gate.status === "pending").length, github.done, card().state], [2, 1, [], "delivering"]);
+  await answer("Merge");
+  await ticks();
+  assert.equal(github.done[0][0], "merge");
+});
+
+test("a merge made by hand takes the question away and the delivery goes on, and a closed pull request ends it", async (t) => {
+  for (const [what, pushed, state, done_, said] of [
+    ["merged", HEAD, "delivering", [["branch", "preview", MERGED]], /^Merged /],
+    ["merged", "d".repeat(40), "done", [], /no longer what passed the handoff/],
+    ["closed", HEAD, "done", [], /closed without being merged/],
+  ]) {
+    const { service, claim, github, questions, comments, card, ticks, clock } = await setup(t, { merge: "ask" });
+    await service.handoff(claim, done);
+    await ticks();
+    const [merge] = (await questions.list({})).gates;
+    github.byHand[7] = what;
+    github.pushed = pushed;
+    clock.at += 60_000;
+    await ticks();
+    const { gates } = await questions.list({});
+    assert.equal(gates.find((gate) => gate.id === merge.id).status, "resolved", what);
+    assert.deepEqual([github.done, card().state], [done_, state], what);
+    assert.match(comments()[0], said);
+  }
+});
+
+test("a correction is read from the words its question was made with, whatever language is spoken since", async (t) => {
+  const { service, open, claim, github, questions, card, ticks } = await setup(t, { merge: "ask" });
+  await service.handoff(claim, done);
+  await ticks();
+  const [gate] = (await questions.list({})).gates;
+  const content = { answer: "Ask for a correction", text: "Rename it." };
+  await questions.resolve({ gateId: gate.id, resolution: JSON.stringify(content), answer: { action: "accept", content } });
+  const italian = open("it");
+  await ticks(italian);
+  assert.deepEqual([github.done, card(italian).state], [[], "queued"]);
+  assert.match(card(italian).followUp.text, /Rename it\./);
+});
+
+test("a yes given to another change that reads the same merges nothing", async (t) => {
+  const { service, claim, github, questions, ticks, clock } = await setup(t, { merge: "ask" });
+  const about = { v: 1, kind: "merge", title: "APP-1", facts: [], links: [{ type: "change", url: "https://github.com/other/app/pull/7" }], answers: [] };
+  const { gateId } = await questions.create({ question: "APP-1\nMerge it for APP-1?", options: ["Merge", "Do not merge"], form: { code: true, about } });
+  await questions.resolve({ gateId, resolution: "Merge" });
+  await service.handoff(claim, done);
+  await ticks();
+  assert.deepEqual([github.done, (await questions.list({ status: "pending" })).gates.length], [[], 1]);
 });
 
 test("a project that never merges leaves the pull request, and a tag names the merged commit", async (t) => {
@@ -156,15 +232,29 @@ test("an outage is retried later, a refusal ends the delivery with its reason", 
   assert.deepEqual([github.done, card().state, comments()], [[], "done", ["The merge failed: Pull Request is not mergeable"]]);
 });
 
-test("commits pushed after the proof are never released, merged by someone or not", async (t) => {
-  const { service, claim, github, comments, card, answer, ticks } = await setup(t, { merge: "ask" });
+test("commits pushed after the proof are not merged on the yes given before them, and merged by someone are never released", async (t) => {
+  const pushed = "d".repeat(40);
+  const { service, claim, github, comments, card, answer, questions, ticks, clock } = await setup(t, { merge: "ask" });
   await service.handoff(claim, done);
   await ticks();
-  github.pushed = "d".repeat(40);
-  await answer("Yes");
+  github.pushed = pushed;
+  await answer("Merge");
   await ticks();
-  assert.deepEqual([github.done, card().state], [[], "done"]);
-  assert.match(comments()[0], /no longer what passed the handoff/);
+  clock.at += 60_000;
+  await ticks();
+  assert.deepEqual([github.done, card().state], [[], "delivering"]);
+  assert.match((await questions.list({ status: "pending" })).gates[0].question, /changed after the approval/);
+
+  const merged = await setup(t, { merge: "ask" });
+  await merged.service.handoff(merged.claim, done);
+  await merged.ticks();
+  merged.github.pushed = pushed;
+  merged.github.byHand[7] = "merged";
+  merged.clock.at += 60_000;
+  await merged.ticks();
+  assert.deepEqual([merged.github.done, merged.card().state], [[], "done"]);
+  assert.match(merged.comments()[0], /no longer what passed the handoff/);
+  assert.ok(comments().some((body) => body.includes("did not pass the handoff")));
 });
 
 test("a change to workflows is asked about even when merges are automatic", async (t) => {
@@ -173,7 +263,7 @@ test("a change to workflows is asked about even when merges are automatic", asyn
   await service.handoff(claim, done);
   await ticks();
   assert.deepEqual(github.done, []);
-  assert.match((await answer("Yes")).question, /changes workflows or actions.*not merged on its own/);
+  assert.match((await answer("Merge")).question, /changes workflows or actions.*merge it for APP-1/);
   await ticks();
   assert.equal(github.done[0][0], "merge");
 });
@@ -193,7 +283,7 @@ test("a delegation that arrives during a delivery queues the card when it ends",
   await service.handoff(claim, done);
   assert.equal(service.board.enqueue({ installation: "lin", delivery: "d2", sessionId: "s2", card: { id: "c1", priority: 1, createdAt: "2026-01-01T00:00:00Z" } }).queued, false);
   await ticks();
-  await answer("No");
+  await answer("Do not merge");
   await ticks();
   assert.deepEqual([card().state, card().run, card().sessionId, card().delivery], ["queued", "d2", "s2", undefined]);
 });
@@ -237,13 +327,25 @@ test("a release whose address keeps answering 500 ends with its revert open and 
   await past(run, 10 * 60_000);
   await past(run, 0);
   const { gates } = await run.questions.list({});
-  assert.deepEqual(gates.map((gate) => gate.question), [`The release of APP-1 failed its check: ${HEALTH} answered 500. I opened the revert ${URL_OF_REVERT}. Merge it?`]);
+  assert.deepEqual(gates.map((gate) => gate.question), ["APP-1\nThe release of APP-1 failed its check and the revert is open: merge the revert?"]);
   assert.deepEqual(run.github.done.filter(([kind]) => kind !== "tag"), [["merge", 7, HEAD, "squash"], ["revert", 7]], "nothing of the revert is merged unasked");
-  await run.answer("Yes");
+  await run.answer("Merge");
   await run.ticks();
   assert.deepEqual(run.github.done.at(-1), ["merge", 8, REVERT_HEAD, "squash"]);
   assert.equal(run.card().state, "done");
   assert.equal(run.card().checked, `${HEALTH} answered 500`);
+});
+
+test("a revert merged by hand takes its question away and ends the delivery", async (t) => {
+  const run = await setup(t, released(), fakeAddress([500]));
+  run.github.workflowRuns = ran("failure");
+  await run.service.handoff(run.claim, done);
+  await run.ticks();
+  run.github.byHand[8] = "merged";
+  run.clock.at += 60_000;
+  await run.ticks();
+  assert.deepEqual([run.card().state, (await run.questions.list({ status: "pending" })).gates], ["done", []]);
+  assert.match(run.comments().at(-1), /revert .* was merged/);
 });
 
 test("a release that recovers inside its time is delivered, with no revert", async (t) => {
@@ -263,7 +365,8 @@ test("a workflow that fails is told as such, and with `notify` nothing else is d
   await run.service.handoff(run.claim, done);
   await run.ticks();
   const told = "The check of production failed: the workflow .github/workflows/release.yml ended with failure.";
-  assert.deepEqual([run.comments().at(-1), run.notices], [told, [told]]);
+  assert.deepEqual([run.comments().at(-1), run.notices.length], [told, 1]);
+  assert.match(run.notices[0], /^Release check failed: /);
   assert.deepEqual([run.card().state, run.address.asked, run.github.done.filter(([kind]) => kind === "revert")], ["done", [], []]);
 });
 
@@ -285,7 +388,7 @@ test("a delegator who may not publish is told of a failed release, and the yes o
   told.github.workflowRuns = ran("failure");
   await told.service.handoff(told.claim, done);
   await told.ticks();
-  assert.match(told.notices[0], /^u1: The check of production failed/);
+  assert.match(told.notices[0], /^u1: Release check failed: /);
   const asked = await setup(t, released(), fakeAddress([200]), who);
   asked.github.workflowRuns = ran("failure");
   await asked.service.handoff(asked.claim, done);
@@ -316,5 +419,6 @@ test("an address that redirects off the public internet is not followed", async 
   await run.ticks();
   await past(run, 60_000);
   assert.deepEqual(run.address.asked, [HEALTH, HEALTH]);
-  assert.equal(run.notices[0], `The check of production failed: ${HEALTH} gave no answer: it is not a public address.`);
+  assert.equal(run.comments().at(-1), `The check of production failed: ${HEALTH} gave no answer: it is not a public address.`);
+  assert.match(run.notices[0], /^Release check failed: /);
 });

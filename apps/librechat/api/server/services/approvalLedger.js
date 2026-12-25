@@ -327,53 +327,97 @@ async function recordNativeCallOutcome({ userId, conversationId, toolCallId, too
   });
 }
 
+/** The two pauses that wait for a person: a tool approval, and a question the voice asked. */
+const WAITING_PAUSES = new Set(['tool_approval', 'ask_user_question']);
+
 /**
- * The calls the viewer's own runs are paused on right now, nobody has answered yet: one entry per paused call of every live pending
- * tool approval, read from the job store, the one place that holds a pause until it is answered (the ledger itself only learns of a call
- * when it is decided). A run a person stopped, an answered pause and one past its expiry are not listed by the store as active, so nothing
- * here can go stale and nothing has to be cleaned up. A subagent's call waits on its parent's job, so it is here like any other.
+ * The chats of the viewer whose run is paused right now and waits for them, the one that has waited longest first: read from the job
+ * store, the one place that holds a pause until it is answered. A run a person stopped, an answered pause and one past its expiry are
+ * not listed by the store as active, so nothing here can go stale. A subagent's pause waits on its parent's job, so it is here like
+ * any other. `tools` are the names of the calls a tool approval holds, and is empty for a question. Nothing reads the arguments.
  *
  * @param {object} params
  * @param {string} params.viewerId
  * @param {string} [params.tenantId]
- * @returns {Promise<Array<{ conversationId: string, actionId: string, toolCallId: string, name: string, agentId?: string, runAgentId?: string, since: Date }>>}
+ * @returns {Promise<Array<{ conversationId: string, title: string | null, tools: string[], since: string }>>}
  */
-async function listWaitingCalls({ viewerId, tenantId }) {
-  try {
-    /** Required here for the same reason as the models above: the write paths load with every MCP call. */
-    const { GenerationJobManager } = require('@librechat/api');
-    const streamIds = await GenerationJobManager.getActiveJobIdsForUser(viewerId, tenantId);
-    const jobs = await Promise.all(
-      streamIds.map((streamId) => GenerationJobManager.getJob(streamId)),
-    );
-    const waiting = [];
-    for (const [index, job] of jobs.entries()) {
-      const pendingAction = job?.metadata?.pendingAction;
-      if (
-        job?.status !== 'requires_action' ||
-        job.metadata?.userId !== viewerId ||
-        pendingAction?.payload?.type !== 'tool_approval'
-      ) {
-        continue;
-      }
-      for (const request of pendingAction.payload.action_requests) {
-        waiting.push({
-          conversationId: pendingAction.conversationId ?? streamIds[index],
-          actionId: pendingAction.actionId,
-          toolCallId: request.tool_call_id,
-          name: request.name,
-          agentId: pauseAgentId(pendingAction.payload, job.metadata.agent_id),
-          runAgentId: job.metadata.agent_id,
-          since: new Date(pendingAction.createdAt),
-        });
-      }
+async function listWaitingChats({ viewerId, tenantId }) {
+  /** Required here for the same reason as the models below: the write paths load with every MCP call. */
+  const { GenerationJobManager } = require('@librechat/api');
+  const streamIds = await GenerationJobManager.getActiveJobIdsForUser(viewerId, tenantId);
+  const jobs = await Promise.all(
+    streamIds.map((streamId) => GenerationJobManager.getJob(streamId)),
+  );
+  const waiting = [];
+  for (const [index, job] of jobs.entries()) {
+    const pendingAction = job?.metadata?.pendingAction;
+    if (
+      job?.status !== 'requires_action' ||
+      job.metadata?.userId !== viewerId ||
+      !WAITING_PAUSES.has(pendingAction?.payload?.type)
+    ) {
+      continue;
     }
-    return waiting;
-  } catch (error) {
-    logger.warn(
-      `[ApprovalLedger] Could not read the calls waiting for an answer: ${error.message}`,
-    );
+    waiting.push({
+      conversationId: pendingAction.conversationId ?? streamIds[index],
+      tools: (pendingAction.payload.action_requests ?? []).map(
+        (request) => splitToolName(request.name).tool,
+      ),
+      since: new Date(pendingAction.createdAt).toISOString(),
+    });
+  }
+  if (waiting.length === 0) {
     return [];
+  }
+  const { Conversation } = require('~/db/models');
+  const conversations = await Conversation.find({
+    user: viewerId,
+    conversationId: { $in: waiting.map((chat) => chat.conversationId) },
+  })
+    .select('conversationId title')
+    .lean();
+  const titles = new Map(conversations.map((each) => [each.conversationId, each.title || null]));
+  return waiting
+    .sort((a, b) => a.since.localeCompare(b.since))
+    .map((chat) => ({ ...chat, title: titles.get(chat.conversationId) ?? null }));
+}
+
+/** The name a question of Vera Code has in the ledger's tool column and search. */
+const QUESTION_TOOL = 'vera_code';
+
+/**
+ * A question of Vera Code the person answered in the app, as a row of the ledger: who and when, what was asked and which of its
+ * answers was chosen. It belongs to no conversation, so the gate's id stands in for the conversation, the action and the call, which
+ * also makes a second write of the same answer a no-op. Words the person typed are never kept.
+ *
+ * @param {object} params
+ * @param {string} params.userId
+ * @param {string} params.gateId
+ * @param {{ title: string, card?: string, answer?: string }} params.asked what the escalation service says was answered
+ */
+async function recordAnsweredQuestion({ userId, gateId, asked }) {
+  try {
+    return await withTimeout(
+      db.recordApprovalDecisions([
+        {
+          user: userId,
+          conversationId: gateId,
+          actionId: gateId,
+          toolCallId: gateId,
+          name: QUESTION_TOOL,
+          tool: QUESTION_TOOL,
+          decision: 'respond',
+          question: {
+            title: asked.title.slice(0, 500),
+            ...(asked.card && { card: asked.card.slice(0, 200) }),
+            ...(asked.answer && { answer: asked.answer.slice(0, 200) }),
+          },
+        },
+      ]),
+    );
+  } catch (error) {
+    logger.error(`[ApprovalLedger] Could not record the answer to ${gateId}`, error);
+    return 0;
   }
 }
 
@@ -389,67 +433,36 @@ async function listWaitingCalls({ viewerId, tenantId }) {
  * manager reading someone else's decision cannot open that person's chat, so no link and no title
  * is sent for it.
  *
- * The viewer's own paused calls (`listWaitingCalls`) are `pending` rows too, with no decision: they
- * count under `pending` and `all` on every page and are listed at the head of the first page when
- * the filter is none or `pending`, since a person has to act on them. They answer the same search.
+ * The ledger holds what was decided. What still waits is listed apart, by `listWaitingChats`.
  *
  * @param {object} params
  * @param {string} params.viewerId
- * @param {string} [params.tenantId]
  * @param {boolean} params.canReadAll
  * @param {string} [params.state]
  * @param {string} [params.q]
  * @param {string} [params.cursor]
  * @param {number} [params.limit]
  */
-async function listApprovalLedger({ viewerId, tenantId, canReadAll, state, q, cursor, limit }) {
+async function listApprovalLedger({ viewerId, canReadAll, state, q, cursor, limit }) {
   /** Required here, not at the top: the write paths above load with every MCP call, and a suite
    * that mocks `@librechat/data-schemas` must not have to build the models to import them. */
   const { User, Agent, Conversation } = require('~/db/models');
-  const [page, waitingCalls] = await Promise.all([
-    db.listApprovalLedger({
-      ...(canReadAll ? {} : { user: viewerId }),
-      state,
-      q,
-      cursor,
-      limit,
-    }),
-    listWaitingCalls({ viewerId, tenantId }),
-  ]);
-  const search = typeof q === 'string' ? q.trim().slice(0, 100).toLowerCase() : '';
-  const waiting = waitingCalls.filter((call) => {
-    const { tool, server } = splitToolName(call.name);
-    return (
-      search === '' ||
-      [call.name, tool, server].some((part) => part?.toLowerCase().includes(search))
-    );
+  const page = await db.listApprovalLedger({
+    ...(canReadAll ? {} : { user: viewerId }),
+    state,
+    q,
+    cursor,
+    limit,
   });
-  const counts = {
-    ...page.counts,
-    pending: page.counts.pending + waiting.length,
-    all: page.counts.all + waiting.length,
-  };
-  /** The first page of the unfiltered or the pending view: later pages are older decisions. */
-  const listedWaiting = cursor == null && (state == null || state === 'pending') ? waiting : [];
 
   const viewer = String(viewerId);
-  const userIds = [
-    ...new Set([
-      ...page.rows.map((row) => String(row.user)),
-      ...(listedWaiting.length > 0 ? [viewer] : []),
-    ]),
-  ];
-  const agentIds = [
-    ...new Set(
-      [
-        ...page.rows.map((row) => row.agentId),
-        ...listedWaiting.flatMap((call) => [call.agentId, call.runAgentId]),
-      ].filter(Boolean),
-    ),
-  ];
+  const userIds = [...new Set(page.rows.map((row) => String(row.user)))];
+  const agentIds = [...new Set(page.rows.map((row) => row.agentId).filter(Boolean))];
   const ownConversationIds = [
     ...new Set(
-      page.rows.filter((row) => String(row.user) === viewer).map((row) => row.conversationId),
+      page.rows
+        .filter((row) => String(row.user) === viewer && row.question == null)
+        .map((row) => row.conversationId),
     ),
   ];
   const [users, agents, conversations] = await Promise.all([
@@ -475,32 +488,7 @@ async function listApprovalLedger({ viewerId, tenantId, canReadAll, state, q, cu
   const voiceName = new Map(agents.map((agent) => [agent.id, agent.name || null]));
   const openable = new Set(conversations.map((conversation) => conversation.conversationId));
 
-  /** The paused calls come first, the one that has waited longest at the top: it is the one to answer first. */
-  const waitingRows = [...listedWaiting]
-    .sort((a, b) => a.since - b.since)
-    .map((call) => {
-      const named = splitToolName(call.name);
-      return {
-        id: `waiting:${call.actionId}:${call.toolCallId}`,
-        decidedAt: call.since.toISOString(),
-        tool: named.tool,
-        server: named.server ?? null,
-        decision: null,
-        state: 'pending',
-        outcome: null,
-        withheld: null,
-        reason: null,
-        waiting: true,
-        who: { name: userName.get(viewer) ?? null, own: true },
-        /** A subagent that is no voice of its own leaves the row with the voice of the run it belongs to, never with none. */
-        voice:
-          (call.agentId && voiceName.get(call.agentId)) ||
-          (call.runAgentId && voiceName.get(call.runAgentId)) ||
-          null,
-        conversation: { id: call.conversationId, exists: true },
-      };
-    });
-  const decidedRows = page.rows.map((row) => {
+  const rows = page.rows.map((row) => {
     const own = String(row.user) === viewer;
     return {
       id: String(row._id),
@@ -513,18 +501,20 @@ async function listApprovalLedger({ viewerId, tenantId, canReadAll, state, q, cu
       withheld: row.withheld ?? null,
       reason: row.reason ?? null,
       ...(row.summary && { summary: row.summary }),
+      ...(row.question && { question: row.question }),
       who: { name: userName.get(String(row.user)) ?? null, own },
       voice: (row.agentId && voiceName.get(row.agentId)) || null,
-      conversation: own
-        ? { id: row.conversationId, exists: openable.has(row.conversationId) }
-        : null,
+      conversation:
+        own && row.question == null
+          ? { id: row.conversationId, exists: openable.has(row.conversationId) }
+          : null,
     };
   });
 
   return {
     scope: canReadAll ? 'all' : 'own',
-    rows: [...waitingRows, ...decidedRows],
-    counts,
+    rows,
+    counts: page.counts,
     nextCursor: page.nextCursor,
     startedAt: page.startedAt ? page.startedAt.toISOString() : null,
   };
@@ -535,6 +525,8 @@ module.exports = {
   recordApprovalOutcome,
   recordNativeCallOutcome,
   listApprovalLedger,
+  listWaitingChats,
+  recordAnsweredQuestion,
   takeApprovedCall,
   takeApprovedFiles,
   rememberApprovedFiles,

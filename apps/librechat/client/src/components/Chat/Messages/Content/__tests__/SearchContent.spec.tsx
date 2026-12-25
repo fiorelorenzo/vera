@@ -7,6 +7,11 @@ import SearchContent, {
   rendersMarkdownLite,
 } from '~/components/Chat/Messages/Content/SearchContent';
 
+/* A handoff's avatar outside the app's providers: no voice has a face here. */
+jest.mock('~/components/Face', () => ({
+  VoiceAvatar: ({ fallback }: { fallback: React.ReactNode }) => fallback,
+}));
+
 jest.mock('~/hooks', () => ({
   useLocalize: () => (key: string) => key,
 }));

@@ -1,0 +1,137 @@
+// What Vera's own check asks the connectors of each voice (docs/head/new-chat.md, "Initiative"): "what is there now", with tools that
+// only read, for the head to compare with what it saw before. A probe belongs to a kind of connector (a catalog entry), never to a server's
+// name, so any installation's mail, calendar or tracker is covered once it is one the catalog knows.
+//
+//   GET  /v1/initiative/sources  { voices: [{ id, sources: [{ server, kind, prepare?, tools, pattern? }], servers, memory, web, workspace }] }: the
+//                                voices the signed-in person may use and, for each, the probes of the connectors it mounts and the person
+//                                reaches, and what a round of it may read: `servers` to ask for their tools, `memory` with the voice's
+//                                tags, `web` the web server where the voice has it, `workspace` what the maker may do in the voice's folder
+//   POST /v1/initiative/reads    { voice, tools: { <server>: [{ name, readOnly }] } } -> { reads: { <server>: [names] } }: of the tools the
+//                                servers list, those a round may call
+//
+// A tool is offered only when the voice holds it (`deny`, `keep`) and it is known to only read (`isRead`): nothing else is ever named.
+// `tools` are candidates, the first one the server lists is called. `pattern` cuts a text answer into items; without it the answer is JSON.
+// Pure: no I/O.
+import { canUseVoice, normalizeEmail } from "../../tenant/capabilities.mjs";
+import { isBrowserMount } from "../../../guard/gated-tools.mjs";
+import { catalogEntry, isListedUnsafe, isRead, toolNames } from "../../tenant/helpers.mjs";
+import { voiceTags } from "../../tenant/memory-bank.mjs";
+import { isLocalService, isOwnService } from "../../tenant/service-servers.mjs";
+import { acceptedHint, emptyWatch } from "../../shared/tool-watch.mjs";
+import { canReachServer } from "../../tenant/scope.mjs";
+import { holdsTool } from "./machine-connectors.mjs";
+
+/** `{now}`, `{week}` (seven days on) and `{since}` (two days ago) are filled by the head with instants; `{cloudId}` by `prepare`. */
+const PROBES = {
+  "google-workspace": [
+    { kind: "mail", tools: [{ tool: "search_gmail_messages", args: { query: "in:inbox newer_than:3d", page_size: 50 } }], pattern: "Message ID: (\\w+)" },
+    // The whole line of an event, so one that moved counts as new.
+    { kind: "calendar", tools: [{ tool: "get_events", args: { time_min: "{now}", time_max: "{week}", max_results: 50 } }], pattern: "^.*\\bID: [^|\\n]+\\| Link:.*$" },
+  ],
+  // The inbox, not the list of cards: it holds what others did that concerns the person, never their own changes (or Vera's as them).
+  // Its answer is TOON, not JSON: an entry is a "-" line, then its id and its time.
+  linear: [{ kind: "tracker", tools: [{ tool: "ListInboxNotifications", args: { limit: 50 } }], pattern: "^ *-\\n +id: (\\S+)\\n +createdAt: (\\S+)" }],
+  atlassian: [
+    {
+      kind: "tracker",
+      prepare: { tool: "getAccessibleAtlassianResources", args: {}, pattern: "\"id\"\\s*:\\s*\"([^\"]+)\"", as: "cloudId" },
+      tools: [{ tool: "searchJiraIssuesUsingJql", args: { cloudId: "{cloudId}", jql: "updated >= -2d ORDER BY updated DESC", fields: ["updated"], maxResults: 50 } }],
+    },
+  ],
+};
+
+/**
+ * The probes of `server` for one voice, the tools it may not use left out.
+ * @param {object} tenant
+ * @param {object} voice
+ * @param {object} server
+ */
+function probesOf(tenant, voice, server) {
+  const entry = catalogEntry(server, tenant);
+  if (server.memory !== undefined || !entry) return [];
+  const may = (tool) => held(voice, server, tool) && isRead(server, tool, tenant);
+  return (PROBES[entry.id] ?? []).flatMap((probe) => {
+    const tools = probe.tools.filter(({ tool }) => may(tool));
+    if (tools.length === 0 || (probe.prepare && !may(probe.prepare.tool))) return [];
+    return [{ server: server.name, ...probe, tools }];
+  });
+}
+
+/** The server a voice reads the web through: a round asks it for `web_search` and `web_fetch`, its own tools aside. */
+const WEB = "websearch";
+
+/** Whether the voice's lists hold `tool`: kept under any of its names where it has a list to keep, else denied under none of them. */
+function held(voice, server, tool) {
+  const keep = voice.keep?.[server.name] ?? null;
+  const connector = { name: server.name, voices: [{ deny: voice.deny?.[server.name] ?? [], keep }] };
+  const may = (name) => holdsTool(connector, name);
+  return keep === null ? toolNames(server, tool).every(may) : toolNames(server, tool).some(may);
+}
+
+/** What a round's maker may do in the voice's own folder: write files, and run code offline. */
+function makerOf(voice, mounted) {
+  const workspace = mounted.find((server) => server.name === "workspace");
+  const may = (tool) => held(voice, workspace, tool) && !isListedUnsafe(workspace, tool);
+  if (!workspace || !may("workspace_write")) return null;
+  return { run: may("workspace_run"), read: may("workspace_read") };
+}
+
+/** The voices the person may use, each with the servers it mounts that they reach. */
+function reachedVoices(tenant, email) {
+  const servers = new Map((tenant.servers ?? []).map((server) => [server.name, server]));
+  return (tenant.voices ?? [])
+    .filter((voice) => voice?.id && canUseVoice(tenant, email, voice.id))
+    .map((voice) => ({
+      voice,
+      mounted: (voice.servers ?? []).flatMap((name) => (servers.has(name) && canReachServer(tenant, { email }, name) ? [servers.get(name)] : [])),
+    }));
+}
+
+/**
+ * A public search or fetch service rather than the person's own data: what a round asks it leaves for a third party, so it is left out.
+ * The catalog names the ones it knows; a remote server that takes no sign-in can hold nothing of anybody's.
+ */
+const isPublicService = (server, tenant) =>
+  catalogEntry(server, tenant)?.publicService === true || (server.auth?.kind === "none" && !isOwnService(server) && !isLocalService(server));
+
+/** A server whose tools a round may be offered: no memory (recall is its own, tagged), no web, no browser and no public service. */
+const readable = (tenant) => (server) => server.memory === undefined && server.name !== WEB && !isBrowserMount(server.name) && !isPublicService(server, tenant);
+
+/**
+ * @param {object} tenant the loaded tenant
+ * @param {{ email?: string }} caller
+ */
+export function initiativeSources(tenant, caller) {
+  const voices = reachedVoices(tenant, normalizeEmail(caller?.email)).map(({ voice, mounted }) => ({
+    id: voice.id,
+    sources: mounted.flatMap((server) => probesOf(tenant, voice, server)),
+    servers: mounted.filter(readable(tenant)).map((server) => server.name),
+    memory: mounted
+      .filter((server) => server.memory !== undefined && held(voice, server, "recall"))
+      .map((server) => ({ server: server.name, tags: voiceTags(tenant, voice.id) ?? [] })),
+    web: mounted.some((server) => server.name === WEB) ? WEB : null,
+    workspace: makerOf(voice, mounted),
+  }));
+  return { voices };
+}
+
+/**
+ * Of the tools a voice's servers list, those a round may call: the catalog or the tenant file classifies them as reads, or the server
+ * declared `readOnlyHint` when the connector was accepted (`shared/tool-watch.mjs`); never one the file lists as a write, that asks or is refused, or that the voice does not hold. A name alone
+ * is never evidence.
+ * @param {object} tenant
+ * @param {{ email?: string }} caller
+ * @param {{ voice?: string, tools?: Record<string, { name?: string, readOnly?: boolean }[]> }} body
+ */
+export function initiativeReads(tenant, caller, body, watch = emptyWatch()) {
+  const found = reachedVoices(tenant, normalizeEmail(caller?.email)).find(({ voice }) => voice.id === body?.voice);
+  const reads = {};
+  for (const server of found?.mounted.filter(readable(tenant)) ?? []) {
+    const listed = body.tools?.[server.name];
+    if (!Array.isArray(listed)) continue;
+    reads[server.name] = listed
+      .filter(({ name, readOnly } = {}) => typeof name === "string" && held(found.voice, server, name) && !isListedUnsafe(server, name) && (isRead(server, name, tenant) || (readOnly === true && acceptedHint(watch, server, name))))
+      .map(({ name }) => name);
+  }
+  return { reads };
+}

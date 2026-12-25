@@ -15,11 +15,12 @@ import { providerClientFor, resolveModel } from "../../providers/provider-gatewa
  * @param {import("../../tenant/tenant.mjs").Tenant} tenant
  * @param {object} deps
  * @param {(name: string) => string} deps.readCredential - the value of a credential of the tenant (a provider's key).
- * @param {{ url: string, apiKey: () => string, prefixes: (plan: string) => Promise<string[]> } | null} [deps.subscription] - the memory role's way into the proxy, for a model on a plan.
+ * @param {{ url: string, apiKey: () => string, accounts: (plan: string) => Promise<Array<{ id: string, prefix: string }>> } | null} [deps.subscription] - the memory role's way into the proxy, for a model on a plan.
+ * @param {(row: { providerId: string, providerKind: string, model: string, accountId?: string, usage: object }) => Promise<void>} [deps.record] - counts each call in the ledger.
  * @param {typeof fetch} [deps.fetchImpl]
  * @param {{ dir?: string, now?: () => number, cache?: Map<string, object>, imdsUrl?: string }} [deps.aws] - a bedrock provider's credentials (`createProviderClient`): the default reads the broker's directory under the services' home.
  */
-export function memoryModel(tenant, { readCredential, subscription = null, fetchImpl, aws }) {
+export function memoryModel(tenant, { readCredential, subscription = null, record = null, fetchImpl, aws }) {
   const ref = tenant.models?.routing?.memoryAgent;
   if (!ref) return { reason: "no memory model is set (Settings, Models and accounts)" };
   const target = resolveModel(tenant, ref);
@@ -28,13 +29,20 @@ export function memoryModel(tenant, { readCredential, subscription = null, fetch
   if (!isClientKind(provider.kind)) return { reason: `the memory model "${ref}" is on a ${provider.kind} provider, which the cleanup cannot call` };
   if (provider.kind === "subscription" && !subscription) return { reason: `the memory model "${ref}" is on a plan and no account of the memory role is reachable from here` };
   if (provider.kind !== "subscription" && provider.kind !== "bedrock") {
-    // The compose install gives the gate only a plan's keys (the relay's); a provider's API key reaches it only where the gate reads the whole credential root (a devbox).
+    // With memory on the gate is given every provider's key (`service-spec.mjs`), so the installation's model on a key is called from here; a key not set yet is said as such.
     try {
       if (!readCredential(credentialOf(provider))) throw new Error("empty");
     } catch {
-      return { reason: `the memory model "${ref}" is on an API key the memory gate is not given` };
+      return { reason: `the memory model "${ref}" is on an API key the memory gate does not have` };
     }
   }
-  const client = providerClientFor(provider, { readCredential, fetchImpl, subscription: provider.kind === "subscription" ? subscription : undefined, aws: { dir: bedrockCredentialsDir(process.env.HOME ?? homedir(), tenant.id), ...aws } });
-  return { call: (request) => client.call({ ...request, model: modelId }) };
+  async function call(request) {
+    let accounts = [];
+    const way = provider.kind === "subscription" ? { url: subscription.url, apiKey: () => subscription.apiKey(), prefixes: async (plan) => (accounts = await subscription.accounts(plan)).map((account) => account.prefix) } : undefined;
+    const client = providerClientFor(provider, { readCredential, fetchImpl, subscription: way, aws: { dir: bedrockCredentialsDir(process.env.HOME ?? homedir(), tenant.id), ...aws } });
+    const out = await client.call({ ...request, model: modelId });
+    await record?.({ providerId: provider.id, providerKind: provider.kind, model: modelId, accountId: accounts.find((account) => account.prefix === out.accountPrefix)?.id, usage: out.usage });
+    return out;
+  }
+  return { call };
 }

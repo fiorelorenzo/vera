@@ -19,11 +19,17 @@
  * claim of a person (`attemptedAt`, written before anything is read) is the only lock: two processes cannot both compute one person
  * inside an hour, and a person who cleared in between is never written.
  */
-const { logger } = require('@librechat/data-schemas');
+const { logger, CHAT_SOURCE } = require('@librechat/data-schemas');
 const { quickPromptsConfig } = require('./config');
 const { buildDigest, digestCollections } = require('./digest');
 const { computeSet, findingOf } = require('./compute');
-const { openFindings, noteMatter, settleGone, clearMatters } = require('~/server/services/matters');
+const {
+  openFindings,
+  noteMatter,
+  settleGone,
+  clearMatters,
+  clearChatMatters,
+} = require('~/server/services/matters');
 const { quickPromptsCollection } = require('./store');
 
 const MINUTE_MS = 60 * 1000;
@@ -111,9 +117,29 @@ function createQuickPromptsJob({
     return items.filter((_item, index) => findings[index] == null || open.has(findings[index]));
   }
 
+  /** Of the chats these matters rest on, the ones that are no longer there. */
+  async function goneChats(userId, matters) {
+    const chats = matters
+      .flatMap((matter) => matter.sources)
+      .filter((source) => source.kind === CHAT_SOURCE)
+      .map((source) => source.ref);
+    if (chats.length === 0) {
+      return [];
+    }
+    const rows = await getDb()
+      .conversations.find(
+        { user: userId, conversationId: { $in: chats } },
+        { projection: { conversationId: 1 } },
+      )
+      .toArray();
+    const there = new Set(rows.map((row) => String(row.conversationId)));
+    return chats.filter((chat) => !there.has(chat));
+  }
+
   /**
-   * Records what was written. A person who cleared their suggestions meanwhile keeps no matter, and one whose account was
-   * deleted meanwhile keeps neither the set nor a matter: both are looked at after the writes, so none slips in between.
+   * Records what was written. A person who cleared their suggestions meanwhile keeps no matter, one whose account was
+   * deleted meanwhile keeps neither the set nor a matter, and a chat deleted meanwhile keeps none of its own: all are looked
+   * at after the writes, so none slips in between.
    */
   async function record(collection, userId, matters, at) {
     for (const matter of matters) {
@@ -124,6 +150,11 @@ function createQuickPromptsJob({
       await clearMatters(userId);
     } else if ((await collection.findOne({ user: userId }))?.cleared === true) {
       await clearMatters(userId);
+    } else {
+      const gone = await goneChats(userId, matters);
+      if (gone.length > 0) {
+        await clearChatMatters(userId, gone);
+      }
     }
   }
 

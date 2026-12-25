@@ -180,7 +180,7 @@ function blockFlags(tenant) {
     secondRead: serviceModelRef(tenant, "secondRead") !== undefined,
     // Each voice another one hands work to, and the model such a run takes.
     delegatedModels: Object.keys(delegatedRuns(tenant)).length > 0,
-    helperModels: tenant.features?.browserHelper !== false || tenant.features?.readingHelper !== false,
+    helperJobs: tenant.features?.browserHelper !== false || tenant.features?.readingHelper !== false,
     timezone: tenant.locale.timezone !== undefined,
     // The head loads deployment skills when there is any directory to load (the product's trees, the learned ones, or both).
     deploymentSkills: containerSkillDirs(tenant).length > 0,
@@ -215,7 +215,7 @@ const modelIdsOf = (provider) => provider?.models.map((model) => model.id).join(
  */
 const modelProvidersValue = (tenant) => `'${JSON.stringify(modelProviderMap(tenant)).replaceAll("'", "\\u0027")}'`;
 
-/** `TENANT_FACE`: the root voice's face for the head (`face-config.mjs`), one JSON object in single quotes like `TENANT_TEXTS`. */
+/** `TENANT_FACE`: the voices' faces for the head (`face-config.mjs`), one JSON object in single quotes like `TENANT_TEXTS`. */
 function faceValue(tenant) {
   const face = faceConfigOf(tenant);
   return face === undefined ? "" : `'${JSON.stringify(face).replaceAll("'", "\\u0027")}'`;
@@ -253,13 +253,12 @@ const voiceAgentsValue = (tenant, agentIds) => {
   return `'${JSON.stringify(byAgent).replaceAll("'", "\\u0027")}'`;
 };
 
-/** `TENANT_HELPER_MODELS`: `{ "<helper agent id>": "<provider id>/<model id>" }`, the model of the helper's voice: what it runs on where a person's plan does not serve the helper's own. */
-const helperModelsOf = (tenant, agentIds) =>
+/** `TENANT_HELPER_JOBS`: `{ "<helper agent id>": "browser" | "reading" }`, the job of each helper agent, which the Settings service answers a model for. */
+const helperJobsOf = (tenant, agentIds) =>
   Object.fromEntries(
     Object.entries(agentIds ?? {}).flatMap(([id, agent]) => {
       const parent = helperParent(id, tenant.voices);
-      const model = tenant.voices.find((voice) => voice.id === parent)?.model;
-      return model !== undefined && typeof agent === "string" && agent ? [[agent, model]] : [];
+      return parent !== undefined && typeof agent === "string" && agent ? [[agent, id.slice(parent.length + 1)]] : [];
     }),
   );
 
@@ -406,7 +405,7 @@ function templateValues(tenant, { agentIds = {} } = {}) {
     delegatedModelsJson: delegatedModelsValue(tenant),
     effortModelsJson: effortModelsValue(tenant),
     scheduleJobJson: scheduleJobValue(tenant),
-    helperModelsJson: `'${JSON.stringify(helperModelsOf(tenant, agentIds)).replaceAll("'", "\\u0027")}'`,
+    helperJobsJson: `'${JSON.stringify(helperJobsOf(tenant, agentIds)).replaceAll("'", "\\u0027")}'`,
     // Only read inside the `browserPanel` block: the live browser service's loopback address (`browser-live.mjs`).
     browserLiveUrl: `http://127.0.0.1:${BROWSER_LIVE_PORT}`,
     // Only read inside the `browserPanel` block: the browser broker's loopback address, which the machine relay's raw door forwards to.

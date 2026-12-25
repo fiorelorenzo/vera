@@ -36,7 +36,6 @@ function harness(t, tenant) {
     listPages: async () => PAGES,
     push: async (p, opts) => { pushes.push({ p, opts }); },
     close: async (tags, opts) => { closes.push({ tags, opts }); },
-    from: () => "Aria",
     tenant: () => tenant,
   });
   return { route, pushes, closes };

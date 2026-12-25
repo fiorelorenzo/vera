@@ -479,9 +479,8 @@ voices:
     softDefault: true
     prompt: "prompts/voice/chat.md"
     avatar:
-      kind: glyph
-      glyph: check
-      hue: homebase
+      kind: character
+      character: rossella
     model: claude/claude-opus-5
     # VOICE_OF inverted: every server whose voices array includes "chat".
     servers:
@@ -614,9 +613,8 @@ voices:
     description: "La voce per Studio. Non c'è ancora una credenziale sua da montare: lo dice chiaramente invece di improvvisare con l'identità sbagliata."
     prompt: "prompts/voice/studio.md"
     avatar:
-      kind: logo
-      logo: brand/logos/studio.svg
-      hue: studio
+      kind: character
+      character: owl
     model: claude/claude-opus-5
     servers:
       - browser-studio

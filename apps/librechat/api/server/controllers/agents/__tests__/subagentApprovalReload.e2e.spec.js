@@ -1,10 +1,10 @@
 /**
- * A subagent's paused call stays answerable after a reload, and the approvals log counts it as pending.
+ * A subagent's paused call stays answerable after a reload, and the approvals log lists it as waiting.
  *
  * A gated tool called INSIDE a subagent pauses the parent's job (the child's graph is part of the parent's run). A person who reloads the
  * conversation while it waits is given, by the status route the client rebuilds from, the pause with the nested call and the card the
- * head drew for it; the approvals ledger counts that call as pending although nobody has decided it yet; and the one answer the person
- * gives resumes the child where it stopped and takes the call out of the pending count. The run is REAL (`createRun`, the SDK's
+ * head drew for it; the Approvals page lists the chat as waiting although nobody has decided the call yet; and the one answer the person
+ * gives resumes the child where it stopped and takes the chat off the list. The run is REAL (`createRun`, the SDK's
  * subagent executor, the durable checkpointer, the job manager, the resume controller, the status route and the ledger route); only the chat
  * models and the tool are scripted, and `waitingCardFor` draws the card exactly as the interrupt handler does.
  */
@@ -310,7 +310,7 @@ beforeEach(() => {
 describe('a subagent paused on an approval', () => {
   jest.setTimeout(60000);
 
-  test('is still there after a reload, counts as pending in the approvals log, and one answer resumes the child', async () => {
+  test('is still there after a reload, waits on the Approvals page, and one answer resumes the child', async () => {
     const conversationId = `e2e-subagent-reload-${Date.now()}`;
     const responseMessageId = 'resp-subagent-reload';
     const job = await GenerationJobManager.createJob(conversationId, USER_ID, conversationId, {
@@ -398,30 +398,13 @@ describe('a subagent paused on an approval', () => {
     /** What a click on the card means is the server's alone. */
     expect(shown).not.toHaveProperty('cardBinding');
 
-    // --- The approvals log counts the call as pending, with nothing decided yet. ---
-    const waitingLog = await request(app).get('/api/approvals/ledger');
-    expect(waitingLog.status).toBe(200);
-    expect(waitingLog.body.counts).toMatchObject({ pending: 1, all: 1 });
-    expect(waitingLog.body.rows).toEqual([
-      expect.objectContaining({
-        id: `waiting:${pendingAction.actionId}:${CHILD_CALL_ID}`,
-        tool: 'CallSiteAPI',
-        server: 'wix-site',
-        decision: null,
-        state: 'pending',
-        waiting: true,
-        /** The voice that made the call, not the chat voice that delegated to it. */
-        voice: 'Harbour',
-        conversation: { id: conversationId, exists: true },
-      }),
+    // --- The Approvals page lists the chat as waiting, by the call it holds; the ledger has nothing decided yet. ---
+    const listed = await request(app).get('/api/approvals/waiting');
+    expect(listed.status).toBe(200);
+    expect(listed.body.chats).toEqual([
+      expect.objectContaining({ conversationId, tools: ['CallSiteAPI'] }),
     ]);
-    expect(JSON.stringify(waitingLog.body)).not.toContain('/pages');
-
-    /** A subagent that is no voice of its own leaves the row with the run's voice, never with none. */
-    mockChildHasVoice.current = false;
-    const unnamedLog = await request(app).get('/api/approvals/ledger');
-    expect(unnamedLog.body.rows[0].voice).toBe('Seaview');
-    mockChildHasVoice.current = true;
+    expect(JSON.stringify(listed.body)).not.toContain('/pages');
 
     // --- One answer on that card resumes the child where it stopped; the call is no longer waiting. ---
     const answered = await request(app)
@@ -447,9 +430,8 @@ describe('a subagent paused on an approval', () => {
       [CHILD_CALL_ID, 'approve', 'wix-site'],
     ]);
 
-    const settled = await request(app).get('/api/approvals/ledger');
-    expect(settled.body.counts.pending).toBe(0);
-    expect(settled.body.rows).toEqual([]);
+    const settled = await request(app).get('/api/approvals/waiting');
+    expect(settled.body.chats).toEqual([]);
     const after = await request(app).get(`/api/agents/chat/status/${conversationId}`);
     expect(after.body.pendingAction).toBeUndefined();
   });

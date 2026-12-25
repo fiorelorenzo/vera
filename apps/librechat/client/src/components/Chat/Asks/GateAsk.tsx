@@ -29,6 +29,7 @@ import type { TranslationKeys } from '~/hooks';
 import { useLocalize } from '~/hooks';
 import { CARD_STATE_KEY } from '../ActionCard/model';
 import { LeaseNote, isDeny, leaseOption, leaseTitle, leaseFacts } from './LeaseFacts';
+import { ERROR_KEY } from './askModel';
 import { TenantAskError } from '~/hooks/useTenantAsks';
 import type { GateAsk as GateAskModel, GateChoice } from '~/hooks/useTenantAsks';
 import { cn } from '~/utils';
@@ -42,14 +43,6 @@ const fieldClasses =
   'border-border-medium bg-surface-primary text-text-primary mt-1 w-full resize-y rounded-md border px-3 py-2 text-base transition-colors duration-150 motion-reduce:transition-none focus-visible:ring-ring-primary focus-visible:ring-2 focus-visible:outline-none disabled:opacity-60';
 
 type Phase = 'idle' | 'sending' | 'sent' | 'failed';
-
-const ERROR_KEY: Record<string, TranslationKeys> = {
-  answered: 'com_ui_ask_gate_error_answered',
-  closed: 'com_ui_ask_gate_error_answered',
-  'no-ask': 'com_ui_ask_gate_error_answered',
-  invalid: 'com_ui_ask_gate_error_invalid',
-  unreachable: 'com_ui_ask_error_unreachable',
-};
 
 export interface GateAskProps {
   ask: GateAskModel;

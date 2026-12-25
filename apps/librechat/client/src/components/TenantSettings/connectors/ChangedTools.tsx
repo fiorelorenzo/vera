@@ -10,6 +10,8 @@ export type ToolChange = {
   quiet: string[];
   /** The tools nobody has sorted, which ask before they run. */
   tools: string[];
+  /** Tools that declare they only read since somebody last looked: Vera's own rounds leave them out until then. */
+  reads?: string[];
 };
 
 /**
@@ -67,6 +69,13 @@ export function ChangedTools({
                 <p className="break-words">
                   {t('com_tenant_settings_tools_changed_new', {
                     0: changes[server].tools.join(', '),
+                  })}
+                </p>
+              ) : null}
+              {(changes[server].reads?.length ?? 0) > 0 ? (
+                <p className="break-words">
+                  {t('com_tenant_settings_tools_changed_reads', {
+                    0: changes[server].reads?.join(', ') ?? '',
                   })}
                 </p>
               ) : null}

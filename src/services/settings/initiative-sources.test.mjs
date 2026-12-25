@@ -1,0 +1,79 @@
+// What Vera's check is allowed to ask, on an invented tenant: each voice its own mounts, only tools known to read and that the voice holds.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { initiativeReads, initiativeSources } from "./initiative-sources.mjs";
+
+const google = { name: "post", hosted: { kind: "google-workspace" }, transport: { url: "http://127.0.0.1:9001/mcp" } };
+const tracker = { name: "board", transport: { url: "https://mcp.linear.app/mcp" } };
+const tenant = (voices, servers = [google, tracker]) => ({ access: { owner: "owner@example.com" }, servers, voices });
+const kinds = (answer, id) => answer.voices.find((voice) => voice.id === id).sources.map((source) => `${source.server}:${source.kind}`);
+const ask = (doc) => initiativeSources(doc, { email: "owner@example.com" });
+
+test("each voice is asked only about the connectors it mounts", () => {
+  const answer = ask(tenant([{ id: "chat", servers: ["post"] }, { id: "acme", servers: ["board"] }]));
+  assert.deepEqual(kinds(answer, "chat"), ["post:mail", "post:calendar"]);
+  assert.deepEqual(kinds(answer, "acme"), ["board:tracker"]);
+});
+
+test("a tool the voice does not hold, or that the file says asks or writes, is never named", () => {
+  const denied = ask(tenant([{ id: "chat", servers: ["post"], deny: { post: ["search_gmail_messages"] } }]));
+  assert.deepEqual(kinds(denied, "chat"), ["post:calendar"]);
+  const asks = ask(tenant([{ id: "chat", servers: ["post"] }], [{ ...google, approval: { ask: ["get_events"] } }]));
+  assert.deepEqual(kinds(asks, "chat"), ["post:mail"]);
+  const writes = ask(tenant([{ id: "chat", servers: ["board"] }], [{ ...tracker, writeTools: ["ListInboxNotifications"] }]));
+  assert.deepEqual(kinds(writes, "chat"), []);
+});
+
+test("a server the catalog does not know gives no probe", () => {
+  assert.deepEqual(kinds(ask(tenant([{ id: "chat", servers: ["own"] }], [{ name: "own", transport: { url: "http://127.0.0.1:1/mcp" } }])), "chat"), []);
+});
+
+test("a round is offered only tools classified as reads or declared read only when accepted, never one that writes or asks", () => {
+  const own = { name: "own", transport: { url: "http://127.0.0.1:1/mcp" }, writeTools: ["sync_*"], approval: { ask: ["peek"] } };
+  const doc = tenant([{ id: "acme", servers: ["board", "own", "browser-acme"], deny: { own: ["look_denied"] } }], [tracker, own, { name: "browser-acme" }]);
+  const listed = [
+    { name: "get_quietly" },
+    { name: "declared", readOnly: true },
+    { name: "declared_later", readOnly: true },
+    { name: "sync_all", readOnly: true },
+    { name: "peek", readOnly: true },
+    { name: "look_denied", readOnly: true },
+    { name: "claims_nothing", readOnly: false },
+  ];
+  const watch = { version: 1, servers: { own: { hinted: ["declared", "sync_all", "peek", "look_denied"] } } };
+  const answer = initiativeReads(doc, { email: "owner@example.com" }, { voice: "acme", tools: { own: listed, board: [{ name: "list_issues" }, { name: "save_issue" }], "browser-acme": [{ name: "snapshot", readOnly: true }] } }, watch);
+  assert.deepEqual(answer.reads, { board: ["list_issues"], own: ["declared"] });
+});
+
+test("a public search or fetch service is left out of a round", () => {
+  const docs = { name: "docs", transport: { url: "https://mcp.context7.com/mcp/oauth", kind: "streamable-http" }, auth: { kind: "oauth" } };
+  const open = { name: "lookup", transport: { url: "https://mcp.example.com/mcp", kind: "streamable-http" }, auth: { kind: "none" } };
+  const mine = { name: "mine", transport: { url: "http://127.0.0.1:2/mcp", kind: "streamable-http" }, auth: { kind: "none" } };
+  assert.deepEqual(ask(tenant([{ id: "chat", servers: ["docs", "lookup", "mine"] }], [docs, open, mine])).voices[0].servers, ["mine"]);
+});
+
+test("a voice's round gets its own servers, its memory with its own tag and the web only where it mounts it", () => {
+  const memory = { name: "memory", memory: "user" };
+  const doc = tenant(
+    [
+      { id: "acme", client: "acme", servers: ["board", "memory", "websearch"] },
+      { id: "chat", servers: ["post"] },
+    ],
+    [google, tracker, memory, { name: "websearch" }],
+  );
+  const [acme, chat] = ask(doc).voices;
+  assert.deepEqual([acme.servers, acme.memory, acme.web], [["board"], [{ server: "memory", tags: ["client:acme"] }], "websearch"]);
+  assert.deepEqual([chat.servers, chat.memory, chat.web], [["post"], [], null]);
+});
+
+test("the maker obeys a list that names a workspace tool with or without the server's own name", () => {
+  const workspace = (extra = {}) => ({ name: "workspace", transport: { url: "http://127.0.0.1:8330/mcp", kind: "streamable-http" }, auth: { kind: "header" }, ...extra });
+  const maker = (server, voice = {}) => ask(tenant([{ id: "chat", servers: ["workspace"], ...voice }], [server])).voices[0].workspace;
+  assert.deepEqual(maker(workspace()), { run: true, read: true });
+  for (const name of ["run", "workspace_run"]) assert.equal(maker(workspace({ writeTools: [name] })).run, false, name);
+  for (const name of ["write", "workspace_write"]) {
+    assert.equal(maker(workspace({ approval: { ask: [name] } })), null, name);
+    assert.equal(maker(workspace(), { deny: { workspace: [name] } }), null, name);
+  }
+  assert.equal(maker(workspace(), { keep: { workspace: ["write_mcp_workspace"] } }).run, false);
+});

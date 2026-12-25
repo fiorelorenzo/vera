@@ -293,11 +293,20 @@ describe('ending a person’s access', () => {
         throw new Error('no schedules');
       },
       deleteApiKeys: note('apiKeys'),
+      deleteToolLists: note('toolLists'),
     });
     const done = await failing.end({ actor: actor('pat@example.com'), email: 'sue@example.com' });
     expect(done.ok).toBe(true);
     expect(done.failures.sort()).toEqual(['retire', 'schedules']);
-    expect(calls).toEqual(['machines', 'connections', 'generations', 'push', 'apiKeys', 'invites']);
+    expect(calls).toEqual([
+      'machines',
+      'connections',
+      'generations',
+      'push',
+      'apiKeys',
+      'toolLists',
+      'invites',
+    ]);
     expect((await models.User.findById(sue._id).lean()).accessEndedAt).toBeInstanceOf(Date);
   });
 

@@ -27,7 +27,7 @@ function rig(extra = {}) {
     }),
   };
   const tenant = { id: "t", voices: [{ id: "chat", label: "Chat" }], access: { owner: "owner@example.com", ownerUserId: OWNER }, skills: { learner: {}, limits: {} }, skillTrees: { head: false }, ...extra };
-  const service = createService({ tenant, dir: join(root, "repo"), remote: null, agentsFile, learnerStatePath: join(root, "l.json"), learnerLogPath: join(root, "l.log"), mongo, complete: null, authorize: () => ({ ok: false, status: 401, reason: "x" }), repoRoot: root });
+  const service = createService({ tenant, dir: join(root, "repo"), remote: null, agentsFile, learnerStatePath: join(root, "l.json"), learnerLogPath: join(root, "l.log"), mongo, modelFor: null, authorize: () => ({ ok: false, status: 401, reason: "x" }), repoRoot: root });
   return { service, order, root, docs, agentsFile, done: () => (service.stop(), rmSync(root, { recursive: true, force: true })) };
 }
 

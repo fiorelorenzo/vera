@@ -11,10 +11,10 @@ const NOW = Date.parse("2026-01-10T12:00:00Z");
 const board = {
   cards: {
     a: { person: "ada@example.com", identifier: "APP-1", project: "app", state: "claimed", claim: { runner: "box" } },
-    b: { person: "ada@example.com", identifier: "APP-2", project: "app", state: "awaiting-owner", pinned: "box", ask: { question: "Which colour?" } },
+    b: { person: "ada@example.com", identifier: "APP-2", project: "app", state: "awaiting-owner", createdAt: "2026-01-01T00:00:00Z", pinned: "box", ask: { question: "Which colour?" } },
     c: { person: "ada@example.com", identifier: "APP-3", project: "app", state: "delivering", delivery: { step: "merge", url: "https://example.com/pull/3", question: "g1" } },
-    d: { identifier: "APP-4", project: "app", state: "queued" },
-    e: { person: "bo@example.com", identifier: "APP-5", project: "app", state: "queued" },
+    d: { identifier: "APP-4", project: "app", state: "queued", createdAt: "2026-01-01T00:00:00Z" },
+    e: { person: "bo@example.com", identifier: "APP-5", project: "app", state: "queued", createdAt: "2026-01-02T00:00:00Z" },
     f: { person: "ada@example.com", identifier: "WEB-1", project: "web", state: "done", doneAt: NOW - 1000 },
   },
 };
@@ -52,8 +52,8 @@ test("a card says its machine by name, and why it waits, in the table as in what
   const two = {
     cards: {
       a: { person: "ada@example.com", identifier: "APP-1", state: "claimed", claim: { runner: "u1/64f0" }, machine: "old name" },
-      b: { person: "ada@example.com", identifier: "APP-2", state: "queued", pinned: "u1/77aa", machine: "desk" },
-      c: { person: "ada@example.com", identifier: "APP-3", state: "queued", waits: { since: 0, why } },
+      b: { person: "ada@example.com", identifier: "APP-2", state: "queued", createdAt: "2026-01-01T00:00:00Z", pinned: "u1/77aa", machine: "desk" },
+      c: { person: "ada@example.com", identifier: "APP-3", state: "queued", createdAt: "2026-01-02T00:00:00Z", waits: { since: 0, why } },
     },
     // The first machine says its name now; the second has stopped and says nothing.
     reports: { "u1/64f0": { name: "laptop" } },

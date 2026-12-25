@@ -1,15 +1,21 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/head/new-chat.md ("The root voice's face").
+ * TENANT-ONLY. Never goes upstream: see docs/head/new-chat.md ("The voices' faces").
  *
- * The root voice's face, read from `TENANT_FACE`, which `render-env.mjs` writes only where `features.face` is on:
- * `{ default, palette, words? }`. `palette` is the one palette entry the face is drawn in (the tenant's own colours, light and dark),
- * `words` the lines the tenant wrote for the face's expressions by language code. Absent or unreadable, there is no face: the config
- * answer carries none and the head draws the mark as before.
+ * The voices' faces, read from `TENANT_FACE`, which `render-env.mjs` writes only where `features.face` is on:
+ * `{ default, palette, words?, style?, looks? }`. `words` holds the lines the tenant wrote for the face's expressions by language
+ * code, `style` how every face is drawn and `looks` the character each voice wears, by voice id. Absent or unreadable, there is no
+ * face: the config answer carries none and the head draws the mark as before. A `style` or a look that is not well formed is left
+ * out and the rest kept; which ids the head can draw is the page's to know (`client/src/components/Face/ids.js`).
+ *
+ * A person is told the looks of the voices they may use and of no other, a voice of somebody else's included; a guest the main
+ * voice's alone.
  */
 const { z } = require('zod');
 const { logger } = require('@librechat/data-schemas');
+const { canUseVoice } = require('~/server/services/tenantAccess');
+const { isGuest } = require('~/server/services/guestRole');
 
-/** The nine expressions (`FACE_EXPRESSIONS` in `src/render/brand/face.mjs`). */
+/** The expressions the tenant may write words for (`FACE_EXPRESSIONS` in `src/render/brand/face.mjs`). */
 const EXPRESSIONS = [
   'idle',
   'listening',
@@ -27,6 +33,14 @@ const language = z.string().regex(/^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{1,8})*$/);
 const color = z.string().regex(/^#[0-9a-fA-F]{6}$/);
 const triple = z.object({ fg: color, bg: color, ring: color });
 const line = z.record(language, z.string().min(1)).refine((map) => Object.keys(map).length > 0);
+/** An id of the drawing (a style, a character, a colour, an accessory). */
+const id = z.string().regex(/^[a-z][a-z0-9-]{0,31}$/);
+const look = z.object({
+  character: id,
+  color: id.optional().catch(undefined),
+  accessory: id.optional().catch(undefined),
+  glasses: z.boolean().optional().catch(undefined),
+});
 
 const faceSchema = z.object({
   default: language,
@@ -35,6 +49,9 @@ const faceSchema = z.object({
     .object(Object.fromEntries(EXPRESSIONS.map((name) => [name, line.optional()])))
     .strict()
     .optional(),
+  style: id.optional().catch(undefined),
+  /* One voice's malformed look costs that voice its face, never the others theirs. */
+  looks: z.record(z.string().min(1), look.optional().catch(undefined)).optional().catch(undefined),
 });
 
 /** @type {{ raw: string | undefined, value: object | undefined }} */
@@ -65,4 +82,30 @@ function getTenantFace() {
   return value;
 }
 
-module.exports = { getTenantFace };
+/**
+ * The looks `user` may be told of, out of every voice's.
+ * @param {{ id?: string, _id?: unknown, email?: string, role?: string }} user
+ * @param {Record<string, object | undefined>} looks by voice id
+ * @param {{ list?: { name?: string, softDefault?: boolean }[] } | undefined} modelSpecs every voice, before any cut by role
+ */
+function looksOf(user, looks, modelSpecs) {
+  const list = modelSpecs?.list ?? [];
+  const main =
+    list.find((spec) => spec.softDefault === true) ?? (list.length === 1 ? list[0] : null);
+  const guest = isGuest(user);
+  return Object.fromEntries(
+    Object.entries(looks).filter(([id]) => (guest ? id === main?.name : canUseVoice(user, id))),
+  );
+}
+
+/**
+ * The face a signed-in person is sent: `TENANT_FACE`, its looks cut to their own voices.
+ * @param {{ id?: string, _id?: unknown, email?: string, role?: string }} user
+ * @param {{ list?: { name?: string, softDefault?: boolean }[] } | undefined} modelSpecs every voice, before any cut by role
+ */
+function tenantFaceFor(user, modelSpecs) {
+  const face = getTenantFace();
+  return face?.looks ? { ...face, looks: looksOf(user, face.looks, modelSpecs) } : face;
+}
+
+module.exports = { tenantFaceFor };

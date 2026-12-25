@@ -5,6 +5,7 @@ import {
   EModelEndpoint,
   FetchTokenConfig,
   extractEnvVariable,
+  normalizeEndpointName,
 } from 'librechat-data-provider';
 import type { TEndpoint } from 'librechat-data-provider';
 import type { AppConfig } from '@librechat/data-schemas';
@@ -19,6 +20,7 @@ import { resolveModelTransportTimeouts } from '~/agents/config';
 import { extractDefaultParams } from '~/endpoints/openai/llm';
 import { isUserProvided, checkUserKeyExpiry } from '~/utils';
 import { subscriptionFetch } from '~/utils/subscriptionPrefix';
+import { streamUsageFetch } from '~/utils/streamUsage';
 import { withSupportedEffort } from '~/endpoints/reasoning';
 import { getOpenAIConfig } from '~/endpoints/openai/config';
 import { getScopedTokenConfigKey } from '~/endpoints/keys';
@@ -94,6 +96,23 @@ function toBillingTokenConfig(
     result[model] = mapped as EndpointTokenConfig[string];
   }
   return result;
+}
+
+/**
+ * TENANT-ONLY: the price override of the custom endpoint `endpoint` as billing reads it, for a ledger row written outside a
+ * turn (a host service's call): a turn on that endpoint bills with the same map. Undefined where the endpoint names no price,
+ * or is not a custom one.
+ */
+export function customEndpointBilling(
+  endpoint: string,
+  appConfig?: AppConfig,
+): EndpointTokenConfig | undefined {
+  const tokenConfig = appConfig?.endpoints?.[EModelEndpoint.custom]?.find(
+    (config) => normalizeEndpointName(config.name) === normalizeEndpointName(endpoint),
+  )?.tokenConfig;
+  return tokenConfig == null
+    ? undefined
+    : toBillingTokenConfig(tokenConfig as Record<string, Record<string, number>>);
 }
 
 /**
@@ -391,6 +410,13 @@ export async function initializeCustom(
       options.useLegacyContent = true;
       options.endpointTokenConfig = endpointTokenConfig;
       /** TENANT-ONLY: a subscription model's calls carry the person's prefix in `model` (docs/head/settings.md, "The subscription prefix"). */
+      /** TENANT-ONLY: an endpoint that refuses `stream_options` keeps its turns (`streamUsageFetch`). */
+      if (!userProvidesURL) {
+        options.configOptions = {
+          ...options.configOptions,
+          fetch: streamUsageFetch(endpoint, options.configOptions?.fetch),
+        };
+      }
       const prefixedFetch = subscriptionFetch({
         endpoint,
         user,

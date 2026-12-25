@@ -275,7 +275,7 @@ const ChatForm = memo(function ChatForm({
    *  collapsed batch is neither, it hands the composer back to the thread. */
   const composerReserved = answerMode.composerAnswers || answerMode.composerLocked;
   const textValue = useWatch({ control: methods.control, name: 'text' });
-  /** The root voice's face listens while a draft is being written here (`useFaceExpression`); a boolean, so a keystroke renders nothing else. */
+  /** The face listens while a draft is being written here (`useFaceExpression`); a boolean, so a keystroke renders nothing else. */
   const setHasDraft = useSetRecoilState(store.composerHasDraftByIndex(index));
   const hasDraft = (textValue ?? '').trim() !== '';
   useEffect(() => {
@@ -612,7 +612,8 @@ const ChatForm = memo(function ChatForm({
 
   const approvalSlot = useMemo(
     () => (
-      <div className="flex min-w-0 items-center gap-1.5 empty:hidden">
+      /* No box of its own: each control is one of the row's, so the row can wrap between them. */
+      <div className="contents">
         {index === 0 && (
           <ModelChip
             conversation={conversation}
@@ -630,10 +631,16 @@ const ChatForm = memo(function ChatForm({
           />
         </Suspense>
         {index === 0 && conversationId != null && (
-          <PendingToolApprovalButton
-            conversationId={conversationId}
-            triggerRef={approvalTriggerRef}
-          />
+          /* What waits for the person: on a line of its own, first, when the row has to wrap. */
+          <div
+            data-composer-request=""
+            className="flex group-data-[wrapped]/composer:order-first group-data-[wrapped]/composer:basis-full group-data-[wrapped]/composer:justify-end empty:hidden"
+          >
+            <PendingToolApprovalButton
+              conversationId={conversationId}
+              triggerRef={approvalTriggerRef}
+            />
+          </div>
         )}
       </div>
     ),

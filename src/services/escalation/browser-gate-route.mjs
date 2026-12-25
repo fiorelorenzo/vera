@@ -18,11 +18,13 @@
 //
 // Everything with a side effect is injected: the classifier, the page list, the push, the clock
 // and the log line.
+import { clipLine } from "../notify/notifications.mjs";
 import { createHash } from "node:crypto";
 import { escalationText } from "../../render/chat-strings.mjs";
 import { canReachServer } from "../../tenant/scope.mjs";
 import { mountOfProfile } from "../browser-broker/profile-mount.mjs";
 import { appPath } from "../../shared/push-path.mjs";
+import { notificationsIn } from "../notify/notifications.mjs";
 import { browserAskTag } from "../../shared/push-tags.mjs";
 import { callHash, createCallBinding } from "./call-binding.mjs";
 import { createDecisionLog } from "./decision-log.mjs";
@@ -79,7 +81,7 @@ function hostFor(tool, argObject, origin) {
  * @param {(cdpPort: number) => Promise<Array<{url: string, title?: string}>>} [deps.listPages] - the pages the profile has open, as the shim reads them (`/json/list`, type `page`)
  * @param {(payload: {from: string, text: string, conversationId: string, url: string, tag: string}) => Promise<unknown>} [deps.push] - one Web Push, routed by presence (`pushToSubscribers`)
  * @param {(tags: string[]) => Promise<unknown>} [deps.close] - closes the push of a question that was answered, on every device (`closeNotifications`)
- * @param {() => string} [deps.from] - the push title
+ * @param {() => string} [deps.locale] - the language the push is written in
  * @param {(line: string) => void} [deps.log]
  * @param {() => number} [deps.now]
  * @param {number} [deps.askMs] - how long an ask is remembered (6 h)
@@ -100,7 +102,7 @@ export function createBrowserGateRoute({
   listPages = defaultListPages,
   push = async () => ({ sent: 0 }),
   close = async () => ({ sent: 0 }),
-  from = () => "Vera",
+  locale = () => "en",
   log = () => {},
   now = Date.now,
   askMs = Number(process.env.BROWSER_ASK_MS ?? 6 * 60 * 60 * 1000),
@@ -382,11 +384,12 @@ export function createBrowserGateRoute({
           if (entryAsked.answer !== undefined || asks.get(toolUseId) !== entryAsked) await holds.release({ profile: holdProfile, key: toolUseId });
         })
         .catch((err) => log(`browser gate: could not pin the profile for ${toolUseId.slice(0, 12)} (${err.message})`));
-      const action = own(s().confirmActions, tool) ?? s().confirmDefault;
       // Not awaited: a slow push must not hold the run. The tap opens the chat, never a decision link.
       Promise.resolve()
         .then(() => {
-          const message = { from: from(), text: s().chatPush(action.verb, host), conversationId, path: appPath({ conversationId }), tag: browserAskTag(toolUseId) };
+          // The element the call acts on, by the name the person sees on it: what they are saying yes to.
+          const label = facts.target?.elements?.find((element) => element.found)?.name;
+          const message = { ...notificationsIn(locale()).confirm({ host, tool, label }), conversationId, path: appPath({ conversationId }), tag: browserAskTag(toolUseId) };
           return push(message, { userId });
         })
         .catch((err) => log(`browser gate: push for ${toolUseId.slice(0, 12)} failed (${err.message})`));
@@ -536,7 +539,7 @@ export function createBrowserGateRoute({
     try {
       result = await challengeDeps.raiseHandoff({
         profile,
-        reason: s.challengeReason(signal, profile),
+        reason: clipLine(s.challengeReason(signal, profile), 90),
         requestedBy: "browser-guard",
         ...(to.userId ? { userId: to.userId } : {}),
       });

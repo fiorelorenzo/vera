@@ -8,19 +8,19 @@ import { join } from "node:path";
 const DIR = "notices";
 const KEPT_MS = 24 * 3600_000;
 
-/** @param {string} gatesDir - the gate store's own directory. @param {{ userId?: string, text: string }} notice */
-export function leaveNotice(gatesDir, { userId, text }, now = Date.now) {
+/** @param {string} gatesDir - the gate store's own directory. @param {{ userId?: string, title: string, text: string }} notice - the two words of its notification */
+export function leaveNotice(gatesDir, { userId, title, text }, now = Date.now) {
   const dir = join(gatesDir, DIR);
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   const path = join(dir, `${randomUUID()}.json`);
-  writeFileSync(`${path}.tmp`, JSON.stringify({ ...(userId ? { userId } : {}), text, at: now() }), { mode: 0o600 });
+  writeFileSync(`${path}.tmp`, JSON.stringify({ ...(userId ? { userId } : {}), title, text, at: now() }), { mode: 0o600 });
   renameSync(`${path}.tmp`, path);
 }
 
 /**
  * Pushes what was left. A notice with no `userId` is the owner's, as an unstamped gate is.
  *
- * @param {(notice: { id: string, userId?: string, text: string }) => Promise<{ sent: number }>} push
+ * @param {(notice: { id: string, userId?: string, title?: string, text: string }) => Promise<{ sent: number }>} push
  */
 export async function deliverNotices(gatesDir, push, now = Date.now) {
   const dir = join(gatesDir, DIR);
@@ -41,7 +41,7 @@ export async function deliverNotices(gatesDir, push, now = Date.now) {
       rmSync(path, { force: true });
       continue;
     }
-    const outcome = await push({ id: name.slice(0, -5), userId: notice.userId, text: notice.text }).catch(() => null);
+    const outcome = await push({ id: name.slice(0, -5), userId: notice.userId, title: notice.title, text: notice.text }).catch(() => null);
     if (outcome?.sent > 0 || now() - notice.at > KEPT_MS) rmSync(path, { force: true });
   }
 }

@@ -71,18 +71,20 @@ const JOBS: ModelJob[] = [
   job('titles', 'behind', { pays: 'person' }),
   job('cards', 'behind', { follows: 'titles' }),
   job('summaries', 'behind', { follows: 'conversation', fallback: 'plan/opus' }),
-  job('research', 'alone', {
-    holder: 'research',
-    kinds: ['subscription'],
-    stops: 'com_tenant_settings_services_none_research',
+  job('research', 'alone', { kinds: ['subscription'], pays: 'person' }),
+  job('skills', 'alone', { pays: 'person', inactive: 'skills' }),
+  job('memory', 'alone', {
+    holder: 'memory',
+    path: ['models', 'routing', 'memoryAgent'],
+    stops: 'com_tenant_settings_services_none_memory',
   }),
-  job('skills', 'alone', { holder: 'skills', inactive: 'skills' }),
 ];
 const answer: AccountsAnswer = {
   proxy: { state: 'up' },
   services: ['claude'],
   accounts: [],
   people: ['ada@example.com'],
+  memoryWaiting: ['ada@example.com'],
 };
 
 const setup = (over: { staged?: Staged; jobs?: ModelJob[] } = {}) => {
@@ -104,6 +106,14 @@ const setup = (over: { staged?: Staged; jobs?: ModelJob[] } = {}) => {
 const row = (id: string) => within(screen.getByTestId(`job-${id}`));
 
 describe('the table of jobs', () => {
+  it('says on the memory row that each archive is its person\u2019s and the group\u2019s is the accounts given, and who waits', () => {
+    setup();
+    expect(row('memory').getByText("Each person's archive: that person.")).toBeTruthy();
+    expect(row('memory').getByText('The group archive:')).toBeTruthy();
+    expect(row('memory').getByTestId('memory-waiting').textContent).toContain('ada@example.com');
+    expect(row('research').queryByTestId('memory-waiting')).toBeNull();
+  });
+
   it('draws the jobs the service lists under their captions, each with its model and whether it is chosen', () => {
     setup();
     expect(screen.getAllByRole('rowheader').map((header) => header.textContent)).toEqual([
@@ -161,11 +171,12 @@ describe('the table of jobs', () => {
 
   it('warns where a job on a plan has no account, and offers to give one', () => {
     setup();
-    expect(screen.getByTestId('job-warning-research').textContent).toContain(
-      'web research answers with an error',
+    expect(screen.getByTestId('job-warning-memory').textContent).toContain(
+      'nothing new is remembered',
     );
-    expect(row('research').getByRole('button', { name: 'Manage Web research' })).toBeTruthy();
+    expect(row('memory').getByRole('button', { name: /^Manage Memory/ })).toBeTruthy();
     expect(row('titles').queryByRole('button', { name: /Manage/ })).toBeNull();
+    expect(row('research').queryByRole('button', { name: /Manage/ })).toBeNull();
   });
 
   it('draws a job it has never heard of from its entry alone', () => {

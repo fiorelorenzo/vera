@@ -3,6 +3,7 @@
 // runner says afterwards. Everything a runner says is stored in the outbox in the same write that accepts it.
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { add } from "./outbox.mjs";
+import { blocked, ordered } from "./queue.mjs";
 
 export const HEARTBEAT_MS = 30_000;
 /** A run token is good this long at most; a claim that lives on is given a new one an hour before. */
@@ -20,9 +21,19 @@ export const WAITS_AFTER_MS = 60_000;
 /** The architectures the release's run images are published for. */
 export const ARCHITECTURES = Object.freeze(["amd64", "arm64"]);
 const DONE_TTL_MS = 30 * 24 * 3600_000;
+/** How many waiting cards of a tracker are read again before a choice, in one request or one by one: the longest unread. */
+export const REREAD_MAX = 100;
+export const REREAD_ONE_BY_ONE_MAX = 30;
+/**
+ * With nothing to take but blocked cards, how often they are read again; and how long a card that could not be read, or a tracker that did
+ * not answer, is left before it is asked again.
+ */
+export const REREAD_MS = 30_000;
+/** The same for a tracker read one card at a time, where each look costs a request or two a card (GitHub allows 5,000 an hour). */
+export const SLOW_REREAD_MS = 5 * 60_000;
+/** What a tracker says of a card that the queue is ordered by. */
+const FACTS = ["priority", "due", "position", "blockedBy"];
 
-/** Linear's priority: 1 is urgent, 4 is low, 0 is none, which goes last. */
-const rank = (priority) => priority || 5;
 /** Ends a card's work: done, or queued again when it was delegated anew while it was being delivered. */
 export function endCard(card, at) {
   // What is on the base branch stays said after the delivery is gone: such a card is not started over.
@@ -36,6 +47,12 @@ export function endCard(card, at) {
   delete card.followUp;
   delete card.started;
   delete card.waits;
+  delete card.first;
+  // What belonged to the delivery: an approval, a place in the merge queue, how often the branch was brought up to date.
+  delete card.approved;
+  delete card.reask;
+  delete card.hold;
+  delete card.updates;
   if (card.again) {
     Object.assign(card, card.again, { state: "queued" });
     delete card.again;
@@ -50,18 +67,20 @@ export const cardName = ({ title, identifier, id }) => (title ? `"${title.length
 const hashOf = (token) => createHash("sha256").update(token).digest("hex");
 /** The id a run's selector (`anthropic/claude-sonnet-5:high`) asks its provider for, which is what the head counts and limits a call by. */
 const modelId = (selector) => selector.slice(selector.indexOf("/") + 1).replace(/:(off|auto|minimal|low|medium|high|xhigh|max)$/, "");
-const order = (a, b) => rank(a.priority) - rank(b.priority) || a.createdAt.localeCompare(b.createdAt);
 
 /**
  * @param {object} args
- * @param {object[]} [args.projects] - `code.projects`, for what a card needs of a machine and the order it names them in.
+ * @param {object[]} [args.projects] - `code.projects`, for what a card needs of a machine, the order it names them in and its `atOnce`.
+ * @param {{ atOnce?: number, machines?: { name: string, atOnce: number }[] }} [args.limits] - `code.limits`: the most cards at once, in all
+ *   and on a machine by its name in Vera. Unset, no limit but each machine's own.
  * @param {string[]} [args.architectures] - the architectures the run image is built for.
  * @param {string} [args.owner] - a card with no person is theirs.
  * @param {object} [args.strings] - what is said on a card no machine can run (`chatStrings(...).code.waits`); unset, nothing is said.
  */
-export function createBoard({ store, tracker, projects = [], architectures = ARCHITECTURES, owner, strings, now = Date.now, heartbeatMs = HEARTBEAT_MS, log = () => {} }) {
+export function createBoard({ store, tracker, projects = [], limits = {}, architectures = ARCHITECTURES, owner, strings, now = Date.now, heartbeatMs = HEARTBEAT_MS, log = () => {} }) {
   const lease = leaseMs(heartbeatMs);
-  const heldBy = (state, runner) => Object.values(state.cards).filter((card) => card.claim?.runner === runner);
+  const claims = (state) => Object.values(state.cards).filter((card) => card.claim);
+  const heldBy = (state, runner) => claims(state).filter((card) => card.claim.runner === runner);
 
   // Which machine a card goes to is decided when a runner asks for work, from what each last said of itself (`reports`). There is no
   // scheduler: a runner is not given a card that another, asking too, should have, and that one takes it on its own request.
@@ -81,12 +100,31 @@ export function createBoard({ store, tracker, projects = [], architectures = ARC
     return null;
   };
 
-  /** A free slot of the machine's capacity, and memory for the card beside what its cards already need. */
-  const hasRoom = (state, runner, capacity, card) => {
-    const holding = heldBy(state, runner);
-    const memory = state.reports[runner]?.memoryMb;
-    return holding.length < capacity && (!memory || holding.reduce((sum, other) => sum + needsOf(other).memoryMb, needsOf(card).memoryMb) <= memory);
+  /**
+   * The most cards a machine holds at once: the lowest of its own number (`capacity`) and the one Settings gives it, and where Settings gives
+   * it none, the total.
+   */
+  const mostOf = (about, capacity) => {
+    const name = about?.name?.toLowerCase();
+    return Math.min(capacity, limits.machines?.find((each) => each.name.toLowerCase() === name)?.atOnce ?? limits.atOnce ?? Infinity);
   };
+
+  /** The limit of Settings that keeps the card from starting now whatever the machine, as `{ code, limit }`, or null. */
+  const full = (state, card) => {
+    const held = claims(state);
+    if (held.length >= (limits.atOnce ?? Infinity)) return { code: "total-limit", limit: limits.atOnce };
+    const most = projects.find((each) => each.id === card.project)?.atOnce;
+    if (most && held.filter((each) => each.project === card.project).length >= most) return { code: "project-limit", limit: most };
+    return null;
+  };
+
+  /** A free slot of the machine, and memory for the card beside what its cards already need. */
+  const hasSlot = (state, runner, capacity, card) => {
+    const holding = heldBy(state, runner);
+    const about = state.reports[runner];
+    return holding.length < mostOf(about, capacity) && (!about?.memoryMb || holding.reduce((sum, other) => sum + needsOf(other).memoryMb, needsOf(card).memoryMb) <= about.memoryMb);
+  };
+  const hasRoom = (state, runner, capacity, card) => hasSlot(state, runner, capacity, card) && !full(state, card);
 
   /** Not heard from for so long that what only it has is not waited for. */
   const lost = (state, runner) => now() - (state.runners[runner] ?? state.left[runner] ?? 0) >= RUNNER_OFFLINE_MS;
@@ -100,7 +138,7 @@ export function createBoard({ store, tracker, projects = [], architectures = ARC
       const at = order.indexOf(state.reports[runner].name?.toLowerCase());
       return at < 0 ? order.length : at;
     };
-    const load = (runner) => heldBy(state, runner).length / state.reports[runner].capacity;
+    const load = (runner) => heldBy(state, runner).length / mostOf(state.reports[runner], state.reports[runner].capacity);
     const without = (runner) => (card.holder === runner ? 0 : 1);
     return place(a) - place(b) || load(a) - load(b) || without(a) - without(b);
   };
@@ -109,22 +147,179 @@ export function createBoard({ store, tracker, projects = [], architectures = ARC
   const said = (runner, about, [what, ...values]) => strings.lacks[what](nameOf(runner, about), ...values);
 
   /**
-   * Why a queued card waits, when it is not only for its turn, in words for the card: `{ why, pinned }`, with `pinned` when the machine it
-   * waits for, the one with its session, is there and cannot run it; null otherwise.
+   * What about the machines keeps the card from starting now, as `{ code, lacking }` or `{ code, pinned }`, `lacking` being
+   * `[runner, about, lack]` for each; null when one of them can take it.
    */
-  const whyNot = (state, card) => {
+  const noMachine = (state, card) => {
     const pinned = pinnedTo(state, card);
     if (pinned) {
       const about = state.reports[pinned];
-      const lack = about && lacks(about, card);
-      return lack ? { why: strings.pinned(said(pinned, about, lack)), pinned } : null;
+      if (!about) return null;
+      const lack = lacks(about, card);
+      if (lack) return { code: "pinned-unable", pinned, lacking: [[pinned, about, lack]] };
+      return hasSlot(state, pinned, about.capacity, card) ? null : { code: "machine-full", pinned };
     }
     const person = (card.person ?? owner)?.toLowerCase();
     const online = Object.entries(state.reports).filter(([runner, about]) => about.person?.toLowerCase() === person && now() - (state.runners[runner] ?? 0) < RUNNER_OFFLINE_MS);
-    if (!online.length) return { why: strings.none };
+    if (!online.length) return { code: "no-machine" };
     const lacking = online.map(([runner, about]) => [runner, about, lacks(about, card)]);
-    return lacking.every(([, , lack]) => lack) ? { why: strings.unable(lacking.map((each) => said(...each))) } : null;
+    if (lacking.every(([, , lack]) => lack)) return { code: "unable", lacking };
+    return lacking.some(([runner, about, lack]) => !lack && hasSlot(state, runner, about.capacity, card)) ? null : { code: "machines-full" };
   };
+
+  /**
+   * Why a queued card waits, when it is not only for its turn, in words for the card: `{ why, blocked }` for one another card stands before,
+   * `{ why, pinned }` with `pinned` when the machine it waits for, the one with its session, is there and cannot run it, else `{ why }`; null
+   * for one that only waits for a free slot.
+   */
+  const whyNot = (state, card) => {
+    if (blocked(card)) return { why: strings.blocked(card.blockedBy.map(({ identifier }) => identifier)), blocked: true };
+    const held = noMachine(state, card);
+    if (held?.code === "pinned-unable") return { why: strings.pinned(said(...held.lacking[0])), pinned: held.pinned };
+    if (held?.code === "no-machine") return { why: strings.none };
+    if (held?.code === "unable") return { why: strings.unable(held.lacking.map((each) => said(...each))) };
+    return null;
+  };
+
+  /** Why a waiting card does not start now, as codes with what they are about; none for one the next machine that asks may take. */
+  const reasonsOf = (state, key, card) => {
+    const reasons = [];
+    if (card.state === "awaiting-owner") reasons.push({ code: "question" });
+    if (unreadable.get(key) > now() || silent.get(card.installation) > now()) reasons.push({ code: "unread" });
+    if (card.notBefore > now()) reasons.push({ code: "usage-limit", until: new Date(card.notBefore).toISOString() });
+    if (blocked(card)) reasons.push({ code: "blocked", by: card.blockedBy.map(({ identifier }) => identifier) });
+    const limit = full(state, card);
+    if (limit) reasons.push(limit);
+    const held = noMachine(state, card);
+    if (held) {
+      reasons.push({
+        code: held.code,
+        ...(held.pinned ? { machine: nameOf(held.pinned, state.reports[held.pinned]) } : {}),
+        ...(held.lacking ? { lacks: held.lacking.map(([runner, about, [what]]) => ({ machine: nameOf(runner, about), what })) } : {}),
+      });
+    }
+    return reasons;
+  };
+
+  // What the trackers said last is on the cards, so a tracker that does not answer leaves the order as it was. What follows only holds back
+  // requests, and a restart may forget it.
+  /** Until when a tracker is asked for nothing: its request budget is spent, or it is not answering at all. */
+  const silent = new Map();
+  /** Until when the waiting cards of a tracker that did not answer are not all read again: the one a choice takes is still asked for. */
+  const quiet = new Map();
+  /** Until when a card that could not be read is left where it is. */
+  const unreadable = new Map();
+  /** When each card was last asked about, and each tracker's waiting cards last read together. */
+  const readAt = new Map();
+  const lookedAt = new Map();
+  /** The read of the waiting cards under way, and whether it is one with nothing to take: choices made at the same time share it. */
+  let reading = null;
+  const intervalOf = (installation) => (tracker(installation)?.readCards ? REREAD_MS : SLOW_REREAD_MS);
+
+  /** Keeps what a tracker says of a card now; what it does not say stays as it was. */
+  function learn(key, fresh) {
+    // Whatever brought it, the card has just been read.
+    unreadable.delete(key);
+    const card = store.state.cards[key];
+    if (!card || card.state === "done") return;
+    const changed = FACTS.filter((fact) => fact in fresh && JSON.stringify(fresh[fact] ?? null) !== JSON.stringify(card[fact] ?? null)).map((fact) => [fact, fresh[fact]]);
+    // The words of a delegation that carried them stay the card's title.
+    if (fresh.title && !card.words?.title && fresh.title !== card.title) changed.push(["title", fresh.title]);
+    if (!changed.length) return;
+    store.update((state) => {
+      for (const [fact, value] of changed) {
+        if (value === undefined || value === null) delete state.cards[key][fact];
+        else state.cards[key][fact] = value;
+      }
+    });
+  }
+
+  /** A card read before a choice: a queued one that was taken back or closed while it waited is dropped, not worked. */
+  function apply(key, fresh) {
+    if (store.state.cards[key]?.state === "queued" && (!fresh.delegated || fresh.closed)) api.cancel(key);
+    else learn(key, fresh);
+  }
+
+  /** Leaves a tracker alone when what it refused is not about one card. */
+  function refused(installation, error) {
+    const until = now() + intervalOf(installation);
+    if (error.kind === "rate-limited") silent.set(installation, error.resetAt ?? until);
+    // Neither this card nor all of them were answered: the tracker is down, and the others are not asked one after another.
+    else if (error.kind === "auth" || (error.kind !== "permanent" && quiet.get(installation) > now())) silent.set(installation, until);
+  }
+
+  /** Reads one waiting card: false when its tracker did not answer, and the card is then left for a while. */
+  async function readOne(key) {
+    const card = store.state.cards[key];
+    if (!card || silent.get(card.installation) > now()) return false;
+    readAt.set(key, now());
+    try {
+      apply(key, await tracker(card.installation).readCard(card.id));
+      return true;
+    } catch (error) {
+      unreadable.set(key, now() + intervalOf(card.installation));
+      refused(card.installation, error);
+      log({ level: "warn", msg: "card not read, left in the queue", card: key, error: error.message });
+      return false;
+    }
+  }
+
+  /**
+   * Reads the waiting cards of one tracker again, in one request where it can; the keys of those read one by one, which need no second read.
+   * With nothing to take (`idle`), only once in the tracker's interval.
+   */
+  async function rereadOf(installation, entries, idle) {
+    if (silent.get(installation) > now() || quiet.get(installation) > now() || (idle && now() - lookedAt.get(installation) < intervalOf(installation))) return [];
+    lookedAt.set(installation, now());
+    const from = tracker(installation);
+    // The longest unread first, the order breaking ties: past the most read at once, every card has its turn.
+    const due = entries.filter(({ key }) => !(unreadable.get(key) > now())).sort((a, b) => (readAt.get(a.key) ?? 0) - (readAt.get(b.key) ?? 0));
+    // An installation taken out of the configuration may still have cards here: they are read, and fail, one by one.
+    if (from?.readCards) {
+      const some = due.slice(0, REREAD_MAX);
+      try {
+        const found = await from.readCards(some.map(({ card }) => card.id));
+        for (const { key, card } of some) {
+          readAt.set(key, now());
+          if (found.has(card.id)) apply(key, found.get(card.id));
+        }
+        return [];
+      } catch (error) {
+        log({ level: "warn", msg: "waiting cards not read in one request", installation, error: error.message });
+        // One card the tracker refuses fails the whole read (a deleted issue in Jira): read one by one, it is found and dropped.
+        if (error.kind !== "permanent") {
+          quiet.set(installation, now() + REREAD_MS);
+          if (error.kind === "rate-limited") refused(installation, error);
+          return [];
+        }
+      }
+    }
+    const some = due.slice(0, REREAD_ONE_BY_ONE_MAX);
+    const read = (await Promise.all(some.map(async ({ key }) => ((await readOne(key)) ? key : null)))).filter(Boolean);
+    if (some.length && !read.length) quiet.set(installation, now() + intervalOf(installation));
+    return read;
+  }
+
+  /** Reads the waiting cards again: a choice is made on what the trackers say now. */
+  function reread(idle) {
+    // One under way that read less than this choice needs is not shared.
+    if (!reading || (reading.idle && !idle)) {
+      const trackers = new Map();
+      for (const entry of ordered(store.state.cards)) {
+        const { installation } = entry.card;
+        if (!trackers.has(installation)) trackers.set(installation, []);
+        trackers.get(installation).push(entry);
+      }
+      const under = { idle };
+      reading = under;
+      under.read = Promise.all([...trackers].map(([installation, entries]) => rereadOf(installation, entries, idle)))
+        .then((read) => read.flat())
+        .finally(() => {
+          if (reading === under) reading = null;
+        });
+    }
+    return reading.read;
+  }
   /** The card when `runner` still holds it under `epoch`, else null. A lease that ran out is not held, whether or not anybody noticed yet. */
   const claimed = (state, { key, runner, epoch }) => {
     const card = state.cards[key];
@@ -151,7 +346,7 @@ export function createBoard({ store, tracker, projects = [], architectures = ARC
   /** Queues again the cards of runners whose lease ran out, and forgets the cards done a month ago. */
   function expire() {
     const at = now();
-    const stale = ([, card]) => (card.claim && card.claim.until <= at) || (card.state === "done" && at - card.doneAt > DONE_TTL_MS);
+    const stale = ([, card]) => (card.claim && card.claim.until <= at) || (card.state === "done" && at - card.doneAt > DONE_TTL_MS && !card.pr?.waiting);
     if (!Object.entries(store.state.cards).some(stale)) return;
     store.update((state) => {
       for (const [key, card] of Object.entries(state.cards).filter(stale)) {
@@ -170,8 +365,39 @@ export function createBoard({ store, tracker, projects = [], architectures = ARC
       delete state.left[runner];
     });
 
-  return {
+  const api = {
     expire,
+
+    /** What an event of the tracker says of a card on the board (`linear-intake.mjs`, `jira-intake.mjs`). */
+    learn,
+
+    /** Puts a card before every other, or takes that back. False for one that is not there or is finished. */
+    first(key, on) {
+      const card = store.state.cards[key];
+      if (!card || card.state === "done") return false;
+      store.update((state) => {
+        if (on) state.cards[key].first = now();
+        else delete state.cards[key].first;
+      });
+      return true;
+    },
+
+    /** The waiting cards in the order they are taken, each with why it waits (codes, never sentences; none: it is next for a free machine). */
+    queue() {
+      const { state } = store;
+      return ordered(state.cards).map(({ key, card, rank, from }) => ({
+        key,
+        card: card.identifier ?? card.id,
+        ...(card.title ? { title: card.title } : {}),
+        project: card.project,
+        person: card.person ?? owner,
+        priority: card.priority ?? 0,
+        ...(from ? { raisedTo: rank, raisedBy: from } : {}),
+        ...(card.due ? { due: card.due } : {}),
+        ...(card.first ? { first: true } : {}),
+        reasons: reasonsOf(state, key, card),
+      }));
+    },
 
     /** What a runner last said of itself. */
     report(runner, about) {
@@ -193,12 +419,17 @@ export function createBoard({ store, tracker, projects = [], architectures = ARC
       const changes = [];
       for (const [key, card] of Object.entries(store.state.cards)) {
         const held = card.state === "queued" && !(card.notBefore > at) ? whyNot(store.state, card) : null;
-        const since = card.waits?.since ?? at;
+        // What it waited for a blocker is not time it waited for a machine, nor the other way round.
+        const kept = Boolean(card.waits?.blocked) === Boolean(held?.blocked) ? card.waits : undefined;
+        const since = kept?.since ?? at;
         if (!held) {
           if (card.waits) changes.push({ key });
-        } else if (held.pinned && at - since >= RUNNER_OFFLINE_MS) changes.push({ key, waits: card.waits, unpin: true });
-        else if (!card.waits) changes.push({ key, waits: { since } });
-        else if (at - since >= WAITS_AFTER_MS && card.waits.why !== held.why) changes.push({ key, waits: { since, why: held.why }, say: held.why });
+        } else if (held.blocked) {
+          // A blocker is what the tracker says, not a machine that may be back in a moment: said at once.
+          if (kept?.why !== held.why) changes.push({ key, waits: { since, why: held.why, blocked: true }, say: held.why });
+        } else if (held.pinned && at - since >= RUNNER_OFFLINE_MS) changes.push({ key, waits: kept, unpin: true });
+        else if (!kept) changes.push({ key, waits: { since } });
+        else if (at - since >= WAITS_AFTER_MS && kept.why !== held.why) changes.push({ key, waits: { since, why: held.why }, say: held.why });
       }
       if (!changes.length) return;
       store.update((state) => {
@@ -255,9 +486,9 @@ export function createBoard({ store, tracker, projects = [], architectures = ARC
      * A card was delegated. `delivery` names the event that said so: the same one again, however late, starts nothing. A card already in
      * hand stays as it is.
      *
-     * @param {{ installation: string, project?: string, delivery: string, sessionId?: string, person?: string, card: { id: string, identifier?: string, priority: number, createdAt: string, team?: string } }} event
+     * @param {{ installation: string, project?: string, delivery: string, sessionId?: string, person?: string, card: { id: string, identifier?: string, priority: number, createdAt: string, team?: string, due?: string | null, position?: number, blockedBy?: { id: string, identifier: string }[] } }} event
      */
-    enqueue({ installation, project, delivery, sessionId, person, card: { id, identifier, title, words, priority, createdAt, team } }) {
+    enqueue({ installation, project, delivery, sessionId, person, card: { id, identifier, title, words, priority, createdAt, team, due, position, blockedBy } }) {
       const key = `${installation}:${id}`;
       return store.update((state) => {
         const known = state.cards[key];
@@ -273,7 +504,7 @@ export function createBoard({ store, tracker, projects = [], architectures = ARC
         // One branch per card, the same for every run of it; a card that was started over keeps its later one (`rework`).
         // An issue of GitHub is `repo#12`, and a `#` in a branch is trouble in every address.
         const branch = known?.attempt ? known.branch : `vera/${(identifier ?? id).toLowerCase().replace(/[^a-z0-9._-]+/g, "-")}`;
-        state.cards[key] = { installation, project, person, id, identifier, title: words?.title ?? title, words, branch, team, priority, createdAt, sessionId, attempt: known?.attempt, replaced: known?.replaced, delegatedAt: now(), state: "queued", epoch: known?.epoch ?? 0, run: delivery, deliveries: [...(known?.deliveries ?? []), delivery] };
+        state.cards[key] = { installation, project, person, id, identifier, title: words?.title ?? title, words, branch, team, priority, due: due ?? undefined, position, blockedBy, createdAt, sessionId, attempt: known?.attempt, replaced: known?.replaced, delegatedAt: now(), state: "queued", epoch: known?.epoch ?? 0, run: delivery, deliveries: [...(known?.deliveries ?? []), delivery] };
         return { key, queued: true };
       });
     },
@@ -298,7 +529,7 @@ export function createBoard({ store, tracker, projects = [], architectures = ARC
         // A run cut off may open one until its claim would have lapsed: the branch is searched only then.
         const after = card.claim && !open?.number ? now() + lease : 0;
         (card.replaced ??= []).push({ repo: open?.repo, number: open?.number, url: open?.url, branch: card.branch, after });
-        for (const field of ["claim", "delivery", "ask", "pinned", "holder", "session", "followUp", "pr", "again", "doneAt", "notBefore", "started", "waits", "rework", "merged"]) delete card[field];
+        for (const field of ["claim", "delivery", "ask", "pinned", "holder", "session", "followUp", "pr", "again", "doneAt", "notBefore", "started", "waits", "rework", "merged", "change", "approved", "reask", "hold", "updates"]) delete card[field];
         card.branch = `${card.branch.replace(/-r\d+$/, "")}-r${attempt}`;
         card.run = `${card.run.split("/")[0]}/a${attempt}`;
         Object.assign(card, { attempt, state: "queued" });
@@ -338,6 +569,8 @@ export function createBoard({ store, tracker, projects = [], architectures = ARC
             delete card.pr.waiting;
             card.pr.stopped = true;
           }
+          delete card.approved;
+          delete card.hold;
           delete card.rework;
         });
       }
@@ -353,22 +586,40 @@ export function createBoard({ store, tracker, projects = [], architectures = ARC
       });
     },
 
+    /**
+     * The person pressed Stop: as `cancel`, and a delivery that has not merged yet merges nothing (`delivery.mjs` ends it and says so).
+     *
+     * @returns as `cancel`
+     */
+    stop(key) {
+      const outcome = this.cancel(key);
+      if (outcome !== "delivering") return outcome;
+      return store.update((state) => {
+        const { delivery } = state.cards[key];
+        if (delivery.step !== "merge" || delivery.merged) return "delivering";
+        delivery.stop = true;
+        delete delivery.notBefore;
+        return "cancelled";
+      });
+    },
+
     /** The tracker no longer lets the app into these teams: their cards are stopped. */
     cancelTeams(installation, teamIds) {
       for (const [key, card] of Object.entries(store.state.cards)) if (card.installation === installation && teamIds.includes(card.team)) this.cancel(key);
     },
 
     /**
-     * The next card for a runner with room that can run it, or null: by priority, then age, each read again from the tracker first, so a
-     * card that was closed or taken back while it waited is dropped and not worked. A card another machine of the same person should have,
-     * one that `asking` says is waiting for work now, is left to it.
+     * The next card for a runner with room that can run it, or null: the first of the order (`queue.mjs`) that nothing blocks and that no
+     * limit keeps from starting. The waiting cards are read from their trackers first, and the one taken once more, so a card that was closed
+     * or taken back while it waited is dropped and not worked. A card another machine of the same person should have, one that `asking` says
+     * is waiting for work now, is left to it.
      *
      * @param {{ runner: string, capacity: number, mine?: (card: object) => boolean, asking?: (runner: string) => boolean }} who
      */
     async assign({ runner, capacity, mine = () => true, asking = () => false }) {
       seen(runner);
       expire();
-      if (heldBy(store.state, runner).length >= capacity) return null;
+      if (heldBy(store.state, runner).length >= mostOf(store.state.reports[runner], capacity) || claims(store.state).length >= (limits.atOnce ?? Infinity)) return null;
       const leftForAnother = (card) => {
         // No other may take a card that waits for this machine, so there is nobody to leave it to.
         if (pinnedTo(store.state, card)) return false;
@@ -376,32 +627,36 @@ export function createBoard({ store, tracker, projects = [], architectures = ARC
         const me = reports[runner];
         return Boolean(me) && Object.entries(reports).some(([other, about]) => other !== runner && about.person?.toLowerCase() === me.person?.toLowerCase() && asking(other) && !lacks(about, card) && hasRoom(store.state, other, about.capacity, card) && before(store.state, card, other, runner) < 0);
       };
-      const takes = (card) => card.state === "queued" && !(card.notBefore > now()) && (pinnedTo(store.state, card) ?? runner) === runner && mine(card) && !lacks(store.state.reports[runner], card) && hasRoom(store.state, runner, capacity, card) && !leftForAnother(card);
-      const waiting = Object.entries(store.state.cards).filter(([, card]) => takes(card)).sort(([, a], [, b]) => order(a, b));
-      for (const [key, { installation, id }] of waiting) {
-        let fresh;
-        try {
-          fresh = await tracker(installation).readCard(id);
-        } catch (error) {
-          log({ level: "warn", msg: "card not read, left in the queue", card: key, error: error.message });
+      /** Whether this machine could take the card, whatever its place in the order and whatever blocks it. */
+      const able = (key, card) => card.state === "queued" && !(unreadable.get(key) > now()) && !(card.notBefore > now()) && (pinnedTo(store.state, card) ?? runner) === runner && mine(card) && !lacks(store.state.reports[runner], card) && hasRoom(store.state, runner, capacity, card) && !leftForAnother(card);
+      const wanted = Object.entries(store.state.cards).filter(([key, card]) => able(key, card));
+      if (!wanted.length) return null;
+      // With only blocked cards to take, each tracker is looked at only once in a while.
+      const read = new Set(await reread(wanted.every(([, card]) => blocked(card))));
+      const unread = new Set();
+      for (;;) {
+        const next = ordered(store.state.cards).find(({ key, card }) => !unread.has(key) && !blocked(card) && able(key, card));
+        if (!next) return null;
+        const { key } = next;
+        const { installation, id } = next.card;
+        // What was read in one request for all is asked again of the card taken, which may then not be the first any more.
+        if (!read.has(key)) {
+          if (await readOne(key)) read.add(key);
+          else unread.add(key);
           continue;
         }
         // The run's token for its model calls, good while the claim is: only its hash is kept.
         const token = `vr_${randomBytes(32).toString("hex")}`;
         const claim = store.update((state) => {
           const card = state.cards[key];
-          if (card?.state !== "queued" || !hasRoom(state, runner, capacity, card)) return null;
-          if (!fresh.delegated || fresh.closed) {
-            endCard(card, now());
-            return null;
-          }
+          if (card?.state !== "queued" || blocked(card) || !hasRoom(state, runner, capacity, card)) return null;
           // The runner that had the card has its session on disk and goes on in it; another one starts a new session.
           const resume = card.holder === runner;
           if (!resume) card.session = randomUUID();
           card.holder = runner;
           // Kept beside the runner's id: a person knows a machine by its name, which a runner that stopped no longer says.
           card.machine = state.reports[runner]?.name;
-          card.title = card.words?.title ?? fresh.title ?? card.title;
+          card.title = card.words?.title ?? card.title;
           delete card.pinned;
           delete card.waits;
           card.state = "claimed";
@@ -413,8 +668,8 @@ export function createBoard({ store, tracker, projects = [], architectures = ARC
           return { key, runner, installation, id, identifier: card.identifier, project: card.project, branch: card.branch, epoch: card.epoch, run: card.run, sessionId: card.sessionId, session: card.session, resume, answer, followUp: card.followUp, attempt: card.attempt, token, leaseMs: lease };
         });
         if (claim) return claim;
+        unread.add(key);
       }
-      return null;
     },
 
     /**
@@ -539,16 +794,30 @@ export function createBoard({ store, tracker, projects = [], architectures = ARC
     holds: (claim) => claimed(store.state, claim),
 
     /** The run's work passed its handoff: the claim ends and the card is the service's to deliver (`delivery.mjs`). */
-    handOff(claim, delivery) {
+    handOff(claim, delivery, change) {
       if (!claimed(store.state, claim)) return false;
       store.update((state) => {
         const card = state.cards[claim.key];
         card.state = "delivering";
         card.delivery = delivery;
+        // What the run changed, as a question about it says it: kept past the delivery, for the rounds after it.
+        card.change = change;
         // What outlives the delivery: the pull request a later round is for, and the runner and session it goes on in.
         const { repo, number, url } = delivery;
         card.pr = { ...card.pr, repo, number, url, holder: card.holder, session: card.session, lookAt: 0, stopped: false };
+        // A "one more round?" about the work before this handoff is moot.
+        if (card.pr.waiting) {
+          (state.withdrawn ??= []).push(card.pr.waiting.gate);
+          delete card.pr.waiting;
+          delete card.pr.asked;
+        }
+        // Spent or not, what a round left for this handoff is over with it (`delivery.mjs` has read it).
+        delete card.approved;
+        delete card.reask;
+        delete card.hold;
         delete card.followUp;
+        // Worked: a later round takes its turn by the rest of the order.
+        delete card.first;
         delete card.claim;
       });
       return true;
@@ -556,8 +825,14 @@ export function createBoard({ store, tracker, projects = [], architectures = ARC
 
     release(claim) {
       if (!claimed(store.state, claim)) return false;
-      store.update((state) => endCard(state.cards[claim.key], now()));
+      store.update((state) => {
+        const card = state.cards[claim.key];
+        // A run that ends with its question out leaves nobody to answer to.
+        if (card.ask && card.ask.answer === undefined) (state.withdrawn ??= []).push(card.ask.gate);
+        endCard(card, now());
+      });
       return true;
     },
   };
+  return api;
 }

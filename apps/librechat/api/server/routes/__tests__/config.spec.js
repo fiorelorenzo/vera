@@ -1,7 +1,7 @@
 jest.mock('~/cache/getLogStores');
-const mockFetchChoices = jest.fn();
+const mockFetchPicker = jest.fn();
 jest.mock('~/server/services/tenantChoices', () => ({
-  fetchChoices: (...args) => mockFetchChoices(...args),
+  fetchPicker: (...args) => mockFetchPicker(...args),
 }));
 
 const mockGetAppConfig = jest.fn();
@@ -513,6 +513,57 @@ describe('GET /api/config', () => {
         const anonymous = await request(createApp(null)).get('/api/config');
         expect(anonymous.text).toBe(before);
         expect(anonymous.body).not.toHaveProperty('face');
+      });
+
+      it("should carry the drawing style and each voice's look, leaving out only what is malformed", async () => {
+        mockGetAppConfig.mockResolvedValue(baseAppConfig);
+        process.env.TENANT_FACE = JSON.stringify({
+          ...face,
+          style: 'ink',
+          looks: {
+            chat: { character: 'rossella', color: 'plum', glasses: true },
+            acme: { character: 'fox', accessory: '<b>', glasses: 'yes' },
+            broken: { color: 'plum' },
+          },
+        });
+
+        const sent = (await request(createApp(mockUser)).get('/api/config')).body.face;
+        expect(sent.style).toBe('ink');
+        expect(sent.looks).toEqual({
+          chat: { character: 'rossella', color: 'plum', glasses: true },
+          acme: { character: 'fox' },
+        });
+
+        process.env.TENANT_FACE = JSON.stringify({ ...face, style: 7, looks: [] });
+        expect((await request(createApp(mockUser)).get('/api/config')).body.face).toEqual(face);
+      });
+
+      it("should tell each person the looks of their own voices, never of somebody else's, and a guest the main one's", async () => {
+        process.env.TENANT_ACCESS = JSON.stringify({
+          owner: 'owner@example.com',
+          member: { grants: [], voices: ['*'], connectors: ['*'], voicePicker: true },
+          roles: [],
+          voiceOwners: { diary: 'ada@example.com', notes: 'bea@example.com' },
+        });
+        const specs = {
+          list: [{ name: 'chat', softDefault: true }, { name: 'diary' }, { name: 'notes' }],
+        };
+        mockGetAppConfig.mockResolvedValue({ ...baseAppConfig, modelSpecs: specs });
+        const looks = {
+          chat: { character: 'bob' },
+          diary: { character: 'fox' },
+          notes: { character: 'owl' },
+        };
+        process.env.TENANT_FACE = JSON.stringify({ ...face, looks });
+        const ada = { ...mockUser, id: 'ada', email: 'ada@example.com' };
+        const bea = { ...mockUser, id: 'bea', email: 'bea@example.com' };
+        const guest = { id: 'g1', email: 'guest@example.com', role: 'GUEST' };
+        const sees = async (user) =>
+          Object.keys((await request(createApp(user)).get('/api/config')).body.face.looks).sort();
+        expect(await sees(ada)).toEqual(['chat', 'diary']);
+        expect(await sees(bea)).toEqual(['chat', 'notes']);
+        expect(await sees(mockUser)).toEqual(['chat']);
+        expect(await sees(guest)).toEqual(['chat']);
       });
 
       it('should say nothing of a face the tenant turned off or wrote badly, so the head draws the mark', async () => {
@@ -1820,7 +1871,11 @@ describe('GET /api/config for several people', () => {
       'olga@example.com': [group(['haiku'])],
       'down@example.com': null,
     };
-    mockFetchChoices.mockImplementation(async (user) => answers[user.email] ?? []);
+    mockFetchPicker.mockImplementation(async (user) => {
+      const groups = user.email in answers ? answers[user.email] : [];
+      const voices = user.email === 'sam@example.com' ? { vera: 'claude/haiku', gone: 'x/y' } : {};
+      return groups == null ? null : { groups, voices };
+    });
     mockGetAppConfig.mockResolvedValue({ ...baseAppConfig, modelSpecs: specs });
 
     const choices = async (email) =>
@@ -1838,6 +1893,10 @@ describe('GET /api/config for several people', () => {
     expect(
       (await request(createApp(person('sam@example.com'))).get('/api/config')).body,
     ).not.toHaveProperty('allowedModels');
+    /** A voice on a plan is named by its agent, from the rendered voices the person's config carries. */
+    expect(
+      (await request(createApp(person('sam@example.com'))).get('/api/config')).body.voiceModels,
+    ).toEqual({ agent_vera: 'claude/haiku' });
     delete process.env.TENANT_MODEL_PROVIDERS;
   });
 

@@ -59,7 +59,8 @@ interface InternalTxDoc {
 
 /** Input data for creating a transaction */
 export interface TxData {
-  user: string | Types.ObjectId;
+  /** TENANT-ONLY: absent on a host service's row whose person is not known. */
+  user?: string | Types.ObjectId;
   conversationId?: string;
   model?: string;
   context?: string;

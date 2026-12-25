@@ -1,8 +1,13 @@
 import { useForm, FormProvider } from 'react-hook-form';
 import { fireEvent, render, screen } from '@testing-library/react';
+import type { ReactNode } from 'react';
 import type { UseFormReturn } from 'react-hook-form';
 import type { AgentForm } from '~/common';
 import OrchestrationHub from '../OrchestrationHub';
+
+jest.mock('~/components/Face/VoiceAvatar', () => ({
+  VoiceAvatar: ({ fallback }: { fallback: ReactNode }) => fallback,
+}));
 
 let mockCapabilities = ['subagents'];
 let mockGetValues: UseFormReturn<AgentForm>['getValues'];

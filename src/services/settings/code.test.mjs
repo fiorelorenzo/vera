@@ -35,6 +35,19 @@ test("a project's work is edited with settings.write, a key's name with credenti
   await s.settings.change(ADMIN, { ops: [{ op: "append", path: ["code", "projects"], value: added }] });
 });
 
+test("two projects share a team only when each names a label of its own", async (t) => {
+  const s = await makeSettings({ tenantText: withCode });
+  t.after(s.cleanup);
+  const { team } = project(s);
+  const second = { id: "site", installation: "lin", ...(team ? { team } : {}), repos: [{ repo: "example/site" }], credential: "GH" };
+  const add = (value) => s.settings.change(ADMIN, { ops: [{ op: "append", path: ["code", "projects"], value }] });
+  await refused(add({ ...second, label: "site" }), 422, /give each of them a label/);
+  await s.settings.change(ADMIN, set(["code", "projects", 0, "label"], "app"));
+  await refused(add(second), 422, /give each of them a label/);
+  await refused(add({ ...second, label: "App" }), 422, /with the label "App"/);
+  await add({ ...second, label: "site" });
+});
+
 test("publishing to production by itself, or changing what it publishes, takes users.manage", async (t) => {
   const s = await makeSettings({ tenantText: withCode });
   t.after(s.cleanup);
@@ -53,9 +66,14 @@ test("publishing to production by itself, or changing what it publishes, takes u
 test("an agent setting a run would refuse, and a value that is not one, are refused with a sentence", async (t) => {
   const s = await makeSettings({ tenantText: withCode });
   t.after(s.cleanup);
-  await refused(s.settings.change(EDITOR, set(["code", "agent"], { models: { roles: { default: "gpt" } } })), 422, /^Write the main model as provider\/model/);
+  // A model no run can call: no protocol, the id of a plan's provider, a protocol the relay does not speak.
+  for (const model of ["gpt", "claude/claude-sonnet-5", "google/gemini"]) {
+    await refused(s.settings.change(EDITOR, set(["code", "agent"], { models: { roles: { default: model } } })), 422, /^Write the main model as anthropic\/<id> or openai\/<id>, for example anthropic\/claude-sonnet-5\.$/);
+  }
+  await refused(s.settings.change(EDITOR, set(["code", "agent", "models", "roles", "default"], "claude/claude-sonnet-5")), 422, /^Write the main model as anthropic\/<id> or openai\/<id>/);
+  await refused(s.settings.change(EDITOR, set(["code", "projects", 0, "agent"], { models: { roles: { default: "claude/claude-sonnet-5" } } })), 422, /^Write the main model as anthropic\/<id> or openai\/<id>/);
   await refused(s.settings.change(EDITOR, set(["code", "projects", 0, "agent"], { limits: { maxCostUsd: -1 } })), 422, /^The most spent on one card has to be a number above zero\.$/);
-  await refused(s.settings.change(EDITOR, set(["code", "agent"], { models: { byCardType: { x: null }, roles: { default: "a/b" } } })), 422, /^"models\.byCardType\.x" has to hold settings by name/);
+  await refused(s.settings.change(EDITOR, set(["code", "agent"], { models: { byCardType: { x: null }, roles: { default: "anthropic/m" } } })), 422, /^"models\.byCardType\.x" has to hold settings by name/);
   await refused(s.settings.change(EDITOR, set(["code", "projects", 0, "delivery", "merge"], "sometimes")), 422, /not a valid configuration/);
 });
 

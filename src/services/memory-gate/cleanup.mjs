@@ -36,6 +36,7 @@ import { recheckOpenRecords } from "./conflict-recheck.mjs";
 import { findLibraryConflicts } from "./library-conflicts.mjs";
 import { reconcileRuleRecords } from "./library-answers.mjs";
 import { mapThemesOffThread } from "./themes.mjs";
+import { waitingWords } from "./payer.mjs";
 
 export const CLEANUP_LIMITS = Object.freeze({
   invalidationsPerRun: 200,
@@ -202,7 +203,10 @@ export function bankClient({ hindsightUrl, hindsightKey, bank, timeoutMs = 120_0
         await new Promise((resolve) => setTimeout(resolve, retries[attempt]));
         continue;
       }
-      if (!res.ok && !okStatuses.includes(res.status)) throw Object.assign(new Error(`${method} ${path.split("?")[0]} answered ${res.status}`), { status: res.status });
+      if (!res.ok && !okStatuses.includes(res.status)) {
+        const waiting = waitingWords(text);
+        throw Object.assign(new Error(waiting ?? `${method} ${path.split("?")[0]} answered ${res.status}`), { status: res.status, ...(waiting === null ? {} : { waiting: true }) });
+      }
       try {
         return text ? JSON.parse(text) : null;
       } catch {

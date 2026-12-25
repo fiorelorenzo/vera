@@ -66,7 +66,7 @@ x-service-env: &service-env
   # Where a service that asks the secrets broker reads the broker's service key, and where the broker listens (`BROKER_PORT`, the loopback; the same address for all).
   BROKER_KEY_FILE: /run/vera/broker.key
   # Where a service that verifies a signed identity reads the head's identity key (mounted only into those that do: escalation, watch, browser-live, browser-broker, pages, workspace, artifacts, memory-gate, code,
-  # skills; and web search, which needs it to name the plan account given to it).
+  # skills; and web search, which checks who a call is for).
   VERA_IDENTITY_KEY_FILE: /run/vera/identity.key
   # The code the image carries (read-only); the services read it from here, never from a home.
   VERA_REPO_ROOT: /opt/vera
@@ -138,6 +138,8 @@ services:
       # host's network namespace cannot read the conversations with no password. The devbox keeps the unauthenticated loopback default.
       - MONGO_URI=${VERA_DB_URI:-mongodb://127.0.0.1:27018/LibreChat}
       - NODE_ENV=production
+      # The mounted folder: by itself the head picks one from its working directory (/app/logs), which goes with the container (the error log at every update).
+      - LIBRECHAT_LOG_DIR=/app/api/logs
       # Where the head listens. The devbox's head answers on 3080 itself; on the compose profile the render sets 3081 and the `head-switch` below owns 3080,
       # so a second head can run beside this one while an update is checked, and everything that reaches the head at 127.0.0.1:3080 keeps doing so.
       - PORT=${VERA_HEAD_PORT:-3080}
@@ -201,6 +203,7 @@ services:
     environment:
       - MONGO_URI=${VERA_DB_URI:-mongodb://127.0.0.1:27018/LibreChat}
       - NODE_ENV=production
+      - LIBRECHAT_LOG_DIR=/app/api/logs
       - MEILI_HOST=http://172.30.4.10:7700
       - PORT=${VERA_HEAD_NEXT_PORT:-3082}
       - SCHEDULES_DISABLED=true
@@ -308,6 +311,9 @@ services:
     # the digest must move together, docs/servers/gws.md owns the upgrade procedure.
     image: ghcr.io/taylorwilsdon/google_workspace_mcp:1.28.0@sha256:56f120ec6d04bcf70176ebd2515572cffd00f3359955d2b0a5ef7437fc0c8856
     container_name: vera-gws
+    # The digest of the mounted `sidecars/gws`, so an update that changes that code makes this container again (`render-compose.mjs`, `sidecarDigest`).
+    labels:
+      com.vera.sidecar: ${VERA_GWS_CODE_DIGEST:-none}
     # `sidecars/gws/thumbnail.py` adds the one tool of Vera's own (a Drive file's thumbnail, for the head's previews) and then
     # runs the image's own `main.py`, which keeps every other tool and the whole of the authorization server.
     entrypoint: ["/app/.venv/bin/python", "/opt/gws/thumbnail.py"]
@@ -435,6 +441,7 @@ services:
     # look at, so an account added or a client file replaced from the Settings area would otherwise leave this container running the old ones after `up -d`.
     labels:
       com.vera.gws-accounts: ${VERA_GWS_ACCOUNTS_DIGEST:-none}
+      com.vera.sidecar: ${VERA_GWS_CODE_DIGEST:-none}
     user: "1000:1000"
     read_only: true
     cap_drop: [ALL]
@@ -529,6 +536,9 @@ services:
       target: production
     image: ${VERA_TELEGRAM_IMAGE:-telegram-mcp:3.3.1-43e4eb3}
     container_name: vera-telegram-mcp
+    # The digest of the mounted `sidecars/telegram` (`render-compose.mjs`, `sidecarDigest`), as on `gws`.
+    labels:
+      com.vera.sidecar: ${VERA_TELEGRAM_CODE_DIGEST:-none}
     restart: ${COMPOSE_RESTART_POLICY:-unless-stopped}
     profiles:
       - telegram
@@ -828,7 +838,7 @@ services:
       - *svc-home
       - *tenant-mount
       - ${VERA_STATE:-/nonexistent}/svc/websearch/credentials:/run/vera/credentials:ro
-      # On a plan, the research model's account is named by its prefix, an HMAC under the identity key (src/providers/service-subscription.mjs).
+      # The identity of the person who asked is checked here before their model and account are asked of Settings (src/providers/person-jobs.mjs).
       - *identity-mount
 
   # The memory gate between every agent and Hindsight (src/services/memory-gate/gate.mjs). Reads the real Hindsight key and the head's key from
@@ -870,8 +880,8 @@ services:
   # equal to `HINDSIGHT_IMAGE` in src/services/memory-gate/hindsight-compose.mjs (the paths the gate and the head's memory page call are checked against 1.2.1: docs/servers/hindsight.md, "Upgrading").
   # Behind the `hindsight` profile, which `veractl render` turns on with `features.memory` on this profile, next to `memory-gate`.
   # Not on the host's network like the services above, and publishing nothing: it sits on the `memory` bridge at 172.30.6.10, the address the gate and the head's
-  # memory page (both on the host's namespace, which routes to a bridge) name; no other machine reaches it. It reaches nothing of the host: its model, where that is a plan, is the
-  # `hindsight-relay` below, a neighbour on the bridge. Its configuration is `hindsight.env`, rendered
+  # memory page (both on the host's namespace, which routes to a bridge) name; no other machine reaches it. It reaches nothing of the host: who pays for a person's archive, and its model where that
+  # is a plan, it asks of `hindsight-relay` below, a neighbour on the bridge. Its configuration is `hindsight.env`, rendered
   # under the state directory (0600, `src/services/memory-gate/hindsight-compose.mjs`); its data, Postgres and all, is the named volume `hindsight-data`.
   hindsight:
     image: ghcr.io/vectorize-io/hindsight:1.2.1@sha256:d2bc230a714e933affd63753e181a0579328fdcbbc021800a76e0bc7b6e76b31
@@ -882,13 +892,21 @@ services:
     user: "1000:1000"
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
+    labels:
+      com.vera.inputs: ${VERA_INPUTS_HINDSIGHT:-none}
     env_file:
       - ${VERA_STATE:?set by compose.env in the state dir}/hindsight.env
+    environment:
+      # Each model call is sent on what the archive's person may use (src/services/memory-gate/vera_memory_payer.py, mounted below): the relay says who pays.
+      PYTHONPATH: /opt/vera-payer
+      HINDSIGHT_API_LLM_REQUEST_EXTENSION: vera_memory_payer:MemoryPayer
+      HINDSIGHT_API_LLM_REQUEST_RELAY: http://172.30.6.12:8334
     networks:
       memory:
         ipv4_address: 172.30.6.10
     volumes:
       - hindsight-data:/home/hindsight/.pg0
+      - ${VERA_STATE}/hindsight-payer:/opt/vera-payer:ro
     # Docker's default /dev/shm is 64 MB, and the bundled Postgres allocates its parallel-query memory there ("could not resize shared memory" on the devbox's
     # first banks). A ceiling, not a reservation.
     shm_size: 1g
@@ -934,11 +952,11 @@ services:
     # A whole run of 75,000 memories peaks at 350 MB (docs/decisions.md).
     mem_limit: 1g
 
-  # Where Hindsight reaches a plan. The memory gate's process (the host's network, so the subscription proxy's loopback is its own) serves the memory role's model relay on a
+  # Where Hindsight reaches the gate. The memory gate's process (the host's network, so the subscription proxy's loopback is its own) serves the model relay on a
   # Unix socket in the memory directory; this container, a neighbour of Hindsight on the bridge at a fixed address, is given that directory and answers on port 8334 for it
   # (`src/install/socket-forward.mjs`, bytes both ways and nothing else). Hindsight is a third party's image and holds no mount and no route to the host: a packet from the bridge to the
-  # host's own address is what a host firewall drops, and this is a packet to a neighbour. Hindsight's container is never touched, so recreating it leaves the path as it was. Only
-  # with a memory model on a plan (`render-compose.mjs`, `profilesFor`).
+  # host's own address is what a host firewall drops, and this is a packet to a neighbour. Hindsight's container is never touched, so recreating it leaves the path as it was. It runs
+  # with memory on (`render-compose.mjs`, `profilesFor`): the relay says who pays for each person's archive (`vera_memory_payer.py`).
   hindsight-relay:
     image: ${VERA_SERVICES_IMAGE:-vera-services:latest}
     container_name: vera-hindsight-relay
@@ -1057,11 +1075,16 @@ services:
       com.vera.inputs: ${VERA_INPUTS_PROJECTS:-none}
     profiles: [projects]
     command: ["node", "src/install/run-service.mjs", "projects"]
+    environment:
+      <<: *service-env
+      # The voice of a project chat's agent, so that its notes run on a model the person has for that voice.
+      VERA_AGENTS_FILE: /run/vera/agents.json
     volumes:
       - *svc-home
       - *tenant-mount
       - ${VERA_STATE:-/nonexistent}/svc/projects/credentials:/run/vera/credentials:ro
       - *identity-mount
+      - ${VERA_STATE:-/nonexistent}/agents.json:/run/vera/agents.json:ro
 
   # Every person's files, one folder per voice (docs/servers/workspace.md): loopback only, no port is published (the service shares the
   # host's network and binds 127.0.0.1), and its data is the data directory's `workspace` folder, which the backup carries as its own tree.
@@ -1217,6 +1240,7 @@ services:
       VERA_DOCKER_SOCKET: /run/docker-guard/docker.sock
       VERA_COMPOSE_PROJECT: ${COMPOSE_PROJECT_NAME:-vera}
       VERA_SELF_MONITOR_DIR: /run/vera/self-monitor
+      VERA_MAINTENANCE_DIR: /run/vera/maintenance
     depends_on:
       docker-guard-monitor:
         condition: service_started
@@ -1227,6 +1251,7 @@ services:
       - *push-mount
       - *vapid-mount
       - ${VERA_STATE:-/nonexistent}/self-monitor:/run/vera/self-monitor
+      - ${VERA_STATE:-/nonexistent}/maintenance:/run/vera/maintenance:ro
       - ${VERA_STATE:-/nonexistent}/tool-watch:/run/vera/tool-watch
       - docker-guard-monitor-socket:/run/docker-guard:ro
 
@@ -1350,7 +1375,7 @@ services:
       DOCKER_GUARD_UPSTREAM: /var/run/docker.sock
       DOCKER_GUARD_PROJECT: ${COMPOSE_PROJECT_NAME:-vera}
       # What the project runs (each service's `image:` above, as it is interpolated), and the repository of the head's image, whose tag a rebuild moves.
-      DOCKER_GUARD_IMAGES: ${VERA_SERVICES_IMAGE:-vera-services:latest},mongo:8.0.20,getmeili/meilisearch:v1.35.1,ghcr.io/taylorwilsdon/google_workspace_mcp:1.28.0@sha256:56f120ec6d04bcf70176ebd2515572cffd00f3359955d2b0a5ef7437fc0c8856,eceasy/cli-proxy-api:v8.1.36@sha256:cc04dd9b0833ab67d6648d460adf6d8d8258aba7f13f86bf28df6e20bfa81417,ghcr.io/vectorize-io/hindsight:1.2.1@sha256:d2bc230a714e933affd63753e181a0579328fdcbbc021800a76e0bc7b6e76b31,ghcr.io/rmyndharis/openwa:0.34.0@sha256:8b236650c35cbd5bbfc373914c07a13f63388e18cf6b7fd4a76ede36a48c1fa3,${VERA_TELEGRAM_IMAGE:-telegram-mcp:3.3.1-43e4eb3},${VERA_PROXY_IMAGE:-caddy:2.10-alpine@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d},${VERA_TUNNEL_IMAGE:-cloudflare/cloudflared:2025.9.1@sha256:4604b477520dc8322af5427da68b44f0bf814938e9d2e4814f2249ee4b03ffdf}
+      DOCKER_GUARD_IMAGES: ${VERA_SERVICES_IMAGE:-vera-services:latest},mongo:8.0.20,getmeili/meilisearch:v1.35.1,ghcr.io/taylorwilsdon/google_workspace_mcp:1.28.0@sha256:56f120ec6d04bcf70176ebd2515572cffd00f3359955d2b0a5ef7437fc0c8856,eceasy/cli-proxy-api:v8.1.36@sha256:cc04dd9b0833ab67d6648d460adf6d8d8258aba7f13f86bf28df6e20bfa81417,ghcr.io/vectorize-io/hindsight:1.2.1@sha256:d2bc230a714e933affd63753e181a0579328fdcbbc021800a76e0bc7b6e76b31,ghcr.io/rmyndharis/openwa:0.34.0@sha256:8b236650c35cbd5bbfc373914c07a13f63388e18cf6b7fd4a76ede36a48c1fa3,${VERA_TELEGRAM_IMAGE:-telegram-mcp:3.3.1-43e4eb3},${VERA_PROXY_IMAGE:-caddy:2.10-alpine@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d}
       DOCKER_GUARD_HEAD_IMAGE: ${LIBRECHAT_IMAGE:-vera-librechat:tenant}
       # The host directories a container of the project mounts: the same variables the services above mount them from.
       DOCKER_GUARD_BIND_ROOTS: ${VERA_HOME:-/nonexistent}:${VERA_SVC_HOME:-/nonexistent}:${VERA_STATE:-/nonexistent}:${VERA_DATA:-/nonexistent}:${VERA_REPO:-/nonexistent}:${VERA_CONFIG_HOME:-/nonexistent}:${VERA_TENANT_DIR:-/nonexistent}:${VERA_CLIENTS_DIR:-/nonexistent}:${VERA_PUSH_STATE:-/nonexistent}:${VERA_SKILLS:-/nonexistent}:${VERA_SKILLS_PRODUCT:-/nonexistent}:${VERA_ARTIFACTS:-/nonexistent}:${VERA_BEDROCK:-/nonexistent}:${VERA_MEMORY_SOCKETS:-/nonexistent}:${VERA_SANDBOX_SOCKETS:-/nonexistent}
@@ -1398,31 +1423,6 @@ services:
       - ${VERA_STATE:-/dev/null}/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
       - proxy-data:/data
       - proxy-config:/config
-    mem_limit: 256m
-
-  # The public door of `deploy.ingress.kind` `tunnel`: cloudflared dials out, so no port is opened. The token
-  # is a credential file the render copies into `tunnel.env` (0600) next to the other rendered secrets; a locally managed tunnel's credentials go there too.
-  tunnel:
-    image: ${VERA_TUNNEL_IMAGE:-cloudflare/cloudflared:2025.9.1@sha256:4604b477520dc8322af5427da68b44f0bf814938e9d2e4814f2249ee4b03ffdf}
-    container_name: vera-tunnel
-    restart: ${COMPOSE_RESTART_POLICY:-unless-stopped}
-    profiles: [tunnel]
-    labels:
-      com.vera.routes: ${VERA_TUNNEL_DIGEST:-none}
-    network_mode: host
-    init: true
-    read_only: true
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
-    user: "65532:65532"
-    env_file:
-      - ${VERA_STATE:-/dev/null}/tunnel.env
-    # A locally managed tunnel: the render writes its routes to `tunnel/config.yml` and its credentials to `tunnel.env` (TUNNEL_CRED_CONTENTS), and cloudflared
-    # finds the routes at /etc/cloudflared/config.yml, where it looks by default. A remotely managed tunnel (TUNNEL_TOKEN) has no file there, and its routes are Cloudflare's.
-    volumes:
-      - ${VERA_STATE:-/dev/null}/tunnel:/etc/cloudflared:ro
-    pids_limit: 256
-    command: ["tunnel", "--no-autoupdate", "run"]
     mem_limit: 256m
 
 volumes:

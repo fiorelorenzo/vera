@@ -113,6 +113,21 @@ test("what the head may not write is refused whatever the capability, and nothin
   assert.equal(git(s.dir, "status", "--porcelain"), "");
 });
 
+test("Vera's rounds are switched and timed by an administrator, apply to the very next read with nothing to restart, and are anyone's to read", async (t) => {
+  const s = await makeSettings();
+  t.after(s.cleanup);
+  assert.deepEqual(await s.settings.initiative(), { on: false, everyMinutes: 60 });
+  const on = await s.settings.change(ADMIN, { ops: [{ op: "set", path: ["features", "initiative"], value: true }] });
+  assert.equal(on.restart, "live");
+  assert.deepEqual(on.job.steps, []);
+  assert.deepEqual(await s.settings.initiative(), { on: true, everyMinutes: 60 });
+  const timed = await s.settings.change(ADMIN, { ops: [{ op: "set", path: ["initiative", "every"], value: "3h" }] });
+  assert.equal(timed.restart, "live");
+  assert.deepEqual(await s.settings.initiative(), { on: true, everyMinutes: 180 });
+  await rejects(s.settings.change(ADMIN, { ops: [{ op: "set", path: ["initiative", "every"], value: "5m" }] }), { status: 422, code: "invalid" });
+  await rejects(s.settings.change(READER, { ops: [{ op: "set", path: ["features", "initiative"], value: false }] }), { status: 403, code: "forbidden" });
+});
+
 test("the memory cleanup's schedule is an administrator's to set, applies on next use, and a bad time is refused; the loopback ports stay the operator's", async (t) => {
   const s = await makeSettings();
   t.after(s.cleanup);
@@ -740,8 +755,9 @@ test("the history is written in the tenant's language, with the field's own labe
 // ---- a voice's picture -------------------------------------------------------------------------------------
 
 const base64 = (bytes) => Buffer.from(bytes).toString("base64");
+// On the second voice: the first wears a character, and leaving one changes the head's environment too.
 const pictureChange = (path, bytes, hue = "homebase") => ({
-  ops: [{ op: "set", path: ["voices", 0, "avatar"], value: { kind: "logo", logo: path, hue } }],
+  ops: [{ op: "set", path: ["voices", 1, "avatar"], value: { kind: "logo", logo: path, hue } }],
   files: [{ path, base64: base64(bytes) }],
 });
 
@@ -753,7 +769,7 @@ test("a picture set from the head lands in the tenant folder, the voice points a
 
   assert.deepEqual(readFileSync(join(s.dir, "brand/avatars/chat.png")), bytes, "the image is in the tenant's brand folder, byte for byte");
   assert.match(readFileSync(join(s.dir, "tenant.yaml"), "utf8"), /avatar:\s+kind: logo\s+logo: brand\/avatars\/chat\.png\s+hue: homebase/);
-  assert.equal((await s.settings.state(ADMIN)).config.voices[0].avatar.logo, "brand/avatars/chat.png");
+  assert.equal((await s.settings.state(ADMIN)).config.voices[1].avatar.logo, "brand/avatars/chat.png");
   assert.match(git(s.dir, "show", "--stat", "--format=", "HEAD"), /brand\/avatars\/chat\.png/, "image and configuration are one commit, so one undo takes both");
 
   // A voice's picture belongs to the agent, so the restart class is a sync: the avatars are drawn and uploaded, the head restarts.
@@ -768,7 +784,14 @@ test("a picture set from the head lands in the tenant folder, the voice points a
   const history = await s.settings.history(ADMIN);
   await s.settings.undo(ADMIN, { commit: history.entries[0].id });
   assert.equal(existsSync(join(s.dir, "brand/avatars/chat.png")), false);
-  assert.equal((await s.settings.state(ADMIN)).config.voices[0].avatar.kind, "glyph");
+  assert.equal((await s.settings.state(ADMIN)).config.voices[1].avatar.logo, "brand/logos/acme.svg");
+});
+
+test("another character is rendered again, since the head reads who wears what from its environment", async (t) => {
+  const s = await makeSettings();
+  t.after(s.cleanup);
+  const result = await s.settings.change(ADMIN, { ops: [{ op: "set", path: ["voices", 0, "avatar"], value: { kind: "character", character: "nora" } }] });
+  assert.equal(result.restart, "render");
 });
 
 test("a picture of every accepted kind is accepted, and one that is too small, too large, unreadable or an SVG with no viewBox is refused in words", async (t) => {

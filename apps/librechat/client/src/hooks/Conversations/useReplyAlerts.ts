@@ -85,6 +85,16 @@ const playChime = (arrivals: ReplyReadState['unseen']) => {
 
 const canNotify = (): boolean => 'Notification' in window && Notification.permission === 'granted';
 
+/** TENANT-ONLY: a device that takes pushes is told of a reply by the server (`tenantReplyNotify.js`), never a second time here. */
+const takesPushes = async (): Promise<boolean> => {
+  try {
+    const registration = await navigator.serviceWorker.getRegistration();
+    return (await registration?.pushManager?.getSubscription()) != null;
+  } catch {
+    return false;
+  }
+};
+
 type AlertChannel = 'sound' | 'notification';
 
 const ANNOUNCED_KEY: Record<AlertChannel, string> = {
@@ -367,46 +377,58 @@ export default function useReplyAlerts(state: ReplyReadState | null) {
       return;
     }
 
-    const announced = arrivals.filter((conversation) =>
-      claimReplyAnnouncement(
-        'notification',
-        conversation.conversationId,
-        conversation.lastResponseAt,
-      ),
-    );
-
-    for (const conversation of announced) {
-      try {
-        /* Android Chrome exposes the API and the permission but throws here: notifications
-           have to come from the service worker there. A missed alert degrades quietly rather
-           than throwing out of the effect. */
-        const notification = new Notification(localize('com_ui_reply_ready'), {
-          body: conversation.title || localize('com_ui_untitled'),
-          tag: conversation.conversationId,
-        });
-        const target = `/c/${conversation.conversationId}`;
-        notification.onclick = () => {
-          /* Only when the click is leaving for a different conversation, where the focus would
-             otherwise read as the user catching up on whatever is still open behind it. A
-             notification for the conversation already on screen navigates nowhere, and
-             suppressing there would swallow the one trigger that acknowledges it. */
-          if (locationRef.current !== target) {
-            suppressFocusAcknowledgement();
-          }
-          navigate(target);
-          window.focus();
-          notification.close();
-        };
-      } catch {
-        /* Constructor unsupported on this platform, or the notification was rejected. The
-           claim was taken before construction, so it is handed back rather than left to
-           silence this reply in every tab for good. */
-        releaseReplyAnnouncement(
+    const announce = () => {
+      const announced = arrivals.filter((conversation) =>
+        claimReplyAnnouncement(
           'notification',
           conversation.conversationId,
           conversation.lastResponseAt,
-        );
+        ),
+      );
+
+      for (const conversation of announced) {
+        try {
+          /* Android Chrome exposes the API and the permission but throws here: notifications
+             have to come from the service worker there. A missed alert degrades quietly rather
+             than throwing out of the effect. */
+          const notification = new Notification(localize('com_ui_reply_ready'), {
+            body: conversation.title || localize('com_ui_untitled'),
+            tag: conversation.conversationId,
+          });
+          const target = `/c/${conversation.conversationId}`;
+          notification.onclick = () => {
+            /* Only when the click is leaving for a different conversation, where the focus would
+               otherwise read as the user catching up on whatever is still open behind it. A
+               notification for the conversation already on screen navigates nowhere, and
+               suppressing there would swallow the one trigger that acknowledges it. */
+            if (locationRef.current !== target) {
+              suppressFocusAcknowledgement();
+            }
+            navigate(target);
+            window.focus();
+            notification.close();
+          };
+        } catch {
+          /* Constructor unsupported on this platform, or the notification was rejected. The
+             claim was taken before construction, so it is handed back rather than left to
+             silence this reply in every tab for good. */
+          releaseReplyAnnouncement(
+            'notification',
+            conversation.conversationId,
+            conversation.lastResponseAt,
+          );
+        }
       }
+    };
+
+    if (!('serviceWorker' in navigator)) {
+      announce();
+      return;
     }
+    void takesPushes().then((pushed) => {
+      if (!pushed) {
+        announce();
+      }
+    });
   }, [state, soundEnabled, notificationsEnabled, permission, leaseRecheck, localize, navigate]);
 }

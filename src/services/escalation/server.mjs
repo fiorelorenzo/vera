@@ -32,19 +32,22 @@ import { loadTenant } from "../../tenant/tenant.mjs";
 import { createAuthorizer } from "../../secrets/identity-service.mjs";
 import { ownerUserIdOf } from "../../tenant/scope.mjs";
 // The push transport.
-import { pushToEveryDevice, pushToSubscribers, closeNotifications, drainClosures, subscriberIds } from "../notify/librechat-say.mjs";
+import { pushToEveryDevice, pushToSubscribers, closeNotifications, notificationStanding, drainClosures, subscriberIds } from "../notify/librechat-say.mjs";
 import { createStuckGates } from "./stuck-gates.mjs";
 // The classifier and the gate itself live next door, so the `/browser-gate` route
 // below is only a transport for them.
 import { classifyBrowserAction, browserPolicy, matchedRules } from "./browser-gate.mjs";
 import { createBrowserGateRoute, readBoundedJson } from "./browser-gate-route.mjs";
 import { createChatPauseRoute } from "./chat-pause-route.mjs";
+import { createChatReplyRoute } from "./chat-reply-route.mjs";
+import { createConnectionRoute } from "./connection-route.mjs";
 // The screen handoffs live in their own file; the only thing this
 // process does for it is close the handoffs nothing supports any more, on the same cadence it
 // already polls gates on. `pollGates` below needs no change for it: a handoff's gate is
 // delivered and resolved through the exact same generic path.
 import { createArtifactsWatch } from "./artifacts-watch.mjs";
-import { reapHandoffs, requestHandoff, listOpenHandoffs, openHandoffHolds, isHandoffOpen, openHandoffOn, openHandoffOfGate, handoffPathFor, endHandoff, tenantLocale, tenantText, tenantPushTitle, tenantFeature, tenantGateTtl, tenantArtifactsDir, servedTenant } from "./handoff.mjs";
+import { notificationsIn } from "../notify/notifications.mjs";
+import { reapHandoffs, requestHandoff, listOpenHandoffs, openHandoffHolds, hasOpenHandoffIn, isHandoffOpen, openHandoffOn, openHandoffOfGate, handoffPathFor, handoffNoticeOf, endHandoff, tenantLocale, tenantText, tenantPushTitle, tenantFeature, tenantGateTtl, tenantArtifactsDir, servedTenant } from "./handoff.mjs";
 import { decideGate } from "./approval-decisions.mjs";
 import { createMachineAsks } from "./machine-ask.mjs";
 import { typedSecrets } from "../../secrets/secret-schema.mjs";
@@ -65,7 +68,6 @@ import { createGateDelivery } from "./gate-delivery.mjs";
 import { createHeadAsks } from "./head-ask-route.mjs";
 import { createAsksFeed, dirSignature } from "./asks-feed.mjs";
 import { appPath } from "../../shared/push-path.mjs";
-import { chatStrings } from "../../render/chat-strings.mjs";
 import { closedAtOnLoad, gatesDueForClose, closeGates } from "./gate-close.mjs";
 import { BROWSER_GATE_KEY_HEADER, browserGateKeyFile, defaultStateDir, readBrowserGateKey, browserGateKeyMatches } from "../../secrets/browser-gate-key.mjs";
 
@@ -103,7 +105,7 @@ const browserGate = createBrowserGateRoute({
   // The card's answer closes the question's notification on every device (several users: the asked user's alone).
   close: (tags, opts) => closeNotifications({ tags, ...opts }),
   tenant: currentTenant,
-  from: tenantPushTitle,
+  locale: tenantLocale,
   log: (line) => log(line),
   text: tenantText,
 });
@@ -111,9 +113,14 @@ const chatPause = createChatPauseRoute({
   push: pushToSubscribers,
   close: (tags, opts) => closeNotifications({ tags, ...opts }),
   announced: browserGate.announced,
-  from: tenantPushTitle,
   locale: tenantLocale,
   gates: () => gateBroker,
+  log: (line) => log(line),
+});
+const chatReply = createChatReplyRoute({
+  push: pushToSubscribers,
+  handedOver: hasOpenHandoffIn,
+  locale: tenantLocale,
   log: (line) => log(line),
 });
 const secretStore = createSecretStore({ audit: decisionLog, log, holds: brokerPins });
@@ -134,6 +141,13 @@ const POLL_INTERVAL_MS = 7000;
 const GATE_CLOSE_WINDOW_MS = 24 * 60 * 60 * 1000;
 
 const STATE_DIR = join(homedir(), ".local/state/agent-escalation");
+const connection = createConnectionRoute({
+  push: pushToSubscribers,
+  close: (tags, to) => closeNotifications({ tags, ...to }),
+  locale: tenantLocale,
+  statePath: join(STATE_DIR, "sign-ins.json"),
+  log: (line) => log(line),
+});
 const STATE_FILE = join(STATE_DIR, "state.json");
 
 
@@ -208,10 +222,11 @@ const answerClaims = new Set();
 
 const deliverGate = createGateDelivery({
   push: pushToEveryDevice,
-  from: tenantPushTitle,
-  fromMachine: (name) => tenantText().s.fromMachine(name),
-  // A password request is announced under its gate: the profile it is about is the service's own fact (`secret-store.mjs`).
+  persona: tenantPushTitle,
+  locale: tenantLocale,
+  // A password request is announced under its gate: the profile and site it is about are the service's own facts (`secret-store.mjs`).
   askOf: (gate) => secretStore.byGate(gate.id),
+  handoffOf: (gate) => handoffNoticeOf(gate.id),
   browserPanel: () => tenantFeature("browserPanel"),
   expire: (gate, reason) => gateResolve(gate.id, `expired: ${reason}`),
   // A screen handoff opens the browser panel on the profile it hands over, with the screen control open.
@@ -230,7 +245,7 @@ const machineAsks = createMachineAsks({
 });
 
 // A connected machine's notifications to its person.
-const machineNotify = createMachineNotify({ push: pushToEveryDevice, from: tenantPushTitle, fromMachine: (name) => tenantText().s.fromMachine(name) });
+const machineNotify = createMachineNotify({ push: pushToEveryDevice, words: () => notificationsIn(tenantLocale()) });
 
 // The questions the head answers in its own cards: a password request, and a gate of the store.
 const headAsks = createHeadAsks({
@@ -347,9 +362,8 @@ async function pollGates() {
 // A gate that has been answered (in the head) or has gone away
 // (a run that ended, an expiry) no longer needs its notification: `gate-close.mjs` says which are
 // due and sends the close, and the record keeps `closedAt` so it goes out once.
-// A gate was pushed to every device and recorded with its `decisionId`, so its close is forced: a
-// lost ledger entry must not leave an answered question on a phone.
-const closeGateNotifications = (entries) => closeGates(entries, { close: (tags, opts) => closeNotifications({ tags, force: true, ...opts }), save: saveState, log });
+// An answered gate's notification is closed on the devices that took it (the sent ledger), and on no other.
+const closeGateNotifications = (entries) => closeGates(entries, { close: (tags, opts) => closeNotifications({ tags, ...opts }), save: saveState, log });
 const closeHandledGates = async (seen) => {
   const due = gatesDueForClose(state.postedGates, seen);
   if (due.length) await closeGateNotifications(due);
@@ -396,7 +410,8 @@ async function pollGatesOnce() {
   }
   stuckGates.prune(seen);
   await closeHandledGates(seen);
-  if (typeof gateBroker.dir === "function") await deliverNotices(gateBroker.dir(), ({ id, userId, text }) => pushToEveryDevice({ from: tenantPushTitle(), text, path: "/c/new", tag: `notice:${id}` }, userId ? { userId } : undefined)).catch((error) => log("notices not sent:", error.message));
+  // A notice left before notices carried a title is pushed under the product's name.
+  if (typeof gateBroker.dir === "function") await deliverNotices(gateBroker.dir(), ({ id, userId, title, text }) => pushToEveryDevice({ from: title ?? tenantPushTitle(), text, path: "/c/new", tag: `notice:${id}` }, userId ? { userId } : undefined)).catch((error) => log("notices not sent:", error.message));
 }
 
 // The store's own housekeeping (a gate nobody answered in two days is answered `expired`, one
@@ -431,7 +446,7 @@ const server = createServer(async (req, res) => {
   // the Host check exists: only `127.0.0.1:<port>` and `localhost:<port>` pass it, and the shim's
   // own fetch is the first of them. These are the cheap layer; the claim key is the one that holds.
   const hostOk = req.headers.host === `127.0.0.1:${PORT}` || req.headers.host === `localhost:${PORT}`;
-  if ((String(req.url).startsWith("/browser-gate") || String(req.url).startsWith("/head/") || req.url === "/mcp" || String(req.url).startsWith("/handoff/") || String(req.url).startsWith("/chat-pause/")) && (!hostOk || req.headers.origin !== undefined || req.headers["sec-fetch-site"] !== undefined)) {
+  if ((String(req.url).startsWith("/browser-gate") || String(req.url).startsWith("/head/") || req.url === "/mcp" || String(req.url).startsWith("/handoff/") || String(req.url).startsWith("/chat-pause/") || String(req.url).startsWith("/chat-reply/") || String(req.url).startsWith("/connection/")) && (!hostOk || req.headers.origin !== undefined || req.headers["sec-fetch-site"] !== undefined)) {
     res.writeHead(403, { "content-type": "application/json", "cache-control": "no-store" });
     res.end(JSON.stringify({ ok: false, approved: false, reason: "this route is for the browser guard, not for a page" }));
     return;
@@ -523,13 +538,15 @@ const server = createServer(async (req, res) => {
   // The chat's half, called by the head and not by the shim (`browser-guard/chat-approval-hook.mjs`
   // before a browser tool runs, the fork's resume path after the person answers the card). Same
   // loopback checks as every route here; they are JSON-only POSTs with the same bounded reader.
-  // `/chat-pause/*` is the push of any question a chat paused on (`chat-pause-route.mjs`): a signed person is enough for
-  // it, since it only ever reaches that person's own devices.
+  // `/chat-pause/*` is the push of any question a chat paused on (`chat-pause-route.mjs`), `/chat-reply/ended` of a reply that ended
+  // (`chat-reply-route.mjs`), `/connection/sign-in` of a sign-in that ended (`connection-route.mjs`): a signed person is enough for them, since they only ever reach that person's own devices.
   const chatRoutes = {
     "/browser-gate/preflight": browserGate.preflight,
     "/browser-gate/chat-decision": browserGate.chatDecision,
     "/chat-pause/asked": chatPause.asked,
     "/chat-pause/answered": chatPause.answered,
+    "/chat-reply/ended": chatReply.ended,
+    "/connection/sign-in": connection.signIn,
   };
   const chatRoute = Object.hasOwn(chatRoutes, req.url) ? chatRoutes[req.url] : null;
   if (chatRoute && req.method === "POST") {
@@ -551,7 +568,7 @@ const server = createServer(async (req, res) => {
       return;
     }
     // Several users: the head also names whose question this is, signed (`x-vera-identity`, aud `escalation`).
-    const checked = authorizeHead(req.headers, req.url.startsWith("/chat-pause/") ? undefined : "browser.use");
+    const checked = authorizeHead(req.headers, req.url.startsWith("/chat-") ? undefined : "browser.use");
     if (!checked.ok) return refuse(checked.status, checked.reason);
     res.writeHead(200, { "content-type": "application/json" });
     res.end(JSON.stringify(await chatRoute(payload, checked.caller)));
@@ -856,13 +873,11 @@ if (tenantFeature("artifacts")) {
     // To the person the artifact is for (its manifest names them, none is the owner's).
     push: (payload, { userId }) => pushToSubscribers(payload, { userId }),
     close: (tags, { userId }) => closeNotifications({ tags, userId }),
+    standing: notificationStanding,
     // An artifact shared with everyone goes to every person that has a device, read from the file `pushToSubscribers` reads.
     subscribers: subscriberIds,
     ownerUserId: () => ownerUserIdOf(currentTenant()),
-    text: () => {
-      const strings = chatStrings(tenantLocale()).artifact;
-      return { from: strings.from(tenantPushTitle()), body: strings.body, fromMachine: (name) => tenantText().s.fromMachine(name) };
-    },
+    words: () => notificationsIn(tenantLocale()),
     log,
   });
   let watching = false;

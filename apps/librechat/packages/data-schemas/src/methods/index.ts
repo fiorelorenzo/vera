@@ -45,6 +45,11 @@ export {
   type MCPAuthorizationFenceRetryStorage,
 } from './mcpAuthorizationFenceRetry';
 import {
+  createMCPLastToolListMethods,
+  type MCPLastToolListHolder,
+  type MCPLastToolListMethods,
+} from './mcpLastToolList';
+import {
   createRefreshTokenBridgeMethods,
   type RefreshTokenBridgeMethods,
 } from './refreshTokenBridge';
@@ -221,6 +226,8 @@ import {
 } from './skill';
 import { createScheduleMethods, type ScheduleMethods } from './schedule';
 import { createMatterMethods, type MatterMethods } from './matter';
+import { createInitiativeCheckMethods, type InitiativeCheckMethods } from './initiative';
+export { CHAT_SOURCE } from './matter';
 import {
   createAgentQueuedTurnMethods,
   AgentQueuedTurnCapacityError,
@@ -323,6 +330,8 @@ export {
   AgentQueuedTurnLaneRetiredError,
 };
 
+export { createMCPLastToolListMethods, type MCPLastToolListHolder, type MCPLastToolListMethods };
+
 export type AllMethods = PermissionPrincipalStorage &
   SubagentContentMethods &
   ToolApprovalGrantStorage &
@@ -340,6 +349,7 @@ export type AllMethods = PermissionPrincipalStorage &
   FileStorageMethods &
   MemoryMethods &
   MatterMethods &
+  InitiativeCheckMethods &
   ToolFavoriteMethods &
   AgentCategoryMethods &
   AgentApiKeyMethods &
@@ -381,6 +391,7 @@ export type AllMethods = PermissionPrincipalStorage &
   ConfigMethods &
   PrincipalMethods &
   MCPAuthorityMethods &
+  MCPLastToolListMethods &
   InsightsMethods;
 
 /** Dependencies injected from the api layer into createMethods */
@@ -594,6 +605,7 @@ export function createMethods(
     ...createFileStorageMethods(mongoose),
     ...createMemoryMethods(mongoose),
     ...createMatterMethods(mongoose),
+    ...createInitiativeCheckMethods(mongoose),
     ...(deps.toolFavorites ?? createToolFavoriteMethods(mongoose)),
     ...createAgentCategoryMethods(mongoose),
     ...createAgentApiKeyMethods(mongoose),
@@ -643,6 +655,7 @@ export function createMethods(
     ...createConfigMethods(mongoose),
     ...createPrincipalMethods(mongoose),
     /* MCP authority proofs */
+    ...createMCPLastToolListMethods(mongoose),
     ...createMCPAuthorityMethods(mongoose),
     /* Insights */
     ...createInsightsMethods(mongoose),
@@ -745,6 +758,7 @@ export type {
   AgentEventActorReceiptStorageMetrics,
   ScheduleMethods,
   MatterMethods,
+  InitiativeCheckMethods,
   AgentMethods,
   AgentGraphNode,
   AgentGraphAccess,
