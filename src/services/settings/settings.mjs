@@ -564,6 +564,11 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, erased
     throw err;
   }
 
+  /** Whoever is added by an address of somebody being erased would be erased with them: an imported file is bound by this too. */
+  function refuseHeld(before, after) {
+    if (after !== undefined && erasedEntries?.namesHeld?.({ before, after })) throw new ChangeError("that names an address that is being erased; it can be added again once the erasure is over", { code: "erasing", status: 409 });
+  }
+
   /**
    * A change from the head: operations on `tenant.yaml`, files, credentials.
    *
@@ -604,6 +609,7 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, erased
         const ops = personal ? personal.plan(cur, request) : internal?.plan ? internal.plan(cur, request) : completeStorageOps(cur.config, request.ops ?? [], creds);
         const verdict = await prepareChange({ text: cur.text, ops, afterText: trusted ? request.afterText : undefined, files: request.files ?? [], replacedRefs: creds.filter((c) => c.action === "set").map((c) => c.ref), trusted: trusted || internal !== null, actor: caller.email, personal: personal !== null, authorize: (caps) => authorizeChange(caller, cur.tenant, caps, creds.length > 0, action), ...(connectorCatalog ? { catalog: connectorCatalog } : {}), ...(resolveHost ? { resolve: resolveHost } : {}) });
         internal?.guard?.(cur, verdict);
+        refuseHeld(cur.text, verdict.afterText);
         if (personal) {
           // A person's own change sets or removes the keys of their own connectors, and no other.
           const own = new Set([...refsOfPersonal(cur.config, caller.email), ...refsOfPersonal(verdict.tenant, caller.email)]);
@@ -663,6 +669,7 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, erased
         const afterText = plan.files.has("tenant.yaml") ? keepOutside(cur.text, plan.files.get("tenant.yaml").toString("utf8")) : cur.text;
         const checkedFiles = [...plan.files.entries()].filter(([path]) => path !== "tenant.yaml").map(([path, bytes]) => ({ path, bytes, kind: path.endsWith(".md") ? "text" : "image" }));
         if (erasedEntries?.brings({ before: cur.text, after: afterText, commit: entry.id, history: entries })) throw new ChangeError("that change would put back the access of an account that was erased; it cannot be undone", { code: "erased", status: 409 });
+        refuseHeld(cur.text, afterText);
         const verdict = await prepareChange({ text: cur.text, afterText, checkedFiles, trusted, actor: caller.email, personal, authorize: (caps) => authorizeChange(caller, cur.tenant, caps, false, action), ...(connectorCatalog ? { catalog: connectorCatalog } : {}), ...(resolveHost ? { resolve: resolveHost } : {}) });
         return await commitChange({ caller, cur, verdict, note, kind: "undo", action, extraTrailers: { Undoes: entry.id, ...(personal || touchesOwned(cur.tenant, verdict.tenant) ? { Personal: "1" } : {}) }, subject: say(languageOf(cur.tenant), "undo", { subject: entry.fields?.length ? subjectFor(entry.fields, languageOf(cur.tenant)) : entry.subject }).slice(0, 100), trusted });
       } catch (err) {

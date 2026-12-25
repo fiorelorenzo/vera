@@ -246,6 +246,8 @@ export function createSettingsEraser({ settings, accounts, linkedAccounts, store
   }
 
   async function erase(person) {
+    // First: from here no change may add somebody by an address of theirs.
+    erasedEntries.hold(person);
     const tenant = await tenantNow();
     if (tenant === null) return Object.fromEntries(storesOf("settings").map((id) => [id, failed("no_config")]));
     const results = eraseOff(tenant, person);
@@ -303,5 +305,8 @@ export function createSettingsEraser({ settings, accounts, linkedAccounts, store
     };
   }
 
-  return { erase, remaining };
+  /** The erasure is over, cancelled, or their address was given back: it may be named again. */
+  const release = (person) => erasedEntries.release(person.opaque);
+
+  return { erase, remaining, release };
 }

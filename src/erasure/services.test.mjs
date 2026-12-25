@@ -429,7 +429,7 @@ function settingsRig(t, { config, tenant = { servers: [], features: {}, credenti
     linkedAccounts: { remove: async () => calls.push("linked") },
     store: { init: async () => ({ root: tenants, prefix: "" }), head: async () => git("rev-parse", "HEAD").trim() },
     audit: { redact: () => 0, record: () => {} },
-    erasedEntries: { add: (person, commit) => erasedEntries.push([person.opaque, commit]) },
+    erasedEntries: { add: (person, commit) => erasedEntries.push([person.opaque, commit]), hold: () => {} },
     broker: { forget: async () => (calls.push("broker"), { records: 0, entries: 0 }) },
     tenantNow: async () => tenant,
     configNow: async () => config,
@@ -523,6 +523,22 @@ test("settings: their sign-in to the team Google server is revoked and its file 
   assert.equal(existsSync(file(ada.email)), false);
   assert.equal(existsSync(file("nada@example.com")), true);
   assert.equal((await r.erase.remaining(ada))["linked-accounts"], 0);
+});
+
+test("while a person is erased no change names their address anew, an imported file included, and afterwards one may", async (t) => {
+  const roles = "\nroles:\n  - { name: Administrators, admin: true, capabilities: {}, members: [admin@example.com] }\n  - { name: Support, capabilities: {}, members: [ada@example.com] }\n";
+  const s = await makeSettings({ tenantText: (text) => `${text}${roles}` });
+  t.after(s.cleanup);
+  const text = () => readFileSync(join(s.dir, "tenant.yaml"), "utf8");
+  const members = async (value) => s.settings.change(ADMIN, { ops: [{ op: "set", path: ["roles", 1, "members"], value }], expectedRevision: (await s.settings.state(ADMIN)).revision });
+  s.erasedEntries.hold({ opaque: ada.opaque, addresses: [ada.email, "old@example.com"] });
+
+  await assert.rejects(members(["ada@example.com", "old@example.com"]), { status: 409, code: "erasing" });
+  await assert.rejects(s.settings.importText(ADMIN, text().replace("members: [ada@example.com]", "members: [ada@example.com, Old@example.com]")), { status: 409, code: "erasing" });
+  await members(["sid@example.com"]);
+
+  s.erasedEntries.release(ada.opaque);
+  await members(["sid@example.com", "old@example.com"]);
 });
 
 test("an undo cannot put back the entries of an erased account, and undoes everything else", async (t) => {
