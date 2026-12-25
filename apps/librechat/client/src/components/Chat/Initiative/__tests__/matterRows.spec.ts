@@ -1,5 +1,5 @@
 import { aboutTitles, chatOf, rowOfChecked, rowOfMatter } from '../matterRows';
-import { localize } from '../localize.fixture';
+import { localize as strings } from '../localize.fixture';
 import type { MatterRow } from '~/data-provider/Initiative/matters';
 
 const matter: MatterRow = {
@@ -24,6 +24,8 @@ const matter: MatterRow = {
     },
   ],
 };
+/** The fixture takes any key; the row's own signature names the keys of the English table. */
+const localize = strings as Parameters<typeof rowOfMatter>[1];
 const act = jest.fn().mockResolvedValue(undefined);
 
 beforeEach(() => act.mockClear());
