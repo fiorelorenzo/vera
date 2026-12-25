@@ -132,18 +132,21 @@ export function answeredDocument(
   return {
     ...document,
     messages: document.messages.map((message) => {
-      if (!('createSurface' in message)) {
+      const created = isRecord(message) ? message.createSurface : undefined;
+      if (!isRecord(message) || !isRecord(created) || !Array.isArray(created.components)) {
         return message;
       }
-      const created = message.createSurface;
       return {
         ...message,
         createSurface: {
           ...created,
           dataModel: applied.data,
           /** A field with no path of its own holds its value on the component. */
-          components: created.components?.map((component) => {
-            const typed = applied.local[component.id];
+          components: created.components.map((component: unknown) => {
+            if (!isRecord(component)) {
+              return component;
+            }
+            const typed = applied.local[String(component.id)];
             if (typed === undefined) {
               return component;
             }
@@ -153,7 +156,7 @@ export function answeredDocument(
         },
       };
     }),
-  } as SurfaceDocument;
+  };
 }
 
 /** A surface that does not wait is drawn only as the tool confirmed it: with its buttons, or, refused twice, as its text. */
