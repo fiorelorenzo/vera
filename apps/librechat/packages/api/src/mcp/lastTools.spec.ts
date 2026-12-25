@@ -112,6 +112,21 @@ describe('the note of a server that did not answer', () => {
     await expect(count()).resolves.toBe(1);
   });
 
+  it('asks for the expiry index again after it could not be made', async () => {
+    const collection = mongoose.connection.collection('mcp_last_tool_lists');
+    const created = jest
+      .spyOn(Object.getPrototypeOf(collection), 'createIndex')
+      .mockRejectedValueOnce(new Error('not now'));
+    const kept = lists();
+
+    await expect(kept.saveHold({ ...scope, hold })).rejects.toThrow('not now');
+    await kept.saveHold({ ...scope, hold });
+
+    expect(created).toHaveBeenCalledTimes(2);
+    await expect(kept.loadHold(scope)).resolves.toEqual(hold);
+    created.mockRestore();
+  });
+
   it('stands under one build and configuration, and not past its time', async () => {
     await lists().saveHold({ ...scope, hold });
     await expect(lists('r2').loadHold(scope)).resolves.toBeNull();

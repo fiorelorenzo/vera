@@ -113,3 +113,50 @@ export function markTurnStartup(
   req.turnStartup ??= {};
   req.turnStartup[step] ??= Date.now() - req.turnStartedAt;
 }
+
+/** Times a part of the wait before the first model call that runs beside the others, for the slow turn's log line. */
+export async function timeTurnPhase<T>(
+  req: { turnPhases?: Record<string, number> },
+  phase: 'memory' | 'instructions',
+  work: Promise<T>,
+): Promise<T> {
+  const start = Date.now();
+  try {
+    return await work;
+  } finally {
+    req.turnPhases ??= {};
+    req.turnPhases[phase] ??= Date.now() - start;
+  }
+}
+
+/** A turn whose answer started later than this after it was sent says where the time went. */
+const SLOW_TURN_MS = 3000;
+
+/**
+ * TENANT-ONLY (LOR-1704): one line for a slow turn, numbers and phase names only: how long from the message to the first model
+ * call's answer, and in it the voices and tools, the memory, the instructions and the model. Nothing for a turn answered in time.
+ * The memory is read beside other work, so the phases need not add up.
+ */
+export function describeSlowTurn(
+  req: {
+    turnStartedAt?: number;
+    turnStartup?: Record<string, number>;
+    turnPhases?: Record<string, number>;
+  },
+  call: Agents.ModelCallTiming | undefined,
+): string | undefined {
+  if (req.turnStartedAt == null || call == null) {
+    return undefined;
+  }
+  const answeredAt = call.firstTokenAt ?? call.endedAt ?? Date.now();
+  if (answeredAt - req.turnStartedAt <= SLOW_TURN_MS) {
+    return undefined;
+  }
+  const seconds = (ms: number | undefined): string =>
+    ms == null ? 'n/a' : `${(ms / 1000).toFixed(1)} s`;
+  return (
+    `Slow turn: ${seconds(answeredAt - req.turnStartedAt)} to the model's first answer ` +
+    `(tools ${seconds(req.turnStartup?.initialized)}, memory ${seconds(req.turnPhases?.memory)}, ` +
+    `instructions ${seconds(req.turnPhases?.instructions)}, model ${seconds(answeredAt - call.sentAt)})`
+  );
+}
