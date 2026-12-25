@@ -253,7 +253,8 @@ async function connectorProblems(before, after, resolve, replaced = new Set(), c
 /** Who outside `code` signs in with which credential: the connectors and the model providers. */
 const holdersOf = (config) => [
   ...(config.servers ?? []).flatMap((server) => refsOfServer(server).map((ref) => [`the connector "${server.name}"`, ref])),
-  ...(config.models?.providers ?? []).flatMap((provider) => (credentialOf(provider) ? [[`the provider "${provider.id}"`, credentialOf(provider)]] : [])),
+  // A kind nobody knows names no credential here: the schema refuses the provider, with its own words.
+  ...(config.models?.providers ?? []).flatMap((provider) => (KIND_SPEC[provider.kind] && credentialOf(provider) ? [[`the provider "${provider.id}"`, credentialOf(provider)]] : [])),
 ];
 
 /**

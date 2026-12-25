@@ -21,7 +21,12 @@ jest.mock('~/hooks', () => {
 jest.mock('~/hooks/AuthContext', () => ({
   useAuthContext: () => ({ user: { email: 'ada@example.com' } }),
 }));
-jest.mock('../code/useCodeAdmin', () => ({ useCodeChecks: () => ({ data: undefined }) }));
+jest.mock('../code/useCodeAdmin', () => ({
+  useCodeChecks: () => ({ data: undefined }),
+  useCodeWrite: () => ({ mutate: jest.fn(), isLoading: false, error: null }),
+  startLinear: jest.fn(),
+  finishLinear: jest.fn(),
+}));
 jest.mock('../code/useCodeSetup', () => ({
   useCodeSetup: () => ({
     data: {
@@ -170,7 +175,7 @@ describe('the models and the token of a run', () => {
 describe('the number of cards at once', () => {
   const state = {
     config: {
-        features: { code: true },
+      features: { code: true },
       code: {
         limits: { atOnce: 1 },
         projects: [
@@ -254,6 +259,7 @@ it('turns on taking ready cards only for who may manage people, and says what it
     capabilities,
     credentials: [],
     config: {
+      features: { code: true },
       code: {
         projects: [
           {

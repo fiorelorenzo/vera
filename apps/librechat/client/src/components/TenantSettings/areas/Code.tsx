@@ -439,7 +439,8 @@ function Settings(p: AreaProps) {
           onJob={p.onJob}
         />
       ) : null}
-      {p.canWrite ? (
+      {/* With none yet, the steps above are what there is to say of trackers. */}
+      {p.canWrite && !(administers && (draft.installations ?? []).length === 0) ? (
         <Block
           title={localize('com_tenant_settings_code_trackers')}
           help={localize('com_tenant_settings_code_trackers_help')}
