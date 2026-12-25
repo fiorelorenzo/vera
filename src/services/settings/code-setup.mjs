@@ -14,6 +14,8 @@ import { CAPABILITY } from "./fields.mjs";
 const ADMIN = [CAPABILITY.write, CAPABILITY.credentials, CAPABILITY.users];
 const LINEAR_KEYS = { clientId: "Client ID", clientSecret: "Client secret", webhookSecret: "Webhook signing secret" };
 const APP_KEY = { ref: `${CODE_REF_PREFIX}GITHUB_APP_KEY`, file: "code-github-app.pem" };
+/** The client secret people sign in to the App with (docs/servers/code-access.md). */
+const APP_SECRET = { ref: `${CODE_REF_PREFIX}GITHUB_CLIENT_SECRET`, file: "code-github-client.secret" };
 const LINEAR_REFS = { clientId: `${CODE_REF_PREFIX}LINEAR_CLIENT_ID`, clientSecret: `${CODE_REF_PREFIX}LINEAR_CLIENT_SECRET`, webhookSecret: `${CODE_REF_PREFIX}LINEAR_WEBHOOK_SECRET` };
 /** A project's token: its id, cut, with a hash of the whole of it, so two long ids never share one. */
 const tokenRef = (id) => `${CODE_REF_PREFIX}TOKEN_${id.toUpperCase().replaceAll("-", "_").slice(0, 30)}_${createHash("sha256").update(id).digest("hex").slice(0, 8).toUpperCase()}`;
@@ -51,28 +53,63 @@ export function createCodeSetup({ change, current, can, credentials, audit, fetc
   const refuse = () => new ChangeError("only an administrator sets up Vera Code", { code: "forbidden", status: 403 });
   const administers = (tenant, caller) => ADMIN.every((capability) => can(tenant, caller.email, capability));
 
-  /** The configuration, to an administrator with Vera Code on; asked before anything of what they sent is looked at or sent anywhere. */
-  async function gate(caller, action) {
+  /**
+   * The configuration, to an administrator with Vera Code on; asked before anything of what they sent is looked at or sent anywhere.
+   * `code: false` for the GitHub App, which also reads linked repositories where Vera Code is off.
+   */
+  async function gate(caller, action, { code = true } = {}) {
     const { tenant } = await current();
     if (!tenant || !administers(tenant, caller)) {
       audit.record({ actor: caller, action, outcome: "denied", detail: {} });
       throw refuse();
     }
-    if (!tenant.features.code) throw invalid("turn Vera Code on first");
+    if (code && !tenant.features.code) throw invalid("turn Vera Code on first");
     return tenant;
   }
 
   /** One change made from `plan(cur)`, which may refuse; `action` is what the audit trail calls it. */
-  const apply = (caller, action, request, plan) => {
+  const apply = (caller, action, request, plan, { code = true } = {}) => {
     const internal = {
       action,
       plan: (cur) => {
         if (!administers(cur.tenant, caller)) throw refuse();
-        if (!cur.tenant.features.code) throw invalid("turn Vera Code on first");
+        if (code && !cur.tenant.features.code) throw invalid("turn Vera Code on first");
         return plan(cur, internal);
       },
     };
     return change(caller, request, { internal });
+  };
+
+  /**
+   * The App written to the configuration: its values, and the credentials of its key and of the secret people sign in with. What it
+   * pointed at before and nothing else names goes. A new id keeps nothing of the App it replaces.
+   */
+  const keepApp = (caller, action, { appId, privateKey, slug, clientId, clientSecret }) => {
+    const credentialValues = [...(privateKey ? [{ ref: APP_KEY.ref, action: "set", value: privateKey }] : []), ...(clientSecret ? [{ ref: APP_SECRET.ref, action: "set", value: clientSecret }] : [])];
+    return apply(
+      caller,
+      action,
+      { credentials: credentialValues },
+      (cur, internal) => {
+        const was = cur.tenant.code.githubApp;
+        const kept = was && (appId === undefined || String(was.appId) === String(appId)) ? was : {};
+        if (!privateKey && !kept.privateKey) throw invalid("set up the App's ID and private key first");
+        const next = {
+          appId: appId === undefined ? kept.appId : Number(appId),
+          privateKey: privateKey ? APP_KEY.ref : kept.privateKey,
+          ...((slug ?? kept.slug) ? { slug: slug ?? kept.slug } : {}),
+          ...(clientSecret ? { clientId, clientSecret: APP_SECRET.ref } : kept.clientSecret ? { clientId: kept.clientId, clientSecret: kept.clientSecret } : {}),
+        };
+        return [
+          ...(privateKey ? entry(cur, APP_KEY.ref, APP_KEY.file, ["githubApp", "privateKey"]) : []),
+          ...(clientSecret ? entry(cur, APP_SECRET.ref, APP_SECRET.file, ["githubApp", "clientSecret"]) : []),
+          { op: "set", path: ["code", "githubApp"], value: next },
+          ...retire(cur, was?.privateKey, next.privateKey, ["githubApp", "privateKey"], internal),
+          ...retire(cur, was?.clientSecret, next.clientSecret, ["githubApp", "clientSecret"], internal),
+        ];
+      },
+      { code: false },
+    );
   };
 
   /**
@@ -108,6 +145,7 @@ export function createCodeSetup({ change, current, can, credentials, audit, fetc
       ...code.installations.flatMap(({ app }) => appCredentials(app ?? {})),
       ...code.projects.map((project) => project.credential),
       code.githubApp?.privateKey,
+      code.githubApp?.clientSecret,
     ];
     if (others.includes(ref)) throw invalid(`the credential ${ref} is already used elsewhere in the configuration: change that first`);
     return Object.hasOwn(cur.config.credentials ?? {}, ref) ? [] : [{ op: "set", path: ["credentials", ref], value: file }];
@@ -133,9 +171,9 @@ export function createCodeSetup({ change, current, can, credentials, audit, fetc
       });
     },
 
-    /** The GitHub App runs clone and push with: its id and private key, both tried on GitHub before anything is saved. */
+    /** The installation's GitHub App: its id and private key, both tried on GitHub before anything is saved. */
     async githubApp(caller, body) {
-      await gate(caller, "code.github-app");
+      await gate(caller, "code.github-app", { code: false });
       const appId = String(body?.appId ?? "").trim();
       if (!/^[1-9][0-9]{0,15}$/.test(appId)) throw invalid("App ID: it is the number on the App's page", "appId");
       const pem = typeof body?.privateKey === "string" ? `${body.privateKey.replace(/\r\n?/g, "\n").trim()}\n` : "";
@@ -144,17 +182,30 @@ export function createCodeSetup({ change, current, can, credentials, audit, fetc
       } catch {
         throw invalid("Private key: paste the whole .pem file GitHub gave you", "privateKey");
       }
+      let made;
       try {
-        await createGitHubApp({ appId, privateKey: () => pem, fetch: send }).itself();
+        made = await createGitHubApp({ appId, privateKey: () => pem, fetch: send }).itself();
       } catch (error) {
         if (error.status === 401 || error.status === 404) throw invalid("GitHub refuses this App ID and private key: check that the .pem file is this App's", "privateKey");
         throw invalid("GitHub did not answer, so the key could not be checked and nothing was saved");
       }
-      return apply(caller, "code.github-app", { credentials: [{ ref: APP_KEY.ref, action: "set", value: pem }] }, (cur, internal) => [
-        ...entry(cur, APP_KEY.ref, APP_KEY.file, ["githubApp", "privateKey"]),
-        { op: "set", path: ["code", "githubApp"], value: { appId: Number(appId), privateKey: APP_KEY.ref } },
-        ...retire(cur, cur.tenant.code.githubApp?.privateKey, APP_KEY.ref, ["githubApp", "privateKey"], internal),
-      ]);
+      return keepApp(caller, "code.github-app", { appId, privateKey: pem, slug: made.slug });
+    },
+
+    /** The App's client id and secret, which let people sign in to it and link repositories. Only a sign-in can try them. */
+    async githubSignIn(caller, body) {
+      const tenant = await gate(caller, "code.github-sign-in", { code: false });
+      if (!tenant.code.githubApp) throw invalid("set up the App's ID and private key first");
+      const clientId = key(body?.clientId, "Client ID");
+      const clientSecret = key(body?.clientSecret, "Client secret");
+      const slug = typeof body?.slug === "string" && /^[A-Za-z0-9-]{1,60}$/.test(body.slug.trim()) ? body.slug.trim() : undefined;
+      return keepApp(caller, "code.github-sign-in", { clientId, clientSecret, slug });
+    },
+
+    /** The App GitHub made from this installation's manifest (`github-accounts.mjs`), as GitHub answered it. */
+    async githubAppMade(caller, { appId, privateKey, slug, clientId, clientSecret }) {
+      await gate(caller, "code.github-app-made", { code: false });
+      return keepApp(caller, "code.github-app-made", { appId, privateKey, slug, clientId, clientSecret });
     },
 
     /** A project's delivery token, tried on each of its repositories before it is saved. */

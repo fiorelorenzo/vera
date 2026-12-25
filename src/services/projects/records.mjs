@@ -6,7 +6,7 @@
 import { ObjectId } from "mongodb";
 import { createMongo } from "../skills/mongo.mjs";
 
-const FIELDS = { name: 1, description: 1, instructions: 1, parentProjectId: 1, voice: 1, user: 1, memoryTags: 1, trackerLinks: 1 };
+const FIELDS = { name: 1, description: 1, instructions: 1, parentProjectId: 1, voice: 1, user: 1, memoryTags: 1, trackerLinks: 1, repositories: 1 };
 const MAX_PROJECTS = 1000;
 const OBJECT_ID = /^[0-9a-f]{24}$/;
 /** The head's `PermissionBits`. */
@@ -23,6 +23,8 @@ const toRecord = (doc) => ({
   userId: String(doc.user),
   memoryTags: Array.isArray(doc.memoryTags) ? doc.memoryTags.filter((tag) => typeof tag === "string") : [],
   trackerLinks: Array.isArray(doc.trackerLinks) ? doc.trackerLinks.map(({ server, kind, name }) => ({ server: String(server), kind: String(kind), name: String(name) })) : [],
+  // As the Settings service writes them (`../settings/repositories.mjs`). Every member reads them: linking opens the code to the project.
+  repositories: Array.isArray(doc.repositories) ? doc.repositories : [],
 });
 
 /** The projects shared with that person, named to them or to their role: id to whether they may edit. */

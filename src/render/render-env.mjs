@@ -639,7 +639,7 @@ function codeServiceRefs(tenant) {
   const { installations, projects, githubApp } = tenant.code;
   // One of Settings' own that nothing points at any more (a removed App's key has lines) stays out as well.
   const own = Object.keys(tenant.credentials).filter((ref) => ref.startsWith(CODE_REF_PREFIX));
-  const named = [...installations.flatMap(({ app }) => appCredentials(app)), ...projects.map((project) => project.credential), ...(githubApp ? [githubApp.privateKey] : []), ...own];
+  const named = [...installations.flatMap(({ app }) => appCredentials(app)), ...projects.map((project) => project.credential), ...(githubApp ? [githubApp.privateKey, ...(githubApp.clientSecret ? [githubApp.clientSecret] : [])] : []), ...own];
   const elsewhere = JSON.stringify({ ...tenant, code: undefined, credentials: undefined });
   return new Set(named.filter((ref) => !new RegExp(`(?<![A-Za-z0-9_])${ref.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![A-Za-z0-9_])`).test(elsewhere)));
 }

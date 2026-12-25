@@ -83,7 +83,7 @@ test("the GitHub App is saved with its PEM only when GitHub takes it", async (t)
   await refused(s.settings.codeSetup.githubApp(ADMIN, { appId: "123", privateKey: "not a key" }), 422, /\.pem/);
   await refused(s.settings.codeSetup.githubApp(EDITOR, { appId: "123", privateKey: PEM }), 403, /administrator/);
   await s.settings.codeSetup.githubApp(ADMIN, { appId: "123", privateKey: PEM.replaceAll("\n", "\r\n") });
-  assert.deepEqual(file(s).code.githubApp, { appId: 123, privateKey: "VERA_CODE_GITHUB_APP_KEY" });
+  assert.deepEqual(file(s).code.githubApp, { appId: 123, privateKey: "VERA_CODE_GITHUB_APP_KEY", slug: "vera" });
   assert.equal(value(s, "VERA_CODE_GITHUB_APP_KEY"), PEM.trimEnd());
   assert.doesNotMatch(trail(s), /PRIVATE KEY/);
 });

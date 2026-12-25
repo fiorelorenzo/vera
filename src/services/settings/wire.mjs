@@ -23,6 +23,11 @@ import { createSettings } from "./settings.mjs";
 import { openStore } from "./store.mjs";
 import { catalog } from "./connector-catalog/index.mjs";
 import { challengeCounts, defaultChallengeFile } from "../escalation/challenge-count.mjs";
+import { createGitHubAccounts } from "./github-accounts.mjs";
+import { createRepositories, personIn } from "./repositories.mjs";
+import { createMongo } from "../skills/mongo.mjs";
+import { mongoUri } from "../../shared/mongo-uri.mjs";
+import { credentialReader } from "../../secrets/credential-reader.mjs";
 
 /** The browser profiles of a tenant, resolved the one way every caller resolves it. Loaded on first use: most requests never need it. */
 const browserProfilesFor = async (tenant) => (await import("../../browsers/for-tenant.mjs")).browserProfilesFor(tenant);
@@ -106,5 +111,25 @@ export async function wireSettings({ tenant, tenantDir, can, env = process.env, 
   });
   // The last result of the installation's own check: a read of the file the check leaves.
   const health = createHealth({ stateDir: stateRoot, audit, can, tenantNow });
-  return { settings, accounts, backups, updates, linkedAccounts, googleAccounts, health, store, audit, jobs, where, stateRoot };
+  // GitHub sign-ins and the repositories projects link. The head's database is reached on the first use: `veractl config` never does.
+  let database = null;
+  const mongo = { db: async () => (database ??= createMongo({ uri: mongoUri(env) })).db() };
+  const person = personIn(mongo);
+  const credential = (current, name) => credentialReader(current, env)(name);
+  const github = createGitHubAccounts({ tenantNow, credential, mongo, person, can, keepApp: settings.codeSetup.githubAppMade, audit, env });
+  // The code reader is told of a link taken away, so its copy goes with it.
+  const reader = {
+    forget: async (link) => {
+      const current = await tenantNow();
+      if (!current?.features.codeReader) return;
+      await fetch(`http://127.0.0.1:${current.codeReader?.port ?? 8337}/v1/forget`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${credential(current, "CODE_READER_API_KEY")}`, "content-type": "application/json" },
+        body: JSON.stringify(link),
+        signal: AbortSignal.timeout(5000),
+      });
+    },
+  };
+  const repositories = createRepositories({ tenantNow, credential, mongo, accounts: github, person, reader, audit });
+  return { settings, accounts, backups, updates, linkedAccounts, googleAccounts, health, github, repositories, store, audit, jobs, where, stateRoot };
 }
