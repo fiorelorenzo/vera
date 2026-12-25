@@ -25,13 +25,25 @@ const SECTIONS: Array<{ title: string; items: string[] }> = [
       'com_erase_stays_shared_memory',
       'com_erase_stays_text',
       'com_erase_stays_outside',
+      'com_erase_stays_google',
       'com_erase_stays_logs',
     ],
   },
 ];
 
-/** What an erasure removes, passes on and keeps: the same words for the person asking and for an administrator. */
-export function ErasureFacts() {
+/** The lines that speak of the person: said to them as "you" (`<key>_self`), to an administrator as somebody else. */
+const OF_THE_PERSON: Record<string, true> = {
+  com_erase_goes_account: true,
+  com_erase_stays_audit: true,
+  com_erase_stays_history: true,
+  com_erase_stays_shared_memory: true,
+  com_erase_stays_text: true,
+  com_erase_stays_outside: true,
+  com_erase_stays_google: true,
+};
+
+/** What an erasure removes, passes on and keeps: the same facts for the person asking (`self`) and for an administrator. */
+export function ErasureFacts({ self = false }: { self?: boolean }) {
   const localize = useLocalize();
   return (
     <div className="space-y-3 text-sm">
@@ -42,7 +54,11 @@ export function ErasureFacts() {
           </h4>
           <ul className="text-text-secondary mt-1 list-disc space-y-1 pl-5">
             {section.items.map((item) => (
-              <li key={item}>{localize(item as TranslationKeys)}</li>
+              <li key={item}>
+                {localize(
+                  (self && OF_THE_PERSON[item] ? `${item}_self` : item) as TranslationKeys,
+                )}
+              </li>
             ))}
           </ul>
         </section>

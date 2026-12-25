@@ -6,6 +6,7 @@ import {
   erasureProblemKey,
   isOver,
   useCancelErasure,
+  useReleaseAddress,
   useRetryErasure,
   type ErasureList,
   type ErasureRecord,
@@ -21,7 +22,8 @@ function Record({ record, language }: { record: ErasureRecord; language: string 
   const t = useLocalize();
   const retry = useRetryErasure();
   const cancel = useCancelErasure();
-  const error = retry.error ?? cancel.error;
+  const release = useReleaseAddress();
+  const error = retry.error ?? cancel.error ?? release.error;
   const [shown, setShown] = useState(false);
   const failed = record.stores.some((store) => store.state === 'failed');
   return (
@@ -59,6 +61,17 @@ function Record({ record, language }: { record: ErasureRecord; language: string 
             {t('com_erase_cancel')}
           </Button>
         ) : null}
+        {record.releasable ? (
+          <Button
+            type="button"
+            variant="outline"
+            className="min-h-11"
+            loading={release.isLoading}
+            onClick={() => release.mutate(record.ref)}
+          >
+            {t('com_erase_release')}
+          </Button>
+        ) : null}
         <Button
           type="button"
           variant="outline"
@@ -71,6 +84,12 @@ function Record({ record, language }: { record: ErasureRecord; language: string 
       </div>
       {record.cancellable ? (
         <p className="text-text-secondary mt-1 text-xs">{t('com_erase_cancel_help')}</p>
+      ) : null}
+      {record.releasable ? (
+        <p className="text-text-secondary mt-1 text-xs">{t('com_erase_release_help')}</p>
+      ) : null}
+      {record.released && !isOver(record) ? (
+        <p className="text-text-secondary mt-1 text-xs">{t('com_erase_released')}</p>
       ) : null}
       {error ? (
         <Callout tone="error" role="alert" className="mt-2">

@@ -89,6 +89,31 @@ it('lists whoever can still be erased and the records, and asks a failed one aga
   );
 });
 
+it('offers to free the address where the server says it may, and asks for it', async () => {
+  const list: ErasureList = {
+    available: true,
+    ended: [],
+    erasures: [
+      {
+        ref: 'r9',
+        person: 'erased-000000000000',
+        by: 'member',
+        state: 'waiting',
+        startedAt: '2026-12-01T10:00:00.000Z',
+        releasable: true,
+        stores: [{ id: 'projects', state: 'failed', detail: 'off' }],
+      },
+    ],
+  };
+  wrap(<ErasuresBlock list={list} language="en" onErase={jest.fn()} />);
+
+  expect(screen.queryByRole('button', { name: 'Cancel erasure' })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Free the address' }));
+  await waitFor(() =>
+    expect(mockPost).toHaveBeenCalledWith('/api/tenant/people/erasures/r9/release', {}),
+  );
+});
+
 it('offers cancel only while nothing is erased, and words a detail code', async () => {
   mockPost.mockResolvedValue({ erasure: { ...record, state: 'cancelled' } });
   const list: ErasureList = {

@@ -20,6 +20,9 @@ export type ErasureRecord = {
   nextAttemptAt?: string;
   /** Nothing is erased yet, so it can still be called off. */
   cancellable?: boolean;
+  /** The account is erased and only the rest is waited for: an administrator can give the address back. */
+  releasable?: boolean;
+  released?: boolean;
   stores: Array<{
     id: string;
     state: StoreState;
@@ -89,6 +92,14 @@ export function useRetryErasure() {
   );
 }
 
+export function useReleaseAddress() {
+  const refresh = useRefresh();
+  return useMutation<{ erasure: ErasureRecord }, unknown, string>(
+    (ref) => request.post(`${PEOPLE()}/erasures/${encodeURIComponent(ref)}/release`, {}),
+    { onSettled: refresh },
+  );
+}
+
 export function useCancelErasure() {
   const refresh = useRefresh();
   return useMutation<{ erasure: ErasureRecord }, unknown, string>(
@@ -108,6 +119,7 @@ const CODES = [
   'not_configured',
   'needs_settings',
   'too_late',
+  'too_early',
   'busy',
   'unreachable',
   'not_found',

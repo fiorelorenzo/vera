@@ -127,7 +127,7 @@ const DeleteAccount = ({ disabled = false }: { title?: string; disabled?: boolea
             </ul>
             {erases ? (
               <div className="mt-3">
-                <ErasureFacts />
+                <ErasureFacts self />
               </div>
             ) : null}
           </div>
