@@ -1258,7 +1258,7 @@ const FeaturesSchema = z
     quickPrompts: z.boolean().default(false),
     // Vera's own rounds (docs/head/new-chat.md, "Initiative"): she looks for what is new and prepares work for each person. An administrator
     // switches it for the installation, a person only for themselves; off here is off for everyone. Read live by the head, so no restart.
-    // Default false. The check for news follows these; a round reads and records matters.
+    // Default false. The check for news follows these; a round records matters and prepares drafts.
     initiative: z.boolean().default(false),
     // The root voice's animated face (`brand/face.mjs`, the head's `Face`). On by default, since every installation's root
     // voice gets one (`docs/decisions.md`, 2026-12-01); off, the head draws the mark as before and no person is offered the
@@ -2309,7 +2309,7 @@ export const TenantSchema = z
     owner: z.object({ name: nonEmpty() }).strict().optional(),
     brand: BrandSchema,
     domain: nonEmpty(),
-    // Other hostnames that serve the same head (a retired or alternate name the tunnel still routes to it). Optional.
+    // Other hostnames that serve the same head (a retired or alternate name that still reaches it). Optional.
     domainAliases: z.array(z.string().trim().toLowerCase().regex(/^[a-z0-9]([a-z0-9.-]*[a-z0-9])?\.?$/, "a hostname is lower-case letters, digits, dots and hyphens")).default([]),
     locale: LocaleSchema,
     legal: LegalSchema,

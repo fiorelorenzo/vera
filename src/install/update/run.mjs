@@ -19,11 +19,13 @@ import { embeddingOf } from "../../services/memory-gate/hindsight-compose.mjs";
 import { DOOR_PORT, DOOR_RELOAD_ARGS, HEAD_CONTAINER, HEAD_PORT, NEXT_CONTAINER, NEXT_PORT, SWITCH_CONTAINER, doorForwardsTo, endStreamsArgs, writeSwitch } from "./head-switch.mjs";
 import { runMigrations } from "./migrations.mjs";
 import { retireAgents } from "./retire-agents.mjs";
+import { retireTunnel } from "../retire-tunnel.mjs";
 import { composeVolumes, dropBackups, finishInterrupted, labelVolumes } from "./volume-labels.mjs";
 import { ACTIVATOR_SERVICES } from "../lazy-services.mjs";
 import { DOOR_SERVICE, checkVerdict, drained, establishedOn, failureKeepsRelease, headImageServices, phaseOf, recoveryOps, replaceableServices, specAgents, stepsFor } from "./plan.mjs";
 import { installationPulls, updateRefusal } from "./release.mjs";
 import { holdMaintenance } from "../../shared/maintenance.mjs";
+import { retiredProblems } from "../../tenant/retired-fields.mjs";
 import { appendLog, backupRunning, currentRecord, previousRecord, readJson, restoreSnapshot, snapshot, updatePaths, writeJson } from "./state.mjs";
 
 /** The longest one request to the browser broker waits for its answer (ms), under the five minutes after which the engine's `fetch` gives up on a silent connection. */
@@ -460,6 +462,9 @@ export async function runUpdate({ layout: L, plan, io, env = {}, migrations }) {
         // The release that runs now may be updated to itself when its Hindsight vectors belong to another model than it renders: that update is what re-embeds them.
         const why = updateRefusal(before.version, target, { allowSame: needsReembed(L.state) });
         if (why) throw new UpdateError(why, { code: "refused" });
+        // Asked here, before anything is touched: a tenant file the new release cannot load would fail its render, halfway through the update.
+        const gone = retiredProblems(tenantFile());
+        if (gone.length) throw new UpdateError(`tenant.yaml names what the new release no longer has: ${gone.join("; ")}. Change it on the release that runs now (edit the file and run that release's installer again), then update. Nothing was changed`, { code: "refused" });
         await preflightRoom();
       }
       const door = await docker(["ps", "--filter", `name=^${SWITCH_CONTAINER}$`, "--filter", "status=running", "--format", "{{.Names}}"]);
@@ -744,6 +749,8 @@ export async function runUpdate({ layout: L, plan, io, env = {}, migrations }) {
     // The coding agents' services the previous release ran and this one does not (`retire-agents.mjs`): removed once, after the working runs end (a bounded wait), and nothing to do on an installation
     // that has none. A removal the engine refuses is said and left for the next update: the release is in place either way.
     async "retire-agents"() {
+      // The Cloudflare tunnel's container too, which no compose file names any more and no `up` stops.
+      await retireTunnel({ docker, stateDir: L.state, say });
       await retireAgents({
         docker,
         project: "vera",

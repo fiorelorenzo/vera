@@ -190,6 +190,17 @@ async function settleGone(userId, voice, kind, waiting, now = Date.now()) {
   }
 }
 
+/** Whether what `sources` say now is what they said when the matter was last found. */
+const sameAsFound = (matter, sources) =>
+  matter.over !== true && !changed(matter, fingerprintOf(sources));
+
+/** Every matter of one voice of the person, as recorded. */
+const voiceMatters = (userId, voice) => db.getVoiceMatters(userId, voice);
+
+/** Replaces what was prepared for a matter the person has. */
+const prepareMatter = (userId, key, prepared) =>
+  db.updateMatter(userId, key, { set: { prepared } });
+
 /** Removes the person's matters that rest on one of these chats and nothing else: for chats that are gone. */
 const clearChatMatters = (userId, conversationIds) => db.deleteChatMatters(userId, conversationIds);
 
@@ -204,6 +215,9 @@ module.exports = {
   noteMatter,
   setMatterState,
   settleGone,
+  sameAsFound,
+  voiceMatters,
+  prepareMatter,
   clearMatters,
   clearChatMatters,
 };

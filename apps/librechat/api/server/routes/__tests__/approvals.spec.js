@@ -2,6 +2,7 @@ const express = require('express');
 const request = require('supertest');
 
 const mockListApprovalLedger = jest.fn();
+const mockListWaitingChats = jest.fn();
 const mockListConversationDecisions = jest.fn();
 const mockHasCapability = jest.fn();
 let mockUser = { id: 'user-1', role: 'USER' };
@@ -20,6 +21,7 @@ jest.mock('~/models', () => ({
 }));
 jest.mock('~/server/services/approvalLedger', () => ({
   listApprovalLedger: (...args) => mockListApprovalLedger(...args),
+  listWaitingChats: (...args) => mockListWaitingChats(...args),
 }));
 jest.mock('@librechat/data-schemas', () => ({
   logger: { warn: jest.fn(), error: jest.fn(), info: jest.fn(), debug: jest.fn() },
@@ -33,6 +35,27 @@ const app = express();
 /** The extended parser is the one that could turn a query value into an object. */
 app.set('query parser', 'extended');
 app.use('/api/approvals', approvalsRouter);
+
+describe('GET /api/approvals/waiting', () => {
+  it('lists the viewer’s own waiting chats, whatever their capabilities', async () => {
+    mockUser = { id: 'user-1', role: 'ADMIN', tenantId: 'acme' };
+    mockHasCapability.mockResolvedValue(true);
+    mockListWaitingChats.mockResolvedValue([{ conversationId: 'c1', tools: [] }]);
+
+    const res = await request(app).get('/api/approvals/waiting');
+
+    expect(res.body).toEqual({ chats: [{ conversationId: 'c1', tools: [] }] });
+    expect(mockListWaitingChats).toHaveBeenCalledWith({ viewerId: 'user-1', tenantId: 'acme' });
+  });
+
+  it('says it cannot tell rather than that nothing waits', async () => {
+    mockListWaitingChats.mockRejectedValue(new Error('store down'));
+
+    const res = await request(app).get('/api/approvals/waiting');
+
+    expect(res.status).toBe(500);
+  });
+});
 
 describe('GET /api/approvals/ledger', () => {
   beforeEach(() => {
@@ -55,16 +78,6 @@ describe('GET /api/approvals/ledger', () => {
       cursor: undefined,
       limit: 20,
     });
-  });
-
-  it('names the viewer’s tenant, so the calls waiting for an answer are read from that tenant’s runs', async () => {
-    mockUser = { id: 'user-1', role: 'USER', tenantId: 'acme' };
-
-    await request(app).get('/api/approvals/ledger');
-
-    expect(mockListApprovalLedger).toHaveBeenCalledWith(
-      expect.objectContaining({ viewerId: 'user-1', tenantId: 'acme' }),
-    );
   });
 
   it('lists everyone’s decisions for a viewer who holds the admin surface and the audit log', async () => {

@@ -33,6 +33,18 @@ jest.mock('~/components/Chat/BrowserPanel/BrowserPanelBody', () => ({
   },
 }));
 
+const mockAskFocus = jest.fn();
+jest.mock('~/components/Chat/Asks/QuestionsPanel', () => ({
+  __esModule: true,
+  default: () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { useRecoilValue: read } = require('recoil');
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    mockAskFocus(read(require('~/store').default.askFocus));
+    return <div data-testid="questions-body" />;
+  },
+}));
+
 const live = { state: null } as unknown as BrowserLiveValue;
 
 function Where() {
@@ -66,7 +78,9 @@ function mount(
     extra = null,
     subagent,
     onCloseSubagent,
+    newChat = false,
   }: {
+    newChat?: boolean;
     browser?: boolean;
     extra?: React.ReactNode;
     subagent?: React.ReactNode;
@@ -81,7 +95,11 @@ function mount(
             <Panel />
             <Where />
             {extra}
-            <RightPanelHost subagent={subagent} onCloseSubagent={onCloseSubagent} />
+            <RightPanelHost
+              newChat={newChat}
+              subagent={subagent}
+              onCloseSubagent={onCloseSubagent}
+            />
           </BrowserLiveContext.Provider>
         </RightPanelProvider>
       </MemoryRouter>
@@ -108,6 +126,7 @@ beforeEach(() => {
   mockPhone = false;
   mockReduced = true;
   mockBrowserBody.mockClear();
+  mockAskFocus.mockClear();
   Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1600 });
 });
 afterEach(() => {
@@ -461,10 +480,25 @@ describe('deep links', () => {
     expect(screen.getByTestId('where').textContent).toBe('/c/new');
   });
 
-  it('?task=<run> or ?ask=<gate> alone opens nothing, and the address is cleaned of the question', async () => {
-    mount('/c/abc?ask=gate-7&keep=1');
-    await waitFor(() => expect(screen.getByTestId('where').textContent).toBe('/c/abc?keep=1'));
+  it('?ask=<gate> in a chat that has begun opens the questions on that one, with no browser needed, and cleans the address', async () => {
+    mount('/c/abc?ask=gate-7&keep=1', { browser: false });
+    await screen.findByTestId('questions-body');
+    expect(mockAskFocus).toHaveBeenLastCalledWith('gate-7');
+    expect(screen.getByTestId('where').textContent).toBe('/c/abc?keep=1');
+  });
+
+  it('opens the questions of a chat started at /c/new, where the router still says new', async () => {
+    mount('/c/new?ask=gate-7', { newChat: false });
+    await screen.findByTestId('questions-body');
+    expect(mockAskFocus).toHaveBeenLastCalledWith('gate-7');
+    expect(screen.getByTestId('panel').textContent).toBe('questions');
+  });
+
+  it('?ask=<gate> on the new chat screen opens no panel: the screen itself shows the question', async () => {
+    mount('/c/new?ask=gate-7', { newChat: true });
+    await waitFor(() => expect(screen.getByTestId('where').textContent).toBe('/c/new'));
     expect(slot()).toBeNull();
+    expect(screen.getByTestId('panel').textContent).toBe('none');
   });
 
   it('a link with a malformed value opens nothing, and its parameters are still dropped', async () => {

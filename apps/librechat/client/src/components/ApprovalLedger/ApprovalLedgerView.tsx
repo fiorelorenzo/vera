@@ -5,6 +5,7 @@ import { Loading } from '~/components/Loading';
 import { PageShell } from '~/components/PageShell';
 import { LedgerCards, LedgerTable, STATE_LABEL_KEY, STATE_LOOK } from './LedgerRows';
 import { useApprovalLedger } from './useApprovalLedger';
+import WaitingSection from './WaitingSection';
 import { LEDGER_STATES } from './types';
 import type { LedgerState } from './types';
 import { useLocalize } from '~/hooks';
@@ -50,7 +51,10 @@ export default function ApprovalLedgerView() {
 
   return (
     <PageShell title={localize('com_ledger_title')} width="wide">
-      <p className="text-text-secondary text-sm">
+      <WaitingSection />
+
+      <h2 className="text-base font-semibold">{localize('com_ledger_record')}</h2>
+      <p className="text-text-secondary mt-1 text-sm">
         {localize(first?.scope === 'all' ? 'com_ledger_subtitle_all' : 'com_ledger_subtitle_own')}
       </p>
 

@@ -157,7 +157,7 @@ test("the first admin is the owner from the first write, and their head id follo
 
 test("every credential the tenant names has a recipe, and no value is ever in the tenant file", () => {
   for (const features of FEATURE_PRESETS) {
-    const tenant = buildTenant({ ...base, features, ingress: { kind: "tunnel" } });
+    const tenant = buildTenant({ ...base, features, ingress: { kind: "internal" } });
     const plan = credentialPlan(tenant);
     assert.equal(plan.length, Object.keys(tenant.credentials).length);
     const files = tenantFiles(tenant)["tenant.yaml"];

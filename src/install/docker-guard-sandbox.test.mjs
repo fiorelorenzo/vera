@@ -283,3 +283,18 @@ test("a run that holds a lease token is allowed where it has its person's socket
     assert.match(checkSandboxCreate(egressPolicy, NAME, body) ?? "", /is not one a run may set/, other);
   }
 });
+
+test("an offline run is given one directory of its own, and no folder, home, socket or key", () => {
+  const way = sandboxPolicyFromTenant(tenant(), { image: IMAGE, workspaceRoot: ROOT, egressRoot: "/run/vera/sockets" });
+  const own = `${ROOT}/scratch/${"a".repeat(32)}:/work`;
+  const body = (extra) => sandboxCreateBody({ image: IMAGE, runtime: "shell", code: "true", binds: [own], caps: capsOf(JOBS), offline: true, ...extra });
+  assert.equal(checkSandboxCreate(way, NAME, body()), null);
+  for (const binds of [sandboxBinds(ROOT, PERSON, "chat"), [own, `/run/vera/sockets/u-${PERSON}:/run/vera/egress:ro`], [`${ROOT}/people/u-${PERSON}/files/chat:/work`], [`${ROOT}/scratch/${"a".repeat(32)}/..:/work`], [`${ROOT}:/work`]]) {
+    assert.match(checkSandboxCreate(way, NAME, body({ binds })), /one directory of its own/, binds.join(" "));
+  }
+  const keyed = body();
+  keyed.Env.push(`VERA_LEASE_TOKEN=jt_${"a".repeat(64)}`);
+  assert.match(checkSandboxCreate(way, NAME, keyed), /no key/);
+  const online = sandboxCreateBody({ image: IMAGE, runtime: "shell", code: "true", binds: [own], caps: capsOf(JOBS) });
+  assert.notEqual(checkSandboxCreate(way, NAME, online), null);
+});
