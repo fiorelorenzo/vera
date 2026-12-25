@@ -67,6 +67,13 @@ export const SERVICES = {
     args: (v) => ["--port", String(v.ports.projects)],
     env: (v, home) => ({ PROJECTS_TOKEN_FILE: v.projectsTokenFile, VERA_STATE_DIR: `${home}/.local/state/vera/${v.tenant}/projects`, ...mongoEnv(v), ...TMP(v, home) }),
   },
+  // The copies of the linked repositories (docs/servers/code-reader.md): on a volume of this service's alone (compose.yml), so no other service reads them and no backup carries them.
+  "code-reader": {
+    image: "services",
+    script: "src/services/code-reader/server.mjs",
+    args: (v) => ["--port", String(v.ports.codeReader)],
+    env: () => ({ VERA_CODE_COPIES_DIR: "/var/lib/vera/code-reader" }),
+  },
   // A file area per person (docs/servers/workspace.md). The directory is the data directory's `workspace` folder, mounted at the path `VERA_WORKSPACE_DIR` names (compose.yml); a run of its `workspace_run` tool
   // starts a container through `docker-guard-sandbox`.
   workspace: {
@@ -197,6 +204,8 @@ export const SERVICE_CREDENTIALS = {
   pages: () => ["PAGES_API_KEY"],
   // The notes on quiet project chats are a model job done for the person whose chat it is (`src/services/projects/pass.mjs`), so it holds what such a job needs.
   projects: (t) => ["PROJECTS_API_KEY", "MONGO_PASSWORD", ...modelRefs(t), ...personRefs(t)],
+  // Its own bearer alone, which the access service also takes from it: no GitHub key and no person's token is ever on its disk.
+  "code-reader": () => ["CODE_READER_API_KEY"],
   workspace: () => ["WORKSPACE_API_KEY"],
   "routine-notify": (t) => [...inboxRefs(t), "MONGO_PASSWORD"],
   // The operator key (`artifacts-operator.token`, beside the bearer key's file, docs/servers/artifacts.md) is no declared credential, so it is a file by name: the service is given its own
@@ -275,6 +284,8 @@ export const TENANT_INPUTS = {
   escalation: ["containerBrowser"],
   "browser-broker": ["containerBrowser"],
   "browser-live": ["containerBrowser"],
+  // Its limits, and the port of the Settings service it asks for access.
+  "code-reader": ["codeReader", "settings"],
   settings: ["containerBrowser"],
   "docker-guard": ["containerBrowser"],
   "docker-guard-settings": ["containerBrowser"],

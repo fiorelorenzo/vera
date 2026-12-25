@@ -1,0 +1,56 @@
+#!/usr/bin/env node
+// The code reader: a read-only copy of every repository a project links, brought to the head of its branch before an analysis, and bounded
+// reads of it (docs/servers/code-reader.md). Loopback only. Usage: node server.mjs [--port 8337]
+//
+// The bearer is the `CODE_READER_API_KEY` credential (`CODE_READER_TOKEN_FILE` overrides the file), which the access service also takes from
+// this one. State: the copies, in `VERA_CODE_COPIES_DIR` (default `~/.local/state/vera/code-reader`), which is this service's alone.
+import { readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { createProcessRuntime } from "../../shared/runtime/runtime.mjs";
+import { serviceAccess } from "../../tenant/service-access.mjs";
+import { serverTokenFile, tenantDir } from "../../tenant/tenant-dir.mjs";
+import { codeReaderLimits, DEFAULT_CODE_READER_PORT, DEFAULT_SETTINGS_PORT, loadTenant } from "../../tenant/tenant.mjs";
+import { createCodeAccessClient } from "../code/access-client.mjs";
+import { serveMcp } from "../skills/mcp-http.mjs";
+import { createCopies } from "./copies.mjs";
+import { createGit } from "./git.mjs";
+import { createHttp } from "./http.mjs";
+import { createReader } from "./reader.mjs";
+
+const argv = process.argv.slice(2);
+const portArg = argv.indexOf("--port");
+const PORT = Number(portArg === -1 ? DEFAULT_CODE_READER_PORT : argv[portArg + 1]);
+const log = (event) => process.stdout.write(`${JSON.stringify({ at: new Date().toISOString(), ...event })}\n`);
+const tokenFile = serverTokenFile("CODE_READER_API_KEY", "CODE_READER_TOKEN_FILE");
+const key = () => readFileSync(tokenFile, "utf8").trim();
+
+const tenant = loadTenant(tenantDir());
+const git = createGit({ runtime: createProcessRuntime() });
+const copies = createCopies({
+  root: process.env.VERA_CODE_COPIES_DIR ?? join(homedir(), ".local", "state", "vera", "code-reader"),
+  git,
+  limits: codeReaderLimits(tenant),
+  log,
+});
+const access = createCodeAccessClient({ url: `http://127.0.0.1:${tenant.settings?.port ?? DEFAULT_SETTINGS_PORT}`, key });
+const reader = createReader({ copies, access, git, log });
+
+const server = serveMcp({
+  port: PORT,
+  token: key(),
+  serverName: "code-reader",
+  // The reading tools of a voice are not mounted here yet.
+  tools: [],
+  call: async (name) => ({ isError: true, text: `unknown tool ${name}` }),
+  http: createHttp({ reader, authorize: serviceAccess({ aud: "code-read" }).authorize, log }),
+  status: () => copies.stats(),
+  onListening: (addr) => log({ level: "info", msg: "code reader listening", host: addr.address, port: addr.port }),
+});
+
+for (const signal of ["SIGINT", "SIGTERM"]) {
+  process.on(signal, () => {
+    server.close();
+    setTimeout(() => process.exit(0), 200).unref();
+  });
+}

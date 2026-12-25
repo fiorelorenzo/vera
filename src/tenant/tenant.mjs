@@ -1283,6 +1283,10 @@ const FeaturesSchema = z
     // credentials, of the claims and of the queue of delegated cards. Default false; off, the compose project has
     // no trace of it. Its settings are the `code:` block.
     code: z.boolean().default(false),
+    // `code-reader` service, a read-only copy of each repository a project links, for its chats to read (`src/services/code-reader`,
+    // docs/servers/code-reader.md). Default false. Needs `settings`, which holds the GitHub access, and the `CODE_READER_API_KEY`
+    // credential (the reader's bearer). Its limits are the `codeReader:` block.
+    codeReader: z.boolean().default(false),
     // Apps and programs outside Vera may be let in (docs/outside-doors.md). Default false; paired machines are not touched by it. What may be
     // opened is the `outside:` block, `servers[].outside` and `voices[].outside`.
     outside: z.boolean().default(false),
@@ -1299,6 +1303,23 @@ const OutsideSchema = z
     personalConnectors: z.enum(LEVELS).optional(),
   })
   .strict();
+
+// The code reader's own settings (`features.codeReader`, docs/servers/code-reader.md). Every field has a default.
+export const DEFAULT_CODE_READER_PORT = 8337;
+const CodeReaderSchema = z
+  .object({
+    port: z.number().int().min(1024).max(65535).optional(),
+    diskGiB: z.number().int().min(1).max(2000).default(20),
+    repositoryGiB: z.number().int().min(1).max(500).default(4),
+    keepDays: z.number().int().min(1).max(3650).default(30),
+  })
+  .strict();
+
+/** The `codeReader:` block as the reader's copies take it (`services/code-reader/copies.mjs`). */
+export function codeReaderLimits(tenant) {
+  const { diskGiB, repositoryGiB, keepDays } = tenant.codeReader;
+  return { totalBytes: diskGiB * 1024 ** 3, repositoryBytes: repositoryGiB * 1024 ** 3, idleMs: keepDays * 24 * 3600_000 };
+}
 
 // Vera Code's own settings (`features.code`, docs/servers/code.md). Every field has a default.
 export const DEFAULT_CODE_PORT = 8329;
@@ -2436,6 +2457,8 @@ export const TenantSchema = z
     browserPanel: BrowserPanelSchema.prefault({}),
     // Vera Code's settings; read only where `features.code` is on, defaults otherwise.
     code: CodeSchema.prefault({}),
+    // The code reader's settings; read only where `features.codeReader` is on.
+    codeReader: CodeReaderSchema.prefault({}),
     // The quick prompts' settings; read only where `features.quickPrompts` is on, defaults otherwise.
     quickPrompts: QuickPromptsSchema.prefault({}),
     // Read only with `features.initiative`.
@@ -2878,6 +2901,10 @@ export const TenantSchema = z
       } else if (projects.auth.kind !== "header" || projects.auth.ref !== "PROJECTS_API_KEY" || projects.healthcheck?.tool !== "list_projects") {
         ctx.addIssue({ code: "custom", path: ["servers"], message: 'server "projects" must use header auth with ref PROJECTS_API_KEY and healthcheck tool list_projects, so doctor can prove it with a real call' });
       }
+    }
+    if (tenant.features.codeReader) {
+      if (!credentialRefs.has("CODE_READER_API_KEY")) ctx.addIssue({ code: "custom", path: ["credentials"], message: 'features.codeReader requires the credential "CODE_READER_API_KEY" (the bearer token of the code reader)' });
+      if (!tenant.features.settings) ctx.addIssue({ code: "custom", path: ["features", "codeReader"], message: "features.codeReader requires features.settings, which holds the access to GitHub" });
     }
     // The chat's `code_status` is Vera Code's own server, and optional: with no `code` server entry no voice has the tool.
     const code = tenant.features.code && tenant.servers.find(isCodeService);
