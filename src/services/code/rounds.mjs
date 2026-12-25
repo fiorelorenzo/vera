@@ -275,6 +275,14 @@ export function createRounds({ store, board, projects, github, tracker, question
       return (await round(key, news, more)) === true;
     },
 
+    /**
+     * The delivery cannot merge what passed as it is (`delivery.mjs`): a round with what happened, counted like any other. False where none
+     * starts now: the rounds are used up and the person is asked for one more, or the card was taken back.
+     */
+    async back(key, news) {
+      return (await round(key, news)) === true;
+    },
+
     /** The person's reply in the card's session: a round, when the card has a pull request waiting. False where it has none. */
     async reply(key, id, text) {
       const card = store.state.cards[key];

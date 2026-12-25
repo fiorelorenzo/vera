@@ -41,6 +41,8 @@ const WATCH = `query($owner: String!, $name: String!, $number: Int!) {
 const AUTOMATION = /^\.github\/(workflows|actions)\//;
 /** GitHub lists no more files than this for a pull request. */
 const MAX_FILES = 3000;
+/** The branches the service makes to redo a merge and compare it, and removes at once. */
+const SCRATCH = "vera-check";
 
 const PASSED = new Set(["SUCCESS", "NEUTRAL", "SKIPPED"]);
 /** A check run or a commit status, as passed, failed or still running. */
@@ -85,6 +87,19 @@ export function createGitHub({ token, fetch: send = fetch, url = GITHUB_URL }) {
     return true;
   }
 
+  /**
+   * Merges `head` (a commit) into `branch`: the merge commit as `{ sha, parents, tree }`, `{ conflict: true }` where GitHub cannot, or null
+   * where the branch holds it already.
+   */
+  async function mergeInto(repo, branch, head, message) {
+    const { status, data } = await call("POST", `/repos/${repo}/merges`, { base: branch, head, commit_message: message }, [409]);
+    if (status === 409) return { conflict: true };
+    return status === 204 ? null : { sha: data.sha, parents: data.parents.map((parent) => parent.sha), tree: data.commit.tree.sha };
+  }
+
+  /** Removes a branch that may not be there. */
+  const unbranch = (repo, branch) => call("DELETE", `/repos/${repo}/git/refs/heads/${branch}`, undefined, [404, 422]);
+
   /** The checks the base branch requires, from its protection and from the rulesets that reach it. */
   async function requiredChecks(repo, branch) {
     const name = encodeURIComponent(branch);
@@ -117,6 +132,51 @@ export function createGitHub({ token, fetch: send = fetch, url = GITHUB_URL }) {
         reviews: pull.latestReviews.nodes,
         threads: pull.reviewThreads.nodes.map(({ isResolved, comments }) => ({ resolved: isResolved, comments: comments.nodes })),
       };
+    },
+
+    mergeInto,
+
+    /** How far `sha` is from the branch `base`: the commits it lacks (`behind`), the base's last (`tip`) and where the two parted (`fork`). */
+    async drift(repo, base, sha) {
+      const { data } = await call("GET", `/repos/${repo}/compare/${encodeURIComponent(base)}...${sha}`);
+      return { behind: data.behind_by, tip: data.base_commit.sha, fork: data.merge_base_commit.sha };
+    },
+
+    /**
+     * Whether `sha` is `from` with nothing but the base branch merged into it: a commit of two parents, `from` and one the base holds, whose
+     * tree is the one GitHub itself makes of those two, merged again on a branch made for it. Who made the commit and what it says of itself
+     * count for nothing.
+     */
+    async isUpdate(repo, sha, from, base) {
+      const { data: commit } = await call("GET", `/repos/${repo}/git/commits/${sha}`);
+      if (commit.parents.length !== 2 || commit.parents[0].sha !== from) return false;
+      const onto = commit.parents[1].sha;
+      const { data: held } = await call("GET", `/repos/${repo}/compare/${onto}...${encodeURIComponent(base)}`);
+      if (held.status !== "ahead" && held.status !== "identical") return false;
+      const scratch = `${SCRATCH}/${sha.slice(0, 12)}`;
+      // One left by a life cut short is made again.
+      await unbranch(repo, scratch);
+      await call("POST", `/repos/${repo}/git/refs`, { ref: `refs/heads/${scratch}`, sha: from });
+      try {
+        const made = await mergeInto(repo, scratch, onto, "Merge to compare");
+        // The parents are checked too: somebody else may have written the branch meanwhile.
+        return Boolean(made && !made.conflict && made.parents[0] === from && made.parents[1] === onto && made.tree === commit.tree.sha);
+      } finally {
+        await unbranch(repo, scratch);
+      }
+    },
+
+    /** The files the pull request changes that the base changed too since the two parted (`fork` to `tip`): where a conflict is. */
+    async changedByBoth(repo, number, fork, tip) {
+      const { data } = await call("GET", `/repos/${repo}/compare/${fork}...${tip}`);
+      const theirs = new Set((data.files ?? []).map((file) => file.filename));
+      const both = [];
+      for (let page = 1; page <= 3; page += 1) {
+        const { data: files } = await call("GET", `/repos/${repo}/pulls/${number}/files?per_page=100&page=${page}`);
+        both.push(...files.flatMap(({ filename }) => (theirs.has(filename) ? [filename] : [])));
+        if (files.length < 100) break;
+      }
+      return both;
     },
 
     async comment(repo, number, body) {

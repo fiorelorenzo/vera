@@ -206,6 +206,7 @@ A pull request a run opened brings its card back, as one more round on the same 
 | New comments on an open review thread, from the same people | each with its file and line |
 | A listed person replies in the card's Linear session, or mentions the account on a Jira card | their words |
 | The person asked to merge asks for a correction | their words; the merge question ends there and the next handoff asks again. It counts as one of the rounds but is never refused by the limit |
+| The merge cannot be made on top of the base as it is now ("Merging on top of what is there") | the files both sides changed, or the checks that failed once the base was merged in |
 
 The service looks at a pull request every five minutes while it waits (the card is done with it still open, or its merge waits for a yes): one GraphQL request each look, so ten open pull requests cost 120 requests an hour, and no webhook of GitHub is needed. What one look finds makes one round. Bots start nothing, the runs' own App among them, and neither does a stranger's comment on a public repository, a closed or merged pull request, or a card that was stopped, taken back or closed. After `rounds` rounds (`code.projects[].rounds`, 3) the person is asked once whether to have one more.
 
@@ -374,7 +375,7 @@ A card whose runner is lost goes to another. A lease that runs out queues the ca
 
 The lowest applies at each choice, so a new number counts at the next one, with nothing to do on a machine. Lowering a number stops no card in hand: none starts until fewer are held than it allows. A card is held while a run works on it: one waiting for an answer, or being delivered, holds no slot. Names are compared without regard to case, and two machines with the same name share the number each. Memory still limits a machine: cards of projects with `memoryMb` must fit its engine's memory together, and Settings, Code says when a machine's memory holds fewer cards than the number asked for.
 
-**The default of 1 is in all.** An installation with several machines, or several people, works one card at a time until `code.limits.atOnce` is raised, whatever each machine's `--capacity` says. Keep it at 1 for now: with more, two cards that change the same files stop at the merge.
+**The default of 1 is in all.** An installation with several machines, or several people, works one card at a time until `code.limits.atOnce` is raised, whatever each machine's `--capacity` says. With more, cards of one repository still merge one at a time, each on top of what the last one merged ("Merging on top of what is there").
 
 A machine enabled before Settings had these numbers, with no `--capacity` or `--capacity 1`, follows Settings once its client has updated; one enabled with a higher `--capacity` keeps it as its ceiling. A client that has not updated keeps its own number as its ceiling.
 
@@ -471,7 +472,26 @@ A handoff that passes ends the run's claim, and the service delivers with the pr
 | `workflow:<file>` | yes | yes | dispatches the workflow on the base branch |
 | `tag:<pattern>` | | yes | tags the merged commit; `{sha}` and `{date}` are filled in |
 
-Only what passed the handoff is delivered: a pull request with other commits or another base, merged or not, ends the delivery, and GitHub refuses a merge whose head moved. A pull request that changes `.github/workflows/**` or `.github/actions/**` is asked about even with `merge: auto`, saying why. A card cancelled in the tracker before the merge stops it, and one cancelled while a later question waits stops what is left, and a card delegated again during a delivery is queued when the delivery ends. A `workflow:` production step deploys the head of the base branch, and its question says so. An `ask` is a question in Vera ("What a question carries"), pushed like any other, so a project needs `features.escalation`; a merge can also be answered with a correction ("After the handoff"). Nobody answering is never a no ("What a question carries"). Each outcome is a comment on the card. A refusal from GitHub ends the delivery with its reason; an outage, an expired token or a base branch that moved under the merge is retried. `never` for merge stops there and leaves the pull request to you.
+Only what passed the handoff is delivered, apart from the base merged into it (below): a pull request with other commits or another base, merged or not, ends the delivery, and GitHub refuses a merge whose head moved. A pull request that changes `.github/workflows/**` or `.github/actions/**` is asked about even with `merge: auto`, saying why. A card cancelled in the tracker before the merge stops it, and one cancelled while a later question waits stops what is left, and a card delegated again during a delivery is queued when the delivery ends. A `workflow:` production step deploys the head of the base branch, and its question says so. An `ask` is a question in Vera ("What a question carries"), pushed like any other, so a project needs `features.escalation`; a merge can also be answered with a correction ("After the handoff"). Nobody answering is never a no ("What a question carries"). Each outcome is a comment on the card. A refusal from GitHub ends the delivery with its reason; an outage, an expired token or a base branch that moved under the merge is retried. `never` for merge stops there and leaves the pull request to you.
+
+### Merging on top of what is there
+
+A branch whose base has moved since its checks ran is brought up to date before it is merged, so a card is checked on top of the cards merged before it. The deliveries into one repository do this one at a time, from the update to the merge; the others wait their turn. A `merge: ask` is asked first, and the yes is kept.
+
+1. The service merges the base's last commit into the card's branch with GitHub's merge API, with the project's `credential` (**Contents** write, the permission the merge itself needs). The push starts the pull request's workflows again.
+2. It waits for the checks: every one that reported at the handoff and every one the base requires, at least one unless the project says `ci: false`.
+3. It merges. If the base moved again meanwhile, it starts over, five times at most.
+
+The yes given to the merge covers an update that changed nothing of the work: a commit with two parents, the approved commit and one the base holds, whose tree is the one GitHub makes of those two. The service reads this from GitHub and takes nobody's word for it. An update it made itself is checked against the parents GitHub answered with; one it does not know (made just before a restart, or with the "Update branch" button) it redoes on a branch of its own, `vera-check/<commit>`, compares the trees and deletes the branch. Anything else on the pull request ends the delivery.
+
+| What happens | What the service does |
+| --- | --- |
+| The base conflicts with the branch | a round, with the files both sides changed; the next handoff is delivered as a new one, so a `merge: ask` asks again |
+| A check fails once the base is merged in | a round, with the check and its log |
+| The project has `ci: false` and `checks` of its own | a round that has the run check the updated branch; if the run hands that same commit off, the yes still holds |
+| The checks have not all reported after two hours, or the base moved under five updates | the pull request stays open and the person is told |
+
+These rounds count like any other (`rounds`). Once they are used up the person is asked for one more, and the delivery ends with the pull request open.
 
 ## Verification
 

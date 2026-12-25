@@ -1414,8 +1414,8 @@ const CodeProjectSchema = z
   })
   .strict();
 // How many cards are worked at once: in all, and on a machine by its name in Vera. The lowest of these, the project's `atOnce` and the
-// machine's own `--capacity` applies at each choice; lowering one stops no card in hand. More than 1 in all is for later: two cards that
-// change the same files stop at the merge.
+// machine's own `--capacity` applies at each choice; lowering one stops no card in hand. Cards of one repository merge one at a time, each
+// brought up to date first (`services/code/delivery.mjs`).
 const CodeLimitsSchema = z
   .object({
     atOnce: z.number().int().min(1).max(64).default(1),

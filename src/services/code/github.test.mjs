@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createGitHub } from "./github.mjs";
+import { fakeRepository } from "./github.fixture.mjs";
 
 const page = (threads, contexts, more = {}, oid = "abc") => ({
   data: {
@@ -68,6 +69,37 @@ test("the checks the base requires come from protection and rulesets, and only t
   const without = api({ pages: [page([], [])], rules: { message: "Upgrade to GitHub Pro" }, rulesStatus: 403 });
   assert.deepEqual((await without.facts()).pull.required, []);
   await assert.rejects(api({ pages: [page([], [])], rules: { message: "rate limit exceeded" }, rulesStatus: 403 }).facts(), { status: 403 });
+});
+
+test("an update is the approved commit with the base merged in and nothing else, whoever made it", async () => {
+  const { github, repo, push, commit, sha, files } = fakeRepository();
+  const approved = push("vera/app-1", { "a.txt": "mine" });
+  push("main", { "b.txt": "theirs" });
+  const { tip } = await github.drift("acme/app", "main", approved);
+  const is = (head, from = approved) => github.isUpdate("acme/app", head, from, "main");
+
+  const made = await github.mergeInto("acme/app", "vera/app-1", tip, "Merge main");
+  assert.deepEqual([made.parents, files(made.sha)], [[approved, tip], { "a.txt": "mine", "b.txt": "theirs" }]);
+  assert.equal(await is(made.sha), true);
+  assert.equal(await is(commit([approved, tip], files(made.sha))), true, "the same merge made by somebody else");
+  assert.equal(await is(commit([approved, tip], { ...files(made.sha), "c.txt": "slipped in" })), false, "a merge that carries more than the merge");
+  assert.equal(await is(commit([approved, tip], files(approved))), false, "a merge that drops the base's change");
+  assert.equal(await is(commit([approved], files(made.sha))), false, "no merge at all");
+  assert.equal(await is(commit([approved, commit([tip], { "a.txt": "a", "b.txt": "off main" })], files(made.sha))), false, "a merge of something the base does not hold");
+  assert.equal(await is(made.sha, tip), false, "not an update of that commit");
+  assert.deepEqual(Object.keys(repo.refs).filter((ref) => ref.includes("vera-check")), [], "no branch made to compare is left");
+  assert.equal(sha("vera/app-1"), made.sha);
+});
+
+test("a base that conflicts is said to, with the files both changed", async () => {
+  const { github, push, open } = fakeRepository();
+  const approved = push("vera/app-1", { "a.txt": "mine", "c.txt": "new" });
+  const number = open("vera/app-1");
+  push("main", { "a.txt": "theirs", "b.txt": "theirs" });
+  const drift = await github.drift("acme/app", "main", approved);
+  assert.equal(drift.behind, 1);
+  assert.deepEqual(await github.mergeInto("acme/app", "vera/app-1", drift.tip, "Merge main"), { conflict: true });
+  assert.deepEqual(await github.changedByBoth("acme/app", number, drift.fork, drift.tip), ["a.txt"]);
 });
 
 test("an error of the API is thrown, never read as no pull request", async () => {

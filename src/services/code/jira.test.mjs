@@ -111,6 +111,7 @@ function setup(t, { states = { started: "In Progress", review: "In Review", done
   const api = {
     facts: async () => ({ head: HEAD, pull: { number: 7, url: PR, draft: false, head: HEAD, changesWorkflows: false, changesRequested: false, unresolvedThreads: 0, checks: [{ name: "test", state: "success" }], required: [] } }),
     pull: async () => ({ head: HEAD, base: "main", merged }),
+    drift: async () => ({ behind: 0 }),
     merge: async () => ((merged = true), "b".repeat(40)),
   };
   const start = () => {

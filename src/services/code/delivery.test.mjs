@@ -56,6 +56,9 @@ function fakeGitHub() {
     workflowRuns: [],
     pull: async (_repo, number) => ({ merged: (number === 7 && merged) || fake.byHand[number] === "merged", closed: Boolean(fake.byHand[number]), mergeSha: MERGED, head: fake.pushed, base: "main" }),
     watch: async () => ({ open: true, head: HEAD, checks: [], reviews: [], threads: [] }),
+    // The base has not moved (`delivery-update.test.mjs` covers one that has).
+    drift: async () => ({ behind: 0 }),
+    isUpdate: async () => false,
     merge: async (_repo, number, sha, method) => (fake.act("merge", number, sha, method), (merged = true), MERGED),
     runs: async () => fake.workflowRuns,
     revert: async (_repo, number) => (fake.act("revert", number), { number: 8, url: URL_OF_REVERT, sha: REVERT_HEAD }),
