@@ -371,6 +371,25 @@ export default function useTenantInbox(isAuthenticated: boolean) {
         }
       });
 
+      /** A reply ended somewhere: in the chat on screen it is seen, so its notification goes down or is never sent. */
+      sse.addEventListener('reply', (e: MessageEvent) => {
+        let payload: unknown = null;
+        try {
+          payload = JSON.parse(e.data);
+        } catch (error) {
+          logger.error('TenantInbox', 'unparseable reply event', error);
+          return;
+        }
+        if (
+          payload != null &&
+          typeof payload === 'object' &&
+          'conversationId' in payload &&
+          payload.conversationId === openConversationId()
+        ) {
+          seen.report(true);
+        }
+      });
+
       /** A message published while this client was reconnecting is in the database and not in
        * this tab. The replay by Last-Event-ID covers the ids we still remember; this covers
        * the rest, including the first connection after a reload. */

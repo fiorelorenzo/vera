@@ -4,6 +4,14 @@
 
 Any question a chat pauses on reaches the person's phone: a tool approval, a subagent's included, and a question the voice asked (LOR-1612). `AgentClient.exposePendingApproval` reports the pause to the escalation service (`api/server/services/chatPauseNotify.js`, `POST /chat-pause/asked`, the head's key and the person's signed identity), which pushes once per pause with the tag `browser-ask-<tool use>` and the conversation's own path (`src/services/escalation/chat-pause-route.mjs`), so a tap opens the card. A pause over a browser call the browser gate already asked about is not pushed again, and a scheduled run's first pause is announced by its own notifier (a pause after an answer is pushed here). The resume route reports the answer (`/chat-pause/answered`) and the push closes on every device. The presence rules below apply: with the app closed the push goes at once. A pause that is stopped or expires leaves its push, which opens the chat.
 
+## A reply that ended
+
+A turn that ends while the person is not looking at Vera is pushed (LOR-1861): the chat's title and the first line of the answer, or, for a turn that stopped on an error, that it stopped. The head reports the end of a turn (`api/server/services/tenantReplyNotify.js`, called by the request and resume controllers, `POST /chat-reply/ended`, the head's key and the person's signed identity) and the escalation service words and sends it (`src/services/escalation/chat-reply-route.mjs`), so it arrives with the app closed. It uses the chat's own tag, `chat-<conversation>` (one notification per chat, the next replaces it, opening the chat closes it), and the presence routing below. The first line is read by the same function as a scheduled run's result (`src/services/routine-notify/result-line.mjs`): the text after the answer's last step. A title is cut at 40 characters and the line at 90 (`src/services/notify/notifications.mjs`).
+
+Not told this way: a turn paused on a question (its own push, above), a turn the person stopped, a scheduled run (the routine notifier's), a turn that leaves the chat's screen handed to the person (the handoff's push, unless the turn broke), and a child conversation of an agent event. A turn cut off by a head restart and settled by recovery is not reported either.
+
+Presence is per device and not per chat, so the head also tells the open pages (`reply` on the inbox stream): the page showing that chat, visible and focused, reports it seen, which keeps a held-back phone push from being sent and closes one already delivered. A device that takes pushes gets no second notification from the page (`useReplyAlerts`).
+
 ## The out-of-band message channel
 
 The channel is four files plus one line in each of five upstream ones:
@@ -30,7 +38,7 @@ The channel is four files plus one line in each of five upstream ones:
 
 ### Notifications: who is told, and when
 
-The page raises no system notification of its own any more. The host sender
+A device that takes pushes gets no system notification from the page. The host sender
 (`src/services/notify/push-routing.mjs`) reads `presence.json`, written by the api container
 next to `subscriptions.json`, and decides per message:
 
@@ -86,6 +94,7 @@ notification once it has left (`src/shared/push-tags.mjs`, thrown on by `pushToS
 | Push | `tag` | Sent by |
 |---|---|---|
 | a chat message (`say`, routines, a handoff's end in a chat) | `chat-<conversationId>`: one per conversation, the newest replaces the older | `librechat-say.mjs` |
+| a reply that ended | `chat-<conversationId>` | `chat-reply-route.mjs` |
 | a note that names no conversation (a watch, a handoff with no chat, a schedule switched off) | `note-<id>`: one each | `librechat-say.mjs` |
 | a gate's decision link | `gate-<gateId>` | `gate-delivery.mjs` (it returns the tag; `server.mjs` keeps it in `postedGates`) |
 | a browser action waiting for the person's yes in the chat | `browser-ask-<toolUseId>` | `browser-gate-route.mjs` |

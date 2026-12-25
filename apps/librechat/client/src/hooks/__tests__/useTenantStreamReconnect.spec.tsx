@@ -110,6 +110,33 @@ describe('the inbox stream', () => {
     unmount();
   });
 
+  it('reports the chat on screen as seen when a reply ends in it, and no other', () => {
+    window.history.pushState({}, '', '/c/open-chat');
+    const focused = jest.spyOn(document, 'hasFocus').mockReturnValue(true);
+    const seen = () =>
+      (global.fetch as jest.Mock).mock.calls.filter(
+        ([url]) => url === '/api/tenant/notifications/seen',
+      );
+    const reply = (conversationId: string) =>
+      act(() => {
+        inbox()[0].fire('reply', { data: JSON.stringify({ id: 'r1', conversationId }) });
+        jest.advanceTimersByTime(2_000);
+      });
+    const { unmount } = mount();
+    act(() => jest.advanceTimersByTime(2_000));
+    const before = seen().length;
+
+    reply('another-chat');
+    expect(seen()).toHaveLength(before);
+    reply('open-chat');
+    expect(seen()).toHaveLength(before + 1);
+    expect(JSON.parse(seen()[before][1].body)).toEqual({ conversationId: 'open-chat' });
+
+    unmount();
+    focused.mockRestore();
+    window.history.pushState({}, '', '/');
+  });
+
   it('asks for what it missed by the last event it saw, and stops for good on unmount', () => {
     const { unmount } = mount();
     act(() =>

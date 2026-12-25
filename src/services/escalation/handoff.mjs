@@ -652,6 +652,11 @@ export async function reapHandoffs({ profiles = browserProfiles, gates = gateBro
   return results.filter(Boolean);
 }
 
+/** Whether a chat has a screen handed to the person right now: its handoff is what tells them, so its reply is not pushed too. */
+export function hasOpenHandoffIn(conversationId) {
+  return openRecords().some((record) => record.conversationId === conversationId);
+}
+
 /** For `veractl doctor`: the open handoffs, with how long. */
 export function listOpenHandoffs() {
   // An explicit list of fields: this is served unauthenticated on /health.

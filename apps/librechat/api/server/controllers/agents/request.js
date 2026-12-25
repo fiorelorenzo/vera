@@ -121,6 +121,7 @@ const {
   negotiateExistingGenerationProtocol,
 } = require('./protocol');
 const { promoteUnappliedSteers } = require('./promotion');
+const { notifyReplyEnded } = require('~/server/services/tenantReplyNotify'); // TENANT-ONLY
 
 function sendGenerationJson(res, status, body, generationProtocolVersion) {
   if (typeof res.set === 'function') {
@@ -3350,6 +3351,16 @@ const ResumableAgentController = async (req, res, next, initializeClient, addTit
             disposeClient(client);
           }
         }
+        /** TENANT-ONLY: the person who is not looking is told the reply arrived (LOR-1861). */
+        if (!terminalWasAborted && !isScheduledFire) {
+          void notifyReplyEnded({
+            req,
+            conversationId,
+            content: response.content,
+            text: response.text,
+            titled: immediateTitlePromise ?? trailingWritePromise,
+          });
+        }
       } catch (error) {
         // Any failure (user Stop, or a preflight/quota failure before the run is
         // even created) must cancel the title and unblock its waits: the title's
@@ -3385,6 +3396,8 @@ const ResumableAgentController = async (req, res, next, initializeClient, addTit
         // then release exactly that claim.
         let ownsScheduledFailure = false;
         let legacyEventActorErrorHistoryDurable = false;
+        /** Read before `completeJob`, which aborts the signal of what it ends. */
+        const stopped = job.abortController.signal.aborted || !!error.message?.includes('abort');
         if (terminalClaim && !terminalClaimFinished) {
           ownsScheduledFailure = true;
           try {
@@ -3480,6 +3493,11 @@ const ResumableAgentController = async (req, res, next, initializeClient, addTit
           await settleScheduledRun(scheduledFailure);
         }
 
+        /** TENANT-ONLY: a turn that ended in an error says so. */
+        if (ownsScheduledFailure && !stopped && !isScheduledFire) {
+          void notifyReplyEnded({ req, conversationId, failed: true });
+        }
+
         try {
           await finishResumableRequest(req, userId);
         } finally {
@@ -3526,6 +3544,9 @@ const ResumableAgentController = async (req, res, next, initializeClient, addTit
           !scheduleTerminalOutcomeRecorded
         ) {
           await settleScheduledRun(classifyScheduledFailure(err));
+        }
+        if (errorFinalized && !isScheduledFire) {
+          void notifyReplyEnded({ req, conversationId, failed: true }); // TENANT-ONLY
         }
         try {
           await finishResumableRequest(req, userId);
@@ -3681,6 +3702,10 @@ const ResumableAgentController = async (req, res, next, initializeClient, addTit
     }
     if (initializationFinalized && !scheduleTerminalOutcomeRecorded) {
       await settleScheduledRun(classifyScheduledFailure(error));
+    }
+    /** TENANT-ONLY: a turn already streaming to the page failed to start; before that the request itself says so. */
+    if (initializationFinalized && jobCreatedAt != null && streamStarted && !isScheduledFire) {
+      void notifyReplyEnded({ req, conversationId, failed: true });
     }
     if (ownedIdempotencyClaim) {
       await GenerationJobManager.releaseGeneration(
