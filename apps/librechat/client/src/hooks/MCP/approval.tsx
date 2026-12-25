@@ -109,11 +109,13 @@ export function MCPAppApproval({
         <AlertDialogHeader>
           <AlertDialogTitle>
             {localize(
-              {
-                tool: 'com_ui_mcp_app_confirm_tool',
-                message: 'com_ui_mcp_app_confirm_message',
-                link: 'com_ui_mcp_app_confirm_link',
-              }[action?.kind ?? 'message'],
+              (
+                {
+                  tool: 'com_ui_mcp_app_confirm_tool',
+                  message: 'com_ui_mcp_app_confirm_message',
+                  link: 'com_ui_mcp_app_confirm_link',
+                } as const
+              )[action?.kind ?? 'message'],
             )}
           </AlertDialogTitle>
           <AlertDialogDescription>
@@ -146,11 +148,13 @@ export function MCPAppApproval({
           )}
           <Button onClick={approve}>
             {localize(
-              {
-                tool: 'com_ui_mcp_app_run_tool',
-                message: 'com_ui_mcp_app_send_message',
-                link: 'com_ui_mcp_app_open_link',
-              }[action?.kind ?? 'message'],
+              (
+                {
+                  tool: 'com_ui_mcp_app_run_tool',
+                  message: 'com_ui_mcp_app_send_message',
+                  link: 'com_ui_mcp_app_open_link',
+                } as const
+              )[action?.kind ?? 'message'],
             )}
           </Button>
         </AlertDialogFooter>
