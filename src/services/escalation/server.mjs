@@ -45,7 +45,8 @@ import { createChatReplyRoute } from "./chat-reply-route.mjs";
 // already polls gates on. `pollGates` below needs no change for it: a handoff's gate is
 // delivered and resolved through the exact same generic path.
 import { createArtifactsWatch } from "./artifacts-watch.mjs";
-import { reapHandoffs, requestHandoff, listOpenHandoffs, openHandoffHolds, hasOpenHandoffIn, isHandoffOpen, openHandoffOn, openHandoffOfGate, handoffPathFor, endHandoff, tenantLocale, tenantText, tenantPushTitle, tenantFeature, tenantGateTtl, tenantArtifactsDir, servedTenant } from "./handoff.mjs";
+import { notificationsIn } from "../notify/notifications.mjs";
+import { reapHandoffs, requestHandoff, listOpenHandoffs, openHandoffHolds, hasOpenHandoffIn, isHandoffOpen, openHandoffOn, openHandoffOfGate, handoffPathFor, handoffNoticeOf, endHandoff, tenantLocale, tenantText, tenantPushTitle, tenantFeature, tenantGateTtl, tenantArtifactsDir, servedTenant } from "./handoff.mjs";
 import { decideGate } from "./approval-decisions.mjs";
 import { createMachineAsks } from "./machine-ask.mjs";
 import { typedSecrets } from "../../secrets/secret-schema.mjs";
@@ -66,7 +67,6 @@ import { createGateDelivery } from "./gate-delivery.mjs";
 import { createHeadAsks } from "./head-ask-route.mjs";
 import { createAsksFeed, dirSignature } from "./asks-feed.mjs";
 import { appPath } from "../../shared/push-path.mjs";
-import { chatStrings } from "../../render/chat-strings.mjs";
 import { closedAtOnLoad, gatesDueForClose, closeGates } from "./gate-close.mjs";
 import { BROWSER_GATE_KEY_HEADER, browserGateKeyFile, defaultStateDir, readBrowserGateKey, browserGateKeyMatches } from "../../secrets/browser-gate-key.mjs";
 
@@ -104,7 +104,7 @@ const browserGate = createBrowserGateRoute({
   // The card's answer closes the question's notification on every device (several users: the asked user's alone).
   close: (tags, opts) => closeNotifications({ tags, ...opts }),
   tenant: currentTenant,
-  from: tenantPushTitle,
+  locale: tenantLocale,
   log: (line) => log(line),
   text: tenantText,
 });
@@ -112,7 +112,6 @@ const chatPause = createChatPauseRoute({
   push: pushToSubscribers,
   close: (tags, opts) => closeNotifications({ tags, ...opts }),
   announced: browserGate.announced,
-  from: tenantPushTitle,
   locale: tenantLocale,
   gates: () => gateBroker,
   log: (line) => log(line),
@@ -215,10 +214,11 @@ const answerClaims = new Set();
 
 const deliverGate = createGateDelivery({
   push: pushToEveryDevice,
-  from: tenantPushTitle,
-  fromMachine: (name) => tenantText().s.fromMachine(name),
-  // A password request is announced under its gate: the profile it is about is the service's own fact (`secret-store.mjs`).
+  persona: tenantPushTitle,
+  locale: tenantLocale,
+  // A password request is announced under its gate: the profile and site it is about are the service's own facts (`secret-store.mjs`).
   askOf: (gate) => secretStore.byGate(gate.id),
+  handoffOf: (gate) => handoffNoticeOf(gate.id),
   browserPanel: () => tenantFeature("browserPanel"),
   expire: (gate, reason) => gateResolve(gate.id, `expired: ${reason}`),
   // A screen handoff opens the browser panel on the profile it hands over, with the screen control open.
@@ -237,7 +237,7 @@ const machineAsks = createMachineAsks({
 });
 
 // A connected machine's notifications to its person.
-const machineNotify = createMachineNotify({ push: pushToEveryDevice, from: tenantPushTitle, fromMachine: (name) => tenantText().s.fromMachine(name) });
+const machineNotify = createMachineNotify({ push: pushToEveryDevice, words: () => notificationsIn(tenantLocale()) });
 
 // The questions the head answers in its own cards: a password request, and a gate of the store.
 const headAsks = createHeadAsks({
@@ -354,9 +354,8 @@ async function pollGates() {
 // A gate that has been answered (in the head) or has gone away
 // (a run that ended, an expiry) no longer needs its notification: `gate-close.mjs` says which are
 // due and sends the close, and the record keeps `closedAt` so it goes out once.
-// A gate was pushed to every device and recorded with its `decisionId`, so its close is forced: a
-// lost ledger entry must not leave an answered question on a phone.
-const closeGateNotifications = (entries) => closeGates(entries, { close: (tags, opts) => closeNotifications({ tags, force: true, ...opts }), save: saveState, log });
+// An answered gate's notification is closed on the devices that took it (the sent ledger), and on no other.
+const closeGateNotifications = (entries) => closeGates(entries, { close: (tags, opts) => closeNotifications({ tags, ...opts }), save: saveState, log });
 const closeHandledGates = async (seen) => {
   const due = gatesDueForClose(state.postedGates, seen);
   if (due.length) await closeGateNotifications(due);
@@ -403,7 +402,8 @@ async function pollGatesOnce() {
   }
   stuckGates.prune(seen);
   await closeHandledGates(seen);
-  if (typeof gateBroker.dir === "function") await deliverNotices(gateBroker.dir(), ({ id, userId, text }) => pushToEveryDevice({ from: tenantPushTitle(), text, path: "/c/new", tag: `notice:${id}` }, userId ? { userId } : undefined)).catch((error) => log("notices not sent:", error.message));
+  // A notice left before notices carried a title is pushed under the product's name.
+  if (typeof gateBroker.dir === "function") await deliverNotices(gateBroker.dir(), ({ id, userId, title, text }) => pushToEveryDevice({ from: title ?? tenantPushTitle(), text, path: "/c/new", tag: `notice:${id}` }, userId ? { userId } : undefined)).catch((error) => log("notices not sent:", error.message));
 }
 
 // The store's own housekeeping (a gate nobody answered in two days is answered `expired`, one
@@ -867,10 +867,7 @@ if (tenantFeature("artifacts")) {
     // An artifact shared with everyone goes to every person that has a device, read from the file `pushToSubscribers` reads.
     subscribers: subscriberIds,
     ownerUserId: () => ownerUserIdOf(currentTenant()),
-    text: () => {
-      const strings = chatStrings(tenantLocale()).artifact;
-      return { from: strings.from(tenantPushTitle()), body: strings.body, fromMachine: (name) => tenantText().s.fromMachine(name) };
-    },
+    words: () => notificationsIn(tenantLocale()),
     log,
   });
   let watching = false;

@@ -352,11 +352,16 @@ required. **An artifact with only a `question` has no questions** (`total` 0): t
 
 `src/services/escalation/artifacts-watch.mjs` watches the same directory, so a publish through the service is pushed
 once, keyed on the slug and `createdAt`, and a close clears the notification. A seen mark rewrites the manifest
-but neither its slug nor its `createdAt`, so it never pushes again. 
+but neither its slug nor its `createdAt`, so it never pushes again. An artifact published again under the same slug
+while its notification stands is a correction and pushes nothing.
+
+The title is the artifact's and the text says how many questions it asks. Artifacts published for the same person
+within a minute are one notification, which counts and names them, opens `/artifacts` and is taken down once every
+one of them is gone.
 
 - **The audience** is the artifact's person (the manifest's `userId`, none is the owner), then `share.users`, then, when `share.everyone`
   is set, every person that has a push subscription (the file `pushToSubscribers` reads, `subscriberIds` in `src/services/notify/librechat-say.mjs`). Each
-  one is pushed to under their own id with the chat's routing, the same tag `artifact-<slug>` and the same path `/artifacts/<slug>`.
+  one is pushed to under their own id with the chat's routing. One artifact alone has the tag `artifact-<slug>` and the path `/artifacts/<slug>`.
 - **The ledger** (`artifacts-pushed.json`) keeps who was pushed, `userIds` per artifact . A person is pushed once: a person added to the share later is pushed on the next pass (about every 15
   seconds), and one already pushed never again. A push that reached nobody is retried for ten minutes, counted from the artifact's
   creation for its first audience and from the first try for a person added later.

@@ -7,7 +7,7 @@
 // announced by the handoff, so it is not announced twice here.
 import { appPath } from "../../shared/push-path.mjs";
 import { chatTag, isConversationId } from "../../shared/push-tags.mjs";
-import { replyNotification, TEXT_MAX } from "../notify/notifications.mjs";
+import { notificationsIn, TEXT_MAX } from "../notify/notifications.mjs";
 import { firstLineOf } from "../routine-notify/result-line.mjs";
 
 /**
@@ -24,7 +24,7 @@ export function createChatReplyRoute({ push, handedOver, locale, log = () => {} 
     if (!failed && handedOver(conversationId, Number(startedAt) || 0)) return { ok: true, pushed: false };
     const line = failed || !Array.isArray(parts) ? null : firstLineOf({ content: parts }, TEXT_MAX);
     /** The head's word for the person who asked, else the installation's tag (`it-IT`). */
-    const words = replyNotification(language || locale(), { title, line, failed: failed === true, temporary: temporary === true });
+    const words = notificationsIn(language || locale()).reply({ title, line, failed: failed === true, temporary: temporary === true });
     const message = { ...words, conversationId, path: appPath({ conversationId }), tag: chatTag(conversationId) };
     // Not awaited: the head does not wait for a push service.
     Promise.resolve()

@@ -77,7 +77,7 @@ async function setup(t, delivery = {}, address = fakeAddress([200]), who = {}) {
     delivery: { merge: "auto", method: "squash", preview: { trigger: "branch:preview", mode: "auto" }, production: { trigger: "workflow:deploy.yml", mode: "ask" }, ...delivery },
   };
   const notices = [];
-  const open = () => createCodeService({ notify: (text, _person, userId) => notices.push(userId ? `${userId}: ${text}` : text), fetching: address.fetching, userIdOf: () => who.userId ?? null, stateDir: dir, installations: [{ id: "lin", delegators: who.person ? [{ email: who.person }] : [] }], trackers: new Map([["lin", tracker]]), projects: [project], github: () => github, questions, strings: chatStrings("en").code, now });
+  const open = () => createCodeService({ notify: ({ from, text }, _person, userId) => notices.push(userId ? `${userId}: ${from}: ${text}` : `${from}: ${text}`), fetching: address.fetching, userIdOf: () => who.userId ?? null, stateDir: dir, installations: [{ id: "lin", delegators: who.person ? [{ email: who.person }] : [] }], trackers: new Map([["lin", tracker]]), projects: [project], github: () => github, questions, strings: chatStrings("en").code, now });
   const service = open();
   service.board.enqueue({ installation: "lin", project: "app", delivery: "d1", person: who.person, card: { id: "c1", identifier: "APP-1", priority: 1, createdAt: "2026-01-01T00:00:00Z" } });
   const claim = await service.board.assign({ runner: "r", capacity: 1 });
@@ -263,7 +263,8 @@ test("a workflow that fails is told as such, and with `notify` nothing else is d
   await run.service.handoff(run.claim, done);
   await run.ticks();
   const told = "The check of production failed: the workflow .github/workflows/release.yml ended with failure.";
-  assert.deepEqual([run.comments().at(-1), run.notices], [told, [told]]);
+  assert.deepEqual([run.comments().at(-1), run.notices.length], [told, 1]);
+  assert.match(run.notices[0], /^Release check failed: /);
   assert.deepEqual([run.card().state, run.address.asked, run.github.done.filter(([kind]) => kind === "revert")], ["done", [], []]);
 });
 
@@ -285,7 +286,7 @@ test("a delegator who may not publish is told of a failed release, and the yes o
   told.github.workflowRuns = ran("failure");
   await told.service.handoff(told.claim, done);
   await told.ticks();
-  assert.match(told.notices[0], /^u1: The check of production failed/);
+  assert.match(told.notices[0], /^u1: Release check failed: /);
   const asked = await setup(t, released(), fakeAddress([200]), who);
   asked.github.workflowRuns = ran("failure");
   await asked.service.handoff(asked.claim, done);
@@ -316,5 +317,6 @@ test("an address that redirects off the public internet is not followed", async 
   await run.ticks();
   await past(run, 60_000);
   assert.deepEqual(run.address.asked, [HEALTH, HEALTH]);
-  assert.equal(run.notices[0], `The check of production failed: ${HEALTH} gave no answer: it is not a public address.`);
+  assert.equal(run.comments().at(-1), `The check of production failed: ${HEALTH} gave no answer: it is not a public address.`);
+  assert.match(run.notices[0], /^Release check failed: /);
 });

@@ -2,6 +2,7 @@
 // as the project says, done by the service with the project's token. Every step is written down before the next, and every action can be
 // repeated: a restart half way finishes the delivery and merges, tags or dispatches nothing twice. A step the project verifies is followed to
 // its end (`verify.mjs`), and a release that fails gets its revert opened, merged only on a yes.
+import { notificationsIn } from "../notify/notifications.mjs";
 import { cardName, endCard } from "./board.mjs";
 import { add } from "./outbox.mjs";
 import { TrackerError } from "./tracker.mjs";
@@ -34,7 +35,7 @@ const isFinal = (error) => error.kind === "permanent" || (error.status >= 400 &&
  * @param {(text: string, person?: string) => void} [deps.notify] - to the person's devices.
  * @param {object} [deps.fetching] - test hooks of the web reader, for the address a release is checked at.
  */
-export function createDelivery({ store, board, projects, github, gate, questions, askee, strings, tracker, notify = () => {}, fetching, now = Date.now, log = () => {} }) {
+export function createDelivery({ store, board, projects, github, gate, questions, askee, strings, words = notificationsIn("en"), tracker, notify = () => {}, fetching, now = Date.now, log = () => {} }) {
   const projectOf = (id) => projects.find((project) => project.id === id);
 
   /** Changes a card's delivery and, with `say`, owes the tracker a comment about it, in one write. */
@@ -144,7 +145,7 @@ export function createDelivery({ store, board, projects, github, gate, questions
       const body = strings.verify.failed[step](said);
       const { person } = store.state.cards[key];
       stop(key, { about: `verify-${step}`, body });
-      return notify(body, person);
+      return notify(words.codeNotice({ kind: "releaseFailed", subject: store.state.cards[key].title }), person);
     }
     record(key, (stored) => (stored.revert = { said }), { about: `verify-${step}`, body: strings.verify.failed[step](said) });
   }
@@ -206,7 +207,7 @@ export function createDelivery({ store, board, projects, github, gate, questions
     else if (opened) body = strings.verify.noRevert(error.message);
     else if (delivery.verify) body = strings.verify.unchecked(error.message);
     stop(key, { about: opened ? "revert-answer" : step, body });
-    if (opened || delivery.verify) notify(body, person);
+    if (opened || delivery.verify) notify(words.codeNotice({ kind: "stopped", subject: store.state.cards[key].title }), person);
   }
 
   async function advance(key) {

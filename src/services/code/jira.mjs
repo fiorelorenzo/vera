@@ -7,6 +7,9 @@ import { jiraIssues, wiki } from "./jira-issues.mjs";
 import { TrackerError } from "./tracker.mjs";
 
 const API = "https://api.atlassian.com/ex/jira";
+/** The notice each thing told to the owner alone is (`codeNotice` in `services/notify/notifications.mjs`). */
+export const JIRA_NOTICES = Object.freeze({ noTransition: "notMoved", failed: "workFailed", edited: "edited" });
+
 /** Marks on a comment of the account's own: the status comment, and one posted for a write of the outbox. */
 const STATUS = "vera.status";
 const COMMENT = "vera.comment";
@@ -42,7 +45,7 @@ const adf = (text, url) => ({
  * @param {{ team: string, repos: { repo: string }[], states?: { started?: string, review?: string, done?: string }, language?: string }[]} args.projects - this installation's.
  * @param {string[]} [args.delegators] - the account ids of who may start work: only their comments reach a run.
  * @param {(language?: string) => Record<string, (url?: string) => string>} args.words - the status sentences of a language.
- * @param {(tell: "noTransition" | "failed", ...about: string[]) => void} [args.tellOwner] - what the client is not to read.
+ * @param {(tell: "noTransition" | "failed", subject: string) => void} [args.tellOwner] - what the client is not to read, with what it is about.
  * @param {typeof fetch} [args.fetch]
  */
 export function createJira({ site, token, projects, delegators = [], words, tellOwner = () => {}, fetch: send = fetch, now = Date.now }) {
@@ -97,12 +100,12 @@ export function createJira({ site, token, projects, delegators = [], words, tell
 
   /** The project's transition of that name, taken once. One that is not there is the owner's to hear of, and nothing is written on the card. */
   async function transition(card, phase = "done") {
-    const issue = await read(card, "project,status");
+    const issue = await read(card, "project,status,summary");
     const name = projectOf(issue)?.states?.[phase];
     if (!name || same(issue.fields.status.name, name)) return;
     const { transitions } = await call("GET", `${issuePath(card)}/transitions`);
     const found = transitions.find((each) => same(each.to?.name, name)) ?? transitions.find((each) => same(each.name, name));
-    if (!found) return tellOwner("noTransition", issue.key, name);
+    if (!found) return tellOwner("noTransition", issue.fields.summary ?? name);
     await call("POST", `${issuePath(card)}/transitions`, { transition: { id: found.id } });
   }
 
@@ -141,7 +144,7 @@ export function createJira({ site, token, projects, delegators = [], words, tell
       if (kind === "link" && ofARepo(entry.url)) return call("POST", `${issuePath(card)}/remotelink`, { globalId: `vera:${entry.url}`, object: { url: entry.url, title: new URL(entry.url).pathname.slice(1) } });
       if (key.endsWith("/same") && !(await own(card, COMMENT, entry.id))) return call("POST", `/rest/api/2/issue/${encodeURIComponent(card)}/comment`, { body: wiki(entry.body), properties: [{ key: COMMENT, value: { id: entry.id } }] });
       if (key.endsWith("/failed")) {
-        tellOwner("failed", (await read(card, "project")).key, entry.content?.body ?? entry.body);
+        tellOwner("failed", entry.content?.body ?? entry.body);
         return status({ card, say: "failed" });
       }
     },

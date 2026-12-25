@@ -1,7 +1,7 @@
 // The push for a new artifact. An agent publishes a sketch, a set of options or a diagram
 // through the artifacts service into the box's artifacts directory, one subdirectory per
 // artifact holding `index.html` and `artifact.json`; this finds the ones nobody was told about and
-// sends one Web Push each, which opens `/artifacts/<slug>` in the head.
+// sends one Web Push, which opens `/artifacts/<slug>` in the head.
 //
 // It lives in the escalation service because that is the process that already sends pushes and
 // holds the VAPID key (the head's container never does). It writes nothing but its own state file
@@ -9,16 +9,18 @@
 //
 // The rules, each of which a test pins:
 //   - once: a pushed artifact is remembered in `statePath`, so a restart does not send it again. The
-//     key is the slug together with the manifest's `createdAt`, so the same slug published again
-//     after a close is a new artifact and is pushed again.
+//     key is the slug: published again after a close it is a new artifact and is pushed again, while one
+//     replaced where it is (a correction) is not told twice.
+//   - together: artifacts published within `GROUP_MS` of one another make one push for each person, which counts them and opens the
+//     list. A new one therefore waits until the oldest of those not yet told is `GROUP_MS` old.
 //   - never the old: an artifact created more than `WINDOW_MS` before this watcher started is
 //     recorded as seen and never pushed. The window is what lets one made while the service was
 //     restarting still announce itself.
 //   - a push that reached nobody (no subscription, every device refusing) is retried on the next
 //     pass until `RETRY_MS` after the artifact was created, then given up on.
-//   - tagged `artifact-<slug>`, the shape the cross-device close names: handling it on one
-//     device clears it on the others, and the artifact being closed (its directory gone) clears it
-//     everywhere.
+//   - tagged `artifact-<slug>`, or `artifacts-<slug>` for several told together: the shape the cross-device close names. Handling
+//     it on one device clears it on the others, and the artifact being closed (its directory gone) clears it everywhere, a shared
+//     push once every artifact it told of is gone.
 //
 // The manifest names the person an artifact is for (`userId`, stamped by the artifacts service from the signed identity) and,
 // once they share it, the people it is shared with (`share`: `everyone`, or the `users` named, read with the same
@@ -29,7 +31,7 @@
 // person recorded, one `close` each. An artifact with no `userId` is the owner's (`push` and `close` are then called with
 // `{ userId: null }`, which the transport reads as the owner's).
 //
-// Everything in a manifest is data written by an agent: title and project are clipped and shown as
+// Everything in a manifest is data written by an agent: the title is clipped and shown as
 // text, `slug` has to equal the directory's own name, and only a real directory holding a real
 // regular file is read (never a symlink, never a file over `MANIFEST_MAX_BYTES`).
 import fs from "node:fs";
@@ -41,6 +43,10 @@ import { USER_ID, readShare } from "../../tenant/artifact-share.mjs";
 export const SLUG_PATTERN = /^[a-z0-9][a-z0-9-]{1,62}$/;
 export const artifactTag = (slug) => `artifact-${slug}`;
 export const artifactPath = (slug) => `/artifacts/${slug}`;
+/** Where a push of several artifacts opens: the list of them. */
+export const ARTIFACTS_PATH = "/artifacts";
+/** Artifacts published within this long of one another make one push. */
+export const GROUP_MS = 60_000;
 
 /** An artifact made this long before the watcher started still counts as new. */
 export const WINDOW_MS = 10 * 60 * 1000;
@@ -50,7 +56,6 @@ export const RETRY_MS = 10 * 60 * 1000;
 export const KEEP_MS = 30 * 24 * 60 * 60 * 1000;
 export const MANIFEST_MAX_BYTES = 16 * 1024;
 const TITLE_MAX = 160;
-const PROJECT_MAX = 80;
 
 const clip = (value, max) => {
   const text = String(value ?? "").replace(/\s+/g, " ").trim();
@@ -58,7 +63,8 @@ const clip = (value, max) => {
 };
 
 /**
- * The artifacts in `dir` that have a usable manifest: `[{ slug, title, project, createdAt, createdMs, userId?, share? }]`.
+ * The artifacts in `dir` that have a usable manifest: `[{ slug, title, questions, createdAt, createdMs, userId?, share? }]`, `questions`
+ * counting the ones a person must still answer.
  * A directory that is not a slug, a dot directory (a publish in progress is staged as `.tmp-*`), a
  * symlink, or one whose manifest is missing, oversized, not JSON, not naming its own slug or without a
  * title and a date is skipped, not an error. A missing `dir` is an empty list.
@@ -96,7 +102,8 @@ export function scanArtifacts(dir) {
       const createdMs = Date.parse(raw?.createdAt);
       const title = clip(raw?.title, TITLE_MAX);
       if (raw?.slug !== slug || !title || !Number.isFinite(createdMs)) continue;
-      out.push({ slug, title, project: clip(raw.project, PROJECT_MAX), createdAt: new Date(createdMs).toISOString(), createdMs, ...(typeof raw.userId === "string" && USER_ID.test(raw.userId) ? { userId: raw.userId } : {}), ...(readShare(raw.share) ? { share: readShare(raw.share) } : {}), ...(typeof raw.machine?.name === "string" ? { machine: { name: clip(raw.machine.name, 60), push: raw.machine.push !== false } } : {}) });
+      const questions = Array.isArray(raw.questions) ? raw.questions.filter((q) => q && !q.optional && !q.answer).length : 0;
+      out.push({ slug, title, questions, createdAt: new Date(createdMs).toISOString(), createdMs, ...(typeof raw.userId === "string" && USER_ID.test(raw.userId) ? { userId: raw.userId } : {}), ...(readShare(raw.share) ? { share: readShare(raw.share) } : {}), ...(typeof raw.machine?.name === "string" ? { machine: { name: clip(raw.machine.name, 60), push: raw.machine.push !== false } } : {}) });
     } catch {
       /** Vanished between the listing and the read (a close), or half written: the next pass sees it. */
     }
@@ -127,6 +134,9 @@ function saveState(file, state) {
   fs.renameSync(tmp, file);
 }
 
+/** The tag a person's push for this artifact went out under: its own, or the one it shared with others told together. */
+const tagFor = (rec, slug, who) => rec.tags?.[String(who)] ?? artifactTag(slug);
+
 /**
  * @param {object} deps
  * @param {string} deps.dir the artifacts root
@@ -135,12 +145,13 @@ function saveState(file, state) {
  * @param {(tags: string[], opts: { userId: string|null }) => Promise<unknown>} [deps.close] `closeNotifications({ tags, userId })`, for artifacts that were closed or no longer shared with a person (one call per person)
  * @param {() => (string|null)[]} [deps.subscribers] the user ids that have a push subscription (null is the owner's), who an artifact shared with everyone goes to
  * @param {() => string|null} [deps.ownerUserId] the owner's head user id when the tenant names it: the owner is then pushed to under that id whether a record names it or none
- * @param {() => { from: string, body: (title: string, project: string) => string, fromMachine: (name: string) => string }} deps.text the sender line, the body and what a connected machine's opens with, in the tenant's language
+ * @param {() => ReturnType<typeof import("../notify/notifications.mjs").notificationsIn>} deps.words the notifications in the tenant's language
  * @param {() => number} [deps.now]
  * @param {number} [deps.startedAt] when this watcher began; the age rule counts back from it
+ * @param {number} [deps.groupMs] how long a new artifact waits for others to be told with it
  * @param {(line: string) => void} [deps.log]
  */
-export function createArtifactsWatch({ dir, statePath, push, close = async () => {}, subscribers = () => [], ownerUserId = () => null, text, now = Date.now, startedAt = now(), log = () => {} }) {
+export function createArtifactsWatch({ dir, statePath, push, close = async () => {}, subscribers = () => [], ownerUserId = () => null, words, now = Date.now, startedAt = now(), groupMs = GROUP_MS, log = () => {} }) {
   const state = loadState(statePath, log);
   const complained = new Set();
   /** When each person's push for an artifact was first tried here: a late share is retried for `RETRY_MS` from then, not from the artifact's creation. */
@@ -173,12 +184,34 @@ export function createArtifactsWatch({ dir, statePath, push, close = async () =>
     return out;
   }
 
+  /** One push to `who` for these artifacts; true when it reached a device or is scheduled to. */
+  async function tell(who, items) {
+    const slug = items[0].m.slug;
+    const tag = items.length === 1 ? artifactTag(slug) : `artifacts-${slug}`;
+    let result;
+    try {
+      const said = words().artifacts(items.map(({ m }) => ({ title: m.title, questions: m.questions, machine: m.machine?.name })));
+      result = await push({ ...said, tag, path: items.length === 1 ? artifactPath(slug) : ARTIFACTS_PATH }, { userId: who });
+    } catch (error) {
+      result = { sent: 0, reason: String(error?.message ?? error) };
+    }
+    /** A phone held behind an active desktop is a push scheduled, not a push lost. */
+    const ok = result?.sent > 0 || Boolean(result?.escalation);
+    return { ok, tag, why: result?.reason ?? result?.failed?.join("; ") ?? "no reason" };
+  }
+
   async function tick() {
     const at = now();
     const { manifests, slugs: present, complete } = scanArtifacts(dir);
 
+    const work = [];
     for (const m of manifests) {
       const known = state.pushed[m.slug];
+      /** Replaced where it is while its notification stands: a correction, told already. */
+      if (known && known.createdAt !== m.createdAt && known.outcome === "sent" && !known.closedAt) {
+        known.createdAt = m.createdAt;
+        keep();
+      }
       const fresh = !(known && known.createdAt === m.createdAt);
       if (!fresh && known.outcome !== "sent") continue;
       /** A machine whose notifications are switched off publishes without a push. */
@@ -187,27 +220,31 @@ export function createArtifactsWatch({ dir, statePath, push, close = async () =>
         keep();
         continue;
       }
-      const tag = artifactTag(m.slug);
-      if (!isTag(tag)) continue;
+      if (!isTag(artifactTag(m.slug))) continue;
       const audience = audienceOf(m);
       const had = fresh ? [] : recipients(known);
-      const delivered = [...had];
       const gaveUp = new Set(fresh ? [] : (known.gaveUp ?? []).filter((id) => audience.includes(id)));
+      work.push({ m, fresh, known, audience, had, delivered: [...had], gaveUp, tags: fresh ? {} : { ...known.tags } });
+    }
 
-      for (const who of audience) {
-        if (delivered.includes(who) || gaveUp.has(who)) continue;
-        const words = text();
-        let result;
-        try {
-          const body = words.body(m.title, m.project);
-          result = await push({ from: words.from, text: m.machine ? `${words.fromMachine(m.machine.name)}: ${body}` : body, tag, path: artifactPath(m.slug) }, { userId: who });
-        } catch (error) {
-          result = { sent: 0, reason: String(error?.message ?? error) };
-        }
+    const news = work.filter((item) => item.fresh);
+    const held = news.length > 0 && at - Math.min(...news.map((item) => item.m.createdMs)) < groupMs;
+    const due = new Map();
+    for (const item of work) {
+      if (item.fresh && held) continue;
+      for (const who of item.audience) {
+        if (!item.delivered.includes(who) && !item.gaveUp.has(who)) due.set(who, [...(due.get(who) ?? []), item]);
+      }
+    }
+
+    for (const [who, items] of due) {
+      const { ok, tag, why } = await tell(who, items);
+      for (const item of items) {
+        const { m, fresh } = item;
         const mark = `${m.slug}|${m.createdAt}|${who}`;
-        /** A phone held behind an active desktop is a push scheduled, not a push lost. */
-        if (result?.sent > 0 || Boolean(result?.escalation)) {
-          delivered.push(who);
+        if (ok) {
+          item.delivered.push(who);
+          if (tag !== artifactTag(m.slug)) item.tags[String(who)] = tag;
           complained.delete(mark);
           firstTry.delete(mark);
           log(`artifact ${m.slug} -> push sent${who === null ? "" : ` to ${who}`}`);
@@ -215,9 +252,8 @@ export function createArtifactsWatch({ dir, statePath, push, close = async () =>
         }
         if (!firstTry.has(mark)) firstTry.set(mark, at);
         const since = fresh ? m.createdMs : firstTry.get(mark);
-        const why = result?.reason ?? result?.failed?.join("; ") ?? "no reason";
         if (at - since > RETRY_MS) {
-          gaveUp.add(who);
+          item.gaveUp.add(who);
           firstTry.delete(mark);
           log(`artifact ${m.slug}: no device took the push${who === null ? "" : ` of ${who}`}, giving up (${why})`);
         } else if (!complained.has(mark)) {
@@ -225,12 +261,20 @@ export function createArtifactsWatch({ dir, statePath, push, close = async () =>
           log(`artifact ${m.slug}: no device took the push${who === null ? "" : ` of ${who}`} yet, will retry (${why})`);
         }
       }
+    }
 
+    /** Whether another artifact still published tells `who` under the same push, which then stays. */
+    const stillTold = (tag, who, gone) =>
+      Object.entries(state.pushed).some(([slug, rec]) => rec.outcome === "sent" && !rec.closedAt && present.has(slug) && !gone.has(slug) && tagFor(rec, slug, who) === tag && recipients(rec).includes(who));
+
+    for (const { m, fresh, known, audience, had, delivered, gaveUp, tags } of work) {
+      if (fresh && held) continue;
       /** A person the artifact is no longer shared with (or everyone turned off) has its notification taken off their devices while it still exists. */
       for (const who of had) {
         if (audience.includes(who)) continue;
         try {
-          await close([tag], { userId: who });
+          const tag = tagFor(known, m.slug, who);
+          if (!stillTold(tag, who, new Set([m.slug]))) await close([tag], { userId: who });
           delivered.splice(delivered.indexOf(who), 1);
           log(`artifact ${m.slug} no longer shared with ${who ?? "the owner"}: notification closed`);
         } catch (error) {
@@ -238,16 +282,18 @@ export function createArtifactsWatch({ dir, statePath, push, close = async () =>
         }
       }
 
+      const shared = Object.keys(tags).length ? { tags } : {};
       if (fresh) {
-        if (delivered.length) state.pushed[m.slug] = { createdAt: m.createdAt, at, outcome: "sent", userIds: delivered, ...(gaveUp.size ? { gaveUp: [...gaveUp] } : {}) };
+        if (delivered.length) state.pushed[m.slug] = { createdAt: m.createdAt, at, outcome: "sent", userIds: delivered, ...shared, ...(gaveUp.size ? { gaveUp: [...gaveUp] } : {}) };
         else if (audience.every((who) => gaveUp.has(who))) state.pushed[m.slug] = { createdAt: m.createdAt, at, outcome: "unreached" };
         else continue;
         keep();
       } else {
-        const same = Array.isArray(known.userIds) && JSON.stringify(known.userIds) === JSON.stringify(delivered) && JSON.stringify(known.gaveUp ?? []) === JSON.stringify([...gaveUp]);
+        const same = Array.isArray(known.userIds) && JSON.stringify(known.userIds) === JSON.stringify(delivered) && JSON.stringify(known.gaveUp ?? []) === JSON.stringify([...gaveUp]) && JSON.stringify(known.tags ?? {}) === JSON.stringify(tags);
         if (!same) {
           known.userIds = delivered;
           delete known.userId;
+          Object.assign(known, shared);
           if (gaveUp.size) known.gaveUp = [...gaveUp];
           else delete known.gaveUp;
           keep();
@@ -258,13 +304,16 @@ export function createArtifactsWatch({ dir, statePath, push, close = async () =>
     /** A closed artifact (its directory is gone) takes its notification off every device, once. */
     /** Only from a complete look: a listing that failed (permissions, I/O) shows nothing, which is not "all closed". */
     const closed = complete ? Object.entries(state.pushed).filter(([slug, rec]) => rec.outcome === "sent" && !rec.closedAt && !present.has(slug)) : [];
+    const gone = new Set(closed.map(([slug]) => slug));
     /** One close per person: a close names the devices it may reach, and another person's are not among them. */
     const byUser = new Map();
     for (const entry of closed) for (const who of recipients(entry[1])) byUser.set(who, [...(byUser.get(who) ?? []), entry]);
     const failed = new Set();
     for (const [userId, entries] of byUser) {
+      const closing = [...new Set(entries.map(([slug, rec]) => tagFor(rec, slug, userId)))].filter((tag) => !stillTold(tag, userId, gone));
+      if (closing.length === 0) continue;
       try {
-        await close(entries.map(([slug]) => artifactTag(slug)), { userId });
+        await close(closing, { userId });
       } catch (error) {
         for (const [slug] of entries) failed.add(slug);
         log(`closing the notification of a closed artifact failed: ${String(error?.message ?? error)}`);

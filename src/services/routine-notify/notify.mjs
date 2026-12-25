@@ -7,11 +7,12 @@
 // messages to send and what to remember. It does no I/O of its own; `store.mjs` reads Mongo and
 // `server.mjs` posts through `librechat-say.mjs`.
 //
-// What gets a message, and why:
+// What gets a message, and why. Each carries the two words of its notification (`services/notify/notifications.mjs`): the
+// schedule's name and one fact.
 //   success          one short note, in the run's own conversation, so the push opens the result. It carries the first line of the
-//                    answer when there is one, so the phone says what came out and not only that something did.
-//                    Exception: an answer whose first line is exactly the locale's `quiet` marker is a check that found nothing
-//                    to report; it is recorded as handled and sends nothing.
+//                    answer, which is what the phone shows, or says it is done when the answer is a card.
+//                    A check with nothing to say sends nothing and is recorded as handled: an answer with no line and no card, or
+//                    one whose first line is exactly the locale's `quiet` marker.
 //   error            ONE message for the first failure after a success (or after a schedule was
 //                    switched back on). A schedule that fails every night is not a notification
 //                    every night; the switch-off below is the second and last message.
@@ -26,6 +27,7 @@
 // balance skip that repeats ends in the switch-off message.
 
 import { chatStrings } from "../../render/chat-strings.mjs";
+import { notificationsIn } from "../notify/notifications.mjs";
 
 /** How many `${runId}:${status}` keys are remembered to survive the inclusive cursor. */
 export const SEEN_LIMIT = 500;
@@ -65,13 +67,15 @@ export function emptyState() {
  *   Every schedule that is currently off with a reason, newest state, not just the new ones.
  * @param {Record<string, string>} args.names scheduleId -> display name, for the runs and the disabled.
  * @param {ReturnType<typeof emptyState>} args.state
- * @param {Record<string, string>} [args.resultLines] conversationId -> the first line of what the run answered; a success whose chat has none says only that it finished
+ * @param {Record<string, string>|null} [args.resultLines] conversationId -> the first line of what the run answered, `""` for an answer that is
+ *   only a card; a chat with no entry answered nothing to read. Null when the answers could not be read: each success then says it is done.
  * @param {typeof DEFAULT_STRINGS} [args.strings] `chatStrings(locale).routine`
- * @returns {{ messages: Array<{key: string, text: string, conversationId?: string, apply: (state: ReturnType<typeof emptyState>) => void}> }}
+ * @param {ReturnType<typeof notificationsIn>} [args.words] the notifications in the tenant's language
+ * @returns {{ messages: Array<{key: string, text: string|null, notification?: {from: string, text: string}, conversationId?: string, apply: (state: ReturnType<typeof emptyState>) => void}> }}
  *   `apply` records one message as delivered. The caller applies them in order and stops at the
  *   first send that fails, so an undelivered message is planned again on the next tick.
  */
-export function planNotifications({ runs, disabled, names, state, resultLines = {}, strings = DEFAULT_STRINGS }) {
+export function planNotifications({ runs, disabled, names, state, resultLines = {}, strings = DEFAULT_STRINGS, words = notificationsIn("en") }) {
   const messages = [];
   const nameOf = (id) => names[id] ?? strings.unnamed;
   const seen = new Set(state.seen);
@@ -97,11 +101,14 @@ export function planNotifications({ runs, disabled, names, state, resultLines = 
     const name = nameOf(run.scheduleId);
     if (run.status === "success") {
       projected[run.scheduleId] = "success";
-      const line = run.conversationId != null ? resultLines[run.conversationId] : undefined;
+      const unread = resultLines === null;
+      const line = run.conversationId != null ? resultLines?.[run.conversationId] : undefined;
+      const nothing = !unread && line === undefined;
       messages.push({
         key,
         conversationId: run.conversationId,
-        text: isQuiet(line, strings) ? null : line ? strings.successLine(name, line) : strings.success(name),
+        text: nothing || isQuiet(line, strings) ? null : line ? strings.successLine(name, line) : strings.success(name),
+        notification: words.scheduleResult({ name, line, unread }),
         apply: (s) => { s.lastOutcome[run.scheduleId] = "success"; done(s); },
       });
     } else if (run.status === "error") {
@@ -111,12 +118,13 @@ export function planNotifications({ runs, disabled, names, state, resultLines = 
         key,
         conversationId: run.conversationId,
         text: first ? strings.failed(name, errorText(run.error, strings)) : null,
+        notification: words.scheduleFailed({ name, reason: errorText(run.error, strings) }),
         apply: (s) => { s.lastOutcome[run.scheduleId] = "error"; done(s); },
       });
     } else if (run.status === "requires_action") {
-      messages.push({ key, conversationId: run.conversationId, text: strings.approval(name), apply: done });
+      messages.push({ key, conversationId: run.conversationId, text: strings.approval(name), notification: words.scheduleApproval({ name }), apply: done });
     } else if (run.status === "interrupted") {
-      messages.push({ key, conversationId: run.conversationId, text: strings.interrupted(name, errorText(run.error, strings)), apply: done });
+      messages.push({ key, conversationId: run.conversationId, text: strings.interrupted(name, errorText(run.error, strings)), notification: words.scheduleStopped({ name, reason: errorText(run.error, strings) }), apply: done });
     }
     // Everything else is not an outcome: it advances nothing and is cheap to read again.
   }
@@ -128,6 +136,7 @@ export function planNotifications({ runs, disabled, names, state, resultLines = 
     messages.push({
       key: `disabled:${schedule.id}`,
       text: strings.disabled(name, strings.reasons[schedule.disabledReason] ?? null),
+      notification: words.scheduleOff({ name, reason: strings.reasons[schedule.disabledReason] }),
       apply: (s) => { s.disabled = [...new Set([...s.disabled, schedule.id])]; },
     });
   }
@@ -153,7 +162,7 @@ export async function deliver({ plan, state, send, persist = async () => {} }) {
   for (const message of plan.messages) {
     if (message.text != null) {
       try {
-        await send({ text: message.text, conversationId: message.conversationId });
+        await send({ text: message.text, conversationId: message.conversationId, notification: message.notification });
       } catch (error) {
         return { sent, failed: String(error?.message ?? error), state: next };
       }

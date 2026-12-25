@@ -12,7 +12,7 @@ const run = (id, scheduleId, status, min, extra = {}) => ({ _id: id, scheduleId,
 const names = { s1: "Morning brief", s2: "Inbox sweep" };
 
 async function runPlan(args) {
-  const plan = planNotifications({ names, disabled: [], runs: [], state: emptyState(), ...args });
+  const plan = planNotifications({ names, disabled: [], runs: [], state: emptyState(), resultLines: null, ...args });
   const sent = [];
   const result = await deliver({ plan, state: args.state ?? emptyState(), send: async (m) => { sent.push(m); } });
   return { ...result, sent };
@@ -28,11 +28,21 @@ test("a success posts into the run's own conversation", async () => {
 test("a success says the first line of what came out when its chat has one, and only that run's", async () => {
   const { sent } = await runPlan({
     runs: [run("r1", "s1", "success", 1), run("r2", "s2", "success", 2)],
-    resultLines: { "c-r1": "Three relevant stories on digital health" },
+    resultLines: { "c-r1": "Three relevant stories on digital health", "c-r2": "" },
   });
   assert.equal(sent[0].text, "Morning brief: Three relevant stories on digital health");
   assert.equal(sent[0].conversationId, "c-r1");
   assert.match(sent[1].text, /Inbox sweep.*is done/);
+  assert.deepEqual(sent.map((m) => m.notification), [
+    { from: "Morning brief", text: "Three relevant stories on digital health" },
+    { from: "Inbox sweep", text: "The result is a card." },
+  ]);
+});
+
+test("a success with nothing to read and no card sends nothing and is not replayed", async () => {
+  const { sent, state } = await runPlan({ runs: [run("r1", "s1", "success", 1)], resultLines: {} });
+  assert.deepEqual(sent, []);
+  assert.deepEqual(state.seen, ["r1:success"]);
 });
 
 test("only the first failure after a success is announced", async () => {
@@ -135,7 +145,7 @@ test("an unknown disabled reason still produces a usable message", async () => {
 
 test("a failed send stops the pass; nothing after it is recorded and it is retried", async () => {
   const runs = [run("r1", "s1", "success", 1), run("r2", "s2", "success", 2), run("r3", "s1", "success", 3)];
-  const plan = planNotifications({ names, disabled: [], runs, state: emptyState() });
+  const plan = planNotifications({ names, disabled: [], runs, state: emptyState(), resultLines: null });
   let calls = 0;
   const result = await deliver({
     plan,
@@ -147,7 +157,7 @@ test("a failed send stops the pass; nothing after it is recorded and it is retri
   assert.equal(result.state.cursor, T(1).toISOString());
   assert.deepEqual(result.state.seen, ["r1:success"]);
 
-  const retry = planNotifications({ names, disabled: [], runs, state: result.state });
+  const retry = planNotifications({ names, disabled: [], runs, state: result.state, resultLines: null });
   assert.deepEqual(retry.messages.map((m) => m.key), ["r2:success", "r3:success"]);
 });
 
@@ -211,7 +221,7 @@ test("tick: state is saved after each delivered message, so a failing save stops
   await tick({ store: fakeStore(), send: async () => {}, statePath, now: () => T(0) });
   const runs = [run("r1", "s1", "success", 1), run("r2", "s2", "success", 2), run("r3", "s1", "success", 3)];
   const sent = [];
-  const plan = planNotifications({ names, disabled: [], runs, state: emptyState() });
+  const plan = planNotifications({ names, disabled: [], runs, state: emptyState(), resultLines: null });
   let saves = 0;
   await assert.rejects(
     deliver({ plan, state: emptyState(), send: async (m) => { sent.push(m); }, persist: async () => { if (++saves === 2) throw new Error("ENOSPC"); } }),

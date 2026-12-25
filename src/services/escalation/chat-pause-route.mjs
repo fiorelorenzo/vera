@@ -1,5 +1,7 @@
 // A chat paused on a question of its own (a tool approval, inside a subagent too, or a question the voice asked) reaches the
 // person's phone: the head says when it paused and when it was answered, this sends one push per pause and takes it down.
+// The push names the chat and says what is asked (`services/notify/notifications.mjs`), from the head's `title`, `what` or
+// `question`; a temporary chat is named by none of them.
 // The push path, the tag and the presence routing are those of a held browser action (`browser-gate-route.mjs`), and a pause
 // over a browser call that route already announced is not announced again.
 //
@@ -7,12 +9,8 @@
 // chat resumed with. The pause stays the run's own, so a record that cannot be written changes nothing for the chat.
 import { appPath } from "../../shared/push-path.mjs";
 import { browserAskTag, isConversationId, isTag } from "../../shared/push-tags.mjs";
+import { notificationsIn } from "../notify/notifications.mjs";
 import { checkContent, resolutionOf } from "../../shared/question.mjs";
-
-const TEXT = {
-  en: { approval: "A chat is waiting for your approval. Tap to answer.", question: "A chat is waiting for your answer. Tap to answer." },
-  it: { approval: "Una chat aspetta la tua approvazione. Tocca per rispondere.", question: "Una chat aspetta una tua risposta. Tocca per rispondere." },
-};
 
 /** How many announced pauses are remembered, so a repeated report does not push twice. */
 const REMEMBERED = 1000;
@@ -23,13 +21,17 @@ const MAX_CALLS = 20;
  * @param {(payload: object, to: {userId: string}) => Promise<unknown>} deps.push - `pushToSubscribers`
  * @param {(tags: string[], to: {userId: string}) => Promise<unknown>} deps.close - `closeNotifications`
  * @param {(toolUseId: string) => boolean} deps.announced - the browser gate already asked and pushed for this call
- * @param {() => string} deps.from - the push title
  * @param {() => string} deps.locale
  * @param {() => Pick<ReturnType<import("./gate-store.mjs").createGateBroker>, "create"|"list"|"resolve">} deps.gates
  * @param {(line: string) => void} [deps.log]
  */
-export function createChatPauseRoute({ push, close, announced, from, locale, gates, log = () => {} }) {
+export function createChatPauseRoute({ push, close, announced, locale, gates, log = () => {} }) {
   const pushed = new Set();
+
+  const remember = (actionId) => {
+    pushed.add(actionId);
+    if (pushed.size > REMEMBERED) pushed.delete(pushed.values().next().value);
+  };
 
   /** The request's conversation and call ids, or null when any of them is not one. */
   function read(payload) {
@@ -74,12 +76,12 @@ export function createChatPauseRoute({ push, close, announced, from, locale, gat
     const { conversationId, toolUseIds } = pause;
     if (payload.requestedSchema?.properties) await record(keep, payload, caller.userId);
     if (pushed.has(actionId) || toolUseIds.some(announced)) return { ok: true, pushed: false };
-    pushed.add(actionId);
-    if (pushed.size > REMEMBERED) pushed.delete(pushed.values().next().value);
+    remember(actionId);
     /** The head's word for the person who asked, else the installation's tag (`it-IT`). */
-    const language = String(payload.language ?? locale()).split("-")[0].toLowerCase();
-    const text = (TEXT[language] ?? TEXT.en)[payload.kind === "question" ? "question" : "approval"];
-    const message = { from: from(), text, conversationId, path: appPath({ conversationId }), tag: browserAskTag(toolUseIds[0]) };
+    const say = notificationsIn(payload.language || locale());
+    const { title, what, question, temporary = false } = payload;
+    const words = payload.kind === "question" ? say.chatQuestion({ title, question, temporary: temporary === true }) : say.approval({ title, what, temporary: temporary === true });
+    const message = { ...words, conversationId, path: appPath({ conversationId }), tag: browserAskTag(toolUseIds[0]) };
     // Not awaited: the head does not wait for a push service.
     Promise.resolve()
       .then(() => push(message, { userId: caller.userId }))
@@ -90,6 +92,8 @@ export function createChatPauseRoute({ push, close, announced, from, locale, gat
   async function answered(payload, caller) {
     const pause = read(payload);
     if (!pause || !caller?.userId) return { ok: false, reason: "malformed request" };
+    // The head may report the question after its answer (it waits for the card's words): an answered one is never pushed.
+    if (typeof payload.actionId === "string" && payload.actionId) remember(payload.actionId);
     if (payload.answer && typeof payload.actionId === "string") await record(settle, payload, caller.userId);
     Promise.resolve()
       .then(() => close(pause.toolUseIds.map(browserAskTag), { userId: caller.userId }))

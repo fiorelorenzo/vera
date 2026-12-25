@@ -14,6 +14,8 @@ import { userIdOfEmail } from "../../tenant/scope.mjs";
 import { artifactsDirFor } from "../../tenant/artifacts-dir.mjs";
 import { createGateBroker } from "../escalation/gate-store.mjs";
 import { leaveNotice } from "../escalation/notices.mjs";
+import { notificationsIn } from "../notify/notifications.mjs";
+import { JIRA_NOTICES } from "./jira.mjs";
 import { artifactExists } from "./artifacts.mjs";
 import { createGitHub } from "./github.mjs";
 import { createGitHubApp } from "./github-app.mjs";
@@ -37,6 +39,9 @@ if (!process.env.VERA_TENANT_DIR) throw new Error("code: VERA_TENANT_DIR is not 
 const tenant = loadTenant(process.env.VERA_TENANT_DIR);
 const questions = createGateBroker();
 const jiraStrings = (language) => chatStrings(language ?? tenant.locale.default).code.jira;
+const words = notificationsIn(tenant.locale.default);
+/** Leaves a notification for the escalation service to push (`escalation/notices.mjs`); with no `userId` it is the owner's. */
+const leave = ({ from, text }, userId) => leaveNotice(questions.dir(), { ...(userId ? { userId } : {}), title: from, text });
 /** A Jira card is a client's to read: what goes wrong is said to the owner alone. */
 const jiraOf = ({ id, site, app, delegators }) =>
   createJira({
@@ -45,7 +50,7 @@ const jiraOf = ({ id, site, app, delegators }) =>
     projects: tenant.code.projects.filter((project) => project.installation === id),
     delegators: delegators.map(({ accountId }) => accountId),
     words: (language) => jiraStrings(language).status,
-    tellOwner: (tell, ...about) => leaveNotice(questions.dir(), { text: jiraStrings().owner[tell](...about) }),
+    tellOwner: (tell, subject) => leave(words.codeNotice({ kind: JIRA_NOTICES[tell], subject })),
   });
 const trackerOf = (installation) =>
   installation.tracker === "jira" ? jiraOf(installation) : installation.tracker === "github"
@@ -73,12 +78,13 @@ const service = createCodeService({
   // To the devices of the person it is for. A person the installation knows no user of is told nothing: never the owner in their place.
   userIdOf: (email) => userIdOfEmail(tenant, email),
   mayPublish: (email) => can(tenant, email, "users.manage"),
-  notify: (text, person, userId) => {
+  notify: (notice, person, userId) => {
     if (person && !userId && normalizeEmail(person) !== normalizeEmail(tenant.access.owner)) return;
-    leaveNotice(questions.dir(), { ...(userId ? { userId } : {}), text });
+    leave(notice, userId);
   },
   zone: tenant.locale.timezone,
   strings: chatStrings(tenant.locale.default).code,
+  words,
   artifactExists: artifactExists(artifactsDirFor(tenant)),
   webhookSecret: (id) => webhookSecrets.get(id)(),
   log,
