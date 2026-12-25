@@ -21,6 +21,7 @@ jest.mock('~/server/services/matters', () => ({
   answerMatter: (...args) => mockSetState(...args),
 }));
 jest.mock('~/server/services/initiative/feed', () => ({ feedFor: jest.fn() }));
+jest.mock('~/server/services/initiative/asked', () => ({ askedRefs: async () => [] }));
 jest.mock('~/server/middleware', () => ({
   requireJwtAuth: (req, _res, next) => {
     req.user = { id: 'me', email: 'me@example.com' };

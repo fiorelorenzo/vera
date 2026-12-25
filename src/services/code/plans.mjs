@@ -1,12 +1,12 @@
 // A plan a voice proposes before anything is written to the tracker (docs/servers/code.md, "In the chat"): the person sees its cards and answers
 // one question, from the card in Vera or from the phone. Only on a yes are they created, beside a delegated card of theirs, whose team, project,
-// milestone and labels they take.
+// milestone and repository labels they take, each with a label for its kind and one for its area.
 import { notificationsIn } from "../notify/notifications.mjs";
 import { plainText } from "../../shared/question.mjs";
 import { EXPIRED_RESOLUTION } from "../escalation/gate-store.mjs";
 import { askAgain, makeAbout } from "./about.mjs";
 import { idOf } from "./outbox.mjs";
-import { keptLabels } from "./project-of.mjs";
+import { CARD_KINDS, cardLabels, isArea } from "./card-labels.mjs";
 
 export const MAX_PLAN_CARDS = 20;
 /** A finished plan is forgotten after this; one still asked waits for its answer. */
@@ -25,6 +25,7 @@ function listed(cards) {
  * @param {object} deps
  * @param {ReturnType<typeof import("./store.mjs").createStore>} deps.store
  * @param {(installation: string) => object} deps.tracker - `readSource` and `createIssue`.
+ * @param {object[]} [deps.projects] - `code.projects`.
  * @param {Pick<ReturnType<typeof import("../escalation/gate-store.mjs").createGateBroker>, "create" | "list">} deps.questions
  * @param {ReturnType<typeof import("../../render/chat-strings.mjs").chatStrings>["code"]} deps.strings
  * @param {(notice: { from: string, text: string }, email: string) => void} [deps.notify] - tells the person of a plan that could not be created.
@@ -34,6 +35,7 @@ export function createPlans({ store, tracker, projects = [], questions, strings,
   const all = () => store.state.plans ?? {};
   const busy = new Set();
   const change = (id, fields) => store.update((state) => Object.assign(state.plans[id], fields));
+  const projectOf = (id) => projects.find((project) => project.id === id);
 
   async function create(id, plan) {
     const to = tracker(plan.installation);
@@ -47,7 +49,7 @@ export function createPlans({ store, tracker, projects = [], questions, strings,
         title: card.title,
         description: card.description,
         priority: 3,
-        labelIds: keptLabels(source.labels, projects.find(({ id }) => id === plan.project)).map((label) => label.id),
+        labelIds: cardLabels(source, projectOf(plan.project), card).map((label) => label.id),
         ...(source.projectId ? { projectId: source.projectId } : {}),
         ...(source.milestoneId ? { projectMilestoneId: source.milestoneId } : {}),
       });
@@ -64,7 +66,7 @@ export function createPlans({ store, tracker, projects = [], questions, strings,
      * `{ ok, say, plan? }`: the plan is put to the person who asked. Nothing is written to the tracker here.
      *
      * @param {{ email: string, userId?: string }} caller
-     * @param {{ beside?: string, title?: string, cards?: { title: string, description: string }[] }} input
+     * @param {{ beside?: string, title?: string, cards?: { title: string, description: string, kind?: string, area?: string }[] }} input
      */
     async propose(caller, input) {
       const who = caller.email.toLowerCase();
@@ -72,8 +74,15 @@ export function createPlans({ store, tracker, projects = [], questions, strings,
       const found = Object.values(store.state.cards).find((card) => (card.identifier ?? card.id).toLowerCase() === beside && (card.person ?? owner)?.toLowerCase() === who);
       if (!found) return { ok: false, say: "Name in `beside` one of your delegated cards: the new ones take its team and project." };
       const title = text(input.title, 200);
-      const cards = (Array.isArray(input.cards) ? input.cards : []).map((card) => ({ title: text(card?.title, 200), description: text(card?.description, 4000) })).filter((card) => card.title);
+      const cards = (Array.isArray(input.cards) ? input.cards : [])
+        .map((card) => ({ title: text(card?.title, 200), description: text(card?.description, 4000), kind: CARD_KINDS.includes(card?.kind) ? card.kind : undefined, area: text(card?.area, 60) }))
+        .filter((card) => card.title);
       if (!title || !cards.length || cards.length > MAX_PLAN_CARDS) return { ok: false, say: `A plan has a title and from 1 to ${MAX_PLAN_CARDS} cards, each with a title.` };
+      // A card that would get no area is refused now, with the names: after the yes there is nobody to ask.
+      const source = await tracker(found.installation).readSource(found.id);
+      const areas = source.teamLabels.filter(isArea);
+      if (areas.length && !cards.every((card) => cardLabels(source, projectOf(found.project), card).some(isArea)))
+        return { ok: false, say: `Name in each card's \`area\` one of the team's area labels: ${areas.map((label) => label.name).join(", ")}.` };
       const options = [strings.plan.create, strings.plan.drop];
       const about = makeAbout({
         kind: "plan",

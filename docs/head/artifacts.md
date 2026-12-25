@@ -113,7 +113,7 @@ An agent that wants a decision on a sketch, a set of options or a diagram publis
   shows the Artifacts section, searched with the upstream principal search, never the people picker's permission). The dialog
   (`ArtifactShare.tsx`) saves each change as it is made. The push for a share goes through the escalation service, not here
   (`docs/servers/artifacts.md`, "The push").
-- **The public link.** The Share dialog's "Anyone with the link" choice (the one General access select) calls `POST /api/artifacts/items/:slug/public
+- **The public link.** The Share dialog's "Anyone with the link" choice (the one General access select) calls `POST /api/artifacts/items/:slug/public `GET /api/artifacts/public-links` (the caller's own artifacts with a public link, open or past its end) and `DELETE /items/:slug/public` (turns one off) need no section, for the page of who can get in ([outside-doors.md](../outside-doors.md)). The list keeps an owner's linked artifact past its cap of 200.
   { enabled, expires? }` (`routes/publishedArtifactShare.js`; the dialog also renews the link or removes its end), which asks the artifacts service, as the signed-in person, to write or remove
   `publicToken` in the manifest (`docs/servers/artifacts.md`, "The public link"). The head only reads it: `GET /api/artifacts/public/
   <slug>/<token>/*path` (`routes/publishedArtifacts.js`) checks the token against the manifest on every request (`isPublicLink`,
