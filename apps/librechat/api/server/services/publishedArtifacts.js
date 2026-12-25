@@ -506,13 +506,7 @@ async function listArtifacts(user) {
         if (thumb != null) {
           await thumb.handle.close();
         }
-        const {
-          questions: _asked,
-          share,
-          publicToken: _secret,
-          publicExpiresAt: _end,
-          ...summary
-        } = manifest;
+        const { questions: _asked, share, publicToken: _secret, ...summary } = manifest;
         return {
           ...summary,
           ...(share == null ? {} : { shared: share.everyone || share.users.length > 0 }),
