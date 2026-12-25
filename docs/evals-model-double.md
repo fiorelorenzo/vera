@@ -8,7 +8,8 @@ agents, the approval policy, the resumable generation protocol.
 
 **Verdict: proceed, and it is done.** One scripted turn ran end to end with no
 gateway and no subscription tokens, then the deterministic scenarios on top of it. Run it with
-`pnpm run eval:det` (about a minute for the 37 scenarios, the result cards and the profile pick included). CI runs it as the `det` job.
+`pnpm run eval:det` (about a minute for the 37 scenarios, the result cards and the profile pick included, then about eight for the
+payer scenarios below). The nightly runs it on its image lane.
 
 ## What runs
 
@@ -99,6 +100,40 @@ A tool spec in `aimock.json` may carry `failFirstCalls`, `slowFirstCalls` with `
 `error` text; `serve.mjs` strips them before the head sees the tool definition. The browser side
 of the same patches (the preview itself, hostile content, Italian, the Edit redraw) has no
 deterministic scenario here: this tier reads the API, not the DOM.
+
+## The payer scenarios
+
+After the scripted turns, `eval:det` boots a second stack and proves which model each job takes and who pays for it, for five
+invented people who differ only in what they may spend: a Claude plan, a ChatGPT plan, both, an Anthropic API key, nothing.
+`--scenario payers` runs them alone. Everything is in `tools/evals/payers/`:
+
+- `tenant.payers.yaml`: `features.settings` and `features.subscriptionProxy` on, a Claude provider and a ChatGPT provider on the
+  proxy, the key's provider, a voice with a delegate, a voice with no `model:`. The default of every job is Claude's.
+- `stack.mjs`: the head and the model double of the tier above, plus the Settings service, the skills, projects and websearch
+  services as they run on an installation, and the proxy double. All share the api container's network namespace. Each person is
+  registered over HTTP and their accounts are stamped with their grants.
+- `proxy-double.mjs`: the proxy's management API (the fake of the Settings tests) and its model calls. It records the account
+  behind the `<prefix>/` and the model of every call, then hands it to the model double. The API key's calls arrive under `/key`.
+- `jobs.mjs`: one function per job, done the way the product does it: chat and title, delegated run, approval card, schedule,
+  quick prompts, learner, web search and research, project notes, memory (`memory-call.mjs`: the relay, the payer and the ledger
+  as the memory gate wires them, and Hindsight's two requests).
+- `run.mjs`: a job passes only when the calls of every account and the ledger rows of every person are exactly the expected ones,
+  so a job that takes a model or an account outside the person's own fails whoever it was for. A person with nothing must call
+  nothing, write no row and be told why. Then the cases: a voice with no `model:`, Claude signed out for a person with both plans,
+  the proxy restarting mid-chat, Settings leaving the question of the model unanswered.
+
+The background timers of the head and of the projects service are shortened by `fast-ticks.mjs`, preloaded into them, and the
+conversations that must be quiet are dated back in the database.
+
+What these scenarios do not cover:
+
+- **An OpenAI-compatible key.** The head does not ask such an endpoint to stream token counts, so a turn with a tool call writes no
+  ledger row and there is nothing to assert. The key here is an Anthropic one.
+- **The title of a refused turn.** With Claude signed out the chat is refused and is not moved to ChatGPT, but its title is still
+  written on the person's cheapest ChatGPT model, and no ledger row records it. The case expects that call and ignores title rows.
+- **Settings not answering at all.** The head then waits for it for 90 seconds and says that part of Vera is not answering, since it
+  cannot tell which account to use. The case leaves only the question of the model unanswered.
+- **Quick prompts tell a person with nothing no reason.** The head's job writes none for them and calls no model.
 
 ## What broke, and what was done about it
 
