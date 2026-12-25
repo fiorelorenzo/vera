@@ -33,7 +33,7 @@ import { createEngine } from "../services/watch/engine.mjs";
 import { createWatchStore } from "../services/watch/store.mjs";
 import { createWorkspace } from "../services/workspace/workspace.mjs";
 import { bankFor } from "../tenant/memory-bank.mjs";
-import { fieldReplacer, opaqueIdOf, redactText, rewriteAuthors } from "./forget.mjs";
+import { fieldReplacer, opaqueIdOf, redactText, rewriteAuthors, versionsHolding } from "./forget.mjs";
 import { createErasureRoute } from "./route.mjs";
 
 const KEY = "k".repeat(64);
@@ -121,6 +121,26 @@ test("a folder taken out of a history is named nowhere in its repository afterwa
   await rewriteAuthors({ dir, person: ada, folder: `people/${ADA}` });
   assert.ok(!readFileSync(join(dir, ".git", "index")).includes(ADA));
   assert.equal(git("status", "--porcelain").trim(), "");
+});
+
+test("a rewrite cut off after its refs moved still lets go of what only the reflog holds when it is run again", async (t) => {
+  const dir = temp(t);
+  const env = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_AUTHOR_NAME: "x", GIT_AUTHOR_EMAIL: "x@example.com", GIT_COMMITTER_NAME: "x", GIT_COMMITTER_EMAIL: "x@example.com" };
+  const git = (...args) => execFileSync("git", args, { cwd: dir, encoding: "utf8", env });
+  git("init", "-q", "-b", "main");
+  writeFileSync(join(dir, "shared.md"), "a note\n");
+  git("add", "-A");
+  git("commit", "-q", "-m", "a version");
+  const without = git("rev-parse", "HEAD").trim();
+  mkdirSync(join(dir, "people", ADA), { recursive: true });
+  writeFileSync(join(dir, "people", ADA, "note.md"), "a note\n");
+  git("add", "-A");
+  git("commit", "-q", "-m", "a version");
+  // The refs no longer lead to the folder; the reflog does.
+  git("reset", "-q", "--hard", without);
+
+  await rewriteAuthors({ dir, person: ada, folder: `people/${ADA}` });
+  assert.equal(await versionsHolding({ dir, folder: `people/${ADA}` }), 0);
 });
 
 test("the erasure door opens only to the head's erasure identity, for an account that is not the owner's", async (t) => {
@@ -459,6 +479,11 @@ test("settings: a part that is switched off and still holds something of theirs 
 
   rmSync(join(state, "pages", "pages.json"));
   assert.equal((await r.erase.erase(ada)).pages, undefined);
+
+  // Refusals alone are a record too: the runs of somebody who was let through nowhere have only that log.
+  mkdirSync(join(state, "sandbox-egress", "logs"), { recursive: true });
+  writeFileSync(join(state, "sandbox-egress", "logs", `u-${ADA}.deny.log`), "refused\n");
+  assert.deepEqual((await r.erase.erase(ada))["sandbox-logs"], { state: "failed", detail: "off" });
 });
 
 test("settings: accounts, then the configuration, then the records, and nothing after a part that failed", async (t) => {
