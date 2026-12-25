@@ -21,6 +21,7 @@ import { featureOf } from "../tenant/tenant.mjs";
 import { liveServers } from "../tenant/assignment-tools.mjs";
 import { textIn } from "./tenant-text.mjs";
 import { legalPage } from "./render-legal.mjs";
+import { SANDBOX_PATH, appsSandbox } from "../tenant/apps-host.mjs";
 import { isBrowserMount } from "../../guard/gated-tools.mjs";
 import { offersHandoff, profileOfMount, wantsWorkspaceTools, withShimFlag, WORKSPACE_TOOLS_FLAG } from "../services/browser-broker/profile-mount.mjs";
 import { identityPlaceholder, identityServers } from "../tenant/access-export.mjs";
@@ -804,6 +805,7 @@ function loopbackAddresses(servers) {
 export function renderLibrechat(tenant, { corpusDocsDir = DEFAULT_DOCS_DIR, agentIds = {}, subscriptionProxyPort = DEFAULT_SUBSCRIPTION_PROXY_PORT } = {}) {
   const servers = enabledServers(tenant);
   const balance = buildBalance(tenant);
+  const apps = appsSandbox(tenant);
   const doc = {
     version: "1.3.15",
     cache: true,
@@ -813,7 +815,9 @@ export function renderLibrechat(tenant, { corpusDocsDir = DEFAULT_DOCS_DIR, agen
     // exactly the set that would otherwise be rejected at startup. Measured at the cutover
     // (2026-09-17): the hand-kept file listed four addresses and the derivation produced the
     // same four.
-    mcpSettings: { allowedAddresses: loopbackAddresses(servers) },
+    // `apps` is left out, never written false, where there is no sandbox name: false would also stop the legacy HTML resources.
+    mcpSettings: { allowedAddresses: loopbackAddresses(servers), ...(apps?.on ? { apps: true } : {}) },
+    ...(apps?.on ? { mcpAppSandbox: { url: `https://${apps.host}${SANDBOX_PATH}` } } : {}),
     memory: buildMemory(tenant),
     ...buildSummarization(tenant),
     // Spread conditionally rather than emitting a null `balance:`: `balance` is

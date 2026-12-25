@@ -57,6 +57,13 @@ export interface MCPAppsControllerDependencies {
   sandboxFrameAncestors?: string;
   readSandboxFile: (path: string, encoding: 'utf8') => string;
   getManager: () => MCPAppsProxyManager;
+  /** TENANT-ONLY: whether the approval policy lets this person's App make this call with no card. */
+  authorizeAppTool: (
+    request: MCPAppsRequest,
+    serverName: string,
+    toolName: string,
+    toolArguments: Record<string, unknown>,
+  ) => Promise<boolean>;
   getOperationBudget: () => MCPAppOperationBudget;
   getFlowManager: () => FlowStateManager<MCPOAuthTokens | null>;
   getAppConfig: (request: MCPAppsRequest) => Promise<MCPAppsConfig | undefined>;
@@ -100,6 +107,7 @@ type AppProxy = (
   manager: MCPAppsProxyManager,
   context: Awaited<ReturnType<typeof resolveAppRequestContext>>,
   body: MCPAppsBody,
+  request: MCPAppsRequest,
 ) => Promise<unknown>;
 
 interface AppProxyOptions {
@@ -250,6 +258,7 @@ export function createMCPAppsController(dependencies: MCPAppsControllerDependenc
               dependencies.getManager(),
               { ...context, operationLimits: limits },
               body,
+              request,
             );
             signal.throwIfAborted();
             assertMCPAppResultFits(result, limits);
@@ -343,7 +352,10 @@ export function createMCPAppsController(dependencies: MCPAppsControllerDependenc
     label: 'appToolCall',
     fallback: 'Failed to execute tool',
     logExpectedErrors: true,
-    proxy: (manager, context, body) => callAppTool(manager, context, body.toolName, body.arguments),
+    proxy: (manager, context, body, request) =>
+      callAppTool(manager, context, body.toolName, body.arguments, (toolName, toolArguments) =>
+        dependencies.authorizeAppTool(request, context.serverName, toolName, toolArguments),
+      ),
   });
 
   const serveMCPSandbox: RequestHandler = async (request, response): Promise<void> => {

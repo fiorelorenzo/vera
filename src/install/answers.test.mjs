@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { INSTALL_USAGE, UsageError, answersFromOptions, askMissing, parseInstallArgs, requireComplete } from "./answers.mjs";
+import { checkAnswers } from "./scaffold.mjs";
 
 const files = { "/k": "sk-key\n", "/g": "gw-token\n", "/t": "tunnel-token\n", "/p": "pw\n" };
 const readFile = (p) => files[p];
@@ -105,4 +106,11 @@ test("the CLI page names every option `veractl install --help` does", () => {
   const section = page.slice(page.indexOf("## `install`"), page.indexOf("## `render"));
   const named = new Set(section.match(/--[a-z][a-z-]*/g));
   assert.deepEqual([...new Set(INSTALL_USAGE.match(/--[a-z][a-z-]*/g))].filter((option) => !named.has(option)), []);
+});
+
+test("--apps-host names the second name, and is refused where it would do nothing", () => {
+  const parsed = parseInstallArgs(["--domain", "vera.example.test", "--admin-email", "a@example.test", "--apps-host", "views.example.test"], {});
+  assert.equal(answersFromOptions(parsed, {}, () => "").answers.ingress.appsHost, "views.example.test");
+  assert.match(checkAnswers({ domain: "vera.example.test", ingress: { kind: "tunnel", appsHost: "views.example.test" } }).join("\n"), /behind a tunnel/);
+  assert.match(checkAnswers({ domain: "vera.example.test", ingress: { kind: "acme", appsHost: "vera.example.test" } }).join("\n"), /other than the domain/);
 });
