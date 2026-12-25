@@ -78,6 +78,11 @@ function LiveView({
         action={approval.pending}
         approve={approval.approve}
         cancel={approval.cancel}
+        /** The dialog has no button that opened it: the person goes back to the view, where the link was pressed. */
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          frame.iframeRef.current?.focus();
+        }}
       />
     </div>
   );
