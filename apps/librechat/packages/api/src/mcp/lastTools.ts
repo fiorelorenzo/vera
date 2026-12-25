@@ -16,11 +16,12 @@ export interface MCPLastToolLists {
   save: (scope: MCPLastToolListScope & { tools: LCAvailableTools }) => Promise<void>;
   remove: (userId: string, serverNames?: readonly string[]) => Promise<void>;
   holders: () => Promise<MCPLastToolListHolder[]>;
-  /** The note that a server did not answer (`holds.ts`): in place of the list, under the same key, and removed with it. */
+  /** The note that a server did not answer (`holds.ts`): in place of the list and removed with it, under the configuration and no
+   * release. */
   loadHold: (scope: MCPLastToolListScope) => Promise<MCPKeptHold | null>;
   saveHold: (scope: MCPLastToolListScope & { hold: MCPKeptHold }) => Promise<void>;
   releaseHold: (userId: string, serverName: string) => Promise<void>;
-  /** Removes every list that is not of one of these servers in one of these configurations, a person's own servers aside. */
+  /** Removes every list and note that is not of one of these servers in one of these configurations, a person's own servers aside. */
   prune: (servers: Array<{ serverName: string; configGeneration: string }>) => Promise<void>;
 }
 
@@ -55,6 +56,12 @@ export function createMCPLastToolLists(
     createHash('sha256')
       .update(JSON.stringify([release(), configGeneration]))
       .digest('hex');
+  /** A note's key carries no build: that a server wants the person's sign-in, or does not answer, is no matter of this program's
+   * version, and an update must not have their next message try it again. */
+  const noteKeyOf = (configGeneration: string): string =>
+    createHash('sha256')
+      .update(JSON.stringify(['note', configGeneration]))
+      .digest('hex');
 
   return {
     async load({ userId, serverName, configGeneration }) {
@@ -77,7 +84,7 @@ export function createMCPLastToolLists(
     async loadHold({ userId, serverName, configGeneration }) {
       const found = await methods.findMCPServerHold(
         { userId, serverName },
-        keyOf(configGeneration),
+        noteKeyOf(configGeneration),
       );
       return (
         found && {
@@ -91,7 +98,7 @@ export function createMCPLastToolLists(
       await methods.saveMCPServerHold({
         userId,
         serverName,
-        key: keyOf(configGeneration),
+        key: noteKeyOf(configGeneration),
         needsSignIn: hold.needsSignIn,
         failures: hold.failures,
         retryAt: new Date(hold.retryAt),
@@ -101,10 +108,10 @@ export function createMCPLastToolLists(
     releaseHold: (userId, serverName) => methods.deleteMCPServerHold({ userId, serverName }),
     prune: (servers) =>
       methods.pruneMCPLastToolLists(
-        servers.map(({ serverName, configGeneration }) => ({
-          serverName,
-          key: keyOf(configGeneration),
-        })),
+        servers.flatMap(({ serverName, configGeneration }) => [
+          { serverName, key: keyOf(configGeneration) },
+          { serverName, key: noteKeyOf(configGeneration) },
+        ]),
       ),
   };
 }

@@ -127,9 +127,10 @@ describe('the note of a server that did not answer', () => {
     created.mockRestore();
   });
 
-  it('stands under one build and configuration, and not past its time', async () => {
+  it('outlives an update, under one configuration, and not past its time', async () => {
     await lists().saveHold({ ...scope, hold });
-    await expect(lists('r2').loadHold(scope)).resolves.toBeNull();
+    await lists('r2').prune([{ serverName: scope.serverName, configGeneration: 'g1' }]);
+    await expect(lists('r2').loadHold(scope)).resolves.toEqual(hold);
     await expect(lists().loadHold({ ...scope, configGeneration: 'g2' })).resolves.toBeNull();
 
     await lists().saveHold({ ...scope, hold: { ...hold, expireAt: Date.now() - 1 } });
