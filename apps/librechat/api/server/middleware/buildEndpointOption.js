@@ -21,6 +21,7 @@ const {
 const azureAssistants = require('~/server/services/Endpoints/azureAssistants');
 const assistants = require('~/server/services/Endpoints/assistants');
 const { getEndpointsConfig } = require('~/server/services/Config');
+const { withLiveSpecIcon } = require('~/server/services/tenantFace');
 const agents = require('~/server/services/Endpoints/agents');
 const { updateFilesUsage, getBranchLinks } = require('~/models');
 
@@ -86,6 +87,8 @@ async function buildEndpointOption(req, res, next) {
     return handleError(res, { text: 'Error parsing conversation' });
   }
 
+  /* TENANT-ONLY: a picture drawn again with no restart replaced the file the loaded spec names, and what is said here is stamped with the spec's. */
+  req.config = await withLiveSpecIcon(req.config, parsedBody.spec ?? req.body.spec);
   const appConfig = req.config;
   let appliedModelSpecPrivateFields = new Set();
   let enforcedModelSpecFields = new Set();

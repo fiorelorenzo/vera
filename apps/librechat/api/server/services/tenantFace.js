@@ -8,13 +8,19 @@
  * out and the rest kept; which ids the head can draw is the page's to know (`client/src/components/Face/ids.js`).
  *
  * Where there is a Settings service, `style` and `looks` are what it reads from the configuration now (`liveTenantFace`), so a face
- * chosen in Settings shows without a restart; `TENANT_FACE` is what is left when there is none or it does not answer. A picture
- * that change drew again reaches the picker the same way (`liveIcons`).
+ * chosen in Settings shows without a restart. When it does not answer, what it last answered is served; `TENANT_FACE`, which
+ * holds the last render's, is what is left when there is no such service or it never answered. A picture that change drew again
+ * reaches the picker the same way (`liveIcons`) and a new message's stamp (`withLiveSpecIcon`).
+ *
+ * A person is told the looks of the voices they may use and of no other, a voice of somebody else's included; a guest the main
+ * voice's alone.
  */
 const { z } = require('zod');
 const { logger } = require('@librechat/data-schemas');
 const { fetchFace, settingsConfigured } = require('~/server/services/tenantChoices');
 const { identityHeaders } = require('~/server/services/tenantIdentity');
+const { canUseVoice } = require('~/server/services/tenantAccess');
+const { isGuest } = require('~/server/services/guestRole');
 
 /** The expressions the tenant may write words for (`FACE_EXPRESSIONS` in `src/render/brand/face.mjs`). */
 const EXPRESSIONS = [
@@ -94,10 +100,21 @@ const LIVE_MS = 5000;
 
 /** @type {{ at: number, answer: Promise<object | null> } | undefined} the looks are the installation's, the same for everyone */
 let live;
+/** @type {object | null} the last faces the service answered: newer than `TENANT_FACE`, so what is served when it fails to */
+let lastAnswered = null;
+/** Changes made through this head, so that an answer asked before one is not kept as the last. */
+let changes = 0;
 
 async function askLive(user) {
+  const asked = changes;
   const parsed = liveSchema.safeParse(await fetchFace(user));
-  return parsed.success ? parsed.data : null;
+  if (!parsed.success) {
+    return lastAnswered;
+  }
+  if (asked === changes) {
+    lastAnswered = parsed.data;
+  }
+  return parsed.data;
 }
 
 /**
@@ -105,14 +122,14 @@ async function askLive(user) {
  * request the head can sign nothing for (a guest's) takes what was last answered.
  */
 function liveLooks(user) {
+  if (!settingsConfigured()) {
+    return null;
+  }
   if (live && Date.now() - live.at < LIVE_MS) {
     return live.answer;
   }
-  if (
-    !settingsConfigured() ||
-    Object.keys(identityHeaders(user, { aud: 'settings' })).length === 0
-  ) {
-    return live?.answer ?? null;
+  if (Object.keys(identityHeaders(user, { aud: 'settings' })).length === 0) {
+    return live?.answer ?? lastAnswered;
   }
   live = { at: Date.now(), answer: askLive(user) };
   return live.answer;
@@ -120,20 +137,40 @@ function liveLooks(user) {
 
 /** The configuration just changed through this head: the next page asks the service again. */
 function forgetLiveFace() {
+  changes += 1;
   live = undefined;
 }
 
 /**
- * The face a signed-in person is sent: `TENANT_FACE`, with the style and the looks the configuration holds now.
- * @param {{ id?: string, _id?: unknown, email?: string }} user
+ * The looks `user` may be told of, out of every voice's.
+ * @param {{ id?: string, _id?: unknown, email?: string, role?: string }} user
+ * @param {Record<string, object | undefined>} looks by voice id
+ * @param {{ list?: { name?: string, softDefault?: boolean }[] } | undefined} modelSpecs every voice, before any cut by role
  */
-async function liveTenantFace(user) {
-  const face = getTenantFace();
-  if (!face) {
+function looksOf(user, looks, modelSpecs) {
+  const list = modelSpecs?.list ?? [];
+  const main =
+    list.find((spec) => spec.softDefault === true) ?? (list.length === 1 ? list[0] : null);
+  const guest = isGuest(user);
+  return Object.fromEntries(
+    Object.entries(looks).filter(([id]) => (guest ? id === main?.name : canUseVoice(user, id))),
+  );
+}
+
+/**
+ * The face a signed-in person is sent: `TENANT_FACE`, with the style and the looks the configuration holds now, the looks cut to
+ * their own voices.
+ * @param {{ id?: string, _id?: unknown, email?: string, role?: string }} user
+ * @param {{ list?: { name?: string, softDefault?: boolean }[] } | undefined} modelSpecs every voice, before any cut by role
+ */
+async function liveTenantFace(user, modelSpecs) {
+  const configured = getTenantFace();
+  if (!configured) {
     return undefined;
   }
-  const looks = await liveLooks(user);
-  return looks ? { ...face, ...looks } : face;
+  const answered = await liveLooks(user);
+  const face = answered ? { ...configured, ...answered } : configured;
+  return face.looks ? { ...face, looks: looksOf(user, face.looks, modelSpecs) } : face;
 }
 
 /**
@@ -160,4 +197,28 @@ async function liveIcons(modelSpecs) {
   };
 }
 
-module.exports = { liveTenantFace, liveIcons, forgetLiveFace };
+/**
+ * `appConfig` with the voice `name`'s entry holding the picture its agent has now, for the request that starts a message there: the
+ * message and the conversation are stamped with the entry's address, and the loaded one may name a file that is gone.
+ * @param {{ modelSpecs?: { list?: { name?: string, iconURL?: string, preset?: { agent_id?: string } }[] } }} appConfig
+ * @param {unknown} name the spec the request names
+ */
+async function withLiveSpecIcon(appConfig, name) {
+  const spec = appConfig?.modelSpecs?.list?.find((entry) => entry.name === name);
+  if (!spec) {
+    return appConfig;
+  }
+  const { list } = await liveIcons({ list: [spec] });
+  if (list[0].iconURL === spec.iconURL) {
+    return appConfig;
+  }
+  return {
+    ...appConfig,
+    modelSpecs: {
+      ...appConfig.modelSpecs,
+      list: appConfig.modelSpecs.list.map((entry) => (entry === spec ? list[0] : entry)),
+    },
+  };
+}
+
+module.exports = { liveTenantFace, liveIcons, withLiveSpecIcon, forgetLiveFace };

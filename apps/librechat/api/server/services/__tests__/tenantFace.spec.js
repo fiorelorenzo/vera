@@ -4,8 +4,12 @@ jest.mock('@librechat/data-schemas', () => ({
   logger: { warn: jest.fn(), error: jest.fn(), info: jest.fn(), debug: jest.fn() },
 }));
 
-const { liveTenantFace, liveIcons, forgetLiveFace } = require('../tenantFace');
+/* A head of its own for each test: the face service keeps what it was last answered for as long as the process lives. */
+let liveTenantFace;
+let liveIcons;
+let forgetLiveFace;
 
+const MAIN_VOICE = { list: [{ name: 'chat', softDefault: true }, { name: 'diary' }] };
 const PERSON = { id: 'u1', email: 'sam@example.com' };
 const rendered = {
   default: 'en',
@@ -32,7 +36,9 @@ beforeEach(() => {
   process.env.TENANT_SETTINGS_URL = 'http://127.0.0.1:8340';
   process.env.TENANT_SETTINGS_API_KEY = 'settings-key';
   process.env.VERA_IDENTITY_KEY = 'k'.repeat(40);
-  forgetLiveFace();
+  jest.isolateModules(() => {
+    ({ liveTenantFace, liveIcons, forgetLiveFace } = require('../tenantFace'));
+  });
 });
 
 afterEach(() => {
@@ -84,13 +90,29 @@ describe('the faces the head serves', () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
-  it('gives a guest, for whom nothing is signed, what was last answered', async () => {
-    const guest = { id: 'g1', email: 'guest@example.com', role: 'GUEST' };
-    const fetch = service(chosen);
-    expect(await liveTenantFace(guest)).toEqual(rendered);
-    expect(fetch).not.toHaveBeenCalled();
+  it('serves what the service last answered when it then fails, newer than the rendered faces', async () => {
+    jest.useFakeTimers({ now: 1_000_000, doNotFake: ['nextTick', 'setImmediate'] });
+    service(chosen);
     await liveTenantFace(PERSON);
-    expect((await liveTenantFace(guest)).style).toBe('ink');
+    jest.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('timed out'));
+    jest.setSystemTime(1_000_000 + 6000);
+    expect(await liveTenantFace(PERSON)).toEqual({ ...rendered, ...chosen });
+    forgetLiveFace();
+    expect(await liveTenantFace(PERSON)).toEqual({ ...rendered, ...chosen });
+  });
+
+  it('gives a guest, for whom nothing is signed, what was last answered for the main voice', async () => {
+    const guest = { id: 'g1', email: 'guest@example.com', role: 'GUEST' };
+    const fetch = service({
+      style: 'ink',
+      looks: { chat: { character: 'nora' }, diary: { character: 'fox' } },
+    });
+    expect(await liveTenantFace(guest, MAIN_VOICE)).toEqual(rendered);
+    expect(fetch).not.toHaveBeenCalled();
+    await liveTenantFace(PERSON, MAIN_VOICE);
+    const sent = await liveTenantFace(guest, MAIN_VOICE);
+    expect(sent.style).toBe('ink');
+    expect(sent.looks).toEqual({ chat: { character: 'nora' } });
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 });

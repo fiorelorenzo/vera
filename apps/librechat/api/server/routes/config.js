@@ -535,8 +535,8 @@ router.get('/', async function (req, res) {
       payload.projectVoices = projectVoices(payload.modelSpecs?.list);
     }
 
-    /** TENANT-ONLY: the root voice's face (its palette entry and the lines the tenant wrote for it), when the tenant has it on. */
-    const face = await liveTenantFace(req.user);
+    /** TENANT-ONLY: the faces (the root voice's palette entry and lines, the looks of this person's voices), when the tenant has them on. */
+    const face = await liveTenantFace(req.user, appConfig?.modelSpecs);
     if (face) {
       payload.face = face;
     }
