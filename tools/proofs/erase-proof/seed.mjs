@@ -225,7 +225,7 @@ process.exit(ran.status ?? 1);
 
 /**
  * What runs inside the head (CommonJS, piped to `node -` in `/app/api`): \`PROOF_MODE\` is \`mint\` (sessions for \`PROOF_EMAILS\`), \`seed\` (\`SEED\`: the head's
- * own stores), \`dump\` (every collection and search index, a line a document) or \`http\` (\`SEED\`: one request to the head itself).
+ * own stores), \`leftover\` (a push subscription of one account), \`dump\` (every collection and search index, a line a document) or \`http\` (\`SEED\`: one request to the head itself).
  */
 export const HEAD_SCRIPT = `
 const moduleAlias = require('module-alias');
@@ -246,6 +246,14 @@ const { connectDb } = require('~/db');
     let answer = text;
     try { answer = JSON.parse(text); } catch {}
     console.log('ANSWER:' + JSON.stringify({ status: res.status, body: answer }));
+    process.exit(0);
+  }
+  if (mode === 'leftover') {
+    const { id } = JSON.parse(process.env.SEED);
+    const file = '/app/tenant-push/subscriptions.json';
+    const subscriptions = JSON.parse(fs.readFileSync(file, 'utf8'));
+    subscriptions.push({ userId: id, endpoint: 'https://push.example.test/zzada-devices-item', keys: { p256dh: 'x', auth: 'y' } });
+    fs.writeFileSync(file, JSON.stringify(subscriptions));
     process.exit(0);
   }
   await connectDb();

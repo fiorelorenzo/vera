@@ -136,6 +136,12 @@ async function settle(admin) {
   }, 600, 5);
   for (const job of jobs.jobs.filter((each) => each.status === "failed" && !reported.has(each.id))) {
     reported.add(job.id);
+    // The proof's own restart of Settings cuts off what it was applying: it is applied again, as the job says to.
+    if (/stopped before this finished/.test(job.message ?? "")) {
+      out(`applying again what the restart of Settings cut off: ${job.summary}`);
+      await ask("POST", `/api/tenant/settings/jobs/${job.id}/retry`, { token: admin, body: {} });
+      return settle(admin);
+    }
     const step = job.steps?.find((each) => each.status === "failed");
     fail(`Settings could not apply "${job.summary}": ${job.message ?? ""} ${JSON.stringify(step ?? {}).slice(-900)}`);
   }
@@ -312,6 +318,9 @@ async function proof() {
     expect((await http("GET", "/api/user", { token: sessions[ada.email].token })).status === 401, "Ada's session still opens after her access ended");
   });
 
+  // Ending her access already removed her push subscription: one written after it is what the erasure itself has to take.
+  await attempt("a push subscription left behind", () => head("leftover", { SEED: JSON.stringify({ id: ada.id }) }));
+
   heading("the search, before");
   const needles = [ada.id, ada.email, bea.email, "zzada-", "keptada-", "zzbea-"];
   const before = await search(needles, "before");
@@ -443,6 +452,7 @@ async function proof() {
 
   heading("the address added again: a new person");
   await attempt("adding the address again", async () => {
+    if (record.state !== "done") throw new Error("the erasure is not over, so the address is still held");
     await ask("POST", "/api/tenant/settings/changes", { token: admin, body: { ops: [{ op: "set", path: ["roles", removal.index, "members"], value: [ada.email] }], note: "the proof adds a member" } });
     await settle(admin);
     const { link } = await ask("POST", "/api/tenant/invites", { token: admin, body: { email: ada.email, kind: "invite" } });
