@@ -219,7 +219,8 @@ async function recentChats(person, agentId, now) {
  *   cited: (url: string) => boolean, hasRead: (ref: string) => boolean, versionOf: (ref: string) => string | null }>}
  */
 async function createToolbox({ person, voice, agentId, contextOf, fetchReads, now, signal }) {
-  const session = createSession({ person, contextOf });
+  /** Every call is the voice's: the workspace and the web search read the voice from the agent, and refuse a call with none. */
+  const session = createSession({ person, contextOf, agentId });
   /** A connector that does not answer in the round's time is left out, like one that is down. */
   const toolsOf = (server) =>
     new Promise((resolve) => {

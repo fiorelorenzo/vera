@@ -151,7 +151,7 @@ Every five minutes the head (`api/server/services/initiative`, `check.js`) takes
 
 ### The reader
 
-A round's model looks around for one person in one voice and hands over a record. It can only call what the code builds for it (`toolbox.js`): there is no tool that writes, no browser and no sandbox in the list.
+A round's model looks around for one person in one voice and hands over a record. It can only call what the code builds for it (`toolbox.js`): there is no tool that writes, no browser and no sandbox in the list. Every call is made as the voice's own agent, since the workspace and the web search read the voice from it and refuse a call with none. `__tests__/hostile.spec.js` runs a whole round with instructions planted in a mail, an event and a web page and a model that obeys them: no write outside the matter's folder, no request to the planted address, nothing of another voice.
 
 | tool | what it is |
 | --- | --- |
