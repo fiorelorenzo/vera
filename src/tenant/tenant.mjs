@@ -38,6 +38,7 @@ import { checkTextMap, textsOf } from "../render/tenant-text.mjs";
 import { FACE_EXPRESSIONS } from "../render/brand/face.mjs";
 import { CHARACTERS, CHARACTER_ACCESSORIES, CHARACTER_COLORS, CHARACTER_IDS, FACE_STYLES, ROOT_CHARACTER_IDS } from "./characters.mjs";
 import { rootVoiceOf } from "./face-config.mjs";
+import { KEPT_LEVELS, LEVELS, MAX_OUTSIDE_DAYS, VOICE_LEVELS } from "./outside.mjs";
 import { DEFAULT_PERSONALITY, PERSONALITY_TRAITS_MAX } from "../render/personality.mjs";
 import { DEFAULT_NEVER_PICTURE_HOSTS, DEFAULT_NEVER_PICTURE_WORDS, HOST_PATTERN } from "./browser-live.mjs";
 import { isBrowserMount } from "../../guard/gated-tools.mjs";
@@ -837,6 +838,8 @@ const ServerSchema = z
     // Which connected machines receive the connector: `all` of each person who reaches it, `none`, or the ones listed as
     // `<email>/<machine id>`. Absent is `all`, except for the web search (`machine-connectors.mjs`).
     machines: z.union([z.enum(["all", "none"]), z.array(z.string().regex(/^[^/\s]+@[^/\s]+\/[a-z0-9][a-z0-9-]{0,39}$/, "a machine is named <email>/<machine id>"))]).optional(),
+    // The most this connector may be opened to outside Vera (`outside.mjs`). Only on a connector of the installation; absent is "as today".
+    outside: z.enum(LEVELS).optional(),
     // `install` (the default) is one account for everyone; `user` gives each user their own, which only the
     // memory server supports: its `identity` is then the owner's bank and every other user's is `<identity>-<user id>`
     // (`memory-bank.mjs`).
@@ -1168,6 +1171,8 @@ const VoiceSchema = z
     owner: emailAddress("a voice owner must be an email address").optional(),
     // Only a voice that can spawn children sets this (today: `chat` alone).
     subagents: SubagentsSchema.optional(),
+    // Whether an outside tool may ask this voice (`outside.mjs`). Absent is closed.
+    outside: z.enum(VOICE_LEVELS).optional(),
   })
   .strict();
 
@@ -1278,6 +1283,20 @@ const FeaturesSchema = z
     // credentials, of the claims and of the queue of delegated cards. Default false; off, the compose project has
     // no trace of it. Its settings are the `code:` block.
     code: z.boolean().default(false),
+    // Apps and programs outside Vera may be let in (docs/outside-doors.md). Default false; paired machines are not touched by it. What may be
+    // opened is the `outside:` block, `servers[].outside` and `voices[].outside`.
+    outside: z.boolean().default(false),
+  })
+  .strict();
+
+// The most each function may be opened to outside Vera, and for how long (`features.outside`, `outside.mjs`). A level left out is "as today".
+const OutsideSchema = z
+  .object({
+    maxDays: z.number().int().min(1).max(MAX_OUTSIDE_DAYS).default(MAX_OUTSIDE_DAYS),
+    memory: z.enum(KEPT_LEVELS).optional(),
+    skills: z.enum(KEPT_LEVELS).optional(),
+    projects: z.enum(KEPT_LEVELS).optional(),
+    personalConnectors: z.enum(LEVELS).optional(),
   })
   .strict();
 
@@ -2393,6 +2412,8 @@ export const TenantSchema = z
     skills: SkillsSchema.optional(),
     // The Artifacts page's own settings; used only with `features.artifacts`.
     artifacts: ArtifactsSchema.prefault({}),
+    // What may be opened outside Vera and for how long; read only where `features.outside` is on.
+    outside: OutsideSchema.prefault({}),
     // How long a shared chat's link stays open (`roles[].grants: [sharing]` decides who may share).
     sharing: SharingSchema.prefault({}),
     // Where the head keeps uploads, pictures and what tools hand back (`docs/servers/file-storage.md`). Unset: on the host.
@@ -2414,6 +2435,13 @@ export const TenantSchema = z
   .superRefine((tenant, ctx) => {
     const serverNames = new Set(tenant.servers.map((s) => s.name));
     const credentialRefs = new Set(Object.keys(tenant.credentials));
+
+    // The installation's level is for its own connectors: a service is not one, and what a person added is theirs (`outside.personalConnectors`).
+    tenant.servers.forEach((server, index) => {
+      if (server.outside !== undefined && (server.owner !== undefined || serviceGate(server) !== null || isBrowserMount(server.name))) {
+        ctx.addIssue({ code: "custom", path: ["servers", index, "outside"], message: `"${server.name}" is not a connector of the installation, so it takes no \`outside\` level` });
+      }
+    });
 
     // A secret is one credential or one file of its own, a file stays under the credentials folder and no two share one; its class, roles and grants are consistent (`secret-schema.mjs`).
     const secretFiles = new Map();

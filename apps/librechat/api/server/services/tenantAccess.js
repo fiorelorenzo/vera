@@ -40,6 +40,7 @@ const CAPABILITIES = Object.freeze([
   'sharing',
   'sharing.guests',
   'sharing.public',
+  'outside.connect',
 ]);
 /** What a grant holds besides itself (`IMPLIED` in `src/tenant/capabilities.mjs`). */
 const IMPLIED = Object.freeze({
