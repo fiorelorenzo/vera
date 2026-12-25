@@ -380,8 +380,10 @@ The skills learner, project notes, `web_search` and `web_research` now run on th
 A person's own memory is now paid by that person: extraction, consolidation, mental models and the cleanup of their archive run on a model they may use and spend their plan or key, and are held while their plan is above 80% of a window (`docs/servers/hindsight.md`, "Who pays for memory work"). The update recreates Hindsight's container once, to mount the request extension that does this; its data volume and its embedding model are untouched.
 
 - **A plan given to the memory role.** That account now pays only for the group's archive. Each person, the owner included, needs an account of their own (or a key) that can do the job; until they have one their memory waits, and nothing of it is lost: give it to them in Settings, Models and accounts, which names who waits. An account given to the memory role and to nobody else does not pay for anyone's own archive.
-- **A key.** Hindsight keeps calling the installation's provider for the group's archive. A member needs a grant to a model that can do the job (an administrator may use every key), or their memory waits. The `hindsight-relay` service now runs too, and the memory gate is given every provider's key.
+- **A key.** Hindsight keeps calling the installation's provider for the group's archive, and the cleanup's merge and contradiction steps on that archive now run on the installation's key too (before, the gate had no key and skipped them), so they cost tokens. A member needs a grant to a model that can do the job (an administrator may use every key), or their memory waits. The `hindsight-relay` service now runs too, and the memory gate is given every provider's key.
 - **Memory off.** Nothing changes.
+
+What a person with nothing to pay with sees: what is queued (a retain that does not wait, consolidation) is kept and runs later, but what someone waits on is refused, not queued: a correction, an answer to a contradiction that stores a sentence, `sync_retain` and `reflect` change nothing and the voice says why. Settings lists who waits only among the people the tenant file names (the owner and each role's members): a member only by default who has nothing waits without being listed.
 
 ### What an update leaves of the coding work
 

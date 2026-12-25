@@ -20,7 +20,7 @@ import { createJobLedger } from "../../src/providers/job-ledger.mjs";
 import { createServiceSubscription } from "../../src/providers/service-subscription.mjs";
 import { ensureProxyKeys, MANAGEMENT_KEY_FILE } from "../../src/providers/subscription-proxy.mjs";
 import { credentialRootFor } from "../../src/render/render-env.mjs";
-import { createHeadPeople, createMemoryPayer } from "../../src/services/memory-gate/payer.mjs";
+import { createHeadPeople, createMemoryPayer, waitingWords } from "../../src/services/memory-gate/payer.mjs";
 import { startModelRelay } from "../../src/services/memory-gate/model-relay.mjs";
 import { EMBEDDING_KEYS, HINDSIGHT_IMAGE, MEMORY_PAYER_FILE, MEMORY_PAYER_SOURCE, hindsightEnv } from "../../src/services/memory-gate/hindsight-compose.mjs";
 import { createServer as createSettings } from "../../src/services/settings/http.mjs";
@@ -234,7 +234,7 @@ try:
     with urllib.request.urlopen(request, timeout=120) as response:
         print(json.dumps({"status": response.status, "body": json.loads(response.read() or b"null")}))
 except urllib.error.HTTPError as error:
-    print(json.dumps({"status": error.code, "body": error.read().decode()[:300]}))`;
+    print(json.dumps({"status": error.code, "body": error.read().decode()[:2000]}))`;
   // Asynchronous: the relay and the doubles run in this process and answer while Hindsight works.
   const api = async (method, path, body) => {
     const { execFile } = await import("node:child_process");
@@ -290,6 +290,10 @@ except urllib.error.HTTPError as error:
   await sleep(15_000);
   const waiting = (await operations(BANK.eve)).filter((each) => each.status === "pending");
   check(waiting.length > 0 && waiting.every((each) => !each.retry_count) && calls.length === eveFrom, "eve: pending, and nobody was asked for her");
+  for (const [what, asked] of [["a synchronous retain", retain(BANK.eve, "Note 5: the Alpha project moved to Fridays.", false)], ["a reflection", api("POST", `/${BANK.eve}/reflect`, { query: "Where does the Alpha project keep its data?" })]]) {
+    const refused = await asked;
+    check(refused.status >= 400 && waitingWords(refused.body)?.includes("no account or key is given") === true && calls.length === eveFrom, `eve: ${what} is refused with the reason`);
+  }
 
   process.stdout.write("A relay that cannot be asked\n");
   docker("stop", "-t", "1", FORWARDER);

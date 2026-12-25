@@ -4,7 +4,7 @@ import { createServer, request } from "node:http";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CLEANUP_LIMITS, cleanBank, normalizeFact, planFacts, planModels, planOperations, readState } from "./cleanup.mjs";
+import { bankClient, CLEANUP_LIMITS, cleanBank, normalizeFact, planFacts, planModels, planOperations, readState } from "./cleanup.mjs";
 import { cleanupSettings, isDue, lastSlot, nextRun } from "./cleanup-schedule.mjs";
 import { createCleanupRunner } from "./cleanup-runner.mjs";
 import { startGate } from "./gate.mjs";
@@ -375,5 +375,19 @@ test("a run whose person's plan is above its window runs again after the reset, 
   } finally {
     await close(fake.server);
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a write Hindsight refuses because the archive's work waits says why, for the voice's correction or answer to repeat", async () => {
+  const server = createServer((req, res) => {
+    res.writeHead(500, { "content-type": "application/json" });
+    res.end(JSON.stringify({ detail: "ProviderRateLimitResetError: vera-memory-waits{no account or key is given to the person it is for}" }));
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  try {
+    const call = bankClient({ hindsightUrl: `http://127.0.0.1:${server.address().port}`, hindsightKey: KEY, bank: "vera" });
+    await assert.rejects(call("POST", "/memories", { body: { async: false, items: [] } }), { message: "Nothing was done, because no account or key is given to the person it is for. Ask again once that changes.", waiting: true });
+  } finally {
+    await close(server);
   }
 });

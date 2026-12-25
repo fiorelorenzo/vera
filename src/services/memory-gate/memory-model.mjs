@@ -29,11 +29,11 @@ export function memoryModel(tenant, { readCredential, subscription = null, recor
   if (!isClientKind(provider.kind)) return { reason: `the memory model "${ref}" is on a ${provider.kind} provider, which the cleanup cannot call` };
   if (provider.kind === "subscription" && !subscription) return { reason: `the memory model "${ref}" is on a plan and no account of the memory role is reachable from here` };
   if (provider.kind !== "subscription" && provider.kind !== "bedrock") {
-    // The compose install gives the gate only a plan's keys (the relay's); a provider's API key reaches it only where the gate reads the whole credential root (a devbox).
+    // With memory on the gate is given every provider's key (`service-spec.mjs`), so the installation's model on a key is called from here; a key not set yet is said as such.
     try {
       if (!readCredential(credentialOf(provider))) throw new Error("empty");
     } catch {
-      return { reason: `the memory model "${ref}" is on an API key the memory gate is not given` };
+      return { reason: `the memory model "${ref}" is on an API key the memory gate does not have` };
     }
   }
   async function call(request) {

@@ -56,7 +56,10 @@ export default function Models(p: AreaProps) {
   const t = useLocalize();
   const { data: startup } = useGetStartupConfig();
   const proxyEnabled = startup?.subscriptionProxyEnabled === true;
-  const accounts = useAccounts(proxyEnabled);
+  /** With memory on, the same read tells an administrator whose memory waits, also where there is no plan to read. */
+  const remembers =
+    (p.state.config as { features?: { memory?: boolean } }).features?.memory === true;
+  const accounts = useAccounts(proxyEnabled || remembers);
   const windows = useUsageWindows('all');
   const usesWords = useUseWords();
   const [adding, setAdding] = useState<{ plan?: Service } | null>(null);

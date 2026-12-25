@@ -15,6 +15,20 @@ const PERSON_TTL_MS = 5 * 60_000;
 const ANSWER_TTL_MS = 30_000;
 const HEAD_ID = /^[0-9a-f]{24}$/;
 
+const WAITS = /vera-memory-waits\{([^}]*)\}/;
+
+/**
+ * What to tell whoever waits on an answer that Hindsight failed because the archive's work is waiting (`vera_memory_payer.py`, `WAITS`): a sentence with the
+ * reason, or null for any other text. A request someone waits on is refused, not queued, so it says that nothing was done.
+ *
+ * @param {unknown} text
+ * @returns {string | null}
+ */
+export function waitingWords(text) {
+  const reason = WAITS.exec(String(text ?? ""))?.[1];
+  return reason === undefined ? null : `Nothing was done, because ${reason}. Ask again once that changes.`;
+}
+
 /** The dialect a provider speaks, which Hindsight is told to speak for that call: Anthropic Messages, or OpenAI Chat Completions. */
 export const formatOf = (provider) => (provider.kind === "subscription" ? (provider.service === "claude" ? "anthropic" : "openai") : provider.kind === "anthropic" || provider.kind === "bedrock" ? "anthropic" : "openai");
 

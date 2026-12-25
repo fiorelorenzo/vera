@@ -34,6 +34,8 @@ SELF = "vera_memory_payer:MemoryPayer"
 ANSWER_SECONDS = 20
 ASK_TIMEOUT_SECONDS = 45
 UNASKED_RETRY_SECONDS = 60
+# How the reason travels inside Hindsight's error to whoever waits on the answer: the gate reads it out and says it in plain words (`payer.mjs`, `waitingWords`).
+WAITS = "vera-memory-waits{%s}"
 
 
 def check():
@@ -86,7 +88,7 @@ class MemoryPayer(LLMRequestExtension):
             headers = {"x-vera-bank": quote(target.bank_id, safe=""), "x-vera-background": "1" if background else "0"}
             return LLMRequestOverrides(llm=llm, headers=headers)
         retry_at = datetime.fromisoformat(answer["retryAt"].replace("Z", "+00:00"))
-        raise ProviderRateLimitResetError(retry_at=retry_at, message=answer["reason"])
+        raise ProviderRateLimitResetError(retry_at=retry_at, message=WAITS % answer["reason"])
 
     async def _answer(self, bank, background):
         held = self._answers.get((bank, background))
@@ -99,7 +101,7 @@ class MemoryPayer(LLMRequestExtension):
         except Exception as error:
             raise ProviderRateLimitResetError(
                 retry_at=datetime.now(timezone.utc) + timedelta(seconds=UNASKED_RETRY_SECONDS),
-                message=f"the memory relay could not be asked who pays for this archive ({type(error).__name__})",
+                message=WAITS % f"the memory relay could not be asked who pays for this archive ({type(error).__name__})",
             ) from error
         self._answers[(bank, background)] = (time.monotonic() + ANSWER_SECONDS, answer)
         return answer
