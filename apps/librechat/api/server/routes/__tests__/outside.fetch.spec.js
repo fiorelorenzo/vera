@@ -7,6 +7,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const https = require('node:https');
+const tls = require('node:tls');
 const dgram = require('node:dgram');
 const dns = require('node:dns');
 const { execFileSync } = require('node:child_process');
@@ -224,6 +225,22 @@ describe('the fetch', () => {
     await expect(stuck(url)).rejects.toThrow(/at once/);
   });
 
+  it('keeps places of their own for the apps the product knows, which strangers cannot fill', async () => {
+    let asked = 0;
+    const resolver = () => (asked++ === 0 ? hanging(false) : answering(['127.0.0.1']));
+    const known = `https://${NAME}:${port}/known.json`;
+    const fetch = toServer({
+      resolver,
+      maxAtOnce: 1,
+      timeoutMs: 300,
+      isOurs: (url) => url === known,
+    });
+    const held = fetch(`https://${NAME}:${port}/slow.json`).catch((error) => error.message);
+    await expect(fetch(`https://${NAME}:${port}/other.json`)).rejects.toThrow(/at once/);
+    expect((await fetch(known)).status).toBe(200);
+    expect(await held).toMatch(/too long/);
+  });
+
   it('fetches nothing but plain https', async () => {
     for (const url of [`http://${NAME}:${port}/a`, `https://user:pass@${NAME}:${port}/a`]) {
       await expect(toServer()(url)).rejects.toThrow(/plain https/);
@@ -263,4 +280,74 @@ describe('the fetch', () => {
       delete process.env.NODE_USE_ENV_PROXY;
     }
   });
+});
+
+/** A server that sends whatever bytes it is told to: what a stranger's address may answer. */
+describe('what the far end sends', () => {
+  const HEAD = 'HTTP/1.1 200 OK\r\nConnection: close\r\n';
+  const answers = (bytes) => (socket) => socket.end(bytes);
+  const BROKEN = {
+    'a status past 599': answers('HTTP/1.1 999 X\r\nContent-Length: 0\r\n\r\n'),
+    'a status under 100': answers('HTTP/1.1 099 X\r\nContent-Length: 0\r\n\r\n'),
+    'a switch of protocols': answers(
+      'HTTP/1.1 101 Switching Protocols\r\nUpgrade: x\r\nConnection: Upgrade\r\n\r\n',
+    ),
+    'a switch of protocols nothing asked for': answers('HTTP/1.1 101 X\r\n\r\n'),
+    'only continues': answers('HTTP/1.1 100 Continue\r\n\r\n'.repeat(50)),
+    'a processing status and silence': (socket) => socket.write('HTTP/1.1 102 Processing\r\n\r\n'),
+    'a header with no colon': answers(`${HEAD}nonsense\r\n\r\n`),
+    'a space in a header name': answers(`${HEAD}Bad Header: x\r\n\r\n`),
+    'a NUL in a header': answers(`${HEAD}X-A: a\u0000b\r\n\r\n`),
+    'a header too large': answers(`${HEAD}X-A: ${'a'.repeat(20 * 1024)}\r\n\r\n`),
+    'a length that is not a number': answers(`${HEAD}Content-Length: abc\r\n\r\n{}`),
+    'two lengths': answers(`${HEAD}Content-Length: 2\r\nContent-Length: 3\r\n\r\n{}`),
+    'less than the length said': answers(`${HEAD}Content-Length: 100\r\n\r\n{}`),
+    'a broken chunk': answers(`${HEAD}Transfer-Encoding: chunked\r\n\r\nzz\r\n`),
+    'a reset in the middle': (socket, raw) =>
+      socket.write(`${HEAD}Content-Length: 100\r\n\r\n{}`, () => raw.resetAndDestroy()),
+    'a reset before anything': (_socket, raw) => raw.resetAndDestroy(),
+    'not HTTP at all': answers('SSH-2.0-nope\r\n\r\n'),
+  };
+  let script;
+  let rude;
+  let rudePort;
+  let raw;
+
+  beforeAll(async () => {
+    rude = tls.createServer({ key: fs.readFileSync(path.join(dir, 'key.pem')), cert: ca });
+    rude.on('connection', (socket) => {
+      raw = socket;
+    });
+    rude.on('tlsClientError', () => {});
+    rude.on('secureConnection', (socket) => {
+      socket.on('error', () => {});
+      socket.once('data', () => script(socket, raw));
+    });
+    await new Promise((resolve) => rude.listen(0, '127.0.0.1', resolve));
+    rudePort = rude.address().port;
+  });
+  afterAll(async () => {
+    await new Promise((resolve) => rude.close(resolve));
+  });
+
+  it.each(Object.keys(BROKEN))(
+    'ends %s as a refusal, frees the place, and nothing escapes the promise',
+    async (name) => {
+      const escaped = [];
+      const onEscape = (error) => escaped.push(error);
+      process.on('uncaughtException', onEscape);
+      const fetch = toServer({ port: rudePort, maxAtOnce: 1, timeoutMs: 500 });
+      const url = `https://${NAME}:${rudePort}/client.json`;
+      try {
+        script = BROKEN[name];
+        await expect(fetch(url)).rejects.toThrow();
+        script = answers(`${HEAD}Content-Length: 2\r\n\r\n{}`);
+        expect((await fetch(url)).status).toBe(200);
+        await new Promise((resolve) => setImmediate(resolve));
+        expect(escaped).toEqual([]);
+      } finally {
+        process.off('uncaughtException', onEscape);
+      }
+    },
+  );
 });

@@ -155,7 +155,10 @@ router.all(
     );
     try {
       const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
-      res.on('close', () => server.close());
+      /* A rejection nobody handles stops the head. */
+      res.on('close', () =>
+        server.close().catch((error) => logger.error(`[outside] /mcp: ${error?.message}`)),
+      );
       await server.connect(transport);
       await transport.handleRequest(req, res, req.body);
     } catch (error) {

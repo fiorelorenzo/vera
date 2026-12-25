@@ -12,7 +12,9 @@
  *   - an address of one of this machine's own interfaces is refused too: a service listening on every interface answers it locally;
  *   - a redirect is not followed (its status is handed back, and the caller refuses anything but 200);
  *   - the answer is cut off past a few KB, and the whole fetch, the name's lookup included, past a few seconds;
- *   - only a few run at once, and one more is refused: a place is free again when its fetch has really ended.
+ *   - only a few run at once, and one more is refused: a place is free again when its fetch has really ended. The apps the product
+ *     knows have places of their own, so strangers' addresses cannot keep them out;
+ *   - nothing the far end sends can stop the head: every handler of the connection fails the promise instead of throwing.
  *
  * It opens its own connection, so no proxy variable of the environment and no global agent or dispatcher changes where it goes. An
  * installation that reaches the internet only through a proxy gets a failed fetch, never an unchecked one.
@@ -92,7 +94,7 @@ const refused = (why) =>
  *
  * @param {{
  *   resolver?: () => Pick<import('node:dns').promises.Resolver, 'resolve4' | 'resolve6' | 'cancel'>,
- *   port?: number, isAllowed?: (address: string) => boolean,
+ *   port?: number, isAllowed?: (address: string) => boolean, isOurs?: (url: string) => boolean,
  *   tls?: object, timeoutMs?: number, maxBytes?: number, maxAtOnce?: number,
  * }} [deps] what a spec replaces: the resolver, the port, the rule for an address, a certificate authority and the limits
  */
@@ -104,8 +106,10 @@ function createGuardedFetch({
   timeoutMs = TIMEOUT_MS,
   maxBytes = MAX_BYTES,
   maxAtOnce = MAX_AT_ONCE,
+  isOurs = () => false,
 } = {}) {
-  let running = 0;
+  /** How many run now: the addresses the product knows and everybody else's, `maxAtOnce` each. */
+  const running = { ours: 0, others: 0 };
 
   /** The one address to connect to, after every address of the name passed. */
   async function resolve(host, names) {
@@ -123,9 +127,65 @@ function createGuardedFetch({
     return addresses[0];
   }
   function get(url, address, headers, signal) {
-    return new Promise((done, fail) => {
+    return new Promise((done, reject) => {
+      let request;
+      /** The one way this fails: whatever arrived, the promise is refused and the connection dropped. */
+      const fail = (error) => {
+        reject(error);
+        request?.destroy();
+      };
+      /**
+       * Every handler of the connection runs through this: a throw inside a listener is outside the promise, an uncaught
+       * exception that stops the head, and the far end chooses what arrives.
+       */
+      const held =
+        (handle) =>
+        (...args) => {
+          try {
+            handle(...args);
+          } catch (error) {
+            fail(error);
+          }
+        };
       const family = isIP(address);
-      const request = https.request(
+      const receive = held((response) => {
+        const chunks = [];
+        let size = 0;
+        response.on('error', fail);
+        const status = response.statusCode;
+        if (!(status >= 200 && status <= 599)) {
+          fail(refused(`the answer has the status ${status}`));
+          return;
+        }
+        response.on(
+          'data',
+          held((chunk) => {
+            size += chunk.length;
+            if (size > maxBytes) {
+              /* Failed here and now: `end` may already be queued and must not answer with what was read. */
+              fail(refused('the answer is too large'));
+              return;
+            }
+            chunks.push(chunk);
+          }),
+        );
+        response.on(
+          'end',
+          held(() => {
+            if (!response.complete) {
+              fail(refused('the answer is not whole'));
+              return;
+            }
+            const answer = new Headers();
+            for (let i = 0; i < response.rawHeaders.length; i += 2) {
+              answer.append(response.rawHeaders[i], response.rawHeaders[i + 1]);
+            }
+            const empty = status === 204 || status === 205 || status === 304;
+            done(new Response(empty ? null : Buffer.concat(chunks), { status, headers: answer }));
+          }),
+        );
+      });
+      request = https.request(
         url,
         {
           method: 'GET',
@@ -134,36 +194,18 @@ function createGuardedFetch({
           /** A connection of its own, never pooled and never through a proxy. */
           agent: new https.Agent({ keepAlive: false }),
           /** The checked address, whatever the name would answer now. An address in the URL itself is not looked up at all. */
-          lookup: (_name, options, callback) =>
+          lookup: held((_name, options, callback) =>
             options?.all ? callback(null, [{ address, family }]) : callback(null, address, family),
+          ),
           ...tls,
         },
-        (response) => {
-          const chunks = [];
-          let size = 0;
-          response.on('data', (chunk) => {
-            size += chunk.length;
-            if (size > maxBytes) {
-              /* Failed here and now: `end` may already be queued and must not answer with what was read. */
-              fail(refused('the answer is too large'));
-              request.destroy();
-              return;
-            }
-            chunks.push(chunk);
-          });
-          response.on('error', fail);
-          response.on('end', () => {
-            const status = response.statusCode ?? 502;
-            const answer = new Headers();
-            for (let i = 0; i < response.rawHeaders.length; i += 2) {
-              answer.append(response.rawHeaders[i], response.rawHeaders[i + 1]);
-            }
-            const empty = status === 204 || status === 205 || status === 304;
-            done(new Response(empty ? null : Buffer.concat(chunks), { status, headers: answer }));
-          });
-        },
+        receive,
       );
       request.on('error', fail);
+      request.on(
+        'socket',
+        held((socket) => socket.on('error', fail)),
+      );
       /* Whatever way the connection went, this has answered by now or never will. */
       request.on('close', () => fail(refused('the connection closed')));
       request.end();
@@ -178,21 +220,27 @@ function createGuardedFetch({
     if (Number(url.port || HTTPS_PORT) !== port) {
       throw refused(`only port ${port} is fetched`);
     }
-    if (running >= maxAtOnce) {
+    const pool = isOurs(url.href) ? 'ours' : 'others';
+    if (running[pool] >= maxAtOnce) {
       throw refused('too many addresses are being fetched at once');
     }
-    running += 1;
     const host = url.hostname.replace(/^\[|\]$/g, '');
     const names = resolver();
     const signal = AbortSignal.timeout(timeoutMs);
     let abort;
     const late = new Promise((_resolve, reject) => {
+      /* A listener too: whatever cancelling does, the caller is told and nothing is thrown out of it. */
       abort = () => {
-        names.cancel();
+        try {
+          names.cancel();
+        } catch {
+          /* The lookup ends on its own time-out, and keeps its place until then. */
+        }
         reject(refused('the address took too long'));
       };
       signal.addEventListener('abort', abort, { once: true });
     });
+    running[pool] += 1;
     const work = (async () => {
       const address = await resolve(host, names);
       signal.throwIfAborted();
@@ -201,7 +249,7 @@ function createGuardedFetch({
       return get(url, address, headers, signal);
     })();
     const ended = () => {
-      running -= 1;
+      running[pool] -= 1;
     };
     work.then(ended, ended);
     try {

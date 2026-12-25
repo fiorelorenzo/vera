@@ -32,7 +32,10 @@ function left(ctx, most) {
  * @param {ReturnType<typeof import('./config').outsideConfig>} config
  * @param {{ fetch?: (url: string, options?: object) => Promise<Response> }} [deps] what a spec replaces
  */
-async function buildProvider(config, { fetch = createGuardedFetch() } = {}) {
+async function buildProvider(
+  config,
+  { fetch = createGuardedFetch({ isOurs: (url) => KNOWN.has(url) }) } = {},
+) {
   const { Provider, errors } = require('oidc-provider');
   const keys = await loadKeys();
   const needsResource = () => {
@@ -76,12 +79,8 @@ async function buildProvider(config, { fetch = createGuardedFetch() } = {}) {
         enabled: true,
         ack: 'draft-03',
         /** Asked on every use of an app's description, cached or not, so a bad return address is refused before anything else. */
-        allowClient: (ctx, client) => {
-          const { redirect_uri: uri, prompt } = ctx?.oidc?.params ?? {};
-          /* `prompt=none` wants an answer with no screen: nothing is sent to an address an app Vera does not know chose. */
-          if (prompt === 'none' && !KNOWN.has(client.clientId)) {
-            return false;
-          }
+        allowClient: (ctx) => {
+          const uri = ctx?.oidc?.params?.redirect_uri;
           return uri === undefined || redirectAllowed(uri);
         },
       },
@@ -132,6 +131,8 @@ async function buildProvider(config, { fetch = createGuardedFetch() } = {}) {
     fetchResponseBodyLimits: FETCH_LIMITS,
     /** A request refused before there is anywhere to return to: the reason in words, with nothing to load or run. */
     renderError: (ctx, out) => {
+      /* A refusal kept here may still carry the redirect's status (`prompt=none`), which with no address says nothing. */
+      ctx.status = ctx.status >= 400 ? ctx.status : 400;
       ctx.type = 'text/plain; charset=utf-8';
       ctx.body = `This sign-in request was refused: ${out.error_description ?? out.error}`;
     },
@@ -144,10 +145,25 @@ async function buildProvider(config, { fetch = createGuardedFetch() } = {}) {
     access
       .end(grantId, reason)
       .catch((error) =>
-        logger.error(`[outside] could not record the end of an access: ${error.message}`),
+        logger.error(`[outside] could not record the end of an access: ${error?.message}`),
       );
   });
-  provider.on('server_error', (_ctx, error) => logger.error(`[outside] ${error.stack ?? error}`));
+  /**
+   * A request refused before the person saw anything is answered here when the app is one Vera does not know: anybody can write an
+   * app, so a redirect with no question would send a browser wherever a stranger chose (RFC 9700 §4.11.2). Once the person answered
+   * (`resume`), the app is told as the protocol says. The library reads `allow_redirect` after raising the event.
+   */
+  const answerHere = (ctx, error) => {
+    const client = ctx.oidc?.client;
+    if (ctx.oidc?.route === 'authorization' && client && !KNOWN.has(client.clientId)) {
+      error.allow_redirect = false;
+    }
+  };
+  provider.on('authorization.error', answerHere);
+  provider.on('server_error', (ctx, error) => {
+    answerHere(ctx, error);
+    logger.error(`[outside] ${error?.stack ?? error}`);
+  });
 
   return provider;
 }

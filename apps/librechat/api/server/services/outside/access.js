@@ -256,7 +256,7 @@ let timer = null;
  * read does neither. Never stops the head. Answers when the first pass is over.
  */
 function startOutsideSweep() {
-  const failed = (error) => logger.error(`[outside] the sweep failed: ${error.message}`);
+  const failed = (error) => logger.error(`[outside] the sweep failed: ${error?.message}`);
   if (!process.env.TENANT_OUTSIDE) {
     return endAll().catch(failed);
   }

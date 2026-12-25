@@ -14,16 +14,20 @@ const { MongoMemoryServer } = require('mongodb-memory-server');
 /** Address → what is published there: a description, or a status to answer with. */
 const mockDocuments = new Map();
 const mockFetched = [];
+const mockFetchOptions = [];
 jest.mock('~/server/services/outside/guardedFetch', () => ({
-  createGuardedFetch: () => async (url) => {
-    mockFetched.push(String(url));
-    const body = mockDocuments.get(String(url));
-    if (typeof body === 'number') {
-      return new Response(null, { status: body, headers: { location: String(url) } });
-    }
-    return body
-      ? new Response(JSON.stringify(body), { status: 200 })
-      : new Response('', { status: 404 });
+  createGuardedFetch: (options) => {
+    mockFetchOptions.push(options);
+    return async (url) => {
+      mockFetched.push(String(url));
+      const body = mockDocuments.get(String(url));
+      if (typeof body === 'number') {
+        return new Response(null, { status: body, headers: { location: String(url) } });
+      }
+      return body
+        ? new Response(JSON.stringify(body), { status: 200 })
+        : new Response('', { status: 404 });
+    };
   },
 }));
 /** Says when the authorization server's library is loaded. */
@@ -431,17 +435,40 @@ describe('what is fetched for an app', () => {
     expect(mockFetched).toEqual([sector]);
   });
 
-  it('prompt=none for an app Vera does not know is answered here, not sent to an address it chose', async () => {
-    const unknown = await ask(browser(), {
-      client: AGENDA,
-      redirect: 'https://agenda-rapida.example/back',
-      params: { prompt: 'none' },
-    });
-    expect(unknown.response.status).toBeGreaterThanOrEqual(400);
-    expect(unknown.location).toBeNull();
+  it('sends no refusal to an address an app Vera does not know chose, before the person answered', async () => {
+    const back = 'https://agenda-rapida.example/back';
+    for (const params of [
+      { prompt: 'none' },
+      { prompt: 'none login' },
+      { code_challenge: '', code_challenge_method: '' },
+      { code_challenge: '', code_challenge_method: '', response_mode: 'form_post' },
+      { resource: 'https://other.example/mcp' },
+      { response_type: 'token' },
+    ]) {
+      const refused = await ask(browser(), { client: AGENDA, redirect: back, params });
+      const page = await refused.response.text();
+      expect([params, refused.location, page.includes('agenda-rapida.example/back')]).toEqual([
+        params,
+        null,
+        false,
+      ]);
+      expect([params, refused.response.status >= 400]).toEqual([params, true]);
+    }
 
     const known = await ask(browser(), { params: { prompt: 'none' } });
     expect(known.location).toMatch(/^http:\/\/localhost:53999\/callback\?.*error=/);
+
+    /* A person who answered is sent back, as the protocol says. */
+    const visit = browser();
+    const request = await ask(visit, { client: AGENDA, redirect: back });
+    const after = await consent(visit, request, users.ada, { accept: false });
+    expect(after.searchParams.get('error')).toBe('access_denied');
+  });
+
+  it('keeps places to fetch of their own for the apps the product knows', async () => {
+    await ask(browser());
+    const [{ isOurs }] = mockFetchOptions.filter(Boolean);
+    expect([isOurs(CLAUDE_CODE), isOurs(CLAUDE_WEB), isOurs(AGENDA)]).toEqual([true, true, false]);
   });
 });
 
