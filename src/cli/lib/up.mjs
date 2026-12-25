@@ -7,6 +7,7 @@
 // does NOT re-read `env_file`; only `docker compose up -d` recreates the container, which is
 // why the initial bring-up above always recreates rather than restarts. The post-sync restart
 // below is a different, routine step: `docker compose restart api` operates on the container directly.
+import { holdMaintenance } from "../../shared/maintenance.mjs";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync, rmSync } from "node:fs";
@@ -181,6 +182,16 @@ export async function runUp({ repoRoot, tenant: tenantId, compose: composeArg, d
     return { exitCode: 0 };
   }
 
+  const done = holdMaintenance(outDir, "up");
+  try {
+    return await converge({ repoRoot, tenantId, tenantDir, compose, outDir, doctor, sync }, log, { syncRoles });
+  } finally {
+    done();
+  }
+}
+
+/** What `runUp` does once it is known to change the installation, which the installation's own check is told for as long as it takes. */
+async function converge({ repoRoot, tenantId, tenantDir, compose, outDir, doctor, sync }, log, { syncRoles }) {
   const startedBefore = headStartedAt(compose, outDir);
   const drawn = avatarDigests(tenantDir);
   await runRender({ repoRoot, tenant: tenantId, target: "all", out: outDir }, log);
@@ -229,7 +240,7 @@ export const AGENTS_FILE = "agents.json";
 const AGENTS_PENDING = "agents-env.pending";
 
 /**
- * The head's environment names every agent the sync knows (`TENANT_VOICE_AGENTS`, `TENANT_HELPER_MODELS`), so after a sync that made or removed one
+ * The head's environment names every agent the sync knows (`TENANT_VOICE_AGENTS`, `TENANT_HELPER_JOBS`), so after a sync that made or removed one
  * the environment is rendered again and the head brought up on it (`upServices`). `before` is the agent map as it was before the sync.
  *
  * @returns {Promise<boolean>} whether the head is a new container now, which has read what the sync wrote and answers

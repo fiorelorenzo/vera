@@ -90,3 +90,17 @@ test("a handoff that runs out while something waits for it is pushed once; the p
 test("a handoff the person closed with an answer is not pushed", async () => {
   assert.equal(await ending({}, ({ gateId }) => served().gateBroker.resolve({ gateId, resolution: "done" })), 0);
 });
+
+test("a reason over 90 characters is refused with the limit, and the steps are kept for the panel", async () => {
+  const long = await handoff.requestHandoff({ profile: "personal", reason: "x".repeat(91), requestedBy: "vera" });
+  assert.equal(long.granted, false);
+  assert.match(long.reason, /91 caratteri.*massimo 90/);
+  assert.equal((await handoff.requestHandoff({ profile: "personal", reason: "log in", steps: ["a", ""], requestedBy: "vera" })).granted, false);
+
+  const steps = ["Open the console", "Type the password", "Type the code", "Press Done"];
+  const granted = await handoff.requestHandoff({ profile: "personal", reason: "AWS sign-in: password and MFA code", steps, requestedBy: "vera" });
+  assert.deepEqual([granted.granted, handoff.currentHandoffs()[0].steps], [true, steps]);
+  assert.deepEqual(await handoff.handoffNoticeOf(granted.gateId), { label: "Main", reason: "AWS sign-in: password and MFA code" });
+  await handoff.endHandoff({ profile: "personal" });
+  await granted.outcome;
+});

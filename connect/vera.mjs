@@ -29,7 +29,7 @@ import { constants as osConstants, freemem, homedir, hostname, platform, release
 import { basename, delimiter, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-export const CLIENT_VERSION = "1.19.0";
+export const CLIENT_VERSION = "1.20.0";
 export const BLOCK_BEGIN = "<!-- vera:begin -->";
 export const BLOCK_END = "<!-- vera:end -->";
 const AGENT_NAMES = ["omp"];
@@ -3122,7 +3122,7 @@ export async function browserUrl(ctx, profile) {
 }
 
 const HANDOFF_USAGE = [
-  'Usage: vera browser handoff <profile> "<what the owner is to do>" [--page <url>] [--timeout-min N]',
+  'Usage: vera browser handoff <profile> "<site and what is needed, at most 90 characters>" [--step "<what to do>"]... [--page <url>] [--timeout-min N]',
   "       vera browser handoff --end <profile>",
 ];
 const HANDOFF_MIN_MINUTES = 1;
@@ -3147,7 +3147,7 @@ function handoffFailure(answer, what) {
  * Exit codes are `worker-handoff`'s: 0 the handoff ended (answered or closed), 2 refused or a usage error, 3 it expired with no answer.
  * `end` closes the one this machine opened.
  */
-export async function browserHandoff(ctx, { profile, reason, page, timeoutMin, end = false }) {
+export async function browserHandoff(ctx, { profile, reason, steps = [], page, timeoutMin, end = false }) {
   const usage = (line) => {
     if (line) ctx.err(line);
     for (const text of HANDOFF_USAGE) ctx.err(text);
@@ -3183,7 +3183,7 @@ export async function browserHandoff(ctx, { profile, reason, page, timeoutMin, e
   let asked;
   try {
     // Longer than the head gives the escalation service, which starts the profile's browser before it answers.
-    asked = await call(ctx, config.origin, path, { method: "POST", key: config.key, body: { reason, ...(page === undefined ? {} : { page }), ...(minutes === undefined ? {} : { timeoutMin: minutes }) }, timeout: 110000 });
+    asked = await call(ctx, config.origin, path, { method: "POST", key: config.key, body: { reason, ...(steps.length ? { steps } : {}), ...(page === undefined ? {} : { page }), ...(minutes === undefined ? {} : { timeoutMin: minutes }) }, timeout: 110000 });
   } catch (error) {
     asked = { status: 0, json: null, error };
   }
@@ -3535,13 +3535,13 @@ export async function artifactCommand(ctx, [sub, target], { title, slug, project
   return 0;
 }
 
-async function browserCommand(ctx, [sub, profile, ...words], flags = {}) {
+async function browserCommand(ctx, [sub, profile, ...words], flags = {}, steps = []) {
   if (sub === "list") await browserList(ctx);
   else if (sub === "url") await browserUrl(ctx, profile);
   else if (sub === "door") await runDoor(ctx);
   else if (sub === "handoff") {
     const end = flags.end !== undefined;
-    return await browserHandoff(ctx, { profile: end ? flags.end : profile, reason: words.join(" ").trim() || undefined, page: flags.page, timeoutMin: flags["timeout-min"], end });
+    return await browserHandoff(ctx, { profile: end ? flags.end : profile, reason: words.join(" ").trim() || undefined, steps, page: flags.page, timeoutMin: flags["timeout-min"], end });
   } else {
     ctx.out(HELP);
     return sub === undefined || sub === "help" ? 0 : 2;
@@ -3951,7 +3951,7 @@ function parseArgs(argv) {
     if (arg.startsWith("--")) {
       const at = arg.indexOf("=");
       const [name, inline] = at === -1 ? [arg.slice(2), undefined] : [arg.slice(2, at), arg.slice(at + 1)];
-      const takes = ["origin", "ticket", "name", "page", "timeout-min", "end", "note", "type", "path", "option", "context", "expires-min", "wait", "class", "link", "title", "slug", "project", "capacity"].includes(name);
+      const takes = ["origin", "ticket", "name", "page", "timeout-min", "end", "note", "type", "path", "option", "step", "context", "expires-min", "wait", "class", "link", "title", "slug", "project", "capacity"].includes(name);
       flags[name] = takes ? (inline ?? argv[(i += 1)]) : true;
     } else rest.push(arg);
   }
@@ -3968,7 +3968,7 @@ const HELP = `vera ${CLIENT_VERSION}
   vera browser list                                               the browsers Vera keeps for the person
   vera browser url <profile>                                      the address a coding agent uses to drive that browser
   vera browser door                                               the local door those addresses open on (installed as a service)
-  vera browser handoff <profile> "<reason>" [--page <url>] [--timeout-min N]
+  vera browser handoff <profile> "<reason>" [--step "<what to do>"]... [--page <url>] [--timeout-min N]
                                                                   ask the owner to take that browser (a login, a code, a CAPTCHA) and wait for them:
                                                                   exit 0 when it ends, 2 when it is refused, 3 when it expires with no answer
   vera browser handoff --end <profile>                            close the handoff this machine opened
@@ -4018,7 +4018,7 @@ export async function main(argv, ctx = makeContext()) {
     else if (command === "ask") return await askCommand(ctx, rest.slice(1), { options: allOf(argv, "--option"), context: flags.context, expiresMin: flags["expires-min"], wait: flags.wait });
     else if (command === "notify") return await notifyCommand(ctx, rest.slice(1), { kind: flags.class, link: flags.link });
     else if (command === "artifact") return await artifactCommand(ctx, rest.slice(1), { title: flags.title, slug: flags.slug, project: flags.project, html: flags.html === true });
-    else if (command === "browser") return await browserCommand(ctx, rest.slice(1), flags);
+    else if (command === "browser") return await browserCommand(ctx, rest.slice(1), flags, allOf(argv, "--step"));
     else if (command === "project") return await projectCommand(ctx, rest.slice(1), { project: flags.project, dryRun: flags["dry-run"] === true, archive: flags.archive === true });
     else if (command === "folders") return await foldersCommand(ctx, rest.slice(1));
     else if (command === "code") return await codeCommand(ctx, rest.slice(1), flags);

@@ -252,6 +252,7 @@ router.post('/handoff', requireJwtAuth, requireIdentity('escalation'), async (re
       granted: true,
       deadline: outcome.deadline ?? null,
       ...(ticket != null ? { ticket } : {}),
+      ...(outcome.asked ? { asked: outcome.asked } : {}),
     });
   }
   return res.json({

@@ -1258,7 +1258,7 @@ const FeaturesSchema = z
     quickPrompts: z.boolean().default(false),
     // Vera's own rounds (docs/head/new-chat.md, "Initiative"): she looks for what is new and prepares work for each person. An administrator
     // switches it for the installation, a person only for themselves; off here is off for everyone. Read live by the head, so no restart.
-    // Default false. No round runs yet: the settings are what the rounds will follow.
+    // Default false. The check for news follows these; a round does no work yet.
     initiative: z.boolean().default(false),
     // The root voice's animated face (`brand/face.mjs`, the head's `Face`). On by default, since every installation's root
     // voice gets one (`docs/decisions.md`, 2026-12-01); off, the head draws the mark as before and no person is offered the
@@ -1420,8 +1420,8 @@ const CodeProjectSchema = z
   })
   .strict();
 // How many cards are worked at once: in all, and on a machine by its name in Vera. The lowest of these, the project's `atOnce` and the
-// machine's own `--capacity` applies at each choice; lowering one stops no card in hand. More than 1 in all is for later: two cards that
-// change the same files stop at the merge.
+// machine's own `--capacity` applies at each choice; lowering one stops no card in hand. Cards of one repository merge one at a time, each
+// brought up to date first (`services/code/delivery.mjs`).
 const CodeLimitsSchema = z
   .object({
     atOnce: z.number().int().min(1).max(64).default(1),

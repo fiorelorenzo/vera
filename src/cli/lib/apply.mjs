@@ -14,6 +14,7 @@
 //
 // The restart classes `live`, `service` and `rebuild` need nothing here: `live` nothing, `service` restarts units, which the
 // service does itself from an allowlist, and `rebuild` is a build (`deploy/overlay/build.mjs`) followed by `render`.
+import { holdMaintenance } from "../../shared/maintenance.mjs";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { CliError } from "./errors.mjs";
@@ -58,29 +59,35 @@ export async function runApply({ repoRoot, tenant: tenantId, class: restartClass
     return { exitCode: 0 };
   }
 
-  let exitCode = 0;
-  if (restartClass === "render") {
-    exitCode = (await runUp({ repoRoot, tenant: tenantId, compose, doctor: !skipDoctor, sync: !skipSync }, log)).exitCode;
-  } else {
-    // A voice's avatar (a glyph, a hue, an image the person uploaded) is drawn into `<tenant>/build/avatars`, which the sync uploads.
-    // The sync keeps the picture an agent already has unless told otherwise, so it is told when the drawing just changed.
-    const drawn = avatarDigests(tenantDir);
-    await (deps.render ?? runRender)({ repoRoot, tenant: tenantId, target: "avatars" }, log);
-    // A render that left its sync to this step recorded whether it drew a new picture (`--skip-sync`): its comparison counts too, and its
-    // record goes only once the sync that uploads the pictures has succeeded.
-    const stateDir = deps.stateDir ?? defaultOutDir(tenantId);
-    const pending = avatarsPending(stateDir);
-    const avatars = pending || avatarsChanged(drawn, avatarDigests(tenantDir));
-    if (avatars) log("a voice's picture changed: the sync uploads the pictures again");
-    const agentsFile = join(stateDir, AGENTS_FILE);
-    const agentsBefore = existsSync(agentsFile) ? readFileSync(agentsFile, "utf8") : null;
-    const synced = (deps.sync ?? runSync)({ repoRoot, tenant: tenantId, write: true, record: false, avatars }, log);
-    if (synced.exitCode !== 0) throw new CliError(`sync-agents.mjs exited ${synced.exitCode}`, { exitCode: 1 });
-    if (pending) clearAvatarsPending(stateDir);
-    const recreated = await recreateForNewAgents({ repoRoot, tenantId, compose, outDir: stateDir, before: agentsBefore }, log, { render: deps.render, up: deps.up });
-    if (!recreated) await restartHead({ repoRoot, tenantId, compose }, log, deps.restart);
-  }
+  // The installation's own check is told it is being changed, for as long as this takes.
+  const done = holdMaintenance(deps.stateDir ?? defaultOutDir(tenantId), "apply");
+  try {
+    let exitCode = 0;
+    if (restartClass === "render") {
+      exitCode = (await runUp({ repoRoot, tenant: tenantId, compose, doctor: !skipDoctor, sync: !skipSync }, log)).exitCode;
+    } else {
+      // A voice's avatar (a glyph, a hue, an image the person uploaded) is drawn into `<tenant>/build/avatars`, which the sync uploads.
+      // The sync keeps the picture an agent already has unless told otherwise, so it is told when the drawing just changed.
+      const drawn = avatarDigests(tenantDir);
+      await (deps.render ?? runRender)({ repoRoot, tenant: tenantId, target: "avatars" }, log);
+      // A render that left its sync to this step recorded whether it drew a new picture (`--skip-sync`): its comparison counts too, and its
+      // record goes only once the sync that uploads the pictures has succeeded.
+      const stateDir = deps.stateDir ?? defaultOutDir(tenantId);
+      const pending = avatarsPending(stateDir);
+      const avatars = pending || avatarsChanged(drawn, avatarDigests(tenantDir));
+      if (avatars) log("a voice's picture changed: the sync uploads the pictures again");
+      const agentsFile = join(stateDir, AGENTS_FILE);
+      const agentsBefore = existsSync(agentsFile) ? readFileSync(agentsFile, "utf8") : null;
+      const synced = (deps.sync ?? runSync)({ repoRoot, tenant: tenantId, write: true, record: false, avatars }, log);
+      if (synced.exitCode !== 0) throw new CliError(`sync-agents.mjs exited ${synced.exitCode}`, { exitCode: 1 });
+      if (pending) clearAvatarsPending(stateDir);
+      const recreated = await recreateForNewAgents({ repoRoot, tenantId, compose, outDir: stateDir, before: agentsBefore }, log, { render: deps.render, up: deps.up });
+      if (!recreated) await restartHead({ repoRoot, tenantId, compose }, log, deps.restart);
+    }
 
-  if (rolesHere) (deps.syncRoles ?? runSyncRoles)({ tenantDir }, log);
-  return { exitCode };
+    if (rolesHere) (deps.syncRoles ?? runSyncRoles)({ tenantDir }, log);
+    return { exitCode };
+  } finally {
+    done();
+  }
 }
