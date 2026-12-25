@@ -11,6 +11,7 @@ export * from './hooks';
 export * from './hookLoader';
 export * from './askUserQuestionTool';
 export * from './present';
+export * from './presentHistory';
 export * from './answers';
 export * from './byom';
 export * from './modes';

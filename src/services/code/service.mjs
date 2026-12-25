@@ -26,25 +26,25 @@ const TOKEN_CHECK_EVERY_MS = 2 * 60_000;
 const RECHECK_MS = 30_000;
 
 /**
- * @param {{ stateDir: string, installations: { id: string, delegators?: object[], archiveDone?: { at: number, downTo: number } }[], trackers: Map<string, object>, projects?: object[], github?: (project: object) => object, questions?: object, strings?: object, artifactExists?: (id: string) => Promise<boolean>, webhookSecret?: (installation: string) => string, now?: () => number, log?: (event: object) => void }} args
+ * @param {{ stateDir: string, installations: { id: string, delegators?: object[], archiveDone?: { at: number, downTo: number } }[], trackers: Map<string, object>, projects?: object[], limits?: object, github?: (project: object) => object, questions?: object, strings?: object, artifactExists?: (id: string) => Promise<boolean>, webhookSecret?: (installation: string) => string, now?: () => number, log?: (event: object) => void }} args
  *   `trackers` holds one adapter per installation id (`tracker.mjs`); `github`, `questions` (the gate store) and `strings` are what delivery needs.
  *   `webhookSecret` gives the signing secret of an installation's webhook.
  */
-export function createCodeService({ stateDir, installations, trackers, owner, projects = [], github, questions, strings, artifactExists, webhookSecret, agent, images, architectures, app, notify, zone, userIdOf, mayPublish, fetching, now = Date.now, log = () => {} }) {
+export function createCodeService({ stateDir, installations, trackers, owner, projects = [], limits, github, questions, strings, artifactExists, webhookSecret, agent, images, architectures, app, notify, zone, userIdOf, mayPublish, fetching, now = Date.now, log = () => {} }) {
   const store = createStore(join(stateDir, "board.json"));
   const tracker = (id) => trackers.get(id);
-  const board = createBoard({ store, tracker, projects, architectures, owner, strings: strings?.waits, now, log });
+  const board = createBoard({ store, tracker, projects, limits, architectures, owner, strings: strings?.waits, now, log });
   const askee = createAskee({ store, installations, owner, userIdOf, mayPublish, why: (who) => strings.question.forOwner(who) });
   const outbox = createOutbox({ store, tracker, now, log });
-  const delivery = createDelivery({ store, board, projects, github, gate: createHandoffGate({ github, artifactExists }), questions, askee, strings, tracker, notify: (text, person) => notify?.(text, person, person ? askee.userOf(person) : null), fetching, now, log });
+  const delivery = createDelivery({ store, board, projects, github, gate: createHandoffGate({ github, artifactExists }), questions, askee, strings, tracker, correct: (key, gate, text) => rounds.correct(key, gate, text), notify: (text, person) => notify?.(text, person, person ? askee.userOf(person) : null), fetching, now, log });
   const tools = createRunTools({ store, board, handoff: delivery.handoff, tracker, questions, askee, strings, now });
   const intake = createLinearIntake({ store, board, tracker, secretOf: webhookSecret, installations: installations.filter((each) => each.tracker !== "jira"), projects, owner, strings: strings?.intake, reply: (key, id, text) => rounds.reply(key, id, text), rework: (key) => rounds.rework(key), flush: () => outbox.flush(), now, log });
   const findings = createFindings({ store, board, projects, installations, tracker, questions, askee, strings, filed: (card) => filed.add(card), now, log });
   const filed = createFiled({ store, strings, notify: (text, person) => notify(text, person, person ? askee.userOf(person) : null), owner, zone, now });
-  const plans = createPlans({ store, tracker, questions, strings, notify: (text, person) => notify(text, person, askee.userOf(person)), owner, now, log });
+  const plans = createPlans({ store, tracker, projects, questions, strings, notify: (text, person) => notify(text, person, askee.userOf(person)), owner, now, log });
   const rounds = createRounds({ store, board, projects, github, tracker, questions, askee, strings, now, log });
   const jira = createJiraIntake({ store, board, tracker, installations, projects, questions, reply: (key, id, text) => rounds.reply(key, id, text), rework: (key) => rounds.rework(key), tellOwner: (tell, card) => notify(strings.jira.owner[tell](card), undefined), now, log });
-  const jobs = createJobs({ board, projects, agent, images, tracker, app, log });
+  const jobs = createJobs({ board, projects, agent, images, tracker, app, language: strings?.languageName, log });
   let archiveAt = 0;
   let checkAt = 0;
   /** What the last check of each installation's token said. */
@@ -76,7 +76,7 @@ export function createCodeService({ stateDir, installations, trackers, owner, pr
     /** What a run asks while it works (`run-tools.mjs`); the runner calls it under its claim. */
     tools,
     /** What the head asks for a person (`head-api.mjs`), and what a voice reads and proposes in their name (`mcp.mjs`). */
-    head: createHeadApi({ store, board, filed, strings, owner, now }),
+    head: createHeadApi({ store, board, filed, strings, owner, administers: mayPublish, now }),
     propose: (caller, input) => plans.propose(caller, input),
     filed,
     find: ({ email, card }) => find({ board: store.state, email, owner, card, now: now() })?.told ?? null,

@@ -74,9 +74,7 @@ A skill written from a conversation stays with the voice that had it. Widening i
 
 ## When it learns, and what it may do
 
-The learner runs inside the service and ticks every two minutes. Its model is the `skills` service's (`models.services.skills.model`,
-`docs/tenants.md`), reached through the provider that carries it (a key, or a plan with the accounts given to the service); with no model set the learner does not run, and with a plan and no account given to the service a tick skips (said once in the
-service's log, no conversation is counted as failed) and the same conversations are read when an account is given.
+The learner runs inside the service and ticks every two minutes. Each pass runs on the `skills` job's model for the person whose conversation or library it is, and on their own account or key (`models.services.skills.model` where they may use it, else the best of theirs, the voice's provider first; `docs/decisions.md`, "Whose data it is decides who pays"). Nobody is waiting for it, so it is held while their plan is above 80% of a window. A conversation that cannot be paid for is kept, with the reason written among what the learner decided (`skill_history`), and reflected on once that changes, however old it has grown (let go after 30 days); it is counted as no failure, and one person's wait holds nobody else's. With no learner model listed the learner does not run.
 
 - **When.** A conversation qualifies when it has been quiet for 15 minutes, is not a temporary chat, and either ran at least 3 tool calls or had at least 3 user turns (discovery and this system's own tools do not count). At most 24 reflections a day; a conversation that continues is read again only after four new messages. The decision to reflect is mechanical, never the model's.
 - **What it sees.** One conversation of one person on one voice, and that person's skills for that voice (their library filtered by the voice),

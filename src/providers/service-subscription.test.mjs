@@ -9,7 +9,6 @@ import { startFakeProxy } from "./fake-subscription-proxy.fixture.mjs";
 import { API_KEY_FILE, MANAGEMENT_KEY_FILE, accountPrefix, poolNote } from "./subscription-proxy.mjs";
 import { SERVICE_HOLDER_PREFIX, serviceHolder, serviceOfHolder } from "./model-providers.mjs";
 import { ServiceUnavailableError, createServiceSubscription } from "./service-subscription.mjs";
-import { createModelGateway } from "./provider-gateway.mjs";
 import { CLAUDE_PLAN, serviceTenant } from "../tenant/tenant-service-models.fixture.mjs";
 
 const IDENTITY_KEY = "k".repeat(32);
@@ -20,7 +19,7 @@ const note = (holders) => poolNote({ uid: "u-owner", email: "owner@example.com",
 async function rig({ writeKeys = true } = {}) {
   const proxy = await startFakeProxy({ managementKey: MANAGEMENT_KEY });
   const clients = mkdtempSync(join(tmpdir(), "service-subscription-"));
-  const tenant = serviceTenant({ providers: [CLAUDE_PLAN], model: "claude-plan/claude-sonnet-4-6", skills: "claude-plan/claude-haiku-4-5" });
+  const tenant = serviceTenant({ providers: [CLAUDE_PLAN], model: "claude-plan/claude-sonnet-4-6" });
   const root = join(clients, tenant.id);
   mkdirSync(root, { recursive: true });
   if (writeKeys) {
@@ -40,69 +39,46 @@ async function rig({ writeKeys = true } = {}) {
   };
 }
 
-test("a service holder is `service:<id>`, and only the services that run with no person can hold an account", () => {
-  assert.equal(serviceHolder("research"), "service:research");
+test("a service holder is `service:<id>`, and only shared work has one: every job done for a person spends that person's accounts", () => {
+  assert.equal(serviceHolder("memory"), "service:memory");
   assert.equal(SERVICE_HOLDER_PREFIX, "service:");
-  for (const id of ["skills", "research", "memory"]) assert.equal(serviceOfHolder(serviceHolder(id)), id);
-  assert.equal(serviceOfHolder("service:translation"), null, "the retired translation holds nothing");
+  assert.equal(serviceOfHolder("service:memory"), "memory");
+  for (const retired of ["translation", "skills", "research"]) assert.equal(serviceOfHolder(serviceHolder(retired)), null, `the retired ${retired} holds nothing`);
   assert.equal(serviceOfHolder("service:titles"), null, "a title is made inside a person's turn: that person's plan pays");
   assert.equal(serviceOfHolder("service:nap"), null);
   assert.equal(serviceOfHolder("ann@example.com"), null);
 });
 
-test("the prefixes are those of the accounts given to the service, each the account's own prefix, and nobody else's", async (t) => {
+test("the accounts are those given to the service, each with its own prefix, and nobody else's", async (t) => {
   const r = await rig();
   t.after(() => r.done());
   const ann = r.proxy.add({ provider: "claude", email: "ann@example.com", note: note(["ann@example.com"]) });
-  const both = r.proxy.add({ provider: "claude", email: "team@example.com", note: note(["ann@example.com", serviceHolder("research"), serviceHolder("skills")]) });
-  const researchOnly = r.proxy.add({ provider: "claude", email: "tr@example.com", note: note([serviceHolder("research")]) });
-  r.proxy.add({ provider: "codex", email: "gpt@example.com", note: note([serviceHolder("research")]) });
-  r.proxy.add({ provider: "claude", email: "gone@example.com", note: note([serviceHolder("research")]), status: "error" });
+  const both = r.proxy.add({ provider: "claude", email: "team@example.com", note: note(["ann@example.com", serviceHolder("memory")]) });
+  const memoryOnly = r.proxy.add({ provider: "claude", email: "tr@example.com", note: note([serviceHolder("memory")]) });
+  r.proxy.add({ provider: "codex", email: "gpt@example.com", note: note([serviceHolder("memory")]) });
+  r.proxy.add({ provider: "claude", email: "gone@example.com", note: note([serviceHolder("memory")]), status: "error" });
   r.proxy.add({ provider: "claude", email: "nobody@example.com", note: "" });
 
-  const research = await r.subscription("research").prefixes("claude");
-  assert.deepEqual([...research].sort(), [accountPrefix(IDENTITY_KEY, both), accountPrefix(IDENTITY_KEY, researchOnly)].sort(), "only signed-in Claude accounts that name the research service");
-  assert.deepEqual(await r.subscription("skills").prefixes("claude"), [accountPrefix(IDENTITY_KEY, both)]);
-  assert.ok(!research.includes(accountPrefix(IDENTITY_KEY, ann)), "a person's account is not the service's");
-  assert.deepEqual(await r.subscription("research").prefixes("codex").then((list) => list.length), 1, "the ChatGPT plan has its own account");
+  const memory = await r.subscription("memory").prefixes("claude");
+  assert.deepEqual([...memory].sort(), [accountPrefix(IDENTITY_KEY, both), accountPrefix(IDENTITY_KEY, memoryOnly)].sort(), "only signed-in Claude accounts that name the memory role");
+  assert.ok(!memory.includes(accountPrefix(IDENTITY_KEY, ann)), "a person's account is not the service's");
+  assert.deepEqual(await r.subscription("memory").prefixes("codex").then((list) => list.length), 1, "the ChatGPT plan has its own account");
 });
 
 test("no account given to the service fails closed with the reason, and an unset key or an unreachable proxy says so", async (t) => {
   const r = await rig();
   t.after(() => r.done());
-  r.proxy.add({ provider: "claude", email: "ann@example.com", note: note(["ann@example.com", serviceHolder("skills")]) });
-  await assert.rejects(r.subscription("research").prefixes("claude"), (err) => err instanceof ServiceUnavailableError && err.code === "no_account" && /"research" service/.test(err.message) && /Settings/.test(err.message));
+  r.proxy.add({ provider: "claude", email: "ann@example.com", note: note(["ann@example.com"]) });
+  await assert.rejects(r.subscription("memory").prefixes("claude"), (err) => err instanceof ServiceUnavailableError && err.code === "no_account" && /"memory" service/.test(err.message) && /Settings/.test(err.message));
 
   const noKeys = await rig({ writeKeys: false });
   t.after(() => noKeys.done());
-  assert.throws(() => noKeys.subscription("skills").apiKey(), (err) => err.code === "proxy_not_configured");
-  await assert.rejects(noKeys.subscription("skills").prefixes("claude"), (err) => err.code === "proxy_not_configured");
-  await assert.rejects(r.subscription("skills", { identityKey: () => null }).prefixes("claude"), (err) => err.code === "proxy_not_configured");
+  assert.throws(() => noKeys.subscription("memory").apiKey(), (err) => err.code === "proxy_not_configured");
+  await assert.rejects(noKeys.subscription("memory").prefixes("claude"), (err) => err.code === "proxy_not_configured");
+  await assert.rejects(r.subscription("memory", { identityKey: () => null }).prefixes("claude"), (err) => err.code === "proxy_not_configured");
 
   const down = await rig();
   await down.proxy.close();
   t.after(() => rmSync(down.clients, { recursive: true, force: true }));
-  await assert.rejects(down.subscription("skills").prefixes("claude"), (err) => err.code === "proxy_down");
-});
-
-test("end to end: the learner's call carries the client key and the prefix of the account given to it, read live from the proxy", async (t) => {
-  const r = await rig();
-  t.after(() => r.done());
-  const given = r.proxy.add({ provider: "claude", email: "svc@example.com", note: note([serviceHolder("skills")]) });
-  const calls = [];
-  const fetchImpl = async (url, init) => {
-    calls.push({ url, headers: init.headers, body: JSON.parse(init.body) });
-    return { ok: true, status: 200, json: async () => ({ content: [{ type: "text", text: "learned" }], stop_reason: "end_turn" }), text: async () => "" };
-  };
-  const gateway = createModelGateway(r.tenant, { readCredential: () => assert.fail("a plan reads no credential"), fetchImpl, subscriptionFor: (serviceId) => r.subscription(serviceId) });
-  const learn = () => gateway.complete({ service: "skills", messages: [{ role: "user", content: "x" }] });
-  await learn();
-  assert.equal(calls[0].url, `http://127.0.0.1:${r.proxy.port}/v1/messages`);
-  assert.equal(calls[0].headers["x-api-key"], CLIENT_KEY);
-  assert.equal(calls[0].body.model, `${accountPrefix(IDENTITY_KEY, given)}/claude-haiku-4-5`);
-
-  // The account is taken away from the service: the next call is refused, nothing is sent.
-  r.proxy.credentials.get(given).note = note([]);
-  await assert.rejects(learn, (err) => err.code === "no_account");
-  assert.equal(calls.length, 1);
+  await assert.rejects(down.subscription("memory").prefixes("claude"), (err) => err.code === "proxy_down");
 });

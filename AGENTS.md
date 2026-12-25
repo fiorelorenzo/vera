@@ -71,7 +71,7 @@ src/
   cli/            the `veractl` binary (`cli/bin/veractl.mjs`) and its commands in `cli/lib/`: render, sync, doctor, up, vault, browser
   install/        the compose installer (`veractl install`, `update`, `backup`, `restore`, `coding-data`), the compose renderer and the service table
                   (`service-spec.mjs`), the Docker allow-list policies (`docker-guard.mjs`: settings, jobs, monitor) and the doctor's compose rows
-  providers/      the model gateway and its providers (`provider-gateway.mjs`, `provider-client.mjs`), the subscription proxy (`subscription-proxy.mjs`, docs/servers/subscription-proxy.md),
+  providers/      the providers as a host service calls them (`provider-gateway.mjs`, `provider-client.mjs`), the model and the account of a job a service does for one person (`person-jobs.mjs`), the subscription proxy (`subscription-proxy.mjs`, docs/servers/subscription-proxy.md),
                   model access and grants, the spend ledger and usage windows
   secrets/        the vault (`vault.mjs`, `secret-rekey.mjs`), the typed secret schema and index, the signed identity (`identity*.mjs`), the broker's client and the browser gate's key
   browsers/       a client voice's Chrome: profiles, the broker's docker calls, `for-tenant.mjs` (every call answers `NotEnabled` when `features.browser` is off),
@@ -80,7 +80,7 @@ src/
   services/       one directory per service of an installation, each a compose service:
     escalation/     pushes an agent's question (or a handoff, or a password request) to the phone through Vera and takes the answer inside the app (question
                     cards, the browser panel's screen); holds the gate store (`gate-store.mjs`, a file-backed store this service owns) and the browser gate's
-                    decision, whose question is asked in the chat (`browser-gate*.mjs`, `chat-decision`); pushes a new artifact once (`artifacts-watch.mjs`,
+                    decision, whose question is asked in the chat (`browser-gate*.mjs`, `chat-decision`); pushes a chat's reply that ended while the person was not looking (`chat-reply-route.mjs`), pushes a new artifact once (`artifacts-watch.mjs`,
                     `features.artifacts`); serves the browser handoff tools (`request_handoff`, `end_handoff`, `list_browser_profiles`) to a voice's `escalation`
                     server, a browser mount's `--handoff-tools`, the panel's "take control" and a connected machine's relay (`handoff-mcp.mjs`)
     notify/         the push sender and the chat poster the other services share (`web-push.mjs`, `push-routing.mjs`, `librechat-say.mjs`); not a service of its own
@@ -98,7 +98,7 @@ src/
                     and the service that runs them (docs/skills.md)
     workspace/      a file area per person with a folder per voice, and `workspace_run`, one sandbox container per call (docs/servers/workspace.md);
     sandbox-egress/ the proxy a sandbox run reaches the public internet through, and the lease relay for its keys
-    websearch/      `web_search`, `web_fetch` and `web_research`, the research run on the model gateway (docs/servers/websearch.md)
+    websearch/      `web_search`, `web_fetch` and `web_research`, a search and a research run paid by the person who asks (docs/servers/websearch.md)
     artifacts/      the one writer of the artifacts directory: an HTTP API and an MCP server over it, used by the head, the chat voice and a command-line client;
                     `features.artifacts`, off by default (docs/servers/artifacts.md)
     watch/          watches a URL or price and alerts once per change; `features.watch`, off by default (docs/servers/watch.md)

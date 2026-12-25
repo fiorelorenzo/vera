@@ -5,6 +5,7 @@ const express = require('express');
 const request = require('supertest');
 
 const mockAggregateUsage = jest.fn();
+const mockSpend = jest.fn();
 let mockUser;
 
 jest.mock('~/server/middleware', () => ({
@@ -16,15 +17,35 @@ jest.mock('~/server/middleware', () => ({
     next();
   },
 }));
-jest.mock('~/models', () => ({ aggregateUsage: (...args) => mockAggregateUsage(...args) }));
+jest.mock('~/models', () => ({
+  aggregateUsage: (...args) => mockAggregateUsage(...args),
+  spendStructuredTokens: (...args) => mockSpend(...args),
+}));
+jest.mock('~/server/services/Config/app', () => ({
+  getAppConfig: async () => ({
+    balance: { enabled: true },
+    transactions: { enabled: true },
+    endpoints: {
+      custom: [
+        {
+          name: 'claude',
+          tokenConfig: {
+            'claude-sonnet-5': { prompt: 2, completion: 9, cacheRead: 0.2, cacheWrite: 3 },
+          },
+        },
+      ],
+    },
+  }),
+}));
 jest.mock('@librechat/data-schemas', () => ({
   logger: { warn: jest.fn(), error: jest.fn(), info: jest.fn(), debug: jest.fn() },
-  USAGE_GROUP_BY: ['person', 'voice', 'model', 'provider', 'project', 'conversation', 'day'],
+  USAGE_GROUP_BY: ['person', 'voice', 'model', 'provider', 'project', 'conversation', 'job', 'day'],
 }));
 
 const router = require('../tenantUsage');
 
 const app = express();
+app.use(express.json());
 app.use('/api/tenant/usage', router);
 
 const OWNER = { id: 'a'.repeat(24), email: 'owner@example.com' };
@@ -410,5 +431,87 @@ describe('GET /api/tenant/usage', () => {
       mockUser = null;
       expect((await request(app).get('/api/tenant/usage/windows')).status).toBe(401);
     });
+  });
+});
+
+describe('POST /api/tenant/usage/jobs', () => {
+  const row = (over = {}) => ({
+    job: 'skills',
+    userId: MEMBER.id,
+    providerId: 'claude',
+    providerKind: 'subscription',
+    model: 'claude-sonnet-5',
+    accountId: 'claude-one.json',
+    usage: { input: 10, output: 4, cacheRead: 2, cacheWrite: 1 },
+    ...over,
+  });
+  const post = (body, key = 'skills-key') =>
+    request(app).post('/api/tenant/usage/jobs').set('authorization', `Bearer ${key}`).send(body);
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    process.env = {
+      ...originalEnv,
+      SKILLS_API_KEY: 'skills-key',
+      MEMORY_GATE_KEY: 'gate-key',
+      WEBSEARCH_API_KEY: 'search-key',
+    };
+  });
+  afterAll(() => {
+    process.env = originalEnv;
+  });
+
+  it('writes the person, the job, the model and the account that paid', async () => {
+    expect((await post(row())).status).toBe(204);
+    expect(mockSpend).toHaveBeenCalledWith(
+      expect.objectContaining({
+        user: MEMBER.id,
+        context: 'skills',
+        model: 'claude-sonnet-5',
+        providerId: 'claude',
+        providerKind: 'subscription',
+        accountId: 'claude-one.json',
+        balance: expect.objectContaining({ enabled: true }),
+      }),
+      { promptTokens: { input: 10, write: 1, read: 2 }, completionTokens: 4 },
+    );
+  });
+
+  it('bills the price override of the provider as a turn on it does, and none where the file names none', async () => {
+    await post(row());
+    expect(mockSpend.mock.calls[0][0].endpointTokenConfig).toEqual({
+      'claude-sonnet-5': expect.objectContaining({ prompt: 2, completion: 9, read: 0.2, write: 3 }),
+    });
+    await post(row({ providerId: 'anthropic' }));
+    expect(mockSpend.mock.calls[1][0].endpointTokenConfig).toBeUndefined();
+  });
+
+  it('writes a row of no person with no balance to take from', async () => {
+    const res = await post(row({ job: 'memory', userId: undefined }), 'gate-key');
+    expect(res.status).toBe(204);
+    expect(mockSpend.mock.calls[0][0]).toMatchObject({ user: undefined, context: 'memory' });
+    expect(mockSpend.mock.calls[0][0].balance).toBeUndefined();
+  });
+
+  it('takes a key for its own job alone, and nothing else', async () => {
+    expect((await post(row(), 'search-key')).status).toBe(401);
+    expect((await post(row({ job: 'memory' }))).status).toBe(401);
+    expect((await post(row({ job: 'message' }))).status).toBe(401);
+    expect((await post(row(), 'wrong')).status).toBe(401);
+    delete process.env.SKILLS_API_KEY;
+    expect((await post(row())).status).toBe(401);
+    expect(mockSpend).not.toHaveBeenCalled();
+  });
+
+  it('refuses a body that is not a row', async () => {
+    for (const over of [
+      { userId: 'me' },
+      { model: '' },
+      { usage: { input: -1, output: 0, cacheRead: 0, cacheWrite: 0 } },
+      { usage: undefined },
+    ]) {
+      expect((await post(row(over))).status).toBe(400);
+    }
+    expect(mockSpend).not.toHaveBeenCalled();
   });
 });

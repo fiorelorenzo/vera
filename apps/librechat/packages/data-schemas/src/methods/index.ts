@@ -220,6 +220,8 @@ import {
   type DeleteSkillResult,
 } from './skill';
 import { createScheduleMethods, type ScheduleMethods } from './schedule';
+import { createMatterMethods, type MatterMethods } from './matter';
+export { CHAT_SOURCE } from './matter';
 import {
   createAgentQueuedTurnMethods,
   AgentQueuedTurnCapacityError,
@@ -338,6 +340,7 @@ export type AllMethods = PermissionPrincipalStorage &
   FileMethods &
   FileStorageMethods &
   MemoryMethods &
+  MatterMethods &
   ToolFavoriteMethods &
   AgentCategoryMethods &
   AgentApiKeyMethods &
@@ -591,6 +594,7 @@ export function createMethods(
     ...createFileMethods(mongoose),
     ...createFileStorageMethods(mongoose),
     ...createMemoryMethods(mongoose),
+    ...createMatterMethods(mongoose),
     ...(deps.toolFavorites ?? createToolFavoriteMethods(mongoose)),
     ...createAgentCategoryMethods(mongoose),
     ...createAgentApiKeyMethods(mongoose),
@@ -741,6 +745,7 @@ export type {
   AgentEventActorReceiptMetric,
   AgentEventActorReceiptStorageMetrics,
   ScheduleMethods,
+  MatterMethods,
   AgentMethods,
   AgentGraphNode,
   AgentGraphAccess,

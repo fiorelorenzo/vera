@@ -5,8 +5,8 @@
  *
  *   GET    /api/tenant/quick-prompts    { prompts: [{ text, source }], origin }: the set the job wrote for this person, or the tenant's
  *                                       fixed prompts for a person with no conversation yet. One document read; no model is called.
- *   DELETE /api/tenant/quick-prompts    "Clear suggestions": deletes this person's set and stops the job for them. Their own data, the
- *                                       one write this feature adds.
+ *   DELETE /api/tenant/quick-prompts    "Clear suggestions": deletes this person's set and matters and stops the job for them.
+ *                                       Their own data, the one write the screen makes.
  *
  * Both answer 404 unless `features.quickPrompts` rendered `TENANT_QUICK_PROMPTS`, and both are for the signed-in person only: the
  * person is `req.user` of the verified session, never a query or a body.
@@ -15,7 +15,7 @@ const express = require('express');
 const { logger } = require('@librechat/data-schemas');
 const { requireJwtAuth } = require('~/server/middleware');
 const { isQuickPromptsEnabled } = require('~/server/services/quickPrompts/config');
-const { readPrompts, clearSet } = require('~/server/services/quickPrompts');
+const { readPrompts, clearSuggestions } = require('~/server/services/quickPrompts');
 
 const router = express.Router();
 
@@ -41,7 +41,7 @@ router.get('/', async (req, res) => {
 
 router.delete('/', async (req, res) => {
   try {
-    await clearSet(String(req.user.id ?? req.user._id));
+    await clearSuggestions(String(req.user.id ?? req.user._id));
     return res.json({ ok: true });
   } catch (error) {
     logger.error(`[tenant/quick-prompts] the set could not be cleared: ${error?.message ?? error}`);

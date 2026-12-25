@@ -63,9 +63,13 @@ test("a run that dies with its question out waits for the answer, and a forgotte
   const [gate] = (await questions.list({ status: "pending" })).gates;
   await questions.resolve({ gateId: gate.id, resolution: "expired: nobody answered" });
   await service.tick();
+  const [again] = (await questions.list({ status: "pending" })).gates;
+  assert.equal(again.question, gate.question, "nobody answering is not an answer: it is asked again");
+  await questions.resolve({ gateId: again.id, resolution: "blue" });
+  await service.tick();
   service.board.forget("laptop");
   const fresh = await service.board.assign({ runner: "desktop", capacity: 1 });
-  assert.deepEqual([fresh.resume, fresh.answer.answer], [false, "Nobody answered in time."]);
+  assert.deepEqual([fresh.resume, fresh.answer.answer], [false, "blue"]);
   assert.notEqual(fresh.session, claim.session);
 });
 

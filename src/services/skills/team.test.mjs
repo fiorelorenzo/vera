@@ -256,7 +256,7 @@ test("the service writes a team skill into every voice's agent document the mome
     };
     const tenant = { id: "t", voices: [{ id: "chat", label: "Chat" }, { id: "acme", label: "Acme" }], skills: { learner: {}, groups: [], limits: {} }, skillTrees: { head: false } };
     const authorize = () => ({ ok: false, status: 401, reason: "x" });
-    const service = createService({ tenant, dir: join(root, "repo"), remote: null, agentsFile, learnerStatePath: join(root, "l.json"), learnerLogPath: join(root, "l.log"), mongo, complete: null, authorize, repoRoot: root });
+    const service = createService({ tenant, dir: join(root, "repo"), remote: null, agentsFile, learnerStatePath: join(root, "l.json"), learnerLogPath: join(root, "l.log"), mongo, modelFor: null, authorize, repoRoot: root });
     await service.store.init();
     await service.store.library(OWNER).write({ ...skill({ name: "own-habit" }), audience: { voices: ["chat"], agents: false } }, personActor(OWNER));
     await service.store.teamWrite(skill(), ADMIN);

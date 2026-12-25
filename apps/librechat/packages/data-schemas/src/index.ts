@@ -124,6 +124,7 @@ export {
   createMCPAuthorityCredentialRevision,
   createMCPAuthorityDatabaseSourceRevision,
   digestMCPAuthorityValue,
+  CHAT_SOURCE,
 } from './methods';
 export { FAVORITE_ITEM_TYPES } from './types/favorite';
 export {

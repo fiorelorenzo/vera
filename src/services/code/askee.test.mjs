@@ -20,7 +20,7 @@ test("each person's cards ask that person, and publishing they may not do asks t
     owner: OWNER,
     installations: [{ id: "lin", delegators: [{ email: OWNER }, { email: BO }] }],
     trackers: new Map([["lin", fakeTracker()]]),
-    projects: [{ id: "app", repos: [{ repo: "example/app", branch: "main" }], delivery: { production: { trigger: "workflow:deploy.yml", mode: "ask" } } }],
+    projects: [{ id: "app", repos: [{ repo: "example/app", branch: "main" }], delivery: { preview: { trigger: "none" }, production: { trigger: "workflow:deploy.yml", mode: "ask" } } }],
     questions,
     strings: chatStrings("en").code,
     notify: () => {},
@@ -40,10 +40,10 @@ test("each person's cards ask that person, and publishing they may not do asks t
   service.store.update((state) => Object.assign(state.cards["lin:APP-2"], { state: "delivering", delivery: { step: "production", repo: "example/app", base: "main", url: "https://github.com/example/app/pull/2", startedAt: 0 } }));
   await service.tick();
   const { gates } = await questions.list({});
-  const release = gates.find((gate) => gate.question.startsWith("Release "));
+  const release = gates.find((gate) => gate.form.about.kind === "release");
   assert.equal(release.userId, undefined);
   assert.match(release.question, /bo@example\.com delegated this card/);
-  assert.deepEqual(release.form, { code: true });
+  assert.equal(release.form.code, true);
 });
 
 test("with production automatic, the merge that releases is not asked of who may not publish", async (t) => {
@@ -55,7 +55,7 @@ test("with production automatic, the merge that releases is not asked of who may
     owner: OWNER,
     installations: [{ id: "lin", delegators: [{ email: BO }] }],
     trackers: new Map([["lin", fakeTracker()]]),
-    projects: [{ id: "app", repos: [{ repo: "example/app", branch: "main" }], delivery: { merge: "ask", production: { trigger: "workflow:deploy.yml", mode: "auto" } } }],
+    projects: [{ id: "app", repos: [{ repo: "example/app", branch: "main" }], delivery: { merge: "ask", preview: { trigger: "none" }, production: { trigger: "workflow:deploy.yml", mode: "auto" } } }],
     questions,
     userIdOf: () => "u-bo",
     strings: chatStrings("en").code,

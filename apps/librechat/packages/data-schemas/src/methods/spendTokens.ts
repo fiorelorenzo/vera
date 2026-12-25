@@ -3,7 +3,8 @@ import logger from '~/config/winston';
 
 /** Base transaction context passed by callers — does not include fields added internally */
 export interface SpendTxData {
-  user: string | import('mongoose').Types.ObjectId;
+  /** TENANT-ONLY: absent on a host service's row whose person is not known. */
+  user?: string | import('mongoose').Types.ObjectId;
   conversationId?: string;
   model?: string;
   context?: string;
@@ -14,6 +15,7 @@ export interface SpendTxData {
   providerId?: string | null;
   providerKind?: string | null;
   runId?: string | null;
+  accountId?: string | null;
   endpointTokenConfig?: Record<string, Record<string, number>> | null;
   balance?: TxData['balance'];
   transactions?: { enabled?: boolean };

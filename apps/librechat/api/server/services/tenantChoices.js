@@ -74,9 +74,17 @@ async function fetchChoices(user) {
  * @param {string | null} [turn.own] the model of the conversation's voice, which needs no grant on an API key
  * @param {string | null} [turn.account] the plan account picked with it
  * @param {(string | null)[]} [turn.exclude] models that may not be picked
+ * @param {boolean} [turn.background] nobody is waiting for the job: it answers `window` while the plan is nearly used up
  */
-async function fetchJobModel(user, job, { choice, chat, own, account, exclude = [] } = {}) {
+async function fetchJobModel(
+  user,
+  job,
+  { choice, chat, own, account, exclude = [], background } = {},
+) {
   const query = new URLSearchParams({ job });
+  if (background) {
+    query.set('background', '1');
+  }
   for (const [name, value] of Object.entries({ choice, chat, own, account })) {
     if (value) {
       query.set(name, value);
@@ -91,4 +99,14 @@ async function fetchJobModel(user, job, { choice, chat, own, account, exclude = 
   return answer?.job === job ? answer : null;
 }
 
-module.exports = { fetchChoices, fetchJobModel, settingsConfigured };
+/**
+ * Whether Vera's own rounds are on for the installation and how often she looks: `{ on, everyMinutes }`, or null when it
+ * cannot be told.
+ * @param {{ id?: string, _id?: unknown, email?: string } | null | undefined} user the verified session's user
+ */
+async function fetchInitiative(user) {
+  const answer = await ask(user, '/v1/initiative');
+  return typeof answer?.on === 'boolean' && Number.isInteger(answer.everyMinutes) ? answer : null;
+}
+
+module.exports = { fetchChoices, fetchJobModel, fetchInitiative, settingsConfigured };

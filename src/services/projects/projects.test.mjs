@@ -342,7 +342,7 @@ test("a decision stated in a chat is proposed with its sentence to that chat's p
     asked.push(args.messages[0].content);
     return { content: [{ type: "text", text: JSON.stringify([{ page: "decisions.md", entry: "The pilot ships on Friday", quote: "We decided to ship the pilot on Friday." }, { page: "decisions.md", entry: "Made up", quote: "nobody said this sentence" }, { page: "brief.md", entry: "x", quote: "Ask Grace." }]) }] };
   };
-  const pass = createPass({ mongo, records: { list: async () => records }, store, proposals, complete, statePath: join(dir, "pass.json"), now: () => new Date("2026-01-05T11:00:00Z") });
+  const pass = createPass({ mongo, records: { list: async () => records }, store, proposals, modelFor: async () => ({ call: complete }), statePath: join(dir, "pass.json"), now: () => new Date("2026-01-05T11:00:00Z") });
 
   assert.deepEqual(await pass.tick(), { added: 1 });
   assert.doesNotMatch(asked[0], /SECRET/);
@@ -380,7 +380,7 @@ test("the pass reads only new messages of a chat that comes back, and gives up o
     if (broken) throw new Error("no answer");
     return { content: [{ type: "text", text: "[]" }] };
   };
-  const pass = createPass({ mongo, records: { list: async () => records }, store, proposals, complete, statePath: join(dir, "pass.json"), now: () => clock });
+  const pass = createPass({ mongo, records: { list: async () => records }, store, proposals, modelFor: async () => ({ call: complete }), statePath: join(dir, "pass.json"), now: () => clock });
   await pass.tick();
   assert.deepEqual(filters[0].$or, [{ expiredAt: null }, { expiredAt: { $gt: clock } }], "a chat retention will delete later is read");
 
@@ -398,4 +398,35 @@ test("the pass reads only new messages of a chat that comes back, and gives up o
     clock = new Date(clock.getTime() + 2 * 3_600_000);
   }
   assert.equal(asked.length, 5, "three tries, then left alone");
+});
+
+test("notes on a chat whose person cannot pay yet wait, are written once they can, however old the chat is by then, and each person pays their own", async (t) => {
+  const records = [record(PROJECT, "uAda", { access: "owner" })];
+  const dir = tempDir(t);
+  const store = createStore({ root: join(dir, "repos") });
+  const proposals = createProposals({ root: join(dir, "proposals") });
+  let clock = new Date("2026-01-05T11:00:00Z");
+  const chat = { conversationId: "c1", chatProjectId: PROJECT, user: "uAda", updatedAt: new Date("2026-01-05T10:00:00Z") };
+  const messages = [{ createdAt: chat.updatedAt, isCreatedByUser: true, text: "We decided to ship the pilot on Friday." }];
+  const filters = [];
+  const cursor = (rows) => ({ sort: () => cursor(rows), toArray: async () => rows });
+  const mongo = { db: async () => ({ collection: (name) => ({ find: (filter) => (filters.push(filter), cursor(name === "messages" ? messages : [chat])) }) }) };
+  let held = true;
+  const asked = [];
+  const modelFor = async ({ userId }) => {
+    asked.push(userId);
+    if (held) throw Object.assign(new Error("above 80% of its window"), { name: "JobWaitingError", reason: "window" });
+    return { call: async () => ({ content: [{ type: "text", text: JSON.stringify([{ page: "decisions.md", entry: "The pilot ships on Friday", quote: "We decided to ship the pilot on Friday." }]) }] }) };
+  };
+  const pass = createPass({ mongo, records: { list: async () => records }, store, proposals, modelFor, statePath: join(dir, "pass.json"), now: () => clock });
+  assert.deepEqual(await pass.tick(), { added: 0 });
+  assert.deepEqual(pass.waiting().map((entry) => entry.reason), ["window"]);
+
+  // A week on, past the lookback: the query still names the chat, and its message is still read.
+  clock = new Date("2026-01-12T11:00:00Z");
+  held = false;
+  assert.deepEqual(await pass.tick(), { added: 1 });
+  assert.deepEqual(filters.at(-2).$and[0].$or[1].conversationId, { $in: ["c1"] });
+  assert.deepEqual(asked, ["uAda", "uAda"]);
+  assert.deepEqual(pass.waiting(), []);
 });

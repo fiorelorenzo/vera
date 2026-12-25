@@ -559,6 +559,7 @@ const startServer = async () => {
   app.use('/api/tenant/accounts', routes.tenantAccounts);
   /** TENANT-ONLY: a person's quick prompts and their "Clear suggestions". */
   app.use('/api/tenant/quick-prompts', routes.tenantQuickPrompts);
+  app.use('/api/tenant/initiative', routes.tenantInitiative);
   /** TENANT-ONLY: what the Settings People view needs from the head: profiles (`settings.read`) and memory counts (`users.manage`). */
   app.use('/api/tenant/people', routes.tenantPeople);
   /** TENANT-ONLY: every person's machines, for the administrators (`users.manage`); `/api/machines` is the person's own. */

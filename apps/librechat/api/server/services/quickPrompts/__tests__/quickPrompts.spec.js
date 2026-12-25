@@ -1,5 +1,6 @@
 const mongoose = require('mongoose');
 const { MongoMemoryServer } = require('mongodb-memory-server');
+const { createModels } = require('@librechat/data-schemas');
 const {
   buildDigest,
   digestCollections,
@@ -14,6 +15,8 @@ const { createQuickPromptsJob, QUIET_MS, MIN_INTERVAL_MS } = require('../job');
 const { promptsFor, HARD_LIMIT_MS } = require('../read');
 const { quickPromptsConfig } = require('../config');
 const { clearSet } = require('../store');
+const { setMatterState } = require('~/server/services/matters');
+const { loadPerson } = require('..');
 
 const MINUTE = 60 * 1000;
 const DAY = 24 * 60 * MINUTE;
@@ -37,6 +40,7 @@ const convo = (user, title, ageMs, now, agent = ROOT) => ({
 beforeAll(async () => {
   server = await MongoMemoryServer.create();
   await mongoose.connect(server.getUri());
+  createModels(mongoose);
   db = digestCollections(mongoose.connection);
   sets = mongoose.connection.collection('quickprompts');
   await sets.createIndex({ user: 1 }, { unique: true });
@@ -49,9 +53,14 @@ afterAll(async () => {
 
 beforeEach(async () => {
   await Promise.all(
-    [db.conversations, db.schedules, db.scheduleruns, db.messages, sets].map((c) =>
-      c.deleteMany({}),
-    ),
+    [
+      db.conversations,
+      db.schedules,
+      db.scheduleruns,
+      db.messages,
+      sets,
+      mongoose.connection.collection('matters'),
+    ].map((c) => c.deleteMany({})),
   );
 });
 
@@ -247,6 +256,7 @@ describe('the digest', () => {
       message('c-0', ALICE, true, 8 * MINUTE, { text: 'Make it shorter' }),
       message('c-0', ALICE, false, 7 * MINUTE, {
         text: '',
+        tokenCount: 90,
         content: [
           { type: 'think', think: 'private reasoning' },
           { type: 'tool_call', tool_call: { name: 'x' } },
@@ -277,6 +287,43 @@ describe('the digest', () => {
     expect(items.filter((item) => item.asked != null || item.ended != null)).toHaveLength(1);
     // A reply carrying a redaction mark is left out whole.
     expect(items.find((item) => item.ref === 'c-1')).not.toHaveProperty('ended');
+  });
+
+  it('gives a chat that ends with a note the system posted the same state as without it', async () => {
+    await db.conversations.insertOne({
+      ...convo(ALICE, 'Invoice', MINUTE, now),
+      conversationId: 'c-note',
+    });
+    const message = (at, fields) => ({
+      conversationId: 'c-note',
+      user: String(ALICE),
+      isCreatedByUser: false,
+      createdAt: new Date(now - at),
+      ...fields,
+    });
+    const part = (text) => ({ text: '', content: [{ type: 'text', text }] });
+    await db.messages.insertMany([
+      message(10 * MINUTE, { isCreatedByUser: true, text: 'Get the invoice' }),
+      message(9 * MINUTE, { ...part('The invoice is ready to send'), tokenCount: 12 }),
+    ]);
+    const state = async () => {
+      const { items } = await buildDigest({
+        ...base,
+        user: { id: String(ALICE) },
+        db,
+        sources: sources(),
+      });
+      const { asked, ended } = items[0];
+      return { asked, ended };
+    };
+    const without = await state();
+    expect(without.ended).toBe('The invoice is ready to send');
+    await db.messages.insertMany([
+      // One posted before the mark existed, one posted with it.
+      message(8 * MINUTE, part('Handoff on `work` closed: done. Resuming.')),
+      message(7 * MINUTE, { ...part('Handoff su `work` chiuso.'), metadata: { note: true } }),
+    ]);
+    expect(await state()).toEqual(without);
   });
 });
 
@@ -481,14 +528,17 @@ describe('the job', () => {
       getCollection: async () => sets,
       getDb: () => db,
       loadUser: async (id) => (id === String(ALICE) ? user : { ...user, _id: id, id }),
-      rootAgentOf: () => ROOT,
+      rootVoiceOf: async () => ({ voice: 'vera', agentId: ROOT }),
       sources: sources(),
       complete,
       now: () => clock.t,
       log: { info: jest.fn(), warn: jest.fn() },
       ...extra,
     });
-  const answer = { text: JSON.stringify({ prompts: [{ item: 't1', text: 'Pick up Stripe' }] }) };
+  /** A prompt that repeats a title is dropped and writes no matter, so this one does not. */
+  const answer = {
+    text: JSON.stringify({ prompts: [{ item: 't1', text: 'Reconcile the unmatched payouts' }] }),
+  };
 
   it('waits for 30 quiet minutes, runs once, and not again within the hour or without new activity', async () => {
     const clock = { t: Date.now() };
@@ -553,6 +603,114 @@ describe('the job', () => {
     expect((await job.tick())[0].outcome).toBe('too_soon');
     clock.t += MIN_INTERVAL_MS;
     expect((await job.tick())[0].outcome).toBe('written');
+  });
+
+  it('does not propose a refused matter again, and settles one that stopped waiting', async () => {
+    const clock = { t: Date.now() };
+    const matters = mongoose.connection.collection('matters');
+    await db.conversations.insertOne(convo(ALICE, 'Stripe', 2 * 60 * MINUTE, clock.t));
+    await db.schedules.insertOne({
+      id: 'sa',
+      user: ALICE,
+      agent_id: ROOT,
+      name: 'Weekly report',
+      enabled: false,
+      disabledReason: 'failures',
+    });
+    const complete = jest.fn().mockResolvedValue({
+      text: JSON.stringify({
+        prompts: [
+          { item: 's1', text: 'Turn the report back on' },
+          { item: 't1', text: 'Pick up where we left' },
+        ],
+      }),
+    });
+    const job = make(clock, complete);
+    expect((await job.tick())[0].outcome).toBe('written');
+    const [schedule, topic] = (await sets.findOne({ user: String(ALICE) })).prompts;
+    await setMatterState(String(ALICE), topic.matter, 'refused');
+
+    const screen = await promptsFor({
+      user,
+      config: { max: 4, fallback: [] },
+      now: clock.t,
+      deps: {
+        getSet: async (id) => sets.findOne({ user: id }),
+        closedKeys: require('~/server/services/matters').closedKeys,
+        schedules: db.schedules,
+        conversations: db.conversations,
+      },
+    });
+    expect(screen.prompts.map((p) => p.text)).toEqual(['Turn the report back on']);
+
+    // The next day: the schedule runs again and something else moved.
+    clock.t += DAY;
+    await db.schedules.updateOne({ id: 'sa' }, { $set: { enabled: true, disabledReason: null } });
+    await db.conversations.insertOne(convo(ALICE, 'Another topic', 31 * MINUTE, clock.t));
+    complete.mockResolvedValue({ text: '{"prompts":[]}' });
+    await job.tick();
+    const shown = complete.mock.calls[1][0].user;
+    expect(shown).toContain('Another topic');
+    expect(shown).not.toContain('Stripe');
+    expect(await matters.findOne({ key: schedule.matter })).toMatchObject({
+      state: 'settled',
+      over: true,
+    });
+  });
+
+  it('keeps no matter of a person who cleared while the model was answering', async () => {
+    const clock = { t: Date.now() };
+    await db.conversations.insertOne(convo(ALICE, 'Stripe', 2 * 60 * MINUTE, clock.t));
+    const complete = jest.fn(async () => {
+      await clearSet(String(ALICE));
+      return answer;
+    });
+    await make(clock, complete).tick();
+    expect(await mongoose.connection.collection('matters').countDocuments()).toBe(0);
+  });
+
+  it('leaves nothing of a person whose account is deleted during the pass', async () => {
+    const clock = { t: Date.now() };
+    const users = mongoose.connection.collection('users');
+    await users.insertOne({ _id: ALICE, email: 'a@example.com', role: 'USER' });
+    await db.conversations.insertOne(convo(ALICE, 'Stripe', 2 * 60 * MINUTE, clock.t));
+    // A deletion begins while the model answers; its erasure has nothing of this pass to remove yet.
+    const complete = jest.fn(async () => {
+      await users.updateOne(
+        { _id: ALICE },
+        { $set: { agentTriggerDeletionStartedAt: new Date() } },
+      );
+      await sets.deleteOne({ user: String(ALICE) });
+      return answer;
+    });
+    await make(clock, complete, { loadUser: loadPerson }).tick();
+    expect(complete).toHaveBeenCalledTimes(1);
+    expect(await mongoose.connection.collection('matters').countDocuments()).toBe(0);
+    expect(await sets.countDocuments()).toBe(0);
+    await users.deleteMany({});
+  });
+
+  it('keeps no matter of a chat deleted while the model was answering', async () => {
+    const clock = { t: Date.now() };
+    await db.conversations.insertMany([
+      { ...convo(ALICE, 'Stripe', 2 * 60 * MINUTE, clock.t), conversationId: 'c-gone' },
+      { ...convo(ALICE, 'Invoice', 3 * 60 * MINUTE, clock.t), conversationId: 'c-kept' },
+    ]);
+    // The deletion removes the chat, then its matters; here none is written yet.
+    const complete = jest.fn(async () => {
+      await db.conversations.deleteOne({ conversationId: 'c-gone' });
+      return {
+        text: JSON.stringify({
+          prompts: [
+            { item: 't1', text: 'Reconcile the unmatched payouts' },
+            { item: 't2', text: 'Chase whoever has not paid yet' },
+          ],
+        }),
+      };
+    });
+    await make(clock, complete).tick();
+    const left = await mongoose.connection.collection('matters').find().toArray();
+    expect(left.map((matter) => matter.sources)).toEqual([[{ kind: 'topic', ref: 'c-kept' }]]);
   });
 
   it('does nothing without a model', async () => {

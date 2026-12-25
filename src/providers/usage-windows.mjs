@@ -36,6 +36,20 @@ export function windowId(raw) {
 
 const clamp01 = (value) => Math.min(1, Math.max(0, value));
 
+/** Background work waits while a plan's window is used above this share of it: what is left is the person's chat. A chat never waits. */
+export const BACKGROUND_WINDOW_LIMIT = 0.8;
+
+/**
+ * Why background work may not spend an account now, from its windows as the proxy reads them (`[{ utilization, resetsAt }]`): `null` when none
+ * is above `BACKGROUND_WINDOW_LIMIT`, else `{ resetsAt }`, the latest reset of those that are (null when none names a time). A window whose
+ * reset has passed is a new one, and a reading that could not be made holds nothing.
+ */
+export function backgroundHold(windows, now = Date.now()) {
+  const over = windows.filter((window) => window.utilization > BACKGROUND_WINDOW_LIMIT && !(Date.parse(window.resetsAt) <= now));
+  if (over.length === 0) return null;
+  return { resetsAt: over.map((window) => window.resetsAt).filter(Boolean).sort().at(-1) ?? null };
+}
+
 /** One limit of a reading, or null when the source did not give a usable fraction. */
 export function limitOf(raw) {
   if (typeof raw?.usedFraction !== "number" || !Number.isFinite(raw.usedFraction)) return null;

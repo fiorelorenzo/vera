@@ -9,7 +9,7 @@ import type { ModelGroup } from './ops';
 
 /**
  * The internal services' pure rules: the jobs that run with no person at the keyboard, each with a model of its own
- * (`models.services.<id>.model`), who pays for each, and which models each may be given. Copied from `src/providers/model-providers.mjs`
+ * (`models.services.<id>.model`) and which models each may be given. Copied from `src/providers/model-providers.mjs`
  * (`SERVICE_IDS`, `ACCOUNT_SERVICE_IDS`, `NATIVE_SEARCH_KINDS`); the Settings service judges every change again and its refusal is shown
  * in its own words. No React, so each rule is unit tested.
  */
@@ -17,17 +17,10 @@ import type { ModelGroup } from './ops';
 type Config = Record<string, any>;
 
 /**
- * The services that hold subscription accounts like a person does (`service:<id>` in an account's holders). `titles` is not one: a
- * title is made inside a person's turn, so that person pays for it.
+ * Whom an account can be given to besides a person and a role: the memory role (`service:memory`), with whose account Hindsight extracts.
+ * Every other job done for a person spends that person's own accounts.
  */
-export const ACCOUNT_SERVICE_IDS = ['skills', 'research'] as const;
-export type AccountServiceId = (typeof ACCOUNT_SERVICE_IDS)[number];
-
-/**
- * Whom an account can be given to besides a person and a service of the table above: the memory role (`service:memory`). It has no row of its
- * own here (its model is the memory model of the Models table), but Hindsight extracts with an account given to it.
- */
-export type HolderId = AccountServiceId | 'memory';
+export type HolderId = 'memory';
 
 export const SERVICE_NAME: Record<ServiceId, TranslationKeys> = {
   skills: 'com_tenant_settings_services_name_skills',
@@ -37,6 +30,7 @@ export const SERVICE_NAME: Record<ServiceId, TranslationKeys> = {
   cards: 'com_tenant_settings_services_name_cards',
   writing: 'com_tenant_settings_services_name_writing',
   secondRead: 'com_tenant_settings_services_name_secondRead',
+  initiative: 'com_tenant_settings_services_name_initiative',
 };
 
 /** A job beside the voices as a use of a model reads in a list ("Vera, the titles"). */
@@ -49,12 +43,11 @@ export const SERVICE_USE: Record<ServiceId | 'summaries', TranslationKeys> = {
   cards: 'com_tenant_settings_services_use_cards',
   writing: 'com_tenant_settings_services_use_writing',
   secondRead: 'com_tenant_settings_services_use_secondRead',
+  initiative: 'com_tenant_settings_services_use_initiative',
 };
 
 /** A holder as a use reads in a name: the services by their names, and the memory role. */
 export const HOLDER_NAME: Record<HolderId, TranslationKeys> = {
-  skills: SERVICE_NAME.skills,
-  research: SERVICE_NAME.research,
   memory: 'com_tenant_settings_services_name_memory',
 };
 

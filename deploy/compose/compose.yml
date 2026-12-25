@@ -66,7 +66,7 @@ x-service-env: &service-env
   # Where a service that asks the secrets broker reads the broker's service key, and where the broker listens (`BROKER_PORT`, the loopback; the same address for all).
   BROKER_KEY_FILE: /run/vera/broker.key
   # Where a service that verifies a signed identity reads the head's identity key (mounted only into those that do: escalation, watch, browser-live, browser-broker, pages, workspace, artifacts, memory-gate, code,
-  # skills; and web search, which needs it to name the plan account given to it).
+  # skills; and web search, which checks who a call is for).
   VERA_IDENTITY_KEY_FILE: /run/vera/identity.key
   # The code the image carries (read-only); the services read it from here, never from a home.
   VERA_REPO_ROOT: /opt/vera
@@ -138,6 +138,8 @@ services:
       # host's network namespace cannot read the conversations with no password. The devbox keeps the unauthenticated loopback default.
       - MONGO_URI=${VERA_DB_URI:-mongodb://127.0.0.1:27018/LibreChat}
       - NODE_ENV=production
+      # The mounted folder: by itself the head picks one from its working directory (/app/logs), which goes with the container (the error log at every update).
+      - LIBRECHAT_LOG_DIR=/app/api/logs
       # Where the head listens. The devbox's head answers on 3080 itself; on the compose profile the render sets 3081 and the `head-switch` below owns 3080,
       # so a second head can run beside this one while an update is checked, and everything that reaches the head at 127.0.0.1:3080 keeps doing so.
       - PORT=${VERA_HEAD_PORT:-3080}
@@ -201,6 +203,7 @@ services:
     environment:
       - MONGO_URI=${VERA_DB_URI:-mongodb://127.0.0.1:27018/LibreChat}
       - NODE_ENV=production
+      - LIBRECHAT_LOG_DIR=/app/api/logs
       - MEILI_HOST=http://172.30.4.10:7700
       - PORT=${VERA_HEAD_NEXT_PORT:-3082}
       - SCHEDULES_DISABLED=true
@@ -828,7 +831,7 @@ services:
       - *svc-home
       - *tenant-mount
       - ${VERA_STATE:-/nonexistent}/svc/websearch/credentials:/run/vera/credentials:ro
-      # On a plan, the research model's account is named by its prefix, an HMAC under the identity key (src/providers/service-subscription.mjs).
+      # The identity of the person who asked is checked here before their model and account are asked of Settings (src/providers/person-jobs.mjs).
       - *identity-mount
 
   # The memory gate between every agent and Hindsight (src/services/memory-gate/gate.mjs). Reads the real Hindsight key and the head's key from
@@ -1057,11 +1060,16 @@ services:
       com.vera.inputs: ${VERA_INPUTS_PROJECTS:-none}
     profiles: [projects]
     command: ["node", "src/install/run-service.mjs", "projects"]
+    environment:
+      <<: *service-env
+      # The voice of a project chat's agent, so that its notes run on a model the person has for that voice.
+      VERA_AGENTS_FILE: /run/vera/agents.json
     volumes:
       - *svc-home
       - *tenant-mount
       - ${VERA_STATE:-/nonexistent}/svc/projects/credentials:/run/vera/credentials:ro
       - *identity-mount
+      - ${VERA_STATE:-/nonexistent}/agents.json:/run/vera/agents.json:ro
 
   # Every person's files, one folder per voice (docs/servers/workspace.md): loopback only, no port is published (the service shares the
   # host's network and binds 127.0.0.1), and its data is the data directory's `workspace` folder, which the backup carries as its own tree.

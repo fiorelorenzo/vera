@@ -14,6 +14,7 @@ export type UsageGroupBy =
   | 'provider'
   | 'project'
   | 'conversation'
+  | 'job'
   | 'day';
 
 export const GROUPINGS: readonly UsageGroupBy[] = [
@@ -23,6 +24,7 @@ export const GROUPINGS: readonly UsageGroupBy[] = [
   'provider',
   'project',
   'conversation',
+  'job',
   'day',
 ];
 

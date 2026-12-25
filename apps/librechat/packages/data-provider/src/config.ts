@@ -1570,10 +1570,10 @@ export const askUserQuestionRetainedAnswersSchema = z.object({
  * Behavior of the `ask_user_question` tool beyond the admin kill switch
  * (`filteredTools` / `includedTools`).
  *
- * `retainedAnswers`: every answer the user gave to an agent's question is
- * quoted verbatim in the run's user context, so it survives after the
- * messages that carried it were summarized, pruned or dropped from the context
- * window. On by default.
+ * `retainedAnswers`: every answer the user gave to an agent's question, and what
+ * became of every card a voice presented, is quoted verbatim in the run's user
+ * context, so it survives after the messages that carried it were summarized,
+ * pruned or dropped from the context window. On by default.
  */
 export const askUserQuestionConfigSchema = z
   .object({

@@ -11,6 +11,10 @@
 //
 // With Vera Code installed in a tracker, the tracker's webhook is the one other thing forwarded: one path, to the code service.
 //
+// With `acme` and `internal`, plain HTTP redirects the installation's own names and closes the connection for any other, the bare address included, and
+// 443 holds certificates for those names alone. `deploy.ingress.address` (`acme`) binds every listener to the addresses named, for a machine where something
+// else holds one of the ports elsewhere; unset, the proxy listens on all of them.
+//
 // `deploy.ingress.kind` `private` is the same proxy behind somebody else's: plain HTTP on the one private address the operator names, for a load balancer that holds the
 // certificate. It answers only the listed proxies (and this machine's own checks), and takes the client's address from them alone.
 //
@@ -18,6 +22,7 @@
 import { GITHUB_WEBHOOK_PATH } from "../services/code/github-intake.mjs";
 import { WEBHOOK_PATH } from "../services/code/linear-intake.mjs";
 import { SANDBOX_PATH, appsSandbox } from "../tenant/apps-host.mjs";
+import { listenAddresses } from "../tenant/compose-profile.mjs";
 
 // The authorization server's own fixed routes (docs/servers/gws.md; the same list `site.conf.tmpl` carries).
 const GWS_PATHS = ["/.well-known/oauth-authorization-server", "/.well-known/oauth-protected-resource", "/authorize", "/token", "/register", "/consent", "/oauth2callback", "/attachments/*"];
@@ -35,7 +40,7 @@ export function codeWebhook({ features, code }) {
 }
 
 /**
- * @param {{ domain: string, deploy?: { ingress?: { kind: string, email?: string, appsHost?: string } }, servers?: { auth?: { kind?: string } }[], features?: { code?: boolean }, code?: { port: number, installations: object[] } }} tenant
+ * @param {{ domain: string, deploy?: { ingress?: { kind: string, email?: string, address?: string | string[], acmeCa?: string, appsHost?: string } }, servers?: { auth?: { kind?: string } }[], features?: { code?: boolean }, code?: { port: number, installations: object[] } }} tenant
  * @returns {string}
  */
 export function renderCaddyfile(tenant) {
@@ -60,6 +65,9 @@ export function renderCaddyfile(tenant) {
     ...(behind ? [`\t\ttrusted_proxies static ${behind.trustedProxies.join(" ")}`, "\t\ttrusted_proxies_strict"] : []),
     "\t}",
     ...(ingress.kind === "acme" && ingress.email ? [`\temail ${ingress.email}`] : []),
+    ...(ingress.kind === "acme" && ingress.acmeCa ? [`\tacme_ca ${ingress.acmeCa}`] : []),
+    // Every listener, port 80 and HTTP/3's UDP one included.
+    ...(ingress.kind === "acme" && ingress.address ? [`\tdefault_bind ${listenAddresses(ingress).join(" ")}`] : []),
     "}",
     "",
   ];
@@ -144,7 +152,27 @@ export function renderCaddyfile(tenant) {
     "\t}",
   ];
 
-  if (!behind) return [...global, `${tenant.domain} {`, ...route, "}", "", ...(apps ? [`${apps.host} {`, ...sandbox, "}", ""] : [])].join("\n");
+  if (!behind) {
+    const names = [tenant.domain, ...(apps ? [apps.host] : [])];
+    return [
+      ...global,
+      `${tenant.domain} {`,
+      ...route,
+      "}",
+      "",
+      ...(apps ? [`${apps.host} {`, ...sandbox, "}", ""] : []),
+      // Written out in place of Caddy's own redirect, which would also send on whatever name or address it was asked for. The certificate
+      // authority's HTTP challenge is answered before any of this.
+      `${names.map((name) => `http://${name}`).join(", ")} {`,
+      "\tredir https://{host}{uri} 308",
+      "}",
+      "",
+      "http:// {",
+      "\tabort",
+      "}",
+      "",
+    ].join("\n");
+  }
 
   // `route` keeps the order written: without it Caddy would answer a `handle` before the refusal. A balancer's health check carries the target's address as Host, so the site takes any.
   const site = (name, lines) => {
