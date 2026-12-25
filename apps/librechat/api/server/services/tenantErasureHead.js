@@ -69,6 +69,7 @@ const RAW_SWEEP = {
     tenantoutsideaccesses: ['userId'],
     tenantoutsidechoices: ['userId'],
     tenantoutsidestates: ['accountId'],
+    tenantoutsidecalls: ['userId'],
   },
   chats: { quickprompts: ['user'], agent_paused_jobs: ['userId'], mcp_last_tool_lists: ['userId'] },
 };
