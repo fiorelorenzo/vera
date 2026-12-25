@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// The code reader: a read-only copy of every repository a project links, brought to the head of its branch before an analysis, and bounded
-// reads of it (docs/servers/code-reader.md). Loopback only. Usage: node server.mjs [--port 8337]
+// The code reader: a read-only copy of every repository a project links, brought to the head of its branch before an analysis, bounded
+// reads of it and the MCP tools a voice makes them with (docs/servers/code-reader.md). Loopback only. Usage: node server.mjs [--port 8337]
 //
 // The bearer is the `CODE_READER_API_KEY` credential (`CODE_READER_TOKEN_FILE` overrides the file), which the access service also takes from
 // this one. State: the copies, in `VERA_CODE_COPIES_DIR` (default `~/.local/state/vera/code-reader`), which is this service's alone.
@@ -16,7 +16,9 @@ import { serveMcp } from "../skills/mcp-http.mjs";
 import { createCopies } from "./copies.mjs";
 import { createGit } from "./git.mjs";
 import { createHttp } from "./http.mjs";
+import { createPulls } from "./pulls.mjs";
 import { createReader } from "./reader.mjs";
+import { createTools } from "./tools.mjs";
 
 const argv = process.argv.slice(2);
 const portArg = argv.indexOf("--port");
@@ -35,15 +37,16 @@ const copies = createCopies({
 });
 const access = createCodeAccessClient({ url: `http://127.0.0.1:${tenant.settings?.port ?? DEFAULT_SETTINGS_PORT}`, key });
 const reader = createReader({ copies, access, git, log });
+const { authorize } = serviceAccess({ aud: "code-read" });
+const tools = createTools({ reader, authorize, pull: createPulls(), log });
 
 const server = serveMcp({
   port: PORT,
   token: key(),
   serverName: "code-reader",
-  // The reading tools of a voice are not mounted here yet.
-  tools: [],
-  call: async (name) => ({ isError: true, text: `unknown tool ${name}` }),
-  http: createHttp({ reader, authorize: serviceAccess({ aud: "code-read" }).authorize, log }),
+  tools: tools.definitions,
+  call: tools.call,
+  http: createHttp({ reader, authorize, log }),
   status: () => copies.stats(),
   onListening: (addr) => log({ level: "info", msg: "code reader listening", host: addr.address, port: addr.port }),
 });
