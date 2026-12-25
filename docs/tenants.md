@@ -464,6 +464,8 @@ gates: { pendingTtlHours: 48, resolvedTtlDays: 7 }
 ```
 
 - `deploy.ingress.appsHost`: the second name MCP Apps views are served from, `apps.<domain>` unless set; with `private` or `none`, setting it is what turns Apps on; not with `tunnel`, nor one of the head's own names ([install.md](install.md#the-name-mcp-apps-are-served-from)).
+- `deploy.ingress.address`: with `private`, which needs it, one private address; with `acme`, optional, one address of the machine or a list of one IPv4 and one IPv6, which the proxy then listens on alone ([install.md](install.md#listening-on-named-addresses)).
+- `deploy.ingress.acmeCa`: with `acme`, another ACME directory than Let's Encrypt's, such as its staging one; an `https` URL ([install.md](install.md#trying-a-certificate-authority-first)).
 - `deploy.ingress`: `email` only with `acme`; `tunnelTokenRef` (remotely managed) or `tunnelCredentialsRef` with `tunnelId` (locally managed) only with `tunnel`, and exactly one of the two ways ([install.md](install.md#public-access)).
 - `inbox.senders`: one row per sender the inbound route accepts, each with its own token (`tokenRef` names a credential) and the user whose conversation it lands in. `email` lets a service that knows someone only by email find their sender; name it on every sender with several people. Without `inbox`, the route answers 503.
 - `retention`: decides how long a conversation survives before the data exists. `temporary` expires only temporary chats; `all` gives every conversation and message an expiry. Unset, the head's own default applies, which is a decision nobody made.
