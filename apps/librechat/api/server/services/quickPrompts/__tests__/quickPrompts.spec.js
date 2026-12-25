@@ -540,6 +540,15 @@ describe('the job', () => {
     text: JSON.stringify({ prompts: [{ item: 't1', text: 'Reconcile the unmatched payouts' }] }),
   };
 
+  it("computes nothing and calls no model for a person Vera's rounds look for", async () => {
+    const clock = { t: Date.now() };
+    await db.conversations.insertOne(convo(ALICE, 'Payouts', 2 * QUIET_MS, clock.t));
+    const complete = jest.fn();
+    const [ran] = await make(clock, complete, { engineOn: async () => true }).tick();
+    expect(ran.outcome).toBe('rounds_on');
+    expect(complete).not.toHaveBeenCalled();
+  });
+
   it('waits for 30 quiet minutes, runs once, and not again within the hour or without new activity', async () => {
     const clock = { t: Date.now() };
     await db.conversations.insertOne(convo(ALICE, 'Stripe', 5 * MINUTE, clock.t));
@@ -720,6 +729,26 @@ describe('the job', () => {
     const job = make(clock, complete, { getConfig: () => ({ max: 4, model: null, fallback: [] }) });
     expect(await job.tick()).toEqual([]);
     expect(await sets.countDocuments({})).toBe(0);
+  });
+});
+
+describe("where Vera's rounds are on for the person", () => {
+  const config = { max: 4, fallback: ['First fixed'] };
+  const deps = (history, doc) => ({
+    engineOn: true,
+    getSet: async () => doc,
+    closedKeys: async () => new Set(),
+    hasHistory: async () => history,
+    schedules: {},
+    conversations: {},
+  });
+  const doc = { computedAt: new Date(), prompts: [{ text: 'Old', source: 'followup' }] };
+
+  it("shows no set of the job's, and the fixed prompts to a person with no history", async () => {
+    const read = (history) =>
+      promptsFor({ user: { id: 'a' }, config, now: Date.now(), deps: deps(history, doc) });
+    expect((await read(true)).prompts).toEqual([]);
+    expect((await read(false)).prompts).toEqual([{ text: 'First fixed', source: null }]);
   });
 });
 

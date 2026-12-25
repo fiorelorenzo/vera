@@ -39,6 +39,8 @@ A voice the work is handed to shows its face only when it is one of the picker's
 
 ## Quick prompts: suggested first messages under the greeting
 
+For a person whose rounds are on ("Initiative" below: the installation's switch and their own) the job computes no set and calls no model, and a set it wrote before is not shown; the tenant's fixed prompts still show to a person with no history.
+
 The tenant file renders one variable, `TENANT_QUICK_PROMPTS` (`{ max, model, fallback }`); without it the route answers 404, `/api/config` says `quickPromptsEnabled: false`, no job is armed and the screen draws nothing.
 
 **The screen.** `client/src/components/Chat/Landing.tsx` no longer draws the voice's description (`entity.description`, a model spec's description, the
@@ -91,7 +93,7 @@ Where the quick prompts are, `Landing` mounts `Chat/Initiative/Initiative.tsx`. 
 switch, draft fields, actions (each with what follows from it, and the words it takes) and how it opens (in place, or at an address).
 The list (`RowList.tsx`, `Row.tsx`) knows nothing of any source: what has such things maps them to rows.
 
-Two sources fill it today: every question that belongs to no chat (`Chat/Asks/questionRows.ts`), of Vera Code, a connected machine
+A third source is the matters of Vera's rounds (`Chat/Initiative/matterRows.ts`, "What the screen shows" below). Two others fill it too: every question that belongs to no chat (`Chat/Asks/questionRows.ts`), of Vera Code, a connected machine
 or a key, and the cards Vera Code filed without asking (`Chat/Code/filedRow.ts`, one `done` row). No question is a card above the
 composer. A password request is no row here: it is typed where its browser is, and only where the deployment has no browser panel it
 stays a card above the composer (`Chat/Asks/ChatQuestions.tsx`).
@@ -123,7 +125,7 @@ keyboard), `Chat/Asks/__tests__/WaitingLine.spec.tsx`, `Chat/Code/__tests__/Code
 
 ## Initiative: Vera's own rounds
 
-Vera checks for something new by herself, and a round **records matters and prepares drafts** in the person's files; nothing shows on the new chat screen yet. The settings are read live, so a change applies to the next check with no restart.
+Vera checks for something new by herself, and a round **records matters and prepares drafts** in the person's files; the new chat screen shows them. The settings are read live, so a change applies to the next check with no restart.
 
 | Setting | Who | Where |
 | --- | --- | --- |
@@ -132,7 +134,7 @@ Vera checks for something new by herself, and a round **records matters and prep
 | model (`models.services.initiative.model`; unset, the middle one each person has) | administrator | Settings, Models and accounts, the Initiative row; no person chooses it |
 | on or off for themselves (on by default) | each person | Settings, Your models, under the Initiative row; drawn only while the installation has it on |
 
-`initiativeFor(person)` (`api/server/services/initiative`) is the one answer: `{ runs: true, ref, everyMinutes }`, or `{ runs: false, reason }` with `unavailable` (no Settings service to ask), `off`, `person_off`, or why no model of theirs runs it. The installation's part comes from the Settings service (`GET /v1/initiative`), the model from the resolver (`GET /v1/accounts/model?job=initiative`, a job nobody may choose), the person's switch from their user record (`personalization.initiative`), set by `PUT /api/tenant/initiative`. The quick prompts job does not read these: its cards are not the rounds.
+`initiativeFor(person)` (`api/server/services/initiative`) is the one answer: `{ runs: true, ref, everyMinutes }`, or `{ runs: false, reason }` with `unavailable` (no Settings service to ask), `off`, `person_off`, or why no model of theirs runs it. The installation's part comes from the Settings service (`GET /v1/initiative`), the model from the resolver (`GET /v1/accounts/model?job=initiative`, a job nobody may choose), the person's switch from their user record (`personalization.initiative`), set by `PUT /api/tenant/initiative`. The quick prompts job reads only whether they are on for a person, and then leaves that person alone.
 
 While the plan that would pay is above 80% of a window the answer is `runs: false, reason: "window"`, with `resetsAt` when the reset is known: the model is asked as background work, and a plan account with it.
 
@@ -159,7 +161,7 @@ Every five minutes the head (`api/server/services/initiative`, `check.js`) takes
 
 ### The reader
 
-A round's model looks around for one person in one voice and hands over a record. It can only call what the code builds for it (`toolbox.js`): there is no tool that writes, no browser and no sandbox in the list.
+A round's model looks around for one person in one voice and hands over a record. It can only call what the code builds for it (`toolbox.js`): there is no tool that writes, no browser and no sandbox in the list. Every call is made as the voice's own agent, since the workspace refuses a call that names no voice and the web search picks its model by it. `__tests__/hostile.spec.js` runs a whole round with instructions planted in a mail, an event and a web page and a model that obeys them: no write outside the matter's folder, no request to the planted address, nothing of another voice.
 
 | tool | what it is |
 | --- | --- |
@@ -193,10 +195,18 @@ After the reader, up to two of the matters it found worth preparing are made (`m
 
 After a person's rounds, one call with **no tools** reads the open matters of every voice (`lastPass.js`), orders them by deadline and consequence, groups those that are one thing or that clash, and writes the opening line in the person's language (the page's at their last message, else the installation's). The answer is reduced to an order and groups of the matters it was given and short plain texts with no address, IBAN, phone number or long run of digits (such a text is dropped): it cannot make a matter or an action. With nothing open there is no call and no line.
 
-It is the only run that sees more than one voice. What it says is kept with the person's check record (`initiativechecks.brief`), not as matters, and no reader or maker is ever given it.
+It reads the rounds' matters only (those with what a round found), never the records of the quick prompts job. It is the only run that sees more than one voice. What it says is kept with the person's check record (`initiativechecks.brief`), not as matters, and no reader or maker is ever given it.
 
 `GET /api/tenant/initiative/matters` is what a screen reads (`feed.js`): `{ line, rows, checked }`, `line` being `{ text, about }` with the matters it speaks of. A row is `{ id, voice, voiceLabel, title, summary, deadline?, state: "blocking" | "waiting", work, sources, note?, also? }`, in the pass's order, a group as one row with its `note` and the others under `also`; `work` is files of the voice's workspace (`{ kind: "file", path }`) or the one question (`{ kind: "question", text }`, which makes the row blocking). `checked` is what was found settled in the last 48 hours. A matter closed since the pass is gone from the answer. A group's note goes when any of the group is closed or of a voice taken away; the line goes when a matter it speaks of is closed, or any matter the pass read is no longer the person's. "Clear suggestions" removes it too.
 
+
+### What the screen shows
+
+With the installation's switch off the page asks nothing and the screen is as it was: the client asks for matters only where `/api/config` says `initiativeEnabled`, and the head keeps that answer for a minute, so a change shows at the next load after it.
+
+`useMatterRows` (`Chat/Initiative/matterRows.ts`) maps the answer above to rows of the list: one row per matter or group, the first open when no run is stopped, its deadline, prepared files and question as facts, the matters grouped with it as items. They join the list once the questions are known, so a stopped run stays first; a matter stops nothing and is announced in its own words. "Open in chat" is a link to `/c/new?spec=<voice>&matter=<id>`, with no word of the matter in the address: the new chat reads the matters, then puts the title, summaries, files and sources in the composer, not sent. "Done", "Tomorrow" and "Not interested" are `POST /api/tenant/initiative/matters/:id` `{ action: "done" | "put_off" | "not_interested" }`, for every matter of the row; put off returns at 06:00 of the person's next day, and a matter already refused, done or settled stays so. `checked` is one quiet line. The opening line takes the greeting's place on the root voice's new chat, with the titles it speaks of under it; with no line the greeting is as before. A temporary chat shows none of it.
+
+The copy of the first screen kept on the device (`Boot/bootCopy.ts`) holds no word of a matter, only how many rows there were, so their room and the heading's are held while they are read.
 
 ## Matters: what Vera noticed, and what became of it
 

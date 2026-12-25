@@ -240,10 +240,11 @@ function untilAborted(signal) {
 /**
  * One call, as the person, through the head's own `callTool`. Answers the tool's raw MCP result (`{ content, isError, ... }`, before the
  * head formats it for a model), or throws: whatever `callTool` throws, or a `TimeoutError` when `signal` fires first.
- * @param {{ req: { user: object, config?: object }, server: string, config: object, tool: string, args: object, signal: AbortSignal }} call
+ * @param {{ req: { user: object, config?: object }, server: string, config: object, tool: string, args: object, signal: AbortSignal,
+ *   agentId?: string }} call `agentId`: the agent the call is made as, which a service scoped by voice reads its voice from
  * @returns {Promise<object | null>}
  */
-async function invokeTool({ req, server, config, tool, args, signal }) {
+async function invokeTool({ req, server, config, tool, args, signal, agentId }) {
   const user = req.user;
   const mcpManager = getMCPManager();
   let raw = null;
@@ -265,6 +266,7 @@ async function invokeTool({ req, server, config, tool, args, signal }) {
       toolName: tool,
       provider: 'anthropic',
       toolArguments: args,
+      agentId,
       options: { signal },
       customUserVars,
       flowManager: getFlowStateManager(getLogStores(CacheKeys.FLOWS)),

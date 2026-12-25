@@ -87,7 +87,7 @@ export function createCodeService({ appUrl, stateDir, installations, trackers, o
     /** What a run asks while it works (`run-tools.mjs`); the runner calls it under its claim. */
     tools,
     /** What the head asks for a person (`head-api.mjs`), and what a voice reads and proposes in their name (`mcp.mjs`). */
-    head: createHeadApi({ place, store, board, filed, strings, owner, administers: mayPublish, now }),
+    head: createHeadApi({ place, store, board, filed, tracker, owner, administers: mayPublish, now }),
     propose: (caller, input) => plans.propose(caller, input),
     filed,
     find: ({ email, card }) => find({ board: store.state, email, owner, card, now: now() })?.told ?? null,

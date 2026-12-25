@@ -346,6 +346,7 @@ test("a card its tracker will not mark stays in the queue and is not tried at ev
   assert.equal(await w.ask(), null);
   assert.equal(tried, 1);
   assert.deepEqual([w.names(), w.said()], [["APP-1"], []]);
+  assert.deepEqual(w.service.board.queue()[0].reasons, [{ code: "unread" }], "the queue says why it is passed over");
   w.tracker.refuses = null;
   await w.pass(SEARCH_LAG_MS);
   assert.equal((await w.ask()).id, "APP-1");

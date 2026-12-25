@@ -16,6 +16,7 @@ const RAIL_LABEL_KEYS: Record<string, TranslationKeys> = {
   'memory-browser': 'com_memory_navigation',
   schedules: 'com_nav_rail_schedules',
   approvals: 'com_nav_rail_approvals',
+  code: 'com_code_queue_title',
   'tenant-settings': 'com_tenant_settings_title',
   insights: 'com_insights_navigation',
 };
