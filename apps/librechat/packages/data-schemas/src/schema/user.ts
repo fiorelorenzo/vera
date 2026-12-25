@@ -217,11 +217,6 @@ const userSchema: Schema<IUser> = new Schema<IUser>(
           enum: STATEFUL_CODE_ENVIRONMENTS,
           default: 'user',
         },
-        /** TENANT-ONLY: this person's model for work another voice hands to a voice, `<provider id>/<model id>`. */
-        delegatedModels: {
-          type: [{ _id: false, voice: String, model: String }],
-          default: undefined,
-        },
         /** TENANT-ONLY: the sites whose pictures a card shows this person without a press. */
         pictureSites: {
           type: [String],

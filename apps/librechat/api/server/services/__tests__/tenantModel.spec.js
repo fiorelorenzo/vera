@@ -1,10 +1,15 @@
 jest.mock('../tenantChoices', () => ({
   fetchChoices: jest.fn(),
-  fetchJobModel: jest.fn(),
+  fetchTurnModels: jest.fn(),
   keepRoute: jest.fn(),
   settingsConfigured: jest.fn(),
 }));
-const { fetchChoices, fetchJobModel, keepRoute, settingsConfigured } = require('../tenantChoices');
+const {
+  fetchChoices,
+  fetchTurnModels,
+  keepRoute,
+  settingsConfigured,
+} = require('../tenantChoices');
 const {
   resolveTurnModel,
   resolveRef,
@@ -630,7 +635,13 @@ describe('a voice on a plan, with no choice made', () => {
     return { ...result, user, endpointOption };
   };
   const answers = (answer) =>
-    fetchJobModel.mockResolvedValue(answer && { job: 'voice:chat', ...answer });
+    fetchTurnModels.mockImplementation(async (_user, jobs) =>
+      answer == null
+        ? null
+        : jobs.map((entry) => (entry.job === 'voice:chat' ? { job: entry.job, ...answer } : null)),
+    );
+  /** The jobs of each question, in the order they were asked. */
+  const asked = () => fetchTurnModels.mock.calls.map(([, jobs]) => jobs);
 
   beforeEach(() => {
     jest.clearAllMocks();
@@ -644,11 +655,13 @@ describe('a voice on a plan, with no choice made', () => {
     const result = await run({ agent });
     expect(result.agent).toBe(agent);
     expect(result.automatic).toBeUndefined();
-    expect(fetchJobModel).toHaveBeenCalledWith(result.user, 'voice:chat', {
-      talking: true,
-      kept: undefined,
-      route: true,
-    });
+    expect(asked()).toEqual([
+      [
+        { job: 'voice:chat', talking: true, kept: undefined, route: true },
+        { job: 'summaries' },
+        { job: 'titles', own: 'chatgpt/gpt-5-codex', route: true },
+      ],
+    ]);
     expect(keepRoute).toHaveBeenCalledWith(
       result.user,
       expect.objectContaining({ modelId: 'gpt-5-codex' }),
@@ -674,11 +687,11 @@ describe('a voice on a plan, with no choice made', () => {
     answers({ ref: 'openai/gpt-5' });
     const autoModel = { agent_id: 'agent_vera', ref: 'openai/gpt-5-mini' };
     await run({ conversation: { conversationId: 'c1', autoModel } });
-    expect(fetchJobModel.mock.calls[0][2].kept).toBe('openai/gpt-5-mini');
+    expect(asked()[0][0].kept).toBe('openai/gpt-5-mini');
     await run({
       conversation: { conversationId: 'c1', autoModel: { ...autoModel, agent_id: 'agent_other' } },
     });
-    expect(fetchJobModel.mock.calls[1][2].kept).toBeUndefined();
+    expect(asked()[1][0].kept).toBeUndefined();
   });
 
   it('stays on the chat’s model when the service does not answer', async () => {
@@ -722,17 +735,30 @@ describe('a voice on a plan, with no choice made', () => {
     expect(result.user.subscriptionRefusal).toBe('no_model');
   });
 
-  it('says nothing to the service where the person chose, where the voice is on a key, or there is none', async () => {
+  it('asks no voice where this chat chose a model, and judges the title on the voice’s own', async () => {
     answers({ ref: 'openai/gpt-5' });
     const chosen = await run({
       conversation: { conversationId: 'c1', modelOverride: 'openai/gpt-5-mini' },
     });
     expect(chosen.agent.model).toBe('gpt-5-mini');
-    await run({ conversation: null, body: { modelOverride: 'chatgpt/gpt-5-codex' } });
-    await run({ agent: voice() });
+    await run({ conversation: null, body: { modelOverride: 'openai/gpt-5-mini' } });
+    const own = 'chatgpt/gpt-5-codex';
+    const summaries = { job: 'summaries' };
+    expect(asked()).toEqual([
+      [summaries],
+      [summaries, { job: 'titles', chat: own, own, route: true }],
+    ]);
     settingsConfigured.mockReturnValue(false);
+    fetchTurnModels.mockClear();
     await run({});
-    expect(fetchJobModel).not.toHaveBeenCalled();
+    expect(fetchTurnModels).not.toHaveBeenCalled();
+  });
+
+  it("runs the person's own choice for the voice, on a key too, and never keeps it as Vera's pick", async () => {
+    answers({ ref: 'openai/gpt-5-mini', source: 'person' });
+    const result = await run({ agent: voice() });
+    expect(result.agent.model).toBe('gpt-5-mini');
+    expect(result.automatic).toBeUndefined();
   });
 
   it('answers on the model they have when what they chose is refused, and says so', async () => {

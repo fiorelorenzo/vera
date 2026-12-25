@@ -109,6 +109,12 @@ export const PERSON_TERMS: Record<string, TranslationKeys[]> = {
     'com_settings_reach_home_title',
     'com_settings_reach_install',
   ],
+  'my-models': [
+    'com_tenant_settings_jobs_group_answer',
+    'com_tenant_settings_jobs_group_behind',
+    'com_tenant_settings_jobs_group_alone',
+    'com_ui_initiative',
+  ],
   'my-connections': [
     'com_connections_tab_connectors',
     'com_connections_tab_browsers',
