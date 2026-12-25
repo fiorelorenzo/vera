@@ -313,6 +313,11 @@ export async function rewriteAuthors({ dir, person, folder = null, git = "git" }
         continue;
       }
     }
+    // A version that stays though all it held is gone (the first one) no longer names their folder in its subject and trailers.
+    if (folder && message.includes(folder)) {
+      message = message.replaceAll(folder, `${folder.slice(0, folder.lastIndexOf("/") + 1)}${person.opaque}`);
+      moved = true;
+    }
     for (const [old, renamed] of map) {
       if (message.includes(`Undoes: ${old}`)) {
         message = message.replaceAll(`Undoes: ${old}`, `Undoes: ${renamed}`);
