@@ -304,7 +304,10 @@ export default function SettingsView() {
   const areas = AREAS.filter(
     (a) =>
       (a.id !== 'skills' || startupConfig?.teamSkillsEnabled === true) &&
-      (a.id !== 'code' || startupConfig?.codeEnabled === true) &&
+      /* Listed while it is off too, to who can turn it on. */
+      (a.id !== 'code' ||
+        startupConfig?.codeEnabled === true ||
+        (access?.write ?? state.data?.capabilities.includes('settings.write') === true)) &&
       (a.id !== 'backup' || (access?.owner ?? backups.isSuccess)) &&
       (a.id !== 'updates' || (access?.write ?? (updates.isSuccess || updates.data !== undefined))),
   );

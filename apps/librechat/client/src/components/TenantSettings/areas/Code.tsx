@@ -1,10 +1,9 @@
 import { useState } from 'react';
-import { useTranslation } from 'react-i18next';
 import { Button } from '@librechat/client';
 import { useAuthContext } from '~/hooks/AuthContext';
 import { useLocalize } from '~/hooks';
 import type { TranslationKeys } from '~/hooks';
-import { formatNumber, formatWhen } from '~/utils';
+import { formatNumber } from '~/utils';
 import { CredentialRow } from '../CredentialRow';
 import { AreaIntro, Block, ENTER, card } from '../ui';
 import {
@@ -23,14 +22,17 @@ import {
 } from '../code/model';
 import { Chips, Pick, Row, TypedRow } from '../code/parts';
 import { useCodeSetup } from '../code/useCodeSetup';
+import { useCodeChecks } from '../code/useCodeAdmin';
+import LinearSetup from '../code/LinearSetup';
+import GitHubSetup from '../code/GitHubSetup';
+import MachineStep from '../code/MachineStep';
+import VoiceTools from '../code/VoiceTools';
+import Activate from '../code/Activate';
 import Projects from '../code/Projects';
 import type { CodeConfig, CodeInstallation } from '../code/model';
-import type { CodeSetup, PairedMachine } from '../code/useCodeSetup';
+import type { CodeSetup } from '../code/useCodeSetup';
 import type { AreaProps } from './types';
 import type { Path } from '../types';
-
-/** The command that pairs a machine, typed as it is in every language. */
-const PAIR = 'vera code enable';
 
 type Props = AreaProps & {
   draft: CodeConfig;
@@ -260,7 +262,6 @@ function AtOnce({ setup, ...p }: Props & { setup: CodeSetup | undefined }) {
 
 function Runs(p: Props) {
   const localize = useLocalize();
-  const [replacing, setReplacing] = useState(false);
   const agent = p.draft.agent ?? {};
   const stored = (p.state.config as { code?: CodeConfig }).code?.agent?.limits;
   const roles = agent.models?.roles ?? {};
@@ -272,7 +273,6 @@ function Runs(p: Props) {
   const reviewing = agent.advisor?.enabled === true;
   const reviewerPath: Path = ['code', 'agent', 'models', 'roles', 'advisor'];
   const enabledPath: Path = ['code', 'agent', 'advisor', 'enabled'];
-  const key = p.state.credentials.find((row) => row.ref === p.draft.githubApp?.privateKey);
   const hours = (value: unknown) => {
     if (typeof value !== 'number' || value <= 0 || value % 60 !== 0) {
       return null;
@@ -372,46 +372,6 @@ function Runs(p: Props) {
           onChange={(value) => p.set(['code', 'agent', 'limits', 'wallClockMin'], value)}
         />
         <Row
-          label={localize('com_tenant_settings_code_github_app')}
-          help={localize('com_tenant_settings_code_github_app_help')}
-          source={localize(
-            p.draft.githubApp
-              ? 'com_tenant_settings_code_source_config'
-              : 'com_tenant_settings_code_source_default',
-          )}
-        >
-          <span
-            className={
-              key?.set
-                ? 'text-status-success text-sm font-medium'
-                : 'text-text-secondary text-sm font-medium'
-            }
-          >
-            {localize(
-              key?.set
-                ? 'com_tenant_settings_code_key_stored'
-                : 'com_tenant_settings_code_key_none',
-            )}
-          </span>
-          {key && p.canWrite && p.state.capabilities.includes('credentials.write') ? (
-            <Button
-              variant="outline"
-              className="min-h-11"
-              aria-expanded={replacing}
-              onClick={() => setReplacing(!replacing)}
-            >
-              {localize(
-                replacing ? 'com_tenant_settings_code_close' : 'com_tenant_settings_cred_replace',
-              )}
-            </Button>
-          ) : null}
-        </Row>
-        {replacing && key ? (
-          <ul>
-            <CredentialRow row={key} canWrite lang={p.lang} />
-          </ul>
-        ) : null}
-        <Row
           label={localize('com_tenant_settings_code_image')}
           source={localize('com_tenant_settings_code_source_operator')}
         >
@@ -424,70 +384,25 @@ function Runs(p: Props) {
   );
 }
 
-function Machines({ machines }: { machines: PairedMachine[] }) {
-  const localize = useLocalize();
-  const { i18n } = useTranslation();
-  const state = ({ online, running, seenAt }: PairedMachine) => {
-    if (!online) {
-      return seenAt
-        ? localize('com_tenant_settings_code_offline_since', {
-            when: formatWhen(seenAt, i18n.language),
-          })
-        : localize('com_tenant_settings_code_offline');
-    }
-    if (running === 0) {
-      return localize('com_tenant_settings_code_online');
-    }
-    return localize(
-      running === 1
-        ? 'com_tenant_settings_code_online_cards_one'
-        : 'com_tenant_settings_code_online_cards_other',
-      { count: running },
-    );
-  };
-  const help = localize('com_tenant_settings_code_machines_help', { command: '\u0000' }).split(
-    '\u0000',
-  );
-  return (
-    <section aria-label={localize('com_tenant_settings_code_machines')} className="mt-8">
-      <h3 className="text-base font-semibold">{localize('com_tenant_settings_code_machines')}</h3>
-      <p className="text-text-secondary mt-0.5 mb-2 text-sm">
-        {help[0]}
-        <code className="bg-surface-tertiary rounded px-1 font-mono text-xs">{PAIR}</code>
-        {help[1]}
-      </p>
-      {machines.length > 0 ? (
-        <div className={card}>
-          {machines.map((machine) => (
-            <Row
-              key={machine.key}
-              label={machine.name}
-              source={localize('com_tenant_settings_code_paired')}
-            >
-              <span
-                className={
-                  machine.online
-                    ? 'text-status-success text-sm font-medium'
-                    : 'text-text-secondary text-sm'
-                }
-              >
-                {state(machine)}
-              </span>
-            </Row>
-          ))}
-        </div>
-      ) : null}
-    </section>
-  );
-}
-
 /**
  * Vera Code (`docs/servers/code.md`): where delegated cards come from, what each project's card is worked in, how runs are set up and on
  * which machines. Each value says where it comes from, and is staged in the one bar. Who may not write sees the projects, and changes nothing.
  */
 export default function Code(p: AreaProps) {
+  const features = (p.state.config.features ?? {}) as Record<string, boolean>;
+  return features.code === true ? <Settings {...p} /> : <Activate {...p} />;
+}
+
+function Settings(p: AreaProps) {
   const localize = useLocalize();
   const setup = useCodeSetup();
+  /* What only an administrator sets up: keys, identities and who gets the tools. */
+  const administers =
+    p.canWrite &&
+    ['credentials.write', 'users.manage'].every((capability) =>
+      p.state.capabilities.includes(capability),
+    );
+  const checks = useCodeChecks(administers);
   const draft = draftOf(p.state.config, p.staged);
   /** A value the file says, or the product's own; a staged one is read as the file it will be written to. */
   const source = (path: Path) => {
@@ -515,6 +430,15 @@ export default function Code(p: AreaProps) {
           </p>
         </div>
       )}
+      {administers ? (
+        <LinearSetup
+          domain={String(p.state.config.domain ?? '')}
+          installation={(draft.installations ?? []).find(({ tracker }) => tracker === 'linear')}
+          checks={checks.data}
+          lang={p.lang}
+          onJob={p.onJob}
+        />
+      ) : null}
       {p.canWrite ? (
         <Block
           title={localize('com_tenant_settings_code_trackers')}
@@ -538,12 +462,23 @@ export default function Code(p: AreaProps) {
           </div>
         </Block>
       ) : null}
+      {administers ? (
+        <>
+          <GitHubSetup draft={draft} checks={checks.data} onJob={p.onJob} />
+          <VoiceTools
+            voices={
+              (p.state.config.voices ?? []) as React.ComponentProps<typeof VoiceTools>['voices']
+            }
+            onJob={p.onJob}
+          />
+        </>
+      ) : null}
+      {p.canWrite && setup.data?.machines ? <MachineStep machines={setup.data.machines} /> : null}
       <div className="mt-8">
         <Projects {...props} />
       </div>
       {p.canWrite ? <AtOnce {...props} setup={setup.data} /> : null}
       {p.canWrite ? <Runs {...props} /> : null}
-      {p.canWrite && setup.data?.machines ? <Machines machines={setup.data.machines} /> : null}
     </div>
   );
 }

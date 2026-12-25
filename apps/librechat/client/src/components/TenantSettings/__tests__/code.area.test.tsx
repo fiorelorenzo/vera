@@ -21,6 +21,7 @@ jest.mock('~/hooks', () => {
 jest.mock('~/hooks/AuthContext', () => ({
   useAuthContext: () => ({ user: { email: 'ada@example.com' } }),
 }));
+jest.mock('../code/useCodeAdmin', () => ({ useCodeChecks: () => ({ data: undefined }) }));
 jest.mock('../code/useCodeSetup', () => ({
   useCodeSetup: () => ({
     data: {
@@ -66,6 +67,7 @@ describe('the models and the token of a run', () => {
       revision: 'r1',
       capabilities: ['settings.read', 'settings.write', 'credentials.write'],
       config: {
+        features: { code: true },
         models: {
           providers: [
             { id: 'claude', kind: 'subscription', service: 'claude' },
@@ -168,6 +170,7 @@ describe('the models and the token of a run', () => {
 describe('the number of cards at once', () => {
   const state = {
     config: {
+        features: { code: true },
       code: {
         limits: { atOnce: 1 },
         projects: [
