@@ -3,7 +3,7 @@
 // runner says afterwards. Everything a runner says is stored in the outbox in the same write that accepts it.
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { add } from "./outbox.mjs";
-import { blocked, ordered } from "./queue.mjs";
+import { blocked, holdBack, ordered, pendingReady, unmarked } from "./queue.mjs";
 
 export const HEARTBEAT_MS = 30_000;
 /** A run token is good this long at most; a claim that lives on is given a new one an hour before. */
@@ -34,8 +34,9 @@ export const SLOW_REREAD_MS = 5 * 60_000;
 /** What a tracker says of a card that the queue is ordered by. */
 const FACTS = ["priority", "due", "position", "blockedBy"];
 
-/** Ends a card's work: done, or queued again when it was delegated anew while it was being delivered. */
-export function endCard(card, at) {
+/** Ends a card's work: done and held back, or queued again when it was delegated anew while it was being delivered. */
+export function endCard(state, key, at) {
+  const card = state.cards[key];
   // What is on the base branch stays said after the delivery is gone: such a card is not started over.
   if (card.delivery?.merged) card.merged = true;
   delete card.claim;
@@ -61,6 +62,7 @@ export function endCard(card, at) {
   } else {
     card.state = "done";
     card.doneAt = at;
+    holdBack(state, key, card.project, at);
   }
 }
 /** A card as a person is told of it: what it does, with its id beside; the id alone where the tracker's title is not known. */
@@ -68,6 +70,9 @@ export const cardName = ({ title, identifier, id }) => (title ? `"${title.length
 const hashOf = (token) => createHash("sha256").update(token).digest("hex");
 /** The id a run's selector (`anthropic/claude-sonnet-5:high`) asks its provider for, which is what the head counts and limits a call by. */
 const modelId = (selector) => selector.slice(selector.indexOf("/") + 1).replace(/:(off|auto|minimal|low|medium|high|xhigh|max)$/, "");
+/** One branch per card, the same for every run of it; a card that was started over keeps its later one (`rework`). */
+// An issue of GitHub is `repo#12`, and a `#` in a branch is trouble in every address.
+const branchOf = (known, name) => (known?.attempt ? known.branch : `vera/${name.toLowerCase().replace(/[^a-z0-9._-]+/g, "-")}`);
 
 /**
  * @param {object} args
@@ -77,8 +82,9 @@ const modelId = (selector) => selector.slice(selector.indexOf("/") + 1).replace(
  * @param {string[]} [args.architectures] - the architectures the run image is built for.
  * @param {string} [args.owner] - a card with no person is theirs.
  * @param {object} [args.strings] - what is said on a card no machine can run (`chatStrings(...).code.waits`); unset, nothing is said.
+ * @param {Pick<ReturnType<typeof import("./ready.mjs").createReady>, "keeps" | "seen" | "take" | "look">} [args.ready] - the cards Vera takes by herself.
  */
-export function createBoard({ store, tracker, projects = [], limits = {}, architectures = ARCHITECTURES, owner, strings, now = Date.now, heartbeatMs = HEARTBEAT_MS, log = () => {} }) {
+export function createBoard({ store, tracker, projects = [], limits = {}, architectures = ARCHITECTURES, owner, strings, ready, now = Date.now, heartbeatMs = HEARTBEAT_MS, place = () => ({ waits: strings }), log = () => {} }) {
   const lease = leaseMs(heartbeatMs);
   const claims = (state) => Object.values(state.cards).filter((card) => card.claim);
   const heldBy = (state, runner) => claims(state).filter((card) => card.claim.runner === runner);
@@ -145,7 +151,7 @@ export function createBoard({ store, tracker, projects = [], limits = {}, archit
   };
 
   const nameOf = (runner, about) => about.name ?? runner.slice(runner.lastIndexOf("/") + 1);
-  const said = (runner, about, [what, ...values]) => strings.lacks[what](nameOf(runner, about), ...values);
+  const said = (words, runner, about, [what, ...values]) => words.lacks[what](nameOf(runner, about), ...values);
 
   /**
    * What about the machines keeps the card from starting now, as `{ code, lacking }` or `{ code, pinned }`, `lacking` being
@@ -173,12 +179,12 @@ export function createBoard({ store, tracker, projects = [], limits = {}, archit
    * `{ why, pinned }` with `pinned` when the machine it waits for, the one with its session, is there and cannot run it, else `{ why }`; null
    * for one that only waits for a free slot.
    */
-  const whyNot = (state, card) => {
-    if (blocked(card)) return { why: strings.blocked(card.blockedBy.map(({ identifier }) => identifier)), blocked: true };
+  const whyNot = (state, card, words = strings) => {
+    if (blocked(card)) return { why: words.blocked(card.blockedBy.map(({ identifier }) => identifier)), blocked: true };
     const held = noMachine(state, card);
-    if (held?.code === "pinned-unable") return { why: strings.pinned(said(...held.lacking[0])), pinned: held.pinned };
-    if (held?.code === "no-machine") return { why: strings.none };
-    if (held?.code === "unable") return { why: strings.unable(held.lacking.map((each) => said(...each))) };
+    if (held?.code === "pinned-unable") return { why: words.pinned(said(words, ...held.lacking[0])), pinned: held.pinned };
+    if (held?.code === "no-machine") return { why: words.none };
+    if (held?.code === "unable") return { why: words.unable(held.lacking.map((each) => said(words, ...each))) };
     return null;
   };
 
@@ -210,6 +216,8 @@ export function createBoard({ store, tracker, projects = [], limits = {}, archit
   const quiet = new Map();
   /** Until when a card that could not be read is left where it is. */
   const unreadable = new Map();
+  /** Until when a ready card its tracker would not mark is left where it is: reading it again does not mend that. */
+  const unmarkable = new Map();
   /** When each card was last asked about, and each tracker's waiting cards last read together. */
   const readAt = new Map();
   const lookedAt = new Map();
@@ -217,15 +225,33 @@ export function createBoard({ store, tracker, projects = [], limits = {}, archit
   let reading = null;
   const intervalOf = (installation) => (tracker(installation)?.readCards ? REREAD_MS : SLOW_REREAD_MS);
 
+  /**
+   * Takes a card out as if it had never been there: a ready one that is no longer one to take, and nothing of which is anywhere else. With
+   * `delegated`, it left because somebody delegated it, and what was put first stays first when that arrives.
+   */
+  const drop = (key, delegated) =>
+    store.update((state) => {
+      const { first } = state.cards[key];
+      if (first && delegated) (state.firsts ??= {})[key] = first;
+      delete state.cards[key];
+    });
+
   /** Keeps what a tracker says of a card now; what it does not say stays as it was. */
   function learn(key, fresh) {
     // Whatever brought it, the card has just been read.
     unreadable.delete(key);
+    ready?.seen(key, fresh);
     const card = store.state.cards[key];
     if (!card || card.state === "done") return;
+    // Nothing was delegated and nothing written: the words are the tracker's until a run takes them.
+    const pending = pendingReady(card);
+    if (pending && !ready.keeps(card, fresh)) return void drop(key, fresh.delegated);
     const changed = FACTS.filter((fact) => fact in fresh && JSON.stringify(fresh[fact] ?? null) !== JSON.stringify(card[fact] ?? null)).map((fact) => [fact, fresh[fact]]);
+    if (pending && fresh.words) {
+      if (JSON.stringify(fresh.words) !== JSON.stringify(card.words)) changed.push(["words", fresh.words], ["title", fresh.words.title]);
+    }
     // The words of a delegation that carried them stay the card's title.
-    if (fresh.title && !card.words?.title && fresh.title !== card.title) changed.push(["title", fresh.title]);
+    else if (fresh.title && !card.words?.title && fresh.title !== card.title) changed.push(["title", fresh.title]);
     if (!changed.length) return;
     store.update((state) => {
       for (const [fact, value] of changed) {
@@ -237,7 +263,8 @@ export function createBoard({ store, tracker, projects = [], limits = {}, archit
 
   /** A card read before a choice: a queued one that was taken back or closed while it waited is dropped, not worked. */
   function apply(key, fresh) {
-    if (store.state.cards[key]?.state === "queued" && (!fresh.delegated || fresh.closed)) api.cancel(key);
+    const card = store.state.cards[key];
+    if (card?.state === "queued" && !unmarked(card) && (!fresh.delegated || fresh.closed)) api.cancel(key);
     else learn(key, fresh);
   }
 
@@ -366,11 +393,41 @@ export function createBoard({ store, tracker, projects = [], limits = {}, archit
       delete state.left[runner];
     });
 
+  /** Marks a claimed ready card on its tracker. False when it is not to be taken, or the tracker refused: the card then goes back as it was, for a while. */
+  async function mark(key, claim) {
+    const { installation } = store.state.cards[key];
+    try {
+      return await ready.take(key);
+    } catch (error) {
+      unmarkable.set(key, now() + SLOW_REREAD_MS);
+      refused(installation, error);
+      log({ level: "warn", msg: "ready card not taken", card: key, error: error.message });
+      if (claimed(store.state, claim)) {
+        store.update((state) => {
+          const card = state.cards[key];
+          card.state = "queued";
+          card.epoch -= 1;
+          for (const field of ["claim", "holder", "session", "machine", "started"]) delete card[field];
+        });
+      }
+      return false;
+    }
+  }
+
   const api = {
     expire,
 
     /** What an event of the tracker says of a card on the board (`linear-intake.mjs`, `jira-intake.mjs`). */
     learn,
+
+    drop,
+
+    /** Whether a machine of the person that is online could be given a card of the project now. */
+    roomFor({ project, person }) {
+      const { state } = store;
+      const card = { project };
+      return Object.entries(state.reports).some(([runner, about]) => about.person?.toLowerCase() === person && now() - (state.runners[runner] ?? 0) < RUNNER_OFFLINE_MS && !lacks(about, card) && hasRoom(state, runner, about.capacity, card));
+    },
 
     /** Puts a card before every other, or takes that back. False for one that is not there or is finished. */
     first(key, on) {
@@ -396,6 +453,7 @@ export function createBoard({ store, tracker, projects = [], limits = {}, archit
         ...(from ? { raisedTo: rank, raisedBy: from } : {}),
         ...(card.due ? { due: card.due } : {}),
         ...(card.first ? { first: true } : {}),
+        ...(card.taken ? { taken: card.taken } : {}),
         reasons: reasonsOf(state, key, card),
       }));
     },
@@ -419,7 +477,8 @@ export function createBoard({ store, tracker, projects = [], limits = {}, archit
       const at = now();
       const changes = [];
       for (const [key, card] of Object.entries(store.state.cards)) {
-        const held = card.state === "queued" && !(card.notBefore > at) ? whyNot(store.state, card) : null;
+        // Nothing is written on a card Vera has not taken.
+        const held = card.state === "queued" && !(card.notBefore > at) && !unmarked(card) ? whyNot(store.state, card) : null;
         // What it waited for a blocker is not time it waited for a machine, nor the other way round.
         const kept = Boolean(card.waits?.blocked) === Boolean(held?.blocked) ? card.waits : undefined;
         const since = kept?.since ?? at;
@@ -439,7 +498,9 @@ export function createBoard({ store, tracker, projects = [], limits = {}, archit
           if (unpin) delete card.pinned;
           if (waits) card.waits = waits;
           else delete card.waits;
-          if (say) add(state, { key: `${key}/${card.run}/waits/${hashOf(say)}`, installation: card.installation, card: card.id, sessionId: card.sessionId, ...(card.sessionId ? { kind: "activity", content: { type: "thought", body: say } } : { kind: "comment", body: say }) }, at);
+          // Kept in the person's words, which the status shows; written on the card in its own.
+          const written = say && whyNot(state, card, place(card).waits)?.why;
+          if (written) add(state, { key: `${key}/${card.run}/waits/${hashOf(say)}`, installation: card.installation, card: card.id, sessionId: card.sessionId, ...(card.sessionId ? { kind: "activity", content: { type: "thought", body: written } } : { kind: "comment", body: written }) }, at);
         }
       });
     },
@@ -489,12 +550,16 @@ export function createBoard({ store, tracker, projects = [], limits = {}, archit
      *
      * @param {{ installation: string, project?: string, delivery: string, sessionId?: string, person?: string, card: { id: string, identifier?: string, priority: number, createdAt: string, team?: string, due?: string | null, position?: number, blockedBy?: { id: string, identifier: string }[] } }} event
      */
-    enqueue({ installation, project, delivery, sessionId, person, card: { id, identifier, title, words, priority, createdAt, team, due, position, blockedBy } }) {
+    enqueue({ installation, project, delivery, sessionId, person, language, detected, card: { id, identifier, title, words, priority, createdAt, team, due, position, blockedBy } }) {
       const key = `${installation}:${id}`;
       return store.update((state) => {
         const known = state.cards[key];
         if (known?.deliveries.includes(delivery)) return { key, queued: false };
-        if (known && known.state !== "done") {
+        // A person's delegation frees the card, and makes of one Vera had not started a delegated one.
+        delete state.held?.[key];
+        const first = state.firsts?.[key];
+        delete state.firsts?.[key];
+        if (known && known.state !== "done" && !pendingReady(known)) {
           known.deliveries.push(delivery);
           if (words) known.words = words;
           // A card being delivered has no run to hand the new session to: the delegation waits for the delivery to end.
@@ -502,11 +567,22 @@ export function createBoard({ store, tracker, projects = [], limits = {}, archit
           else known.sessionId = sessionId ?? known.sessionId;
           return { key, queued: false };
         }
-        // One branch per card, the same for every run of it; a card that was started over keeps its later one (`rework`).
-        // An issue of GitHub is `repo#12`, and a `#` in a branch is trouble in every address.
-        const branch = known?.attempt ? known.branch : `vera/${(identifier ?? id).toLowerCase().replace(/[^a-z0-9._-]+/g, "-")}`;
-        state.cards[key] = { installation, project, person, id, identifier, title: words?.title ?? title, words, branch, team, priority, due: due ?? undefined, position, blockedBy, createdAt, sessionId, attempt: known?.attempt, replaced: known?.replaced, delegatedAt: now(), state: "queued", epoch: known?.epoch ?? 0, run: delivery, deliveries: [...(known?.deliveries ?? []), delivery] };
+        const branch = branchOf(known, identifier ?? id);
+        state.cards[key] = { installation, project, person, id, identifier, title: words?.title ?? title, words, branch, team, priority, due: due ?? undefined, position, blockedBy, createdAt, sessionId, attempt: known?.attempt, replaced: known?.replaced, first: known?.state === "done" ? undefined : (known?.first ?? first), delegatedAt: now(), language: known?.language ?? language, detected: known?.language ? known.detected : detected, state: "queued", epoch: known?.epoch ?? 0, run: delivery, deliveries: [...(known?.deliveries ?? []), delivery] };
         return { key, queued: true };
+      });
+    },
+
+    /**
+     * A ready card Vera takes by herself (`ready.mjs`), as if `person` had delegated it. Nothing of it is on the tracker until a runner is
+     * given it. A card in hand stays as it is.
+     */
+    offer({ installation, project, person, card: { id, identifier, title, words, priority, createdAt, team, due, position, blockedBy } }) {
+      const key = `${installation}:${id}`;
+      store.update((state) => {
+        const known = state.cards[key];
+        if (known && known.state !== "done") return;
+        state.cards[key] = { installation, project, person, id, identifier, title: words?.title ?? title, words, branch: branchOf(known, identifier ?? id), team, priority, due: due ?? undefined, position, blockedBy, createdAt, attempt: known?.attempt, replaced: known?.replaced, language: known?.language, detected: known?.detected, delegatedAt: now(), state: "queued", epoch: known?.epoch ?? 0, run: `ready-${now()}`, deliveries: known?.deliveries ?? [], taken: "ready" };
       });
     },
 
@@ -530,7 +606,7 @@ export function createBoard({ store, tracker, projects = [], limits = {}, archit
         // A run cut off may open one until its claim would have lapsed: the branch is searched only then.
         const after = card.claim && !open?.number ? now() + lease : 0;
         (card.replaced ??= []).push({ repo: open?.repo, number: open?.number, url: open?.url, branch: card.branch, after });
-        for (const field of ["claim", "delivery", "ask", "pinned", "holder", "session", "followUp", "pr", "again", "doneAt", "notBefore", "started", "waits", "rework", "merged", "change", "approved", "reask", "hold", "updates", "why", "unnamed"]) delete card[field];
+        for (const field of ["claim", "delivery", "ask", "pinned", "holder", "session", "followUp", "pr", "again", "doneAt", "notBefore", "started", "waits", "rework", "merged", "change", "approved", "reask", "hold", "updates", "why", "unnamed", "unsaid", "answeredIn"]) delete card[field];
         card.branch = `${card.branch.replace(/-r\d+$/, "")}-r${attempt}`;
         card.run = `${card.run.split("/")[0]}/a${attempt}`;
         Object.assign(card, { attempt, state: "queued" });
@@ -582,7 +658,7 @@ export function createBoard({ store, tracker, projects = [], limits = {}, archit
         if (card.state === "delivering") return "delivering";
         // Its open question has nobody left to answer it (`run-tools.mjs`, `collectAnswers`).
         if (card.ask && card.ask.answer === undefined) (state.withdrawn ??= []).push(card.ask.gate);
-        endCard(card, now());
+        endCard(state, key, now());
         return "cancelled";
       });
     },
@@ -621,6 +697,8 @@ export function createBoard({ store, tracker, projects = [], limits = {}, archit
       seen(runner);
       expire();
       if (heldBy(store.state, runner).length >= mostOf(store.state.reports[runner], capacity) || claims(store.state).length >= (limits.atOnce ?? Infinity)) return null;
+      // No look for ready cards was made while every place was taken: one that is due is made before choosing.
+      await ready?.look();
       const leftForAnother = (card) => {
         // No other may take a card that waits for this machine, so there is nobody to leave it to.
         if (pinnedTo(store.state, card)) return false;
@@ -629,7 +707,7 @@ export function createBoard({ store, tracker, projects = [], limits = {}, archit
         return Boolean(me) && Object.entries(reports).some(([other, about]) => other !== runner && about.person?.toLowerCase() === me.person?.toLowerCase() && asking(other) && !lacks(about, card) && hasRoom(store.state, other, about.capacity, card) && before(store.state, card, other, runner) < 0);
       };
       /** Whether this machine could take the card, whatever its place in the order and whatever blocks it. */
-      const able = (key, card) => card.state === "queued" && !(unreadable.get(key) > now()) && !(card.notBefore > now()) && (pinnedTo(store.state, card) ?? runner) === runner && mine(card) && !lacks(store.state.reports[runner], card) && hasRoom(store.state, runner, capacity, card) && !leftForAnother(card);
+      const able = (key, card) => card.state === "queued" && !(unreadable.get(key) > now()) && !(unmarkable.get(key) > now()) && !(card.notBefore > now()) && (pinnedTo(store.state, card) ?? runner) === runner && mine(card) && !lacks(store.state.reports[runner], card) && hasRoom(store.state, runner, capacity, card) && !leftForAnother(card);
       const wanted = Object.entries(store.state.cards).filter(([key, card]) => able(key, card));
       if (!wanted.length) return null;
       // With only blocked cards to take, each tracker is looked at only once in a while.
@@ -668,8 +746,17 @@ export function createBoard({ store, tracker, projects = [], limits = {}, archit
           const answer = card.ask?.answer === undefined ? undefined : { question: card.ask.question, answer: card.ask.answer };
           return { key, runner, installation, id, identifier: card.identifier, project: card.project, branch: card.branch, epoch: card.epoch, run: card.run, sessionId: card.sessionId, session: card.session, resume, answer, followUp: card.followUp, attempt: card.attempt, token, leaseMs: lease };
         });
-        if (claim) return claim;
-        unread.add(key);
+        if (!claim) {
+          unread.add(key);
+          continue;
+        }
+        // Held while its tracker is written, so no other choice takes it or its place meanwhile.
+        if (!unmarked(store.state.cards[key])) return claim;
+        if (!(await mark(key, claim))) {
+          unread.add(key);
+          continue;
+        }
+        return claimed(store.state, claim) ? { ...claim, sessionId: store.state.cards[key].sessionId } : null;
       }
     },
 
@@ -761,9 +848,9 @@ export function createBoard({ store, tracker, projects = [], limits = {}, archit
     },
 
     /** The run asked the owner: the question is the claim's until the run is told the answer. */
-    asked(claim, gate, question) {
+    asked(claim, gate, question, choices) {
       if (!claimed(store.state, claim)) return false;
-      store.update((state) => (state.cards[claim.key].ask = { gate, question }));
+      store.update((state) => (state.cards[claim.key].ask = { gate, question, ...choices }));
       return true;
     },
 
@@ -773,6 +860,8 @@ export function createBoard({ store, tracker, projects = [], limits = {}, archit
         const card = state.cards[key];
         if (!card?.ask) return;
         card.ask.answer = answer;
+        // The session that asked: a reply that comes after has nothing left to answer.
+        card.answeredIn = card.ask.sessionId;
         if (card.state === "awaiting-owner") card.state = "queued";
       });
     },
@@ -830,7 +919,7 @@ export function createBoard({ store, tracker, projects = [], limits = {}, archit
         const card = state.cards[claim.key];
         // A run that ends with its question out leaves nobody to answer to.
         if (card.ask && card.ask.answer === undefined) (state.withdrawn ??= []).push(card.ask.gate);
-        endCard(card, now());
+        endCard(state, claim.key, now());
       });
       return true;
     },

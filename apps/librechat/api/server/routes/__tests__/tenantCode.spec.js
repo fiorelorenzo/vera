@@ -102,6 +102,7 @@ describe('the cards of Vera Code for a signed-in person', () => {
         seenAt: '2026-12-01T10:00:00Z',
         memoryMb: 16000,
         ceiling: null,
+        unable: null,
       },
     ]);
     const reader = await request(app)

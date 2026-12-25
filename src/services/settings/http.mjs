@@ -19,6 +19,10 @@
 //   POST   /v1/sign-in/callback          { state, code?, error?, iss?, binding } the provider's answer as the head received it: the bearer alone, no identity, since the binding is what ties it to the browser that started the test
 //   POST   /v1/changes                   { ops, files, credentials, expectedRevision, note }
 //   GET    /v1/storage                   who may change where the files are kept, what of the key is saved (the id masked), and how many files each store holds
+//   POST   /v1/code/linear               { clientId, clientSecret, webhookSecret } the keys of Vera's app in Linear: the installation and its three sealed credentials (`code-setup.mjs`); an administrator (settings.write, credentials.write, users.manage), as the three below
+//   POST   /v1/code/github-app           { appId, privateKey } the runs' GitHub App, tried on GitHub first
+//   POST   /v1/code/projects/:id/token   { value } a project's delivery token, tried on its repositories first
+//   POST   /v1/code/voices               { voices } which voices get Vera Code's tools in chat: writes or removes the `code` server and its bearer
 //   POST   /v1/storage/test              { kind, bucket, region, endpoint, account, container, auth, accessKeyId?, secretAccessKey?, connectionString? } writes, reads, deletes and asks without a credential; the owner's
 //   PUT    /v1/credentials/:ref          { value }       set or replace one credential
 //   DELETE /v1/credentials/:ref                          remove one credential and its entry in the configuration
@@ -134,6 +138,7 @@ const LEASE = /^ls_[0-9a-f]{24}$/;
 const APPROVAL = /^ap_[0-9a-f]{24}$/;
 const PROFILE = /^[a-z][a-z0-9-]{1,31}$/;
 const SERVER_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+const CODE_PROJECT = /^[a-z0-9][a-z0-9-]{0,40}$/;
 const CATALOG_ID = /^[a-z][a-z0-9-]{1,30}$/;
 const SITE_HOST = /^[a-z0-9.-]{4,253}$/;
 const FLOW_ID = /^[0-9a-f]{24}$/;
@@ -346,6 +351,13 @@ export function createServer({ settings, accounts, linkedAccounts, googleAccount
         if (req.method === "POST" && seg.length === 3 && seg[1] === "checks" && SERVER_NAME.test(seg[2])) return send(200, await settings.connections.check(caller, seg[2], await readJson(req)));
         if (req.method === "GET" && seg.length === 3 && seg[1] === "jobs" && ID.test(seg[2])) return send(200, await settings.connections.job(caller, seg[2]));
         if (req.method === "GET" && seg.length === 2 && seg[1] === "browsers") return send(200, await settings.connections.browsers(caller));
+      }
+      // What an administrator sets up of Vera Code (`code-setup.mjs`).
+      if (req.method === "POST" && seg[0] === "code") {
+        if (seg.length === 2 && seg[1] === "linear") return send(200, await settings.codeSetup.linear(caller, await readJson(req)));
+        if (seg.length === 2 && seg[1] === "github-app") return send(200, await settings.codeSetup.githubApp(caller, await readJson(req)));
+        if (seg.length === 2 && seg[1] === "voices") return send(200, await settings.codeSetup.voices(caller, await readJson(req)));
+        if (seg.length === 4 && seg[1] === "projects" && seg[3] === "token" && CODE_PROJECT.test(seg[2])) return send(200, await settings.codeSetup.projectToken(caller, seg[2], await readJson(req)));
       }
       if (seg[0] === "browsers") {
         if (req.method === "GET" && seg.length === 1) return send(200, await settings.browsers.list(caller));
