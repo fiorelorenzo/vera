@@ -27,25 +27,24 @@ export function resolvePasses({ tenant, stateDir, userId = null }) {
 }
 
 /**
- * Removes the state of accounts that are gone (a person erased, `../../erasure`): a `routine-notify.<id>.json` with no pass of its own and no account
- * any more. A person whose sender was only removed keeps theirs. `exists(ids)` answers which of those accounts the head still has.
- * @returns {Promise<number>} how many files went
+ * Removes the state of accounts that are gone (a person erased, `../../erasure`): each `routine-notify.<id>.json` whose account the head no longer
+ * has. A person whose sender was only removed keeps theirs. `exists(ids)` answers which of those accounts the head still has.
+ * @returns {Promise<Set<string>>} the accounts that are gone: they get no pass, which would write their state again
  */
 export async function forgetGone({ stateDir, passes, exists }) {
-  const served = new Set(passes.map((pass) => pass.ownerUserId));
-  let names;
+  let names = [];
   try {
     names = readdirSync(stateDir);
   } catch (error) {
-    if (error.code === "ENOENT") return 0;
-    throw error;
+    if (error.code !== "ENOENT") throw error;
   }
-  const others = names.map((name) => /^routine-notify\.([A-Za-z0-9_-]{1,64})\.json$/.exec(name)?.[1]).filter((id) => id && !served.has(id));
-  if (others.length === 0) return 0;
-  const there = new Set(await exists(others));
-  const gone = others.filter((id) => !there.has(id));
+  const kept = names.map((name) => /^routine-notify\.([A-Za-z0-9_-]{1,64})\.json$/.exec(name)?.[1]).filter(Boolean);
+  const known = [...new Set([...passes.map((pass) => pass.ownerUserId), ...kept])];
+  if (known.length === 0) return new Set();
+  const there = new Set(await exists(known));
+  const gone = new Set(known.filter((id) => !there.has(id)));
   for (const id of gone) rmSync(join(stateDir, `routine-notify.${id}.json`), { force: true });
-  return gone.length;
+  return gone;
 }
 
 /**

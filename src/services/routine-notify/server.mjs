@@ -58,9 +58,12 @@ const exists = async (ids) =>
 let stopping = false;
 async function loop() {
   while (!stopping) {
-    await forgetGone({ stateDir, passes, exists }).catch((error) => log({ level: "error", msg: "the state of gone accounts was not removed", error: String(error?.message ?? error) }));
+    const gone = await forgetGone({ stateDir, passes, exists }).catch((error) => {
+      log({ level: "error", msg: "the state of gone accounts was not removed", error: String(error?.message ?? error) });
+      return new Set();
+    });
     // A pass that fails (a user whose sender is down) must not stop the others.
-    for (const pass of passes) {
+    for (const pass of passes.filter((each) => !gone.has(each.ownerUserId))) {
       try {
         await tick({ store: pass.store, send: pass.send, statePath: pass.statePath, log, memory: pass.memory, strings, words });
       } catch (error) {

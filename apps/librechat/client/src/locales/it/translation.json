@@ -463,7 +463,7 @@
   "com_erase_stays_audit": "I registri di controllo, dove un identificativo anonimo sta per la persona, finché i registri vengono conservati",
   "com_erase_stays_backups": "I backup, finché non scadono o vengono eliminati",
   "com_erase_stays_history": "Le versioni precedenti della configurazione, per annullare le modifiche: la nominano ancora, ma un annullamento non le restituisce mai l'accesso",
-  "com_erase_stays_logs": "I log del server, finché non ruotano",
+  "com_erase_stays_logs": "I log del server, che non vengono riscritti; la maggior parte ruota e sparisce",
   "com_erase_stays_outside": "Ciò che è già uscito da questa installazione (messaggi inviati, schede nei tracker, richieste ai fornitori dei modelli) e le copie sui computer della persona",
   "com_erase_stays_shared_memory": "Ciò che è stato aggiunto alla memoria condivisa, così com'è scritto: può nominarla",
   "com_erase_stays_text": "Ciò che hanno scritto i colleghi, che può nominarla",

@@ -75,7 +75,7 @@
   "com_erase_stays_audit": "Audit records, where an anonymous id stands for them, for as long as the records are kept",
   "com_erase_stays_backups": "Backups, until they expire or are deleted",
   "com_erase_stays_history": "Earlier versions of the configuration, for undo: they still name them, but an undo never gives their access back",
-  "com_erase_stays_logs": "Server logs, until they rotate away",
+  "com_erase_stays_logs": "Server logs, which are not rewritten; most rotate away",
   "com_erase_stays_outside": "What already left this installation (sent messages, tracker cards, requests to model providers) and copies on the person's own computers",
   "com_erase_stays_shared_memory": "What was added to the shared memory, as written: it may mention them",
   "com_erase_stays_text": "What colleagues wrote, which may mention them",
