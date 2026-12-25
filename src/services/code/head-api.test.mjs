@@ -46,17 +46,22 @@ test("a card is put first, and back, by its own person or by who administers, an
   const { service } = await setup(t);
   service.board.enqueue({ installation: "lin", project: "app", person: "bo@example.com", delivery: "d2", card: { id: "c2", identifier: "APP-2", priority: 4, createdAt: "2026-01-02T00:00:00Z" } });
   const first = (email, card, on = true) => service.head.handle("first", { email, card, on })[0];
-  const order = () => service.status().queue.map(({ card }) => card);
-  assert.deepEqual(order(), ["APP-1", "APP-2"]);
+  const seenBy = (email) => service.head.handle("queue", { email })[1].queue.map(({ card }) => card);
+  const order = () => seenBy(ADA);
+  assert.deepEqual([order(), seenBy("bo@example.com"), seenBy("cy@example.com")], [["APP-1"], ["APP-2"], []], "each person's own");
+  assert.equal("queue" in service.status(), false, "nothing without the head's key");
+  const everyone = createHeadApi({ store: service.store, board: service.board, owner: ADA, administers: () => true });
+  const all = () => everyone.handle("queue", { email: ADA })[1].queue.map(({ card }) => card);
+  assert.deepEqual(all(), ["APP-1", "APP-2"]);
   assert.equal(first("cy@example.com", "APP-2"), 404);
   assert.equal(first("bo@example.com", "APP-2"), 200);
-  assert.deepEqual(order(), ["APP-2", "APP-1"]);
+  assert.deepEqual(all(), ["APP-2", "APP-1"]);
   assert.equal(first("bo@example.com", "app-1"), 404, "another person's card");
   assert.equal(first("bo@example.com", "lin:c2", false), 200);
-  assert.deepEqual(order(), ["APP-1", "APP-2"]);
+  assert.deepEqual(all(), ["APP-1", "APP-2"]);
   const admin = createHeadApi({ store: service.store, board: service.board, owner: ADA, administers: (email) => email === "cy@example.com" });
   assert.equal(admin.handle("first", { email: "cy@example.com", card: "APP-2", on: true })[0], 200);
-  assert.deepEqual(order(), ["APP-2", "APP-1"]);
+  assert.deepEqual(all(), ["APP-2", "APP-1"]);
 });
 
 test("a plan writes nothing until the person says yes, and then each card once", async (t) => {

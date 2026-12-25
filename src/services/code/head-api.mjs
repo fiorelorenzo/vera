@@ -9,7 +9,7 @@ import { find } from "./status.mjs";
  * @param {ReturnType<typeof import("./board.mjs").createBoard>} deps.board
  * @param {ReturnType<typeof import("./filed.mjs").createFiled>} deps.filed
  * @param {ReturnType<typeof import("../../render/chat-strings.mjs").chatStrings>["code"]} deps.strings
- * @param {(email: string) => boolean} [deps.administers] - whether this person may put anyone's card first.
+ * @param {(email: string) => boolean} [deps.administers] - whether this person may see everyone's queue and put anyone's card first.
  */
 export function createHeadApi({ store, board, filed, strings, owner, administers = () => false, now = Date.now }) {
   const run = (email, card) => find({ board: store.state, email, owner, card, now: now() });
@@ -44,6 +44,12 @@ export function createHeadApi({ store, board, filed, strings, owner, administers
       if (!found) return [404, { error: "no such card" }];
       board.first(found[0], on);
       return [200, { first: on }];
+    },
+    /** The waiting cards in the order they are taken (`board.queue`): the person's own, and everyone's to who administers. */
+    queue({ email }) {
+      const who = email.toLowerCase();
+      const all = administers(email);
+      return [200, { queue: board.queue().filter(({ person }) => all || person?.toLowerCase() === who) }];
     },
     filed: ({ email }) => [200, filed.of(email)],
     dismiss: ({ email, id }) => (filed.dismiss(email, id), [200, filed.of(email)]),

@@ -306,7 +306,7 @@ A spent request budget is waited out. A tracker that does not answer leaves the 
 
 A Jira card says nothing of its blocker, since a client reads what is written there and Jira shows the link itself. Linear's fields and the cost of the query have been measured on its API: the read of 25 cards costs 181 points, of 3,000,000 points and 2,500 requests an hour allowed. Jira's and GitHub's are taken from their documentation and not measured.
 
-`GET /status` carries the queue (`queue`), the waiting cards in the order they are taken:
+`POST /head/queue` with `{ email }`, under the key the head shares with the service, answers `{ queue }`: the waiting cards in the order they are taken, the person's own, or everyone's for an administrator. Each is:
 
 ```json
 {

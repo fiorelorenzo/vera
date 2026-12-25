@@ -105,10 +105,7 @@ export function createCodeService({ stateDir, installations, trackers, owner, pr
       /** The key a run leases to push (`job.mjs`). */
       lease: jobs.lease,
     },
-    /**
-     * What `doctor` and the installation's own check read: whether each tracker answers its token, and each runner its heartbeat. And the
-     * queue, the waiting cards in the order they are taken (`board.queue`).
-     */
+    /** What `doctor` and the installation's own check read: whether each tracker answers its token, and each runner its heartbeat. */
     status() {
       const at = now();
       return {
@@ -122,7 +119,6 @@ export function createCodeService({ stateDir, installations, trackers, owner, pr
         }),
         // `running` counts everyone's cards on the machine: what a person is told of their own is counted again (`status.mjs`).
         runners: Object.entries(store.state.runners).map(([id, seenAt]) => ({ id, seenAt: new Date(seenAt).toISOString(), online: at - seenAt < RUNNER_OFFLINE_MS, running: Object.values(store.state.cards).filter((card) => card.claim?.runner === id).length, ...store.state.reports[id] })),
-        queue: board.queue(),
       };
     },
     async tick() {
