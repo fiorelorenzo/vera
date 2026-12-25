@@ -19,6 +19,13 @@ test("a member without settings.write lists and answers their own Vera Code ques
   assert.deepEqual(resolved, ["code"]);
 });
 
+test("the list says which questions are Vera Code's, also one from before they said what they are about", async () => {
+  const gates = [gate("older", "u-bo", { code: true }), gate("finding", "u-bo", { source: "finding" }), gate("machine", "u-bo", { ask: { name: "laptop" } }), gate("plain", "u-bo")];
+  const asks = createHeadAsks({ tenant: () => tenant, secrets: { list: () => [] }, listGates: async () => gates, state: { postedGates: {} }, claims: new Set(), save: () => {} });
+  const listed = Object.fromEntries((await asks.list(member)).body.asks.map((ask) => [ask.id, ask.code]));
+  assert.deepEqual(listed, { older: true, finding: true, machine: undefined, plain: undefined });
+});
+
 test("a question of Vera Code carries what it is about, another asker's stays as it was, and a correction without words leaves it open", async () => {
   const answers = [{ value: "Merge", label: "Merge" }, { value: "Ask for a correction", label: "Ask for a correction", text: { name: "text", label: "What should change?", required: true, maxLength: 2000 } }];
   const about = { v: 1, kind: "merge", title: "Keep the chosen model", facts: [], links: [{ type: "change", url: "https://github.com/acme/app/pull/7" }], answers };
