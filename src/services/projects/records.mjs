@@ -68,6 +68,11 @@ export function createRecords({ mongo = createMongo() } = {}) {
         return { ...record, ...(access === "owner" ? {} : { trackerLinks: [] }), access };
       });
     },
+    /** Keeps these projects, by id, among those that were shared (`tenantErasureRecords.js`): their owner's erasure passes them on. */
+    async rememberShared(ids) {
+      const db = await mongo.db();
+      for (const id of ids) await db.collection("tenantsharedprojects").updateOne({ _id: String(id) }, { $setOnInsert: { _id: String(id) } }, { upsert: true });
+    },
     close: () => mongo.close(),
   };
 }

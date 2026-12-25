@@ -340,6 +340,25 @@ test("project pages: one never shared goes, one ever shared stays with their ver
   assert.equal(gitLog(join(dir, "repos", THEIRS)), theirs);
 });
 
+test("a project others wrote in is kept and remembered as shared, though nothing says it was; one only theirs, a voice's writing included, goes", async (t) => {
+  const dir = temp(t);
+  const store = createProjectStore({ root: join(dir, "repos") });
+  const [ALONE, WRITTEN] = ["4".repeat(24), "5".repeat(24)];
+  const person = (email) => ({ kind: "person", email });
+  await store.write(ALONE, [{ path: "status.md", content: "hers\n" }], person(ada.email));
+  await store.write(ALONE, [{ path: "people.md", content: "for her\n" }], { kind: "voice", voice: "chat", email: ada.email });
+  await store.write(WRITTEN, [{ path: "status.md", content: "hers\n" }], person(ada.email));
+  await store.write(WRITTEN, [{ path: "people.md", content: "a colleague's\n" }], person("nada@example.com"));
+  const remembered = [];
+  const records = { list: async () => [ALONE, WRITTEN].map((id) => ({ id, userId: ADA, shared: false, everShared: remembered.includes(id) })), rememberShared: async (ids) => remembered.push(...ids) };
+
+  const result = await eraseProjectsPerson({ records, store, proposals: createProposals({ root: join(dir, "proposals") }), pass: null, chatsOf: async () => [] }, ada);
+  assert.deepEqual(remembered, [WRITTEN]);
+  assert.equal(result.projects.passedOn, 1);
+  assert.deepEqual(store.ids(), [WRITTEN]);
+  assert.match(gitLog(join(dir, "repos", WRITTEN)), /a colleague's/);
+});
+
 test("pages and watches: theirs go by account id, the other person's and the owner's unstamped ones stay", async (t) => {
   const dir = temp(t);
   writeFileSync(join(dir, "pages.json"), JSON.stringify({ version: 1, pages: [{ id: "p1", userId: ADA }, { id: "p2", userId: GRACE }, { id: "p3" }] }));

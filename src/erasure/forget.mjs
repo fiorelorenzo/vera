@@ -245,6 +245,16 @@ function unauthored({ headers, message }, { userId, addresses = [], opaque }) {
   return changed ? { headers: lines.join("\n"), message: said } : null;
 }
 
+/** Whether any version of the repository at `dir` was made by somebody else: its author line names none of the person's id and addresses. */
+export async function hasOtherAuthor({ dir, person: { userId, addresses = [] }, git = "git" }) {
+  const theirs = new Set([userId, ...addresses].filter(Boolean).map(lower));
+  return (await commitsOf(git, dir)).some(({ headers }) => {
+    const [, , name, email] = IDENT.exec(headers.split("\n").find((line) => line.startsWith("author ")) ?? "") ?? [];
+    // A voice or a machine that wrote for somebody is named `<what> for <address>`.
+    return !theirs.has(lower(email)) && !theirs.has(lower(name?.replace(/^.* for /, "")));
+  });
+}
+
 /** How many versions of the repository at `dir` still name the person as who made them. */
 export async function versionsAuthoredBy({ dir, person, git = "git" }) {
   return (await commitsOf(git, dir)).filter((commit) => unauthored(commit, person)).length;
