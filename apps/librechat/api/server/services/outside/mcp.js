@@ -11,7 +11,9 @@
 const { logger } = require('@librechat/data-schemas');
 const { reachOf } = require('./apps');
 const { recordCall } = require('./calls');
-const { BY_NAME, Problem, toolsFor, argumentProblem } = require('./functions');
+const { BY_NAME, toolsFor, argumentProblem } = require('./functions');
+const { connectorTools, USE } = require('./connectors');
+const { Problem } = require('./problem');
 
 const INVALID_PARAMS = -32602;
 const INTERNAL_ERROR = -32603;
@@ -32,8 +34,8 @@ const READ_ONLY = Object.freeze({
   openWorldHint: false,
 });
 
-const answer = (data) => ({
-  content: [{ type: 'text', text: JSON.stringify({ source: 'vera', note: DATA_NOTE, data }) }],
+const answer = (data, note = DATA_NOTE) => ({
+  content: [{ type: 'text', text: JSON.stringify({ source: 'vera', note, data }) }],
 });
 const refusal = (words) => ({ content: [{ type: 'text', text: words }], isError: true });
 
@@ -63,35 +65,59 @@ function serverFor({ person, grantId, clientId }, config) {
     { name: 'vera', version: '1.0.0' },
     { capabilities: { tools: {} }, instructions: INSTRUCTIONS },
   );
-  const openNow = async () =>
-    toolsFor(person, new Set((await reachOf(person, config)).map((each) => each.id)));
+  /** The tools there are now; with `asked`, only what is needed to find the tool of that name. */
+  const openNow = async (asked) => {
+    const reach = await reachOf(person, config);
+    const own = toolsFor(person, new Set(reach.map((each) => each.id)));
+    if (own.some((tool) => tool.name === asked)) {
+      return own;
+    }
+    const names = reach
+      .filter((each) => each.kind === 'connector')
+      .map((each) => each.id.slice('connector:'.length));
+    return [...own, ...(await connectorTools(person, names, asked))];
+  };
 
   const list = async () => ({
-    tools: (await openNow()).map(({ name, description, inputSchema }) => ({
+    tools: (await openNow()).map(({ name, description, inputSchema, openWorld }) => ({
       name,
       description,
       inputSchema,
-      annotations: READ_ONLY,
+      annotations: openWorld ? { ...READ_ONLY, openWorldHint: true } : READ_ONLY,
     })),
   });
 
-  const call = async ({ params: { name, arguments: args = {} } }) => {
-    const known = BY_NAME.get(name);
+  const call = async ({ params }) => {
+    let { name, arguments: args = {} } = params;
+    /* The call of a tool found by search: judged, run and recorded as that tool's own, and only a connector's. */
+    const found = name === USE;
+    if (found) {
+      const inner = args.arguments ?? {};
+      if (typeof inner !== 'object' || Array.isArray(inner)) {
+        throw new ProtocolError(INVALID_PARAMS, 'arguments must be an object');
+      }
+      name = String(args.name);
+      args = inner;
+    }
+    const tool = (await openNow(name)).find(
+      (each) => each.name === name && (!found || each.openWorld),
+    );
     const record = (outcome) =>
       recordCall({
         userId: person.id,
         grantId,
         clientId,
-        tool: known ? name : 'unknown',
-        function: known?.function ?? null,
+        /* A name that is no tool is the app's own words, and is not kept. */
+        tool: tool || BY_NAME.has(name) ? name : 'unknown',
+        function: (tool ?? BY_NAME.get(name))?.function ?? null,
         outcome,
       });
-    const tool = (await openNow()).find((each) => each.name === name);
     if (!tool) {
       await record('refused');
       throw new ProtocolError(INVALID_PARAMS, `Unknown tool: ${String(name).slice(0, 64)}`);
     }
-    const problem = argumentProblem(tool.inputSchema, args);
+    /* A connector checks its own tools' arguments; Vera's are checked here. */
+    const problem = tool.openWorld ? null : argumentProblem(tool.inputSchema, args);
     if (problem) {
       await record('error');
       return refusal(problem);
@@ -99,7 +125,7 @@ function serverFor({ person, grantId, clientId }, config) {
     try {
       const data = await tool.run(person, args);
       await record('ok');
-      return answer(data);
+      return answer(data, tool.note);
     } catch (error) {
       /* The kind of the failure only: its words can quote what was read. */
       const cause = error instanceof Problem ? error.cause : error;
