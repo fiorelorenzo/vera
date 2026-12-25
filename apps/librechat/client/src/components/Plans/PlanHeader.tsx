@@ -1,6 +1,6 @@
 /**
  * TENANT-ONLY. What a plan says of itself wherever it is drawn: its title, the stage it is at among those it goes through,
- * what it waits for and, when it stopped, the way to try again.
+ * what it waits for and, when it stopped, the way on: trying again, or a new chat of the project when its own is gone.
  */
 import { useState } from 'react';
 import type { ReactNode } from 'react';
@@ -8,6 +8,7 @@ import { ListChecks } from 'lucide-react';
 import { Button } from '@librechat/client';
 import type { Plan, PlanStage } from '~/hooks/usePlans';
 import type { TranslationKeys } from '~/hooks';
+import useAskInProject from '~/hooks/useAskInProject';
 import { useLocalize } from '~/hooks';
 import { cn } from '~/utils';
 
@@ -22,6 +23,8 @@ const STEPS: [PlanStage, TranslationKeys][] = [
 const STOPPED: Record<NonNullable<NonNullable<Plan['waitsFor']>['reason']>, TranslationKeys> = {
   allowance: 'com_ui_plan_stopped_allowance',
   gone: 'com_ui_plan_stopped_gone',
+  moved: 'com_ui_plan_stopped_moved',
+  drawing: 'com_ui_plan_stopped_drawing',
   error: 'com_ui_plan_stopped_error',
   access: 'com_ui_plan_stopped_access',
   filing: 'com_ui_plan_stopped_filing',
@@ -98,6 +101,10 @@ export default function PlanHeader({
 }) {
   const localize = useLocalize();
   const waits = usePlanWaits(plan);
+  const askInProject = useAskInProject();
+  const stopped = plan.mine && plan.waitsFor?.kind === 'stopped' ? plan.waitsFor : null;
+  /* Trying again would find the same chat gone. */
+  const chatLost = stopped?.reason === 'gone' || stopped?.reason === 'moved';
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   const retry = async () => {
@@ -123,13 +130,29 @@ export default function PlanHeader({
             {waits}
           </p>
         </div>
-        {plan.mine && plan.waitsFor?.kind === 'stopped' && (
+        {stopped != null && !chatLost && (
           <Button type="button" variant="outline" size="sm" disabled={busy} onClick={retry}>
             {localize('com_ui_plan_try_again')}
           </Button>
         )}
         {children}
       </div>
+      {chatLost && (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="mt-1.5"
+          onClick={() =>
+            askInProject(
+              plan.project,
+              localize('com_ui_plan_go_on_prompt', { 0: plan.title, 1: plan.id }),
+            )
+          }
+        >
+          {localize('com_ui_plan_go_on')}
+        </Button>
+      )}
       <PlanStages stage={plan.stage} />
       {failed && (
         <p role="alert" className="text-status-error mt-1 text-xs">

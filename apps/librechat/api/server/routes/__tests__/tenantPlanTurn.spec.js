@@ -11,13 +11,18 @@ const USER = '0123456789abcdef01234567';
 const CONVO = 'convo-1';
 const PLAN = 'plan-0123456789abcdef';
 
+const PROJECT = '1'.repeat(24);
+
 let mockMessages = [];
+let mockProject;
 let mockJob = null;
 let mockDeliveries;
 
 jest.mock('~/models', () => ({
   getConvo: jest.fn(async (user, id) =>
-    user === '0123456789abcdef01234567' && id === 'convo-1' ? { agent_id: 'agent_chat' } : null,
+    user === '0123456789abcdef01234567' && id === 'convo-1'
+      ? { agent_id: 'agent_chat', chatProjectId: mockProject }
+      : null,
   ),
   getMessages: jest.fn(async () => mockMessages),
   getUserById: jest.fn(async () => ({ role: 'USER' })),
@@ -25,6 +30,14 @@ jest.mock('~/models', () => ({
 jest.mock('~/server/middleware', () => ({ requireJwtAuth: (_req, _res, next) => next() }));
 jest.mock('~/server/services/Agents/triggers', () => ({
   getAgentTriggerDelivery: async (key) => mockDeliveries.get(key) ?? null,
+  retireAgentTrigger: async (key, sourceId) => {
+    const held = mockDeliveries.get(key);
+    if (held?.status !== 'pending' || held.envelope.event.source.id !== sourceId) {
+      return false;
+    }
+    held.status = 'succeeded';
+    return true;
+  },
   /* As the queue does: the same key with other content is a conflict, never a second delivery. */
   enqueueAgentTrigger: async (envelope, options) => {
     const { prepareAgentTriggerDelivery } = jest.requireActual('@librechat/api');
@@ -57,7 +70,7 @@ const db = require('~/models');
 const app = express();
 app.use('/api/tenant', require('../tenant'));
 
-const input = `${PLAN_HEADER}\n${JSON.stringify({ kind: 'plan_resumed', plan: PLAN, round: 1, title: 'Returns', answers: 1 })}\n\n- Who pays? => The customer`;
+const input = `${PLAN_HEADER}\n${JSON.stringify({ kind: 'plan_resumed', plan: PLAN, project: '1'.repeat(24), round: 1, title: 'Returns', answers: 1 })}\n\n- Who pays? => The customer`;
 const turn = {
   userId: USER,
   conversationId: CONVO,
@@ -103,6 +116,7 @@ beforeEach(() => {
   process.env.PLANNING_API_KEY = 'planning-key-'.repeat(3);
   mockDeliveries = new Map();
   mockJob = null;
+  mockProject = PROJECT;
   mockMessages = [
     { messageId: 'm1', parentMessageId: null, isCreatedByUser: true, createdAt: 1 },
     { messageId: 'm2', parentMessageId: 'm1', isCreatedByUser: false, createdAt: 2 },
@@ -178,4 +192,27 @@ it('never runs a round whose note is already in the chat, and says how that turn
   expect((await ask().expect(200)).body).toEqual({ state: 'failed', reason: 'allowance' });
   mockMessages[mockMessages.length - 1] = { ...reply, text: 'Here is the plan.' };
   expect((await ask().expect(200)).body).toEqual({ state: 'done' });
+});
+
+it('gives no turn to a chat moved to another project, not even one already waiting', async () => {
+  await ask().expect(200);
+  mockProject = '2'.repeat(24);
+  const waiting = dispatch();
+  await expect(waiting.run()).rejects.toMatchObject({ retryable: false });
+  expect(waiting.posted).toEqual([]);
+  expect((await ask().expect(200)).body).toEqual({ state: 'failed', reason: 'moved' });
+  const probe = { userId: USER, conversationId: CONVO, plan: PLAN, project: PROJECT, probe: true };
+  expect((await ask(probe).expect(200)).body).toEqual({ state: 'failed', reason: 'moved' });
+  mockProject = PROJECT;
+  expect((await ask(probe).expect(200)).body).toEqual({ state: 'done' });
+  expect((await ask({ ...probe, conversationId: 'another' }).expect(200)).body).toEqual({
+    state: 'failed',
+    reason: 'gone',
+  });
+});
+
+it('takes back a turn still waiting for the chat when its plan is dropped', async () => {
+  await ask().expect(200);
+  expect((await ask({ ...turn, cancel: true }).expect(200)).body).toEqual({ state: 'done' });
+  expect([...mockDeliveries.values()].map((delivery) => delivery.status)).toEqual(['succeeded']);
 });

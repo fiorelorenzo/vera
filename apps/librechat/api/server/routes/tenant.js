@@ -31,7 +31,7 @@ const {
   createInboxOrder,
   TIMING: TURN_TIMING,
 } = require('~/server/services/tenantInboxTurn');
-const { parseTurn, planTurn } = require('~/server/services/tenantPlanTurn');
+const { PLAN_SOURCE, parseTurn, planTurn } = require('~/server/services/tenantPlanTurn');
 const db = require('~/models');
 const { parseResume, resumeConversation } = require('~/server/services/tenantResume');
 const { NOTE_METADATA } = require('~/server/services/tenantNotes');
@@ -429,6 +429,7 @@ router.post('/plan-turn', express.json({ limit: '64kb' }), async (req, res) => {
       keyOf: getAgentTriggerIdempotencyKey,
       getDelivery: triggers.getAgentTriggerDelivery,
       enqueue: triggers.enqueueAgentTrigger,
+      retire: (key) => triggers.retireAgentTrigger(key, PLAN_SOURCE, 'the plan was dropped'),
     });
     if (admitted) {
       /* The open tabs start listening for the run the trigger service is about to admit. */

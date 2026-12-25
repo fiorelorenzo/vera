@@ -12,7 +12,7 @@ features:
   planning: true
 servers:
   - name: planning
-    transport: { kind: streamable-http, url: http://127.0.0.1:8337/mcp }
+    transport: { kind: streamable-http, url: http://127.0.0.1:8338/mcp }
     auth: { kind: header, header: Authorization, ref: PLANNING_API_KEY, scheme: Bearer }
     healthcheck: { tool: plan_status, args: {} }
     writeTools: []
@@ -22,6 +22,8 @@ voices:
   - id: chat
     servers: [planning]
 ```
+
+With `features.code` and `features.escalation` on, a voice on the `code` server and `features.planning` not written, all of this is there: the feature is on, the server and the credential are added where the file declares none, every voice with the `code` server has `planning` too, and `render` makes the key. `planning: false` turns it off.
 
 `features.artifacts` lets a plan take in the answers given on a drawing, and `features.code` lets it file an approved proposal; without either, that part is absent and the rest works.
 
@@ -36,7 +38,7 @@ voices:
 | `questions` | each with its options, the recommended one, whether it may be skipped, the answer, who gave it and where (`chat` for a question row, `artifact`) |
 | `drawings` | the artifacts published from the plan's chat since it started |
 | `proposal` | the cards proposed beside a delegated card, what was answered and the card each became |
-| `waitsFor` | `answers`, `drawing`, `approval`, `filing`, `turn` or `stopped` with why (`allowance`, `gone`, `error`, `access`, `filing`); empty when the next move is in the chat |
+| `waitsFor` | `answers`, `drawing`, `approval`, `filing`, `turn` or `stopped` with why (`allowance`, `gone`, `moved`, `drawing`, `error`, `access`, `filing`); empty when the next move is in the chat |
 
 ## Tools
 
@@ -48,13 +50,13 @@ voices:
 | `plan_status` | the plan, or the plans of the project |
 | `plan_propose` | proposes up to 20 cards beside one of the person's delegated cards, with `features.code`: one question, create or drop |
 
-A voice acts only on the person's own plans, in the project of its chat. Naming a plan from another chat of the project moves it there.
+A plan never leaves its project: a voice reads and writes it only from a chat of that project, and acts only on the person's own. Naming a plan from another chat of the project moves it there; the voice reads what was answered in the meantime with that call.
 
 ## Asking and answering
 
 A question is a question of the head like any other: a file in the gate store, stamped with the plan's person, drawn as a row in the plan's chat, on the project's page, on the new chat screen and on Approvals, and pushed to the phone (one push for the questions asked together, titled by the plan). It never lapses. Only its person can answer it, whatever their role says; two devices answering give one answer.
 
-A drawing that asks is an artifact with questions published from the plan's chat ([artifacts.md](artifacts.md)). Its answers count when the page has sent them into the chat, which is when they can no longer change.
+A drawing that asks is an artifact with questions published from the plan's chat ([artifacts.md](artifacts.md)). Its answers count when the page has sent them into the chat, which is when they can no longer change. Published again, it asks again. Closed or expired with a question unanswered, and nothing else to move the plan, it stops the plan, which says so; Try again tells the voice.
 
 The plan goes on when something new was answered and every question that must be answered is. Questions that may be skipped are waited for five minutes after the last answer, then taken back and left to the voice. A plan whose questions nobody answers does nothing and costs nothing.
 
@@ -64,11 +66,15 @@ The plan goes on when something new was answered and every question that must be
 2. It asks the head (`POST /api/tenant/plan-turn`, with `PLANNING_API_KEY`) where that round stands, as often as it likes. The first time, the head admits one `continue` delivery of its agent trigger service, kept in the database; the delivery is made only of the round, so asking again names the same one.
 3. When the delivery runs, the head waits for whatever the chat is answering, follows the chat's newest message, and never runs a round whose note is already there. The turn's input is drawn as a system line, not as words the person wrote.
 
-A restart of the head or of the service at any step loses nothing and runs nothing twice. A turn that ends in the model's refusal (no allowance left in the person's plan, key or credit), in an error or cut off by a restart stops the plan: its person is told once, and nothing more is spent until they press Try again or answer something new. A person who can no longer read the project gets no turn.
+A restart of the head or of the service at any step loses nothing and runs nothing twice. A turn that ends in the model's refusal (no allowance left in the person's plan, key or credit), in an error or cut off by a restart stops the plan: its person is told once, and nothing more is spent until they press Try again or answer something new. Dropping a plan takes back a turn still waiting for the chat.
+
+A person who can no longer read the project gets no turn, and a chat moved to another project gets none either. A plan that waits is checked once an hour: with its project gone its questions are withdrawn, with its chat deleted or moved it stops and says once where to go on, a new chat of the project.
 
 ## A proposal
 
 `plan_propose` asks one question with the cards' titles. On a yes the service asks Vera Code's service, the one holder of the trackers' tokens, to create them one at a time (`plan-card` on its head API), each under an id made of the plan and its place, so a lost answer or a restart makes no second card. Each card gets the labels a finding's card gets ([code.md](code.md), "What a run finds"), from the `kind` and `area` the voice names; a plan with a card that would get no area, on a team that has area labels, is refused with their names before anyone is asked. A tracker that does not answer is asked again with a growing delay; one that refuses stops the plan until Try again.
+
+The proposals `code_plan` had put to a person before `plan_propose` replaced it are finished by Vera Code's service: asked, answered while it was down or being created, a yes creates each card once.
 
 ## Who sees what
 

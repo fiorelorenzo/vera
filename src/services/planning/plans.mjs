@@ -6,6 +6,10 @@ import { plainText } from "../../shared/question.mjs";
 import { LIMITS, PlanError, cardsOf, dueToGoOn, findingsOf, isDone, isOpen, newPlanId, questionsOf, turnInput, viewOf } from "./plan.mjs";
 
 const MAX_RETRY_MS = 3600_000;
+/** How often a plan that waits for its person is checked to still have its project and its chat. */
+const PROBE_MS = 3600_000;
+/** Why a plan stopped that working on it again puts right. */
+const RESUMED_BY_WORK = new Set(["drawing", "gone", "moved"]);
 const text = (value, max) => (typeof value === "string" ? value.trim().slice(0, max) : "");
 const gateKey = (planId, question) => `${planId}/${question}`;
 const PROPOSAL = "proposal";
@@ -16,7 +20,8 @@ const PROPOSAL = "proposal";
  * @param {{ list(userId: string): Promise<{ id: string }[]> }} deps.records - the projects a person can read (`projects/records.mjs`)
  * @param {Pick<ReturnType<typeof import("../escalation/gate-store.mjs").createGateBroker>, "create" | "list" | "resolve">} deps.gates
  * @param {() => Promise<object[]>} [deps.artifacts] - the manifests of the artifacts published from a chat (`artifacts.mjs`)
- * @param {(turn: { userId: string, conversationId: string, plan: string, round: number, since: number, input: string }) => Promise<{ state: "queued" | "running" | "done" | "failed", reason?: string }>} deps.turn
+ * @param {(turn: { userId: string, conversationId: string, plan: string, round?: number, since?: number, input?: string, cancel?: boolean, probe?: boolean, project?: string }) => Promise<{ state: "queued" | "running" | "done" | "failed", reason?: string }>} deps.turn
+ *   The head: admits a round's turn and says where it stands, takes a waiting one back (`cancel`), or says whether the chat is still the project's (`probe`).
  * @param {null | { check(email: string, beside: string, cards: object[]): Promise<string | null>, card(email: string, beside: string, key: string, card: object): Promise<string> }} [deps.filing]
  *   Vera Code's service (`code.mjs`), where the installation has it.
  * @param {(notice: { userId: string, title: string, text: string }) => void} [deps.notify]
@@ -25,17 +30,21 @@ const PROPOSAL = "proposal";
 export function createPlans({ store, records, gates, artifacts = async () => [], turn, filing = null, notify = () => {}, strings, now = Date.now, log = () => {} }) {
   const reaches = async (userId, project) => (await records.list(userId)).some(({ id }) => id === project);
   const busy = new Set();
-  const gating = new Map();
+  const locks = new Map();
+  const probed = new Map();
 
-  /** One writer of a plan's gates at a time in this process, so that a tool call and the tick ask a question once. */
-  function onGates(id, work) {
-    const run = (gating.get(id) ?? Promise.resolve()).then(work, work);
+  /**
+   * One at a time per plan in this process: asking its questions, so that a tool call and the tick ask once, and handing its
+   * turn to the head, so that a drop is never overtaken by it.
+   */
+  function locked(id, work) {
+    const run = (locks.get(id) ?? Promise.resolve()).then(work, work);
     const tail = run.then(
       () => undefined,
       () => undefined,
     );
-    gating.set(id, tail);
-    void tail.then(() => gating.get(id) === tail && gating.delete(id));
+    locks.set(id, tail);
+    void tail.then(() => locks.get(id) === tail && locks.delete(id));
     return run;
   }
 
@@ -111,7 +120,7 @@ export function createPlans({ store, records, gates, artifacts = async () => [],
 
   /** Asks what has no gate yet: a new question, one a crash left unasked, or one whose gate is gone. */
   const ensureGates = (id, known) =>
-    onGates(id, async () => {
+    locked(id, async () => {
       let plan = await store.get(id);
       if (!plan || isDone(plan)) return plan;
       let held = known;
@@ -153,14 +162,31 @@ export function createPlans({ store, records, gates, artifacts = async () => [],
     if (plan.proposal && !plan.proposal.decision) await withdraw(plan.proposal.gate);
   };
 
-  /** What a resolved gate says, written into the plan. */
+  /**
+   * The gates of `byId` and the ones the plan names that it lacks, as one made after that look: each asked for by its id, and
+   * null only where there is none.
+   */
+  async function lookUp(plan, byId) {
+    const named = [...plan.questions.filter(isOpen).map((question) => question.gate), plan.proposal?.decision ? null : plan.proposal?.gate];
+    const unseen = named.filter((id) => id && !byId.has(id));
+    if (!unseen.length) return byId;
+    const found = new Map(byId);
+    for (const gateId of unseen) {
+      const { gates: [gate], unreadable } = await gates.list({ gateId });
+      if (gate || !unreadable?.length) found.set(gateId, gate ?? null);
+    }
+    return found;
+  }
+
+  /** What a resolved gate says, written into the plan. A gate `byId` does not speak of is left for the next look. */
   function takeAnswers(plan, byId) {
     let changed = false;
     for (const question of plan.questions) {
       if (!isOpen(question) || !question.gate) continue;
       const gate = byId.get(question.gate);
+      if (gate === undefined) continue;
       // A gate that is gone or lapsed was answered by nobody: asked again.
-      if (!gate || gate.closed === "expired") {
+      if (gate === null || gate.closed === "expired") {
         delete question.gate;
         changed = true;
         continue;
@@ -179,10 +205,10 @@ export function createPlans({ store, records, gates, artifacts = async () => [],
     const { proposal } = plan;
     if (proposal && !proposal.decision && proposal.gate) {
       const gate = byId.get(proposal.gate);
-      if (!gate || gate.closed === "expired") {
+      if (gate === null || gate?.closed === "expired") {
         delete proposal.gate;
         changed = true;
-      } else if (gate.status === "resolved" && !gate.closed) {
+      } else if (gate?.status === "resolved" && !gate.closed) {
         changed = true;
         // Anything but a yes leaves the tracker alone.
         proposal.decision = gate.resolution === gate.options[0] ? "create" : "drop";
@@ -192,21 +218,32 @@ export function createPlans({ store, records, gates, artifacts = async () => [],
     return changed;
   }
 
-  /** The artifacts published from the plan's chat since it started are its drawings; their answers are the plan's. */
+  /**
+   * The artifacts published from the plan's chat since it started are its drawings, and stay its own wherever they are
+   * published again from; their answers are the plan's. `lapsed` when one closed with a question still open.
+   */
   function takeDrawings(plan, published) {
     let changed = false;
-    const mine = published.filter((artifact) => artifact.conversationId === plan.conversationId && artifact.owner === plan.by && Date.parse(artifact.createdAt) >= plan.createdAt - 1000);
+    let lapsed = false;
+    const mine = published.filter(
+      (artifact) => artifact.owner === plan.by && (plan.drawings.includes(artifact.slug) || (artifact.conversationId === plan.conversationId && Date.parse(artifact.createdAt) >= plan.createdAt - 1000)),
+    );
     for (const artifact of mine) {
       if (!plan.drawings.includes(artifact.slug)) {
         plan.drawings.push(artifact.slug);
         changed = true;
       }
+      const asking = new Set();
       for (const asked of artifact.questions) {
         const id = `${artifact.slug}:${asked.id}`;
+        asking.add(id);
         let question = plan.questions.find((each) => each.id === id);
-        if (!question) {
-          question = { id, text: asked.text, options: asked.options ?? [], optional: asked.optional === true, artifact: artifact.slug, where: "artifact" };
-          plan.questions.push(question);
+        // Published again, it asks again: what was said of the last version is no answer to this one.
+        if (!question || question.published !== artifact.createdAt) {
+          const fresh = { id, text: plainText(asked.text, LIMITS.question) ?? id, options: (asked.options ?? []).map((option) => plainText(option, LIMITS.option) ?? "-"), optional: asked.optional === true, artifact: artifact.slug, where: "artifact", published: artifact.createdAt };
+          if (question) plan.questions[plan.questions.indexOf(question)] = fresh;
+          else plan.questions.push(fresh);
+          question = fresh;
           changed = true;
         }
         // Answers may change until the page's post into the chat makes them final.
@@ -216,15 +253,22 @@ export function createPlans({ store, records, gates, artifacts = async () => [],
         else question.skipped = true;
         changed = true;
       }
-    }
-    // A closed artifact takes its open questions with it.
-    for (const question of plan.questions) {
-      if (question.artifact && isOpen(question) && !published.some((artifact) => artifact.slug === question.artifact)) {
+      // What the newest version asks no more is taken back.
+      for (const question of plan.questions) {
+        if (question.artifact !== artifact.slug || !isOpen(question) || asking.has(question.id)) continue;
         question.withdrawn = true;
         changed = true;
       }
     }
-    return changed;
+    // A closed artifact takes its open questions with it.
+    for (const question of plan.questions) {
+      if (question.artifact && isOpen(question) && !published.some((artifact) => artifact.slug === question.artifact)) {
+        Object.assign(question, { withdrawn: true, lapsed: true });
+        changed = true;
+        lapsed = true;
+      }
+    }
+    return { changed, lapsed };
   }
 
   function stop(plan, reason) {
@@ -233,19 +277,20 @@ export function createPlans({ store, records, gates, artifacts = async () => [],
 
   /** Claims the next round: what the voice is told is written down with it, once. */
   async function claim(plan) {
+    if (!(await reaches(plan.by, plan.project))) return halt(plan.id, "access");
     for (const question of plan.questions.filter((each) => isOpen(each) && each.gate)) {
       // Answered just now: the next look takes it in, and the plan goes on with it.
       if (!(await withdraw(question.gate))) return plan;
     }
-    if (!(await reaches(plan.by, plan.project))) return halt(plan.id, "access");
     return store.change(plan.id, (next) => {
       if (!dueToGoOn(next, now())) return false;
       const round = next.round + 1;
       for (const question of next.questions) {
         if (isOpen(question) && !question.artifact) question.skipped = true;
-        if (question.told === undefined && (question.answeredAt !== undefined || question.skipped)) question.told = round;
+        if (question.told === undefined && (question.answeredAt !== undefined || question.skipped || question.lapsed)) question.told = round;
       }
       next.round = round;
+      delete next.again;
       // The voice reads again with what it was told, until it asks or proposes.
       next.base = "reading";
       next.wake = { round, since: now(), state: "queued", input: turnInput(next, round) };
@@ -253,12 +298,25 @@ export function createPlans({ store, records, gates, artifacts = async () => [],
     });
   }
 
+  const turnOf = (plan) => ({ userId: plan.by, conversationId: plan.conversationId, plan: plan.id, round: plan.wake.round, since: plan.wake.since, input: plan.wake.input });
+
+  /** Takes back a turn still waiting for the chat. One already running finishes. */
+  async function cancelTurn(plan) {
+    if (plan.wake?.state === "queued") await turn({ ...turnOf(plan), cancel: true });
+  }
+
   /** Asks the head to run the claimed round; the head runs a round once, however often it is asked. */
-  async function deliver(plan) {
-    const { round, since, input } = plan.wake;
+  const deliver = ({ id, wake }) =>
+    locked(id, async () => {
+      const plan = await store.get(id);
+      if (plan && !isDone(plan) && plan.wake?.round === wake.round && plan.wake.state !== "failed") await hand(plan);
+    });
+
+  async function hand(plan) {
+    const { round, since } = plan.wake;
     let outcome;
     try {
-      outcome = await turn({ userId: plan.by, conversationId: plan.conversationId, plan: plan.id, round, since, input });
+      outcome = await turn(turnOf(plan));
     } catch (error) {
       log({ level: "warn", msg: "the head did not take a plan's turn", plan: plan.id, error: error.message });
       return;
@@ -291,6 +349,38 @@ export function createPlans({ store, records, gates, artifacts = async () => [],
     return halted;
   }
 
+  /**
+   * Why a plan that waits for its person can no longer go on, or null: its project or its chat went while nobody was looking.
+   * Looked at once in a while, not at every tick.
+   */
+  async function lost(plan) {
+    if (plan.halted || plan.wake || !["answers", "drawing", "approval"].includes(plan.waitsFor?.kind)) return null;
+    const last = probed.get(plan.id);
+    if (last !== undefined && now() - last < PROBE_MS) return null;
+    probed.set(plan.id, now());
+    if (!(await reaches(plan.by, plan.project))) return "access";
+    try {
+      const outcome = await turn({ userId: plan.by, conversationId: plan.conversationId, plan: plan.id, project: plan.project, probe: true });
+      return outcome.state === "failed" ? (outcome.reason ?? "error") : null;
+    } catch (error) {
+      log({ level: "warn", msg: "the head did not say whether a plan's chat is there", plan: plan.id, error: error.message });
+      probed.delete(plan.id);
+      return null;
+    }
+  }
+
+  /** Stops it for what was lost. In a project that is not theirs to read, its questions are asked no more. */
+  async function abandon(plan, reason) {
+    if (reason === "access") {
+      await withdrawAll(plan);
+      await store.change(plan.id, (next) => {
+        for (const question of next.questions) delete question.gate;
+        if (next.proposal) delete next.proposal.gate;
+      });
+    }
+    return halt(plan.id, reason);
+  }
+
   /** The approved cards, one by one, each under a name of its own so that asking again makes no second one. */
   async function file(plan) {
     if (!(await reaches(plan.by, plan.project))) return halt(plan.id, "access");
@@ -319,17 +409,29 @@ export function createPlans({ store, records, gates, artifacts = async () => [],
   }
 
   async function advance(id, held, published) {
+    const before = await store.get(id);
+    if (!before) return;
+    const byId = await lookUp(before, held.byId);
+    let lapsed = false;
     let plan = await store.change(id, (next) => {
-      const answered = takeAnswers(next, held.byId);
+      const answered = takeAnswers(next, byId);
       const drawn = takeDrawings(next, published);
-      return answered || drawn;
+      lapsed = drawn.lapsed;
+      // A drawing published again moves on a plan its closing had stopped.
+      const redrawn = next.halted === "drawing" && next.questions.some((question) => question.artifact && isOpen(question));
+      if (redrawn) delete next.halted;
+      return answered || drawn.changed || redrawn;
     });
     if (!plan) return;
     if (plan.stage === "dropped") return void (await withdrawAll(plan));
+    if (plan.halted) return;
+    // A drawing closed with nobody's answer, and nothing else will move the plan: it says so and waits.
+    if (lapsed && !plan.wake && !dueToGoOn(plan, now()) && !plan.questions.some(isOpen) && !(plan.proposal && !plan.proposal.decision)) return void (await halt(id, "drawing"));
+    const gone = await lost(plan);
+    if (gone) return void (await abandon(plan, gone));
     if (plan.questions.some((each) => isOpen(each) && !each.artifact && !each.gate) || (plan.proposal && !plan.proposal.decision && !plan.proposal.gate)) {
       plan = await ensureGates(id, held);
     }
-    if (plan.halted) return;
     if (plan.proposal?.decision === "create") {
       if (!(plan.proposal.notBefore > now())) await file(plan);
       return;
@@ -338,17 +440,34 @@ export function createPlans({ store, records, gates, artifacts = async () => [],
     if (plan.wake && plan.wake.state !== "failed") await deliver(plan);
   }
 
-  /** What a voice acts on: the person's own plan of this chat, or the one of theirs it names, which then goes on here. */
+  /** The newest plan of this chat under way, of the project the chat is in. */
+  const here = async (caller, conversationId) => (await store.find({ conversationId, by: caller.userId })).find((plan) => !isDone(plan) && plan.project === caller.project);
+
+  /**
+   * What a voice acts on: the person's own plan of this chat, or the one of theirs it names, which then goes on here. Only
+   * from a chat of the plan's project.
+   */
   async function mine(caller, conversationId, id) {
-    const found = id ? await store.get(String(id)) : (await store.find({ conversationId, by: caller.userId })).find((plan) => !isDone(plan));
-    if (!found || found.by !== caller.userId || (caller.project && found.project !== caller.project) || !(await reaches(caller.userId, found.project))) {
+    const found = id ? await store.get(String(id)) : await here(caller, conversationId);
+    if (!found || found.by !== caller.userId || found.project !== caller.project || !(await reaches(caller.userId, found.project))) {
       throw new PlanError(id ? "There is no such plan of yours in this project." : "This chat has no plan: start one with plan_start.", 404);
     }
     if (isDone(found)) throw new PlanError(`That plan is ${found.stage}: start another with plan_start.`, 409);
-    if (!conversationId || found.conversationId === conversationId) return found;
-    return store.change(found.id, (next) => {
-      next.conversationId = conversationId;
-      next.voice = caller.voice ?? next.voice;
+    const moves = Boolean(conversationId) && found.conversationId !== conversationId;
+    if (!moves && !RESUMED_BY_WORK.has(found.halted)) return found;
+    return locked(found.id, async () => {
+      const plan = await store.get(found.id);
+      if (moves) await cancelTurn(plan).catch((error) => log({ level: "warn", msg: "a turn waiting in a plan's old chat was not taken back", plan: plan.id, error: error.message }));
+      return store.change(plan.id, (next) => {
+        if (RESUMED_BY_WORK.has(next.halted)) delete next.halted;
+        if (!moves) return true;
+        next.conversationId = conversationId;
+        next.voice = caller.voice ?? next.voice;
+        next.wake = null;
+        // The voice reads the answers here, with what this call gives back: no turn is owed for them.
+        for (const question of next.questions) if (question.told === undefined && (question.answeredAt !== undefined || question.skipped || question.lapsed)) question.told = next.round;
+        return true;
+      });
     });
   }
 
@@ -370,7 +489,7 @@ export function createPlans({ store, records, gates, artifacts = async () => [],
       if (!caller.project) throw new PlanError("A plan lives in a project: ask the person to move this chat into one, then start it.");
       if (!conversationId) throw new PlanError("A plan is started from a chat.");
       if (!(await reaches(caller.userId, caller.project))) throw new PlanError("There is no such project.", 404);
-      const already = (await store.find({ conversationId, by: caller.userId })).find((plan) => !isDone(plan));
+      const already = await here(caller, conversationId);
       if (already) return already;
       const title = plainText(text(input.title, LIMITS.title), LIMITS.title);
       if (!title) throw new PlanError("A plan has a title.");
@@ -382,7 +501,7 @@ export function createPlans({ store, records, gates, artifacts = async () => [],
         voice: caller.voice ?? null,
         conversationId,
         title,
-        goal: text(input.goal, LIMITS.goal),
+        goal: plainText(text(input.goal, LIMITS.goal), LIMITS.goal) ?? "",
         base: "reading",
         stage: "reading",
         findings: [],
@@ -455,16 +574,24 @@ export function createPlans({ store, records, gates, artifacts = async () => [],
 
     /** A person's answers to erase: their plans, and the questions still out for them. */
     async erasePerson(userId) {
-      for (const plan of await store.find({ by: userId })) await withdrawAll(plan);
+      for (const plan of await store.find({ by: userId }, { all: true })) await withdrawAll(plan);
       return store.erasePerson(userId);
     },
 
-    /** A plan a voice asks about: the one it names, this chat's, or the list of those it may read here. */
+    /**
+     * A plan a voice asks about: the one it names, this chat's, or the list of those of this project. A chat reads only the
+     * plans of the project it is in: what a plan found in a project's code stays there.
+     */
     async status(caller, input, conversationId) {
-      if (input.plan) return { plan: viewOf(await readable(caller, input.plan), caller.userId) };
-      const here = conversationId ? (await store.find({ conversationId, by: caller.userId }))[0] : null;
-      if (here && (await reaches(caller.userId, here.project))) return { plan: viewOf(here, caller.userId) };
-      const plans = caller.project ? await this.list(caller, { project: caller.project }) : await this.list(caller, {});
+      if (input.plan) {
+        const found = await readable(caller, input.plan);
+        if (found.project !== caller.project) throw new PlanError("There is no such plan in this project.", 404);
+        return { plan: viewOf(found, caller.userId) };
+      }
+      if (!caller.project || !(await reaches(caller.userId, caller.project))) return { plans: [] };
+      const own = conversationId ? (await store.find({ conversationId, by: caller.userId })).find((plan) => plan.project === caller.project) : null;
+      if (own) return { plan: viewOf(own, caller.userId) };
+      const plans = await this.list(caller, { project: caller.project });
       return { plans: plans.map(({ id, title, stage, waitsFor, mine: yours }) => ({ id, title, stage, waitsFor, mine: yours })) };
     },
 
@@ -482,16 +609,25 @@ export function createPlans({ store, records, gates, artifacts = async () => [],
     },
 
     async drop(caller, id) {
-      const found = await own(caller, id);
-      if (isDone(found)) return viewOf(found, caller.userId);
-      if (found.proposal?.decision === "create" && !found.halted) throw new PlanError("Its cards are being created.", 409);
-      const after = await store.change(found.id, (next) => {
-        next.stage = "dropped";
-        next.wake = null;
-        delete next.halted;
+      await own(caller, id);
+      return locked(id, async () => {
+        const found = await store.get(id);
+        if (isDone(found)) return viewOf(found, caller.userId);
+        if (found.proposal?.decision === "create" && !found.halted) throw new PlanError("Its cards are being created.", 409);
+        try {
+          await cancelTurn(found);
+        } catch (error) {
+          log({ level: "warn", msg: "a dropped plan's turn was not taken back", plan: id, error: error.message });
+          throw new PlanError("The turn that was waiting could not be taken back: try again.", 502);
+        }
+        const after = await store.change(id, (next) => {
+          next.stage = "dropped";
+          next.wake = null;
+          delete next.halted;
+        });
+        await withdrawAll(found);
+        return viewOf(after, caller.userId);
       });
-      await withdrawAll(found);
-      return viewOf(after, caller.userId);
     },
 
     /** Goes on again after it stopped: a new round, or the cards not yet created. */
@@ -499,7 +635,9 @@ export function createPlans({ store, records, gates, artifacts = async () => [],
       const found = await own(caller, id);
       const after = await store.change(found.id, (next) => {
         if (!next.halted && next.wake?.state !== "failed") return false;
+        if (next.halted === "drawing") next.again = true;
         delete next.halted;
+        probed.delete(next.id);
         next.wake = null;
         if (next.proposal) Object.assign(next.proposal, { tries: 0, notBefore: 0 });
         return true;
@@ -509,7 +647,7 @@ export function createPlans({ store, records, gates, artifacts = async () => [],
 
     /** The service's tick: nothing here calls a model, and a plan nobody answered costs one look at its gates. */
     async tick() {
-      const open = (await store.find({ done: false })).filter((plan) => !busy.has(plan.id));
+      const open = (await store.find({ done: false }, { all: true })).filter((plan) => !busy.has(plan.id));
       const held = await listGates();
       // A question of a plan that ended, or is gone, is no longer asked.
       for (const gate of held.byKey.values()) {

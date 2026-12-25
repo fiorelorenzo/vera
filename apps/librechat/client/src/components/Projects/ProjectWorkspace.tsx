@@ -45,6 +45,7 @@ import {
 } from '~/data-provider';
 import ProjectInstructionsDialog from './ProjectInstructionsDialog';
 import { useElementSize, useHasAccess, useLocalize, useNewConvo } from '~/hooks';
+import useAskInProject from '~/hooks/useAskInProject';
 import { GenericGrantAccessDialog } from '~/components/Sharing';
 import { cn } from '~/utils';
 import useDocumentDirection from '~/hooks/useDocumentDirection';
@@ -230,15 +231,11 @@ export default function ProjectWorkspace() {
   }, [activeProjectId, conversation?.conversationId, navigate, newConversation, queryClient]);
 
   /** TENANT-ONLY: a question asked from the project page opens a chat of the project with it sent. */
+  const askInNewChat = useAskInProject();
   const askInProject = (text: string) => {
-    if (!activeProjectId) {
-      return;
+    if (activeProjectId) {
+      askInNewChat(activeProjectId, text);
     }
-    clearMessagesCache(queryClient, conversation?.conversationId);
-    queryClient.invalidateQueries([QueryKeys.messages]);
-    const query = new URLSearchParams({ projectId: activeProjectId, q: text, submit: 'true' });
-    navigate(`/c/${Constants.NEW_CONVO}?${query}`);
-    newConversation({ template: { chatProjectId: activeProjectId } });
   };
 
   if (isProjectLoading) {

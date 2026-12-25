@@ -19,6 +19,7 @@ import { createJiraIntake } from "./jira-intake.mjs";
 import { createJobs } from "./job.mjs";
 import { createLanguages } from "./language.mjs";
 import { createLinearIntake } from "./linear-intake.mjs";
+import { createOldPlans } from "./old-plans.mjs";
 import { createOutbox } from "./outbox.mjs";
 import { createRunTools } from "./run-tools.mjs";
 import { createRunnerApi } from "./runner-api.mjs";
@@ -36,13 +37,6 @@ const RECHECK_MS = 30_000;
  */
 export function createCodeService({ appUrl, stateDir, installations, trackers, owner, projects = [], limits, github, questions, strings, words = notificationsIn("en"), artifactExists, webhookSecret, agent, images, architectures, app, notify, zone, userIdOf, mayPublish, fetching, now = Date.now, log = () => {} }) {
   const store = createStore(join(stateDir, "board.json"));
-  // Plans moved to the planning service (docs/servers/planning.md): one still asked here would be answered to nobody, so its question is taken back.
-  if (store.state.plans) {
-    store.update((state) => {
-      (state.withdrawn ??= []).push(...Object.values(state.plans).filter((plan) => plan.status === "asking").map((plan) => plan.gate));
-      delete state.plans;
-    });
-  }
   const tracker = (id) => trackers.get(id);
   const languages = createLanguages({ store, projects, tracker, now });
   /** The phrasebook of the place a card is in: what is written there. What a person is asked or told is in `strings`, theirs. */
@@ -61,6 +55,7 @@ export function createCodeService({ appUrl, stateDir, installations, trackers, o
   const rounds = createRounds({ place, store, board, projects, github, tracker, questions, askee, strings, now, log });
   const jira = createJiraIntake({ languages, owner, store, board, tracker, installations, projects, questions, reply: (key, id, text) => rounds.reply(key, id, text), rework: (key) => rounds.rework(key), tellOwner: (tell, subject) => notify(words.codeNotice({ kind: JIRA_NOTICES[tell], subject }), undefined), now, log });
   const jobs = createJobs({ languages, board, projects, agent, images, tracker, app, language: strings?.languageName, log });
+  const oldPlans = createOldPlans({ store, tracker, projects, questions, failed: ({ title, person }) => notify?.(words.codeNotice({ kind: "planFailed", subject: title }), person, askee.userOf(person)), now, log });
   let archiveAt = 0;
   let checkAt = 0;
   /** What the last check of each installation's token said. */
@@ -164,6 +159,7 @@ export function createCodeService({ appUrl, stateDir, installations, trackers, o
         await rounds.advance();
         jira.reconcile();
         await findings.advance();
+        await oldPlans.advance();
         filed.send();
         if (now() >= archiveAt) {
           archiveAt = now() + ARCHIVE_EVERY_MS;

@@ -10,6 +10,9 @@
  * Which message the turn follows is decided when the delivery runs, not when it is made (`createPlanTurnResolver`):
  * while the chat is answering something else the delivery waits, without using up its attempts, and then follows that
  * answer. A round whose note is already in the chat is never run again.
+ *
+ * A plan never leaves its project: a chat moved to another one gets no turn. The same route takes a waiting delivery back
+ * (`cancel`, a dropped plan) and says whether a plan's chat is still there (`probe`).
  */
 const { randomUUID } = require('node:crypto');
 
@@ -27,7 +30,7 @@ const ALLOWANCE =
 
 /** The host's request, or the reason it is refused. */
 function parseTurn(body) {
-  const { userId, conversationId, plan, round, since, input } = body ?? {};
+  const { userId, conversationId, plan, round, since, input, cancel, probe, project } = body ?? {};
   if (
     !USER.test(userId ?? '') ||
     !CONVERSATION.test(conversationId ?? '') ||
@@ -35,16 +38,21 @@ function parseTurn(body) {
   ) {
     return { error: 'userId, conversationId and plan are required' };
   }
+  if (probe === true) {
+    return typeof project === 'string' && project !== ''
+      ? { userId, conversationId, plan, project, probe }
+      : { error: 'project is required' };
+  }
   if (!Number.isInteger(round) || round < 1 || !Number.isSafeInteger(since) || since < 0) {
     return { error: 'round and since are required' };
   }
   if (typeof input !== 'string' || input.length > MAX_INPUT || roundOf(input)?.plan !== plan) {
     return { error: 'input is not this plan’s turn' };
   }
-  return { userId, conversationId, plan, round, since, input };
+  return { userId, conversationId, plan, round, since, input, ...(cancel === true && { cancel }) };
 }
 
-/** `{ plan, round }` of a turn's input, or null. */
+/** `{ plan, round, project }` of a turn's input, or null. */
 function roundOf(text) {
   if (typeof text !== 'string' || !text.startsWith(`${PLAN_HEADER}\n`)) {
     return null;
@@ -53,11 +61,15 @@ function roundOf(text) {
   const end = rest.indexOf('\n');
   try {
     const payload = JSON.parse(end < 0 ? rest : rest.slice(0, end));
-    return payload?.kind === 'plan_resumed' ? { plan: payload.plan, round: payload.round } : null;
+    return payload?.kind === 'plan_resumed'
+      ? { plan: payload.plan, round: payload.round, project: payload.project }
+      : null;
   } catch {
     return null;
   }
 }
+
+const movedFrom = (convo, project) => String(convo.chatProjectId ?? '') !== String(project ?? '');
 
 /** The note of one round in a conversation, if its turn has started. */
 function noteOf(messages, plan, round) {
@@ -79,17 +91,55 @@ const reasonOf = (text) => (ALLOWANCE.test(String(text ?? '')) ? 'allowance' : '
 
 const FIELDS = 'messageId parentMessageId createdAt isCreatedByUser text error unfinished';
 
+/** The delivery of a round: everything in it comes from the round, so asking again names the same one. */
+async function envelopeOf({ userId, conversationId, plan, round, since, input }, agentId, deps) {
+  const user = await deps.getUser(userId);
+  const eventId = `${plan}-${round}`;
+  return deps.createEnvelope({
+    mode: 'continue',
+    requestId: randomUUID(),
+    deliveryId: eventId,
+    receivedAt: Date.now(),
+    principal: {
+      id: userId,
+      ...(user?.role != null && { role: user.role }),
+      ...(user?.tenantId != null && { tenantId: user.tenantId }),
+    },
+    /* The parent is a placeholder: the resolver below names the leaf of the moment the turn starts. */
+    target: { agentId, conversationId, parentMessageId: eventId },
+    event: {
+      id: eventId,
+      type: 'plan.answered',
+      occurredAt: since,
+      source: { id: SOURCE, type: 'internal' },
+    },
+    input,
+  });
+}
+
 /**
  * Where a round's turn stands, admitting it first when it never was. `deps` are the head's own reads and the trigger
- * service: `getConvo`, `getMessages`, `getUser`, `getJob`, `createEnvelope`, `keyOf`, `getDelivery`, `enqueue`.
+ * service: `getConvo`, `getMessages`, `getUser`, `getJob`, `createEnvelope`, `keyOf`, `getDelivery`, `enqueue`, `retire`.
  *
  * @returns {Promise<{ state: 'queued' | 'running' | 'done' | 'failed', reason?: string, admitted?: boolean }>}
  */
 async function planTurn(request, deps) {
-  const { userId, conversationId, plan, round, since, input } = request;
+  const { userId, conversationId, plan, round, input } = request;
   const convo = await deps.getConvo(userId, conversationId);
+  if (request.cancel) {
+    /* A chat that is gone, or has no voice, never starts the turn anyway. */
+    if (convo?.agent_id) {
+      await deps.retire(deps.keyOf(await envelopeOf(request, convo.agent_id, deps)));
+    }
+    return { state: 'done' };
+  }
   if (!convo) {
     return { state: 'failed', reason: 'gone' };
+  }
+  if (request.probe) {
+    return movedFrom(convo, request.project)
+      ? { state: 'failed', reason: 'moved' }
+      : { state: 'done' };
   }
   if (typeof convo.agent_id !== 'string' || convo.agent_id === '') {
     return { state: 'failed', reason: 'error' };
@@ -112,28 +162,11 @@ async function planTurn(request, deps) {
     return active ? { state: 'running' } : { state: 'failed', reason: 'error' };
   }
 
-  const user = await deps.getUser(userId);
-  const eventId = `${plan}-${round}`;
-  const envelope = deps.createEnvelope({
-    mode: 'continue',
-    requestId: randomUUID(),
-    deliveryId: eventId,
-    receivedAt: Date.now(),
-    principal: {
-      id: userId,
-      ...(user?.role != null && { role: user.role }),
-      ...(user?.tenantId != null && { tenantId: user.tenantId }),
-    },
-    /* The parent is a placeholder: the resolver below names the leaf of the moment the turn starts. */
-    target: { agentId: convo.agent_id, conversationId, parentMessageId: eventId },
-    event: {
-      id: eventId,
-      type: 'plan.answered',
-      occurredAt: since,
-      source: { id: SOURCE, type: 'internal' },
-    },
-    input,
-  });
+  if (movedFrom(convo, roundOf(input).project)) {
+    return { state: 'failed', reason: 'moved' };
+  }
+
+  const envelope = await envelopeOf(request, convo.agent_id, deps);
   const delivery = await deps.getDelivery(deps.keyOf(envelope));
   if (delivery == null) {
     await deps.enqueue(envelope, { orderingKey: conversationId });
@@ -179,13 +212,21 @@ function createPlanTurnResolver(deps) {
         status: 404,
         retryable: false,
       });
-    if (!(await deps.getConvo(userId, conversationId))) {
+    const convo = await deps.getConvo(userId, conversationId);
+    if (!convo) {
       throw gone();
     }
     const messages = (await deps.getMessages({ conversationId, user: userId }, FIELDS)) ?? [];
     const asked = roundOf(envelope.input);
     if (asked && noteOf(messages, asked.plan, asked.round)) {
       return { status: 'settled' };
+    }
+    if (asked && movedFrom(convo, asked.project)) {
+      throw refuse('the chat of the plan moved to another project', {
+        code: 'PARENT_NOT_FOUND',
+        status: 409,
+        retryable: false,
+      });
     }
     const leaf = deps.leafOf(messages);
     if (leaf == null) {

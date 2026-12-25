@@ -20,7 +20,7 @@ export type PlanStage =
 export interface PlanWaits {
   kind: 'answers' | 'drawing' | 'approval' | 'filing' | 'turn' | 'stopped';
   count?: number;
-  reason?: 'allowance' | 'gone' | 'error' | 'access' | 'filing';
+  reason?: 'allowance' | 'gone' | 'moved' | 'drawing' | 'error' | 'access' | 'filing';
 }
 
 export interface PlanSource {

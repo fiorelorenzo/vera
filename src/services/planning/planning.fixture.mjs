@@ -18,6 +18,7 @@ export const BO = { userId: "b".repeat(24), email: "bo@example.com", project: AD
 export const CY = { userId: "c".repeat(24), email: "cy@example.com", voice: "chat" };
 export const CHAT = "11111111-2222-3333-4444-555555555555";
 export const HOUR = 3600_000;
+export const OTHER_CHAT = "99999999-2222-3333-4444-555555555555";
 
 /** What `createPlanStore` uses of a MongoDB collection. */
 function memoryCollection() {
@@ -56,11 +57,12 @@ function memoryCollection() {
 
 /** A head: one conversation per id, the running job, and the trigger queue, which is what a restart keeps. */
 function memoryHead(clock) {
-  const chats = new Map([[CHAT, { user: ADA.userId, agent_id: "agent_chat", messages: [{ messageId: "m1", parentMessageId: null, isCreatedByUser: true, text: "Plan it", createdAt: 1 }, { messageId: "m2", parentMessageId: "m1", isCreatedByUser: false, text: "Asked.", createdAt: 2 }] }]]);
+  const chat = (user) => ({ user, agent_id: "agent_chat", chatProjectId: ADA.project, messages: [{ messageId: "m1", parentMessageId: null, isCreatedByUser: true, text: "Plan it", createdAt: 1 }, { messageId: "m2", parentMessageId: "m1", isCreatedByUser: false, text: "Asked.", createdAt: 2 }] });
+  const chats = new Map([[CHAT, chat(ADA.userId)], [OTHER_CHAT, chat(ADA.userId)]]);
   const jobs = new Map();
   const deliveries = new Map();
   const state = { chats, jobs, deliveries, outcome: {}, asked: 0, down: false };
-  const getConvo = async (user, id) => (chats.get(id)?.user === user ? { conversationId: id, agent_id: chats.get(id).agent_id } : null);
+  const getConvo = async (user, id) => (chats.get(id)?.user === user ? { conversationId: id, agent_id: chats.get(id).agent_id, chatProjectId: chats.get(id).chatProjectId } : null);
   const getMessages = async ({ conversationId }) => structuredClone(chats.get(conversationId)?.messages ?? []);
   const keyOf = (envelope) => `${envelope.deliveryId}/${envelope.target.agentId}/${envelope.target.conversationId}`;
   const deps = {
@@ -75,9 +77,13 @@ function memoryHead(clock) {
     async enqueue(envelope) {
       deliveries.set(keyOf(envelope), { status: "pending", envelope });
     },
+    async retire(key) {
+      if (deliveries.get(key)?.status === "pending") deliveries.get(key).status = "retired";
+    },
   };
   state.turn = async (turn) => {
-    state.asked += 1;
+    // A look at whether the chat is there starts nothing: `asked` counts the turns asked for.
+    if (!turn.probe && !turn.cancel) state.asked += 1;
     if (state.down) throw new Error("the head is restarting");
     const request = head.parseTurn(turn);
     if (request.error) throw new Error(request.error);
@@ -142,9 +148,18 @@ export function world(t) {
   const strings = chatStrings("en").planning;
   const service = () => {
     const store = createPlanStore({ collection: async () => collection, now });
-    return { store, plans: createPlans({ store, records, gates, artifacts: artifactsIn(artifactsDir), turn: headSide.turn, filing, notify: (notice) => notices.push(notice), strings, now }) };
+    // `during` runs inside a tick, after it has looked at the gates: what a tool call does while the tick is under way.
+    const read = artifactsIn(artifactsDir);
+    const artifacts = async () => {
+      const during = it.during;
+      it.during = null;
+      await during?.();
+      return read();
+    };
+    return { store, plans: createPlans({ store, records, gates, artifacts, turn: headSide.turn, filing, notify: (notice) => notices.push(notice), strings, now }) };
   };
-  const it = { clock, gates, collection, projects, head: headSide, notices, made, filing, artifactsDir, strings, ...service() };
+  const it = { clock, gates, collection, projects, head: headSide, notices, made, filing, artifactsDir, strings, during: null };
+  Object.assign(it, service());
   it.restart = () => Object.assign(it, service());
   it.pending = async () => (await gates.list({ status: "pending" })).gates;
   it.answer = (gate, answer, content = {}) => gates.resolve({ gateId: gate.id, resolution: answer, answer: { action: "accept", content: { answer, ...content } } });

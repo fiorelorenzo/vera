@@ -26,7 +26,11 @@ export function createPlanStore({ collection, mongo = collection ? null : create
       return found;
     });
 
-  const find = async (filter) => (await (await plans()).find(filter).sort({ updatedAt: -1 }).limit(MOST).toArray()).map(toPlan);
+  /* A page shows the newest; the tick and an erasure take every one. */
+  const find = async (filter, { all = false } = {}) => {
+    const cursor = (await plans()).find(filter).sort({ updatedAt: -1 });
+    return (await (all ? cursor : cursor.limit(MOST)).toArray()).map(toPlan);
+  };
 
   return {
     async create(plan) {
@@ -38,7 +42,7 @@ export function createPlanStore({ collection, mongo = collection ? null : create
       const doc = await (await plans()).findOne({ _id: id });
       return doc ? toPlan(doc) : null;
     },
-    /** `{ done: false }`, `{ project }`, `{ by }`, `{ conversationId, by }`: newest first. */
+    /** `{ done: false }`, `{ project }`, `{ by }`, `{ conversationId, by }`: newest first, at most `MOST` unless `all`. */
     find,
     /**
      * `apply(plan)` changes the plan in place and answers `false` to leave it as it is. Answers the plan as it is afterwards,

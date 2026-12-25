@@ -4,7 +4,7 @@
 // (`plan-beside`, `plan-card`; docs/servers/planning.md).
 import { cardRead } from "./about.mjs";
 import { add, idOf } from "./outbox.mjs";
-import { cardLabels, isArea } from "./card-labels.mjs";
+import { cardLabels, fileBeside, isArea } from "./card-labels.mjs";
 import { unmarked, waiting } from "./queue.mjs";
 import { find } from "./status.mjs";
 
@@ -108,19 +108,10 @@ export function createHeadApi({ place, store, board, filed, tracker, projects = 
       const found = besideOf(email, beside);
       if (!found) return [404, { error: "no such card of yours" }];
       if (typeof key !== "string" || !/^plan-[0-9a-f]{16}\/\d{1,3}$/.test(key) || typeof title !== "string" || !title.trim()) return [400, { error: "a key and a title are required" }];
-      const to = tracker(found.installation);
+      const project = projects.find(({ id }) => id === found.project);
+      const card = { title: title.slice(0, 200), description: String(description ?? "").slice(0, 4000), kind, area };
       try {
-        const source = await to.readSource(found.id);
-        const made = await to.createIssue({
-          id: idOf(key),
-          teamId: source.teamId,
-          title: title.slice(0, 200),
-          description: String(description ?? "").slice(0, 4000),
-          priority: 3,
-          labelIds: cardLabels(source, projects.find(({ id }) => id === found.project), { kind, area }).map((label) => label.id),
-          ...(source.projectId ? { projectId: source.projectId } : {}),
-          ...(source.milestoneId ? { projectMilestoneId: source.milestoneId } : {}),
-        });
+        const made = await fileBeside(tracker(found.installation), project, found.id, idOf(key), card);
         return [200, { identifier: made.identifier }];
       } catch (error) {
         return [error.kind === "permanent" ? 422 : 502, { error: error.message }];

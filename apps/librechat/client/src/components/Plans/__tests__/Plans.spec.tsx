@@ -12,6 +12,11 @@ import store from '~/store';
 jest.mock('~/hooks', () => ({
   useLocalize: () => jest.requireActual('~/components/Chat/Initiative/localize.fixture').localize,
 }));
+const mockAskInProject = jest.fn();
+jest.mock('~/hooks/useAskInProject', () => ({
+  __esModule: true,
+  default: () => mockAskInProject,
+}));
 const mockAnswer = jest.fn(async () => undefined);
 let mockAsks: TenantAsk[] = [];
 jest.mock('~/hooks/useTenantAsks', () => ({
@@ -134,6 +139,17 @@ it('offers to try again a plan that stopped, and says why', () => {
   expect(screen.getByRole('status').textContent).toBe('Stopped: no allowance left');
   fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
   expect(mockAct).toHaveBeenCalledWith('plan-0123456789abcdef', 'retry');
+});
+
+it('goes on in a new chat of the project where its own is gone, not by trying again', () => {
+  mockPlans = [plan({ stage: 'asking', waitsFor: { kind: 'stopped', reason: 'moved' } })];
+  chat('p');
+  expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Go on in a new chat' }));
+  expect(mockAskInProject).toHaveBeenCalledWith(
+    'p',
+    'Go on with the plan "Returns from the app" (plan-0123456789abcdef).',
+  );
 });
 
 it('lets a member read another person’s plan on the project page, with nothing to answer or drop', () => {

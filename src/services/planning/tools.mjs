@@ -86,7 +86,7 @@ export function createTools({ plans, authorize, filing, strings }) {
     },
     {
       name: "plan_status",
-      description: "Where the plan stands: stage, what it waits for, findings, questions with their answers and the proposal. Outside the plan's chat, lists the plans of this project.",
+      description: "Where the plan stands: stage, what it waits for, findings, questions with their answers and the proposal. Outside the plan's chat, lists the plans of this project; to go on with one of the person's here, name it to plan_note.",
       inputSchema: schema({ plan: PLAN }),
       annotations: { readOnlyHint: true },
       run: async (args, caller, conversationId) => ok(await plans.status(caller, args, conversationId)),
