@@ -282,6 +282,21 @@ function Project({ project, index, ...p }: Props & { project: CodeProject; index
       />
       {tracker === 'linear' || tracker === 'jira' ? (
         <TypedRow
+          label={localize('com_tenant_settings_code_label')}
+          value={project.label}
+          stored={stored?.label}
+          parse={(text) => text.trim() || undefined}
+          valid={() => true}
+          problem=""
+          placeholder={localize('com_tenant_settings_code_label_none')}
+          source={p.source(at('label'))}
+          disabled={!p.canWrite}
+          inputMode="text"
+          onChange={(value) => set(at('label'), value)}
+        />
+      ) : null}
+      {tracker === 'linear' || tracker === 'jira' ? (
+        <TypedRow
           label={localize('com_tenant_settings_code_rework')}
           value={project.states?.rework}
           stored={stored?.states?.rework}
@@ -429,6 +444,19 @@ function Project({ project, index, ...p }: Props & { project: CodeProject; index
         />
       </Row>
       <TypedRow
+        label={localize('com_tenant_settings_code_limit_project')}
+        value={project.atOnce}
+        stored={stored?.atOnce}
+        parse={amountOf}
+        valid={wholeIn(1, 64)}
+        problem={localize('com_tenant_settings_code_limit_wrong', { most: 64 })}
+        placeholder={localize('com_tenant_settings_code_limit_project_none')}
+        source={p.source(at('atOnce'))}
+        disabled={!p.canWrite}
+        inputMode="numeric"
+        onChange={(value) => set(at('atOnce'), value)}
+      />
+      <TypedRow
         label={localize('com_tenant_settings_code_memory')}
         value={project.memoryMb}
         stored={stored?.memoryMb}
@@ -452,6 +480,7 @@ function AddProject({ onDone, ...p }: Props & { onDone: (id: string | null) => v
     name: '',
     installation: installations[0]?.id ?? '',
     team: '',
+    label: '',
     repo: '',
     branch: '',
     credential: '',
@@ -500,11 +529,13 @@ function AddProject({ onDone, ...p }: Props & { onDone: (id: string | null) => v
           (p.draft.projects ?? []).map((project) => project.id),
         );
         const team = teamed ? form.team.trim() : '';
+        const label = teamed ? form.label.trim() : '';
         p.onFile((staged) =>
           addProject(staged, p.state.config, {
             id,
             installation: form.installation,
             ...(team ? { team } : {}),
+            ...(label ? { label } : {}),
             repos: [{ repo: form.repo.trim(), branch: form.branch.trim() || 'main' }],
             credential: form.credential,
           }),
@@ -525,6 +556,7 @@ function AddProject({ onDone, ...p }: Props & { onDone: (id: string | null) => v
         : null}
       {tracker === 'linear' ? text('team', 'com_tenant_settings_code_team_field') : null}
       {tracker === 'jira' ? text('team', 'com_tenant_settings_code_jira_field', true) : null}
+      {teamed ? text('label', 'com_tenant_settings_code_label_field') : null}
       {text('repo', 'com_tenant_settings_code_repo_field', true)}
       {text('branch', 'com_tenant_settings_code_branch_field')}
       {select('credential', 'com_tenant_settings_code_token', [

@@ -5,6 +5,30 @@ import { TrackerError } from "./tracker.mjs";
 export const LINEAR_URL = "https://api.linear.app/graphql";
 const TIMEOUT_MS = 15_000;
 const CLOSED = new Set(["completed", "canceled", "duplicate"]);
+/**
+ * How many cards one request reads. Measured on Linear: the query below for 25 cards costs 181 points (`x-complexity`), of the 3,000,000
+ * points and 2,500 requests an hour allowed.
+ */
+const READ_AT_ONCE = 25;
+/**
+ * What a card is read with. A `blocks` relation in `inverseRelations` is one whose `issue` blocks this card. `prioritySortOrder` is the
+ * card's place within its priority, which dragging in a board ordered by priority changes; `sortOrder` orders other lists.
+ */
+const CARD = "id title priority createdAt archivedAt dueDate prioritySortOrder delegate { id } state { type name } inverseRelations(first: 50) { nodes { type issue { id identifier archivedAt state { type } } } }";
+
+const finished = (issue) => Boolean(issue.archivedAt) || CLOSED.has(issue.state.type);
+const cardOf = (issue, viewer) => ({
+  ...(issue.title ? { title: issue.title } : {}),
+  delegated: issue.delegate?.id === viewer.id,
+  ...(issue.state.name ? { state: issue.state.name } : {}),
+  closed: finished(issue),
+  canceled: issue.state.type === "canceled" || issue.state.type === "duplicate",
+  priority: issue.priority,
+  createdAt: issue.createdAt,
+  due: issue.dueDate,
+  position: issue.prioritySortOrder,
+  blockedBy: issue.inverseRelations.nodes.filter((relation) => relation.type === "blocks" && !finished(relation.issue)).map((relation) => ({ id: relation.issue.id, identifier: relation.issue.identifier })),
+});
 
 /** A personal API key goes as it is; an OAuth app's token is a bearer. */
 const authorization = (token) => (token.startsWith("lin_api_") ? token : `Bearer ${token}`);
@@ -67,8 +91,18 @@ export function createLinear({ token, fetch: send = fetch, url = LINEAR_URL }) {
     },
 
     async readCard(cardId) {
-      const { issue, viewer } = await call("query($id: String!) { viewer { id } issue(id: $id) { title priority createdAt archivedAt delegate { id } state { type name } } }", { id: cardId });
-      return { ...(issue.title ? { title: issue.title } : {}), delegated: issue.delegate?.id === viewer.id, ...(issue.state.name ? { state: issue.state.name } : {}), closed: Boolean(issue.archivedAt) || CLOSED.has(issue.state.type), canceled: issue.state.type === "canceled" || issue.state.type === "duplicate", priority: issue.priority, createdAt: issue.createdAt };
+      const { issue, viewer } = await call(`query($id: String!) { viewer { id } issue(id: $id) { ${CARD} labels(first: 50) { nodes { name parent { name } } } } }`, { id: cardId });
+      return { ...cardOf(issue, viewer), labels: issue.labels.nodes.map(({ name, parent }) => ({ name, group: parent?.name ?? null })) };
+    },
+
+    /** Many cards at once, by id; one Linear does not give back is left out. */
+    async readCards(cardIds) {
+      const cards = new Map();
+      for (let from = 0; from < cardIds.length; from += READ_AT_ONCE) {
+        const { issues, viewer } = await call(`query($ids: [ID!]!) { viewer { id } issues(first: ${READ_AT_ONCE}, includeArchived: true, filter: { id: { in: $ids } }) { nodes { ${CARD} } } }`, { ids: cardIds.slice(from, from + READ_AT_ONCE) });
+        for (const issue of issues.nodes) cards.set(issue.id, cardOf(issue, viewer));
+      }
+      return cards;
     },
 
     /** What a run reads of its own card. */

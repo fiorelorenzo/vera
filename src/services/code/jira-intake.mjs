@@ -3,6 +3,7 @@
 // board's file, so neither two polls seeing one change nor a restart does anything twice. It also writes where each card stands, from the board.
 import { MAX_RESOLUTION } from "../escalation/gate-store.mjs";
 import { add } from "./outbox.mjs";
+import { byLabel } from "./project-of.mjs";
 
 export const POLL_MS = 60_000;
 /** Jira's search lags behind a change, and two clocks differ. */
@@ -18,7 +19,7 @@ const KEPT_MS = 400 * 24 * 3600_000;
  * @param {{ id: string, tracker?: string, delegators?: { accountId?: string, person?: string }[] }[]} deps.installations - all of them; the Jira ones are polled.
  * @param {{ id: string, installation: string, team?: string }[]} deps.projects
  * @param {Pick<ReturnType<typeof import("../escalation/gate-store.mjs").createGateBroker>, "resolve">} deps.questions
- * @param {(tell: "edited", card: string) => void} [deps.tellOwner]
+ * @param {(tell: "edited", title: string) => void} [deps.tellOwner]
  */
 export function createJiraIntake({ store, board, tracker, installations, projects, questions, reply = async () => false, rework = async (key) => board.rework(key), tellOwner = () => {}, now = Date.now, log = () => {} }) {
   const sites = installations.filter((each) => each.tracker === "jira");
@@ -26,15 +27,15 @@ export function createJiraIntake({ store, board, tracker, installations, project
   const jira = () => (store.state.jira ??= { polls: {}, cards: {} });
   const due = new Map();
 
-  /** Owes the card its status, when it is not the one last said. */
-  function say(installation, card, phase, url, run) {
+  /** Owes the card its status, when it is not the one last said. `about` is what a sentence names (the labels, of a refusal). */
+  function say(installation, card, phase, url, run, about) {
     const key = `${installation}:${card}`;
     const last = jira().cards[key];
     if (last?.phase === phase && last.url === url && last.run === run) return false;
     store.update((state) => {
       const n = (last?.n ?? 0) + 1;
       state.jira.cards[key] = { phase, url, run, n, at: now() };
-      add(state, { key: `${key}/jira/${n}`, installation, card, kind: "comment", say: phase, url, ephemeral: true }, now());
+      add(state, { key: `${key}/jira/${n}`, installation, card, kind: "comment", say: phase, url, about, ephemeral: true }, now());
     });
     return true;
   }
@@ -55,10 +56,14 @@ export function createJiraIntake({ store, board, tracker, installations, project
   }
 
   function delegate(installation, card, delivery, person) {
-    const project = projects.find((each) => each.installation === installation.id && each.team?.toLowerCase() === card.team.toLowerCase());
+    // A card already in hand keeps its project, whatever its labels say now.
+    const held = store.state.cards[`${installation.id}:${card.id}`];
+    const { project, refused, labels } =
+      held && held.state !== "done" ? { project: projects.find((each) => each.id === held.project) } : byLabel(projects.filter((each) => each.installation === installation.id && each.team?.toLowerCase() === card.team.toLowerCase()), card.labels);
+    if (refused) return say(installation.id, card.id, refused, undefined, undefined, labels.join(", "));
     if (!project) return say(installation.id, card.id, "noProject");
     const named = project.states?.rework;
-    const { queued } = board.enqueue({ installation: installation.id, project: project.id, delivery, person, card: { id: card.id, identifier: card.identifier, title: card.title, words: card.words, priority: card.priority, createdAt: card.createdAt, team: card.team } });
+    const { queued } = board.enqueue({ installation: installation.id, project: project.id, delivery, person, card: { id: card.id, identifier: card.identifier, title: card.title, words: card.words, priority: card.priority, createdAt: card.createdAt, team: card.team, due: card.due, blockedBy: card.blockedBy } });
     // Delegated while already there: this delegation is the new start.
     if (named) board.seenInRework(`${installation.id}:${card.id}`, card.state.toLowerCase() === named.toLowerCase());
     if (queued) say(installation.id, card.id, "queued");
@@ -73,7 +78,7 @@ export function createJiraIntake({ store, board, tracker, installations, project
       const change = await to.changeOf(card.id, field);
       if (personOf(installation, change?.by)) words[part] = card.words[part];
       else if (change && !store.state.jira.polls[installation.id].edits[change.id]) {
-        tellOwner("edited", card.identifier);
+        tellOwner("edited", card.title);
         store.update((state) => (state.jira.polls[installation.id].edits[change.id] = now()));
       }
     }
@@ -85,6 +90,7 @@ export function createJiraIntake({ store, board, tracker, installations, project
   async function handle(installation, to, issue, me, cutoff) {
     const card = to.cardOf(issue, me);
     const key = `${installation.id}:${issue.id}`;
+    board.learn(key, card);
     let held = store.state.cards[key];
     const named = held && projects.find((each) => each.id === held.project)?.states?.rework;
     if (named) {

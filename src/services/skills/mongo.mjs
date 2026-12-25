@@ -1,7 +1,7 @@
 // One lazy connection to the head's Mongo. The compose file publishes it on loopback only
 // (`127.0.0.1:27018`, `--noauth`), so this is a host-local read of the conversation history and
 // a single-field write to `agents.skills`; nothing here is reachable from another machine.
-import { MongoClient } from "mongodb";
+import { MongoClient, ObjectId } from "mongodb";
 
 import { DEFAULT_MONGO_URI, mongoUri } from "../../shared/mongo-uri.mjs";
 export { DEFAULT_MONGO_URI };
@@ -28,4 +28,15 @@ export function createMongo({ uri = mongoUri(), dbName = "LibreChat" } = {}) {
     await c?.close();
   }
   return { db, close };
+}
+
+/**
+ * The person of a head user id as a background job pays for them: `{ userId, email }`, or null for an account that is gone or is a
+ * guest's (the head signs nothing for a guest, so no service spends anything on one's behalf).
+ */
+export async function personOf(mongo, userId) {
+  const id = String(userId ?? "").toLowerCase();
+  if (!/^[0-9a-f]{24}$/.test(id)) return null;
+  const user = await (await mongo.db()).collection("users").findOne({ _id: new ObjectId(id) }, { projection: { email: 1, role: 1 } });
+  return user?.email && user.role !== "GUEST" ? { userId: id, email: user.email } : null;
 }

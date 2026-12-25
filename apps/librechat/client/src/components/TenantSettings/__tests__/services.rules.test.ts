@@ -116,36 +116,27 @@ describe('which models a service may be given', () => {
 });
 
 describe('a service as someone an account is given to', () => {
-  const nameOf = (id: HolderId) =>
-    ({
-      skills: 'Learned skills',
-      research: 'Web research',
-      memory: 'Memory',
-      titles: 'Titles',
-      quickPrompts: 'Quick prompts',
-      cards: 'Approval cards',
-    })[id];
+  const nameOf = (id: HolderId) => ({ memory: 'Memory' })[id];
 
   it('is told apart from a person by its prefix, and only for a service that can hold an account', () => {
-    expect(serviceHolder('skills')).toBe('service:skills');
-    expect(serviceOfHolder('service:skills')).toBe('skills');
+    expect(serviceHolder('memory')).toBe('service:memory');
     expect(serviceOfHolder('service:memory')).toBe('memory');
+    expect(serviceOfHolder('service:skills')).toBeNull();
     expect(serviceOfHolder('service:titles')).toBeNull();
     expect(serviceOfHolder('service:nothing')).toBeNull();
     expect(serviceOfHolder('ada@example.com')).toBeNull();
   });
 
   it('reads as the service name, never as the raw holder, and a person as their email', () => {
-    expect(holderName('service:research', nameOf)).toBe('Web research');
     expect(holderName('service:memory', nameOf)).toBe('Memory');
     expect(holderName('ada@example.com', nameOf)).toBe('ada@example.com');
     expect(holderName('service:nothing', nameOf)).toBe('service:nothing');
   });
 
   it('splits a holders list into people and services, in the order given', () => {
-    expect(splitHolders(['a@x.io', 'service:skills', 'b@x.io', 'service:research'])).toEqual({
+    expect(splitHolders(['a@x.io', 'service:memory', 'b@x.io'])).toEqual({
       people: ['a@x.io', 'b@x.io'],
-      services: ['service:skills', 'service:research'],
+      services: ['service:memory'],
     });
   });
 
@@ -156,11 +147,11 @@ describe('a service as someone an account is given to', () => {
         given: false,
         grants: [
           { who: 'a@x.io', models: ['*'] },
-          { who: 'service:research', models: ['*'] },
+          { who: 'service:memory', models: ['*'] },
         ],
       },
       (holder) => holderName(holder, nameOf),
     );
-    expect(text).toEqual({ key: 'holders', names: 'a@x.io, Web research' });
+    expect(text).toEqual({ key: 'holders', names: 'a@x.io, Memory' });
   });
 });

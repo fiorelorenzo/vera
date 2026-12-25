@@ -89,14 +89,19 @@ async function fetchChoices(user) {
  * @param {(string | null)[]} [turn.exclude] models that may not be picked
  * @param {boolean} [turn.talking] the job is a chat with the voice it names
  * @param {boolean} [turn.route] answer the accounts a plan model may spend too (`route`)
+ * @param {boolean} [turn.background] nobody is waiting for the job: it answers `window` while the plan is nearly used up
  */
 async function fetchJobModel(
   user,
   job,
-  { choice, chat, own, kept, account, exclude = [], talking, route } = {},
+  { choice, chat, own, kept, account, exclude = [], talking, route, background } = {},
 ) {
   const query = new URLSearchParams({ job });
-  const flags = { talking: talking ? '1' : '', route: route ? '1' : '' };
+  const flags = {
+    talking: talking ? '1' : '',
+    route: route ? '1' : '',
+    background: background ? '1' : '',
+  };
   for (const [name, value] of Object.entries({ choice, chat, own, kept, account, ...flags })) {
     if (value) {
       query.set(name, value);

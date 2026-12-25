@@ -15,6 +15,7 @@ import { randomBytes } from "node:crypto";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { chatStrings } from "../../render/chat-strings.mjs";
+import { notificationsIn } from "../notify/notifications.mjs";
 import { loadTenant } from "../../tenant/tenant.mjs";
 import { serverTokenFile } from "../../tenant/tenant-dir.mjs";
 import { tenantDirFor } from "../../tenant/install.mjs";
@@ -68,10 +69,11 @@ const engine = createEngine({
   store: createWatchStore(join(stateDir, "watch.json")),
   fetchPage,
   // An alert goes to the user who made the watch (`userId`), through that user's own inbox sender and devices.
-  alert: ({ title, body, userId }) => say({ text: `${title}: ${body}`, from: strings.from, userId }, { tenant: currentTenant() }),
+  alert: ({ title, body, notification, userId }) => say({ text: `${title}: ${body}`, from: strings.from, userId, notification }, { tenant: currentTenant() }),
   access: { owns: (watch, caller) => ownsRecord(currentTenant(), caller, watch.userId), stamp: stampOf },
   log,
   strings,
+  words: notificationsIn(tenantLocale),
 });
 const tools = createTools({ engine, authorize });
 

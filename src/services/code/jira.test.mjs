@@ -98,14 +98,14 @@ function fakeJira(clock) {
   return { issues, issue, assign, edit, comment, fetch, failures, writes, searches };
 }
 
-function setup(t, { states = { started: "In Progress", review: "In Review", done: "Shipped" }, language = "en" } = {}) {
+function setup(t, { states = { started: "In Progress", review: "In Review", done: "Shipped" }, language = "en", label } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "code-jira-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const clock = { at: Date.parse("2026-03-04T10:00:00Z") };
   const site = fakeJira(clock);
   const told = [];
   const installation = { id: "shop", tracker: "jira", site: SITE, delegators: [{ accountId: ADA, person: "ada@example.com" }] };
-  const projects = [{ id: "app", installation: "shop", team: "SHOP", states, language, repos: [{ repo: REPO, branch: "main" }], checks: [], proofs: {}, ci: true, delivery: { merge: "auto", method: "merge", preview: { trigger: "none" }, production: { trigger: "none" } } }];
+  const projects = [{ id: "app", installation: "shop", team: "SHOP", label, states, language, repos: [{ repo: REPO, branch: "main" }], checks: [], proofs: {}, ci: true, delivery: { merge: "auto", method: "merge", preview: { trigger: "none" }, production: { trigger: "none" } } }];
   const questions = createGateBroker({ dir: () => join(dir, "gates"), now: () => clock.at });
   let merged = false;
   const api = {
@@ -114,8 +114,8 @@ function setup(t, { states = { started: "In Progress", review: "In Review", done
     merge: async () => ((merged = true), "b".repeat(40)),
   };
   const start = () => {
-    const tracker = createJira({ site: SITE, token: () => "scoped-token", projects, delegators: [ADA], words: (of) => chatStrings(of ?? "en").code.jira.status, tellOwner: (tell, ...about) => told.push(chatStrings("en").code.jira.owner[tell](...about)), fetch: site.fetch, now: () => clock.at });
-    return createCodeService({ stateDir: dir, owner: "ada@example.com", installations: [installation], trackers: new Map([["shop", tracker]]), projects, github: () => api, questions, strings: chatStrings("en").code, notify: (text) => told.push(text), now: () => clock.at });
+    const tracker = createJira({ site: SITE, token: () => "scoped-token", projects, delegators: [ADA], words: (of) => chatStrings(of ?? "en").code.jira.status, tellOwner: (tell, subject) => told.push(`${tell}: ${subject}`), fetch: site.fetch, now: () => clock.at });
+    return createCodeService({ stateDir: dir, owner: "ada@example.com", installations: [installation], trackers: new Map([["shop", tracker]]), projects, github: () => api, questions, strings: chatStrings("en").code, notify: ({ from, text }) => told.push(`${from}: ${text}`), now: () => clock.at });
   };
   let service = start();
   /** A minute on, and everything that is due is done. */
@@ -143,6 +143,25 @@ function setup(t, { states = { started: "In Progress", review: "In Review", done
   };
 }
 
+test("many issues are read with what blocks them unfinished and their place in the rank, without it where the site has none", async () => {
+  const link = (name, id, category) => ({ type: { name, inward: name === "Blocks" ? "is blocked by" : "relates to" }, inwardIssue: { id, key: `SHOP-${id}`, fields: { status: { statusCategory: { key: category } } } } });
+  const issue = (id) => ({ id, key: `SHOP-${id}`, fields: { summary: "s", project: { key: "SHOP" }, status: { name: "To Do", statusCategory: { key: "new" } }, assignee: null, priority: { name: "High" }, created: "2026-01-01T00:00:00Z", duedate: "2026-02-01", issuelinks: [link("Blocks", "8", "indeterminate"), link("Blocks", "9", "done"), link("Relates", "7", "new"), { type: { name: "Blocks" }, outwardIssue: { id: "6" } }] } });
+  const site = (ranked) => async (url) => {
+    const answer = (data, status = 200) => new Response(JSON.stringify(data), { status });
+    if (url.endsWith("tenant_info")) return answer({ cloudId: "c" });
+    if (url.endsWith("myself")) return answer({ accountId: "vera" });
+    const jql = new URL(url).searchParams.get("jql");
+    if (jql.includes("Rank") && !ranked) return answer({ errorMessages: ["Field 'Rank' does not exist"] }, 400);
+    return answer({ issues: jql.includes("Rank") ? [issue("2"), issue("1")] : [issue("1"), issue("2")], isLast: true });
+  };
+  for (const ranked of [true, false]) {
+    const jira = createJira({ site: SITE, token: () => "t", projects: [], words: () => ({}), fetch: site(ranked) });
+    const cards = await jira.readCards(["1", "2"]);
+    assert.deepEqual([cards.get("2").position, cards.get("1").position], ranked ? [0, 1] : [undefined, undefined]);
+    assert.deepEqual([cards.get("1").blockedBy, cards.get("1").due, cards.get("1").priority], [[{ id: "8", identifier: "SHOP-8" }], "2026-02-01", 2]);
+  }
+});
+
 test("an assigned card goes to a merged pull request with one status comment and the project's transitions", async (t) => {
   const jira = setup(t);
   const { one, tick, said } = jira;
@@ -163,6 +182,21 @@ test("an assigned card goes to a merged pull request with one status comment and
   assert.equal(one.fields.status.name, "Shipped");
   assert.deepEqual(said(), [`Done. The change is merged: ${PR}`], "one comment, with nothing of the run's own words");
   assert.deepEqual(one.links.map((link) => link.object.url), [PR]);
+});
+
+test("a card in hand assigned again after losing its label is not refused", async (t) => {
+  const jira = setup(t, { label: "web" });
+  const { one, tick, said } = jira;
+  one.fields.labels = ["web"];
+  jira.assign(one, ME);
+  await tick();
+  one.fields.labels = [];
+  jira.assign(one, null);
+  jira.assign(one, ME);
+  await tick();
+  assert.equal(jira.card().state, "queued");
+  assert.equal(said().length, 1);
+  assert.match(said()[0], /^Received/);
 });
 
 test("a question is asked on the phone and not in the card, and a mention answers it", async (t) => {
@@ -246,7 +280,7 @@ test("the words are the delegation's: a listed person's edit counts, anybody els
   await tick(2);
   assert.equal(jira.card().words.description, "The last row is missing.");
   assert.equal(jira.told.length, 1);
-  assert.match(jira.told[0], /SHOP-1 was changed/);
+  assert.equal(jira.told[0], "Card edited by others: Export drops the last row");
   edit(one, ADA, "summary", "Export drops two rows");
   await tick();
   assert.deepEqual(jira.card().words, { title: "Export drops two rows", description: "The last row is missing." });
@@ -288,7 +322,7 @@ test("a transition that does not exist is the owner's to hear of, never the card
   await tick(2);
   assert.equal(one.fields.status.name, "To Do");
   assert.equal(jira.told.length, 1);
-  assert.match(jira.told[0], /SHOP-1 .*"Doing"/);
+  assert.equal(jira.told[0], "noTransition: Export drops the last row");
   assert.doesNotMatch(said().join(), /Doing/);
 });
 
@@ -301,7 +335,7 @@ test("a failed run tells the client only that, and the owner why", async (t) => 
   jira.service.tools.failed(claim, "the model budget is spent");
   await tick(2);
   assert.deepEqual(said(), ["I could not finish this."]);
-  assert.match(jira.told[0], /budget is spent/);
+  assert.match(jira.told[0], /^failed: .*budget is spent/);
 });
 
 test("a 429 is waited out, and a refused token is reported until it works again", async (t) => {

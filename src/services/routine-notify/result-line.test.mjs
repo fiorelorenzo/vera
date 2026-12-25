@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { firstLineOf, RESULT_LINE_MAX } from "./result-line.mjs";
+import { firstLineOf, presentsCard, saysSomething, RESULT_LINE_MAX } from "./result-line.mjs";
 import { emptyState, planNotifications } from "./notify.mjs";
 import { chatStrings } from "../../render/chat-strings.mjs";
 
@@ -41,13 +41,13 @@ const call = (name) => ({ type: "tool_call", tool_call: { name, args: "{}" } });
 
 /** The notification of one successful run whose answer is `content`; null when nothing is sent. */
 function noteOf(...content) {
-  const line = firstLineOf({ content });
+  const line = firstLineOf({ content }) ?? (presentsCard({ content }) ? "" : saysSomething({ content }) ? false : null);
   const [message] = planNotifications({
     runs: [{ _id: "r1", scheduleId: "s1", status: "success", conversationId: "c1", updatedAt: new Date() }],
     disabled: [],
     names: { s1: "Evening check" },
     state: emptyState(),
-    resultLines: line ? { c1: line } : {},
+    resultLines: { c1: line },
     strings: chatStrings("it").routine,
   }).messages;
   return message.text;
@@ -60,10 +60,10 @@ test("the answer is read after its last step: the sentence before the first one 
   assert.doesNotMatch(noteOf(...opening, text("Domani alle 9 c'è una riunione.")), /Controllo/);
 });
 
-test("an answer with no steps is read whole; one with nothing after its last step only says the run is done", () => {
+test("an answer with no steps is read whole; a run that wrote only before its last step is still said done, one that wrote nothing is not", () => {
   assert.equal(noteOf(text("Niente da segnalare")), null);
-  const done = chatStrings("it").routine.success("Evening check");
-  assert.equal(noteOf(text("Niente da segnalare"), call("search_mcp_mail")), done);
+  assert.equal(noteOf(text("Niente da segnalare"), call("search_mcp_mail")), chatStrings("it").routine.success("Evening check"));
+  assert.equal(noteOf(call("search_mcp_mail")), null);
 });
 
 test("a presented card is part of the answer: the text before it is the line, a card with none only says the run is done", () => {

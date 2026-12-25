@@ -83,6 +83,23 @@ test("a delegated card is answered and queued with no runner online, and a repea
   assert.equal(code.cards().length, 1);
 });
 
+test("two projects of one team each take the cards with their label, and a card with neither or both is refused in its session", async (t) => {
+  const projects = [{ id: "web", installation: "lin", team: "APP", label: "repo/web" }, { id: "api", installation: "lin", team: "APP", label: "api" }];
+  const cardId = delivery("session-created-delegation", { at: 0 }).body.agentSession.issueId;
+  for (const [labels, project, answer] of [
+    [[{ name: "web", group: "repo" }], "web", said.queued],
+    [[{ name: "API", group: null }, { name: "bug", group: null }], "api", said.queued],
+    [[{ name: "web", group: "area" }], null, said.noLabel("repo/web, api")],
+    [[{ name: "web", group: "repo" }, { name: "api", group: "repo" }], null, said.twoLabels("repo/web, api")],
+  ]) {
+    const code = intake(t, { projects });
+    code.tracker.cards[cardId] = { labels };
+    const { body } = await code.send("session-created-delegation");
+    assert.deepEqual(code.cards().map((card) => card.project), project ? [project] : []);
+    assert.deepEqual(code.posted(), [[body.agentSession.id, project ? "thought" : "response", answer]]);
+  }
+});
+
 test("a payload that is not signed by the app, or is old, is refused and does nothing", async (t) => {
   const code = intake(t);
   const forged = delivery("session-created-delegation", { at: code.clock.at });

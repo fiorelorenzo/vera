@@ -1,4 +1,4 @@
-// What a host service needs to spend a subscription plan (docs/servers/subscription-proxy.md, "A service holds an account"): the
+// What the memory role needs to spend a subscription plan (docs/servers/subscription-proxy.md, "The memory role holds an account"): the
 // proxy's address, its client key and the prefixes of the accounts GIVEN TO THE SERVICE, the way the head asks the Settings service
 // for the prefixes of the accounts given to a person.
 //
@@ -32,12 +32,13 @@ export class ServiceUnavailableError extends Error {
  * @param {number} [deps.port]
  * @param {() => string | null} [deps.identityKey]
  * @param {typeof fetch} [deps.fetch]
- * @returns {{ serviceId: string, url: string, apiKey: () => string, prefixes: (plan: "claude" | "codex") => Promise<string[]> }}
+ * @returns {{ serviceId: string, url: string, apiKey: () => string, accounts: (plan: "claude" | "codex") => Promise<Array<{ id: string, prefix: string }>>, prefixes: (plan: "claude" | "codex") => Promise<string[]> }}
+ *   `accounts` are the ones given to the service, in the order to try them: the credential's name (what a ledger row says paid) and its prefix.
  */
 export function createServiceSubscription({ tenant, serviceId, clientsDir = installClientsDir, port = subscriptionProxyPort(), identityKey = () => readServiceIdentityKey(tenant.id), fetch: fetchImpl = fetch }) {
   const root = () => credentialRootFor(tenant, clientsDir());
   const holder = serviceHolder(serviceId);
-  return {
+  const self = {
     serviceId,
     url: subscriptionProxyUrl(port),
     apiKey() {
@@ -45,7 +46,7 @@ export function createServiceSubscription({ tenant, serviceId, clientsDir = inst
       if (!key) throw new ServiceUnavailableError(`the "${serviceId}" service cannot reach the subscription proxy: its client key is not set up for this service`, "proxy_not_configured");
       return key;
     },
-    async prefixes(plan) {
+    async accounts(plan) {
       const managementKey = readManagementKey(root());
       const key = identityKey();
       if (!managementKey || !key) {
@@ -65,7 +66,9 @@ export function createServiceSubscription({ tenant, serviceId, clientsDir = inst
       if (given.length === 0) {
         throw new ServiceUnavailableError(`no ${plan === "claude" ? "Claude" : "ChatGPT"} account is given to the "${serviceId}" service: give it one in Settings, Models and accounts, or choose a model on an API key`, "no_account");
       }
-      return given.map(({ account }) => accountPrefix(key, account.name));
+      return given.map(({ account }) => ({ id: account.name, prefix: accountPrefix(key, account.name) }));
     },
+    prefixes: async (plan) => (await self.accounts(plan)).map((account) => account.prefix),
   };
+  return self;
 }

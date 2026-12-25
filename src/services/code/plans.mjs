@@ -1,10 +1,12 @@
 // A plan a voice proposes before anything is written to the tracker (docs/servers/code.md, "In the chat"): the person sees its cards and answers
 // one question, from the card in Vera or from the phone. Only on a yes are they created, beside a delegated card of theirs, whose team, project,
 // milestone and labels they take.
+import { notificationsIn } from "../notify/notifications.mjs";
 import { plainText } from "../../shared/question.mjs";
 import { EXPIRED_RESOLUTION } from "../escalation/gate-store.mjs";
 import { askAgain, makeAbout } from "./about.mjs";
 import { idOf } from "./outbox.mjs";
+import { keptLabels } from "./project-of.mjs";
 
 export const MAX_PLAN_CARDS = 20;
 /** A finished plan is forgotten after this; one still asked waits for its answer. */
@@ -25,10 +27,10 @@ function listed(cards) {
  * @param {(installation: string) => object} deps.tracker - `readSource` and `createIssue`.
  * @param {Pick<ReturnType<typeof import("../escalation/gate-store.mjs").createGateBroker>, "create" | "list">} deps.questions
  * @param {ReturnType<typeof import("../../render/chat-strings.mjs").chatStrings>["code"]} deps.strings
- * @param {(text: string, email: string) => void} [deps.notify] - tells the person of a plan that could not be created.
+ * @param {(notice: { from: string, text: string }, email: string) => void} [deps.notify] - tells the person of a plan that could not be created.
  * @param {string} [deps.owner]
  */
-export function createPlans({ store, tracker, questions, strings, notify = () => {}, owner, now = Date.now, log = () => {} }) {
+export function createPlans({ store, tracker, projects = [], questions, strings, words = notificationsIn("en"), notify = () => {}, owner, now = Date.now, log = () => {} }) {
   const all = () => store.state.plans ?? {};
   const busy = new Set();
   const change = (id, fields) => store.update((state) => Object.assign(state.plans[id], fields));
@@ -45,7 +47,7 @@ export function createPlans({ store, tracker, questions, strings, notify = () =>
         title: card.title,
         description: card.description,
         priority: 3,
-        labelIds: source.labels.filter((label) => label.group?.toLowerCase() === "repo").map((label) => label.id),
+        labelIds: keptLabels(source.labels, projects.find(({ id }) => id === plan.project)).map((label) => label.id),
         ...(source.projectId ? { projectId: source.projectId } : {}),
         ...(source.milestoneId ? { projectMilestoneId: source.milestoneId } : {}),
       });
@@ -82,7 +84,7 @@ export function createPlans({ store, tracker, questions, strings, notify = () =>
       // The cards follow the sentence: who reads only this text must see what they say yes to.
       const question = `${about.title}\n${strings.plan.question(cards.length)}\n\n${listed(cards)}`;
       const { gateId } = await questions.create({ question, options, form: { code: true, about }, ...(caller.userId ? { userId: caller.userId } : {}) });
-      const plan = { gate: gateId, installation: found.installation, beside: found.id, title, cards, person: who, at: now(), status: "asking" };
+      const plan = { gate: gateId, installation: found.installation, project: found.project, beside: found.id, title, cards, person: who, at: now(), status: "asking" };
       store.update((state) => {
         state.plans ??= {};
         for (const [old, { at }] of Object.entries(state.plans)) if (now() - at > KEPT_MS && state.plans[old].status !== "asking" && state.plans[old].status !== "creating") delete state.plans[old];
@@ -115,9 +117,9 @@ export function createPlans({ store, tracker, questions, strings, notify = () =>
         } catch (error) {
           log({ level: "warn", msg: "plan not created", plan: id, error: error.message });
           if (error.kind === "permanent") {
-            const { title, person, cards, created } = all()[id];
+            const { title, person } = all()[id];
             change(id, { status: "failed", error: error.message });
-            notify(strings.plan.failed(title, Object.keys(created ?? {}).length, cards.length, error.message), person);
+            notify(words.codeNotice({ kind: "planFailed", subject: title }), person);
           }
           else {
             const tries = (all()[id].tries ?? 0) + 1;

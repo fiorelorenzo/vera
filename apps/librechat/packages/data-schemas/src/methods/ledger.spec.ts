@@ -154,6 +154,33 @@ describe('the spend ledger', () => {
       );
     });
 
+    it('folds rows by the kind of work, and counts a row of no person under no person', async () => {
+      await spendTokens(
+        {
+          model: 'm2',
+          endpointTokenConfig: RATES,
+          context: 'memory',
+          ...plan,
+          accountId: 'a.json',
+        },
+        { promptTokens: 10, completionTokens: 1 },
+      );
+      await spendTokens(
+        { user: bob, model: 'm2', endpointTokenConfig: RATES, context: 'skills', ...plan },
+        { promptTokens: 20, completionTokens: 2 },
+      );
+      const jobs = await ledger.aggregateUsage({ ...WIDE, groupBy: 'job' });
+      expect(jobs.groups.map((g) => [g.key, g.input]).sort()).toEqual([
+        ['chat', 1600],
+        ['memory', 10],
+        ['skills', 20],
+      ]);
+      const people = await ledger.aggregateUsage({ ...WIDE, groupBy: 'person' });
+      expect(people.groups.find((g) => g.key === null)?.input).toBe(10);
+      expect((await Transaction.findOne({ context: 'memory' }).lean())?.accountId).toBe('a.json');
+      await Transaction.deleteMany({ context: { $in: ['memory', 'skills'] } });
+    });
+
     it('sums tokens and dollars per voice and the totals are the sum of the groups', async () => {
       const report = await ledger.aggregateUsage({ ...WIDE, groupBy: 'voice' });
       expect(report.groups).toEqual([

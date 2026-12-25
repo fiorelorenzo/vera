@@ -3,6 +3,7 @@
 // exercised in tests with scripted pages and a recording sender.
 import { randomUUID } from "node:crypto";
 import { chatStrings } from "../../render/chat-strings.mjs";
+import { notificationsIn } from "../notify/notifications.mjs";
 import { applyFailure, applyObservation, isDue, markSent, newWatch, parseWatchInput, resume } from "./watch.mjs";
 
 /** Same ceiling OpenBot gives a person's routines: standing work should stay countable. */
@@ -17,7 +18,7 @@ export const HOST_GAP_MS = 5 * 60_000;
 export const CHECK_NOW_COOLDOWN_MS = 60_000;
 
 /** `access` says whose a watch is. `owns(watch, caller)`: whether a watch is the caller's; `stamp(caller)`: what a new watch is stamped with. */
-export function createEngine({ store, fetchPage, alert, now = () => new Date(), id = () => randomUUID(), log = () => {}, strings = chatStrings("en").watch, access }) {
+export function createEngine({ store, fetchPage, alert, now = () => new Date(), id = () => randomUUID(), log = () => {}, strings = chatStrings("en").watch, words = notificationsIn("en"), access }) {
   const running = new Set();
   const flushing = new Set();
   const lastHostCheck = new Map(); // host -> ms
@@ -35,7 +36,7 @@ export function createEngine({ store, fetchPage, alert, now = () => new Date(), 
       while (watch && watch.pending.length > 0) {
         const next = watch.pending[0];
         try {
-          await alert({ title: watch.title, body: next.body, ...(watch.userId ? { userId: watch.userId } : {}) });
+          await alert({ title: watch.title, body: next.body, notification: next.notification, ...(watch.userId ? { userId: watch.userId } : {}) });
         } catch (error) {
           log({ level: "warn", msg: "alert not delivered, will retry", watch: watchId, error: String(error?.message ?? error) });
           return false;
@@ -74,7 +75,7 @@ export function createEngine({ store, fetchPage, alert, now = () => new Date(), 
       // that arrived meanwhile wins, and alerts queued or delivered meanwhile are kept.
       const current = store.get(watchId);
       if (!current || current.status !== "active") return { skipped: "changed while checking" };
-      store.put(failure ? applyFailure(current, failure, now(), strings) : applyObservation(current, page, now(), strings));
+      store.put(failure ? applyFailure(current, failure, now(), strings, words) : applyObservation(current, page, now(), strings, words));
       await flush(watchId);
       return { checked: true, status: store.get(watchId)?.status ?? "deleted" };
     } finally {

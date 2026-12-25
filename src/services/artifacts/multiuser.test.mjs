@@ -13,6 +13,7 @@ import { createArtifactStore } from "./store.mjs";
 import { createArtifactsServer } from "./http.mjs";
 import { writeTenant } from "../../shared/multi-user.fixture.mjs";
 import { createArtifactsWatch } from "../escalation/artifacts-watch.mjs";
+import { notificationsIn } from "../notify/notifications.mjs";
 
 const BEARER = "b".repeat(40);
 const OPERATOR = "o".repeat(40);
@@ -200,7 +201,7 @@ test("the push of a new artifact goes to its person's devices only, and its clos
     statePath: join(s.dir, "pushed.json"),
     push: async (payload, opts) => { pushes.push([payload.tag, opts.userId]); return { sent: 1 }; },
     close: async (tags, opts) => { closes.push([tags, opts.userId]); },
-    text: () => ({ from: "Aria", body: (title) => title }),
+    words: () => notificationsIn("en"), groupMs: 0,
     startedAt: Date.now(),
   });
   await w.tick();
