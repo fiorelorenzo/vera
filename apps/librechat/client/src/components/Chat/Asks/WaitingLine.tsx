@@ -6,7 +6,7 @@ import { CodeXml, CircleHelp } from 'lucide-react';
 import { useRecoilState } from 'recoil';
 import { useTenantAsks } from '~/hooks/useTenantAsks';
 import { QUESTIONS_BUTTON_ID, QUESTIONS_PANEL_ID } from './ids';
-import { hasAbout } from './questionRows';
+import { isCode } from './questionRows';
 import { useLocalize } from '~/hooks';
 import store from '~/store';
 
@@ -16,11 +16,11 @@ export default function WaitingLine() {
   const [panel, setPanel] = useRecoilState(store.rightPanel);
   const questions = asks.filter((ask) => ask.kind === 'gate' && ask.status === 'pending');
   const open = panel === 'questions';
-  const Icon = questions.every(hasAbout) ? CodeXml : CircleHelp;
+  const Icon = questions.every(isCode) ? CodeXml : CircleHelp;
   let said = '';
   if (questions.length > 0) {
     said = localize(
-      questions.every(hasAbout) ? 'com_ui_question_line_code' : 'com_ui_question_line',
+      questions.every(isCode) ? 'com_ui_question_line_code' : 'com_ui_question_line',
       { count: questions.length },
     );
   }
