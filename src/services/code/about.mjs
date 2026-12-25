@@ -13,14 +13,18 @@ export const refOf = (card) => card.identifier ?? card.id;
 /** The run's short name of its change, else the card's own title, whole. */
 export const titleOf = (card) => plainText(card.change?.title, TITLE_MAX) ?? plainText(card.title, CARD_TITLE_MAX) ?? refOf(card);
 
-/** The card's address as the tracker gives it; none where it does not answer, which holds no question back. */
-export const cardLink = (tracker, card) =>
+/** The card as the tracker gives it; empty where it does not answer, which holds no question back. */
+export const cardRead = (tracker, card) =>
   Promise.resolve()
     .then(() => tracker(card.installation).describeCard(card.id))
-    .then(
-      (read) => read.url,
-      () => undefined,
-    );
+    .catch(() => ({}));
+
+const SENTENCE_MAX = 160;
+/** What a card says it is about: its first sentence, only where that is one short sentence of plain text. */
+export function firstSentence(description) {
+  const [sentence] = String(description ?? "").trim().split("\n")[0].trim().split(/(?<=[.!?])\s+/);
+  return /^[^#>*+|-].*[.!?]$/.test(sentence) && plainText(sentence, SENTENCE_MAX) === sentence ? sentence : undefined;
+}
 
 /** The same question, put again: for one that expired while questions of Vera Code still did. */
 export const askAgain = (questions, { question, options, form, userId }) => questions.create({ question, options, form: form ?? { code: true }, ...(userId ? { userId } : {}) });

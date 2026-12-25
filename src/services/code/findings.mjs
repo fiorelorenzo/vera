@@ -27,6 +27,9 @@ const KEPT_MS = 90 * 24 * 3600_000;
 const DAY_MS = 24 * 3600_000;
 const PRIORITY = { blocking: 1, high: 2, medium: 3, low: 4 };
 const ESTIMATE = { low: 1, medium: 2, high: 3, blocking: 3 };
+/** The words teams use for each kind of finding in their group for kinds, the likeliest first. */
+const KIND_WORDS = { bug: ["bug", "fix"], feature: ["feature", "enhancement"], improvement: ["improvement", "refactor", "chore"], debt: ["refactor", "chore"] };
+const TYPE_WORDS = new Set(Object.values(KIND_WORDS).flat());
 /** What a drafted card's words may take, as the person edits them: the head refuses an answer past 8000 characters. */
 const MAX_DRAFT = 6000;
 /** Each of the three parts of a finding, so that the draft that holds them all is whole in that field. */
@@ -41,6 +44,25 @@ const alike = (a, b) => {
   const shared = [...x].filter((word) => y.has(word)).length;
   return shared / Math.max(1, x.size + y.size - shared);
 };
+
+const groupOf = (label) => label.group?.toLowerCase();
+const isArea = (label) => groupOf(label) === "area" || label.name.toLowerCase().startsWith("area:");
+
+/**
+ * The kind's and the areas' labels of a new card. The kind comes from the workspace's group for kinds (`type`, or the one the source card's own
+ * kind is in), where a second label of that group would be refused; only a team without one gets a loose label. The area is the one the run
+ * named when the team has it, else the source card's.
+ */
+function kindAndAreas({ kind, area }, { labels, teamLabels }) {
+  const named = (name, among = teamLabels) => among.find((l) => l.name.toLowerCase() === name.toLowerCase());
+  const own = labels.find((l) => l.group && TYPE_WORDS.has(l.name.toLowerCase()));
+  const group = teamLabels.some((l) => groupOf(l) === "type") ? "type" : own && groupOf(own);
+  // Without a group, GitHub's own word stands for the two kinds that are neither a bug nor a debt.
+  const words = group ? KIND_WORDS[kind] : [kind, ...(kind === "feature" || kind === "improvement" ? ["enhancement"] : [])];
+  const kinds = group ? teamLabels.filter((l) => groupOf(l) === group) : teamLabels;
+  const asked = area && (named(`area:${area}`) ?? named(area, teamLabels.filter((l) => !l.group || (groupOf(l) !== group && groupOf(l) !== "repo"))));
+  return [words.map((word) => named(word, kinds)).find(Boolean), ...(asked ? [asked] : labels.filter(isArea))];
+}
 
 /** What the project's policy says of a finding before the guards: a `high` or `blocking` bug is filed, everything else is asked. */
 const policyOf = (project, { kind, severity }) => project.findings?.[kind] ?? (kind === "bug" && PRIORITY[severity] <= 2 ? "auto" : "ask");
@@ -100,12 +122,12 @@ export function createFindings({ store, board, projects, installations, tracker,
       .filter(Boolean)
       .join("\n\n");
 
-  /** The source card's project, milestone and repository labels, a type label by kind and the area's, from the labels the team already has. */
+  /** The source card's project, milestone and repository labels, and a label for the kind and the area, from the labels the team already has. */
   function cardOf(finding, source) {
-    const named = (name) => source.teamLabels.find((l) => l.name.toLowerCase() === name.toLowerCase());
-    // GitHub's own word for the two that are neither a bug nor a debt.
-    const kind = named(finding.kind) ?? (finding.kind === "feature" || finding.kind === "improvement" ? named("enhancement") : null);
-    const labels = [...keptLabels(source.labels, projects.find(({ id }) => id === finding.project)), kind, finding.area ? (named(`area:${finding.area}`) ?? named(finding.area)) : null];
+    const kept = keptLabels(source.labels, projects.find(({ id }) => id === finding.project));
+    // A tracker takes one label of a group: a group a kept label is in gets no second one.
+    const taken = new Set(kept.map(groupOf).filter(Boolean));
+    const labels = [...kept, ...kindAndAreas(finding, source).filter((l) => l && !taken.has(groupOf(l)))];
     return {
       id: idOf(finding.key),
       teamId: source.teamId,

@@ -53,8 +53,27 @@ export interface MCPServerCatalogRecoveryDeps {
     tools: Tool[] | null;
     oauthRequired?: boolean;
     authenticationKind?: 'oauth' | 'obo' | 'server';
+    unauthenticated?: boolean;
   }>;
-  formatServerTools: (serverName: string, tools: Tool[]) => LCAvailableTools;
+  formatServerTools: (
+    serverName: string,
+    tools: Tool[],
+    fileRefs?: ParsedServerConfig['fileRefs'],
+  ) => LCAvailableTools;
+  /**
+   * TENANT-ONLY (LOR-1881): keeps what a discovery listed, under the generation it ran in. Without it a server no connection of the
+   * person holds (every server with MCP Apps on, after a restart) is connected again by each request for the list. A server that
+   * takes the request's own credential (on behalf of, OpenID bearer) has no generation to keep it under and is connected each time.
+   */
+  cacheServerTools?: (params: {
+    userId: string;
+    serverName: string;
+    serverTools: LCAvailableTools;
+    serverConfig: ParsedServerConfig;
+    publicationGeneration?: string;
+    publicationRevision?: string;
+    capabilityProfile?: MCPClientCapabilityProfile;
+  }) => Promise<void>;
   recoveryTracker?: MCPServerCatalogRecoveryTracker;
   getRecoveryGeneration?: MCPRecoveryGenerationReader;
   /** Fences a credential refresh performed during discovery; recovery observes what it publishes. */
@@ -193,15 +212,7 @@ export interface MCPServerCatalogLoaderDeps extends MCPServerCatalogRecoveryDeps
       capabilityProfile?: MCPClientCapabilityProfile;
     },
   ) => Promise<MCPServerCatalogSnapshot>;
-  cacheServerTools: (params: {
-    userId: string;
-    serverName: string;
-    serverTools: LCAvailableTools;
-    serverConfig: ParsedServerConfig;
-    publicationGeneration?: string;
-    publicationRevision?: string;
-    capabilityProfile?: MCPClientCapabilityProfile;
-  }) => Promise<void>;
+  cacheServerTools: NonNullable<MCPServerCatalogRecoveryDeps['cacheServerTools']>;
 }
 
 export interface MCPServerCatalogLoaderResult {
@@ -233,6 +244,8 @@ type RecoveryOutcome = {
   tools: LCAvailableTools | null;
   state?: 'reauth_required' | 'backoff';
   recoveryGeneration?: string;
+  /** TENANT-ONLY: listed without the person's authorization, so not kept as their list. */
+  unauthorized?: boolean;
   /** Marks a flight's own result when its generation came from its own publication; never retained. */
   adopted?: boolean;
   /** Marks a flight's own result when a clear for another generation spared it; never retained. */
@@ -739,7 +752,10 @@ async function discoverCandidate(
       return { serverName, tools: null, ...(!signal?.aborted && { state: 'backoff' as const }) };
     }
     const result = discovery.value;
-    const tools = result.tools == null ? null : deps.formatServerTools(serverName, result.tools);
+    const tools =
+      result.tools == null
+        ? null
+        : deps.formatServerTools(serverName, result.tools, serverConfig.fileRefs);
     if (signal?.aborted) {
       return { serverName, tools: null };
     }
@@ -750,6 +766,9 @@ async function discoverCandidate(
       serverName,
       tools,
       ...(tools == null && { state: 'backoff' as const }),
+      ...((result.oauthRequired === true || result.unauthenticated === true) && {
+        unauthorized: true,
+      }),
     };
   } catch (error) {
     if (signal?.aborted) {
@@ -1011,6 +1030,28 @@ async function recoverMCPServerCatalogsWithState(
         return;
       }
       results[index] = outcome;
+      if (
+        outcome.tools != null &&
+        outcome.state == null &&
+        outcome.unauthorized !== true &&
+        outcomeGeneration != null
+      ) {
+        await deps
+          .cacheServerTools?.({
+            userId: user.id,
+            serverName: candidate.serverName,
+            serverTools: outcome.tools,
+            serverConfig: candidate.serverConfig,
+            publicationGeneration: outcomeGeneration,
+            capabilityProfile: candidate.capabilityProfile,
+          })
+          .catch((error) =>
+            logger.error(
+              `[MCP catalog recovery] Failed to cache tools for ${candidate.serverName}:`,
+              error,
+            ),
+          );
+      }
     }),
     signal,
   );
@@ -1053,6 +1094,8 @@ export async function loadMCPServerCatalogs(
     servers: readonly MCPServerCatalogRecoveryInput[];
     signal?: AbortSignal;
     recoveryPolicy?: Partial<MCPServerCatalogRecoveryPolicy>;
+    /** TENANT-ONLY (LOR-1881): reads no cached list, and keeps what it reads instead. */
+    fresh?: boolean;
   },
   deps: MCPServerCatalogLoaderDeps,
 ): Promise<MCPServerCatalogLoaderResult> {
@@ -1060,12 +1103,9 @@ export async function loadMCPServerCatalogs(
   const cached: MCPServerCatalogEntry[] = await Promise.all(
     servers.map(async ({ serverName, serverConfig, capabilityProfile }) => {
       try {
-        const tools = await deps.getCachedServerTools(
-          user.id,
-          serverName,
-          serverConfig,
-          capabilityProfile,
-        );
+        const tools = params.fresh
+          ? null
+          : await deps.getCachedServerTools(user.id, serverName, serverConfig, capabilityProfile);
         return { serverName, serverConfig, capabilityProfile, tools, source: 'cache' as const };
       } catch (error) {
         logger.error(`[MCP catalog loader] Failed to read cached tools for ${serverName}:`, error);

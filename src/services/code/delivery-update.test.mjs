@@ -94,7 +94,10 @@ test("two cards that change the same lines both reach the base, the second check
   const solved = await handoff(again);
   assert.ok(github.holds(solved, landed), "what was checked at the handoff sits on top of the first");
   await ticks();
-  assert.equal((await pending()).length, 1, "a solved conflict is asked about again");
+  const [asked, ...others] = await pending();
+  assert.equal(others.length, 0, "a solved conflict is asked about again");
+  assert.deepEqual(asked.form.about.facts[0], { type: "again", code: "conflict", base: "main", yes: true });
+  assert.match(asked.question, /\nYou had already said yes\. Since then: a conflict with main was solved\.\nMerge it for /);
   await yes();
   await ticks();
   assert.equal(card("a-2").state, "done");
@@ -299,8 +302,8 @@ test("a commit the service did not make is not covered by the yes: its checks fi
   assert.equal(card("j-2").state, "delivering");
   let open = await pending();
   assert.equal(open.length, 1, "asked only once its checks have passed");
-  assert.match(open[0].question, /changed after the approval/);
-  assert.equal(open[0].form.about.summary.startsWith("The branch changed after the approval."), true);
+  assert.match(open[0].question, /Since then: the branch changed/);
+  assert.deepEqual(open[0].form.about.facts[0], { type: "again", code: "changed", yes: true });
   assert.ok(comments().includes(strings.changed(url(1))));
 
   world.checks = () => passing;
@@ -354,7 +357,7 @@ test("a project that rebases gets no merge commit: the run rebases, and what it 
   github.repo.refs[`heads/${again.branch}`] = github.commit([github.sha("main")], { ...github.files("main"), "a.txt": "mine" });
   await handoff(again);
   await ticks(1);
-  assert.match((await pending())[0].question, /changed after the approval/);
+  assert.match((await pending())[0].question, /Since then: the branch changed/);
   await yes();
   await ticks();
   assert.deepEqual([card("m-1").state, merged()], ["done", [1]]);
@@ -559,5 +562,5 @@ test("the yes is not carried to a handoff a review asks changes of, nor past ano
   await handoff(again);
   await ticks(1);
   assert.equal(merged().length, 0);
-  assert.match((await pending())[0].question, /changed after the approval|still asks for changes/);
+  assert.match((await pending())[0].question, /the branch changed|still asks for changes/);
 });
