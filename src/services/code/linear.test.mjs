@@ -97,3 +97,12 @@ test("the ready cards are those of the teams in an unstarted state, and taking o
   assert.deepEqual(await linear.take("c1"), { sessionId: "new" });
   assert.deepEqual(sent.find(([query]) => query.includes("issueUpdate"))[1], { id: "c1", input: { delegateId: "vera" } });
 });
+
+test("the app had a card where it stands only when it was delegated to it after the last change of state", async () => {
+  const had = async (history) => createLinear({ token: () => "t", fetch: answer(200, { data: { viewer: { id: "vera" }, issue: { newest: { nodes: history }, oldest: { nodes: history.toReversed() } } } }) }).vet("c");
+  const moved = (createdAt) => ({ createdAt, toStateId: "s", toDelegate: null });
+  const delegated = (createdAt, id = "vera") => ({ createdAt, toStateId: null, toDelegate: { id } });
+  assert.deepEqual(await had([moved("2026-01-01"), delegated("2026-02-01")]), { takenBefore: true });
+  assert.deepEqual(await had([delegated("2026-02-01"), moved("2026-03-01")]), { takenBefore: false });
+  assert.deepEqual(await had([delegated("2026-02-01", "another"), moved("2026-01-01")]), { takenBefore: false });
+});

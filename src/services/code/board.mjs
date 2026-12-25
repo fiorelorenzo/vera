@@ -224,8 +224,16 @@ export function createBoard({ store, tracker, projects = [], limits = {}, archit
   let reading = null;
   const intervalOf = (installation) => (tracker(installation)?.readCards ? REREAD_MS : SLOW_REREAD_MS);
 
-  /** Takes a card out as if it had never been there: a ready one that is no longer one to take, and nothing of which is anywhere else. */
-  const drop = (key) => store.update((state) => delete state.cards[key]);
+  /**
+   * Takes a card out as if it had never been there: a ready one that is no longer one to take, and nothing of which is anywhere else. With
+   * `delegated`, it left because somebody delegated it, and what was put first stays first when that arrives.
+   */
+  const drop = (key, delegated) =>
+    store.update((state) => {
+      const { first } = state.cards[key];
+      if (first && delegated) (state.firsts ??= {})[key] = first;
+      delete state.cards[key];
+    });
 
   /** Keeps what a tracker says of a card now; what it does not say stays as it was. */
   function learn(key, fresh) {
@@ -236,7 +244,7 @@ export function createBoard({ store, tracker, projects = [], limits = {}, archit
     if (!card || card.state === "done") return;
     // Nothing was delegated and nothing written: the words are the tracker's until a run takes them.
     const pending = pendingReady(card);
-    if (pending && !ready.keeps(card, fresh)) return void drop(key);
+    if (pending && !ready.keeps(card, fresh)) return void drop(key, fresh.delegated);
     const changed = FACTS.filter((fact) => fact in fresh && JSON.stringify(fresh[fact] ?? null) !== JSON.stringify(card[fact] ?? null)).map((fact) => [fact, fresh[fact]]);
     if (pending && fresh.words) {
       if (JSON.stringify(fresh.words) !== JSON.stringify(card.words)) changed.push(["words", fresh.words], ["title", fresh.words.title]);
@@ -384,14 +392,14 @@ export function createBoard({ store, tracker, projects = [], limits = {}, archit
       delete state.left[runner];
     });
 
-  /** Marks a claimed ready card on its tracker. False when the tracker refused: the card goes back as it was, for a while. */
+  /** Marks a claimed ready card on its tracker. False when it is not to be taken, or the tracker refused: the card then goes back as it was, for a while. */
   async function mark(key, claim) {
+    const { installation } = store.state.cards[key];
     try {
-      await ready.take(key);
-      return true;
+      return await ready.take(key);
     } catch (error) {
       unmarkable.set(key, now() + SLOW_REREAD_MS);
-      refused(store.state.cards[key].installation, error);
+      refused(installation, error);
       log({ level: "warn", msg: "ready card not taken", card: key, error: error.message });
       if (claimed(store.state, claim)) {
         store.update((state) => {
@@ -546,6 +554,8 @@ export function createBoard({ store, tracker, projects = [], limits = {}, archit
         if (known?.deliveries.includes(delivery)) return { key, queued: false };
         // A person's delegation frees the card, and makes of one Vera had not started a delegated one.
         delete state.held?.[key];
+        const first = state.firsts?.[key];
+        delete state.firsts?.[key];
         if (known && known.state !== "done" && !pendingReady(known)) {
           known.deliveries.push(delivery);
           if (words) known.words = words;
@@ -555,7 +565,7 @@ export function createBoard({ store, tracker, projects = [], limits = {}, archit
           return { key, queued: false };
         }
         const branch = branchOf(known, identifier ?? id);
-        state.cards[key] = { installation, project, person, id, identifier, title: words?.title ?? title, words, branch, team, priority, due: due ?? undefined, position, blockedBy, createdAt, sessionId, attempt: known?.attempt, replaced: known?.replaced, first: known?.state === "done" ? undefined : known?.first, delegatedAt: now(), state: "queued", epoch: known?.epoch ?? 0, run: delivery, deliveries: [...(known?.deliveries ?? []), delivery] };
+        state.cards[key] = { installation, project, person, id, identifier, title: words?.title ?? title, words, branch, team, priority, due: due ?? undefined, position, blockedBy, createdAt, sessionId, attempt: known?.attempt, replaced: known?.replaced, first: known?.state === "done" ? undefined : (known?.first ?? first), delegatedAt: now(), state: "queued", epoch: known?.epoch ?? 0, run: delivery, deliveries: [...(known?.deliveries ?? []), delivery] };
         return { key, queued: true };
       });
     },

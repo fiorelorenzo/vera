@@ -139,8 +139,9 @@ export function createLinearIntake({ store, board, tracker, secretOf, installati
     if (event.type === "edited") {
       const held = store.state.cards[key];
       const trusted = personOf(installation, event.email);
-      if (!trusted && (!held || held.state === "done" || pendingReady(held))) return ready?.edited(installation.id, cardId, event.labels);
       if (!held || held.state === "done") return;
+      // Nothing was delegated of a ready one: it leaves the queue without a word, and is not listed again until it is approved again.
+      if (!trusted && pendingReady(held)) return board.drop(key);
       if (trusted) return board.reword(key, event.words);
       if (board.cancel(key) === "cancelled") say(cardId, "response", says.edited, event.id);
       return;

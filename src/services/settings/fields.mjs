@@ -132,6 +132,9 @@ const RULES = [
   ["code.projects[].nestedContainers", CAPABILITY.users],
   // Whoever can move a card to Todo then gives Vera work, in the name of who may start it.
   ["code.projects[].takeReady", CAPABILITY.users],
+  // What says which cards those are. Its team, label, repositories and tracker widen it too, while the switch is on (`code.mjs`).
+  ["code.projects[].readyLabel", CAPABILITY.users],
+  ["code.projects[].states.ready", CAPABILITY.users],
   ["roles", CAPABILITY.users],
   ["access", CAPABILITY.users],
 ];

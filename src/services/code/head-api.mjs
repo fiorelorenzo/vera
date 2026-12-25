@@ -27,8 +27,8 @@ export function createHeadApi({ store, board, filed, strings, owner, administers
       if (found.told.run !== seen || !found.told.canStop) return [409, found.told];
       const { key } = found;
       const held = store.state.cards[key];
-      // Nothing was ever written on a ready card Vera had not started, so nothing is now.
-      const untouched = unmarked(held);
+      // Nothing was ever written on a ready card Vera had not started, so nothing is now; one being marked is told of the stop.
+      const untouched = unmarked(held) && !held.marking;
       board.stop(key);
       if (!untouched) store.update((state) => add(state, { key: `${key}/${held.run}/stopped`, installation: held.installation, card: held.id, sessionId: held.sessionId, ...(held.sessionId ? { kind: "activity", content: { type: "response", body: strings.stopped(email) } } : { kind: "comment", body: strings.stopped(email) }) }, now()));
       return [200, run(email, card).told];

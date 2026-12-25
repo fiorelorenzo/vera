@@ -104,6 +104,8 @@ function world(t, seed) {
           return new Map(ids.filter((id) => readable(`lin:${id}`)).map((id) => [id, said(cards.get(`lin:${id}`))]));
         };
       }
+      // Somebody who may delegate added the ready label.
+      tracker.vet = async () => ({ readyBy: "ada", editedBy: [] });
       tracker.readyCards = async () => {
         answering(installation);
         const found = [...cards.values()].filter((card) => card.ready && card.installation === installation && card.todo && !card.closed);
@@ -111,7 +113,7 @@ function world(t, seed) {
           cards: found.map((card) => {
             // What blocks an issue of GitHub is not told by its list.
             const { blockedBy, ...facts } = said(card);
-            return { ...facts, ...(installation === "lin" ? { blockedBy } : {}), id: card.id, identifier: card.key, createdAt: card.createdAt, teamKey: READY[installation].teamKey };
+            return { ...facts, ...(installation === "lin" ? { blockedBy } : { readyBy: "ada", editedBy: [] }), id: card.id, identifier: card.key, createdAt: card.createdAt, teamKey: READY[installation].teamKey };
           }),
           complete: true,
         };

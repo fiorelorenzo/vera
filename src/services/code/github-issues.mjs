@@ -12,6 +12,45 @@ const MAX_PAGES = 10;
 const STATUS = "<!-- vera:status -->";
 const TRUSTED = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
 const marker = (kind, id) => `<!-- vera:${kind} ${id} -->`;
+/** The repository GitHub says an issue is of, in its own spelling: a configuration may write it in another case. */
+const repoOf = (of, repo) => of.repository_url?.split("/").slice(-2).join("/") ?? repo;
+/** What a ready issue is read with: what the queue shows of it, who added its labels and who changed its words. */
+const READY =
+  "number title body createdAt lastEditedAt editor { login } labels(first: 50) { nodes { name } } assignees(first: 20) { nodes { login } } userContentEdits(first: 50) { nodes { editedAt editor { login } } } timelineItems(last: 100, itemTypes: [LABELED_EVENT, RENAMED_TITLE_EVENT]) { nodes { __typename ... on LabeledEvent { createdAt label { name } actor { login } } ... on RenamedTitleEvent { createdAt actor { login } } } }";
+
+/**
+ * A ready issue as GraphQL gives it. `readyBy` is who last added the ready label, `editedBy` who changed the title or body after that, and
+ * `takenBefore` whether the label that delegates was added after it: by Vera herself, or by somebody who since took it off.
+ */
+function readyIssue(of, repo, readyLabel) {
+  const events = of.timelineItems.nodes;
+  const lastLabelled = (name) => events.reduce((found, each) => (each.__typename === "LabeledEvent" && each.label.name.toLowerCase() === name.toLowerCase() && !(found?.createdAt > each.createdAt) ? each : found), null);
+  const ready = lastLabelled(readyLabel);
+  const since = ready?.createdAt ?? "";
+  const changes = [
+    ...events.filter((each) => each.__typename === "RenamedTitleEvent").map((each) => [each.createdAt, each.actor]),
+    ...of.userContentEdits.nodes.map((each) => [each.editedAt, each.editor]),
+    [of.lastEditedAt, of.editor],
+  ];
+  const labels = of.labels.nodes.map(({ name }) => ({ name, group: null }));
+  return {
+    id: cardIdOf(repo, of.number),
+    identifier: identifierOf(repo, of.number),
+    teamKey: repo,
+    title: of.title,
+    words: { title: of.title, description: of.body ?? "" },
+    delegated: labels.some(({ name }) => name === LABEL),
+    closed: false,
+    canceled: false,
+    labels,
+    assignees: of.assignees.nodes.map(({ login }) => login),
+    priority: 0,
+    createdAt: of.createdAt,
+    readyBy: ready?.actor?.login ?? null,
+    editedBy: changes.filter(([at]) => at && at > since).map(([, who]) => who?.login ?? null),
+    takenBefore: (lastLabelled(LABEL)?.createdAt ?? "") > since,
+  };
+}
 
 /** `{ repo, number }` of a card's id. */
 export function issueOf(id) {
@@ -94,6 +133,20 @@ export function createGitHubIssues({ app, delegators = [], fetch: send = fetch, 
     throw failure({ status: res.ok ? 500 : res.status, message: reason });
   }
 
+  /** One query of GraphQL, for what the REST API would take several requests an issue to say. */
+  async function graphql(repo, query, variables) {
+    const { data, errors } = await call(repo, "POST", "/graphql", { query, variables });
+    if (errors?.length || !data?.repository) {
+      const why = errors?.[0]?.message ?? "no repository";
+      throw new TrackerError(errors?.[0]?.type === "RATE_LIMITED" ? "rate-limited" : "transient", `GitHub did not answer: ${why}`);
+    }
+    return data.repository;
+  }
+  const nameOf = (repo) => {
+    const [owner, name] = repo.split("/");
+    return { owner, name };
+  };
+
   /** The comments of an issue, oldest first, up to a thousand. */
   async function comments(repo, number) {
     const all = [];
@@ -135,7 +188,7 @@ export function createGitHubIssues({ app, delegators = [], fetch: send = fetch, 
     return some
       .filter((of) => of.state === "open")
       .map((of) => {
-        const at = of.repository_url.split("/").slice(-2).join("/");
+        const at = repoOf(of, repo);
         return { id: cardIdOf(at, of.number), identifier: identifierOf(at, of.number) };
       });
   }
@@ -200,22 +253,32 @@ export function createGitHubIssues({ app, delegators = [], fetch: send = fetch, 
     },
 
     /**
-     * The open issues of the projects' repositories with the label each names for ready ones, the first hundred of each. What blocks one is
-     * not asked here: the queue reads it before a choice.
+     * The open issues of the projects' repositories with the label each names for ready ones, the first hundred of each, in one query a
+     * repository. What blocks one is not asked here: the queue reads it before a choice.
      */
     async readyCards(projects) {
       const cards = [];
       let complete = true;
       for (const project of projects) {
         for (const { repo } of project.repos) {
-          const some = await call(repo, "GET", `/repos/${repo}/issues?state=open&labels=${encodeURIComponent(project.readyLabel)}&sort=created&direction=asc&per_page=100`);
-          if (some.length === 100) complete = false;
-          for (const of of some) {
-            if (!of.pull_request) cards.push({ ...cardOf(of), words: { title: of.title, description: of.body ?? "" }, id: cardIdOf(repo, of.number), identifier: identifierOf(repo, of.number), teamKey: repo });
-          }
+          const found = await graphql(repo, `query($owner: String!, $name: String!, $label: String!) { repository(owner: $owner, name: $name) { nameWithOwner issues(states: OPEN, labels: [$label], first: 100, orderBy: { field: CREATED_AT, direction: ASC }) { pageInfo { hasNextPage } nodes { ${READY} } } } }`, { ...nameOf(repo), label: project.readyLabel });
+          if (found.issues.pageInfo.hasNextPage) complete = false;
+          cards.push(...found.issues.nodes.map((of) => readyIssue(of, found.nameWithOwner, project.readyLabel)));
         }
       }
       return { cards, complete };
+    },
+
+    /** The same for one issue, read again before it is taken. */
+    async vet(card, { readyLabel }) {
+      const { repo, number } = issueOf(card);
+      const found = await graphql(repo, `query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) { nameWithOwner issue(number: $number) { ${READY} } } }`, { ...nameOf(repo), number });
+      return readyIssue(found.issue, found.nameWithOwner, readyLabel);
+    },
+
+    async giveBack(card) {
+      const { repo, number } = issueOf(card);
+      await call(repo, "DELETE", `/repos/${repo}/issues/${number}/labels/${LABEL}`);
     },
 
     /** Delegates the issue to the App as a person does, by the label; its status comment is the session. */
@@ -256,7 +319,7 @@ export function createGitHubIssues({ app, delegators = [], fetch: send = fetch, 
     async searchIssues({ teamId: repo, title }) {
       const words = title.replace(/[^\p{L}\p{N} ]+/gu, " ").trim().slice(0, 200);
       const found = await call(repo, "GET", `/search/issues?per_page=20&q=${encodeURIComponent(`repo:${repo} is:issue is:open in:title ${words}`)}`);
-      return found.items.map((of) => ({ id: cardIdOf(repo, of.number), identifier: identifierOf(repo, of.number), title: of.title, url: of.html_url }));
+      return found.items.map((of) => ({ id: cardIdOf(repoOf(of, repo), of.number), identifier: identifierOf(repoOf(of, repo), of.number), title: of.title, url: of.html_url }));
     },
 
     /** Creates the issue marked with `id`, or answers the one already so marked, looked for in the App's latest hundred. */
@@ -265,7 +328,7 @@ export function createGitHubIssues({ app, delegators = [], fetch: send = fetch, 
       const mark = marker("card", id);
       const latest = await call(repo, "GET", `/repos/${repo}/issues?state=all&creator=${encodeURIComponent(`${slug}[bot]`)}&sort=created&direction=desc&per_page=100`);
       const made = latest.find((of) => of.body?.includes(mark)) ?? (await call(repo, "POST", `/repos/${repo}/issues`, { title, body: `${description}\n\n${mark}`, labels: labelIds }));
-      return { id: cardIdOf(repo, made.number), identifier: identifierOf(repo, made.number), title: made.title, url: made.html_url };
+      return { id: cardIdOf(repoOf(made, repo), made.number), identifier: identifierOf(repoOf(made, repo), made.number), title: made.title, url: made.html_url };
     },
 
     async unarchived() {

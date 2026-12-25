@@ -17,7 +17,7 @@ export const OPEN_SESSIONS = new Set(["pending", "active", "awaitingInput"]);
  * What a card is read with. A `blocks` relation in `inverseRelations` is one whose `issue` blocks this card. `prioritySortOrder` is the
  * card's place within its priority, which dragging in a board ordered by priority changes; `sortOrder` orders other lists.
  */
-const CARD = "id title priority createdAt archivedAt dueDate prioritySortOrder delegate { id } assignee { email } state { type name } inverseRelations(first: 50) { nodes { type issue { id identifier archivedAt state { type } } } }";
+const CARD = "id title priority createdAt archivedAt dueDate prioritySortOrder delegate { id } assignee { email } team { id key } state { type name } inverseRelations(first: 50) { nodes { type issue { id identifier archivedAt state { type } } } }";
 const LABELS = "labels(first: 50) { nodes { name parent { name } } }";
 /** The same for a page of ready cards, where each label counts against the request's points. */
 const FEW_LABELS = LABELS.replace("50", "20");
@@ -28,6 +28,7 @@ const cardOf = (issue, viewer) => ({
   delegated: issue.delegate?.id === viewer.id,
   otherDelegate: Boolean(issue.delegate) && issue.delegate.id !== viewer.id,
   assignees: issue.assignee ? [issue.assignee.email] : [],
+  ...(issue.team ? { teamKey: issue.team.key } : {}),
   // Todo, in Linear's words: not in the backlog, not in triage, not started.
   ready: issue.state.type === "unstarted" && !issue.archivedAt,
   ...(issue.state.name ? { state: issue.state.name } : {}),
@@ -115,12 +116,30 @@ export function createLinear({ token, fetch: send = fetch, url = LINEAR_URL }) {
       const cards = [];
       let after = null;
       for (let page = 0; page < READY_PAGES; page += 1) {
-        const { issues, viewer } = await call(`query($filter: IssueFilter, $after: String) { viewer { id } issues(first: ${READ_AT_ONCE}, after: $after, filter: $filter) { nodes { ${CARD} ${FEW_LABELS} identifier team { id key } } pageInfo { hasNextPage endCursor } } }`, { filter, after });
-        for (const issue of issues.nodes) cards.push({ ...cardOf(issue, viewer), id: issue.id, identifier: issue.identifier, team: issue.team.id, teamKey: issue.team.key, labels: labelsOf(issue) });
+        const { issues, viewer } = await call(`query($filter: IssueFilter, $after: String) { viewer { id } issues(first: ${READ_AT_ONCE}, after: $after, filter: $filter) { nodes { ${CARD} ${FEW_LABELS} identifier } pageInfo { hasNextPage endCursor } } }`, { filter, after });
+        for (const issue of issues.nodes) cards.push({ ...cardOf(issue, viewer), id: issue.id, identifier: issue.identifier, team: issue.team.id, labels: labelsOf(issue) });
         if (!issues.pageInfo.hasNextPage) return { cards, complete: true };
         after = issues.pageInfo.endCursor;
       }
       return { cards, complete: false };
+    },
+
+    /** Whether the card was delegated to the app after it last changed state: it had it where it is, whatever became of that. */
+    async vet(cardId) {
+      // Both ends of the history, so the latest entries are among them whichever way Linear orders it.
+      const page = "nodes { createdAt toStateId toDelegate { id } }";
+      const { issue, viewer } = await call(`query($id: String!) { viewer { id } issue(id: $id) { newest: history(first: 50) { ${page} } oldest: history(last: 50) { ${page} } } }`, { id: cardId });
+      let moved = "";
+      let delegated = "";
+      for (const { createdAt, toStateId, toDelegate } of [...issue.newest.nodes, ...issue.oldest.nodes]) {
+        if (toStateId && createdAt > moved) moved = createdAt;
+        if (toDelegate?.id === viewer.id && createdAt > delegated) delegated = createdAt;
+      }
+      return { takenBefore: delegated > moved };
+    },
+
+    async giveBack(cardId) {
+      await call("mutation($id: String!, $input: IssueUpdateInput!) { issueUpdate(id: $id, input: $input) { success } }", { id: cardId, input: { delegateId: null } });
     },
 
     /** Delegates the card to the app itself, in the session that is open on it or a new one. */

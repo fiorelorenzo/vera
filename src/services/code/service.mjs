@@ -146,6 +146,7 @@ export function createCodeService({ stateDir, installations, trackers, owner, pr
         await tools.collectAnswers();
         await intake.process();
         await jira.poll();
+        await ready.settle();
         await ready.look();
         // Before and after: a delivery can end in the pass that first finds it.
         jira.reconcile();

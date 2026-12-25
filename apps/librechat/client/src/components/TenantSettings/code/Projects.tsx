@@ -185,6 +185,8 @@ function Project({ project, index, ...p }: Props & { project: CodeProject; index
   }));
   const stored = (p.state.config as { code?: CodeConfig }).code?.projects?.[index];
   const tracker = p.draft.installations?.find(({ id }) => id === project.installation)?.tracker;
+  /** While it takes ready cards, what says which ones is for who manages the people. */
+  const locked = project.takeReady === true && !may('users.manage');
   const preview = parseTrigger(project.delivery?.preview?.trigger).kind;
   const production = project.delivery?.production;
   const trigger = parseTrigger(production?.trigger);
@@ -206,7 +208,7 @@ function Project({ project, index, ...p }: Props & { project: CodeProject; index
     <>
       <Row label={localize('com_tenant_settings_code_repos')} source={p.source(at('repos'))}>
         <Chips
-          disabled={!p.canWrite}
+          disabled={!p.canWrite || locked}
           items={project.repos.map(({ repo, branch }) => ({
             key: repo,
             text: `${repo} · ${branch ?? 'main'}`,
@@ -245,7 +247,7 @@ function Project({ project, index, ...p }: Props & { project: CodeProject; index
           problem=""
           placeholder={localize('com_tenant_settings_code_ready_label_none')}
           source={p.source(at('readyLabel'))}
-          disabled={!p.canWrite}
+          disabled={!p.canWrite || !may('users.manage')}
           inputMode="text"
           onChange={(value) => set(at('readyLabel'), value)}
         />
@@ -260,7 +262,7 @@ function Project({ project, index, ...p }: Props & { project: CodeProject; index
           problem=""
           placeholder={localize('com_tenant_settings_code_ready_state_none')}
           source={p.source(at('states', 'ready'))}
-          disabled={!p.canWrite}
+          disabled={!p.canWrite || !may('users.manage')}
           inputMode="text"
           onChange={(value) => set(at('states', 'ready'), value)}
         />
@@ -328,7 +330,7 @@ function Project({ project, index, ...p }: Props & { project: CodeProject; index
           problem=""
           placeholder={localize('com_tenant_settings_code_label_none')}
           source={p.source(at('label'))}
-          disabled={!p.canWrite}
+          disabled={!p.canWrite || locked}
           inputMode="text"
           onChange={(value) => set(at('label'), value)}
         />

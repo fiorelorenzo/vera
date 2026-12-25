@@ -249,6 +249,7 @@ export function createJira({ site, token, projects, delegators = [], words, tell
         title: fields.summary,
         words: { title: fields.summary, description: textOfAdf(fields.description) },
         team: fields.project.key,
+        teamKey: fields.project.key,
         labels: labelsOf(issue),
         state: fields.status.name,
         delegated: fields.assignee?.accountId === account,
@@ -292,13 +293,27 @@ export function createJira({ site, token, projects, delegators = [], words, tell
       await learnBoards();
       const keys = [...new Set(own.map(({ team }) => JSON.stringify(team.toUpperCase())))];
       const { issues: found, complete, ranked } = await this.ranked(`project in (${keys.join(",")}) AND statusCategory = "To Do"`, READY_PAGES);
-      return { cards: found.map((issue, position) => ({ ...this.cardOf(issue, account), teamKey: issue.fields.project.key, ...(ranked ? { position } : {}) })), complete };
+      return { cards: found.map((issue, position) => ({ ...this.cardOf(issue, account), ...(ranked ? { position } : {}) })), complete };
     },
 
-    /** Assigns the issue to the account, which is how a person delegates it. */
+    /** Whether the issue was assigned to the account after it last changed status: it had it where it is, whatever became of that. */
+    async vet(card) {
+      const id = await me();
+      const toMe = (item) => (item.fieldId ?? item.field) === "assignee" && item.to === id;
+      const change = await latestChange(card, (item) => (item.fieldId ?? item.field) === "status" || toMe(item));
+      return { takenBefore: Boolean(change?.items.some(toMe)) };
+    },
+
+    /** Assigns the issue to the account, which is how a person delegates it; `previous` is who had it. */
     async take(card) {
-      await call("PUT", `${issuePath(card)}/assignee`, { accountId: await me() });
-      return {};
+      const account = await me();
+      const { fields } = await read(card, "assignee");
+      await call("PUT", `${issuePath(card)}/assignee`, { accountId: account });
+      return { previous: fields.assignee?.accountId === account ? null : (fields.assignee?.accountId ?? null) };
+    },
+
+    async giveBack(card, previous = null) {
+      await call("PUT", `${issuePath(card)}/assignee`, { accountId: previous });
     },
 
     async readCard(card) {

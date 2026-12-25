@@ -24,6 +24,8 @@ const mention = { type: "mention", attrs: { id: ME, text: "@Vera" } };
 
 /** A Jira site with one project and the issue SHOP-1, not assigned yet. */
 function fakeJira(clock) {
+  /** What a test does as the site takes a request. */
+  const hooks = {};
   const issues = [];
   const failures = [];
   const writes = [];
@@ -88,6 +90,7 @@ function fakeJira(clock) {
     }
     if (rest === "/assignee") {
       assign(of, body.accountId, ME);
+      hooks.afterAssign?.();
       return answer(null, 204);
     }
     if (rest === "/remotelink") {
@@ -101,7 +104,7 @@ function fakeJira(clock) {
     of.changes.push({ id: String(++ids), author: { accountId: by }, items: [{ fieldId: field, field }] });
     touch(of);
   };
-  return { issues, issue, assign, edit, comment, fetch, failures, writes, searches };
+  return { issues, issue, assign, edit, comment, fetch, failures, writes, searches, hooks };
 }
 
 function setup(t, { states = { started: "In Progress", review: "In Review", done: "Shipped" }, language = "en", label, takeReady } = {}) {
@@ -399,4 +402,36 @@ test("a To Do issue is taken by assigning it to the account, the Backlog's is no
   assert.equal(one.fields.assignee, null);
   assert.deepEqual(said(), ["This is no longer assigned to me, so I stopped."]);
   assert.deepEqual(said(later), []);
+});
+
+test("an issue the account was assigned since its last change of status is not taken again, and a stop while marking gives it back to who had it", async (t) => {
+  const jira = setup(t, { takeReady: true });
+  const { one, tick, said } = jira;
+  // A project with a status of its own for the backlog, which is what tells it from what is to do.
+  jira.issue("SHOP-2", "SHOP").fields.status = BACKLOG;
+  jira.assign(one, ADA);
+  const tracker = createJira({ site: SITE, token: () => "scoped-token", projects: [], words: () => ({}), fetch: jira.fetch });
+  assert.deepEqual(await tracker.vet(one.id), { takenBefore: false });
+  assert.deepEqual(await tracker.take(one.id), { previous: ADA });
+  assert.deepEqual(await tracker.vet(one.id), { takenBefore: true });
+  jira.assign(one, ADA);
+  assert.deepEqual(await tracker.vet(one.id), { takenBefore: true }, "taken back, and still where she had it");
+  jira.edit(one, ADA, "status", STATUSES[0]);
+  assert.deepEqual(await tracker.vet(one.id), { takenBefore: false });
+
+  jira.service.board.report("box", { person: "ada@example.com", name: "box", capacity: 1, canRun: true });
+  await tick(2);
+  const take = jira.service.store.state.cards[`shop:${one.id}`];
+  assert.equal(take.taken, "ready");
+  const stop = () => {
+    const { run } = jira.service.head.handle("run", { email: "ada@example.com", card: "SHOP-1" })[1];
+    jira.service.head.handle("stop", { email: "ada@example.com", card: "SHOP-1", run });
+  };
+  // Stopped as the assignment lands.
+  jira.hooks.afterAssign = stop;
+  assert.equal(await jira.service.board.assign({ runner: "box", capacity: 1 }), null);
+  jira.hooks.afterAssign = null;
+  await tick(2);
+  assert.equal(one.fields.assignee.accountId, ADA);
+  assert.deepEqual(said(), ["Stopped."]);
 });

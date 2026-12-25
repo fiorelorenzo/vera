@@ -1,7 +1,7 @@
 // The ready cards Vera takes by herself, where a project says `takeReady` (docs/servers/code.md, "Ready cards"). A look reads each tracker's
 // open cards in their first ready state in one batch and keeps the best of them in the queue, as if the installation's person had delegated
 // them. Nothing is written on a card until a machine takes it. A card Vera is done with is held back until it is seen out of that state or
-// delegated, so none is taken twice by itself.
+// delegated, so none is taken twice by itself; before she takes one, its tracker's history says whether she already had it there.
 import { add } from "./outbox.mjs";
 import { byLabel } from "./project-of.mjs";
 import { blocked, holdBack, ordered, pendingReady } from "./queue.mjs";
@@ -43,24 +43,48 @@ export function createReady({ store, board, tracker, installations, projects, ow
     return fresh.labels ? !fresh.closed && fresh.labels.some(({ name }) => same(name, project.readyLabel)) : undefined;
   }
 
-  /** Whether the labels still make it this project's card, where its team's projects are told apart by them. */
-  const owns = (project, labels) => byLabel(projects.filter((each) => each.installation === project.installation && same(each.team, project.team)), labels).project?.id === project.id;
+  /**
+   * The projects a card of this team (on GitHub, this repository) may be: a project with no team takes what no other names. With no team
+   * said, `project`'s own team stands for it.
+   */
+  function candidates(installation, teamKey) {
+    const own = projects.filter((project) => project.installation === installation);
+    if (kindOf(installation) === "github") return own.filter((each) => each.repos.some(({ repo }) => same(repo, teamKey)));
+    const teamed = own.filter((each) => same(each.team, teamKey));
+    return teamed.length ? teamed : own.filter((each) => !each.team);
+  }
+
+  /** Whether the card, by what was read of it, is still this project's: its team, and the label where its team's projects are told apart by one. */
+  function owns(project, fresh) {
+    // An issue of GitHub is its repository's, which does not change.
+    if (kindOf(project.installation) === "github") return true;
+    const among = candidates(project.installation, fresh.teamKey ?? project.team);
+    if (!among.some((each) => each.id === project.id)) return false;
+    return !fresh.labels || byLabel(among, fresh.labels).project?.id === project.id;
+  }
 
   /** What Vera needs of a card to take it, its state aside: open, nobody else's and no other agent's. `marking`: she started to mark it. */
   function free(project, fresh, marking) {
     const who = personOf(project.installation);
-    return Boolean(who) && !fresh.closed && (marking || !fresh.delegated) && !fresh.otherDelegate && (fresh.assignees ?? []).every((each) => same(each, who.account)) && (kindOf(project.installation) === "github" || !fresh.labels || owns(project, fresh.labels));
+    return Boolean(who) && !fresh.closed && (marking || !fresh.delegated) && !fresh.otherDelegate && (fresh.assignees ?? []).every((each) => same(each, who.account)) && owns(project, fresh);
+  }
+
+  /**
+   * What the tracker's history says for taking it: not a card Vera already had since it last became ready, and on GitHub one whose ready label
+   * somebody who may delegate added, with nobody else's change of its words since. Anybody may open an issue on a public repository.
+   */
+  function approved(project, facts) {
+    if (facts.takenBefore) return false;
+    if (kindOf(project.installation) !== "github") return true;
+    const { delegators = [] } = installationOf(project.installation);
+    const mayGiveWork = (login) => delegators.some((each) => same(each.login, login));
+    return mayGiveWork(facts.readyBy) && (facts.editedBy ?? []).every(mayGiveWork);
   }
 
   /** The project of `takeReady` a card of the search is of, or undefined. */
   function projectFor(installation, fresh) {
-    const own = projects.filter((project) => project.installation === installation);
-    let project;
-    if (kindOf(installation) === "github") project = own.find((each) => each.repos.some(({ repo }) => same(repo, fresh.teamKey)));
-    else {
-      const teamed = own.filter((each) => same(each.team, fresh.teamKey));
-      project = byLabel(teamed.length ? teamed : own.filter((each) => !each.team), fresh.labels).project;
-    }
+    const among = candidates(installation, fresh.teamKey);
+    const project = kindOf(installation) === "github" ? among[0] : byLabel(among, fresh.labels).project;
     return project?.takeReady ? project : undefined;
   }
 
@@ -101,17 +125,15 @@ export function createReady({ store, board, tracker, installations, projects, ow
       const known = store.state.cards[key];
       if (store.state.held?.[key] || (known && known.state !== "done" && !pendingReady(known))) continue;
       const project = projectFor(installation, fresh);
-      if (project && readyOf(project, fresh) === true && free(project, fresh, known?.marking)) offers.push({ key, project: project.id, fresh });
+      if (project && readyOf(project, fresh) === true && free(project, fresh, known?.marking) && (known?.marking || approved(project, fresh))) offers.push({ key, project: project.id, fresh });
     }
     const keep = chosen(installation, offers);
     for (const [key, card] of Object.entries(store.state.cards)) {
-      if (card.installation === installation && pendingReady(card) && !keep.has(key) && (complete || found.has(key))) board.drop(key);
+      if (card.installation === installation && pendingReady(card) && !keep.has(key) && (complete || found.has(key))) board.drop(key, found.get(key)?.delegated);
     }
     for (const { key, project, fresh } of offers) {
       if (!keep.has(key)) continue;
-      // A read before a choice keeps the words up to date; an issue of GitHub keeps those it was labelled with, since anybody may edit it.
-      const { words, title, ...facts } = fresh;
-      if (pendingReady(store.state.cards[key])) board.learn(key, kindOf(installation) === "github" ? facts : fresh);
+      if (pendingReady(store.state.cards[key])) board.learn(key, fresh);
       else board.offer({ installation, project, person, card: fresh });
     }
   }
@@ -140,6 +162,9 @@ export function createReady({ store, board, tracker, installations, projects, ow
   const poked = new Set();
   /** The look under way: the service's own pass and the runners asking share it. */
   let looking = null;
+  /** The cards being marked now, and until when one whose delegation could not be given back is left. */
+  const marking = new Set();
+  const retryAt = new Map();
 
   async function lookAll() {
     for (const { id } of installations) {
@@ -162,19 +187,6 @@ export function createReady({ store, board, tracker, installations, projects, ow
   return {
     seen,
 
-    /**
-     * Somebody who may not give work changed an issue's words. The ready label approved them as they were, so it is not taken until it is
-     * labelled again: nothing is said on it.
-     */
-    edited(installation, cardId, labels) {
-      const repo = cardId.slice(0, cardId.indexOf("#"));
-      const project = taking.find((each) => each.installation === installation && each.repos.some((own) => same(own.repo, repo)) && labels.some((label) => same(label, each.readyLabel)));
-      if (!project) return;
-      const key = `${installation}:${cardId}`;
-      if (pendingReady(store.state.cards[key])) board.drop(key);
-      store.update((state) => holdBack(state, key, project.id, now()));
-    },
-
     /** An event of the tracker said something moved: the next look comes soon. */
     poke(installation) {
       if (taking.some((project) => project.installation === installation)) poked.add(installation);
@@ -186,21 +198,72 @@ export function createReady({ store, board, tracker, installations, projects, ow
       return Boolean(project) && readyOf(project, fresh) !== false && free(project, fresh, card.marking);
     },
 
-    /** Marks a claimed card on its tracker as taken by Vera, and says so there. */
+    /**
+     * Marks a claimed card on its tracker as taken by Vera, and says so there. False where it is not to be taken after all: she had it
+     * already, nobody who may delegate approved it, or it was stopped meanwhile.
+     */
     async take(key) {
-      const { installation, id } = store.state.cards[key];
-      store.update((state) => (state.cards[key].marking = true));
-      const { sessionId } = await tracker(installation).take(id);
-      store.update((state) => {
-        const card = state.cards[key];
-        delete card.marking;
-        card.marked = true;
-        // Taken back while it was being marked: nothing is said of taking it.
-        if (!sessionId || card.state !== "claimed") return;
-        card.sessionId = sessionId;
-        const body = kindOf(installation) === "github" ? strings.intake.github.taken : strings.intake.taken;
-        add(state, { key: `${key}/${card.run}/taken`, installation, card: id, kind: "activity", sessionId, content: { type: "thought", body }, urgent: true }, now());
-      });
+      const card = store.state.cards[key];
+      const { installation, id } = card;
+      const from = tracker(installation);
+      const project = projects.find((each) => each.id === card.project);
+      // Stopped, or taken back, since it was claimed.
+      const gone = () => store.state.cards[key]?.state !== "claimed";
+      marking.add(key);
+      try {
+        // A mark started earlier is finished: what its first half wrote is not somebody else's history.
+        if (!card.marking) {
+          const facts = await from.vet(id, project);
+          if (gone()) return false;
+          if (!approved(project, facts)) {
+            if (facts.takenBefore) store.update((state) => holdBack(state, key, project.id, now()));
+            board.drop(key);
+            return false;
+          }
+          if (facts.words) store.update((state) => Object.assign(state.cards[key], { words: facts.words, title: facts.words.title }));
+        }
+        store.update((state) => (state.cards[key].marking = true));
+        const { sessionId, previous } = await from.take(id);
+        store.update((state) => {
+          const marked = state.cards[key];
+          // Stopped while it was being marked: `settle` gives it back.
+          if (marked.state === "done") return Object.assign(marked, { sessionId: marked.sessionId ?? sessionId, previous });
+          delete marked.marking;
+          marked.marked = true;
+          if (!sessionId || marked.state !== "claimed") return;
+          marked.sessionId = sessionId;
+          const body = kindOf(installation) === "github" ? strings.intake.github.taken : strings.intake.taken;
+          add(state, { key: `${key}/${marked.run}/taken`, installation, card: id, kind: "activity", sessionId, content: { type: "thought", body }, urgent: true }, now());
+        });
+        return true;
+      } finally {
+        marking.delete(key);
+      }
+    },
+
+    /** A card stopped while it was being marked: the delegation is given back, and what the mark opened is closed. */
+    async settle() {
+      for (const [key, card] of Object.entries(store.state.cards)) {
+        if (card.state !== "done" || !card.marking || marking.has(key) || retryAt.get(key) > now()) continue;
+        const { installation, id, run, sessionId, previous } = card;
+        try {
+          await tracker(installation).giveBack(id, previous);
+        } catch (error) {
+          // A tracker that refuses for good has nothing left to give back.
+          if (error.kind !== "permanent") {
+            retryAt.set(key, now() + LOOK_MS);
+            log({ level: "warn", msg: "delegation not given back", card: key, error: error.message });
+            continue;
+          }
+        }
+        store.update((state) => {
+          delete state.cards[key].marking;
+          const kind = kindOf(installation);
+          // A client's card is told by its one status comment, a Linear session by its closing answer; a GitHub issue has the stop's comment.
+          if (kind === "jira") add(state, { key: `${key}/${run}/given-back`, installation, card: id, kind: "comment", say: "stopped" }, now());
+          else if (kind === "linear" && sessionId) add(state, { key: `${key}/${run}/given-back`, installation, card: id, kind: "activity", sessionId, content: { type: "response", body: strings.intake.stopped } }, now());
+        });
+      }
     },
 
     /**

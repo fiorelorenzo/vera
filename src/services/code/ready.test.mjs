@@ -25,13 +25,19 @@ function world(t, { projects = [PROJECT] } = {}) {
   const tracker = fakeTracker();
   const asked = { looks: 0 };
   const taken = [];
+  const given = [];
   const facts = (id) => ({ title: `Card ${id}`, ...cards.get(id) });
   tracker.readCard = async (id) => facts(id);
   tracker.readCards = async (ids) => new Map(ids.map((id) => [id, facts(id)]));
   tracker.readyCards = async () => {
     asked.looks += 1;
     const found = [...cards.keys()].filter((id) => cards.get(id).ready && !cards.get(id).closed);
-    return { cards: found.map((id) => ({ ...facts(id), id, identifier: id, teamKey: "APP", team: "team-app" })), complete: true };
+    return { cards: found.map((id) => ({ teamKey: "APP", team: "team-app", ...facts(id), id, identifier: id })), complete: true };
+  };
+  tracker.vet = async (id) => ({ takenBefore: Boolean(cards.get(id).hadIt) });
+  tracker.giveBack = async (id) => {
+    cards.get(id).delegated = false;
+    given.push(id);
   };
   tracker.take = async (id) => {
     if (tracker.refuses) throw tracker.refuses;
@@ -73,7 +79,7 @@ function world(t, { projects = [PROJECT] } = {}) {
     await service.tick();
   };
   return {
-    card, change, pass, ask, queue, names, said, release, taken, asked, tracker, clock,
+    card, change, pass, ask, queue, names, said, release, taken, given, asked, tracker, clock,
     get service() {
       return service;
     },
@@ -236,6 +242,60 @@ test("an event of the tracker takes a card that left Todo out of the queue at on
   const headers = { "linear-delivery": "d1", "linear-signature": createHmac("sha256", "secret").update(raw).digest("hex") };
   assert.deepEqual(w.service.intake.receive(headers, raw), [200, {}]);
   assert.deepEqual([w.names(), w.service.store.state.intake.inbox, Object.keys(w.service.store.state.intake.seen)], [[], [], []]);
+});
+
+test("a card Vera already had where it stands, finished before the board remembers, is not taken", async (t) => {
+  const w = world(t);
+  w.card("APP-1", { hadIt: true });
+  await w.pass();
+  assert.equal(await w.ask(), null);
+  await w.pass(SEARCH_LAG_MS);
+  assert.deepEqual([w.names(), w.said(), w.taken], [[], [], []]);
+  // Moved by somebody since: the tracker no longer says she had it where it is.
+  w.change("APP-1", { ready: false });
+  await w.pass();
+  w.change("APP-1", { ready: true, hadIt: false });
+  await w.pass();
+  assert.equal((await w.ask()).id, "APP-1");
+});
+
+test("a card moved to a team that is not the project's is not taken, before any look sees it", async (t) => {
+  const w = world(t);
+  w.card("APP-1");
+  await w.pass();
+  w.change("APP-1", { teamKey: "OTHER" });
+  assert.equal(await w.ask(), null);
+  assert.deepEqual([w.names(), w.taken], [[], []]);
+});
+
+test("a stop while a card is being marked is said on it and the delegation is given back", async (t) => {
+  const w = world(t);
+  w.card("APP-1");
+  await w.pass();
+  const take = w.tracker.take;
+  w.tracker.take = async (id) => {
+    const { run } = w.service.head.handle("run", { email: OWNER, card: id })[1];
+    assert.equal(w.service.head.handle("stop", { email: OWNER, card: id, run })[0], 200);
+    return take(id);
+  };
+  assert.equal(await w.ask(), null);
+  await w.service.tick();
+  await w.service.tick();
+  assert.deepEqual(w.given, ["APP-1"]);
+  assert.deepEqual(w.tracker.data.applied.map((entry) => [entry.kind, entry.content?.body ?? entry.body]), [["comment", strings.stopped(OWNER)], ["activity", strings.intake.stopped]]);
+});
+
+test("what was put first stays first when a person delegates it", async (t) => {
+  const w = world(t);
+  w.card("APP-1", { priority: 1 });
+  w.card("APP-2", { priority: 4 });
+  await w.pass();
+  assert.equal(w.service.head.handle("first", { email: OWNER, card: "APP-2", on: true })[0], 200);
+  // The read that shows the delegation may come before the delegation itself does.
+  w.change("APP-2", { delegated: true });
+  await w.pass();
+  w.service.board.enqueue({ installation: "lin", project: "app", delivery: "d1", sessionId: "s1", person: OWNER, card: { id: "APP-2", identifier: "APP-2", priority: 4, createdAt: "2026-12-25T09:00:00Z" } });
+  assert.deepEqual(w.queue().map(({ card, first }) => [card, Boolean(first)]), [["APP-2", true], ["APP-1", false]]);
 });
 
 test("a card its tracker will not mark stays in the queue and is not tried at every poll", async (t) => {
