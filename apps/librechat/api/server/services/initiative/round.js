@@ -17,6 +17,8 @@ const { resolveRef } = require('~/server/services/tenantModel');
 const { MAX_MS, readRound } = require('./reader');
 const { makerTools, makeWork } = require('./maker');
 const { createToolbox } = require('./toolbox');
+const { lastPass } = require('./lastPass');
+const { openMatters } = require('./feed');
 
 const MAX_OUTPUT_TOKENS = 8192;
 const MAX_KNOWN = 30;
@@ -46,12 +48,16 @@ async function modelFor({ person, ref }, definitions) {
     person,
     target,
   );
-  const bound = model.bindTools(
-    definitions.map(({ name, description, parameters }) => ({
-      type: 'function',
-      function: { name, description, parameters },
-    })),
-  );
+  /** With no definition the model is called as it is: it has nothing to call. */
+  const bound =
+    definitions.length === 0
+      ? model
+      : model.bindTools(
+          definitions.map(({ name, description, parameters }) => ({
+            type: 'function',
+            function: { name, description, parameters },
+          })),
+        );
   return async (messages, signal) => {
     if (target.providerKind === 'subscription') {
       /** Asked at every step, so a plan that fills up while the round runs stops it. */
@@ -156,6 +162,7 @@ async function runRound(round, { contextOf, loadPerson, initiativeFor, zoneOf })
         voice: voice.id,
         workspace: voice.workspace,
         matter,
+        mayWrite,
         call: await modelFor(round, makerTools(voice.workspace)),
         signal,
       });
@@ -184,4 +191,27 @@ async function runRound(round, { contextOf, loadPerson, initiativeFor, zoneOf })
   return outcome;
 }
 
-module.exports = { modelFor, knownMatters, runRound };
+/**
+ * The last pass over what every voice of the person has open (`lastPass.js`), kept with their check record. With nothing open
+ * there is no call and no line.
+ * @param {{ person: object, ref: string, voices: string[] }} pass
+ * @param {object} deps `{ zoneOf, languageOf, loadPerson }`
+ */
+async function runLastPass({ person, ref, voices }, { zoneOf, languageOf, loadPerson }) {
+  const { open } = await openMatters(person.id, voices);
+  const brief =
+    open.length === 0
+      ? { at: new Date(), order: [], groups: [], line: null }
+      : await lastPass({
+          person,
+          rows: open,
+          call: await modelFor({ person, ref }, []),
+          language: await languageOf(person),
+          zone: await zoneOf(person),
+        });
+  if ((await loadPerson(person.id)) != null) {
+    await db.saveInitiativeCheck(person.id, { brief });
+  }
+}
+
+module.exports = { modelFor, knownMatters, runRound, runLastPass };

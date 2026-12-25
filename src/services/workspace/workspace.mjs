@@ -76,7 +76,7 @@ const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
 /** The caps of an offline run's directory, in and out. */
 export const SCRATCH = Object.freeze({ entries: 5000, files: 50, inputs: 10, depth: 2, fileBytes: 25 * 1024 ** 2, totalBytes: 50 * 1024 ** 2, runBytes: 500 * 1024 ** 2 });
 /** What an offline run's files may be called to be copied back: documents, sheets, pages and pictures. */
-const SCRATCH_TYPES = /\.(?:md|txt|csv|tsv|json|html|css|xml|ya?ml|docx|xlsx|pptx|odt|ods|odp|pdf|png|jpe?g|gif|webp|svg|ics|eml)$/i;
+const SCRATCH_TYPES = /\.(?:md|txt|csv|tsv|json|css|xml|ya?ml|docx|xlsx|pptx|odt|ods|odp|pdf|png|jpe?g|gif|webp|ics|eml)$/i;
 /** Control characters and the ones that change how a name reads (bidirectional marks among them). */
 const UNREADABLE_NAME = /[\p{Cc}\p{Cf}]/u;
 
@@ -99,7 +99,10 @@ async function walkTree(dir, { reopen = false } = {}, seen = { entries: 0, bytes
     if (seen.entries > SCRATCH.entries) seen.bytes = Infinity;
     const path = join(dir, entry.name);
     if (entry.isDirectory()) await walkTree(path, { reopen }, seen);
-    else seen.bytes += (await lstat(path).catch(() => null))?.size ?? 0;
+    else {
+      // A file that is listed and cannot be looked at (a folder that can be read and not entered) counts as over the cap too.
+      seen.bytes += await lstat(path).then((st) => st.size, (error) => (error.code === "ENOENT" ? 0 : Infinity));
+    }
   }
   return seen;
 }
@@ -743,8 +746,13 @@ export function createWorkspace({ dir, quotaBytes = DEFAULTS.quotaBytes, maxText
       }
     },
 
-    /** Removes what a service that died left of its offline runs. */
-    sweepScratch: () => removeTree(scratchRoot),
+    /** The directories of offline runs that are there now, by name. */
+    listScratch: () => readdir(scratchRoot).catch((error) => (error.code === "ENOENT" ? [] : Promise.reject(error))),
+
+    /** Removes these and no others: what a service that died left, listed before its containers went. */
+    async sweepScratch(names) {
+      for (const name of names) await removeTree(join(scratchRoot, name));
+    },
 
     async usage(caller) {
       const r = await resolve(caller, "");

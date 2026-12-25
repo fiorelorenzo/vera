@@ -1127,6 +1127,47 @@ describe('AgentClient - interrupt discovery persistence', () => {
     expect(client.pendingRequestReleased).toBe(true);
   });
 
+  it('announces an approval whose card words arrive after the client is disposed of', async () => {
+    const { disposeClient } = require('~/server/cleanup');
+    let writeCard;
+    mockFinishCard.mockReturnValueOnce(new Promise((resolve) => (writeCard = resolve)));
+    const emit = jest.spyOn(GenerationJobManager, 'emitChunk').mockResolvedValue(undefined);
+    const user = { id: 'user-123' };
+    const req = { user, body: {}, headers: {}, config: {} };
+    const client = new AgentClient({
+      req,
+      res: {},
+      agent: {
+        id: 'agent-123',
+        endpoint: EModelEndpoint.openAI,
+        provider: EModelEndpoint.openAI,
+        model_parameters: { model: 'gpt-4' },
+      },
+      contentParts: [],
+      collectedUsage: [],
+      artifactPromises: [],
+    });
+    client.conversationId = 'conversation-paused';
+    client.pendingRequestReleased = true;
+    const pendingAction = {
+      actionId: 'action-1',
+      streamId: 'conversation-paused',
+      payload: { type: 'tool_approval', action_requests: [], review_configs: [] },
+    };
+    client.stagedApproval = { streamId: 'conversation-paused', pendingAction, cardWords: {} };
+    client.pendingApproval = pendingAction;
+
+    await client.exposePendingApproval();
+    disposeClient(client);
+    writeCard(true);
+    await new Promise((resolve) => setImmediate(resolve));
+
+    expect(mockNotifyPauseAsked).toHaveBeenCalledWith(
+      expect.objectContaining({ user, req, conversationId: 'conversation-paused' }),
+    );
+    emit.mockRestore();
+  });
+
   it('makes the run discovery snapshot durable when the run pauses', async () => {
     const skillId = new (require('mongoose').Types.ObjectId)();
     const authoredSkill = { _id: skillId, name: 'new-skill', body: '# Authored', version: 1 };
@@ -2241,6 +2282,11 @@ const mockFinishCard = jest.fn();
 jest.mock('~/server/services/cardComposer', () => ({
   waitingCardFor: (...args) => mockWaitingCardFor(...args),
   finishCard: (...args) => mockFinishCard(...args),
+}));
+
+const mockNotifyPauseAsked = jest.fn();
+jest.mock('~/server/services/chatPauseNotify', () => ({
+  notifyPauseAsked: (...args) => mockNotifyPauseAsked(...args),
 }));
 
 const mockLinkedInstructionsResolver = jest.fn();

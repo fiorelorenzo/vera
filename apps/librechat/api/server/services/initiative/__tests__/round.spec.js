@@ -30,7 +30,7 @@ const { modelFor } = require('../round');
 const person = { id: 'alice' };
 
 it('books every step as initiative on a background account, and stops when the plan fills up', async () => {
-  const call = await modelFor({ person, ref: 'claude/sonnet' }, []);
+  const call = await modelFor({ person, ref: 'claude/sonnet' }, [{ name: 'read' }]);
   expect(mockClientFor).toHaveBeenCalledWith(expect.objectContaining({ noRetry: true }));
   mockInvoke.mockResolvedValue({ content: '' });
   mockFetchJobModel.mockResolvedValueOnce({

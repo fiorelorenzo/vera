@@ -4,6 +4,10 @@ const mockGetJob = jest.fn();
 const mockFollowingMiddleware = jest.fn((_req, _res, next) => next());
 const mockResume = jest.fn(async (req, res) => res.json(req.body));
 const mockPass = (_req, _res, next) => next();
+/** The person's time zone and language are kept beside the chat, not part of what this file checks. */
+jest.mock('~/server/services/initiative/timezone', () => ({
+  rememberLocale: (_req, _res, next) => next(),
+}));
 jest.mock('@librechat/api', () => ({
   createChatResumeContext: (...args) =>
     jest.requireActual('@librechat/api').createChatResumeContext(...args),
