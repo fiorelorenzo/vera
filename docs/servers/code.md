@@ -422,6 +422,21 @@ Only the code service is given that key. A run holds no token when it starts: th
 The project's `credential`, which checks, merges and releases, is another identity and never reaches a run; the tenant file refuses one that is the App's key. What keeps a run from doing the service's work is the repository's rulesets, which must stop the App on:
 
 - the base branch, and a branch whose push delivers to preview or production: a ruleset that **restricts updates**, with the App in no bypass list (the delivery identity is the one that bypasses it). A required approval is not enough: the App can approve a pull request somebody else opened;
+
+  Give the bypass the mode `exempt`: with `always`, GitHub reports every pull request as blocked, so `gh pr merge` refuses even for someone who may bypass, and `--admin`, the way past it, also skips the required checks. This makes the ruleset on the default branch of `OWNER/REPO`, exempting the repository role admin (id 5), so the delivery identity has to hold that role:
+
+  ```sh
+  gh api --method POST repos/OWNER/REPO/rulesets --input - <<'JSON'
+  {
+    "name": "base branch",
+    "target": "branch",
+    "enforcement": "active",
+    "conditions": { "ref_name": { "include": ["~DEFAULT_BRANCH"], "exclude": [] } },
+    "rules": [{ "type": "update" }],
+    "bypass_actors": [{ "actor_type": "RepositoryRole", "actor_id": 5, "bypass_mode": "exempt" }]
+  }
+  JSON
+  ```
 - the tags that deliver: a tag ruleset that **restricts creation and updates**, covering the whole pattern (`refs/tags/v*` for `tag:v{date}`), and any other tag that starts a workflow of yours.
 
 A claim whose base, delivering branch or delivering tag no such ruleset covers is not run: the card says which. Classic branch protection is not read, and whether the App is a bypass actor cannot be seen from the service.

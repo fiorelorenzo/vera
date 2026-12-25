@@ -10,6 +10,7 @@
  *     when the screen reads, not by waiting for the next job;
  *   - a follow-up whose conversation is gone, or moved on after the set was written (the person already took it further), is left
  *     out the same way;
+ *   - a prompt whose matter was since put off, refused, used or settled (`services/matters`) is left out;
  *   - a prompt of a kind this version does not draw (a set written by an earlier version) is left out until the job writes the next one;
  *   - never more than the setting's maximum, even if the setting was lowered after the set was written;
  *   - a person with no conversation at all sees the tenant's fixed prompts (`quickPrompts.fallback`); a person with history and no set
@@ -93,7 +94,7 @@ async function stillAbout(set, user, computedAt, { schedules, conversations }) {
  * @param {{ _id?: unknown, id?: string }} args.user the signed-in person
  * @param {{ max: number, fallback: string[] }} args.config
  * @param {number} args.now
- * @param {{ getSet: Function, hasHistory: Function, schedules: import('mongodb').Collection, conversations: import('mongodb').Collection }} args.deps
+ * @param {{ getSet: Function, closedKeys: Function, hasHistory: Function, schedules: import('mongodb').Collection, conversations: import('mongodb').Collection }} args.deps
  * @returns {Promise<{ prompts: Array<{ text: string, source: string | null, origin?: string, conversationId?: string }>, origin: 'person' | 'tenant' }>}
  */
 async function promptsFor({ user, config, now, deps }) {
@@ -110,7 +111,10 @@ async function promptsFor({ user, config, now, deps }) {
     const drawn = doc.prompts.filter(
       (prompt) => KNOWN_SOURCES.has(prompt?.source) && prompt.kind !== 'run',
     );
-    const kept = await stillAbout(drawn, user, new Date(doc.computedAt).getTime(), deps);
+    const about = await stillAbout(drawn, user, new Date(doc.computedAt).getTime(), deps);
+    const keys = about.map((prompt) => prompt.matter).filter(Boolean);
+    const closed = keys.length > 0 ? await deps.closedKeys(userId, keys, now) : new Set();
+    const kept = about.filter((prompt) => !closed.has(prompt.matter));
     return { prompts: kept.slice(0, config.max).map(shownOf), origin: 'person' };
   }
   if (config.fallback.length > 0 && !(await deps.hasHistory(userId))) {

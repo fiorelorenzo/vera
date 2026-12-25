@@ -1,0 +1,134 @@
+const mongoose = require('mongoose');
+const { MongoMemoryServer } = require('mongodb-memory-server');
+const { createModels } = require('@librechat/data-schemas');
+const db = require('~/models');
+const {
+  RETENTION_MS,
+  matterKey,
+  openFindings,
+  closedKeys,
+  noteMatter,
+  setMatterState,
+  clearMatters,
+} = require('..');
+
+const DAY = 24 * 60 * 60 * 1000;
+const NOW = Date.parse('2026-01-10T08:00:00Z');
+const ALICE = 'alice';
+const BOB = 'bob';
+
+let server;
+let matters;
+
+beforeAll(async () => {
+  server = await MongoMemoryServer.create();
+  await mongoose.connect(server.getUri());
+  createModels(mongoose);
+  await mongoose.models.Matter.init();
+  matters = mongoose.connection.collection('matters');
+});
+
+afterAll(async () => {
+  await mongoose.disconnect();
+  await server.stop();
+});
+
+beforeEach(() => matters.deleteMany({}));
+
+const finding = (version = 'as it was', voice = 'vera') => ({
+  voice,
+  sources: [
+    { kind: 'topic', ref: 'c-1', version },
+    { kind: 'memory', ref: 'm-1' },
+  ],
+});
+const matter = (version, voice) => ({ ...finding(version, voice), title: 'The invoice' });
+const proposable = async (found = finding(), at = NOW + DAY) =>
+  (await openFindings(ALICE, [found], at)).length === 1;
+
+describe('the matters of a person', () => {
+  it('keeps one record for the same matter found twice, whatever order its sources come in', async () => {
+    const key = await noteMatter(ALICE, matter(), NOW);
+    const again = matter();
+    again.sources.reverse();
+    expect(await noteMatter(ALICE, again, NOW + 1000)).toBe(key);
+    expect(await matters.countDocuments()).toBe(1);
+  });
+
+  it('keeps a refused matter refused while its sources say the same, and reopens it when they change', async () => {
+    const key = await noteMatter(ALICE, matter(), NOW);
+    await setMatterState(ALICE, key, 'refused', {}, NOW);
+    expect(await proposable()).toBe(false);
+    await noteMatter(ALICE, matter(), NOW + DAY);
+    expect(await proposable()).toBe(false);
+    expect(await setMatterState(ALICE, key, 'shown', {}, NOW + DAY)).toBe(false);
+    expect(await proposable(finding('the bank answered'))).toBe(true);
+    await noteMatter(ALICE, matter('the bank answered'), NOW + DAY);
+    expect(await matters.findOne({ key })).toMatchObject({ state: 'open' });
+  });
+
+  it('keeps a refused matter for as long as it keeps being found', async () => {
+    const key = await noteMatter(ALICE, matter(), NOW);
+    await setMatterState(ALICE, key, 'refused', {}, NOW);
+    expect(await proposable(finding(), NOW + 80 * DAY)).toBe(false);
+    expect((await matters.findOne({ key })).expiresAt.getTime()).toBe(
+      NOW + 80 * DAY + RETENTION_MS,
+    );
+  });
+
+  it('makes one record of a matter writers create at once', async () => {
+    // Many rounds: a single burst on a cold connection pool is served one write after another.
+    for (let round = 0; round < 25; round += 1) {
+      const sources = [{ kind: 'topic', ref: `c-${round}` }];
+      await Promise.all(
+        Array.from({ length: 8 }, () => noteMatter(ALICE, { ...matter(), sources }, NOW)),
+      );
+    }
+    expect(await matters.countDocuments()).toBe(25);
+  });
+
+  it('holds a matter put off until its return time, whatever changes meanwhile', async () => {
+    const key = await noteMatter(ALICE, matter(), NOW);
+    await setMatterState(ALICE, key, 'put_off', { returnAt: new Date(NOW + 2 * DAY) }, NOW);
+    await noteMatter(ALICE, matter('changed'), NOW + DAY);
+    expect(await proposable(finding('changed'), NOW + DAY)).toBe(false);
+    expect(await proposable(finding('changed'), NOW + 3 * DAY)).toBe(true);
+    await expect(setMatterState(ALICE, key, 'put_off', {}, NOW)).rejects.toThrow('return time');
+  });
+
+  it('drops what was prepared when the matter changes, and keeps it when it does not', async () => {
+    const prepared = [{ kind: 'draft', text: 'Dear bank' }];
+    const key = await noteMatter(ALICE, { ...matter(), prepared }, NOW);
+    await noteMatter(ALICE, matter(), NOW + 1000);
+    expect((await matters.findOne({ key })).prepared).toEqual(prepared);
+    await noteMatter(ALICE, matter('changed'), NOW + 2000);
+    expect(await matters.findOne({ key })).not.toHaveProperty('prepared');
+  });
+
+  it("keeps a person's matter out of another person's reach", async () => {
+    const key = await noteMatter(ALICE, matter(), NOW);
+    expect(await setMatterState(BOB, key, 'refused', {}, NOW)).toBe(false);
+    expect(await closedKeys(BOB, [key], NOW)).toEqual(new Set());
+    expect(await db.getVoiceMatters(BOB, 'vera')).toEqual([]);
+    await clearMatters(BOB);
+    expect(await matters.countDocuments()).toBe(1);
+  });
+
+  it('gives a voice its own matters only, and refuses a read with no voice', async () => {
+    await noteMatter(ALICE, matter('a', 'vera'), NOW);
+    await noteMatter(ALICE, matter('a', 'acme'), NOW);
+    expect(matterKey('vera', finding().sources)).not.toBe(matterKey('acme', finding().sources));
+    expect((await db.getVoiceMatters(ALICE, 'acme')).map((m) => m.voice)).toEqual(['acme']);
+    await expect(db.getVoiceMatters(ALICE)).rejects.toThrow('voice');
+  });
+
+  it('dates the record for removal after it was last found, or after it returns', async () => {
+    const key = await noteMatter(ALICE, matter(), NOW);
+    expect((await matters.findOne({ key })).expiresAt.getTime()).toBe(NOW + RETENTION_MS);
+    await setMatterState(ALICE, key, 'put_off', { returnAt: new Date(NOW + 100 * DAY) }, NOW);
+    await noteMatter(ALICE, matter(), NOW + DAY);
+    expect((await matters.findOne({ key })).expiresAt.getTime()).toBe(
+      NOW + 100 * DAY + RETENTION_MS,
+    );
+  });
+});

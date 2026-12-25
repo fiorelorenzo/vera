@@ -24,7 +24,7 @@ whose composer restores the draft; any other card sets the form's `text` and foc
 (`data-provider/QuickPrompts`), one request that never waits the screen: no answer yet draws nothing, a failed read draws nothing. The device's copy of the first screen (`components/Boot/bootCopy.ts`) keeps a set only when every prompt in it is the tenant's fixed one: a prompt written from the person's chats is made of their words and names a conversation, so it is never stored.
 
 **What is stored.** One document per person in the native collection `quickprompts` (`api/server/services/quickPrompts/store.js`): `user`, `prompts[]`
-(`text`, `source`, `kind`, `ref`, `origin`), `computedAt`, `attemptedAt`, `coveredUntil`, `inputsHash`, `model`, `cleared`. No mongoose model of `data-schemas` is
+(`text`, `source`, `kind`, `ref`, `origin`, `matter`: the key of its matter, below), `computedAt`, `attemptedAt`, `coveredUntil`, `inputsHash`, `model`, `cleared`. No mongoose model of `data-schemas` is
 added, so nothing shared is rebuilt. It is deleted with the person (`UserController.deleteUserController`) and never backed up: it is rebuilt.
 
 **Reading** (`GET /api/tenant/quick-prompts`, `services/quickPrompts/read.js`). One document read. A set is shown unmarked up to 7 days after `computedAt` and dropped
@@ -32,7 +32,7 @@ after; a prompt about a schedule that is gone is
 left out, and so is a follow-up whose conversation is gone or was updated after `computedAt` (the person already took it further); a prompt of a source this version does
 not draw (`recent` and `again`, written by an earlier version) is left out until the job writes the next set; never more than `max`. A follow-up carries `origin` (the conversation's
 title) and `conversationId`. A person with no conversation at all gets the tenant's `fallback`; a person with history and no set gets none.
-`DELETE /api/tenant/quick-prompts` is "Clear suggestions" (Account settings, `SettingsTabs/Account/ClearSuggestions.tsx`): the set is deleted, `cleared: true`
+`DELETE /api/tenant/quick-prompts` is "Clear suggestions" (Account settings, `SettingsTabs/Account/ClearSuggestions.tsx`): the set and the person's matters are deleted, `cleared: true`
 stays so the job skips the person. There is no way back in this version (a later off switch needs no migration).
 
 **The job** (`services/quickPrompts/job.js`, armed by `index.js` after the schedule engine, a 5 minute tick, at most 5 people per tick). A person is looked at only with a
@@ -53,7 +53,21 @@ last activity and where it stands, so a changed setting or new activity in a con
 
 **The model** (`model.js`): one short completion, `{"prompts":[{"item","text"}]}`, through the LibreChat endpoint the model reference names (`TENANT_MODEL_PROVIDERS`, `tenantModel.resolveRef`) with `getProviderConfig(...).getOptions` and a request that carries the person and the app configuration, the way a conversation's title is made. A model on a `subscription` provider is called as the person's own turn is: `model.js` first asks the Settings service for the accounts given to that person (`accountPrefixes`, their signed identity) and skips the person (`no_account`, logged, nothing shown) when there is none; the endpoint's own fetch then routes through the proxy with the person's prefix. Each prompt must name an item of the digest, fit in 120 characters on one line, carry no redaction mark and not repeat another; at most `max` are kept, and none is padded. The source word comes from the item (a run or a schedule is `Waiting`, a conversation `Follow-up`, a memory `Related`), never from the model. The call is metered under `context: 'quick-prompts'` with no conversation.
 
-**Specs.** `api/server/services/quickPrompts/__tests__/quickPrompts.spec.js` (a real Mongo in memory: the digest's bounds, the second person's rows never entering it, the
+**Notes.** A message the system posted into a conversation (a closed handoff, a schedule's notice, a watch alert, an artifact's answers: all through `routes/tenant.js`) carries `metadata.note`, and the digest's "where it stands" is the last reply that is no note (`services/tenantNotes.js`). Notes stored before the mark are told by their shape: an empty `text`, no `tokenCount` and no `metadata`.
+
+## Matters: what Vera noticed, and what became of it
+
+One record per matter in the collection `matters` (`Matter`, `packages/data-schemas`, `createMatterMethods`; the lifecycle is `api/server/services/matters`): `user`,
+`voice` (the model spec's name), `title`, `sources[]` (`kind`, `ref`), `fingerprint`, `deadline`, `prepared[]`, `state`, `stateAt`, `returnAt`, `over`, `expiresAt`.
+
+- **Identity.** The voice and the sources' kinds and refs: the same matter found twice is one record (`key`, unique per person). A source may also say what would change the matter (`version`: where a conversation stands, a schedule's state, a memory's words); only a hash of those is kept.
+- **States.** `open`, `shown`, `used`, `put_off` (with `returnAt`), `refused`, `settled`. A used, refused or settled matter is not proposed again while its sources say the same, and a different version reopens it (what was prepared is dropped with the old one). One put off comes back at its return time and not before. A matter settled because its occasion ended (`over`: a schedule stopped waiting) is reopened by the next finding.
+- **Scope.** Every query carries the person. A voice's read (`getVoiceMatters`) requires the voice, so one client's material is not read by another voice's round.
+- **Removal.** 90 days after it was last found or acted on (a TTL index on `expiresAt`), with "Clear suggestions", and with the account (`eraseUserData`, so self-deletion, an administrator and the operator's script). The job reads nothing of a person whose deletion has begun, and a pass that was already running removes what it wrote. Nothing of a matter's text is logged.
+
+The quick prompts job is the one writer today. A matter that is closed leaves the digest before the model sees it; each prompt written is recorded as a matter, prepared as that prompt; a schedule that no longer waits settles its matter (only when the schedules were read and all of them fit the digest); and the screen leaves out a prompt whose matter was closed since it was written. Nothing on the screen marks a matter used or refused yet.
+
+**Specs.** `api/server/services/matters/__tests__/matters.spec.js` (the lifecycle), `api/server/services/quickPrompts/__tests__/quickPrompts.spec.js` (a real Mongo in memory: the digest's bounds, the second person's rows never entering it, the
 unchanged-hash stop, the idle-person skip, the hourly bound, the count never over `max` and never padded, the messages read and their bounds, the restatement check
 on realistic pairs, the follow-up that moved on, the tenant fallback, the stale rule) and `memoryDigest.spec.js`; client
 `Chat/Input/__tests__/ConversationStarters.spec.tsx` (a tap never submits; a follow-up opens its conversation with its words in that draft) and
