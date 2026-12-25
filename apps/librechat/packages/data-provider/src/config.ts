@@ -3952,7 +3952,9 @@ export type TTenantTexts = {
 /**
  * Product patch: the root voice's face. Absent when the tenant turned `features.face` off, and the head then draws the mark.
  * `palette` is the one palette entry the face is drawn in (the tenant's own colours, light and dark); `words` holds the lines the tenant
- * wrote for the face's expressions, each by language code with the `default` language always present.
+ * wrote for the face's expressions, each by language code with the `default` language always present. `style` is how every face is
+ * drawn (unset: flat) and `looks` the character each voice wears, by voice id (the `name` of its model spec): a voice without one keeps
+ * its image, the root voice wears the default.
  */
 export type TFaceConfig = {
   default: string;
@@ -3963,6 +3965,16 @@ export type TFaceConfig = {
     dark: { fg: string; bg: string; ring: string };
   };
   words?: Partial<Record<string, TTenantTextMap>>;
+  style?: string;
+  looks?: Partial<Record<string, TFaceLook>>;
+};
+
+/** One voice's character. The head draws only the ids it knows, and ignores a colour or an accessory it does not. */
+export type TFaceLook = {
+  character: string;
+  color?: string;
+  accessory?: string;
+  glasses?: boolean;
 };
 
 /**

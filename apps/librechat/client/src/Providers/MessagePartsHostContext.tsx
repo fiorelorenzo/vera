@@ -43,6 +43,7 @@ import {
   getAppPartRenderers,
 } from '~/components/Chat/Messages/Content/Parts/slots';
 import { AppToolIcon, AppToolResultCards, RootVoiceWorkingRow } from './hostSlots';
+import { VoiceAvatar } from '~/components/Face';
 import { toolStepLabel, toolStepSentence } from '~/utils/toolSteps';
 import { getToolCallAttachments } from '~/components/Chat/Messages/Content/toolCallAttachment';
 import ProgressText from '~/components/Chat/Messages/Content/ProgressText';
@@ -195,7 +196,13 @@ export const appMessagePartsHost: MessagePartsHost = {
   useAgent: useAppAgent,
   renderAgentIcon: (agent) => getAppPartRenderers().renderAgentIcon(agent),
   renderContentParts: (props) => getAppContentParts()(props),
-  renderAgentAvatar: (agent) => renderAgentAvatar(agent, { size: 'icon', showBorder: false }),
+  renderAgentAvatar: (agent) => (
+    <VoiceAvatar
+      agentId={agent?.id}
+      frame={(face) => <div className="h-5 w-5">{face}</div>}
+      fallback={renderAgentAvatar(agent, { size: 'icon', showBorder: false })}
+    />
+  ),
   useFontSize: () => useAtomValue(fontSizeAtom),
   useShowThinking: () => useAtomValue(showThinkingAtom),
   useAutoExpandTools: () => useRecoilValue<boolean>(store.autoExpandTools),
