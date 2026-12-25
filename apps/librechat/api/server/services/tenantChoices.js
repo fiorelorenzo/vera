@@ -74,9 +74,17 @@ async function fetchChoices(user) {
  * @param {string | null} [turn.own] the model of the conversation's voice, which needs no grant on an API key
  * @param {string | null} [turn.account] the plan account picked with it
  * @param {(string | null)[]} [turn.exclude] models that may not be picked
+ * @param {boolean} [turn.background] nobody is waiting for the job: it answers `window` while the plan is nearly used up
  */
-async function fetchJobModel(user, job, { choice, chat, own, account, exclude = [] } = {}) {
+async function fetchJobModel(
+  user,
+  job,
+  { choice, chat, own, account, exclude = [], background } = {},
+) {
   const query = new URLSearchParams({ job });
+  if (background) {
+    query.set('background', '1');
+  }
   for (const [name, value] of Object.entries({ choice, chat, own, account })) {
     if (value) {
       query.set(name, value);

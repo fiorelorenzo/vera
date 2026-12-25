@@ -371,6 +371,10 @@ An installation runs a release. An update puts the next release in place while t
 
 The same three are `veractl version`, `veractl update` and `veractl rollback` ([cli.md](cli.md)). In the Settings area, Updates (for `settings.write`) shows the running version, whether a newer one exists and the progress of an update, and has "Update" and "Go back". A release is the one thing an update takes: nothing is ever pulled by a tag that can move. `VERA_REGISTRY` (in `install.env`) says where releases come from.
 
+### What an update changes for accounts that were given to services
+
+The skills learner, project notes, `web_search` and `web_research` now run on the plan or key of the person they are for. A person with no account and no key of their own that can do the job gets no learning and no project notes, and their `web_search` and `web_research` answer with the reason. The holders `service:skills` and `service:research` are retired: they are no longer shown on an account, and an account that was given only to them is now given to nobody until an administrator gives it to people (Settings, Models and accounts). The account given to memory (`service:memory`) is unchanged. On an installation that pays by API key, a member needs a grant to a model that can do the job, or a voice whose own model can.
+
 ### What an update leaves of the coding work
 
 An update never deletes the run records, worktrees and clones that earlier releases left (the run records are the only account of past assignments, and a deletion cannot be undone). While any of `home/.local/state/agent-pickup`, `home/projects` and `settings/github` exists, the update's log says so in one line, naming the command:

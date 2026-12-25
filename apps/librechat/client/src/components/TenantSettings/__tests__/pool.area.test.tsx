@@ -564,45 +564,49 @@ describe('the services given accounts', () => {
         },
       },
     });
-  const holders = ['service:skills', 'service:research'];
+  const holders = ['service:memory'];
   const jobs = [
     {
-      id: 'research',
-      kind: 'research',
+      id: 'memory',
+      kind: 'memory',
       group: 'alone',
-      name: 'com_tenant_settings_services_name_research',
-      help: 'com_tenant_settings_services_help_research',
-      stops: 'com_tenant_settings_services_none_research',
-      holder: 'research' as const,
-      path: ['models', 'services', 'research', 'model'],
+      name: 'com_tenant_settings_services_name_memory',
+      help: 'com_tenant_settings_services_help_memory',
+      stops: 'com_tenant_settings_services_none_memory',
+      holder: 'memory' as const,
+      path: ['models', 'routing', 'memoryAgent'],
       fallback: 'plan/plan-opus',
     },
   ];
-  const planned = () => ({ ...withServices({}), modelJobs: jobs });
+  const planned = () => {
+    const base = withServices({});
+    const models = { ...base.config.models, routing: { memoryAgent: 'plan/plan-opus' } };
+    return { ...base, config: { ...base.config, models }, modelJobs: jobs };
+  };
 
   it('warns, in the row and in the strip, when a job on a plan has no account given to it', () => {
     mockAccounts = ok(answer({ serviceHolders: holders }));
     setup({ state: planned() });
-    const warning = screen.getByTestId('job-warning-research');
+    const warning = screen.getByTestId('job-warning-memory');
     expect(warning.textContent).toContain('No account (Claude plan) is given to this service.');
     expect(screen.getByTestId('pool-strip').textContent).toContain(
-      'The “Web research” service has no account',
+      'The “Memory” service has no account',
     );
   });
 
   it('opens the accounts of the plan from Manage, and gives the service the ticked account at once', async () => {
     mockAccounts = ok(answer({ serviceHolders: holders }));
     setup({ state: planned() });
-    const line = () => within(screen.getByTestId('job-research'));
-    fireEvent.click(line().getByRole('button', { name: 'Manage Web research' }));
-    const panel = screen.getByRole('group', { name: 'Accounts that pay for Web research' });
+    const line = () => within(screen.getByTestId('job-memory'));
+    fireEvent.click(line().getByRole('button', { name: 'Manage Memory' }));
+    const panel = screen.getByRole('group', { name: 'Accounts that pay for Memory' });
     fireEvent.click(within(panel).getByRole('checkbox', { name: /Ada work/ }));
     await act(async () => {
       fireEvent.click(line().getByRole('button', { name: 'Save the accounts' }));
     });
     expect(mockGive).toHaveBeenCalledWith({
       id: 'claude-ada.json',
-      grants: everyModel('ada@example.com', 'service:research'),
+      grants: everyModel('ada@example.com', 'service:memory'),
     });
   });
 
@@ -611,31 +615,31 @@ describe('the services given accounts', () => {
     setup({ state: withServices({}) });
     fireEvent.click(screen.getByRole('button', { name: 'Manage Ada work' }));
     const pick = screen.getByLabelText('Person, role or service');
-    for (const name of ['Learned skills', 'Web research']) {
+    for (const name of ['Memory']) {
       expect(within(pick).getByRole('option', { name })).toBeTruthy();
     }
     expect(within(pick).queryByRole('option', { name: /service:/ })).toBeNull();
     expect(within(pick).queryByRole('option', { name: /Conversation titles/ })).toBeNull();
-    fireEvent.change(pick, { target: { value: 'service:research' } });
+    fireEvent.change(pick, { target: { value: 'service:memory' } });
     fireEvent.click(screen.getByRole('button', { name: 'Add the chosen person, role or service' }));
     fireEvent.click(screen.getByRole('button', { name: 'Save who uses it' }));
     expect(mockGive).toHaveBeenCalledWith({
       id: 'claude-ada.json',
       name: '',
-      grants: everyModel('ada@example.com', 'service:research'),
+      grants: everyModel('ada@example.com', 'service:memory'),
     });
   });
 
   it("reads a service among an account's grants as its name, never as the raw holder", () => {
     mockAccounts = ok(
       answer({
-        accounts: [account({ grants: everyModel('ada@example.com', 'service:skills') })],
+        accounts: [account({ grants: everyModel('ada@example.com', 'service:memory') })],
         serviceHolders: holders,
       }),
     );
     setup();
     const given = screen.getByTestId('account-given-claude-ada.json');
-    expect(given.textContent).toBe('ada@example.com · all modelsLearned skills · all models');
-    expect(screen.queryByText(/service:skills/)).toBeNull();
+    expect(given.textContent).toBe('ada@example.com · all modelsMemory · all models');
+    expect(screen.queryByText(/service:memory/)).toBeNull();
   });
 });

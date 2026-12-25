@@ -1,0 +1,179 @@
+// The model calls of a job a host service does for ONE person (the skills learner, project notes, `web_search`, `web_research`): on the
+// model the resolver gives that person for the job, and on that person's own account or key. Whose data it is decides who pays.
+//
+// Who the person is comes from two places and never from a request's body or a model's output: the identity the head signed for the call
+// (`identity`, forwarded by a chat tool), or the owner of the record the job is about (`person`, a conversation's `user`), which the service
+// signs itself with the installation's identity key. Either way the Settings service is asked with the service's own bearer, which opens the
+// model of this service's job and the accounts of the person named, and nothing else: it says which model (`/v1/accounts/model`) and, for a
+// plan, which of their accounts (`/v1/accounts/route`). An installation with no Settings service gives nobody a plan account, so the model is
+// resolved here from the key grants of the tenant file.
+//
+// A job that cannot be paid for now is a `JobWaitingError` with a reason a person can act on, never a call on somebody else's account. Work
+// nobody is waiting for (`background`) is also held while the plan is above `BACKGROUND_WINDOW_LIMIT` of a window.
+import { readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { parse as parseYaml } from "yaml";
+import { credentialRootFor } from "../render/render-env.mjs";
+import { bedrockCredentialsDir } from "../secrets/bedrock-credentials.mjs";
+import { credentialReader } from "../secrets/credential-reader.mjs";
+import { IDENTITY_HEADER, signIdentity, verifyIdentity } from "../secrets/identity.mjs";
+import { readServiceIdentityKey } from "../secrets/identity-service.mjs";
+import { clientsDir, subscriptionProxyPort } from "../tenant/install.mjs";
+import { DEFAULT_SETTINGS_PORT } from "../tenant/tenant.mjs";
+import { tenantDir } from "../tenant/tenant-dir.mjs";
+import { modelsHeld, splitChoiceRef } from "./model-access.mjs";
+import { resolveModel } from "./model-jobs.mjs";
+import { isClientKind } from "./provider-client.mjs";
+import { providerClientFor } from "./provider-gateway.mjs";
+import { ServiceUnavailableError } from "./service-subscription.mjs";
+import { readApiKey, subscriptionProxyUrl } from "./subscription-proxy.mjs";
+import { BACKGROUND_WINDOW_LIMIT } from "./usage-windows.mjs";
+
+/** A model question answers from the tenant file and the proxy's list; a background one also reads the windows, which the provider may take long to say. */
+const ASK_TIMEOUT_MS = 30_000;
+const PREFIX = /^[A-Za-z0-9_-]{1,64}$/;
+const PLAN_NAME = { claude: "Claude", codex: "ChatGPT" };
+
+/** Why a job waits, by reason code. */
+const WAITING = {
+  no_identity: "it does not name a signed-in person",
+  no_model: "no account or key is given to the person it is for: an administrator gives one under Settings, Models and accounts",
+  no_capable_model: "none of the models given to the person it is for can do this job: an administrator gives one that can under Settings, Models and accounts",
+  account_unavailable: "the account that would pay is not working right now",
+  proxy_unreachable: "the subscription proxy does not answer, so the person's plans cannot be read",
+  settings_unavailable: "the Settings service did not answer, so what the person may use cannot be told",
+  window: `the plan that would pay is above ${BACKGROUND_WINDOW_LIMIT * 100}% of its window, which is kept for chats`,
+};
+
+const utcMinute = (iso) => `${new Date(iso).toISOString().slice(0, 16).replace("T", " ")} UTC`;
+
+/** A job that cannot be done now: `reason` is a key of `WAITING`, `resetsAt` when a held window resets. Nothing was spent. */
+export class JobWaitingError extends Error {
+  constructor(reason, { resetsAt = null, detail = null } = {}) {
+    super(detail ?? `${WAITING[reason] ?? WAITING.settings_unavailable}${resetsAt ? ` (it resets at ${utcMinute(resetsAt)})` : ""}`);
+    this.name = "JobWaitingError";
+    this.reason = reason;
+    this.resetsAt = resetsAt;
+  }
+}
+
+/** The accounts the person holds that are not working, named: `null` when the route lists none. */
+function unusableSentence(plan, unavailable) {
+  if (!Array.isArray(unavailable) || unavailable.length === 0) return null;
+  const parts = unavailable.slice(0, 5).map((account) => `${String(account.label).slice(0, 120)} ${account.state === "expired" ? "has to be signed in again" : account.state === "disabled" ? "is switched off" : "is not working"}`);
+  return `no ${PLAN_NAME[plan] ?? plan} account given to the person is usable right now (${parts.join("; ")})`;
+}
+
+/**
+ * @param {object} deps
+ * @param {() => import("../tenant/tenant.mjs").Tenant} deps.tenant - the loaded tenant, read at each job.
+ * @param {"websearch" | "skills" | "projects"} deps.aud - the service: the audience of the identities it sends, and the one Settings knows its bearer by.
+ * @param {(tenant: object) => string} deps.bearer - the service's own key, which Settings accepts for this audience.
+ * @param {{ record: (row: object) => Promise<void> }} deps.ledger - where each call is counted (`createJobLedger`).
+ * @param {(tenant: object) => object} [deps.document] - the tenant file as written, without the loader's defaults (read only where there is no Settings service).
+ * @param {(tenant: object) => (name: string) => string} [deps.readCredentialFor]
+ * @param {typeof fetch} [deps.fetch]
+ * @param {NodeJS.ProcessEnv} [deps.env]
+ * @param {(tenant: object) => string | null} [deps.identityKey]
+ */
+export function createPersonJobs({
+  tenant: tenantNow,
+  aud,
+  bearer,
+  ledger,
+  document = () => parseYaml(readFileSync(join(tenantDir(), "tenant.yaml"), "utf8")),
+  readCredentialFor = credentialReader,
+  fetch: fetchImpl = globalThis.fetch,
+  env = process.env,
+  identityKey = (tenant) => readServiceIdentityKey(tenant.id),
+}) {
+  /** The signed identity to send and who it names: the one the call came with, or one for the owner of the record. */
+  function identityOf(tenant, { identity, person }) {
+    const key = identityKey(tenant);
+    if (identity !== undefined) {
+      const checked = verifyIdentity(identity, key, { aud });
+      if (!checked.ok) throw new JobWaitingError("no_identity");
+      return { header: identity, userId: checked.identity.userId, email: checked.identity.email, voice: checked.identity.voice };
+    }
+    if (!person?.userId || !person.email || !key) throw new JobWaitingError("no_identity");
+    return { header: signIdentity({ uid: person.userId, email: person.email, aud }, key), userId: person.userId, email: person.email };
+  }
+
+  async function ask(tenant, header, path, query) {
+    const url = new URL(`http://127.0.0.1:${tenant.settings?.port ?? DEFAULT_SETTINGS_PORT}${path}`);
+    for (const [name, value] of Object.entries(query)) if (value !== undefined && value !== null && value !== "") url.searchParams.set(name, value);
+    try {
+      const response = await fetchImpl(url.href, { headers: { accept: "application/json", authorization: `Bearer ${bearer(tenant)}`, [IDENTITY_HEADER]: header }, redirect: "error", signal: AbortSignal.timeout(ASK_TIMEOUT_MS) });
+      if (response.ok) return await response.json();
+    } catch {
+      // A service that does not answer and one that answers an error are the same: nothing is known about what the person may spend.
+    }
+    throw new JobWaitingError("settings_unavailable");
+  }
+
+  /** `{ ref }` or `{ ref: null, reason, resetsAt? }`: what Settings answers, or, with no Settings service, the key models the tenant file grants. */
+  async function modelOf(tenant, who, { job, own, chat, background }) {
+    if (tenant.features.settings) return ask(tenant, who.header, "/v1/accounts/model", { job, own, chat, background: background ? "1" : "" });
+    const held = modelsHeld(tenant, who.email, { job, own });
+    return resolveModel(document(tenant), job, { held, chat }) ?? { ref: null, reason: "no_capable_model" };
+  }
+
+  /** The person's accounts of the plan `service` for `model`, in the order to try them: `[{ id, prefix }]`. */
+  async function accountsOf(tenant, who, { service, model, account, background }) {
+    const answer = await ask(tenant, who.header, "/v1/accounts/route", { service, model, account, background: background ? "1" : "" });
+    const accounts = (Array.isArray(answer?.accounts) ? answer.accounts : []).filter((entry) => typeof entry?.prefix === "string" && PREFIX.test(entry.prefix));
+    if (accounts.length > 0) return accounts;
+    if (answer?.waiting) throw new JobWaitingError("window", { resetsAt: answer.waiting.resetsAt });
+    throw new JobWaitingError("account_unavailable", { detail: unusableSentence(service, answer?.unavailable) });
+  }
+
+  /**
+   * The session of `job` for one person: `{ userId, modelId, provider, call(request) }`, where `call` is the provider client's with the model
+   * set, and writes the call's row in the ledger under that person, with the account that paid. The model and the accounts are settled here,
+   * once, so a long run stays on them. Throws `JobWaitingError`.
+   *
+   * @param {object} request
+   * @param {"skills" | "research"} request.job
+   * @param {string} [request.identity] - the identity header of a chat tool's call, as the head signed it.
+   * @param {{ userId: string, email: string } | null} [request.person] - the owner of the record a background job is about.
+   * @param {string} [request.voice] - the voice of the conversation or library the job is about; a forwarded identity may name it itself.
+   * @param {string} [request.chat] - the model the conversation runs on, when it was picked for it.
+   * @param {boolean} [request.background] - nobody is waiting: held while the plan is nearly used up.
+   * @param {string} [request.projectId] - the project the rows are of.
+   */
+  async function open({ job, identity, person, voice, chat, background = false, projectId }) {
+    const tenant = tenantNow();
+    const who = identityOf(tenant, { identity, person });
+    const own = tenant.voices.find((entry) => entry.id === (voice ?? who.voice))?.model;
+    const answer = await modelOf(tenant, who, { job, own, chat: chat ?? own, background });
+    if (!answer?.ref) throw new JobWaitingError(answer?.reason ?? "settings_unavailable", { resetsAt: answer?.resetsAt });
+    const { providerId, modelId, accountId } = splitChoiceRef(answer.ref) ?? {};
+    const provider = tenant.models.providers.find((entry) => entry.id === providerId);
+    if (!provider || !isClientKind(provider.kind)) throw new JobWaitingError("no_capable_model");
+    let subscription;
+    let accounts = [];
+    if (provider.kind === "subscription") {
+      accounts = await accountsOf(tenant, who, { service: provider.service, model: modelId, account: accountId, background });
+      subscription = {
+        url: subscriptionProxyUrl(subscriptionProxyPort(env)),
+        apiKey() {
+          const key = readApiKey(credentialRootFor(tenant, clientsDir(env)));
+          if (!key) throw new ServiceUnavailableError(`the ${aud} service cannot reach the subscription proxy: its client key is not set up for this service`, "proxy_not_configured");
+          return key;
+        },
+        prefixes: async () => accounts.map((entry) => entry.prefix),
+      };
+    }
+    const client = providerClientFor(provider, { readCredential: readCredentialFor(tenant), fetchImpl, subscription, aws: { dir: bedrockCredentialsDir(env.HOME ?? homedir(), tenant.id) } });
+    async function call(request) {
+      const out = await client.call({ ...request, model: modelId });
+      const accountId = accounts.find((entry) => entry.prefix === out.accountPrefix)?.id;
+      await ledger.record({ job, userId: who.userId, projectId, providerId: provider.id, providerKind: provider.kind, model: modelId, accountId, usage: out.usage });
+      return out;
+    }
+    return { userId: who.userId, modelId, provider, call };
+  }
+
+  return { open };
+}

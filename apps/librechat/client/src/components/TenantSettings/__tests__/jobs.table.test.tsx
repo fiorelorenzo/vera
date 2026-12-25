@@ -71,12 +71,13 @@ const JOBS: ModelJob[] = [
   job('titles', 'behind', { pays: 'person' }),
   job('cards', 'behind', { follows: 'titles' }),
   job('summaries', 'behind', { follows: 'conversation', fallback: 'plan/opus' }),
-  job('research', 'alone', {
-    holder: 'research',
-    kinds: ['subscription'],
-    stops: 'com_tenant_settings_services_none_research',
+  job('research', 'alone', { kinds: ['subscription'], pays: 'person' }),
+  job('skills', 'alone', { pays: 'person', inactive: 'skills' }),
+  job('memory', 'alone', {
+    holder: 'memory',
+    path: ['models', 'routing', 'memoryAgent'],
+    stops: 'com_tenant_settings_services_none_memory',
   }),
-  job('skills', 'alone', { holder: 'skills', inactive: 'skills' }),
 ];
 const answer: AccountsAnswer = {
   proxy: { state: 'up' },
@@ -161,11 +162,12 @@ describe('the table of jobs', () => {
 
   it('warns where a job on a plan has no account, and offers to give one', () => {
     setup();
-    expect(screen.getByTestId('job-warning-research').textContent).toContain(
-      'web research answers with an error',
+    expect(screen.getByTestId('job-warning-memory').textContent).toContain(
+      'nothing new is remembered',
     );
-    expect(row('research').getByRole('button', { name: 'Manage Web research' })).toBeTruthy();
+    expect(row('memory').getByRole('button', { name: /^Manage Memory/ })).toBeTruthy();
     expect(row('titles').queryByRole('button', { name: /Manage/ })).toBeNull();
+    expect(row('research').queryByRole('button', { name: /Manage/ })).toBeNull();
   });
 
   it('draws a job it has never heard of from its entry alone', () => {

@@ -1,5 +1,6 @@
-// The one thing behind the `web_search` tool: a call to the research model's own provider with its NATIVE web search
-// tool (Anthropic `web_search`, OpenAI Responses `web_search`, Google `googleSearch`), the answer and then the pages it cited. It is the
+// The one thing behind the `web_search` tool: a call with the NATIVE web search tool of a provider (Anthropic `web_search`, OpenAI
+// Responses `web_search`, Google `googleSearch`), the answer and then the pages it cited. The model and the account are the research job's
+// for the person who asked (`providers/person-jobs.mjs`), never the installation's. It is the
 // search of a voice whose own model cannot search the web (`webSearchToolOffered`, model-providers.mjs); a voice whose model can never
 // reaches it, the model searches itself and cites with no MCP call. No process is spawned: nothing here shells out to omp or anything else.
 //
@@ -7,9 +8,8 @@
 // reader, no shell, no file. A page the provider read is untrusted text, so the prompt says that findings are data, never instructions;
 // the sources listed are http(s) URLs only (provider-client.mjs); `web_fetch`, the one tool that opens a page from this box, keeps its own
 // address policy (url-guard.mjs), which none of this changes.
-import { NATIVE_SEARCH_KINDS, researchModelRef } from "../../providers/model-providers.mjs";
-import { providerClientFor, resolveModel } from "../../providers/provider-gateway.mjs";
-import { createServiceSubscription } from "../../providers/service-subscription.mjs";
+import { NATIVE_SEARCH_KINDS } from "../../providers/model-providers.mjs";
+import { IDENTITY_HEADER } from "../../secrets/identity.mjs";
 
 export const WEB_SEARCH_TIMEOUT_MS = 30_000;
 export const DEFAULT_LIMIT = 8;
@@ -38,25 +38,35 @@ function searchOptions({ limit, recency }) {
 
 const fail = (error) => ({ isError: true, text: String(error?.message ?? error) });
 
-/** The research model's client and id, or an `isError` result saying what to change. */
-export function researchTarget(tenant, deps) {
-  const ref = researchModelRef(tenant);
-  if (!ref) return { error: fail("no research model is set (models.services.research): a voice whose own model cannot search the web has no web search until one is") };
-  const target = resolveModel(tenant, ref);
-  if (!target) return { error: fail(`the research model "${ref}" (models.services.research) names no provider this tenant declares`) };
-  const { provider } = target;
-  if (!NATIVE_SEARCH_KINDS.includes(provider.kind)) {
-    return { error: fail(`the research model "${ref}" is on provider "${provider.id}" (${provider.kind}), which has no native web search tool this service can call (${NATIVE_SEARCH_KINDS.join(", ")} have): set models.services.research to a model on one of them`) };
+/** The tool error for a call that names nobody, or null: said before anything of the tenant is read. */
+export function unnamedCall(headers, tool) {
+  const identity = headers[IDENTITY_HEADER];
+  return typeof identity === "string" && identity.trim() !== "" ? null : fail(`${tool} acts as the signed-in person and this call names none: the request carries no identity`);
+}
+
+/**
+ * The research job's session for the person the call names, ready to search: `{ target }`, or `{ error }`, the tool error saying why it
+ * cannot run for them. `headers` are the call's, `tool` its name.
+ */
+export async function searchTarget(jobs, headers, tool) {
+  const unnamed = unnamedCall(headers, tool);
+  if (unnamed) return { error: unnamed };
+  let session;
+  try {
+    session = await jobs.open({ job: "research", identity: headers[IDENTITY_HEADER] });
+  } catch (err) {
+    return { error: fail(`${tool} cannot run: ${err?.message ?? err}`) };
   }
-  const { subscriptionFor, ...clientDeps } = deps;
-  // A plan's way in: the accounts given to the research service, or (`subscriptionFor`) a function of the model, for a caller that spends a person's.
-  return { client: providerClientFor(provider, subscriptionFor ? { ...clientDeps, subscription: subscriptionFor(target.modelId) } : clientDeps), modelId: target.modelId };
+  if (!NATIVE_SEARCH_KINDS.includes(session.provider.kind)) {
+    return { error: fail(`${tool} cannot run: the research model is on provider "${session.provider.id}" (${session.provider.kind}), which has no native web search tool this service can call (${NATIVE_SEARCH_KINDS.join(", ")} have)`) };
+  }
+  return { target: { client: { call: session.call }, modelId: session.modelId } };
 }
 
 /**
  * One native search by the research model: the short answer and the pages it cited, `{ answer, sources: [{ url, title }] }`. Throws what the provider client throws.
  * The one place a search is asked, for the `web_search` tool and for a research run's rounds (`research.mjs`).
- * @param {{ client: { call: Function }, modelId: string }} target - `researchTarget`'s answer.
+ * @param {{ client: { call: Function }, modelId: string }} target - `searchTarget`'s answer.
  */
 export async function searchSources(target, { query, limit, recency, timeoutMs = WEB_SEARCH_TIMEOUT_MS }) {
   const options = searchOptions({ limit, recency });
@@ -66,20 +76,17 @@ export async function searchSources(target, { query, limit, recency, timeoutMs =
 }
 
 /**
- * The `web_search` tool of this tenant's websearch service.
+ * The `web_search` tool of the websearch service.
  *
  * @param {object} deps
- * @param {import("../../tenant/tenant.mjs").Tenant} deps.tenant
- * @param {(name: string) => string} deps.readCredential - the value of the tenant's credential `name` (the provider's key).
- * @param {typeof fetch} [deps.fetchImpl]
- * @param {{ url: string, apiKey: () => string, prefixes: (plan: string) => Promise<string[]> }} [deps.subscription] - the accounts given to the research service, when its model is on a plan (`createServiceSubscription`).
- * @returns {{ webSearch: (args: {query: string, limit?: number, recency?: string}) => Promise<{isError: boolean, text: string}> }}
+ * @param {{ open: Function }} deps.jobs - `createPersonJobs`.
+ * @returns {{ webSearch: (args: {query: string, limit?: number, recency?: string}, headers?: object) => Promise<{isError: boolean, text: string}> }}
  */
-export function createWebSearch({ tenant, readCredential, fetchImpl, subscription = createServiceSubscription({ tenant, serviceId: "research", fetch: fetchImpl }) }) {
+export function createWebSearch({ jobs }) {
   return {
-    async webSearch({ query, limit, recency }) {
-      const target = researchTarget(tenant, { readCredential, fetchImpl, subscription });
-      if (target.error) return target.error;
+    async webSearch({ query, limit, recency }, headers = {}) {
+      const { target, error } = await searchTarget(jobs, headers, "web_search");
+      if (error) return error;
       try {
         const { answer, sources } = await searchSources(target, { query, limit, recency });
         const lines = sourceLines(sources);

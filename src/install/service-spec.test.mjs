@@ -109,15 +109,11 @@ test("a service is given only the credential files it uses: its own key, the inb
   for (const secret of ["jwt-secret.secret", "creds-key.secret", "creds-iv.secret", "jwt-refresh-secret.secret"]) assert.ok(!all.has(secret), secret);
   for (const name of Object.keys(SERVICE_CREDENTIALS)) assert.ok(!of(name).includes("settings.token"), `${name} has no use for the settings key`);
   assert.ok(!of("watch").includes("pages.token") && !of("pages").includes("watch.token") && !of("websearch").includes("inbox.token"));
-  // The research model's key is the one provider key the service holds (`web_search` and `web_research` are its only calls to a provider), whichever voice calls it.
+  // A job done for one person runs on the model that person has, which may be on any provider: every provider key, whichever job.
   const mixed = fullTenant();
-  assert.deepEqual(credentialFilesOf("websearch", mixed), [mixed.credentials.ANTHROPIC_API_KEY, "websearch.token"].sort(), "the research model's provider key");
   mixed.models.providers.push({ id: "local", kind: "openai-compatible", label: "Local", credential: "LOCAL_LLM_KEY", baseURL: "https://llm.example.test/v1", models: [{ id: "qwen-3", label: "Qwen 3" }] });
   mixed.credentials.LOCAL_LLM_KEY = "local-llm.key";
-  mixed.voices[0].model = "local/qwen-3";
-  assert.deepEqual(credentialFilesOf("websearch", mixed), [mixed.credentials.ANTHROPIC_API_KEY, "websearch.token"].sort(), "a voice that cannot search is answered by the research model: no other provider's key");
-  delete mixed.models.services.research;
-  assert.deepEqual(credentialFilesOf("websearch", mixed), ["websearch.token"], "no research model: the service calls no provider");
+  for (const name of ["websearch", "skills", "projects"]) assert.ok([mixed.credentials.ANTHROPIC_API_KEY, "local-llm.key"].every((file) => credentialFilesOf(name, mixed).includes(file)), name);
   assert.ok(!credentialFilesOf("escalation", mixed).includes("local-llm.key"));
   assert.ok(of("escalation").includes("browser-master"), "the handoff opens a container profile's screen with that profile's own derived key");
   const noBrowser = fullTenant();
@@ -148,35 +144,18 @@ test("a bedrock provider's `aws` credential is the long AWS key: no service is g
   }
 });
 
-test("a service whose model is on a plan is given the proxy's client and management keys, and only that service (an API-key service gets its provider's key instead)", () => {
+test("a service that does a job for one person is given the proxy's client key where a plan is a provider, and never its management key: Settings says which accounts are the person's", () => {
   const tenant = fullTenant();
+  const [client, management] = ["subscription-proxy-api.key", "subscription-proxy-management.key"];
+  for (const name of ["websearch", "skills", "projects"]) assert.ok(!credentialFilesOf(name, tenant).includes(client), `${name}: no plan is a provider`);
   tenant.features.subscriptionProxy = true;
-  tenant.features.settings = false;
   tenant.models.providers.push({ id: "plan", kind: "subscription", service: "claude", label: "Claude plan", models: [{ id: "claude-haiku-4-5", label: "Haiku" }] });
-  const keys = ["subscription-proxy-api.key", "subscription-proxy-management.key"];
-  tenant.models.services.skills = { model: "anthropic/claude-sonnet-5" };
-  assert.ok(keys.every((file) => !credentialFilesOf("skills", tenant).includes(file)), "the learner is still on the key");
-  tenant.models.services.skills = { model: "plan/claude-haiku-4-5" };
-  assert.ok(keys.every((file) => credentialFilesOf("skills", tenant).includes(file)), "the learner on a plan reads which accounts are given to it");
-  tenant.models.services.skills = { model: "anthropic/claude-sonnet-5" };
-  assert.ok(credentialFilesOf("skills", tenant).includes(tenant.credentials.ANTHROPIC_API_KEY));
-  for (const name of ["websearch", "pages", "watch", "artifacts", "escalation"]) assert.ok(keys.every((file) => !credentialFilesOf(name, tenant).includes(file)), name);
-});
-
-test("the websearch service holds neither the Settings key nor any other service's bearer, plan or no plan: `web_research` forwards the person's identity under its own bearer", () => {
-  const tenant = fullTenant();
-  tenant.features.subscriptionProxy = true;
-  tenant.features.settings = true;
-  const settings = tenant.credentials.SETTINGS_API_KEY;
-  assert.ok(settings, "the full preset has a Settings key");
-  assert.ok(!credentialFilesOf("websearch", tenant).includes(settings), "a research model on a key needs no route");
-  tenant.models.providers.push({ id: "plan", kind: "subscription", service: "claude", label: "Claude plan", models: [{ id: "claude-haiku-4-5", label: "Haiku" }] });
-  tenant.models.services.research = { model: "plan/claude-haiku-4-5" };
-  const files = credentialFilesOf("websearch", tenant);
-  assert.ok(!files.includes(settings), "on a plan too: the route is asked with the service's own bearer");
-  assert.ok(files.includes(tenant.credentials.WEBSEARCH_API_KEY), "which is the one it already holds");
-  assert.ok(["subscription-proxy-api.key", "subscription-proxy-management.key"].every((file) => files.includes(file)), "and the proxy is called with its client key");
-  assert.deepEqual(files.filter((f) => /identity/.test(f)), [], "no identity key among its credential files");
+  for (const name of ["websearch", "skills", "projects"]) {
+    const files = credentialFilesOf(name, tenant);
+    assert.ok(files.includes(client) && !files.includes(management), name);
+    assert.ok(!files.includes(tenant.credentials.SETTINGS_API_KEY), `${name} asks Settings with its own bearer`);
+  }
+  for (const name of ["pages", "watch", "artifacts", "escalation"]) assert.ok(!credentialFilesOf(name, tenant).includes(client), name);
 });
 
 test("the installation's check is a scheduled services-image service that runs the CLI's own command, once a minute, and is given only the keys of the connectors it calls", () => {

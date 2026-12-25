@@ -259,7 +259,7 @@ export function createTools({ store, mongo, learner, voices, agentIds, authorize
       if (activity.length) {
         out.push("What the learner decided recently:");
         for (const a of activity) {
-          out.push(a.kind === "reflection" ? `  ${a.at.slice(0, 16).replace("T", " ")} ${a.voice} conversation ${String(a.conversationId).slice(0, 8)}: ${a.learned ? `changed ${a.actions.map((x) => `${x.op} ${x.name}`).join(", ")}` : "kept nothing"}. ${a.summary}${a.proposals?.length ? ` Proposed to you: ${a.proposals.map((x) => x.file).join(", ")}.` : ""}` : a.kind === "review" ? `  ${a.at.slice(0, 16).replace("T", " ")} ${a.voice} review: ${a.summary}` : `  ${a.at.slice(0, 16).replace("T", " ")} pruned ${a.pruned.join(", ")}`);
+          out.push(a.kind === "reflection" ? `  ${a.at.slice(0, 16).replace("T", " ")} ${a.voice} conversation ${String(a.conversationId).slice(0, 8)}: ${a.learned ? `changed ${a.actions.map((x) => `${x.op} ${x.name}`).join(", ")}` : "kept nothing"}. ${a.summary}${a.proposals?.length ? ` Proposed to you: ${a.proposals.map((x) => x.file).join(", ")}.` : ""}` : a.kind === "review" ? `  ${a.at.slice(0, 16).replace("T", " ")} ${a.voice} review: ${a.summary}` : a.kind === "waiting" ? `  ${a.at.slice(0, 16).replace("T", " ")} ${a.voice} ${a.conversationId ? `conversation ${String(a.conversationId).slice(0, 8)}` : "review"} waits: ${a.summary}` : `  ${a.at.slice(0, 16).replace("T", " ")} pruned ${a.pruned.join(", ")}`);
         }
       }
       return text(out.join("\n"));

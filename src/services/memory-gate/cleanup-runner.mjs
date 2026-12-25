@@ -18,12 +18,12 @@ export const TICK_MS = 5 * 60_000;
 export const COOLDOWN_MS = 10 * 60_000;
 
 /**
- * `modelFor(tenant)` is the memory model for the consolidation step (`memory-model.mjs`): `{ call }`, or `{ reason }` when it cannot be called, in which case
+ * `modelFor(tenant, bank)` is the memory model for the consolidation step (`memory-model.mjs`): `{ call }`, or `{ reason }` when it cannot be called, in which case
  * a run does everything else and says why once in the log. It is asked again on every run, so a memory model changed in Settings applies to the next one.
  *
  * `library` is the gate's client of the skills service (`library-client.mjs`), null where the installation has no skills service: the memories are then not compared with rules and skills.
  *
- * @param {{ hindsightUrl: string, hindsightKey: string, dir: string, loadTenant: () => object, modelFor?: (tenant: object) => { call?: Function, reason?: string }, library?: object|null, now?: () => number, log?: (entry: object) => void }} options
+ * @param {{ hindsightUrl: string, hindsightKey: string, dir: string, loadTenant: () => object, modelFor?: (tenant: object, bank: string) => { call?: Function, reason?: string }, library?: object|null, now?: () => number, log?: (entry: object) => void }} options
  */
 export function createCleanupRunner({ hindsightUrl, hindsightKey, dir, loadTenant, modelFor = () => ({ reason: "no memory model is wired" }), library = null, marks = null, now = Date.now, log = () => {} }) {
   const said = new Set();
@@ -49,7 +49,7 @@ export function createCleanupRunner({ hindsightUrl, hindsightKey, dir, loadTenan
 
   async function runOne(bank, trigger) {
     const own = settings();
-    const model = modelFor(tenant);
+    const model = modelFor(tenant, bank);
     if (!model.call && !said.has(model.reason)) {
       said.add(model.reason);
       log({ level: "warn", msg: "memory cleanup: memories are not merged and themes are not kept", reason: model.reason });

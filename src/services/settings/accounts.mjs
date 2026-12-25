@@ -17,6 +17,9 @@
 // reads the API keys' grants from the tenant file. `route` is asked for the model of the turn and returns only accounts that grant it.
 // `model` answers which model a job of the caller's runs on (`resolveModel`): the same accounts and grants, never another person's.
 //
+// Background work (`background`) is held while every account that would pay has a window above `BACKGROUND_WINDOW_LIMIT`: `route` then names
+// no account and says when to ask again, and `model` answers `window`. The windows are the ones `route` already reads; a chat is never held.
+//
 // Routing (`route`, `next`). The proxy serves an account only for its own prefix, and a model name carries one prefix, so the head asks
 // this service for the caller's accounts before every request, from the signed identity alone, and tries them in the order given (most
 // headroom first), the next one when a limit error answers. Taking an account away is a note change: the next request does not see it.
@@ -35,9 +38,10 @@
 // Every mutation, refused or done, is an entry in the audit trail (never an address a person pasted: it carries a one-time code).
 import { ALL, modelsOf, canUseVoice, normalizeEmail, ownerEmail, roleOf } from "../../tenant/capabilities.mjs";
 import { ALL_MODELS, MAX_ACCOUNT_NAME, normalizeGrants, normalizeModels, normalizeWho, roleNameOf, whoKind } from "../../providers/model-grants.mjs";
-import { allowsModel, modelChoicesFor, modelsGranted, modelsHeld } from "../../providers/model-access.mjs";
+import { allowsModel, modelChoicesFor, modelsGranted, modelsHeld, splitChoiceRef } from "../../providers/model-access.mjs";
 import { resolveModel } from "../../providers/model-jobs.mjs";
 import { ACCOUNT_SERVICE_IDS, RETIRED_HOLDERS, SERVICE_HOLDER_PREFIX, serviceHolder, serviceOfHolder, subscriptionProviders } from "../../providers/model-providers.mjs";
+import { backgroundHold } from "../../providers/usage-windows.mjs";
 import { PROXY_SERVICES, accountPrefix, createProxyClient, ownerOfNote, poolNote, poolOfNote, readManagementKey, createRenewalCheck, sweepRefreshReceipts } from "../../providers/subscription-proxy.mjs";
 import { ChangeError } from "./changes.mjs";
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
@@ -313,8 +317,9 @@ export function createAccounts({ audit, tenantNow, docNow, can, credentialRoot, 
    * `choice`, `chat` and `exclude` are; `own` is `modelsHeld`'s, the model of the conversation's voice). A service whose turn spends one account (`account`, the one picked with the chat's model; with the
    * switch off, the chosen one) counts that account's models alone, as `route` will. Besides `resolveModel`'s reasons, a job that stopped
    * says `account_unavailable` (what could do it is theirs and does not work now) or `proxy_unreachable` (their plans cannot be read).
+   * With `background`, a job whose plan accounts are all above the window limit says `window` and, when known, `resetsAt`.
    */
-  async function model(caller, job, { choice, chat, own, account, exclude } = {}) {
+  async function model(caller, job, { choice, chat, own, account, exclude, background } = {}) {
     const tenant = await tenantOrThrow(caller, "account.model");
     const email = normalizeEmail(caller?.email);
     if (email === "") throw fail("This request does not say whose it is.", "invalid", 400);
@@ -333,9 +338,21 @@ export function createAccounts({ audit, tenantNow, docNow, can, credentialRoot, 
     const answerFor = (usable) => resolveModel(doc, job, { held: modelsHeld(tenant, email, { accounts: usable, job, own }), choice, chat, exclude });
     const answer = answerFor(paying);
     if (answer === null) throw fail("There is no such job.", "invalid", 400);
-    if (answer.ref !== null) return answer;
+    if (answer.ref !== null) {
+      const waiting = background ? await heldFor(tenant, caller, answer.ref, account) : null;
+      return waiting ? { job: answer.job, ref: null, reason: "window", resetsAt: waiting.resetsAt } : answer;
+    }
     if (proxy.state === "down") return { ...answer, reason: "proxy_unreachable" };
     return answerFor(accounts).ref === null ? answer : { ...answer, reason: "account_unavailable" };
+  }
+
+  /** Why background work on `ref` waits (`{ resetsAt }`), or null: a model on an API key has no window. */
+  async function heldFor(tenant, caller, ref, account) {
+    const parts = splitChoiceRef(ref);
+    const provider = subscriptionProviders(tenant).find((entry) => entry.id === parts.providerId);
+    if (provider === undefined) return null;
+    const { waiting } = await candidates(tenant, caller, provider.service, "account.model", { model: parts.modelId, account: parts.accountId ?? account, background: true });
+    return waiting ?? null;
   }
 
   // ---- signing in ----------------------------------------------------------------------------------------------------
@@ -733,7 +750,7 @@ export function createAccounts({ audit, tenantNow, docNow, can, credentialRoot, 
    * headroom first. With it off, exactly one: the chosen account (else the earliest-added usable one), even at its limit; none when the
    * chosen account is not usable or not the caller's.
    */
-  async function candidates(tenant, caller, service, action, { wait, model, account, only }) {
+  async function chosen(tenant, caller, service, action, { wait, model, account, only }) {
     const usable = await usableFor(tenant, caller, service, action, { wait, model });
     const preference = preferenceOf(readPreferences(), caller.userId, service);
     // An account the person picked with the model (`<provider>/<model>#<account>`) goes first; with the switch off it is the only one. One that does not grant the model is not there to be picked.
@@ -748,16 +765,30 @@ export function createAccounts({ audit, tenantNow, docNow, can, credentialRoot, 
   }
 
   /**
+   * `chosen`'s accounts, without the ones background work may not spend now. When that leaves none of them, `waiting` is `{ resetsAt }`, the
+   * first moment one is free again (null when no window names a time).
+   */
+  async function candidates(tenant, caller, service, action, { background, ...options }) {
+    const picked = await chosen(tenant, caller, service, action, { ...options, wait: background || options.wait });
+    if (!background) return picked;
+    const holds = picked.usable.map((entry) => backgroundHold(entry.windows, now()));
+    const usable = picked.usable.filter((_, index) => holds[index] === null);
+    if (usable.length > 0 || picked.usable.length === 0) return { ...picked, usable };
+    return { ...picked, usable, waiting: { resetsAt: holds.map((hold) => hold.resetsAt).filter(Boolean).sort()[0] ?? null } };
+  }
+
+  /**
    * `{ service, autoSwitch, accounts: [{ id, prefix }] }`: what the head asks before every request of the caller's turn on a service, in the order to try
    * them (a limit error on one makes it try the next). The caller is the signed identity of the session, never a field of the request; the
    * prefixes go to the head alone (the head's own read, not a route a browser reaches).
    */
-  async function route(caller, service, { model, account, only } = {}) {
+  async function route(caller, service, { model, account, only, background } = {}) {
     const tenant = await tenantOrThrow(caller, "account.route");
     const key = identityKey();
     if (!key) throw fail("This installation has no identity key to name an account with.", "not_configured", 409);
-    const { autoSwitch, usable } = await candidates(tenant, caller, service, "account.route", { wait: false, model, account, only });
+    const { autoSwitch, usable, waiting } = await candidates(tenant, caller, service, "account.route", { wait: false, model, account, only, background });
     const answer = { service, autoSwitch, accounts: usable.map((entry) => ({ id: entry.account.name, prefix: prefixOf(key, entry.account) })) };
+    if (waiting) return { ...answer, waiting };
     // Nothing usable: say whether the caller holds an account that is not working right now, so a refusal can name it instead of saying none is given.
     if (answer.accounts.length === 0) answer.unavailable = await unavailableFor(tenant, caller, service, model);
     return answer;
