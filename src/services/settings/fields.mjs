@@ -107,6 +107,8 @@ const RULES = [
   ["models.providers[].grants", CAPABILITY.users],
   // When the guard tells the administrators (`spend.alerts`); the allowance itself (`spend.perUser`) stays the operator's.
   ["spend.alerts", CAPABILITY.write],
+  // How often Vera looks for something new (`features.initiative`).
+  ["initiative", CAPABILITY.write],
   // When the memory cleanup runs and how old an experience may get. `memory.loopbackPorts` (a port of the machine) stays the operator's.
   ["memory.cleanup", CAPABILITY.write],
   ["credentials", CAPABILITY.credentials],

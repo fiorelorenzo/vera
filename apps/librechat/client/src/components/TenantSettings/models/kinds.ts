@@ -84,6 +84,7 @@ export const SERVICE_IDS = [
   'cards',
   'writing',
   'secondRead',
+  'initiative',
 ] as const;
 export type ServiceId = (typeof SERVICE_IDS)[number];
 
