@@ -14,7 +14,7 @@
 // Pure: no I/O.
 import { canUseVoice, normalizeEmail } from "../../tenant/capabilities.mjs";
 import { isBrowserMount } from "../../../guard/gated-tools.mjs";
-import { catalogEntry, isListedUnsafe, isRead } from "../../tenant/helpers.mjs";
+import { catalogEntry, isListedUnsafe, isRead, toolNames } from "../../tenant/helpers.mjs";
 import { voiceTags } from "../../tenant/memory-bank.mjs";
 import { isLocalService, isOwnService } from "../../tenant/service-servers.mjs";
 import { acceptedHint, emptyWatch } from "../../shared/tool-watch.mjs";
@@ -60,14 +60,20 @@ function probesOf(tenant, voice, server) {
 /** The server a voice reads the web through: a round asks it for `web_search` and `web_fetch`, its own tools aside. */
 const WEB = "websearch";
 
-const held = (voice, server, tool) =>
-  holdsTool({ name: server.name, voices: [{ deny: voice.deny?.[server.name] ?? [], keep: voice.keep?.[server.name] ?? null }] }, tool);
+/** Whether the voice's lists hold `tool`: kept under any of its names where it has a list to keep, else denied under none of them. */
+function held(voice, server, tool) {
+  const keep = voice.keep?.[server.name] ?? null;
+  const connector = { name: server.name, voices: [{ deny: voice.deny?.[server.name] ?? [], keep }] };
+  const may = (name) => holdsTool(connector, name);
+  return keep === null ? toolNames(server, tool).every(may) : toolNames(server, tool).some(may);
+}
 
 /** What a round's maker may do in the voice's own folder: write files, and run code offline. */
 function makerOf(voice, mounted) {
   const workspace = mounted.find((server) => server.name === "workspace");
-  if (!workspace || !held(voice, workspace, "workspace_write")) return null;
-  return { run: held(voice, workspace, "workspace_run") && !isListedUnsafe(workspace, "workspace_run") };
+  const may = (tool) => held(voice, workspace, tool) && !isListedUnsafe(workspace, tool);
+  if (!workspace || !may("workspace_write")) return null;
+  return { run: may("workspace_run"), read: may("workspace_read") };
 }
 
 /** The voices the person may use, each with the servers it mounts that they reach. */

@@ -357,7 +357,8 @@ export function createSandbox({ workspace, docker, tenantId, image, hostRoot, eg
      * failure to connect is tried again a few times.
      */
     async sweep({ attempts = 5, delayMs = 2000 } = {}) {
-      await workspace.sweepScratch?.();
+      // A directory that will not go is said, and the containers and keys below are still swept.
+      await workspace.sweepScratch?.().catch((error) => log({ level: "warn", msg: "the leftover offline directories could not be removed", error: error.message }));
       let ids;
       for (let attempt = 1; ; attempt++) {
         try {

@@ -121,7 +121,7 @@ After the reader, up to two of the matters it found worth preparing are made (`m
 
 - The files are the person's own: nothing is shared, published or sent. They are on the Files page of the voice, and the matter's record names them (`prepared`), or holds the question.
 - A voice that does not mount the workspace, or whose `deny` or `keep` leaves out `workspace_write`, records matters and makes nothing; without `workspace_run` it writes text files only.
-- A matter that has its work keeps it when found again. One that was not finished is made by a later round that finds it still open.
+- A matter that has its work keeps it when found again, until one of its sources says something else; then it is made again. One that was not finished is tried once more by a later round that finds it still open.
 
 
 ## Matters: what Vera noticed, and what became of it

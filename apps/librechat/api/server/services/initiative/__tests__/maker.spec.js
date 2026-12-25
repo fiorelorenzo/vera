@@ -12,7 +12,7 @@ const FOLDER = 'Vera/2026-03-02-a1b2c3d4';
 const say = (name, args) => new AIMessage({ content: '', tool_calls: [{ id: name, name, args }] });
 
 /** A workspace that keeps what is written. */
-function setup(replies, workspace = { run: true }) {
+function setup(replies, workspace = { run: true, read: true }) {
   const files = new Map();
   const asked = [];
   const answers = [];
@@ -45,14 +45,18 @@ function setup(replies, workspace = { run: true }) {
 
 describe('the maker', () => {
   it("has the folder's tools and no connector or web", () => {
-    expect(makerTools({ run: true }).map((tool) => tool.name)).toEqual([
+    expect(makerTools({ run: true, read: true }).map((tool) => tool.name)).toEqual([
       'write_file',
       'read_file',
       'run_code',
       'ask_person',
       'done',
     ]);
-    expect(makerTools({ run: false }).map((tool) => tool.name)).not.toContain('run_code');
+    expect(makerTools({ run: false, read: false }).map((tool) => tool.name)).toEqual([
+      'write_file',
+      'ask_person',
+      'done',
+    ]);
   });
 
   it("turns a matter into a draft in the matter's folder, running code only offline", async () => {
@@ -86,7 +90,7 @@ describe('the maker', () => {
         say('run_code', { runtime: 'shell', code: 'ls' }),
         say('done', { files: ['never.md'] }),
       ],
-      { run: false },
+      { run: false, read: true },
     );
     expect(await run()).toBeNull();
     expect(asked.map(([, name]) => name)).toEqual(['workspace_stat']);

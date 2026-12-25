@@ -453,6 +453,49 @@ describe('a round of reading', () => {
     expect(outcome.ended).toBe('time');
   });
 
+  it('has a matter made again once its source changed, and not again while it has not', async () => {
+    const issues = (updatedAt) => text(JSON.stringify({ issues: [{ id: 'ISSUE-88', updatedAt }] }));
+    const found = {
+      matters: [
+        {
+          ...matter('x', 'open', 'Quote again'),
+          sources: [{ kind: 'tracker', ref: 'ISSUE-88' }],
+          work: 'A short reply.',
+        },
+      ],
+    };
+    mockInvoke.mockResolvedValue(issues('1'));
+    const first = await run([read(), say('hand_over', found)]);
+    await matters.prepareMatter('alice', first.outcome.toMake[0].key, [
+      { kind: 'file', ref: 'Vera/x/reply.md' },
+    ]);
+    expect((await run([read(), say('hand_over', found)])).outcome.toMake).toEqual([]);
+    mockInvoke.mockResolvedValue(issues('2'));
+    expect((await run([read(), say('hand_over', found)])).outcome.toMake).toMatchObject([
+      { title: 'Quote again', attempts: 0 },
+    ]);
+  });
+
+  it('takes a file source only from a file the round opened, and stops writing once it may not', async () => {
+    const file = {
+      ...matter('f', 'open', 'Sheet'),
+      sources: [{ kind: 'file', ref: 'sums/q3.csv' }],
+    };
+    const { seen } = await run([
+      say('hand_over', { matters: [file] }),
+      say('post__search_mail', { path: 'sums/q3.csv' }),
+      say('hand_over', { matters: [file] }),
+    ]);
+    expect(seen[1]).toMatch(/a file source is a file you read/);
+    expect((await states()).Sheet).toBe('open');
+    let asked = 0;
+    await run(
+      [say('hand_over', { matters: [matter('w1', 'open', 'One'), matter('w2', 'open', 'Two')] })],
+      { mayWrite: async () => (asked += 1) < 3 },
+    );
+    expect(Object.keys(await states())).not.toContain('Two');
+  });
+
   it('stops inside one reply at its call limit', async () => {
     const many = new AIMessage({
       content: '',

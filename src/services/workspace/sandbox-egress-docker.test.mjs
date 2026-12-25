@@ -264,4 +264,30 @@ describe("a run's way out, in a real container", { skip: SKIP }, () => {
     const outside = await sandbox.run(A, { runtime: "shell", code: "true", offline: true, folder: "../other" });
     assert.equal(outside.ok, false);
   });
+
+  test("an offline run cannot hide what it wrote from the cap or the removal, and two inputs of one name both arrive", async () => {
+    const files = join(dir, "data", "people", "u-uA", "files", "chat");
+    mkdirSync(join(files, "a"), { recursive: true });
+    mkdirSync(join(files, "b"), { recursive: true });
+    writeFileSync(join(files, "a", "total.csv"), "1");
+    writeFileSync(join(files, "b", "total.csv"), "2");
+    const out = await sandbox.run(A, {
+      runtime: "shell",
+      offline: true,
+      folder: "Vera/hidden",
+      inputs: ["a/total.csv", "b/total.csv"],
+      code: [
+        "cat inputs/*total.csv",
+        "echo",
+        "mkdir shut && echo kept > shut/in.md && chmod 000 shut",
+        "echo x > run.sh; echo y > \"$(printf 'a\\342\\200\\256fdp.md')\"",
+        "chmod 300 /work",
+      ].join("\n"),
+    });
+    assert.equal(out.ok, true, out.error);
+    assert.match(out.stdout, /^(12|21)/);
+    assert.deepEqual(out.files.created, ["Vera/hidden/shut/in.md"]);
+    assert.deepEqual([...out.files.notCopied].sort(), ["a?fdp.md", "run.sh"]);
+    assert.deepEqual(readdirSync(join(dir, "data", "scratch")), [], "a shut folder is removed with the rest");
+  });
 });
