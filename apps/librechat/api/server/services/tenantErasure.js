@@ -193,6 +193,7 @@ function send(url, { method, headers }) {
  *   Jobs?: import('mongoose').Model<any>,
  *   targets: () => ({ services: Record<string, string>, stores: Record<string, string[]> } | null),
  *   lockOut: (job: { userId: string, email: string, requestedBy?: string }) => Promise<{ devices?: number } | void>,
+ *   revoke?: (userId: string, before: { unrevoked: string[], keep: (servers: string[]) => Promise<void> }) => Promise<unknown>,
  *   eraseHead: (person: { userId: string, email: string, addresses: string[], opaque: string, devices: number }) => Promise<Record<string, object>>,
  *   records: typeof import('./tenantErasureRecords'),
  *   holdAddress: (email: string, by: string) => Promise<void>,
@@ -344,6 +345,19 @@ function createErasures(deps) {
       job.locked = true;
       await save();
     }
+    /**
+     * Connector sign-ins are revoked here, before any service: the Settings service removes the person's own connectors from the configuration,
+     * and a connector that is no longer configured cannot be asked to take its token back.
+     */
+    await fence();
+    await deps.revoke?.(job.userId, {
+      unrevoked: job.unrevoked ?? [],
+      keep: async (servers) => {
+        job.unrevoked = servers;
+        job.touched = true;
+        await save();
+      },
+    });
     const person = await personOf(job);
     const owned = (name) => job.stores.filter((store) => store.by === name);
     const off = (name) => name !== 'head' && !targets.services[name];
@@ -832,6 +846,7 @@ function defaultErasures() {
       targets: targetsFromEnv,
       records,
       lockOut: lockOutPerson,
+      revoke: revokeConnectorTokens,
       holdAddress: markAddress,
       releaseAddress: liftAddress,
       eraseHead: createHeadEraser({

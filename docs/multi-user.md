@@ -266,7 +266,7 @@ Each store answers `done`, `nothing`, `failed` or `kept`, and says done only aft
 
 **An erasure that cannot finish** (a part switched off for good, say) keeps the address held. Once the account itself is erased, an administrator can **give the address back** from its record: the job stays open for the rest, which from then on is looked for by the account id alone, so what still names the address there stays. A new account made with it is a new person.
 
-**A refused revocation is kept.** The head asks a connector's provider strictly; the connector is written on the job before its local token goes, and stays there until the provider has confirmed, so a run cut off and taken up again still says the access stands.
+**A refused revocation is kept.** The head revokes connector sign-ins before it asks any service (the Settings service removes the person's own connectors, and a connector no longer configured cannot be asked), and it asks the provider strictly; the connector is written on the job before its local token goes, and stays there until the provider has confirmed, so a run cut off and taken up again still says the access stands.
 
 What cannot be told apart is not: two people signed in to the same outside account on one connector are detected only when its token names the account, and an address changed before this release is not remembered as having been theirs.
 

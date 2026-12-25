@@ -88,6 +88,7 @@ describe('the erasure job', () => {
   let eraseHead;
   let targets;
   let released;
+  let revoke;
 
   const done = (ids) => Object.fromEntries(ids.map((id) => [id, { state: 'done', count: 1 }]));
 
@@ -97,6 +98,7 @@ describe('the erasure job', () => {
       records,
       lockOut,
       eraseHead,
+      revoke,
       holdAddress: async () => asked.push('hold'),
       releaseAddress: async (email) => released.push(email),
       opaqueOf: (userId) => `erased-${userId.slice(0, 12)}`,
@@ -248,6 +250,21 @@ describe('the erasure job', () => {
     expect(eraseHead).toHaveBeenCalledTimes(2);
     const { stores } = await jobs.get(ref);
     expect(stores.find((store) => store.id === 'devices').count).toBe(2);
+  });
+
+  it('revokes connector sign-ins before any service is asked, which leaves nothing to cancel', async () => {
+    revoke = jest.fn(async (_userId, { keep }) => {
+      asked.push('revoke');
+      await keep(['crm']);
+    });
+    const jobs = erasures();
+    const { ref } = await ask(jobs);
+    await jobs.run(ref);
+    expect(asked.indexOf('revoke')).toBeGreaterThan(asked.indexOf('lockout'));
+    expect(asked.indexOf('revoke')).toBeLessThan(asked.indexOf('code'));
+    expect(eraseHead).toHaveBeenCalledWith(expect.objectContaining({ unrevoked: ['crm'] }));
+    expect((await jobs.get(ref)).cancellable).toBeUndefined();
+    revoke = undefined;
   });
 
   it('can no longer be cancelled once a service was sent the request, though its answer never came', async () => {
