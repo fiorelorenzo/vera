@@ -98,6 +98,28 @@ docker exec -it vera-code node src/services/code/linear-app.mjs connect personal
 
 The first prints the authorization page (`actor=app`; scopes `read,write,app:assignable,app:mentionable`), where the administrator picks the teams the app may see. The tokens are the service's own file, sealed under a key derived from the client secret, so a copy of the state alone holds no usable token. An access token lasts a day: it is renewed when it has less than an hour left, or when Linear refuses it, one renewal at a time, because each one replaces the refresh token. A new client secret means connecting again. With `archiveDone`, the count covers only the teams the app may see.
 
+## Setting it up from Settings
+
+An administrator (`settings.write`, `credentials.write` and `users.manage`) sets the service up from Settings, Code: the keys, the GitHub App,
+the delivery tokens and the voices are written by the Settings service (`docs/servers/settings.md`, "Setting up Vera Code"), and the service
+starts again with them. The app in Linear then has `https://<domain>/api/tenant/code/linear/callback` as a redirect URI, beside or instead of
+the command line's `http://localhost/vera/linear`.
+
+Connecting it is a trip through the browser, held by the service (`src/services/code/setup.mjs`, asked by the head with its key in the person's
+name, `POST /head/setup/<op>`):
+
+1. `linear/start` answers the approval page of Linear for an installation, with a state of its own, kept in memory for that person and for the
+   value the head put in the browser's HttpOnly cookie.
+2. Linear sends the browser to the head's `/api/tenant/code/linear/callback`, which holds no session and does nothing but hand `state`, `code`
+   and `error` to the Settings page in the address's fragment.
+3. The page, signed in, asks `linear/finish`. The state is spent whatever happens: it works once, within ten minutes, for the person who
+   started and in the same browser. The answer is `connected` with the workspace, or `denied`, `keys` (Linear refused the client id or secret)
+   or `unreachable`.
+
+`checks` answers what Settings cannot read from the tenant file: whether each app is connected, when a delivery last arrived that no signing
+secret signed (kept in memory), and of GitHub whether the App's key is taken, and per repository whether the App is installed, whether a
+ruleset protects the base branch and whether the delivery token may write. GitHub is asked at most once a minute.
+
 ## Delegation
 
 A tracker's webhook is the one path of this service that the installation's proxy passes on (one per kind of tracker installed, GitHub's below). Linear's: `POST /hooks/linear`, of at most 1 MB.

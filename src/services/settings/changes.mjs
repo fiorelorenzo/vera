@@ -16,7 +16,7 @@ import { contrastRatio } from "../../render/brand/contrast.mjs";
 import { svgProblem } from "../../render/brand/svg-safety.mjs";
 import { isBrowserMount } from "../../../guard/gated-tools.mjs";
 import { CAPABILITY, CLASS_ORDER, changedPaths, classify, fieldFor, policyFor } from "./fields.mjs";
-import { agentProblems, codeChange } from "./code.mjs";
+import { agentProblems, codeChange, codeRefsOf } from "./code.mjs";
 import { OpsError, applyOps, getAt, pathToString } from "./ops.mjs";
 import { MAX_IMAGE_SIDE, MIN_IMAGE_SIDE, imageSize } from "./image-size.mjs";
 import { modelProblems } from "./models.mjs";
@@ -94,6 +94,8 @@ export function editableRefs(tenant) {
 export function writableRefs(tenant) {
   const refs = editableRefs(tenant);
   // The key of the file store (`storage.mjs`, the owner's alone): what `storage.files` names and the names Settings gives it.
+  // Vera Code's keys that Settings made (`code-setup.mjs`): not `editableRefs`, so none is ever lent to a machine or a run.
+  for (const ref of codeRefsOf(tenant)) if (ref.startsWith("CONN_") && !managedRefs(tenant).has(ref)) refs.add(ref);
   for (const ref of [...fileCredentialRefs(tenant), ...Object.values(FILES_CREDENTIAL_REFS)]) if (!managedRefs(tenant).has(ref) && Object.hasOwn(tenant?.credentials ?? {}, ref)) refs.add(ref);
   if (tenant?.auth?.kind === "oidc") for (const ref of OIDC_CREDENTIAL_REFS) if (!managedRefs(tenant).has(ref) && Object.hasOwn(tenant.credentials ?? {}, ref)) refs.add(ref);
   return refs;

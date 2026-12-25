@@ -23,7 +23,7 @@ function publishing(project) {
 }
 
 /** The names of `credentials` that Vera Code's settings point at. */
-const refsOf = (config) =>
+export const codeRefsOf = (config) =>
   [
     ...(config.code?.installations ?? []).flatMap((installation) => appCredentials(installation?.app ?? {})),
     ...(config.code?.projects ?? []).map((project) => project?.credential),
@@ -51,8 +51,8 @@ export function codeChange(before, after, paths, managed) {
   }
   for (const at of refused) problems.push({ path: at, message: "Vera Code's port and run images are set by whoever runs the server, not from Settings." });
 
-  const had = new Set(refsOf(before));
-  for (const ref of refsOf(after)) {
+  const had = new Set(codeRefsOf(before));
+  for (const ref of codeRefsOf(after)) {
     if (managed.has(ref) && !had.has(ref)) problems.push({ path: "code", message: `the credential ${ref} belongs to the installation and Vera Code is not pointed at it from the head` });
   }
 
