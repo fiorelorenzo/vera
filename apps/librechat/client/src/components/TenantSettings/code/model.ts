@@ -17,6 +17,7 @@ export type CodeProject = {
   id: string;
   installation: string;
   team?: string;
+  label?: string;
   repos: { repo: string; branch?: string }[];
   credential: string;
   checks?: string[];
@@ -29,6 +30,7 @@ export type CodeProject = {
   nestedContainers?: boolean;
   chrome?: boolean;
   runners?: string[];
+  atOnce?: unknown;
   memoryMb?: unknown;
   rounds?: unknown;
   states?: { rework?: string };
@@ -42,7 +44,10 @@ export type CodeInstallation = {
   delegators?: { email?: string; login?: string; accountId?: string; person?: string }[];
 };
 
+export type MachineLimit = { name: string; atOnce?: unknown };
+
 export type CodeConfig = {
+  limits?: { atOnce?: unknown; machines?: MachineLimit[] };
   installations?: CodeInstallation[];
   projects?: CodeProject[];
   agent?: {
@@ -196,6 +201,42 @@ export function minutesOf(text: string): number | string | undefined {
   }
   const amount = Number(match[1].replace(',', '.'));
   return /^(h|o)/i.test(match[2] ?? '') ? amount * 60 : amount;
+}
+
+/** The machine an entry is of: names are compared as the service compares them. */
+export const sameMachine = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
+
+/** The machines' numbers with one changed; no number takes the machine out, and none left takes the list away. */
+export function withMachineLimit(
+  list: MachineLimit[] = [],
+  name: string,
+  atOnce: unknown,
+): MachineLimit[] | undefined {
+  const at = list.findIndex((entry) => sameMachine(entry.name, name));
+  let next: MachineLimit[];
+  if (atOnce === undefined) {
+    next = list.filter((entry) => !sameMachine(entry.name, name));
+  } else if (at < 0) {
+    next = [...list, { name, atOnce }];
+  } else {
+    next = list.map((entry, i) => (i === at ? { ...entry, atOnce } : entry));
+  }
+  return next.length > 0 ? next : undefined;
+}
+
+/**
+ * How many cards a machine's memory holds at once, by the most any project says a card needs: `{ fits, needs }`, or null where no
+ * project says or the machine has not said its memory, so memory limits nothing.
+ */
+export function memoryFits(
+  memoryMb: number | null | undefined,
+  projects: CodeProject[] = [],
+): { fits: number; needs: number } | null {
+  const needs = Math.max(
+    0,
+    ...projects.map(({ memoryMb: need }) => (typeof need === 'number' ? need : 0)),
+  );
+  return memoryMb && needs ? { fits: Math.floor(memoryMb / needs), needs } : null;
 }
 
 export function amountOf(text: string): number | string | undefined {

@@ -8,6 +8,7 @@ import { createHash } from "node:crypto";
 import { EXPIRED_RESOLUTION } from "../escalation/gate-store.mjs";
 import { archiveClosed } from "./archive.mjs";
 import { add, idOf } from "./outbox.mjs";
+import { keptLabels } from "./project-of.mjs";
 
 export const FINDING_KINDS = ["bug", "feature", "improvement", "debt"];
 export const SEVERITIES = ["low", "medium", "high", "blocking"];
@@ -99,12 +100,12 @@ export function createFindings({ store, board, projects, installations, tracker,
       .filter(Boolean)
       .join("\n\n");
 
-  /** The source card's project, milestone and repo label, a type label by kind and the area's, from the labels the team already has. */
+  /** The source card's project, milestone and repository labels, a type label by kind and the area's, from the labels the team already has. */
   function cardOf(finding, source) {
     const named = (name) => source.teamLabels.find((l) => l.name.toLowerCase() === name.toLowerCase());
     // GitHub's own word for the two that are neither a bug nor a debt.
     const kind = named(finding.kind) ?? (finding.kind === "feature" || finding.kind === "improvement" ? named("enhancement") : null);
-    const labels = [...source.labels.filter((l) => l.group?.toLowerCase() === "repo"), kind, finding.area ? (named(`area:${finding.area}`) ?? named(finding.area)) : null];
+    const labels = [...keptLabels(source.labels, projects.find(({ id }) => id === finding.project)), kind, finding.area ? (named(`area:${finding.area}`) ?? named(finding.area)) : null];
     return {
       id: idOf(finding.key),
       teamId: source.teamId,

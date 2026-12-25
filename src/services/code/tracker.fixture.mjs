@@ -32,7 +32,8 @@ export function fakeTracker({ file, cards = {} } = {}) {
     },
     check: async () => {},
     exists: async (entry) => Boolean(data.objects[entry.id]),
-    readCard: async (id) => ({ delegated: true, closed: false, canceled: false, priority: 0, createdAt: "2026-01-01T00:00:00Z", ...cards[id] }),
+    // No priority unless a test gives the card one: what a tracker does not say stays as it was delegated.
+    readCard: async (id) => ({ delegated: true, closed: false, canceled: false, createdAt: "2026-01-01T00:00:00Z", ...cards[id] }),
     describeCard: async (id) => ({ id, title: "A card", description: "", state: "Todo", comments: [] }),
     unarchived: async () => ({ total: 0, closed: [] }),
   };

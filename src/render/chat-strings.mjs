@@ -282,6 +282,7 @@ const STRINGS = {
       asks: (card, question) => `${card}: ${question}`,
       // Said on a queued card that no machine can run (`services/code/board.mjs`).
       waits: {
+        blocked: (cards) => `This card waits for ${cards.join(", ")}, which it depends on and ${cards.length > 1 ? "which are" : "which is"} not finished.`,
         none: "No machine of yours is online, so this card waits. Switch a code runner on, or check that it is running (`vera code status`).",
         unable: (lines) => `No machine of yours that is online can run this card, so it waits.\n${lines.map((line) => `- ${line}`).join("\n")}`,
         pinned: (line) => `This card waits for the machine that has its session, which cannot run it now:\n- ${line}\nIf this lasts, another machine takes it from the pushed branch.`,
@@ -313,6 +314,8 @@ const STRINGS = {
         finished: "This card is already finished, so there is nothing to start.",
         notDelegated: "Delegate the card to me and I will take it.",
         noProject: "No project of mine covers this team, so I cannot work on this card.",
+        noLabel: (labels) => `I cannot tell which repository this card is for. Give it one of these labels and delegate it to me again: ${labels}.`,
+        twoLabels: (labels) => `This card has more than one repository label (${labels}). Keep one and delegate it to me again.`,
         unassigned: "The card is no longer mine, so I stopped.",
         closed: "The card was closed, so I stopped.",
         stopped: "Stopped.",
@@ -343,6 +346,8 @@ const STRINGS = {
           closed: () => "This was closed, so I stopped.",
           notAllowed: () => "I cannot start this: whoever assigned it to me is not on the list of people who may give me work.",
           noProject: () => "I do not work on this project.",
+          noLabel: (labels) => `I cannot tell which repository this is for. Give it one of these labels and assign it to me again: ${labels}.`,
+          twoLabels: (labels) => `This has more than one repository label (${labels}). Keep one and assign it to me again.`,
         },
         owner: {
           noTransition: (card, name) => `${card} was not moved: it has no transition called "${name}". Check the states of its project in Vera Code.`,
@@ -622,6 +627,7 @@ const STRINGS = {
       },
       asks: (card, question) => `${card}: ${question}`,
       waits: {
+        blocked: (cards) => `Questa scheda aspetta ${cards.join(", ")}, da cui dipende e che ${cards.length > 1 ? "non sono finite" : "non è finita"}.`,
         none: "Nessuna tua macchina è online, quindi questa scheda aspetta. Accendi un runner, o controlla che sia in esecuzione (`vera code status`).",
         unable: (lines) => `Nessuna tua macchina online può lavorare questa scheda, quindi aspetta.\n${lines.map((line) => `- ${line}`).join("\n")}`,
         pinned: (line) => `Questa scheda aspetta la macchina che ha la sua sessione, che ora non può lavorarla:\n- ${line}\nSe continua così, la prende un'altra macchina dal ramo pubblicato.`,
@@ -652,6 +658,8 @@ const STRINGS = {
         finished: "Questa scheda è già chiusa, quindi non c'è niente da iniziare.",
         notDelegated: "Delegami la scheda e la prendo in carico.",
         noProject: "Nessun mio progetto copre questo team, quindi non posso lavorare a questa scheda.",
+        noLabel: (labels) => `Non so per quale repository sia questa scheda. Mettile una di queste etichette e delegamela di nuovo: ${labels}.`,
+        twoLabels: (labels) => `Questa scheda ha più di un'etichetta di repository (${labels}). Lasciane una e delegamela di nuovo.`,
         unassigned: "La scheda non è più mia, quindi mi sono fermata.",
         closed: "La scheda è stata chiusa, quindi mi sono fermata.",
         stopped: "Mi sono fermata.",
@@ -681,6 +689,8 @@ const STRINGS = {
           closed: () => "La scheda è stata chiusa, quindi mi sono fermata.",
           notAllowed: () => "Non posso iniziare: chi me l'ha assegnata non è nell'elenco di chi può affidarmi lavoro.",
           noProject: () => "Non lavoro su questo progetto.",
+          noLabel: (labels) => `Non so per quale repository sia. Mettile una di queste etichette e riassegnamela: ${labels}.`,
+          twoLabels: (labels) => `Ha più di un'etichetta di repository (${labels}). Lasciane una e riassegnamela.`,
         },
         owner: {
           noTransition: (card, name) => `${card} non è stata spostata: non ha una transizione "${name}". Controlla gli stati del progetto in Vera Code.`,

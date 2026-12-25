@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chatStrings } from "../../render/chat-strings.mjs";
-import { MAX_PARK_MS, MAX_RUN_CALLS, RUNNER_OFFLINE_MS, TOKEN_MAX_MS, WAITS_AFTER_MS, createBoard, leaseMs } from "./board.mjs";
+import { MAX_PARK_MS, MAX_RUN_CALLS, RUNNER_OFFLINE_MS, SLOW_REREAD_MS, TOKEN_MAX_MS, WAITS_AFTER_MS, createBoard, leaseMs } from "./board.mjs";
 import { createStore } from "./store.mjs";
 import { fakeTracker } from "./tracker.fixture.mjs";
 
@@ -35,7 +35,7 @@ test("cards leave the queue by priority, none last, then by age, and one runner 
 });
 
 test("a card closed or taken back while it waited is dropped, and one the tracker does not answer for stays queued", async (t) => {
-  const { board, tracker } = setup(t);
+  const { board, tracker, clock } = setup(t);
   delegate(board, "closed", { priority: 1 });
   delegate(board, "taken-back", { priority: 2 });
   delegate(board, "unread", { priority: 3 });
@@ -48,6 +48,8 @@ test("a card closed or taken back while it waited is dropped, and one the tracke
   };
   assert.equal(await board.assign({ runner: "a", capacity: 5 }), null);
   tracker.readCard = readCard;
+  assert.equal(await board.assign({ runner: "a", capacity: 5 }), null, "a card that could not be read is left for a while");
+  clock.at += SLOW_REREAD_MS;
   assert.equal((await board.assign({ runner: "a", capacity: 5 })).id, "unread");
 });
 
