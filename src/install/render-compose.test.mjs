@@ -673,3 +673,11 @@ test("Vera Code is in the project only with its flag: a profile, its port, the h
   assert.ok(!profilesFor(off, valuesOf(off)).includes("code"));
   assert.deepEqual(lines(off).filter((line) => /CODE|=code\b|,code\b/.test(line)), []);
 });
+
+test("each head writes its logs in the folder the installation keeps, not in one that goes with the container", () => {
+  const { services } = parse(readFileSync(new URL("../../deploy/compose/compose.yml", import.meta.url), "utf8"), { merge: true });
+  for (const name of ["api", "api-next"]) {
+    const dir = services[name].environment.find((line) => line.startsWith("LIBRECHAT_LOG_DIR="))?.split("=")[1];
+    assert.ok(dir && services[name].volumes.some((volume) => volume.endsWith(`/logs:${dir}`)), name);
+  }
+});
