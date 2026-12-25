@@ -62,6 +62,27 @@ function runningRelease(): string {
   return builtRelease;
 }
 
+/**
+ * The store's methods, each asked of `models` only when called: the models load through the file that makes the lists. Typed as the
+ * whole store, so a method left out does not compile (one was, and the prune at start stopped halfway for it).
+ */
+export function deferMCPLastToolListMethods(
+  models: () => MCPLastToolListMethods,
+): MCPLastToolListMethods {
+  return {
+    findMCPLastToolList: (...args) => models().findMCPLastToolList(...args),
+    saveMCPLastToolList: (...args) => models().saveMCPLastToolList(...args),
+    findMCPLastToolListHolders: () => models().findMCPLastToolListHolders(),
+    findMCPServerHold: (...args) => models().findMCPServerHold(...args),
+    saveMCPServerHold: (...args) => models().saveMCPServerHold(...args),
+    deleteMCPServerHold: (...args) => models().deleteMCPServerHold(...args),
+    deleteMCPListUnlessUnder: (...args) => models().deleteMCPListUnlessUnder(...args),
+    deleteMCPKeptList: (...args) => models().deleteMCPKeptList(...args),
+    deleteMCPLastToolLists: (...args) => models().deleteMCPLastToolLists(...args),
+    pruneMCPLastToolLists: (...args) => models().pruneMCPLastToolLists(...args),
+  };
+}
+
 export function createMCPLastToolLists(
   methods: MCPLastToolListMethods,
   release: () => string = runningRelease,
