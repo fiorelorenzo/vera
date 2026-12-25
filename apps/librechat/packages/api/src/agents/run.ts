@@ -121,11 +121,9 @@ import {
   isSteerPreemptSupported,
   isSteerTerminalContinuationSupported,
 } from '~/agents/steering/runtime';
-import {
-  ASK_USER_QUESTION_TOOL_NAME,
-  createAskUserQuestionTool,
-} from '~/agents/hitl/askUserQuestionTool';
-import { PRESENT_TOOL_NAME, createPresentTool } from '~/agents/hitl/present';
+import { ASK_USER_QUESTION_TOOL_NAME } from '~/agents/hitl/askUserQuestionTool';
+import { PRESENT_TOOL_NAME } from '~/agents/hitl/present';
+import { createAskGraphTools } from '~/agents/graphTools'; // TENANT-ONLY
 import {
   createRunFileTools,
   eventOnlyRunFileTools,
@@ -2994,10 +2992,7 @@ export async function createRun({
         toolRegistry.delete(ASK_USER_QUESTION_TOOL_NAME);
       }
       if (hitlCapable && (!isSubagent || childrenMayAsk) && !askToolAdminDisabled) {
-        graphTools = [
-          createAskUserQuestionTool(toolInputValidationErrors) as unknown as GenericTool,
-          createPresentTool(heldToolNames, toolInputValidationErrors) as unknown as GenericTool,
-        ];
+        graphTools = createAskGraphTools(heldToolNames, toolInputValidationErrors);
       }
     }
 
