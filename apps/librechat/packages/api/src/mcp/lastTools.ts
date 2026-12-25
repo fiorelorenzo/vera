@@ -1,0 +1,117 @@
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { logger } from '@librechat/data-schemas';
+import type { MCPLastToolListMethods } from '@librechat/data-schemas';
+import type { LCAvailableTools } from './types';
+
+/**
+ * TENANT-ONLY (LOR-1704). The tool list a person last got from a server, kept in the database so that the first chat after a restart
+ * does not connect every server of its voice before it calls the model. A list is served only under the configuration and the release
+ * that wrote it, and is refreshed once the turn that was served it has had its first answer from the model.
+ */
+export interface MCPLastToolLists {
+  load: (scope: MCPLastToolListScope) => Promise<LCAvailableTools | null>;
+  save: (scope: MCPLastToolListScope & { tools: LCAvailableTools }) => Promise<void>;
+  remove: (userId: string, serverNames?: readonly string[]) => Promise<void>;
+  /** Removes every list that is not of one of these servers in one of these configurations. */
+  prune: (servers: Array<{ serverName: string; configGeneration: string }>) => Promise<void>;
+}
+
+export interface MCPLastToolListScope {
+  userId: string;
+  serverName: string;
+  /** `getMCPToolCatalogGeneration`: address, transport, authentication and capability profile. */
+  configGeneration: string;
+}
+
+let builtRelease: string | undefined;
+/** A digest of the running build: a list another release wrote is not read. */
+function runningRelease(): string {
+  builtRelease ??= createHash('sha256').update(readFileSync(__filename)).digest('hex');
+  return builtRelease;
+}
+
+export function createMCPLastToolLists(
+  methods: MCPLastToolListMethods,
+  release: () => string = runningRelease,
+): MCPLastToolLists {
+  const keyOf = (configGeneration: string): string =>
+    createHash('sha256')
+      .update(JSON.stringify([release(), configGeneration]))
+      .digest('hex');
+
+  return {
+    async load({ userId, serverName, configGeneration }) {
+      const tools = await methods.findMCPLastToolList(
+        { userId, serverName },
+        keyOf(configGeneration),
+      );
+      return tools == null ? null : (JSON.parse(tools) as LCAvailableTools);
+    },
+    async save({ userId, serverName, configGeneration, tools }) {
+      await methods.saveMCPLastToolList({
+        userId,
+        serverName,
+        key: keyOf(configGeneration),
+        tools: JSON.stringify(tools),
+      });
+    },
+    remove: (userId, serverNames) => methods.deleteMCPLastToolLists(userId, serverNames),
+    prune: (servers) =>
+      methods.pruneMCPLastToolLists(
+        servers.map(({ serverName, configGeneration }) => ({
+          serverName,
+          key: keyOf(configGeneration),
+        })),
+      ),
+  };
+}
+
+/** How long a refresh waits when the turn it came from reports no model call (a path with no turn timer, a turn that failed). */
+const REFRESH_WAIT_LIMIT_MS = 10_000;
+const waiting = new WeakMap<object, Array<() => void>>();
+const refreshing = new Set<string>();
+
+/**
+ * Queues `refresh` until `startDeferredRefreshes(turn)`, or ten seconds at the latest. One refresh per `key` runs at a time.
+ */
+export function refreshAfterFirstCall(
+  turn: object,
+  key: string,
+  refresh: () => Promise<unknown>,
+): void {
+  if (refreshing.has(key)) {
+    return;
+  }
+  refreshing.add(key);
+  let started = false;
+  const start = (): void => {
+    if (started) {
+      return;
+    }
+    started = true;
+    clearTimeout(timer);
+    void refresh()
+      .catch((error: unknown) => {
+        logger.warn('[MCP] Background tool list refresh failed', {
+          error: error instanceof Error ? error.message : String(error),
+        });
+      })
+      .finally(() => refreshing.delete(key));
+  };
+  const timer = setTimeout(start, REFRESH_WAIT_LIMIT_MS);
+  timer.unref?.();
+  const queued = waiting.get(turn);
+  if (queued) {
+    queued.push(start);
+    return;
+  }
+  waiting.set(turn, [start]);
+}
+
+/** Starts what `refreshAfterFirstCall` queued for `turn`. */
+export function startDeferredRefreshes(turn: object): void {
+  const queued = waiting.get(turn);
+  waiting.delete(turn);
+  queued?.forEach((start) => start());
+}

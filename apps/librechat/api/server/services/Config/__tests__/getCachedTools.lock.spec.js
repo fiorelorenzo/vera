@@ -26,6 +26,10 @@ jest.mock('@librechat/api', () => ({
 
 jest.mock('@librechat/data-schemas', () => ({
   logger: { warn: jest.fn() },
+  createMCPLastToolListMethods: () => ({
+    saveMCPLastToolList: jest.fn(),
+    deleteMCPLastToolLists: jest.fn(),
+  }),
 }));
 
 jest.mock('~/cache/getLogStores', () => jest.fn());

@@ -1,6 +1,7 @@
 import { randomUUID } from 'crypto';
 import calculateSlot from 'cluster-key-slot';
 import { logger } from '@librechat/data-schemas';
+import type { MCPLastToolLists } from '../lastTools';
 import { CacheKeys, Time } from 'librechat-data-provider';
 import type { LCAvailableTools } from '../types';
 
@@ -225,6 +226,8 @@ export interface CatalogStoreDeps {
   keyvRedisClient?: KeyvRedisClient | null;
   waitForRedis?: () => Promise<void>;
   userConnectionIdleTimeout?: number | string;
+  /** TENANT-ONLY: each person's lists as they are kept across restarts (`../lastTools.ts`). */
+  lastToolLists?: Pick<MCPLastToolLists, 'save' | 'remove'>;
 }
 
 export interface CachedToolsOptions {
@@ -844,6 +847,17 @@ export function createMCPCatalogStore(deps: CatalogStoreDeps): MCPCatalogStore {
     );
   }
 
+  /** A list that cannot be kept costs the next start a connection, never this turn its tools. */
+  async function keepLastList(options: GuardedToolsOptions, tools: LCAvailableTools) {
+    try {
+      await deps.lastToolLists?.save({ ...options, tools });
+    } catch (error) {
+      logger.warn('[MCP Cache] Could not keep the tool list for the next start', {
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+
   async function setCachedToolsIfCurrent(
     tools: LCAvailableTools,
     options: GuardedToolsOptions,
@@ -860,13 +874,16 @@ export function createMCPCatalogStore(deps: CatalogStoreDeps): MCPCatalogStore {
         if (!(await renewIfCurrent(cache, generationKey, options.publicationGeneration))) {
           return false;
         }
-        return (
+        const kept =
           (await cache.set(
             ToolCacheKeys.MCP_SERVER(options.userId, options.serverName, options.configGeneration),
             guarded,
             options.ttl ?? Time.TWELVE_HOURS,
-          )) !== false
-        );
+          )) !== false;
+        if (kept) {
+          await keepLastList(options, tools);
+        }
+        return kept;
       }
       const ttl = options.ttl ?? Time.TWELVE_HOURS;
       const written = await deps.keyvRedisClient!.eval(WRITE_USER_TOOLS_SCRIPT, {
@@ -885,7 +902,11 @@ export function createMCPCatalogStore(deps: CatalogStoreDeps): MCPCatalogStore {
           String(ttl),
         ],
       });
-      return Number(written) === 1;
+      if (Number(written) !== 1) {
+        return false;
+      }
+      await keepLastList(options, tools);
+      return true;
     });
   }
 
@@ -1015,6 +1036,8 @@ export function createMCPCatalogStore(deps: CatalogStoreDeps): MCPCatalogStore {
         throw new Error('Tool publication generation cache rejected invalidation');
       }
       await cache.delete(ToolCacheKeys.MCP_SERVER(userId, serverName));
+      /** Not caught: a list that cannot be removed fails the sign-out or removal that asked for it. */
+      await deps.lastToolLists?.remove(userId, [serverName]);
       return generation;
     });
   }

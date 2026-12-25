@@ -11,8 +11,17 @@ const {
   createMCPAppBindingCodec,
   createMCPPolicyResolver,
   reportStoredMCPTombstones,
+  STANDARD_MCP_CAPABILITY_PROFILE,
+  MCP_APPS_CAPABILITY_PROFILE,
+  getMCPToolCatalogGeneration,
 } = require('@librechat/api');
-const { syncStaticTools, mergeAppTools, getAppConfig, invalidateCachedTools } = require('./Config');
+const {
+  syncStaticTools,
+  mergeAppTools,
+  getAppConfig,
+  invalidateCachedTools,
+  lastToolLists,
+} = require('./Config');
 const { startMCPAuthorizationFenceRetryWorker } = require('./MCPAuthorizationFenceRetry');
 const {
   getMCPToolsCacheGeneration,
@@ -20,7 +29,7 @@ const {
   getNextAppToolsPublicationRevision,
   updateMCPServerTools,
 } = require('./Config/mcp');
-const { createMCPServersRegistry, createMCPManager } = require('~/config');
+const { createMCPServersRegistry, createMCPManager, getMCPServersRegistry } = require('~/config');
 const db = require('~/models');
 
 /**
@@ -89,6 +98,23 @@ function withPluginServers(configured) {
 /**
  * Initialize MCP servers
  */
+/** TENANT-ONLY (LOR-1704): the kept tool lists of a connector that was removed or re-pointed, or of another release, go. */
+async function pruneKeptToolLists() {
+  try {
+    const configs = Object.entries(await getMCPServersRegistry().getAllServerConfigs());
+    await lastToolLists.prune(
+      configs.flatMap(([serverName, config]) =>
+        [STANDARD_MCP_CAPABILITY_PROFILE, MCP_APPS_CAPABILITY_PROFILE].map((profile) => ({
+          serverName,
+          configGeneration: getMCPToolCatalogGeneration(config, profile),
+        })),
+      ),
+    );
+  } catch (error) {
+    logger.warn('[MCP] Could not prune the kept tool lists', error);
+  }
+}
+
 async function initializeMCPs() {
   const appConfig = await getAppConfig({ baseOnly: true });
   const mcpServers = withPluginServers(appConfig.mcpConfig);
@@ -140,6 +166,8 @@ async function initializeMCPs() {
       getNextAppToolsPublicationRevision(serverName, configGeneration),
     );
     registerShutdownTask('MCP app connections', () => mcpManager.disconnectAppServers());
+
+    await pruneKeptToolLists();
 
     if (mcpServers && Object.keys(mcpServers).length > 0) {
       const mcpTools = (await mcpManager.getAppToolFunctions()) || {};

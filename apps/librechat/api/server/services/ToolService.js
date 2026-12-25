@@ -82,6 +82,7 @@ const {
   getToolErrorText,
   setMissingCodeFilesContext,
   getAssistantRun,
+  refreshAfterFirstCall,
 } = require('@librechat/api');
 const {
   Time,
@@ -121,6 +122,8 @@ const {
   getEndpointsConfig,
   getMCPServerTools,
   getCachedTools,
+  getLastMCPServerTools,
+  lastToolLists,
 } = require('~/server/services/Config');
 const { processFileURL, uploadImageBuffer } = require('~/server/services/Files/process');
 const { primeFiles: primeSearchFiles } = require('~/app/clients/tools/util/fileSearch');
@@ -1051,14 +1054,29 @@ async function loadToolDefinitionsWrapper({
      * TENANT-ONLY: the model is never offered a connector the signed-in person's role does not include,
      * nor one that belongs to another person (`servers[].owner`); the execution-time half is in `keepHeldMcpTools`.
      */
+    const refusedServers = new Set();
     defsFilteredTools = keepReachableMcpTools({
       tools: defsFilteredTools,
       servers: buildMcpKeyServers({
         serverNames: mcpServerNames,
         auditNames: collisionAudit.names,
       }),
-      canReachServer: (serverName) => canReachConnector(req.user, serverName),
+      canReachServer: (serverName) => {
+        const reachable = canReachConnector(req.user, serverName);
+        if (!reachable) {
+          refusedServers.add(serverName);
+        }
+        return reachable;
+      },
     });
+    /** TENANT-ONLY (LOR-1704): a connector the role no longer includes keeps no list of this person's. */
+    if (refusedServers.size > 0) {
+      lastToolLists
+        ?.remove(req.user.id, [...refusedServers])
+        .catch((error) =>
+          logger.warn('[Tool Definitions] Could not remove a kept tool list', error),
+        );
+    }
   }
 
   /** @type {Record<string, Record<string, string>>} */
@@ -1222,6 +1240,29 @@ async function loadToolDefinitionsWrapper({
 
     if (await addPendingOAuthServer()) {
       return oauthDeferral.deferSignIn(serverName, serverConfig);
+    }
+
+    /** TENANT-ONLY (LOR-1704): after a restart the list kept from last time describes the tools, and the server is connected when one of
+     * them is called, or in the background once the model has answered. */
+    const lastList = await getLastMCPServerTools?.(
+      userId,
+      serverName,
+      serverConfig,
+      capabilityProfile,
+    );
+    if (lastList) {
+      rememberMCPAvailableTools(serverName, lastList);
+      refreshAfterFirstCall(req, JSON.stringify([userId, serverName, capabilityProfile]), () =>
+        reinitMCPServer({
+          user: req.user,
+          serverName,
+          configServers,
+          userMCPAuthMap,
+          recoveryPolicy: appConfig?.mcpSettings?.catalogRecovery,
+          mcpApps,
+        }),
+      );
+      return lastList;
     }
 
     const oauthStart = async (authURL, options) => {

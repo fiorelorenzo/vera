@@ -64,11 +64,13 @@ const mockResolveCodeExecutionWorkspaceContext = jest.fn(async ({ context }) => 
 });
 const mockPrimeSearchFiles = jest.fn().mockResolvedValue({});
 const mockPrimeCodeFiles = jest.fn().mockResolvedValue({});
+const mockGetLastMCPServerTools = jest.fn();
 jest.mock('~/server/services/Config', () => ({
   getEndpointsConfig: (...args) => mockGetEndpointsConfig(...args),
   getAppConfig: (...args) => mockGetAppConfig(...args),
   getMCPServerTools: (...args) => mockGetMCPServerTools(...args),
   getCachedTools: (...args) => mockGetCachedTools(...args),
+  getLastMCPServerTools: (...args) => mockGetLastMCPServerTools(...args),
 }));
 
 const mockLoadToolDefinitions = jest.fn();
@@ -197,7 +199,12 @@ const {
 } = require('../ToolService');
 const { createOnSearchResults } = require('~/server/services/Tools/search');
 const { reinitMCPServer } = require('~/server/services/Tools/mcp');
-const { ContentFilterError, PENDING_STALE_MS, ToolInputError } = require('@librechat/api');
+const {
+  ContentFilterError,
+  PENDING_STALE_MS,
+  ToolInputError,
+  startDeferredRefreshes,
+} = require('@librechat/api');
 
 /** Role document shape `checkAccess` reads; all three role-gated tools granted. */
 function buildRole(overrides = {}) {
@@ -1960,6 +1967,48 @@ describe('ToolService - Action Capability Gating', () => {
       expect(result.toolDefinitions).toEqual([]);
       expect(result.mcpAvailableTools).toEqual({});
       expect(mockLoadToolDefinitions).toHaveBeenCalledTimes(1);
+    });
+
+    it('describes a tool from the kept list and connects its server only after the model answered', async () => {
+      const req = createMockReq([AgentCapabilities.tools]);
+      const serverName = 'Kept';
+      const mcpTool = `search${Constants.mcp_delimiter}${serverName}`;
+      const kept = {
+        [mcpTool]: { type: 'function', function: { name: mcpTool, parameters: {} } },
+      };
+      mockGetEndpointsConfig.mockResolvedValue(createEndpointsConfig([AgentCapabilities.tools]));
+      mockResolveConfigServers.mockResolvedValue({
+        [serverName]: { type: 'streamable-http', url: 'https://mcp.example.com/kept' },
+      });
+      mockGetServerConfig.mockResolvedValue({
+        type: 'streamable-http',
+        url: 'https://mcp.example.com/kept',
+      });
+      mockGetMCPServerTools.mockResolvedValue(null);
+      mockGetLastMCPServerTools.mockResolvedValueOnce(kept);
+      mockFlowManager.getFlowState.mockResolvedValue(null);
+      reinitMCPServer.mockResolvedValue({ availableTools: kept });
+      mockLoadToolDefinitions.mockImplementationOnce(async (params, deps) => {
+        await deps.getOrFetchMCPServerTools(params.userId, serverName);
+        return {
+          toolDefinitions: [],
+          toolRegistry: new Map(),
+          hasDeferredTools: false,
+          mcpResolution: { resolvedToolCount: 1 },
+        };
+      });
+
+      const result = await loadAgentTools({
+        req,
+        res: { writableEnded: false },
+        agent: { id: 'agent_123', tools: [mcpTool] },
+        definitionsOnly: true,
+      });
+
+      expect(result.mcpAvailableTools).toEqual({ [serverName]: kept });
+      expect(reinitMCPServer).not.toHaveBeenCalled();
+      startDeferredRefreshes(req);
+      expect(reinitMCPServer).toHaveBeenCalledWith(expect.objectContaining({ serverName }));
     });
 
     describe('sign-in deferred to the first tool call', () => {

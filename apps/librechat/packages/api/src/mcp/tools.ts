@@ -109,6 +109,12 @@ export interface MCPToolCacheDeps {
     tools: LCAvailableTools,
     publicationRevision?: string,
   ) => Promise<boolean>;
+  /** TENANT-ONLY: the person's list as kept across restarts (`lastTools.ts`). */
+  getLastTools?: (scope: {
+    userId: string;
+    serverName: string;
+    configGeneration: string;
+  }) => Promise<LCAvailableTools | null>;
   getServerConfig: (serverName: string, userId?: string) => Promise<ParsedServerConfig | undefined>;
   getAllServerConfigs?: () => Promise<Record<string, ParsedServerConfig>>;
   isAppServerConfig?: (serverName: string, effectiveConfig: ParsedServerConfig) => Promise<boolean>;
@@ -145,6 +151,16 @@ export interface MCPToolCacheService {
     userId: string,
     serverName: string,
     serverConfig?: ParsedServerConfig,
+    capabilityProfile?: MCPClientCapabilityProfile,
+  ) => Promise<LCAvailableTools | null>;
+  /**
+   * TENANT-ONLY: the last list this person got from a server, for a turn that finds none in memory. Null for a server that signs a
+   * person in on connection (OAuth, on-behalf-of), for a request-scoped one and for a shared connection the head opens itself.
+   */
+  getLastMCPServerTools: (
+    userId: string,
+    serverName: string,
+    serverConfig: ParsedServerConfig,
     capabilityProfile?: MCPClientCapabilityProfile,
   ) => Promise<LCAvailableTools | null>;
 }
@@ -208,6 +224,7 @@ export function createMCPToolCacheService(deps: MCPToolCacheDeps): MCPToolCacheS
     getServerConfig,
     getAllServerConfigs,
     isAppServerConfig,
+    getLastTools,
   } = deps;
 
   async function writeCachedTools(
@@ -666,6 +683,39 @@ export function createMCPToolCacheService(deps: MCPToolCacheDeps): MCPToolCacheS
     }
   }
 
+  async function getLastMCPServerTools(
+    userId: string,
+    serverName: string,
+    serverConfig: ParsedServerConfig,
+    capabilityProfile: MCPClientCapabilityProfile = STANDARD_MCP_CAPABILITY_PROFILE,
+  ): Promise<LCAvailableTools | null> {
+    if (
+      !getLastTools ||
+      serverConfig.requiresOAuth === true ||
+      serverConfig.oauth != null ||
+      serverConfig.obo != null ||
+      requiresEphemeralUserConnection(serverConfig)
+    ) {
+      return null;
+    }
+    try {
+      if (
+        capabilityProfile === STANDARD_MCP_CAPABILITY_PROFILE &&
+        (await isAppSharedConfig(serverName, serverConfig))
+      ) {
+        return null;
+      }
+      const configGeneration = getMCPToolCatalogGeneration(serverConfig, capabilityProfile);
+      const tools = await getLastTools({ userId, serverName, configGeneration });
+      return normalizeCachedToolKeys(tools, serverName);
+    } catch (error) {
+      logger.warn('[MCP Cache] Could not read the kept tool list', {
+        error: error instanceof Error ? error.message : String(error),
+      });
+      return null;
+    }
+  }
+
   return {
     updateMCPServerTools,
     syncStaticTools,
@@ -673,5 +723,6 @@ export function createMCPToolCacheService(deps: MCPToolCacheDeps): MCPToolCacheS
     replaceAppServerTools,
     cacheMCPServerTools,
     getMCPServerTools,
+    getLastMCPServerTools,
   };
 }

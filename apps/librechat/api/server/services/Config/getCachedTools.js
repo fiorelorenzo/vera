@@ -1,4 +1,6 @@
+const mongoose = require('mongoose');
 const { CacheKeys } = require('librechat-data-provider');
+const { createMCPLastToolListMethods } = require('@librechat/data-schemas');
 const {
   cacheConfig,
   evalKeyvRedisScript,
@@ -8,10 +10,15 @@ const {
   mcpConfig,
   ToolCacheKeys,
   createMCPCatalogStore,
+  createMCPLastToolLists,
 } = require('@librechat/api');
 const getLogStores = require('~/cache/getLogStores');
 
+/** TENANT-ONLY (LOR-1704): the lists a restart does not lose. */
+const lastToolLists = createMCPLastToolLists(createMCPLastToolListMethods(mongoose));
+
 const store = createMCPCatalogStore({
+  lastToolLists,
   cacheConfig,
   ioredisClient,
   keyvRedisClient: keyvRedisClient ? { eval: evalKeyvRedisScript } : null,
@@ -20,4 +27,4 @@ const store = createMCPCatalogStore({
   getCache: () => getLogStores(CacheKeys.TOOL_CACHE),
 });
 
-module.exports = { ToolCacheKeys, ...store };
+module.exports = { ToolCacheKeys, lastToolLists, ...store };
