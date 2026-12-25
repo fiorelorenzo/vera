@@ -10,7 +10,7 @@ The browser guard sits in front of the browser server and judges every mutating 
 - **Typed values**: a card number that passes the Luhn check, an IBAN, or a field labelled as a card or IBAN field asks. A search box or a login form never does.
 - **`evaluate_script`, `upload_file`, `fill_secret`** carry no label and can do anything, so they ask when a class appears in the call or a money surface (a bank, a payment console, a billing page) is among the open pages.
 
-A page can name a button anything, so a button labelled "Next" that pays is not caught. That is why the draft you show before sending or paying, and the preview in the approval card, matter.
+A page can name a button anything, so a button labelled "Next" that pays is not caught. So before a payment or another click that cannot be undone, show what will happen and wait for a yes unless a card is certain; a message needs no prose first, its card shows it.
 
 ## How an answer is bound
 
