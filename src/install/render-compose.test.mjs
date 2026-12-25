@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { parse } from "yaml";
 import { DEFAULT_IMAGES, composeProfileLines, profilesFor, renderComposeProfile, sandboxImageOf } from "./render-compose.mjs";
 import { credentialFilesOf, serviceSpec, serviceValues } from "./service-spec.mjs";
 import { WHERE, composeTenant } from "./fixture.mjs";
