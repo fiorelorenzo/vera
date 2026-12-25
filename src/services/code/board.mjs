@@ -21,11 +21,16 @@ export const WAITS_AFTER_MS = 60_000;
 /** The architectures the release's run images are published for. */
 export const ARCHITECTURES = Object.freeze(["amd64", "arm64"]);
 const DONE_TTL_MS = 30 * 24 * 3600_000;
-/** How many waiting cards of a tracker are read again before a choice, in one request or one by one: the first in the order. */
+/** How many waiting cards of a tracker are read again before a choice, in one request or one by one: the longest unread. */
 export const REREAD_MAX = 100;
 export const REREAD_ONE_BY_ONE_MAX = 30;
-/** With nothing to take but blocked cards, how often they are read again; and how long a tracker that did not answer is left before all are. */
+/**
+ * With nothing to take but blocked cards, how often they are read again; and how long a card that could not be read, or a tracker that did
+ * not answer, is left before it is asked again.
+ */
 export const REREAD_MS = 30_000;
+/** The same for a tracker read one card at a time, where each look costs a request or two a card (GitHub allows 5,000 an hour). */
+export const SLOW_REREAD_MS = 5 * 60_000;
 /** What a tracker says of a card that the queue is ordered by. */
 const FACTS = ["priority", "due", "position", "blockedBy"];
 
@@ -172,9 +177,10 @@ export function createBoard({ store, tracker, projects = [], limits = {}, archit
   };
 
   /** Why a waiting card does not start now, as codes with what they are about; none for one the next machine that asks may take. */
-  const reasonsOf = (state, card) => {
+  const reasonsOf = (state, key, card) => {
     const reasons = [];
     if (card.state === "awaiting-owner") reasons.push({ code: "question" });
+    if (unreadable.get(key) > now() || silent.get(card.installation) > now()) reasons.push({ code: "unread" });
     if (card.notBefore > now()) reasons.push({ code: "usage-limit", until: new Date(card.notBefore).toISOString() });
     if (blocked(card)) reasons.push({ code: "blocked", by: card.blockedBy.map(({ identifier }) => identifier) });
     const limit = full(state, card);
@@ -190,17 +196,25 @@ export function createBoard({ store, tracker, projects = [], limits = {}, archit
     return reasons;
   };
 
-  // What the trackers said last is on the cards, so a tracker that does not answer leaves the order as it was.
-  /** When each tracker's request budget is back, after it said it is spent. */
-  const spent = new Map();
+  // What the trackers said last is on the cards, so a tracker that does not answer leaves the order as it was. What follows only holds back
+  // requests, and a restart may forget it.
+  /** Until when a tracker is asked for nothing: its request budget is spent, or it is not answering at all. */
+  const silent = new Map();
   /** Until when the waiting cards of a tracker that did not answer are not all read again: the one a choice takes is still asked for. */
   const quiet = new Map();
-  let readAt = -Infinity;
-  /** The read of the waiting cards under way: choices made at the same time share it. */
+  /** Until when a card that could not be read is left where it is. */
+  const unreadable = new Map();
+  /** When each card was last asked about, and each tracker's waiting cards last read together. */
+  const readAt = new Map();
+  const lookedAt = new Map();
+  /** The read of the waiting cards under way, and whether it is one with nothing to take: choices made at the same time share it. */
   let reading = null;
+  const intervalOf = (installation) => (tracker(installation)?.readCards ? REREAD_MS : SLOW_REREAD_MS);
 
   /** Keeps what a tracker says of a card now; what it does not say stays as it was. */
   function learn(key, fresh) {
+    // Whatever brought it, the card has just been read.
+    unreadable.delete(key);
     const card = store.state.cards[key];
     if (!card || card.state === "done") return;
     const changed = FACTS.filter((fact) => fact in fresh && JSON.stringify(fresh[fact] ?? null) !== JSON.stringify(card[fact] ?? null)).map((fact) => [fact, fresh[fact]]);
@@ -221,64 +235,85 @@ export function createBoard({ store, tracker, projects = [], limits = {}, archit
     else learn(key, fresh);
   }
 
+  /** Leaves a tracker alone when what it refused is not about one card. */
   function refused(installation, error) {
-    if (error.kind === "rate-limited") spent.set(installation, error.resetAt ?? now() + REREAD_MS);
+    const until = now() + intervalOf(installation);
+    if (error.kind === "rate-limited") silent.set(installation, error.resetAt ?? until);
+    // Neither this card nor all of them were answered: the tracker is down, and the others are not asked one after another.
+    else if (error.kind === "auth" || (error.kind !== "permanent" && quiet.get(installation) > now())) silent.set(installation, until);
   }
 
-  /** Reads one waiting card: false when its tracker did not answer. */
+  /** Reads one waiting card: false when its tracker did not answer, and the card is then left for a while. */
   async function readOne(key) {
     const card = store.state.cards[key];
-    if (!card || spent.get(card.installation) > now()) return false;
+    if (!card || silent.get(card.installation) > now()) return false;
+    readAt.set(key, now());
     try {
       apply(key, await tracker(card.installation).readCard(card.id));
       return true;
     } catch (error) {
+      unreadable.set(key, now() + intervalOf(card.installation));
       refused(card.installation, error);
       log({ level: "warn", msg: "card not read, left in the queue", card: key, error: error.message });
       return false;
     }
   }
 
-  /** Reads the waiting cards of one tracker again, in one request where it can; the keys of those read one by one, which need no second read. */
-  async function rereadOf(installation, entries) {
-    if (spent.get(installation) > now() || quiet.get(installation) > now()) return [];
+  /**
+   * Reads the waiting cards of one tracker again, in one request where it can; the keys of those read one by one, which need no second read.
+   * With nothing to take (`idle`), only once in the tracker's interval.
+   */
+  async function rereadOf(installation, entries, idle) {
+    if (silent.get(installation) > now() || quiet.get(installation) > now() || (idle && now() - lookedAt.get(installation) < intervalOf(installation))) return [];
+    lookedAt.set(installation, now());
     const from = tracker(installation);
+    // The longest unread first, the order breaking ties: past the most read at once, every card has its turn.
+    const due = entries.filter(({ key }) => !(unreadable.get(key) > now())).sort((a, b) => (readAt.get(a.key) ?? 0) - (readAt.get(b.key) ?? 0));
     // An installation taken out of the configuration may still have cards here: they are read, and fail, one by one.
     if (from?.readCards) {
-      const some = entries.slice(0, REREAD_MAX);
+      const some = due.slice(0, REREAD_MAX);
       try {
         const found = await from.readCards(some.map(({ card }) => card.id));
-        for (const { key, card } of some) if (found.has(card.id)) apply(key, found.get(card.id));
+        for (const { key, card } of some) {
+          readAt.set(key, now());
+          if (found.has(card.id)) apply(key, found.get(card.id));
+        }
         return [];
       } catch (error) {
         log({ level: "warn", msg: "waiting cards not read in one request", installation, error: error.message });
         // One card the tracker refuses fails the whole read (a deleted issue in Jira): read one by one, it is found and dropped.
         if (error.kind !== "permanent") {
-          refused(installation, error);
           quiet.set(installation, now() + REREAD_MS);
+          if (error.kind === "rate-limited") refused(installation, error);
           return [];
         }
       }
     }
-    const read = (await Promise.all(entries.slice(0, REREAD_ONE_BY_ONE_MAX).map(async ({ key }) => ((await readOne(key)) ? key : null)))).filter(Boolean);
-    if (!read.length) quiet.set(installation, now() + REREAD_MS);
+    const some = due.slice(0, REREAD_ONE_BY_ONE_MAX);
+    const read = (await Promise.all(some.map(async ({ key }) => ((await readOne(key)) ? key : null)))).filter(Boolean);
+    if (some.length && !read.length) quiet.set(installation, now() + intervalOf(installation));
     return read;
   }
 
-  /** Reads the waiting cards again, the first of the order first: a choice is made on what the trackers say now. */
-  function reread() {
-    reading ??= (async () => {
+  /** Reads the waiting cards again: a choice is made on what the trackers say now. */
+  function reread(idle) {
+    // One under way that read less than this choice needs is not shared.
+    if (!reading || (reading.idle && !idle)) {
       const trackers = new Map();
       for (const entry of ordered(store.state.cards)) {
         const { installation } = entry.card;
         if (!trackers.has(installation)) trackers.set(installation, []);
         trackers.get(installation).push(entry);
       }
-      const read = await Promise.all([...trackers].map(([installation, entries]) => rereadOf(installation, entries)));
-      readAt = now();
-      return read.flat();
-    })().finally(() => (reading = null));
-    return reading;
+      const under = { idle };
+      reading = under;
+      under.read = Promise.all([...trackers].map(([installation, entries]) => rereadOf(installation, entries, idle)))
+        .then((read) => read.flat())
+        .finally(() => {
+          if (reading === under) reading = null;
+        });
+    }
+    return reading.read;
   }
   /** The card when `runner` still holds it under `epoch`, else null. A lease that ran out is not held, whether or not anybody noticed yet. */
   const claimed = (state, { key, runner, epoch }) => {
@@ -355,7 +390,7 @@ export function createBoard({ store, tracker, projects = [], limits = {}, archit
         ...(from ? { raisedTo: rank, raisedBy: from } : {}),
         ...(card.due ? { due: card.due } : {}),
         ...(card.first ? { first: true } : {}),
-        reasons: reasonsOf(state, card),
+        reasons: reasonsOf(state, key, card),
       }));
     },
 
@@ -569,13 +604,14 @@ export function createBoard({ store, tracker, projects = [], limits = {}, archit
         return Boolean(me) && Object.entries(reports).some(([other, about]) => other !== runner && about.person?.toLowerCase() === me.person?.toLowerCase() && asking(other) && !lacks(about, card) && hasRoom(store.state, other, about.capacity, card) && before(store.state, card, other, runner) < 0);
       };
       /** Whether this machine could take the card, whatever its place in the order and whatever blocks it. */
-      const able = (card) => card.state === "queued" && !(card.notBefore > now()) && (pinnedTo(store.state, card) ?? runner) === runner && mine(card) && !lacks(store.state.reports[runner], card) && hasRoom(store.state, runner, capacity, card) && !leftForAnother(card);
-      const wanted = Object.values(store.state.cards).filter(able);
+      const able = (key, card) => card.state === "queued" && !(unreadable.get(key) > now()) && !(card.notBefore > now()) && (pinnedTo(store.state, card) ?? runner) === runner && mine(card) && !lacks(store.state.reports[runner], card) && hasRoom(store.state, runner, capacity, card) && !leftForAnother(card);
+      const wanted = Object.entries(store.state.cards).filter(([key, card]) => able(key, card));
       if (!wanted.length) return null;
-      const read = new Set(wanted.some((card) => !blocked(card)) || now() - readAt >= REREAD_MS ? await reread() : []);
+      // With only blocked cards to take, each tracker is looked at only once in a while.
+      const read = new Set(await reread(wanted.every(([, card]) => blocked(card))));
       const unread = new Set();
       for (;;) {
-        const next = ordered(store.state.cards).find(({ key, card }) => !unread.has(key) && !blocked(card) && able(card));
+        const next = ordered(store.state.cards).find(({ key, card }) => !unread.has(key) && !blocked(card) && able(key, card));
         if (!next) return null;
         const { key } = next;
         const { installation, id } = next.card;

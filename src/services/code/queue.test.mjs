@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chatStrings } from "../../render/chat-strings.mjs";
-import { REREAD_MS, createBoard } from "./board.mjs";
+import { REREAD_MS, REREAD_ONE_BY_ONE_MAX, SLOW_REREAD_MS, createBoard } from "./board.mjs";
 import { createStore } from "./store.mjs";
 import { fakeTracker } from "./tracker.fixture.mjs";
 import { TrackerError } from "./tracker.mjs";
@@ -49,7 +49,7 @@ test("a priority raised, a blocker added or finished and an urgent card added ea
   change("d", { blockedBy: [blocker("x")] });
   assert.equal(await take(), null);
   change("d", { blockedBy: [] });
-  clock.at += REREAD_MS;
+  clock.at += SLOW_REREAD_MS;
   assert.equal(await take(), "d", "with only blocked cards left they are still read again, now and then");
 });
 
@@ -104,10 +104,57 @@ test("a tracker that does not answer leaves the last known order, and never give
   clock.at += REREAD_MS;
   assert.equal(await take(), null, "no run starts on a card that cannot be read");
   assert.deepEqual(board.queue().map(({ card }) => card), ["A", "C"]);
+  assert.deepEqual(board.queue()[1].reasons[0], { code: "unread" });
   tracker.readCard = readCard;
   delete tracker.readCards;
-  change("c", { priority: 4 });
+  clock.at += REREAD_MS;
   assert.equal(await take(), "c");
+});
+
+test("a card that cannot be read, or a tracker that does not answer at all, is not asked again at every poll", async (t) => {
+  const { card, take, tracker, clock } = setup(t);
+  for (const id of ["gone", "b", "c"]) card(id);
+  const { readCard } = tracker;
+  let asked = 0;
+  let down = false;
+  const failing = () => Promise.reject(new TrackerError("transient", "no answer"));
+  tracker.readCard = (id) => ((asked += 1), down || id === "gone" ? failing() : readCard(id));
+  // The read of many leaves out what the tracker does not show.
+  tracker.readCards = async (ids) => {
+    asked += 1;
+    return down ? failing() : new Map(await Promise.all(ids.filter((id) => id !== "gone").map(async (id) => [id, await readCard(id)])));
+  };
+  assert.equal(await take(), "b");
+  assert.equal(await take(), "c");
+  assert.equal(await take(), null);
+  asked = 0;
+  for (let poll = 0; poll < 20; poll += 1) assert.equal(await take(), null);
+  assert.equal(asked, 0, "the card that cannot be read is left alone");
+
+  for (const id of ["d", "e", "f"]) card(id);
+  down = true;
+  for (let poll = 0; poll < 20; poll += 1) assert.equal(await take(), null);
+  assert.equal(asked, 2, "the read of all and one card say the tracker is down");
+  clock.at += REREAD_MS;
+  down = false;
+  assert.equal(await take(), "d");
+});
+
+test("a tracker read one card at a time is looked at less often, and every card past the most read at once has its turn", async (t) => {
+  const { card, take, tracker, change, clock } = setup(t);
+  let asked = 0;
+  const { readCard } = tracker;
+  tracker.readCard = (id) => ((asked += 1), readCard(id));
+  const ids = Array.from({ length: REREAD_ONE_BY_ONE_MAX + 5 }, (_, at) => `c${String(at).padStart(2, "0")}`);
+  for (const id of ids) card(id, { blockedBy: [blocker("x")] });
+  assert.equal(await take(), null);
+  assert.equal(asked, REREAD_ONE_BY_ONE_MAX);
+  clock.at += SLOW_REREAD_MS - 1;
+  assert.equal(await take(), null);
+  assert.equal(asked, REREAD_ONE_BY_ONE_MAX);
+  change(ids.at(-1), { blockedBy: [] });
+  clock.at += 1;
+  assert.equal(await take(), ids.at(-1), "the last of the order is read although thirty stand before it");
 });
 
 test("the waiting cards are read in one request and only the taken one again; with nothing but blocked cards, not at every ask", async (t) => {

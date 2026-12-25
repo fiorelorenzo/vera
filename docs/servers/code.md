@@ -284,7 +284,17 @@ A card blocked by one that is not finished is not taken, whether or not that one
 
 The person of a card, or an administrator (`users.manage`), can put it first and take that back: `POST /head/first` with `{ email, card, on }` on the service's port, `card` being its identifier or the queue's `key`. No screen calls it yet.
 
-**Reading the trackers.** What an event carries of a card is kept when it arrives (in Linear every event the card is read for, in Jira every poll). Before a choice the waiting cards are read again, at most 100 per tracker: Linear in one query per 25 cards, Jira in one JQL search, GitHub one by one and only the first 30 of the order. The card about to be taken is then read once more on its own, and if that changes the order the choice is made again. When every card the machine could take is blocked, they are read again every 30 seconds, not at each ask. A tracker that does not answer leaves the last known order and every card in the queue. A card known to be blocked is never taken, and neither is one that cannot be read at that moment: a run reads its card from the tracker. A spent request budget is waited out.
+**Reading the trackers.** What an event carries of a card is kept when it arrives (in Linear every event the card is read for, in Jira every poll). Before a choice the waiting cards are read again: Linear in one query per 25 cards and Jira in one JQL search, at most 100 per tracker; GitHub one by one, at most 30, and it is asked for an issue's blockers only where the issue says it has open ones. Past those numbers the longest unread are read, so every card has its turn. The card about to be taken is then read once more on its own, and if that changes the order the choice is made again.
+
+The requests are bounded, whatever the machines ask:
+
+| | Linear and Jira | GitHub |
+| --- | --- | --- |
+| Every card the machine could take is blocked: the waiting cards are read again | every 30 seconds | every 5 minutes |
+| A card that could not be read is left where it is for | 30 seconds | 5 minutes |
+| A tracker that answers neither for one card nor for all, or refuses its token, is asked nothing for | 30 seconds | 5 minutes |
+
+A spent request budget is waited out. A tracker that does not answer leaves the last known order and every card in the queue. A card known to be blocked is never taken, and neither is one that cannot be read at that moment: a run reads its card from the tracker.
 
 | | Linear | Jira | GitHub |
 | --- | --- | --- | --- |
@@ -319,6 +329,7 @@ A Jira card says nothing of its blocker, since a client reads what is written th
 | `code` | With | The card waits for |
 | --- | --- | --- |
 | `question` | | an answer to its run's question |
+| `unread` | | its tracker to answer for it |
 | `usage-limit` | `until` | a provider's limit to reset |
 | `blocked` | `by` | those cards to be finished |
 | `no-machine` | | a machine of its person to be online |

@@ -9,7 +9,7 @@ import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chatStrings } from "../../render/chat-strings.mjs";
-import { REREAD_MS, RUNNER_OFFLINE_MS, leaseMs, HEARTBEAT_MS } from "./board.mjs";
+import { HEARTBEAT_MS, REREAD_MS, RUNNER_OFFLINE_MS, SLOW_REREAD_MS, leaseMs } from "./board.mjs";
 import { createCodeService } from "./service.mjs";
 import { fakeTracker } from "./tracker.fixture.mjs";
 
@@ -284,16 +284,19 @@ function world(t, seed) {
     await service.tick();
   };
 
+  /** A tracker read one card at a time is looked at less often with nothing else to take, so its blocker may be finished and not yet read. */
+  const stale = (key) => cards.get(key).installation === "gh" && service.store.state.cards[key].blockedBy?.length > 0;
+
   /** One machine asks for work; what it is given, or not, is checked against this account of the world. */
   const ask = async (machine) => {
     const can = [...cards].filter(([, card]) => takeable(machine, card)).map(([key]) => key);
     const claim = await service.board.assign({ runner: machine.runner, capacity: machine.ceiling ?? 16, mine: (card) => card.person === machine.person });
     if (!claim) {
-      assert.deepEqual(can, [], `${machine.runner} was given nothing though it could take these`);
+      assert.deepEqual(can.filter((key) => !stale(key)), [], `${machine.runner} was given nothing though it could take these`);
       return null;
     }
     assert.ok(can.includes(claim.key), `${machine.runner} was given ${claim.key}, which it may not take (${JSON.stringify(cards.get(claim.key))}); it could take ${can}`);
-    assert.deepEqual(can.filter((other) => before(other, claim.key)), [], `${claim.key} was taken before cards that come first`);
+    assert.deepEqual(can.filter((other) => !stale(other) && before(other, claim.key)), [], `${claim.key} was taken before cards that come first`);
     const card = cards.get(claim.key);
     assert.equal(card.claim ?? null, null, "a card is worked once at a time");
     Object.assign(card, { state: "claimed", pinned: undefined, claim: { runner: machine.runner, epoch: claim.epoch, beat: clock.at } });
@@ -341,7 +344,7 @@ for (const seed of SEEDS) {
         for (let rounds = 0, moved = true; moved; rounds += 1) {
           assert.ok(rounds < 200, "the queue empties");
           moved = false;
-          await w.pass(Math.max(REREAD_MS, RUNNER_OFFLINE_MS));
+          await w.pass(Math.max(SLOW_REREAD_MS, RUNNER_OFFLINE_MS));
           for (const [key, card] of w.cards) if (card.state === "awaiting-owner") w.answer(key);
           for (const machine of w.machines) while (await w.ask(machine)) moved = true;
           for (const [key, card] of w.cards) if (card.claim) w.finish(key);

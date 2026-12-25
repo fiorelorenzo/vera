@@ -96,7 +96,9 @@ test("the label delegates an issue to who may start work, one status comment fol
 test("an issue says the open issues it depends on, of whatever repository, and nothing where GitHub says nothing of them", async () => {
   const github = fakeGitHub();
   assert.equal("blockedBy" in (await github.tracker.readCard(`${REPO}#12`)), false);
-  github.issues[0].issue_dependencies_summary = { total_blocked_by: 2 };
+  github.issues[0].issue_dependencies_summary = { blocked_by: 0, total_blocked_by: 2 };
+  assert.deepEqual((await github.tracker.readCard(`${REPO}#12`)).blockedBy, [], "only closed ones: the list is not asked for");
+  github.issues[0].issue_dependencies_summary = { blocked_by: 1, total_blocked_by: 2 };
   assert.deepEqual((await github.tracker.readCard(`${REPO}#12`)).blockedBy, [{ id: "example/lib#3", identifier: "lib#3" }]);
 });
 

@@ -181,9 +181,10 @@ export function createGitHubIssues({ app, delegators = [], fetch: send = fetch, 
         if (error.kind !== "permanent") throw error;
         return { delegated: false, closed: true, canceled: true, priority: 0, createdAt: new Date(now()).toISOString() };
       }
-      // The issue says how many block it, so the list is asked for only where one does.
+      // The issue says how many open ones block it (`blocked_by`; `total_blocked_by` counts the closed too), so the list is asked for only
+      // where one does.
       const dependencies = of.issue_dependencies_summary;
-      const blocked = dependencies ? { blockedBy: dependencies.total_blocked_by ? await blockersOf(repo, number) : [] } : {};
+      const blocked = dependencies ? { blockedBy: dependencies.blocked_by ? await blockersOf(repo, number) : [] } : {};
       return { title: of.title, delegated: labelNames(of).includes(LABEL), closed: of.state === "closed", canceled: of.state === "closed" && of.state_reason !== "completed", priority: 0, createdAt: of.created_at, ...blocked };
     },
 
