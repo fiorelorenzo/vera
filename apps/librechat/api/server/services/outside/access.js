@@ -23,7 +23,8 @@ const { isAccessEnded } = require('~/server/services/accessEnded');
 const { isGuest } = require('~/server/services/guestRole');
 const tenantAccess = require('~/server/services/tenantAccess');
 const { outsideConfig } = require('./config');
-const { choiceModel } = require('./apps');
+const { choiceModel, lowerChoices } = require('./apps');
+const { callModel } = require('./calls');
 const { destroyGrant, forgetIssued } = require('./store');
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -209,7 +210,10 @@ async function lastEnded(userId, clientId) {
   return new Date(Math.max(...ends));
 }
 
-/** Records the end of every access past its day, past the longest access, or whose person may no longer let apps in. */
+/**
+ * Records the end of every access past its day, past the longest access, or whose person may no longer let apps in, and lowers the
+ * switches that are past the administrator's limit.
+ */
 async function sweep() {
   const config = outsideConfig();
   if (!config) {
@@ -231,6 +235,7 @@ async function sweep() {
   for (const userId of await accessModel().distinct('userId', { endedAt: null })) {
     await endIfNoLongerAllowed(userId, await getUserById(userId, PERSON_FIELDS));
   }
+  await lowerChoices(config);
 }
 
 /** The feature is off: every open access ends, and nothing issued stays. */
@@ -242,12 +247,13 @@ async function endAll() {
   await forgetIssued({});
 }
 
-/** Removes everything kept about one person: their accesses, their own switches and all that was issued to them. */
+/** Removes everything kept about one person: their accesses, their own switches, all that was issued to them and their calls. */
 async function eraseUser(userId) {
   const id = String(userId);
   await forgetIssued({ accountId: id });
   await accessModel().deleteMany({ userId: id });
   await choiceModel().deleteMany({ userId: id });
+  await callModel().deleteMany({ userId: id });
 }
 
 let timer = null;

@@ -4,6 +4,7 @@
  * What the request screen says of an app that asks to come in, and what it would reach.
  */
 const mongoose = require('mongoose');
+const { recordAuditEntry } = require('~/models');
 const tenantAccess = require('~/server/services/tenantAccess');
 
 /**
@@ -84,7 +85,22 @@ function choiceModel() {
 }
 
 const RANK = { closed: 0, read: 1, write: 2, send: 3 };
+/** A voice is closed or open; memory, skills and projects have nothing to send. */
+const LEVELS = {
+  memory: ['closed', 'read', 'write'],
+  skills: ['closed', 'read', 'write'],
+  projects: ['closed', 'read', 'write'],
+  connector: ['closed', 'read', 'write', 'send'],
+  voice: ['closed', 'open'],
+};
 const lower = (mine, most) => ((RANK[mine] ?? 0) <= (RANK[most] ?? 0) ? mine : most);
+/** Whether a chosen level is past the most its function may be opened to. */
+const past = (level, most) =>
+  level === 'open' ? most !== 'open' : (RANK[level] ?? 0) > (RANK[most] ?? 0);
+
+/** A function's id as a field of `levels`: a connector's or a voice's name may hold the dot that would make it a path. */
+const fieldOf = (id) => id.replaceAll('%', '%25').replaceAll('.', '%2E');
+const idOf = (field) => field.replaceAll('%2E', '.').replaceAll('%25', '%');
 
 /**
  * Every function this installation has that the person has in Vera, with the most the administrator lets it be opened to. A level the
@@ -128,11 +144,12 @@ async function reachOf(person, config) {
   const mine = stored?.levels ?? {};
   const reach = [];
   for (const { id, kind, name, most } of functionsOf(person, config)) {
+    const chosen = mine[fieldOf(id)];
     let level = 'closed';
     if (kind === 'voice') {
-      level = mine[id] === 'open' && most === 'open' ? 'open' : 'closed';
-    } else if (most !== undefined && mine[id] !== undefined) {
-      level = lower(mine[id], most);
+      level = chosen === 'open' && most === 'open' ? 'open' : 'closed';
+    } else if (most !== undefined && chosen !== undefined) {
+      level = lower(chosen, most);
     }
     if (level !== 'closed') {
       reach.push({ id, kind, ...(name ? { name } : {}), level });
@@ -141,8 +158,112 @@ async function reachOf(person, config) {
   return reach;
 }
 
+/** The person's switches: every function they have, the most it may be opened to and what they chose. */
+async function choicesOf(person, config) {
+  const stored = await choiceModel().findOne({ userId: person.id }, 'levels').lean();
+  return functionsOf(person, config).map(({ id, kind, name, most }) => ({
+    id,
+    kind,
+    ...(name ? { name } : {}),
+    most: most ?? 'closed',
+    level: stored?.levels?.[fieldOf(id)] ?? 'closed',
+  }));
+}
+
+/** A change of somebody's switches, in the head's audit log: who changed them and each function's level from then on. */
+const auditChange = (userId, actor, levels) =>
+  recordAuditEntry({
+    action: 'outside_function.changed',
+    actor,
+    target: { type: 'outside_function', id: userId, name: 'outside functions' },
+    metadata: { person: userId, levels },
+  });
+
+/**
+ * Sets some of the person's switches and answers them all; null, and nothing set, when one names a function they do not have or a
+ * level past the administrator's limit: only their own switch adds, and only what may be opened today.
+ */
+async function choose(person, config, levels) {
+  const have = new Map(functionsOf(person, config).map((each) => [each.id, each]));
+  const fits = Object.entries(levels).every(([id, level]) => {
+    const one = have.get(id);
+    if (!one || !LEVELS[one.kind].includes(level)) {
+      return false;
+    }
+    return one.kind === 'voice'
+      ? level === 'closed' || one.most === 'open'
+      : RANK[level] <= (RANK[one.most] ?? 0);
+  });
+  if (!fits) {
+    return null;
+  }
+  const chosen = Object.entries(levels);
+  if (chosen.length > 0) {
+    /** Each on its own field: a change arriving at the same moment keeps what it set, a function it closed included. */
+    await choiceModel().updateOne(
+      { userId: person.id },
+      { $set: Object.fromEntries(chosen.map(([id, level]) => [`levels.${fieldOf(id)}`, level])) },
+      { upsert: true },
+    );
+    await auditChange(person.id, { type: 'user', id: person.id, name: person.email }, levels);
+  }
+  return choicesOf(person, config);
+}
+
+/** The most the administrator lets a function be opened to today, whoever has it: closed for one that is no longer there. */
+function limitOf(id, config, owners) {
+  const [kind, name] = [id.split(':')[0], id.slice(id.indexOf(':') + 1)];
+  if (kind === 'connector') {
+    const shared = config.connectors.find((each) => each.name === name);
+    if (shared) {
+      return shared.max ?? 'closed';
+    }
+    return (Object.hasOwn(owners, name) && config.functions.personalConnectors) || 'closed';
+  }
+  if (kind === 'voice') {
+    return config.voices.find((each) => each.id === name)?.max ?? 'closed';
+  }
+  return config.functions[id] ?? 'closed';
+}
+
+/**
+ * Lowers every choice that is past the administrator's limit to that limit, so that raising a limit later gives nobody anything:
+ * only their own switch adds. Nothing while whose connector is whose cannot be read.
+ */
+async function lowerChoices(config) {
+  const access = tenantAccess.tenantAccess();
+  if (tenantAccess.tenantActive() && !access) {
+    return;
+  }
+  const owners = access?.serverOwners ?? {};
+  for (const { userId, levels } of await choiceModel().find({}, 'userId levels').lean()) {
+    const lowered = {};
+    for (const [field, level] of Object.entries(levels ?? {})) {
+      const id = idOf(field);
+      const most = limitOf(id, config, owners);
+      if (!past(level, most)) {
+        continue;
+      }
+      /* Only while it still says what was read: a switch the person moved meanwhile was taken at today's limit. */
+      const { modifiedCount } = await choiceModel().updateOne(
+        { userId, [`levels.${field}`]: level },
+        { $set: { [`levels.${field}`]: most } },
+      );
+      if (modifiedCount === 1) {
+        lowered[id] = most;
+      }
+    }
+    if (Object.keys(lowered).length > 0) {
+      await auditChange(userId, { type: 'system', name: 'vera' }, lowered);
+    }
+  }
+}
+
 module.exports = {
   KNOWN,
+  choicesOf,
+  choose,
+  lowerChoices,
   choiceModel,
   redirectAllowed,
   cleanName,

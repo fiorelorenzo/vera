@@ -8,7 +8,7 @@
  *   GET  /.well-known/oauth-protected-resource/mcp            what `/mcp` is and who signs in to it (RFC 9728)
  *   GET  /.well-known/oauth-authorization-server/oauth        the sign-in's metadata (RFC 8414), and under `openid-configuration`
  *   GET  /oauth/auth...   POST /oauth/token...   GET /oauth/jwks      the authorization server
- *   POST /mcp                                                 who is signed in; the person's functions are not served yet
+ *   POST /mcp                                                 the person's open functions as tools (`services/outside/mcp.js`)
  */
 const express = require('express');
 const rateLimit = require('express-rate-limit');
@@ -17,6 +17,7 @@ const { limiterCache, removePorts } = require('@librechat/api');
 const { outsideConfig, SCOPE } = require('~/server/services/outside/config');
 const { providerFor } = require('~/server/services/outside/provider');
 const access = require('~/server/services/outside/access');
+const { serveMcp, MAX_BODY_BYTES } = require('~/server/services/outside/mcp');
 
 const RESOURCE_METADATA = '/.well-known/oauth-protected-resource/mcp';
 const SERVER_METADATA = [
@@ -37,11 +38,11 @@ const PATHS = [
 ];
 
 const WINDOW_MS = 10 * 60 * 1000;
-const limiter = (name, max) =>
+const limiter = (name, max, keyGenerator = removePorts) =>
   rateLimit({
     windowMs: WINDOW_MS,
     max,
-    keyGenerator: removePorts,
+    keyGenerator,
     store: limiterCache(name),
     handler: (_req, res) => res.status(429).json({ error: 'temporarily_unavailable' }),
   });
@@ -92,7 +93,7 @@ router.get(RESOURCE_METADATA, (_req, res) => {
   });
 });
 
-/** The person a bearer token stands for at this moment, or null. Every part of it is checked at every call. */
+/** The person and the access a bearer token stands for at this moment, or null. Every part of it is checked at every call. */
 async function signedIn(config, header) {
   const value = /^Bearer ([A-Za-z0-9_-]{16,128})$/.exec(header ?? '')?.[1];
   if (!value) {
@@ -110,8 +111,17 @@ async function signedIn(config, header) {
   if (!person || !(await access.activeAccess(token.grantId, person, token.clientId))) {
     return null;
   }
-  return person;
+  return { person, grantId: token.grantId, clientId: token.clientId };
 }
+
+/**
+ * Calls refused for want of a token, by address. Only those count and only those are slowed, so an app with a token is never held
+ * up by what others at its address send.
+ */
+const refusedLimiter = limiter('outside_refused_limiter', 300);
+
+/** One access, so one app of one person: a loop of calls is slowed without touching anybody else's. */
+const callsLimiter = limiter('outside_mcp_limiter', 300, (req) => req.outsideCaller.grantId);
 
 router.all(
   '/mcp',
@@ -122,52 +132,46 @@ router.all(
       return res.status(403).end();
     }
     try {
-      req.outsidePerson = await signedIn(config, req.headers.authorization);
+      req.outsideCaller = await signedIn(config, req.headers.authorization);
     } catch (error) {
       return next(error);
     }
-    if (!req.outsidePerson) {
-      res.set(
-        'WWW-Authenticate',
-        `Bearer resource_metadata="${config.resourceMetadata}", scope="${SCOPE}"`,
-      );
-      return res.status(401).end();
+    if (!req.outsideCaller) {
+      return refusedLimiter(req, res, () => {
+        res.set(
+          'WWW-Authenticate',
+          `Bearer resource_metadata="${config.resourceMetadata}", scope="${SCOPE}"`,
+        );
+        res.status(401).end();
+      });
     }
     if (req.method !== 'POST') {
       return res.set('Allow', 'POST').status(405).end();
     }
     return next();
   },
-  express.json({ limit: '64kb' }),
+  callsLimiter,
+  express.json({ limit: MAX_BODY_BYTES }),
   async (req, res) => {
-    const { McpServer } = require('@modelcontextprotocol/sdk/server/mcp.js');
-    const {
-      StreamableHTTPServerTransport,
-    } = require('@modelcontextprotocol/sdk/server/streamableHttp.js');
-    const person = req.outsidePerson;
-    const server = new McpServer({ name: 'vera', version: '1.0.0' });
-    server.registerTool(
-      'whoami',
-      { description: 'Says who this app is signed in as in Vera.', inputSchema: {} },
-      () => ({
-        content: [{ type: 'text', text: `Signed in as ${person.name || person.username}.` }],
-      }),
-    );
+    /* One call a request: a batch would be many past the limit and the record. */
+    if (Array.isArray(req.body)) {
+      return res.status(400).json({
+        jsonrpc: '2.0',
+        id: null,
+        error: { code: -32600, message: 'Send one message a request.' },
+      });
+    }
     try {
-      const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
-      /* A rejection nobody handles stops the head. */
-      res.on('close', () =>
-        server.close().catch((error) => logger.error(`[outside] /mcp: ${error?.message}`)),
-      );
-      await server.connect(transport);
-      await transport.handleRequest(req, res, req.body);
+      await serveMcp(req, res, req.outsideCaller, outsideConfig());
     } catch (error) {
-      logger.error(`[outside] /mcp failed: ${error.message}`);
+      logger.error(`[outside] /mcp failed: ${error?.name}`);
       if (!res.headersSent) {
         res.status(500).end();
       }
     }
   },
+  /* Whatever failed, a body that cannot be read included, no words of it go to the app or to the log. */
+  (error, _req, res, _next) => res.status(error?.status ?? 500).end(),
 );
 
 module.exports = router;

@@ -241,6 +241,21 @@ describe('the fetch', () => {
     expect(await held).toMatch(/too long/);
   });
 
+  it('gives those places to the address as it was asked for, not to another spelling of it', async () => {
+    let asked = 0;
+    const resolver = () => (asked++ === 0 ? hanging(false) : answering(['127.0.0.1']));
+    const known = `https://${NAME}:${port}/known.json`;
+    const fetch = toServer({
+      resolver,
+      maxAtOnce: 1,
+      timeoutMs: 300,
+      isOurs: (url) => url === known,
+    });
+    const held = fetch(`https://${NAME}:${port}/slow.json`).catch((error) => error.message);
+    await expect(fetch(`https://APP.EXAMPLE:${port}/known.json`)).rejects.toThrow(/at once/);
+    expect(await held).toMatch(/too long/);
+  });
+
   it('fetches nothing but plain https', async () => {
     for (const url of [`http://${NAME}:${port}/a`, `https://user:pass@${NAME}:${port}/a`]) {
       await expect(toServer()(url)).rejects.toThrow(/plain https/);
