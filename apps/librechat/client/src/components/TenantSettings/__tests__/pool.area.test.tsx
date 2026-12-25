@@ -639,7 +639,9 @@ describe('the services given accounts', () => {
     );
     setup();
     const given = screen.getByTestId('account-given-claude-ada.json');
-    expect(given.textContent).toBe('ada@example.com · all modelsMemory (group archive) · all models');
+    expect(given.textContent).toBe(
+      'ada@example.com · all modelsMemory (group archive) · all models',
+    );
     expect(screen.queryByText(/service:memory/)).toBeNull();
   });
 });
