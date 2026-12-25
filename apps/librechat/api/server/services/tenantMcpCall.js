@@ -146,6 +146,27 @@ const isSignInError = (error) =>
   error instanceof MCPAuthenticationRefreshError ||
   error instanceof OpenIDReauthRequiredError;
 
+const awaitsSignIn = (status) =>
+  status.requiresOAuth === true && status.authorizationState !== 'authorized';
+
+/**
+ * Whether the person has to sign in to the server, or fill something in, before it answers them. Connects to nothing.
+ */
+async function needsSignIn({ req, server, setup }) {
+  const { mcpConfig, appConnections, userConnections, oauthServers } = setup;
+  const config = mcpConfig[server];
+  const status = await getServerConnectionStatus(
+    req.user.id,
+    server,
+    config,
+    appConnections,
+    userConnections,
+    oauthServers,
+    statusContext(req.user, server, config),
+  );
+  return status.configurationState === 'needs_configuration' || awaitsSignIn(status);
+}
+
 /**
  * The person's connection to the server and its tool list, by the head's own logic. Never throws.
  * @returns {Promise<{ state: 'connected', tools: object[] } | { state: 'needs_sign_in' | 'error', code: string, reason: string }>}
@@ -177,7 +198,7 @@ async function connect({ req, server, setup }) {
     code: 'needs_sign_in',
     reason: REASONS.needs_sign_in,
   };
-  if (status.requiresOAuth === true && status.authorizationState !== 'authorized') {
+  if (awaitsSignIn(status)) {
     return signInNeeded;
   }
   try {
@@ -304,6 +325,7 @@ module.exports = {
   approvalOf,
   askedByArguments,
   connect,
+  needsSignIn,
   invokeTool,
   isSignInError,
 };

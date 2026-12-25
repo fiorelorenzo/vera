@@ -87,6 +87,24 @@ describe('the last pass', () => {
     expect(messages[0].content).not.toContain('quarterly');
   });
 
+  it('ends a line that runs long within 120 characters, and keeps a note of 180 whole', async () => {
+    const note = `${'Due impegni insieme '.repeat(9).trim()}.`;
+    const line = 'Rispondi oggi alla proposta di Acme '.repeat(9).slice(0, 300);
+    answer({
+      order: [1, 2],
+      groups: [{ matters: [1, 2], note }],
+      line: { text: line, about: [1] },
+    });
+    await pass();
+    const read = await feed();
+    expect(note).toHaveLength(180);
+    expect(line).toHaveLength(300);
+    expect(read.rows[0].note).toBe(note);
+    expect(read.line.text.length).toBeLessThanOrEqual(120);
+    expect(read.line.text.endsWith('…')).toBe(true);
+    expect(line.startsWith(read.line.text.slice(0, -1))).toBe(true);
+  });
+
   it('never enters a voice: a round is given its own matters and nothing of the pass', async () => {
     answer({
       order: [1, 2],

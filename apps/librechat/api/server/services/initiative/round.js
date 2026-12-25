@@ -167,7 +167,12 @@ async function runRound(round, { contextOf, loadPerson, initiativeFor, zoneOf })
   const started = Date.now();
   const signal = AbortSignal.timeout(MAX_MS);
   /** What the whole round, reading and making, has asked of the model. */
-  const cost = { calls: 0, promptTokens: 0, completionTokens: 0, cacheReadTokens: 0 };
+  const cost = {
+    calls: round.cost?.calls ?? 0,
+    promptTokens: round.cost?.promptTokens ?? 0,
+    completionTokens: round.cost?.completionTokens ?? 0,
+    cacheReadTokens: 0,
+  };
   const metered = async (asked, definitions) => {
     const call = await modelFor(asked, definitions);
     return async (...args) => {
@@ -181,13 +186,15 @@ async function runRound(round, { contextOf, loadPerson, initiativeFor, zoneOf })
   };
   let ended = 'failed';
   let limit;
+  /** How many of the new items a round at its limit never looked at: a blind round, not a cheap one. */
+  let unseen;
   const note = async () => {
     logger.info(
-      `[initiative] ${person.id}: the round of ${voice.id} ended (${ended}${limit ? ` at the ${limit} limit` : ''}, ${cost.calls} calls, ${cost.promptTokens} prompt (${cost.cacheReadTokens} read from cache) and ${cost.completionTokens} completion tokens)`,
+      `[initiative] ${person.id}: the round of ${voice.id} ended (${ended}${limit ? ` at the ${limit} limit` : ''}, ${cost.calls} calls, ${cost.promptTokens} prompt (${cost.cacheReadTokens} read from cache) and ${cost.completionTokens} completion tokens${unseen ? `, ${unseen} new items never looked at` : ''})`,
     );
     /** A record that could not be written fails nothing: the round ran, and its own error is the one to report. */
     await db
-      .endInitiativeRound(person.id, { voice: voice.id, at }, { ended, limit, ...cost })
+      .endInitiativeRound(person.id, { voice: voice.id, at }, { ended, limit, unseen, ...cost })
       .catch((error) => {
         logger.warn(`[initiative] ${person.id}: a round's cost was not kept (${error?.message})`);
       });
@@ -227,6 +234,7 @@ async function runRound(round, { contextOf, loadPerson, initiativeFor, zoneOf })
     );
     ended = outcome.ended;
     limit = outcome.limit;
+    unseen = outcome.unseen?.length;
     if (!voice.workspace) {
       return outcome;
     }

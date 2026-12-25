@@ -24,7 +24,7 @@ const ERRORS: Record<string, TranslationKeys> = {
   bad_branch: 'com_ui_project_code_error_bad_branch',
   bad_folder: 'com_ui_project_code_error_bad_folder',
   archived: 'com_ui_project_code_error_archived',
-  too_many: 'com_ui_project_code_error_too_many',
+  too_many: 'com_ui_project_code_error_limit',
 };
 
 const codeOf = (error: unknown): string =>

@@ -530,7 +530,7 @@ function Question({ row, known }: { row?: InitiativeRow; known: boolean }) {
   }
   return (
     <div className="border-border-medium mx-3 mt-2 overflow-hidden rounded-lg border sm:ml-11">
-      <Row row={row} open={open} onOpenChange={setOpen} onSettled={() => {}} attended />
+      <Row row={row} open={open} onOpenChange={setOpen} onSettled={() => {}} />
     </div>
   );
 }

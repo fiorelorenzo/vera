@@ -4,6 +4,12 @@
 //
 //   GET /v1/machine/connectors?machineId=   { connectors: [{ name, voices: [{ id, label, client, deny, keep }] }] }
 //
+// An app outside Vera (`/mcp`, docs/outside-doors.md) asks the same of the person it signed in as, with no machine:
+//
+//   GET  /v1/outside/connectors   the same shape, whatever a connector's machine scope says, and never a database connector
+//   POST /v1/outside/levels       { tools: [{ connector, name, annotations?, args? }] } -> { levels }: each tool's level of access
+//                                 from outside (`tool-levels.mjs`); with `args`, that one call's
+//
 // A connector here is any server of the tenant file that is not one of the installation's own services (`isOwnService`: dispatch, skills,
 // the memory mounts, a browser mount...: those keep their own doors on a machine), that the machine is in the scope of (`servers[].machines`), that the person reaches (`canReachServer`: a personal
 // connector is its owner's alone, a shared one is the roles' `connectors`), and that at least one voice the person may use mounts. `voices`
@@ -17,6 +23,8 @@ import { canUseVoice, normalizeEmail } from "../../tenant/capabilities.mjs";
 import { isLocalService, isMemoryServer, isOwnService } from "../../tenant/service-servers.mjs";
 import { canReachServer } from "../../tenant/scope.mjs";
 import { toolWords } from "../../shared/tool-pattern.mjs";
+import { isDatabaseServer } from "./connector-catalog/database.mjs";
+import { entryOf, listedFrom, toolLevel } from "./tool-levels.mjs";
 
 const array = (value) => (Array.isArray(value) ? value : []);
 
@@ -70,10 +78,29 @@ function onMachine(server, email, machineId) {
  */
 export function machineConnectors(tenant, caller, machineId = null) {
   const email = normalizeEmail(caller?.email);
+  return connectorsFor(tenant, email, (server) => onMachine(server, email, machineId), (server) => server.machines !== undefined);
+}
+
+/** Free SQL on somebody's system is offered to no app: by what the server is, since its tools cannot say what a statement does. */
+export const isDatabaseConnector = (server) => isDatabaseServer(server) || entryOf(server)?.auth.kind === "database";
+
+/**
+ * The connectors an app signed in as `caller` may be served, before the levels the administrator and the person set.
+ * @param {object} tenant the loaded tenant
+ * @param {{ email?: string }} caller
+ */
+export const outsideConnectors = (tenant, caller) => connectorsFor(tenant, normalizeEmail(caller?.email), (server) => !isDatabaseConnector(server), (server) => server.outside !== undefined);
+
+/**
+ * The connectors `email` has, of those `wanted`. One no voice of the tenant mounts is theirs only where `unmountedToo` says so.
+ * @param {(server: object) => boolean} wanted
+ * @param {(server: object) => boolean} unmountedToo
+ */
+function connectorsFor(tenant, email, wanted, unmountedToo) {
   const voices = array(tenant?.voices).filter((voice) => voice?.id && canUseVoice(tenant, email, voice.id));
   const connectors = [];
   for (const server of array(tenant?.servers)) {
-    if (!server?.name || isOwnService(server) || isMemoryServer(server) || !canReachServer(tenant, { email }, server.name) || !onMachine(server, email, machineId)) continue;
+    if (!server?.name || isOwnService(server) || isMemoryServer(server) || !canReachServer(tenant, { email }, server.name) || !wanted(server)) continue;
     const mounting = voices
       .filter((voice) => array(voice.servers).includes(server.name))
       .map((voice) => ({
@@ -83,10 +110,10 @@ export function machineConnectors(tenant, caller, machineId = null) {
         deny: array(voice.deny?.[server.name]),
         keep: Array.isArray(voice.keep?.[server.name]) ? voice.keep[server.name] : null,
       }));
-    // A connector the file gives a scope reaches its machines even when no voice of the tenant mounts it: every tool, under the person's own.
+    // A connector the file gives a scope (for a machine) or a level (for an app) is theirs even when no voice mounts it: every tool, under the person's own.
     // One mounted only on voices this person cannot use does not: those voices' limits would be passed over.
     const unmounted = !array(tenant?.voices).some((voice) => array(voice?.servers).includes(server.name));
-    if (unmounted && server.machines !== undefined) mounting.push({ id: "machine", label: "Machine", client: null, deny: [], keep: null });
+    if (unmounted && unmountedToo(server)) mounting.push({ id: "machine", label: "Machine", client: null, deny: [], keep: null });
     if (mounting.length > 0) connectors.push({ name: server.name, voices: mounting });
   }
   return { connectors };
@@ -96,7 +123,26 @@ export function machineConnectors(tenant, caller, machineId = null) {
  * @param {{ current: () => Promise<{ tenant: object | null }> }} options
  */
 export function createMachineConnectors({ current }) {
+  const loaded = async () => (await current()).tenant;
   return {
+    /** The connectors an app of the signed-in person may be served. */
+    async listOutside(caller) {
+      const tenant = await loaded();
+      return tenant === null ? { connectors: [] } : outsideConnectors(tenant, caller);
+    },
+    /** Each tool's level of access from outside; `never` for a connector that is not the caller's to be served. */
+    async levels(caller, tools) {
+      const tenant = await loaded();
+      const mine = new Set(tenant === null ? [] : outsideConnectors(tenant, caller).connectors.map((connector) => connector.name));
+      const servers = new Map(array(tenant?.servers).map((server) => [server.name, server]));
+      return {
+        levels: array(tools).map(({ connector, name, annotations, args } = {}) => {
+          if (!mine.has(connector) || typeof name !== "string") return "never";
+          const server = servers.get(connector);
+          return args === undefined ? listedFrom(server, name, annotations ?? {}) : toolLevel(server, name, annotations ?? {}, args);
+        }),
+      };
+    },
     /** The connectors of the signed-in person; none while the configuration does not load (nobody can be checked against it). */
     async list(caller, machineId = null) {
       const { tenant } = await current();
