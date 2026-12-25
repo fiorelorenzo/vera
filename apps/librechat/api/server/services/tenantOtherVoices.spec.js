@@ -37,7 +37,11 @@ describe('what a voice is told the other voices reach', () => {
   });
 
   it('lists only the voices the turn offers, in the order of the voice, the same text every turn', async () => {
-    const records = { [acme.id]: acme, agent_Zeta: voice('Zeta', 'gws-acme'), agent_Hidden: voice('Hidden', 'gws-acme') };
+    const records = {
+      [acme.id]: acme,
+      agent_Zeta: voice('Zeta', 'gws-acme'),
+      agent_Hidden: voice('Hidden', 'gws-acme'),
+    };
     const config = () => ({
       instructions: 'You are Vera.',
       subagents: { agent_ids: ['agent_Zeta', 'agent_Acme', 'agent_Hidden'] },
@@ -52,7 +56,9 @@ describe('what a voice is told the other voices reach', () => {
     await addOtherVoicesNote(ben, second, load);
     expect(first.instructions).toBe(second.instructions);
     expect(first.instructions.startsWith('You are Vera.\n\n')).toBe(true);
-    expect(first.instructions.indexOf('- Zeta:')).toBeLessThan(first.instructions.indexOf('- Acme:'));
+    expect(first.instructions.indexOf('- Zeta:')).toBeLessThan(
+      first.instructions.indexOf('- Acme:'),
+    );
     expect(first.instructions).not.toContain('Hidden');
   });
 });
