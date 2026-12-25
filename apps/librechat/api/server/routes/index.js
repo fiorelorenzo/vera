@@ -99,6 +99,8 @@ const tenantPeople = require('./tenantPeople');
 const tenantMachines = require('./tenantMachines');
 /** TENANT-ONLY (see routes/outsideConsent.js). Must never reach a pr/* branch. */
 const outsideConsent = require('./outsideConsent');
+/** TENANT-ONLY (see routes/outsideFunctions.js). Must never reach a pr/* branch. */
+const outsideFunctions = require('./outsideFunctions');
 
 module.exports = {
   pullRequests,
@@ -135,6 +137,7 @@ module.exports = {
   tenantPeople,
   tenantMachines,
   outsideConsent,
+  outsideFunctions,
   rum,
   mcp,
   auth,

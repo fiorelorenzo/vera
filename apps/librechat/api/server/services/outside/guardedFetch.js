@@ -220,7 +220,8 @@ function createGuardedFetch({
     if (Number(url.port || HTTPS_PORT) !== port) {
       throw refused(`only port ${port} is fetched`);
     }
-    const pool = isOurs(url.href) ? 'ours' : 'others';
+    /* As asked for: another spelling of a known address is a stranger's. */
+    const pool = isOurs(String(input)) ? 'ours' : 'others';
     if (running[pool] >= maxAtOnce) {
       throw refused('too many addresses are being fetched at once');
     }

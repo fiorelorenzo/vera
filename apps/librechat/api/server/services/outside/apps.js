@@ -84,6 +84,14 @@ function choiceModel() {
 }
 
 const RANK = { closed: 0, read: 1, write: 2, send: 3 };
+/** A voice is closed or open; memory, skills and projects have nothing to send. */
+const LEVELS = {
+  memory: ['closed', 'read', 'write'],
+  skills: ['closed', 'read', 'write'],
+  projects: ['closed', 'read', 'write'],
+  connector: ['closed', 'read', 'write', 'send'],
+  voice: ['closed', 'open'],
+};
 const lower = (mine, most) => ((RANK[mine] ?? 0) <= (RANK[most] ?? 0) ? mine : most);
 
 /**
@@ -141,8 +149,49 @@ async function reachOf(person, config) {
   return reach;
 }
 
+/** The person's switches: every function they have, the most it may be opened to and what they chose. */
+async function choicesOf(person, config) {
+  const stored = await choiceModel().findOne({ userId: person.id }, 'levels').lean();
+  return functionsOf(person, config).map(({ id, kind, name, most }) => ({
+    id,
+    kind,
+    ...(name ? { name } : {}),
+    most: most ?? 'closed',
+    level: stored?.levels?.[id] ?? 'closed',
+  }));
+}
+
+/**
+ * Sets some of the person's switches and answers them all; null, and nothing set, when one names a function they do not have or a
+ * level past the administrator's limit: only their own switch adds, and only what may be opened today.
+ */
+async function choose(person, config, levels) {
+  const have = new Map(functionsOf(person, config).map((each) => [each.id, each]));
+  const fits = Object.entries(levels).every(([id, level]) => {
+    const one = have.get(id);
+    if (!one || !LEVELS[one.kind].includes(level)) {
+      return false;
+    }
+    return one.kind === 'voice'
+      ? level === 'closed' || one.most === 'open'
+      : RANK[level] <= (RANK[one.most] ?? 0);
+  });
+  if (!fits) {
+    return null;
+  }
+  const stored = await choiceModel().findOne({ userId: person.id }, 'levels').lean();
+  await choiceModel().updateOne(
+    { userId: person.id },
+    { $set: { levels: { ...stored?.levels, ...levels } } },
+    { upsert: true },
+  );
+  return choicesOf(person, config);
+}
+
 module.exports = {
   KNOWN,
+  choicesOf,
+  choose,
   choiceModel,
   redirectAllowed,
   cleanName,

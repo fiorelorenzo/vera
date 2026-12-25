@@ -24,6 +24,7 @@ const { isGuest } = require('~/server/services/guestRole');
 const tenantAccess = require('~/server/services/tenantAccess');
 const { outsideConfig } = require('./config');
 const { choiceModel } = require('./apps');
+const { callModel } = require('./calls');
 const { destroyGrant, forgetIssued } = require('./store');
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -242,12 +243,13 @@ async function endAll() {
   await forgetIssued({});
 }
 
-/** Removes everything kept about one person: their accesses, their own switches and all that was issued to them. */
+/** Removes everything kept about one person: their accesses, their own switches, all that was issued to them and their calls. */
 async function eraseUser(userId) {
   const id = String(userId);
   await forgetIssued({ accountId: id });
   await accessModel().deleteMany({ userId: id });
   await choiceModel().deleteMany({ userId: id });
+  await callModel().deleteMany({ userId: id });
 }
 
 let timer = null;
