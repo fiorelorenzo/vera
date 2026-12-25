@@ -114,6 +114,7 @@ const { processAddedConvo } = require('./addedConvo');
 const { addReachNote } = require('~/server/services/tenantReach');
 const { resolveTurnModel, addModelNote } = require('~/server/services/tenantModel');
 const { scheduledAgent } = require('~/server/services/tenantScheduleModel');
+const { addOtherVoicesNote } = require('~/server/services/tenantOtherVoices');
 const { delegatedAgent } = require('~/server/services/tenantDelegatedModel');
 const { getLinkedInstructionsResolver } = require('./linkedInstructions');
 const subagentThreadTaskStore = require('./subagentThreadStore');
@@ -1743,6 +1744,10 @@ const initializeClientWithProvider = async ({
       })
     : undefined;
   await resolveSubagentTrees(rootSubagentConfigs);
+  /** TENANT-ONLY: what the voices this turn may hand work to reach, for this person (`tenantOtherVoices.js`). */
+  for (const config of rootSubagentConfigs.filter((each) => each?.id)) {
+    await addOtherVoicesNote(req.user, config, loadViewableSubagent);
+  }
 
   const graphMemberConfigsById = new Map(
     rootSubagentConfigs.filter((config) => config?.id).map((config) => [config.id, config]),
