@@ -5,7 +5,7 @@
  * written only where `models.services.cards` or the title model is set), the card drawn at once from the call alone (`waitingCardFor`),
  * and the one call that asks that model for its words (`finishCard`). The pure part (what the model is told, the schema it must answer
  * in, the facts band, the binding) is `packages/api/src/agents/hitl/card.ts`. A tenant with no model, a person whose plan model has no
- * account for them, a slow answer or an invalid one leave today's card, and the call waits either way.
+ * account for them, a slow answer or an invalid one leave the card as code drew it, and the call waits either way.
  */
 const { logger } = require('@librechat/data-schemas');
 const {
@@ -67,7 +67,7 @@ function waitingCardFor({ payload, language }) {
 /**
  * Asks the composer model for the words of a card already on screen, then writes them into the stored pause and tells the clients.
  * Never throws and never waits longer than the card budget. An answer fills the title, the note and the labels (`fillCard`); a slow
- * model, an error or an invalid answer removes the card, so the person is left with today's. Either way the write is the resolve's own
+ * model, an error or an invalid answer leaves the card as code drew it, plain yes and no, still one press. Either way the write is the resolve's own
  * compare-and-set: a decision that was pressed first wins, nothing is written and nobody is told, because the call is already running.
  * @param {{ streamId: string, pendingAction: object, payload: object, person: object, language?: string,
  *   approvals: { amendPending: Function }, emit: (pendingAction: object) => Promise<void>, expectedCreatedAt?: number,
@@ -102,6 +102,10 @@ async function finishCard({
               return text;
             },
             budgetMs,
+            (reason) =>
+              logger.warn(
+                `[approval-card] no words for ${input.request.name} (${reason}): the card stays plain`,
+              ),
           );
     const cardId = pendingAction.card?.id;
     const amended = await approvals.amendPending(
@@ -112,8 +116,8 @@ async function finishCard({
           return current;
         }
         if (parts == null) {
-          const { card: _card, cardBinding: _binding, ...plain } = current;
-          return plain;
+          /** No model wrote it: the footer that names one is not drawn. */
+          return { ...current, card: { ...current.card, status: 'composed', model: '' } };
         }
         const filled = fillCard({ card: current.card, binding: current.cardBinding }, parts);
         return { ...current, card: filled.card, cardBinding: filled.binding };

@@ -1,6 +1,7 @@
-// The queue while the backlog changes (docs/servers/code.md, "The order of the queue" and "How many at once"): the real service on a tracker double,
-// several machines, and long random sequences of cards added, reprioritised, blocked, answered and cancelled, machines lost, limits changed and
-// trackers failing, with machines that ask one at a time or two at once. After every step the card a machine is given is checked against an order
+// The queue while the backlog changes (docs/servers/code.md, "The order of the queue", "How many at once" and "Ready cards"): the real service on a
+// tracker double, several machines, and long random sequences of cards delegated or left ready, reprioritised, blocked, answered, cancelled and
+// given up, ready ones moved and assigned, machines lost, limits and switches changed and trackers failing, with machines that ask one at a time or
+// two at once. After every step the card a machine is given is checked against an order
 // worked out here, from what the trackers say, apart from the board's; while a tracker fails, and until the board has let it be long enough, only
 // that nothing wrong is given. Every run prints its seed; `VERA_QUEUE_SEED=<n>` runs that one alone.
 import { test } from "node:test";
@@ -26,10 +27,12 @@ const STEPS = 220;
 const WAITING = 14;
 const PEOPLE = ["ada@example.com", "bo@example.com"];
 const PROJECTS = [
-  { id: "app", installation: "lin", repos: [], delivery: {} },
+  { id: "app", installation: "lin", repos: [], delivery: {}, takeReady: true },
   { id: "web", installation: "lin", repos: [], delivery: {}, chrome: true, atOnce: 1 },
-  { id: "big", installation: "gh", repos: [], delivery: {}, memoryMb: 6000 },
+  { id: "big", installation: "gh", repos: [{ repo: "example/big" }], delivery: {}, memoryMb: 6000, takeReady: true, readyLabel: "ready" },
 ];
+/** Where a ready card of each tracker is, and whose project it makes it. */
+const READY = { lin: { project: "app", teamKey: "APP" }, gh: { project: "big", teamKey: "example/big" } };
 const MACHINES = [
   { runner: "ada/desk", person: PEOPLE[0], name: "desk", memoryMb: 16000, browser: true },
   { runner: "ada/laptop", person: PEOPLE[0], name: "laptop", memoryMb: 8000, browser: false, ceiling: 1 },
@@ -56,7 +59,10 @@ function world(t, seed) {
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const random = seeded(seed);
   const clock = { at: Date.parse("2026-03-01T00:00:00Z") };
-  /** By key `<installation>:<id>`: `{ installation, id, project, person, createdAt, priority, due, position, deps, state, first, pinned, claim, answered }`. */
+  /**
+   * By key `<installation>:<id>`: `{ installation, id, project, person, createdAt, priority, due, position, deps, state, first, pinned, claim,
+   * answered }`, and of one left ready rather than delegated `{ key, ready, todo, assigned, marked }`.
+   */
   const cards = new Map();
   /** Blockers that are no card of Vera's, by key: true while unfinished. */
   const outside = new Map();
@@ -68,7 +74,9 @@ function world(t, seed) {
   const unfinished = (key) => (outside.has(key) ? outside.get(key) : !cards.get(key).closed);
   const blockersOf = (card) => card.deps.filter(unfinished);
   const said = (card) => ({
-    delegated: !card.cancelled,
+    // A ready one is delegated only once Vera has marked it.
+    delegated: !card.cancelled && (!card.ready || card.marked),
+    ...(card.ready ? { ready: card.todo, labels: card.todo ? [{ name: "ready" }] : [], assignees: card.assigned ? ["colleague@example.com"] : [] } : {}),
     closed: card.closed,
     ...(card.installation === "lin" ? { priority: card.priority, due: card.due, position: card.position } : {}),
     blockedBy: blockersOf(card).map((key) => ({ id: key.slice(key.indexOf(":") + 1), identifier: key })),
@@ -96,6 +104,25 @@ function world(t, seed) {
           return new Map(ids.filter((id) => readable(`lin:${id}`)).map((id) => [id, said(cards.get(`lin:${id}`))]));
         };
       }
+      // Somebody who may delegate added the ready label.
+      tracker.vet = async () => ({ readyBy: "ada", editedBy: [] });
+      tracker.readyCards = async () => {
+        answering(installation);
+        const found = [...cards.values()].filter((card) => card.ready && card.installation === installation && card.todo && !card.closed);
+        return {
+          cards: found.map((card) => {
+            // What blocks an issue of GitHub is not told by its list.
+            const { blockedBy, ...facts } = said(card);
+            return { ...facts, ...(installation === "lin" ? { blockedBy } : { readyBy: "ada", editedBy: [] }), id: card.id, identifier: card.key, createdAt: card.createdAt, teamKey: READY[installation].teamKey };
+          }),
+          complete: true,
+        };
+      };
+      tracker.take = async (id) => {
+        answering(installation);
+        cards.get(`${installation}:${id}`).marked = true;
+        return { sessionId: `s-${id}` };
+      };
       return [installation, tracker];
     }),
   );
@@ -104,7 +131,7 @@ function world(t, seed) {
   const questions = { list: async () => ({ gates: Object.values(service.store.state.cards).flatMap((card) => (card.ask ? [{ id: card.ask.gate, status: "pending" }] : [])) }), resolve: async () => {} };
   /** A change of Settings restarts the service on the same state. */
   const start = () => {
-    service = createCodeService({ stateDir: dir, owner: PEOPLE[0], installations: [{ id: "lin" }, { id: "gh", tracker: "github" }], trackers, projects, limits: structuredClone(limits), questions, strings: chatStrings("en").code, now: () => clock.at });
+    service = createCodeService({ stateDir: dir, owner: PEOPLE[0], installations: [{ id: "lin" }, { id: "gh", tracker: "github", delegators: [{ login: "ada", person: PEOPLE[0] }] }], trackers, projects, limits: structuredClone(limits), questions, strings: chatStrings("en").code, now: () => clock.at });
   };
   start();
 
@@ -116,6 +143,8 @@ function world(t, seed) {
     return clock.at - machine.seenAt >= RUNNER_OFFLINE_MS;
   };
   const projectOf = (card) => projects.find((project) => project.id === card.project);
+  /** A ready card nobody delegated is in the queue only once the service has looked, and as long as it is one to take. */
+  const offered = (card) => !card.ready || service.store.state.cards[card.key] !== undefined;
   const mostOf = (machine) => Math.min(machine.ceiling ?? 16, limits.machines.find((each) => each.name === machine.name)?.atOnce ?? limits.atOnce);
 
   /** Whether `machine` may be given the card now, its place in the order aside. */
@@ -127,6 +156,7 @@ function world(t, seed) {
       !card.cancelled &&
       !card.closed &&
       card.person === machine.person &&
+      (!card.ready || (offered(card) && (card.marked || (card.todo && !card.assigned)))) &&
       (!card.pinned || card.pinned === machine.runner || lost(card.pinned)) &&
       blockersOf(card).length === 0 &&
       claimed().length < limits.atOnce &&
@@ -144,7 +174,7 @@ function world(t, seed) {
     for (const at of seen) {
       const card = cards.get(at);
       best = Math.min(best, (card.installation === "lin" ? card.priority : card.delegatedPriority) || 5);
-      for (const [other, each] of cards) if (waiting(each) && !each.closed && !each.cancelled && blockersOf(each).includes(at)) seen.add(other);
+      for (const [other, each] of cards) if (waiting(each) && !each.closed && !each.cancelled && offered(each) && blockersOf(each).includes(at)) seen.add(other);
     }
     return best;
   };
@@ -188,6 +218,33 @@ function world(t, seed) {
     service.board.enqueue({ installation, project: card.project, person: card.person, delivery: `d-${id}`, sessionId: `s-${id}`, card: { id, identifier: key, priority: card.delegatedPriority, createdAt: card.createdAt, due: card.due, position: card.position, blockedBy: said(card).blockedBy } });
   };
 
+  /** A card left ready in the tracker, delegated to nobody: it reaches the queue only by the service's own look. */
+  const ready = () => {
+    const installation = random.of(["lin", "gh"]);
+    const id = `c${(made += 1)}`;
+    const key = `${installation}:${id}`;
+    cards.set(key, {
+      key,
+      installation,
+      id,
+      project: READY[installation].project,
+      person: PEOPLE[0],
+      createdAt: new Date(clock.at + made).toISOString(),
+      priority: installation === "lin" ? random.below(5) : 0,
+      delegatedPriority: 0,
+      due: installation === "lin" && random.next() < 0.3 ? `2026-0${1 + random.below(9)}-01` : null,
+      position: installation === "lin" ? random.below(1000) + made / 1000 : undefined,
+      deps: random.next() < 0.25 ? [blockerFor(installation)] : [],
+      state: "queued",
+      closed: false,
+      cancelled: false,
+      ready: true,
+      todo: true,
+      assigned: false,
+      marked: false,
+    });
+  };
+
   /** A blocker of the tracker's: a card of Vera's there, or an issue Vera was never given. */
   const blockerFor = (installation) => {
     const others = open().flatMap(([key, card]) => (card.installation === installation ? [key] : []));
@@ -206,6 +263,8 @@ function world(t, seed) {
 
   const cancel = (key) => {
     const card = cards.get(key);
+    // Taking back what Vera never saw is nothing to take back.
+    if (!offered(card)) return;
     card.cancelled = true;
     service.board.cancel(key);
     Object.assign(card, { state: "done", claim: null });
@@ -220,7 +279,23 @@ function world(t, seed) {
   const changes = [
     add,
     add,
-    add,
+    ready,
+    ready,
+    function moveReady() {
+      const pick = open().filter(([, card]) => card.ready && !card.marked);
+      if (!pick.length) return;
+      const [, card] = random.of(pick);
+      if (random.next() < 0.5) card.todo = !card.todo;
+      else card.assigned = !card.assigned;
+    },
+    // The run ends without a merge and the card is taken back, still ready: it must never be given again.
+    function giveUp() {
+      const pick = [...cards].filter(([, card]) => card.claim && card.ready);
+      if (!pick.length) return;
+      const [key, card] = random.of(pick);
+      assert.ok(service.board.release({ key, epoch: card.claim.epoch, runner: card.claim.runner }));
+      Object.assign(card, { state: "done", cancelled: true, claim: null });
+    },
     function reprioritise() {
       const pick = open().filter(([, card]) => card.installation === "lin");
       if (!pick.length) return;
@@ -286,7 +361,7 @@ function world(t, seed) {
     function changeLimits() {
       limits.atOnce = 1 + random.below(4);
       limits.machines = machines.filter(() => random.next() < 0.3).map((machine) => ({ name: machine.name, atOnce: 1 + random.below(3) }));
-      projects = PROJECTS.map((project) => (project.id === "big" && random.next() < 0.4 ? { ...project, atOnce: 1 + random.below(2) } : project));
+      projects = PROJECTS.map((project) => (project.id === "big" && random.next() < 0.4 ? { ...project, atOnce: 1 + random.below(2) } : project.id === "app" && random.next() < 0.2 ? { ...project, takeReady: false } : project));
       start();
     },
   ];
@@ -309,13 +384,15 @@ function world(t, seed) {
     for (const card of claimed()) if (clock.at - card.claim.beat >= leaseMs(HEARTBEAT_MS) && !machines.find((each) => each.runner === card.claim.runner).up) Object.assign(card, { state: "queued", claim: null });
     for (const card of claimed()) if (machines.find((each) => each.runner === card.claim.runner).up) card.claim.beat = clock.at;
     await service.tick();
+    // A ready card that left the queue before it started comes back as new: what a person said of it there is gone with it.
+    for (const card of cards.values()) if (card.ready && !card.marked && !service.store.state.cards[card.key]?.first) delete card.first;
   };
 
   /** A tracker read one card at a time is looked at less often with nothing else to take, so its blocker may be finished and not yet read. */
   const stale = (key) => cards.get(key).installation === "gh" && service.store.state.cards[key].blockedBy?.length > 0;
 
   /** What was checked, so that a run that never got to check the order, or never saw a tracker fail, does not pass for one that did. */
-  const seen = { ordered: 0, troubled: 0, together: 0 };
+  const seen = { ordered: 0, troubled: 0, together: 0, ready: 0 };
 
   /**
    * Machines ask for work at the same moment; what each is given, or not, is checked against this account of the world. Answers how many
@@ -356,6 +433,7 @@ function world(t, seed) {
         card.answered = false;
       }
       seen[calm ? "ordered" : "troubled"] += 1;
+      if (card.ready) seen.ready += 1;
       if (asking.length > 1) seen.together += 1;
     }
     return claims.filter(Boolean).length;
@@ -368,12 +446,20 @@ function world(t, seed) {
   const nothingLost = () => {
     for (const [key, card] of open()) {
       const held = service.store.state.cards[key];
+      // Nothing was delegated of a ready one not started: it may well not be there.
+      if (card.ready && !card.marked && !held) continue;
       assert.equal(held?.state, card.state, `${key} is ${held?.state} on the board`);
       assert.equal(held.claim?.runner, card.claim?.runner, `${key} is held by another machine on the board`);
     }
   };
 
-  return { random, cards, machines, limits, changes, open, waiting, add, answer, pass, ask, finish, nothingLost, blockersOf, start, mend, seen };
+  /** Every switch on again, every ready card back to do and nobody's. */
+  const readyAgain = () => {
+    projects = PROJECTS;
+    for (const card of cards.values()) if (card.ready && !card.marked && !card.cancelled) Object.assign(card, { todo: true, assigned: false });
+  };
+
+  return { random, cards, machines, limits, changes, open, waiting, add, answer, pass, ask, finish, nothingLost, blockersOf, start, mend, readyAgain, seen };
 }
 
 for (const seed of SEEDS) {
@@ -401,6 +487,7 @@ for (const seed of SEEDS) {
       for (const machine of w.machines) machine.up = true;
       Object.assign(w.limits, { atOnce: 3, machines: [] });
       w.mend();
+      w.readyAgain();
       w.start();
       const drain = async () => {
         for (let rounds = 0, moved = true; moved; rounds += 1) {
@@ -421,7 +508,7 @@ for (const seed of SEEDS) {
       await drain();
       assert.deepEqual(w.open().map(([key]) => key), [], "a card was never taken");
       assert.ok(taken > STEPS / 10, `the sequence takes cards (${taken})`);
-      assert.ok(w.seen.ordered > STEPS / 10 && w.seen.troubled > 0 && w.seen.together > 0, `the sequence checks the order, fails a tracker and asks twice at once (${JSON.stringify(w.seen)})`);
+      assert.ok(w.seen.ordered > STEPS / 10 && w.seen.troubled > 0 && w.seen.together > 0 && w.seen.ready > 0, `the sequence checks the order, fails a tracker and asks twice at once (${JSON.stringify(w.seen)})`);
       t.diagnostic(JSON.stringify(w.seen));
     } catch (error) {
       error.message = `seed ${seed}: ${error.message}`;

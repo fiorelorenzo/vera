@@ -1,0 +1,11 @@
+{
+  "id": "other-voice-reach",
+  "voice": "chat",
+  "text": "[det:reach] check the mailbox in the vault",
+  "decisions": [],
+  "expect": {
+    "cards": [],
+    "mcpCalls": [{ "server": "vault", "tool": "read_secret", "arguments": { "name": "mailbox" } }],
+    "finalTextIncludes": "one new message"
+  }
+}

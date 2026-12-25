@@ -7,7 +7,9 @@
 //                                reaches, and what a round of it may read: `servers` to ask for their tools, `memory` with the voice's
 //                                tags, `web` the web server where the voice has it, `workspace` what the maker may do in the voice's folder
 //   POST /v1/initiative/reads    { voice, tools: { <server>: [{ name, readOnly }] } } -> { reads: { <server>: [names] } }: of the tools the
-//                                servers list, those a round may call
+//                                servers list, those a round may call. What a server declared is kept (`listedByRound`, `shared/tool-watch.mjs`)
+//
+// `toolUse` says, per connector, how many of its tools a round uses and why the others are skipped: Settings shows it.
 //
 // A tool is offered only when the voice holds it (`deny`, `keep`) and it is known to only read (`isRead`): nothing else is ever named.
 // `tools` are candidates, the first one the server lists is called. `pattern` cuts a text answer into items; without it the answer is JSON.
@@ -17,7 +19,8 @@ import { isBrowserMount } from "../../../guard/gated-tools.mjs";
 import { catalogEntry, isListedUnsafe, isRead, toolNames } from "../../tenant/helpers.mjs";
 import { voiceTags } from "../../tenant/memory-bank.mjs";
 import { isLocalService, isOwnService } from "../../tenant/service-servers.mjs";
-import { acceptedHint, emptyWatch } from "../../shared/tool-watch.mjs";
+import { acceptedHint, emptyWatch, isWatchedServer } from "../../shared/tool-watch.mjs";
+import { toolWords } from "../../shared/tool-pattern.mjs";
 import { canReachServer } from "../../tenant/scope.mjs";
 import { holdsTool } from "./machine-connectors.mjs";
 
@@ -113,6 +116,53 @@ export function initiativeSources(tenant, caller) {
     workspace: makerOf(voice, mounted),
   }));
   return { voices };
+}
+
+/**
+ * The lists of a `reads` request that are kept: those of the connectors the named voice mounts and the caller reaches, whole as the head got them.
+ * A list is kept so that what a server declares is known for a connector only the head can list (a person's own sign-in).
+ * @returns {Record<string, { name: string, readOnly: boolean }[]>}
+ */
+export function listedByRound(tenant, caller, body) {
+  const found = reachedVoices(tenant, normalizeEmail(caller?.email)).find(({ voice }) => voice.id === body?.voice);
+  return Object.fromEntries(
+    (found?.mounted.filter(readable(tenant)) ?? []).flatMap((server) => {
+      const listed = body.tools?.[server.name];
+      if (!Array.isArray(listed)) return [];
+      return [[server.name, listed.filter((tool) => typeof tool?.name === "string").map(({ name, readOnly }) => ({ name, readOnly: readOnly === true }))]];
+    }),
+  );
+}
+
+/**
+ * How many of a connector's tools Vera's rounds use, and why each of the others is skipped, from what was last listed of it (`entry` of the tool watch).
+ * A round uses a tool some voice holds that is known to only read (`initiativeReads`).
+ *
+ * @returns {{ public: true } | { listed: false } | { used: number, writes: number, unheld: number, undeclared: number, unaccepted: number }}
+ */
+function useOf(tenant, server, entry, watch) {
+  if (isPublicService(server, tenant)) return { public: true };
+  if (!entry?.present?.length) return { listed: false };
+  const voices = (tenant.voices ?? []).filter((voice) => (voice.servers ?? []).includes(server.name));
+  const count = { used: 0, writes: 0, unheld: 0, undeclared: 0, unaccepted: 0 };
+  for (const name of entry.present) {
+    if (isListedUnsafe(server, name)) count.writes += 1;
+    else if (!voices.some((voice) => held(voice, server, name))) count.unheld += 1;
+    else if (isRead(server, name, tenant)) count.used += 1;
+    else if (!entry.declared?.includes(toolWords(name))) count.undeclared += 1;
+    else if (acceptedHint(watch, server, name)) count.used += 1;
+    else count.unaccepted += 1;
+  }
+  return count;
+}
+
+/** `useOf` for every connector among `servers`: the product's own services, memory and browsers are not connectors. */
+export function toolUse(tenant, servers, watch = emptyWatch()) {
+  return Object.fromEntries(
+    servers
+      .filter((server) => isWatchedServer(server) && server.memory === undefined && server.name !== WEB && !isOwnService(server))
+      .map((server) => [server.name, useOf(tenant, server, watch.servers[server.name], watch)]),
+  );
 }
 
 /**

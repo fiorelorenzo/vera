@@ -100,5 +100,31 @@ test("who may start work, and nested containers, take users.manage", async (t) =
   const delegators = set(["code", "installations", 0, "delegators"], [{ email: "editor@example.com", person: "admin@example.com" }]);
   await refused(s.settings.change(EDITOR, delegators), 403, /users\.manage/);
   await refused(s.settings.change(EDITOR, set(["code", "projects", 0, "nestedContainers"], true)), 403, /users\.manage/);
+  // Taking ready cards lets whoever can move one to Todo give work in a delegator's name.
+  await refused(s.settings.change(EDITOR, set(["code", "projects", 0, "takeReady"], true)), 403, /users\.manage/);
+  await s.settings.change(ADMIN, set(["code", "projects", 0, "takeReady"], true));
+  assert.equal(project(s).takeReady, true);
   await s.settings.change(ADMIN, delegators);
+});
+
+test("a ready label is GitHub's alone, and a ready status Jira's", async (t) => {
+  const s = await makeSettings({ tenantText: withCode });
+  t.after(s.cleanup);
+  await refused(s.settings.change(ADMIN, set(["code", "projects", 0, "readyLabel"], "ready")), 422, /only a GitHub project has/);
+  await refused(s.settings.change(ADMIN, set(["code", "projects", 0, "states"], { ready: "To Do" })), 422, /which its tracker does not have/);
+});
+
+test("while a project takes ready cards, whatever says which ones takes users.manage", async (t) => {
+  const s = await makeSettings({ tenantText: withCode });
+  t.after(s.cleanup);
+  const at = (...rest) => ["code", "projects", 0, ...rest];
+  // Off, they are the editor's as before.
+  await s.settings.change(EDITOR, set(at("team"), "APP"));
+  await s.settings.change(EDITOR, set(at("label"), "app"));
+  await s.settings.change(ADMIN, set(at("takeReady"), true));
+  for (const [path, value] of [[at("team"), "WEB"], [at("label"), "bug"], [at("repos"), [{ repo: "example/other" }]], [at("readyLabel"), "bug"], [at("states"), { ready: "Backlog" }]]) await refused(s.settings.change(EDITOR, set(path, value)), 403, /users\.manage/);
+  await s.settings.change(ADMIN, set(at("team"), "WEB"));
+  // Nor may the rest of its tracker's projects be changed to give it more teams.
+  await s.settings.change(ADMIN, { ops: [{ op: "append", path: ["code", "projects"], value: { id: "site", installation: "lin", team: "SITE", repos: [{ repo: "example/site" }], credential: "GH" } }] });
+  await s.settings.change(EDITOR, set(at("checks"), ["pnpm test"]));
 });

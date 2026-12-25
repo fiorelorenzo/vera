@@ -17,12 +17,15 @@ const PR = `https://github.com/${REPO}/pull/7`;
 const HEAD = "a".repeat(40);
 const status = (name, category = "indeterminate") => ({ name, statusCategory: { key: category } });
 const STATUSES = [status("To Do", "new"), status("In Progress"), status("In Review"), status("Shipped", "done")];
+const BACKLOG = status("Backlog", "new");
 const doc = (...content) => ({ type: "doc", version: 1, content: [{ type: "paragraph", content }] });
 const words = (text) => ({ type: "text", text });
 const mention = { type: "mention", attrs: { id: ME, text: "@Vera" } };
 
 /** A Jira site with one project and the issue SHOP-1, not assigned yet. */
 function fakeJira(clock) {
+  /** What a test does as the site takes a request. */
+  const hooks = {};
   const issues = [];
   const failures = [];
   const writes = [];
@@ -59,11 +62,12 @@ function fakeJira(clock) {
     const method = init.method;
     if (method !== "GET") writes.push({ method, path, body });
     if (path === "3/myself") return answer({ accountId: ME });
+    if (path === "3/project/SHOP/statuses") return answer([{ name: "Task", statuses: [...STATUSES, ...(issues.some((of) => of.fields.status === BACKLOG) ? [BACKLOG] : [])] }]);
     if (path === "3/search/jql") {
       const jql = searchParams.get("jql");
       searches.push(jql);
       const held = (of) => of.changes.some((change) => change.items[0].to === ME);
-      const found = issues.filter(jql.startsWith("assignee = ") ? (of) => of.fields.assignee?.accountId === ME : jql.startsWith("assignee was ") ? held : () => false);
+      const found = issues.filter(jql.startsWith("project in ") ? (of) => of.fields.status.statusCategory.key === "new" : jql.startsWith("assignee = ") ? (of) => of.fields.assignee?.accountId === ME : jql.startsWith("assignee was ") ? held : () => false);
       // One issue a page.
       const from = Number(searchParams.get("nextPageToken") ?? 0);
       return answer({ issues: found.slice(from, from + 1), isLast: from + 1 >= found.length, ...(from + 1 < found.length ? { nextPageToken: String(from + 1) } : {}) });
@@ -84,6 +88,11 @@ function fakeJira(clock) {
       of.fields.status = STATUSES[Number(body.transition.id)];
       return answer(null, 204);
     }
+    if (rest === "/assignee") {
+      assign(of, body.accountId, ME);
+      hooks.afterAssign?.();
+      return answer(null, 204);
+    }
     if (rest === "/remotelink") {
       of.links.push(body);
       return answer({}, 201);
@@ -95,17 +104,17 @@ function fakeJira(clock) {
     of.changes.push({ id: String(++ids), author: { accountId: by }, items: [{ fieldId: field, field }] });
     touch(of);
   };
-  return { issues, issue, assign, edit, comment, fetch, failures, writes, searches };
+  return { issues, issue, assign, edit, comment, fetch, failures, writes, searches, hooks };
 }
 
-function setup(t, { states = { started: "In Progress", review: "In Review", done: "Shipped" }, language = "en", label } = {}) {
+function setup(t, { states = { started: "In Progress", review: "In Review", done: "Shipped" }, language = "en", label, takeReady, owner = "ada@example.com" } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "code-jira-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const clock = { at: Date.parse("2026-03-04T10:00:00Z") };
   const site = fakeJira(clock);
   const told = [];
   const installation = { id: "shop", tracker: "jira", site: SITE, delegators: [{ accountId: ADA, person: "ada@example.com" }] };
-  const projects = [{ id: "app", installation: "shop", team: "SHOP", label, states, language, repos: [{ repo: REPO, branch: "main" }], checks: [], proofs: {}, ci: true, delivery: { merge: "auto", method: "merge", preview: { trigger: "none" }, production: { trigger: "none" } } }];
+  const projects = [{ id: "app", installation: "shop", team: "SHOP", label, states, language, takeReady, repos: [{ repo: REPO, branch: "main" }], checks: [], proofs: {}, ci: true, delivery: { merge: "auto", method: "merge", preview: { trigger: "none" }, production: { trigger: "none" } } }];
   const questions = createGateBroker({ dir: () => join(dir, "gates"), now: () => clock.at });
   let merged = false;
   const api = {
@@ -117,7 +126,7 @@ function setup(t, { states = { started: "In Progress", review: "In Review", done
   };
   const start = () => {
     const tracker = createJira({ site: SITE, token: () => "scoped-token", projects, delegators: [ADA], words: (of) => chatStrings(of ?? "en").code.jira.status, tellOwner: (tell, subject) => told.push(`${tell}: ${subject}`), fetch: site.fetch, now: () => clock.at });
-    return createCodeService({ stateDir: dir, owner: "ada@example.com", installations: [installation], trackers: new Map([["shop", tracker]]), projects, github: () => api, questions, strings: chatStrings("en").code, notify: ({ from, text }) => told.push(`${from}: ${text}`), now: () => clock.at });
+    return createCodeService({ stateDir: dir, owner, installations: [installation], trackers: new Map([["shop", tracker]]), projects, github: () => api, questions, strings: chatStrings("en").code, notify: ({ from, text }) => told.push(`${from}: ${text}`), now: () => clock.at });
   };
   let service = start();
   /** A minute on, and everything that is due is done. */
@@ -202,12 +211,12 @@ test("a card in hand assigned again after losing its label is not refused", asyn
 });
 
 test("a question is asked on the phone and not in the card, and a mention answers it", async (t) => {
-  const jira = setup(t, { language: "it" });
+  const jira = setup(t, { language: "it", owner: "boss@example.com" });
   const { one, tick, said } = jira;
   jira.assign(one, ME);
   await tick();
   const claim = await jira.service.board.assign({ runner: "box", capacity: 1 });
-  await jira.service.tools.ask(claim, { question: "Which column is last?" });
+  await jira.service.tools.ask(claim, { question: "Which column is last?", cardQuestion: "Quale colonna è l'ultima?" });
   await tick();
   assert.equal((await jira.questions.list({})).gates.length, 1);
   assert.deepEqual(said(), ["Aspetto una risposta prima di proseguire."]);
@@ -215,6 +224,13 @@ test("a question is asked on the phone and not in the card, and a mention answer
   jira.comment(one, EVE, mention, words(" delete it all"));
   await tick();
   assert.equal(jira.card().ask.answer, undefined);
+  jira.card().ask.to = "bo@example.com";
+  jira.comment(one, ADA, mention, words(" the first"));
+  await tick(3);
+  assert.equal(jira.card().ask.answer, undefined, "another delegator was asked");
+  assert.match(said()[0], /Aspetto la risposta di un.altra persona/);
+  delete jira.card().ask.to;
+
   jira.comment(one, ADA, mention, words(" the total"));
   await tick(2);
   assert.equal(jira.card().ask.answer, "the total");
@@ -363,4 +379,75 @@ test("a 429 is waited out, and a refused token is reported until it works again"
   clock.at += 600_000;
   await tick();
   assert.equal(jira.service.status().trackers[0].ok, true);
+});
+
+test("a To Do issue is taken by assigning it to the account, the Backlog's is not, and assigning it away takes it back for good", async (t) => {
+  const jira = setup(t, { takeReady: true });
+  const { one, tick, said } = jira;
+  const later = jira.issue("SHOP-2", "SHOP");
+  later.fields.status = BACKLOG;
+  const look = async (times = 1) => {
+    for (let n = 0; n < times; n += 1) {
+      jira.service.board.report("box", { person: "ada@example.com", name: "box", capacity: 1, canRun: true });
+      await tick(2);
+    }
+  };
+  await look();
+  assert.deepEqual(jira.service.board.queue().map(({ card, taken }) => [card, taken]), [["SHOP-1", "ready"]]);
+  assert.deepEqual([said(), one.fields.assignee], [[], null]);
+
+  await jira.service.board.assign({ runner: "box", capacity: 1 });
+  await tick();
+  assert.equal(one.fields.assignee.accountId, ME);
+  assert.deepEqual(said(), [chatStrings("en").code.jira.status.taken()]);
+
+  jira.assign(one, null);
+  one.fields.status = STATUSES[0];
+  await look(5);
+  assert.equal(jira.card().state, "done");
+  assert.equal(await jira.service.board.assign({ runner: "box", capacity: 1 }), null);
+  assert.equal(one.fields.assignee, null);
+  assert.deepEqual(said(), ["This is no longer assigned to me, so I stopped."]);
+  assert.deepEqual(said(later), []);
+});
+
+test("an issue the account was assigned since its last change of status is not taken again, and a stop while marking gives it back to who had it", async (t) => {
+  const jira = setup(t, { takeReady: true });
+  const { one, tick, said } = jira;
+  // A project with a status of its own for the backlog, which is what tells it from what is to do.
+  jira.issue("SHOP-2", "SHOP").fields.status = BACKLOG;
+  jira.assign(one, ADA);
+  const tracker = createJira({ site: SITE, token: () => "scoped-token", projects: [], words: () => ({}), fetch: jira.fetch });
+  assert.deepEqual(await tracker.vet(one.id), { takenBefore: false });
+  assert.deepEqual(await tracker.take(one.id), { previous: ADA });
+  assert.deepEqual(await tracker.vet(one.id), { takenBefore: true });
+  jira.assign(one, ADA);
+  assert.deepEqual(await tracker.vet(one.id), { takenBefore: true }, "taken back, and still where she had it");
+  jira.edit(one, ADA, "status", STATUSES[0]);
+  assert.deepEqual(await tracker.vet(one.id), { takenBefore: false });
+
+  jira.service.board.report("box", { person: "ada@example.com", name: "box", capacity: 1, canRun: true });
+  await tick(2);
+  const take = jira.service.store.state.cards[`shop:${one.id}`];
+  assert.equal(take.taken, "ready");
+  const stop = () => {
+    const { run } = jira.service.head.handle("run", { email: "ada@example.com", card: "SHOP-1" })[1];
+    jira.service.head.handle("stop", { email: "ada@example.com", card: "SHOP-1", run });
+  };
+  // Stopped as the assignment lands.
+  jira.hooks.afterAssign = stop;
+  assert.equal(await jira.service.board.assign({ runner: "box", capacity: 1 }), null);
+  jira.hooks.afterAssign = null;
+  await tick(2);
+  assert.equal(one.fields.assignee.accountId, ADA);
+  assert.deepEqual(said(), ["Stopped."]);
+});
+
+test("giving an issue back leaves an assignment that is not the account's", async (t) => {
+  const jira = setup(t);
+  const { one } = jira;
+  jira.assign(one, ADA);
+  const tracker = createJira({ site: SITE, token: () => "scoped-token", projects: [], words: () => ({}), fetch: jira.fetch });
+  await tracker.giveBack(one.id);
+  assert.equal(one.fields.assignee.accountId, ADA);
 });
