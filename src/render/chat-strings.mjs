@@ -255,8 +255,8 @@ const STRINGS = {
         whyUpdated: (names, base) => `the check ${names} failed with ${base} merged in`,
         runChecks: "The repository has no checks on GitHub: run the project's checks on the branch as it is now, fix what fails, and hand off again.",
         whyRunChecks: (base) => `${base} moved and the checks have to run on top of it`,
-        rebase: (base) =>
-          `\`${base}\` moved, and this repository rebases: fetch, rebase your branch onto \`origin/${base}\` (\`git rebase origin/${base}\`, no merge commit), solve every conflict keeping what both changes are for, check, push with \`git push --force-with-lease\` and hand off again.`,
+        rebase: (base, branch) =>
+          `\`${base}\` moved, and this repository rebases: fetch, rebase your branch onto \`origin/${base}\` (\`git rebase origin/${base}\`, no merge commit), solve every conflict keeping what both changes are for, check, push with \`git push --force-with-lease origin ${branch}\` and hand off again.`,
         whyRebase: (base) => `the branch has to be rebased on ${base}`,
         changedBranch: "The branch on GitHub has commits you did not hand off: pull it, check it as a whole, and hand off again.",
         whyChanged: "the branch changed after the handoff",
@@ -319,6 +319,7 @@ const STRINGS = {
       keepsMoving: (url, base) => `I did not merge ${url}: ${base} kept moving while its checks ran. Merging is left to you.`,
       requeued: (url, names) => `I have not merged ${url} yet: ${names ? `still waiting for ${names}` : "its merge is not getting anywhere"}. I let the next one go first and keep trying; look at the pull request.`,
       keepsChanging: (url) => `I did not merge ${url}: its branch kept changing. Merging is left to you.`,
+      stuck: (url) => `I did not merge ${url}: nothing got it merged in 24 hours. The pull request stays open.`,
       changed: (url) => `The branch of ${url} has commits that did not pass the handoff: its checks come first, and nothing is merged on the old approval.`,
       objected: (url) => `I did not merge ${url}: a review or a comment thread on it, newer than the approval, asks for something.`,
       needsWorkflows: (url, base) => `I did not merge ${url}: bringing ${base} into its branch changes workflow files, which the project's GitHub token may not write. Give it the Workflows permission (read and write), or merge the pull request yourself.`,
@@ -619,8 +620,8 @@ const STRINGS = {
         whyUpdated: (names, base) => `il controllo ${names} è fallito con dentro ${base}`,
         runChecks: "Il repository non ha controlli su GitHub: esegui i controlli del progetto sul ramo com'è ora, correggi ciò che fallisce e riconsegna.",
         whyRunChecks: (base) => `${base} è andato avanti e i controlli vanno eseguiti sopra`,
-        rebase: (base) =>
-          `\`${base}\` è andato avanti e questo repository fa rebase: scarica, fai il rebase del ramo su \`origin/${base}\` (\`git rebase origin/${base}\`, senza commit di merge), risolvi ogni conflitto tenendo lo scopo di entrambe le modifiche, fai i controlli, invia con \`git push --force-with-lease\` e riconsegna.`,
+        rebase: (base, branch) =>
+          `\`${base}\` è andato avanti e questo repository fa rebase: scarica, fai il rebase del ramo su \`origin/${base}\` (\`git rebase origin/${base}\`, senza commit di merge), risolvi ogni conflitto tenendo lo scopo di entrambe le modifiche, fai i controlli, invia con \`git push --force-with-lease origin ${branch}\` e riconsegna.`,
         whyRebase: (base) => `il ramo va rifatto sopra ${base}`,
         changedBranch: "Il ramo su GitHub ha commit che non hai consegnato: scaricalo, controllalo per intero e riconsegna.",
         whyChanged: "il ramo è cambiato dopo la consegna",
@@ -693,6 +694,7 @@ const STRINGS = {
       keepsMoving: (url, base) => `Non ho unito ${url}: ${base} ha continuato ad avanzare mentre giravano i controlli. L'unione resta a te.`,
       requeued: (url, names) => `Non ho ancora unito ${url}: ${names ? `aspetto ancora ${names}` : "l'unione non va avanti"}. Faccio passare la prossima e continuo a provare; guarda la pull request.`,
       keepsChanging: (url) => `Non ho unito ${url}: il suo ramo continuava a cambiare. L'unione resta a te.`,
+      stuck: (url) => `Non ho unito ${url}: in 24 ore niente l'ha portata all'unione. La pull request resta aperta.`,
       changed: (url) => `Il ramo di ${url} ha commit che non hanno superato la consegna: prima i suoi controlli, e niente viene unito con la vecchia approvazione.`,
       objected: (url) => `Non ho unito ${url}: una revisione o un commento, più recente dell'approvazione, chiede qualcosa.`,
       needsWorkflows: (url, base) => `Non ho unito ${url}: portare ${base} nel suo ramo cambia file di workflow, che il token GitHub del progetto non può scrivere. Dagli il permesso Workflows (lettura e scrittura), oppure unisci tu la pull request.`,

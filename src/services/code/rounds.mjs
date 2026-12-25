@@ -26,8 +26,8 @@ const waiting = (card) => card.state === "done" || (card.state === "delivering" 
 
 const asksChanges = (review) => review.state === "CHANGES_REQUESTED" && trusted(review);
 const standing = (pull) => pull.reviews.some(asksChanges);
-/** What stands against a pull request, by name: a review that asks for changes, and every open thread (`delivery.mjs`). */
-export const objections = (pull) => [...pull.reviews.filter(asksChanges).map((review) => `review:${review.id}`), ...pull.threads.filter((thread) => !thread.resolved).map((thread) => `thread:${thread.id ?? thread.comments[0]?.id}`)];
+/** What stands against a pull request, by name: a review that asks for changes, and an open thread, from who may review (`delivery.mjs`). */
+export const objections = (pull) => [...pull.reviews.filter(asksChanges).map((review) => `review:${review.id}`), ...pull.threads.filter((thread) => !thread.resolved && thread.comments.some(trusted)).map((thread) => `thread:${thread.id}`)];
 
 /**
  * What is new on the pull request: `{ seen, parts, why, reviewAsked }`, `parts` empty where nothing asks for a round. Failed checks are told once

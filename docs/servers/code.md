@@ -488,17 +488,18 @@ The token needs **Contents** read and write for this, as for the merge itself, a
 
 **What a yes covers.** The commit that was asked about, or the one GitHub answered the service's own update with, checked to be that commit and the base and nothing else. Any other head (a push, the "Update branch" button, or an update the service made and was stopped before writing down) is first held to what a handoff is held to: its checks, or, where the project has `checks` or `proofs` of its own, a run that checks it and hands off again. Then a `merge: ask` asks again and says the branch changed after the approval; a `merge: auto` merges it. An approval belongs to one handoff: any new round or handoff ends it, apart from a round the service makes only to run the project's checks on its own update, when the run hands that very commit off.
 
-It also ends, and nothing is merged, when a review asks for changes or a comment thread is opened after the yes (the card's next round starts as in "After the handoff"), and when the person presses Stop, at any point before the merge.
+It also ends, and nothing is merged, when somebody who may review (the owner, a member or a collaborator, never a bot) asks for changes after the handoff or has an open comment thread they did not have at the yes (the card's next round starts as in "After the handoff"), and when the person presses Stop, at any point before the merge.
 
 | What happens | What the service does |
 | --- | --- |
 | The base conflicts with the branch | a round, with the files both sides changed; the next handoff is delivered as a new one, so a `merge: ask` asks again |
 | A check fails | a round, with the check and its log |
 | The project has `ci: false` and `checks` of its own | after an update, a round that has the run check the branch |
-| A turn gets nothing new from its checks for 30 minutes, lasts two hours, or fails five times in a row | the card goes behind the others waiting and tries again; the person is told once |
+| A turn has no check running and nothing new from them for 30 minutes, lasts two hours, or fails five times in a row | the card goes behind the others waiting and tries again; the person is told once |
 | The base moved under five updates, the branch kept changing, or the token lacks Workflows | the pull request stays open and the person is told |
+| Nothing got it merged in 24 hours, counted anew from each update of the branch and not while a person's answer is waited for | the pull request stays open, the delivery ends and the person is told |
 
-A round made only to rebase or to check the branch again is not one of the card's `rounds`, and the card keeps its repository's turn for up to 30 minutes of it. The others count, and once they are used up the person is asked for one more while the delivery ends with the pull request open. A yes to the merge while that question is open merges, and takes the question away. Every end or wait that needs the person is pushed to their devices as well as written on the card.
+A round made only to rebase or to check the branch again is not one of the card's `rounds` (these and the updates are five at most), and the card keeps its repository's turn for up to 30 minutes of it. The others count, and once they are used up the person is asked for one more while the delivery ends with the pull request open. A yes to the merge while that question is open merges, and takes the question away. Every end or wait that needs the person is pushed to their devices as well as written on the card.
 
 ## Verification
 

@@ -34,6 +34,8 @@ export const TURN_MS = 2 * 3600_000;
 const ERRORS = 5;
 /** A base that moves under every update, or a branch that keeps changing: after this many the pull request is left to the person. */
 export const MAX_UPDATES = 5;
+/** Nothing waits longer than this to be merged: each update of the branch starts it anew, and waiting for a person's answer is none of it. */
+export const STUCK_MS = 24 * 3600_000;
 
 /**
  * A refusal GitHub will repeat, as opposed to an outage, a spent limit, a token somebody can renew (401) or a base branch that moved between
@@ -215,18 +217,52 @@ export function createDelivery({ store, board, projects, github, gate, questions
     stop(key, { about: "merge", body });
     notify(body, person);
   }
-  /** The person pressed Stop (`board.stop`): nothing is merged from here on. Answers whether they had. */
-  function halted(key) {
-    const { delivery } = store.state.cards[key];
+  /** Writes down the commit that was merged. */
+  function recordMerged(key, merged) {
+    record(key, (stored) => (stored.merged = merged));
+    // Where a merge moves no card by itself (an issue of GitHub), the service closes it.
+    store.update((state) => {
+      const card = state.cards[key];
+      if (tracker(card.installation)?.closesOnMerge) add(state, { key: `${key}/${card.run}/close`, installation: card.installation, card: card.id, kind: "state" }, now());
+    });
+  }
+  /**
+   * The person pressed Stop (`board.stop`): nothing is merged from here on. Answers whether they had. GitHub is asked before "not merged" is
+   * said: a merge already on its way, or one of a life cut short, is too late to stop.
+   */
+  async function halted(key) {
+    const card = store.state.cards[key];
+    const { delivery } = card;
     if (!delivery.stop) return false;
-    stop(key, { about: "stopped", body: delivery.merged ? strings.stoppedMerged(delivery.url) : strings.stoppedMerge(delivery.url) });
+    let { merged } = delivery;
+    if (!merged) {
+      const pull = await github(projectOf(card.project)).pull(delivery.repo, delivery.number);
+      if (pull.merged) recordMerged(key, (merged = pull.mergeSha));
+    }
+    stop(key, { about: "stopped", body: merged ? strings.stoppedMerged(delivery.url) : strings.stoppedMerge(delivery.url) });
     return true;
   }
+  /**
+   * A delivery that did not merge in `STUCK_MS` ends, whatever kept it: a wait, or an error that never cleared. Answers false where GitHub
+   * says it was merged after all, which the merge step then goes on with.
+   */
+  async function expired(key, project) {
+    const { delivery } = store.state.cards[key];
+    const pull = await github(project).pull(delivery.repo, delivery.number).catch(() => null);
+    if (pull?.merged) return false;
+    if (delivery.question) await questions.resolve({ gateId: delivery.question, resolution: strings.no }).catch(() => {});
+    leave(key, delivery.stop ? strings.stoppedMerge(delivery.url) : strings.stuck(delivery.url));
+    return true;
+  }
+  /** Starts the clock of `STUCK_MS` where it is not running. */
+  const clock = (key) => {
+    if (store.state.cards[key].delivery.clock === undefined) record(key, (stored) => (stored.clock = now()));
+  };
   /** What passed cannot be merged as it is: back to the run, or where no round starts now, left open. */
   async function sendBack(key, news, body) {
     record(key, (delivery) => (delivery.sentBack = body));
     const reviewAsked = store.state.cards[key].delivery.reviewPending;
-    if (!(await back(key, { ...news, reviewAsked })) && store.state.cards[key]?.state === "delivering" && !halted(key)) leave(key, body);
+    if (!(await back(key, { ...news, reviewAsked })) && store.state.cards[key]?.state === "delivering" && !(await halted(key))) leave(key, body);
   }
 
   /**
@@ -269,9 +305,9 @@ export function createDelivery({ store, board, projects, github, gate, questions
     if (!told) notify(body, person);
   }
 
-  /** Waits for the checks under the turn, which is given up when nothing moves for long. Answers false. */
-  function waiting(key, names, signature) {
-    if (signature !== undefined && signature !== store.state.cards[key].delivery.signature) record(key, (delivery) => Object.assign(delivery, { signature, movedAt: now() }));
+  /** Waits for the checks under the turn, which is given up when nothing moves for long: a check that is running moves. Answers false. */
+  function waiting(key, names, signature, running) {
+    if (running || (signature !== undefined && signature !== store.state.cards[key].delivery.signature)) record(key, (delivery) => Object.assign(delivery, { signature, movedAt: now() }));
     const { delivery } = store.state.cards[key];
     if (now() - delivery.movedAt >= IDLE_MS || now() - delivery.turnAt >= TURN_MS) requeue(key, names);
     else later(key, RECHECK_MS);
@@ -321,8 +357,10 @@ export function createDelivery({ store, board, projects, github, gate, questions
       key,
       (stored) => {
         if (stored.yes) stored.reask = true;
-        Object.assign(stored, { changed: { head, at: now() }, changes: times });
-        for (const field of ["yes", "standing", "updated", "previous", "turn", "queuedAt", "sentBack", "told", "question"]) delete stored[field];
+        Object.assign(stored, { changed: { head, at: now() }, changes: times, clock: now() });
+        // The reviews the handoff was made with stand; the threads are judged again.
+        if (stored.standing) stored.standing = stored.standing.filter((id) => id.startsWith("review:"));
+        for (const field of ["yes", "updated", "previous", "turn", "queuedAt", "sentBack", "told", "question"]) delete stored[field];
       },
       { about: `changed-${times}`, body: strings.changed(delivery.url) },
     );
@@ -344,6 +382,10 @@ export function createDelivery({ store, board, projects, github, gate, questions
     if (pull.head !== head) return changed(key, pull.head);
     if (project.checks.length || project.proofs.ui) {
       const words = strings.rounds;
+      // Counted with the updates: somebody who keeps pushing does not get a run each time for ever.
+      const times = card.updates ?? 0;
+      if (times >= MAX_UPDATES) return leave(key, strings.keepsChanging(url));
+      record(key, (_delivery, held) => (held.updates = times + 1));
       return sendBack(key, { seen: [`changed:${head}`], parts: [{ text: words.changedBranch }], why: words.whyChanged, free: true, reask: delivery.reask }, strings.notMergedChanged(url));
     }
     const at = await seen(api, card, delivery, head);
@@ -363,6 +405,8 @@ export function createDelivery({ store, board, projects, github, gate, questions
       delete stored.changed;
       delete stored.told;
       Object.assign(stored, { sha: head, checks, hadChecks: at.pull.checks.length > 0, changesWorkflows: at.pull.changesWorkflows, reviewPending: at.pull.changesRequested, startedAt: now() });
+      // What follows is the question, and a person's answer is waited for as long as it takes.
+      if (stored.reask) delete stored.clock;
     });
   }
 
@@ -375,11 +419,11 @@ export function createDelivery({ store, board, projects, github, gate, questions
     const words = strings.rounds;
     const times = card.updates ?? 0;
     if (times >= MAX_UPDATES) return leave(key, strings.keepsMoving(url, base));
-    if (halted(key)) return;
+    if (await halted(key)) return;
     if (project.delivery.method === "rebase") {
       // A merge commit is nothing a rebase can merge: the run rebases, and what it hands off is asked about anew.
       record(key, (_delivery, held) => (held.updates = times + 1));
-      return sendBack(key, { seen: [`rebase:${head}:${drift.tip}`], parts: [{ text: words.rebase(base) }], why: words.whyRebase(base), free: true, reask: delivery.yes }, strings.notMergedBase(url, base));
+      return sendBack(key, { seen: [`rebase:${head}:${drift.tip}`], parts: [{ text: words.rebase(base, card.branch) }], why: words.whyRebase(base), free: true, reask: delivery.yes }, strings.notMergedBase(url, base));
     }
     let made;
     try {
@@ -402,7 +446,7 @@ export function createDelivery({ store, board, projects, github, gate, questions
       (stored, held) => {
         held.updates = times + 1;
         delete stored.signature;
-        Object.assign(stored, { updated: made.sha, previous: head, updatedAt: now(), movedAt: now() });
+        Object.assign(stored, { updated: made.sha, previous: head, updatedAt: now(), movedAt: now(), clock: now() });
       },
       { about: `update-${times + 1}-${made.sha.slice(0, 7)}`, body: strings.updated(base) },
     );
@@ -416,7 +460,7 @@ export function createDelivery({ store, board, projects, github, gate, questions
     if (!at) return waiting(key, []);
     if (at.objected) return leave(key, strings.objected(delivery.url)), false;
     const { running, failed } = read(project, delivery, at.pull, delivery.updatedAt ?? delivery.startedAt);
-    if (running) return waiting(key, running, JSON.stringify(at.pull.checks.map((check) => `${check.name}:${check.state}`).sort()));
+    if (running) return waiting(key, running, JSON.stringify(at.pull.checks.map((check) => `${check.name}:${check.state}`).sort()), at.pull.checks.some((check) => check.running));
     if (failed) return await sendFailed(key, at.watch, head, delivery), false;
     // With no check on GitHub, the project's own are the run's machine's to run: the run is asked to, and the yes holds for this commit alone.
     if (!project.ci && project.checks.length && delivery.updated) {
@@ -452,7 +496,7 @@ export function createDelivery({ store, board, projects, github, gate, questions
     const current = { ...step, card: store.state.cards[key], delivery: store.state.cards[key].delivery };
     if (drift.behind) return (await catchUp(current, covered, drift)), null;
     if (!(await ready(current, covered))) return null;
-    if (halted(key)) return null;
+    if (await halted(key)) return null;
     try {
       return await api.merge(repo, number, covered, project.delivery.method);
     } catch (error) {
@@ -467,14 +511,9 @@ export function createDelivery({ store, board, projects, github, gate, questions
       const { key, delivery } = step;
       const merged = await merge(step);
       if (merged === null) return null;
-      record(key, (stored) => (stored.merged = merged));
-      // Where a merge moves no card by itself (an issue of GitHub), the service closes it.
-      store.update((state) => {
-        const card = state.cards[key];
-        if (tracker(card.installation)?.closesOnMerge) add(state, { key: `${key}/${card.run}/close`, installation: card.installation, card: card.id, kind: "state" }, now());
-      });
+      recordMerged(key, merged);
       // Stop came while GitHub was merging: nothing more is released.
-      return halted(key) ? null : strings.merged(delivery.url);
+      return (await halted(key)) ? null : strings.merged(delivery.url);
     },
     async branch({ delivery, api }, name) {
       await api.setBranch(delivery.repo, name, delivery.merged);
@@ -502,11 +541,11 @@ export function createDelivery({ store, board, projects, github, gate, questions
    */
   async function approved(key, api) {
     const { delivery } = store.state.cards[key];
-    const standing = objections(await api.watch(delivery.repo, delivery.number));
+    const threads = objections(await api.watch(delivery.repo, delivery.number)).filter((id) => id.startsWith("thread:"));
     store.update((state) => {
       const card = state.cards[key];
-      // A review that came after the handoff is not what was said yes to.
-      Object.assign(card.delivery, { yes: true, standing: card.delivery.reviewPending ? standing : standing.filter((id) => id.startsWith("thread:")) });
+      // A review newer than the handoff is not what was said yes to, whether or not one stood already.
+      Object.assign(card.delivery, { yes: true, standing: [...(card.delivery.standing ?? []), ...threads] });
       // The question is over: the card is no longer waiting for anybody, while its branch may still be brought up to date.
       delete card.delivery.question;
       if (card.pr?.waiting) {
@@ -624,10 +663,7 @@ export function createDelivery({ store, board, projects, github, gate, questions
         return later(key, RETRY_MS);
       }
     }
-    if (step === "merge" && delivery.stop) {
-      if (delivery.question) await questions.resolve({ gateId: delivery.question, resolution: strings.no }).catch(() => {});
-      return halted(key);
-    }
+    if (step === "merge" && delivery.clock !== undefined && now() - delivery.clock >= STUCK_MS && (await expired(key, project))) return;
     // A change to workflows or actions could have made its own checks pass: it is never merged without a yes.
     const risky = step === "merge" && Boolean(delivery.changesWorkflows || delivery.reviewPending);
     const configured = step === "merge" ? project.delivery.merge : project.delivery[step].mode;
@@ -639,6 +675,11 @@ export function createDelivery({ store, board, projects, github, gate, questions
     if (kind === "none" || kind === "pr") return verified && kind === "none" ? startVerify(key) : next(key, step);
     if (mode === "never") return step === "merge" ? stop(key, { about: "merge", body: strings.leftToMerge(delivery.url) }) : next(key, step, undefined, step === "preview" ? "skipped" : undefined);
     try {
+      if (step === "merge" && delivery.stop) {
+        if (delivery.question) await questions.resolve({ gateId: delivery.question, resolution: strings.no }).catch(() => {});
+        clock(key);
+        return void (await halted(key));
+      }
       if (step === "merge" && delivery.changed) return void (await settle(key, card, project));
       // A yes to the merge is kept: it holds while the branch is brought up to date.
       if (mode === "ask" && !(step === "merge" && (delivery.byHand || delivery.yes))) {
@@ -652,7 +693,10 @@ export function createDelivery({ store, board, projects, github, gate, questions
         // With production automatic, a yes to any step before it releases: those are for who may publish, as a release is.
         const released = project.delivery.production.mode === "auto" && project.delivery.production.trigger !== "none";
         const said = await answer(key, delivery, sentence, { publishing: released || step === "production" || risky }, aboutStep(card, project, asked));
-        if (said === null) return;
+        if (said === null) {
+          if (store.state.cards[key]?.delivery?.clock !== undefined) record(key, (stored) => delete stored.clock);
+          return;
+        }
         if (said === "no") {
           const say = { about: step, body: strings.declined[step] };
           return step === "merge" ? stop(key, say) : next(key, step, say, step === "preview" ? "skipped" : undefined);
@@ -662,8 +706,12 @@ export function createDelivery({ store, board, projects, github, gate, questions
           if (!(await correct(key, said.gate, said.text))) leave(key, strings.notCorrected(delivery.url));
           return;
         }
-        if (step === "merge") await approved(key, github(project));
+        if (step === "merge") {
+          clock(key);
+          await approved(key, github(project));
+        }
       }
+      if (step === "merge") clock(key);
       if (step === "merge" && (await cancelled(card))) return await abandon(key, store.state.cards[key].delivery);
       const body = await ACTIONS[kind]({ key, card: store.state.cards[key], delivery: store.state.cards[key].delivery, api: github(project), project }, target);
       if (step === "merge" && store.state.cards[key]?.delivery?.errors) record(key, (stored) => delete stored.errors);
@@ -720,6 +768,8 @@ export function createDelivery({ store, board, projects, github, gate, questions
       else if (card.reask) carried = { reask: true };
       // A run that only checked the branch comes back to its place in the merge queue.
       if (card.hold) carried.queuedAt = card.hold.queuedAt;
+      // The reviews that ask for changes now: the question says one stands, and a newer one is not covered by the answer.
+      if (pull.changesRequested) carried.standing = objections(await github(project).watch(repo.repo, pull.number)).filter((id) => id.startsWith("review:"));
       const checks = await awaitable(github(project), repo.repo, run.head, pull);
       const handed = board.handOff(claim, { step: "merge", repo: repo.repo, base: repo.branch, number: pull.number, url: pull.url, sha: run.head, checks, hadChecks: pull.checks.length > 0, changesWorkflows: pull.changesWorkflows, reviewPending: pull.changesRequested, startedAt: now(), ...carried }, {
         title: plainText(told.askTitle, TITLE_MAX),

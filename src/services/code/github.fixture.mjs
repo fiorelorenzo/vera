@@ -12,7 +12,7 @@ const treeOf = (files) => hash(JSON.stringify(Object.entries(files).sort()));
  * @param {object} [args]
  * @param {string} [args.file] - where the repository is kept, so that it outlives the process.
  * @param {(files: Record<string, string>) => { name: string, conclusion: string | null }[]} [args.ci] - the checks of a commit with these files;
- *   a `conclusion` of null is one still running.
+ *   a `conclusion` of null is one still running, and "queued" one nobody has started.
  * @param {() => void} [args.boundary] - called before each writing request and after it is done and kept, for a test that kills the process there.
  */
 export function fakeRepository({ file, ci = () => [{ name: "test", conclusion: "success" }], files = { "a.txt": "a", "b.txt": "b" }, boundary = () => {} } = {}) {
@@ -59,7 +59,7 @@ export function fakeRepository({ file, ci = () => [{ name: "test", conclusion: "
     const ahead = [...own].filter((sha) => !of.has(sha)).length;
     return { status: behind && ahead ? "diverged" : behind ? "behind" : ahead ? "ahead" : "identical", behind_by: behind, ahead_by: ahead, base_commit: { sha: b }, merge_base_commit: { sha: parted(b, h) }, files: changed(parted(b, h), h).map((filename) => ({ filename })) };
   };
-  const checksOf = (sha) => ci(repo.commits[sha].files).map(({ name, conclusion }) => ({ name, status: conclusion === null ? "IN_PROGRESS" : "COMPLETED", conclusion: conclusion?.toUpperCase() ?? null, databaseId: null, summary: "" }));
+  const checksOf = (sha) => ci(repo.commits[sha].files).map(({ name, conclusion }) => ({ name, status: conclusion === null ? "IN_PROGRESS" : conclusion === "queued" ? "QUEUED" : "COMPLETED", conclusion: conclusion === null || conclusion === "queued" ? null : conclusion.toUpperCase(), databaseId: null, summary: "" }));
 
   if (!repo.refs["heads/main"]) repo.refs["heads/main"] = commit([], files);
 
@@ -91,8 +91,10 @@ export function fakeRepository({ file, ci = () => [{ name: "test", conclusion: "
         const pull = repo.pulls[variables.number];
         const nodes = checksOf(headOf(pull));
         const latestReviews = { nodes: pull.reviews ?? [] };
-        const said = (id) => ({ id: `${id}-1`, body: "why this?", path: "a.txt", line: 1, authorAssociation: "OWNER", author: { login: "ada", __typename: "User" } });
-        const reviewThreads = { nodes: (pull.threads ?? []).map((id) => ({ id, isResolved: false, comments: { nodes: [said(id)] } })) };
+        // A thread is its id, the owner's, or `{ id, by }` with who wrote it.
+        const owner = { authorAssociation: "OWNER", author: { login: "ada", __typename: "User" } };
+        const said = (id, by) => ({ id: `${id}-1`, body: "why this?", path: "a.txt", line: 1, ...by });
+        const reviewThreads = { nodes: (pull.threads ?? []).map((each) => (typeof each === "string" ? { id: each, by: owner } : each)).map(({ id, by }) => ({ id, isResolved: false, comments: { nodes: [said(id, by)] } })) };
         return ok({ data: { repository: { pullRequest: { state: pull.merged ? "MERGED" : pull.state.toUpperCase(), headRefOid: headOf(pull), latestReviews, reviewThreads, commits: { nodes: [{ commit: { statusCheckRollup: { contexts: { nodes } } } }] } } } } });
       }
       const found = pullOf(variables.branch);

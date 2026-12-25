@@ -47,10 +47,11 @@ const ON_PUSH = new Set(["push", "pull_request", "pull_request_target"]);
 const PASSED = new Set(["SUCCESS", "NEUTRAL", "SKIPPED"]);
 /** A check run or a commit status, as passed, failed or still running. */
 const checkOf = (node) => {
-  if (node.context !== undefined) return { name: node.context, state: node.state === "SUCCESS" ? "success" : node.state === "PENDING" || node.state === "EXPECTED" ? "pending" : "failure" };
+  // `running` marks a pending one somebody is at work on, not one still queued or expected.
+  if (node.context !== undefined) return { name: node.context, state: node.state === "SUCCESS" ? "success" : node.state === "PENDING" || node.state === "EXPECTED" ? "pending" : "failure", ...(node.state === "PENDING" ? { running: true } : {}) };
   // The check suite, by which the workflow run that made it is found.
   const run = { name: node.name, ...(node.checkSuite ? { suite: node.checkSuite.databaseId } : {}) };
-  if (node.status !== "COMPLETED") return { ...run, state: "pending" };
+  if (node.status !== "COMPLETED") return { ...run, state: "pending", ...(node.status === "IN_PROGRESS" ? { running: true } : {}) };
   return { ...run, state: PASSED.has(node.conclusion) ? "success" : "failure" };
 };
 
