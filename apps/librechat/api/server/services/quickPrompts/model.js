@@ -23,6 +23,7 @@ const {
   accountPrefixes,
   countTokens,
 } = require('@librechat/api');
+const { inputTokensIncludesCache } = require('librechat-data-provider');
 const { effortModels, resolveRef } = require('~/server/services/tenantModel');
 const { getAppConfig } = require('~/server/services/Config/app');
 const db = require('~/models');
@@ -61,15 +62,19 @@ function textOf(content) {
   return '';
 }
 
-/** The token counts of an answer, whatever the provider calls them. */
-function usageOf(response) {
+/**
+ * The token counts of an answer, whatever the provider calls them. `promptTokens` is the whole prompt: a provider whose
+ * `input_tokens` leaves out what was written to or read from the cache (Bedrock) has it added.
+ */
+function usageOf(response, provider) {
   const meta = response?.usage_metadata;
   if (meta != null) {
-    /** `input_tokens` counts what was written to and read from the cache too: they are billed at their own rates. */
+    /** What was written to and read from the cache is billed at its own rates. */
     const cacheWrite = meta.input_token_details?.cache_creation ?? 0;
     const cacheRead = meta.input_token_details?.cache_read ?? 0;
+    const uncounted = inputTokensIncludesCache(provider) ? 0 : cacheWrite + cacheRead;
     return {
-      promptTokens: meta.input_tokens ?? 0,
+      promptTokens: (meta.input_tokens ?? 0) + uncounted,
       completionTokens: meta.output_tokens ?? 0,
       ...(cacheWrite || cacheRead ? { cacheWrite, cacheRead } : {}),
     };
@@ -201,7 +206,7 @@ async function completeForPerson(request, person, routes = accountPrefixes) {
     }
     throw error;
   }
-  const usage = usageOf(response);
+  const usage = usageOf(response, provider);
   await spend(person, target, usage, appConfig, context, request.ledger).catch((error) => {
     logger.warn(`[${context}] the call could not be metered: ${error?.message ?? error}`);
   });

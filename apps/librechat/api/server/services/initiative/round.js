@@ -71,7 +71,7 @@ async function modelFor(
   if (target == null) {
     throw new Error('no_model');
   }
-  const { model, appConfig, user } = await clientFor(
+  const { model, appConfig, provider, user } = await clientFor(
     /**
      * No retry of the client's own: a second try would ask for accounts again, and not as background work. A step that fails
      * ends the round.
@@ -105,7 +105,7 @@ async function modelFor(
     const message = await (closing ? closingBound() : bound).invoke(cached(model, messages), {
       signal,
     });
-    const usage = usageOf(message);
+    const usage = usageOf(message, provider);
     await spend(person, target, usage, appConfig, 'initiative').catch((error) => {
       logger.warn(`[initiative] a call could not be metered: ${error?.message ?? error}`);
     });
@@ -281,7 +281,7 @@ async function runRound(round, { contextOf, loadPerson, initiativeFor, zoneOf })
  * @param {object} deps `{ zoneOf, languageOf, loadPerson }`
  */
 async function runLastPass({ person, ref, voices }, { zoneOf, languageOf, loadPerson }) {
-  const { open } = await openMatters(person.id, voices);
+  const { open } = await openMatters(person.id, voices, await askedRefs(person));
   const brief =
     open.length === 0
       ? { at: new Date(), order: [], groups: [], line: null }

@@ -178,17 +178,36 @@ const plain = (value) => {
 /** The longest a matter's title is, asked of the model and held by code. */
 const MAX_TITLE = 120;
 
+/** Words that end in a stop and no sentence, in the languages a matter is written in. */
+const ABBREVIATIONS = new Set(
+  'sig sigra sig.ra dott dr ing avv prof geom rag art artt n nr num es ecc pag cfr tel mr mrs ms no vs st fig approx'.split(
+    ' ',
+  ),
+);
+
+/** Where `head` ends its last whole sentence: a stop before a capital, after a word that is no abbreviation. */
+function sentenceEnd(head) {
+  const stops = [...head.matchAll(/[.!?…](?=\s+["“«(]?\p{Lu})/gu)];
+  for (const { index } of stops.reverse()) {
+    const word = /[\p{L}.]*$/u.exec(head.slice(0, index))[0].toLowerCase();
+    if (head[index] !== '.' || (word.length !== 1 && !ABBREVIATIONS.has(word))) {
+      return index;
+    }
+  }
+  return null;
+}
+
 /** `text` in at most `max` characters: ended at its last whole sentence, else at a word with an ellipsis, never inside one. */
 function shortened(text, max) {
   if (text.length <= max) {
     return text;
   }
   const head = text.slice(0, max + 1);
-  const sentences = [...head.matchAll(/[.!?…](?=\s)/g)];
-  const end = sentences.at(-1)?.index;
+  const end = sentenceEnd(head);
   if (end != null && end >= max / 3) {
     return head.slice(0, end + 1);
   }
+  /** One character of room is the ellipsis's. */
   const word = head.slice(0, max).replace(/\s+\S*$/, '');
   return `${word.replace(/[\s,;:.]+$/, '')}…`;
 }
@@ -237,7 +256,7 @@ function soundOf(args, toolbox, known) {
 async function keep(personId, voice, record, matters, toolbox, mayWrite) {
   /** What already asks the person on this screen is not said twice: a matter resting only on it is left out. */
   const fresh = record.matters.filter(
-    (matter) => !matter.sources.every((source) => toolbox.asked?.(source.ref)),
+    (matter) => !matter.sources.every((source) => toolbox.asked?.(source)),
   );
   const findings = fresh.map((matter) => {
     const sources = matter.sources.map(({ kind, ref }) => ({ kind: KINDS[kind], ref }));
