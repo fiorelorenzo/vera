@@ -17,10 +17,12 @@ export const notification = (title, text) => ({ from: clipLine(title, TITLE_MAX)
 
 /**
  * A chat's reply ended while the person was not looking: the chat's title and the first line of the answer, or that it stopped on an error.
+ * A temporary chat puts neither its title nor its words on a lock screen.
  * @param {string} locale
- * @param {{ title?: string|null, line?: string|null, failed?: boolean }} reply `line` is `firstLineOf` of the answer, null when it has none
+ * @param {{ title?: string|null, line?: string|null, failed?: boolean, temporary?: boolean }} reply `line` is `firstLineOf` of the answer, null when it has none
  */
-export function replyNotification(locale, { title, line, failed = false }) {
+export function replyNotification(locale, { title, line, failed = false, temporary = false }) {
   const s = chatStrings(locale).reply;
-  return notification(String(title ?? "").trim() || s.untitled, failed ? s.interrupted : (line ?? s.ready));
+  const subject = temporary ? s.temporary : String(title ?? "").trim() || s.untitled;
+  return notification(subject, failed ? s.interrupted : ((!temporary && line) || s.ready));
 }

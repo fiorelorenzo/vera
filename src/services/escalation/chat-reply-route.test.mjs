@@ -157,6 +157,15 @@ test("a chat with no title and an answer with no text still say what happened", 
   assert.equal(sent[0].text, "La risposta è pronta.");
 });
 
+test("a temporary chat says only that the answer is ready, whatever words it is handed", async () => {
+  const { ended, sent } = harness();
+
+  await ended({ temporary: true, language: "it" });
+
+  assert.equal(sent[0].from, "Chat temporanea");
+  assert.equal(sent[0].text, "La risposta è pronta.");
+});
+
 test("a long title and a long first line are cut at a word within the limits", async () => {
   const { ended, sent } = harness();
 

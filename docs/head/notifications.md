@@ -10,7 +10,11 @@ A turn that ends while the person is not looking at Vera is pushed (LOR-1861): t
 
 Not told this way: a turn paused on a question (its own push, above), a turn the person stopped, a scheduled run (the routine notifier's), a turn that handed the chat's screen to the person and ends with it still theirs (the handoff's push, unless the turn broke), and a child conversation of an agent event. A turn cut off by a head restart and settled by recovery is not reported either.
 
-Presence is per device and not per chat, so the head also tells the open pages (`reply` on the inbox stream): the page showing that chat, visible and focused, reports it seen, which keeps a held-back phone push from being sent and closes one already delivered. A device that takes pushes gets no second notification from the page (`useReplyAlerts`).
+A temporary chat puts neither its words nor a title made from them in a notification: the head sends neither, and the push says "Temporary chat" and that the reply is ready, or that it was interrupted.
+
+Presence is per device and not per chat, and a device counts as looking only while its page is focused and was touched in the last minute. A desktop where an answer is being read without a touch for a minute therefore counts as away, and every device is pushed at once. The head also tells the open pages (`reply` on the inbox stream): the page showing that chat, visible and focused, reports it seen, which keeps a held-back phone push from being sent and closes one already delivered, so a phone can buzz for an answer that was being read and then lose the notification. A device that takes pushes gets no second notification from the page (`useReplyAlerts`).
+
+A head with no key to the escalation service reports nothing. A device with a push subscription then gets no notification for a reply at all: the server sends none, and the page leaves it to the server.
 
 ## The out-of-band message channel
 

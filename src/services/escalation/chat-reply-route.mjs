@@ -19,12 +19,12 @@ import { firstLineOf } from "../routine-notify/result-line.mjs";
  */
 export function createChatReplyRoute({ push, handedOver, locale, log = () => {} }) {
   async function ended(payload, caller) {
-    const { conversationId, title, parts, failed = false, startedAt, language } = payload ?? {};
+    const { conversationId, title, parts, failed = false, temporary = false, startedAt, language } = payload ?? {};
     if (!isConversationId(conversationId) || !caller?.userId) return { ok: false, reason: "malformed request" };
     if (!failed && handedOver(conversationId, Number(startedAt) || 0)) return { ok: true, pushed: false };
     const line = failed || !Array.isArray(parts) ? null : firstLineOf({ content: parts }, TEXT_MAX);
     /** The head's word for the person who asked, else the installation's tag (`it-IT`). */
-    const words = replyNotification(language || locale(), { title, line, failed: failed === true });
+    const words = replyNotification(language || locale(), { title, line, failed: failed === true, temporary: temporary === true });
     const message = { ...words, conversationId, path: appPath({ conversationId }), tag: chatTag(conversationId) };
     // Not awaited: the head does not wait for a push service.
     Promise.resolve()

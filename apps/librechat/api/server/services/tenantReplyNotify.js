@@ -9,7 +9,12 @@
  */
 const { randomUUID } = require('node:crypto');
 const { logger } = require('@librechat/data-schemas');
-const { personLanguage, resolveScheduledTurnOutcome } = require('@librechat/api');
+const {
+  personLanguage,
+  isTemporaryTurn,
+  isTemporaryRecord,
+  resolveScheduledTurnOutcome,
+} = require('@librechat/api');
 const { reportReplyEnded } = require('~/server/services/TenantEscalationClient');
 const { bus } = require('~/server/services/tenantEvents');
 const db = require('~/models');
@@ -76,11 +81,15 @@ async function notifyReplyEnded({
     if (!convo) {
       return;
     }
+    /** A temporary chat's words, and a title made from them, never leave the head. */
+    const temporary = isTemporaryRecord(convo) || isTemporaryTurn(req);
+    const title = temporary || convo.title === UNNAMED ? null : convo.title;
     await reportReplyEnded(user, {
       conversationId,
-      title: convo.title === UNNAMED ? null : convo.title,
+      title,
       failed: broken,
-      ...(broken ? {} : { parts: partsOf(content, text), startedAt }),
+      ...(temporary ? { temporary } : {}),
+      ...(broken ? {} : { startedAt, ...(temporary ? {} : { parts: partsOf(content, text) }) }),
       language,
     });
     bus.emit('reply', { id: randomUUID(), at: Date.now(), userId: user.id, conversationId });

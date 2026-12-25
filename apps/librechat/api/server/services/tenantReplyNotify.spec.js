@@ -84,6 +84,24 @@ describe('the report of a reply that ended', () => {
     expect(reportReplyEnded).toHaveBeenCalledTimes(2);
   });
 
+  it.each([
+    ['the chat is temporary', { title: 'Words of the chat', isTemporary: true }, {}],
+    ['the turn is temporary', { title: 'Words of the chat' }, { body: { isTemporary: true } }],
+  ])('sends neither a title nor words when %s', async (_case, convo, turn) => {
+    db.getConvo.mockResolvedValue(convo);
+
+    await notifyReplyEnded({
+      req: { ...req, ...turn },
+      conversationId: 'convo-1',
+      content: answer,
+    });
+
+    expect(reportReplyEnded).toHaveBeenCalledTimes(1);
+    const [, reply] = reportReplyEnded.mock.calls[0];
+    expect(reply).toEqual(expect.objectContaining({ temporary: true, title: null }));
+    expect(JSON.stringify(reply)).not.toMatch(/Words of the chat|Thursday/);
+  });
+
   it('says nothing of an event’s child conversation, of a chat that is gone or without the service’s key', async () => {
     await notifyReplyEnded({
       req: { ...req, _agentEventBindingParentConversationId: 'parent' },
