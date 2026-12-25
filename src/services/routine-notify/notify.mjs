@@ -69,8 +69,8 @@ export function emptyState() {
  *   Every schedule that is currently off with a reason, newest state, not just the new ones.
  * @param {Record<string, string>} args.names scheduleId -> display name, for the runs and the disabled.
  * @param {ReturnType<typeof emptyState>} args.state
- * @param {Record<string, string|null>|null} [args.resultLines] conversationId -> the first line of what the run answered, `""` for an answer that is
- *   only a card, null for one with nothing to read; a chat with no entry has no saved answer yet. Null when the answers could not be read: each success then says it is done.
+ * @param {Record<string, string|false|null>|null} [args.resultLines] conversationId -> the first line of what the run answered, `""` for an answer that is
+ *   only a card, `false` for one that wrote only before its last step, null for one with nothing to read; a chat with no entry has no saved answer yet. Null when the answers could not be read: each success then says it is done.
  * @param {typeof DEFAULT_STRINGS} [args.strings] `chatStrings(locale).routine`
  * @param {ReturnType<typeof notificationsIn>} [args.words] the notifications in the tenant's language
  * @returns {{ messages: Array<{key: string, text: string|null, notification?: {from: string, text: string}, conversationId?: string, apply: (state: ReturnType<typeof emptyState>) => void}> }}
@@ -112,8 +112,10 @@ export function planNotifications({ runs, disabled, names, state, resultLines = 
     const name = nameOf(run.scheduleId);
     if (run.status === "success") {
       projected[run.scheduleId] = "success";
-      const unread = resultLines === null;
-      const line = run.conversationId != null ? resultLines?.[run.conversationId] : undefined;
+      const found = run.conversationId != null ? resultLines?.[run.conversationId] : undefined;
+      /** Something to read that is not the result's own line (`false`) is said like an answer that could not be read: it is in the chat. */
+      const unread = resultLines === null || found === false;
+      const line = found === false ? undefined : found;
       const nothing = !unread && (line === undefined || line === null);
       messages.push({
         key,

@@ -251,6 +251,7 @@ export function createArtifactsWatch({ dir, statePath, push, close = async () =>
         if (ok) {
           item.delivered.push(who);
           if (tag !== artifactTag(m.slug)) item.tags[String(who)] = tag;
+          else delete item.tags[String(who)];
           complained.delete(mark);
           firstTry.delete(mark);
           log(`artifact ${m.slug} -> push sent${who === null ? "" : ` to ${who}`}`);
@@ -282,6 +283,7 @@ export function createArtifactsWatch({ dir, statePath, push, close = async () =>
           const tag = tagFor(known, m.slug, who);
           if (!stillTold(tag, who, new Set([m.slug]))) await close([tag], { userId: who });
           delivered.splice(delivered.indexOf(who), 1);
+          delete tags[String(who)];
           log(`artifact ${m.slug} no longer shared with ${who ?? "the owner"}: notification closed`);
         } catch (error) {
           log(`closing the notification of an artifact no longer shared failed: ${String(error?.message ?? error)}`);
@@ -299,7 +301,8 @@ export function createArtifactsWatch({ dir, statePath, push, close = async () =>
         if (!same) {
           known.userIds = delivered;
           delete known.userId;
-          Object.assign(known, shared);
+          if (shared.tags) known.tags = shared.tags;
+          else delete known.tags;
           if (gaveUp.size) known.gaveUp = [...gaveUp];
           else delete known.gaveUp;
           keep();

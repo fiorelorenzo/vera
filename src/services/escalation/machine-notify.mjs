@@ -35,13 +35,14 @@ export function createMachineNotify({ push, words, now = Date.now }) {
     if (typeof title !== "string" || !title.trim() || title.trim().length > MAX_TITLE) return refuse(400, "invalid", `title is one line of up to ${MAX_TITLE} characters`);
     if (!CLASSES.includes(kind)) return refuse(400, "invalid", `class is one of ${CLASSES.join(", ")}`);
     if (link !== undefined && (typeof link !== "string" || !LINK.test(link))) return refuse(400, "invalid", "link is /artifacts/<id> or /c/<conversation id>, with nothing after it");
+    // Taken and not pushed, so it takes nothing from the hour's limit.
+    if (kind === "progress") return { status: 200, body: { ok: true, sent: 0 } };
     const key = `${caller.userId}/${machine}`;
     const at = now();
     const recent = (sentAt.get(key) ?? []).filter((sent) => sent > at - HOUR_MS);
     if (recent.length >= MAX_PER_HOUR) return refuse(429, "too-many", `this machine has sent ${MAX_PER_HOUR} notifications in the last hour`);
     // Counted before the push goes out, so calls made at once cannot all pass.
     sentAt.set(key, [...recent, at]);
-    if (kind === "progress") return { status: 200, body: { ok: true, sent: 0 } };
     const who = typeof name === "string" && name.trim() && name.length <= MACHINE_NAME ? name.trim() : machine;
     const outcome = await push(
       { ...words().machineNews({ machine: who, problem: kind === "problem", title }), path: link ?? "/c/new", tag: `machine:${machine}:${at}-${recent.length}` },
