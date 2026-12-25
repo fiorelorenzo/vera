@@ -85,7 +85,7 @@ router.post('/linear/start', admin, (req, res) => {
   }
   const binding = crypto.randomBytes(32).toString('hex');
   res.cookie(COOKIE, binding, { ...cookieOptions(), maxAge: TRIP_MS });
-  return ask(req, res, 'linear/start', { installation, binding });
+  return ask(req, res, 'linear/start', { installation, binding, host: req.hostname });
 });
 
 router.post('/linear/finish', admin, (req, res) => {

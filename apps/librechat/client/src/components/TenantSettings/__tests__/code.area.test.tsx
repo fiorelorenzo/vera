@@ -247,3 +247,35 @@ describe('the number of cards at once', () => {
     expect(sent()).toEqual([]);
   });
 });
+
+it('turns on taking ready cards only for who may manage people, and says what it does', async () => {
+  const user = userEvent.setup();
+  const state = (capabilities: string[]) => ({
+    capabilities,
+    credentials: [],
+    config: {
+      code: {
+        projects: [
+          {
+            id: 'site',
+            installation: 'linear',
+            repos: [{ repo: 'acme/site' }],
+            credential: 'github-token',
+          },
+        ],
+      },
+    },
+  });
+  const sent = () => buildRequest(held, 'r1', '').ops;
+  const name = 'Takes ready cards by itself';
+  const { unmount } = render(<Area state={state([])} />);
+  expect(screen.getByRole('switch', { name })).toBeDisabled();
+  unmount();
+
+  render(<Area state={state(['users.manage'])} />);
+  expect(screen.getByText(/as if you had delegated them to her/)).toBeInTheDocument();
+  await user.click(screen.getByRole('switch', { name }));
+  expect(sent()).toEqual([{ op: 'set', path: ['code', 'projects', 0, 'takeReady'], value: true }]);
+  await user.click(screen.getByRole('switch', { name }));
+  expect(sent()).toEqual([]);
+});

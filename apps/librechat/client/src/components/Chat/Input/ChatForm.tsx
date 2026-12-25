@@ -64,6 +64,7 @@ import {
 import {
   PendingToolApprovalButton,
   PendingToolApprovalPanel,
+  ApprovalPointerLine,
 } from '~/components/Chat/approval/Review';
 import { onGreetingSettled, canClaimWelcomeFocus, isTouchFirst } from '../welcome';
 import useDiscardPastedFiles from '~/hooks/Files/useDiscardPastedFiles';
@@ -705,6 +706,9 @@ const ChatForm = memo(function ChatForm({
       quote={index === 0 && quotesEnabled && <QuoteButton conversationId={conversationId} />}
       queue={
         <>
+          {index === 0 && conversationId != null && (
+            <ApprovalPointerLine conversationId={conversationId} />
+          )}
           {steering.enabled && (
             <Queue
               steering={steering}

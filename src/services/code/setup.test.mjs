@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createSetup } from "./setup.mjs";
+import { administersFrom, createSetup } from "./setup.mjs";
 import { TrackerError } from "./tracker.mjs";
 
 const BINDING = "b".repeat(64);
@@ -14,7 +14,7 @@ function setup({ connect = async () => ({ workspace: "acme" }), clock = { at: 0 
     accessToken: async () => "token",
   };
   const made = createSetup({ domain: "vera.example.com", linear: new Map([["lin", vera]]), administers: (email) => email === ADMIN, app: null, projects: [], tokenOf: () => "", now: () => clock.at });
-  const start = async (more = {}) => new URL((await made.handle("linear/start", { email: ADMIN, installation: "lin", binding: BINDING, ...more }))[1].url).searchParams;
+  const start = async (more = {}) => new URL((await made.handle("linear/start", { email: ADMIN, installation: "lin", binding: BINDING, host: "vera.example.com", ...more }))[1].url).searchParams;
   const finish = (state, more = {}) => made.handle("linear/finish", { email: ADMIN, binding: BINDING, state, code: "abc", ...more });
   return { made, asked, clock, start, finish };
 }
@@ -60,4 +60,15 @@ test("the checks say what GitHub answers of the App, the installation, the branc
       { project: "app", repo: "example/site", installed: false, protected: null, token: "token_no_write" },
     ],
   });
+});
+
+test("the trip starts on the main domain only, and who administers is read when asked", async () => {
+  const s = setup();
+  assert.deepEqual(await s.made.handle("linear/start", { email: ADMIN, installation: "lin", binding: BINDING, host: "alias.example.com" }), [409, { error: "main_domain", domain: "vera.example.com" }]);
+  const admins = new Set();
+  const administers = administersFrom(() => ({ admins }), (tenant, email) => tenant.admins.has(email));
+  assert.equal(administers("new@example.com"), false);
+  admins.add("new@example.com");
+  assert.equal(administers("new@example.com"), true);
+  assert.equal(administersFrom(() => { throw new Error("does not load"); }, () => true)("new@example.com"), false);
 });

@@ -34,6 +34,8 @@ the runtime, and never answer that something is out of reach before you have rea
 Answer in italiano unless the person you are answering writes another language.
 That is the language of every line you write in the chat, the ones between two tool calls
 included: the person reads those too.
+What you write through a connector (a card, a comment, a channel message, a document) goes in the
+language of the thread, channel, board or document you write in, unless you are asked otherwise.
 `;
 
 // The skeleton paragraph and BLOCK 1's heading: always the "tenant's own words" variant, whether or not the tenant has agents.

@@ -28,12 +28,15 @@ export type CodeProject = {
     production?: { trigger?: string; mode?: Delivery; verify?: Verify };
   };
   nestedContainers?: boolean;
+  language?: string;
   chrome?: boolean;
   runners?: string[];
   atOnce?: unknown;
   memoryMb?: unknown;
   rounds?: unknown;
-  states?: { rework?: string };
+  states?: { rework?: string; ready?: string };
+  takeReady?: boolean;
+  readyLabel?: string;
 };
 
 export type CodeInstallation = {

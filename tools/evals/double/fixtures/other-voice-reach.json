@@ -1,0 +1,26 @@
+{
+  "fixtures": [
+    {
+      "match": { "userMessage": "[det:reach-task]", "hasToolResult": false },
+      "response": {
+        "toolCalls": [{ "id": "toolu_det_reach_child", "name": "read_secret_mcp_vault", "arguments": { "name": "mailbox" } }]
+      }
+    },
+    {
+      "match": { "userMessage": "[det:reach-task]", "hasToolResult": true },
+      "response": { "content": "The mailbox holds one new message." }
+    },
+    {
+      "match": { "userMessage": "[det:reach]", "systemMessage": "- Helper: `double`, `vault`", "hasToolResult": false },
+      "response": {
+        "toolCalls": [
+          { "id": "toolu_det_reach_parent", "name": "subagent", "arguments": { "description": "[det:reach-task] check the mailbox in the vault", "subagent_type": "{{subagent:Helper}}" } }
+        ]
+      }
+    },
+    {
+      "match": { "userMessage": "[det:reach]", "systemMessage": "- Helper: `double`, `vault`", "hasToolResult": true },
+      "response": { "content": "The helper checked the mailbox: one new message." }
+    }
+  ]
+}

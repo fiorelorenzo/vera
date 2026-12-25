@@ -29,13 +29,13 @@ export function hostTools({ service, observe }) {
     {
       name: "ask_owner",
       description: "Ask the owner of the work one question you cannot decide yourself. The answer arrives later as your next message: end your turn after asking.",
-      parameters: object({ question: string("The question, whole and self-contained."), options: strings("Short choices, when there are a few."), context: string("What they need to know to answer.") }, ["question"]),
+      parameters: object({ question: string("The question, whole and self-contained."), options: strings("Short choices, when there are a few."), cardQuestion: string("The same question in the card's language, when the brief says it differs from the person's."), cardOptions: strings("The same choices in that language, as many and in the same order."), context: string("What they need to know to answer.") }, ["question"]),
       execute: (input) => answer(service.ask(input), () => (outcome.asked = true)),
     },
     {
       name: "handoff_ready",
       description: "Hand the finished work off. Push your branch and open its pull request first. It is checked, and comes back with what is missing when something is.",
-      parameters: object({ askTitle: string("A short name of the change, under 80 characters, for the person asked to merge or release it: plain words in the language the brief names."), askSummary: string("One or two plain sentences, same language: what the change does for them. No markup, no address."), summary: string("What was done."), validation: strings("What you checked and what it said."), risks: strings("What a reviewer should look at."), followups: strings("What is left.") }, ["summary", "validation"]),
+      parameters: object({ askTitle: string("A short name of the change, under 80 characters, for the person asked to merge or release it: plain words in the language the brief names."), askSummary: string("One or two plain sentences, same language: what the change does for them. No markup, no address. A handoff without `askTitle` and `askSummary` is sent back."), summary: string("What was done."), validation: strings("What you checked and what it said."), risks: strings("What a reviewer should look at."), followups: strings("What is left.") }, ["summary", "validation"]),
       execute: async (input) => answer(service.handoff(await observe(), input), () => (outcome.handedOff = true)),
     },
     {
