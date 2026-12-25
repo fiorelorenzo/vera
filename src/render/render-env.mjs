@@ -25,6 +25,7 @@ import { DEFAULT_SESSION_DAYS, OIDC_SESSION_SECRET_REF, SETTINGS_CREDENTIAL, COD
 import { oidcButtonLabel } from "./oidc-label.mjs";
 import { isBrowserMount } from "../../guard/gated-tools.mjs";
 import { isOwnService } from "../tenant/service-servers.mjs";
+import { isDatabaseConnector } from "../services/settings/machine-connectors.mjs";
 import { ensureBrowserGateKey, BROWSER_GATE_KEY_ENV } from "../secrets/browser-gate-key.mjs";
 import { ensureIdentityKey, IDENTITY_KEY_ENV } from "../secrets/identity-key.mjs";
 import { ensureMemoryGateKey, MEMORY_GATE_KEY_ENV } from "../services/memory-gate/gate-key.mjs";
@@ -225,18 +226,21 @@ function faceValue(tenant) {
 /**
  * `TENANT_OUTSIDE`: what the head is told about letting apps in (`features.outside`, docs/outside-doors.md): the longest access,
  * the most each function may be opened to, and the connectors and voices of the installation with their names. A person's own
- * connectors are in `TENANT_ACCESS`'s `serverOwners`. One JSON object in single quotes like `TENANT_TEXTS`.
+ * connectors are in `TENANT_ACCESS`'s `serverOwners`; `never` names the servers no app is offered, anybody's own included (the
+ * installation's services, the browsers, the databases). One JSON object in single quotes like `TENANT_TEXTS`.
  */
 function outsideValue(tenant) {
   const { maxDays, ...functions } = tenant.outside;
+  const never = (server) => isOwnService(server) || isProjectsService(server) || isDatabaseConnector(server);
   const value = {
     maxDays,
     functions,
     connectors: tenant.servers
-      // The same rule the loader takes a level on: not a person's, not one of the installation's own services.
-      .filter((server) => server.owner === undefined && !isOwnService(server) && !isProjectsService(server))
+      // Not a person's (those are listed per person) and not one no app is ever offered.
+      .filter((server) => server.owner === undefined && !never(server))
       .map((server) => ({ name: server.name, title: textIn(tenant, server.title) ?? server.name, max: server.outside })),
     voices: tenant.voices.filter((voice) => voice.owner === undefined).map((voice) => ({ id: voice.id, name: textIn(tenant, voice.label), max: voice.outside })),
+    never: tenant.servers.filter(never).map((server) => server.name),
   };
   return `'${JSON.stringify(value).replaceAll("'", "\\u0027")}'`;
 }

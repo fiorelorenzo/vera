@@ -68,14 +68,35 @@ it('keeps the suggestions under a line that only reports', () => {
   expect(titles()).toEqual(['filed']);
 });
 
-it('shows two rows on a phone and the rest as one line that opens them', () => {
+it('shows two rows of each group on a phone and the rest behind one line', () => {
   mockPhone = true;
-  mockRows = [row('a'), row('b'), row('c'), row('d'), row('filed', 'done')];
+  mockRows = [
+    row('a'),
+    row('b'),
+    row('c'),
+    { ...row('m'), kind: 'matter' },
+    { ...row('n'), kind: 'matter' },
+    { ...row('o'), kind: 'matter' },
+    row('filed', 'done'),
+  ];
   draw();
 
-  expect(titles()).toEqual(['a', 'b', 'filed']);
-  fireEvent.click(screen.getByRole('button', { name: '2 more questions' }));
-  expect(titles()).toEqual(['a', 'b', 'c', 'd', 'filed']);
+  expect(titles()).toEqual(['a', 'b', 'm', 'n', 'filed']);
+  expect(screen.getAllByRole('heading').map((heading) => heading.textContent)).toEqual([
+    'Waiting for you3',
+    'Found for you3',
+  ]);
+  fireEvent.click(screen.getByRole('button', { name: 'Show all (6)' }));
+  expect(titles()).toEqual(['a', 'b', 'c', 'm', 'n', 'o', 'filed']);
+});
+
+it('draws no group that has nothing', () => {
+  mockRows = [{ ...row('m'), kind: 'matter' }];
+  draw();
+
+  expect(screen.getAllByRole('heading').map((heading) => heading.textContent)).toEqual([
+    'Found for you1',
+  ]);
 });
 
 it('says how many wait when the number grows, and nothing when it shrinks or only reports', () => {

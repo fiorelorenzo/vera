@@ -3,8 +3,9 @@
  *
  * The person's own switches for what tools outside Vera may reach, behind the head's session (a guest is refused by the guest gate).
  *
- *   GET  /api/tenant/outside/functions   { functions: [{ id, kind, name?, most, level, served }] }: what the person has in Vera, and the
- *                                        levels of each that something is served at today, so a page offers nothing that does nothing
+ *   GET  /api/tenant/outside/functions   { functions: [{ id, kind, name?, most, level, served, signIn? }] }: what the person has in Vera,
+ *                                        the levels of each that something is served at today, so a page offers nothing that does
+ *                                        nothing, and `signIn` on a connector they have to sign in to before an app gets anything of it
  *   PUT  /api/tenant/outside/functions   { levels: { "<id>": "<level>" } }: each no further than the administrator's limit
  */
 const express = require('express');
@@ -13,14 +14,28 @@ const { requireJwtAuth } = require('~/server/middleware');
 const { outsideConfig } = require('~/server/services/outside/config');
 const { choicesOf, choose } = require('~/server/services/outside/apps');
 const access = require('~/server/services/outside/access');
+const { awaitingSignIn } = require('~/server/services/outside/connectors');
 
 /** The kinds of function a tool is served for, at `read` alone. */
-const SERVED_KINDS = new Set(['memory', 'skills', 'projects']);
-const served = (functions) =>
-  functions.map((each) => ({
+const SERVED_KINDS = new Set(['memory', 'skills', 'projects', 'connector']);
+const connectorOf = (id) => id.slice('connector:'.length);
+
+/** The switches as the page draws them: the levels each is served at, and the connectors awaiting a sign-in. */
+async function shown(person, functions) {
+  const open = functions.filter((each) => each.kind === 'connector' && each.most !== 'closed');
+  const waiting = await awaitingSignIn(
+    person,
+    open.map((each) => connectorOf(each.id)),
+  ).catch((error) => {
+    logger.warn(`[outside] the sign-ins could not be read: ${error.message}`);
+    return new Set();
+  });
+  return functions.map((each) => ({
     ...each,
     served: SERVED_KINDS.has(each.kind) ? ['closed', 'read'] : [],
+    ...(each.kind === 'connector' && waiting.has(connectorOf(each.id)) ? { signIn: true } : {}),
   }));
+}
 
 const router = express.Router();
 
@@ -44,7 +59,7 @@ const handled = (handler) => async (req, res) => {
 router.get(
   '/',
   handled(async (req, res) =>
-    res.json({ functions: served(await choicesOf(req.user, outsideConfig())) }),
+    res.json({ functions: await shown(req.user, await choicesOf(req.user, outsideConfig())) }),
   ),
 );
 
@@ -58,7 +73,7 @@ router.put(
     }
     const chosen = await choose(req.user, config, levels);
     return chosen
-      ? res.json({ functions: served(chosen) })
+      ? res.json({ functions: await shown(req.user, chosen) })
       : res.status(400).json({ code: 'INVALID_LEVELS' });
   }),
 );

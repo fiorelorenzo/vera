@@ -163,12 +163,14 @@ export function rowOfChecked(
   };
 }
 
-/** Where the opening line comes from: the titles of the matters it speaks of. */
-export function aboutTitles(answer: MattersAnswer | undefined): string {
-  const all = (answer?.rows ?? []).flatMap((row) => [row, ...(row.also ?? [])]);
-  return (answer?.line?.about ?? [])
-    .flatMap((id) => all.filter((matter) => matter.id === id).map((matter) => matter.title))
-    .join(', ');
+/** The rows the opening line speaks of come first, in the order it names them: the line and its row are one matter. */
+export function spokenFirst(answer: MattersAnswer): MatterRow[] {
+  const about = answer.line?.about ?? [];
+  const rank = (row: MatterRow) => {
+    const at = about.findIndex((id) => [row, ...(row.also ?? [])].some((one) => one.id === id));
+    return at < 0 ? about.length : at;
+  };
+  return [...answer.rows].sort((a, b) => rank(a) - rank(b));
 }
 
 /** What the rounds hold, for a new chat of an installation that has them on: none in a temporary chat, cached answers included. */
@@ -237,7 +239,9 @@ export function useMatterRows(): InitiativeRow[] {
     const act = (ids: string[], action: MatterAction) => mutateAsync({ ids, action });
     const checked = rowOfChecked(answer?.checked ?? [], localize);
     return [
-      ...(answer?.rows ?? []).map((matter) => rowOfMatter(matter, localize, act, lang)),
+      ...(answer ? spokenFirst(answer) : []).map((matter) =>
+        rowOfMatter(matter, localize, act, lang),
+      ),
       ...(checked ? [checked] : []),
     ];
   }, [answer, localize, mutateAsync, lang]);
