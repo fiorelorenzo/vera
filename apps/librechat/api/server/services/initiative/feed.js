@@ -7,6 +7,7 @@
  */
 const db = require('~/models');
 const matters = require('~/server/services/matters');
+const { matcherOf } = require('./asked');
 
 /** How long a matter found settled is still listed as checked. */
 const CHECKED_MS = 48 * 60 * 60 * 1000;
@@ -20,7 +21,7 @@ const ofRounds = (row) => row.prepared?.some((entry) => entry.kind === 'brief') 
  * @param {string} userId
  * @param {string[]} voices the voices the person may use now
  */
-async function openMatters(userId, voices) {
+async function openMatters(userId, voices, asked = []) {
   const allowed = new Set(voices);
   const rows = (await db.getPersonMatters(userId)).filter(
     (row) => allowed.has(row.voice) && ofRounds(row),
@@ -29,7 +30,16 @@ async function openMatters(userId, voices) {
     userId,
     rows.map((row) => row.key),
   );
-  return { rows, open: rows.filter((row) => !closed.has(row.key)) };
+  /** A matter resting only on what now asks the person itself is not shown beside it. */
+  const asking = matcherOf(asked);
+  const open = rows.filter(
+    (row) =>
+      !closed.has(row.key) &&
+      !row.sources.every((source) =>
+        asking.rests({ kind: source.kind === 'topic' ? 'chat' : source.kind, ref: source.ref }),
+      ),
+  );
+  return { rows, open };
 }
 
 /** One matter as the screen needs it; `voice` is the voice's id, `voiceLabel` what the person reads. */
@@ -57,8 +67,8 @@ function entryOf(row, labels) {
  * @param {Record<string, string>} args.labels the label of each voice
  * @param {number} [args.now]
  */
-async function feedFor({ userId, voices, labels, now = Date.now() }) {
-  const { rows, open } = await openMatters(userId, voices);
+async function feedFor({ userId, voices, labels, asked, now = Date.now() }) {
+  const { rows, open } = await openMatters(userId, voices, asked);
   const brief = (await db.getInitiativeCheck(userId))?.brief;
   const byKey = new Map(open.map((row) => [row.key, row]));
   const ordered = [

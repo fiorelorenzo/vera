@@ -1,11 +1,8 @@
 // Which project a card is, where several work the cards of one team and each names a label (docs/servers/code.md, "Which project a card is").
 const same = (a, b) => a.toLowerCase() === b.toLowerCase();
 /** `wanted` is a label's name, or `group/name` for one of a group. */
-const is = ({ name, group }, wanted) => same(name, wanted) || Boolean(group && same(`${group}/${name}`, wanted));
-const has = (labels, wanted) => labels.some((label) => is(label, wanted));
-
-/** The labels a card filed beside another takes from it: the repository's (of the `repo` group) and the one that makes it the project's. */
-export const keptLabels = (labels, project) => labels.filter((label) => label.group?.toLowerCase() === "repo" || Boolean(project?.label && is(label, project.label)));
+export const labelIs = ({ name, group }, wanted) => same(name, wanted) || Boolean(group && same(`${group}/${name}`, wanted));
+const has = (labels, wanted) => labels.some((label) => labelIs(label, wanted));
 
 /**
  * Among `candidates` (the projects of the card's team): `{ project }`, which is undefined when there is none, or `{ refused, labels }` when

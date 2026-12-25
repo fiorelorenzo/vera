@@ -19,7 +19,13 @@ async function setup(t) {
   const tracker = fakeTracker();
   const created = [];
   Object.assign(tracker, {
-    readSource: async () => ({ identifier: "APP-1", teamId: "team", projectId: "proj", labels: [{ id: "l-repo", name: "app", group: "repo" }] }),
+    readSource: async () => ({
+      identifier: "APP-1",
+      teamId: "team",
+      projectId: "proj",
+      labels: [{ id: "l-repo", name: "app", group: "repo" }, { id: "l-own", name: "bug", group: "type" }],
+      teamLabels: [{ id: "l-bug", name: "bug", group: "type" }, { id: "l-feature", name: "feature", group: "type" }, { id: "l-web", name: "area:web", group: null }, { id: "l-api", name: "area:api", group: null }],
+    }),
     createIssue: async (input) => (created.push(input), { id: input.id, identifier: `APP-${created.length + 1}`, url: "https://linear.app/x" }),
   });
   const questions = createGateBroker({ dir: () => join(dir, "gates"), now });
@@ -66,16 +72,30 @@ test("a card is put first, and back, by its own person or by who administers, an
 
 test("an approved plan's cards are filed beside the person's own delegated card, under an id of their own", async (t) => {
   const { service, created } = await setup(t);
-  const card = { beside: "app-1", key: "plan-0123456789abcdef/0", title: "Exporter", description: "d" };
+  const card = { beside: "app-1", key: "plan-0123456789abcdef/0", title: "Exporter", description: "d", area: "api" };
   assert.equal((await service.head.handle("plan-beside", { email: "bo@example.com", beside: "APP-1" }))[0], 404, "another person's card");
   assert.equal((await service.head.handle("plan-card", { ...card, email: "bo@example.com" }))[0], 404);
   assert.equal(created.length, 0);
   assert.equal((await service.head.handle("plan-card", { ...card, email: ADA }))[0], 200);
   await service.head.handle("plan-card", { ...card, email: ADA });
-  await service.head.handle("plan-card", { ...card, email: ADA, key: "plan-0123456789abcdef/1", title: "Button" });
-  assert.deepEqual(created.map((each) => [each.title, each.teamId, each.projectId]).slice(0, 1), [["Exporter", "team", "proj"]]);
+  await service.head.handle("plan-card", { ...card, email: ADA, key: "plan-0123456789abcdef/1", title: "Button", kind: "bug", area: "area:web" });
+  assert.deepEqual(
+    [created[0], created[2]].map((each) => [each.title, each.teamId, each.projectId, each.labelIds]),
+    [
+      ["Exporter", "team", "proj", ["l-repo", "l-feature", "l-api"]],
+      ["Button", "team", "proj", ["l-repo", "l-bug", "l-web"]],
+    ],
+  );
   assert.equal(created[0].id, created[1].id, "asked again, the tracker is given the same id and makes no second card");
   assert.notEqual(created[2].id, created[0].id);
+});
+
+test("a plan with a card that would get no area is refused with the team's areas before anyone is asked", async (t) => {
+  const { service } = await setup(t);
+  const [status, body] = await service.head.handle("plan-beside", { email: ADA, beside: "APP-1", cards: [{ area: "web" }, { area: "nowhere" }] });
+  assert.equal(status, 422);
+  assert.match(body.error, /area:web, area:api/);
+  assert.equal((await service.head.handle("plan-beside", { email: ADA, beside: "APP-1", cards: [{ area: "web" }, { area: "api" }] }))[0], 200);
 });
 
 test("a filed card is a ticket until put away, and pushed only once a day to a person who asked", async (t) => {

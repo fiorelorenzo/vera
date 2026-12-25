@@ -2,6 +2,7 @@
 // its content, when an answer makes it go on, what the turn that goes on is told, and what each person sees of it. Pure.
 import { randomBytes } from "node:crypto";
 import { plainText } from "../../shared/question.mjs";
+import { CARD_KINDS } from "../code/card-labels.mjs";
 
 export const STAGES = Object.freeze(["reading", "asking", "drawing", "proposed", "filing", "filed", "dropped"]);
 export const LIMITS = Object.freeze({ title: 200, goal: 2000, claim: 600, findings: 100, sources: 8, questions: 24, openQuestions: 6, question: 500, options: 6, option: 80, answer: 600, cards: 20, cardTitle: 200, description: 4000, input: 16_000 });
@@ -61,7 +62,14 @@ export function questionsOf(given) {
 }
 
 export function cardsOf(given) {
-  const cards = (Array.isArray(given) ? given : []).map((card) => ({ title: line(card?.title, LIMITS.cardTitle), description: text(card?.description, LIMITS.description) })).filter((card) => card.title);
+  const cards = (Array.isArray(given) ? given : [])
+    .map((card) => ({
+      title: line(card?.title, LIMITS.cardTitle),
+      description: text(card?.description, LIMITS.description),
+      kind: CARD_KINDS.includes(card?.kind) ? card.kind : undefined,
+      area: line(card?.area, 60) || undefined,
+    }))
+    .filter((card) => card.title);
   if (!cards.length || cards.length > LIMITS.cards) throw new PlanError(`A plan proposes from 1 to ${LIMITS.cards} cards, each with a title.`);
   return cards;
 }

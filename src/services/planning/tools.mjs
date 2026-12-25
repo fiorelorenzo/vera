@@ -1,5 +1,6 @@
 // The planning tools of a voice. Who is calling (the person, the voice and the project of the chat) comes only from the
 // head's signed identity header, the chat from the call's own metadata, never from an argument.
+import { CARD_KINDS } from "../code/card-labels.mjs";
 import { LIMITS, PlanError, viewOf } from "./plan.mjs";
 
 const ok = (value) => ({ isError: false, text: JSON.stringify(value, null, 2) });
@@ -100,7 +101,18 @@ export function createTools({ plans, authorize, filing, strings }) {
                 plan: PLAN,
                 title: { type: "string", description: "What the cards are for." },
                 beside: { type: "string", description: "One of the person's delegated cards, like APP-12." },
-                cards: { type: "array", items: schema({ title: { type: "string" }, description: { type: "string" } }, ["title", "description"]) },
+                cards: {
+                  type: "array",
+                  items: schema(
+                    {
+                      title: { type: "string" },
+                      description: { type: "string" },
+                      kind: { type: "string", enum: CARD_KINDS },
+                      area: { type: "string", description: "The team's area label for the part of the product. Left out, the areas of `beside`." },
+                    },
+                    ["title", "description", "kind"],
+                  ),
+                },
               },
               ["beside", "cards"],
             ),

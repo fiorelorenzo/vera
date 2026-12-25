@@ -17,14 +17,16 @@ export function headTurns({ url, key }) {
 /** Vera Code's `plan-beside` and `plan-card` (`code/head-api.mjs`). */
 export function codeFiling({ url, key }) {
   return {
-    async check(email, beside) {
-      const answer = await post(`${url}/head/plan-beside`, key, { email, beside });
-      if (answer.status === 404) return false;
+    /** Why the cards cannot be filed beside this one, or null. */
+    async check(email, beside, cards) {
+      const answer = await post(`${url}/head/plan-beside`, key, { email, beside, cards });
+      if (answer.status === 404) return "Name in `beside` one of the person's delegated cards: the new ones take its team and project.";
+      if (answer.status === 422) return (await answer.json()).error;
       if (!answer.ok) throw new Error(`Vera Code answered ${answer.status}`);
-      return true;
+      return null;
     },
-    async card(email, beside, name, { title, description }) {
-      const answer = await post(`${url}/head/plan-card`, key, { email, beside, key: name, title, description });
+    async card(email, beside, name, { title, description, kind, area }) {
+      const answer = await post(`${url}/head/plan-card`, key, { email, beside, key: name, title, description, kind, area });
       const body = await answer.json().catch(() => ({}));
       if (answer.ok && body.identifier) return body.identifier;
       // What the tracker refuses for good, or a card that is delegated no more, is not tried again by itself.

@@ -17,7 +17,7 @@ const PROPOSAL = "proposal";
  * @param {Pick<ReturnType<typeof import("../escalation/gate-store.mjs").createGateBroker>, "create" | "list" | "resolve">} deps.gates
  * @param {() => Promise<object[]>} [deps.artifacts] - the manifests of the artifacts published from a chat (`artifacts.mjs`)
  * @param {(turn: { userId: string, conversationId: string, plan: string, round: number, since: number, input: string }) => Promise<{ state: "queued" | "running" | "done" | "failed", reason?: string }>} deps.turn
- * @param {null | { check(email: string, beside: string): Promise<boolean>, card(email: string, beside: string, key: string, card: object): Promise<string> }} [deps.filing]
+ * @param {null | { check(email: string, beside: string, cards: object[]): Promise<string | null>, card(email: string, beside: string, key: string, card: object): Promise<string> }} [deps.filing]
  *   Vera Code's service (`code.mjs`), where the installation has it.
  * @param {(notice: { userId: string, title: string, text: string }) => void} [deps.notify]
  * @param {ReturnType<typeof import("../../render/chat-strings.mjs").chatStrings>["planning"]} deps.strings
@@ -442,7 +442,9 @@ export function createPlans({ store, records, gates, artifacts = async () => [],
       if (found.proposal?.decision) throw new PlanError("This plan's cards are already being created.", 409);
       const cards = cardsOf(input.cards);
       const beside = text(input.beside, 60);
-      if (!beside || !(await filing.check(caller.email, beside))) throw new PlanError("Name in `beside` one of the person's delegated cards: the new ones take its team and project.");
+      if (!beside) throw new PlanError("Name in `beside` one of the person's delegated cards: the new ones take its team and project.");
+      const refused = await filing.check(caller.email, beside, cards);
+      if (refused) throw new PlanError(refused);
       // A new proposal replaces the one still asked.
       if (found.proposal?.gate && !(await withdraw(found.proposal.gate))) throw new PlanError("The person has just answered the last proposal: read plan_status.", 409);
       await store.change(found.id, (next) => {

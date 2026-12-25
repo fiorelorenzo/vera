@@ -4,7 +4,7 @@
 // (`plan-beside`, `plan-card`; docs/servers/planning.md).
 import { cardRead } from "./about.mjs";
 import { add, idOf } from "./outbox.mjs";
-import { keptLabels } from "./project-of.mjs";
+import { cardLabels, isArea } from "./card-labels.mjs";
 import { unmarked, waiting } from "./queue.mjs";
 import { find } from "./status.mjs";
 
@@ -87,9 +87,24 @@ export function createHeadApi({ place, store, board, filed, tracker, projects = 
       return [200, url?.startsWith("https://") ? { url } : {}];
     },
     filed: ({ email }) => [200, filed.of(email)],
-    "plan-beside": ({ email, beside }) => (besideOf(email, beside) ? [200, {}] : [404, { error: "no such card of yours" }]),
+    /** Before a plan is put to its person: the card is theirs, and each new one would get an area where the team names them. */
+    async "plan-beside"({ email, beside, cards }) {
+      const found = besideOf(email, beside);
+      if (!found) return [404, { error: "no such card of yours" }];
+      try {
+        const source = await tracker(found.installation).readSource(found.id);
+        const areas = source.teamLabels.filter(isArea);
+        const project = projects.find(({ id }) => id === found.project);
+        // Refused now, with the names: after the yes there is nobody to ask.
+        if (areas.length && !(Array.isArray(cards) ? cards : []).every((card) => cardLabels(source, project, card ?? {}).some(isArea)))
+          return [422, { error: `Name in each card's \`area\` one of the team's area labels: ${areas.map((label) => label.name).join(", ")}.` }];
+        return [200, {}];
+      } catch (error) {
+        return [502, { error: error.message }];
+      }
+    },
     /** One card of an approved plan. `key` names it for good: asked again after a lost answer, the tracker answers the card it made. */
-    async "plan-card"({ email, beside, key, title, description }) {
+    async "plan-card"({ email, beside, key, title, description, kind, area }) {
       const found = besideOf(email, beside);
       if (!found) return [404, { error: "no such card of yours" }];
       if (typeof key !== "string" || !/^plan-[0-9a-f]{16}\/\d{1,3}$/.test(key) || typeof title !== "string" || !title.trim()) return [400, { error: "a key and a title are required" }];
@@ -102,7 +117,7 @@ export function createHeadApi({ place, store, board, filed, tracker, projects = 
           title: title.slice(0, 200),
           description: String(description ?? "").slice(0, 4000),
           priority: 3,
-          labelIds: keptLabels(source.labels, projects.find(({ id }) => id === found.project)).map((label) => label.id),
+          labelIds: cardLabels(source, projects.find(({ id }) => id === found.project), { kind, area }).map((label) => label.id),
           ...(source.projectId ? { projectId: source.projectId } : {}),
           ...(source.milestoneId ? { projectMilestoneId: source.milestoneId } : {}),
         });

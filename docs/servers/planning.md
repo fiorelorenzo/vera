@@ -68,7 +68,7 @@ A restart of the head or of the service at any step loses nothing and runs nothi
 
 ## A proposal
 
-`plan_propose` asks one question with the cards' titles. On a yes the service asks Vera Code's service, the one holder of the trackers' tokens, to create them one at a time (`plan-card` on its head API), each under an id made of the plan and its place, so a lost answer or a restart makes no second card. A tracker that does not answer is asked again with a growing delay; one that refuses stops the plan until Try again.
+`plan_propose` asks one question with the cards' titles. On a yes the service asks Vera Code's service, the one holder of the trackers' tokens, to create them one at a time (`plan-card` on its head API), each under an id made of the plan and its place, so a lost answer or a restart makes no second card. Each card gets the labels a finding's card gets ([code.md](code.md), "What a run finds"), from the `kind` and `area` the voice names; a plan with a card that would get no area, on a team that has area labels, is refused with their names before anyone is asked. A tracker that does not answer is asked again with a growing delay; one that refuses stops the plan until Try again.
 
 ## Who sees what
 

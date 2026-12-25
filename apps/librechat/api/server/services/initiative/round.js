@@ -17,6 +17,7 @@ const { resolveRef } = require('~/server/services/tenantModel');
 const { MAX_MS, readRound } = require('./reader');
 const { makerTools, makeWork } = require('./maker');
 const { createToolbox } = require('./toolbox');
+const { askedRefs } = require('./asked');
 const { lastPass } = require('./lastPass');
 const { ofRounds, openMatters } = require('./feed');
 
@@ -70,7 +71,7 @@ async function modelFor(
   if (target == null) {
     throw new Error('no_model');
   }
-  const { model, appConfig, user } = await clientFor(
+  const { model, appConfig, provider, user } = await clientFor(
     /**
      * No retry of the client's own: a second try would ask for accounts again, and not as background work. A step that fails
      * ends the round.
@@ -104,7 +105,7 @@ async function modelFor(
     const message = await (closing ? closingBound() : bound).invoke(cached(model, messages), {
       signal,
     });
-    const usage = usageOf(message);
+    const usage = usageOf(message, provider);
     await spend(person, target, usage, appConfig, 'initiative').catch((error) => {
       logger.warn(`[initiative] a call could not be metered: ${error?.message ?? error}`);
     });
@@ -112,6 +113,7 @@ async function modelFor(
       message,
       used: usage.promptTokens + usage.completionTokens,
       prompt: usage.promptTokens,
+      cacheRead: usage.cacheRead ?? 0,
       completion: usage.completionTokens,
     };
   };
@@ -165,7 +167,7 @@ async function runRound(round, { contextOf, loadPerson, initiativeFor, zoneOf })
   const started = Date.now();
   const signal = AbortSignal.timeout(MAX_MS);
   /** What the whole round, reading and making, has asked of the model. */
-  const cost = { calls: 0, promptTokens: 0, completionTokens: 0 };
+  const cost = { calls: 0, promptTokens: 0, completionTokens: 0, cacheReadTokens: 0 };
   const metered = async (asked, definitions) => {
     const call = await modelFor(asked, definitions);
     return async (...args) => {
@@ -173,6 +175,7 @@ async function runRound(round, { contextOf, loadPerson, initiativeFor, zoneOf })
       cost.calls += 1;
       cost.promptTokens += reply.prompt;
       cost.completionTokens += reply.completion;
+      cost.cacheReadTokens += reply.cacheRead;
       return reply;
     };
   };
@@ -180,7 +183,7 @@ async function runRound(round, { contextOf, loadPerson, initiativeFor, zoneOf })
   let limit;
   const note = async () => {
     logger.info(
-      `[initiative] ${person.id}: the round of ${voice.id} ended (${ended}${limit ? ` at the ${limit} limit` : ''}, ${cost.calls} calls, ${cost.promptTokens} prompt and ${cost.completionTokens} completion tokens)`,
+      `[initiative] ${person.id}: the round of ${voice.id} ended (${ended}${limit ? ` at the ${limit} limit` : ''}, ${cost.calls} calls, ${cost.promptTokens} prompt (${cost.cacheReadTokens} read from cache) and ${cost.completionTokens} completion tokens)`,
     );
     /** A record that could not be written fails nothing: the round ran, and its own error is the one to report. */
     await db
@@ -203,8 +206,9 @@ async function runRound(round, { contextOf, loadPerson, initiativeFor, zoneOf })
     const outcome = await readRound(
       { ...round, voice: voice.id, signal, started },
       {
-        toolboxFor: ({ signal }) =>
+        toolboxFor: async ({ signal }) =>
           createToolbox({
+            asked: await askedRefs(person),
             signal,
             person,
             voice,
@@ -277,7 +281,7 @@ async function runRound(round, { contextOf, loadPerson, initiativeFor, zoneOf })
  * @param {object} deps `{ zoneOf, languageOf, loadPerson }`
  */
 async function runLastPass({ person, ref, voices }, { zoneOf, languageOf, loadPerson }) {
-  const { open } = await openMatters(person.id, voices);
+  const { open } = await openMatters(person.id, voices, await askedRefs(person));
   const brief =
     open.length === 0
       ? { at: new Date(), order: [], groups: [], line: null }
