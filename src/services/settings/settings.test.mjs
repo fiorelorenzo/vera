@@ -113,6 +113,21 @@ test("what the head may not write is refused whatever the capability, and nothin
   assert.equal(git(s.dir, "status", "--porcelain"), "");
 });
 
+test("Vera's rounds are switched and timed by an administrator, apply to the very next read with nothing to restart, and are anyone's to read", async (t) => {
+  const s = await makeSettings();
+  t.after(s.cleanup);
+  assert.deepEqual(await s.settings.initiative(), { on: false, everyMinutes: 60 });
+  const on = await s.settings.change(ADMIN, { ops: [{ op: "set", path: ["features", "initiative"], value: true }] });
+  assert.equal(on.restart, "live");
+  assert.deepEqual(on.job.steps, []);
+  assert.deepEqual(await s.settings.initiative(), { on: true, everyMinutes: 60 });
+  const timed = await s.settings.change(ADMIN, { ops: [{ op: "set", path: ["initiative", "every"], value: "3h" }] });
+  assert.equal(timed.restart, "live");
+  assert.deepEqual(await s.settings.initiative(), { on: true, everyMinutes: 180 });
+  await rejects(s.settings.change(ADMIN, { ops: [{ op: "set", path: ["initiative", "every"], value: "5m" }] }), { status: 422, code: "invalid" });
+  await rejects(s.settings.change(READER, { ops: [{ op: "set", path: ["features", "initiative"], value: false }] }), { status: 403, code: "forbidden" });
+});
+
 test("the memory cleanup's schedule is an administrator's to set, applies on next use, and a bad time is refused; the loopback ports stay the operator's", async (t) => {
   const s = await makeSettings();
   t.after(s.cleanup);

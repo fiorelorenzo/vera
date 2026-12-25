@@ -31,6 +31,7 @@ const settingsContext: SettingsContextValue = {
   planAccountsEnabled: false,
   chatModelsEnabled: false,
   quickPromptsEnabled: false,
+  initiativeAvailable: false,
   sharedLinksEnabled: true,
   sttAvailable: true,
   replyTabBadgeAllowed: true,

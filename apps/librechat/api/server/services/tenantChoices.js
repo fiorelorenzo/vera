@@ -91,4 +91,14 @@ async function fetchJobModel(user, job, { choice, chat, own, account, exclude = 
   return answer?.job === job ? answer : null;
 }
 
-module.exports = { fetchChoices, fetchJobModel, settingsConfigured };
+/**
+ * Whether Vera's own rounds are on for the installation and how often she looks: `{ on, everyMinutes }`, or null when it
+ * cannot be told.
+ * @param {{ id?: string, _id?: unknown, email?: string } | null | undefined} user the verified session's user
+ */
+async function fetchInitiative(user) {
+  const answer = await ask(user, '/v1/initiative');
+  return typeof answer?.on === 'boolean' && Number.isInteger(answer.everyMinutes) ? answer : null;
+}
+
+module.exports = { fetchChoices, fetchJobModel, fetchInitiative, settingsConfigured };

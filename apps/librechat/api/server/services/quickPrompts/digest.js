@@ -24,6 +24,7 @@
  */
 const { createHash } = require('node:crypto');
 const mongoose = require('mongoose');
+const { CHAT_SOURCE } = require('@librechat/data-schemas');
 const { NOT_A_NOTE } = require('~/server/services/tenantNotes');
 const { MARK } = require('./compute');
 
@@ -170,7 +171,7 @@ async function topicsOf(db, userId, rootAgentId, now) {
     .slice(0, MAX_TOPICS)
     .map((group, index) => ({
       id: `t${index + 1}`,
-      kind: 'topic',
+      kind: CHAT_SOURCE,
       ...(group.ref != null ? { ref: group.ref } : {}),
       at: group.at,
       title: group.title,

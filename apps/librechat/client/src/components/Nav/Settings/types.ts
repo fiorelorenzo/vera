@@ -72,6 +72,8 @@ export interface SettingsContextValue {
   chatModelsEnabled: boolean;
   /** Product patch: the tenant turned quick prompts on, so the Account tab offers "Clear suggestions". */
   quickPromptsEnabled: boolean;
+  /** The installation has Vera's own rounds on (`/api/tenant/initiative`). */
+  initiativeAvailable: boolean;
   /** The head lets people share a chat by link: without it the list of shared links would always be empty. */
   sharedLinksEnabled: boolean;
   /** Speech to text can run: the browser has it, or the person's engine is an external one. Otherwise its controls would do nothing. */
