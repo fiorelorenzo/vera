@@ -1,5 +1,6 @@
 // The map of everything an installation holds about a person: what each store holds, how erasing the person treats it and who does it. It is the one list the
-// erasure is judged against: `registry.test.mjs` fails when a service, a volume, a backup source or a database model of the product is not in it.
+// erasure is judged against: `registry.test.mjs` fails when a service, a volume, a backup source, a database model or collection, or a state file of a
+// service is not in it.
 //
 // One store:
 //   id        what the person and the administrator are told of it (`com_erase_store_<id>` in the head's locales)
@@ -8,7 +9,9 @@
 //   how       `erase` | `pass-on` (what other people use stays, the owner's from then on, without the person's name) | `pseudonymise` (the record stays,
 //             the person replaced by an opaque id) | `keep` (stays, `why` says why)
 //   holds     what of a person is there
-//   models    database models of the head (and its native collections)
+//   models    database models of the head and its packages
+//   collections  database collections kept with no model of their own
+//   state     files and folders the services keep in their state directories, by name
 //   backup    backup sources (`../install/backup/sources.mjs`)
 //   services  compose services whose state this store is
 //   volumes   compose volumes
@@ -23,30 +26,35 @@ export const STORES = [
   // ---- the head: its database and its files ----------------------------------------------------------------------
   {
     id: "account", by: "head", how: "erase",
-    holds: "the account, password hash, sessions, passkeys, API keys of their own, stored connector tokens, per-person settings",
-    models: ["User", "Session", "Passkey", "Token", "Key", "PluginAuth", "AgentApiKey", "RefreshTokenBridge", "HookSettings", "Config", "TenantInvited", "TenantAccessEnded", "TenantAddressChange"],
+    holds: "the account, password hash, sessions (company sign-in's too), passkeys, API keys of their own, stored connector tokens, per-person settings, bans, the addresses they had",
+    models: ["User", "Session", "Passkey", "Token", "Key", "PluginAuth", "AgentApiKey", "RefreshTokenBridge", "HookSettings", "Config", "TenantInvited", "TenantAccessEnded", "TenantAddressChange", "VeraSession"],
+    collections: ["mcp_authorization_fence_retries", "logs", "tenantaddresses"],
     services: ["mongodb"], backup: ["head"],
   },
   {
     id: "chats", by: "head", how: "erase",
-    holds: "conversations, messages, attached files and generated pictures, shared links, tags, presets, favorites, the head's own memory notes, scheduled chats and their runs, approvals and the queued work of their chats",
-    models: ["Conversation", "Message", "File", "ToolCall", "SharedLink", "ConversationTag", "Preset", "ToolFavorite", "MemoryEntry", "Matter", "InitiativeCheck", "Schedule", "ScheduleRun", "AgentQueuedTurn", "AgentQueuedTurnSequence", "AgentTriggerDelivery", "AgentTriggerLaneSequence", "AgentTriggerUserPurge", "ApprovalDecision", "ToolApprovalGrant", "SubagentContent", "StoredResponse", "quickprompts"],
+    holds: "conversations, messages, attached files, avatars and generated pictures (on disk, S3 or Azure), search documents, shared links, tags, presets, favorites, the head's own memory notes, scheduled chats and their runs, approvals, paused and queued work of their chats",
+    models: ["Conversation", "Message", "File", "ToolCall", "SharedLink", "ConversationTag", "Preset", "ToolFavorite", "MemoryEntry", "Matter", "InitiativeCheck", "Schedule", "ScheduleRun", "AgentQueuedTurn", "AgentQueuedTurnSequence", "AgentTriggerDelivery", "AgentTriggerLaneSequence", "AgentTriggerUserPurge", "ApprovalDecision", "ToolApprovalGrant", "SubagentContent", "StoredResponse"],
+    collections: ["quickprompts", "agent_paused_jobs", "mcp_last_tool_lists", "agent_checkpoints", "agent_checkpoint_writes", "agent_checkpoint_stores", "agent_checkpoint_deletions", "conversations", "messages", "schedules", "scheduleruns", "sharedlinks"],
     services: ["meilisearch"], backup: ["data/uploads", "data/images", "compose:librechat-data"], volumes: ["librechat-data"],
   },
   {
     id: "creations", by: "head", how: "erase",
     holds: "agents, prompts, head skills, connectors, actions and code environments they made, shared ones included",
     models: ["Agent", "Assistant", "Prompt", "PromptGroup", "Skill", "SkillFile", "SkillDeletion", "SkillUploadIntent", "MCPServer", "Action", "CodeEnvironment"],
+    collections: ["agents", "prompts", "promptgroups", "mcpservers", "mcpnames", "projects"],
   },
   {
     id: "shared-projects", by: "head", how: "pass-on",
-    holds: "projects they shared with colleagues (the record is the head's chat project; its pages are the projects service's); unshared ones are erased",
+    holds: "projects they ever shared with colleagues (the record is the head's chat project; its pages are the projects service's); never shared ones are erased",
     models: ["ChatProject"],
+    collections: ["tenantsharedprojects"],
   },
   {
     id: "grants", by: "head", how: "erase",
     holds: "what was shared with them, their group memberships and role grants, the guests they invited",
     models: ["AclEntry", "Group", "SystemGrant", "TenantGuest"],
+    collections: ["groups", "tokens", "pluginauths", "users"],
   },
   { id: "usage", by: "head", how: "erase", holds: "their spending ledger and balance", models: ["Transaction", "Balance"] },
   { id: "machines", by: "head", how: "erase", holds: "paired machines, their keys, pairings and calls", models: ["Machine", "MachinePairing", "MachineCall"] },
@@ -55,27 +63,27 @@ export const STORES = [
     holds: "chat channels linked to them (Slack) and their runs",
     models: ["ChannelIdentity", "ChannelRun", "ChannelLane", "ChannelReply", "ChannelFeedback", "ChannelFeedbackEvent", "SlackThreadRoute", "SlackInstall"],
   },
-  { id: "devices", by: "head", how: "erase", holds: "push subscriptions of their devices and which of them is in use", backup: ["push"] },
-  { id: "head-audit", by: "head", how: "pseudonymise", holds: "the head's audit log: who changed grants and roles, from where", models: ["AuditLog"], why: "an audit record that can be erased is not one; the person is replaced by an opaque id and the chain is sealed again" },
+  { id: "devices", by: "head", how: "erase", holds: "push subscriptions of their devices and which of them is in use", backup: ["push"], state: ["subscriptions.json", "presence.json", "closed-tags.json", "librechat-vapid.json"] },
+  { id: "head-audit", by: "head", how: "pseudonymise", holds: "the head's audit log: who changed grants and roles, from where", models: ["AuditLog"], why: "an audit record that can be erased is not one; a field naming the person becomes an opaque id and the chain is sealed again" },
 
   // ---- services --------------------------------------------------------------------------------------------------
   {
     id: "memory", by: "memory-gate", how: "erase",
     holds: "their own memory archive (Hindsight bank), the cleanup's themes, conflicts, map and state of it, and their memory pause",
-    services: ["memory-gate", "memory-map", "hindsight", "hindsight-relay", "hindsight-loopback"], backup: ["hindsight", "compose:hindsight-data"], volumes: ["hindsight-data"],
+    services: ["memory-gate", "memory-map", "hindsight", "hindsight-relay", "hindsight-loopback"], backup: ["hindsight", "compose:hindsight-data"], volumes: ["hindsight-data"], state: ["memory-cleanup", "memory-pause", "themes", "conflicts", "map", "marks", "state.json", "digest.json"],
   },
-  { id: "files", by: "workspace", how: "erase", holds: "their workspace files and their trash, the home of their sandbox runs; runs in progress are stopped", services: ["workspace"], backup: ["workspace"] },
-  { id: "sandbox-logs", by: "workspace", how: "erase", holds: "which addresses their sandbox runs reached (the egress proxy's logs and socket)", services: ["sandbox-egress"] },
-  { id: "artifacts", by: "artifacts", how: "pass-on", holds: "artifacts they published (those shared with others stay, the owner's), their name in others' readers, their opening times", services: ["artifacts"], backup: ["artifacts"] },
-  { id: "pages", by: "pages", how: "erase", holds: "saved drafts and documents", services: ["pages"], backup: ["svc-state"] },
-  { id: "projects", by: "projects", how: "pass-on", holds: "the pages of their projects and every version of them (shared projects stay, without their name in the history), their frame for new ones, proposals", services: ["projects"], backup: ["svc-state"] },
-  { id: "skills", by: "skills", how: "erase", holds: "their library (skills, rules, machine notes) in every version, the learner's notes of their conversations; team skills they wrote stay without their name", services: ["skills"], backup: ["skills"] },
-  { id: "watches", by: "watch", how: "erase", holds: "their watched addresses and alerts", services: ["watch"], backup: ["svc-state"] },
-  { id: "questions", by: "escalation", how: "erase", holds: "questions, password requests and handoffs waiting for them, and their notices", services: ["escalation"], backup: ["svc-state"] },
-  { id: "delegated-work", by: "code", how: "erase", holds: "cards they delegated to Vera Code, their runners, their linked sessions and preferences", services: ["code"], backup: ["svc-state"] },
+  { id: "files", by: "workspace", how: "erase", holds: "their workspace files and their trash, the home of their sandbox runs; runs in progress are stopped", services: ["workspace"], backup: ["workspace"], state: ["meta.json"] },
+  { id: "sandbox-logs", by: "workspace", how: "erase", holds: "which addresses their sandbox runs reached (the egress proxy's logs and socket)", services: ["sandbox-egress"], state: ["sandbox-egress"] },
+  { id: "artifacts", by: "artifacts", how: "pass-on", holds: "artifacts they published (those shared with others stay, the owner's), their name in others' readers, their opening times", services: ["artifacts"], backup: ["artifacts"], state: ["artifact.json", "artifacts-pushed.json", "manifest.json"] },
+  { id: "pages", by: "pages", how: "erase", holds: "saved drafts and documents", services: ["pages"], backup: ["svc-state"], state: ["pages.json"] },
+  { id: "projects", by: "projects", how: "pass-on", holds: "the pages of their projects (shared projects stay, the author of their versions an opaque id), their frame for new ones, proposals", services: ["projects"], backup: ["svc-state"], state: ["repos", "proposals", "pass.json"] },
+  { id: "skills", by: "skills", how: "erase", holds: "their library (skills, rules, machine notes) in every version, the learner's notes of their conversations; team skills they wrote stay, the author an opaque id", services: ["skills"], backup: ["skills"], state: ["skills", "learner.json", "learner.log.jsonl", "sources.json"] },
+  { id: "watches", by: "watch", how: "erase", holds: "their watched addresses and alerts", services: ["watch"], backup: ["svc-state"], state: ["watch.json"] },
+  { id: "questions", by: "escalation", how: "erase", holds: "questions, password requests and handoffs waiting for them, their notices, which signed-out connectors they were told of", services: ["escalation"], backup: ["svc-state"], state: ["sign-ins.json", "by-profile", "current.json", "handoff.lock", "screen-fit"] },
+  { id: "delegated-work", by: "code", how: "erase", holds: "cards they delegated to Vera Code, their runners, their linked sessions and preferences", services: ["code"], backup: ["svc-state"], state: ["board.json"] },
 
   // ---- the Settings service: the tenant file, the accounts and browsers it manages -------------------------------
-  { id: "browsers", by: "settings", how: "erase", holds: "their browser profiles: cookies and sessions of every site they signed in to; running browsers are stopped", services: ["settings", "browser-broker", "browser-live", "docker-guard", "docker-guard-lazy"], backup: ["browser:*"] },
+  { id: "browsers", by: "settings", how: "erase", holds: "their browser profiles: cookies and sessions of every site they signed in to; running browsers are stopped", services: ["settings", "browser-broker", "browser-live", "docker-guard", "docker-guard-lazy"], backup: ["browser:*"], state: ["browser-profiles.json", "lock.json"] },
   {
     id: "linked-accounts", by: "settings", how: "erase",
     holds: "their WhatsApp, Telegram and Google accounts and their Claude or ChatGPT plans, signed out and revoked at the provider where it offers that",
@@ -83,21 +91,30 @@ export const STORES = [
     volumes: ["openwa-data", "telegram-data"],
     backup: ["compose:openwa-data", "compose:telegram-data", "data/gws-accounts", "data/subscription-proxy"],
   },
-  { id: "connectors", by: "settings", how: "erase", holds: "their own connectors, voices and machine keys, with their credentials", backup: ["credentials", "credentials-shared"] },
-  { id: "roster", by: "settings", how: "erase", holds: "their address in the tenant file: roles, push routing, model grants, key grants", services: [], backup: ["tenant", "config"] },
-  { id: "records", by: "settings", how: "pseudonymise", holds: "the Settings audit trail, history, jobs and the secrets broker's ledger and audit chain", services: ["secrets-broker"], backup: ["state"], why: "an audit record and an undo history stay usable; the person is replaced by an opaque id" },
+  { id: "connectors", by: "settings", how: "erase", holds: "their own connectors, voices and machine keys, with their credentials", backup: ["credentials", "credentials-shared"], state: ["secret-index.sealed", "account-preferences.json"] },
+  { id: "roster", by: "settings", how: "erase", holds: "their entries in the tenant file: roles, push routing, model grants, key grants, delegations", services: [], backup: ["tenant", "config"] },
+  { id: "config-history", by: "settings", how: "keep", holds: "earlier versions of the configuration, which still hold their entries", why: "every administrator's undo and record of changes stays; an undo that would give their access back is refused", backup: ["tenant"] },
+  { id: "records", by: "settings", how: "pseudonymise", holds: "the Settings audit trail and jobs, and the secrets broker's ledger and audit chain", services: ["secrets-broker"], backup: ["state"], why: "an audit record stays usable; a field naming the person becomes an opaque id", state: ["settings", "audit.jsonl", "jobs", "backups.json", "connector-checks.json", "connector-pending.json", "secret-reads.json", "broker", "leases.json"] },
 
   // ---- dropped by their own service once the account is gone --------------------------------------------------------
   { id: "scheduled-notices", by: "self:routine-notify", how: "erase", holds: "which runs of theirs were already announced (ids only)", services: ["routine-notify"] },
-  { id: "usage-alerts", by: "self:budget-guard", how: "erase", holds: "which usage alerts were already sent, and account windows", services: ["budget-guard"] },
+  { id: "usage-alerts", by: "self:budget-guard", how: "erase", holds: "which usage alerts were already sent, and account windows", services: ["budget-guard"], state: ["alerts.json", "windows.json", "usage-windows.json"] },
 
   // ---- what stays --------------------------------------------------------------------------------------------------
   { id: "shared-memory", by: "none", how: "keep", holds: "what they added to the shared memory", why: "the installation's knowledge stays; it carries only the account id, which names nobody once the account is gone" },
   { id: "backups", by: "none", how: "keep", holds: "copies of all of the above", why: "a backup is one encrypted file and is not rewritten; it is gone when it expires or is deleted" },
-  { id: "logs", by: "none", how: "keep", holds: "service and proxy logs naming accounts, and the usage guard's own log", why: "logs are not rewritten; container logs rotate away", services: ["proxy", "head-switch", "api", "api-next", "self-monitor", "activator", "websearch"], volumes: ["proxy-data", "proxy-config"], backup: ["compose:proxy-data", "compose:proxy-config"] },
+  { id: "logs", by: "none", how: "keep", holds: "service and proxy logs naming accounts, the browser gate's decision log, the handoff log and the usage guard's own log", why: "logs are not rewritten; container logs rotate away", services: ["proxy", "head-switch", "api", "api-next", "self-monitor", "activator", "websearch"], volumes: ["proxy-data", "proxy-config"], backup: ["compose:proxy-data", "compose:proxy-config"], state: ["handoff.log", "browser-decisions.jsonl", "browser-challenges.jsonl", "update.log"] },
   { id: "outside", by: "none", how: "keep", holds: "what reached outside services: messages sent, tracker cards, conversations sent to model providers, the team Google server's own token store", why: "it is theirs or those services' to remove", services: ["gws"], backup: ["data/gws"] },
   { id: "their-machines", by: "none", how: "keep", holds: "copies of skills, memory and connectors on machines they paired", why: "the machine is theirs; its key is revoked and nothing more reaches it" },
-  { id: "plumbing", by: "none", how: "keep", holds: "the installation's own configuration: who set up a team channel or a sync is an account id there", why: "it is the installation's, and an account id names nobody once the account is gone", models: ["Role", "AccessRole", "AgentCategory", "Banner", "AgentChannel", "ChannelScope", "ResponseScope", "MCPName", "ResourceLock", "OpenIDRefreshFlight", "SkillSyncCredential", "SkillSyncStatus", "SlackInstallGeneration", "SlackRoute", "SlackWorkspace", "TenantErasure"], services: ["docker-guard-sandbox", "docker-guard-settings", "docker-guard-monitor"] },
+  {
+    id: "plumbing", by: "none", how: "keep",
+    holds: "the installation's own configuration and working files: who set up a team channel or a sync is an account id there; what remembers erased accounts holds opaque ids and fingerprints",
+    why: "it is the installation's, and an account id or a fingerprint names nobody once the account is gone",
+    models: ["Role", "AccessRole", "AgentCategory", "Banner", "AgentChannel", "ChannelScope", "ResponseScope", "MCPName", "ResourceLock", "OpenIDRefreshFlight", "SkillSyncCredential", "SkillSyncStatus", "SlackInstallGeneration", "SlackRoute", "SlackWorkspace", "TenantErasure"],
+    collections: ["tenanterasedaccounts", "tenanterasurelocks", "keyv", "librechatCredentialMetadata", "__transaction_test__"],
+    services: ["docker-guard-sandbox", "docker-guard-settings", "docker-guard-monitor"],
+    state: ["erased-accounts.json", "erased-entries.json", "agents.json", "audit.key", "broker.key", "browser-gate.key", "sandbox-egress.key", "sandbox-jobs.key", "credentials.json", "compose.env", "config.json", "maintenance", "model-catalog.json", "model-tests.json", "preflight-", "rekey.json", "self-monitor", "status.json", "tool-costs.json", "tool-watch", "tool-watch.json", "tool-words.cases.json", "tokenizer.json", "tokenizer_config.json", "special_tokens_map.json"],
+  },
 ];
 
 const unique = (values) => [...new Set(values)];

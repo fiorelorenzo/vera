@@ -6,7 +6,10 @@
  *   the person themselves   `DELETE /api/user/delete` with `{ confirm: <their address> }` and their second factor when they have one.
  *                           `GET /api/user/delete` says whether they may: `{ erases, allowed, reason }`.
  *   an administrator        under `/api/tenant/people`, `users.manage`:
- *                           `POST /erase { email, confirm }`, `GET /erasures`, `POST /erasures/:ref/retry`.
+ *                           `POST /erase { email, confirm }`, `GET /erasures`, `POST /erasures/:ref/retry`,
+ *                           `POST /erasures/:ref/cancel` (only while nothing was erased).
+ *
+ * Without a Settings service an erasure could not finish, so it is refused before anything is locked.
  *
  * Never the installation's owner, never the account the host signs in with, and no administrator through this door for themselves.
  */
@@ -55,12 +58,15 @@ async function runFor(ref, erasures = defaultErasures()) {
   return view ?? (await erasures.get(ref));
 }
 
+/** Whether an erasure can finish here: everything it removes can be removed only with the Settings service on. */
+const canErase = () => Boolean(targetsFromEnv()?.services.settings);
+
 /** `GET /api/user/delete`: what deleting one's own account does here. */
 function selfStatus(req, res) {
   if (!tenantActive() || isGuest(req.user) || !targetsFromEnv()) {
     return res.json({ erases: false, allowed: !(tenantActive() && isOwner(req.user)) });
   }
-  const reason = protectedAccount(req.user);
+  const reason = protectedAccount(req.user) ?? (canErase() ? null : 'needs_settings');
   return res.json({ erases: true, allowed: reason === null, ...(reason ? { reason } : {}) });
 }
 
@@ -79,6 +85,9 @@ async function selfErase(req, res, next) {
     }
     if (!targetsFromEnv()) {
       return next();
+    }
+    if (!canErase()) {
+      return res.status(409).json({ code: 'needs_settings', message: 'This account cannot be erased here yet.' });
     }
     if (normalize(req.body?.confirm) !== normalize(req.user.email)) {
       return res.status(400).json({ code: 'confirm', message: 'Type your address to confirm.' });
@@ -163,7 +172,7 @@ members.get('/erasures', managesPeople, async (req, res) => {
       .limit(200)
       .lean();
     return res.json({
-      available: targetsFromEnv() !== null,
+      available: canErase(),
       erasures: await defaultErasures().list(),
       ended: ended
         .filter(
@@ -185,6 +194,18 @@ members.post('/erasures/:ref/retry', managesPeople, async (req, res) => {
     return erasure ? res.json({ erasure }) : res.status(404).json({ code: 'not_found' });
   } catch (error) {
     logger.error(`[tenant/erasure] retry: ${error?.message ?? error}`);
+    return res.status(500).json({ code: 'failed' });
+  }
+});
+
+members.post('/erasures/:ref/cancel', managesPeople, async (req, res) => {
+  try {
+    const cancelled = await defaultErasures().cancel(String(req.params.ref), String(req.user.id));
+    return cancelled.ok
+      ? res.json({ erasure: cancelled.erasure })
+      : res.status(cancelled.status).json({ code: cancelled.code });
+  } catch (error) {
+    logger.error(`[tenant/erasure] cancel: ${error?.message ?? error}`);
     return res.status(500).json({ code: 'failed' });
   }
 });

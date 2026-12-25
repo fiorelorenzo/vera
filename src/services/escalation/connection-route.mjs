@@ -19,6 +19,7 @@ const SERVER = /^[A-Za-z0-9_.-]{1,64}$/;
  * @param {(line: string) => void} [deps.log]
  */
 export function createConnectionRoute({ push, close, locale, statePath, log = () => {} }) {
+  /** `<user id>|<server>` of each person already told. */
   const read = () => {
     try {
       return new Set(JSON.parse(readFileSync(statePath, "utf8")).told);

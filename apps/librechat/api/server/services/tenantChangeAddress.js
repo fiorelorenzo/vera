@@ -116,6 +116,10 @@ function createChangeAddress(deps) {
         return denied(403, allowed.reason);
       }
     }
+    const { isErasingAddress } = require('./tenantErasure');
+    if ((await isErasingAddress(from)) || (await isErasingAddress(to))) {
+      return failure(409, 'erasing');
+    }
     const [account, taken] = await Promise.all([
       User.findOne({ email: from }, '_id').lean(),
       User.findOne({ email: to }, '_id name accessEndedAt').lean(),
@@ -184,6 +188,10 @@ function createChangeAddress(deps) {
       };
     }
     if (rename) {
+      /** Who had which address, so an erasure never matches one that was somebody else's (`tenantErasureRecords.js`). */
+      const { rememberAddress } = require('./tenantErasureRecords');
+      await rememberAddress(userId, from);
+      await rememberAddress(userId, to);
       try {
         await pending.set({ userId, from, to, by: String(actor?.id ?? actor?._id ?? '') });
         await methods.updateUser(userId, { email: to }, {}, { preserveExpiresAt: true });

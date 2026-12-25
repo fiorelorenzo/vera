@@ -212,7 +212,8 @@ export function createSettingsEraser({ settings, accounts, linkedAccounts, store
     let ready = true;
     try {
       const done = await eraseAccounts(tenant, person);
-      results["linked-accounts"] = { ...outcome(done.count), ...(done.sharedGrant ? { detail: "shared_provider" } : {}) };
+      // Access that stays at the provider is not "done": another connection here uses the same account.
+      results["linked-accounts"] = done.sharedGrant ? kept("shared_provider", done.count) : outcome(done.count);
     } catch (error) {
       results["linked-accounts"] = failed(words(error));
       ready = false;

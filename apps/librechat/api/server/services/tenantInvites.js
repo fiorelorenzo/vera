@@ -172,6 +172,10 @@ function createInvites(deps) {
     if (!allowed.ok) {
       return failure(403, allowed.reason);
     }
+    /** An address being erased is nobody's until that is over (`tenantErasure.js`). */
+    if (await require('./tenantErasure').isErasingAddress(email)) {
+      return failure(409, 'erasing');
+    }
     const account = await User.findOne({ email }, '_id provider accessEndedAt').lean();
     const ended = account?.accessEndedAt != null;
     const role = rosterRoleOf(email);
@@ -322,6 +326,10 @@ function createInvites(deps) {
         logger.error(`[tenant/invites] a link could not be put back: ${error?.message ?? error}`);
       }
     };
+    if (await require('./tenantErasure').isErasingAddress(email)) {
+      await restore();
+      return failure(409, 'erasing');
+    }
     try {
       const hash = bcrypt.hashSync(password, bcrypt.genSaltSync(10));
       if (kind === 'guest') {

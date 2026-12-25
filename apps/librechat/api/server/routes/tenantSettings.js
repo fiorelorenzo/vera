@@ -239,6 +239,34 @@ router.get('/logos/site/:profile/:host', (req, res) => {
   return logo(req, res, `/logos/site/${profile}/${host}`);
 });
 
+/** Whether any value of `body` is exactly one of these addresses. */
+const names = (body, addresses) => {
+  if (typeof body === 'string') {
+    return addresses.has(body.trim().toLowerCase());
+  }
+  return body !== null && typeof body === 'object' && Object.values(body).some((each) => names(each, addresses));
+};
+
+/** An address being erased is not added to the configuration again until that is over (`tenantErasure.js`). */
+router.use(async (req, res, next) => {
+  if ((req.method !== 'POST' && req.method !== 'PUT') || !req.body) {
+    return next();
+  }
+  try {
+    const erasing = await require('~/server/services/tenantErasure').erasingAddresses();
+    if (erasing.size > 0 && names(req.body, erasing)) {
+      return res.status(409).json({
+        ok: false,
+        code: 'erasing',
+        message: 'This address is being erased. It can be added again once that is over, or once the erasure is cancelled.',
+      });
+    }
+    return next();
+  } catch (error) {
+    return next(error);
+  }
+});
+
 router.use(async (req, res) => {
   if (!allowed(req.method, req.path)) {
     return res.status(404).json({ ok: false, code: 'not_found', message: 'not found' });

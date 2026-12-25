@@ -439,12 +439,13 @@ function controlFailureReport() {
   return { ...controlFailures, recent: controlFailureTimes.length, windowMs: CONTROL_FAILURE_WINDOW_MS };
 }
 
+const escalationStores = { gates: gateBroker, secrets: secretStore, handoffs: { list: listHandoffRecords, file: handoffFile }, signIns: join(STATE_DIR, "sign-ins.json") };
 const erasureRoute = createErasureRoute({
   tenant: currentTenant,
   tenantId: tenantId(),
   log: (line) => log(JSON.stringify(line)),
-  erase: (person) => eraseEscalationPerson({ gates: gateBroker, secrets: secretStore, handoffs: { list: listHandoffRecords, file: handoffFile } }, person),
-  remaining: (person) => escalationRemaining({ gates: gateBroker, secrets: secretStore, handoffs: { list: listHandoffRecords, file: handoffFile } }, person),
+  erase: (person) => eraseEscalationPerson(escalationStores, person),
+  remaining: (person) => escalationRemaining(escalationStores, person),
 });
 
 const server = createServer(async (req, res) => {

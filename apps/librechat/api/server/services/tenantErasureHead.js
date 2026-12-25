@@ -330,9 +330,11 @@ function createHeadEraser(deps) {
     const known = await records.forgetAddresses(userId);
     const notRevoked = revocations.failed > 0 ? 'not_revoked' : undefined;
     const sharedGrant = revocations.shared > 0 ? 'shared_provider' : undefined;
+    /** Access that stays at a provider is not "done": the record says why. */
+    const stillGranted = notRevoked ?? sharedGrant;
     results.account = {
       ...done(before.account + sessions.length + bans.length + invited + pendingChange + known + (hadAccount ? 1 : 0)),
-      ...(notRevoked || sharedGrant ? { detail: notRevoked ?? sharedGrant } : {}),
+      ...(stillGranted ? { state: 'kept', detail: stillGranted } : {}),
     };
 
     const fileCount = await deps.files.erase(userId, { tenantId, kept });
