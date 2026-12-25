@@ -196,6 +196,8 @@ export default function Row({
   };
 
   const busy = phase.at === 'sending';
+  /** A run writes its own options: past a few words they stack at full width instead of sharing a line. */
+  const longActions = row.actions.some((action) => action.label.length > LONG_ACTION_CHARS);
   const quiet = row.state === 'done';
   /** What became of it takes the place of what was said of it, so the row grows no line. */
   const meta = done ?? [row.voice, row.note].filter(Boolean).join(' · ');
@@ -381,25 +383,39 @@ export default function Row({
             </div>
           )}
           {done == null && row.actions.length > 0 && (
-            <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-start">
+            <div
+              className={cn(
+                'mt-3 flex flex-col gap-3',
+                !longActions && 'sm:flex-row sm:flex-wrap sm:items-start',
+              )}
+            >
               {row.actions.map((action, index) => {
                 const describedBy = `${bodyId}-${index}`;
                 const pressed = phase.at === 'sending' && phase.id === action.id;
                 return (
-                  <div key={action.id} className="flex flex-col gap-1 sm:max-w-48">
+                  <div
+                    key={action.id}
+                    className={cn('flex flex-col gap-1', !longActions && 'sm:max-w-48')}
+                  >
                     {action.to != null ? (
                       /** A press that only goes somewhere is a link: it can be opened in a new tab. */
                       <Button
                         asChild
                         variant="primary"
-                        className="w-full [overflow-wrap:anywhere] whitespace-normal sm:w-auto sm:self-start"
+                        className={cn(
+                          'h-auto min-h-10 w-full text-center [overflow-wrap:anywhere] whitespace-normal',
+                          !longActions && 'sm:w-auto sm:self-start',
+                        )}
                       >
                         <Link to={action.to}>{action.label}</Link>
                       </Button>
                     ) : (
                       <CardButton
                         intent={index === 0 ? 'primary' : 'secondary'}
-                        className="w-full [overflow-wrap:anywhere] whitespace-normal sm:w-auto sm:self-start"
+                        className={cn(
+                          'h-auto min-h-10 w-full [overflow-wrap:anywhere] whitespace-normal',
+                          !longActions && 'sm:w-auto sm:self-start',
+                        )}
                         aria-describedby={action.consequence != null ? describedBy : undefined}
                         disabled={busy && !pressed}
                         loading={pressed}
@@ -497,3 +513,4 @@ function DraftFields({
 
 /** A field that may take more than this is written over several lines. */
 const ONE_LINE_CHARS = 200;
+const LONG_ACTION_CHARS = 32;
