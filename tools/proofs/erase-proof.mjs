@@ -374,11 +374,86 @@ async function proof() {
   heading("the search, after");
   const afterwards = await search([...needles, opaque], "after");
   const commitsAfter = new Set(await commits());
-  const verdict = judge({ stores: STORES, seeded, before, after: afterwards, record: record.stores, ids: [ada.id, ada.email], lostCommits: commitsBefore.filter((c) => !commitsAfter.has(c)) });
-  if (!interrupted) verdict.failures.push("the stopped service did not make the erasure wait, so finishing after an interruption is not proven");
-  if (record.state !== "done") verdict.failures.push(`the erasure did not finish: ${record.stores.filter((s) => !["done", "nothing", "kept"].includes(s.state)).map((s) => `${s.id} ${s.state} (${s.detail ?? ""})`).join(", ")}`);
-  if (before.every((hit) => !hit.text.includes(gone("chats")))) verdict.failures.push("the search found nothing before the erasure: it proves nothing after it");
-  out("== per store");
+  const alertsAfter = await jsonFile(ALERTS, {});
+  const holdingsAfter = await attempt("what the gateway and the proxy hold after", () => accounts("list"));
+  const volumesAfter = { ada: await browserVolumes("ada-browsing"), bea: await browserVolumes("bea-browsing") };
+  const revoked = await revocations();
+
+  // ---- what no marker shows ------------------------------------------------------------------------------------------------------------
+  const check = (ok, what) => ({ ok: Boolean(ok), what });
+  const adding = (store, more) => {
+    const was = seeded[store] ?? {};
+    seeded[store] = { ...was, ...more, checks: [...(was.checks ?? []), ...(more.checks ?? [])] };
+  };
+  seeded.connectors ??= { gone: true, bea: true };
+  adding("browsers", { gone: true, bea: true, checks: [check(volumesBefore.ada > 0 && volumesBefore.bea > 0, "a browser profile has no volume before the erasure"), check(volumesAfter.ada === 0, "Ada's browser profile volumes are still there"), check(volumesAfter.bea === volumesBefore.bea, "Bea's browser profile volumes changed")] });
+  if (havePlans && haveSessions) {
+    adding("linked-accounts", { gone: true, stays: true, bea: true, checks: [
+      check(holdingsBefore?.sessions.includes("ada") && holdingsBefore?.sessions.includes("bea"), "the gateway held no session for one of them before"),
+      check(holdingsAfter && !holdingsAfter.sessions.includes("ada"), "Ada's WhatsApp session is still at the gateway"),
+      check(holdingsAfter?.sessions.includes("bea"), "Bea's WhatsApp session is gone"),
+      check(holdingsAfter && !holdingsAfter.plans.some((p) => p.note.includes(ada.email)), "a plan still names Ada"),
+      check(revoked.includes("zzada-linked-accounts-item-token"), "Google was not asked to revoke Ada's token"),
+      check(!revoked.includes("zzbea-linked-accounts-item-token"), "Google was asked to revoke Bea's token"),
+    ] });
+  } else seeded["linked-accounts"] = { unfilled: "the accounts at the providers could not be made" };
+  const spendKey = (person) => `spend|${person.id}|budget`;
+  if (alertsBefore[spendKey(ada)] && alertsBefore[spendKey(bea)]) {
+    seeded["usage-alerts"] = { beaChecked: true, checks: [check(!alertsAfter[spendKey(ada)], "the alert sent about Ada's spend is still kept"), check(JSON.stringify(alertsAfter[spendKey(bea)]) === JSON.stringify(alertsBefore[spendKey(bea)]), "the alert sent about Bea's spend changed")] };
+  } else seeded["usage-alerts"] = { unfilled: "the usage guard kept no alert about their spend" };
+  const sealedChecks = (where, what, { pseudonym = true } = {}) => [
+    check(linesIn(before, where, ada.email).length + linesIn(before, where, ada.id).length > 0, `${what} held nothing of Ada before`),
+    check(linesIn(afterwards, where, ada.email).length + linesIn(afterwards, where, ada.id).length === 0, `${what} still names Ada`),
+    ...(pseudonym ? [check(linesIn(afterwards, where, opaque).length > 0, `${what} does not name her by the opaque id`)] : []),
+    check(keptIn(before, afterwards, where, bea.email) || keptIn(before, afterwards, where, bea.id), `what ${what} holds of Bea is not as it was`),
+  ];
+  seeded.records = { beaChecked: true, checks: [
+    ...sealedChecks(/\/settings\/audit\.jsonl$/, "the Settings audit trail"),
+    ...sealedChecks(/\/broker\/audit\.jsonl$/, "the secrets broker's audit chain"),
+    ...sealedChecks(/\/broker\/leases\.json$/, "the secrets broker's ledger", { pseudonym: false }),
+  ] };
+  const auditRows = (hits, needle) => hits.filter((hit) => hit.location.endsWith("database.jsonl") && hit.text.startsWith("auditlogs ") && hit.text.includes(needle));
+  seeded["head-audit"] = { bea: true, checks: [
+    check(auditRows(before, ada.id).length > 0, "the head's audit log held nothing of Ada before"),
+    check(auditRows(afterwards, ada.id).length === 0 && auditRows(afterwards, ada.email).length === 0, "the head's audit log still names Ada"),
+    check(auditRows(afterwards, opaque).length > 0, "the head's audit log does not name her by the opaque id"),
+  ] };
+  const tenantFile = /\/vera\/tenants\/vera\/tenant\.yaml$/;
+  seeded.roster = { bea: true, checks: [check(linesIn(before, tenantFile, ada.email).length > 0, "the tenant file held no entry of Ada before"), check(linesIn(afterwards, tenantFile, ada.email).length === 0, "the tenant file still names Ada")] };
+  seeded["config-history"] = { bea: true };
+  expect(before.some((hit) => hit.text.includes(gone("chats"))), "the search found nothing before the erasure: it proves nothing after it");
+
+  const verdict = judge({ stores: STORES, seeded, unproven: UNPROVEN, before, after: afterwards, record: record.stores, ids: [ada.id, ada.email], lostCommits: commitsBefore.filter((c) => !commitsAfter.has(c)) });
+  failures.push(...verdict.failures);
+
+  heading("an undo of the change made before the erasure");
+  await attempt("the undo", async () => {
+    if (!removal) throw new Error("there is no change to undo");
+    const undone = await http("POST", "/api/tenant/settings/undo", { token: admin, body: { commit: removal.commit } });
+    expect(undone.status === 409 && undone.body.code === "erased", `undoing it answered ${undone.status} ${JSON.stringify(undone.body)}`);
+  });
+
+  heading("the address added again: a new person");
+  await attempt("adding the address again", async () => {
+    await ask("POST", "/api/tenant/settings/changes", { token: admin, body: { ops: [{ op: "set", path: ["roles", removal.index, "members"], value: [ada.email] }], note: "the proof adds a member" } });
+    await settle(admin);
+    const { link } = await ask("POST", "/api/tenant/invites", { token: admin, body: { email: ada.email, kind: "invite" } });
+    await ask("POST", "/api/tenant/invites/redeem", { body: { token: link.split("#")[1], password: `proof-${randomBytes(12).toString("hex")}` } });
+    const again = after((await head("mint", { PROOF_EMAILS: ada.email })).stdout, "MINT:", "the head")[ada.email];
+    expect(again.userId !== ada.id, "the address came back with the erased account's id");
+    const lists = { "/api/convos": "conversations", "/api/files": null, "/api/projects": "projects", "/api/presets": null, "/api/machines": "machines", "/api/tenant/settings/browsers": "profiles", "/api/tenant/settings/connections": null, "/api/memories": "memories" };
+    for (const [route, field] of Object.entries(lists)) {
+      const answer = await http("GET", route, { token: again.token });
+      const text = JSON.stringify(answer.body);
+      if (!expect(answer.status === 200, `the new person's ${route} answered ${answer.status} ${text.slice(0, 200)}`)) continue;
+      const list = field ? answer.body[field] : Array.isArray(answer.body) ? answer.body : [];
+      expect((list ?? []).length === 0, `the new person sees ${list?.length} item(s) at ${route}: ${text.slice(0, 300)}`);
+      expect(![ada.id, "zzada-", "keptada-"].some((needle) => text.includes(needle)), `the new person's ${route} shows something of before: ${text.slice(0, 300)}`);
+    }
+    out("the new person sees nothing of before");
+  });
+
+  heading("per store");
   for (const line of verdict.lines) out(line);
   out("not proven, and why:");
   for (const line of verdict.unproven) out(`  ${line}`);

@@ -333,13 +333,36 @@ const L = layoutFor(process.env.VERA_ROOT, "vera");
 const file = join(L.tenantDir, "tenant.yaml");
 const doc = parseDocument(readFileSync(file, "utf8"));
 const people = JSON.parse(process.env.SEED);
-if (!tenant.roles) doc.set("roles", []);
+const [ada, bea] = people;
+const node = (value) => doc.createNode(value);
+
+for (const flag of ["projects", "skills", "code", "meilisearch", "subscriptionProxy"]) doc.setIn(["features", flag], true);
+doc.set("skills", node({}));
+mkdirSync(L.credentialDir, { recursive: true, mode: 0o700 });
+const secret = (ref, name, value = randomBytes(32).toString("hex")) => {
+  doc.setIn(["credentials", ref], name);
+  writeFileSync(join(L.credentialDir, name), value + "\\n", { mode: 0o600 });
+};
+secret("SKILLS_API_KEY", "skills.token");
+secret("MEILI_MASTER_KEY", "meili-master-key.secret");
+doc.setIn(["credentials", "PROJECTS_API_KEY"], "projects.token");
+doc.addIn(["servers"], node({ name: "projects", transport: { kind: "streamable-http", url: "http://127.0.0.1:8335/mcp" }, auth: { kind: "header", header: "Authorization", ref: "PROJECTS_API_KEY", scheme: "Bearer" }, healthcheck: { tool: "list_projects", args: {} }, chatMenu: false, timeout: 60000, identity: "vera" }));
+doc.addIn(["models", "providers"], node({ id: "plans", kind: "subscription", service: "claude", label: "Claude plan", models: [{ id: "claude-sonnet-5", label: "claude-sonnet-5" }] }));
+// A grant of Ada's that ending her access leaves, for the erasure to take out of the file.
+doc.setIn(["models", "providers", 0, "grants"], node([{ who: ada.email }]));
+doc.set("spend", node({ perUser: { start: 10000000, refill: 10000000, interval: { value: 1, unit: "months" } } }));
+// The usage guard tells the administrators of a spend, whom it finds by the address of their inbox route.
+doc.setIn(["inbox", "senders", 0, "email"], "admin@example.test");
+if (!doc.get("roles")) doc.set("roles", node([]));
+const grants = ["browsers.add", "connectors.add_supported", "secrets.write"];
+doc.addIn(["roles"], node({ name: "proof-staff", capabilities: {}, members: [ada.email], grants }));
 // Bea's own role carries her marker: it must come out of the erasure as it went in.
-doc.addIn(["roles"], doc.createNode({ name: "proof-staff", members: [people[0].email], capabilities: {} }));
-doc.addIn(["roles"], doc.createNode({ name: "zzbea-roster-item", members: [people[1].email], capabilities: {} }));
-for (const p of people) {
-  const mark = (p.name === "ada" ? "zzada-" : "zzbea-") + "connectors-item";
-  doc.addIn(["servers"], doc.createNode({ name: "proof-" + p.name, owner: p.email, description: mark, transport: { kind: "http", url: "https://example.com/mcp" } }));
+doc.addIn(["roles"], node({ name: "zzbea-roster-item", capabilities: {}, members: [bea.email], grants }));
+for (const [index, p] of people.entries()) {
+  const mark = (index === 0 ? "zzada-" : "zzbea-") + "connectors-item";
+  doc.addIn(["servers"], node({ name: "proof-" + p.name, owner: p.email, title: mark, transport: { kind: "streamable-http", url: "https://example.com/mcp" }, auth: { kind: "none" }, chatMenu: false, timeout: 60000, identity: "vera" }));
+  writeFileSync(join(L.credentialDir, "google-client-" + p.name + ".secret"), JSON.stringify({ installed: { client_id: "proof.apps.googleusercontent.com", client_secret: "invented", redirect_uris: ["http://localhost"] } }) + "\\n", { mode: 0o600 });
+  doc.addIn(["servers"], node({ name: "google-" + p.name, owner: p.email, transport: { kind: "streamable-http", url: "http://127.0.0.1:" + (8771 + index) + "/mcp" }, auth: { kind: "none" }, chatMenu: false, timeout: 60000, identity: "vera", hosted: { kind: "google-workspace", clientFile: "google-client-" + p.name + ".secret" } }));
 }
 writeFileSync(file, String(doc));
 const git = (...args) => execFileSync("git", ["-c", "user.email=proof@example.test", "-c", "user.name=proof", "-c", "safe.directory=*", "-C", L.tenantsRoot, ...args], { encoding: "utf8" });
