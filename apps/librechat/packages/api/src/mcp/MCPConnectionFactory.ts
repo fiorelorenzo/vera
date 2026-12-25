@@ -73,6 +73,8 @@ export interface ToolDiscoveryResult {
   oauthRequired: boolean;
   oauthUrl: string | null;
   authenticationError?: unknown;
+  /** TENANT-ONLY: listed by the fallback that sends no authorization, on a server that signs people in. */
+  unauthenticated?: boolean;
 }
 
 type OAuthRequiredEvent = {
@@ -536,7 +538,14 @@ export class MCPConnectionFactory {
         logger.info(
           `${this.logPrefix} [Discovery] Successfully discovered ${tools.length} tools without auth`,
         );
-        return { tools, connection: null, oauthRequired, oauthUrl };
+        return {
+          tools,
+          connection: null,
+          oauthRequired,
+          oauthUrl,
+          /** TENANT-ONLY (LOR-1881): of a server that signs people in, a list read without the sign-in is nobody's to keep. */
+          ...((this.useOAuth || isOAuthServer(this.serverConfig)) && { unauthenticated: true }),
+        };
       }
       MCPConnection.decrementCycleCount(this.serverName);
     } catch (error) {
