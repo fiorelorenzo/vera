@@ -108,6 +108,17 @@ describe('guests from outside the installation', () => {
   const accountOf = (email) => User.findOne({ email }).select('+password').lean();
 
   describe('inviting one', () => {
+    it('is not made for an address that is being erased, until that is over', async () => {
+      const jobs = mongoose.connection.collection('tenanterasures');
+      await jobs.insertOne({ ref: 'r', state: 'waiting', email: 'gwen@outside.test' });
+      expect(await invite('Gwen@Outside.test')).toEqual({ ok: false, status: 409, code: 'erasing' });
+      expect(await accountOf('gwen@outside.test')).toBeNull();
+
+      await jobs.updateOne({ ref: 'r' }, { $set: { state: 'done' }, $unset: { email: '' } });
+      expect(await invite('gwen@outside.test')).toMatchObject({ ok: true });
+      await jobs.deleteMany({});
+    });
+
     it('makes a GUEST account that ends on its date, a record of who invited it, and a link that sets its password', async () => {
       const made = await invite('Gwen@Outside.test', { days: 1, scope: ['chats'] });
       expect(made).toMatchObject({ ok: true, existing: false });

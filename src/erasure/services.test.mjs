@@ -385,6 +385,22 @@ function settingsRig(t, { config, tenant = { servers: [], features: {}, credenti
 
 const STAFF = { access: { owner: "owner@example.com" }, roles: [{ name: "staff", members: [ada.email, "nada@example.com"] }] };
 
+test("settings: a part that is switched off and still holds something of theirs is a failure; one that holds nothing of theirs is not spoken for", async (t) => {
+  const r = settingsRig(t, { config: STAFF });
+  const state = join(r.state, "svc", "vera", "t");
+  mkdirSync(join(state, "pages"), { recursive: true });
+  writeFileSync(join(state, "pages", "pages.json"), JSON.stringify({ pages: [{ userId: ada.userId }] }));
+  mkdirSync(join(state, "watch"), { recursive: true });
+  writeFileSync(join(state, "watch", "watch.json"), JSON.stringify({ watches: [{ userId: GRACE }] }));
+  const results = await r.erase.erase(ada);
+  assert.deepEqual(results.pages, { state: "failed", detail: "off" });
+  assert.equal(results.watches, undefined);
+  assert.equal(results.questions, undefined);
+
+  rmSync(join(state, "pages", "pages.json"));
+  assert.equal((await r.erase.erase(ada)).pages, undefined);
+});
+
 test("settings: accounts, then the configuration, then the records, and nothing after a part that failed", async (t) => {
   let proxy = () => {
     throw new Error("the subscription proxy does not answer");

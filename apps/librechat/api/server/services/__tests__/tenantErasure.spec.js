@@ -219,6 +219,18 @@ describe('the erasure job', () => {
     expect((await jobs.get(ref)).state).toBe('done');
   });
 
+  it('still counts the devices the lockout cut off when the head’s part runs later, after a restart', async () => {
+    lockOut = jest.fn(async () => ({ devices: 2 }));
+    answers.projects = [new Error('connection refused')];
+    const jobs = erasures();
+    const { ref } = await ask(jobs);
+    await jobs.run(ref);
+
+    clock += 31_000;
+    await erasures().tick();
+    expect(eraseHead).toHaveBeenCalledWith(expect.objectContaining({ devices: 2 }));
+  });
+
   it('erases nothing while the person cannot be locked out', async () => {
     lockOut = jest.fn(async () => {
       throw new Error('sessions');
