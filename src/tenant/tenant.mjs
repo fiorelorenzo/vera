@@ -2309,7 +2309,7 @@ export const TenantSchema = z
     owner: z.object({ name: nonEmpty() }).strict().optional(),
     brand: BrandSchema,
     domain: nonEmpty(),
-    // Other hostnames that serve the same head (a retired or alternate name the tunnel still routes to it). Optional.
+    // Other hostnames that serve the same head (a retired or alternate name that still reaches it). Optional.
     domainAliases: z.array(z.string().trim().toLowerCase().regex(/^[a-z0-9]([a-z0-9.-]*[a-z0-9])?\.?$/, "a hostname is lower-case letters, digits, dots and hyphens")).default([]),
     locale: LocaleSchema,
     legal: LegalSchema,
