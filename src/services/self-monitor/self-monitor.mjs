@@ -6,10 +6,12 @@
 // heartbeat (`checkCode`). The containers come from the daemon through a read-only guard's socket (`VERA_DOCKER_SOCKET`,
 // `docker-guard.mjs` `monitor` mode) in a container, and from `docker compose ps` on a host.
 //
-// What it does with it. A check that FAILS TWICE IN A ROW is broken: the owner is pushed once, with its name. A broken check that PASSES TWICE IN A ROW is
-// back: nothing is pushed, and the notification of its fault is taken down. One failed pass is nothing (a restart, a slow answer), and a check that flaps never gets past the debounce. A break the owner was
-// never told about (it healed before the second failure was pushed) has nothing to take down. A push that did not reach anyone's devices is not remembered as sent
-// and is tried again on the next pass. Several checks that change in one pass are one push, not one each.
+// What it does with it. A check that FAILS TWICE IN A ROW is broken, and Settings says so. The owner is pushed once a break has lasted five
+// minutes: one notification that names every part that is down and, for one alone, what does not work without it; the command and the technical
+// reason stay in Settings. Nothing is told while something is changing the installation (`shared/maintenance.mjs`), and a failure counts from
+// when that ended. A broken check that PASSES TWICE IN A ROW is back: nothing is pushed, and the notification is taken down once every part it
+// named is back. A check that flaps never gets past the debounce. A push that did not reach anyone's devices is not remembered as sent and is
+// tried again on the next pass.
 //
 // And the rules of the connectors (`shared/tool-watch.mjs`): a connector whose maker renamed or added tools is marked for Settings, with no push. It lists the
 // ones it can reach by itself as often as it calls them; the others are compared at a sync, and both write the same file.
@@ -25,6 +27,7 @@ import { notificationsIn } from "../notify/notifications.mjs";
 import { clientsDir as installClientsDir, installEnvFile } from "../../tenant/install.mjs";
 import { healthPath } from "../../shared/push-path.mjs";
 import { healthTag } from "../../shared/push-tags.mjs";
+import { maintenanceDir, quietUntil } from "../../shared/maintenance.mjs";
 import { ownerUserIdOf } from "../../tenant/scope.mjs";
 import { defaultPs, guardedPs, judgeComposeServices, checkIngress } from "../../install/doctor-compose.mjs";
 import { checkCode } from "../../install/doctor-code.mjs";
@@ -39,6 +42,8 @@ import { serverProbeHeaders } from "../../cli/lib/probe-headers.mjs";
 import { liveServers } from "../../tenant/assignment-tools.mjs";
 import { isListable, needsLooking, readWatch, summaryOf, updateWatch } from "../../shared/tool-watch.mjs";
 
+/** A fault is told once it has lasted this long, counted from the end of the last change to the installation. */
+export const TELL_AFTER_MS = 5 * 60_000;
 /** A check is broken after this many failed passes in a row. */
 export const FAIL_AFTER = 2;
 /** A broken check is back after this many passing passes in a row. */
@@ -76,6 +81,7 @@ export function step(state, results, { now, ran, failAfter = FAIL_AFTER, recover
     if (result.detail !== undefined) entry.detail = result.detail;
     if (result.status === "fail") {
       entry.last = "fail";
+      if (entry.fails === 0 && entry.status === "ok") entry.failedAt = now;
       entry.reason = result.reason ?? "failed";
       entry.fails += 1;
       entry.passes = 0;
@@ -92,6 +98,7 @@ export function step(state, results, { now, ran, failAfter = FAIL_AFTER, recover
       if (entry.status === "broken" && entry.passes >= recoverAfter) {
         entry.status = "ok";
         entry.since = now;
+        delete entry.failedAt;
         // Told it broke: tell it is back. Never told: it healed before anyone heard, so there is nothing to take back.
         // A connector somebody has looked at is no news to them.
         entry.owes = entry.told && result.group !== "tools" ? "up" : null;
@@ -105,11 +112,15 @@ export function step(state, results, { now, ran, failAfter = FAIL_AFTER, recover
   return { ...state, at: now, checks };
 }
 
-/** What the owner is owed: one `{ name, kind: "down" | "up", reason, since }` for each check whose change has not been told yet. */
-export function owed(state) {
+/**
+ * What the owner is owed: one `{ name, group, kind: "down" | "up", reason, since }` for each check whose change has not been told yet. A break
+ * is owed once it has lasted `TELL_AFTER_MS`, counted from `quietUntil` at the earliest (`shared/maintenance.mjs`).
+ */
+export function owed(state, { now, quietUntil = 0 }) {
+  const lasted = (entry) => now - Math.max(Date.parse(entry.failedAt ?? entry.since), quietUntil) >= TELL_AFTER_MS;
   return Object.entries(state.checks)
-    .filter(([, entry]) => entry.owes)
-    .map(([name, entry]) => ({ name, kind: entry.owes, reason: entry.reason, since: entry.since, ...(entry.detail === undefined ? {} : { detail: entry.detail }) }));
+    .filter(([, entry]) => entry.owes && (entry.owes === "up" || entry.detail !== undefined || lasted(entry)))
+    .map(([name, entry]) => ({ name, group: entry.group, kind: entry.owes, reason: entry.reason, since: entry.since, ...(entry.detail === undefined ? {} : { detail: entry.detail }) }));
 }
 
 /**
@@ -129,28 +140,55 @@ export function settle(state, covers, tag) {
   return { ...state, checks };
 }
 
+/** The one notification of the installation's faults: it names every part that is down, and goes when all of them are back. */
+const FAULTS_TAG = healthTag("installation");
+
+/** A check as the person knows it: its name, what does not work without it, and whether it is something connected that no longer answers. */
+export function partOf({ name, group }, { tenant, words }) {
+  const locale = String(tenant.locale?.default ?? "en").split("-")[0];
+  const product = tenant.persona?.name ?? "Vera";
+  if (group === "ingress") return words.part.address(product);
+  if (group === "docker") return words.part.docker(product);
+  if (group === "servers") {
+    const title = tenant.servers?.find((server) => server.name === name)?.title;
+    return words.part.connector((typeof title === "string" ? title : (title?.[locale] ?? title?.en)) ?? name);
+  }
+  if (group === "code") {
+    const [, what, id] = /^code (tracker|runner) (.+)$/.exec(name) ?? [];
+    if (what === "runner") return words.part.runner(id);
+    if (what === "tracker") {
+      const kind = tenant.code?.installations?.find((each) => each.id === id)?.tracker;
+      return words.part.tracker({ jira: "Jira", github: "GitHub", linear: "Linear" }[kind] ?? id);
+    }
+    return words.part.service("code");
+  }
+  return words.part.service(name.replace(/^vera-/, ""));
+}
+
 /**
- * What is done about what is owed, in order. Parts that broke make one push, by name, in the tenant's language. A part that is back pushes
- * nothing: the notification of its fault is taken down, once every part it named is back. A connector whose tools changed pushes nothing
- * either: the state file marks it for Settings.
+ * What is done about what is owed, in order. Parts that broke make one push, which names every part that is down, in the tenant's language.
+ * A part that is back pushes nothing: the notification is taken down, once every part it named is back. A connector whose tools changed
+ * pushes nothing either: the state file marks it for Settings.
  *
- * @param {{ name: string, kind: "down" | "up", detail?: object }[]} events
- * @param {{ checks: State["checks"], words: ReturnType<typeof notificationsIn>, now: number }} options
+ * @param {{ name: string, group?: string, kind: "down" | "up", detail?: object }[]} events
+ * @param {{ checks: State["checks"], tenant: object, words: ReturnType<typeof notificationsIn>, now: number }} options
  * @returns {{ payload?: { from: string, text: string, path: string, tag: string }, close?: string[], covers: { name: string, kind: string }[] }[]}
  */
-export function messagesFor(events, { checks, words, now }) {
+export function messagesFor(events, { checks, tenant, words }) {
   const out = [];
   const covers = (list) => list.map(({ name, kind }) => ({ name, kind }));
   const down = events.filter((event) => event.kind === "down" && event.detail === undefined);
   if (down.length > 0) {
-    const tag = down.length === 1 ? healthTag(down[0].name) : `health-down-${now}`;
-    out.push({ payload: { ...words.health({ names: down.map((event) => event.name) }), path: healthPath(), tag }, covers: covers(down) });
+    const due = new Set(down.map((event) => event.name));
+    const already = Object.entries(checks).filter(([name, entry]) => !due.has(name) && entry.told && entry.status === "broken").map(([name, entry]) => ({ name, group: entry.group }));
+    const parts = [...down, ...already].map((event) => partOf(event, { tenant, words }));
+    out.push({ payload: { ...words.health({ parts }), path: healthPath(), tag: FAULTS_TAG }, covers: covers(down) });
   }
   const quiet = events.filter((event) => event.kind === "up" || event.detail !== undefined);
   if (quiet.length > 0) {
     const back = new Set(quiet.filter((event) => event.kind === "up").map((event) => event.name));
-    const tags = [...new Set([...back].map((name) => checks[name]?.tag ?? healthTag(name)))];
-    const close = tags.filter((tag) => !Object.entries(checks).some(([name, entry]) => entry.tag === tag && entry.told && !back.has(name)));
+    const tags = [...new Set([...back].map((name) => checks[name]?.tag ?? FAULTS_TAG))];
+    const close = down.length ? [] : tags.filter((tag) => !Object.entries(checks).some(([name, entry]) => entry.tag === tag && entry.told && !back.has(name)));
     out.push({ ...(close.length ? { close } : {}), covers: covers(quiet) });
   }
   return out;
@@ -243,7 +281,7 @@ export async function watchRows({ tenant, stateDir, clientsDir, due, list = list
 
 /**
  * @param {{ repoRoot: string, tenant: string, compose?: string, json?: boolean, env?: NodeJS.ProcessEnv, deps?: object }} args
- *   `deps` are the test seams: `now` (a Date), `ps`, `ingress`, `server`, `code`, `push`, `close`, `stateDir`, `log`, `resolved` (a `{ tenant, tenantDir }`).
+ *   `deps` are the test seams: `now` (a Date), `ps`, `ingress`, `server`, `code`, `push`, `close`, `stateDir`, `maintenanceDir`, `log`, `resolved` (a `{ tenant, tenantDir }`).
  */
 export async function runSelfMonitor({ repoRoot, tenant: tenantId, compose: composeArg, json = false, env = process.env, deps = {} }, out = console.log) {
   const { tenant, tenantDir } = deps.resolved ?? resolveTenant(tenantId);
@@ -273,7 +311,8 @@ export async function runSelfMonitor({ repoRoot, tenant: tenantId, compose: comp
   state = step(state, results, { now, ran });
   if (serversRan) state = { ...state, serversAt: now };
 
-  const events = owed(state);
+  const quiet = quietUntil(deps.maintenanceDir ?? env.VERA_MAINTENANCE_DIR ?? maintenanceDir(defaultOutDir(tenant.id)), at.getTime());
+  const events = owed(state, { now: at.getTime(), quietUntil: quiet });
   if (events.length > 0) {
     const owner = ownerUserIdOf(tenant);
     if (owner === null) {
@@ -281,7 +320,7 @@ export async function runSelfMonitor({ repoRoot, tenant: tenantId, compose: comp
     } else {
       const push = deps.push ?? (async (payload, options) => (await import("../notify/librechat-say.mjs")).pushToEveryDevice(payload, options));
       const close = deps.close ?? (async (tags, options) => (await import("../notify/librechat-say.mjs")).closeNotifications({ tags, userId: owner }, options));
-      for (const message of messagesFor(events, { checks: state.checks, words: notificationsIn(tenant.locale?.default), now: at.getTime() })) {
+      for (const message of messagesFor(events, { checks: state.checks, tenant, words: notificationsIn(tenant.locale?.default) })) {
         try {
           if (!message.payload) {
             if (message.close) await close(message.close, { tenant, now: at.getTime() });

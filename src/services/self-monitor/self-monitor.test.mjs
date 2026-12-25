@@ -9,40 +9,42 @@ import { markSeen } from "../../shared/tool-watch.mjs";
 import { emptyState, messagesFor, owed, readState, runSelfMonitor, settle, step, watchRows } from "./self-monitor.mjs";
 
 const T = (n) => new Date(Date.UTC(2026, 10, 1, 10, n)).toISOString();
+/** Long enough after every break of these folds for it to have lasted. */
+const LATER = { now: Date.parse(T(59)) };
 const result = (name, ok, reason = "container is exited") => ({ name, group: "containers", status: ok ? "pass" : "fail", ...(ok ? {} : { reason }) });
 const fold = (state, name, ok, minute) => step(state, [result(name, ok)], { now: T(minute), ran: ["containers"] });
 
 test("a check must fail twice in a row to be broken, and a single failed pass is never told", () => {
   let state = fold(emptyState(), "vera-pages", true, 0);
   state = fold(state, "vera-pages", false, 1);
-  assert.deepEqual(owed(state), []);
+  assert.deepEqual(owed(state, LATER), []);
   state = fold(state, "vera-pages", true, 2);
   state = fold(state, "vera-pages", false, 3);
-  assert.deepEqual(owed(state), [], "a pass in between starts the count again");
+  assert.deepEqual(owed(state, LATER), [], "a pass in between starts the count again");
   state = fold(state, "vera-pages", false, 4);
-  assert.deepEqual(owed(state).map((e) => [e.name, e.kind, e.reason]), [["vera-pages", "down", "container is exited"]]);
+  assert.deepEqual(owed(state, LATER).map((e) => [e.name, e.kind, e.reason]), [["vera-pages", "down", "container is exited"]]);
 });
 
 test("a break is owed until it is told, then never again while it lasts; the recovery needs two passes and is owed once", () => {
   let state = fold(fold(fold(emptyState(), "a", true, 0), "a", false, 1), "a", false, 2);
   state = settle(state, [{ name: "a", kind: "down" }]);
   state = fold(fold(state, "a", false, 3), "a", false, 4);
-  assert.deepEqual(owed(state), [], "still broken, already told");
+  assert.deepEqual(owed(state, LATER), [], "still broken, already told");
   state = fold(state, "a", true, 5);
-  assert.deepEqual(owed(state), [], "one pass is not a recovery");
+  assert.deepEqual(owed(state, LATER), [], "one pass is not a recovery");
   assert.equal(state.checks.a.reason, "container is exited", "and until it is, the panel still says why");
   state = fold(state, "a", false, 6);
   state = fold(fold(state, "a", true, 7), "a", true, 8);
-  assert.deepEqual(owed(state).map((e) => e.kind), ["up"]);
+  assert.deepEqual(owed(state, LATER).map((e) => e.kind), ["up"]);
   state = settle(state, [{ name: "a", kind: "up" }]);
-  assert.deepEqual(owed(fold(state, "a", true, 9)), []);
+  assert.deepEqual(owed(fold(state, "a", true, 9), LATER), []);
 });
 
 test("a break that healed before the owner was told is not announced as a recovery", () => {
   let state = fold(fold(fold(emptyState(), "a", true, 0), "a", false, 1), "a", false, 2);
-  assert.equal(owed(state).length, 1);
+  assert.equal(owed(state, LATER).length, 1);
   state = fold(fold(state, "a", true, 3), "a", true, 4);
-  assert.deepEqual(owed(state), []);
+  assert.deepEqual(owed(state, LATER), []);
 });
 
 test("a check that is no longer asked about is forgotten, and one of a group not asked this pass is kept", () => {
@@ -51,22 +53,39 @@ test("a check that is no longer asked about is forgotten, and one of a group not
   assert.deepEqual(Object.keys(state.checks).sort(), ["b", "s"]);
 });
 
-test("the words: one part by its name, several counted and listed; a part that is back takes the fault's notification down", () => {
-  const en = notificationsIn("en");
-  const broken = { checks: {}, words: en, now: 1 };
-  const down = (name) => ({ name, kind: "down" });
-  const one = messagesFor([down("vera-pages")], broken);
-  assert.deepEqual(one.map(({ payload }) => [payload.from, payload.text, payload.path]), [["vera-pages is not working", "The reason is in Settings.", "/settings?area=features"]]);
-  const many = messagesFor(["a", "b", "c", "d", "e", "f"].map(down), broken);
-  assert.deepEqual([many.length, many[0].payload.from, many[0].payload.text], [1, "6 parts are not working", "a, b, c, d, e, f"]);
-  assert.equal(messagesFor([down("vera-pages")], { ...broken, words: notificationsIn("it") })[0].payload.from, "vera-pages non funziona");
+test("the words: one part by the name a person uses and what stops with it, several in one list; a part that is back takes the notification down", () => {
+  const tenant = { locale: { default: "en" }, servers: [{ name: "linear", title: { en: "Linear", it: "Linear" } }], code: { installations: [{ id: "lin", tracker: "linear" }] } };
+  const broken = { checks: {}, tenant, words: notificationsIn("en") };
+  const down = (name, group = "containers") => ({ name, group, kind: "down" });
+  const said = (event, over = broken) => {
+    const [{ payload }] = messagesFor([event], over);
+    return [payload.from, payload.text, payload.path];
+  };
+  assert.deepEqual(said(down("vera-pages")), ["Pages is not working", "Published pages do not open.", "/settings?area=features"]);
+  assert.deepEqual(said(down("code tracker lin", "code")).slice(0, 2), ["Linear disconnected", "Vera Code receives no cards."]);
+  assert.deepEqual(said(down("linear", "servers")).slice(0, 2), ["Linear disconnected", "Chats cannot use it."]);
+  assert.deepEqual(said(down("vera-pages"), { ...broken, words: notificationsIn("it"), tenant: { locale: { default: "it" } } }).slice(0, 2), ["Pagine: non funziona", "Le pagine pubblicate non si aprono."]);
 
-  const told = { told: true, tag: many[0].payload.tag };
+  const many = messagesFor([down("vera-pages"), down("vera-websearch")], broken);
+  assert.deepEqual([many.length, many[0].payload.from, many[0].payload.text], [1, "2 parts are not working", "Pages, Web search"]);
+  const tag = many[0].payload.tag;
+  const told = { told: true, status: "broken", group: "containers", tag };
+  const [next] = messagesFor([down("vera-watch")], { ...broken, checks: { "vera-pages": told } });
+  assert.deepEqual([next.payload.tag, next.payload.text], [tag, "Watches, Pages"], "a later fault replaces the notification and keeps what is still down");
+
   const checks = { a: told, b: told };
   const [first] = messagesFor([{ name: "a", kind: "up" }], { ...broken, checks });
   assert.deepEqual([first.payload, first.close], [undefined, undefined], "b is still down");
   const [last] = messagesFor([{ name: "b", kind: "up" }], { ...broken, checks: { a: { told: false }, b: told } });
-  assert.deepEqual([last.payload, last.close], [undefined, [many[0].payload.tag]]);
+  assert.deepEqual([last.payload, last.close], [undefined, [tag]]);
+});
+
+test("a break is told once it has lasted five minutes, counted from the end of the last change to the installation", () => {
+  const state = fold(fold(emptyState(), "a", false, 1), "a", false, 2);
+  assert.equal(state.checks.a.status, "broken", "Settings says so at once");
+  const at = (minute, quietUntil) => owed(state, { now: Date.parse(T(minute)), quietUntil }).length;
+  assert.deepEqual([at(5), at(6)], [0, 1]);
+  assert.deepEqual([at(10, Date.parse(T(10))), at(14, Date.parse(T(10))), at(15, Date.parse(T(10)))], [0, 0, 1]);
 });
 
 /** The whole pass, with the daemon and the push stubbed: what the owner's phone receives over a sequence of passes. */
@@ -82,13 +101,14 @@ function harness(over = {}) {
   const state = { push: async (payload) => ({ sent: 1, failed: [] }), ...over };
   let minute = 0;
   const pass = async () => {
-    minute += 1;
+    // Five minutes apart, so a check that fails twice has also lasted long enough to be told.
+    minute += 5;
     const seen = new Map([...[...up].map((name) => [name, { state: "running", health: null }]), ...[...stopped].map((name) => [name, { state: "exited", health: null }])]);
     await runSelfMonitor({
       repoRoot: "/opt/vera",
       tenant: tenant.id,
       env: { VERA_CLIENTS_DIR: "/nonexistent" },
-      deps: { resolved: { tenant, tenantDir: "/nonexistent" }, stateDir: dir, now: new Date(Date.UTC(2026, 10, 1, 10, minute)), ps: async () => seen, lazy: async () => activator.status, ingress: async () => ({ status: "pass" }), server: async () => ({ status: "skipped" }), log: () => {}, push: async (payload, opts) => { pushed.push({ payload, opts }); return state.push(payload); }, close: async (tags) => { closed.push(tags); } },
+      deps: { resolved: { tenant, tenantDir: "/nonexistent" }, stateDir: dir, maintenanceDir: join(dir, "maintenance"), now: new Date(Date.UTC(2026, 10, 1, 10, minute)), ps: async () => seen, lazy: async () => activator.status, ingress: async () => ({ status: "pass" }), server: async () => ({ status: "skipped" }), log: () => {}, push: async (payload, opts) => { pushed.push({ payload, opts }); return state.push(payload); }, close: async (tags) => { closed.push(tags); } },
     }, () => {});
   };
   return { dir, tenant, pushed, closed, up, stopped, activator, pass, state, done: () => rmSync(dir, { recursive: true, force: true }) };
@@ -113,7 +133,7 @@ test("stopping one service pushes the owner once, and starting it again takes th
     assert.equal(h.pushed.length, 0, "one failed pass is not enough");
     await h.pass();
     assert.equal(h.pushed.length, 1);
-    assert.equal(h.pushed[0].payload.from, "vera-pages is not working");
+    assert.equal(h.pushed[0].payload.from, "Pages is not working");
     assert.equal(h.pushed[0].opts.tenant.id, h.tenant.id);
     await h.pass();
     await h.pass();
@@ -178,9 +198,9 @@ test("a daemon that cannot be asked is one check of its own and the containers k
     const { dir, tenant } = h;
     const run = (ps, minute) => runSelfMonitor({ repoRoot: "/opt/vera", tenant: tenant.id, env: { VERA_CLIENTS_DIR: "/nonexistent" }, deps: { resolved: { tenant, tenantDir: "/nonexistent" }, stateDir: dir, now: new Date(Date.UTC(2026, 10, 1, 11, minute)), ps, ingress: async () => ({ status: "pass" }), server: async () => ({ status: "skipped" }), log: () => {}, push: async (payload) => { h.pushed.push({ payload }); return { sent: 1, failed: [] }; } } }, () => {});
     await run(async () => null, 1);
-    await run(async () => null, 2);
+    await run(async () => null, 7);
     assert.equal(h.pushed.length, 1);
-    assert.equal(h.pushed[0].payload.from, "docker is not working");
+    assert.equal(h.pushed[0].payload.from, "Vera's services is not working");
     assert.ok(Object.keys(readState(dir).checks).includes("vera-websearch"));
     assert.equal(readState(dir).checks["vera-websearch"].status, "ok");
   } finally {
@@ -199,7 +219,7 @@ test("with no owner user id nothing is pushed and the change stays owed", async 
       await runSelfMonitor({ repoRoot: "/opt/vera", tenant: tenant.id, env: { VERA_CLIENTS_DIR: "/nonexistent" }, deps: { resolved: { tenant, tenantDir: "/nonexistent" }, stateDir: dir, now: new Date(Date.UTC(2026, 10, 1, 10, minute)), ps, ingress: async () => ({ status: "pass" }), server: async () => ({ status: "skipped" }), log: () => {}, push: async (p) => { pushed.push(p); return { sent: 1, failed: [] }; } } }, () => {});
     }
     assert.equal(pushed.length, 0);
-    assert.ok(owed(readState(dir)).length > 0);
+    assert.ok(owed(readState(dir), LATER).length > 0);
     assert.match(readFileSync(join(dir, "state.json"), "utf8"), /"owes": "down"/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -235,7 +255,7 @@ test("a request-only service that is stopped and failed to start on its last req
     await h.pass();
     await h.pass();
     assert.equal(h.pushed.length, 1);
-    assert.equal(h.pushed[0].payload.from, "vera-pages is not working");
+    assert.equal(h.pushed[0].payload.from, "Pages is not working");
     assert.match(readState(h.dir).checks["vera-pages"].reason, /it did not start on its last request \(vera-pages stopped right after it was started/);
     // The next request starts it: the activator says so, the container runs, and the notification is taken down.
     h.stopped.delete("pages");
@@ -251,7 +271,7 @@ test("a request-only service that is stopped and failed to start on its last req
     h.activator.status = null;
     await h.pass();
     await h.pass();
-    assert.equal(h.pushed.at(-1).payload.from, "vera-artifacts is not working");
+    assert.equal(h.pushed.at(-1).payload.from, "Artifacts is not working");
     assert.match(readState(h.dir).checks["vera-artifacts"].reason, /the activator that starts it on a request does not answer/);
   } finally {
     h.done();
@@ -268,7 +288,7 @@ test("a service that always runs is broken when it is stopped, whatever the acti
     await h.pass();
     await h.pass();
     assert.equal(h.pushed.length, 1);
-    assert.equal(h.pushed[0].payload.from, "vera-escalation is not working");
+    assert.equal(h.pushed[0].payload.from, "Questions and approvals is not working");
   } finally {
     h.done();
   }
@@ -289,7 +309,7 @@ test("a connector that renames its tools is marked until somebody looks, and pus
     let state = emptyState();
     const pass = async (minute) => {
       state = step(state, (await rows()).map((row) => ({ ...row, group: "tools" })), { now: T(minute), ran: ["tools"] });
-      const messages = messagesFor(owed(state), { checks: state.checks, words, now: 1 });
+      const messages = messagesFor(owed(state, LATER), { checks: state.checks, words, now: 1 });
       for (const message of messages) state = settle(state, message.covers);
       return messages.filter((message) => message.payload || message.close);
     };

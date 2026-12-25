@@ -1,5 +1,7 @@
 // The pieces of the Settings service assembled for one tenant, used by the service (`service.mjs`) and by the operator's
 // `veractl config` (`src/cli/lib/config.mjs`), so both go through the same store, audit trail, jobs and validation.
+import { holdMaintenance } from "../../shared/maintenance.mjs";
+import { defaultOutDir } from "../../cli/lib/render.mjs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { parse as parseYaml } from "yaml";
@@ -37,7 +39,7 @@ export async function wireSettings({ tenant, tenantDir, can, env = process.env, 
   const where = await store.init();
   const audit = openAudit({ file: join(state, "audit.jsonl"), keyFile: env.VERA_AUDIT_KEY_FILE || join(configHome(env), "audit", `${tenant.id}.key`) });
   const runner = executor ?? executorFor({ tenantId: tenant.id, env });
-  const jobs = createJobs({ dir: join(state, "jobs"), executor: runner, rebuild: tenant.settings.rebuild });
+  const jobs = createJobs({ dir: join(state, "jobs"), executor: runner, rebuild: tenant.settings.rebuild, hold: () => holdMaintenance(defaultOutDir(tenant.id), "settings") });
   const settings = createSettings({ tenantId: tenant.id, tenantDir, store, audit, jobs, executor: runner, scratchDir: state, stateDir: stateRoot, can, env, resolveHost, browserProfilesFor, connectorCatalog: catalog, challengeCounts: () => challengeCounts(defaultChallengeFile()) });
   // The accounts a person signs in to (the subscription proxy's): the tenant file is read fresh, like the settings core does.
   const accounts = createAccounts({

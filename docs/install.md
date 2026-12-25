@@ -497,9 +497,10 @@ With `features.selfMonitor` on (`standard` and `full` turn it on; Settings, Feat
 
 What the owner is told, and when:
 
-- **A break**: a check that fails twice in a row. The push says it in the check's own sentence (`vera-pages is not working: container is exited.`, in the installation's language), once, not repeated while the check stays broken.
-- **A recovery**: a broken check that passes twice in a row, once. A break that healed before it was told is not announced as a recovery. The two share a notification tag, so on a phone the recovery replaces the break.
-- **Several at once** (the daemon went away, a restart of the whole project) are one push, listing four and counting the rest.
+- **A break** that has lasted five minutes. Settings shows it after two failed checks; the phone waits. One part is named as a person calls it, with what does not work without it ("Pages is not working", "Published pages do not open."); the command and the technical reason stay in Settings.
+- **Several at once** are one notification that names them. A part that breaks later replaces it and keeps the ones still down.
+- **A change to the installation** is no break: an update, a rollback, `veractl up` or `apply`, a restore and a Settings job each say they are working (a file with a heartbeat under `<state>/maintenance/`), nothing is told meanwhile, and a failure counts from when the change ended. One that died stops beating after two minutes, and one that has run for three hours counts as stuck, so neither keeps the check quiet.
+- **A recovery** pushes nothing: the notification is taken down once every part it named has passed twice.
 - **A flap** never reaches the phone: one failed pass is nothing and recovery needs two.
 - **A push that reached no device** is not marked as told and is tried again on the next pass. A tenant with no `access.ownerUserId` is told nothing.
 
