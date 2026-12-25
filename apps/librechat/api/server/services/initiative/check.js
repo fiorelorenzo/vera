@@ -180,6 +180,7 @@ function createInitiativeCheck({
           account: current.account,
           at: new Date(at),
         });
+        /** Asked once more only where it ran out before handing anything over: one that did would only spend it again. */
         if (LIMITS.has(outcome?.ended) && !retried) {
           later.push(kept({ ...round, retried: true }));
         }
