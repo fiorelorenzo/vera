@@ -10,11 +10,14 @@ import { Button, disabledFillClasses } from '@librechat/client';
 import { CardButton } from '@librechat/chat/components';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import type { InitiativeRow, RowAction } from './types';
+import { sendOf, setSend, useSend } from './sends';
 import { useLocalize } from '~/hooks';
 import { cn } from '~/utils';
 
 /** A row that was acted on, or that ended elsewhere, says so this long before it asks its list to fold it away. */
 export const SETTLED_LINGER_MS = 2000;
+/** A row that took a sheet by itself takes no press this long: the finger was on its way to the one before. */
+export const ARRIVAL_HOLD_MS = 400;
 
 /** What was written on a row and not sent, kept in memory for the visit: the panel that held the row may be replaced or closed. */
 const unsent = new Map<
@@ -31,12 +34,6 @@ const linkClasses =
 const lineClasses =
   'flex w-full min-w-0 items-center gap-3 px-3 py-3 text-left font-normal no-underline focus-visible:ring-ring-primary focus-visible:ring-2 focus-visible:outline-none focus-visible:ring-inset hover:bg-surface-hover motion-safe:transition-colors';
 
-type Phase =
-  | { at: 'idle' }
-  | { at: 'sending'; id: string }
-  | { at: 'sent'; label: string; said?: string }
-  | { at: 'failed'; message: string };
-
 export interface RowProps {
   row: InitiativeRow;
   open: boolean;
@@ -50,8 +47,12 @@ export interface RowProps {
   /** The sheet's title, which scrolls with the text, and what stands under its answers. */
   heading?: ReactNode;
   footer?: ReactNode;
-  /** An action went through, with what the row now says of it. */
+  /** An action went through, with what the row now says of it. Called even when this row has left the page meanwhile. */
   onAnswered?: (said: string) => void;
+  /** It arrived by itself where another row was: its first presses are not meant for it. */
+  arrived?: boolean;
+  /** A press of the sheet goes somewhere else: the sheet closes, its history entry taken by where it goes. */
+  onLeave?: () => void;
 }
 
 export default function Row({
@@ -64,6 +65,8 @@ export default function Row({
   heading,
   footer,
   onAnswered,
+  arrived = false,
+  onLeave,
 }: RowProps) {
   const localize = useLocalize();
   const bodyId = useId();
@@ -71,7 +74,10 @@ export default function Row({
   const root = useRef<HTMLDivElement>(null);
   const line = useRef<HTMLButtonElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
-  const [phase, setPhase] = useState<Phase>({ at: 'idle' });
+  const [sent, setSent] = useState<{ label: string; said?: string } | null>(null);
+  const pending = useSend(row.id);
+  const bornAt = useRef(Date.now());
+  const held = () => arrived && Date.now() - bornAt.current < ARRIVAL_HOLD_MS;
   /** The action whose words are being written, once its field was asked for. */
   const [writing, setWriting] = useState(() => unsent.get(row.id)?.writing ?? null);
   const [typed, setTyped] = useState(() => unsent.get(row.id)?.typed ?? '');
@@ -86,10 +92,14 @@ export default function Row({
   /** A row answered only with words shows its field at once. */
   const onlyText = textAction != null && row.actions.length === 1;
   const fieldShown = textAction != null && (onlyText || writing === textAction.id);
-  const done =
-    phase.at === 'sent'
-      ? (phase.said ?? localize('com_ui_row_done', { 0: phase.label }))
-      : row.closed;
+  const busy = pending?.at === 'sending';
+  let done: string | undefined;
+  if (sent != null) {
+    done = sent.said ?? localize('com_ui_row_done', { 0: sent.label });
+  } else if (!busy) {
+    /* While the person's own answer is out, its source closing the row is that answer arriving. */
+    done = row.closed;
+  }
   const ended = done != null;
   /** Whether the keyboard was on the row as it ended, read while its buttons are still on the page. */
   const hadFocus = useRef(false);
@@ -113,23 +123,28 @@ export default function Row({
     }
   });
 
+  /** A new function at each render of the list: the one of the moment the clock runs out is called. */
+  const settle = useRef(onSettled);
+  settle.current = onSettled;
   useEffect(() => {
     if (!ended) {
       return undefined;
     }
-    const timer = window.setTimeout(onSettled, SETTLED_LINGER_MS);
+    const timer = window.setTimeout(() => settle.current(), SETTLED_LINGER_MS);
     return () => window.clearTimeout(timer);
-    // `onSettled` is a new function at each render of the list: the clock starts when the row ends.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ended]);
 
   useEffect(() => {
+    /* A line has no field: what it read when it was drawn is not the newest. */
+    if (layout === 'line') {
+      return;
+    }
     if (typed !== '' || Object.keys(draft).length > 0) {
       unsent.set(row.id, { typed, writing, editing, draft });
     } else {
       unsent.delete(row.id);
     }
-  }, [row.id, typed, writing, editing, draft]);
+  }, [layout, row.id, typed, writing, editing, draft]);
 
   useEffect(() => {
     if (takeFocus) {
@@ -149,48 +164,46 @@ export default function Row({
     line.current?.focus();
   };
 
+  const fail = (message: string) => setSend(row.id, { at: 'failed', message });
   const press = async (action: RowAction) => {
-    if (phase.at === 'sending') {
+    /* Read where it is kept: another drawing of this row may have sent it since this one was drawn. */
+    if (held() || sendOf(row.id)?.at === 'sending') {
       return;
     }
     const words = typed.trim();
     if (action.text != null) {
       if (!fieldShown) {
-        setPhase({ at: 'idle' });
+        setSend(row.id, null);
         asksForField.current = true;
         setWriting(action.id);
         return;
       }
       if (action.text.required && words === '') {
-        setPhase({ at: 'failed', message: localize('com_ui_row_write_first') });
+        fail(localize('com_ui_row_write_first'));
         field.current?.focus();
         return;
       }
     } else if (fieldShown && words !== '' && textAction != null) {
-      setPhase({
-        at: 'failed',
-        message: localize('com_ui_row_words_elsewhere', { 0: textAction.label }),
-      });
+      fail(localize('com_ui_row_words_elsewhere', { 0: textAction.label }));
       return;
     }
-    setPhase({ at: 'sending', id: action.id });
+    setSend(row.id, { at: 'sending', id: action.id });
     /** The buttons go with the answer: whoever pressed one with the keyboard stays on the row. */
-    const held = root.current?.contains(document.activeElement) === true;
+    const hadKeyboard = root.current?.contains(document.activeElement) === true;
     try {
       await action.run({ ...(action.text != null && words !== '' && { text: words }), draft });
       const label = action.text != null && onlyText ? words : action.label;
-      setPhase({ at: 'sent', label, said: action.said });
+      setSent({ label, said: action.said });
+      setSend(row.id, null);
+      unsent.delete(row.id);
       onAnswered?.(action.said ?? localize('com_ui_row_done', { 0: label }));
       setTyped('');
       setDraft({});
-      if (held) {
+      if (hadKeyboard) {
         line.current?.focus();
       }
     } catch (error) {
-      setPhase({
-        at: 'failed',
-        message: error instanceof Error ? error.message : localize('com_ui_ask_error_unreachable'),
-      });
+      fail(error instanceof Error ? error.message : localize('com_ui_ask_error_unreachable'));
     }
   };
 
@@ -201,13 +214,17 @@ export default function Row({
     }
   };
 
-  const busy = phase.at === 'sending';
   /** A run writes its own options: past a few words they stack at full width instead of sharing a line. In a sheet they always do. */
   const stacked =
     layout === 'sheet' || row.actions.some((action) => action.label.length > LONG_ACTION_CHARS);
   const quiet = row.state === 'done';
+  /** A line has no body to say that an answer is out, or why it did not go. */
+  let trouble: string | undefined;
+  if (layout === 'line' && done == null && pending != null) {
+    trouble = pending.at === 'sending' ? localize('com_ui_sending') : pending.message;
+  }
   /** What became of it takes the place of what was said of it, so the row grows no line. */
-  const meta = done ?? [row.voice, row.note].filter(Boolean).join(' · ');
+  const meta = done ?? trouble ?? [row.voice, row.note].filter(Boolean).join(' · ');
   const text = (
     <>
       {layout !== 'line' && (
@@ -232,7 +249,13 @@ export default function Row({
           {row.title}
         </span>
         {meta !== '' && (
-          <span aria-live="polite" className="text-text-secondary block truncate text-xs">
+          <span
+            aria-live="polite"
+            className={cn(
+              'block truncate text-xs',
+              trouble != null && !busy ? 'text-status-error' : 'text-text-secondary',
+            )}
+          >
             {meta}
           </span>
         )}
@@ -351,7 +374,9 @@ export default function Row({
             disabled={busy}
             onChange={(event) => {
               setTyped(event.target.value);
-              setPhase({ at: 'idle' });
+              if (!busy) {
+                setSend(row.id, null);
+              }
             }}
             className={fieldClasses}
           />
@@ -368,7 +393,7 @@ export default function Row({
     >
       {row.actions.map((action, index) => {
         const describedBy = `${bodyId}-${index}`;
-        const pressed = phase.at === 'sending' && phase.id === action.id;
+        const pressed = pending?.at === 'sending' && pending.id === action.id;
         return (
           <div key={action.id} className={cn('flex flex-col gap-1', !stacked && 'sm:max-w-48')}>
             {action.to != null ? (
@@ -381,7 +406,19 @@ export default function Row({
                   !stacked && 'sm:w-auto sm:self-start',
                 )}
               >
-                <Link to={action.to}>{action.label}</Link>
+                <Link
+                  to={action.to}
+                  replace={layout === 'sheet'}
+                  onClick={(event) => {
+                    if (held()) {
+                      event.preventDefault();
+                      return;
+                    }
+                    onLeave?.();
+                  }}
+                >
+                  {action.label}
+                </Link>
               </Button>
             ) : (
               <CardButton
@@ -408,9 +445,9 @@ export default function Row({
       })}
     </div>
   );
-  const problem = done == null && phase.at === 'failed' && (
+  const problem = done == null && pending?.at === 'failed' && (
     <p role="alert" className="text-status-error mt-3 text-sm">
-      {phase.message}
+      {pending.message}
     </p>
   );
 

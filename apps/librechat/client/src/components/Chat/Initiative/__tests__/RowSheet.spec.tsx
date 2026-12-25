@@ -1,9 +1,9 @@
-import { MemoryRouter } from 'react-router-dom';
+import { BrowserRouter, MemoryRouter } from 'react-router-dom';
 import { SquareCheck } from 'lucide-react';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import type { InitiativeRow } from '../types';
 import { SWIPE_CLOSE_PX } from '../RowSheet';
-import { SETTLED_LINGER_MS } from '../Row';
+import { ARRIVAL_HOLD_MS, SETTLED_LINGER_MS } from '../Row';
 import RowList from '../RowList';
 
 jest.mock('~/hooks', () => ({
@@ -97,10 +97,12 @@ it('says an answer for a moment, shows the next one, and closes after the last',
   await pass(SETTLED_LINGER_MS);
   expect(within(sheet() as HTMLElement).getByText('All of c')).toBeTruthy();
 
+  await pass(ARRIVAL_HOLD_MS);
   await press('Merge');
   await pass(SETTLED_LINGER_MS);
   expect(within(sheet() as HTMLElement).getByText('All of a')).toBeTruthy();
 
+  await pass(ARRIVAL_HOLD_MS);
   await press('Merge');
   await pass(SETTLED_LINGER_MS);
   expect(sheet()).toBeNull();
@@ -178,4 +180,133 @@ it('opens the sheet on the question a notification asked for, one behind the lim
   draw([row('a'), row('b'), row('c')], 'c');
 
   expect(within(sheet() as HTMLElement).getByText('All of c')).toBeTruthy();
+});
+
+const list = (rows: InitiativeRow[], phone = true) => (
+  <MemoryRouter>
+    <RowList rows={rows} label="Waiting" grouped sheet={phone} limit={phone ? 2 : undefined} />
+  </MemoryRouter>
+);
+const inSheet = () => within(sheet() as HTMLElement);
+
+it('closes for a press that leaves for an address, which takes the history entry of the sheet', async () => {
+  const there = row('a', {
+    actions: [{ id: 'open', label: 'Open in chat', to: '/c/new?spec=v&matter=a', run: jest.fn() }],
+  });
+  render(
+    <BrowserRouter>
+      <RowList rows={[there]} label="Waiting" grouped sheet limit={2} />
+    </BrowserRouter>,
+  );
+  openRow('a');
+  const length = window.history.length;
+
+  await act(async () => {
+    fireEvent.click(inSheet().getByRole('link', { name: 'Open in chat' }));
+  });
+
+  expect(sheet()).toBeNull();
+  expect(window.location.search).toBe('?spec=v&matter=a');
+  expect(window.history.length).toBe(length);
+  expect(window.history.state?.rowSheet).toBeUndefined();
+});
+
+it('stays on a row behind the line for the rest when its source drops it', async () => {
+  const rows = [row('a'), row('b'), row('c')];
+  const view = render(list(rows));
+  openRow('a');
+  await press('Next');
+  await press('Next');
+
+  view.rerender(list(rows.slice(0, 2)));
+
+  expect(inSheet().getByText('All of c')).toBeTruthy();
+  expect(inSheet().getByRole('status').textContent).toBe('No longer waiting.');
+});
+
+it('keeps an answer on its way by row: no second one goes, and a refusal is said on the line and in the sheet', async () => {
+  let refuse: (error: Error) => void = () => {};
+  run.mockImplementationOnce(
+    () =>
+      new Promise<void>((_resolve, reject) => {
+        refuse = reject;
+      }),
+  );
+  draw([row('s-a'), row('s-b')]);
+  openRow('s-a');
+  await press('Merge');
+  await press('Close');
+  expect(lineOf('s-a').textContent).toContain('Sending');
+
+  openRow('s-a');
+  await press('Merge');
+  expect(run).toHaveBeenCalledTimes(1);
+  await press('Next');
+
+  await act(async () => {
+    refuse(new Error('The service is away.'));
+  });
+  await press('Close');
+  expect(lineOf('s-a').textContent).toContain('The service is away.');
+  openRow('s-a');
+  expect(inSheet().getByRole('alert').textContent).toBe('The service is away.');
+});
+
+it('closes the sheet for good when the window grows wide, and keeps the words typed last', async () => {
+  const wide = row('wide', { actions: worded.actions });
+  const view = render(list([wide]));
+  openRow('wide');
+  fireEvent.change(screen.getByRole('textbox', { name: 'Words' }), {
+    target: { value: 'Typed on the phone' },
+  });
+
+  view.rerender(list([wide], false));
+
+  expect(sheet()).toBeNull();
+  await pass(100);
+  expect(window.history.state?.rowSheet).toBeUndefined();
+  fireEvent.click(lineOf('wide'));
+  expect((screen.getByRole('textbox', { name: 'Words' }) as HTMLTextAreaElement).value).toBe(
+    'Typed on the phone',
+  );
+  view.rerender(list([wide]));
+  expect(sheet()).toBeNull();
+});
+
+it('gives the new title the focus on Next', async () => {
+  draw([row('a'), row('b')]);
+  openRow('a');
+  const next = inSheet().getByRole('button', { name: 'Next' });
+  next.focus();
+
+  await press('Next');
+
+  expect(document.activeElement?.textContent).toBe('Title b');
+});
+
+it('stays on a row that ended elsewhere', async () => {
+  const rows = [row('e-a'), row('e-b')];
+  const view = render(list(rows));
+  openRow('e-a');
+
+  view.rerender(list([{ ...rows[0], closed: 'Already answered.' }, rows[1]]));
+  await pass(SETTLED_LINGER_MS * 2);
+
+  expect(inSheet().getByText('All of e-a')).toBeTruthy();
+  expect(inSheet().getByRole('status').textContent).toBe('Already answered.');
+});
+
+it('takes no press for a moment on a row that took the sheet by itself', async () => {
+  draw([row('h-a'), row('h-b')]);
+  openRow('h-a');
+  await press('Merge');
+  await pass(SETTLED_LINGER_MS);
+  expect(inSheet().getByText('All of h-b')).toBeTruthy();
+
+  await press('Merge');
+  expect(run).toHaveBeenCalledTimes(1);
+
+  await pass(ARRIVAL_HOLD_MS);
+  await press('Merge');
+  expect(run).toHaveBeenCalledTimes(2);
 });

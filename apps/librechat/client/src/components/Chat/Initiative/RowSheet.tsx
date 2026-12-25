@@ -3,7 +3,7 @@
  * full-width buttons at the thumb, and where it stands among the others. It closes by its cross, the scrim, Escape, the back button
  * and a swipe down, and stays above the phone's keyboard.
  */
-import { useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import type { TouchEvent } from 'react';
 import { X } from 'lucide-react';
 import { Button, OGDialog, OGDialogClose, OGDialogContent, OGDialogTitle } from '@librechat/client';
@@ -26,6 +26,10 @@ export interface RowSheetProps {
   onAnswered: (said: string) => void;
   /** The keyboard goes back to the list. */
   onReturnFocus: () => void;
+  /** The row took the sheet by itself. */
+  arrived: boolean;
+  /** A press went somewhere else. */
+  onLeave: () => void;
 }
 
 export default function RowSheet({
@@ -37,12 +41,19 @@ export default function RowSheet({
   onSettled,
   onAnswered,
   onReturnFocus,
+  arrived,
+  onLeave,
 }: RowSheetProps) {
   const localize = useLocalize();
   const sheet = useRef<HTMLDivElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
   /** Where a pull that may close the sheet started. */
   const pull = useRef<number | null>(null);
+
+  /* The button that moved it went with the row before: the new title takes the focus, and is read. */
+  useEffect(() => {
+    title.current?.focus();
+  }, [row.id]);
 
   const onTouchStart = (event: TouchEvent) => {
     const target = event.target as HTMLElement;
@@ -118,6 +129,8 @@ export default function RowSheet({
             onOpenChange={() => {}}
             onSettled={onSettled}
             onAnswered={onAnswered}
+            arrived={arrived}
+            onLeave={onLeave}
             heading={
               <OGDialogTitle ref={title} tabIndex={-1} className="mb-2">
                 <span className="block leading-7 [overflow-wrap:anywhere]">{row.title}</span>

@@ -14,6 +14,7 @@ import type { ReactNode } from 'react';
 import { Reveal } from '../Reveal';
 import type { InitiativeRow, InitiativeState } from './types';
 import RowSheet from './RowSheet';
+import { setSend } from './sends';
 import Row from './Row';
 import { useLocalize } from '~/hooks';
 import { cn } from '~/utils';
@@ -81,6 +82,8 @@ export default function RowList({
   /** The row the sheet shows, and what was answered in it, said on the line behind. */
   const [shownInSheet, setShownInSheet] = useState<string | null>(null);
   const [answered, setAnswered] = useState<Record<string, string>>({});
+  /** The sheet moved to its row by itself, after an answer. */
+  const [arrived, setArrived] = useState(false);
   /** The line the keyboard goes back to when the sheet closes. */
   const lastInSheet = useRef<string | null>(null);
   const [focused, setFocused] = useState<string | null>(null);
@@ -97,6 +100,7 @@ export default function RowList({
     for (const id of forgotten) {
       held.current.delete(id);
       drawn.current.delete(id);
+      setSend(id, null);
       if (startsOpen.current === id) {
         startsOpen.current = null;
       }
@@ -133,8 +137,10 @@ export default function RowList({
         held.current.set(id, { ...row, closed });
       }
     }
-    /* Nobody saw it: there is nothing to say, and nothing to count. One asked for by its notification says what became of it. */
-    if (closed != null && !drawn.current.has(id) && id !== focusId) {
+    /* Nobody saw it: there is nothing to say, and nothing to count. One asked for by its notification, or in the sheet, says what
+     * became of it. */
+    const ended = closed ?? answered[id];
+    if (ended != null && !drawn.current.has(id) && id !== focusId && id !== shownInSheet) {
       held.current.delete(id);
     }
   }
@@ -187,14 +193,15 @@ export default function RowList({
   const through = sheet
     ? asked.filter((row) => row.opens === 'here' && (row.closed == null || row.id === shownInSheet))
     : [];
-  /* A row it shows is read as its source has it: what was answered in it, the sheet says itself. */
-  const inSheet = sheet && shownInSheet != null ? held.current.get(shownInSheet) : undefined;
+  const inSheet =
+    sheet && shownInSheet != null ? ordered.find((row) => row.id === shownInSheet) : undefined;
 
   const openSheet = (id: string) => {
     if (window.history.state?.rowSheet !== true) {
       window.history.pushState({ ...window.history.state, rowSheet: true }, '');
     }
     lastInSheet.current = id;
+    setArrived(false);
     setShownInSheet(id);
   };
   const closeSheet = () => {
@@ -211,6 +218,10 @@ export default function RowList({
   };
   /** The sheet said what became of its row: it leaves the list, and the next one takes the sheet. */
   const settledInSheet = (id: string) => {
+    /* Only the person's own answer moves it on: one that ended elsewhere stays, to be read. */
+    if (answered[id] == null) {
+      return;
+    }
     const next = after(id);
     setClosing((current) => [...current, id]);
     setGone((current) => [...current, id]);
@@ -219,13 +230,26 @@ export default function RowList({
       return;
     }
     lastInSheet.current = next;
+    setArrived(true);
     setShownInSheet(next);
   };
   const returnFocus = () => {
+    /* A press that left the sheet for another place takes the focus with it. */
+    if (lastInSheet.current == null) {
+      return;
+    }
     const lines = [...(root.current?.querySelectorAll<HTMLElement>('[data-testid="row"]') ?? [])];
     const line = lines.find((node) => node.dataset.rowId === lastInSheet.current) ?? lines[0];
     line?.querySelector<HTMLElement>('button, a')?.focus({ preventScroll: true });
   };
+
+  /* A window grown wide has no sheet, and neither does a row that is gone: nothing stays open unseen. */
+  const unseen = shownInSheet != null && inSheet == null;
+  useEffect(() => {
+    if (unseen) {
+      closeSheet();
+    }
+  }, [unseen]);
 
   /* The back button closes the sheet: its entry is gone from the history. */
   useEffect(() => {
@@ -329,8 +353,11 @@ export default function RowList({
           testId="row-reveal"
         >
           <Row
+            /* Another drawing of the row reads what was typed on it since. */
+            key={line ? 'line' : 'inline'}
             row={row}
             layout={line ? 'line' : 'inline'}
+            onAnswered={(said) => setAnswered((current) => ({ ...current, [row.id]: said }))}
             open={opened[row.id] ?? (!sheet && row.id === startsOpen.current)}
             onOpenChange={(open) =>
               line ? openSheet(row.id) : setOpened((current) => ({ ...current, [row.id]: open }))
@@ -427,10 +454,16 @@ export default function RowList({
             const next = after(inSheet.id);
             if (next != null) {
               lastInSheet.current = next;
+              setArrived(false);
               setShownInSheet(next);
             }
           }}
           onClose={closeSheet}
+          arrived={arrived}
+          onLeave={() => {
+            lastInSheet.current = null;
+            setShownInSheet(null);
+          }}
           onSettled={() => settledInSheet(inSheet.id)}
           onAnswered={(said) => setAnswered((current) => ({ ...current, [inSheet.id]: said }))}
           onReturnFocus={returnFocus}

@@ -111,8 +111,10 @@ machine's name, else Vera.
 - A phone (`PHONE_QUERY`) shows two rows of each group, then "Show all (n)", which draws the rest in place. A row there is a title
   of at most two lines and one short line, and a press opens it in a sheet from the bottom (`RowSheet.tsx`, the client's dialog):
   who and when, the whole title and text, facts, links, draft fields, the answers as full-width buttons at the bottom, "3 of 5" and
-  "Next" (through every row that waits, those behind "Show all" too). An answer is said for two seconds and the next row takes the
-  sheet; with none left it closes. The cross, the scrim, Escape, the back button (the sheet has its own history entry) and a swipe
+  "Next" (through every row that waits, those behind "Show all" too). The person's own answer is said for two seconds and the next
+  row takes the sheet, its buttons taking no press for 400 ms; with none left it closes. A row ended elsewhere says so and stays.
+  An answer on its way, or refused, is kept by row (`sends.ts`): the line says it, and no second answer goes meanwhile. A press
+  that leaves for an address closes the sheet and takes its history entry, and a window grown wide closes it too. The cross, the scrim, Escape, the back button (the sheet has its own history entry) and a swipe
   down close it, the focus goes in and comes back to the row's line, words half typed are kept, and it stays above the keyboard
   (`--app-height`, `useKeyboardInset`). A notification's question opens the sheet on it. A row that is answered at an address stays
   a link.
@@ -212,7 +214,7 @@ After the reader, up to two of the matters it found worth preparing are made (`m
 
 ### The last pass
 
-After a person's rounds, one call with **no tools** reads the open matters of every voice (`lastPass.js`), orders them by deadline and consequence, groups those that are one thing or that clash, and writes the opening line in the person's language (the page's at their last message, else the installation's). The answer is reduced to an order and groups of the matters it was given and short plain texts of at most 200 characters (a longer one ends at its last whole sentence, else at a word with an ellipsis, an abbreviation such as `sig.` ending none; a matter's title likewise at 120) with no address, IBAN, phone number or long run of digits (such a text is dropped): it cannot make a matter or an action. With nothing open there is no call and no line.
+After a person's rounds, one call with **no tools** reads the open matters of every voice (`lastPass.js`), orders them by deadline and consequence, groups those that are one thing or that clash, and writes the opening line in the person's language (the page's at their last message, else the installation's). The answer is reduced to an order and groups of the matters it was given and short plain texts, a group's note of at most 200 characters and the opening line of at most 120, asked for at 90 (a longer one ends at its last whole sentence, else at a word with an ellipsis, an abbreviation such as `sig.` ending none; a matter's title likewise at 120) with no address, IBAN, phone number or long run of digits (such a text is dropped): it cannot make a matter or an action. With nothing open there is no call and no line.
 
 It reads the rounds' matters only (those with what a round found), never the records of the quick prompts job. It is the only run that sees more than one voice. What it says is kept with the person's check record (`initiativechecks.brief`), not as matters, and no reader or maker is ever given it.
 
