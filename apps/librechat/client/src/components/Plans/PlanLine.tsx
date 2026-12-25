@@ -55,18 +55,24 @@ function ChatPlan({ conversationId, submitting }: { conversationId: string; subm
     >
       <div className="border-border-light bg-surface-primary mb-2 rounded-xl border px-3 py-2">
         <PlanHeader plan={plan} act={act} />
-        {rows.length > 0 && (
-          <div className="border-border-light mt-2 max-h-[40vh] overflow-y-auto border-t">
-            <RowList
-              rows={rows.map((row) => ({ ...row, state: 'blocking' as const }))}
-              label={localize('com_ui_waiting_title')}
-              openBlocking
-              focusId={focus}
-              onFocused={() => setFocus(null)}
-            />
-          </div>
-        )}
       </div>
+      {rows.length > 0 && (
+        <div className="mb-2 max-h-[40vh] overflow-y-auto">
+          <RowList
+            /* The plan is named above them, and it is stopped on them: the first starts open. */
+            rows={rows.map((row) => ({
+              ...row,
+              voice: undefined,
+              note: undefined,
+              state: 'blocking' as const,
+            }))}
+            label={localize('com_ui_waiting_title')}
+            openBlocking
+            focusId={focus}
+            onFocused={() => setFocus(null)}
+          />
+        </div>
+      )}
     </section>
   );
 }

@@ -57,8 +57,12 @@ function PlanCard({
         </Button>
       </PlanHeader>
       {rows.length > 0 && (
-        <div className="border-border-light mt-2 border-t">
-          <RowList rows={rows} label={localize('com_ui_waiting_title')} />
+        <div className="mt-2">
+          <RowList
+            /* The plan is named above them. */
+            rows={rows.map((row) => ({ ...row, voice: undefined, note: undefined }))}
+            label={localize('com_ui_waiting_title')}
+          />
         </div>
       )}
       {open && (
