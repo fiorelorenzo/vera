@@ -194,6 +194,7 @@ describe('GET /api/approvals/decisions', () => {
         name: 'send_mail',
         decision: 'reject',
         reason: 'not yet',
+        messageId: 'response-1',
         decidedAt: new Date('2026-12-25T10:00:00.000Z'),
       },
     ]);
@@ -213,6 +214,8 @@ describe('GET /api/approvals/decisions', () => {
         decision: 'reject',
         reason: 'not yet',
         outcome: null,
+        withheld: null,
+        messageId: 'response-1',
         decidedAt: '2026-12-25T10:00:00.000Z',
       },
     ]);

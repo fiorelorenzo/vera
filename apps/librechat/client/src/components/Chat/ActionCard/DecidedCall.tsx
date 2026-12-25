@@ -9,6 +9,7 @@ import { useTranslation } from 'react-i18next';
 import { editedFields } from 'librechat-data-provider';
 import type { StoredDecision } from 'librechat-data-provider';
 import { buildApprovalPreview, parseToolName } from '@librechat/chat';
+import { useToolContentPending, useToolContentRequest } from '@librechat/chat/react';
 import { CardFolded, CardFrame } from '@librechat/chat/components';
 import type { CardState } from '@librechat/chat/components';
 import {
@@ -16,10 +17,11 @@ import {
   parseMessagePreview,
   readsAsMessage,
 } from '~/components/Chat/approval/ArgumentsPreview';
-import { useStoredDecisions } from './decisions';
+import { decisionOf, useStoredDecisions } from './decisions';
 import { toolStepLabel } from '~/utils/toolSteps';
 import { useLocalize } from '~/hooks';
 import type { TranslationKeys } from '~/hooks';
+import { useMessageContext } from '~/Providers/MessageContext';
 import { formatDay, formatTime } from '~/utils';
 
 const MAX_NAMED = 2;
@@ -75,6 +77,30 @@ function recipients(
   return `${all.slice(0, MAX_NAMED).join(', ')}${rest > 0 ? `, +${rest}` : ''}`;
 }
 
+/**
+ * What the open line shows of the call. A reloaded thread holds a long call as a preview: opening the line asks for the stored
+ * part, and nothing cut is drawn while it is on its way (the part says it is loading).
+ */
+function HeldCall({
+  request,
+  preview,
+  toolCallId,
+}: {
+  request: Parameters<typeof ArgumentsPreview>[0]['request'];
+  preview: Parameters<typeof ArgumentsPreview>[0]['preview'];
+  toolCallId: string;
+}): ReactNode {
+  useToolContentRequest(true);
+  if (useToolContentPending()) {
+    return null;
+  }
+  return (
+    <div className="mt-2">
+      <ArgumentsPreview request={request} preview={preview} actionId={`decided:${toolCallId}`} />
+    </div>
+  );
+}
+
 function DecidedRecord({
   row,
   name,
@@ -113,9 +139,16 @@ function DecidedRecord({
 
   let state: CardState = row.decision === 'reject' ? 'declined' : 'done';
   let chip = localize(DECIDED_KEY[row.decision]);
-  if (row.outcome === 'failed') {
+  /** An approved call that did not surely run never wears the done tick. */
+  if (row.withheld === 'refused') {
+    state = 'failed';
+    chip = localize('com_ui_decided_not_sent');
+  } else if (row.outcome === 'failed') {
     state = 'failed';
     chip = localize('com_ui_decided_failed');
+  } else if (row.outcome === 'unknown') {
+    state = 'failed';
+    chip = localize('com_ui_decided_unknown');
   }
   const decidedAt = new Date(row.decidedAt);
   const when = `${formatDay(decidedAt, i18n.language)}, ${formatTime(decidedAt, i18n.language)}`;
@@ -137,13 +170,7 @@ function DecidedRecord({
         {row.reason != null && (
           <p className="text-text-primary mt-1 text-sm [overflow-wrap:anywhere]">{row.reason}</p>
         )}
-        <div className="mt-2">
-          <ArgumentsPreview
-            request={request}
-            preview={preview}
-            actionId={`decided:${toolCallId}`}
-          />
-        </div>
+        <HeldCall request={request} preview={preview} toolCallId={toolCallId} />
       </CardFolded>
     </CardFrame>
   );
@@ -161,7 +188,8 @@ function DecidedCall({
   args: unknown;
   output: unknown;
 }): ReactNode {
-  const row = useStoredDecisions().get(toolCallId);
+  const { messageId } = useMessageContext();
+  const row = decisionOf(useStoredDecisions(), messageId, toolCallId);
   /** An id a provider used twice is told apart by the tool. */
   if (row == null || row.name !== name) {
     return null;

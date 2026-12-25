@@ -1,5 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { ToolContentPendingContext, ToolContentRequestContext } from '@librechat/chat/react';
+import type { StoredDecision } from 'librechat-data-provider';
 import DecidedCall from '../DecidedCall';
 import { DecisionsProvider } from '../decisions';
 
@@ -31,7 +33,12 @@ jest.mock('librechat-data-provider', () => {
 
 const NAME = 'send_gmail_message_mcp_mail';
 
-function renderDecided(decision: 'approve' | 'edit' | 'reject', output: string) {
+function renderDecided(
+  decision: 'approve' | 'edit' | 'reject',
+  output: string,
+  row: Partial<StoredDecision> = {},
+  previewed?: { request: () => void },
+) {
   mockDecisions.mockResolvedValue({
     decisions: [
       {
@@ -41,18 +48,32 @@ function renderDecided(decision: 'approve' | 'edit' | 'reject', output: string) 
         reason: null,
         outcome: null,
         decidedAt: '2026-12-25T10:00:00.000Z',
+        messageId: null,
+        withheld: null,
+        ...row,
       },
     ],
   });
+  const card = (
+    <DecidedCall
+      toolCallId="call-1"
+      name={NAME}
+      args='{"to":"a@example.com","body":"first","cc":"b@example.com"}'
+      output={output}
+    />
+  );
   render(
     <QueryClientProvider client={new QueryClient()}>
       <DecisionsProvider conversationId="chat-1">
-        <DecidedCall
-          toolCallId="call-1"
-          name={NAME}
-          args='{"to":"a@example.com","body":"first","cc":"b@example.com"}'
-          output={output}
-        />
+        {previewed == null ? (
+          card
+        ) : (
+          <ToolContentRequestContext.Provider value={previewed.request}>
+            <ToolContentPendingContext.Provider value={true}>
+              {card}
+            </ToolContentPendingContext.Provider>
+          </ToolContentRequestContext.Provider>
+        )}
       </DecisionsProvider>
     </QueryClientProvider>,
   );
@@ -78,4 +99,40 @@ it('opens an edited call to what was sent, not to what the voice wrote', async (
 
   fireEvent.click(await screen.findByTestId('action-card-folded'));
   expect(screen.getByTestId('sent').textContent).toBe('{"to":"a@example.com","body":"mine"}');
+});
+
+it('asks for the stored part of a previewed call when its line opens, and draws nothing cut', async () => {
+  const request = jest.fn();
+  renderDecided('approve', 'sent', {}, { request });
+
+  const line = await screen.findByTestId('action-card-folded');
+  expect(request).not.toHaveBeenCalled();
+  fireEvent.click(line);
+  expect(request).toHaveBeenCalled();
+  expect(screen.queryByTestId('sent')).not.toBeInTheDocument();
+});
+
+it('asks for the stored part of an edited call whose note the preview cut', async () => {
+  const request = jest.fn();
+  renderDecided(
+    'edit',
+    'The person edited this call on its card before it ran. What was sent in the fields they changed: {"body":"mi\\n…\\nsent',
+    {},
+    { request },
+  );
+
+  fireEvent.click(await screen.findByTestId('action-card-folded'));
+  expect(request).toHaveBeenCalled();
+  expect(screen.queryByTestId('sent')).not.toBeInTheDocument();
+});
+
+it.each([
+  [{ withheld: 'refused' as const }, 'Approved, not sent'],
+  [{ outcome: 'unknown' as const }, 'Approved, outcome unknown'],
+])('never ticks a call that did not surely run (%o)', async (row, words) => {
+  renderDecided('approve', 'x', row);
+
+  const line = await screen.findByTestId('action-card-folded');
+  expect(line).toHaveTextContent(words);
+  expect(line.querySelector('.text-status-success')).toBeNull();
 });

@@ -33,7 +33,7 @@ import type {
 import type { ReasoningDisclosures, ToolDisclosures, NestedCall } from '@librechat/chat/react';
 import type { ActivityPhaseSegment } from '@librechat/chat';
 import type { ReactNode, ReactElement } from 'react';
-import { useStoredDecisions } from '~/components/Chat/ActionCard/decisions';
+import { keepsOwnLine, useStoredDecisions } from '~/components/Chat/ActionCard/decisions';
 import type { ToolCallGroupExpansionState } from './ToolCallGroup';
 import type { MCPAppResourceOccurrence } from '~/utils/mcpApps';
 import {
@@ -843,7 +843,10 @@ const ContentPartsBody = memo(function ContentPartsBody({
 
   /** TENANT-ONLY */
   const decisions = useStoredDecisions();
-  const isDecided = useCallback((toolCallId: string) => decisions.has(toolCallId), [decisions]);
+  const isDecided = useMemo(
+    () => keepsOwnLine(decisions, messageId, content),
+    [decisions, messageId, content],
+  );
 
   const sequentialParts = useMemo(() => {
     const parts: PartWithIndex[] = [];

@@ -63,6 +63,7 @@ import { presentedFromQuestions } from '~/components/Chat/Surface/presented';
 import RetrievalCall from './RetrievalCall';
 import { ThreadToolApproval } from './ToolApproval';
 import DecidedCall from '~/components/Chat/ActionCard/DecidedCall';
+import DelegatedDecisions from '~/components/Chat/ActionCard/DelegatedDecisions';
 import AgentHandoff from './AgentHandoff';
 import CodeAnalyze from './CodeAnalyze';
 import WebSearch from './WebSearch';
@@ -467,6 +468,12 @@ const wrapTool = (card: ReactNode, { toolCall, isSubmitting }: ToolRenderProps) 
   return (
     <>
       {preparedCard}
+      {/* TENANT-ONLY: a delegated voice's decided calls keep their lines under its row. */}
+      {toolCall.name === Constants.SUBAGENT && (
+        <DelegatedDecisions
+          content={(toolCall as { subagent_content?: unknown }).subagent_content}
+        />
+      )}
       {/* TENANT-ONLY: a call the person decided keeps its line, from the stored decision. */}
       {(toolCall.output?.length ?? 0) > 0 && (
         <DecidedCall

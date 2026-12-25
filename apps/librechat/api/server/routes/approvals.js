@@ -31,13 +31,15 @@ router.get('/decisions', requireJwtAuth, async (req, res) => {
   try {
     const rows = await db.listConversationDecisions({ user: req.user.id, conversationId });
     res.json({
-      decisions: rows.map(({ toolCallId, name, decision, reason, outcome, decidedAt }) => ({
-        toolCallId,
-        name,
-        decision,
-        reason: reason ?? null,
-        outcome: outcome ?? null,
-        decidedAt: decidedAt.toISOString(),
+      decisions: rows.map((row) => ({
+        toolCallId: row.toolCallId,
+        name: row.name,
+        decision: row.decision,
+        reason: row.reason ?? null,
+        outcome: row.outcome ?? null,
+        withheld: row.withheld ?? null,
+        messageId: row.messageId ?? null,
+        decidedAt: row.decidedAt.toISOString(),
       })),
     });
   } catch (error) {

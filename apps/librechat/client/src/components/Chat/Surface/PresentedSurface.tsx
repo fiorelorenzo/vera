@@ -31,6 +31,7 @@ import {
 import { sendCaptionKey } from './send';
 import { CARD_STATE_KEY } from '~/components/Chat/ActionCard/model';
 import { useOptionalMessagesOperations } from '~/Providers';
+import { useShareContext } from '~/Providers/ShareContext';
 import { useLocalize } from '~/hooks';
 import { formatDay, formatTime } from '~/utils';
 import SurfaceView from './SurfaceView';
@@ -78,6 +79,7 @@ export default function PresentedSurfaceCard({
   const { i18n } = useTranslation();
   const titleId = useId();
   const ask = useOptionalMessagesOperations()?.ask;
+  const visitor = useShareContext().isSharedConvo === true;
   const { getAskStatus } = useAskSubmitStatus();
   const { submitAskAnswer } = useResumeSubmit();
   const [sent, setSent] = useState<
@@ -125,9 +127,14 @@ export default function PresentedSurfaceCard({
     const when = at && `${formatDay(at, i18n.language)}, ${formatTime(at, i18n.language)}`;
     let pressedLine = localize('com_ui_surface_unanswered');
     if (answered != null) {
+      /** A visitor of a shared link did not press: the words say what was pressed, not by whom. */
+      const who = visitor ? '_neutral' : '';
       pressedLine = when
-        ? localize('com_ui_surface_pressed_at', { 0: outcome ?? '', 1: when })
-        : localize('com_ui_surface_pressed', { 0: outcome ?? '' });
+        ? localize(`com_ui_surface_pressed_at${who}` as TranslationKeys, {
+            0: outcome ?? '',
+            1: when,
+          })
+        : localize(`com_ui_surface_pressed${who}` as TranslationKeys, { 0: outcome ?? '' });
     }
     const stamp = [localize(chipKey), at != null && formatTime(at, i18n.language)]
       .filter(Boolean)

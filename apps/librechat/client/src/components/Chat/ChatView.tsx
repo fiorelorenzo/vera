@@ -155,7 +155,10 @@ function ChatViewPane({
               <ComposerRestoreProvider>
                 <QueuedTurnPortalProvider>
                   <AddedChatContext.Provider value={addedChatHelpers}>
-                    <DecisionsProvider conversationId={conversationId}>
+                    <DecisionsProvider
+                      conversationId={conversationId}
+                      isSubmitting={chat.isSubmitting}
+                    >
                       <ApprovalProvider pendingAction={pendingAction}>
                         <Presentation routePending={routePending}>
                           <TraceSurface conversationId={conversationId}>

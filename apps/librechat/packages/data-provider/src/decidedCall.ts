@@ -10,6 +10,10 @@ export interface StoredDecision {
   reason: string | null;
   outcome: 'done' | 'failed' | 'unknown' | null;
   decidedAt: string;
+  /** The response message the call is in; a subagent's call is in its parent's. */
+  messageId: string | null;
+  /** The write receipts did not run the approved call: refused, or an earlier outcome replayed. */
+  withheld: 'replay' | 'refused' | null;
 }
 
 /** The words before the changed fields, in the note of an edited call that ran and of one that failed. */
