@@ -12,7 +12,9 @@ const T = (n) => new Date(Date.UTC(2026, 10, 1, 10, n)).toISOString();
 /** Long enough after every break of these folds for it to have lasted. */
 const LATER = { now: Date.parse(T(59)) };
 const result = (name, ok, reason = "container is exited") => ({ name, group: "containers", status: ok ? "pass" : "fail", ...(ok ? {} : { reason }) });
-const fold = (state, name, ok, minute) => step(state, [result(name, ok)], { now: T(minute), ran: ["containers"] });
+const at = (state, name, ok, minute) => step(state, [result(name, ok)], { now: T(minute), ran: ["containers"] });
+/** One pass every five minutes, so a check that fails twice has also lasted long enough to be told. */
+const fold = (state, name, ok, pass) => at(state, name, ok, pass * 5);
 
 test("a check must fail twice in a row to be broken, and a single failed pass is never told", () => {
   let state = fold(emptyState(), "vera-pages", true, 0);
@@ -81,11 +83,18 @@ test("the words: one part by the name a person uses and what stops with it, seve
 });
 
 test("a break is told once it has lasted five minutes, counted from the end of the last change to the installation", () => {
-  const state = fold(fold(emptyState(), "a", false, 1), "a", false, 2);
-  assert.equal(state.checks.a.status, "broken", "Settings says so at once");
-  const at = (minute, quietUntil) => owed(state, { now: Date.parse(T(minute)), quietUntil }).length;
-  assert.deepEqual([at(5), at(6)], [0, 1]);
-  assert.deepEqual([at(10, Date.parse(T(10))), at(14, Date.parse(T(10))), at(15, Date.parse(T(10)))], [0, 0, 1]);
+  let state = at(emptyState(), "a", false, 1);
+  const told = (quietUntil) => owed(state, { now: Date.parse(state.at), quietUntil }).length;
+  const seen = [];
+  for (let minute = 2; minute <= 6; minute += 1) {
+    state = at(state, "a", false, minute);
+    seen.push(told());
+  }
+  assert.equal(state.checks.a.status, "broken", "Settings says so long before the phone");
+  assert.deepEqual(seen, [0, 0, 0, 0, 1]);
+  assert.deepEqual([told(Date.parse(T(6))), told(Date.parse(T(2)))], [0, 0], "a change of the installation starts the five minutes again");
+  state = at(state, "a", true, 7);
+  assert.equal(told(), 0, "a part that has just passed is not told as down");
 });
 
 /** The whole pass, with the daemon and the push stubbed: what the owner's phone receives over a sequence of passes. */
@@ -215,7 +224,7 @@ test("with no owner user id nothing is pushed and the change stays owed", async 
     assert.equal(tenant.access.ownerUserId, undefined);
     const pushed = [];
     const ps = async () => new Map();
-    for (const minute of [1, 2, 3]) {
+    for (const minute of [1, 7, 13]) {
       await runSelfMonitor({ repoRoot: "/opt/vera", tenant: tenant.id, env: { VERA_CLIENTS_DIR: "/nonexistent" }, deps: { resolved: { tenant, tenantDir: "/nonexistent" }, stateDir: dir, now: new Date(Date.UTC(2026, 10, 1, 10, minute)), ps, ingress: async () => ({ status: "pass" }), server: async () => ({ status: "skipped" }), log: () => {}, push: async (p) => { pushed.push(p); return { sent: 1, failed: [] }; } } }, () => {});
     }
     assert.equal(pushed.length, 0);

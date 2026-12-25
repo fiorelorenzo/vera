@@ -82,6 +82,7 @@ export function step(state, results, { now, ran, failAfter = FAIL_AFTER, recover
     if (result.status === "fail") {
       entry.last = "fail";
       if (entry.fails === 0 && entry.status === "ok") entry.failedAt = now;
+      entry.lastFailedAt = now;
       entry.reason = result.reason ?? "failed";
       entry.fails += 1;
       entry.passes = 0;
@@ -117,7 +118,8 @@ export function step(state, results, { now, ran, failAfter = FAIL_AFTER, recover
  * is owed once it has lasted `TELL_AFTER_MS`, counted from `quietUntil` at the earliest (`shared/maintenance.mjs`).
  */
 export function owed(state, { now, quietUntil = 0 }) {
-  const lasted = (entry) => now - Math.max(Date.parse(entry.failedAt ?? entry.since), quietUntil) >= TELL_AFTER_MS;
+  /** Seen failing that long, and still: a part that has just passed once, or one not asked again since, is not a break yet. */
+  const lasted = (entry) => entry.passes === 0 && now > quietUntil && Date.parse(entry.lastFailedAt ?? entry.since) - Math.max(Date.parse(entry.failedAt ?? entry.since), quietUntil) >= TELL_AFTER_MS;
   return Object.entries(state.checks)
     .filter(([, entry]) => entry.owes && (entry.owes === "up" || entry.detail !== undefined || lasted(entry)))
     .map(([name, entry]) => ({ name, group: entry.group, kind: entry.owes, reason: entry.reason, since: entry.since, ...(entry.detail === undefined ? {} : { detail: entry.detail }) }));
@@ -180,15 +182,16 @@ export function messagesFor(events, { checks, tenant, words }) {
   const down = events.filter((event) => event.kind === "down" && event.detail === undefined);
   if (down.length > 0) {
     const due = new Set(down.map((event) => event.name));
-    const already = Object.entries(checks).filter(([name, entry]) => !due.has(name) && entry.told && entry.status === "broken").map(([name, entry]) => ({ name, group: entry.group }));
+    const already = Object.entries(checks).filter(([name, entry]) => !due.has(name) && entry.group !== "tools" && entry.told && entry.status === "broken").map(([name, entry]) => ({ name, group: entry.group }));
     const parts = [...down, ...already].map((event) => partOf(event, { tenant, words }));
     out.push({ payload: { ...words.health({ parts }), path: healthPath(), tag: FAULTS_TAG }, covers: covers(down) });
   }
-  const quiet = events.filter((event) => event.kind === "up" || event.detail !== undefined);
+  // A recovery waits while a break is being told: it would be marked handled with the old notification still up if that push failed.
+  const quiet = events.filter((event) => event.detail !== undefined || (event.kind === "up" && down.length === 0));
   if (quiet.length > 0) {
     const back = new Set(quiet.filter((event) => event.kind === "up").map((event) => event.name));
     const tags = [...new Set([...back].map((name) => checks[name]?.tag ?? FAULTS_TAG))];
-    const close = down.length ? [] : tags.filter((tag) => !Object.entries(checks).some(([name, entry]) => entry.tag === tag && entry.told && !back.has(name)));
+    const close = tags.filter((tag) => !Object.entries(checks).some(([name, entry]) => entry.tag === tag && entry.told && !back.has(name)));
     out.push({ ...(close.length ? { close } : {}), covers: covers(quiet) });
   }
   return out;
