@@ -14,11 +14,14 @@ const { getSet, clearSet, deleteSet, quickPromptsCollection } = require('./store
 const { promptsFor } = require('./read');
 const { closedKeys, clearMatters } = require('~/server/services/matters');
 
-/** The person as the host services and the bank scope know them: a plain object with a string id. */
+/**
+ * The person as the host services and the bank scope know them: a plain object with a string id. Null for one who is gone or
+ * whose account is being deleted (the fence every deletion sets before it erases anything).
+ */
 async function loadPerson(userId) {
   const { getUserById } = require('~/models');
-  const found = await getUserById(userId, 'email role name');
-  if (found == null) {
+  const found = await getUserById(userId, 'email role name +agentTriggerDeletionStartedAt');
+  if (found == null || found.agentTriggerDeletionStartedAt != null) {
     return null;
   }
   return {
@@ -100,6 +103,7 @@ async function clearSuggestions(userId) {
 }
 
 module.exports = {
+  loadPerson,
   startQuickPromptsJob,
   stopQuickPromptsJob,
   readPrompts,

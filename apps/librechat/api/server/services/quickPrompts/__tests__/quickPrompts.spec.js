@@ -16,6 +16,7 @@ const { promptsFor, HARD_LIMIT_MS } = require('../read');
 const { quickPromptsConfig } = require('../config');
 const { clearSet } = require('../store');
 const { setMatterState } = require('~/server/services/matters');
+const { loadPerson } = require('..');
 
 const MINUTE = 60 * 1000;
 const DAY = 24 * 60 * MINUTE;
@@ -663,6 +664,27 @@ describe('the job', () => {
     });
     await make(clock, complete).tick();
     expect(await mongoose.connection.collection('matters').countDocuments()).toBe(0);
+  });
+
+  it('leaves nothing of a person whose account is deleted during the pass', async () => {
+    const clock = { t: Date.now() };
+    const users = mongoose.connection.collection('users');
+    await users.insertOne({ _id: ALICE, email: 'a@example.com', role: 'USER' });
+    await db.conversations.insertOne(convo(ALICE, 'Stripe', 2 * 60 * MINUTE, clock.t));
+    // A deletion begins while the model answers; its erasure has nothing of this pass to remove yet.
+    const complete = jest.fn(async () => {
+      await users.updateOne(
+        { _id: ALICE },
+        { $set: { agentTriggerDeletionStartedAt: new Date() } },
+      );
+      await sets.deleteOne({ user: String(ALICE) });
+      return answer;
+    });
+    await make(clock, complete, { loadUser: loadPerson }).tick();
+    expect(complete).toHaveBeenCalledTimes(1);
+    expect(await mongoose.connection.collection('matters').countDocuments()).toBe(0);
+    expect(await sets.countDocuments()).toBe(0);
+    await users.deleteMany({});
   });
 
   it('does nothing without a model', async () => {

@@ -67,6 +67,26 @@ describe('the matters of a person', () => {
     expect(await matters.findOne({ key })).toMatchObject({ state: 'open' });
   });
 
+  it('keeps a refused matter for as long as it keeps being found', async () => {
+    const key = await noteMatter(ALICE, matter(), NOW);
+    await setMatterState(ALICE, key, 'refused', {}, NOW);
+    expect(await proposable(finding(), NOW + 80 * DAY)).toBe(false);
+    expect((await matters.findOne({ key })).expiresAt.getTime()).toBe(
+      NOW + 80 * DAY + RETENTION_MS,
+    );
+  });
+
+  it('makes one record of a matter writers create at once', async () => {
+    // Many rounds: a single burst on a cold connection pool is served one write after another.
+    for (let round = 0; round < 25; round += 1) {
+      const sources = [{ kind: 'topic', ref: `c-${round}` }];
+      await Promise.all(
+        Array.from({ length: 8 }, () => noteMatter(ALICE, { ...matter(), sources }, NOW)),
+      );
+    }
+    expect(await matters.countDocuments()).toBe(25);
+  });
+
   it('holds a matter put off until its return time, whatever changes meanwhile', async () => {
     const key = await noteMatter(ALICE, matter(), NOW);
     await setMatterState(ALICE, key, 'put_off', { returnAt: new Date(NOW + 2 * DAY) }, NOW);

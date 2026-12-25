@@ -73,10 +73,16 @@ async function standingsOf(userId, keys) {
   return new Map(rows.map((row) => [row.key, row]));
 }
 
-/** The findings that may be proposed: new ones, open ones, returned ones and those whose sources changed since they were closed. */
+/**
+ * The findings that may be proposed: new ones, open ones, returned ones and those whose sources changed since they were closed.
+ * A matter found again is kept, a refused one too: its removal is put off from `now`.
+ */
 async function openFindings(userId, findings, now = Date.now()) {
   const keys = findings.map((finding) => matterKey(finding.voice, finding.sources));
   const standings = await standingsOf(userId, keys);
+  if (standings.size > 0) {
+    await db.extendMatters(userId, [...standings.keys()], new Date(now + RETENTION_MS));
+  }
   return findings.filter((finding, index) => {
     const standing = standings.get(keys[index]);
     if (standing == null || !isClosed(standing, now)) {

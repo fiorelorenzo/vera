@@ -111,12 +111,18 @@ function createQuickPromptsJob({
     return items.filter((_item, index) => findings[index] == null || open.has(findings[index]));
   }
 
-  /** Records what was written. A person who cleared their suggestions meanwhile keeps none. */
+  /**
+   * Records what was written. A person who cleared their suggestions meanwhile keeps no matter, and one whose account was
+   * deleted meanwhile keeps neither the set nor a matter: both are looked at after the writes, so none slips in between.
+   */
   async function record(collection, userId, matters, at) {
     for (const matter of matters) {
       await noteMatter(userId, matter, at);
     }
-    if ((await collection.findOne({ user: userId }))?.cleared === true) {
+    if ((await loadUser(userId)) == null) {
+      await collection.deleteOne({ user: userId });
+      await clearMatters(userId);
+    } else if ((await collection.findOne({ user: userId }))?.cleared === true) {
       await clearMatters(userId);
     }
   }
@@ -178,7 +184,9 @@ function createQuickPromptsJob({
         voice,
         complete: (request) => complete(request, user),
       });
-      await record(collection, userId, result.matters ?? [], at);
+      if (result.outcome === 'written') {
+        await record(collection, userId, result.matters, at);
+      }
       log.info(
         `[quick-prompts] ${userId}: ${result.outcome}, ${result.count} prompts` +
           (result.usage

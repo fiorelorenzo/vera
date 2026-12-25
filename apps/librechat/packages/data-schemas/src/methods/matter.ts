@@ -10,6 +10,8 @@ export interface MatterMethods {
   saveMatter: (user: string, key: string, write: MatterWrite) => Promise<void>;
   /** Changes a matter the person has: false when they have none under `key`. */
   updateMatter: (user: string, key: string, write: MatterWrite) => Promise<boolean>;
+  /** Puts off the removal of the matters under `keys` to `until`; one that lasts longer already is left. */
+  extendMatters: (user: string, keys: string[], until: Date) => Promise<void>;
   deleteMattersByUser: (user: string) => Promise<number>;
 }
 
@@ -48,16 +50,32 @@ export function createMatterMethods(mongoose: typeof import('mongoose')): Matter
         .lean<MatterStanding[]>();
     },
     async saveMatter(user, key, write) {
-      await matters().updateOne({ ...owned(user), key }, updateOf(write), {
-        upsert: true,
-        runValidators: true,
-      });
+      const save = () =>
+        matters().updateOne({ ...owned(user), key }, updateOf(write), {
+          upsert: true,
+          runValidators: true,
+        });
+      try {
+        await save();
+      } catch (error) {
+        if (!(error && typeof error === 'object' && 'code' in error && error.code === 11000)) {
+          throw error;
+        }
+        /** Another writer created it between the match and the insert: it is matched now. */
+        await save();
+      }
     },
     async updateMatter(user, key, write) {
       const result = await matters().updateOne({ ...owned(user), key }, updateOf(write), {
         runValidators: true,
       });
       return result.matchedCount > 0;
+    },
+    async extendMatters(user, keys, until) {
+      await matters().updateMany(
+        { ...owned(user), key: { $in: keys } },
+        { $max: { expiresAt: until } },
+      );
     },
     async deleteMattersByUser(user) {
       const result = await matters().deleteMany(owned(user));
