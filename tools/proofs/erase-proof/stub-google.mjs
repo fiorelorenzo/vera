@@ -9,8 +9,9 @@ createServer({ key: readFileSync(`${dir}/server.key`), cert: readFileSync(`${dir
   const chunks = [];
   req.on("data", (chunk) => chunks.push(chunk));
   req.on("end", async () => {
-    appendFileSync(`${dir}/requests.jsonl`, `${JSON.stringify({ method: req.method, url: req.url, body: Buffer.concat(chunks).toString("utf8") })}\n`);
+    // Not written down: the proof waits on this file for the first revocation.
     if (req.url.startsWith("/push/")) return res.writeHead(201).end();
+    appendFileSync(`${dir}/requests.jsonl`, `${JSON.stringify({ method: req.method, url: req.url, body: Buffer.concat(chunks).toString("utf8") })}\n`);
     while (existsSync(`${dir}/hold`)) await new Promise((resolve) => setTimeout(resolve, 500));
     res.writeHead(200, { "content-type": "application/json" });
     res.end("{}");
