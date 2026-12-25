@@ -1,3 +1,4 @@
+import type { ConnectorToolUse } from './connectors/ToolUse';
 import type { BrowsersAnswer } from './useBrowsers';
 
 /** What the Settings service answers (`docs/servers/settings.md`); the head draws it and decides nothing. */
@@ -222,6 +223,8 @@ export type SettingsState = {
   connectorChecks?: Record<string, ConnectorCheckRecord>;
   /** The connectors whose maker renamed or added tools since somebody last looked; absent from a service that predates it. */
   toolWatch?: Record<string, { quiet: string[]; tools: string[]; reads?: string[] }>;
+  /** How many tools of each connector Vera's own checks use, and why they skip the rest; absent from a service that predates it. */
+  toolUse?: Record<string, ConnectorToolUse>;
   jobs: Job[];
   capabilities: string[];
   /** The connectors people added for themselves, by name and owner only; their entries in `config.servers` are stubs flagged `personal`. Administrators only. */
