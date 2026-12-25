@@ -840,6 +840,55 @@ test("with a window at 85% a chat is served and background work waits for the re
   }
 });
 
+test("a person's own model for one job is what every caller is answered, until they may no longer use it, and is theirs alone", async (t) => {
+  const r = await rig({ tenant: { ...TENANT, features: { ...TENANT.features, skills: true, initiative: true }, voices: [{ id: "chat", softDefault: true, model: "claude/claude-opus-4-8" }], roles: [{ name: "claude-people", members: [ANN.email, BOB.email], models: [], voices: ["chat"], grants: [] }] } });
+  t.after(() => r.done());
+  const one = r.proxy.add({ provider: "claude", email: "one@example.com" });
+  await r.accounts.give(OWNER, one, { grants: [ANN.email, BOB.email] });
+  const jobOf = async (person, id) => (await r.accounts.jobs(person)).jobs.find((job) => job.id === id);
+  const opus = "claude/claude-opus-4-8";
+
+  assert.deepEqual([(await jobOf(ANN, "skills")).ref, (await jobOf(ANN, "skills")).options], ["claude/claude-sonnet-4-8", [opus, "claude/claude-sonnet-4-8"]]);
+  await r.accounts.setJobModel(ANN, { job: "skills", ref: opus });
+  assert.deepEqual(await r.accounts.model(ANN, "skills", { background: true }), { job: "skills", ref: opus, source: "person" });
+  assert.equal((await r.accounts.model(BOB, "skills")).ref, "claude/claude-sonnet-4-8", "another person's list is untouched");
+  assert.equal((await jobOf(ANN, "skills")).automatic, "claude/claude-sonnet-4-8");
+
+  // Vera's rounds are the administrator's to choose, and a model they were never given is refused for any job.
+  await assert.rejects(r.accounts.setJobModel(ANN, { job: "initiative", ref: opus }), { status: 404 });
+  await assert.rejects(r.accounts.setJobModel(ANN, { job: "titles", ref: "openai/gpt-5" }), { status: 403 });
+
+  // The grant narrows: the choice stays stored, is not run, and the list says why.
+  await r.accounts.give(OWNER, one, { grants: [{ who: ANN.email, models: ["claude-sonnet-4-8"] }] });
+  assert.deepEqual(await r.accounts.model(ANN, "skills"), { job: "skills", ref: "claude/claude-sonnet-4-8", source: "automatic" });
+  const narrowed = await jobOf(ANN, "skills");
+  assert.deepEqual([narrowed.chosen, narrowed.refused], [opus, "not_held"]);
+
+  await r.accounts.setJobModel(ANN, { job: "skills", ref: null });
+  assert.equal((await jobOf(ANN, "skills")).chosen, null);
+  assert.equal((await r.accounts.preferences(ANN)).preferences.claude.autoSwitch, true, "the switch preference beside it is untouched");
+});
+
+test("a chat model the person chose names itself to the composer, and the chat's provider goes to the jobs beside it", async (t) => {
+  const tenant = { ...TENANT, features: { ...TENANT.features, skills: true }, voices: [{ id: "chat", softDefault: true, model: "claude/claude-opus-4-8" }], roles: [{ name: "claude-people", members: [ANN.email], models: [], voices: ["chat"], grants: [] }] };
+  const r = await rig({ tenant });
+  t.after(() => r.done());
+  const claude = r.proxy.add({ provider: "claude", email: "one@example.com" });
+  const codex = r.proxy.add({ provider: "codex", email: "two@example.com" });
+  await r.accounts.give(OWNER, claude, { grants: [ANN.email] });
+  await r.accounts.give(OWNER, codex, { grants: [ANN.email] });
+
+  // Background work of a nearly used-up plan says until when it waits.
+  r.proxy.usage.set(claude, claudeUsage({ five: 0.85, week: 0.2, fiveResetsAt: "2026-10-23T18:00:00Z" }));
+  const memory = (await r.accounts.jobs(ANN)).jobs.find((job) => job.id === "skills");
+  assert.deepEqual(memory.paused, { resetsAt: "2026-10-23T18:00:00.000Z" });
+
+  await r.accounts.setJobModel(ANN, { job: "voice:chat", ref: "chatgpt/gpt-5-codex" });
+  const choices = await r.accounts.choices(ANN);
+  assert.deepEqual([choices.voices, choices.chosen], [{ chat: "chatgpt/gpt-5-codex" }, ["chat"]]);
+  assert.equal((await r.accounts.model(ANN, "titles")).ref, "chatgpt/gpt-5-codex");
+});
+
 test("an administrator is told whose memory waits: the people with nothing of their own that can do it", async () => {
   const r = await rig({ tenant: { ...TENANT, features: { ...TENANT.features, memory: true } } });
   try {

@@ -166,6 +166,9 @@ test("the pool's routes: give is an administrator's, route and next answer for t
   assert.equal((await call("/v1/accounts/preferences", { as: "cat" })).json.preferences.claude.autoSwitch, true);
   assert.equal((await call("/v1/accounts/route?service=claude", { as: "ann" })).json.autoSwitch, false);
   assert.equal((await call("/v1/accounts/preferences", { as: null })).status, 401);
+  // The list of one's own models is the signed person's too, whatever the address names.
+  assert.equal((await call("/v1/accounts/jobs?person=cat@example.com", { as: null })).status, 401);
+  assert.equal((await call("/v1/accounts/jobs", { as: "ann" })).status, 200);
 });
 
 test("a service's own bearer opens the model of its job and the accounts route, for an identity signed for that service; no other identity or route opens", async (t) => {
@@ -218,7 +221,7 @@ test("a service's own bearer opens the model of its job and the accounts route, 
   assert.equal((await send(route, { bearer: KEY, aud: "websearch" })).status, 401, "the Settings key does not take a websearch identity");
 
   // That bearer opens no other route, read or write, whatever identity it carries.
-  for (const [path, method, body] of [["/v1/accounts", "GET"], ["/v1/accounts/choices", "GET"], ["/v1/accounts/preferences", "GET"], ["/v1/state", "GET"], [`/v1/accounts/${encodeURIComponent(one)}/access`, "PUT", { grants: [BOB.email] }], ["/v1/accounts/route?service=claude", "POST", {}]]) {
+  for (const [path, method, body] of [["/v1/accounts", "GET"], ["/v1/accounts/choices", "GET"], ["/v1/accounts/preferences", "GET"], ["/v1/accounts/jobs", "GET"], ["/v1/accounts/jobs", "PUT", { job: "research", ref: null }], ["/v1/state", "GET"], [`/v1/accounts/${encodeURIComponent(one)}/access`, "PUT", { grants: [BOB.email] }], ["/v1/accounts/route?service=claude", "POST", {}]]) {
     assert.equal((await send(path, { bearer: WS, aud: "websearch", as: OWNER, method, body })).status, 401, `${method} ${path}`);
     assert.equal((await send(path, { bearer: WS, aud: "settings", as: OWNER, method, body })).status, 401, `${method} ${path} with a Settings identity`);
   }

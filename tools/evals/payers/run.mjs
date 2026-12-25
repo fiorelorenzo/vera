@@ -279,8 +279,33 @@ const setAccount = (stack, id, status, message = "") => {
   stack.proxy("/accounts/status", post({ name: account.name, status, message }));
 };
 
+/** Sets the person's own model for one job, as Settings, Your models does; `null` goes back to automatic. */
+async function choose(stack, person, job, ref) {
+  const res = await fetch(`${stack.origin}/api/tenant/accounts/jobs`, { method: "PUT", headers: person.headers, body: JSON.stringify({ job, ref }) });
+  if (!res.ok) throw new Error(`choosing ${ref} for ${job} answered ${res.status}: ${(await res.text()).slice(0, 200)}`);
+}
+
 /** The cases that are not one job for everybody, each on the state the one before left. */
 const CASES = [
+  {
+    name: "a person who chose a model for one job: that job takes it, in the head and in a service",
+    run: async (stack, report, name) => {
+      const { claude } = SPENDS;
+      const person = stack.people.claude;
+      // The other way round from automatic: the strong model for titles, which the head writes, and the small one for search, which a service does.
+      await choose(stack, person, "titles", `claude/${claude.strong}`);
+      await choose(stack, person, "research", `claude/${claude.cheap}`);
+      try {
+        const { refusal } = await turn(stack, person, "chat", "[payers:chosen] hello");
+        const search = webSearch(stack, person);
+        const rows = rowsOf(claude, ["message", claude.strong], ["title", claude.strong], ["research", claude.cheap, claude.account]);
+        await check(stack, name, report, { calls: callsOf(claude, claude.strong, claude.cheap), rows: { claude: rows }, refusal: refusal ?? (search.failed ? search.said : null) });
+      } finally {
+        await choose(stack, person, "titles", null);
+        await choose(stack, person, "research", null);
+      }
+    },
+  },
   {
     name: "a voice with no model runs on the person's own",
     run: async (stack, report, name) => {

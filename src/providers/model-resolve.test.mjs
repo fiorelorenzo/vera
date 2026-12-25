@@ -135,6 +135,37 @@ test("a chat with a voice stays on the model Vera picked for it, keeps the admin
   assert.equal(picked("chatgpt@example.com"), "chatgpt/gpt-5");
 });
 
+test("a chat keeps the person's choice when its account is signed out; handed work does not, and a delegated voice talked to reads no choice", () => {
+  const doc = tenant();
+  const email = "both@example.com";
+  const all = modelsHeld(doc, email, { accounts: ACCOUNTS });
+  const working = modelsHeld(doc, email, { accounts: ACCOUNTS.filter((account) => account.service !== "claude") });
+  const choice = "claude/claude-haiku-4-5";
+  const signedOut = (job, options) => resolveModel(doc, job, { held: working, granted: all, choice, ...options });
+
+  assert.deepEqual(signedOut("voice:chat", { talking: true }), { job: "voice:chat", ref: choice, source: "person" });
+  assert.equal(signedOut("voice:posts").source, "automatic");
+  assert.deepEqual(resolveModel(doc, "voice:posts", { held: all, choice, talking: true }), { job: "voice:posts", ref: "claude/claude-opus-5", source: "automatic" });
+  assert.equal(resolveModel(doc, "voice:posts", { held: all, choice }).ref, choice);
+});
+
+test("summaries and scheduled chats with no model chosen follow the conversation and the voice, and name one once somebody chose it", () => {
+  const doc = tenant();
+  const held = modelsHeld(doc, "claude@example.com", { accounts: ACCOUNTS });
+  assert.deepEqual(resolveModel(doc, "summaries", { held }), { job: "summaries", ref: null, source: "follows" });
+  assert.deepEqual(resolveModel(doc, "schedules", { held }), { job: "schedules", ref: null, source: "follows" });
+  assert.deepEqual(resolveModel(doc, "summaries", { held, choice: "claude/claude-haiku-4-5" }), { job: "summaries", ref: "claude/claude-haiku-4-5", source: "person" });
+  assert.equal(resolveModel(doc, "summaries", { held: new Set() }).reason, "no_model");
+});
+
+test("a job the head runs on the installation's key model has that model without a grant", () => {
+  const titles = { model: "key/gpt-4-nano" };
+  const doc = tenant({ models: { services: { titles, writing: titles } } });
+  assert.equal(run(doc, "nothing@example.com", "titles", { accounts: [] }), "key/gpt-4-nano");
+  // The writer's model is asked for by grant, as before.
+  assert.equal(run(doc, "nothing@example.com", "writing", { accounts: [] }), "no_model");
+});
+
 test("there is no answer for a job there is none of", () => {
   assert.equal(resolveModel(tenant(), "laundry", { held: new Set() }), null);
   assert.equal(resolveModel(tenant(), null, { held: new Set() }), null);

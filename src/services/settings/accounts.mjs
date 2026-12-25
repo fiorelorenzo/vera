@@ -16,6 +16,9 @@
 // a model naming the account) and its preview for an administrator (`choices` of a named person): `modelChoicesFor`, which also
 // reads the API keys' grants from the tenant file. `route` is asked for the model of the turn and returns only accounts that grant it.
 // `model` answers which model a job of the caller's runs on (`resolveModel`): the same accounts and grants, never another person's.
+// `jobs` is the person's own list of those answers, and `setJobModel` the one choice a person makes in it: stored here beside the switch
+// preference and read at every `model`, so the head and the host services honour it with no rule of their own, and a choice the person may
+// no longer use is left aside, with the reason said in the list.
 //
 // Background work (`background`) is held while every account that would pay has a window above `BACKGROUND_WINDOW_LIMIT`: `route` then names
 // no account and says when to ask again, and `model` answers `window`. The windows are the ones `route` already reads; a chat is never held.
@@ -39,7 +42,7 @@
 import { ALL, modelsOf, canUseVoice, normalizeEmail, ownerEmail, roleOf } from "../../tenant/capabilities.mjs";
 import { ALL_MODELS, MAX_ACCOUNT_NAME, normalizeGrants, normalizeModels, normalizeWho, roleNameOf, whoKind } from "../../providers/model-grants.mjs";
 import { allowsModel, modelChoicesFor, modelsGranted, modelsHeld, splitChoiceRef } from "../../providers/model-access.mjs";
-import { resolveModel } from "../../providers/model-jobs.mjs";
+import { modelJobs, modelTier, resolveModel, talkingJob } from "../../providers/model-jobs.mjs";
 import { ACCOUNT_SERVICE_IDS, RETIRED_HOLDERS, SERVICE_HOLDER_PREFIX, serviceHolder, serviceOfHolder, splitModelRef, subscriptionProviders } from "../../providers/model-providers.mjs";
 import { backgroundHold } from "../../providers/usage-windows.mjs";
 import { PROXY_SERVICES, accountPrefix, createProxyClient, ownerOfNote, poolNote, poolOfNote, readManagementKey, createRenewalCheck, sweepRefreshReceipts } from "../../providers/subscription-proxy.mjs";
@@ -150,6 +153,13 @@ export function createAccounts({ audit, tenantNow, docNow, can, credentialRoot, 
   function preferenceOf(all, userId, service) {
     const stored = Object.hasOwn(all, userId) ? all[userId]?.[service] : undefined;
     return { autoSwitch: stored?.autoSwitch !== false, account: typeof stored?.account === "string" ? stored.account : null };
+  }
+
+  /** `{ <job id>: "<provider>/<model>" }`: the models the person chose, as stored, whether or not they may still use them. */
+  function jobChoicesOf(userId) {
+    const all = readPreferences();
+    const stored = userId !== undefined && Object.hasOwn(all, userId) ? all[userId]?.jobs : undefined;
+    return stored !== null && typeof stored === "object" ? stored : {};
   }
 
   // ---- who and what --------------------------------------------------------------------------------------------------
@@ -298,9 +308,10 @@ export function createAccounts({ audit, tenantNow, docNow, can, credentialRoot, 
    * the picker of that person exactly as they get it; their own switch between accounts is theirs alone, so it is read as on.
    * A plan account that does not work (signed out, an error) is not offered; `proxy.state` says when the proxy cannot be asked at all, and
    * then no plan is offered, while the keys still are.
-   * `voices` is `{ <voice id>: reference }`, the model each voice on a plan answers with where nobody chose one (`talkingModel`), which the
-   * composer names before the first message. A voice on an API key answers on its own model, so it is not there, and one with nothing
-   * usable is not either; an administrator's preview of another person has none.
+   * `voices` is `{ <voice id>: reference }`, the model each voice on a plan, or one the person chose a model for, answers with, which the
+   * composer names before the first message; `chosen` names those of them the person chose, which go before the model a chat is already on.
+   * A voice on an API key with no choice answers on its own model, so it is not there, and one with nothing usable is not either; an
+   * administrator's preview of another person has none.
    */
   async function choices(caller, { person } = {}) {
     const action = "account.choices";
@@ -322,8 +333,10 @@ export function createAccounts({ audit, tenantNow, docNow, can, credentialRoot, 
     const stored = userId === undefined ? null : readPreferences();
     const autoSwitch = Object.fromEntries(PROXY_SERVICES.map((service) => [service, stored === null ? true : preferenceOf(stored, userId, service).autoSwitch]));
     const groups = modelChoicesFor(tenant, email, { accounts: holdings.working, autoSwitch });
-    const voices = userId === undefined || holdings.proxy.state === "down" ? {} : await voiceModels(tenant, email, holdings);
-    return { person: email, role: roleOf(tenant, email).name, proxy: { state: holdings.proxy.state }, groups, voices };
+    const mine = jobChoicesOf(userId);
+    const voices = userId === undefined || holdings.proxy.state === "down" ? {} : await voiceModels(tenant, email, holdings, mine);
+    const chosen = Object.keys(voices).filter((voice) => mine[`voice:${voice}`] === voices[voice]);
+    return { person: email, role: roleOf(tenant, email).name, proxy: { state: holdings.proxy.state }, groups, voices, chosen };
   }
 
   // ---- the model of a job --------------------------------------------------------------------------------------------
@@ -350,32 +363,51 @@ export function createAccounts({ audit, tenantNow, docNow, can, credentialRoot, 
   }
 
   /**
-   * `resolveModel` for one job of `email`'s over `holdings`, with `reason` widened by what only the service knows. `talking` is a chat with a
-   * voice: what is theirs counts whether or not it works, so a signed-out account is named by the turn and not silently left, and while the
-   * proxy does not answer nothing else is picked, so the turn waits for it.
+   * The model the person chose for the chat a job belongs to, when they may use it, so that the job follows their chat to that provider:
+   * the voice named by the model the conversation's voice runs on (`own`), else the one a new chat opens on.
    */
-  function resolveFor(tenant, doc, email, job, { proxy, accounts, paying }, { own, talking = false, ...options }) {
+  function spokenChoice(tenant, doc, email, choices, own, paying) {
+    const talks = talkingJob(doc);
+    const voices = tenant.voices ?? [];
+    const voice = own === undefined || voices.find((entry) => `voice:${entry.id}` === talks)?.model === own ? talks : `voice:${voices.find((entry) => entry.model === own)?.id}`;
+    const ref = choices[voice];
+    return ref !== undefined && modelsHeld(tenant, email, { accounts: paying, job: voice }).has(ref) ? ref : undefined;
+  }
+
+  /**
+   * `resolveModel` for one job of `email`'s over `holdings`, with the model they chose for it (`choices`) and with `reason` widened by what
+   * only the service knows. `talking` is a chat with a voice: what is theirs counts whether or not it works, so a signed-out account is named
+   * by the turn and not silently left, and while the proxy does not answer nothing else is picked, so the turn waits for it.
+   */
+  function resolveFor(tenant, doc, email, job, { proxy, accounts, paying }, { own, chat, choices, talking = false, ...options }) {
     const held = (usable) => modelsHeld(tenant, email, { accounts: usable, job, own });
     const granted = talking ? held(accounts) : undefined;
-    const answerFor = (usable) => resolveModel(doc, job, { ...options, held: held(usable), granted, talking });
+    const near = chat ?? spokenChoice(tenant, doc, email, choices, own, paying) ?? own;
+    const answerFor = (usable) => resolveModel(doc, job, { ...options, choice: choices[job], chat: near, held: held(usable), granted, talking });
     const answer = answerFor(paying);
-    if (answer === null) return answer;
+    if (answer === null || answer.source === "follows") return answer;
     if (answer.ref !== null && !talking) return answer;
     // A chat's model is picked from what is theirs; where no account that works holds it, the refusal of the turn says why.
     if (answer.ref !== null && proxy.state !== "down") return held(paying).has(answer.ref) ? answer : { ...answer, reason: "account_unavailable" };
     if (proxy.state === "down") return { job: answer.job, ref: null, reason: "proxy_unreachable" };
-    return answerFor(accounts).ref === null ? answer : { job: answer.job, ref: null, reason: "account_unavailable" };
+    const theirs = answerFor(accounts);
+    // Summaries and scheduled chats follow whatever answers, so an account that does not work stops the chat, not them.
+    if (theirs.source === "follows") return theirs;
+    return theirs.ref === null ? answer : { job: answer.job, ref: null, reason: "account_unavailable" };
   }
 
-  /** `{ <voice id>: reference }` for each voice on a plan the person may talk to and has a model for (`choices`). */
-  async function voiceModels(tenant, email, holdings) {
+  /**
+   * `{ <voice id>: reference }` for each voice the person may talk to and has a model for whose model is not simply its own: on a plan,
+   * or chosen by them (`choices`).
+   */
+  async function voiceModels(tenant, email, holdings, choices) {
     const plans = new Set(subscriptionProviders(tenant).map((provider) => provider.id));
-    const onPlan = (tenant.voices ?? []).filter((voice) => plans.has(splitModelRef(voice.model)?.providerId) && canUseVoice(tenant, email, voice.id));
+    const onPlan = (tenant.voices ?? []).filter((voice) => (plans.has(splitModelRef(voice.model)?.providerId) || choices[`voice:${voice.id}`] !== undefined) && canUseVoice(tenant, email, voice.id));
     if (onPlan.length === 0) return {};
     const doc = await docNow();
     return Object.fromEntries(
       onPlan.flatMap((voice) => {
-        const ref = resolveFor(tenant, doc, email, `voice:${voice.id}`, holdings, { talking: true })?.ref;
+        const ref = resolveFor(tenant, doc, email, `voice:${voice.id}`, holdings, { choices, talking: true })?.ref;
         return ref ? [[voice.id, ref]] : [];
       }),
     );
@@ -383,8 +415,9 @@ export function createAccounts({ audit, tenantNow, docNow, can, credentialRoot, 
 
   /**
    * `{ job, ref, source }` or `{ job, ref: null, reason }`: the model a job of the caller's runs on (`resolveModel`, which says what
-   * `choice`, `chat`, `kept`, `exclude` and `talking` are; `own` is `modelsHeld`'s, the model of the conversation's voice; `account` is the one
-   * picked with the chat's model). Besides `resolveModel`'s reasons, a job that stopped says `account_unavailable` (what could do it is theirs
+   * `chat`, `kept`, `exclude` and `talking` are; its `choice` is the one the person stored; `own` is `modelsHeld`'s, the model of the
+   * conversation's voice; `account` is the one picked with the chat's model). Besides `resolveModel`'s reasons, a job that stopped says
+   * `account_unavailable` (what could do it is theirs
    * and does not work now) or `proxy_unreachable` (their plans cannot be read). With `withRoute`, an answer on a plan carries `route`, what
    * `route` answers for its first call, so that asking for the model and for its accounts is one request. With `background`, a job whose plan
    * accounts are all above the window limit says `window` and, when known, `resetsAt`.
@@ -394,7 +427,7 @@ export function createAccounts({ audit, tenantNow, docNow, can, credentialRoot, 
     const email = normalizeEmail(caller?.email);
     if (email === "") throw fail("This request does not say whose it is.", "invalid", 400);
     const holdings = await holdingsOf(tenant, email, caller.userId, account);
-    const answer = resolveFor(tenant, await docNow(), email, job, holdings, options);
+    const answer = resolveFor(tenant, await docNow(), email, job, holdings, { ...options, choices: jobChoicesOf(caller.userId) });
     if (answer === null) throw fail("There is no such job.", "invalid", 400);
     if (answer.ref === null) return answer;
     const waiting = background ? await heldFor(tenant, caller, answer.ref, account) : null;
@@ -411,6 +444,136 @@ export function createAccounts({ audit, tenantNow, docNow, can, credentialRoot, 
     if (provider === undefined) return null;
     const { waiting } = await candidates(tenant, caller, provider.service, "account.model", { model: parts.modelId, account: parts.accountId ?? account, background: true });
     return waiting ?? null;
+  }
+
+  // ---- the person's list ---------------------------------------------------------------------------------------------
+
+  /**
+   * The jobs on the person's list: every job the installation runs (`modelJobs` of the file as written, the same entries `resolveModel`
+   * answers for) of a voice they may talk to or of no voice.
+   */
+  function listedJobs(tenant, doc, email) {
+    const idle = (id) => (id === "quickPrompts" && tenant.features.quickPrompts !== true) || (id === "memory" && tenant.features.memory !== true);
+    return modelJobs(doc).filter((job) => job.inactive === undefined && !idle(job.id) && (job.voice === undefined || canUseVoice(tenant, email, job.voice)));
+  }
+
+  /** The `<provider>/<model>` references the person may choose for `job`: theirs, on an account that works or a key, and able to do it. */
+  function offeredFor(tenant, doc, email, job, working) {
+    if (job.choosable === false) return [];
+    const offered = new Set();
+    for (const group of modelChoicesFor(tenant, email, { accounts: working })) {
+      const provider = (doc.models?.providers ?? []).find((entry) => entry.id === group.providerId);
+      for (const { id } of group.models) {
+        const model = provider?.models?.find((entry) => entry.id === id);
+        if (model !== undefined && job.fits(provider, model)) offered.add(`${provider.id}/${model.id}`);
+      }
+    }
+    return [...offered];
+  }
+
+  /** Why the model the person chose for `job` is not the one it runs on. */
+  function refusalOf(tenant, email, job, ref, { proxy, accounts, paying }, own) {
+    const parts = splitModelRef(ref);
+    const provider = tenant.models.providers.find((entry) => entry.id === parts?.providerId);
+    if (!provider?.models?.some((model) => model.id === parts.modelId)) return "gone";
+    const holds = (usable) => modelsHeld(tenant, email, { accounts: usable, job, own }).has(ref);
+    if (!holds(accounts) && !(provider.kind === "subscription" && proxy.state === "down")) return "not_held";
+    if (proxy.state === "down") return "proxy_unreachable";
+    return holds(paying) ? "cannot" : "account_unavailable";
+  }
+
+  /**
+   * `{ proxy: { state }, models, chatProvider, jobs }`: the caller's own list. Each job carries what `model` answers for it (`ref`, `source`),
+   * or why it stopped (`stopped`), or until when its background work is paused (`paused`); the model they chose (`chosen`) and, when it is
+   * not the one that runs, why (`refused`); what it would run on without that choice (`automatic`) and what they may choose (`options`).
+   * `models` describes every reference named, `chatProvider` is the provider their chat runs on. Nobody reads another person's.
+   */
+  async function jobs(caller) {
+    const tenant = await tenantOrThrow(caller, "account.jobs");
+    const email = normalizeEmail(caller?.email);
+    if (email === "" || !caller?.userId) throw fail("This request does not say whose it is.", "invalid", 400);
+    const holdings = await holdingsOf(tenant, email, caller.userId);
+    const doc = await docNow();
+    const choices = jobChoicesOf(caller.userId);
+    const talks = talkingJob(doc);
+    const own = (tenant.voices ?? []).find((voice) => `voice:${voice.id}` === talks)?.model;
+    const providers = new Map((doc.models?.providers ?? []).map((provider) => [provider.id, provider]));
+    const models = {};
+    const described = (ref) => {
+      const parts = splitModelRef(ref.split("#")[0]);
+      const provider = providers.get(parts.providerId);
+      const plain = `${parts.providerId}/${parts.modelId}`;
+      const label = provider.models.find((model) => model.id === parts.modelId)?.label;
+      models[plain] ??= { id: parts.modelId, label: label ?? parts.modelId, tier: modelTier(parts.modelId), providerId: provider.id, providerLabel: provider.label ?? provider.id, ...(provider.service ? { service: provider.service } : {}) };
+      return plain;
+    };
+
+    let chatProvider = null;
+    const listed = [];
+    for (const job of listedJobs(tenant, doc, email)) {
+      const talking = job.kind === "chat";
+      const context = { own: job.voice === undefined ? own : undefined, talking };
+      const answer = resolveFor(tenant, doc, email, job.id, holdings, { ...context, choices });
+      const chosen = job.choosable === false ? undefined : choices[job.id];
+      const without = chosen === undefined ? answer : resolveFor(tenant, doc, email, job.id, holdings, { ...context, choices: { ...choices, [job.id]: undefined } });
+      // A choice that does not run is still named, while the file lists it.
+      if (chosen !== undefined && providers.get(splitModelRef(chosen)?.providerId)?.models.some((model) => model.id === splitModelRef(chosen).modelId)) described(chosen);
+      const stopped = answer.source !== "follows" && (answer.ref === null || answer.reason !== undefined);
+      const ref = answer.ref === null ? null : described(answer.ref);
+      if (job.id === talks && ref !== null) chatProvider = models[ref].providerId;
+      let service;
+      if (stopped && answer.reason === "account_unavailable") {
+        const theirs = answer.ref ?? resolveModel(doc, job, { held: modelsHeld(tenant, email, { accounts: holdings.accounts, job: job.id, own: context.own }), choice: choices[job.id], talking }).ref;
+        service = theirs === null ? undefined : providers.get(splitModelRef(theirs.split("#")[0]).providerId)?.service;
+      }
+      const waiting = !stopped && job.background && ref !== null && holdings.proxy.state === "up" ? await heldFor(tenant, caller, answer.ref) : null;
+      listed.push({
+        id: job.id,
+        group: job.group,
+        ...(job.voice === undefined ? { name: job.name } : { voice: job.voice }),
+        help: job.help,
+        ref,
+        source: answer.source ?? null,
+        ...(answer.source === "follows" ? { follows: job.follows } : {}),
+        ...(stopped ? { stopped: { reason: answer.reason ?? "no_capable_model", ...(service ? { service } : {}) } } : {}),
+        ...(waiting ? { paused: { resetsAt: waiting.resetsAt } } : {}),
+        choosable: job.choosable !== false,
+        chosen: chosen === undefined ? null : chosen,
+        ...(chosen !== undefined && answer.source !== "person" ? { refused: refusalOf(tenant, email, job.id, chosen, holdings, context.own) } : {}),
+        automatic: without.ref === null ? null : described(without.ref),
+        options: offeredFor(tenant, doc, email, job, holdings.working).map(described),
+      });
+    }
+    return { proxy: { state: holdings.proxy.state }, models, chatProvider, jobs: listed };
+  }
+
+  /** Sets the model of one job of the caller's, `{ job, ref }`; `ref: null` goes back to automatic. Answers the list. */
+  async function setJobModel(caller, body = {}) {
+    const action = "account.job.set";
+    const tenant = await tenantOrThrow(caller, action);
+    const email = normalizeEmail(caller?.email);
+    if (email === "" || !caller?.userId) throw fail("This request does not say whose it is.", "invalid", 400);
+    const doc = await docNow();
+    const job = listedJobs(tenant, doc, email).find((entry) => entry.id === body?.job);
+    if (job === undefined || job.choosable === false) throw fail("There is no such job to choose a model for.", "not_found", 404);
+    const ref = body.ref;
+    if (ref !== null) {
+      const { working } = await holdingsOf(tenant, email, caller.userId);
+      if (typeof ref !== "string" || !offeredFor(tenant, doc, email, job, working).includes(ref)) {
+        audit.record({ actor: caller, action, target: job.id, outcome: "denied", detail: { model: String(ref).slice(0, 200) } });
+        throw fail("That model is not one you may use for this job.", "forbidden", 403);
+      }
+    }
+    await preferencesLock.run(() => {
+      const all = readPreferences();
+      const mine = Object.hasOwn(all, caller.userId) && all[caller.userId] !== null && typeof all[caller.userId] === "object" ? all[caller.userId] : {};
+      const next = { ...jobChoicesOf(caller.userId) };
+      if (ref === null) delete next[job.id];
+      else next[job.id] = ref;
+      writePreferences({ ...all, [caller.userId]: { ...mine, jobs: next } });
+      audit.record({ actor: caller, action, target: job.id, outcome: "ok", detail: { model: ref } });
+    });
+    return jobs(caller);
   }
 
   // ---- signing in ----------------------------------------------------------------------------------------------------
@@ -929,5 +1092,5 @@ export function createAccounts({ audit, tenantNow, docNow, can, credentialRoot, 
     closed = true;
   }
 
-  return { list, choices, model, startSignIn, completeSignIn, confirmSignIn, signInStatus, cancelSignIn, remove, give, route, next, preferences, setPreferences, close };
+  return { list, choices, model, jobs, setJobModel, startSignIn, completeSignIn, confirmSignIn, signInStatus, cancelSignIn, remove, give, route, next, preferences, setPreferences, close };
 }
