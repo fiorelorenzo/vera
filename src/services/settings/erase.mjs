@@ -46,7 +46,7 @@ function tokenFiles(dir) {
     if (entry.isDirectory()) return tokenFiles(path);
     try {
       const token = JSON.parse(readFileSync(path, "utf8"))?.refresh_token;
-      return typeof token === "string" && token !== "" ? [{ account: basename(path).toLowerCase(), token }] : [];
+      return typeof token === "string" && token !== "" ? [{ account: basename(path).toLowerCase(), token, path }] : [];
     } catch {
       return [];
     }
@@ -71,7 +71,7 @@ const LEFT_BEHIND = {
   escalation: ({ svcState }, { userId }) => filesIn(join(svcState, "agent-escalation", "gates")).some((file) => says(file, [userId])),
   code: ({ svcState, tenantId }, { userId, addresses }) => says(join(svcState, "vera", tenantId, "code", "board.json"), [userId, ...addresses]),
   workspace: ({ workspaceDir, svcState, tenantId }, { userId }) =>
-    Boolean(workspaceDir && existsSync(join(workspaceDir, "people", `u-${userId}`))) || existsSync(join(svcState, "vera", tenantId, "sandbox-egress", "logs", `${sandboxEgressDirName(userId)}.log`)),
+    Boolean(workspaceDir && existsSync(join(workspaceDir, "people", `u-${userId}`))) || entriesOf(join(svcState, "vera", tenantId, "sandbox-egress", "logs")).some((entry) => entry.name.startsWith(`${sandboxEgressDirName(userId)}.`)),
   artifacts: ({ artifactsDir }, { userId }) => Boolean(artifactsDir) && filesIn(artifactsDir).some((dir) => says(join(dir, "artifact.json"), [userId])),
   pages: ({ svcState, tenantId }, { userId }) => says(join(svcState, "vera", tenantId, "pages", "pages.json"), [userId]),
   watch: ({ svcState, tenantId }, { userId }) => says(join(svcState, "vera", tenantId, "watch", "watch.json"), [userId]),
@@ -121,6 +121,23 @@ export function createSettingsEraser({ settings, accounts, linkedAccounts, store
   /** Account id to the token directories its erasure removed, so they can be looked for again. */
   const removedHomes = new Map();
 
+  /**
+   * The team Google server keeps one token file a Google account, named by it (`sidecars/gws`). Theirs are those named by an address of theirs; one of
+   * another Google account names nobody here, and the person is told it stays.
+   */
+  function teamTokens({ email, addresses }) {
+    const mine = new Set([...addresses, email].filter(Boolean).map(normalizeEmail));
+    const all = tokenFiles(join(dataDir, "gws"));
+    const theirs = all.filter((file) => mine.has(file.account.replace(/\.json$/, "")));
+    return { theirs, others: all.filter((file) => !theirs.includes(file)) };
+  }
+
+  async function revokeAtGoogle(token) {
+    const answer = await fetchFn(REVOKE_URL, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ token }), signal: AbortSignal.timeout(20_000) });
+    // 400 is Google's answer for a token that no longer stands, which is what was asked.
+    if (!answer.ok && answer.status !== 400) throw new Error(`Google answered ${answer.status} to the revocation`);
+  }
+
   /** Signs out and removes every account of theirs: `{ count, sharedGrant }`. */
   async function eraseAccounts(tenant, person) {
     const theirs = (kind) => hostedOf(tenant, kind).filter((server) => person.addresses.includes(normalizeEmail(server.owner)));
@@ -133,11 +150,18 @@ export function createSettingsEraser({ settings, accounts, linkedAccounts, store
     const homes = removedHomes.get(person.userId) ?? new Set();
     removedHomes.set(person.userId, homes);
     const gone = new Set(theirs("google-workspace").map((server) => server.name));
+    const team = teamTokens(person);
     // The Google accounts somebody else's connection still signs in as: revoking one of those would sign them out too.
     const others = new Set([
       ...entriesOf(join(dataDir, "gws-accounts")).filter((entry) => entry.isDirectory() && !gone.has(entry.name)).flatMap((entry) => tokenFiles(join(dataDir, "gws-accounts", entry.name))),
-      ...tokenFiles(join(dataDir, "gws")),
+      ...team.others,
     ].map((file) => file.account));
+    for (const { account, token, path } of team.theirs) {
+      if (others.has(account)) sharedGrant = true;
+      else await revokeAtGoogle(token);
+      rmSync(path, { force: true });
+      count += 1;
+    }
     for (const name of gone) {
       if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(name)) throw new Error(`an account cannot be named ${name}`);
       const home = join(dataDir, "gws-accounts", name);
@@ -147,9 +171,7 @@ export function createSettingsEraser({ settings, accounts, linkedAccounts, store
           sharedGrant = true;
           continue;
         }
-        const answer = await fetchFn(REVOKE_URL, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ token }), signal: AbortSignal.timeout(20_000) });
-        // 400 is Google's answer for a token that no longer stands, which is what was asked.
-        if (!answer.ok && answer.status !== 400) throw new Error(`Google answered ${answer.status} to the revocation`);
+        await revokeAtGoogle(token);
       }
       if (existsSync(home)) count += 1;
       rmSync(home, { recursive: true, force: true });
@@ -270,9 +292,10 @@ export function createSettingsEraser({ settings, accounts, linkedAccounts, store
     const config = await configNow();
     const left = eraseConfigOps(config, person.addresses);
     const homes = [...(removedHomes.get(person.userId) ?? [])].filter((home) => existsSync(home)).length;
-    const broken = broker ? await broker.forget({ addresses: person.addresses, userId: person.userId, opaque: person.opaque }) : { records: 0, entries: 0 };
+    // The broker counts by forgetting again; one that cannot (its own chain does not verify) has not been verified, and that is something left.
+    const broken = broker ? await broker.forget({ addresses: person.addresses, userId: person.userId, opaque: person.opaque }).catch(() => ({ records: 0, entries: 1 })) : { records: 0, entries: 0 };
     return {
-      "linked-accounts": homes + (await accounts.countPerson(person)),
+      "linked-accounts": homes + teamTokens(person).theirs.length + (await accounts.countPerson(person)),
       browsers: await settings.browsers.countPerson(person.addresses),
       connectors: left.ops.length,
       roster: left.ops.length,

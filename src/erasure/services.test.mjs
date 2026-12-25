@@ -93,14 +93,14 @@ test("a history that stays loses only who made their versions: what was written,
 test("what a job printed loses their whole address and id, and nothing of anybody else's", (t) => {
   const dir = temp(t);
   const file = join(dir, "job.json");
-  const printed = `${ada.email} bea@example.com n${ada.email} ${ada.email}.au\nrole x: ${ada.email.toUpperCase()}. (${ADA})`;
+  const printed = `${ada.email} bea@example.com n${ada.email} ${ada.email}.au o'${ada.email}\nrole x: ${ada.email.toUpperCase()}. (${ADA})`;
   writeFileSync(file, JSON.stringify({ summary: `ask ${ada.email}`, steps: [{ output: printed }] }));
 
   assert.equal(redactText(dir, ada, { keys: ["output"], write: false }), 1);
   assert.equal(redactText(dir, ada, { keys: ["output"] }), 1);
   const job = JSON.parse(readFileSync(file, "utf8"));
   const gone = `${ada.opaque}@erased.invalid`;
-  assert.equal(job.steps[0].output, `${gone} bea@example.com n${ada.email} ${ada.email}.au\nrole x: ${gone}. (${ada.opaque})`);
+  assert.equal(job.steps[0].output, `${gone} bea@example.com n${ada.email} ${ada.email}.au o'${ada.email}\nrole x: ${gone}. (${ada.opaque})`);
   assert.equal(job.summary, `ask ${ada.email}`, "a field that is not what a step printed is the field rules' own");
   assert.equal(redactText(dir, ada, { keys: ["output"] }), 0);
 });
@@ -312,6 +312,14 @@ test("the settings audit trail keeps every entry, names them by the opaque id an
   assert.doesNotMatch(text, /(?<![a-z])ada@example\.com/);
   assert.match(text, /nada@example\.com/);
   assert.equal(audit.verify().ok, true);
+
+  audit.record({ actor: { email: ada.email }, action: "tenant.change", target: "x", outcome: "ok", detail: {} });
+  // The newest entry is taken out of the middle of nothing: the one before it no longer leads to it.
+  const [first, , third] = readFileSync(join(dir, "audit.jsonl"), "utf8").trim().split("\n");
+  writeFileSync(join(dir, "audit.jsonl"), `${first}\n${third}\n`);
+  const tampered = readFileSync(join(dir, "audit.jsonl"), "utf8");
+  assert.throws(() => audit.redact(fieldReplacer(ada)), /does not verify/);
+  assert.equal(readFileSync(join(dir, "audit.jsonl"), "utf8"), tampered);
 });
 
 test("project pages: one never shared goes, one ever shared stays with their versions unnamed, another person's private one keeps its text", async (t) => {
@@ -499,6 +507,22 @@ test("settings: a Google account another connection also signs in to is not revo
   assert.deepEqual(results["linked-accounts"], { state: "kept", detail: "shared_provider", count: 1 });
   assert.equal(existsSync(join(r.dataDir, "gws-accounts", "mail-ada")), false);
   assert.equal(existsSync(join(r.dataDir, "gws-accounts", "mail-team")), true);
+});
+
+test("settings: their sign-in to the team Google server is revoked and its file removed, another person's stays", async (t) => {
+  const revoked = [];
+  const r = settingsRig(t, { config: STAFF, fetchFn: async (_url, init) => (revoked.push(String(init.body)), { ok: true, status: 200 }) });
+  const file = (address) => join(r.dataDir, "gws", "credentials", `${address}.json`);
+  mkdirSync(join(r.dataDir, "gws", "credentials"), { recursive: true });
+  writeFileSync(file(ada.email), JSON.stringify({ refresh_token: "t-ada" }));
+  writeFileSync(file("nada@example.com"), JSON.stringify({ refresh_token: "t-nada" }));
+
+  const results = await r.erase.erase(ada);
+  assert.deepEqual(revoked, ["token=t-ada"]);
+  assert.equal(results["linked-accounts"].state, "done");
+  assert.equal(existsSync(file(ada.email)), false);
+  assert.equal(existsSync(file("nada@example.com")), true);
+  assert.equal((await r.erase.remaining(ada))["linked-accounts"], 0);
 });
 
 test("an undo cannot put back the entries of an erased account, and undoes everything else", async (t) => {

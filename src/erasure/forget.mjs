@@ -150,7 +150,8 @@ const quoted = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 export function redactText(dir, { userId, addresses = [], opaque }, { keys, write = true }) {
   const needles = [...addresses, userId].filter(Boolean);
   if (needles.length === 0) return 0;
-  const whole = new RegExp(`(?<![\\w.%+-])(?:${needles.map(quoted).join("|")})(?![\\w%+@-]|\\.\\w)`, "gi");
+  // An apostrophe after a letter is part of a longer address (`o'brien`); one that opens a quote is not.
+  const whole = new RegExp(`(?<![\\w.%+-])(?<![\\w.%+-]')(?:${needles.map(quoted).join("|")})(?![\\w%+@-]|\\.\\w)`, "gi");
   const clean = (text) => text.replace(whole, (found) => (found === userId ? opaque : opaqueAddress(opaque)));
   const walk = (value, printed) => {
     if (typeof value === "string") return printed ? clean(value) : value;
@@ -375,8 +376,9 @@ export async function rewriteAuthors({ dir, person, folder = null, git = "git" }
     if (!next && !moved) continue;
     map.set(commit.id, (await text(["hash-object", "-t", "commit", "-w", "--stdin"], { input: Buffer.from(`${headers}\n\n${message}`, "latin1") })).trim());
   }
-  if (map.size === 0) return 0;
-  await moveRefs(git, dir, map);
+  // Nothing to rewrite may be a run that stopped after it moved the refs: what only the reflog and the index still hold goes all the same.
+  if (map.size === 0 && !strip) return 0;
+  if (map.size > 0) await moveRefs(git, dir, map);
   if (strip) {
     // Made from nothing: an index that is only reset keeps the folder's name in its cache of trees.
     rmSync((await text(["rev-parse", "--absolute-git-dir"])).trim() + "/index", { force: true });

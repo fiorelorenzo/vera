@@ -102,21 +102,22 @@ export function openAudit({ file, keyFile, now = () => new Date() }) {
   /**
    * Replaces the fields of every entry that `replace` changes (a person being erased: a field that is exactly their address or id becomes an opaque
    * one, `../../erasure`) and seals the chain again from the first change on, under the same lock as an append. The entries, their order and their
-   * times stay. Returns how many changed.
+   * times stay. Returns how many changed. A chain that does not verify is left exactly as it is, and throws: sealing it again would hide where it was
+   * broken.
    * @param {(entry: object) => object} replace answers the same object when nothing in it changes
    */
   function redact(replace) {
     return withLock(file, () => {
+      const before = verify();
+      if (!before.ok) throw new Error(`the audit chain does not verify at entry ${before.brokenAt}: it is left as it is`);
       let prev = GENESIS;
       let changed = 0;
       const lines = readLines().map((line) => {
-        const { hash, ...body } = JSON.parse(line);
+        const { hash: _hash, ...body } = JSON.parse(line);
         const said = replace(body);
         if (said !== body) changed += 1;
         const next = { ...said, prev };
-        // An entry whose own seal did not hold is not sealed anew: the chain still says where it was broken.
-        const sound = hash === (body.v === VERSION ? mac(body) : plain(body));
-        next.hash = sound ? (next.v === VERSION ? mac(next) : plain(next)) : hash;
+        next.hash = next.v === VERSION ? mac(next) : plain(next);
         prev = next.hash;
         return JSON.stringify(next);
       });
