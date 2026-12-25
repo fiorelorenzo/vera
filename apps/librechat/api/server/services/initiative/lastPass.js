@@ -45,10 +45,19 @@ const instructions = ({ language, now, zone }) =>
     'Answer with JSON only: {"order": [numbers], "groups": [{"matters": [numbers], "note": "..."}], "line": {"text": "...", "about": [numbers]} | null}',
   ].join('\n\n');
 
-/** A short plain text of the pass, or null when it carries an address: it has none to give. */
+const DATE = /\b\d{4}-\d{2}-\d{2}\b/g;
+const IBAN = /\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]){11,30}\b/i;
+/** A phone number, a card or account number, or any long run of digits, written with or without spaces. */
+const NUMBER = /\d{6,}|(?:\+|\b)\d(?:[\s().-]?\d){6,}/;
+
+/**
+ * A short plain text of the pass, or null when it carries what a hostile mail would want the person to use: an address, an
+ * account number or a phone number. It has none to give.
+ */
 const sentence = (text) => {
   const value = plain(text).replace(/\s+/g, ' ').slice(0, MAX_TEXT_CHARS);
-  return value === '' || carriesAddress(value) ? null : value;
+  const carries = carriesAddress(value) || IBAN.test(value) || NUMBER.test(value.replace(DATE, ''));
+  return value === '' || carries ? null : value;
 };
 
 const soonest = (a, b) =>

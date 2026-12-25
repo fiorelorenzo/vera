@@ -220,9 +220,11 @@ function createInitiativeCheck({
       }
     }
     await store.saveInitiativeCheck(person.id, { pending: later });
-    if (rounds > 0) {
+    /** Asked again: the rounds took minutes, and the pass is one more call. */
+    const final = rounds > 0 && (await loadPerson(person.id)) ? await initiativeFor(person) : null;
+    if (final?.runs) {
       try {
-        await runLastPass({ person, ref: current.ref, voices: voices.map((voice) => voice.id) });
+        await runLastPass({ person, ref: final.ref, voices: voices.map((voice) => voice.id) });
       } catch (error) {
         log.warn(`[initiative] ${person.id}: the last pass failed (${error?.message})`);
       }

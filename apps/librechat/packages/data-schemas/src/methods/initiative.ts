@@ -32,6 +32,7 @@ export interface InitiativeCheckMethods {
   ) => Promise<void>;
   addInitiativeRound: (user: string, round: IInitiativeRound) => Promise<void>;
   getInitiativeCheck: (user: string) => Promise<IInitiativeCheck | null>;
+  clearInitiativeBrief: (user: string) => Promise<void>;
   deleteInitiativeCheckByUser: (user: string) => Promise<void>;
 }
 
@@ -67,6 +68,9 @@ export function createInitiativeCheckMethods(
     },
     async getInitiativeCheck(user) {
       return checks().findOne({ user }).lean<IInitiativeCheck>();
+    },
+    async clearInitiativeBrief(user) {
+      await checks().updateOne({ user }, { $unset: { brief: '' } });
     },
     async addInitiativeRound(user, round) {
       await checks().updateOne(

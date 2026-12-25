@@ -66,7 +66,10 @@ async function feedFor({ userId, voices, labels, now = Date.now() }) {
     if (listed.has(key)) {
       continue;
     }
-    const group = brief?.groups?.find((entry) => entry.keys.includes(key));
+    /** What the pass said of a group is of all of it: with one gone, closed or no longer the person's, it is not said. */
+    const group = brief?.groups?.find(
+      (entry) => entry.keys.includes(key) && entry.keys.every((one) => byKey.has(one)),
+    );
     const others = (group?.keys ?? []).filter((other) => other !== key && byKey.has(other));
     [key, ...others].forEach((one) => listed.add(one));
     const entry = entryOf(byKey.get(key), labels);
@@ -79,9 +82,17 @@ async function feedFor({ userId, voices, labels, now = Date.now() }) {
       ...(also.length > 0 ? { note: group.note, also } : {}),
     });
   }
+  /**
+   * The line was written over every matter in the pass's order, so it goes with any of them the person may no longer see, and
+   * with any it speaks of that is closed.
+   */
+  const held = new Set(rows.map((row) => row.key));
   const line = brief?.line;
+  const said =
+    line && line.keys.every((key) => byKey.has(key)) && brief.order.every((key) => held.has(key));
   return {
-    line: line && line.keys.every((key) => byKey.has(key)) ? line.text : null,
+    /** `about` are the matters it speaks of, so the screen can say where it comes from. */
+    line: said ? { text: line.text, about: line.keys } : null,
     rows: shown.slice(0, MAX_ROWS),
     checked: rows
       .filter(

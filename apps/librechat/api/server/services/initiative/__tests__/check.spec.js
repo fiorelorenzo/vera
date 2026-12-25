@@ -249,4 +249,17 @@ describe('the check for something new', () => {
     await after(HOUR);
     expect(world.lastPass).toHaveBeenCalledTimes(1);
   });
+
+  it('asks no last pass of a person who switched the rounds off while they ran', async () => {
+    let off = false;
+    const { world, check, runRound } = setup({
+      initiativeFor: async () =>
+        off ? { runs: false, reason: 'person_off' } : { runs: true, ref: 'p/m', account: null },
+    });
+    runRound.mockImplementation(async () => {
+      off = true;
+    });
+    await check.tick();
+    expect(world.lastPass).not.toHaveBeenCalled();
+  });
 });

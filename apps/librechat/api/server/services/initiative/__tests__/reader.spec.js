@@ -522,6 +522,31 @@ describe('a round of reading', () => {
     expect(Object.keys(await states())).not.toContain('Two');
   });
 
+  it('takes a recorded ref as recorded only for its own kind', async () => {
+    let seen;
+    const replies = [
+      say('hand_over', {
+        matters: [{ ...matter('m', 'open', 'Sheet'), sources: [{ kind: 'file', ref: 'abc123' }] }],
+      }),
+    ];
+    await readRound(
+      { person, voice: 'acme', reason: 'day', news: [] },
+      {
+        toolboxFor: () => toolbox(),
+        modelFor: async () => async (messages) => {
+          seen = messages.at(-1).content;
+          return { message: replies.shift() ?? new AIMessage(''), used: 1 };
+        },
+        knownMatters: async () => [{ title: 'Old', sources: [{ kind: 'mail', ref: 'abc123' }] }],
+        matters,
+        mayWrite: async () => true,
+        accountGone: async () => false,
+        zoneOf: async () => 'UTC',
+      },
+    );
+    expect(seen).toMatch(/a file source is a file you read/);
+  });
+
   it('stops inside one reply at its call limit', async () => {
     const many = new AIMessage({
       content: '',

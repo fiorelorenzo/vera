@@ -75,7 +75,7 @@ describe('the last pass', () => {
     });
     await pass();
     const { line, rows } = await feed();
-    expect(line).toBe('Domani alle 11 sei in due posti.');
+    expect(line).toEqual({ text: 'Domani alle 11 sei in due posti.', about: [first, second] });
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({
       note: 'Alle 11 hai due impegni insieme',
@@ -128,5 +128,52 @@ describe('the last pass', () => {
     await pass();
     expect(mockCall).not.toHaveBeenCalled();
     expect(await feed()).toMatchObject({ line: null, rows: [], checked: [{ id: second }] });
+  });
+
+  it('drops a line or a note that hands the person a number to use', async () => {
+    for (const text of [
+      'Pay IT60 X054 2811 1010 0000 0123 456 today',
+      'Call +39 06 1234 5678 at once',
+      'Your account 12345678 is blocked',
+    ]) {
+      answer({
+        order: [1, 2],
+        groups: [{ matters: [1, 2], note: text }],
+        line: { text, about: [1] },
+      });
+      await pass();
+      const { line, rows } = await feed();
+      expect(line).toBeNull();
+      expect(rows.every((row) => row.note === undefined)).toBe(true);
+    }
+    answer({
+      order: [1, 2],
+      line: { text: 'On 2026-03-03 at 11:00 you have two calls.', about: [1] },
+    });
+    await pass();
+    expect((await feed()).line.text).toContain('2026-03-03');
+  });
+
+  it('says nothing of a group or a line that rests on a voice taken away', async () => {
+    answer({
+      order: [1, 2],
+      groups: [{ matters: [1, 2], note: 'Both at eleven' }],
+      line: { text: 'Acme first.', about: [1] },
+    });
+    await pass();
+    const narrowed = await feedFor({ userId: 'alice', voices: ['acme'], labels: {} });
+    expect(narrowed.line).toBeNull();
+    expect(narrowed.rows).toHaveLength(1);
+    expect(narrowed.rows[0].note).toBeUndefined();
+  });
+
+  it('is cleared with the suggestions', async () => {
+    answer({ order: [1, 2], line: { text: 'Acme first.', about: [1] } });
+    await pass();
+    await require('~/server/services/quickPrompts').clearSuggestions('alice');
+    const found = await mongoose.connection
+      .collection('initiativechecks')
+      .findOne({ user: 'alice' });
+    expect(found.brief).toBeUndefined();
   });
 });
