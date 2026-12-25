@@ -11,6 +11,7 @@ import type { TokenCounter } from '@librechat/agents';
 import type { EncodingName } from '~/utils/tokenizer';
 import { ASK_USER_QUESTION_TOOL_NAME } from './askUserQuestionTool';
 import { cardAnswerLines } from './answeredInCard';
+import { cardResult } from './presentHistory';
 import { PRESENT_TOOL_NAME } from './present';
 import { CLAUDE_TOKEN_CORRECTION } from '../client';
 import { getSafeErrorMetadata } from '~/utils';
@@ -175,11 +176,11 @@ function readAnswers(output: unknown, request: AskedRequest): RetainedAnswer[] {
 }
 
 /** TENANT-ONLY: what became of a presented card, from the outcome `presentOutcome` stored; none for a refused surface. */
-function readCardOutcome(output: unknown): string | undefined {
+function readCardOutcome(args: unknown, output: unknown): string | undefined {
   if (output == null || output === '') {
     return 'not answered';
   }
-  const outcome = parseJsonObject(output);
+  const outcome = cardResult(args, output);
   if (outcome == null) {
     return undefined;
   }
@@ -202,7 +203,7 @@ function readCardOutcome(output: unknown): string | undefined {
 
 /** TENANT-ONLY: a surface a voice presented. A card left open has the pause's question as its args, not the surface. */
 function readPresentedCard(args: unknown, output: unknown): RetainedAnswer[] {
-  const answer = readCardOutcome(output);
+  const answer = readCardOutcome(args, output);
   if (answer == null) {
     return [];
   }
