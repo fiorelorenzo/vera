@@ -94,7 +94,7 @@ Vera checks for something new by herself, and a round **records matters and prep
 | on or off (`features.initiative`, off by default) | administrator | Settings, Features; off here is off for everyone |
 | how often (`initiative.every`: `30m`, `1h` the default, `3h`, `1d`) | administrator | under the switch |
 | model (`models.services.initiative.model`; unset, the middle one each person has) | administrator | Settings, Models and accounts, the Initiative row; no person chooses it |
-| on or off for themselves (on by default) | each person | their Account settings, Suggestions; drawn only while the installation has it on |
+| on or off for themselves (on by default) | each person | Settings, Your models, under the Initiative row; drawn only while the installation has it on |
 
 `initiativeFor(person)` (`api/server/services/initiative`) is the one answer: `{ runs: true, ref, everyMinutes }`, or `{ runs: false, reason }` with `unavailable` (no Settings service to ask), `off`, `person_off`, or why no model of theirs runs it. The installation's part comes from the Settings service (`GET /v1/initiative`), the model from the resolver (`GET /v1/accounts/model?job=initiative`, a job nobody may choose), the person's switch from their user record (`personalization.initiative`), set by `PUT /api/tenant/initiative`. The quick prompts job does not read these: its cards are not the rounds.
 
