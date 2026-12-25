@@ -78,12 +78,15 @@ Every five minutes the head (`api/server/services/initiative`, `check.js`) takes
 | --- | --- | --- |
 | mail (Google) | the inbox of the last three days | a message not seen before |
 | calendar (Google) | the next seven days | an event not seen before, or one that changed |
-| trackers (Linear, Jira, GitHub) | what changed lately, or the notifications | an item with a new time of change |
+| Linear | the inbox notifications | a notification not seen before (the person's own changes make none) |
+| Jira | the issues updated in the last two days | an issue with a new time of change, whoever made it |
 | chats with the voice | the person's messages of the last two days | a message not seen before |
 
 - The Settings service names the calls (`GET /v1/initiative/sources`, `src/services/settings/initiative-sources.mjs`): per voice the person may use, the connectors it mounts, by their kind in the catalog, never by a server's name, only with tools that only read and that the voice's `deny` and `keep` leave. The head calls them over the person's own connections and skips one the tool policy would ask about or refuse.
 - What was seen is kept as hashes in `initiativechecks`, one record a person, with a cursor per voice and source: no subject, title or message. The first look at a source is its baseline, not news.
+- When the frequency is once a day, the check is the first one after 6 in the morning, local time.
 - A round is asked for each voice with something new, and for every voice at the first check after 6 in the morning in the person's time zone (their browser's at their last message, else `locale.timezone`, else UTC).
+- GitHub is not checked: the catalog's server serves no notifications.
 - A source that fails or needs a sign-in is skipped and keeps its cursor; it is tried again at the next check, so a sleeping hosted account is started at most that often.
 - While the rounds do not run for a person, nothing is read and no cursor moves, so what arrived meanwhile is news afterwards.
 - A round is `runRound({ person, voice, reason, news, ref, account, at })` (`round.js`): `reason` is `new` or `day`, `news` counts the new items by kind. Today it records that it was asked (the last 50 a person) and nothing else.

@@ -59,6 +59,24 @@ describe('what a source holds', () => {
     expect(await reader()('chat', source)).not.toEqual(first);
   });
 
+  it('reads an entry of a TOON answer by all the pattern captures', async () => {
+    const source = { ...mail, pattern: '^ *-\\n +id: (\\S+)\\n +createdAt: (\\S+)' };
+    const inbox = (at) =>
+      answer(`notifications:\n  -\n    id: n1\n    createdAt: ${at}\n    subject:\n      id: s1`);
+    mockInvoke.mockResolvedValueOnce(inbox('1')).mockResolvedValueOnce(inbox('2'));
+    const first = await reader()('chat', source);
+    expect(first).toHaveLength(1);
+    expect(await reader()('chat', source)).not.toEqual(first);
+  });
+
+  it('says why a source failed in its own words, never with what the connector answered', async () => {
+    mockInvoke.mockResolvedValueOnce(answer('Mr Client owes money'));
+    const source = { server: 'post', kind: 'tracker', tools: [{ tool: 'search', args: {} }] };
+    await expect(reader()('chat', source)).rejects.toThrow(/^unreadable_answer$/);
+    mockInvoke.mockRejectedValueOnce(new Error('Mr Client owes money'));
+    await expect(reader()('chat', source)).rejects.toThrow(/^call_failed$/);
+  });
+
   it('never calls a tool the policy would ask about, or a connector that needs a sign in', async () => {
     mockApproval.mockResolvedValue('deny');
     await expect(reader()('chat', mail)).rejects.toThrow('tool_not_free');

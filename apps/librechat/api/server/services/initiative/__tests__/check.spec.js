@@ -142,4 +142,27 @@ describe('the check for something new', () => {
     await check.tick();
     expect(await checks.countDocuments()).toBe(0);
   });
+
+  it('checks once a local day from the morning on when the frequency is a day', async () => {
+    const { world, after } = setup({
+      fetchInitiative: async () => ({ on: true, everyMinutes: 24 * 60 }),
+    });
+    world.t = Date.parse('2026-03-02T01:00:00Z');
+    expect(await after(0)).toEqual([]);
+    expect((await after(5 * HOUR)).map(([, reason]) => reason)).toEqual(['day', 'day']);
+    world.items.post = ['m2', 'm1'];
+    expect(await after(10 * HOUR)).toEqual([]);
+    expect((await after(14 * HOUR)).map(([voice, reason]) => [voice, reason])).toEqual([
+      ['chat', 'new'],
+      ['acme', 'day'],
+    ]);
+  });
+
+  it('goes on when a round fails and does not ask the other voices again', async () => {
+    const { check, runRound, after } = setup();
+    runRound.mockRejectedValueOnce(new Error('boom'));
+    await check.tick();
+    expect(runRound).toHaveBeenCalledTimes(2);
+    expect(await after(HOUR)).toEqual([]);
+  });
 });

@@ -20,7 +20,7 @@ test("a tool the voice does not hold, or that the file says asks or writes, is n
   assert.deepEqual(kinds(denied, "chat"), ["post:calendar"]);
   const asks = ask(tenant([{ id: "chat", servers: ["post"] }], [{ ...google, approval: { ask: ["get_events"] } }]));
   assert.deepEqual(kinds(asks, "chat"), ["post:mail"]);
-  const writes = ask(tenant([{ id: "chat", servers: ["board"] }], [{ ...tracker, writeTools: ["ListIssues", "list_issues"] }]));
+  const writes = ask(tenant([{ id: "chat", servers: ["board"] }], [{ ...tracker, writeTools: ["ListInboxNotifications"] }]));
   assert.deepEqual(kinds(writes, "chat"), []);
 });
 

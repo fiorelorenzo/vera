@@ -66,12 +66,26 @@ const textOf = (raw) =>
     .map((part) => part.text)
     .join('\n');
 
-/** The items of an answer: what `pattern` cuts out of its text, else the records of its JSON. */
+/** Why a source was skipped, in a word of ours: nothing a connector said is ever thrown on, since it is logged. */
+class SourceError extends Error {}
+
+function parsed(text) {
+  try {
+    return JSON.parse(text);
+  } catch {
+    /** The parser's own message quotes the text. */
+    throw new SourceError('unreadable_answer');
+  }
+}
+
+/** The items of an answer: what `pattern` cuts out of its text (its groups, or the whole match), else the records of its JSON. */
 function itemsOf(raw, pattern) {
   if (pattern) {
-    return [...textOf(raw).matchAll(new RegExp(pattern, 'gm'))].map((m) => m[1] ?? m[0]);
+    return [...textOf(raw).matchAll(new RegExp(pattern, 'gm'))].map((m) =>
+      m.length > 1 ? m.slice(1).join('|') : m[0],
+    );
   }
-  return records(raw.structuredContent ?? JSON.parse(textOf(raw)));
+  return records(raw.structuredContent ?? parsed(textOf(raw)));
 }
 
 /**
@@ -96,14 +110,14 @@ function createReader({ person, contextOf, agents, now }) {
     context ??= contextOf(person);
     const held = await context;
     if (held?.setup.mcpConfig?.[server] == null) {
-      throw new Error('not_configured');
+      throw new SourceError('not_configured');
     }
     if (!connections.has(server)) {
       connections.set(server, connect({ req: held.req, server, setup: held.setup }));
     }
     const connected = await connections.get(server);
     if (connected.state !== 'connected') {
-      throw new Error(connected.code);
+      throw new SourceError(connected.code);
     }
     return { held, tools: new Set(connected.tools.map((tool) => tool.name)) };
   }
@@ -118,7 +132,7 @@ function createReader({ person, contextOf, agents, now }) {
       (isHITLEnabled(policy) && (decision !== 'allow' || toolWatchAsks(policy, name))) ||
       askedByArguments(policy, server)(tool, args) != null
     ) {
-      throw new Error('tool_not_free');
+      throw new SourceError('tool_not_free');
     }
     const key = JSON.stringify([server, tool, args]);
     if (!answers.has(key)) {
@@ -133,7 +147,7 @@ function createReader({ person, contextOf, agents, now }) {
           signal: AbortSignal.timeout(CALL_TIMEOUT_MS),
         }).then((raw) => {
           if (raw == null || raw.isError === true) {
-            throw new Error('call_failed');
+            throw new SourceError('call_failed');
           }
           return raw;
         }),
@@ -146,14 +160,14 @@ function createReader({ person, contextOf, agents, now }) {
     const { held, tools: listed } = await connectionOf(server);
     const chosen = tools.find((candidate) => listed.has(candidate.tool));
     if (!chosen) {
-      throw new Error('unknown_tool');
+      throw new SourceError('unknown_tool');
     }
     const values = { ...instants };
     if (prepare) {
       const raw = await call(held, server, prepare.tool, prepare.args);
       const found = new RegExp(prepare.pattern).exec(textOf(raw))?.[1];
       if (!found) {
-        throw new Error('call_failed');
+        throw new SourceError('call_failed');
       }
       values[prepare.as] = found;
     }
@@ -200,7 +214,11 @@ function createReader({ person, contextOf, agents, now }) {
 
   /** The hashes of what `source` of `voice` holds now; throws when it cannot be read. */
   return async function read(voice, source) {
-    const items = source.kind === 'chats' ? await chatItems(voice) : await connectorItems(source);
+    const items = await (source.kind === 'chats' ? chatItems(voice) : connectorItems(source)).catch(
+      (error) => {
+        throw error instanceof SourceError ? error : new SourceError('call_failed');
+      },
+    );
     return items.slice(0, MAX_ITEMS).map(hashOf);
   };
 }

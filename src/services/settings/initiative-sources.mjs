@@ -20,15 +20,16 @@ const PROBES = {
     // The whole line of an event, so one that moved counts as new.
     { kind: "calendar", tools: [{ tool: "get_events", args: { time_min: "{now}", time_max: "{week}", max_results: 50 } }], pattern: "^.*\\bID: [^|\\n]+\\| Link:.*$" },
   ],
-  linear: [{ kind: "tracker", tools: [{ tool: "ListIssues", args: { view: { type: "All" }, orderBy: "updatedAt", limit: 50 } }, { tool: "list_issues", args: { orderBy: "updatedAt", limit: 50 } }] }],
+  // The inbox, not the list of cards: it holds what others did that concerns the person, never their own changes (or Vera's as them).
+  // Its answer is TOON, not JSON: an entry is a "-" line, then its id and its time.
+  linear: [{ kind: "tracker", tools: [{ tool: "ListInboxNotifications", args: { limit: 50 } }], pattern: "^ *-\\n +id: (\\S+)\\n +createdAt: (\\S+)" }],
   atlassian: [
     {
       kind: "tracker",
       prepare: { tool: "getAccessibleAtlassianResources", args: {}, pattern: "\"id\"\\s*:\\s*\"([^\"]+)\"", as: "cloudId" },
-      tools: [{ tool: "searchJiraIssuesUsingJql", args: { cloudId: "{cloudId}", jql: "updated >= -2d ORDER BY updated DESC", maxResults: 50 } }],
+      tools: [{ tool: "searchJiraIssuesUsingJql", args: { cloudId: "{cloudId}", jql: "updated >= -2d ORDER BY updated DESC", fields: ["updated"], maxResults: 50 } }],
     },
   ],
-  github: [{ kind: "tracker", tools: [{ tool: "list_notifications", args: { since: "{since}", perPage: 50 } }] }],
 };
 
 /**

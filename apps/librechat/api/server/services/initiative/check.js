@@ -15,12 +15,13 @@
 const { logger } = require('@librechat/data-schemas');
 
 const MINUTE_MS = 60 * 1000;
+const DAY_MS = 24 * 60 * MINUTE_MS;
 const TICK_MS = 5 * MINUTE_MS;
 /** The person's local hour from which their day has started. */
 const MORNING_HOUR = 6;
 const MAX_SEEN = 500;
 
-/** The person's local day (`YYYY-MM-DD`) and hour at `at`, in `zone`. */
+/** The person's local day (`YYYY-MM-DD`), hour and minute at `at`, in `zone`. */
 function localTime(zone, at) {
   const parts = Object.fromEntries(
     new Intl.DateTimeFormat('en-CA', {
@@ -29,12 +30,17 @@ function localTime(zone, at) {
       month: '2-digit',
       day: '2-digit',
       hour: '2-digit',
+      minute: '2-digit',
       hourCycle: 'h23',
     })
       .formatToParts(new Date(at))
       .map((part) => [part.type, part.value]),
   );
-  return { day: `${parts.year}-${parts.month}-${parts.day}`, hour: Number(parts.hour) };
+  return {
+    day: `${parts.year}-${parts.month}-${parts.day}`,
+    hour: Number(parts.hour),
+    minute: Number(parts.minute),
+  };
 }
 
 /**
@@ -80,14 +86,22 @@ function createInitiativeCheck({
     const local = localTime(await zoneOf(person), at);
     const morning = local.hour >= MORNING_HOUR && state.day !== local.day;
     const read = await readerFor(person, at);
-    const held = new Map((state.cursors ?? []).map((cursor) => [cursor.key, cursor.seen]));
-    const cursors = [];
+    const held = new Map((state.cursors ?? []).map((cursor) => [cursor.key, [...cursor.seen]]));
+    /** What is held now, voice by voice: saved before each round, so a failure never asks an earlier voice again. */
+    const cursors = new Map(held);
+    const looked = new Set();
+    const save = (keys) =>
+      store.saveInitiativeCheck(person.id, {
+        cursors: keys.map((key) => ({ key, seen: cursors.get(key) })),
+        ...(morning ? { day: local.day } : {}),
+      });
     let rounds = 0;
     for (const voice of voices) {
       const counts = new Map();
       for (const source of [...voice.sources, { kind: 'chats' }]) {
         const key = JSON.stringify([voice.id, source.server ?? '', source.kind]);
         const seen = held.get(key);
+        looked.add(key);
         let items;
         try {
           items = await read(voice.id, source);
@@ -95,9 +109,6 @@ function createInitiativeCheck({
           log.info(
             `[initiative] ${person.id}: ${source.kind} of ${voice.id} was skipped (${error?.message ?? error})`,
           );
-          if (seen) {
-            cursors.push({ key, seen: [...seen] });
-          }
           continue;
         }
         const known = new Set(seen);
@@ -105,26 +116,29 @@ function createInitiativeCheck({
         if (fresh > 0) {
           counts.set(source.kind, (counts.get(source.kind) ?? 0) + fresh);
         }
-        cursors.push({ key, seen: [...new Set([...items, ...(seen ?? [])])].slice(0, MAX_SEEN) });
+        cursors.set(key, [...new Set([...items, ...(seen ?? [])])].slice(0, MAX_SEEN));
       }
       if (counts.size === 0 && !morning) {
         continue;
       }
-      await runRound({
-        person,
-        voice: voice.id,
-        reason: counts.size > 0 ? 'new' : 'day',
-        news: [...counts].map(([kind, count]) => ({ kind, count })),
-        ref: answer.ref,
-        account: answer.account,
-        at: new Date(at),
-      });
-      rounds += 1;
+      await save([...cursors.keys()]);
+      try {
+        await runRound({
+          person,
+          voice: voice.id,
+          reason: counts.size > 0 ? 'new' : 'day',
+          news: [...counts].map(([kind, count]) => ({ kind, count })),
+          ref: answer.ref,
+          account: answer.account,
+          at: new Date(at),
+        });
+        rounds += 1;
+      } catch (error) {
+        log.warn(`[initiative] ${person.id}: the round of ${voice.id} failed (${error?.message})`);
+      }
     }
-    await store.saveInitiativeCheck(person.id, {
-      cursors,
-      ...(morning ? { day: local.day } : {}),
-    });
+    /** The cursors of a voice or source that is no longer there go. */
+    await save([...cursors.keys()].filter((key) => looked.has(key)));
     /** Looked at after the writes, so an account deleted meanwhile keeps nothing. */
     if ((await loadPerson(person.id)) == null) {
       await store.deleteInitiativeCheckByUser(person.id);
@@ -152,8 +166,19 @@ function createInitiativeCheck({
             break;
           }
           const at = now();
-          /** A check a tick early still counts as due, or each one would drift a tick later. */
-          const dueBefore = at - installation.everyMinutes * MINUTE_MS + MINUTE_MS;
+          let dueBefore = at - installation.everyMinutes * MINUTE_MS + MINUTE_MS;
+          /**
+           * Once a day is once a local day, from the morning on: counted from the last check, a person first checked at
+           * night would be checked at night forever. Otherwise a check a tick early still counts as due, or each one
+           * would drift a tick later.
+           */
+          if (installation.everyMinutes * MINUTE_MS >= DAY_MS) {
+            const { hour, minute } = localTime(await zoneOf(person), at);
+            if (hour < MORNING_HOUR) {
+              continue;
+            }
+            dueBefore = at - ((hour - MORNING_HOUR) * 60 + minute + 1) * MINUTE_MS;
+          }
           const state = await store.claimInitiativeCheck(userId, new Date(dueBefore), new Date(at));
           if (state == null) {
             continue;
