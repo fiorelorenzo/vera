@@ -113,7 +113,8 @@ export const SERVICES = {
   "secrets-broker": { image: "services", script: "src/services/secrets-broker/service.mjs", env: (v, home) => ({ VERA_STATE_DIR: `${home}/.local/state/vera/${v.tenant}`, BROKER_PORT: String(v.ports.secretsBroker), ...TMP(v, home) }) },
   // The gate between every agent and Hindsight. It reads the real key and the head's key from the credentials it is given, never from its command line.
   "memory-gate": { image: "services", script: "src/services/memory-gate/server.mjs", args: (v) => ["--port", String(v.ports.memoryGate)], push: true },
-  "budget-guard": { image: "services", script: "src/services/budget-guard/budget-guard.mjs", push: true },
+  // It reads the spend ledger and which accounts still exist from the head's database.
+  "budget-guard": { image: "services", script: "src/services/budget-guard/budget-guard.mjs", env: mongoEnv, push: true },
   // Vera Code's service (docs/servers/code.md): loopback only, its claims and queue under the services' home.
   code: { image: "services", script: "src/services/code/server.mjs", args: (v) => ["--port", String(v.ports.code)], env: (v, home) => ({ VERA_STATE_DIR: `${home}/.local/state/vera/${v.tenant}/code`, ...TMP(v, home) }) },
   // The installation's own check, once a minute. It asks the daemon for the project's containers through a read-only guard of its own (compose.yml), judges them with `doctor`'s
@@ -202,7 +203,7 @@ export const SERVICE_CREDENTIALS = {
   // copy when the credential root has one (a devbox's, carried by a move; the owner's own tools hold the same value) and starts with the operator key off, logged, when it has none.
   artifacts: () => ["ARTIFACTS_API_KEY", { file: "artifacts-operator.token" }],
   // The guard reads each plan account's windows through the subscription proxy: its management key, a file the render makes under the credential root.
-  "budget-guard": (t) => [...modelRefs(t), ...(t.features.subscriptionProxy ? [{ file: MANAGEMENT_KEY_FILE }] : [])],
+  "budget-guard": (t) => ["MONGO_PASSWORD", ...modelRefs(t), ...(t.features.subscriptionProxy ? [{ file: MANAGEMENT_KEY_FILE }] : [])],
   settings: () => [],
   // Not a credential of the tenant: the broker's service key is a file of the state directory (`broker.key`, made by `render`) and the keys' values are read from the whole credentials folder (compose.yml mounts it read-only).
   "secrets-broker": () => [],

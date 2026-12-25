@@ -19,7 +19,8 @@ import { appendFileSync, mkdirSync, readFileSync, renameSync, writeFileSync } fr
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { readSpend } from "../../providers/spend-ledger.mjs";
+import { readAccounts, readSpend } from "../../providers/spend-ledger.mjs";
+import { ACCOUNT_ID } from "../../erasure/route.mjs";
 import { notificationsIn } from "../notify/notifications.mjs";
 import { defaultStateDir } from "../../secrets/browser-gate-key.mjs";
 import { clientsDir, subscriptionProxyPort } from "../../tenant/install.mjs";
@@ -125,6 +126,23 @@ function forgetGoneAccounts({ accounts }) {
   }
 }
 
+/**
+ * Forgets the alerts sent about people the head no longer has an account of (a person erased, `../../erasure`): each key names the account its
+ * reading was about, a plan passed on to somebody else included. Nothing is forgotten while the head's accounts cannot be read.
+ */
+async function forgetGonePeople(state, deps, stamp) {
+  const idOf = (key) => key.split("|")[1];
+  const ids = [...new Set(Object.keys(state).map(idOf).filter((id) => ACCOUNT_ID.test(id)))];
+  if (ids.length === 0) return state;
+  try {
+    const there = new Set(await deps.accounts(ids));
+    return Object.fromEntries(Object.entries(state).filter(([key]) => !ACCOUNT_ID.test(idOf(key)) || there.has(idOf(key))));
+  } catch (err) {
+    log(`${stamp} the alerts of gone accounts were kept: ${err.message}`);
+    return state;
+  }
+}
+
 /** Who is told an account needs a new sign-in: whoever signed it in, everyone it is given to, and the administrators. */
 function signInRecipients(tenant, account) {
   const pool = poolOfNote(account.note);
@@ -199,10 +217,10 @@ async function defaultPush(payload, opts) {
 
 /**
  * One measurement. `deps` are the test seams: `tenant` (the served tenant, or null for none), `fetch` (the subscription proxy's), `spend`
- * (the ledger), `push` (`pushToEveryDevice`), `now`, `renewalRefused`.
+ * (the ledger), `accounts` (which of some account ids the head still has), `push` (`pushToEveryDevice`), `now`, `renewalRefused`.
  */
 export async function run(deps = {}) {
-  const d = { tenant: undefined, fetch, spend: readSpend, push: defaultPush, now: () => Date.now(), ...deps };
+  const d = { tenant: undefined, fetch, spend: readSpend, accounts: readAccounts, push: defaultPush, now: () => Date.now(), ...deps };
   d.renewalRefused ??= createRenewalCheck({ now: d.now });
   const now = d.now();
   const stamp = new Date(now).toISOString();
@@ -223,7 +241,7 @@ export async function run(deps = {}) {
   }
 
   const stateFile = join(stateDir(), "alerts.json");
-  const priorState = readJson(stateFile, {});
+  const priorState = await forgetGonePeople(readJson(stateFile, {}), d, stamp);
   const { alerts, state } = planAlerts({ readings, state: priorState, thresholds: alertsOf(tenant) });
   const delivered = { ...state };
   // Only the last threshold is told (95% unless the installation says otherwise): an earlier one stops nothing. All are recorded above.

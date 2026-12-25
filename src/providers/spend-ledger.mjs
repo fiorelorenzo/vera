@@ -15,6 +15,19 @@ export function spendPipeline(from, to) {
   ];
 }
 
+/** Which of these account ids the head still has. Throws when the database cannot be read. */
+export async function readAccounts(ids, { uri = mongoUri(), connect = async (u) => new (await import("mongodb")).MongoClient(u, { serverSelectionTimeoutMS: 10_000 }) } = {}) {
+  const { ObjectId } = await import("mongodb");
+  const client = await connect(uri);
+  try {
+    await client.connect();
+    const rows = await client.db().collection("users").find({ _id: { $in: ids.map((id) => new ObjectId(id)) } }, { projection: { _id: 1 } }).toArray();
+    return rows.map((row) => String(row._id));
+  } finally {
+    await client.close();
+  }
+}
+
 /**
  * @param {{ from: Date, to: Date }} period
  * @param {{ uri?: string, connect?: (uri: string) => Promise<{ connect: () => Promise<unknown>, db: () => any, close: () => Promise<void> }> }} [deps]

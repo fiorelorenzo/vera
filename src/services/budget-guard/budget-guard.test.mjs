@@ -108,6 +108,22 @@ test("windows: each person's accounts and the allowance are read, kept for the h
   });
 });
 
+test("an alert about a person the head no longer has is forgotten, a passed-on account's included; nothing is forgotten while accounts cannot be read", async () => {
+  await withFakeEnv(async () => {
+    const [ada, grace] = ["a".repeat(24), "b".repeat(24)];
+    const file = join(process.env.XDG_STATE_HOME, "vera-budget", "alerts.json");
+    const sent = { window: null, sent: [0.95] };
+    const held = { [`spend|${ada}|budget`]: sent, [`claude|${ada}|shared.json|5h`]: sent, [`spend|${grace}|budget`]: sent, "spend|someone@example.com|budget": sent };
+    mkdirSync(join(process.env.XDG_STATE_HOME, "vera-budget"), { recursive: true });
+    writeFileSync(file, JSON.stringify(held));
+    const deps = { tenant: { ...TENANT, features: {} }, spend: async () => [], push: async () => {} };
+    await run({ ...deps, accounts: async () => { throw new Error("the database does not answer"); } });
+    assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), held);
+    await run({ ...deps, accounts: async (ids) => ids.filter((id) => id === grace) });
+    assert.deepEqual(Object.keys(JSON.parse(readFileSync(file, "utf8"))), [`spend|${grace}|budget`, "spend|someone@example.com|budget"]);
+  });
+});
+
 test("windows: an account that cannot be read is logged unmeasured and the others stay; a push that failed is retried; no key or token is logged", async () => {
   await withFakeEnv(async ({ log }) => {
     await withWindowsEnv(async ({ push, proxy }) => {
