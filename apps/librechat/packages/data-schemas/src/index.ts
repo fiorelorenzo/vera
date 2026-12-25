@@ -114,6 +114,7 @@ export {
   setAgentEventActorReceiptMetricObserver,
   MCPAuthorityProofError,
   createMCPAuthorizationFenceRetryStorage,
+  createMCPLastToolListMethods,
   MAX_MCP_AUTHORITY_TARGETS,
   InvalidAvailableProjectFilesCursorError,
   parseAvailableProjectFilesCursor,

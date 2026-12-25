@@ -11,8 +11,17 @@ const {
   createMCPAppBindingCodec,
   createMCPPolicyResolver,
   reportStoredMCPTombstones,
+  STANDARD_MCP_CAPABILITY_PROFILE,
+  MCP_APPS_CAPABILITY_PROFILE,
+  getMCPToolCatalogGeneration,
 } = require('@librechat/api');
-const { syncStaticTools, mergeAppTools, getAppConfig, invalidateCachedTools } = require('./Config');
+const {
+  syncStaticTools,
+  mergeAppTools,
+  getAppConfig,
+  invalidateCachedTools,
+  lastToolLists,
+} = require('./Config');
 const { startMCPAuthorizationFenceRetryWorker } = require('./MCPAuthorizationFenceRetry');
 const {
   getMCPToolsCacheGeneration,
@@ -20,8 +29,9 @@ const {
   getNextAppToolsPublicationRevision,
   updateMCPServerTools,
 } = require('./Config/mcp');
-const { createMCPServersRegistry, createMCPManager } = require('~/config');
+const { createMCPServersRegistry, createMCPManager, getMCPServersRegistry } = require('~/config');
 const db = require('~/models');
+const { canReachConnector } = require('./tenantAccess');
 
 /**
  * Refreshes one server's tools after it reported `notifications/tools/list_changed`.
@@ -89,6 +99,37 @@ function withPluginServers(configured) {
 /**
  * Initialize MCP servers
  */
+/**
+ * TENANT-ONLY (LOR-1704): at start, removes the kept tool lists nothing may read any more: of a connector removed or re-pointed, of
+ * another release, of an account that ended or is gone, and of a connector the person's role no longer includes.
+ */
+async function pruneKeptToolLists() {
+  try {
+    const configs = Object.entries(await getMCPServersRegistry().getAllServerConfigs());
+    await lastToolLists.prune(
+      configs.flatMap(([serverName, config]) =>
+        [STANDARD_MCP_CAPABILITY_PROFILE, MCP_APPS_CAPABILITY_PROFILE].map((profile) => ({
+          serverName,
+          configGeneration: getMCPToolCatalogGeneration(config, profile),
+        })),
+      ),
+    );
+    for (const { userId, serverNames, person } of await lastToolLists.holders()) {
+      if (!person) {
+        await lastToolLists.remove(userId);
+        continue;
+      }
+      const user = { id: userId, email: person.email, role: person.role };
+      const refused = serverNames.filter((serverName) => !canReachConnector(user, serverName));
+      if (refused.length > 0) {
+        await lastToolLists.remove(userId, refused);
+      }
+    }
+  } catch (error) {
+    logger.warn('[MCP] Could not prune the kept tool lists', error);
+  }
+}
+
 async function initializeMCPs() {
   const appConfig = await getAppConfig({ baseOnly: true });
   const mcpServers = withPluginServers(appConfig.mcpConfig);
@@ -140,6 +181,8 @@ async function initializeMCPs() {
       getNextAppToolsPublicationRevision(serverName, configGeneration),
     );
     registerShutdownTask('MCP app connections', () => mcpManager.disconnectAppServers());
+
+    await pruneKeptToolLists();
 
     if (mcpServers && Object.keys(mcpServers).length > 0) {
       const mcpTools = (await mcpManager.getAppToolFunctions()) || {};

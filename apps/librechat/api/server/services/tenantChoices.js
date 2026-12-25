@@ -26,8 +26,8 @@ function settingsService() {
 /** Whether there is a Settings service to ask at all: a service that does not answer is still configured. */
 const settingsConfigured = () => settingsService() !== null;
 
-/** The service's JSON answer to `path` asked as `user`, or null when it cannot be told. */
-async function ask(user, path) {
+/** The service's JSON answer to `path` asked as `user` (a POST of `body` where one is given), or null when it cannot be told. */
+async function ask(user, path, body) {
   const service = settingsService();
   if (service === null) {
     return null;
@@ -38,7 +38,13 @@ async function ask(user, path) {
   }
   try {
     const response = await fetch(`${service.base}${path}`, {
-      headers: { accept: 'application/json', authorization: `Bearer ${service.key}`, ...identity },
+      headers: {
+        accept: 'application/json',
+        authorization: `Bearer ${service.key}`,
+        ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+        ...identity,
+      },
+      ...(body === undefined ? {} : { method: 'POST', body: JSON.stringify(body) }),
       redirect: 'error',
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
@@ -154,7 +160,20 @@ async function fetchInitiativeSources(user) {
   return Array.isArray(answer?.voices) ? answer.voices : null;
 }
 
+/**
+ * Of the tools the servers of a voice list, those a round of it may call (`POST /v1/initiative/reads`), by server; null when it
+ * cannot be told.
+ * @param {{ id?: string, _id?: unknown, email?: string }} user
+ * @param {string} voice
+ * @param {Record<string, { name: string, readOnly: boolean }[]>} tools
+ */
+async function fetchInitiativeReads(user, voice, tools) {
+  const answer = await ask(user, '/v1/initiative/reads', { voice, tools });
+  return answer?.reads && typeof answer.reads === 'object' ? answer.reads : null;
+}
+
 module.exports = {
+  fetchInitiativeReads,
   fetchChoices,
   fetchJobModel,
   fetchPicker,

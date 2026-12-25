@@ -221,7 +221,7 @@ export type SettingsState = {
   /** The last check of each connector that still exists; absent from a service that predates it. */
   connectorChecks?: Record<string, ConnectorCheckRecord>;
   /** The connectors whose maker renamed or added tools since somebody last looked; absent from a service that predates it. */
-  toolWatch?: Record<string, { quiet: string[]; tools: string[] }>;
+  toolWatch?: Record<string, { quiet: string[]; tools: string[]; reads?: string[] }>;
   jobs: Job[];
   capabilities: string[];
   /** The connectors people added for themselves, by name and owner only; their entries in `config.servers` are stubs flagged `personal`. Administrators only. */
