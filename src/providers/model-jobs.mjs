@@ -191,8 +191,7 @@ function jobTable(doc) {
     service("secondRead", "behind", "capable", capable(canCall), { fits: canCall, pays: "person" }),
     service("research", "alone", "capable", capable(canSearch), {
       fits: canSearch,
-      holder: "research",
-      stops: key("services_none_research"),
+      pays: "person",
       note: key("services_research_only"),
       kinds: NATIVE_SEARCH_KINDS,
       ...(searches ? {} : { inactive: "research" }),
@@ -200,7 +199,7 @@ function jobTable(doc) {
     // Vera's own rounds run in the head, on any model, and are paid by the person they are for. One model for everyone who may use it: no
     // person chooses it.
     service("initiative", "alone", "capable", capable(ANY), { choosable: false, note: key("services_initiative_note"), ...(doc?.features?.initiative === true ? {} : { inactive: "initiative" }) }),
-    service("skills", "alone", "capable", capable(canCall), { fits: canCall, holder: "skills", stops: key("services_none_skills"), ...(doc?.features?.skills || doc?.features?.projects ? {} : { inactive: "skills" }) }),
+    service("skills", "alone", "capable", capable(canCall), { fits: canCall, pays: "person", ...(doc?.features?.skills || doc?.features?.projects ? {} : { inactive: "skills" }) }),
     entry("memory", "alone", "capable", ["models", "routing", "memoryAgent"], routing.memoryAgent, capable(remembers), { fits: remembers, holder: "memory", stops: key("services_none_memory") }),
     entry("schedules", "alone", "strong", ["models", "routing", "schedules"], routing.schedules, chatRef, {
       // Unset, each scheduled chat runs on its own voice's model, which `fallback` names for the chat voice.

@@ -107,14 +107,15 @@ export const providerOfKind = (tenant, kind) => tenant.models.providers.find((pr
 export const SERVICE_IDS = ["skills", "research", "titles", "quickPrompts", "cards", "summaries", "writing", "secondRead", "initiative"];
 
 /**
- * The services that hold subscription accounts like a person does (`service:<id>` in an account's holders). `titles` is not one: a
- * title is made inside a person's turn, so the person's own accounts pay for it. `memory` is a holder and not a `SERVICE_IDS` row: its model
- * is the memory role's (`models.routing.memoryAgent`), which Hindsight extracts with through the install's relay (`src/services/memory-gate/model-relay.mjs`).
+ * The services that hold subscription accounts like a person does (`service:<id>` in an account's holders). Every job done for one person
+ * spends that person's own accounts (`person-jobs.mjs`), so only shared work has a holder: `memory`, which is not a `SERVICE_IDS` row, its
+ * model being the memory role's (`models.routing.memoryAgent`), which Hindsight extracts with through the install's relay
+ * (`src/services/memory-gate/model-relay.mjs`).
  */
-export const ACCOUNT_SERVICE_IDS = ["skills", "research", "memory"];
+export const ACCOUNT_SERVICE_IDS = ["memory"];
 
 /** Holders an earlier release wrote on an account or a key and no service answers to any more: read as not there, so the next save drops them. */
-export const RETIRED_HOLDERS = Object.freeze(["service:translation"]);
+export const RETIRED_HOLDERS = Object.freeze(["service:translation", "service:skills", "service:research"]);
 
 /** The holder string of a service in an account's holders list (next to people's emails). */
 export const SERVICE_HOLDER_PREFIX = "service:";

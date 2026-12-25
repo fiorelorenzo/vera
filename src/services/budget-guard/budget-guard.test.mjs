@@ -73,7 +73,7 @@ test("windows: each person's accounts and the allowance are read, kept for the h
       proxy.usage.set(nobodys, claudeUsage({ five: 0.99, week: 0.99 }));
       const pushed = [];
       const deps = {
-        tenant: { ...TENANT, spend: { perUser: { start: 1, refill: 10_000_000, interval: { value: 1, unit: "weeks" } } } },
+        tenant: { ...TENANT, locale: { default: "en", timezone: "Europe/Rome" }, spend: { perUser: { start: 1, refill: 10_000_000, interval: { value: 1, unit: "weeks" } } } },
         spend: async () => [{ userId: "u2", costUsd: 1 }],
         push: async (payload, opts) => pushed.push({ payload, opts }),
         now: () => Date.parse("2026-10-22T10:00:00Z"),
@@ -96,18 +96,14 @@ test("windows: each person's accounts and the allowance are read, kept for the h
         service: "claude",
         limits: [{ id: "5h", usedFraction: 0.5, resetsAt: "2026-10-22T18:00:00.000Z" }, { id: "7d", usedFraction: 0.97, resetsAt: "2026-10-28T09:00:00.000Z" }],
       });
-      // The owner's own weekly 0.97 goes to the owner; the member's account at 0.9 to the member alone.
-      // The administrator is not told about the member's account, and the account nobody owns is not measured at all.
-      const byUser = pushed.map((p) => [p.opts.userId, p.payload.text.replace(/ which resets.*$/, "")]);
-      assert.deepEqual(byUser.map(([user]) => user).sort(), ["u1", "u2"]);
-      assert.match(pushed.find((p) => p.opts.userId === "u2").payload.text, /^member@example\.com: ChatGPT plan \(member-codex@example\.com\) is at 80% of its 5-hour window/);
-      assert.ok(pushed.some((p) => p.opts.userId === "u1" && /^owner@example\.com: Claude plan \(owner-claude@example\.com\) is at 95% of its weekly window/.test(p.payload.text)));
+      // The owner's own weekly 0.97 goes to the owner. The member's account at 0.9 is past the first threshold alone, which is not told,
+      // and the account nobody owns is not measured at all.
+      assert.deepEqual(pushed.map((p) => [p.opts.userId, p.payload.from, p.payload.text]), [["u1", "Claude at 95%", "Weekly limit, resets Wednesday at 10:00."]]);
       assert.ok(pushed.every((p) => p.payload.path === "/settings?area=usage"));
-      assert.equal(new Set(pushed.map((p) => p.payload.tag)).size, pushed.length);
       assert.equal(windows.readings.some((r) => r.accountId === nobodys), false);
       // A second reading in the same windows sends nothing.
       await run(deps);
-      assert.equal(pushed.length, 2);
+      assert.equal(pushed.length, 1);
     });
   });
 });
@@ -117,7 +113,7 @@ test("windows: an account that cannot be read is logged unmeasured and the other
     await withWindowsEnv(async ({ push, proxy }) => {
       const good = proxy.add({ provider: "claude", email: "good@example.com", note: noted("u2", "member@example.com"), prefix: PREFIX("u2") });
       const bad = proxy.add({ provider: "codex", email: "bad@example.com", note: noted("u1", "owner@example.com"), prefix: PREFIX("u1") });
-      proxy.usage.set(good, claudeUsage({ five: 0.85, week: 0.1, fiveResetsAt: "2026-10-22T18:00:00Z" }));
+      proxy.usage.set(good, claudeUsage({ five: 0.97, week: 0.1, fiveResetsAt: "2026-10-22T18:00:00Z" }));
       proxy.usage.set(bad, new Error("rate limited"));
       let fail = true;
       const pushed = [];
@@ -189,7 +185,7 @@ test("a sign-in whose renewal is refused is told once to its owner, its holders 
       await run(deps);
       await run(deps);
       assert.deepEqual(pushed.map((p) => p.opts.userId).sort(), ["u1", "u2", "u3"]);
-      assert.match(pushed[0].payload.text, /^Claude plan \(gone@example\.com\) can no longer be renewed/);
+      assert.deepEqual([pushed[0].payload.from, pushed[0].payload.text], ["Claude to reconnect", "It stops answering within a few hours."]);
       assert.equal(pushed[0].payload.path, "/settings?area=usage");
       assert.equal(proxy.requests.some((r) => r.path.endsWith("/credentials/refresh") && r.body.name === fresh), false);
       assert.match(log(), /sign-in needed claude account=gone@example\.com/);

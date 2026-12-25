@@ -158,7 +158,7 @@ test("checks that fail on top of the base send the card back to its run with the
 
 test("a conflict or a failed check with the rounds used up leaves the pull request open, asks for one more round and tells the person", async (t) => {
   for (const [theirs, said] of [[{ "a.txt": "theirs" }, strings.notMergedConflict], [{ "b.txt": "moved" }, strings.notMergedChecks]]) {
-    const { github, world, run, ticks, card, pending, notices, merged } = await setup(t, { merge: "auto", project: { rounds: 0 } });
+    const { github, world, run, ticks, card, pending, comments, notices, merged } = await setup(t, { merge: "auto", project: { rounds: 0 } });
     world.checks = (files) => [{ name: "test", conclusion: files["b.txt"] === "moved" ? "failure" : "success" }];
     await run("e-1", { "a.txt": "mine" });
     github.push("main", theirs);
@@ -166,7 +166,8 @@ test("a conflict or a failed check with the rounds used up leaves the pull reque
     assert.equal(card("e-1").state, "done");
     assert.equal(merged().length, 0);
     assert.match((await pending())[0].question, /Another round\?/);
-    assert.deepEqual(notices, [said(url(1), "main")]);
+    assert.deepEqual(notices.map(({ from }) => from), ["Delivery stopped"]);
+    assert.ok(comments().includes(said(url(1), "main")));
   }
 });
 
@@ -180,7 +181,7 @@ test("a pull request the card no longer knows of is left open, not looped on", a
 });
 
 test("a base that moves under every update leaves the pull request to the person after so many", async (t) => {
-  const { github, run, ticks, card, notices, merged } = await setup(t, { merge: "auto" });
+  const { github, run, ticks, card, comments, notices, merged } = await setup(t, { merge: "auto" });
   await run("f-1", { "a.txt": "mine" });
   github.push("main", { "b.txt": "0" });
   for (let i = 1; i <= MAX_UPDATES + 3; i += 1) {
@@ -190,7 +191,8 @@ test("a base that moves under every update leaves the pull request to the person
   assert.equal(card("f-1").state, "done");
   assert.equal(merged().length, 0);
   assert.equal(github.repo.asked.filter((call) => call === "POST /merges").length, MAX_UPDATES);
-  assert.deepEqual(notices, [strings.keepsMoving(url(1), "main")]);
+  assert.deepEqual(notices.map(({ from }) => from), ["Delivery stopped"]);
+  assert.ok(comments().includes(strings.keepsMoving(url(1), "main")));
 });
 
 test("a yes given while one more round is asked about merges, and the question for the round goes", async (t) => {
@@ -239,7 +241,8 @@ for (const [what, stands] of [["a review that asks for changes", { reviews: [rev
     await ticks();
     assert.equal(merged().length, 0);
     assert.ok(comments().includes(strings.objected(url(1))));
-    assert.ok(notices.includes(strings.objected(url(1))));
+    assert.deepEqual(notices.map(({ from }) => from), ["Delivery stopped"]);
+    assert.ok(comments().includes(strings.objected(url(1))));
   });
 }
 
@@ -358,17 +361,18 @@ test("a project that rebases gets no merge commit: the run rebases, and what it 
 });
 
 test("a base that changed workflows the token may not write is said so, with the permission it needs", async (t) => {
-  const { github, run, ticks, card, notices } = await setup(t, { merge: "auto" });
+  const { github, run, ticks, card, comments, notices } = await setup(t, { merge: "auto" });
   await run("n-1", { "a.txt": "mine" });
   github.push("main", { ".github/workflows/ci.yml": "on: push" });
   github.repo.refuses = { status: 403, message: "Resource not accessible by personal access token" };
   await ticks();
   assert.equal(card("n-1").state, "done");
-  assert.deepEqual(notices, [strings.needsWorkflows(url(1), "main")]);
+  assert.deepEqual(notices.map(({ from }) => from), ["Delivery stopped"]);
+  assert.ok(comments().includes(strings.needsWorkflows(url(1), "main")));
 });
 
 test("a turn whose checks say nothing new is given to the next card, and the one that had it waits behind", async (t) => {
-  const { github, world, run, ticks, card, clock, notices, merged } = await setup(t, { merge: "auto" });
+  const { github, world, run, ticks, card, clock, comments, notices, merged } = await setup(t, { merge: "auto" });
   await run("o-1", { "a.txt": "stuck" });
   await run("o-2", { "b.txt": "fine" });
   github.push("main", { "other.txt": "moved" });
@@ -379,11 +383,12 @@ test("a turn whose checks say nothing new is given to the next card, and the one
   await ticks(8);
   assert.deepEqual(merged(), [2]);
   assert.equal(card("o-1").state, "delivering", "behind, not ended");
-  assert.deepEqual(notices, [strings.requeued(url(1), "test")]);
+  assert.deepEqual(notices.map(({ from }) => from), ["Not merged yet"]);
+  assert.ok(comments().includes(strings.requeued(url(1), "test")));
 });
 
 test("a job still running keeps its turn past the half hour, and is merged when it ends", async (t) => {
-  const { github, world, run, ticks, clock, notices, merged } = await setup(t, { merge: "auto" });
+  const { github, world, run, ticks, clock, comments, notices, merged } = await setup(t, { merge: "auto" });
   await run("o-5", { "a.txt": "long" });
   github.push("main", { "other.txt": "moved" });
   world.checks = (files) => [{ name: "test", conclusion: files["other.txt"] ? null : "success" }];
@@ -398,7 +403,7 @@ test("a job still running keeps its turn past the half hour, and is merged when 
 
 test("nothing waits more than a day to be merged: not an error that never clears, nor checks that never end", async (t) => {
   for (const stuck of ["refused", "changed"]) {
-    const { github, world, run, ticks, card, clock, notices, merged } = await setup(t, { merge: "auto" });
+    const { github, world, run, ticks, card, clock, comments, notices, merged } = await setup(t, { merge: "auto" });
     const claim = await run("o-6", { "a.txt": "mine" });
     if (stuck === "refused") {
       github.push("main", { "b.txt": "moved" });
@@ -414,7 +419,8 @@ test("nothing waits more than a day to be merged: not an error that never clears
     clock.at += STUCK_MS;
     await ticks();
     assert.deepEqual([card("o-6").state, merged().length], ["done", 0], stuck);
-    assert.equal(notices.at(-1), strings.stuck(url(1)), stuck);
+    assert.equal(notices.at(-1).from, "Delivery stopped");
+    assert.ok(comments().includes(strings.stuck(url(1))));
   }
 });
 
@@ -443,7 +449,7 @@ test("Stop after the merge was made, and not yet written down, is said to be too
 });
 
 test("a branch that keeps changing does not get a run for each change for ever", async (t) => {
-  const { github, run, assign, handoff, ticks, card, notices, merged } = await setup(t, { merge: "auto", project: { checks: ["make test"] } });
+  const { github, run, assign, handoff, ticks, card, comments, notices, merged } = await setup(t, { merge: "auto", project: { checks: ["make test"] } });
   const claim = await run("o-9", { "a.txt": "mine" });
   for (let i = 0; i < MAX_UPDATES; i += 1) {
     github.push(claim.branch, { "d.txt": `pushed ${i}` });
@@ -454,7 +460,8 @@ test("a branch that keeps changing does not get a run for each change for ever",
   github.push(claim.branch, { "d.txt": "once more" });
   await ticks();
   assert.deepEqual([card("o-9").state, merged()], ["done", []]);
-  assert.equal(notices.at(-1), strings.keepsChanging(url(1)));
+  assert.equal(notices.at(-1).from, "Delivery stopped");
+  assert.ok(comments().includes(strings.keepsChanging(url(1))));
 });
 
 test("a turn is not held for more than so long in all, however much its checks move", async (t) => {

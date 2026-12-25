@@ -21,7 +21,7 @@ export function createTools({ engine, authorize }) {
       inputSchema: {
         type: "object",
         properties: {
-          title: { type: "string", description: "Short name shown in the notification" },
+          title: { type: "string", description: "Short name shown as the notification's title, up to 30 characters" },
           url: { type: "string", description: "http or https page to read" },
           condition: { type: "string", enum: CONDITIONS },
           value: { type: "string", description: "Text for contains, number for price_below; not used for change" },

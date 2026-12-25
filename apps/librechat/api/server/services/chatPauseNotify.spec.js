@@ -3,6 +3,9 @@ jest.mock('~/server/services/TenantEscalationClient', () => ({
   closePausePush: jest.fn(async () => ({ status: 200 })),
 }));
 
+jest.mock('~/models', () => ({ getConvo: jest.fn(async () => null) }));
+
+const db = require('~/models');
 const { announcePause, closePausePush } = require('~/server/services/TenantEscalationClient');
 const { notifyPauseAsked, notifyPauseAnswered } = require('./chatPauseNotify');
 
@@ -38,7 +41,7 @@ describe('the push of a paused chat', () => {
       toolUseIds: ['toolu_1', 'toolu_2'],
       kind: 'approval',
     };
-    expect(announcePause).toHaveBeenCalledWith(user, reported);
+    expect(announcePause).toHaveBeenCalledWith(user, { ...reported, what: '' });
     expect(closePausePush).toHaveBeenCalledWith(user, reported);
   });
 
@@ -57,6 +60,32 @@ describe('the push of a paused chat', () => {
       user,
       expect.objectContaining({ toolUseIds: ['action-2'], kind: 'question' }),
     );
+  });
+
+  it('names the chat and what is approved, and neither for a temporary chat or one it cannot read', async () => {
+    const pendingAction = {
+      actionId: 'action-5',
+      payload: {
+        type: 'tool_approval',
+        action_requests: [{ tool_call_id: 'toolu_5', name: 'send_message_mcp_mail' }],
+      },
+    };
+    const pause = { user, conversationId: 'convo-1', pendingAction };
+
+    db.getConvo.mockResolvedValueOnce({ title: 'Demo with Ada' });
+    await notifyPauseAsked(pause);
+    db.getConvo.mockResolvedValueOnce({ title: 'Secret plan', isTemporary: true });
+    await notifyPauseAsked(pause);
+    db.getConvo.mockRejectedValueOnce(new Error('down'));
+    await notifyPauseAsked(pause);
+
+    const [named, temporary, unread] = announcePause.mock.calls.map((call) => call[1]);
+    expect(named).toMatchObject({ title: 'Demo with Ada', what: 'send message (mail)' });
+    for (const reported of [temporary, unread]) {
+      expect(reported.temporary).toBe(true);
+      expect(reported).not.toHaveProperty('title');
+      expect(reported).not.toHaveProperty('what');
+    }
   });
 
   it('reports the first 20 calls of a longer batch', async () => {

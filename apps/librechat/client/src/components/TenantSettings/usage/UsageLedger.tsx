@@ -20,6 +20,7 @@ const GROUP_NAMES: Record<UsageGroupBy, TranslationKeys> = {
   provider: 'com_ui_usage_group_provider',
   project: 'com_ui_usage_group_project',
   conversation: 'com_ui_usage_group_conversation',
+  job: 'com_ui_usage_group_job',
   day: 'com_ui_usage_group_day',
 };
 
@@ -126,7 +127,27 @@ function CostCell({ group, lang }: { group: UsageSums; lang?: string }) {
   );
 }
 
-function rowName(group: UsageGroup, localize: ReturnType<typeof useLocalize>): string {
+/** The keys of the `job` grouping: a chat turn, or the work a service did for one. */
+const JOB_NAMES: Record<string, TranslationKeys> = {
+  chat: 'com_ui_usage_job_chat',
+  memory: 'com_ui_usage_job_memory',
+  skills: 'com_ui_usage_job_skills',
+  research: 'com_ui_usage_job_research',
+};
+
+function rowName(
+  group: UsageGroup,
+  groupBy: UsageGroupBy,
+  localize: ReturnType<typeof useLocalize>,
+): string {
+  const job = groupBy === 'job' ? JOB_NAMES[group.key ?? ''] : undefined;
+  if (job != null) {
+    return localize(job);
+  }
+  /** A row with no person is one whose person is not known: the installation's. */
+  if (groupBy === 'person' && group.key == null) {
+    return localize('com_ui_usage_installation');
+  }
   return group.label ?? group.key ?? localize('com_ui_usage_unknown');
 }
 
@@ -190,7 +211,7 @@ export default function UsageLedger({ report, lang }: { report: UsageReport; lan
                     report.groupBy === 'day' && 'whitespace-nowrap',
                   )}
                 >
-                  {rowName(g, localize)}
+                  {rowName(g, report.groupBy, localize)}
                 </th>
                 <td className={cn(CELL, 'sm:hidden')}>
                   {formatNumber(tokenTotal(g.tokens), lang)}

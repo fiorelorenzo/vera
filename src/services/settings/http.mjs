@@ -1,4 +1,4 @@
-// The Settings service's HTTP surface. Loopback, one bearer (the key the head holds, `SETTINGS_API_KEY`), and on every
+// The Settings service's HTTP surface. Loopback, the bearer the head holds (`SETTINGS_API_KEY`; two account routes also take a host service's own, below), and on every
 // request the signed identity of the person (`x-vera-identity`, src/secrets/identity.mjs): the bearer says the caller
 // is the head, the identity says on whose behalf, and the capability check in `settings.mjs` says whether that person may.
 // Neither is enough alone, and neither comes from the body.
@@ -50,7 +50,7 @@
 //   POST   /v1/browsers/:name/accounts/confirm  { host, account? } a site the person says they are signed in to, kept as a note
 //   POST   /v1/browsers/:name/cookies/preview   { text } what an import would do, counts only
 //   POST   /v1/browsers/:name/cookies    { text } puts a cookie export into the profile: counts back, never a value
-//   GET    /v1/accounts/route?service=&model=  ALSO for the websearch service, with ITS OWN bearer (WEBSEARCH_API_KEY; the only route that bearer opens) and the identity the head signed for the audience `websearch`, forwarded as it came: which accounts that person may spend for `web_research` (`account` is ignored under that bearer)
+//   GET    /v1/accounts/model?job=  and  GET /v1/accounts/route?service=&model=  ALSO for the host services that do a job for one person (`SERVICE_CALLERS`: websearch, skills, projects), each with ITS OWN bearer, which opens these two routes and nothing else, and an identity signed for its audience (the head's for `websearch`, forwarded as it came; the service's own for the owner of the record a background job is about): which model that person runs the service's job on (`job` is the service's, whatever the query says) and which of their accounts (`account` is ignored under that bearer)
 //   GET    /v1/logos/connector/:name     the picture of a connector (the icon its server declares, else its host's favicon), or 404: the page draws a letter mark
 //   GET    /v1/logos/site/:profile/:host the picture of one of the sites a browser profile is signed in to (its own favicon), or 404; bytes, not JSON, served inert
 //   POST   /v1/connectors/test           { url, key? }, { catalog, key? } or { server } does the address (a catalog entry's, or a saved connector's with its saved key) answer like an MCP server; a saved connector's outcome is kept as its last check
@@ -96,10 +96,10 @@
 //   POST   /v1/accounts/sign-in/confirm  { state, choice: "move" | "share" | "keep" } answers a sign-in that ended in `confirm` (the account is held by someone else)
 //   PUT    /v1/accounts/:id/access       { name?, grants: [{ who, models }] } an administrator names the account and says who uses it, each person (email), role (`role:<name>`) or service (`service:<id>`) with every model (`["*"]`) or a subset of model ids
 //   GET    /v1/accounts/choices[?person=]  { person, role, proxy, groups }: the model picker of the caller, one group per account or key they may use; an administrator may name a person to read theirs
-//   GET    /v1/accounts/model?job=&choice=&chat=&own=&account=&not=  { job, ref, source } or { job, ref: null, reason }: the model that job of the caller's runs on (`resolveModel`, `providers/model-jobs.mjs`); `job` is an id of `modelJobs`, `choice` the caller's own for it, `chat` the model their conversation runs on, `own` the model of its voice (on a key it needs no grant), `account` the one picked with it, `not` (repeatable) a model that may not be picked, whichever provider serves it
+//   GET    /v1/accounts/model?job=&choice=&chat=&own=&account=&not=&background=1  { job, ref, source } or { job, ref: null, reason, resetsAt? }: the model that job of the caller's runs on (`resolveModel`, `providers/model-jobs.mjs`); `job` is an id of `modelJobs`, `choice` the caller's own for it, `chat` the model their conversation runs on, `own` the model of its voice (on a key it needs no grant), `account` the one picked with it, `not` (repeatable) a model that may not be picked, whichever provider serves it; with `background=1` a job whose plan is nearly used up answers `window`
 //   GET    /v1/accounts/next?service=    { service, accountId, accountLabel, reason, windows }: the account the caller's next turn on that service spends
 //                                        own read per turn, never forwarded to a browser)
-//   GET    /v1/accounts/route?service=&model=&account=&only=1  { service, autoSwitch, accounts: [{ id, prefix }] }: the accounts a turn may spend FOR THAT MODEL, in order (the one named first; one only when the person turned the switch off; with `only=1`, the named one or none); the head's own read, per turn
+//   GET    /v1/accounts/route?service=&model=&account=&only=1&background=1  { service, autoSwitch, accounts: [{ id, prefix }], waiting? }: the accounts a turn may spend FOR THAT MODEL, in order (the one named first; one only when the person turned the switch off; with `only=1`, the named one or none); with `background=1` none above the window limit, and `waiting: { resetsAt }` when that leaves none; the head's own read, per turn
 //   GET    /v1/accounts/preferences      { preferences: { claude, codex } } each { autoSwitch, account }: the caller's own, switching to another account when one reaches its limit
 //   PUT    /v1/accounts/preferences      { service, autoSwitch?, account? } sets the caller's own; an account the caller does not hold is refused (404)
 //
@@ -110,6 +110,16 @@ import { ChangeError } from "./changes.mjs";
 import { StoreError } from "./store.mjs";
 
 const MAX_BODY = 4 * 1024 * 1024;
+
+/**
+ * The host services that do a model job for one person and ask what it may run on: the audience of the identity each sends, which is also
+ * whose bearer it presents, the credential that bearer is, and the one job it may ask the model of.
+ */
+export const SERVICE_CALLERS = Object.freeze([
+  { aud: "websearch", credential: "WEBSEARCH_API_KEY", job: "research" },
+  { aud: "skills", credential: "SKILLS_API_KEY", job: "skills" },
+  { aud: "projects", credential: "PROJECTS_API_KEY", job: "skills" },
+]);
 const ID = /^[0-9a-zA-Z-]{7,64}$/;
 const REF = /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/;
 const SECRET = /^[a-z][a-z0-9-]{0,62}$/;
@@ -191,15 +201,14 @@ function readFileCounts(header) {
  *   updates?: ReturnType<import("./updates.mjs").createUpdates>,
  *   health?: ReturnType<import("./health.mjs").createHealth>,
  *   bearer: () => string,
- *   websearchBearer?: () => string,
- *   identifyWebsearch?: (headers: Record<string, unknown>) => { ok: true, caller: { email: string, userId?: string } } | { ok: false, status: number, reason: string },
+ *   serviceKey?: (credential: string) => string,
  *   linkedAccounts?: ReturnType<import("./linked-accounts.mjs").createLinkedAccounts>,
  *   googleAccounts?: ReturnType<import("./google-accounts.mjs").createGoogleAccounts>,
- *   identify: (headers: Record<string, unknown>) => { ok: true, caller: { email: string, userId?: string } } | { ok: false, status: number, reason: string },
+ *   identify: (headers: Record<string, unknown>, aud?: string) => { ok: true, caller: { email: string, userId?: string } } | { ok: false, status: number, reason: string },
  *   log?: (line: object) => void,
  * }} options
  */
-export function createServer({ settings, accounts, linkedAccounts, googleAccounts, backups, updates, health, bearer, websearchBearer = () => "", identifyWebsearch = () => ({ ok: false, status: 401, reason: "no identity for the websearch service" }), identify, log = () => {} }) {
+export function createServer({ settings, accounts, linkedAccounts, googleAccounts, backups, updates, health, bearer, serviceKey = () => "", identify, log = () => {} }) {
   return createHttpServer(async (req, res) => {
     const started = Date.now();
     const url = new URL(req.url ?? "/", "http://localhost");
@@ -219,14 +228,18 @@ export function createServer({ settings, accounts, linkedAccounts, googleAccount
       const key = bearer();
       const given = auth.startsWith("Bearer ") ? auth.slice(7) : "";
       if (!key || !given || !sameSecret(given, key)) {
-        // The websearch service's own bearer opens one route, the accounts a person may spend, and only for the identity the head signed for it (audience `websearch`) that the service
-        // forwards unchanged: it holds no key that signs a person, so a forged or Settings-audience identity is refused here.
-        const websearchKey = websearchBearer();
-        if (req.method === "GET" && url.pathname === "/v1/accounts/route" && accounts !== undefined && websearchKey && given && sameSecret(given, websearchKey)) {
-          const forwarded = identifyWebsearch(req.headers);
+        // A host service's own bearer opens two reads, the model of its job and the accounts that pay for it, and only for an identity signed for
+        // that service: a forged or Settings-audience identity is refused here.
+        const jobRoute = req.method === "GET" && accounts !== undefined && (url.pathname === "/v1/accounts/model" || url.pathname === "/v1/accounts/route");
+        const service = jobRoute && given ? SERVICE_CALLERS.find((entry) => { const own = serviceKey(entry.credential); return own !== "" && sameSecret(given, own); }) : undefined;
+        if (service) {
+          const forwarded = identify(req.headers, service.aud);
           if (!forwarded.ok) throw new HttpError(forwarded.status, forwarded.reason, forwarded.status === 401 ? "unauthorized" : "forbidden");
           who = forwarded.caller.email ?? null;
-          return send(200, await accounts.route(forwarded.caller, url.searchParams.get("service"), { model: url.searchParams.get("model") ?? undefined }));
+          const query = url.searchParams;
+          const background = query.get("background") === "1";
+          if (url.pathname === "/v1/accounts/route") return send(200, await accounts.route(forwarded.caller, query.get("service"), { model: query.get("model") ?? undefined, background }));
+          return send(200, await accounts.model(forwarded.caller, service.job, { own: query.get("own") ?? undefined, chat: query.get("chat") ?? undefined, background }));
         }
         throw new HttpError(401, "the key is wrong", "unauthorized");
       }
@@ -407,9 +420,9 @@ export function createServer({ settings, accounts, linkedAccounts, googleAccount
       }
       if (accounts !== undefined && seg[0] === "accounts") {
         if (seg.length === 1 && req.method === "GET") return send(200, await accounts.list(caller));
-        if (seg.length === 2 && req.method === "GET" && seg[1] === "route") return send(200, await accounts.route(caller, url.searchParams.get("service"), { model: url.searchParams.get("model") ?? undefined, account: url.searchParams.get("account") ?? undefined, only: url.searchParams.get("only") === "1" }));
+        if (seg.length === 2 && req.method === "GET" && seg[1] === "route") return send(200, await accounts.route(caller, url.searchParams.get("service"), { model: url.searchParams.get("model") ?? undefined, account: url.searchParams.get("account") ?? undefined, only: url.searchParams.get("only") === "1", background: url.searchParams.get("background") === "1" }));
         if (seg.length === 2 && req.method === "GET" && seg[1] === "choices") return send(200, await accounts.choices(caller, { person: url.searchParams.get("person") ?? undefined }));
-        if (seg.length === 2 && req.method === "GET" && seg[1] === "model") return send(200, await accounts.model(caller, url.searchParams.get("job"), { choice: url.searchParams.get("choice") ?? undefined, chat: url.searchParams.get("chat") ?? undefined, own: url.searchParams.get("own") ?? undefined, account: url.searchParams.get("account") ?? undefined, exclude: url.searchParams.getAll("not") }));
+        if (seg.length === 2 && req.method === "GET" && seg[1] === "model") return send(200, await accounts.model(caller, url.searchParams.get("job"), { choice: url.searchParams.get("choice") ?? undefined, chat: url.searchParams.get("chat") ?? undefined, own: url.searchParams.get("own") ?? undefined, account: url.searchParams.get("account") ?? undefined, exclude: url.searchParams.getAll("not"), background: url.searchParams.get("background") === "1" }));
         if (seg.length === 2 && seg[1] === "preferences" && req.method === "GET") return send(200, await accounts.preferences(caller));
         if (seg.length === 2 && seg[1] === "preferences" && req.method === "PUT") return send(200, await accounts.setPreferences(caller, await readJson(req)));
         if (seg.length === 2 && req.method === "GET" && seg[1] === "next") return send(200, await accounts.next(caller, url.searchParams.get("service")));

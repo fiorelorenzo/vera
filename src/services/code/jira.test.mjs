@@ -116,8 +116,8 @@ function setup(t, { states = { started: "In Progress", review: "In Review", done
     merge: async () => ((merged = true), "b".repeat(40)),
   };
   const start = () => {
-    const tracker = createJira({ site: SITE, token: () => "scoped-token", projects, delegators: [ADA], words: (of) => chatStrings(of ?? "en").code.jira.status, tellOwner: (tell, ...about) => told.push(chatStrings("en").code.jira.owner[tell](...about)), fetch: site.fetch, now: () => clock.at });
-    return createCodeService({ stateDir: dir, owner: "ada@example.com", installations: [installation], trackers: new Map([["shop", tracker]]), projects, github: () => api, questions, strings: chatStrings("en").code, notify: (text) => told.push(text), now: () => clock.at });
+    const tracker = createJira({ site: SITE, token: () => "scoped-token", projects, delegators: [ADA], words: (of) => chatStrings(of ?? "en").code.jira.status, tellOwner: (tell, subject) => told.push(`${tell}: ${subject}`), fetch: site.fetch, now: () => clock.at });
+    return createCodeService({ stateDir: dir, owner: "ada@example.com", installations: [installation], trackers: new Map([["shop", tracker]]), projects, github: () => api, questions, strings: chatStrings("en").code, notify: ({ from, text }) => told.push(`${from}: ${text}`), now: () => clock.at });
   };
   let service = start();
   /** A minute on, and everything that is due is done. */
@@ -282,7 +282,7 @@ test("the words are the delegation's: a listed person's edit counts, anybody els
   await tick(2);
   assert.equal(jira.card().words.description, "The last row is missing.");
   assert.equal(jira.told.length, 1);
-  assert.match(jira.told[0], /SHOP-1 was changed/);
+  assert.equal(jira.told[0], "Card edited by others: Export drops the last row");
   edit(one, ADA, "summary", "Export drops two rows");
   await tick();
   assert.deepEqual(jira.card().words, { title: "Export drops two rows", description: "The last row is missing." });
@@ -324,7 +324,7 @@ test("a transition that does not exist is the owner's to hear of, never the card
   await tick(2);
   assert.equal(one.fields.status.name, "To Do");
   assert.equal(jira.told.length, 1);
-  assert.match(jira.told[0], /SHOP-1 .*"Doing"/);
+  assert.equal(jira.told[0], "noTransition: Export drops the last row");
   assert.doesNotMatch(said().join(), /Doing/);
 });
 
@@ -337,7 +337,7 @@ test("a failed run tells the client only that, and the owner why", async (t) => 
   jira.service.tools.failed(claim, "the model budget is spent");
   await tick(2);
   assert.deepEqual(said(), ["I could not finish this."]);
-  assert.match(jira.told[0], /budget is spent/);
+  assert.match(jira.told[0], /^failed: .*budget is spent/);
 });
 
 test("a 429 is waited out, and a refused token is reported until it works again", async (t) => {
