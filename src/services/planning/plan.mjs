@@ -1,0 +1,167 @@
+// A plan as data (docs/servers/planning.md): what a voice may put in it, the stage and what it waits for that follow from
+// its content, when an answer makes it go on, what the turn that goes on is told, and what each person sees of it. Pure.
+import { randomBytes } from "node:crypto";
+import { plainText } from "../../shared/question.mjs";
+
+export const STAGES = Object.freeze(["reading", "asking", "drawing", "proposed", "filing", "filed", "dropped"]);
+export const LIMITS = Object.freeze({ title: 200, goal: 2000, claim: 600, findings: 100, sources: 8, questions: 24, openQuestions: 6, question: 500, options: 6, option: 80, answer: 600, cards: 20, cardTitle: 200, description: 4000, input: 16_000 });
+/** How long after the last answer a plan waits for the questions the person may skip before it goes on without them. */
+export const OPTIONAL_GRACE_MS = 5 * 60_000;
+
+/** The first line of the turn a plan starts by itself: the head writes it and the chat draws it as a system line (`planResumed.ts`). */
+export const PLAN_HEADER = "Your plan goes on: the person answered. Carry on from what is below, without asking again what is answered.";
+
+export const newPlanId = () => `plan-${randomBytes(8).toString("hex")}`;
+
+/** A refused operation: `say` is told to the voice or the person, `status` is what the HTTP API answers. */
+export class PlanError extends Error {
+  constructor(say, status = 400) {
+    super(say);
+    this.name = "PlanError";
+    this.status = status;
+  }
+}
+
+const text = (value, max) => (typeof value === "string" ? value.trim().slice(0, max) : "");
+const line = (value, max) => plainText(value, max) ?? "";
+
+/** One source of a finding: code at a commit, a web address or a project page. Anything else is refused. */
+function sourceOf(source) {
+  if (source && typeof source === "object") {
+    const { repository, commit, path, line: at, url, page } = source;
+    if (text(repository, 200) && text(commit, 64) && text(path, 500)) return { repository: text(repository, 200), commit: text(commit, 64), path: text(path, 500), ...(Number.isInteger(at) && at > 0 ? { line: at } : {}) };
+    if (/^https?:\/\/\S+$/.test(text(url, 2000))) return { url: text(url, 2000) };
+    if (text(page, 240)) return { page: text(page, 240) };
+  }
+  throw new PlanError("A source is { repository, commit, path, line }, { url } or { page }.");
+}
+
+export function findingsOf(given) {
+  if (!Array.isArray(given)) throw new PlanError("findings is a list.");
+  return given.map((finding) => {
+    const claim = text(finding?.claim, LIMITS.claim);
+    if (!claim) throw new PlanError("Every finding has a claim.");
+    const sources = (Array.isArray(finding.sources) ? finding.sources : []).slice(0, LIMITS.sources).map(sourceOf);
+    // Nothing is verified with no source to check it against.
+    return { claim, sources, verified: finding.verified === true && sources.length > 0 };
+  });
+}
+
+export function questionsOf(given) {
+  if (!Array.isArray(given) || !given.length) throw new PlanError("questions is a list of at least one question.");
+  return given.map((question) => {
+    const asked = line(question?.text, LIMITS.question);
+    if (!asked) throw new PlanError("Every question has a text.");
+    const options = [...new Set((Array.isArray(question.options) ? question.options : []).map((option) => line(option, LIMITS.option)).filter(Boolean))];
+    if (options.length === 1 || options.length > LIMITS.options) throw new PlanError(`A question has no options (answered in words) or from 2 to ${LIMITS.options}.`);
+    const recommended = line(question.recommended, LIMITS.option);
+    if (recommended && !options.includes(recommended)) throw new PlanError("recommended is one of the question's options.");
+    return { text: asked, options, ...(recommended ? { recommended } : {}), optional: question.optional === true };
+  });
+}
+
+export function cardsOf(given) {
+  const cards = (Array.isArray(given) ? given : []).map((card) => ({ title: line(card?.title, LIMITS.cardTitle), description: text(card?.description, LIMITS.description) })).filter((card) => card.title);
+  if (!cards.length || cards.length > LIMITS.cards) throw new PlanError(`A plan proposes from 1 to ${LIMITS.cards} cards, each with a title.`);
+  return cards;
+}
+
+export const isOpen = (question) => question.answer === undefined && !question.skipped && !question.withdrawn;
+export const isDone = (plan) => plan.stage === "filed" || plan.stage === "dropped";
+
+/** What the plan waits for, the first thing that holds it. Null when the next move is in the chat. */
+function waitsFor(plan) {
+  if (isDone(plan)) return null;
+  if (plan.halted) return { kind: "stopped", reason: plan.halted };
+  if (plan.wake?.state === "failed") return { kind: "stopped", reason: plan.wake.reason };
+  if (plan.proposal?.decision === "create") return { kind: "filing" };
+  if (plan.proposal && !plan.proposal.decision) return { kind: "approval" };
+  const open = plan.questions.filter(isOpen);
+  const drawn = open.filter((question) => question.artifact);
+  if (drawn.length) return { kind: "drawing", count: drawn.length };
+  if (open.length) return { kind: "answers", count: open.length };
+  return plan.wake ? { kind: "turn" } : null;
+}
+
+/** Sets `stage`, `waitsFor` and `done` from the plan's content; every change of a plan ends here. */
+export function settle(plan) {
+  if (plan.stage !== "filed" && plan.stage !== "dropped") {
+    const open = plan.questions.filter(isOpen);
+    if (plan.proposal?.decision === "create") plan.stage = "filing";
+    else if (plan.proposal && !plan.proposal.decision) plan.stage = "proposed";
+    else if (open.some((question) => question.artifact)) plan.stage = "drawing";
+    else if (open.length) plan.stage = "asking";
+    else plan.stage = plan.base ?? "reading";
+  }
+  plan.waitsFor = waitsFor(plan);
+  plan.done = isDone(plan);
+  return plan;
+}
+
+/** What the person said that the voice has not been told: an answer, or that they skip a question. */
+const untold = (plan) => plan.questions.filter((question) => question.answeredAt !== undefined && question.told === undefined);
+
+/**
+ * Whether the answers in hand make the plan go on now: there is something the voice has not been told, nothing that must be
+ * answered is open, and what may be skipped is either closed or has had its time. A turn still in flight is waited for, and
+ * one that failed is tried again only for an answer that came after it (or when the person asks, which forgets it).
+ */
+export function dueToGoOn(plan, now) {
+  if (isDone(plan) || plan.proposal?.decision) return false;
+  const news = untold(plan);
+  if (!news.length) return false;
+  const last = Math.max(...news.map((question) => question.answeredAt));
+  if (plan.wake && !(plan.wake.state === "failed" && last > plan.wake.failedAt)) return false;
+  const open = plan.questions.filter(isOpen);
+  if (open.some((question) => !question.optional)) return false;
+  return !open.length || now - last >= OPTIONAL_GRACE_MS;
+}
+
+const sourceWords = (source) => (source.url ?? source.page ?? `${source.repository}@${source.commit.slice(0, 12)} ${source.path}${source.line ? `:${source.line}` : ""}`);
+
+/**
+ * The input of the turn that goes on: the header, one JSON line the chat draws from, then what was found and answered. It is
+ * made once, when the round is claimed, so that a retry of its delivery carries the same words.
+ */
+export function turnInput(plan, round) {
+  const news = plan.questions.filter((question) => question.told === round && question.answer !== undefined);
+  const head = [PLAN_HEADER, JSON.stringify({ kind: "plan_resumed", plan: plan.id, round, title: plan.title, answers: news.length })];
+  const rest = [
+    "",
+    `Plan ${plan.id}: ${plan.title}`,
+    plan.goal ? `Goal: ${plan.goal}` : null,
+    "New answers from the person:",
+    ...news.map((question) => `- ${question.text} => ${question.answer}`),
+    ...list("Answered earlier:", plan.questions.filter((question) => question.answer !== undefined && question.told !== round).map((question) => `- ${question.text} => ${question.answer}`)),
+    ...list("Skipped by the person (decide yourself and say what you decided):", plan.questions.filter((question) => question.skipped).map((question) => `- ${question.text}`)),
+    ...list("Found so far:", plan.findings.map((finding) => `- ${finding.claim}${finding.verified ? "" : " (not verified)"}${finding.sources.length ? ` [${finding.sources.map(sourceWords).join("; ")}]` : ""}`)),
+    ...list("Drawings:", plan.drawings.map((slug) => `- ${slug}`)),
+  ].filter((each) => each !== null);
+  const whole = [...head, ...rest].join("\n");
+  return whole.length <= LIMITS.input ? whole : `${whole.slice(0, LIMITS.input)}\n[cut: read the rest with plan_status]`;
+}
+
+const list = (title, lines) => (lines.length ? [title, ...lines] : []);
+
+/** The plan as a person of its project sees it. Only its owner is told where its chat and drawings are. */
+export function viewOf(plan, userId) {
+  const mine = plan.by === userId;
+  return {
+    id: plan.id,
+    project: plan.project,
+    mine,
+    title: plan.title,
+    goal: plan.goal,
+    stage: plan.stage,
+    waitsFor: plan.waitsFor,
+    findings: plan.findings,
+    questions: plan.questions
+      .filter((question) => !question.withdrawn)
+      .map(({ id, text: asked, options, recommended, optional, answer, skipped, where }) => ({ id, text: asked, options, ...(recommended ? { recommended } : {}), optional, ...(answer === undefined ? {} : { answer }), ...(skipped ? { skipped } : {}), ...(where ? { where } : {}) })),
+    proposal: plan.proposal ? { title: plan.proposal.title, cards: plan.proposal.cards.map(({ title }, index) => ({ title, ...(plan.proposal.created?.[index] ? { created: plan.proposal.created[index] } : {}) })), ...(plan.proposal.decision ? { decision: plan.proposal.decision } : {}) } : null,
+    ...(mine ? { conversationId: plan.conversationId, drawings: plan.drawings } : {}),
+    revision: plan.revision,
+    createdAt: new Date(plan.createdAt).toISOString(),
+    updatedAt: new Date(plan.updatedAt).toISOString(),
+  };
+}

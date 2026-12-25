@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { chatStrings } from "../../render/chat-strings.mjs";
-import { planSurface, runSurface, statusSurface, ticketSurface } from "./surfaces.mjs";
+import { runSurface, statusSurface, ticketSurface } from "./surfaces.mjs";
 
 const fixture = new URL("../../../apps/librechat/packages/data-provider/src/a2ui/fixtures/valid/", import.meta.url);
 const strings = chatStrings("en").code.surface;
@@ -24,7 +24,6 @@ for (const [name, fallback, surface] of [
   ["code-status", "Three delegated cards: one waits for you.", statusSurface(told, strings)],
   ["code-run", "APP-3 is being delivered.", runSurface(cards[1], strings)],
   ["code-ticket", "APP-1, in progress.", ticketSurface({ id: "APP-1", title: "Export drops the last row", state: "In Progress", description: "The last row is missing.", url: "https://linear.app/x/issue/APP-1" }, strings)],
-  ["code-plan", "A plan of two cards.", planSurface({ title: "Export to CSV", cards: [{ title: "Write the exporter" }, { title: "Add the button" }] }, strings)],
 ]) {
   test(`the ${name} surface is the one of its fixture`, () => {
     const file = new URL(`${name}.json`, fixture);

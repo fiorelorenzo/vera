@@ -64,25 +64,18 @@ test("a card is put first, and back, by its own person or by who administers, an
   assert.deepEqual(all(), ["APP-2", "APP-1"]);
 });
 
-test("a plan writes nothing until the person says yes, and then each card once", async (t) => {
-  const { service, questions, created } = await setup(t);
-  const plan = { beside: "APP-1", title: "Export", cards: [{ title: "Exporter", description: "d" }, { title: "Button", description: "d" }] };
-  assert.equal((await service.propose({ email: "bo@example.com" }, plan)).ok, false);
-  assert.equal((await service.propose({ email: ADA }, plan)).ok, true);
-  await service.tick();
+test("an approved plan's cards are filed beside the person's own delegated card, under an id of their own", async (t) => {
+  const { service, created } = await setup(t);
+  const card = { beside: "app-1", key: "plan-0123456789abcdef/0", title: "Exporter", description: "d" };
+  assert.equal((await service.head.handle("plan-beside", { email: "bo@example.com", beside: "APP-1" }))[0], 404, "another person's card");
+  assert.equal((await service.head.handle("plan-card", { ...card, email: "bo@example.com" }))[0], 404);
   assert.equal(created.length, 0);
-  const [gate] = (await questions.list({ status: "pending" })).gates;
-  assert.match(gate.question, /Exporter/);
-  await questions.resolve({ gateId: gate.id, resolution: "Create them" });
-  await service.tick();
-  await service.tick();
-  assert.deepEqual(created.map((card) => [card.title, card.teamId, card.projectId]), [["Exporter", "team", "proj"], ["Button", "team", "proj"]]);
-
-  await service.propose({ email: ADA }, plan);
-  const [second] = (await questions.list({ status: "pending" })).gates;
-  await questions.resolve({ gateId: second.id, resolution: "Drop" });
-  await service.tick();
-  assert.equal(created.length, 2);
+  assert.equal((await service.head.handle("plan-card", { ...card, email: ADA }))[0], 200);
+  await service.head.handle("plan-card", { ...card, email: ADA });
+  await service.head.handle("plan-card", { ...card, email: ADA, key: "plan-0123456789abcdef/1", title: "Button" });
+  assert.deepEqual(created.map((each) => [each.title, each.teamId, each.projectId]).slice(0, 1), [["Exporter", "team", "proj"]]);
+  assert.equal(created[0].id, created[1].id, "asked again, the tracker is given the same id and makes no second card");
+  assert.notEqual(created[2].id, created[0].id);
 });
 
 test("a filed card is a ticket until put away, and pushed only once a day to a person who asked", async (t) => {

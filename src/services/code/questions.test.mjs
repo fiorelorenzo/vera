@@ -108,7 +108,7 @@ for (const locale of ["en", "it"]) {
       assert.deepEqual(run.merged, [7, 8]);
     });
 
-    test(`${locale}, ${name}: workflows, round, finding, choice and plan`, async (t) => {
+    test(`${locale}, ${name}: workflows, round, finding and choice`, async (t) => {
       const run = await setup(t, { locale, told, workflows: true, rounds: 0 });
       await run.service.tools.ask(run.claim, { question: "Which of the two?", options: ["The first", "The second"], cardQuestion: "Quale dei due?", cardOptions: ["Il primo", "Il secondo"] });
       const [choice] = await run.pending();
@@ -128,9 +128,6 @@ for (const locale of ["en", "it"]) {
       const found = await setup(t, { locale });
       await found.service.findings.report(found.claim, { kind: "feature", severity: "low", basis: "ran", title: hostile ? HOSTILE : "Export to CSV", observed: hostile ? HOSTILE : "There is none.", needed: "n", doneWhen: "d" });
       check((await found.pending())[0], "finding");
-      const plan = await found.service.propose({ email: "ada@example.com" }, { beside: "APP-1", title: hostile ? HOSTILE : "The next step", cards: [{ title: hostile ? HOSTILE : "First", description: "" }] });
-      assert.ok(plan.ok, plan.say);
-      check((await found.pending()).find((gate) => gate.form.about.kind === "plan"), "plan");
     });
   }
 }

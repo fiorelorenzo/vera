@@ -11,7 +11,6 @@ import { notificationsIn } from "../notify/notifications.mjs";
 import { JIRA_NOTICES } from "./jira.mjs";
 import { createFindings } from "./findings.mjs";
 import { createHeadApi } from "./head-api.mjs";
-import { createPlans } from "./plans.mjs";
 import { createReady } from "./ready.mjs";
 import { createRounds } from "./rounds.mjs";
 import { find } from "./status.mjs";
@@ -37,6 +36,13 @@ const RECHECK_MS = 30_000;
  */
 export function createCodeService({ appUrl, stateDir, installations, trackers, owner, projects = [], limits, github, questions, strings, words = notificationsIn("en"), artifactExists, webhookSecret, agent, images, architectures, app, notify, zone, userIdOf, mayPublish, fetching, now = Date.now, log = () => {} }) {
   const store = createStore(join(stateDir, "board.json"));
+  // Plans moved to the planning service (docs/servers/planning.md): one still asked here would be answered to nobody, so its question is taken back.
+  if (store.state.plans) {
+    store.update((state) => {
+      (state.withdrawn ??= []).push(...Object.values(state.plans).filter((plan) => plan.status === "asking").map((plan) => plan.gate));
+      delete state.plans;
+    });
+  }
   const tracker = (id) => trackers.get(id);
   const languages = createLanguages({ store, projects, tracker, now });
   /** The phrasebook of the place a card is in: what is written there. What a person is asked or told is in `strings`, theirs. */
@@ -52,7 +58,6 @@ export function createCodeService({ appUrl, stateDir, installations, trackers, o
   const intake = createLinearIntake({ languages, questions, store, board, tracker, secretOf: webhookSecret, installations: installations.filter((each) => each.tracker !== "jira"), projects, owner, reply: (key, id, text) => rounds.reply(key, id, text), rework: (key) => rounds.rework(key), ready, flush: () => outbox.flush(), now, log });
   const findings = createFindings({ place, store, board, projects, installations, tracker, questions, askee, strings, filed: (card) => filed.add(card), now, log });
   const filed = createFiled({ store, words, notify: (notice, person) => notify(notice, person, person ? askee.userOf(person) : null), owner, zone, now });
-  const plans = createPlans({ store, tracker, projects, questions, strings, words, notify: (notice, person) => notify(notice, person, askee.userOf(person)), owner, now, log });
   const rounds = createRounds({ place, store, board, projects, github, tracker, questions, askee, strings, now, log });
   const jira = createJiraIntake({ languages, owner, store, board, tracker, installations, projects, questions, reply: (key, id, text) => rounds.reply(key, id, text), rework: (key) => rounds.rework(key), tellOwner: (tell, subject) => notify(words.codeNotice({ kind: JIRA_NOTICES[tell], subject }), undefined), now, log });
   const jobs = createJobs({ languages, board, projects, agent, images, tracker, app, language: strings?.languageName, log });
@@ -87,8 +92,7 @@ export function createCodeService({ appUrl, stateDir, installations, trackers, o
     /** What a run asks while it works (`run-tools.mjs`); the runner calls it under its claim. */
     tools,
     /** What the head asks for a person (`head-api.mjs`), and what a voice reads and proposes in their name (`mcp.mjs`). */
-    head: createHeadApi({ place, store, board, filed, tracker, owner, administers: mayPublish, now }),
-    propose: (caller, input) => plans.propose(caller, input),
+    head: createHeadApi({ place, store, board, filed, tracker, projects, owner, administers: mayPublish, now }),
     filed,
     find: ({ email, card }) => find({ board: store.state, email, owner, card, now: now() })?.told ?? null,
     async ticket({ email, card }) {
@@ -160,7 +164,6 @@ export function createCodeService({ appUrl, stateDir, installations, trackers, o
         await rounds.advance();
         jira.reconcile();
         await findings.advance();
-        await plans.advance();
         filed.send();
         if (now() >= archiveAt) {
           archiveAt = now() + ARCHIVE_EVERY_MS;

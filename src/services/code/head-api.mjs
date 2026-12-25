@@ -1,8 +1,10 @@
 // What the head asks for a signed-in person (docs/servers/code.md, "In the chat" and "The order of the queue"): the run a card draws live,
 // its stop, the queue's page, the cards filed without asking and how they are told. The head says who (`email`); the key it shares with
-// this service says it is the head.
+// this service says it is the head. The planning service asks too, with the same key, to file the cards a person approved
+// (`plan-beside`, `plan-card`; docs/servers/planning.md).
 import { cardRead } from "./about.mjs";
-import { add } from "./outbox.mjs";
+import { add, idOf } from "./outbox.mjs";
+import { keptLabels } from "./project-of.mjs";
 import { unmarked, waiting } from "./queue.mjs";
 import { find } from "./status.mjs";
 
@@ -15,8 +17,15 @@ import { find } from "./status.mjs";
  * @param {(installation: string) => { describeCard: (id: string) => Promise<{ url: string }> }} [deps.tracker]
  * @param {(email: string) => boolean} [deps.administers] - whether this person may see everyone's queue and put anyone's card first.
  */
-export function createHeadApi({ place, store, board, filed, tracker, owner, administers = () => false, now = Date.now }) {
+export function createHeadApi({ place, store, board, filed, tracker, projects = [], owner, administers = () => false, now = Date.now }) {
   const run = (email, card) => find({ board: store.state, email, owner, card, now: now() });
+
+  /** The delegated card of this person's own that new cards are filed next to, by its identifier. */
+  const besideOf = (email, beside) => {
+    const wanted = typeof beside === "string" ? beside.trim().toLowerCase() : "";
+    const who = email?.toLowerCase();
+    return Object.values(store.state.cards).find((card) => wanted && (card.identifier ?? card.id).toLowerCase() === wanted && who && (card.person ?? owner)?.toLowerCase() === who);
+  };
 
   /**
    * The `[key, card]` this person may act on, by its identifier or the key the queue names it by. Two trackers may use one identifier: the
@@ -78,6 +87,30 @@ export function createHeadApi({ place, store, board, filed, tracker, owner, admi
       return [200, url?.startsWith("https://") ? { url } : {}];
     },
     filed: ({ email }) => [200, filed.of(email)],
+    "plan-beside": ({ email, beside }) => (besideOf(email, beside) ? [200, {}] : [404, { error: "no such card of yours" }]),
+    /** One card of an approved plan. `key` names it for good: asked again after a lost answer, the tracker answers the card it made. */
+    async "plan-card"({ email, beside, key, title, description }) {
+      const found = besideOf(email, beside);
+      if (!found) return [404, { error: "no such card of yours" }];
+      if (typeof key !== "string" || !/^plan-[0-9a-f]{16}\/\d{1,3}$/.test(key) || typeof title !== "string" || !title.trim()) return [400, { error: "a key and a title are required" }];
+      const to = tracker(found.installation);
+      try {
+        const source = await to.readSource(found.id);
+        const made = await to.createIssue({
+          id: idOf(key),
+          teamId: source.teamId,
+          title: title.slice(0, 200),
+          description: String(description ?? "").slice(0, 4000),
+          priority: 3,
+          labelIds: keptLabels(source.labels, projects.find(({ id }) => id === found.project)).map((label) => label.id),
+          ...(source.projectId ? { projectId: source.projectId } : {}),
+          ...(source.milestoneId ? { projectMilestoneId: source.milestoneId } : {}),
+        });
+        return [200, { identifier: made.identifier }];
+      } catch (error) {
+        return [error.kind === "permanent" ? 422 : 502, { error: error.message }];
+      }
+    },
     dismiss: ({ email, id }) => (filed.dismiss(email, id), [200, filed.of(email)]),
     digest: ({ email, on, zone }) => (filed.digest(email, on, zone), [200, filed.of(email)]),
   };

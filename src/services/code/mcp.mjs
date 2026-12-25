@@ -2,7 +2,7 @@
 // asking is the head's signed identity of the request (audience `code`), never an argument.
 import { createHash, timingSafeEqual } from "node:crypto";
 import { createRpcHandler } from "../skills/mcp-http.mjs";
-import { planSurface, runSurface, statusSurface, ticketSurface } from "./surfaces.mjs";
+import { runSurface, statusSurface, ticketSurface } from "./surfaces.mjs";
 
 const TOOLS = [
   {
@@ -23,20 +23,6 @@ const TOOLS = [
     inputSchema: { type: "object", properties: { card: { type: "string", description: "The card's identifier, like APP-12." } }, required: ["card"], additionalProperties: false },
     annotations: { readOnlyHint: true },
   },
-  {
-    name: "code_plan",
-    description: "Propose new tracker cards to the person, who answers yes or no before anything is written. They take the team and project of the delegated card `beside`. Write their titles and descriptions in the language of that card and its board, whatever language the chat is in.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        beside: { type: "string", description: "One of the person's delegated cards, like APP-12." },
-        title: { type: "string", description: "What the plan is for." },
-        cards: { type: "array", items: { type: "object", properties: { title: { type: "string" }, description: { type: "string" } }, required: ["title", "description"], additionalProperties: false } },
-      },
-      required: ["beside", "title", "cards"],
-      additionalProperties: false,
-    },
-  },
 ];
 
 const MAX_BODY_BYTES = 64 * 1024;
@@ -49,10 +35,9 @@ const digest = (text) => createHash("sha256").update(text).digest();
  * @param {(args: { email: string, project?: string }) => object} deps.overview
  * @param {object} deps.strings - `chatStrings(...).code.surface`.
  * @param {(args: { email: string, card: string }) => Promise<object | null>} [deps.ticket] - a delegated card of the person's, as the tracker has it.
- * @param {(caller: object, input: object) => Promise<{ ok: boolean, say: string, plan?: object }>} [deps.propose]
  * @returns {(req: import("node:http").IncomingMessage, res: import("node:http").ServerResponse) => Promise<void>}
  */
-export function codeMcp({ token, authorize, overview, ticket, propose, find, strings }) {
+export function codeMcp({ token, authorize, overview, ticket, find, strings }) {
   const rpc = createRpcHandler({
     serverName: "code",
     tools: TOOLS,
@@ -64,10 +49,6 @@ export function codeMcp({ token, authorize, overview, ticket, propose, find, str
       if (name === "code_status") {
         const told = overview({ email, project: typeof args?.project === "string" ? args.project : undefined });
         return { text: JSON.stringify(told, null, 2), surface: statusSurface(told, strings) };
-      }
-      if (name === "code_plan") {
-        const made = await propose(who.caller, args ?? {});
-        return { isError: !made.ok, text: made.say, ...(made.plan ? { surface: planSurface(made.plan, strings) } : {}) };
       }
       const wanted = typeof args?.card === "string" ? args.card.trim() : "";
       const none = { isError: true, text: `no delegated card ${wanted.slice(0, 40)} of yours is on the board` };
