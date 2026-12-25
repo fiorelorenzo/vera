@@ -86,7 +86,7 @@ export const STORES = [
   { id: "browsers", by: "settings", how: "erase", holds: "their browser profiles: cookies and sessions of every site they signed in to; running browsers are stopped", services: ["settings", "browser-broker", "browser-live", "docker-guard", "docker-guard-lazy"], backup: ["browser:*"], state: ["browser-profiles.json", "lock.json"] },
   {
     id: "linked-accounts", by: "settings", how: "erase",
-    holds: "their WhatsApp, Telegram and Google accounts their Claude or ChatGPT plans and their sign-in to the team Google server, signed out and revoked at the provider where it offers that",
+    holds: "their WhatsApp, Telegram and Google accounts, their Claude or ChatGPT plans and their sign-in to the team Google server, signed out and revoked at the provider where it offers that",
     services: ["openwa", "telegram-mcp", "telegram-gate", "telegram-login", "gws-accounts", "subscription-proxy"],
     volumes: ["openwa-data", "telegram-data"],
     backup: ["compose:openwa-data", "compose:telegram-data", "data/gws-accounts", "data/subscription-proxy"],
