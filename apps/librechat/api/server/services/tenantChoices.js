@@ -145,11 +145,21 @@ async function fetchInitiative(user) {
   return typeof answer?.on === 'boolean' && Number.isInteger(answer.everyMinutes) ? answer : null;
 }
 
+/**
+ * The probes of the voices `user` may use (`GET /v1/initiative/sources`), or null when they cannot be told.
+ * @param {{ id?: string, _id?: unknown, email?: string }} user
+ */
+async function fetchInitiativeSources(user) {
+  const answer = await ask(user, '/v1/initiative/sources');
+  return Array.isArray(answer?.voices) ? answer.voices : null;
+}
+
 module.exports = {
   fetchChoices,
   fetchJobModel,
   fetchPicker,
   fetchInitiative,
+  fetchInitiativeSources,
   keepRoute,
   settingsConfigured,
 };

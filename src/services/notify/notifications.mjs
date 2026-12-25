@@ -149,6 +149,9 @@ export function notificationsIn(locale) {
 
     signIn: ({ service }) => notification(titled(s.signIn.title, service), s.signIn.text),
 
+    /** A connected service refuses because the person's sign-in to it ended. */
+    signedOut: ({ name }) => notification(titled(s.signedOut.title, name), s.signedOut.text),
+
     /** How each thing the installation checks is called, and what does not work without it (`part.<kind>(name)`). */
     part: {
       service: (id) => {
