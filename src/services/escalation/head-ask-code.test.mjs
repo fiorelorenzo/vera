@@ -58,3 +58,20 @@ test("an answer to a question of Vera Code says what was answered for the ledger
   assert.deepEqual(await answer("choice", { answer: "the second name" }), { title: "Keep the chosen model", card: "DEMO-7" });
   assert.equal(await answer("plain", { answer: "Yes" }), undefined);
 });
+
+test("a retry of an answer that landed says again what was answered, and one taken back by its asker reads as cancelled", async () => {
+  const about = { v: 1, kind: "merge", title: "Keep the chosen model", card: "DEMO-7", facts: [], links: [], answers: [{ value: "Yes", label: "Merge it" }, { value: "No", label: "Not now" }] };
+  const landed = gate("merge", "u-bo", { code: true, about });
+  const taken = { ...gate("stopped", "u-bo", { code: true, about }), status: "resolved", resolution: "The run was stopped.", closed: "withdrawn", resolvedAt: new Date().toISOString() };
+  const gates = [landed, taken];
+  const resolveGate = async (_id, resolution, answer) => void Object.assign(landed, { status: "resolved", resolution, answer, resolvedAt: new Date().toISOString() });
+  const asks = createHeadAsks({ tenant: () => tenant, secrets: { list: () => [] }, listGates: async () => gates, getGate: async (id) => gates.find((each) => each.id === id), resolveGate, state: { postedGates: {} }, claims: new Set(), save: () => {} });
+  const send = () => asks.answerGate({ gateId: "merge", action: "accept", content: { answer: "Yes" }, idempotencyKey: "tap-1" }, member);
+  const first = (await send()).body;
+  const again = (await send()).body;
+  assert.equal(again.replay, true);
+  assert.deepEqual(again.asked, first.asked);
+  assert.deepEqual(again.asked, { title: "Keep the chosen model", card: "DEMO-7", answer: "Merge it" });
+  const listed = (await asks.list(member)).body.asks;
+  assert.equal(listed.find((ask) => ask.id === "stopped").status, "cancelled");
+});

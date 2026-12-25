@@ -36,9 +36,12 @@ const BrowserPanelBody = lazy(() => import('~/components/Chat/BrowserPanel/Brows
 const QuestionsPanel = lazy(() => import('~/components/Chat/Asks/QuestionsPanel'));
 
 export default function RightPanelHost({
+  newChat = false,
   subagent = null,
   onCloseSubagent,
 }: {
+  /** The new chat screen, as the chat view decides it: it shows the questions itself. */
+  newChat?: boolean;
   /** The selected subagent's thread, which draws its own header and close. */
   subagent?: ReactNode;
   onCloseSubagent?: () => void;
@@ -54,8 +57,6 @@ export default function RightPanelHost({
   const setAskFocus = useSetRecoilState(store.askFocus);
 
   const hasBrowser = live != null;
-  /** The new chat screen shows the questions itself. */
-  const newChat = location.pathname === '/c/new';
 
   let current: 'browser' | 'subagent' | 'questions' | null =
     panel === 'browser' && hasBrowser ? 'browser' : null;

@@ -3,7 +3,7 @@
  * is answered here; a paused chat and an artifact open where theirs is.
  */
 import { MessagesSquare, Shapes } from 'lucide-react';
-import { useEffect, useId } from 'react';
+import { useEffect, useId, useRef } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import type { InitiativeRow } from '../Chat/Initiative/types';
 import { rowOfPassword, useGateRows } from '../Chat/Asks/questionRows';
@@ -22,8 +22,9 @@ export default function WaitingSection() {
   const { sees } = useTenantSections();
   const { data: startupConfig } = useGetStartupConfig();
   const artifactsEnabled = startupConfig?.artifactsEnabled === true && sees('artifacts');
-  const { asks, answerGate, chatIds, artifacts, count } = useWaiting(artifactsEnabled);
-  const { data: waiting } = useWaitingChats(chatIds);
+  const { asks, answerGate, chatIds, artifacts, count, known, failed } =
+    useWaiting(artifactsEnabled);
+  const { data: waiting, isError: titlesFailed } = useWaitingChats(chatIds);
   const questions = useGateRows(asks, answerGate);
   const browserPanel = useBrowserPanelEnabled();
   const passwords = asks.flatMap((ask) =>
@@ -76,18 +77,35 @@ export default function WaitingSection() {
     opens: { to: `/artifacts/${artifact.slug}` },
   }));
 
+  /** The list is first drawn whole, so no row arrives under the person while the sources are read; from then on it stays. */
+  const drawn = useRef(false);
+  drawn.current ||=
+    startupConfig != null &&
+    known &&
+    (chatIds.length === 0 || waiting !== undefined || titlesFailed);
+  let said = localize('com_ui_waiting_checking');
+  if (drawn.current) {
+    said = count === 0 ? '' : localize('com_ui_waiting_count', { count });
+    if (count === 0 && !failed) {
+      said = localize('com_ui_waiting_none');
+    }
+  }
+
   return (
     <section aria-labelledby={headingId} className="mb-8" data-testid="waiting">
       <h2 id={headingId} className="text-base font-semibold">
         {localize('com_ui_waiting_title')}
       </h2>
       <p className="text-text-secondary mt-1 text-sm" role="status">
-        {count === 0
-          ? localize('com_ui_waiting_none')
-          : localize('com_ui_waiting_count', { count })}
+        {said}
       </p>
+      {drawn.current && failed && (
+        <p className="text-status-error mt-1 text-sm" role="alert">
+          {localize('com_ui_waiting_failed')}
+        </p>
+      )}
       <RowList
-        rows={[...questions, ...passwords, ...chats, ...pages]}
+        rows={drawn.current ? [...questions, ...passwords, ...chats, ...pages] : []}
         label={localize('com_ui_waiting_title')}
         className="mt-3"
       />

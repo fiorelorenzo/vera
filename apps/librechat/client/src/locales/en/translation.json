@@ -8479,5 +8479,9 @@
   "com_ui_code_filed_count_one": "I filed {{count}} card without asking",
   "com_ui_code_filed_count_other": "I filed {{count}} cards without asking",
   "com_ui_code_filed_none": "Cards filed without asking: you are told once a day",
-  "com_ui_waiting_vera": "Vera"
+  "com_ui_waiting_vera": "Vera",
+  "com_ui_row_gone": "No longer waiting.",
+  "com_ui_row_not_needed": "It is no longer needed.",
+  "com_ui_waiting_checking": "Checking what waits…",
+  "com_ui_waiting_failed": "Some of what waits could not be checked. Reload to try again."
 }

@@ -4,7 +4,7 @@ import { useRecoilValue } from 'recoil';
 import { useForm } from 'react-hook-form';
 import { useParams } from 'react-router-dom';
 import { Constants } from 'librechat-data-provider';
-import { ChatScreen, QueuedTurnPortalProvider } from '@librechat/chat/components';
+import { ChatScreen, QueuedTurnPortalProvider, getChatPaneView } from '@librechat/chat/components';
 import {
   ChatSessionProvider,
   useScrollbarGutterSeed,
@@ -86,6 +86,14 @@ function ChatViewPane({
     pendingApprovalActionFamily(conversationId ?? Constants.NEW_CONVO),
   );
 
+  /** Whether this is the new chat screen, decided as the pane itself decides it: the router stays at `/c/new` for a chat that was
+   *  started there, so its address says nothing. The line above the composer and the right panel both take this one. */
+  const { isLanding: newChat } = getChatPaneView({
+    conversationId,
+    isLoading,
+    hasMessages: (messages?.length ?? 0) > 0,
+  });
+
   /** A routed conversation shows its messages as soon as they arrive, so the list's code
    *  loads alongside them instead of after. */
   const routedConversation = conversationId != null && conversationId !== Constants.NEW_CONVO;
@@ -156,7 +164,7 @@ function ChatViewPane({
                 <QueuedTurnPortalProvider>
                   <AddedChatContext.Provider value={addedChatHelpers}>
                     <ApprovalProvider pendingAction={pendingAction}>
-                      <Presentation routePending={routePending}>
+                      <Presentation routePending={routePending} newChat={newChat}>
                         <TraceSurface conversationId={conversationId}>
                           <ChatScreen
                             index={index}
@@ -194,7 +202,7 @@ function ChatViewPane({
                             renderComposer={({ isLanding, footerBelow, project, placeholder }) => (
                               /* Typing a first message is the cue that the list is next. */
                               <div className="contents" onFocusCapture={warmMessages}>
-                                <ChatQuestions started={!isLanding} />
+                                <ChatQuestions started={!newChat} />
                                 <BrowserStrip />
                                 <ChatForm
                                   index={index}

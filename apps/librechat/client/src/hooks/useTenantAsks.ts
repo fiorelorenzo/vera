@@ -240,6 +240,9 @@ export function useTenantAsks() {
   return {
     asks: query.data ?? [],
     isLoading: query.isLoading,
+    /** Whether the list is known: read, refused, or not there to be read on this deployment. */
+    answered: !escalation || query.data !== undefined || query.isError,
+    failed: query.isError,
     refresh,
     submitSecret,
     cancelSecret,

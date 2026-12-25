@@ -3,8 +3,8 @@
  * action with what follows from it. The field for words shows only for the action that takes them, and words typed there are
  * never dropped by pressing another button. It draws the row it is given and depends on nothing around it, so any list may hold it.
  */
-import { useEffect, useId, useRef, useState } from 'react';
-import type { KeyboardEvent } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import type { FocusEvent, KeyboardEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { Button, disabledFillClasses } from '@librechat/client';
 import { CardButton } from '@librechat/chat/components';
@@ -13,8 +13,14 @@ import type { InitiativeRow, RowAction } from './types';
 import { useLocalize } from '~/hooks';
 import { cn } from '~/utils';
 
-/** A row that was acted on, or that ended elsewhere, says so this long before it folds away. */
+/** A row that was acted on, or that ended elsewhere, stays this long after the person left it before it folds away. */
 export const SETTLED_LINGER_MS = 4000;
+
+/** What was written on a row and not sent, kept in memory for the visit: the panel that held the row may be replaced or closed. */
+const unsent = new Map<
+  string,
+  { typed: string; writing: string | null; editing: boolean; draft: Record<string, string> }
+>();
 
 const fieldClasses = cn(
   'border-border-medium bg-surface-primary text-text-primary mt-1 w-full resize-y rounded-md border px-3 py-2 text-base focus-visible:ring-ring-primary focus-visible:ring-2 focus-visible:outline-none motion-safe:transition-colors',
@@ -50,26 +56,62 @@ export default function Row({ row, open, onOpenChange, onSettled, takeFocus = fa
   const field = useRef<HTMLTextAreaElement>(null);
   const [phase, setPhase] = useState<Phase>({ at: 'idle' });
   /** The action whose words are being written, once its field was asked for. */
-  const [writing, setWriting] = useState<string | null>(null);
-  const [typed, setTyped] = useState('');
-  const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState<Record<string, string>>({});
+  const [writing, setWriting] = useState(() => unsent.get(row.id)?.writing ?? null);
+  const [typed, setTyped] = useState(() => unsent.get(row.id)?.typed ?? '');
+  const [editing, setEditing] = useState(() => unsent.get(row.id)?.editing ?? false);
+  const [draft, setDraft] = useState(() => unsent.get(row.id)?.draft ?? {});
+  /** The field was just asked for, so it takes the keyboard; one that comes back with its words does not. */
+  const asksForField = useRef(false);
+  const [pointerIn, setPointerIn] = useState(false);
+  const [focusIn, setFocusIn] = useState(false);
+  /** Its height while it could still be acted on: an ended row keeps it, so nothing under it moves. */
+  const height = useRef(0);
 
   const textAction = row.actions.find((action) => action.text != null);
   /** A row answered only with words shows its field at once. */
   const onlyText = textAction != null && row.actions.length === 1;
   const fieldShown = textAction != null && (onlyText || writing === textAction.id);
   const done = phase.at === 'sent' ? localize('com_ui_row_done', { 0: phase.label }) : row.closed;
+  const ended = done != null;
+  /** Whether the keyboard was on the row as it ended, read while its buttons are still on the page. */
+  const hadFocus = useRef(false);
+  const wasEnded = useRef(false);
+  if (!wasEnded.current) {
+    hadFocus.current = root.current?.contains(document.activeElement) === true;
+  }
+
+  useLayoutEffect(() => {
+    if (!ended) {
+      height.current = root.current?.offsetHeight ?? 0;
+      return;
+    }
+    if (wasEnded.current) {
+      return;
+    }
+    wasEnded.current = true;
+    /* A button that left took the keyboard with it: it stays on the row. */
+    if (hadFocus.current && root.current?.contains(document.activeElement) !== true) {
+      line.current?.focus();
+    }
+  });
 
   useEffect(() => {
-    if (done == null) {
+    if (!ended || pointerIn || focusIn) {
       return undefined;
     }
     const timer = window.setTimeout(onSettled, SETTLED_LINGER_MS);
     return () => window.clearTimeout(timer);
-    // `onSettled` is a new function at each render of the list: the clock starts once, when the row ends.
+    // `onSettled` is a new function at each render of the list: the clock starts when the row ends or the person leaves it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [done == null]);
+  }, [ended, pointerIn, focusIn]);
+
+  useEffect(() => {
+    if (typed !== '' || Object.keys(draft).length > 0) {
+      unsent.set(row.id, { typed, writing, editing, draft });
+    } else {
+      unsent.delete(row.id);
+    }
+  }, [row.id, typed, writing, editing, draft]);
 
   useEffect(() => {
     if (takeFocus) {
@@ -78,7 +120,8 @@ export default function Row({ row, open, onOpenChange, onSettled, takeFocus = fa
   }, [takeFocus]);
 
   useEffect(() => {
-    if (writing != null) {
+    if (writing != null && asksForField.current) {
+      asksForField.current = false;
       field.current?.focus();
     }
   }, [writing]);
@@ -96,6 +139,7 @@ export default function Row({ row, open, onOpenChange, onSettled, takeFocus = fa
     if (action.text != null) {
       if (!fieldShown) {
         setPhase({ at: 'idle' });
+        asksForField.current = true;
         setWriting(action.id);
         return;
       }
@@ -117,6 +161,8 @@ export default function Row({ row, open, onOpenChange, onSettled, takeFocus = fa
     try {
       await action.run({ ...(action.text != null && words !== '' && { text: words }), draft });
       setPhase({ at: 'sent', label: action.text != null && onlyText ? words : action.label });
+      setTyped('');
+      setDraft({});
       if (held) {
         line.current?.focus();
       }
@@ -137,7 +183,8 @@ export default function Row({ row, open, onOpenChange, onSettled, takeFocus = fa
 
   const busy = phase.at === 'sending';
   const quiet = row.state === 'done';
-  const meta = [row.voice, row.note].filter(Boolean).join(' · ');
+  /** What became of it takes the place of what was said of it, so the row grows no line. */
+  const meta = done ?? [row.voice, row.note].filter(Boolean).join(' · ');
   const text = (
     <>
       <span
@@ -159,14 +206,30 @@ export default function Row({ row, open, onOpenChange, onSettled, takeFocus = fa
         >
           {row.title}
         </span>
-        {meta !== '' && <span className="text-text-secondary block truncate text-xs">{meta}</span>}
+        {meta !== '' && (
+          <span aria-live="polite" className="text-text-secondary block truncate text-xs">
+            {meta}
+          </span>
+        )}
       </span>
     </>
   );
 
+  const presence = {
+    onPointerEnter: () => setPointerIn(true),
+    onPointerLeave: () => setPointerIn(false),
+    onFocus: () => setFocusIn(true),
+    onBlur: (event: FocusEvent) => {
+      const next = event.relatedTarget;
+      if (!(next instanceof Node && event.currentTarget.contains(next))) {
+        setFocusIn(false);
+      }
+    },
+  };
+
   if (row.opens !== 'here') {
     return (
-      <div data-testid="row" data-row-id={row.id}>
+      <div ref={root} data-testid="row" data-row-id={row.id} {...presence}>
         <Link to={row.opens.to} className={lineClasses}>
           {text}
           <ChevronRight aria-hidden="true" className="text-text-secondary size-4 shrink-0" />
@@ -176,7 +239,14 @@ export default function Row({ row, open, onOpenChange, onSettled, takeFocus = fa
   }
 
   return (
-    <div ref={root} data-testid="row" data-row-id={row.id} onKeyDown={onKeyDown}>
+    <div
+      ref={root}
+      data-testid="row"
+      data-row-id={row.id}
+      style={ended && open && height.current > 0 ? { minHeight: height.current } : undefined}
+      onKeyDown={onKeyDown}
+      {...presence}
+    >
       <button
         ref={line}
         type="button"
@@ -194,11 +264,6 @@ export default function Row({ row, open, onOpenChange, onSettled, takeFocus = fa
           )}
         />
       </button>
-      {done != null && (
-        <p role="status" className="text-text-secondary px-3 pb-3 pl-14 text-sm">
-          {done}
-        </p>
-      )}
       {open && (
         <div
           id={bodyId}

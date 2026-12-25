@@ -22,10 +22,10 @@ export interface WaitingChat {
 const NONE: readonly string[] = [];
 
 export function useWaiting(artifactsEnabled: boolean) {
-  const { asks, answerGate } = useTenantAsks();
-  const { data: jobs } = useActiveJobs();
+  const { asks, answerGate, answered, failed } = useTenantAsks();
+  const { data: jobs, isError: jobsFailed } = useActiveJobs();
   const chatIds = jobs?.waitingJobIds ?? NONE;
-  const { data: artifactList } = usePublishedArtifacts(artifactsEnabled);
+  const { data: artifactList, isError: artifactsFailed } = usePublishedArtifacts(artifactsEnabled);
   /** An artifact's record stays open until its answers are sent: what counts is a required question with no answer. */
   const artifacts: PublishedArtifact[] = artifactsEnabled
     ? (artifactList?.items ?? []).filter(
@@ -39,6 +39,12 @@ export function useWaiting(artifactsEnabled: boolean) {
     chatIds,
     artifacts,
     count: pendingAsks.length + chatIds.length + artifacts.length,
+    /** Whether every source has answered: until then nothing is said to wait, or not to. */
+    known:
+      answered &&
+      (jobs !== undefined || jobsFailed) &&
+      (!artifactsEnabled || artifactList !== undefined || artifactsFailed),
+    failed: failed || jobsFailed || (artifactsEnabled && artifactsFailed),
   };
 }
 

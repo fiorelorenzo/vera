@@ -10,13 +10,20 @@ jest.mock('~/hooks', () => ({
 }));
 
 let mockAsks: TenantAsk[] = [];
+let mockAnswered = true;
+let mockFailed = false;
 let mockWaitingJobIds: string[] = [];
 let mockArtifacts: object[] = [];
 const mockAnswer = jest.fn(async () => {});
 
 jest.mock('~/hooks/useTenantAsks', () => ({
   ...jest.requireActual('~/hooks/useTenantAsks'),
-  useTenantAsks: () => ({ asks: mockAsks, answerGate: mockAnswer }),
+  useTenantAsks: () => ({
+    asks: mockAsks,
+    answerGate: mockAnswer,
+    answered: mockAnswered,
+    failed: mockFailed,
+  }),
 }));
 jest.mock('~/data-provider', () => ({
   useActiveJobs: () => ({ data: { waitingJobIds: mockWaitingJobIds } }),
@@ -72,6 +79,8 @@ beforeEach(() => {
     chats: [{ conversationId: 'convo-9', title: 'Price page', tools: ['send_gmail_message'] }],
   });
   mockAsks = [];
+  mockAnswered = true;
+  mockFailed = false;
   mockWaitingJobIds = [];
   mockArtifacts = [];
   mockAnswer.mockClear();
@@ -81,6 +90,19 @@ it('says nothing waits when nothing does', () => {
   draw();
   expect(screen.getByRole('status').textContent).toBe('Nothing is waiting for you.');
   expect(screen.queryByTestId('row')).toBeNull();
+});
+
+it('claims nothing until its sources have answered, and says when one could not', () => {
+  mockAnswered = false;
+  const first = draw();
+  expect(screen.getByRole('status').textContent).toBe('Checking what waits…');
+  first.unmount();
+
+  mockAnswered = true;
+  mockFailed = true;
+  draw();
+  expect(screen.getByRole('status').textContent).toBe('');
+  expect(screen.getByRole('alert').textContent).toContain('could not be checked');
 });
 
 it('lists and counts what waits, each opening where it is answered', async () => {
@@ -102,7 +124,7 @@ it('lists and counts what waits, each opening where it is answered', async () =>
   ];
   draw();
 
-  expect(screen.getByRole('status').textContent).toBe('4 things are waiting.');
+  expect(await screen.findByText('4 things are waiting.')).toBeTruthy();
   const chat = await screen.findByRole('link', { name: /Price page/ });
   expect(chat.getAttribute('href')).toBe('/c/convo-9');
   expect(chat.textContent).toContain('waits for your yes: Send gmail message');

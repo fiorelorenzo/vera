@@ -41,7 +41,6 @@ const {
   listWaitingChats,
   recordAnsweredQuestion,
   takeApprovedCall,
-  takeApprovedFiles,
   splitToolName,
 } = require('../approvalLedger');
 

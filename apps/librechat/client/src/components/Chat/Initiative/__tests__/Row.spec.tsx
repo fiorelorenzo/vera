@@ -61,9 +61,17 @@ const choice: GateAsk = {
 
 const answer = jest.fn<Promise<void>, [string, GateChoice]>();
 
-function Harness({ asks, focusId }: { asks: TenantAsk[]; focusId?: string }) {
+function Harness({
+  asks,
+  focusId,
+  limit,
+}: {
+  asks: TenantAsk[];
+  focusId?: string;
+  limit?: number;
+}) {
   const rows = useQuestionRows(asks, answer);
-  return <RowList rows={rows} label="Questions" openBlocking focusId={focusId} />;
+  return <RowList rows={rows} label="Questions" openBlocking focusId={focusId} limit={limit} />;
 }
 
 function Updating({ first }: { first: TenantAsk[] }) {
@@ -86,6 +94,18 @@ const press = async (name: string) => {
   await act(async () => {
     fireEvent.click(screen.getByRole('button', { name }));
   });
+};
+
+/** Past the linger of an ended row and the few steps of its fold: a paint, then the end of the movement. */
+const wait = async () => {
+  await act(async () => {
+    jest.advanceTimersByTime(SETTLED_LINGER_MS);
+  });
+  for (let step = 0; step < 4; step += 1) {
+    await act(async () => {
+      jest.advanceTimersByTime(500);
+    });
+  }
 };
 
 beforeEach(() => {
@@ -119,7 +139,7 @@ it('says the question in one closed line and shows what it is about and its answ
   expect(screen.queryByRole('textbox')).toBeNull();
 });
 
-it('sends the answer of the button pressed, says it, keeps the keyboard on the row and then folds it away', async () => {
+it('sends the answer of the button pressed, says it, and folds the row only once the keyboard has left it', async () => {
   draw(<Harness asks={[merge()]} />);
   fireEvent.click(line(/Merge: Keep/));
   screen.getByRole('button', { name: 'Merge' }).focus();
@@ -130,19 +150,111 @@ it('sends the answer of the button pressed, says it, keeps the keyboard on the r
     action: 'accept',
     content: { answer: 'Merge' },
   });
-  expect(screen.getByRole('status').textContent).toBe('Answered: Merge');
+  expect(screen.getByText('Answered: Merge')).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Do not merge' })).toBeNull();
   expect(document.activeElement).toBe(line(/Merge: Keep/));
 
-  await act(async () => {
-    jest.advanceTimersByTime(SETTLED_LINGER_MS);
-  });
-  /* The fold is its own few steps: a paint, then the end of the movement. */
-  for (let step = 0; step < 4; step += 1) {
-    await act(async () => {
-      jest.advanceTimersByTime(500);
-    });
-  }
+  await wait();
+  expect(screen.getByTestId('row')).toBeTruthy();
+
+  act(() => line(/Merge: Keep/).blur());
+  await wait();
+  expect(screen.queryByTestId('row')).toBeNull();
+});
+
+it('keeps an answered row while the pointer is on it', async () => {
+  draw(<Harness asks={[merge({ id: 'gate-pointer' })]} />);
+  fireEvent.click(line(/Merge: Keep/));
+  fireEvent.pointerEnter(screen.getByTestId('row'));
+
+  await press('Merge');
+  act(() => (document.activeElement as HTMLElement | null)?.blur());
+  await wait();
+  expect(screen.getByTestId('row')).toBeTruthy();
+
+  fireEvent.pointerLeave(screen.getByTestId('row'));
+  await wait();
+  expect(screen.queryByTestId('row')).toBeNull();
+});
+
+it('keeps the words of a correction when the list that held the row is gone', async () => {
+  const first = draw(<Harness asks={[merge({ id: 'gate-kept' })]} />);
+  fireEvent.click(line(/Merge: Keep/));
+  await press('Ask for a correction');
+  fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Rename it first' } });
+  first.unmount();
+
+  draw(<Harness asks={[merge({ id: 'gate-kept' })]} />);
+  fireEvent.click(line(/Merge: Keep/));
+
+  expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('Rename it first');
+});
+
+it('moves and opens nothing by itself: what arrives comes last and closed, also after an answer', async () => {
+  const stopped = { ...choice, id: 'gate-later' };
+  const seen = merge({ id: 'gate-first' });
+  const view = draw(<Harness asks={[seen]} />);
+  expect(line(/Merge: Keep/).getAttribute('aria-expanded')).toBe('false');
+
+  view.rerender(
+    <MemoryRouter>
+      <Harness asks={[seen, stopped]} />
+    </MemoryRouter>,
+  );
+
+  const order = () => screen.getAllByTestId('row').map((row) => row.getAttribute('data-row-id'));
+  expect(order()).toEqual(['gate-first', 'gate-later']);
+  expect(line(/Which currency/).getAttribute('aria-expanded')).toBe('false');
+
+  fireEvent.click(line(/Merge: Keep/));
+  await press('Merge');
+  act(() => line(/Merge: Keep/).blur());
+  await wait();
+
+  expect(order()).toEqual(['gate-later']);
+  expect(line(/Which currency/).getAttribute('aria-expanded')).toBe('false');
+});
+
+it('hides no row it has shown, however many arrive', () => {
+  const asks = ['a', 'b'].map((id) => merge({ id }));
+  const view = draw(<Harness asks={asks} limit={2} />);
+
+  view.rerender(
+    <MemoryRouter>
+      <Harness asks={[{ ...choice, id: 'urgent' }, ...asks]} limit={2} />
+    </MemoryRouter>,
+  );
+
+  expect(screen.getAllByTestId('row').map((row) => row.getAttribute('data-row-id'))).toEqual([
+    'a',
+    'b',
+  ]);
+  expect(screen.getByRole('button', { name: '1 more question' })).toBeTruthy();
+});
+
+it('says a question whose run stopped is no longer needed', () => {
+  const view = draw(<Harness asks={[merge({ id: 'gate-stopped' })]} />);
+
+  view.rerender(
+    <MemoryRouter>
+      <Harness asks={[merge({ id: 'gate-stopped', status: 'cancelled' })]} />
+    </MemoryRouter>,
+  );
+
+  expect(screen.getByText('It is no longer needed.')).toBeTruthy();
+});
+
+it('keeps a question its list let go, saying so, until the person has left it', async () => {
+  const view = draw(<Harness asks={[merge({ id: 'gate-let-go' })]} />);
+
+  view.rerender(
+    <MemoryRouter>
+      <Harness asks={[]} />
+    </MemoryRouter>,
+  );
+
+  expect(screen.getByText('No longer waiting.')).toBeTruthy();
+  await wait();
   expect(screen.queryByTestId('row')).toBeNull();
 });
 
@@ -226,7 +338,7 @@ it('opens and focuses the question a notification asked for', () => {
 it('says a question answered elsewhere was, and draws none that was already closed', () => {
   draw(<Updating first={[merge()]} />);
   fireEvent.click(screen.getByRole('button', { name: 'elsewhere' }));
-  expect(screen.getByRole('status').textContent).toBe('Already answered, on another device.');
+  expect(screen.getByText('Already answered, on another device.')).toBeTruthy();
 
   draw(<Harness asks={[merge({ id: 'gate-old', status: 'answered' })]} />);
   expect(screen.getAllByTestId('row')).toHaveLength(1);

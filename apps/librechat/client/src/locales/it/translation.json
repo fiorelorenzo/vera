@@ -8526,5 +8526,9 @@
   "com_ui_code_filed_count_one": "Ho aperto {{count}} scheda senza chiedere",
   "com_ui_code_filed_count_other": "Ho aperto {{count}} schede senza chiedere",
   "com_ui_code_filed_none": "Schede aperte senza chiedere: te lo dico una volta al giorno",
-  "com_ui_waiting_vera": "Vera"
+  "com_ui_waiting_vera": "Vera",
+  "com_ui_row_gone": "Non aspetta più.",
+  "com_ui_row_not_needed": "Non serve più rispondere.",
+  "com_ui_waiting_checking": "Controllo che cosa aspetta…",
+  "com_ui_waiting_failed": "Non sono riuscita a controllare tutto quello che aspetta. Ricarica per riprovare."
 }

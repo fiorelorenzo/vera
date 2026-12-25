@@ -78,7 +78,9 @@ function mount(
     extra = null,
     subagent,
     onCloseSubagent,
+    newChat = false,
   }: {
+    newChat?: boolean;
     browser?: boolean;
     extra?: React.ReactNode;
     subagent?: React.ReactNode;
@@ -93,7 +95,11 @@ function mount(
             <Panel />
             <Where />
             {extra}
-            <RightPanelHost subagent={subagent} onCloseSubagent={onCloseSubagent} />
+            <RightPanelHost
+              newChat={newChat}
+              subagent={subagent}
+              onCloseSubagent={onCloseSubagent}
+            />
           </BrowserLiveContext.Provider>
         </RightPanelProvider>
       </MemoryRouter>
@@ -481,8 +487,15 @@ describe('deep links', () => {
     expect(screen.getByTestId('where').textContent).toBe('/c/abc?keep=1');
   });
 
+  it('opens the questions of a chat started at /c/new, where the router still says new', async () => {
+    mount('/c/new?ask=gate-7', { newChat: false });
+    await screen.findByTestId('questions-body');
+    expect(mockAskFocus).toHaveBeenLastCalledWith('gate-7');
+    expect(screen.getByTestId('panel').textContent).toBe('questions');
+  });
+
   it('?ask=<gate> on the new chat screen opens no panel: the screen itself shows the question', async () => {
-    mount('/c/new?ask=gate-7');
+    mount('/c/new?ask=gate-7', { newChat: true });
     await waitFor(() => expect(screen.getByTestId('where').textContent).toBe('/c/new'));
     expect(slot()).toBeNull();
     expect(screen.getByTestId('panel').textContent).toBe('none');

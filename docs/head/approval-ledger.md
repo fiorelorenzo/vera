@@ -72,10 +72,12 @@ Without a page, "who approved this and when" means opening the conversation.
   them; a password request is a row that opens where its browser is), the chats paused on an approval or a question (the ids of
   `GET /api/agents/chat/active`'s `waitingJobIds`, named by `GET /api/approvals/waiting`: title and the tools held, never arguments), and
   the person's own artifacts with a required question unanswered (`answered < total` of `GET /api/artifacts/items`; the artifact's record
-  in the gate store stays open until the answers are sent, so it is not what is counted). The sidebar's entry carries the same count.
+  in the gate store stays open until the answers are sent, so it is not what is counted). The sidebar's entry carries the same count. Until the sources have answered
+  the page says it is checking, not that nothing waits, and it says so when one could not be read.
 - **Answered questions of Vera Code are rows of the record.** The escalation service's answer route says what was answered
   (`asked`: the question's title, the card, the label of the answer chosen, never typed words) and `POST /api/tenant/asks/:gateId/answer`
-  writes it (`recordAnsweredQuestion`) as a `respond` row with `question`, the gate's id standing for conversation, action and call. An
+  writes it (`recordAnsweredQuestion`) as a `respond` row with `question`, the gate's id standing for conversation, action and call. A
+  retry of an answer that landed says `asked` again, so a lost reply does not lose the row. An
   answer given elsewhere than this route (a Jira comment) has no row.
 
 - **Where it lives.** `/approvals`, opened from the account menu (`AccountSettings.tsx`, `data-testid="nav-approvals"`)
@@ -93,7 +95,7 @@ Without a page, "who approved this and when" means opening the conversation.
   Errors are codes (`INVALID_LEDGER_QUERY`, `LEDGER_UNAVAILABLE`), never text.
 - **Who sees what.** A person sees their own decisions. Holding both `ACCESS_ADMIN` and `READ_AUDIT_LOG`, the
   pair `routes/admin/audit.js` asks for (the two are independent, so one alone is not enough), widens it to every
-  decision of the tenant context. Never another tenant's: the tenant isolation plugin is on `find`, `findOne` and
+  decision of the tenant context. That includes the answered questions of Vera Code, with their title, card and the answer chosen. Never another tenant's: the tenant isolation plugin is on `find`, `findOne` and
   `countDocuments`, and a spec lists, counts and dates under a second tenant. A failed capability check narrows to
   own rows. Another person's row carries no conversation id and the page shows a dash in the table and a
   sentence in the cards: a manager cannot open

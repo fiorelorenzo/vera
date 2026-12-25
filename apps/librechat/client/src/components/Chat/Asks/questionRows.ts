@@ -200,6 +200,10 @@ function closedOf(ask: GateAsk, localize: Localize): Pick<InitiativeRow, 'closed
   if (ask.status === 'answered') {
     return { closed: localize('com_ui_ask_answered_elsewhere') };
   }
+  /** Withdrawn by whoever asked it, as when its run was stopped: nobody answered. */
+  if (ask.status === 'cancelled') {
+    return { closed: localize('com_ui_row_not_needed') };
+  }
   return ask.status === 'pending' ? {} : { closed: localize('com_ui_ask_gate_expired') };
 }
 
