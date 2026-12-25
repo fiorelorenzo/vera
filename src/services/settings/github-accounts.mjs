@@ -17,7 +17,8 @@ const FLOW_MS = 10 * 60_000;
 const APP_FLOW_MS = 60 * 60_000;
 /** A token this close to its end is renewed first. */
 const RENEW_MS = 5 * 60_000;
-const RETURN_TO = /^\/(projects\/[0-9a-f]{24}|settings(\?area=[a-z-]{1,30})?)?$/;
+/** The pages of the head a sign-in may come back to: a project's (`?code=link` reopens its repository dialog) or Settings. */
+const RETURN_TO = /^\/(projects\/[0-9a-f]{24}(\?code=link)?|settings(\?area=[a-z-]{1,30})?)?$/;
 const ORGANIZATION = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/;
 const ADMIN = [CAPABILITY.write, CAPABILITY.credentials, CAPABILITY.users];
 

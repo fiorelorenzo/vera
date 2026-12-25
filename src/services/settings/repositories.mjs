@@ -223,7 +223,7 @@ export function createRepositories({ tenantNow, credential, mongo, accounts, per
 
   const installationsOf = async (token) => (await github.get(token, `/user/installations?per_page=${MAX_INSTALLATIONS}`)).installations;
 
-  const issueItem = (issue) => ({ key: `#${issue.number}`, title: issue.title, status: "Open", assignee: issue.assignees?.[0]?.login, url: issue.html_url, updatedAt: issue.updated_at });
+  const issueItem = (issue) => ({ key: `#${issue.number}`, title: issue.title, status: "", assignee: issue.assignees?.[0]?.login, url: issue.html_url, updatedAt: issue.updated_at });
 
   const BOARD = `query($id: ID!) { node(id: $id) { ... on ProjectV2 { title url items(first: ${PAGE}) { pageInfo { hasNextPage } nodes {
     status: fieldValueByName(name: "Status") { ... on ProjectV2ItemFieldSingleSelectValue { name } }

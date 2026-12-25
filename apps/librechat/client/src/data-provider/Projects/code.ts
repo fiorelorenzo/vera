@@ -6,6 +6,7 @@
  */
 import { apiBaseUrl, request } from 'librechat-data-provider';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import type { QueryClient } from '@tanstack/react-query';
 
 export type ProjectRepository = {
   id: string;
@@ -40,7 +41,15 @@ export type GithubChoices = {
 };
 
 const KEY = 'tenantGithub';
+/** The open work's key (`work.ts`): a project with code offers its GitHub issues there, one without does not. */
+const WORK = 'tenantProjectWork';
 const url = (rest = '') => `${apiBaseUrl()}/api/tenant/github${rest}`;
+
+const refresh = (queryClient: QueryClient, id: string) =>
+  Promise.all([
+    queryClient.invalidateQueries([KEY, 'project', id]),
+    queryClient.invalidateQueries([WORK, id]),
+  ]);
 
 /** Fails where the installation has no Settings service: whoever asks then shows nothing of GitHub. */
 export const useGithubStatusQuery = (enabled: boolean) =>
@@ -78,13 +87,13 @@ export function useLinkRepository(id: string) {
   return useMutation(
     (link: { repositoryId: number; branch: string; folder: string }) =>
       request.post(url(`/projects/${id}`), link),
-    { onSuccess: () => queryClient.invalidateQueries([KEY, 'project', id]) },
+    { onSuccess: () => refresh(queryClient, id) },
   );
 }
 
 export function useUnlinkRepository(id: string) {
   const queryClient = useQueryClient();
   return useMutation((linkId: string) => request.delete(url(`/projects/${id}/${linkId}`)), {
-    onSuccess: () => queryClient.invalidateQueries([KEY, 'project', id]),
+    onSuccess: () => refresh(queryClient, id),
   });
 }

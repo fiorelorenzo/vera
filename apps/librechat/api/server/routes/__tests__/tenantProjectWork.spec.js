@@ -88,6 +88,9 @@ it('links GitHub issues under the name GitHub gives them, and reads them with ea
       ? { status: 200, body: { state: 'ok', items: [{ key: '#7' }], more: false } }
       : { status: 200, body: { state: 'needs_sign_in' } };
   });
+  const without = await as('ada', 'get').expect(200);
+  expect(without.body.connectors.map((c) => c.server)).not.toContain('github');
+  mockProjects.get(ID).repositories = [{ id: 'link-one' }];
   await as('ada', 'post', '/links').send({ server: 'github', id: 'r10' }).expect(200);
   const mine = await as('ada', 'get').expect(200);
   expect(mine.body.links).toEqual([

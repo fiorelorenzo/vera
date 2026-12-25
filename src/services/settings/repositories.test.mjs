@@ -272,6 +272,12 @@ test("a renamed account keeps its link, and a login another account takes over r
 
 test("a sign-in belongs to the browser that started it, is used once, and its token is kept sealed", async (t) => {
   const w = await world(t);
+  for (const returnTo of [`/projects/${PROJECT}`, `/projects/${PROJECT}?code=link`, "/settings?area=code"]) {
+    const { url, binding } = (await w.head("bo", "POST", "/v1/github/sign-in", { returnTo })).body;
+    const state = new URL(url).searchParams.get("state");
+    assert.equal((await w.send(KEYS.head, null, "POST", "/v1/github/callback", { state, code: w.github.authorize(url, 2), binding })).body.returnTo, returnTo);
+  }
+  await w.head("bo", "DELETE", "/v1/github/sign-in");
   const started = (await w.head("ada", "POST", "/v1/github/sign-in", { returnTo: "https://elsewhere.example.test/" })).body;
   const state = new URL(started.url).searchParams.get("state");
   const callback = (binding, code) => w.send(KEYS.head, null, "POST", "/v1/github/callback", { state, code, binding });

@@ -106,8 +106,10 @@ export default function Work({
   if (data.links.length === 0 && data.connectors.length === 0) {
     return <>{empty}</>;
   }
+  /** GitHub is no connector of the person's: a member is offered none, and reads its name all the same. */
   const title = (server: string) =>
-    data.connectors.find((c) => c.server === server)?.title ?? server;
+    data.connectors.find((c) => c.server === server)?.title ??
+    (server === 'github' ? 'GitHub' : server);
 
   return (
     <section aria-labelledby="project-work-heading" className="min-w-0">
@@ -159,9 +161,7 @@ export default function Work({
             </>
           ) : (
             <p className="text-text-secondary mt-1 text-xs">
-              {localize(STATE[link.state], {
-                connector: link.kind === 'github' ? 'GitHub' : title(link.server),
-              })}
+              {localize(STATE[link.state], { connector: title(link.server) })}
             </p>
           )}
           {link.kind === 'github' && link.state === 'needs_sign_in' ? (

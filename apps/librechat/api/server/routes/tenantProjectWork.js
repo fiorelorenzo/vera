@@ -114,9 +114,12 @@ async function githubWorkOf(req, link, shown, unread) {
   return { ...shown, ...body };
 }
 
-/** Whether this person may link GitHub issues or a board: the installation has an App people sign in to. */
-async function githubConnector(req) {
-  if (!githubAvailable()) {
+/**
+ * GitHub issues and boards are offered to a project with code, on an installation with an App people sign in to: a project that
+ * links no repository shows nothing new.
+ */
+async function githubConnector(req, project) {
+  if (!githubAvailable() || !project.repositories?.length) {
     return [];
   }
   const { status, body } = await githubCall(req.user, 'GET', '/v1/github');
@@ -244,7 +247,7 @@ router.get(
         ? []
         : [
             ...[...trackers].map(([server, { kind, title }]) => ({ server, kind, title })),
-            ...(await githubConnector(req)),
+            ...(await githubConnector(req, project)),
           ],
     });
   }),
