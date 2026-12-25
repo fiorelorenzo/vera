@@ -107,11 +107,15 @@ machine's name, else Vera.
   list, never counted, and by themselves leave the quick prompts in place.
 - While something waits the composer band is sticky (`ChatView`, on the list's `data-initiative`).
 - Nothing moves under the person (`RowList.tsx`): order and the open row are fixed when rows first arrive, later rows come last and
-  closed, the phone's limit hides no row already shown, and an ended row (answered here or elsewhere, withdrawn, or gone from its
-  source) keeps its height until pointer and focus have left the whole list, then folds (a touch leaves when something else is
-  touched). One never drawn leaves at once, and a folded id its source dropped is new if it comes back. The line for the rest says
-  when one of them stops a job. What was typed on a row and not sent is kept in memory
+  closed, and the phone's limit hides no row already shown. An ended row (answered here or elsewhere, withdrawn, or gone from its
+  source) says so for two seconds, at its height, and folds, on touch and with a mouse; under the keyboard's focus it waits until
+  the focus moves on. One row folds at a time and none while anything is pressed; a focus that was on it goes to the next row, and
+  the next one behind the limit takes its place. One never drawn leaves at once, and a folded id its source dropped is new if it
+  comes back. The line for the rest says when one of them stops a job. What was typed on a row and not sent is kept in memory
   by question id.
+- Vera's opening line, where it has one (`OpeningLine.tsx`), is body-large text of at most three lines: a longer one ends at a word
+  with an ellipsis, and a press shows all of it. Nothing is written under it: the matters it speaks of are rows, the first of the
+  matters.
 - "New chat screen" is what the pane says it is (`getChatPaneView`), decided once in `ChatView` for the line and for the right panel:
   the router stays at `/c/new` for a chat started there. The browser panel does not open over the questions on a computer.
 - A notification's `?ask=<id>` opens and focuses its row (`store.askFocus`, set by `RightPanelHost`); one already answered or withdrawn

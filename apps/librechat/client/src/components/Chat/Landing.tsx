@@ -10,7 +10,8 @@ import GetStarted from '~/components/Chat/GetStarted';
 import ConversationStarters from '~/components/Chat/Input/ConversationStarters';
 import Initiative from '~/components/Chat/Initiative/Initiative';
 import HeldMatters from '~/components/Chat/Initiative/HeldMatters';
-import { aboutTitles, useMatters, useOpenMatter } from '~/components/Chat/Initiative/matterRows';
+import OpeningLine from '~/components/Chat/Initiative/OpeningLine';
+import { useMatters, useOpenMatter } from '~/components/Chat/Initiative/matterRows';
 import { useGetEndpointsQuery, useGetStartupConfig } from '~/data-provider';
 import { getIconEndpoint, getEntity, getModelSpec } from '~/utils';
 import { useLocalize, useAuthContext, useGreeting } from '~/hooks';
@@ -130,17 +131,11 @@ export default function Landing({ centerFormOnLanding }: { centerFormOnLanding: 
   /** The copy kept on this device knows there is a line and not its words: the heading holds its place. */
   const lineHeld = ownLine != null && matters?.held != null;
   useOpenMatter();
-  /** A heading keeps a line under it in a temporary chat, and under Vera's opening line, which says which matters it speaks of.
-   *  A voice's own description is not shown on the new chat screen. */
-  let description = '';
-  if (isTemporary) {
-    description = localize('com_ui_temporary_description');
-  } else if (openingLine) {
-    description = localize('com_ui_matter_line_about', { 0: aboutTitles(matters) });
-  }
+  /** A heading keeps a line under it in a temporary chat only. A voice's own description is not shown on the new chat screen. */
+  const description = isTemporary ? localize('com_ui_temporary_description') : '';
   const greetingText = isTemporary
     ? localize('com_ui_temporary')
-    : (openingLine ?? resolvedWelcome ?? scheduledGreeting);
+    : (resolvedWelcome ?? scheduledGreeting);
 
   useEffect(() => {
     const element = textRef.current;
@@ -217,7 +212,9 @@ export default function Landing({ centerFormOnLanding }: { centerFormOnLanding: 
   let heading: ReactNode;
   if (identityPending || lineHeld) {
     heading = <div aria-hidden="true" className="h-9 w-28" />;
-  } else if (name && openingLine == null) {
+  } else if (openingLine != null) {
+    heading = <OpeningLine key={openingLine} text={openingLine} />;
+  } else if (name) {
     heading = (
       <div className="flex flex-col items-center gap-0 p-2">
         <p
@@ -251,11 +248,11 @@ export default function Landing({ centerFormOnLanding }: { centerFormOnLanding: 
    *  (`data-initiative`) it starts from the top instead: centred on its height, one arriving would move the others. */
   return (
     <div
-      className={`flex w-full transform-gpu flex-col items-center pt-14 pb-4 transition-all duration-200 has-[[data-initiative]]:mt-0 has-[[data-initiative]]:justify-start max-sm:flex-1 max-sm:justify-center ${centerFormOnLanding ? 'sm:mt-auto' : 'flex-1 justify-center'} ${getDynamicMargin}`}
+      className={`flex w-full transform-gpu flex-col items-center pt-14 pb-4 transition-all duration-200 has-[[data-initiative]]:mt-0 has-[[data-initiative]]:justify-start max-sm:flex-1 max-sm:justify-center ${centerFormOnLanding ? 'sm:mt-auto' : 'flex-1 justify-center'} ${openingLine == null ? getDynamicMargin : 'mb-0'}`}
     >
       <div className="flex w-full max-w-3xl flex-col items-center gap-0 p-2 xl:max-w-4xl">
         <div
-          className={`flex ${textHasMultipleLines || faceOnLanding ? 'flex-col' : 'flex-col md:flex-row'} items-center justify-center gap-2`}
+          className={`flex ${textHasMultipleLines || faceOnLanding || openingLine != null ? 'flex-col' : 'flex-col md:flex-row'} items-center justify-center gap-2`}
         >
           <div
             className={`relative ${faceOnLanding ? 'mb-2 size-32 sm:size-40' : 'size-10'} justify-center ${textHasMultipleLines && !faceOnLanding ? 'mb-2' : ''}`}

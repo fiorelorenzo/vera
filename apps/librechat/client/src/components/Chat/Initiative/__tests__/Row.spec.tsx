@@ -139,10 +139,11 @@ it('says the question in one closed line and shows what it is about and its answ
   expect(screen.queryByRole('textbox')).toBeNull();
 });
 
-it('sends the answer of the button pressed, says it, and folds the row only once the keyboard has left the list', async () => {
+it('sends the answer of the button pressed, says it, and folds the row only once the keyboard has left it', async () => {
   draw(<Harness asks={[merge()]} />);
   fireEvent.click(line(/Merge: Keep/));
   screen.getByRole('button', { name: 'Merge' }).focus();
+  fireEvent.keyDown(document.activeElement as Element, { key: 'Enter' });
 
   await press('Merge');
 
@@ -162,19 +163,64 @@ it('sends the answer of the button pressed, says it, and folds the row only once
   expect(screen.queryByTestId('row')).toBeNull();
 });
 
-it('keeps an answered row while the pointer is on the list', async () => {
-  draw(<Harness asks={[merge({ id: 'gate-pointer' })]} />);
-  fireEvent.click(line(/Merge: Keep/));
-  fireEvent.pointerEnter(screen.getByTestId('row'));
+const rowIds = () => screen.queryAllByTestId('row').map((row) => row.getAttribute('data-row-id'));
+const pass = async (ms: number) => {
+  await act(async () => {
+    jest.advanceTimersByTime(ms);
+  });
+};
+/** A tap: the finger goes down, the control takes the focus, the finger lifts. */
+const answerByTouch = async (row: HTMLElement) => {
+  const line = within(row).getByRole('button', { name: /Merge: Keep/ });
+  if (line.getAttribute('aria-expanded') !== 'true') {
+    fireEvent.click(line);
+  }
+  const yes = within(row).getByRole('button', { name: 'Merge' });
+  fireEvent.pointerDown(yes);
+  yes.focus();
+  fireEvent.pointerUp(yes);
+  await act(async () => {
+    fireEvent.click(yes);
+  });
+};
 
-  await press('Merge');
-  act(() => (document.activeElement as HTMLElement | null)?.blur());
-  await wait();
-  expect(screen.getByTestId('row')).toBeTruthy();
+it('says what was answered by touch for two seconds, folds with nothing else touched, and hands the focus to the next row', async () => {
+  draw(
+    <Harness asks={[merge({ id: 't-a' }), merge({ id: 't-b' }), merge({ id: 't-c' })]} limit={2} />,
+  );
+  await answerByTouch(screen.getAllByTestId('row')[0]);
 
-  fireEvent.pointerLeave(screen.getByTestId('row'));
+  await pass(SETTLED_LINGER_MS - 100);
+  expect(screen.getByText('Answered: Merge')).toBeTruthy();
+  expect(rowIds()).toEqual(['t-a', 't-b']);
+
   await wait();
-  expect(screen.queryByTestId('row')).toBeNull();
+  /* The next one took the free place under the limit. */
+  expect(rowIds()).toEqual(['t-b', 't-c']);
+  expect(document.activeElement).toBe(
+    within(screen.getAllByTestId('row')[0]).getByRole('button', { name: /Merge: Keep/ }),
+  );
+});
+
+it('folds no row while another is pressed, and then one at a time', async () => {
+  draw(<Harness asks={[merge({ id: 'p-a' }), merge({ id: 'p-b' }), merge({ id: 'p-c' })]} />);
+  const [a, b, c] = screen.getAllByTestId('row');
+  await answerByTouch(a);
+  await answerByTouch(b);
+
+  fireEvent.pointerDown(c);
+  await wait();
+  expect(rowIds()).toEqual(['p-a', 'p-b', 'p-c']);
+
+  fireEvent.pointerUp(c);
+  const folding = () =>
+    screen.getAllByTestId('row-reveal').filter((node) => node.getAttribute('data-open') !== 'true');
+  await pass(50);
+  await pass(50);
+  expect(folding()).toHaveLength(1);
+  await wait();
+  await wait();
+  expect(rowIds()).toEqual(['p-c']);
 });
 
 it('keeps the words of a correction when the list that held the row is gone', async () => {
@@ -245,7 +291,7 @@ it('says a question whose run stopped is no longer needed', () => {
   expect(screen.getByText('It is no longer needed.')).toBeTruthy();
 });
 
-it('keeps a question its list let go, saying so, until the person has left it', async () => {
+it('keeps a question its list let go, saying so, for a moment', async () => {
   const view = draw(<Harness asks={[merge({ id: 'gate-let-go' })]} />);
 
   view.rerender(
@@ -345,46 +391,21 @@ it('says a question answered elsewhere was, and draws none that was already clos
   expect(screen.getAllByTestId('row')).toHaveLength(1);
 });
 
-it('keeps an answered row, at its height, while the person is on the row below', async () => {
+it('keeps an answered row under the keyboard while another is answered by it elsewhere, and folds it once the focus moves on', async () => {
   draw(<Harness asks={[merge({ id: 'gate-a' }), merge({ id: 'gate-b' })]} />);
   const [a, b] = screen.getAllByRole('button', { name: /Merge: Keep/ });
   fireEvent.click(a);
   a.focus();
+  fireEvent.keyDown(a, { key: 'Enter' });
   await press('Merge');
+  await wait();
+  expect(rowIds()).toEqual(['gate-a', 'gate-b']);
 
+  fireEvent.keyDown(a, { key: 'Tab' });
   act(() => b.focus());
-  fireEvent.click(b);
   await wait();
-  expect(screen.getAllByTestId('row')).toHaveLength(2);
-
-  act(() => b.blur());
-  await wait();
-  expect(screen.getAllByTestId('row').map((row) => row.getAttribute('data-row-id'))).toEqual([
-    'gate-b',
-  ]);
-});
-
-/* A finger lifting is not the person leaving: the next tap elsewhere is. */
-it('keeps an answered row after a touch until something outside the list is touched', async () => {
-  class TouchEvent extends MouseEvent {
-    pointerType = 'touch';
-  }
-  const real = window.PointerEvent;
-  Object.defineProperty(window, 'PointerEvent', { configurable: true, value: TouchEvent });
-  draw(<Harness asks={[merge({ id: 'gate-touch' })]} />);
-  fireEvent.click(line(/Merge: Keep/));
-  const row = screen.getByTestId('row');
-  fireEvent.pointerEnter(row);
-  await press('Merge');
-  act(() => (document.activeElement as HTMLElement | null)?.blur());
-  fireEvent.pointerLeave(row);
-  await wait();
-  expect(screen.getByTestId('row')).toBeTruthy();
-
-  fireEvent.pointerDown(document.body);
-  await wait();
-  expect(screen.queryByTestId('row')).toBeNull();
-  Object.defineProperty(window, 'PointerEvent', { configurable: true, value: real });
+  expect(rowIds()).toEqual(['gate-b']);
+  expect(document.activeElement).toBe(b);
 });
 
 it('draws again an id that left, folded away and came back', async () => {

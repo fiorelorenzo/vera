@@ -2,8 +2,9 @@
  * TENANT-ONLY. A list of rows: what is stopped first, then what waits, each opening on its own, and under them, as quiet lines,
  * what was done. Once on screen nothing moves under the person by itself: a row keeps the place it first had, what arrives later
  * comes after it, closed, and the only row open from the start is chosen once. A row that ended, here or elsewhere, folds away with
- * the movement of a card only when the person has left the list; one never drawn leaves at once. A folded row its source dropped is
- * forgotten, so the same id coming back is a new row.
+ * the movement of a card once it has said so: one row at a time, none while anything is pressed, and not from under the keyboard,
+ * which it follows to the row the keyboard moved to. One never drawn leaves at once. A folded row its source dropped is forgotten,
+ * so the same id coming back is a new row.
  */
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
@@ -61,16 +62,21 @@ export default function RowList({
   const startsOpen = useRef<string | null | undefined>(undefined);
   /** What the person opened and closed; a row they never touched follows its default. */
   const [opened, setOpened] = useState<Record<string, boolean>>({});
+  /** The rows that have said what became of them and wait to fold, those told to, and those folded away. */
+  const [due, setDue] = useState<readonly string[]>([]);
   const [closing, setClosing] = useState<readonly string[]>([]);
   const [gone, setGone] = useState<readonly string[]>([]);
   const [all, setAll] = useState(false);
   const [focused, setFocused] = useState<string | null>(null);
-  /** Whether the pointer or the keyboard is on the list: no row folds under the person meanwhile. */
-  const [pointerIn, setPointerIn] = useState(false);
-  const [focusIn, setFocusIn] = useState(false);
+  /** A finger or button is down, and whether the keyboard was the last thing used. */
+  const input = useRef({ pressing: false, keyboard: false });
+  /** Bumped when either changes while a row waits to fold. */
+  const [moved, setMoved] = useState(0);
+  const waiting = useRef(due);
+  waiting.current = due;
 
   const live = new Set(rows.map((row) => row.id));
-  const forgotten = closing.filter((id) => !live.has(id));
+  const forgotten = gone.filter((id) => !live.has(id));
   if (forgotten.length > 0) {
     for (const id of forgotten) {
       held.current.delete(id);
@@ -80,6 +86,7 @@ export default function RowList({
       }
     }
     const kept = (ids: readonly string[]) => ids.filter((id) => !forgotten.includes(id));
+    setDue(kept);
     setClosing(kept);
     setGone(kept);
     setOpened((current) =>
@@ -163,26 +170,59 @@ export default function RowList({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [target]);
 
-  /* A touch ends where it started, so it has left only once something else is touched. */
   useEffect(() => {
-    if (!pointerIn) {
-      return undefined;
-    }
-    const elsewhere = (event: Event) => {
-      if (!(event.target instanceof Node && root.current?.contains(event.target))) {
-        setPointerIn(false);
+    const wake = () => {
+      if (waiting.current.length > 0) {
+        setMoved((count) => count + 1);
       }
     };
-    document.addEventListener('pointerdown', elsewhere);
-    return () => document.removeEventListener('pointerdown', elsewhere);
-  }, [pointerIn]);
+    const release = () => {
+      input.current.pressing = false;
+      wake();
+    };
+    const listeners: Record<string, () => void> = {
+      pointerdown: () => {
+        input.current = { pressing: true, keyboard: false };
+      },
+      pointerup: release,
+      pointercancel: release,
+      keydown: () => {
+        input.current.keyboard = true;
+      },
+      focusin: wake,
+      focusout: wake,
+    };
+    const all = Object.entries(listeners);
+    all.forEach(([type, listener]) => document.addEventListener(type, listener, true));
+    return () =>
+      all.forEach(([type, listener]) => document.removeEventListener(type, listener, true));
+  }, []);
 
-  /* What held the keyboard may have left the page without saying so (the line for the rest, once opened). */
+  /* The next row that may fold does. */
   useEffect(() => {
-    if (focusIn && root.current?.contains(document.activeElement) !== true) {
-      setFocusIn(false);
+    if (input.current.pressing || closing.some((id) => !gone.includes(id))) {
+      return;
     }
-  }, [focusIn, rows, all]);
+    const nodes = [...(root.current?.querySelectorAll<HTMLElement>('[data-testid="row"]') ?? [])];
+    for (const id of due) {
+      if (closing.includes(id)) {
+        continue;
+      }
+      const at = nodes.findIndex((node) => node.dataset.rowId === id);
+      const holdsFocus = nodes[at]?.contains(document.activeElement) === true;
+      if (holdsFocus && input.current.keyboard) {
+        continue;
+      }
+      if (holdsFocus) {
+        /* The focus would leave with it: the next row takes it. */
+        (nodes[at + 1] ?? nodes[at - 1])
+          ?.querySelector<HTMLElement>('button, a')
+          ?.focus({ preventScroll: true });
+      }
+      setClosing((current) => [...current, id]);
+      return;
+    }
+  }, [due, closing, gone, moved]);
 
   if (ordered.length === 0) {
     return <>{idle}</>;
@@ -199,8 +239,9 @@ export default function RowList({
           row={row}
           open={opened[row.id] ?? row.id === startsOpen.current}
           onOpenChange={(open) => setOpened((current) => ({ ...current, [row.id]: open }))}
-          onSettled={() => setClosing((current) => [...current, row.id])}
-          attended={pointerIn || focusIn}
+          onSettled={() =>
+            setDue((current) => (current.includes(row.id) ? current : [...current, row.id]))
+          }
           takeFocus={focused === row.id}
         />
       </Reveal>
@@ -213,19 +254,6 @@ export default function RowList({
         ref={root}
         className={cn('flex w-full flex-col gap-2 text-left', className)}
         data-initiative={pinsComposer && asked.length > 0 ? '' : undefined}
-        onPointerEnter={() => setPointerIn(true)}
-        onPointerLeave={(event) => {
-          if (event.pointerType !== 'touch') {
-            setPointerIn(false);
-          }
-        }}
-        onFocus={() => setFocusIn(true)}
-        onBlur={(event) => {
-          const next = event.relatedTarget;
-          if (!(next instanceof Node && event.currentTarget.contains(next))) {
-            setFocusIn(false);
-          }
-        }}
       >
         {asked.length > 0 && (
           <ul

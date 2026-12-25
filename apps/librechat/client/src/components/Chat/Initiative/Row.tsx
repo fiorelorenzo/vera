@@ -13,8 +13,8 @@ import type { InitiativeRow, RowAction } from './types';
 import { useLocalize } from '~/hooks';
 import { cn } from '~/utils';
 
-/** A row that was acted on, or that ended elsewhere, stays this long after the person left its list before it folds away. */
-export const SETTLED_LINGER_MS = 4000;
+/** A row that was acted on, or that ended elsewhere, says so this long before it asks its list to fold it away. */
+export const SETTLED_LINGER_MS = 2000;
 
 /** What was written on a row and not sent, kept in memory for the visit: the panel that held the row may be replaced or closed. */
 const unsent = new Map<
@@ -41,22 +41,13 @@ export interface RowProps {
   row: InitiativeRow;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  /** It said what became of it: the list may fold it away. */
+  /** It said what became of it: the list folds it away when that moves nothing under the person. */
   onSettled: () => void;
-  /** The person's pointer or keyboard is still on the list: an ended row stays as it is. */
-  attended: boolean;
   /** Opened from outside (a notification): the line takes the keyboard. */
   takeFocus?: boolean;
 }
 
-export default function Row({
-  row,
-  open,
-  onOpenChange,
-  onSettled,
-  attended,
-  takeFocus = false,
-}: RowProps) {
+export default function Row({ row, open, onOpenChange, onSettled, takeFocus = false }: RowProps) {
   const localize = useLocalize();
   const bodyId = useId();
   const fieldId = useId();
@@ -106,14 +97,14 @@ export default function Row({
   });
 
   useEffect(() => {
-    if (!ended || attended) {
+    if (!ended) {
       return undefined;
     }
     const timer = window.setTimeout(onSettled, SETTLED_LINGER_MS);
     return () => window.clearTimeout(timer);
-    // `onSettled` is a new function at each render of the list: the clock starts when the row ends or the person leaves the list.
+    // `onSettled` is a new function at each render of the list: the clock starts when the row ends.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ended, attended]);
+  }, [ended]);
 
   useEffect(() => {
     if (typed !== '' || Object.keys(draft).length > 0) {
