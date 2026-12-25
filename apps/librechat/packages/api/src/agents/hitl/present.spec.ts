@@ -251,3 +251,53 @@ describe('the pause a waiting surface is', () => {
     expect(checkPresented(surface([text('root', 'Done')]), held).wait).toBe(false);
   });
 });
+
+describe('a surface never sends', () => {
+  const draft = {
+    id: 'draft',
+    component: 'vera.MessageDraft',
+    channel: 'email',
+    to: 'sam@example.com',
+    body: 'Friday works',
+    editable: true,
+  };
+  const surface = (action?: Record<string, unknown>, extra: Record<string, unknown> = draft) => ({
+    components: [
+      { id: 'root', component: 'Column', children: action ? ['draft', 'go'] : ['draft'] },
+      { ...extra, id: 'draft' },
+      ...(action
+        ? [
+            { id: 'go', component: 'Button', child: 'label', action: { event: action } },
+            { id: 'label', component: 'Text', text: 'Invia' },
+          ]
+        : []),
+    ],
+  });
+
+  it.each([
+    ['an answering button beside a draft', surface({ name: 'answer' })],
+    [
+      'a button that calls a sending tool, with no draft',
+      surface(
+        {
+          name: 'call_tool',
+          context: { tool: 'send_message_mcp_telegram', arguments: {} },
+        },
+        { component: 'Text', text: 'Friday works' },
+      ),
+    ],
+    ['a question under a draft', { ...surface(), questions: [{ label: 'Tone?' }] }],
+  ])('refuses %s', (_name, input) => {
+    expect(() => checkPresented(input, new Set(['send_message_mcp_telegram']))).toThrow(
+      PresentError,
+    );
+  });
+
+  it('shows a draft read-only, without waiting and without adding a button', () => {
+    const checked = checkPresented({ ...surface(), wait: true }, new Set());
+
+    expect(checked.wait).toBe(false);
+    expect(checked.surface.components.has('_send')).toBe(false);
+    expect(checked.surface.components.get('draft')).toMatchObject({ editable: false });
+  });
+});

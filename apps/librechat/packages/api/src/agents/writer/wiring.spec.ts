@@ -6,7 +6,6 @@ import { HumanMessage } from '@librechat/agents/langchain/messages';
 import type { TextWriter, WriterRequest } from './writer';
 import { buildHITLRunWiring } from '../hitl/runtime';
 import { createPresentTool } from '../hitl/present';
-import { mapAskUserAnswers } from '../hitl/resume';
 import { createTextWriter } from './writer';
 
 /**
@@ -121,57 +120,31 @@ test('the card and the send carry the writing model’s text, written once acros
 });
 
 test('a draft surface shows the written text and answers with it, without writing it again', async () => {
-  const saver = new MemorySaver();
-  const writer = writerFor();
-  const first = await build('surface', saver, writer, [
+  const run = await build('surface', new MemorySaver(), writerFor(), [
     {
       name: 'present',
       args: {
-        title: 'Send it?',
+        title: 'A post',
         components: [
-          { id: 'root', component: 'Column', children: ['draft', 'go'] },
           {
-            id: 'draft',
+            id: 'root',
             component: 'vera.MessageDraft',
-            channel: 'email',
-            to: 'sam@example.com',
+            channel: 'post',
+            to: 'your page',
             body: DRAFTED,
-            editable: true,
           },
-          {
-            id: 'go',
-            component: 'Button',
-            child: 'label',
-            action: { event: { name: 'answer' } },
-          },
-          { id: 'label', component: 'Text', text: 'Send' },
         ],
       },
       id: 'draft-1',
       type: 'tool_call',
     },
   ]);
-  await first.processStream({ messages: [new HumanMessage('run')] }, config('surface'));
+  await run.processStream({ messages: [new HumanMessage('run')] }, config('surface'));
 
-  const payload = first.getInterrupt()?.payload;
-  if (payload?.type !== 'ask_user_question') {
-    throw new Error(`no ask pause: ${JSON.stringify(first.getRunMessages() ?? [])}`);
-  }
-  expect(JSON.stringify(payload)).toContain(WRITTEN);
-  expect(JSON.stringify(payload)).not.toContain(DRAFTED);
-
-  const resumed = await build(
-    'surface',
-    saver,
-    writerFor({ written: writer.written(), settled: ['draft-1'] }),
-  );
-  await resumed.resume(
-    mapAskUserAnswers({ answers: { card: 'go', form: '{}' } }),
-    config('surface'),
-  );
-  const result = resumed.getRunMessages()?.find((message) => message.getType() === 'tool');
+  expect(run.getInterrupt()).toBeUndefined();
+  const result = run.getRunMessages()?.find((message) => message.getType() === 'tool');
   expect(JSON.parse(String(result?.content))).toMatchObject({
-    drafts: [{ to: 'sam@example.com', body: WRITTEN }],
+    drafts: [{ to: 'your page', body: WRITTEN }],
   });
   expect(asked).toHaveLength(1);
 });

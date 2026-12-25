@@ -1856,7 +1856,7 @@
   "com_ui_message_notice_signature": "Firma Gmail aggiunta all'invio",
   "com_ui_message_notice_quote": "Messaggio originale citato dal server",
   "com_ui_message_notice_re_prefix": "Il server aggiunge \"Re: \" all'oggetto di una risposta",
-  "com_ui_message_notice_html": "Corpo HTML: il server invia anche una versione solo testo creata da lui e il client del destinatario ne sceglie una. Questa è una resa testuale, non quello che vedrà il destinatario.",
+  "com_ui_message_notice_html": "Corpo HTML: il server invia anche una versione solo testo creata da lui e il client del destinatario ne sceglie una. Qui immagini e gran parte degli stili non sono disegnati; le destinazioni dei link sono elencate sotto il testo.",
   "com_ui_message_notice_quoted": "Messaggio citato aggiunto dal server: il suo testo non è negli argomenti.",
   "com_ui_message_html_source": "Codice HTML",
   "com_ui_message_html_image": "immagine",

@@ -790,7 +790,7 @@
   "com_ui_message_notice_signature": "Gmail signature added when sent",
   "com_ui_message_notice_quote": "Original message quoted by the server",
   "com_ui_message_notice_re_prefix": "The server adds \"Re: \" to the subject of a reply",
-  "com_ui_message_notice_html": "HTML body: the server also sends a plain-text version it makes itself, and the recipient's client picks one. This is a text rendition, not what the recipient sees.",
+  "com_ui_message_notice_html": "HTML body: the server also sends a plain-text version it makes itself, and the recipient's client picks one. Images and most styles are not drawn here; link targets are listed under the text.",
   "com_ui_message_notice_quoted": "Quoted message added by the server: its text is not in the arguments.",
   "com_ui_message_html_source": "HTML code",
   "com_ui_message_html_image": "image",

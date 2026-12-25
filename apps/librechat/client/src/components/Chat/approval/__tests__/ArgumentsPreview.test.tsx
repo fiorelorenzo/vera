@@ -3,7 +3,8 @@ import { RecoilRoot } from 'recoil';
 import { Provider as JotaiProvider, createStore } from 'jotai';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import type { Agents } from 'librechat-data-provider';
-import { ArgumentsPreview, htmlToText, parseRecipients } from '../ArgumentsPreview';
+import { ArgumentsPreview, parseRecipients } from '../ArgumentsPreview';
+import { mailDocument } from '../formatted';
 import { PendingToolApprovalPanel } from '../Review';
 import ApprovalProvider, { useApprovalContext } from '../../Messages/Content/ApprovalContext';
 import { buildApprovalPreview } from '@librechat/chat';
@@ -569,32 +570,54 @@ describe('html body', () => {
     '<img src="https://tracker.test/pixel.gif" alt="">' +
     '<ul><li>one</li><li>two</li></ul><iframe src="https://frame.test"></iframe></body></html>';
 
-  test('is never rendered as HTML and fetches nothing', () => {
+  const frame = () => screen.getByTestId('message-body-frame') as HTMLIFrameElement;
+  const drawn = (srcDoc: string) => new DOMParser().parseFromString(srcDoc, 'text/html').body;
+
+  test('is drawn as it arrives, in a sandboxed frame that runs and fetches nothing', () => {
     const fetchSpy = jest.fn();
     Object.assign(globalThis, { fetch: fetchSpy });
-    const { container } = renderArguments(GMAIL, {
-      to: 'a@x.test',
-      subject: 'Hi',
-      body: hostile,
-      body_format: 'html',
-    });
+    renderArguments(GMAIL, { to: 'a@x.test', subject: 'Hi', body: hostile, body_format: 'html' });
 
-    expect(container.querySelector('a, img, script, iframe, style, b')).toBeNull();
-    expect(screen.getByTestId('message-body-text').children).toHaveLength(0);
+    expect(frame()).toHaveAttribute('sandbox', 'allow-same-origin');
+    const srcDoc = frame().getAttribute('srcdoc') as string;
+    expect(srcDoc).toContain("default-src 'none'");
+    const body = drawn(srcDoc);
+    expect(body.querySelector('a, img, script, iframe, style, [src], [href]')).toBeNull();
+    expect(body.querySelector('b')?.textContent).toBe('Anna');
+    expect(body.querySelectorAll('li')).toHaveLength(2);
+    expect(body.textContent).toContain('our site');
+    expect(body.textContent).toContain('[image https://tracker.test/pixel.gif]');
+    expect(body.textContent).not.toContain('__ran');
+    expect(screen.getByTestId('message-links')).toHaveTextContent(
+      'our site → https://evil.test/login?u=1',
+    );
+    expect(screen.getByTestId('message-links').children).toHaveLength(1);
     expect(Reflect.get(window, '__ran')).toBeUndefined();
     expect(fetchSpy).not.toHaveBeenCalled();
-    const text = screen.getByTestId('message-body-text').textContent ?? '';
-    expect(text).toContain('Hello Anna,');
-    expect(text).toContain('our site [https://evil.test/login?u=1]');
-    expect(text).toContain('https://plain.test');
-    expect(text).not.toContain('https://plain.test [https://plain.test]');
-    expect(text).toContain('[image https://tracker.test/pixel.gif]');
-    expect(text).toContain('- one');
-    expect(text).not.toContain('color:red');
-    expect(text).not.toContain('__ran');
-    expect(screen.getByTestId('server-adds')).toHaveTextContent(
-      'This is a text rendition, not what the recipient sees.',
+  });
+
+  test('keeps no style or attribute that hides a word or loads an address', () => {
+    const body = drawn(
+      mailDocument(
+        '<p style="display:none;font-weight:bold;background:url(https://x.test/a)" hidden onclick="x()">seen</p>' +
+          '<span style="font-size:0">also</span><form action="https://p.test"><input value="v">kept</form>',
+        'image',
+        (text) => text,
+      )?.srcDoc ?? '',
     );
+    expect(body.innerHTML).toBe('<p style="font-weight: bold;">seen</p><span>also</span>kept');
+  });
+
+  test('draws a chat message as the chat reads its markers', () => {
+    renderArguments('MessageSendText_mcp_openwa', {
+      sessionId: 's',
+      chatId: '393331234567@c.us',
+      text: 'Alle *18* in _ufficio_, file_name_here',
+    });
+    const text = screen.getByTestId('message-body-text');
+    expect(text.querySelector('strong')?.textContent).toBe('18');
+    expect(text.querySelector('em')?.textContent).toBe('ufficio');
+    expect(text.textContent).toBe('Alle 18 in ufficio, file_name_here');
   });
 
   test('has an escaped source toggle', () => {
@@ -610,37 +633,6 @@ describe('html body', () => {
     expect(toggle).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByTestId('message-body-text').textContent).toBe(hostile);
     expect(container.querySelector('a, img, script, iframe')).toBeNull();
-  });
-
-  test('htmlToText keeps preformatted lines and separates cells and paragraphs', () => {
-    const text = htmlToText(
-      '<div>one</div><p>two</p><p>three<br>four</p><pre>  x\n  y</pre><table><tr><td>a</td><td>b</td></tr></table>',
-      'image',
-    );
-    expect(text).toBe('one\n\ntwo\n\nthree\nfour\n\n  x\n  y\n\na | b');
-  });
-
-  test('writes out every other target an element can fetch or submit to', () => {
-    const text = htmlToText(
-      '<form action="https://post.test/x"><input type="image" src="https://pic.test/i.png" formaction="https://f.test"></form>' +
-        '<iframe src="https://frame.test"></iframe><video poster="https://p.test/v.png" src="https://v.test/a.mp4"></video>' +
-        '<table background="https://bg.test/b.png"><tr><td>x</td></tr></table>' +
-        '<map><area href="https://area.test" alt="a"></map><!--[if mso]><a href="https://mso.test">m</a><![endif]-->',
-      'image',
-    );
-    for (const target of [
-      '[action https://post.test/x]',
-      '[src https://pic.test/i.png]',
-      '[formaction https://f.test]',
-      '[src https://frame.test]',
-      '[poster https://p.test/v.png]',
-      '[src https://v.test/a.mp4]',
-      '[background https://bg.test/b.png]',
-      '[href https://area.test]',
-      'https://mso.test',
-    ]) {
-      expect(text).toContain(target);
-    }
   });
 });
 

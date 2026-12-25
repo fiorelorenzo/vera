@@ -173,9 +173,14 @@ A gated send is shown as a message preview, not as a JSON block with an escaped 
 - **An attachment is drawn the way the server resolves it**: a `url` key wins and drops `path` and
   `content`, `path` wins over `content`, and inline `content` with no filename is skipped. A path
   on the server disk and a URL the server downloads are flagged.
-- **An HTML body is never rendered as HTML**: a `DOMParser` document is read to build a text
-  rendition with link targets, image sources and other fetch or submit targets written out, and a
-  toggle shows the source as text.
+- **An HTML body is drawn as it arrives, and can run or fetch nothing**
+  (`approval/formatted.tsx`): a `DOMParser` document is copied element by element from an
+  allow-list, keeping of `style` only weight, italics, decoration and alignment so no word can be
+  hidden, into an iframe with `sandbox="allow-same-origin"` (no scripts, forms or popups; same
+  origin only to read its height) whose policy is `default-src 'none'`. A link is drawn without its
+  address and listed underneath with it, an image is named, and a toggle shows the source as text.
+- **A chat message's markers are drawn** as WhatsApp, Slack or Telegram (`parse_mode`) reads them,
+  as elements built from the text; a Telegram send with no `parse_mode` is shown as written.
 - **Invisible characters are revealed** (zero-width and format characters, on top of the existing
   bidi and control reveal); only the emoji joiner is left alone in free text.
 - **Any argument it does not draw is listed under "Other parameters"** (a long value is cut, with

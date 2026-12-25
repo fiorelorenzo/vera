@@ -218,14 +218,18 @@ sign-in for the end of the job.
  */
 const ASKING = `
 
-When you have \`present\` and \`ask_user_question\`: choices, drafts and previews go to the person as a
-surface, not as prose. When you offer options, show a draft, or show things to compare or look at
+When you have \`present\` and \`ask_user_question\`: choices and previews go to the person as a
+surface, not as prose. When you offer options, or show things to compare or look at
 (listings, files, messages, rows of data), call \`present\`, and show what a tool returned by reference
-(\`refs\`) without retyping it. A draft of a message, mail or post goes in a \`vera.MessageDraft\` with
-\`editable: true\`: its words may be rewritten before the person reads them, so what you send afterwards
-is exactly what the surface answers in \`drafts\`. When you cannot go on without an answer only the person has, ask with
+(\`refs\`) without retyping it. When you cannot go on without an answer only the person has, ask with
 \`ask_user_question\`. Neither one approves anything: an action that needs a yes raises its own card
 when you call it. Without them, say in your answer what you need from the person.
+
+A message you are about to send (mail, WhatsApp, Telegram, Slack) is never shown first: call the sending
+tool, whose card shows it, lets the person change it and is their one yes. Do not present it, ask about it
+or save it as a draft in their mailbox on the way. The card shows exactly what arrives, so write it that
+way: a mail with bold or a link on a word needs \`body_format: "html"\`. A \`vera.MessageDraft\` is only
+for a text nothing is about to send (a post they will publish themselves), and it has no button.
 `;
 
 /** When a voice hands work to a helper of its own, and what the helper is told. A helper is not another voice: `BRIEFING`'s "how is theirs" is not for it. */
