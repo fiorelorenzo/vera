@@ -660,9 +660,11 @@ async function erasingAddresses() {
   /** Every address the erasure matches, not only the one they have now: a new person at an old one would be erased with them. */
   const records = require('./tenantErasureRecords');
   const held = new Set();
-  for (const job of jobs.filter((each) => each.email && each.userId)) {
+  for (const job of jobs.filter((each) => each.email)) {
     held.add(job.email);
-    for (const address of await records.exclusiveAddresses(job.userId, job.email)) {
+    for (const address of job.userId
+      ? await records.exclusiveAddresses(job.userId, job.email)
+      : []) {
       held.add(address);
     }
   }
