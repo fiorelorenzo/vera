@@ -21,10 +21,10 @@ import { normalizeClientLocale } from "./client-locales.mjs";
 import { textIn, tenantTextsOf } from "./tenant-text.mjs";
 import { faceConfigOf } from "../tenant/face-config.mjs";
 import { appsSandbox } from "../tenant/apps-host.mjs";
-import { DEFAULT_SESSION_DAYS, OIDC_SESSION_SECRET_REF, SETTINGS_CREDENTIAL, CODE_REF_PREFIX, appCredentials, oidcIssuer, loopbackServerPort } from "../tenant/tenant.mjs";
+import { DEFAULT_SESSION_DAYS, OIDC_SESSION_SECRET_REF, SETTINGS_CREDENTIAL, CODE_REF_PREFIX, appCredentials, oidcIssuer, isProjectsService, loopbackServerPort } from "../tenant/tenant.mjs";
 import { oidcButtonLabel } from "./oidc-label.mjs";
 import { isBrowserMount } from "../../guard/gated-tools.mjs";
-import { serviceGate } from "../tenant/service-servers.mjs";
+import { isOwnService } from "../tenant/service-servers.mjs";
 import { ensureBrowserGateKey, BROWSER_GATE_KEY_ENV } from "../secrets/browser-gate-key.mjs";
 import { ensureIdentityKey, IDENTITY_KEY_ENV } from "../secrets/identity-key.mjs";
 import { ensureMemoryGateKey, MEMORY_GATE_KEY_ENV } from "../services/memory-gate/gate-key.mjs";
@@ -233,7 +233,8 @@ function outsideValue(tenant) {
     maxDays,
     functions,
     connectors: tenant.servers
-      .filter((server) => server.owner === undefined && serviceGate(server) === null && !isBrowserMount(server.name))
+      // The same rule the loader takes a level on: not a person's, not one of the installation's own services.
+      .filter((server) => server.owner === undefined && !isOwnService(server) && !isProjectsService(server))
       .map((server) => ({ name: server.name, title: textIn(tenant, server.title) ?? server.name, max: server.outside })),
     voices: tenant.voices.filter((voice) => voice.owner === undefined).map((voice) => ({ id: voice.id, name: textIn(tenant, voice.label), max: voice.outside })),
   };
