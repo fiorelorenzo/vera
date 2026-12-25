@@ -27,13 +27,8 @@
 const { logger } = require('@librechat/data-schemas');
 const { personLanguage, getModelMaxTokens } = require('@librechat/api');
 const { humanizeModelId, EModelEndpoint } = require('librechat-data-provider');
-const {
-  fetchChoices,
-  fetchPicker,
-  fetchJobModel,
-  keepRoute,
-  settingsConfigured,
-} = require('./tenantChoices');
+const { fetchChoices, fetchPicker, keepRoute, settingsConfigured } = require('./tenantChoices');
+const { askTurn, turnAnswer } = require('./tenantTurnModels');
 
 /** An account id as the proxy's credential carries it (the same rule `tenantAccounts.js` and `subscriptionPrefix.ts` apply). */
 const ACCOUNT_ID = /^[A-Za-z0-9._@+-]{1,200}$/;
@@ -390,8 +385,9 @@ const onModel = (agent, target) => ({
  * @param {object} params.agent the stored agent of the voice
  * @param {object | undefined} params.appConfig the app config holding `modelSpecs`
  * @param {string} [params.kept] the model Vera picked for this chat
+ * @param {object[]} [params.beside] the other jobs of the turn, asked in the same question (`askTurn`)
  */
-async function voiceModelFor({ user, agent, appConfig, kept }) {
+async function voiceModelFor({ user, agent, appConfig, kept, beside = [] }) {
   const own = refOfAgent(agent);
   if (own == null || !settingsConfigured()) {
     return null;
@@ -400,7 +396,9 @@ async function voiceModelFor({ user, agent, appConfig, kept }) {
   if (voice == null) {
     return null;
   }
-  const answer = await fetchJobModel(user, `voice:${voice}`, { talking: true, kept, route: true });
+  const job = `voice:${voice}`;
+  askTurn(user, [{ job, talking: true, kept, route: true }, ...beside]);
+  const { answer } = await turnAnswer(user, job);
   const silent = answer == null || answer.reason === 'proxy_unreachable';
   const ref = silent ? kept : answer.ref;
   const target = resolveRef(ref);
@@ -575,6 +573,14 @@ async function resolveTurnModel({
   const keptOwn =
     applied == null &&
     [turnRef, conversationRef, projectRef].some((ref) => ref?.split('#')[0] === own);
+  /** What else this turn asks the service a model for: the summaries of the chat's model and, for a new conversation, the title, which
+   *  is judged on the voice's model whatever the chat chose (`titleModelFor`). With no `chat` both take what the voice is answered. */
+  const beside = (chat, account) => [
+    ...(req.config?.summarization?.enabled === false
+      ? []
+      : [{ job: 'summaries', chat, own, account }]),
+    ...(isNew ? [{ job: 'titles', chat: chat && own, own, account, route: true }] : []),
+  ];
   /** A choice of the voice's own model is not looked for elsewhere: on a plan where nothing of the person's serves it, the turn is
    *  refused, and the title is not asked for (`titleConvo`). */
   if (
@@ -594,7 +600,14 @@ async function resolveTurnModel({
           agent: storedAgent,
           appConfig: req.config,
           kept: auto?.agent_id === storedAgent.id ? auto.ref : undefined,
+          beside: beside(),
         });
+  if (voice == null && req.user != null && own != null && settingsConfigured()) {
+    const others = beside(applied?.ref ?? own, applied?.account ?? undefined);
+    if (others.length > 0) {
+      askTurn(req.user, others);
+    }
+  }
   const agent = voice?.agent ?? result.agent;
   if (agent !== storedAgent && endpointOption.model_parameters?.model != null) {
     endpointOption.model_parameters = {

@@ -70,8 +70,10 @@ function waitingCardFor({ payload, language }) {
  * model, an error or an invalid answer leaves the card as code drew it, plain yes and no, still one press. Either way the write is the resolve's own
  * compare-and-set: a decision that was pressed first wins, nothing is written and nobody is told, because the call is already running.
  * @param {{ streamId: string, pendingAction: object, payload: object, person: object, language?: string,
+ *   chat?: { chat?: string | null, own?: string | null },
  *   approvals: { amendPending: Function }, emit: (pendingAction: object) => Promise<void>, expectedCreatedAt?: number,
- *   budgetMs?: number, complete?: Function }} input `complete` is the model call, injectable for a spec.
+ *   budgetMs?: number, complete?: Function }} input `chat` is the chat the pause is in (`modelForPerson`); `complete` is the model
+ *   call, injectable for a spec.
  * @returns {Promise<boolean>} whether the clients were told of a change.
  */
 async function finishCard({
@@ -80,6 +82,7 @@ async function finishCard({
   payload,
   person,
   language,
+  chat,
   approvals,
   emit,
   expectedCreatedAt,
@@ -94,7 +97,7 @@ async function finishCard({
         : await composeCardParts(
             input,
             async (call, signal) => {
-              const model = await modelForPerson(person, 'cards', call.model);
+              const model = await modelForPerson(person, 'cards', call.model, chat);
               const { text } = await complete(
                 { ...call, model, context: 'approval-card', signal },
                 person,

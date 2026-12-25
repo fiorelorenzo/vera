@@ -24,6 +24,8 @@ export type MyJob = {
   /** The locale key of the job's name; a voice's job is named by the voice. */
   name?: string;
   voice?: string;
+  /** A voice job's name in the file, for a voice the person cannot talk to, which the startup config does not list. */
+  label?: string;
   help: string;
   /** The model it runs on (a key of `models`), null when it stopped or follows another. */
   ref: string | null;

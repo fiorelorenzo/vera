@@ -16,6 +16,7 @@ const { accountPrefixes } = require('@librechat/api');
 const { Constants } = require('librechat-data-provider');
 const { fetchChoices, fetchJobModel, keepRoute, settingsConfigured } = require('./tenantChoices');
 const { resolveRef, refOfAgent, onModel, mayPick } = require('./tenantModel');
+const { turnAnswer } = require('./tenantTurnModels');
 
 const parsed = new Map();
 
@@ -93,22 +94,41 @@ async function planServes(user, target) {
 }
 
 /**
- * The model of `job` for `user`, its plan accounts answered in the same request and kept for the run's first call: the target, null
- * where nothing of theirs can do the job, or undefined where the service did not answer. Asked once a request for one job.
+ * The target of a job's `answer`, its plan accounts kept for the run's first call: null where nothing of theirs can do the job, or
+ * undefined where the service did not answer.
  */
+function targetOf(user, answer, account) {
+  if (answer == null || answer.reason === 'proxy_unreachable') {
+    return undefined;
+  }
+  const target = resolveRef(answer.ref);
+  if (target != null) {
+    keepRoute(user, target, answer.route, account);
+  }
+  return target;
+}
+
+/** The model of `job` for `user` (`targetOf`), its accounts asked in the same request. Asked once a request for one job. */
 function targetFor(user, job, turn) {
   return once(user, `job ${job}`, async () => {
     const account = user.subscriptionAccount;
     const answer = await fetchJobModel(user, job, { ...turn, account, route: true });
-    if (answer == null || answer.reason === 'proxy_unreachable') {
-      return undefined;
-    }
-    const target = resolveRef(answer.ref);
-    if (target != null) {
-      keepRoute(user, target, answer.route, account);
-    }
-    return target;
+    return targetOf(user, answer, account);
   });
+}
+
+/**
+ * The title's target for a chat on `chat`: what the turn was answered, where it asked about a chat on that provider, else asked now (a
+ * run moved to another provider since, a schedule's).
+ */
+async function titleTarget(user, chat) {
+  const asked = await turnAnswer(user, 'titles');
+  const answered =
+    asked != null &&
+    (asked.answer == null || resolveRef(asked.chat)?.providerId === resolveRef(chat)?.providerId);
+  return answered
+    ? targetOf(user, asked.answer, user.subscriptionAccount)
+    : targetFor(user, 'titles', { chat, own: chat });
 }
 
 /**
@@ -126,8 +146,10 @@ function targetFor(user, job, turn) {
  */
 async function titleModelFor({ user, endpoint, model, own, moved }) {
   if (user != null && settingsConfigured()) {
-    const chat = refOfAgent({ provider: own.endpoint, model: own.model });
-    const theirs = await targetFor(user, 'titles', { chat });
+    const theirs = await titleTarget(
+      user,
+      refOfAgent({ provider: own.endpoint, model: own.model }),
+    );
     if (theirs !== undefined) {
       return theirs == null ? own : { endpoint: theirs.endpoint, model: theirs.modelId };
     }

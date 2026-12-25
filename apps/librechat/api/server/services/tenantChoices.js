@@ -29,10 +29,17 @@ function settingsService() {
 /** Whether there is a Settings service to ask at all: a service that does not answer is still configured. */
 const settingsConfigured = () => settingsService() !== null;
 
+/**
+ * When a question of a request last timed out, by its `user` object, which lives as long as it: a service that hangs is waited for
+ * once, not again by the next question of the same moment.
+ * @type {WeakMap<object, number>}
+ */
+const timedOut = new WeakMap();
+
 /** The service's JSON answer to `path` asked as `user` (a POST of `body` where one is given), or null when it cannot be told. */
 async function ask(user, path, body, timeoutMs = TIMEOUT_MS) {
   const service = settingsService();
-  if (service === null) {
+  if (service === null || Date.now() - (timedOut.get(user) ?? -Infinity) < TIMEOUT_MS) {
     return null;
   }
   const identity = identityHeaders(user, { aud: AUDIENCE });
@@ -57,6 +64,10 @@ async function ask(user, path, body, timeoutMs = TIMEOUT_MS) {
     return await response.json();
   } catch (error) {
     logger.warn(`[tenantChoices] the Settings service could not be asked: ${error.message}`);
+    /* The faces' shorter wait says nothing of the service being too slow for a question. */
+    if (error.name === 'TimeoutError' && timeoutMs === TIMEOUT_MS && user != null) {
+      timedOut.set(user, Date.now());
+    }
     return null;
   }
 }
@@ -125,6 +136,19 @@ async function fetchJobModel(
 }
 
 /**
+ * The models of several jobs of `user`'s in one question (`POST /v1/accounts/models`): an answer for each of `jobs`, as `fetchJobModel`
+ * gives it, in their order; null when it cannot be told. A job that names no `chat` after one with `talking` takes the model that voice
+ * was answered.
+ * @param {{ id?: string, _id?: unknown, email?: string } | null | undefined} user the verified session's user
+ * @param {{ job: string, chat?: string | null, own?: string | null, kept?: string | null, account?: string | null, talking?: boolean, route?: boolean }[]} jobs
+ * @returns {Promise<object[] | null>}
+ */
+async function fetchTurnModels(user, jobs) {
+  const reply = await ask(user, '/v1/accounts/models', { jobs });
+  return Array.isArray(reply?.answers) ? reply.answers : null;
+}
+
+/**
  * Keeps what `route` answered together with the model (`fetchJobModel` with `route`) for the model client's first call, which would
  * otherwise ask for it again (`subscriptionFetch`, which takes it once and within seconds).
  * @param {{ subscriptionRoutes?: Record<string, object> }} user the object the model clients are built from
@@ -186,6 +210,7 @@ module.exports = {
   fetchInitiativeReads,
   fetchChoices,
   fetchJobModel,
+  fetchTurnModels,
   fetchPicker,
   fetchInitiative,
   fetchInitiativeSources,

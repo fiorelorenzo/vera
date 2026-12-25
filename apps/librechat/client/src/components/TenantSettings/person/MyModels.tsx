@@ -55,6 +55,7 @@ const REFUSED: Partial<Record<string, TranslationKeys>> = {
   account_unavailable: 'com_settings_models_refused_account',
   proxy_unreachable: 'com_settings_models_refused_proxy',
   cannot: 'com_settings_models_refused_cannot',
+  same_model: 'com_settings_models_refused_same_model',
 };
 
 const TIER: Record<MyModel['tier'], TranslationKeys> = {
@@ -414,7 +415,9 @@ export default function MyModels() {
 
   const nameOf = (job: MyJob): string =>
     job.voice != null
-      ? (config?.modelSpecs?.list.find((spec) => spec.name === job.voice)?.label ?? job.voice)
+      ? (config?.modelSpecs?.list.find((spec) => spec.name === job.voice)?.label ??
+        job.label ??
+        job.voice)
       : localize(job.name as TranslationKeys);
 
   const body = () => {

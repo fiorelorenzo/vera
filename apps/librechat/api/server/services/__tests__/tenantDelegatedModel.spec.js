@@ -1,6 +1,7 @@
 jest.mock('../tenantChoices', () => ({
   fetchChoices: jest.fn(),
   fetchJobModel: jest.fn(),
+  fetchTurnModels: jest.fn(),
   keepRoute: jest.fn(),
   settingsConfigured: jest.fn(),
 }));
@@ -11,7 +12,14 @@ jest.mock('@librechat/api', () => ({
   getModelMaxTokens: (model) => (model === 'gpt-small' ? 128000 : undefined),
 }));
 const { accountPrefixes } = require('@librechat/api');
-const { fetchChoices, fetchJobModel, keepRoute, settingsConfigured } = require('../tenantChoices');
+const {
+  fetchChoices,
+  fetchJobModel,
+  fetchTurnModels,
+  keepRoute,
+  settingsConfigured,
+} = require('../tenantChoices');
+const { askTurn } = require('../tenantTurnModels');
 const { delegatedAgent, titleModelFor } = require('../tenantDelegatedModel');
 
 const PROVIDERS = {
@@ -225,7 +233,7 @@ describe('the model a title is written with', () => {
     ).resolves.toEqual({ endpoint: 'chatgpt', model: 'gpt-small' });
     expect(fetchJobModel.mock.calls[0].slice(1)).toEqual([
       'titles',
-      { chat: 'plan/claude-opus-5', account: undefined, route: true },
+      { chat: 'plan/claude-opus-5', own: 'plan/claude-opus-5', account: undefined, route: true },
     ]);
   });
 
@@ -234,6 +242,27 @@ describe('the model a title is written with', () => {
     const own = { endpoint: 'chatgpt', model: 'gpt-strong' };
     await expect(
       titleModelFor({ user: { ...USER }, endpoint: 'chatgpt', own, moved: true }),
+    ).resolves.toEqual({ endpoint: 'chatgpt', model: 'gpt-small' });
+    expect(fetchJobModel.mock.calls[0][1]).toBe('titles');
+  });
+
+  it('takes what the turn was answered without asking again, unless the run is on another provider', async () => {
+    fetchTurnModels.mockResolvedValue([{ job: 'titles', ref: 'claude/claude-sonnet-5' }]);
+    const user = { ...USER };
+    askTurn(user, [{ job: 'titles', chat: 'claude/claude-opus-5' }]);
+    const own = { endpoint: 'anthropic', model: 'claude-opus-5' };
+    await expect(titleModelFor({ user, endpoint: 'anthropic', own })).resolves.toEqual({
+      endpoint: 'anthropic',
+      model: 'claude-sonnet-5',
+    });
+    expect(fetchJobModel).not.toHaveBeenCalled();
+    answers('codex/gpt-small');
+    await expect(
+      titleModelFor({
+        user,
+        endpoint: 'chatgpt',
+        own: { endpoint: 'chatgpt', model: 'gpt-small' },
+      }),
     ).resolves.toEqual({ endpoint: 'chatgpt', model: 'gpt-small' });
     expect(fetchJobModel.mock.calls[0][1]).toBe('titles');
   });

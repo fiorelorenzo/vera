@@ -2146,8 +2146,12 @@ const initializeClientWithProvider = async ({
     toolTimingReplayEvents,
   });
 
-  /** TENANT-ONLY: summaries run on the person's own model for them. Asked here so the run's start waits for nothing. */
-  const summarizationConfig = await summarizationFor(req.user, appConfig?.summarization);
+  /** TENANT-ONLY: summaries run on the person's own model for them. Taken here so the run's start waits for nothing. */
+  const summarizationConfig = await summarizationFor(
+    req.user,
+    appConfig?.summarization,
+    primaryConfig,
+  );
 
   const client = new AgentClient({
     req,
