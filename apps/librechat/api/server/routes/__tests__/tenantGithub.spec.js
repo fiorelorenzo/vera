@@ -60,7 +60,9 @@ it('never redirects a callback off the head, and says in the person’s language
 });
 
 it('asks nothing for a request with no session, and takes a link’s target from the path', async () => {
-  await request(app).get('/api/tenant/github/projects/' + 'a'.repeat(24)).expect(401);
+  await request(app)
+    .get('/api/tenant/github/projects/' + 'a'.repeat(24))
+    .expect(401);
   expect(mockCall).not.toHaveBeenCalled();
   mockCall.mockResolvedValue({ status: 200, body: {} });
   await request(app)
