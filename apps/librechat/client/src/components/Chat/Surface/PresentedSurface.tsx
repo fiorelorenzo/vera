@@ -20,7 +20,14 @@ import {
   useAskSubmitStatus,
   useResumeSubmit,
 } from '~/components/Chat/Messages/Content/ApprovalContext';
-import { presentedFromArgs, pressOf, retiredCardText, shownAs } from './presented';
+import {
+  answeredDocument,
+  filledOf,
+  presentedFromArgs,
+  pressOf,
+  retiredCardText,
+  shownAs,
+} from './presented';
 import { sendCaptionKey } from './send';
 import { CARD_STATE_KEY } from '~/components/Chat/ActionCard/model';
 import { useOptionalMessagesOperations } from '~/Providers';
@@ -73,7 +80,9 @@ export default function PresentedSurfaceCard({
   const ask = useOptionalMessagesOperations()?.ask;
   const { getAskStatus } = useAskSubmitStatus();
   const { submitAskAnswer } = useResumeSubmit();
-  const [sent, setSent] = useState<(Press & { at: Date; dismissed: boolean }) | null>(null);
+  const [sent, setSent] = useState<
+    (Press & { at: Date; dismissed: boolean; values: Record<string, unknown> }) | null
+  >(null);
 
   const status = actionId != null ? getAskStatus(actionId) : 'idle';
   const recorded = useMemo(() => pressOf(output, presented.document), [output, presented.document]);
@@ -111,7 +120,20 @@ export default function PresentedSurfaceCard({
     outcome = read.ok ? localize(sendCaptionKey(read.surface)) : outcome;
   }
   if (state === 'done' || state === 'declined' || state === 'expired') {
-    const stamp = [localize(chipKey), sent != null && formatTime(sent.at, i18n.language)]
+    const filled = filledOf(output);
+    const at = sent?.at ?? filled.at;
+    const when =
+      at &&
+      new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium', timeStyle: 'short' }).format(
+        at,
+      );
+    let pressedLine = localize('com_ui_surface_unanswered');
+    if (answered != null) {
+      pressedLine = when
+        ? localize('com_ui_surface_pressed_at', { 0: outcome ?? '', 1: when })
+        : localize('com_ui_surface_pressed', { 0: outcome ?? '' });
+    }
+    const stamp = [localize(chipKey), at != null && formatTime(at, i18n.language)]
       .filter(Boolean)
       .join(' · ');
     return (
@@ -119,7 +141,16 @@ export default function PresentedSurfaceCard({
         <span id={titleId} className="sr-only">
           {title}
         </span>
-        <CardFolded title={title} state={state} outcome={outcome} stamp={stamp} />
+        <CardFolded title={title} state={state} outcome={outcome} stamp={stamp}>
+          <SurfaceView
+            document={answeredDocument(presented.document, sent?.values ?? filled.values)}
+            testId="presented-surface-record"
+            tone="plain"
+          />
+          <p className="text-text-secondary mt-2 text-xs" data-testid="presented-surface-by">
+            {pressedLine}
+          </p>
+        </CardFolded>
       </CardFrame>
     );
   }
@@ -130,6 +161,7 @@ export default function PresentedSurfaceCard({
       label: pressed.label,
       at: new Date(),
       dismissed: pressed.action.name === 'dismiss',
+      values: pressed.values,
     };
     setSent(record);
     if (actionId != null) {

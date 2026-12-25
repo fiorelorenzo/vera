@@ -3,12 +3,7 @@ import { Constants, ContentTypes, presentSurface } from 'librechat-data-provider
 import { AIMessage, ToolMessage } from '@librechat/agents/langchain/messages';
 import { getBufferString } from '@langchain/core/messages';
 import type { TPayload } from '@librechat/agents';
-import {
-  checkPresented,
-  presentAsQuestions,
-  presentOutcome,
-  presentToolSchema,
-} from './hitl/present';
+import { checkPresented, presentAsQuestions, presentToolSchema } from './hitl/present';
 import { attachAskUserQuestionAnswer, attachAskUserQuestionArgs } from './hitl/resume';
 import { withShortCards, withWrittenPresentCalls } from './hitl/presentHistory';
 import { buildRunToolSet } from './tools';
@@ -134,9 +129,10 @@ describe('agent tool history formatting', () => {
       type: ContentTypes.TOOL_CALL,
       tool_call: { id, name: 'present', args: '', output: '' },
     });
-    const output = presentOutcome(checked, {
-      card: '_send',
-      form: JSON.stringify({ _q1: ['Now'] }),
+    /** What the resume route stamps: the answer the person posted, not the tool's words. */
+    const output = JSON.stringify({
+      answers: { card: '_send', form: JSON.stringify({ draft: 'Now' }) },
+      answeredAt: '2026-12-25T10:00:00.000Z',
     });
     const content = attachAskUserQuestionAnswer(
       attachAskUserQuestionArgs([part('sent'), part('left')], request, 'left'),
@@ -160,6 +156,11 @@ describe('agent tool history formatting', () => {
       expect(presentSurface(args)?.document).toEqual(checked.document);
     }
     expect(JSON.stringify(content)).toBe(stored);
+    const answered = messages.find((message) => message instanceof ToolMessage) as ToolMessage;
+    expect(JSON.parse(String(answered.content))).toMatchObject({
+      pressed: { label: 'Send', action: 'answer' },
+      values: { draft: 'Now' },
+    });
 
     const memory = getBufferString(withShortCards(messages));
     expect(memory).toContain('"pressed":');

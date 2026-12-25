@@ -33,6 +33,7 @@ import type {
 import type { ReasoningDisclosures, ToolDisclosures, NestedCall } from '@librechat/chat/react';
 import type { ActivityPhaseSegment } from '@librechat/chat';
 import type { ReactNode, ReactElement } from 'react';
+import { useStoredDecisions } from '~/components/Chat/ActionCard/decisions';
 import type { ToolCallGroupExpansionState } from './ToolCallGroup';
 import type { MCPAppResourceOccurrence } from '~/utils/mcpApps';
 import {
@@ -840,6 +841,10 @@ const ContentPartsBody = memo(function ContentPartsBody({
     ],
   );
 
+  /** TENANT-ONLY */
+  const decisions = useStoredDecisions();
+  const isDecided = useCallback((toolCallId: string) => decisions.has(toolCallId), [decisions]);
+
   const sequentialParts = useMemo(() => {
     const parts: PartWithIndex[] = [];
     content?.forEach((part, localIdx) => {
@@ -856,7 +861,7 @@ const ContentPartsBody = memo(function ContentPartsBody({
     }
     const occurrences = new Map<number, number>();
     const counts = new Map<string, number>();
-    for (const group of groupSequentialToolCalls(sequentialParts)) {
+    for (const group of groupSequentialToolCalls(sequentialParts, isDecided)) {
       if (group.type === 'single') {
         continue;
       }
@@ -866,11 +871,11 @@ const ContentPartsBody = memo(function ContentPartsBody({
       occurrences.set(getToolGroupAnchorIndex(group.parts), occurrence);
     }
     return occurrences;
-  }, [toolGroupOccurrenceByIndex, sequentialParts, fallbackScope]);
+  }, [toolGroupOccurrenceByIndex, sequentialParts, fallbackScope, isDecided]);
 
   const groupParts = useCallback(
     (parts: PartWithIndex[]) => {
-      return groupSequentialToolCalls(parts).map((group) => {
+      return groupSequentialToolCalls(parts, isDecided).map((group) => {
         if (group.type === 'single') {
           return group;
         }
@@ -895,7 +900,7 @@ const ContentPartsBody = memo(function ContentPartsBody({
         };
       });
     },
-    [attachmentsForPart, fallbackScope, hideAttachments, resolvedToolGroupOccurrences],
+    [attachmentsForPart, fallbackScope, hideAttachments, resolvedToolGroupOccurrences, isDecided],
   );
   const groupedParts = useMemo(
     () => (phaseSegments == null ? groupParts(sequentialParts) : []),

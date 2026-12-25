@@ -3,7 +3,12 @@
  * arguments (the head draws from them), which is not what the tool takes: the prompt gets the arguments as the voice wrote them,
  * rebuilt from the surface, and the memory agent gets only what the card was and what the person did. The stored row never changes.
  */
-import { PRESENT_TOOL_NAME, PRESENT_SEND_ID, ContentTypes } from 'librechat-data-provider';
+import {
+  PRESENT_TOOL_NAME,
+  PRESENT_SEND_ID,
+  ContentTypes,
+  splitKey,
+} from 'librechat-data-provider';
 import { ToolMessage } from '@librechat/agents/langchain/messages';
 import type { BaseMessage } from '@librechat/agents/langchain/messages';
 
@@ -69,7 +74,44 @@ function writtenArgs(args: unknown): Record<string, unknown> | undefined {
 
 interface StoredPart {
   type?: string;
-  tool_call?: { name?: string; args?: unknown };
+  tool_call?: { name?: string; args?: unknown; output?: unknown };
+}
+
+/**
+ * The result of a card that paused the run is stored as the answer the person posted (`{ answers: { card, form } }`: the tool's
+ * own words never reach the row), so what was pressed is read back against the card's surface. Any other result is left as is.
+ */
+export function cardResult(args: unknown, output: unknown): Record<string, unknown> | undefined {
+  const result = parse(output);
+  const answers = result?.answers;
+  if (
+    result == null ||
+    'pressed' in result ||
+    !isRecord(answers) ||
+    typeof answers.card !== 'string'
+  ) {
+    return result;
+  }
+  const stored = parse(args)?.questions;
+  const card = Array.isArray(stored) && isRecord(stored[0]) ? stored[0] : undefined;
+  const options = Array.isArray(card?.options) ? card.options.filter(isRecord) : [];
+  const { id } = splitKey(answers.card);
+  const surface = isRecord(card?.surface) ? card.surface : undefined;
+  const created = Array.isArray(surface?.messages)
+    ? (surface.messages[0] as { createSurface?: { components?: unknown } } | undefined)
+    : undefined;
+  const components = created?.createSurface?.components;
+  const button = Array.isArray(components)
+    ? components.filter(isRecord).find((component) => component.id === id)
+    : undefined;
+  const option = options.find((entry) => entry.value === answers.card || entry.value === id);
+  const action = (button?.action as { event?: { name?: unknown } } | undefined)?.event?.name;
+  const filled = parse(answers.form);
+  return {
+    surface: surface?.title ?? card?.header,
+    pressed: option == null ? null : { label: option.label, ...(action != null && { action }) },
+    ...(filled != null && Object.keys(filled).length > 0 && { values: filled }),
+  };
 }
 
 /** `content` with each paused `present` call's arguments as the voice wrote them; the same array when there is none. */
@@ -88,7 +130,15 @@ export function withWrittenPresentCalls<T>(content: T): T {
       return part;
     }
     changed = true;
-    return { ...part, tool_call: { ...call, args: JSON.stringify(args) } };
+    const result = call.output ? cardResult(call.args, call.output) : undefined;
+    return {
+      ...part,
+      tool_call: {
+        ...call,
+        args: JSON.stringify(args),
+        ...(result != null && { output: JSON.stringify(result) }),
+      },
+    };
   });
   return changed ? (parts as T) : content;
 }
