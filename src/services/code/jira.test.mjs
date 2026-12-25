@@ -98,14 +98,14 @@ function fakeJira(clock) {
   return { issues, issue, assign, edit, comment, fetch, failures, writes, searches };
 }
 
-function setup(t, { states = { started: "In Progress", review: "In Review", done: "Shipped" }, language = "en" } = {}) {
+function setup(t, { states = { started: "In Progress", review: "In Review", done: "Shipped" }, language = "en", label } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "code-jira-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const clock = { at: Date.parse("2026-03-04T10:00:00Z") };
   const site = fakeJira(clock);
   const told = [];
   const installation = { id: "shop", tracker: "jira", site: SITE, delegators: [{ accountId: ADA, person: "ada@example.com" }] };
-  const projects = [{ id: "app", installation: "shop", team: "SHOP", states, language, repos: [{ repo: REPO, branch: "main" }], checks: [], proofs: {}, ci: true, delivery: { merge: "auto", method: "merge", preview: { trigger: "none" }, production: { trigger: "none" } } }];
+  const projects = [{ id: "app", installation: "shop", team: "SHOP", label, states, language, repos: [{ repo: REPO, branch: "main" }], checks: [], proofs: {}, ci: true, delivery: { merge: "auto", method: "merge", preview: { trigger: "none" }, production: { trigger: "none" } } }];
   const questions = createGateBroker({ dir: () => join(dir, "gates"), now: () => clock.at });
   let merged = false;
   const api = {
@@ -182,6 +182,21 @@ test("an assigned card goes to a merged pull request with one status comment and
   assert.equal(one.fields.status.name, "Shipped");
   assert.deepEqual(said(), [`Done. The change is merged: ${PR}`], "one comment, with nothing of the run's own words");
   assert.deepEqual(one.links.map((link) => link.object.url), [PR]);
+});
+
+test("a card in hand assigned again after losing its label is not refused", async (t) => {
+  const jira = setup(t, { label: "web" });
+  const { one, tick, said } = jira;
+  one.fields.labels = ["web"];
+  jira.assign(one, ME);
+  await tick();
+  one.fields.labels = [];
+  jira.assign(one, null);
+  jira.assign(one, ME);
+  await tick();
+  assert.equal(jira.card().state, "queued");
+  assert.equal(said().length, 1);
+  assert.match(said()[0], /^Received/);
 });
 
 test("a question is asked on the phone and not in the card, and a mention answers it", async (t) => {

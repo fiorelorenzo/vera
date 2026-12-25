@@ -56,7 +56,10 @@ export function createJiraIntake({ store, board, tracker, installations, project
   }
 
   function delegate(installation, card, delivery, person) {
-    const { project, refused, labels } = byLabel(projects.filter((each) => each.installation === installation.id && each.team?.toLowerCase() === card.team.toLowerCase()), card.labels);
+    // A card already in hand keeps its project, whatever its labels say now.
+    const held = store.state.cards[`${installation.id}:${card.id}`];
+    const { project, refused, labels } =
+      held && held.state !== "done" ? { project: projects.find((each) => each.id === held.project) } : byLabel(projects.filter((each) => each.installation === installation.id && each.team?.toLowerCase() === card.team.toLowerCase()), card.labels);
     if (refused) return say(installation.id, card.id, refused, undefined, undefined, labels.join(", "));
     if (!project) return say(installation.id, card.id, "noProject");
     const named = project.states?.rework;

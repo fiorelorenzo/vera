@@ -41,7 +41,7 @@ export function createCodeService({ stateDir, installations, trackers, owner, pr
   const intake = createLinearIntake({ store, board, tracker, secretOf: webhookSecret, installations: installations.filter((each) => each.tracker !== "jira"), projects, owner, strings: strings?.intake, reply: (key, id, text) => rounds.reply(key, id, text), rework: (key) => rounds.rework(key), flush: () => outbox.flush(), now, log });
   const findings = createFindings({ store, board, projects, installations, tracker, questions, askee, strings, filed: (card) => filed.add(card), now, log });
   const filed = createFiled({ store, strings, notify: (text, person) => notify(text, person, person ? askee.userOf(person) : null), owner, zone, now });
-  const plans = createPlans({ store, tracker, questions, strings, notify: (text, person) => notify(text, person, askee.userOf(person)), owner, now, log });
+  const plans = createPlans({ store, tracker, projects, questions, strings, notify: (text, person) => notify(text, person, askee.userOf(person)), owner, now, log });
   const rounds = createRounds({ store, board, projects, github, tracker, questions, askee, strings, now, log });
   const jira = createJiraIntake({ store, board, tracker, installations, projects, questions, reply: (key, id, text) => rounds.reply(key, id, text), rework: (key) => rounds.rework(key), tellOwner: (tell, card) => notify(strings.jira.owner[tell](card), undefined), now, log });
   const jobs = createJobs({ board, projects, agent, images, tracker, app, language: strings?.languageName, log });
