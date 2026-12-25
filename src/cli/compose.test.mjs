@@ -184,7 +184,8 @@ test("hindsight publishes nothing, is not on the host's network, and sits at the
 test("hindsight keeps its database in a named volume, reads its configuration from the rendered file, and is confined like the rest", () => {
   const compose = loadCompose();
   const service = compose.services.hindsight;
-  assert.deepEqual(service.volumes, ["hindsight-data:/home/hindsight/.pg0"]);
+  assert.deepEqual(service.volumes, ["hindsight-data:/home/hindsight/.pg0", "${VERA_STATE}/hindsight-payer:/opt/vera-payer:ro"]);
+  assert.equal(service.environment.HINDSIGHT_API_LLM_REQUEST_EXTENSION, "vera_memory_payer:MemoryPayer", "each model call asks who pays");
   assert.ok("hindsight-data" in compose.volumes, "declared, so compose makes and keeps it");
   assert.deepEqual(service.env_file.map(String), ["${VERA_STATE:?set by compose.env in the state dir}/hindsight.env"]);
   assert.ok(!JSON.stringify(service).match(/API_KEY|sk-|Bearer/), "no key in the file: the keys are in the rendered one");

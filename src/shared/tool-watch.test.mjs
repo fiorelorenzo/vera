@@ -133,7 +133,7 @@ test("a readOnlyHint is believed only where it was declared when the connector w
   const state = { version: 1, servers: { crm: later } };
   assert.equal(acceptedHint(state, server, "lookup_contact"), true);
   assert.equal(acceptedHint(state, server, "export"), false);
-  assert.ok(later.unclassified.includes("export"), "listed for somebody to look at");
+  assert.deepEqual([later.unclassified, later.hinting], [[], ["export"]], "listed apart: it goes on as before in a chat");
   assert.equal(acceptedHint({ version: 1, servers: { crm: seen(later) } }, server, "export"), true);
   assert.equal(acceptedHint({ version: 1, servers: {} }, server, "lookup_contact"), false);
 });

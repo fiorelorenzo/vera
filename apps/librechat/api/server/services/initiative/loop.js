@@ -41,7 +41,17 @@ async function runLoop({
     if (signal.aborted) {
       return { ended: 'time' };
     }
-    const { message, used } = await call(messages, signal);
+    let reply;
+    try {
+      reply = await call(messages, signal);
+    } catch (error) {
+      /** The round's time cuts a call short: that is the time running out, not a failure. */
+      if (signal.aborted) {
+        return { ended: 'time' };
+      }
+      throw error;
+    }
+    const { message, used } = reply;
     tokens += used;
     const calls = message.tool_calls ?? [];
     if (calls.length === 0) {

@@ -124,6 +124,15 @@ export const OBSERVATIONS_MISSION = [
   "Do not create an observation from facts that only narrate what an assistant or an agent did in a past session (steps, progress, tool calls, status) unless they record a decision, a constraint or a lesson.",
 ].join(" ");
 
+/**
+ * Hindsight's request extension, the file of this directory the install mounts into its container (compose.yml, `HINDSIGHT_API_LLM_REQUEST_EXTENSION`): it sends each model
+ * call of a person's archive through the relay, on what that person may use (docs/servers/hindsight.md, "Who pays for memory work").
+ */
+export const MEMORY_PAYER_SOURCE = new URL("./vera_memory_payer.py", import.meta.url);
+/** Where the render puts it under the state directory, mounted read-only at `/opt/vera-payer`. */
+export const MEMORY_PAYER_DIR = "hindsight-payer";
+export const MEMORY_PAYER_FILE = "vera_memory_payer.py";
+
 /** Whether this tenant's Hindsight is the install's own service: memory on. */
 export const runsHindsight = (tenant) => tenant.features?.memory === true;
 
@@ -141,9 +150,6 @@ export function memoryBedrock(tenant) {
   const provider = providerOfRef(tenant, ref);
   return provider?.kind === "bedrock" ? { provider, modelId: splitModelRef(ref).modelId } : null;
 }
-
-/** Whether Hindsight reaches its model through the relay (a plan or Bedrock), so the `hindsight-relay` service runs and the gate serves the socket. */
-export const memoryRelayed = (tenant) => memoryPlan(tenant) !== null || memoryBedrock(tenant) !== null;
 
 /**
  * The address the memory gate forwards to, and the head's memory page reads: `MEMORY_GATE_HINDSIGHT_URL` when the install sets it, else the

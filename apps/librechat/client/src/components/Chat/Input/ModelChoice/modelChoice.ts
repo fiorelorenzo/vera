@@ -51,6 +51,15 @@ export type ModelInUse = {
   account: string | null;
 };
 
+/**
+ * A model's name without its brand, for where the provider's logo already says it: 'Claude Opus 5.6' reads 'Opus 5.6'. The first
+ * word goes only when what is left is a family and its version, so 'Gemini 3 Pro', 'GPT-5.5' and 'Mistral Large' stay whole.
+ */
+export const shortModelName = (label: string): string => {
+  const rest = label.replace(/^\p{L}+\s+(?=\p{L})/u, '');
+  return /\d/.test(rest) ? rest : label;
+};
+
 /** The ref without its account: `<provider id>/<model id>`. */
 export const baseRefOf = (ref: string): string => {
   const hash = ref.indexOf('#');

@@ -80,6 +80,8 @@ const tenantProjectWork = require('./tenantProjectWork');
 const tenantLibrary = require('./tenantLibrary');
 /** TENANT-ONLY (see routes/tenantUsage.js). Must never reach a pr/* branch. */
 const tenantUsage = require('./tenantUsage');
+/** TENANT-ONLY (see routes/tenantMemoryPayer.js). Must never reach a pr/* branch. */
+const tenantMemoryPayer = require('./tenantMemoryPayer');
 /** TENANT-ONLY (see routes/tenantAccounts.js). Must never reach a pr/* branch. */
 const tenantAccounts = require('./tenantAccounts');
 /** TENANT-ONLY (see routes/tenantQuickPrompts.js). Must never reach a pr/* branch. */
@@ -120,6 +122,7 @@ module.exports = {
   tenantProjectWork,
   tenantLibrary,
   tenantUsage,
+  tenantMemoryPayer,
   tenantAccounts,
   tenantQuickPrompts,
   tenantInitiative,

@@ -10,7 +10,8 @@
  *            at the next check, never sooner.
  *   claim    one atomic write of `checkedAt`, so two heads (a roll keeps two up) never check one person at once.
  *   again    before each round the person and whether their rounds run are asked again. A round the plan's window stopped
- *            waits; one that ended on a limit, with nothing written, is asked once more.
+ *            waits; one that ended on a limit or failed, with nothing written, is asked once more. A round stays `pending`
+ *            until it ends, so a head that stops while it runs loses nothing.
  *   budget   a person's rounds take at most `PERSON_BUDGET_MS` of a pass; what is left is kept as `pending` and asked at
  *            the next check, so one person never holds the others for long.
  *   waiting  while the rounds do not run for a person (off, no model, the plan above 80%) nothing is read and no cursor
@@ -130,7 +131,10 @@ function createInitiativeCheck({
         counts.set(kind, (counts.get(kind) ?? 0) + count);
       }
       /** News that arrived since gives the round its second chance back. */
-      const retried = waiting?.retried === true && counts.size === (waiting.news?.length ?? 0);
+      const total = (entries) => entries.reduce((sum, [, count]) => sum + count, 0);
+      const retried =
+        waiting?.retried === true &&
+        total([...counts]) === total((waiting.news ?? []).map(({ kind, count }) => [kind, count]));
       if (
         counts.size === 0 &&
         !waiting &&
@@ -184,8 +188,9 @@ function createInitiativeCheck({
           break;
         }
       }
+      /** Kept, as a round already tried, until it has ended: a head that stops here asks it once more. */
       await store.saveInitiativeCheck(person.id, {
-        pending: [...later, ...due.slice(index + 1).map(kept)],
+        pending: [...later, kept({ ...round, retried: true }), ...due.slice(index + 1).map(kept)],
       });
       try {
         const outcome = await runRound({
@@ -203,9 +208,11 @@ function createInitiativeCheck({
         log.warn(
           `[initiative] ${person.id}: the round of ${round.voice.id} failed (${error?.message})`,
         );
-        /** The plan filled up while it ran: it waits like the others. */
+        /** The plan filled up while it ran: it waits like the others. Any other failure is tried once more. */
         if (error?.message === 'window') {
           later.push(kept({ ...round, retried }));
+        } else if (!retried) {
+          later.push(kept({ ...round, retried: true }));
         }
       }
     }
