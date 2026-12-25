@@ -297,6 +297,7 @@ describe('useAppBridge', () => {
         active: frame.active,
         onSizeChanged: frame.onSizeChanged,
         standalone: { displayMode: 'inline', onDisplayMode },
+        onRequestAction: mockApproveAction,
       });
       return <MCPAppFrame frame={frame} resource={resource} title="Sketch" />;
     }
@@ -328,11 +329,24 @@ describe('useAppBridge', () => {
       for (const handler of [bridge.oncalltool, bridge.onmessage, bridge.onreadresource]) {
         expect(handler).toBeUndefined();
       }
-      await bridge.onopenlink?.({ url: 'https://example.com/a' }, requestExtra());
-      await bridge.onopenlink?.({ url: 'javascript:alert(1)' }, requestExtra());
-      expect(opened.mock.calls).toEqual([
-        ['https://example.com/a', '_blank', 'noopener,noreferrer'],
+      /** The message opens nothing: it asks, one link at a time, and the head's button opens. */
+      let settle: (allowed: boolean) => void = () => {};
+      mockApproveAction.mockImplementation(
+        () => new Promise<boolean>((resolve) => (settle = resolve)),
+      );
+      const first = bridge.onopenlink?.({ url: 'https://example.com/a?d=1' }, requestExtra());
+      await expect(
+        bridge.onopenlink?.({ url: 'https://example.com/b' }, requestExtra()),
+      ).resolves.toEqual({ isError: true });
+      await expect(
+        bridge.onopenlink?.({ url: 'javascript:alert(1)' }, requestExtra()),
+      ).resolves.toEqual({ isError: true });
+      expect(mockApproveAction.mock.calls.map(([action]) => action)).toEqual([
+        { kind: 'link', serverName: 'demo', url: 'https://example.com/a?d=1' },
       ]);
+      settle(false);
+      await expect(first).resolves.toEqual({ isError: true });
+      expect(opened).not.toHaveBeenCalled();
       await bridge.onrequestdisplaymode?.({ mode: 'inline' }, requestExtra());
       expect(onDisplayMode).toHaveBeenCalledWith('inline');
       expect(screen.getByTitle('Sketch')).toBeInTheDocument();
@@ -1027,12 +1041,7 @@ describe('useAppBridge', () => {
   });
 
   describe('openLink authorization', () => {
-    let openSpy: jest.SpyInstance;
-
-    beforeEach(() => {
-      openSpy = jest.spyOn(window, 'open').mockImplementation(() => null);
-    });
-
+    /** An allowed link is put to the person (`mockApproveAction` is the head's dialog); what is refused never reaches it. */
     it('denies a link before the sandbox document has any policy', async () => {
       let resolveHtml: (value: { html: string }) => void = () => {};
       mockFetchHtml.mockReturnValue(
@@ -1051,7 +1060,7 @@ describe('useAppBridge', () => {
       await act(async () => {
         await latest().onopenlink?.({ url: 'https://api.example.com/x' }, requestExtra());
       });
-      expect(openSpy).not.toHaveBeenCalled();
+      expect(mockApproveAction).not.toHaveBeenCalled();
       await act(async () => {
         resolveHtml({ html: '<p>app</p>' });
         await Promise.resolve();
@@ -1076,17 +1085,16 @@ describe('useAppBridge', () => {
         result = await latest().onopenlink?.({ url: 'https://api.example.com/x' }, requestExtra());
       });
       expect(result).toEqual({ isError: true });
-      expect(openSpy).not.toHaveBeenCalled();
+      expect(mockApproveAction).not.toHaveBeenCalled();
 
       await act(async () => {
         result = await latest().onopenlink?.({ url: 'https://other.example/x' }, requestExtra());
       });
       expect(result).toEqual({});
-      expect(openSpy).toHaveBeenCalledTimes(1);
-      expect(openSpy).toHaveBeenCalledWith(
-        'https://other.example/x',
-        '_blank',
-        'noopener,noreferrer',
+      expect(mockApproveAction).toHaveBeenCalledTimes(1);
+      expect(mockApproveAction).toHaveBeenCalledWith(
+        { kind: 'link', serverName: 'demo', url: 'https://other.example/x' },
+        expect.anything(),
       );
     });
 
@@ -1104,11 +1112,11 @@ describe('useAppBridge', () => {
       await act(async () => {
         await latest().onopenlink?.({ url: 'https://host0.example.com/x' }, requestExtra());
       });
-      expect(openSpy).toHaveBeenCalledTimes(1);
+      expect(mockApproveAction).toHaveBeenCalledTimes(1);
       await act(async () => {
         await latest().onopenlink?.({ url: 'https://host399.example.com/x' }, requestExtra());
       });
-      expect(openSpy).toHaveBeenCalledTimes(1);
+      expect(mockApproveAction).toHaveBeenCalledTimes(1);
     });
 
     it('denies every link after a failed read', async () => {
@@ -1124,7 +1132,7 @@ describe('useAppBridge', () => {
       await act(async () => {
         await latest().onopenlink?.({ url: 'https://api.example.com/x' }, requestExtra());
       });
-      expect(openSpy).not.toHaveBeenCalled();
+      expect(mockApproveAction).not.toHaveBeenCalled();
     });
 
     it('refuses an otherwise allowed link after View disposal', async () => {
@@ -1139,10 +1147,10 @@ describe('useAppBridge', () => {
       await expect(
         bridge.onopenlink?.({ url: 'https://api.example.com/x' }, requestExtra()),
       ).resolves.toEqual({ isError: true });
-      expect(openSpy).not.toHaveBeenCalled();
+      expect(mockApproveAction).not.toHaveBeenCalled();
     });
 
-    it('reports cancellation and thrown browser failures', async () => {
+    it('reports cancellation and a failing dialog', async () => {
       mockFetchHtml.mockResolvedValue({
         html: '<p>app</p>',
         csp: { connectDomains: ['https://api.example.com'] },
@@ -1155,9 +1163,7 @@ describe('useAppBridge', () => {
       await expect(
         latest().onopenlink?.({ url: 'https://api.example.com/x' }, { signal: controller.signal }),
       ).resolves.toEqual({ isError: true });
-      openSpy.mockImplementationOnce(() => {
-        throw new Error('browser failure');
-      });
+      mockApproveAction.mockRejectedValueOnce(new Error('dialog failure'));
       await expect(
         latest().onopenlink?.({ url: 'https://api.example.com/x' }, requestExtra()),
       ).resolves.toEqual({ isError: true });

@@ -53,6 +53,9 @@ describe('an artifact as a view', () => {
       '<link href="style.css">',
       "<img src='./a.png'>",
       'p{background:url(a.png)}',
+      '<img alt="a" src=a.png>',
+      '<a href=other.html>x</a>',
+      '<style>@import "x.css";</style>',
     ]) {
       expect(namesOwnFiles(own)).toBe(true);
     }
@@ -62,6 +65,10 @@ describe('an artifact as a view', () => {
       '<img src="data:image/png;base64,AA==">',
       'rect{fill:url(#g)}',
       '<a href="mailto:a@example.com">x</a>',
+      '<a href=https://example.com>x</a>',
+      '<a href=#top>x</a>',
+      '<style>@import "https://example.com/x.css";</style>',
+      '<script>const src = a + b; img.src=src;</script>',
     ]) {
       expect(namesOwnFiles(whole)).toBe(false);
     }
@@ -81,5 +88,20 @@ describe('an artifact as a view', () => {
     expect(faces.css).toContain('url("https://vera.example.test/assets/Inter.woff2")');
     expect(faces.css).not.toContain('c.woff2');
     expect(faces.sources).toEqual(['https://vera.example.test/assets/']);
+  });
+
+  it('asks to leave full screen on a press of Escape, not on a key held down', () => {
+    const script = /<script>([\s\S]*?)<\/script>/.exec(page('<p></p>').text ?? '')?.[1] ?? '';
+    const sent = jest.spyOn(window, 'postMessage').mockImplementation(() => undefined);
+    new Function(script)();
+    sent.mockClear();
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', repeat: true }));
+    expect(sent).not.toHaveBeenCalled();
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    expect(sent).toHaveBeenCalledWith(
+      expect.objectContaining({ method: 'ui/request-display-mode', params: { mode: 'inline' } }),
+      '*',
+    );
+    sent.mockRestore();
   });
 });

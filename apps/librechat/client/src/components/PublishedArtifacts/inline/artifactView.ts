@@ -49,12 +49,20 @@ export function headFontFaces(sheets: ArrayLike<CSSStyleSheet> = document.styleS
   return { css: rules.join(''), sources: [...sources] };
 }
 
-/** Whether the page names a file of its own artifact: an address with no scheme that is not a fragment. */
+/** An address that stands by itself: a scheme, a host, or a fragment of the page. */
+const WHOLE = String.raw`(?:[a-z][a-z0-9+.-]*:|\/\/|#)`;
+
+/** A quoted attribute, an unquoted one (inside a tag, so a script's own `src = x` is not one), `url()` and `@import`. */
+const OWN_FILE = [
+  String.raw`\s(?:src|href|poster|srcset)\s*=\s*["'](?!${WHOLE}|["'])`,
+  String.raw`<[a-z][^<>]*\s(?:src|href|poster|srcset)=(?!${WHOLE}|["'\s>])`,
+  String.raw`url\(\s*["']?(?!${WHOLE}|["')])`,
+  String.raw`@import\s+["'](?!${WHOLE}|["'])`,
+].map((source) => new RegExp(source, 'i'));
+
+/** Whether the page names a file of its own artifact. */
 export function namesOwnFiles(html: string): boolean {
-  return (
-    /(?:\s(?:src|href|poster|srcset))\s*=\s*["'](?![a-z][a-z0-9+.-]*:|\/\/|#|["'])/i.test(html) ||
-    /url\(\s*["']?(?![a-z][a-z0-9+.-]*:|\/\/|#|["')])/i.test(html)
-  );
+  return OWN_FILE.some((pattern) => pattern.test(html));
 }
 
 /** What the page's own CSS overrides: every selector but the margin's has no weight. */
@@ -97,7 +105,7 @@ const href=link.getAttribute('href');
 if(href.startsWith('#')){event.preventDefault();document.getElementById(decodeURIComponent(href.slice(1)))?.scrollIntoView()}
 else if(/^https?:/i.test(link.href)){event.preventDefault();request('ui/open-link',{url:link.href})}
 });
-addEventListener('keydown',(event)=>{if(event.key==='Escape'&&!event.defaultPrevented)request('ui/request-display-mode',{mode:'inline'})});
+addEventListener('keydown',(event)=>{if(event.key==='Escape'&&!event.repeat&&!event.defaultPrevented)request('ui/request-display-mode',{mode:'inline'})});
 send({id:1,method:'ui/initialize',params:{appInfo:{name:'artifact',version:'1'},appCapabilities:{},protocolVersion:'${VIEW_PROTOCOL_VERSION}'}});
 })()`;
 

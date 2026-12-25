@@ -390,11 +390,14 @@ export function useAppBridge({
       return AbortSignal.any([signal, viewAbort.signal]);
     };
 
+    /** TENANT-ONLY. A message never opens a window: the head shows the whole address and its own button does. A window opened from the
+     *  message would ride on whatever press the person made last, anywhere in the chat. One link waits at a time. */
+    let linkAsked = false;
     bridge.onopenlink = async ({ url }, { signal }) => {
-      if (signal.aborted || viewAbort.signal.aborted || cancelled) {
+      if (signal.aborted || viewAbort.signal.aborted || cancelled || !requestActionRef.current) {
         return { isError: true };
       }
-      /** An artifact's page opens any web link, as on its own page; the browser still asks for a press before it opens one. */
+      /** An artifact's page may name any web address, as on its own page; an App only one its policy declares. */
       if (
         own
           ? !/^https?:\/\//i.test(url)
@@ -403,12 +406,21 @@ export function useAppBridge({
         logger.warn('[MCP App] Blocked open-link outside the declared egress domains');
         return { isError: true };
       }
+      if (linkAsked || !URL.canParse(url)) {
+        return { isError: true };
+      }
+      linkAsked = true;
       try {
-        window.open(url, '_blank', 'noopener,noreferrer');
-        return {};
+        const allowed = await requestActionRef.current(
+          { kind: 'link', serverName: serverName, url },
+          AbortSignal.any([signal, viewAbort.signal]),
+        );
+        return allowed ? {} : { isError: true };
       } catch (error) {
         logger.error('[MCP App] Failed to open link', error);
         return { isError: true };
+      } finally {
+        linkAsked = false;
       }
     };
 

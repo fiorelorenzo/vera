@@ -10,6 +10,7 @@ import { ARTIFACTS_QUERY_KEY, usePublishedArtifactTicket } from '../usePublished
 import { MCPAppFrame, MCPAppLoading } from '~/components/MCPUIResource/MCPAppFrame';
 import { useMCPAppFrame } from '~/hooks/MCP/useMCPAppFrame';
 import { useAppBridge } from '~/hooks/MCP/useAppBridge';
+import { MCPAppApproval, useMCPAppApproval } from '~/hooks/MCP/approval';
 import ArtifactQuestions from '../ArtifactQuestions';
 import { artifactResource, headFontFaces } from './artifactView';
 import { useLocalize } from '~/hooks';
@@ -51,6 +52,8 @@ function LiveView({
     defaultHeight: 320,
     maxHeight: INLINE_MAX_HEIGHT,
   });
+  /** Only for links: the view has nothing else to ask. */
+  const approval = useMCPAppApproval();
   useAppBridge({
     iframeRef: frame.iframeRef,
     resource,
@@ -62,6 +65,8 @@ function LiveView({
     onLoaded: frame.onLoaded,
     onFailed: frame.onFailed,
     standalone: { displayMode: fill ? 'fullscreen' : 'inline', onDisplayMode },
+    onRequestAction: approval.request,
+    onCancelAction: approval.cancel,
   });
   return (
     <div
@@ -69,6 +74,11 @@ function LiveView({
       style={fill ? undefined : { height: frame.height }}
     >
       <MCPAppFrame frame={frame} resource={resource} title={title} spinner />
+      <MCPAppApproval
+        action={approval.pending}
+        approve={approval.approve}
+        cancel={approval.cancel}
+      />
     </div>
   );
 }

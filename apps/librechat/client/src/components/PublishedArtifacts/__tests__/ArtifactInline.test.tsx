@@ -1,5 +1,5 @@
 import React from 'react';
-import { MemoryRouter, useNavigate } from 'react-router-dom';
+import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import ArtifactInline from '../inline/ArtifactInline';
 
@@ -20,8 +20,24 @@ jest.mock('@librechat/client', () => {
 });
 jest.mock('../inline/ArtifactFrame', () => ({
   __esModule: true,
-  default: ({ slug, fill }: { slug: string; fill?: boolean }) => (
-    <div>{`view of ${slug}${fill ? ' full' : ''}`}</div>
+  default: ({
+    slug,
+    fill,
+    onDisplayMode,
+  }: {
+    slug: string;
+    fill?: boolean;
+    onDisplayMode: (mode: string) => void;
+  }) => (
+    <button
+      type="button"
+      onClick={() => {
+        /** A page that asks again before the history has moved. */
+        onDisplayMode('inline');
+        onDisplayMode('inline');
+        onDisplayMode('inline');
+      }}
+    >{`view of ${slug}${fill ? ' full' : ''}`}</button>
   ),
 }));
 jest.mock('~/lib/assets/lazy', () => {
@@ -51,15 +67,17 @@ jest.mock('~/Providers/MCPAppsPolicyContext', () => ({
 jest.mock('~/Providers/MessagesViewContext', () => ({ useIsMessagesViewReadOnly: () => false }));
 
 let back: () => void;
+let path: string;
 function Back() {
   const navigate = useNavigate();
   back = () => navigate(-1);
+  path = useLocation().pathname;
   return null;
 }
 
 const draw = (cards = 1) =>
   render(
-    <MemoryRouter initialEntries={['/c/1']}>
+    <MemoryRouter initialEntries={['/before', '/c/1']} initialIndex={1}>
       <Back />
       {Array.from({ length: cards }, (_, i) => (
         <ArtifactInline key={i} slug={`sketch-${i}`} title="Sketch" />
@@ -108,4 +126,15 @@ it('full screen is a step of the history, so back leaves it, and the inline view
   await act(async () => back());
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   expect(await screen.findByText('view of sketch-0')).toBeInTheDocument();
+});
+
+it('takes one step back however often the view asks to leave full screen', async () => {
+  draw();
+  fireEvent.click(button('com_ui_artifact_full_screen'));
+  const view = await screen.findByText('view of sketch-0 full');
+  await act(async () => {
+    fireEvent.click(view);
+  });
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  expect(path).toBe('/c/1');
 });

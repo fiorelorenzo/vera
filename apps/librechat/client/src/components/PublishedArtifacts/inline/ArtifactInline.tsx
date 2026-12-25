@@ -65,15 +65,25 @@ export default function ArtifactInline({ slug, title }: { slug: string; title: s
       navigate(location, { state: { ...state, artifactFullScreen: key } });
     }
   };
+  /** One step back per full screen, however often it is asked for before the history has moved: a second would leave the chat. */
+  const leaving = useRef(false);
+  useEffect(() => {
+    leaving.current = false;
+  }, [full]);
   /** Back, the same step the phone's gesture takes. */
-  const leaveFull = useCallback(() => navigate(-1), [navigate]);
+  const leaveFull = useCallback(() => {
+    if (full && !leaving.current) {
+      leaving.current = true;
+      navigate(-1);
+    }
+  }, [full, navigate]);
   const onDisplayMode = useCallback(
     (mode: string) => {
-      if (mode === 'inline' && full) {
+      if (mode === 'inline') {
         leaveFull();
       }
     },
-    [full, leaveFull],
+    [leaveFull],
   );
 
   if (!policy.enabled || getMCPSandboxUrl(policy.sandboxUrl) == null || readOnly) {
