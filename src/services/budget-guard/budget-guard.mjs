@@ -128,20 +128,22 @@ function forgetGoneAccounts({ accounts }) {
 // Not from `erasure/route.mjs`, which reads the identity key: this guard is not given it.
 const ACCOUNT_ID = /^[0-9a-f]{24}$/;
 
+/** The account an alert's key is about (`planAlerts`). */
+const accountOfKey = (key) => key.split("|")[1];
+
 /**
- * Forgets the alerts sent about people the head no longer has an account of (a person erased, `../../erasure`): each key names the account its
- * reading was about, a plan passed on to somebody else included. Nothing is forgotten while the head's accounts cannot be read.
+ * Which of these accounts the head no longer has (a person erased, `../../erasure`): their readings are dropped, a plan's whose note still names
+ * them included, and so are the alerts sent about them. None while the head's accounts cannot be read.
  */
-async function forgetGonePeople(state, deps, stamp) {
-  const idOf = (key) => key.split("|")[1];
-  const ids = [...new Set(Object.keys(state).map(idOf).filter((id) => ACCOUNT_ID.test(id)))];
-  if (ids.length === 0) return state;
+async function goneAccounts(ids, deps, stamp) {
+  const asked = [...new Set(ids.filter((id) => ACCOUNT_ID.test(id)))];
+  if (asked.length === 0) return new Set();
   try {
-    const there = new Set(await deps.accounts(ids));
-    return Object.fromEntries(Object.entries(state).filter(([key]) => !ACCOUNT_ID.test(idOf(key)) || there.has(idOf(key))));
+    const there = new Set(await deps.accounts(asked));
+    return new Set(asked.filter((id) => !there.has(id)));
   } catch (err) {
-    log(`${stamp} the alerts of gone accounts were kept: ${err.message}`);
-    return state;
+    log(`${stamp} what is kept of gone accounts stays for now: ${err.message}`);
+    return new Set();
   }
 }
 
@@ -232,7 +234,11 @@ export async function run(deps = {}) {
   const plans = await readSubscriptions(tenant, d, stamp);
   if (plans.listed) forgetGoneAccounts(plans);
   await warnRefused(tenant, plans, d, stamp);
-  const readings = [...plans.readings, ...(await readBudget(tenant, d, stamp, now))];
+  const measured = [...plans.readings, ...(await readBudget(tenant, d, stamp, now))];
+  const stateFile = join(stateDir(), "alerts.json");
+  const sent = readJson(stateFile, {});
+  const gone = await goneAccounts([...measured.map((reading) => reading.userId), ...Object.keys(sent).map(accountOfKey)], d, stamp);
+  const readings = measured.filter((reading) => !gone.has(reading.userId));
 
   const kept = { at: stamp, alerts: alertsOf(tenant), readings };
   writeJson(join(stateDir(), "windows.json"), kept);
@@ -242,8 +248,7 @@ export async function run(deps = {}) {
     log(`${stamp} the head's directory could not be written: ${err.message}`);
   }
 
-  const stateFile = join(stateDir(), "alerts.json");
-  const priorState = await forgetGonePeople(readJson(stateFile, {}), d, stamp);
+  const priorState = Object.fromEntries(Object.entries(sent).filter(([key]) => !gone.has(accountOfKey(key))));
   const { alerts, state } = planAlerts({ readings, state: priorState, thresholds: alertsOf(tenant) });
   const delivered = { ...state };
   // Only the last threshold is told (95% unless the installation says otherwise): an earlier one stops nothing. All are recorded above.

@@ -7,6 +7,7 @@ import { mkdtempSync, writeFileSync, readFileSync, existsSync, rmSync, mkdirSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { run } from "./budget-guard.mjs";
+import { readAccounts } from "../../providers/spend-ledger.mjs";
 import { MANAGEMENT_KEY_FILE, subscriptionPrefix } from "../../providers/subscription-proxy.mjs";
 import { claudeUsage, codexUsage, startFakeProxy } from "../../providers/fake-subscription-proxy.fixture.mjs";
 
@@ -105,6 +106,35 @@ test("windows: each person's accounts and the allowance are read, kept for the h
       await run(deps);
       assert.equal(pushed.length, 1);
     });
+  });
+});
+
+test("an empty answer about accounts is trusted only from a database that holds somebody", async () => {
+  const head = (somebody) => async () => ({
+    connect: async () => {},
+    close: async () => {},
+    db: () => ({ collection: () => ({ find: () => ({ toArray: async () => [] }), findOne: async () => somebody }) }),
+  });
+  const ids = ["a".repeat(24)];
+  assert.deepEqual(await readAccounts(ids, { uri: "mongodb://head", connect: head({ _id: "x" }) }), []);
+  await assert.rejects(readAccounts(ids, { uri: "mongodb://head", connect: head(null) }), /holds no account/);
+});
+
+test("a person the head no longer has is neither read about nor alerted again, though a source still names them", async () => {
+  await withFakeEnv(async () => {
+    const [ada, grace] = ["a".repeat(24), "b".repeat(24)];
+    const pushed = [];
+    const deps = {
+      tenant: { ...TENANT, features: {}, spend: { perUser: { amountUsd: 1, interval: { value: 1, unit: "months" } } } },
+      spend: async () => [{ userId: ada, costUsd: 5 }, { userId: grace, costUsd: 0.1 }],
+      accounts: async (ids) => ids.filter((id) => id === grace),
+      push: async (payload) => pushed.push(payload),
+    };
+    await run(deps);
+    await run(deps);
+    assert.deepEqual(pushed, []);
+    const windows = JSON.parse(readFileSync(join(process.env.XDG_STATE_HOME, "vera-budget", "windows.json"), "utf8"));
+    assert.deepEqual(windows.readings.map((reading) => reading.userId), [grace]);
   });
 });
 
