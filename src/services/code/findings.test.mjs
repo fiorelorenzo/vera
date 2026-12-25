@@ -20,7 +20,7 @@ const SOURCE = {
   teamLabels: [{ id: "l-bug", name: "Bug", group: "type" }, { id: "l-area", name: "area:web", group: null }],
 };
 
-async function setup(t, { findings, open = [] } = {}) {
+async function setup(t, { findings, open = [], source = SOURCE } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "code-findings-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const clock = { at: Date.parse("2026-03-04T10:00:00Z") };
@@ -29,7 +29,7 @@ async function setup(t, { findings, open = [] } = {}) {
   const created = [];
   const down = { create: 0 };
   Object.assign(tracker, {
-    readSource: async () => SOURCE,
+    readSource: async () => source,
     searchIssues: async () => open,
     createIssue: async (input) => {
       if (down.create > 0) {
@@ -63,6 +63,47 @@ test("a high bug is filed on its own with the source card's place, and a retried
   assert.deepEqual([card.teamId, card.projectId, card.projectMilestoneId, card.priority, card.estimate, card.labelIds], ["team", "proj", "mile", 2, 3, ["l-repo", "l-bug", "l-area"]]);
   const writes = await applied(service, tracker);
   assert.deepEqual(writes.map((w) => [w.kind, w.card]), [["relate", "c1"], ["comment", "c1"]]);
+});
+
+const inGroup = (group, ...names) => names.map((name) => ({ id: `l-${name}`, name, group }));
+const loose = (...names) => inGroup(null, ...names);
+
+/** A workspace that keeps the kind in a group, beside loose labels of GitHub's words, and a source card that has all three of its labels. */
+const grouped = (group) => {
+  const own = [...inGroup("repo", "app"), ...inGroup(group, "fix"), ...loose("area:web-ux")];
+  return { ...SOURCE, labels: own, teamLabels: [...loose("Bug", "Improvement", "area:memory"), ...own, ...inGroup(group, "feature", "refactor", "chore", "docs")] };
+};
+
+test("the kind is a label of the workspace's group for kinds, and the area the run's or else the source card's", async (t) => {
+  for (const group of ["type", "Kind"]) {
+    const { report, created } = await setup(t, { source: grouped(group), findings: { feature: "auto", improvement: "auto", debt: "auto", perRun: 10 } });
+    await report({ title: "Alpha breaks", area: "" });
+    await report({ title: "Beta breaks", area: "nowhere" });
+    await report({ title: "Gamma breaks", area: "memory" });
+    await report({ title: "Delta breaks", area: "fix" });
+    await report({ title: "Epsilon wanted", kind: "feature", area: "" });
+    await report({ title: "Zeta slow", kind: "improvement", area: "" });
+    await report({ title: "Eta tangled", kind: "debt", area: "" });
+    assert.deepEqual(created.map((card) => card.labelIds), [
+      ["l-app", "l-fix", "l-area:web-ux"],
+      ["l-app", "l-fix", "l-area:web-ux"],
+      ["l-app", "l-fix", "l-area:memory"],
+      ["l-app", "l-fix", "l-area:web-ux"],
+      ["l-app", "l-feature", "l-area:web-ux"],
+      ["l-app", "l-refactor", "l-area:web-ux"],
+      ["l-app", "l-refactor", "l-area:web-ux"],
+    ], group);
+  }
+});
+
+test("a team with only loose labels gets the one named after the kind, or GitHub's word for it", async (t) => {
+  const source = { ...SOURCE, labels: [], teamLabels: loose("bug", "enhancement", "fix", "refactor") };
+  const { report, created } = await setup(t, { source, findings: { feature: "auto", improvement: "auto", debt: "auto", perRun: 10 } });
+  await report({ title: "Alpha breaks" });
+  await report({ title: "Beta wanted", kind: "feature" });
+  await report({ title: "Gamma slow", kind: "improvement" });
+  await report({ title: "Delta tangled", kind: "debt" });
+  assert.deepEqual(created.map((card) => card.labelIds), [["l-bug"], ["l-enhancement"], ["l-enhancement"], []]);
 });
 
 test("a feature becomes a question with the drafted card, filed only on yes", async (t) => {
