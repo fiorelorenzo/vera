@@ -678,6 +678,33 @@ describe('redactAuditPerson (TENANT-ONLY)', () => {
     expect(await methods.redactAuditPerson(person)).toBe(0);
   });
 
+  it('takes the account id out of `metadata.person`, whoever acted, and leaves another person’s', async () => {
+    /** An access of an outside app: the person as the actor, or the installation ending it. */
+    const system = { type: 'system' as const, name: 'vera' };
+    await methods.recordAuditEntry(
+      act(ada, 'ada@example.com', { metadata: { clientId: 'c', person: String(ada) } }),
+    );
+    await methods.recordAuditEntry(
+      baseInput({ tenantId: 'tenant-erase', actor: system, metadata: { person: String(ada) } }),
+    );
+    await methods.recordAuditEntry(
+      baseInput({ tenantId: 'tenant-erase', actor: system, metadata: { person: String(grace) } }),
+    );
+
+    await methods.redactAuditPerson({
+      userId: String(ada),
+      addresses: ['ada@example.com'],
+      opaque,
+    });
+
+    const [own, ended, other] = (await chain()).slice(-3);
+    expect(own.actor).toMatchObject({ id: opaque, name: opaque });
+    expect(own.metadata).toEqual({ clientId: 'c', person: opaque });
+    expect(ended.metadata).toEqual({ person: opaque });
+    expect(other.metadata).toEqual({ person: String(grace) });
+    expect((await methods.verifyAuditChain('tenant-erase')).ok).toBe(true);
+  });
+
   it('leaves a chain that was changed by hand as it is', async () => {
     const [, second] = await chain();
     await AuditLog.collection.updateOne({ _id: second._id }, { $set: { outcome: 'denied' } });
