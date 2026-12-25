@@ -169,7 +169,7 @@ async function host(baseImage) {
   await docker(["cp", join(REPO, "tools/proofs/erase-proof/stub-google.mjs"), `${name}:/root/proof/stub/stub.mjs`]);
   rmSync(pki, { recursive: true, force: true });
   // Google's revocation is the double; the model provider of the plans is nowhere.
-  await dx(["sh", "-c", "printf '127.0.0.2 oauth2.googleapis.com\\n127.0.0.3 api.anthropic.com console.anthropic.com platform.claude.com claude.ai\\n' >> /etc/hosts"]);
+  await dx(["sh", "-c", "printf '127.0.0.4 oauth2.googleapis.com\\n127.0.0.3 api.anthropic.com console.anthropic.com platform.claude.com claude.ai\\n' >> /etc/hosts"]);
   await dx(["docker", "run", "-d", "--name", "proof-google", "--network", "host", "--user", "0:0", "-v", "/root/proof/stub:/stub", images.services, "node", "/stub/stub.mjs"]);
 }
 
@@ -198,7 +198,10 @@ async function search(needles, label) {
   await save("memory.jsonl", (await inService("vera-memory-gate", MEMORY_DUMP)).stdout);
   const volumes = (await dx(["docker", "volume", "ls", "--format", "{{.Name}}"])).stdout.split("\n").filter((v) => v && !/hindsight|mongo|meili/.test(v));
   // The database directories are left out: their answers are what is searched.
-  const hidden = ["mongo", "meilisearch"].flatMap((each) => ["--mount", `type=tmpfs,destination=${ROOT}/data/${each}`]);
+  const env = (await dx(["cat", `${ROOT}/admin/.local/state/vera/vera/compose.env`])).stdout;
+  const data = /^VERA_DATA=(.+)$/m.exec(env)?.[1];
+  if (!data?.startsWith(`${ROOT}/`)) throw new Error(`the installation's data is at ${data}, outside what is searched`);
+  const hidden = ["mongo", "meilisearch"].flatMap((each) => ["--mount", `type=tmpfs,destination=${data}/${each}`]);
   await dx(["sh", "-c", "cat > /root/proof/checks.mjs"], { input: readFileSync(join(REPO, "tools/proofs/erase-proof/checks.mjs"), "utf8") });
   await dx(["docker", "run", "--rm", "--user", "0:0", "-v", `${ROOT}:${ROOT}:ro`, "-v", "/root/proof:/proof", ...hidden, ...volumes.flatMap((v) => ["-v", `${v}:/volumes/${v}:ro`]), images.services,
     "node", "/proof/checks.mjs", ...needles.flatMap((needle) => ["--needle", needle]), "--root", ROOT, "--root", "/proof/dumps", ...(volumes.length > 0 ? ["--root", "/volumes"] : []), "--out", `/proof/${label}.json`]);

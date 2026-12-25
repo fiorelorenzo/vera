@@ -288,7 +288,7 @@ const { connectDb } = require('~/db');
       // Most of the month's allowance, so the usage guard has an alert to send about them.
       await add('transactions', { user: id(p.id), context: mark('usage'), model: 'proof', tokenType: 'prompt', rawAmount: -9900000, tokenValue: -9900000 });
       await db.collection('balances').updateOne({ user: id(p.id) }, { $set: { proofNote: mark('usage') } }, { upsert: true });
-      await add('machines', { user: id(p.id), machineId: 'machine-' + p.name, name: mark('machines'), credentialHash: 'hash-' + p.name });
+      await add('machines', { user: id(p.id), id: 'proofmachine-' + p.name, name: mark('machines'), keyHash: 'proof-hash-' + p.name, keyPrefix: 'vm_proof', os: 'linux', hostname: 'proof-host-' + p.name });
       await add('channelidentities', { userId: id(p.id), platform: 'proof', externalId: 'ext-' + p.name, displayName: mark('channels') });
       const file = '/app/tenant-push/subscriptions.json';
       const subscriptions = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : [];
@@ -354,7 +354,7 @@ doc.set("spend", node({ perUser: { start: 10000000, refill: 10000000, interval: 
 // The usage guard tells the administrators of a spend, whom it finds by the address of their inbox route.
 doc.setIn(["inbox", "senders", 0, "email"], "admin@example.test");
 if (!doc.get("roles")) doc.set("roles", node([]));
-const grants = ["browsers.add", "connectors.add_supported", "secrets.write"];
+const grants = ["browsers.add", "browser.use", "connectors.add_supported", "secrets.write"];
 doc.addIn(["roles"], node({ name: "proof-staff", capabilities: {}, members: [ada.email], grants }));
 // Bea's own role carries her marker: it must come out of the erasure as it went in.
 doc.addIn(["roles"], node({ name: "zzbea-roster-item", capabilities: {}, members: [bea.email], grants }));
@@ -364,6 +364,8 @@ for (const [index, p] of people.entries()) {
   writeFileSync(join(L.credentialDir, "google-client-" + p.name + ".secret"), JSON.stringify({ installed: { client_id: "proof.apps.googleusercontent.com", client_secret: "invented", redirect_uris: ["http://localhost"] } }) + "\\n", { mode: 0o600 });
   doc.addIn(["servers"], node({ name: "google-" + p.name, owner: p.email, transport: { kind: "streamable-http", url: "http://127.0.0.1:" + (8771 + index) + "/mcp" }, auth: { kind: "none" }, chatMenu: false, timeout: 60000, identity: "vera", hosted: { kind: "google-workspace", clientFile: "google-client-" + p.name + ".secret" } }));
 }
+// Every connector is mounted on a voice, or no later change is accepted.
+for (const name of ["projects", ...people.flatMap((p) => ["proof-" + p.name, "google-" + p.name])]) doc.addIn(["voices", 0, "servers"], name);
 writeFileSync(file, String(doc));
 const git = (...args) => execFileSync("git", ["-c", "user.email=proof@example.test", "-c", "user.name=proof", "-c", "safe.directory=*", "-C", L.tenantsRoot, ...args], { encoding: "utf8" });
 git("add", "-A");
