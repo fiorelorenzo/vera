@@ -55,10 +55,12 @@ const kinds = {
   async projects() {
     const { createStore } = await load("services/projects/store.mjs");
     const store = createStore({ root: join(state("projects"), "repos") });
-    const write = (id, person, content) => store.write(id, [{ path: "status.md", content }], { kind: "person", email: person.email });
-    await write(ada.projects.alone, ada, mark(ada, "projects") + "\\n");
-    await write(ada.projects.shared, ada, "keptada-projects-item\\n");
-    await write(bea.projects.alone, bea, mark(bea, "projects") + "\\n");
+    const write = (id, person, path, content) => store.write(id, [{ path, content }], { kind: "person", email: person.email });
+    await write(ada.projects.alone, ada, "status.md", mark(ada, "projects") + "\\n");
+    // The shared project is written by both.
+    await write(ada.projects.shared, ada, "status.md", "keptada-projects-item\\n");
+    await write(ada.projects.shared, bea, "notes.md", mark(bea, "projects") + "-in-the-shared-one\\n");
+    await write(bea.projects.alone, bea, "status.md", mark(bea, "projects") + "\\n");
     done.projects = { gone: true, stays: true, bea: true };
   },
   async skills() {
@@ -81,6 +83,7 @@ const kinds = {
     const logs = join(homedir(), ".local", "state", "vera", tenantId, "sandbox-egress", "logs");
     for (const p of people) put(join(logs, sandboxEgressDirName(p.id) + ".log"), mark(p, "sandbox-logs") + "\\n");
     done["sandbox-logs"] = both;
+    // The notifier of a compose installation makes a pass for the owner alone, so what it would drop for another person is written for it.
     for (const p of people) put(join(homedir(), ".local", "state", "vera", tenantId, "routine-notify." + p.id + ".json"), JSON.stringify({ seen: [mark(p, "scheduled-notices")] }));
     done["scheduled-notices"] = both;
   },
@@ -132,13 +135,88 @@ const get = async (path) => {
   return res.json();
 };
 const listed = await get("/v1/default/banks");
-for (const bank of listed.banks ?? []) console.log(JSON.stringify([bank, await get("/v1/default/banks/" + bank.bank_id + "/profile")]));
+for (const bank of listed.banks ?? []) console.log(JSON.stringify([bank.bank_id, await get("/v1/default/banks/" + bank.bank_id + "/profile")]));
 process.exit(0);
 `;
 
 /**
+ * The accounts at the providers, run inside the Settings service: \`PROOF_STEP\` \`plans\` writes Claude plan sign-ins (invented tokens) where the
+ * subscription proxy keeps them and Google token files where the hosted accounts keep theirs, then waits for the proxy to list the plans; \`sessions\`
+ * makes each person's WhatsApp session at the gateway, never started, so nothing reaches WhatsApp; \`list\` prints what the gateway and the proxy hold.
+ * Prints \`ACCOUNTS:<json>\`.
+ */
+export const ACCOUNTS_SCRIPT = `
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+const load = (path) => import("/opt/vera/src/" + path);
+const { loadTenant } = await load("tenant/tenant.mjs");
+const { tenantDirFor, clientsDir, subscriptionProxyPort } = await load("tenant/install.mjs");
+const { createProxyClient, readManagementKey, poolNote } = await load("providers/subscription-proxy.mjs");
+const tenant = loadTenant(tenantDirFor(process.env.VERA_TENANT ?? "vera"));
+const credentials = join(clientsDir(), tenant.id);
+const proxy = createProxyClient({ port: subscriptionProxyPort(), managementKey: readManagementKey(credentials) });
+const step = process.env.PROOF_STEP;
+const people = JSON.parse(process.env.SEED ?? "[]");
+const [ada, bea] = people;
+
+async function gateway(method, path, body) {
+  const server = tenant.servers.find((s) => s.hosted?.kind === "openwa");
+  if (!server) throw new Error("no WhatsApp account is configured");
+  const key = readFileSync(join(credentials, server.hosted.adminKeyFile ?? "openwa-admin.secret"), "utf8").trim();
+  const res = await fetch("http://127.0.0.1:2785/api" + path, { method, headers: { "x-api-key": key, ...(body ? { "content-type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined });
+  const answer = await res.json().catch(() => null);
+  if (!res.ok) throw new Error("OpenWA answered " + res.status + " to " + method + " " + path + " " + JSON.stringify(answer));
+  return Array.isArray(answer) ? answer : answer?.data ?? answer;
+}
+
+if (step === "plans") {
+  const dir = join(process.env.VERA_DATA, "subscription-proxy");
+  const plan = (file, person, note) =>
+    writeFileSync(join(dir, file), JSON.stringify({ type: "claude", email: file + "@example.test", access_token: "sk-ant-oat01-proof-invented", refresh_token: "sk-ant-ort01-proof-invented", expired: "2030-01-01T00:00:00Z", note: poolNote({ uid: person.id, email: person.email, ...note }) }), { mode: 0o600 });
+  plan("claude-proof-a.json", ada, { name: "zzada-linked-accounts-item" });
+  plan("claude-proof-b.json", ada, { name: "keptada-linked-accounts-item", grants: [{ who: bea.email, models: ["*"] }] });
+  plan("claude-proof-c.json", bea, { name: "zzbea-linked-accounts-item" });
+  plan("claude-proof-d.json", bea, { name: "lent-to-the-other", grants: [{ who: ada.email, models: ["*"] }] });
+  for (const [server, person, mark] of [["google-ada", ada, "zzada-"], ["google-bea", bea, "zzbea-"]]) {
+    const home = join(process.env.VERA_DATA, "gws-accounts", server);
+    mkdirSync(home, { recursive: true });
+    writeFileSync(join(home, mark + "linked-accounts-item@example.test.json"), JSON.stringify({ refresh_token: mark + "linked-accounts-item-token", of: person.name }), { mode: 0o600 });
+  }
+  let listed = [];
+  for (let i = 0; i < 30; i += 1) {
+    listed = await proxy.accounts();
+    if (listed.filter((account) => account.note).length >= 4) break;
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+  }
+  if (listed.filter((account) => account.note).length < 4) throw new Error("the subscription proxy lists " + listed.length + " of the 4 plans written for it");
+  console.log("ACCOUNTS:" + JSON.stringify({ plans: listed.length }));
+}
+if (step === "sessions") {
+  for (const server of tenant.servers.filter((s) => s.hosted?.kind === "openwa")) await gateway("POST", "/sessions", { name: server.hosted.account });
+  console.log("ACCOUNTS:" + JSON.stringify({}));
+}
+if (step === "list") {
+  const sessions = (await gateway("GET", "/sessions")).map((session) => session.name);
+  const plans = (await proxy.accounts()).map((account) => ({ name: account.name, note: account.note }));
+  console.log("ACCOUNTS:" + JSON.stringify({ sessions, plans }));
+}
+process.exit(0);
+`;
+
+/** One run of the usage guard, with the environment its own container starts it with. */
+export const BUDGET_SCRIPT = `
+import { spawnSync } from "node:child_process";
+const { loadInstallEnv } = await import("/opt/vera/src/tenant/install.mjs");
+const { resolveRun } = await import("/opt/vera/src/install/run-service.mjs");
+loadInstallEnv();
+const { spec, env } = resolveRun("budget-guard");
+const ran = spawnSync(spec.command[0], spec.command.slice(1), { env, stdio: "inherit" });
+process.exit(ran.status ?? 1);
+`;
+
+/**
  * What runs inside the head (CommonJS, piped to `node -` in `/app/api`): \`PROOF_MODE\` is \`mint\` (sessions for \`PROOF_EMAILS\`), \`seed\` (\`SEED\`: the head's
- * own stores), \`dump\` (every collection and search index, a line a document) or \`erase\` (the administrator's request and retries, over HTTP).
+ * own stores), \`dump\` (every collection and search index, a line a document) or \`http\` (\`SEED\`: one request to the head itself).
  */
 export const HEAD_SCRIPT = `
 const moduleAlias = require('module-alias');
@@ -147,18 +225,31 @@ const fs = require('fs');
 const path = require('path');
 const { connectDb } = require('~/db');
 (async () => {
+  const mode = process.env.PROOF_MODE;
+  if (mode === 'http') {
+    const { method, route, token, body } = JSON.parse(process.env.SEED);
+    const res = await fetch('http://127.0.0.1:' + (process.env.PORT || 3080) + route, {
+      method,
+      headers: { ...(token ? { authorization: 'Bearer ' + token } : {}), 'content-type': 'application/json', 'user-agent': 'Mozilla/5.0 (X11; Linux x86_64) Chrome/130.0 Safari/537.36 erase-proof' },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+    const text = await res.text();
+    let answer = text;
+    try { answer = JSON.parse(text); } catch {}
+    console.log('ANSWER:' + JSON.stringify({ status: res.status, body: answer }));
+    process.exit(0);
+  }
   await connectDb();
   const models = require('~/models');
   const mongoose = require('mongoose');
   const db = mongoose.connection.db;
-  const mode = process.env.PROOF_MODE;
   if (mode === 'mint') {
     const out = {};
     for (const email of process.env.PROOF_EMAILS.split(',')) {
       const user = await models.findUser({ email });
       if (!user) throw new Error('no account ' + email);
-      const { session } = await models.createSession(String(user._id), { expiresIn: 7200000 });
-      out[email] = { userId: String(user._id), sessionId: String(session._id), token: await models.generateToken(user, 7200000) };
+      const { session } = await models.createSession(String(user._id), { expiresIn: 43200000 });
+      out[email] = { userId: String(user._id), sessionId: String(session._id), token: await models.generateToken(user, 43200000) };
     }
     console.log('MINT:' + JSON.stringify(out));
   }
@@ -175,14 +266,16 @@ const { connectDb } = require('~/db');
     }
   }
   if (mode === 'seed') {
-    const { people, owner } = JSON.parse(process.env.SEED);
+    const { people } = JSON.parse(process.env.SEED);
     const id = (value) => new mongoose.Types.ObjectId(value);
     const add = async (collection, doc) => (await db.collection(collection).insertOne({ createdAt: new Date(), updatedAt: new Date(), ...doc })).insertedId;
     const Conversation = mongoose.models.Conversation;
     const Message = mongoose.models.Message;
     const projects = {};
-    for (const [index, p] of people.entries()) {
-      const mark = (store) => (index === 0 ? 'zzada-' : 'zzbea-') + store + '-item';
+    const [ada, bea] = people;
+    // Bea's first, so what a sealed record holds of hers is before anything of Ada's.
+    for (const p of [bea, ada]) {
+      const mark = (store) => (p === ada ? 'zzada-' : 'zzbea-') + store + '-item';
       const conversationId = 'conv-proof-' + p.name;
       await Conversation.create({ conversationId, user: p.id, title: mark('chats'), endpoint: 'openAI' });
       await Message.create({ conversationId, messageId: 'msg-proof-' + p.name, user: p.id, sender: 'User', text: mark('chats'), isCreatedByUser: true });
@@ -192,7 +285,9 @@ const { connectDb } = require('~/db');
       }
       await add('presets', { presetId: 'preset-' + p.name, user: p.id, title: mark('chats') });
       await add('keys', { userId: id(p.id), name: mark('account'), value: 'x' });
-      await add('transactions', { user: id(p.id), context: mark('usage'), tokenType: 'prompt', rawAmount: -1, tokenValue: -1 });
+      // Most of the month's allowance, so the usage guard has an alert to send about them.
+      await add('transactions', { user: id(p.id), context: mark('usage'), model: 'proof', tokenType: 'prompt', rawAmount: -9900000, tokenValue: -9900000 });
+      await db.collection('balances').updateOne({ user: id(p.id) }, { $set: { proofNote: mark('usage') } }, { upsert: true });
       await add('machines', { user: id(p.id), machineId: 'machine-' + p.name, name: mark('machines'), credentialHash: 'hash-' + p.name });
       await add('channelidentities', { userId: id(p.id), platform: 'proof', externalId: 'ext-' + p.name, displayName: mark('channels') });
       const file = '/app/tenant-push/subscriptions.json';
@@ -203,40 +298,33 @@ const { connectDb } = require('~/db');
       await add('aclentries', { principalType: 'user', principalModel: 'User', principalId: id(p.id), resourceType: 'agent', resourceId: agent, permBits: 15, grantedBy: id(p.id) });
       const alone = await add('chatprojects', { user: p.id, name: mark('shared-projects') });
       projects[p.name] = { alone: String(alone) };
+      await models.recordAuditEntry({ action: 'audit.purged', actor: { type: 'user', id: p.id, name: p.email }, target: { type: 'audit_log' }, metadata: { note: p === ada ? 'proof-a' : 'zzbea-head-audit-item' } });
     }
-    const [ada, bea] = people;
+    // Ada's project, shared with Bea to write; a project of Bea's that Ada can read, and a role grant of Ada's own.
     const shared = await add('chatprojects', { user: ada.id, name: 'keptada-shared-projects-item' });
     projects[ada.name].shared = String(shared);
-    await add('aclentries', { principalType: 'user', principalModel: 'User', principalId: id(bea.id), resourceType: 'project', resourceId: shared, permBits: 1, grantedBy: id(ada.id) });
+    await add('aclentries', { principalType: 'user', principalModel: 'User', principalId: id(bea.id), resourceType: 'project', resourceId: shared, permBits: 3, grantedBy: id(ada.id) });
     const beas = await add('chatprojects', { user: bea.id, name: 'zzbea-grants-item' });
     await add('aclentries', { principalType: 'user', principalModel: 'User', principalId: id(ada.id), resourceType: 'project', resourceId: beas, permBits: 1, grantedBy: id(bea.id) });
-    for (const [p, who] of [[ada, ada], [bea, bea]]) {
-      await models.recordAuditEntry({ action: 'audit.purged', actor: { type: 'user', id: p.id, name: who.email }, target: { type: 'audit_log' }, metadata: { note: (p === ada ? 'proof-ada' : 'zzbea-head-audit-item') } });
-    }
+    await add('systemgrants', { principalType: 'user', principalId: id(ada.id), capability: 'zzada-grants-item' });
     const both = { gone: true, bea: true };
     console.log('SEEDED:' + JSON.stringify({ projects, stores: {
       account: both, chats: both, usage: both, machines: both, channels: both, devices: both,
-      creations: both, 'shared-projects': { gone: true, stays: true, bea: true },
-      grants: { bea: true }, 'head-audit': { bea: true },
+      creations: both, 'shared-projects': { gone: true, stays: true, bea: true }, grants: both,
     } }));
-  }
-  if (mode === 'erase') {
-    const { token, email, path: route, method } = JSON.parse(process.env.SEED);
-    const res = await fetch('http://127.0.0.1:' + (process.env.PORT || 3080) + route, {
-      method,
-      headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json', 'user-agent': 'Mozilla/5.0 erase-proof' },
-      ...(method === 'POST' ? { body: JSON.stringify(email ? { email, confirm: email } : {}) } : {}),
-    });
-    console.log('ANSWER:' + JSON.stringify({ status: res.status, body: await res.json().catch(() => null) }));
   }
   process.exit(0);
 })().catch((e) => { console.error('FAILED:' + e.stack); process.exit(1); });
 `;
 
-/** The tenant file (run in the services image): Ada and Bea are members, each with a connector of their own. One commit, so the history holds it. */
+/**
+ * The tenant file (run in the services image, before the services first start): every part of the product the proof fills is switched on; Ada and Bea are
+ * members of a role each, with a connector and a Google account of their own; Ada holds a model grant. One commit, so the history holds it. Prints nothing.
+ */
 export const TENANT_SCRIPT = `
 import { execFileSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { layoutFor } from "/opt/vera/src/install/install.mjs";
 import { createRequire } from "node:module";
@@ -244,7 +332,6 @@ const { parseDocument } = createRequire("/opt/vera/package.json")("yaml");
 const L = layoutFor(process.env.VERA_ROOT, "vera");
 const file = join(L.tenantDir, "tenant.yaml");
 const doc = parseDocument(readFileSync(file, "utf8"));
-const tenant = doc.toJS();
 const people = JSON.parse(process.env.SEED);
 if (!tenant.roles) doc.set("roles", []);
 // Bea's own role carries her marker: it must come out of the erasure as it went in.
@@ -257,6 +344,5 @@ for (const p of people) {
 writeFileSync(file, String(doc));
 const git = (...args) => execFileSync("git", ["-c", "user.email=proof@example.test", "-c", "user.name=proof", "-c", "safe.directory=*", "-C", L.tenantsRoot, ...args], { encoding: "utf8" });
 git("add", "-A");
-git("commit", "-q", "-m", "proof: Ada and Bea");
-console.log("SEEDED:" + JSON.stringify({ connectors: { gone: true, bea: true }, roster: { bea: true }, records: { unfilled: "no Settings change was made in Ada's or Bea's name" }, "config-history": { bea: true } }));
+git("commit", "-q", "-m", "proof: the parts the proof fills, and two members");
 `;
