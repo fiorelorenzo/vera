@@ -4,7 +4,7 @@
 //                         for) is a running container whose health, if the image defines one, is not `unhealthy`
 //   checkIngress          the head answers where a person reaches it: through the proxy on this machine (TLS checked
 //                         against its own certificate for the tenant's name), or through the public name for the
-//                         kinds that have one (the same probe a tunnel tenant gets)
+//                         kinds that have one
 //
 // Both take the thing that talks to the outside (`psFn`, `probeFn`) as an argument, like the other doctor checks, so a
 // test runs them without Docker.
@@ -189,7 +189,7 @@ async function publicPage(host, { path }) {
 export async function checkAppsHost(tenant, { probeFn = localTlsProbe, publicFn = publicPage } = {}) {
   const kind = tenant.deploy.ingress?.kind ?? "acme";
   const apps = appsSandbox(tenant);
-  if (!apps) return { status: "skipped", reason: kind === "tunnel" ? "MCP Apps are off behind a tunnel" : "MCP Apps are off: the head has no domain name to put a second name under" };
+  if (!apps) return { status: "skipped", reason: "MCP Apps are off: the head has no domain name to put a second name under" };
   if (!apps.on) return { status: "skipped", reason: `MCP Apps are off: once your balancer or proxy serves ${apps.host} with a certificate, set deploy.ingress.appsHost to it` };
   // `internal` signs its own certificate, which only the proxy on this machine can be asked with.
   const ask = kind === "internal" ? probeFn : publicFn;

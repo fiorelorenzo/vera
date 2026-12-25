@@ -31,6 +31,7 @@ import { REGISTRY_LOGIN } from "./update/login.mjs";
 import { compareVersions, isVersion } from "./update/release.mjs";
 import { checkStartModels } from "./model-check.mjs";
 import { parseTenantText } from "../tenant/tenant.mjs";
+import { retiredProblems } from "../tenant/retired-fields.mjs";
 import { readJson, updatePaths, writeJson } from "./update/state.mjs";
 import { HINDSIGHT_CONTAINER, readStamp, renderedEmbedding } from "./update/reembed.mjs";
 import { embeddingIsLocal, markEmbeddingLocal, seedArgs, verifyEmbeddingModel } from "../services/memory-gate/embedding-model.mjs";
@@ -103,7 +104,7 @@ function composeImages(imageRepo, features, env) {
 /** The name a `docker load`ed sandbox image goes by, with no release to name it by digest: `vera-sandbox` with the tag of the services image. */
 export const sandboxTagFor = (services) => `vera-sandbox:${/^[^@]*:([\w.-]+)$/.exec(services ?? "")?.[1] ?? "latest"}`;
 
-export const INSTALL_ENV_KEYS = ["VERA_SVC_HOME", "VERA_SERVICES_IMAGE", "VERA_PROXY_IMAGE", "VERA_TUNNEL_IMAGE", "VERA_REGISTRY", "VERA_HEAD_IMAGE", "VERA_LOADED_SANDBOX_IMAGE", "DOCKER_GID"];
+export const INSTALL_ENV_KEYS = ["VERA_SVC_HOME", "VERA_SERVICES_IMAGE", "VERA_PROXY_IMAGE", "VERA_REGISTRY", "VERA_HEAD_IMAGE", "VERA_LOADED_SANDBOX_IMAGE", "DOCKER_GID"];
 
 export function parseEnvFile(text) {
   const out = {};
@@ -181,6 +182,8 @@ export async function runInstall({ parsed, opts, io }) {
   // A tenant that is already there says what it runs; otherwise the answers do (the same preset and `--no-memory` that `buildTenant` reads).
   const tenantFile = join(L.tenantDir, "tenant.yaml");
   const known = existsSync(tenantFile) ? parseYaml(readFileSync(tenantFile, "utf8")) : null;
+  const gone = known ? retiredProblems(known) : [];
+  if (gone.length) throw new Error(`install: ${tenantFile} names what this release no longer has. Nothing was changed. ${gone.join("; ")}`);
   const features = known?.features ?? { ...presetFeatures(parsed.answers.features ?? "standard"), ...(parsed.answers.memory === false ? { memory: false } : {}) };
   if (modelDir && !features.memory) throw new Error("install: --embedding-model is memory's model, and this installation has memory off");
   // An install from `docker load`ed images has nothing to fetch from: every image it lacks is named here, before anything is written.
@@ -276,7 +279,7 @@ export async function runInstall({ parsed, opts, io }) {
   const creds = ensureCredentials({
     dir: L.credentialDir,
     plan: credentialPlan(tenant),
-    given: { ANTHROPIC_API_KEY: secrets.anthropicKey, MODEL_API_KEY: secrets.modelKey, ANTHROPIC_ENDPOINT_URL: tenant.models.providers[0].baseURL, TUNNEL_TOKEN: secrets.tunnelToken, OIDC_CLIENT_ID: secrets.oidcClientId, OIDC_CLIENT_SECRET: secrets.oidcClientSecret },
+    given: { ANTHROPIC_API_KEY: secrets.anthropicKey, MODEL_API_KEY: secrets.modelKey, ANTHROPIC_ENDPOINT_URL: tenant.models.providers[0].baseURL, OIDC_CLIENT_ID: secrets.oidcClientId, OIDC_CLIENT_SECRET: secrets.oidcClientSecret },
     browser: { id, masterFile: BROWSER_MASTER_FILE },
     vapid: vapidPair.publicKey,
   });

@@ -32,8 +32,20 @@ function assignmentToolEntries() {
   return entries;
 }
 
+/** Why a tenant file or a command that asks for the Cloudflare tunnel is refused, and the way out. */
+export const TUNNEL_REMOVED =
+  "the Cloudflare tunnel was removed: use deploy.ingress.kind acme (the proxy gets a public certificate; ports 80 and 443 reachable from the internet), " +
+  'or internal, private or none, and delete tunnelTokenRef, tunnelCredentialsRef and tunnelId (docs/install.md, "Public access")';
+
+const tunnelEntry = (key, extra = {}) => ({ path: ["deploy", "ingress", key], message: `deploy.ingress.${key}${extra.equals ? ` "${extra.equals}"` : ""}: ${TUNNEL_REMOVED}`, ...extra });
+
 /** @type {readonly RetiredField[]} */
 export const RETIRED_FIELDS = Object.freeze([
+  // The public door is the installation's own proxy, or one the operator brings (LOR-1558).
+  tunnelEntry("kind", { equals: "tunnel" }),
+  tunnelEntry("tunnelTokenRef"),
+  tunnelEntry("tunnelCredentialsRef"),
+  tunnelEntry("tunnelId"),
   // Coding left Vera (LOR-1280): the delegation settings, the agents' environment, the role bounds on assignments' approval and the
   // two capabilities that only assignments used, and (LOR-1294) the switch of the dispatch service, which is deleted.
   { path: ["features", "dispatch"] },
@@ -131,3 +143,6 @@ export function findRetired(doc, table = RETIRED_FIELDS) {
 
 /** The refusal for one retired field: the entry's own `message` when it has one, else "delete it". */
 export const retiredMessage = (text, message) => message ?? `"${text}" was removed and is no longer read; delete it from the file`;
+
+/** The refusals a parsed tenant document earns, one sentence each: empty when it names nothing retired. For a caller that asks before it changes anything (an update, a restore, the installer). */
+export const retiredProblems = (doc) => findRetired(doc).map((found) => retiredMessage(found.text, found.message));

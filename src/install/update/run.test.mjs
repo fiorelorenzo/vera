@@ -423,6 +423,22 @@ test("a rollback leaves the agents' services alone: the release it goes back to 
   }
 });
 
+test("an update is refused while the tenant file names something the new release no longer has, before any container or file is touched", async () => {
+  const w = world();
+  try {
+    writeFileSync(join(w.L.tenantDir, "tenant.yaml"), "id: t\ndeploy:\n  ingress:\n    kind: tunnel\n    tunnelTokenRef: TUNNEL_TOKEN\n");
+    const env = readFileSync(w.L.installEnv, "utf8");
+    const result = await runUpdate({ layout: w.L, plan: { id: "u-tunnel", kind: "update", target: target("1.1.0"), options: FAST }, io: w.io });
+    assert.equal(result.outcome, "failed");
+    assert.match(result.message, /Cloudflare tunnel was removed: use deploy\.ingress\.kind acme/);
+    assert.match(result.message, /Nothing was changed/);
+    assert.equal(w.calls.filter((l) => /compose|run /.test(l)).length, 0, "no container was touched");
+    assert.equal(readFileSync(w.L.installEnv, "utf8"), env);
+  } finally {
+    w.cleanup();
+  }
+});
+
 test("an update is refused when the installation already runs that release or a newer one, and nothing is changed", async () => {
   const w = world({ current: "1.2.0" });
   try {

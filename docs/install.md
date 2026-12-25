@@ -1,6 +1,6 @@
 # Installing and operating Vera
 
-A fresh server needs Docker and nothing else. One command asks for the domain, sets up TLS (a proxy with a public certificate, a proxy with its own authority, or a Cloudflare tunnel), builds the head, creates the first admin and starts every service of the product as a container. What is left is done from the head's Settings area ([servers/settings.md](servers/settings.md)).
+A fresh server needs Docker and nothing else. One command asks for the domain, sets up TLS (a proxy with a public certificate, a proxy with its own authority, or plain HTTP behind a load balancer), builds the head, creates the first admin and starts every service of the product as a container. What is left is done from the head's Settings area ([servers/settings.md](servers/settings.md)).
 
 ```sh
 # on the server, as a user who may use Docker
@@ -16,7 +16,7 @@ Runbooks for a particular place, step by step, each saying what has been tried t
 
 - A Linux machine with a Docker engine (the socket at `/var/run/docker.sock`, the engine on this machine; a `DOCKER_HOST` is refused) and a user that may use it. Docker Compose does not have to be installed: the installer's image carries the plugin.
 - Memory: 4 GB is enough for the head, its database and the services of the `minimal` preset. A browser and a sandbox run each want about 2 GB more while they run. Memory (Hindsight, in `standard` and `full`) holds up to 3 GB of RAM for its own database and embedding model (about 1 GB of it after a start), so a machine that runs it wants 8 GB.
-- For `acme` (the default): the name in `--domain` resolves to this machine and ports 80 and 443 reach it from the internet. For `internal`: a name your clients resolve and a CA file you install on them. For `tunnel`: a Cloudflare tunnel token, and no inbound port at all.
+- For `acme` (the default): the name in `--domain` resolves to this machine and ports 80 and 443 reach it from the internet. For `internal`: a name your clients resolve and a CA file you install on them.
 - The product images, from one of three places:
   - **a registry** (`--registry <prefix>` or `VERA_REGISTRY`), either a published release (`--release <version>`) or the `vera-services` image by tag (`--version`, default `latest`) with the head's base image named by `--head-image`;
   - **a checkout** (`--source <dir>`): the installer builds `vera-services` from it, and the head's base image comes from `node deploy/fork/base-image.mjs`, which builds it from `apps/librechat`;
@@ -34,12 +34,11 @@ The installer asks for what the command line left out. Everything it asks it als
 | Option | Meaning | Default |
 | --- | --- | --- |
 | `--domain` | the hostname the head is served on | asked |
-| `--ingress` | `acme`, `internal`, `tunnel`, `private` or `none` | `acme` |
+| `--ingress` | `acme`, `internal`, `private` or `none` | `acme` |
 | `--listen-address` | the address to listen on: one private one with `private`; with `acme` optional, one address or an IPv4 and an IPv6 (repeatable) ([below](#listening-on-named-addresses)) | `acme`: every address |
 | `--listen-port`, `--trusted-proxy` | with `--ingress private`: the port on that address, and the load balancer's ranges (repeatable) | port 80 |
 | `--acme-email` | contact of the certificate account | none |
 | `--apps-host` | the second name MCP Apps views are served from; with `private` or `none`, passing it says you serve it ([below](#the-name-mcp-apps-are-served-from)) | `apps.<domain>` |
-| `--tunnel-token-file` | file with the Cloudflare tunnel token (`tunnel`) | `$TUNNEL_TOKEN` |
 | `--anthropic-api-key-file` | file with the API key | `$ANTHROPIC_API_KEY` |
 | `--anthropic-base-url` | an Anthropic-compatible endpoint in front of the key (a proxy, a test double); it becomes the provider's `baseURL` | none |
 | `--provider` | what the models run on: `anthropic`, `bedrock` or `openai-compatible` (others are added from Settings, [Model access](#model-access)) | `anthropic` |
@@ -67,7 +66,7 @@ The options of `install.sh` itself go first: `--root`, `--registry`, `--version`
 
 **Starting on Bedrock or on a compatible endpoint.** Before anything is written the installer asks each of the two models for an answer; a wrong region, address, key or model id stops it with a sentence. With memory on, the address has to be one a container on a bridge reaches (not `127.0.0.1`), and on Bedrock the second model has to be an Anthropic one.
 
-**A secret is never an argument.** A file that holds one is read by uid 1000 inside the installer's container: a 0600 file of an operator with another uid cannot be read, so give it to that uid (`sudo chown 1000 <file>`) or pass the value in the environment. A folder a key file is made in (`--new-key-file`) has to be writable by uid 1000 too (`sudo install -d -o 1000 -g 1000 <dir>`). The model key, the tunnel token, the admin's password and the OAuth client's id and secret come from a file, from the environment (passed to the installer by name, so the value is on no command line) or from a prompt that does not echo. No flag takes one.
+**A secret is never an argument.** A file that holds one is read by uid 1000 inside the installer's container: a 0600 file of an operator with another uid cannot be read, so give it to that uid (`sudo chown 1000 <file>`) or pass the value in the environment. A folder a key file is made in (`--new-key-file`) has to be writable by uid 1000 too (`sudo install -d -o 1000 -g 1000 <dir>`). The model key, the admin's password and the OAuth client's id and secret come from a file, from the environment (passed to the installer by name, so the value is on no command line) or from a prompt that does not echo. No flag takes one.
 
 The presets are a starting point for the Settings area:
 
@@ -194,7 +193,6 @@ An installation made before this release runs its first update with the old code
 | --- | --- | --- |
 | `acme` | `proxy` (Caddy) asks Let's Encrypt for `domain` and `apps.<domain>` | point both names at the machine; open 80 and 443 |
 | `internal` | `proxy` signs a certificate with its own authority | install its CA on the clients: `docker cp vera-proxy:/data/caddy/pki/authorities/local/root.crt .` |
-| `tunnel` | `tunnel` (cloudflared) dials out | create the tunnel and give the installer its token; see below |
 | `private` | `proxy` answers plain HTTP on one private address | put a load balancer with the certificate in front; see below |
 | `none` | nothing | the head is on `127.0.0.1:3080`; bring your own proxy |
 
@@ -211,28 +209,9 @@ deploy:
 
 The proxy listens on that address and port only; everything else of the installation stays on loopback. It answers the listed ranges (and the machine itself, which `doctor` asks from) and refuses anyone else with 403, takes the client's address from their `X-Forwarded-For` and no one else's, and keeps the security headers and the upload ceiling. The balancer must answer on `https://<domain>` and forward to that port; `/health` is its health check. The hop from the balancer to the machine is not encrypted: keep it inside the private network, and limit the security group to the balancer.
 
-A `tunnel` runs one of two ways, and the tenant file names one:
+The Cloudflare tunnel is no longer an access kind. A tenant file that still names it (`kind: tunnel`, `tunnelTokenRef`, `tunnelCredentialsRef`, `tunnelId`) does not load, and `update` refuses to start on it with nothing changed. On the release that runs now, change `deploy.ingress` to `acme` (or one of the kinds above), delete those fields, run that release's installer again, then update. A backup made on the tunnel is restored onto the release it was taken under, changed there, then updated.
 
-```yaml
-deploy:
-  ingress:
-    kind: tunnel
-    tunnelTokenRef: TUNNEL_TOKEN          # remotely managed: the routes are set in Cloudflare's dashboard
-```
-
-```yaml
-deploy:
-  ingress:
-    kind: tunnel
-    tunnelCredentialsRef: TUNNEL_CREDENTIALS   # locally managed: the file `cloudflared tunnel create` wrote
-    tunnelId: 2f6c1d0e-8b3a-4c57-9e41-0a7d5b6c3f18
-credentials:
-  TUNNEL_CREDENTIALS: cloudflared-tunnel.json
-```
-
-For a remotely managed tunnel, create the tunnel and a public hostname pointing at `http://127.0.0.1:3080`. For a locally managed one, put the credentials file at `<clients dir>/<tenant>/cloudflared-tunnel.json` (0600); `veractl render` writes the routing table itself, `<state>/tunnel/config.yml`, with one rule per hostname of the tenant (`domain`, then `domainAliases`) to the head and a 404 for any other name. The credentials are in `tunnel.env`, not in that file, and a credentials file that is not this tunnel's stops the render. A second connector for the same tunnel id shares traffic with the first, so stop an older one before this one starts.
-
-Whichever the kind, the head is told one client address, the one the proxy in front saw, so its limits on sign-ins and messages and its bans count per client. A proxy of your own (`none`) has to add the client's address at the end of `X-Forwarded-For`. Cloudflare's proxy in front of the project's own proxy or of a balancer, without the tunnel, needs Cloudflare's address ranges listed as trusted there, or everyone behind one of its edges shares the limits.
+Whichever the kind, the head is told one client address, the one the proxy in front saw, so its limits on sign-ins and messages and its bans count per client. A proxy of your own (`none`) has to add the client's address at the end of `X-Forwarded-For`. Cloudflare's proxy in front of the project's own proxy or of a balancer needs Cloudflare's address ranges listed as trusted there, or everyone behind one of its edges shares the limits.
 
 The proxy sets security headers, an upload ceiling and long timeouts for a streamed answer, and the authorization server's fixed paths for a tenant with an `oauth-user` server (`src/install/caddy.mjs`).
 
@@ -276,7 +255,6 @@ A view of an MCP App runs in a frame of another origin than the head's, so the i
 | `internal` | the proxy, signed by the same authority as `domain` | make the name resolve on the clients | yes |
 | `private` | your balancer, forwarding to the proxy, which answers that `Host` already | add the name and its certificate to the balancer, then set `appsHost` | once `appsHost` is set |
 | `none` | your proxy | serve that name over HTTPS, forward `/api/mcp/sandbox` of it and nothing else to the head, pass no `Cookie` or `Set-Cookie`, then set `appsHost` | once `appsHost` is set |
-| `tunnel` | nobody | nothing | no |
 
 A missing DNS record on `acme` costs only the Apps: the proxy gets the head's certificate and serves it as before, and keeps asking for the second one. `doctor`'s `apps` row asks for the page and warns, never fails, when the name is not served or answers something else.
 
@@ -399,7 +377,7 @@ Nothing removes them by itself, and a deletion without a person present is only 
 
 ### How an update keeps the head answering
 
-Everything reaches the head at `127.0.0.1:3080`: the services, the proxy or the tunnel, a proxy of your own. 3080 is the **door**, `head-switch`, a Caddy pinned like the proxy, and the head itself listens on 3081. An update starts the release's head as a second container, `vera-librechat-next`, on 3082 beside the running one, and moves the door between them by reloading Caddy: a request already in flight finishes on the head that took it, and the next one goes to the other. In order (`src/install/update/plan.mjs`, `run.mjs`):
+Everything reaches the head at `127.0.0.1:3080`: the services, the proxy, a proxy of your own. 3080 is the **door**, `head-switch`, a Caddy pinned like the proxy, and the head itself listens on 3081. An update starts the release's head as a second container, `vera-librechat-next`, on 3082 beside the running one, and moves the door between them by reloading Caddy: a request already in flight finishes on the head that took it, and the next one goes to the other. In order (`src/install/update/plan.mjs`, `run.mjs`):
 
 1. The release is read and refused if it is not newer, or if it reaches past a release that removes what an earlier one added (`from`). Its images are pulled by digest.
 2. What the update changes is copied aside, to `<state>/update/previous/`: `install.env`, the head's image files and the product's files.
@@ -453,7 +431,7 @@ Everything the product installs or pulls from outside this repository is pinned 
 | the Docker CLI, Compose and Buildx plugins | `deploy/install/Dockerfile` (services image) | version and the sha256 of the download, per architecture |
 | pnpm | `package.json`, `deploy/install/Dockerfile` | version and the registry's integrity value, held to the 9 line |
 | the base images, Caddy, the Docker-in-Docker image of the proofs | `Dockerfile`s, `compose.yml`, `src/install/render-compose.mjs`, `src/install/service-spec.mjs`, `tools/proofs/isolation-image.mjs` | the tag, and the digest of its manifest list |
-| cloudflared, Hindsight, OpenWA, the Google Workspace server, the subscription proxy | `compose.yml` and the constants beside it (`src/install/render-compose.mjs`, `src/tenant/hosted-servers.mjs`, `src/providers/subscription-proxy.mjs`, `src/services/memory-gate/hindsight-compose.mjs`) | version and digest of the manifest list |
+| Hindsight, OpenWA, the Google Workspace server, the subscription proxy | `compose.yml` and the constants beside it (`src/install/render-compose.mjs`, `src/tenant/hosted-servers.mjs`, `src/providers/subscription-proxy.mjs`, `src/services/memory-gate/hindsight-compose.mjs`) | version and digest of the manifest list |
 | telegram-mcp | `compose.yml`, `src/tenant/hosted-servers.mjs` | version and the commit of its tag (upstream publishes no image; Compose builds from the commit) |
 | MongoDB, Meilisearch | `compose.yml` | version alone, held to the 8.0 line and the 1.35 patches |
 | Chrome (Chrome for Testing) | `deploy/browser-container/Dockerfile` | version and the sha256 of the archive; the browser image's tag names it |
@@ -524,7 +502,7 @@ One Compose service per service of the product, behind a Compose profile of the 
 | --- | --- |
 | `api`, `mongodb` | the head and its database (always) |
 | `head-switch` | the door at `127.0.0.1:3080`; forwards to the head on 3081, or to the next head while an update is checked |
-| `proxy` or `tunnel` | the ingress (`caddy`, `cloudflared`) |
+| `proxy` | the ingress (`caddy`) |
 | `escalation` | an agent's question, a gate, a handoff, the push to the phone |
 | `browser-broker`, `docker-guard`, `browser-live` | starts a Chrome container per voice and the only Docker it may call; the live reader behind the head's browser panel |
 | `websearch` | page reading, and a search for a voice whose model cannot search the web itself |
