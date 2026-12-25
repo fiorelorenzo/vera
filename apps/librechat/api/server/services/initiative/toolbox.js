@@ -113,6 +113,34 @@ function sawSource(answers, ref) {
   });
 }
 
+const asPath = (path) => String(path).replace(/^(?:\.\/)+|\/+$/g, '');
+
+/** Notes the files a call of the workspace answered for: the one read or looked at, or those a folder lists. */
+function sawFiles(files, tool, args, text) {
+  const verb = tool.replace(/^workspace_/, '');
+  if (verb === 'read' && args.path) {
+    files.add(asPath(args.path));
+    return;
+  }
+  if (verb !== 'stat' && verb !== 'list') {
+    return;
+  }
+  try {
+    const answer = JSON.parse(text);
+    if (verb === 'stat' && answer.type === 'file' && args.path) {
+      files.add(asPath(args.path));
+    }
+    const folder = args.path ? `${asPath(args.path)}/` : '';
+    for (const entry of answer.entries ?? []) {
+      if (entry.type === 'file') {
+        files.add(`${folder}${entry.name}`);
+      }
+    }
+  } catch {
+    /* an answer that cannot be read shows no file */
+  }
+}
+
 const clip = (text) =>
   text.length > MAX_RESULT_CHARS ? `${text.slice(0, MAX_RESULT_CHARS)}\n[cut]` : text;
 
@@ -206,6 +234,8 @@ async function createToolbox({ person, voice, agentId, contextOf, fetchReads, no
   const recorded = [];
   /** Each answer with what its call asked, for telling a source that was read from one only echoed back. */
   const answers = [];
+  /** The files of the voice's folder the workspace itself answered for: by a read, a stat or a list. */
+  const files = new Set();
   /** When each item a JSON answer held last changed, and each event's own line: what a matter's source said. */
   const versions = new Map();
   let searches = 0;
@@ -321,7 +351,13 @@ async function createToolbox({ person, voice, agentId, contextOf, fetchReads, no
         `${server}__${tool.name}`,
         String(tool.description ?? '').slice(0, 1_000),
         tool.inputSchema ?? object({}, []),
-        async (args, signal) => textOf(await session.call(server, tool.name, args, signal)),
+        async (args, signal) => {
+          const text = textOf(await session.call(server, tool.name, args, signal));
+          if (server === 'workspace') {
+            sawFiles(files, tool.name, args, text);
+          }
+          return text;
+        },
       );
     }
   }
@@ -351,9 +387,8 @@ async function createToolbox({ person, voice, agentId, contextOf, fetchReads, no
     cited: (url) => listedPages.has(url),
     remember: (text) => recorded.push(text.toLowerCase()),
     hasRead: (ref) => sawSource(answers, ref),
-    /** A file is opened by a call that named it and worked, however short it is, or seen in a list. */
-    opened: (ref) =>
-      answers.some(({ asked }) => asked.includes(ref.toLowerCase())) || sawSource(answers, ref),
+    /** A file source: a mail or a page that names a path does not make it a file of the person's. */
+    opened: (ref) => files.has(asPath(ref)),
     versionOf: (ref) => versions.get(ref) ?? null,
     async use(name, args, signal) {
       const tool = tools.get(name);

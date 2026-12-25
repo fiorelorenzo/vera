@@ -162,6 +162,7 @@ async function runRound(round, { contextOf, loadPerson, initiativeFor, zoneOf })
         voice: voice.id,
         workspace: voice.workspace,
         matter,
+        mayWrite,
         call: await modelFor(round, makerTools(voice.workspace)),
         signal,
       });

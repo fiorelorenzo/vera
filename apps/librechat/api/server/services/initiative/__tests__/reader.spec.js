@@ -32,7 +32,7 @@ const voice = {
 };
 const held = {
   req: { user: person, config: {} },
-  setup: { mcpConfig: { post: {}, memory: {}, websearch: {} } },
+  setup: { mcpConfig: { post: {}, memory: {}, websearch: {}, workspace: {} } },
 };
 const LISTED = {
   post: [
@@ -40,6 +40,7 @@ const LISTED = {
     { name: 'send_mail', inputSchema: { type: 'object', properties: {} } },
   ],
   memory: [{ name: 'recall' }, { name: 'retain' }],
+  workspace: [{ name: 'workspace_read' }, { name: 'workspace_list' }],
   websearch: [{ name: 'web_search' }, { name: 'web_fetch' }, { name: 'web_research' }],
 };
 const text = (value) => ({ content: [{ type: 'text', text: value }] });
@@ -66,7 +67,10 @@ const toolbox = (mounted = voice) =>
     voice: mounted,
     agentId: 'agent_acme',
     contextOf: async () => held,
-    fetchReads: async () => ({ post: ['search_mail'] }),
+    fetchReads: async () => ({
+      post: ['search_mail'],
+      workspace: ['workspace_read', 'workspace_list'],
+    }),
     now: Date.now(),
   });
 
@@ -476,16 +480,38 @@ describe('a round of reading', () => {
     ]);
   });
 
+  it('counts a file only where the workspace answered for it, never where a mail named it', async () => {
+    mockInvoke.mockImplementation(async ({ tool }) =>
+      text(
+        tool === 'workspace_list'
+          ? JSON.stringify({ entries: [{ name: 'q4.csv', type: 'file' }] })
+          : `see sums/q3.csv and private/pay.csv ${'words '.repeat(60)}`,
+      ),
+    );
+    const box = await toolbox({ ...voice, servers: ['post', 'workspace'] });
+    await box.use('post__search_mail', { path: 'private/pay.csv' });
+    expect(box.opened('sums/q3.csv')).toBe(false);
+    expect(box.opened('private/pay.csv')).toBe(false);
+    await box.use('workspace__workspace_read', { path: 'sums/q3.csv' });
+    await box.use('workspace__workspace_list', { path: 'sums' });
+    expect(box.opened('sums/q3.csv')).toBe(true);
+    expect(box.opened('sums/q4.csv')).toBe(true);
+    expect(box.opened('private/pay.csv')).toBe(false);
+  });
+
   it('takes a file source only from a file the round opened, and stops writing once it may not', async () => {
     const file = {
       ...matter('f', 'open', 'Sheet'),
       sources: [{ kind: 'file', ref: 'sums/q3.csv' }],
     };
-    const { seen } = await run([
-      say('hand_over', { matters: [file] }),
-      say('post__search_mail', { path: 'sums/q3.csv' }),
-      say('hand_over', { matters: [file] }),
-    ]);
+    const { seen } = await run(
+      [
+        say('hand_over', { matters: [file] }),
+        say('workspace__workspace_read', { path: 'sums/q3.csv' }),
+        say('hand_over', { matters: [file] }),
+      ],
+      { toolboxFor: () => toolbox({ ...voice, servers: ['post', 'workspace'] }) },
+    );
     expect(seen[1]).toMatch(/a file source is a file you read/);
     expect((await states()).Sheet).toBe('open');
     let asked = 0;
