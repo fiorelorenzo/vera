@@ -1,5 +1,5 @@
 import { listItemName, nodeAt } from './labels';
-import { currentValue } from './ops';
+import { currentValue, valueAt } from './ops';
 import type { Staged } from './ops';
 import type { Path, SchemaNode } from './types';
 import type { TranslationKeys } from '~/hooks';
@@ -42,6 +42,24 @@ function pathClass(schema: SchemaNode | undefined, path: Path): RestartClass {
   return UNKNOWN;
 }
 
+/**
+ * The paths that differ between two values, as the service finds them (`changedPaths` in `src/services/settings/fields.mjs`): a
+ * staged block counts as the fields that changed in it, so a voice given a face restarts what the character's field says and not
+ * what the whole `avatar` block would.
+ */
+function changedLeaves(before: unknown, after: unknown, path: Path): Path[] {
+  const isObject = (v: unknown): v is Record<string, unknown> =>
+    v !== null && typeof v === 'object' && !Array.isArray(v);
+  if (JSON.stringify(before) === JSON.stringify(after)) {
+    return [];
+  }
+  if (isObject(before) && isObject(after)) {
+    const keys = new Set([...Object.keys(before), ...Object.keys(after)]);
+    return [...keys].flatMap((key) => changedLeaves(before[key], after[key], [...path, key]));
+  }
+  return [path];
+}
+
 /** The broadest restart class over `paths`: what a change that touches exactly these fields will do (`live` for none), as the bar reads it for what is staged. */
 export function restartOfPaths(schema: SchemaNode | undefined, paths: Path[]): RestartClass {
   return paths.reduce<RestartClass>((all, path) => broader(all, pathClass(schema, path)), 'live');
@@ -78,8 +96,11 @@ export function reachOf(
     restart = broader(restart, 'render');
     everyone = true;
   }
-  for (const { path } of Object.values(staged.edits)) {
-    restart = broader(restart, pathClass(schema, path));
+  for (const { path, value } of Object.values(staged.edits)) {
+    restart = broader(
+      restart,
+      restartOfPaths(schema, changedLeaves(valueAt(config, path), value, path)),
+    );
     const [list, index] = path;
     if ((list === 'roles' || list === 'voices') && typeof index === 'number') {
       (list === 'roles' ? roles : voices).add(listItemName(config ?? {}, list, index, lang));

@@ -5,6 +5,8 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
+import { faceConfigOf } from "../../tenant/face-config.mjs";
+import { loadTenant } from "../../tenant/tenant.mjs";
 import { openAudit } from "./audit.mjs";
 import { ADMIN, EDITOR, READER, NOBODY, USERMGR, fakeExecutor, makeSettings } from "./test-support.mjs";
 import { SVG, jpeg, png, webp } from "./image-fixtures.mjs";
@@ -912,4 +914,56 @@ test("a voice's pictures cannot be turned on where no provider makes one", async
   const before = await s.settings.state(ADMIN);
   assert.deepEqual(before.pictureRoutes, []);
   await rejects(s.settings.change(ADMIN, { ops: [{ op: "set", path: ["voices", 0, "pictures"], value: true }], expectedRevision: before.revision }), { match: /no provider of this tenant can make pictures/ });
+});
+
+// ---- the voices' faces --------------------------------------------------------------------------------------------------
+
+const face = (index, character, more = {}) => ({ op: "set", path: ["voices", index, "avatar"], value: { kind: "character", character, ...more } });
+const looksOf = (s) => faceConfigOf(loadTenant(s.dir));
+
+test("a voice is given a face and the style changes: applied by a render with no rebuild, carried to the head, and undone", async (t) => {
+  const s = await makeSettings();
+  t.after(s.cleanup);
+  const original = readFileSync(join(s.dir, "tenant.yaml"), "utf8");
+  const before = await s.settings.state(ADMIN);
+  const result = await s.settings.change(ADMIN, {
+    ops: [face(0, "nora", { color: "plum", glasses: true }), face(1, "fox", { accessory: "none" }), { op: "set", path: ["brand", "faceStyle"], value: "ink" }],
+    expectedRevision: before.revision,
+  });
+  assert.equal(result.restart, "render");
+  await s.jobs.idle();
+  assert.equal(s.jobs.get(result.job.id).status, "done");
+  assert.ok(s.executor.steps.some((step) => step.kind === "apply" && step.class === "render"), "the head is recreated on what was rendered");
+  assert.ok(!s.executor.steps.some((step) => step.kind === "rebuild"), "no image is built");
+
+  const head = looksOf(s);
+  assert.equal(head.style, "ink");
+  assert.deepEqual(head.looks.chat, { character: "nora", color: "plum", glasses: true });
+  assert.deepEqual(head.looks.acme, { character: "fox", accessory: "none" });
+
+  const [entry] = (await s.settings.history(ADMIN)).entries;
+  await s.settings.undo(ADMIN, { commit: entry.id });
+  assert.equal(readFileSync(join(s.dir, "tenant.yaml"), "utf8"), original);
+  await s.jobs.idle();
+  assert.equal(looksOf(s).looks.acme, undefined, "the voice is back to its own mark");
+});
+
+test("the main voice takes only a woman: a man or a creature is refused, however it gets there, and nothing is saved", async (t) => {
+  const s = await makeSettings();
+  t.after(s.cleanup);
+  const original = readFileSync(join(s.dir, "tenant.yaml"), "utf8");
+  for (const character of ["teo", "fox"]) {
+    const error = await s.settings.change(ADMIN, { ops: [face(0, character)] }).then(() => null, (e) => e);
+    assert.equal(error?.status, 422, `${character} is refused`);
+    assert.deepEqual(error.problems.map((problem) => problem.path), ["voices[0].avatar.character"]);
+    assert.match(error.problems[0].message, /the root voice takes only a woman/);
+  }
+  // The same rule when a voice that wears a creature is made the main one.
+  const moved = await s.settings
+    .change(ADMIN, { ops: [{ op: "set", path: ["voices", 0, "softDefault"], value: false }, { op: "set", path: ["voices", 2, "softDefault"], value: true }] })
+    .then(() => null, (e) => e);
+  assert.equal(moved?.status, 422);
+  assert.deepEqual(moved.problems.map((problem) => problem.path), ["voices[2].avatar.character"]);
+  assert.equal(readFileSync(join(s.dir, "tenant.yaml"), "utf8"), original);
+  assert.equal(s.executor.steps.length, 0);
 });

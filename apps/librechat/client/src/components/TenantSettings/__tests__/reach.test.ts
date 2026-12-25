@@ -101,6 +101,31 @@ describe('what saving what is staged will do', () => {
     expect(reach(staged)).toMatchObject({ restart: 'sync', everyone: false, voices: ['Vera'] });
   });
 
+  it('classes a whole block by the fields that changed in it, as the service does', () => {
+    const faces: SchemaNode = {
+      properties: {
+        voices: {
+          items: {
+            properties: {
+              avatar: {
+                'x-vera': { restart: 'sync' },
+                anyOf: [
+                  { properties: { kind: node('sync'), hue: node('sync') } },
+                  { properties: { kind: node('sync'), character: node('render') } },
+                ],
+              } as unknown as SchemaNode,
+            },
+          },
+        },
+      },
+    };
+    const held = { voices: [{ id: 'main', avatar: { kind: 'initial', hue: 'a' } }] };
+    const next = (value: Record<string, string>) =>
+      reachOf(stage(EMPTY_STAGED, held, ['voices', 0, 'avatar'], value), held, faces, 'en').restart;
+    expect(next({ kind: 'initial', hue: 'b' })).toBe('sync');
+    expect(next({ kind: 'character', character: 'nora' })).toBe('render');
+  });
+
   it('reaches only the roles named when every change is to a role, and everyone once one is not', () => {
     let staged = stage(EMPTY_STAGED, config, ['roles', 1, 'grants'], ['x']);
     expect(reach(staged)).toMatchObject({ everyone: false, roles: ['Sitters'], voices: [] });

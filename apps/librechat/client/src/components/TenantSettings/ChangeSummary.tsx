@@ -1,11 +1,13 @@
 import { useLocalize } from '~/hooks';
 import { describePath } from './labels';
+import { STYLE_NAMES, avatarWords } from './voices/face';
+import { styleOf } from '~/components/Face/look';
 import { lineDiff, pathText, showValue, valueAt } from './ops';
 import type { Staged } from './ops';
 import { backupDirText } from './ops';
 import { refLabel } from './models/ops';
 import type { BackupSchedule, BackupsAnswer } from './useBackups';
-import type { SchemaNode } from './types';
+import type { Path, SchemaNode } from './types';
 import { formatWeekday } from '~/utils';
 
 const TONE = {
@@ -100,6 +102,16 @@ export function ChangeSummary({
     }
     return showValue(value);
   };
+  /** The same, for the two fields a face is chosen with, which read as what the person picked rather than as the file's block. */
+  const sayAt = (path: Path, value: unknown): string => {
+    if (path[0] === 'voices' && path[2] === 'avatar' && path.length === 3) {
+      return avatarWords(value, localize);
+    }
+    if (path[0] === 'brand' && path[1] === 'faceStyle') {
+      return localize(STYLE_NAMES[styleOf({ style: value })]);
+    }
+    return say(value);
+  };
   return (
     <div className="max-h-64 overflow-auto text-xs" data-testid="change-summary">
       <ul className="flex flex-col gap-2">
@@ -110,11 +122,11 @@ export function ChangeSummary({
             </span>
             <div className={`mt-0.5 rounded px-1 break-words ${TONE.del}`}>
               {MARK.del}
-              {say(valueAt(config, path))}
+              {sayAt(path, valueAt(config, path))}
             </div>
             <div className={`rounded px-1 break-words ${TONE.add}`}>
               {MARK.add}
-              {say(value)}
+              {sayAt(path, value)}
             </div>
           </li>
         ))}

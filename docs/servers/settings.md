@@ -1017,6 +1017,18 @@ models[] }` (`settings.write`) is what an administrator does with the others: `h
 *new* only). `GET /v1/state` carries `modelCatalog`: per provider `{ id, label, kind, listable, checkedAt, ok, code?, counts, models[] }` and
 per model `{ id, label, enabled, upstream, new, hidden, retired, goneAt?, uses[], givenTo[] }`.
 
+## A voice's face
+
+With `features.face` on, a voice's page in Settings is where its face is chosen: the characters by group (the main voice is offered only
+the women's, the others also keep a logo, glyph or initial), the colour, the accessory, the glasses and `brand.faceStyle`, one style for
+all the voices, with a preview that moves and can be tried in each state. It is the same change as any other: `voices[].avatar` set to
+`{ kind: character, character, color?, accessory?, glasses? }` (a field left at the character's own is left out) and `brand.faceStyle`,
+validated by the tenant schema, which refuses a man or a creature on the voice a new chat opens on whoever asks, committed, audited and
+undone from the history. Their restart class is **`render`**: the head reads the faces from its environment (`TENANT_FACE`), so
+`veractl up` renders them and recreates the head's container, about a minute, with no image to build. A page already open reads the new
+config when the change it made has been applied, any other at its next load. Without `settings.write` the page shows the choices and
+changes nothing; with `features.face` off it offers only the picture below.
+
 ## A voice's picture
 
 A voice's picture is `voices[].avatar` (`glyph`, `logo` or `initial`, and a palette `hue`); a logo is a file under `brand/`. The Settings
