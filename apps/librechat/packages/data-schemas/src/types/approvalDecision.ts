@@ -28,8 +28,12 @@ export type ApprovalSummary = {
   file?: { name: string; sizeBytes?: number };
 };
 
+/** A question of Vera Code the person answered: what was asked, about which card, and the answer chosen. Never typed words. */
+export type ApprovalQuestion = { title: string; card?: string; answer?: string };
+
 /**
- * One decision on one paused tool call. Never holds the arguments, the edited arguments or a
+ * One decision on one paused tool call, or one answered question of Vera Code, which has `question` and, in the place of the
+ * conversation, action and call, the id of the gate it was asked through. Never holds the arguments, the edited arguments or a
  * `respond` text: the conversation has the arguments, and this row says who decided what, when.
  */
 export type ApprovalDecision = {
@@ -50,6 +54,7 @@ export type ApprovalDecision = {
   reason?: string;
   /** Absent on rows recorded before summaries existed, and on calls whose arguments carry no fact. */
   summary?: ApprovalSummary;
+  question?: ApprovalQuestion;
   decidedAt: Date;
   outcome?: ApprovalOutcome;
   outcomeAt?: Date;

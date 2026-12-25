@@ -43,3 +43,18 @@ test("a question of Vera Code carries what it is about, another asker's stays as
   assert.equal((await answer({ answer: "Ask for a correction", text: "Keep the old default" })).status, 200);
   assert.deepEqual(resolved[0][2].content, { answer: "Ask for a correction", text: "Keep the old default" });
 });
+
+test("an answer to a question of Vera Code says what was answered for the ledger, without typed words; another question's says nothing", async () => {
+  const about = { v: 1, kind: "choice", title: "Keep the chosen model", summary: "Which name?", card: "DEMO-7", facts: [], links: [], answers: [] };
+  const open = (id, form) => ({ ...gate(id, "u-bo", form), options: [] });
+  const gates = [
+    { ...gate("merge", "u-bo", { code: true, about: { ...about, kind: "merge", answers: [{ value: "Yes", label: "Merge it" }, { value: "No", label: "Not now" }] } }) },
+    open("choice", { code: true, about }),
+    gate("plain", "u-bo"),
+  ];
+  const asks = createHeadAsks({ tenant: () => tenant, secrets: { list: () => [] }, listGates: async () => gates, getGate: async (id) => gates.find((each) => each.id === id), resolveGate: async () => {}, state: { postedGates: {} }, claims: new Set(), save: () => {} });
+  const answer = async (gateId, content) => (await asks.answerGate({ gateId, action: "accept", content }, member)).body.asked;
+  assert.deepEqual(await answer("merge", { answer: "Yes" }), { title: "Keep the chosen model", card: "DEMO-7", answer: "Merge it" });
+  assert.deepEqual(await answer("choice", { answer: "the second name" }), { title: "Keep the chosen model", card: "DEMO-7" });
+  assert.equal(await answer("plain", { answer: "Yes" }), undefined);
+});

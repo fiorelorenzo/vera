@@ -13,6 +13,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocalize } from '~/hooks';
 import { useBrowserPanelEnabled } from '~/hooks/useBrowserLive';
 import { useTenantAsks } from '~/hooks/useTenantAsks';
+import type { TenantAsk } from '~/hooks/useTenantAsks';
 import { cn } from '~/utils';
 import { Reveal } from '../Reveal';
 import GateAsk from './GateAsk';
@@ -25,10 +26,12 @@ export interface AskStackProps {
   scope: AskScope;
   /** The `ask` of a deep link: this card is brought into view and focused once. */
   focusId?: string | null;
+  /** Questions of the scope another list draws are left out. */
+  filter?: (ask: TenantAsk) => boolean;
   className?: string;
 }
 
-export default function AskStack({ scope, focusId = null, className }: AskStackProps) {
+export default function AskStack({ scope, focusId = null, filter, className }: AskStackProps) {
   const localize = useLocalize();
   const { asks, submitSecret, cancelSecret, answerGate } = useTenantAsks();
   const browserPanel = useBrowserPanelEnabled();
@@ -42,6 +45,7 @@ export default function AskStack({ scope, focusId = null, className }: AskStackP
   const visible = asksInScope(asks, scope, browserPanel).filter(
     (ask) =>
       !gone.includes(ask.id) &&
+      (filter == null || filter(ask)) &&
       !(ask.kind === 'gate' && ask.status === 'answered' && wasAnsweredHere(ask.id)),
   );
   const target = focusId != null && visible.some((ask) => ask.id === focusId) ? focusId : null;

@@ -66,6 +66,17 @@ The decision on an approval card (approve, reject, edit, respond, with a reject 
 
 Without a page, "who approved this and when" means opening the conversation.
 
+- **What waits, at its top (LOR-1869).** `ApprovalLedger/WaitingSection.tsx` lists, from the stores the head already keeps (`useWaiting`):
+  the open questions of the escalation service (`GET /api/tenant/asks`: a question that carries `about` is a row answered in place,
+  `Chat/Initiative/Row.tsx`; any other is the card it always was), the chats paused on an approval or a question (the ids of
+  `GET /api/agents/chat/active`'s `waitingJobIds`, named by `GET /api/approvals/waiting`: title and the tools held, never arguments), and
+  the person's own artifacts with a required question unanswered (`answered < total` of `GET /api/artifacts/items`; the artifact's record
+  in the gate store stays open until the answers are sent, so it is not what is counted). The sidebar's entry carries the same count.
+- **Answered questions of Vera Code are rows of the record.** The escalation service's answer route says what was answered
+  (`asked`: the question's title, the card, the label of the answer chosen, never typed words) and `POST /api/tenant/asks/:gateId/answer`
+  writes it (`recordAnsweredQuestion`) as a `respond` row with `question`, the gate's id standing for conversation, action and call. An
+  answer given elsewhere than this route (a Jira comment) has no row.
+
 - **Where it lives.** `/approvals`, opened from the account menu (`AccountSettings.tsx`, `data-testid="nav-approvals"`)
   and from the rail. It is a page, not a sidebar panel: the one page route the sidebar had at first,
   Insights, is special-cased across the routes, the link hook, the sidebar, its expanded panel and the three mobile
@@ -75,7 +86,7 @@ Without a page, "who approved this and when" means opening the conversation.
   person had the side bar expanded , and opening a panel from the
   rail or the open button leaves the page for a new chat, as Insights always did. The mobile drawer is unchanged.
 - **Data.** `GET /api/approvals/ledger?state&q&cursor&limit` (`api/server/routes/approvals.js`,
-  `approvalLedger.js` `listApprovalLedger`, data-schemas `listApprovalLedger`): newest first, 50 a page, a cursor of
+  `approvalLedger.js` `listApprovalLedger`, data-schemas `listApprovalLedger`): the decisions, never what still waits, newest first, 50 a page, a cursor of
   decision time plus row id so rows decided in the same moment neither repeat nor vanish, the counts of every
   state under the same person and search, and the time of the tenant's first row (the day the ledger starts).
   Errors are codes (`INVALID_LEDGER_QUERY`, `LEDGER_UNAVAILABLE`), never text.
@@ -100,16 +111,6 @@ Without a page, "who approved this and when" means opening the conversation.
   `unknown` ("Esito sconosciuto: l'azione potrebbe essere partita"), in the filter, the counts and the row alike
   (`LEDGER_PENDING_MAX_AGE_MS`, `approvalLedgerState`/`approvalLedgerOutcome`). The stored row is never rewritten by
   this, and an outcome that does arrive late still settles it and is shown.
-- **Calls waiting for an answer.** A call nobody has decided has no row, so a run waiting on a person was invisible here (a carousel run
-  of a client voice waited 50 minutes with 0 pending). `listApprovalLedger` therefore also reads the viewer's own paused runs from the
-  job store (`listWaitingCalls`: `getActiveJobIdsForUser`, then each job that is `requires_action` with a tool approval, one entry per
-  paused call; a subagent's call waits on its parent's job, so it is counted like any other) and returns them as `pending` rows with
-  `decision: null` and `waiting: true`, `decidedAt` being when the call began to wait, the summary "Aspetta la tua risposta nella
-  conversazione", and the conversation link of the run. They count under `pending` and `all` on every page and under the search, are listed
-  first (the oldest wait first) on the first page of the unfiltered and the `pending` views only, and are the viewer's own even for a
-  reader of everyone's decisions, since a pause is answered by the person it was asked of. Nothing is stored: a run that was stopped, a
-  pause that was answered or one past its expiry is no longer listed by the store, so the count cannot go stale. An unreadable store
-  leaves the page without them (a warning is logged), never without the decisions. The paused run's own arguments are not read.
 - **Layout.** From 760px a gridded table (Quando, Strumento, Riepilogo, Decisione, Chi, rows near 68px, a stronger
   rule under the header, date and time right-aligned in tabular numerals), below it one card per decision; a
   search, one chip per state with its count, the note that the ledger starts on the first recorded day, and
@@ -120,9 +121,9 @@ Without a page, "who approved this and when" means opening the conversation.
   row agree, counts, own rows, text search not a pattern, paging through equal times, forged cursors, the day the
   ledger starts, another tenant never listed), `routes/__tests__/approvals.spec.js` (capabilities, bad queries
   answered with a code, the viewer's tenant passed on), `approvalLedger.spec.js` (names, conversation only on own rows, no argument text,
-  and the calls waiting for an answer: counted, listed first on the first page only, searched, never another person's, a failing job
-  store), `subagentApprovalReload.e2e.spec.js` (a real subagent paused on a gated call counted as pending, then settled by its answer) and
-  `ApprovalLedger/__tests__` (both languages, no key name on the page, states, links, empty, error, filtered).
+  the chats waiting for an answer: named, never another person's, the oldest first; an answered question's row), `subagentApprovalReload.e2e.spec.js`
+  (a real subagent paused on a gated call listed as waiting, then gone once answered) and
+  `ApprovalLedger/__tests__` (both languages, no key name on the page, states, links, empty, error, filtered, and what waits).
 - **A merge of upstream must keep** the mount lines in `api/server/index.js` and `routes/index.js`, the `approvals` route in
   `client/src/routes/index.tsx` and the menu item in `AccountSettings.tsx`: a dropped one shows as a page that
   does not open or a menu without the entry.

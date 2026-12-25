@@ -38,6 +38,8 @@ const {
   recordApprovalOutcome,
   recordNativeCallOutcome,
   listApprovalLedger,
+  listWaitingChats,
+  recordAnsweredQuestion,
   takeApprovedCall,
   takeApprovedFiles,
   splitToolName,
@@ -504,6 +506,31 @@ describe('listApprovalLedger', () => {
     });
   });
 
+  it('lists an answered question of Vera Code with what was asked and who answered, and no conversation', async () => {
+    mockDb.listApprovalLedger.mockResolvedValue(
+      page([
+        row({
+          conversationId: 'gate-1',
+          tool: 'vera_code',
+          server: undefined,
+          decision: 'respond',
+          state: 'answered',
+          question: { title: 'Save the model', card: 'DEMO-1', answer: 'Merge' },
+        }),
+      ]),
+    );
+
+    const result = await listApprovalLedger({ viewerId: mine, canReadAll: false });
+
+    expect(result.rows[0]).toMatchObject({
+      state: 'answered',
+      question: { title: 'Save the model', card: 'DEMO-1', answer: 'Merge' },
+      who: { name: 'Luca', own: true },
+      conversation: null,
+    });
+    expect(mockConversations).not.toHaveBeenCalled();
+  });
+
   it('marks an own row whose conversation is gone', async () => {
     mockConversations.rows.current = [];
     mockDb.listApprovalLedger.mockResolvedValue(page([row({})]));
@@ -537,34 +564,10 @@ describe('listApprovalLedger', () => {
   });
 });
 
-/** A call that waits for an answer has no row in the ledger yet: the job store is where it is held until a person decides. */
-describe('listApprovalLedger: the calls waiting for an answer', () => {
+/** A pause that waits for an answer is in the job store, the one place that holds it until a person decides. */
+describe('listWaitingChats', () => {
   const mine = 'aaaaaaaaaaaaaaaaaaaaaaaa';
   const pausedAt = Date.parse('2026-12-15T18:46:00.000Z');
-  const decided = {
-    _id: { toString: () => 'row' },
-    user: mine,
-    conversationId: 'c1',
-    tool: 'send_gmail_message',
-    server: 'gws-personal',
-    decision: 'approve',
-    state: 'approved',
-    outcome: 'done',
-    decidedAt: new Date('2026-12-15T18:45:10.000Z'),
-  };
-  const ledger = (rows) => ({
-    rows,
-    counts: {
-      all: rows.length,
-      approved: rows.length,
-      edited: 0,
-      rejected: 0,
-      answered: 0,
-      pending: 0,
-    },
-    nextCursor: null,
-    startedAt: new Date('2026-12-01T09:00:00.000Z'),
-  });
   /** What the job store holds for a run paused on one call: a subagent's, which waits on its parent's job. */
   const pausedJob = (over = {}) => ({
     status: 'requires_action',
@@ -598,218 +601,104 @@ describe('listApprovalLedger: the calls waiting for an answer', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
-    mockUsers.rows.current = [{ _id: mine, name: 'Luca' }];
-    mockAgents.rows.current = [{ id: 'agent_x', name: 'Seaview' }];
-    mockConversations.rows.current = [{ conversationId: 'c1' }];
-    mockDb.listApprovalLedger.mockResolvedValue(ledger([decided]));
+    mockConversations.rows.current = [{ conversationId: 'c9', title: 'Seaview site' }];
     holdJobs({});
   });
 
-  it('lists a paused subagent call as a pending row with no decision, first, and counts it', async () => {
+  it('names a paused chat by its title and the calls it holds, and never their arguments', async () => {
     holdJobs({ c9: pausedJob() });
 
-    const result = await listApprovalLedger({ viewerId: mine, canReadAll: false });
+    const chats = await listWaitingChats({ viewerId: mine });
 
     expect(mockJobs.getActiveJobIdsForUser).toHaveBeenCalledWith(mine, undefined);
-    expect(result.rows.map((r) => r.id)).toEqual(['waiting:act_w:toolu_nested', 'row']);
-    expect(result.rows[0]).toEqual({
-      id: 'waiting:act_w:toolu_nested',
-      decidedAt: '2026-12-15T18:46:00.000Z',
-      tool: 'CallWixSiteAPI',
-      server: 'wix-site',
-      decision: null,
-      state: 'pending',
-      outcome: null,
-      withheld: null,
-      reason: null,
-      waiting: true,
-      who: { name: 'Luca', own: true },
-      voice: 'Seaview',
-      conversation: { id: 'c9', exists: true },
-    });
-    expect(result.counts).toMatchObject({ pending: 1, approved: 1, all: 2 });
-    expect(JSON.stringify(result)).not.toContain('secret-argument');
+    expect(chats).toEqual([
+      {
+        conversationId: 'c9',
+        title: 'Seaview site',
+        tools: ['CallWixSiteAPI'],
+        since: '2026-12-15T18:46:00.000Z',
+      },
+    ]);
+    expect(JSON.stringify(chats)).not.toContain('secret-argument');
   });
 
-  it('names the subagent, not the chat voice, on the row of a call it has not answered yet', async () => {
-    mockAgents.rows.current = [
-      { id: 'agent_x', name: 'Seaview' },
-      { id: 'agent_sub', name: 'Harbour' },
-    ];
-    const job = pausedJob();
-    job.metadata.pendingAction.payload.subagent = { agent_id: 'agent_sub', run_id: 'run_1' };
-    holdJobs({ c9: job });
+  it('lists a chat that asked a question of its own, with no call to name', async () => {
+    const asked = pausedJob();
+    asked.metadata.pendingAction.payload = { type: 'ask_user_question', question: 'Which one?' };
+    holdJobs({ c9: asked });
 
-    const result = await listApprovalLedger({ viewerId: mine, canReadAll: false });
+    const chats = await listWaitingChats({ viewerId: mine });
 
-    expect(result.rows[0].voice).toBe('Harbour');
+    expect(chats.map((chat) => [chat.conversationId, chat.tools])).toEqual([['c9', []]]);
   });
 
-  it('falls back to the voice of the run when the subagent is no voice of its own', async () => {
-    const job = pausedJob();
-    job.metadata.pendingAction.payload.subagent = { agent_id: 'agent_unnamed', run_id: 'run_1' };
-    holdJobs({ c9: job });
-
-    const result = await listApprovalLedger({ viewerId: mine, canReadAll: false });
-
-    expect(result.rows[0].voice).toBe('Seaview');
-  });
-
-  it('asks the store for the viewer’s tenant, and for nobody else’s runs', async () => {
+  it('asks the store for the viewer’s tenant, and lists nobody else’s runs', async () => {
     holdJobs({ c9: pausedJob({ userId: 'someone-else' }) });
 
-    const result = await listApprovalLedger({ viewerId: mine, tenantId: 'acme', canReadAll: true });
+    const chats = await listWaitingChats({ viewerId: mine, tenantId: 'acme' });
 
     expect(mockJobs.getActiveJobIdsForUser).toHaveBeenCalledWith(mine, 'acme');
-    expect(result.counts.pending).toBe(0);
-    expect(result.rows.map((r) => r.id)).toEqual(['row']);
+    expect(chats).toEqual([]);
   });
 
   it('is not there for a run that is running or one the store no longer holds', async () => {
     holdJobs({ running: { ...pausedJob(), status: 'running' }, gone: null });
 
-    const result = await listApprovalLedger({ viewerId: mine, canReadAll: false });
-
-    expect(result.counts).toMatchObject({ pending: 0, all: 1 });
-    expect(result.rows.map((r) => r.id)).toEqual(['row']);
+    expect(await listWaitingChats({ viewerId: mine })).toEqual([]);
   });
 
-  it('is not there for a question the model asked: only a tool approval is a call to decide', async () => {
-    const asked = pausedJob();
-    asked.metadata.pendingAction.payload = { type: 'ask_user_question', question: 'Which one?' };
-    holdJobs({ c9: asked });
-
-    const result = await listApprovalLedger({ viewerId: mine, canReadAll: false });
-
-    expect(result.counts.pending).toBe(0);
-  });
-
-  it('lists every call of a paused batch, the one that has waited longest first', async () => {
-    const batch = pausedJob();
-    batch.metadata.pendingAction.payload.action_requests.push({
-      name: 'retain_mcp_team-memory',
-      tool_call_id: 'toolu_second',
-      arguments: {},
-    });
+  it('puts the chat that has waited longest first, one row each, with no title when none is kept', async () => {
     const earlier = pausedJob();
     earlier.metadata.pendingAction = {
       ...earlier.metadata.pendingAction,
-      actionId: 'act_e',
       conversationId: 'c7',
       createdAt: pausedAt - 60_000,
     };
-    holdJobs({ c9: batch, c7: earlier });
+    holdJobs({ c9: pausedJob(), c7: earlier });
 
-    const result = await listApprovalLedger({ viewerId: mine, canReadAll: false });
+    const chats = await listWaitingChats({ viewerId: mine });
 
-    expect(result.rows.slice(0, 3).map((r) => r.id)).toEqual([
-      'waiting:act_e:toolu_nested',
-      'waiting:act_w:toolu_nested',
-      'waiting:act_w:toolu_second',
+    expect(chats.map((chat) => [chat.conversationId, chat.title])).toEqual([
+      ['c7', null],
+      ['c9', 'Seaview site'],
     ]);
-    expect(result.counts.pending).toBe(3);
-  });
-
-  it('counts them on every view but lists them only on the first page of the unfiltered or pending view', async () => {
-    holdJobs({ c9: pausedJob() });
-
-    const pending = await listApprovalLedger({
-      viewerId: mine,
-      canReadAll: false,
-      state: 'pending',
-    });
-    const approved = await listApprovalLedger({
-      viewerId: mine,
-      canReadAll: false,
-      state: 'approved',
-    });
-    const older = await listApprovalLedger({
-      viewerId: mine,
-      canReadAll: false,
-      cursor: '1.aaaaaaaaaaaaaaaaaaaaaaaa',
-    });
-
-    expect(pending.rows.some((r) => r.waiting)).toBe(true);
-    expect(approved.rows.some((r) => r.waiting)).toBe(false);
-    expect(older.rows.some((r) => r.waiting)).toBe(false);
-    for (const view of [pending, approved, older]) {
-      expect(view.counts.pending).toBe(1);
-    }
-  });
-
-  it('answers the search the decided rows answer, on the tool, the server and the name the agent holds', async () => {
-    holdJobs({ c9: pausedJob() });
-
-    const matching = await listApprovalLedger({ viewerId: mine, canReadAll: false, q: 'WIX-site' });
-    const other = await listApprovalLedger({ viewerId: mine, canReadAll: false, q: 'gmail' });
-
-    expect(matching.counts.pending).toBe(1);
-    expect(matching.rows.some((r) => r.waiting)).toBe(true);
-    expect(other.counts.pending).toBe(0);
-    expect(other.rows.some((r) => r.waiting)).toBe(false);
-  });
-
-  it('still lists the decisions when the job store cannot be read', async () => {
-    mockJobs.getActiveJobIdsForUser.mockRejectedValue(new Error('store down'));
-
-    const result = await listApprovalLedger({ viewerId: mine, canReadAll: false });
-
-    expect(result.rows.map((r) => r.id)).toEqual(['row']);
-    expect(result.counts.pending).toBe(0);
   });
 });
 
-/** The digest a card showed for a workspace file travels with the approval to the call that sends it, once, and only for an approved call. */
-describe('takeApprovedFiles', () => {
-  const driveAction = {
-    ...pendingAction,
-    payload: {
-      ...pendingAction.payload,
-      action_requests: [
-        {
-          name: 'create_drive_file_mcp_gws-personal',
-          tool_call_id: 'call_f',
-          arguments: { base64_content: { workspace_path: 'a.pdf' } },
-          files: [
-            {
-              argument: 'base64_content',
-              path: 'a.pdf',
-              name: 'a.pdf',
-              sizeBytes: 9,
-              sha256: 'ab'.repeat(32),
-            },
-            { argument: 'other', path: 'b.pdf', error: 'not found' },
-          ],
-        },
-      ],
-    },
-  };
-  const take = (over = {}) =>
-    takeApprovedFiles({ userId: 'u1', conversationId: 'c1', toolCallId: 'call_f', ...over });
+describe('recordAnsweredQuestion', () => {
+  const mine = 'aaaaaaaaaaaaaaaaaaaaaaaa';
 
-  beforeEach(() => jest.clearAllMocks());
-
-  it('hands the approved call its digests once, and only those of files the card could read', async () => {
-    await recordApprovalDecisions({
-      userId: 'u1',
-      conversationId: 'c1',
-      pendingAction: driveAction,
-      decisions: [{ tool_call_id: 'call_f', decision: 'approve' }],
-    });
-    expect(take({ userId: 'u2' })).toEqual([]);
-    expect(take()).toEqual([
-      { argument: 'base64_content', path: 'a.pdf', sha256: 'ab'.repeat(32) },
-    ]);
-    expect(take()).toEqual([]);
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockDb.recordApprovalDecisions.mockResolvedValue(1);
   });
 
-  it('keeps nothing for a rejected call', async () => {
-    await recordApprovalDecisions({
-      userId: 'u1',
-      conversationId: 'c1',
-      pendingAction: driveAction,
-      decisions: [{ tool_call_id: 'call_f', decision: 'reject' }],
+  it('keeps who answered, what was asked and the answer chosen, under the question’s own id', async () => {
+    await recordAnsweredQuestion({
+      userId: mine,
+      gateId: 'gate-1',
+      asked: { title: 'Save the model', card: 'DEMO-1', answer: 'Merge' },
     });
-    expect(take()).toEqual([]);
+
+    expect(mockDb.recordApprovalDecisions).toHaveBeenCalledWith([
+      {
+        user: mine,
+        conversationId: 'gate-1',
+        actionId: 'gate-1',
+        toolCallId: 'gate-1',
+        name: 'vera_code',
+        tool: 'vera_code',
+        decision: 'respond',
+        question: { title: 'Save the model', card: 'DEMO-1', answer: 'Merge' },
+      },
+    ]);
+  });
+
+  it('never fails the answer when the ledger cannot be written', async () => {
+    mockDb.recordApprovalDecisions.mockRejectedValue(new Error('store down'));
+
+    await expect(
+      recordAnsweredQuestion({ userId: mine, gateId: 'gate-1', asked: { title: 'x' } }),
+    ).resolves.toBe(0);
   });
 });

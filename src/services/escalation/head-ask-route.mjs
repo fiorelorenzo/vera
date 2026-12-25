@@ -46,6 +46,21 @@ const ok = (extra) => ({ status: 200, body: { ok: true, ...extra } });
  */
 const ownAsk = (gate) => Boolean(gate.form?.ask || gate.form?.lease?.machine || gate.form?.code || gate.form?.source === "finding");
 
+/**
+ * What was answered, for the head's ledger, when the question is one of Vera Code: its title, its card and the answer chosen, in the
+ * words its button had. Words the person typed are not part of it. Null for any other question.
+ */
+function askedOf(gate, chosen, answer) {
+  if (!gate.form?.code && gate.form?.source !== "finding") return null;
+  const about = isAbout(gate.form.about) ? gate.form.about : null;
+  const label = chosen?.label ?? (gate.options?.includes(answer) ? answer : undefined);
+  return {
+    title: about?.title ?? String(gate.question).split("\n")[0].slice(0, 500),
+    ...(about?.card ? { card: about.card } : {}),
+    ...(label ? { answer: label } : {}),
+  };
+}
+
 const passwordStatus = (status) => ({ pending: "pending", submitted: "answered", filled: "answered", cancelled: "cancelled", expired: "expired", refused: "expired" })[status] ?? "expired";
 
 /**
@@ -183,7 +198,8 @@ export function createHeadAsks({ tenant, secrets, listGates, getGate, resolveGat
     });
     if (verdict !== "resolved") return replay();
     log(`gate ${gateId} answered from the head`);
-    return ok({ replay: false, gateId });
+    const asked = askedOf(gate, chosen, given.answer);
+    return ok({ replay: false, gateId, ...(asked ? { asked } : {}) });
   }
 
   return { list, submitSecret, cancelSecret, answerGate };
