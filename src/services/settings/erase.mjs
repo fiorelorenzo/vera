@@ -19,6 +19,7 @@ import { failed, kept, outcome } from "../../erasure/route.mjs";
 import { secretFilePath } from "../../secrets/secret-files.mjs";
 import { slotsOf } from "../../tenant/address-slots.mjs";
 import { normalizeEmail } from "../../tenant/capabilities.mjs";
+import { sandboxEgressDirName } from "../workspace/sandbox-shape.mjs";
 import { hostedOf } from "../../tenant/hosted-servers.mjs";
 import { eraseConfigOps } from "./erase-config.mjs";
 

@@ -4,6 +4,7 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { add } from "./outbox.mjs";
 import { blocked, holdBack, ordered, pendingReady, unmarked } from "./queue.mjs";
+import { isBeingErased } from "./erase.mjs";
 
 export const HEARTBEAT_MS = 30_000;
 /** A run token is good this long at most; a claim that lives on is given a new one an hour before. */

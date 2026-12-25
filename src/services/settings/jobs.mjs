@@ -209,6 +209,13 @@ export function createJobs({ dir, executor, now = () => new Date(), rebuild = "q
         .reverse()
         .slice(0, limit)
         .map((n) => JSON.parse(readFileSync(join(dir, n), "utf8"))),
+    /** Removes every job that has finished: what it was about can no longer be undone (a person was erased). */
+    forgetFinished() {
+      for (const name of readdirSync(dir).filter((n) => n.endsWith(".json"))) {
+        const job = read(name.slice(0, -5));
+        if (job && job.status !== "queued" && job.status !== "running") rmSync(fileOf(job.id), { force: true });
+      }
+    },
     /** Resolves when every queued job has finished (tests, shutdown). */
     idle: () => chain,
   };
