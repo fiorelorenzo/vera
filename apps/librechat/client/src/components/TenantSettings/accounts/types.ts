@@ -57,6 +57,8 @@ export type AccountsAnswer = {
   serviceHolders?: string[];
   /** The roles an account can be given to, by name (`member` included). Only an administrator's answer has it. */
   roles?: string[];
+  /** Whose own memory waits for want of an account or key of theirs that can do it (emails). Only an administrator's answer has it, with memory on. */
+  memoryWaiting?: string[];
 };
 
 export type SignInStart = { state: string; url: string; expiresIn: number };

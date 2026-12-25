@@ -17,8 +17,8 @@ import type { ModelGroup } from './ops';
 type Config = Record<string, any>;
 
 /**
- * Whom an account can be given to besides a person and a role: the memory role (`service:memory`), with whose account Hindsight extracts.
- * Every other job done for a person spends that person's own accounts.
+ * Whom an account can be given to besides a person and a role: the memory role (`service:memory`), with whose account the memory work on the
+ * group archive is done. A person's own archive, like every other job done for a person, spends that person's own accounts.
  */
 export type HolderId = 'memory';
 
@@ -48,7 +48,7 @@ export const SERVICE_USE: Record<ServiceId | 'summaries', TranslationKeys> = {
 
 /** A holder as a use reads in a name: the services by their names, and the memory role. */
 export const HOLDER_NAME: Record<HolderId, TranslationKeys> = {
-  memory: 'com_tenant_settings_services_name_memory',
+  memory: 'com_tenant_settings_services_holder_memory',
 };
 
 /** The provider kinds whose own search tool the research service can call (a plan counts, through the proxy). */
