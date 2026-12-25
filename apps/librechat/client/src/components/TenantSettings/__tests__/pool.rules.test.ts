@@ -34,6 +34,7 @@ const slotWords = {
     cards: 'Approval cards',
     writing: 'Writing in your name',
     secondRead: 'Second read',
+    initiative: 'Initiative',
   },
 };
 

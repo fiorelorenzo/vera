@@ -104,7 +104,7 @@ export const providerOfKind = (tenant, kind) => tenant.models.providers.find((pr
  * `secondRead` (the model that re-reads a payment or a deletion before its card). What each runs on when the file names none is
  * `model-jobs.mjs`'s.
  */
-export const SERVICE_IDS = ["skills", "research", "titles", "quickPrompts", "cards", "summaries", "writing", "secondRead"];
+export const SERVICE_IDS = ["skills", "research", "titles", "quickPrompts", "cards", "summaries", "writing", "secondRead", "initiative"];
 
 /**
  * The services that hold subscription accounts like a person does (`service:<id>` in an account's holders). Every job done for one person

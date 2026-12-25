@@ -227,6 +227,10 @@ const userSchema: Schema<IUser> = new Schema<IUser>(
           type: [String],
           default: undefined,
         },
+        /** TENANT-ONLY: the person's own switch for Vera's rounds; on unless they turned it off. */
+        initiative: {
+          type: Boolean,
+        },
       },
       default: {},
     },

@@ -55,6 +55,19 @@ last activity and where it stands, so a changed setting or new activity in a con
 
 **Notes.** A message the system posted into a conversation (a closed handoff, a schedule's notice, a watch alert, an artifact's answers: all through `routes/tenant.js`) carries `metadata.note`, and the digest's "where it stands" is the last reply that is no note (`services/tenantNotes.js`). Notes stored before the mark are told by their shape: an empty `text`, no `tokenCount` and no `metadata`.
 
+## Initiative: the settings of Vera's own rounds
+
+No round runs yet; these are the settings the rounds will follow, and they are read live, so a change applies to the next check with no restart.
+
+| Setting | Who | Where |
+| --- | --- | --- |
+| on or off (`features.initiative`, off by default) | administrator | Settings, Features; off here is off for everyone |
+| how often (`initiative.every`: `30m`, `1h` the default, `3h`, `1d`) | administrator | under the switch |
+| model (`models.services.initiative.model`; unset, the middle one each person has) | administrator | Settings, Models and accounts, the Initiative row; no person chooses it |
+| on or off for themselves (on by default) | each person | their Account settings, Suggestions; drawn only while the installation has it on |
+
+`initiativeFor(person)` (`api/server/services/initiative`) is the one answer: `{ runs: true, ref, everyMinutes }`, or `{ runs: false, reason }` with `unavailable` (no Settings service to ask), `off`, `person_off`, or why no model of theirs runs it. The installation's part comes from the Settings service (`GET /v1/initiative`), the model from the resolver (`GET /v1/accounts/model?job=initiative`, a job nobody may choose), the person's switch from their user record (`personalization.initiative`), set by `PUT /api/tenant/initiative`. The quick prompts job does not read these: its cards are not the rounds.
+
 ## Matters: what Vera noticed, and what became of it
 
 One record per matter in the collection `matters` (`Matter`, `packages/data-schemas`, `createMatterMethods`; the lifecycle is `api/server/services/matters`): `user`,
@@ -63,7 +76,7 @@ One record per matter in the collection `matters` (`Matter`, `packages/data-sche
 - **Identity.** The voice and the sources' kinds and refs: the same matter found twice is one record (`key`, unique per person). A source may also say what would change the matter (`version`: where a conversation stands, a schedule's state, a memory's words); only a hash of those is kept.
 - **States.** `open`, `shown`, `used`, `put_off` (with `returnAt`), `refused`, `settled`. A used, refused or settled matter is not proposed again while its sources say the same, and a different version reopens it (what was prepared is dropped with the old one). One put off comes back at its return time and not before. A matter settled because its occasion ended (`over`: a schedule stopped waiting) is reopened by the next finding.
 - **Scope.** Every query carries the person. A voice's read (`getVoiceMatters`) requires the voice, so one client's material is not read by another voice's round.
-- **Removal.** 90 days after it was last found or acted on (a TTL index on `expiresAt`), with "Clear suggestions", and with the account (`eraseUserData`, so self-deletion, an administrator and the operator's script). The job reads nothing of a person whose deletion has begun, and a pass that was already running removes what it wrote. Nothing of a matter's text is logged.
+- **Removal.** 90 days after it was last found or acted on (a TTL index on `expiresAt`), with "Clear suggestions", with the account (`eraseUserData`, so self-deletion, an administrator and the operator's script), and, for one resting on a single chat (a source of kind `topic`), with that chat (`deleteConvos`, and the job removes what it wrote for a chat deleted during its pass; a chat the retention expires is not deleted this way, and its matter goes with the 90 days). The job reads nothing of a person whose deletion has begun, and a pass that was already running removes what it wrote. Nothing of a matter's text is logged.
 
 The quick prompts job is the one writer today. A matter that is closed leaves the digest before the model sees it; each prompt written is recorded as a matter, prepared as that prompt; a schedule that no longer waits settles its matter (only when the schedules were read and all of them fit the digest); and the screen leaves out a prompt whose matter was closed since it was written. Nothing on the screen marks a matter used or refused yet.
 

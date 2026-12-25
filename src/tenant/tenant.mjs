@@ -441,6 +441,8 @@ const ModelServicesSchema = z
     writing: ModelServiceSchema.optional(),
     // Re-reads a payment or a deletion before its card (docs/write-approval-gate.md).
     secondRead: ModelServiceSchema.optional(),
+    // Vera's own rounds (`features.initiative`): the model they run on, the same for everyone who may use it. Unset, the middle one each person has.
+    initiative: ModelServiceSchema.optional(),
   })
   .strict();
 
@@ -1254,6 +1256,10 @@ const FeaturesSchema = z
     // quick prompts under the greeting of the new chat screen, written for each person from their own conversations, open runs,
     // schedules and memory by a background job of the head. Default false; with it off the screen shows no prompts and nothing runs.
     quickPrompts: z.boolean().default(false),
+    // Vera's own rounds (docs/head/new-chat.md, "Initiative"): she looks for what is new and prepares work for each person. An administrator
+    // switches it for the installation, a person only for themselves; off here is off for everyone. Read live by the head, so no restart.
+    // Default false. No round runs yet: the settings are what the rounds will follow.
+    initiative: z.boolean().default(false),
     // The root voice's animated face (`brand/face.mjs`, the head's `Face`). On by default, since every installation's root
     // voice gets one (`docs/decisions.md`, 2026-12-01); off, the head draws the mark as before and no person is offered the
     // face. Each person can also turn it off for themselves, in their device preferences.
@@ -1424,6 +1430,10 @@ const CodeSchema = z
     imageArchitectures: z.array(z.enum(["amd64", "arm64"])).min(1).default(["amd64", "arm64"]),
   })
   .strict();
+
+// How often Vera looks for something new (`features.initiative`), in minutes.
+export const INITIATIVE_EVERY = Object.freeze({ "30m": 30, "1h": 60, "3h": 180, "1d": 1440 });
+const InitiativeSchema = z.object({ every: z.enum(Object.keys(INITIATIVE_EVERY)).default("1h") }).strict();
 
 // The quick prompts' own settings (`features.quickPrompts`). Every field has a default.
 export const QUICK_PROMPTS_MAX = 8;
@@ -2373,6 +2383,8 @@ export const TenantSchema = z
     code: CodeSchema.prefault({}),
     // The quick prompts' settings; read only where `features.quickPrompts` is on, defaults otherwise.
     quickPrompts: QuickPromptsSchema.prefault({}),
+    // Read only with `features.initiative`.
+    initiative: InitiativeSchema.prefault({}),
     // Which of the product's skill trees the head loads; defaults load all of them.
     skillTrees: SkillTreesSchema.prefault({}),
   })
