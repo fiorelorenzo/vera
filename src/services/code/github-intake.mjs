@@ -22,9 +22,14 @@ export function githubEventOf(name, body) {
   const about = { cardId, identifier: identifierOf(repository.full_name, issue.number), team: repository.full_name };
   const words = { title: issue.title, description: issue.body ?? "" };
   if (action === "labeled" && label?.name === LABEL && sender?.type !== "Bot") return { type: "assigned", email: sender.login, words, ...about };
+  const labels = issue.labels?.map(({ name }) => name);
   if (action === "edited" && (changes?.title || changes?.body)) return { type: "edited", email: sender?.login, words, ...about };
   if (action === "transferred") return { type: "gone", ...about };
   if (action === "unlabeled" && label?.name === LABEL) return { type: "unassigned", ...about };
   if (action === "closed") return { type: "status", ...about };
+  // What may make an issue a ready card, or stop it being one (`ready.mjs`).
+  if (["labeled", "unlabeled", "assigned", "unassigned", "reopened"].includes(action) && sender?.type !== "Bot") {
+    return { type: "changed", cardId, ...(labels ? { fresh: { labels: labels.map((name) => ({ name, group: null })), closed: issue.state === "closed" } } : {}) };
+  }
   return null;
 }

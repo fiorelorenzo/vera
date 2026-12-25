@@ -4,6 +4,7 @@
 import { plainText } from "../../shared/question.mjs";
 import { EXPIRED_RESOLUTION } from "../escalation/gate-store.mjs";
 import { changeFacts, makeAbout, refOf, titleOf } from "./about.mjs";
+import { languageName } from "./language.mjs";
 import { add } from "./outbox.mjs";
 
 /** How often a pull request is looked at: one GraphQL request each. */
@@ -18,6 +19,8 @@ const KEPT_SEEN = 500;
 const TRUSTED = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
 const trusted = ({ author, authorAssociation }) => TRUSTED.has(authorAssociation) && author?.__typename !== "Bot";
 
+/** Why a round starts, in the words of `book`: kept as `[sentence, ...what it names]`, since a comment and a question may be in two languages. */
+const sayWhy = (why, book) => (typeof why === "string" ? why : why.map(([name, ...about]) => (typeof book.rounds[name] === "function" ? book.rounds[name](...about) : book.rounds[name])).join("; "));
 const cut = (value) => (value.length > TEXT ? `${value.slice(0, TEXT)}…` : value);
 const tail = (value) => value.trimEnd().split("\n").slice(-LOG_LINES).join("\n");
 
@@ -45,12 +48,12 @@ export function newsOf(pull, known, strings) {
   if (!pull.checks.some((check) => check.pending)) {
     const failed = pull.checks.filter((check) => check.failed && fresh(`check:${pull.head}:${check.name}`));
     for (const check of failed) parts.push({ check, text: strings.failedCheck(check.name) });
-    if (failed.length) why.push(strings.whyCheck(failed.map((check) => check.name).join(", ")));
+    if (failed.length) why.push(["whyCheck", failed.map((check) => check.name).join(", ")]);
   }
   const reviews = pull.reviews.filter((review) => review.state === "CHANGES_REQUESTED" && trusted(review) && fresh(`review:${review.id}`));
   for (const review of reviews) parts.push({ text: strings.changesAsked(review.author.login, cut(review.body ?? "")) });
   if (reviews.length) {
-    why.push(strings.whyReview(reviews.map((review) => review.author.login).join(", ")));
+    why.push(["whyReview", reviews.map((review) => review.author.login).join(", ")]);
   }
   let comments = 0;
   for (const thread of pull.threads.filter((thread) => !thread.resolved)) {
@@ -59,8 +62,8 @@ export function newsOf(pull, known, strings) {
       parts.push({ text: strings.comment(comment.author.login, comment.path, comment.line, cut(comment.body)) });
     }
   }
-  if (comments) why.push(strings.whyComments(comments));
-  return { seen, parts, why: why.join("; "), again: { code: reviews.length || comments ? "review" : "checks" }, reviewAsked };
+  if (comments) why.push(["whyComments", comments]);
+  return { seen, parts, why, again: { code: reviews.length || comments ? "review" : "checks" }, reviewAsked };
 }
 
 /**
@@ -74,8 +77,7 @@ export function newsOf(pull, known, strings) {
  * @param {ReturnType<typeof import("./askee.mjs").createAskee>} deps.askee
  * @param {ReturnType<typeof import("../../render/chat-strings.mjs").chatStrings>["code"]} deps.strings
  */
-export function createRounds({ store, board, projects, github, tracker, questions, askee, strings, now = Date.now, log = () => {} }) {
-  const words = strings?.rounds;
+export function createRounds({ place, store, board, projects, github, tracker, questions, askee, strings, now = Date.now, log = () => {} }) {
   const change = (key, make) => store.update((state) => make(state.cards[key], state));
   /** A "one more round?" that is moot leaves the phone, in the same write that forgets it. */
   const withdraw = (state, card) => card.pr?.waiting && (state.withdrawn ??= []).push(card.pr.waiting.gate);
@@ -93,6 +95,8 @@ export function createRounds({ store, board, projects, github, tracker, question
    */
   async function round(key, news, more = 0) {
     const card = store.state.cards[key];
+    const book = card && place(card);
+    const words = book?.rounds;
     // Stopped by the person, or its pull request forgotten: nothing queues it again.
     if (!card?.pr || card.pr.stopped) return false;
     const project = projects.find(({ id }) => id === card.project);
@@ -109,7 +113,7 @@ export function createRounds({ store, board, projects, github, tracker, question
     if (!news.free && done >= limit + granted) {
       if (card.pr.asked) {
         return change(key, (held, state) => {
-          tell(state, held, key, "rounds-used", words.used(done, news.why));
+          tell(state, held, key, "rounds-used", words.used(done, sayWhy(news.why, book)));
           withdraw(state, held);
           delete held.pr;
         });
@@ -121,11 +125,11 @@ export function createRounds({ store, board, projects, github, tracker, question
         title: titleOf(card),
         summary: card.change?.summary,
         card: refOf(card),
-        facts: [...changeFacts(card.change), { type: "rounds", done }, { type: "reason", text: plainText(news.why, 500) ?? "-" }],
+        facts: [...changeFacts(card.change), { type: "rounds", done }, { type: "reason", text: plainText(sayWhy(news.why, strings), 500) ?? "-" }],
         links: [["change", card.pr.url], ["card", card.change?.url]],
         answers: [{ value: options[0], consequence: "new-round" }, { value: options[1], consequence: "left-open" }],
       });
-      const question = `${about.title}\n${plainText(words.more(refOf(card), done, news.why), 1000)}`;
+      const question = `${about.title}\n${plainText(strings.rounds.more(refOf(card), done, sayWhy(news.why, strings)), 1000)}`;
       const { gateId } = await questions.create({ question, options, form: { code: true, about }, ...(userId ? { userId } : {}) });
       return change(key, (held) => Object.assign(held.pr, { asked: true, seen, waiting: { gate: gateId, news: { ...news, again, seen: [] } } }));
     }
@@ -177,8 +181,8 @@ export function createRounds({ store, board, projects, github, tracker, question
       held.holder = held.pr.holder;
       held.session = held.pr.session;
       held.run = `${held.run.split("/r")[0]}/r${turn}`;
-      held.followUp = { round: turn, reviewAsked: news.reviewAsked, text: words.told(held.pr.url, logs.join("\n\n")) };
-      tell(state, held, key, "round", news.free ? words.again(news.why) : words.started(number, limit + granted, news.why));
+      held.followUp = { round: turn, reviewAsked: news.reviewAsked, text: words.told(held.pr.url, logs.join("\n\n"), { write: languageName(held.language ?? "en", book.tag), ask: languageName(strings.tag, book.tag) }) };
+      tell(state, held, key, "round", news.free ? words.again(sayWhy(news.why, book)) : words.started(number, limit + granted, sayWhy(news.why, book)));
       return true;
     });
   }
@@ -218,7 +222,7 @@ export function createRounds({ store, board, projects, github, tracker, question
       if (pull.merged) change(key, (held) => (held.merged = true));
       return drop(key);
     }
-    const news = newsOf(pull, card.pr.seen ?? [], words);
+    const news = newsOf(pull, card.pr.seen ?? [], place(card).rounds);
     if (news.parts.length) await round(key, news);
   }
 
@@ -251,6 +255,7 @@ export function createRounds({ store, board, projects, github, tracker, question
     const project = projects.find(({ id }) => id === card.project);
     if (!project) return;
     const api = github(project);
+    const words = place(card).rounds;
     const set = (index, fields) => change(key, (held) => Object.assign(held.replaced[index], fields));
     for (const [index, old] of card.replaced.entries()) {
       if (old.after > now() || (old.closed && old.linked)) continue;
@@ -296,7 +301,7 @@ export function createRounds({ store, board, projects, github, tracker, question
       const pull = await github(project).watch(card.pr.repo, card.pr.number);
       if (!pull.open) return false;
       const more = Math.max(0, (card.pr.round ?? 0) + 1 - (project.rounds ?? ROUNDS) - (card.pr.granted ?? 0));
-      const news = { seen: [`correction:${gate}`], parts: [{ text: words.corrected(cut(text)) }], why: words.whyCorrection, again: { code: "correction", words: plainText(text, 120) ?? "-" }, reviewAsked: standing(pull), answered: gate };
+      const news = { seen: [`correction:${gate}`], parts: [{ text: place(card).rounds.corrected(cut(text)) }], why: [["whyCorrection"]], again: { code: "correction", words: plainText(text, 120) ?? "-" }, reviewAsked: standing(pull), answered: gate };
       return (await round(key, news, more)) === true;
     },
 
@@ -316,7 +321,7 @@ export function createRounds({ store, board, projects, github, tracker, question
       if (!project) return false;
       const pull = await github(project).watch(card.pr.repo, card.pr.number);
       if (!pull.open) return false;
-      return (await round(key, { seen: [`reply:${id}`], parts: [{ text: words.replied(cut(text)) }], why: words.whyReply, again: { code: "reply" }, reviewAsked: standing(pull) })) !== false;
+      return (await round(key, { seen: [`reply:${id}`], parts: [{ text: place(card).rounds.replied(cut(text)) }], why: [["whyReply"]], again: { code: "reply" }, reviewAsked: standing(pull) })) !== false;
     },
 
     /** Each pull request that is due a look. */
@@ -327,7 +332,7 @@ export function createRounds({ store, board, projects, github, tracker, question
           if (outcome !== "later") {
             change(key, (held, state) => {
               delete held.rework;
-              tell(state, held, key, "rework", outcome === "merged" ? strings.intake.tooLate : strings.intake.restarted);
+              tell(state, held, key, "rework", outcome === "merged" ? place(held).intake.tooLate : place(held).intake.restarted);
             });
           }
           continue;

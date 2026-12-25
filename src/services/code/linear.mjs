@@ -10,16 +10,27 @@ const CLOSED = new Set(["completed", "canceled", "duplicate"]);
  * points and 2,500 requests an hour allowed.
  */
 const READ_AT_ONCE = 25;
+/** How many pages of ready cards one look reads. */
+const READY_PAGES = 4;
+export const OPEN_SESSIONS = new Set(["pending", "active", "awaitingInput"]);
 /**
  * What a card is read with. A `blocks` relation in `inverseRelations` is one whose `issue` blocks this card. `prioritySortOrder` is the
  * card's place within its priority, which dragging in a board ordered by priority changes; `sortOrder` orders other lists.
  */
-const CARD = "id title priority createdAt archivedAt dueDate prioritySortOrder delegate { id } state { type name } inverseRelations(first: 50) { nodes { type issue { id identifier archivedAt state { type } } } }";
+const CARD = "id title priority createdAt archivedAt dueDate prioritySortOrder delegate { id } assignee { email } team { id key } state { type name } inverseRelations(first: 50) { nodes { type issue { id identifier archivedAt state { type } } } }";
+const LABELS = "labels(first: 50) { nodes { name parent { name } } }";
+/** The same for a page of ready cards, where each label counts against the request's points. */
+const FEW_LABELS = LABELS.replace("50", "20");
 
 const finished = (issue) => Boolean(issue.archivedAt) || CLOSED.has(issue.state.type);
 const cardOf = (issue, viewer) => ({
   ...(issue.title ? { title: issue.title } : {}),
   delegated: issue.delegate?.id === viewer.id,
+  otherDelegate: Boolean(issue.delegate) && issue.delegate.id !== viewer.id,
+  assignees: issue.assignee ? [issue.assignee.email] : [],
+  ...(issue.team ? { teamKey: issue.team.key } : {}),
+  // Todo, in Linear's words: not in the backlog, not in triage, not started.
+  ready: issue.state.type === "unstarted" && !issue.archivedAt,
   ...(issue.state.name ? { state: issue.state.name } : {}),
   closed: finished(issue),
   canceled: issue.state.type === "canceled" || issue.state.type === "duplicate",
@@ -29,6 +40,8 @@ const cardOf = (issue, viewer) => ({
   position: issue.prioritySortOrder,
   blockedBy: issue.inverseRelations.nodes.filter((relation) => relation.type === "blocks" && !finished(relation.issue)).map((relation) => ({ id: relation.issue.id, identifier: relation.issue.identifier })),
 });
+
+const labelsOf = (issue) => issue.labels.nodes.map(({ name, parent }) => ({ name, group: parent?.name ?? null }));
 
 /** A personal API key goes as it is; an OAuth app's token is a bearer. */
 const authorization = (token) => (token.startsWith("lin_api_") ? token : `Bearer ${token}`);
@@ -91,8 +104,60 @@ export function createLinear({ token, fetch: send = fetch, url = LINEAR_URL }) {
     },
 
     async readCard(cardId) {
-      const { issue, viewer } = await call(`query($id: String!) { viewer { id } issue(id: $id) { ${CARD} labels(first: 50) { nodes { name parent { name } } } } }`, { id: cardId });
-      return { ...cardOf(issue, viewer), labels: issue.labels.nodes.map(({ name, parent }) => ({ name, group: parent?.name ?? null })) };
+      const { issue, viewer } = await call(`query($id: String!) { viewer { id } issue(id: $id) { ${CARD} ${LABELS} } }`, { id: cardId });
+      return { ...cardOf(issue, viewer), labels: labelsOf(issue) };
+    },
+
+    /** Every card of the projects' teams in a state of the kind "unstarted"; `complete` false where there were more than are read. */
+    async readyCards(projects) {
+      // A project with no team takes the cards of the teams no other names, so then no team narrows the search.
+      const teams = projects.every((project) => project.team) ? { team: { key: { in: projects.map((project) => project.team) } } } : {};
+      const filter = { state: { type: { eq: "unstarted" } }, ...teams };
+      const cards = [];
+      let after = null;
+      for (let page = 0; page < READY_PAGES; page += 1) {
+        const { issues, viewer } = await call(`query($filter: IssueFilter, $after: String) { viewer { id } issues(first: ${READ_AT_ONCE}, after: $after, filter: $filter) { nodes { ${CARD} ${FEW_LABELS} identifier } pageInfo { hasNextPage endCursor } } }`, { filter, after });
+        for (const issue of issues.nodes) cards.push({ ...cardOf(issue, viewer), id: issue.id, identifier: issue.identifier, team: issue.team.id, labels: labelsOf(issue) });
+        if (!issues.pageInfo.hasNextPage) return { cards, complete: true };
+        after = issues.pageInfo.endCursor;
+      }
+      return { cards, complete: false };
+    },
+
+    /**
+     * Whether the card was delegated to the app since it last entered the state it is in: it had it there, whatever became of that. When it
+     * entered is read from its spans of state, which a move away and back starts anew; its history may fold such a move into an older entry.
+     */
+    async vet(cardId) {
+      // Both ends of the history, so the latest entries are among them whichever way Linear orders it.
+      const page = "nodes { createdAt toDelegate { id } }";
+      const { issue, viewer } = await call(`query($id: String!) { viewer { id } issue(id: $id) { stateHistory(last: 1) { nodes { startedAt } } newest: history(first: 50) { ${page} } oldest: history(last: 50) { ${page} } } }`, { id: cardId });
+      const entered = issue.stateHistory.nodes.at(-1)?.startedAt ?? "";
+      return { takenBefore: [...issue.newest.nodes, ...issue.oldest.nodes].some(({ createdAt, toDelegate }) => toDelegate?.id === viewer.id && createdAt >= entered) };
+    },
+
+    /** Removes the delegation, where it is the app's: somebody else's is left. */
+    async giveBack(cardId) {
+      const { issue, viewer } = await call("query($id: String!) { viewer { id } issue(id: $id) { delegate { id } } }", { id: cardId });
+      if (issue.delegate?.id !== viewer.id) return;
+      await call("mutation($id: String!, $input: IssueUpdateInput!) { issueUpdate(id: $id, input: $input) { success } }", { id: cardId, input: { delegateId: null } });
+    },
+
+    /** Delegates the card to the app itself, in the session that is open on it or a new one. */
+    async take(cardId) {
+      const { viewer } = await call("query { viewer { id } }");
+      await call("mutation($id: String!, $input: IssueUpdateInput!) { issueUpdate(id: $id, input: $input) { success } }", { id: cardId, input: { delegateId: viewer.id } });
+      try {
+        // Looked for after the delegation, so one Linear made for it is used.
+        const { agentSessions } = await call("query { agentSessions(first: 50) { nodes { id status appUser { id } issue { id } } } }");
+        const open = agentSessions.nodes.find((session) => session.appUser.id === viewer.id && session.issue?.id === cardId && OPEN_SESSIONS.has(session.status));
+        if (open) return { sessionId: open.id };
+        const data = await call("mutation($input: AgentSessionCreateOnIssue!) { agentSessionCreateOnIssue(input: $input) { agentSession { id } } }", { input: { issueId: cardId } });
+        return { sessionId: data.agentSessionCreateOnIssue.agentSession.id };
+      } catch (error) {
+        // The card is delegated by now.
+        throw Object.assign(error, { written: true });
+      }
     },
 
     /** Many cards at once, by id; one Linear does not give back is left out. */

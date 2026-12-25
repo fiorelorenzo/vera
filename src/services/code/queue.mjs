@@ -4,6 +4,14 @@
 /** Linear's priority, which Jira's is told as: 1 is urgent, 4 is low, 0 is none, which goes last. */
 const rankOf = (priority) => priority || 5;
 export const waiting = (card) => card.state === "queued" || card.state === "awaiting-owner";
+/** A card Vera took by herself that is not yet written on its tracker (`ready.mjs`). */
+export const unmarked = (card) => Boolean(card?.taken) && !card.marked;
+/** A ready card still waiting to be started: it is only in the queue, so it is taken out, or replaced by a delegation, without a word. */
+export const pendingReady = (card) => card?.state === "queued" && unmarked(card);
+/** A card Vera is done with is not taken again by herself until it is seen out of its ready state, or delegated (`ready.mjs`). */
+export function holdBack(state, key, project, at) {
+  (state.held ??= {})[key] = { project, at };
+}
 /** A card another one that is not finished stands before, as the tracker last said. */
 export const blocked = (card) => Boolean(card.blockedBy?.length);
 

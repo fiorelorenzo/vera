@@ -1,6 +1,7 @@
 // The one place that says whether the value of a machine key may be handed to anyone at all, whatever its grants. Settings applies it when a key is
 // made or set; the secrets broker (`src/services/secrets-broker`), which hands the value out, applies it again at every lease, to what the tenant file says now.
 import { NEW_REF, editableRefs, managedRefs } from "./changes.mjs";
+import { codeRefsOf } from "./code.mjs";
 import { refsOfPersonal } from "./personal.mjs";
 import { credentialWithheld } from "./secret-rules.mjs";
 
@@ -10,5 +11,5 @@ import { credentialWithheld } from "./secret-rules.mjs";
  */
 export function withheldReason(tenant, config, entry) {
   if (typeof entry.credential !== "string") return null;
-  return credentialWithheld(entry.credential, { credentials: tenant.credentials, managed: managedRefs(tenant), editable: editableRefs(tenant), personal: refsOfPersonal(config, "", { others: true }), newRef: NEW_REF });
+  return credentialWithheld(entry.credential, { credentials: tenant.credentials, managed: new Set([...managedRefs(tenant), ...codeRefsOf(config)]), editable: editableRefs(tenant), personal: refsOfPersonal(config, "", { others: true }), newRef: NEW_REF });
 }

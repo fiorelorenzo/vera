@@ -110,7 +110,7 @@ capability:
 | --- | --- |
 | `features.*` (not `features.settings`), `persona.{name,pronoun,description}`, `owner`, `welcome`, `footer`, `helpUrl`, `locale`, `brand`, `legal`, `voices`, `servers`, `models` (the providers, their model lists and prices, the routing, the defaults, the title model), `spend.alerts` (the shares of a limit window at which the administrators are told) | `settings.write` |
 | `code`: projects, the agent's settings (checked as a run would read them), delivery | `settings.write` |
-| `code`: delegators (who may start work, and as whom), a project's nested containers | `users.manage` |
+| `code`: delegators (who may start work, and as whom), a project's nested containers and its switch for taking ready cards | `users.manage` |
 | `code`: the names of credentials (a project's GitHub token, the trackers' apps, the runs' GitHub App) | `credentials.write` |
 | `code`: publishing to production by itself (`delivery.production.mode: auto` with a trigger), turned on, or with it on any change to what is published or what it passes first (delivery, checks, CI, proofs, repositories) | `users.manage` as well |
 | `credentials` (the names and file names, and the values through the vault) | `credentials.write` |
@@ -616,6 +616,30 @@ Each person's own WhatsApp and Telegram are added, linked and removed from the C
 **Telegram** signs in with `sidecars/telegram/pair.py`, run with `docker exec -i vera-telegram-login python -u -c <script>` (the install's idle container on `telegram-mcp`'s image, user, volume and API id and hash; the settings guard already allows an exec into a container of the project and nothing else). The script's stdin and stdout are the whole interface (one JSON object per line), and what is typed, the number, the code and the two-step password, goes to that stdin and is dropped: it is in no view, log, audit entry, job, argument list or query. The steps are number, code, password (only when the account has two-step verification) and check (a real count of the account's conversations, capped at 500). The login is made under a session name of its own and moved over the real one only after Telegram accepted it (and the account is the one `hosted.expectedUsername` names, when it names one), so a login that is refused, abandoned or for the wrong account never touches the session a process runs on, on the person's own session (`docker exec -e TELEGRAM_SESSION_NAME=/app/data/<account>/telegram`); the account's own process then starts on it by itself and the flow ends only when `get_me` answers. A refused number, code or password keeps the step open (`errorCode` on the flow); a wait Telegram imposes ends the flow with `errorCode: "wait"` and its seconds.
 
 **The API id and hash.** With none held (the two files `hosted.apiIdFile` and `hosted.apiHashFile` name, under the credential root), the wizard begins with a step of four lines on my.telegram.org and two fields, the person's own values (the product ships none). They are written there by `PUT /v1/linked-accounts/telegram/key` (0600, never returned, logged or audited) and the install is rendered and started with them, without the closing doctor, which would fail on the one thing that is not there yet.
+
+## Setting up Vera Code
+
+What an administrator sets up of Vera Code that is more than editing a value of `code` (`src/services/settings/code-setup.mjs`). Each takes
+`settings.write`, `credentials.write` and `users.manage` together, is asked only with `features.code` on (turned on by an ordinary change),
+and is one change of the tenant file that the service writes itself: the caller sends values, never a path, a credential's name or a file.
+The same schema and scratch render as every change run before anything is saved, so a change that would leave the file unable to load is
+refused. A value is sealed in the vault, goes to the code service's own copy of its credentials, and is never answered or audited.
+
+| `POST` | Body | Checked first | Writes |
+| --- | --- | --- | --- |
+| `/v1/code/linear` | `{ clientId, clientSecret, webhookSecret }` | each one line with no spaces | the Linear installation and its `VERA_CODE_LINEAR_*` credentials; again, only the values |
+| `/v1/code/github-app` | `{ appId, privateKey }` | an RSA PEM that GitHub takes for that App (`GET /app`) | `code.githubApp` and `VERA_CODE_GITHUB_APP_KEY` |
+| `/v1/code/projects/:id/token` | `{ value }` | the token reads each repository of the project and may write it | `VERA_CODE_TOKEN_<ID>_<hash>` and the project's `credential` |
+| `/v1/code/voices` | `{ voices }` | the voices exist | the `code` server with `CODE_API_KEY` (made once, random), mounted on those voices; with none, the server is taken out |
+
+Whether a token may write is told by asking GitHub for a branch at a commit that does not exist, which creates nothing: 422 where the token
+may write, 403 or 404 where it may not. Reading the repository would not tell, since GitHub answers a fine-grained token with its owner's
+permissions. The private key is the one credential that may have lines.
+
+Their credentials are named `VERA_CODE_...`, a family no connector or provider can create, so none of their keys is ever replaced from here.
+A change from the head that would make a connector or a model provider share a credential with `code` is refused, a key of `code` is lent to no
+machine and no run, and a `VERA_CODE_` entry nothing names is kept out of the head's environment. Removing or replacing the App takes its
+key's entry with it.
 
 ## The model of every job
 
