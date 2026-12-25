@@ -11,17 +11,15 @@ import { join } from "node:path";
 import { after, describe, test } from "node:test";
 import { optIn } from "../deploy/test-sandbox/prerequisites.mjs";
 import { executeCard, relayModelsYml } from "./executor.mjs";
-import { RunRefused } from "./refused.mjs";
 
 const image = process.env.VERA_TEST_RUNNER_IMAGE;
 const TOKEN = `vr_${"a".repeat(64)}`;
 const git = (cwd, ...args) => execFileSync("git", ["-C", cwd, "-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { encoding: "utf8" }).trim();
 
-test("the run's models all go through the relay under one key, and a provider it does not speak is refused", () => {
+test("the run's models all go through the relay under one key", () => {
   const yml = relayModelsYml("https://vera.example", { default: "anthropic/a", smol: "openai/b:low" });
   assert.match(yml, /anthropic:\n {4}baseUrl: https:\/\/vera\.example\/api\/machines\/remote\/models\/anthropic\n {4}apiKey: VERA_MODEL_KEY\n/);
   assert.match(yml, /openai:\n {4}baseUrl: https:\/\/vera\.example\/api\/machines\/remote\/models\/openai\/v1\n/);
-  assert.throws(() => relayModelsYml("https://vera.example", { default: "google/c" }), RunRefused);
 });
 
 /** One Anthropic streamed answer: `text`, or a call of `tool`. */

@@ -66,9 +66,14 @@ test("publishing to production by itself, or changing what it publishes, takes u
 test("an agent setting a run would refuse, and a value that is not one, are refused with a sentence", async (t) => {
   const s = await makeSettings({ tenantText: withCode });
   t.after(s.cleanup);
-  await refused(s.settings.change(EDITOR, set(["code", "agent"], { models: { roles: { default: "gpt" } } })), 422, /^Write the main model as provider\/model/);
+  // A model no run can call: no protocol, the id of a plan's provider, a protocol the relay does not speak.
+  for (const model of ["gpt", "claude/claude-sonnet-5", "google/gemini"]) {
+    await refused(s.settings.change(EDITOR, set(["code", "agent"], { models: { roles: { default: model } } })), 422, /^Write the main model as anthropic\/<id> or openai\/<id>, for example anthropic\/claude-sonnet-5\.$/);
+  }
+  await refused(s.settings.change(EDITOR, set(["code", "agent", "models", "roles", "default"], "claude/claude-sonnet-5")), 422, /^Write the main model as anthropic\/<id> or openai\/<id>/);
+  await refused(s.settings.change(EDITOR, set(["code", "projects", 0, "agent"], { models: { roles: { default: "claude/claude-sonnet-5" } } })), 422, /^Write the main model as anthropic\/<id> or openai\/<id>/);
   await refused(s.settings.change(EDITOR, set(["code", "projects", 0, "agent"], { limits: { maxCostUsd: -1 } })), 422, /^The most spent on one card has to be a number above zero\.$/);
-  await refused(s.settings.change(EDITOR, set(["code", "agent"], { models: { byCardType: { x: null }, roles: { default: "a/b" } } })), 422, /^"models\.byCardType\.x" has to hold settings by name/);
+  await refused(s.settings.change(EDITOR, set(["code", "agent"], { models: { byCardType: { x: null }, roles: { default: "anthropic/m" } } })), 422, /^"models\.byCardType\.x" has to hold settings by name/);
   await refused(s.settings.change(EDITOR, set(["code", "projects", 0, "delivery", "merge"], "sometimes")), 422, /not a valid configuration/);
 });
 

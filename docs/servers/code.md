@@ -566,7 +566,7 @@ A repository is untrusted. The pinned omp is held to that by `runner/hostile-rep
 
 With its claim a runner asks for the job (`job`): the card as the agent's brief, the project's first repository and base branch, the card's branch, the project's checks, the agent's settings (`code.agent`, and `code.projects[].agent` over it; the runner compiles them and refuses a key it does not know) and the run image. The image is the release's `vera-runner`, `vera-runner-chrome` for a project with `chrome: true`, or `code.image` and `code.imageChrome`. `nestedContainers: true` gives the run the wider posture of docs/servers/run-container.md.
 
-A model is written `anthropic/<id>` or `openai/<id>`: the protocol its calls take through the relay below.
+A model is written `anthropic/<id>` or `openai/<id>`: the protocol its calls take through the relay below. Any other is refused when Settings saves it, with a sentence saying so.
 
 ```yaml
 code:
