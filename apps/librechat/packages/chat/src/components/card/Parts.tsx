@@ -3,7 +3,8 @@
  * buttons with the loader in the pressed one, the failure line, the status line and the one line a decided card folds to. Every
  * string arrives already said in the person's language, so the package holds no wording of its own.
  */
-import { TriangleAlert } from 'lucide-react';
+import { useId, useState } from 'react';
+import { ChevronDown, TriangleAlert } from 'lucide-react';
 import { Button, cn } from '@librechat/client';
 import type { ComponentProps, ReactNode } from 'react';
 import { CARD_CHIP_CLASS, CARD_STATE_ICON } from './state';
@@ -188,22 +189,29 @@ export function CardStatus({
   );
 }
 
-/** The one line a decided card folds to: the outcome, its icon and the time. */
+/**
+ * The one line a decided card folds to: the outcome, its icon and the time. With `children` the line opens to what the card held;
+ * they are drawn only once asked for.
+ */
 export function CardFolded({
   title,
   state,
   outcome,
   stamp,
+  children,
 }: {
   title: string;
   state: CardState;
   outcome?: string;
   /** The chip's words and the time, as one short string. */
   stamp: string;
+  children?: ReactNode;
 }): ReactNode {
   const Icon = CARD_STATE_ICON[state];
-  return (
-    <div className="flex min-w-0 items-center gap-2 text-sm" data-testid="action-card-folded">
+  const [open, setOpen] = useState(false);
+  const panelId = useId();
+  const line = (
+    <>
       <Icon
         aria-hidden="true"
         className={cn(
@@ -221,6 +229,37 @@ export function CardFolded({
         )}
       </span>
       <span className="text-text-secondary shrink-0 text-xs">{stamp}</span>
-    </div>
+    </>
+  );
+  if (children == null) {
+    return (
+      <div className="flex min-w-0 items-center gap-2 text-sm" data-testid="action-card-folded">
+        {line}
+      </div>
+    );
+  }
+  return (
+    <>
+      <button
+        type="button"
+        className="focus-visible:ring-ring-primary flex w-full min-w-0 items-center gap-2 rounded-md text-left text-sm focus-visible:ring-2 focus-visible:outline-none"
+        data-testid="action-card-folded"
+        aria-expanded={open}
+        aria-controls={panelId}
+        onClick={() => setOpen((current) => !current)}
+      >
+        {line}
+        <ChevronDown
+          aria-hidden="true"
+          className={cn(
+            'text-text-secondary duration-motion-enter size-4 shrink-0 transition-transform motion-reduce:transition-none',
+            !open && '-rotate-90',
+          )}
+        />
+      </button>
+      <div id={panelId} className="mt-3" hidden={!open}>
+        {open && children}
+      </div>
+    </>
   );
 }

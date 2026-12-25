@@ -28,6 +28,10 @@ All `TENANT-ONLY`. What leaves in a person's name is written by `models.services
 - **Limits.** A draft a voice writes as prose, not on a surface, stays as written (the prompt tells voices to use the surface). Text typed into a page cannot be told new from edited.
 - **Specs.** `packages/api/src/agents/writer/writer.spec.ts`, `writer/wiring.spec.ts`, `api/server/services/textWriter/__tests__/textWriter.spec.js`.
 
+## A decided call keeps its line
+
+`client/src/components/Chat/ActionCard/decisions.tsx` reads the chat's decisions once (`GET /api/approvals/decisions`, `ChatView`'s `DecisionsProvider`), refetched when a card is submitted; `DecidedCall.tsx`, mounted by `Part.tsx`'s `wrapTool` beside the call's row, draws the line, and `groupToolCalls.ts` keeps such a call out of a collapsed group. A delegated voice's decided calls get their lines under its row (`DelegatedDecisions.tsx`, which asks for the run's stored part where the message has a decision). A row is matched by call id and response message. It is read again when the thread mounts, when a run ends and when the window returns; a refused or unknown outcome never shows the done tick; a long call held as a preview is fetched whole when its line opens. An edited call's sent fields are read from the note `editedNote` puts in its result (`data-provider/src/decidedCall.ts`). A presented surface's folded line opens from its own stored call (`PresentedSurface.tsx`); the answer stamp says when (`answeredAt`, `resume.ts`). A shared link has no decisions, so it shows the steps alone.
+
 ## Surfaces a voice presents
 
 All `TENANT-ONLY`; what the tool does and every rule it keeps is in `docs/write-approval-gate.md` ("Surfaces a voice presents").

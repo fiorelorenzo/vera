@@ -3,6 +3,7 @@ const request = require('supertest');
 
 const mockListApprovalLedger = jest.fn();
 const mockListWaitingChats = jest.fn();
+const mockListConversationDecisions = jest.fn();
 const mockHasCapability = jest.fn();
 let mockUser = { id: 'user-1', role: 'USER' };
 
@@ -14,6 +15,9 @@ jest.mock('~/server/middleware', () => ({
 }));
 jest.mock('~/server/middleware/roles/capabilities', () => ({
   hasCapability: (...args) => mockHasCapability(...args),
+}));
+jest.mock('~/models', () => ({
+  listConversationDecisions: (...args) => mockListConversationDecisions(...args),
 }));
 jest.mock('~/server/services/approvalLedger', () => ({
   listApprovalLedger: (...args) => mockListApprovalLedger(...args),
@@ -191,4 +195,52 @@ describe('GET /api/approvals/ledger and the approvals section', () => {
       expect([email, res.status]).toEqual([email, 200]);
     }
   });
+});
+
+describe('GET /api/approvals/decisions', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockUser = { id: 'user-1', role: 'USER' };
+    mockListConversationDecisions.mockResolvedValue([
+      {
+        toolCallId: 'call-1',
+        name: 'send_mail',
+        decision: 'reject',
+        reason: 'not yet',
+        messageId: 'response-1',
+        decidedAt: new Date('2026-12-25T10:00:00.000Z'),
+      },
+    ]);
+  });
+
+  it('answers only the viewer’s own decisions of the chat', async () => {
+    const res = await request(app).get('/api/approvals/decisions?conversationId=chat-1');
+
+    expect(mockListConversationDecisions).toHaveBeenCalledWith({
+      user: 'user-1',
+      conversationId: 'chat-1',
+    });
+    expect(res.body.decisions).toEqual([
+      {
+        toolCallId: 'call-1',
+        name: 'send_mail',
+        decision: 'reject',
+        reason: 'not yet',
+        outcome: null,
+        withheld: null,
+        messageId: 'response-1',
+        decidedAt: '2026-12-25T10:00:00.000Z',
+      },
+    ]);
+  });
+
+  it.each(['', '?conversationId[$ne]=x'])(
+    'refuses a query that is not one chat (%s)',
+    async (query) => {
+      const res = await request(app).get(`/api/approvals/decisions${query}`);
+
+      expect(res.status).toBe(400);
+      expect(mockListConversationDecisions).not.toHaveBeenCalled();
+    },
+  );
 });

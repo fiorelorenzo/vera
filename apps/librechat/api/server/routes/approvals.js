@@ -4,6 +4,7 @@ const { hasCapability } = require('~/server/middleware/roles/capabilities');
 const { listApprovalLedger, listWaitingChats } = require('~/server/services/approvalLedger');
 const { requireJwtAuth } = require('~/server/middleware');
 const { requireSection } = require('~/server/services/tenantAccess');
+const db = require('~/models');
 
 /**
  * Product patch: the approval ledger page's data (docs/head/approval-ledger.md, "The approval ledger page").
@@ -30,6 +31,32 @@ router.get('/waiting', requireJwtAuth, requireSection('approvals'), async (req, 
   } catch (error) {
     logger.error('[approvals/waiting] could not list the waiting chats', error);
     res.status(500).json({ code: 'WAITING_UNAVAILABLE' });
+  }
+});
+
+/** The viewer's own decisions in one chat: what keeps a decided call's line in the thread after a reload. */
+router.get('/decisions', requireJwtAuth, async (req, res) => {
+  const conversationId = text(req.query.conversationId);
+  if (!conversationId || conversationId.length > MAX_SEARCH_CHARS) {
+    return res.status(400).json({ code: 'INVALID_LEDGER_QUERY' });
+  }
+  try {
+    const rows = await db.listConversationDecisions({ user: req.user.id, conversationId });
+    res.json({
+      decisions: rows.map((row) => ({
+        toolCallId: row.toolCallId,
+        name: row.name,
+        decision: row.decision,
+        reason: row.reason ?? null,
+        outcome: row.outcome ?? null,
+        withheld: row.withheld ?? null,
+        messageId: row.messageId ?? null,
+        decidedAt: row.decidedAt.toISOString(),
+      })),
+    });
+  } catch (error) {
+    logger.error('[approvals/decisions] could not list the decisions', error);
+    res.status(500).json({ code: 'LEDGER_UNAVAILABLE' });
   }
 });
 

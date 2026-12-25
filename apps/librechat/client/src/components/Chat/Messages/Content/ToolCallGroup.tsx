@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import { useState, useRef, useMemo, useEffect, useContext, useCallback } from 'react';
 import { Tools, Constants, ContentTypes } from 'librechat-data-provider';
 import { ListChecks, MessageCircleQuestion, TriangleAlert, Users } from 'lucide-react';
@@ -38,7 +39,9 @@ import {
 import type { PartMetadata, TAttachment, TMessageContentParts } from 'librechat-data-provider';
 import type { ToolMeta } from '@librechat/chat';
 import type { PartWithIndex } from './ParallelContent';
+import type { TranslationKeys } from '~/hooks';
 import { useLocalize, scheduleMessageContentLayoutReconcile } from '~/hooks';
+import { toolStepLabel } from '~/utils/toolSteps';
 import { useAgentsMapContext } from '~/Providers/AgentsMapContext';
 import { useMessagePartsHost } from '~/Providers/MessagePartsHostContext';
 import { useMCPConnectors, useMCPServerNames } from '~/hooks/MCP';
@@ -129,6 +132,7 @@ export default function ToolCallGroup({
   parentPhaseOwnsFailurePill = false,
 }: ToolCallGroupProps) {
   const localize = useLocalize();
+  const { i18n } = useTranslation();
   /** The host's preference, so an embedding host that turns smoothing off is honored. */
   const smoothStreaming = useMessagePartsHost().useSmoothStreaming();
   const connectors = useMCPConnectors();
@@ -385,14 +389,22 @@ export default function ToolCallGroup({
     toolMetadata[0]?.name != null &&
     parseToolName(toolMetadata[0].name, mcpServerNames).friendlyKey === 'com_ui_tool_name_code';
   const singleToolLabel = useMemo(() => {
-    const raw = getToolDisplayLabel(
-      toolMetadata[0]?.name ?? '',
-      localize,
-      mcpServerNames,
-      connectors,
+    const name = toolMetadata[0]?.name ?? '';
+    const raw = getToolDisplayLabel(name, localize, mcpServerNames, connectors);
+    const label = raw ? raw.charAt(0).toUpperCase() + raw.slice(1) : '';
+    /** TENANT-ONLY: a connector's name alone does not say what the step did. */
+    const { mcpServer, toolName } = parseToolName(name, mcpServerNames);
+    if (mcpServer === '' || toolName === '') {
+      return label;
+    }
+    const step = toolStepLabel(
+      toolName,
+      (key) => localize(key as TranslationKeys),
+      i18n.language,
+      mcpServer,
     );
-    return raw ? raw.charAt(0).toUpperCase() + raw.slice(1) : '';
-  }, [toolMetadata, localize, mcpServerNames, connectors]);
+    return `${label} · ${step}`;
+  }, [toolMetadata, localize, mcpServerNames, connectors, i18n.language]);
 
   const autoExpand = useMessagePartsHost().useAutoExpandTools();
   /** A labeled activity block is summarized by its header, so it collapses
