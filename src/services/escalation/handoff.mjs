@@ -32,6 +32,7 @@
 // already ticking every few seconds for `pollGates`). The check in `acquireSlot` is kept as a backstop for the case the
 // escalation service itself is down.
 
+import { askedOf } from "./handoff-state.mjs";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { join, dirname } from "node:path";
@@ -401,9 +402,24 @@ async function pollAndClose({ id, profile, gateId, deadline, conversationId, req
  * tool call would otherwise sit on the same multi-minute hold `browser-gate.mjs` already
  * measured an MCP client refusing to wait for).
  */
+/** A screen request's reason is what the phone shows: what site, and what is needed. */
+export const REASON_MAX = 90;
+/** The steps the panel shows beside the screen until the person is done. */
+export const STEPS_MAX = 10;
+export const STEP_MAX = 200;
+
+/** The steps as a list of lines, or null when they are not at most `STEPS_MAX` lines of at most `STEP_MAX` characters. */
+function stepsOf(steps) {
+  if (steps === null || steps === undefined) return [];
+  if (!Array.isArray(steps) || steps.length > STEPS_MAX) return null;
+  const lines = steps.map((step) => (typeof step === "string" ? step.replace(/\s+/g, " ").trim() : ""));
+  return lines.every((line) => line && line.length <= STEP_MAX) ? lines : null;
+}
+
 export async function requestHandoff({
   profile,
   reason,
+  steps,
   requestedBy = "unknown",
   timeoutMs = DEFAULT_TIMEOUT_MS,
   pid = process.pid,
@@ -416,6 +432,10 @@ export async function requestHandoff({
   const pageUrl = page == null ? "" : String(page).trim();
   if (!profileName) throw new Error(tenantText().s.requiresProfile);
   if (!reasonText) throw new Error(tenantText().s.requiresReason);
+  // A screen the person takes themselves names no site: its sentence is the product's own.
+  if (requestedBy !== "person" && reasonText.length > REASON_MAX) return { granted: false, reason: tenantText().s.reasonTooLong(reasonText.length, REASON_MAX) };
+  const stepLines = stepsOf(steps);
+  if (stepLines === null) return { granted: false, reason: tenantText().s.stepsRefused(STEPS_MAX, STEP_MAX) };
   // `chrome-profiles handoff` opens this through CDP's `/json/new`, which will load any scheme
   // (`file:`, `chrome:`): the model supplies it, so only a web page is accepted.
   if (pageUrl && !/^https?:\/\/\S+$/.test(pageUrl)) throw new Error(tenantText().s.pageMustBeHttp);
@@ -433,14 +453,14 @@ export async function requestHandoff({
 
   // What the person waits for is timed stage by stage and logged with the grant, so a slow handoff says where it was slow.
   const startedAt = Date.now();
-  const taken = await runLocked({ profile: profileName, reason: reasonText, requestedBy, timeoutMs, pid, ...(userId ? { userId } : {}) });
+  const taken = await runLocked({ profile: profileName, reason: reasonText, ...(stepLines.length ? { steps: stepLines } : {}), requestedBy, timeoutMs, pid, ...(userId ? { userId } : {}) });
   const acquired = taken.ok ? taken : heldAnswer(taken.held, { requestedBy, userId });
   if (!acquired.ok) return { granted: false, reason: acquired.reason };
   if (acquired.attached) {
     // No new record, browser handoff or gate: the person is shown the screen the open one holds, and answering it (`screen-route.mjs`, "done") resolves its own gate, which is what resumes whoever waits.
     const held = acquired.attached;
     log(`handoff ${held.id} (${held.profile}) taken by the person it was opened for (asked by ${held.requestedBy})`);
-    return { granted: true, attached: true, id: held.id, profile: held.profile, gateId: held.gateId, deadline: held.deadline };
+    return { granted: true, attached: true, ...askedOf(held), id: held.id, profile: held.profile, gateId: held.gateId, deadline: held.deadline };
   }
   const { record } = acquired;
   const lockedAt = Date.now();
@@ -709,6 +729,7 @@ if (process.argv[1] === THIS_FILE) {
       const result = await requestHandoff({
         profile,
         reason: reasonWords.join(" "),
+        steps: flagArgs.flatMap((arg, i) => (arg === "--step" && flagArgs[i + 1] !== undefined ? [flagArgs[i + 1]] : [])),
         requestedBy: flag("requested-by", "cli"),
         timeoutMs: timeoutMin * 60_000,
       });

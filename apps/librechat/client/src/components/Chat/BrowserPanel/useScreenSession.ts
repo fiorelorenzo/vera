@@ -55,8 +55,21 @@ export interface ScreenSessionInputs {
   coarse: boolean;
 }
 
+/** Why somebody asked the person for this screen, and what they are to do in it. A screen they took themselves has none. */
+export interface ScreenAsk {
+  reason: string;
+  steps: string[];
+}
+
+const askOf = (value: unknown): ScreenAsk | null => {
+  const { reason, steps } = (value ?? {}) as { reason?: unknown; steps?: unknown };
+  return typeof reason === 'string' && Array.isArray(steps)
+    ? { reason, steps: steps.filter((step): step is string => typeof step === 'string') }
+    : null;
+};
+
 type Outcome =
-  | { kind: 'ticket'; ticket: string; started: boolean }
+  | { kind: 'ticket'; ticket: string; started: boolean; asked?: ScreenAsk | null }
   | { kind: 'none' }
   | { kind: 'refused'; reason: string | null }
   | { kind: 'failed' };
@@ -110,7 +123,7 @@ async function requestTicket(ctx: Ctx): Promise<Outcome> {
     );
     const body = await readJson(response);
     if (response.ok && typeof body.ticket === 'string' && body.ticket !== '') {
-      return { kind: 'ticket', ticket: body.ticket, started: false };
+      return { kind: 'ticket', ticket: body.ticket, started: false, asked: askOf(body.asked) };
     }
     if (response.status === 404 && body.code === 'no-handoff') {
       return { kind: 'none' };
@@ -127,7 +140,7 @@ async function requestTicket(ctx: Ctx): Promise<Outcome> {
  */
 async function startHandoff(
   ctx: Ctx,
-): Promise<Outcome | { kind: 'granted'; ticket: string | null }> {
+): Promise<Outcome | { kind: 'granted'; ticket: string | null; asked: ScreenAsk | null }> {
   try {
     const response = await post('/api/tenant/browser/handoff', ctx, {
       profile: ctx.profile,
@@ -142,6 +155,7 @@ async function startHandoff(
       return {
         kind: 'granted',
         ticket: typeof body.ticket === 'string' && body.ticket !== '' ? body.ticket : null,
+        asked: askOf(body.asked),
       };
     }
     return { kind: 'refused', reason: reasonOf(body) };
@@ -173,7 +187,7 @@ function acquire(ctx: Ctx, allowStart: boolean, held: boolean): Promise<Outcome>
     const started = await startHandoff(ctx);
     if (started.kind === 'granted') {
       if (started.ticket != null) {
-        return { kind: 'ticket', ticket: started.ticket, started: true };
+        return { kind: 'ticket', ticket: started.ticket, started: true, asked: started.asked };
       }
       const second = await requestTicket(ctx);
       if (second.kind === 'none') {
@@ -265,6 +279,7 @@ export function useScreenSession(inputs: ScreenSessionInputs) {
   });
   /** The session dropped and is (or was) recovering: what it showed while it first waited is not what it would show again. */
   const [recovered, setRecovered] = useState(false);
+  const [asked, setAsked] = useState<ScreenAsk | null>(null);
   const [doneBusy, setDoneBusy] = useState(false);
   const [doneError, setDoneError] = useState<string | null>(null);
   const targetRef = useRef<HTMLDivElement>(null);
@@ -358,6 +373,9 @@ export function useScreenSession(inputs: ScreenSessionInputs) {
         // The handoff is gone: during a recovery that is the end, not something to retry.
         setState({ phase: 'ended', framed: false, failure: null, reason: null, attempt: retry });
         return;
+      }
+      if (outcome.kind === 'ticket') {
+        setAsked(outcome.asked ?? null);
       }
       if (outcome.kind === 'refused') {
         fail('refused', outcome.reason);
@@ -556,5 +574,5 @@ export function useScreenSession(inputs: ScreenSessionInputs) {
     [doneBusy, teardown],
   );
 
-  return { state, recovered, targetRef, rfbRef, restart, done, doneBusy, doneError };
+  return { state, recovered, asked, targetRef, rfbRef, restart, done, doneBusy, doneError };
 }

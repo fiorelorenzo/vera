@@ -20,7 +20,7 @@ export const machineRequester = (machine) => (isMachineId(machine) ? `machine:${
 
 /**
  * @param {string} name `request_handoff` or `end_handoff`
- * @param {{ reason?: unknown, page?: unknown, timeoutMin?: unknown }} args
+ * @param {{ reason?: unknown, steps?: unknown, page?: unknown, timeoutMin?: unknown }} args
  * @param {{ profile: string, machine: string, caller: { userId?: string|null }, refusal: (caller: object, profile: string) => string|null, requestHandoff: (args: object) => Promise<{ granted: boolean, reason?: string, deadline?: string, outcome?: Promise<unknown>, id?: string }>, endHandoff: (args: object) => Promise<object>, log?: (line: string) => void }} deps
  * @returns {Promise<{ isError: boolean, text: string }>}
  */
@@ -42,6 +42,7 @@ export async function machineHandoff(name, args, { profile, machine, caller, ref
   const result = await requestHandoff({
     profile,
     reason: args.reason,
+    ...(args.steps === undefined ? {} : { steps: args.steps }),
     requestedBy: requester,
     conversationId: null,
     page: args.page,
