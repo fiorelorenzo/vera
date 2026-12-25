@@ -328,6 +328,7 @@ describe('GET /api/memory-browser/map', () => {
     ['a point of a bank', '/layout/points/3?v=0123456789abcdef&bank=x'],
     ['too many snippets', `/layout/snippets?v=0123456789abcdef&i=${'1,'.repeat(30)}1`],
     ['a locate of nothing', '/layout/locate'],
+    ['links of no version', '/layout/links'],
   ])('refuses %s', async (_name, path) => {
     const res = await request(app).get(`/api/memory-browser/map${path}`);
 
@@ -384,6 +385,7 @@ describe('the memory view is read only', () => {
       'get /tags',
       'get /map/memories/:id',
       'get /map/layout',
+      'get /map/layout/links',
       'get /map/layout/points/:index',
       'get /map/layout/snippets',
       'get /map/layout/locate',
