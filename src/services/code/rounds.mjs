@@ -130,7 +130,7 @@ export function createRounds({ store, board, projects, github, tracker, question
     // The question its delivery had open is about work that is changing now. One already answered is the delivery's to act on first.
     if (card.delivery?.question && card.delivery.question !== news.answered) {
       try {
-        await questions.resolve({ gateId: card.delivery.question, resolution: strings.withdrawn });
+        await questions.resolve({ gateId: card.delivery.question, resolution: strings.withdrawn, closed: "withdrawn" });
       } catch (error) {
         if (error.code !== "ALREADY_RESOLVED") throw error;
         change(key, (held) => (held.pr.lookAt = 0));
