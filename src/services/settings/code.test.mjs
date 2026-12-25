@@ -78,5 +78,16 @@ test("who may start work, and nested containers, take users.manage", async (t) =
   const delegators = set(["code", "installations", 0, "delegators"], [{ email: "editor@example.com", person: "admin@example.com" }]);
   await refused(s.settings.change(EDITOR, delegators), 403, /users\.manage/);
   await refused(s.settings.change(EDITOR, set(["code", "projects", 0, "nestedContainers"], true)), 403, /users\.manage/);
+  // Taking ready cards lets whoever can move one to Todo give work in a delegator's name.
+  await refused(s.settings.change(EDITOR, set(["code", "projects", 0, "takeReady"], true)), 403, /users\.manage/);
+  await s.settings.change(ADMIN, set(["code", "projects", 0, "takeReady"], true));
+  assert.equal(project(s).takeReady, true);
   await s.settings.change(ADMIN, delegators);
+});
+
+test("a ready label is GitHub's alone, and a ready status Jira's", async (t) => {
+  const s = await makeSettings({ tenantText: withCode });
+  t.after(s.cleanup);
+  await refused(s.settings.change(ADMIN, set(["code", "projects", 0, "readyLabel"], "ready")), 422, /only a GitHub project has/);
+  await refused(s.settings.change(ADMIN, set(["code", "projects", 0, "states"], { ready: "To Do" })), 422, /which its tracker does not have/);
 });

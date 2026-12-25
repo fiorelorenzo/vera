@@ -117,6 +117,17 @@ export function createGitHubIssues({ app, delegators = [], fetch: send = fetch, 
     return of;
   }
   const labelNames = (of) => of.labels.map((label) => label.name);
+  /** What the service reads of an issue. */
+  const cardOf = (of) => ({
+    title: of.title,
+    delegated: labelNames(of).includes(LABEL),
+    closed: of.state === "closed",
+    canceled: of.state === "closed" && of.state_reason !== "completed",
+    labels: of.labels.map(({ name }) => ({ name, group: null })),
+    assignees: (of.assignees ?? []).map(({ login }) => login),
+    priority: 0,
+    createdAt: of.created_at,
+  });
 
   /** The open issues GitHub says block this one, of whatever repository. */
   async function blockersOf(repo, number) {
@@ -185,7 +196,33 @@ export function createGitHubIssues({ app, delegators = [], fetch: send = fetch, 
       // where one does.
       const dependencies = of.issue_dependencies_summary;
       const blocked = dependencies ? { blockedBy: dependencies.blocked_by ? await blockersOf(repo, number) : [] } : {};
-      return { title: of.title, delegated: labelNames(of).includes(LABEL), closed: of.state === "closed", canceled: of.state === "closed" && of.state_reason !== "completed", priority: 0, createdAt: of.created_at, ...blocked };
+      return { ...cardOf(of), ...blocked };
+    },
+
+    /**
+     * The open issues of the projects' repositories with the label each names for ready ones, the first hundred of each. What blocks one is
+     * not asked here: the queue reads it before a choice.
+     */
+    async readyCards(projects) {
+      const cards = [];
+      let complete = true;
+      for (const project of projects) {
+        for (const { repo } of project.repos) {
+          const some = await call(repo, "GET", `/repos/${repo}/issues?state=open&labels=${encodeURIComponent(project.readyLabel)}&sort=created&direction=asc&per_page=100`);
+          if (some.length === 100) complete = false;
+          for (const of of some) {
+            if (!of.pull_request) cards.push({ ...cardOf(of), words: { title: of.title, description: of.body ?? "" }, id: cardIdOf(repo, of.number), identifier: identifierOf(repo, of.number), teamKey: repo });
+          }
+        }
+      }
+      return { cards, complete };
+    },
+
+    /** Delegates the issue to the App as a person does, by the label; its status comment is the session. */
+    async take(card) {
+      const { repo, number } = issueOf(card);
+      await call(repo, "POST", `/repos/${repo}/issues/${number}/labels`, { labels: [LABEL] });
+      return { sessionId: card };
     },
 
     async describeCard(card) {

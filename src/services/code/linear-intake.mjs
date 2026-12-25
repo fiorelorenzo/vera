@@ -3,8 +3,10 @@
 // is measured in docs/servers/linear-agent-sessions.md.
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { GITHUB_WEBHOOK_PATH, githubEventOf, signsGitHub } from "./github-intake.mjs";
+import { OPEN_SESSIONS } from "./linear.mjs";
 import { add } from "./outbox.mjs";
 import { byLabel } from "./project-of.mjs";
+import { pendingReady } from "./queue.mjs";
 
 export const WEBHOOK_PATH = "/hooks/linear";
 export const WEBHOOK_PATHS = [WEBHOOK_PATH, GITHUB_WEBHOOK_PATH];
@@ -18,7 +20,6 @@ const SETTLE_MS = 3000;
 const SAME_DELEGATION_MS = 10_000;
 const MAX_BACKOFF_MS = 60_000;
 const MAX_TRIES = 30;
-const OPEN_SESSIONS = new Set(["pending", "active", "awaitingInput"]);
 
 function signs(secret, raw, signature) {
   const expected = createHmac("sha256", secret).update(raw).digest();
@@ -33,7 +34,7 @@ function eventOf(body) {
     if (!session.issueId) return null;
     const about = { sessionId: session.id, cardId: session.issueId, identifier: session.issue?.identifier, team: session.issue?.team?.key, teamId: session.issue?.teamId };
     // A session the app made itself says so here too: it was made by what is already being handled.
-    if (action === "created") return activity?.userId === appUserId ? null : { type: "session", mention: Boolean(session.commentId), email: session.creator?.email, ...about };
+    if (action === "created") return activity?.userId === appUserId || session.creatorId === appUserId ? null : { type: "session", mention: Boolean(session.commentId), email: session.creator?.email, ...about };
     if (action === "prompted") return { type: activity?.signal === "stop" ? "stop" : "reply", ...(activity?.signal === "stop" ? {} : { userId: activity?.userId, text: activity?.content?.body }), ...about };
     return null;
   }
@@ -48,6 +49,11 @@ function eventOf(body) {
     return null;
   }
   if (type === "PermissionChange" && body.removedTeamIds?.length) return { type: "teams", teamIds: body.removedTeamIds };
+  // A card was made, or changed what says whether it is ready. Sent only where the app subscribes to issues.
+  if (type === "Issue" && (action === "create" || ["stateId", "assigneeId", "delegateId", "labelIds", "teamId"].some((field) => body.updatedFrom && field in body.updatedFrom))) {
+    const { id, state } = body.data;
+    return { type: "changed", cardId: id, ...(state?.type ? { fresh: { ready: state.type === "unstarted" } } : {}) };
+  }
   return null;
 }
 
@@ -55,7 +61,7 @@ function eventOf(body) {
  * @param {{ store: object, board: object, tracker: (id: string) => object, secretOf: (id: string) => string, installations: { id: string, delegators?: { email: string, person?: string }[] }[], projects: { id: string, installation: string, team?: string }[], owner: string, strings: object, flush: () => Promise<void>, now?: () => number, log?: (event: object) => void }} args
  *   `tracker` gives an installation's adapter, `secretOf` its webhook signing secret, `flush` sends what was just written for the tracker.
  */
-export function createLinearIntake({ store, board, tracker, secretOf, installations, projects, owner, strings, reply = async () => false, rework = async (key) => board.rework(key), flush, now = Date.now, log = () => {} }) {
+export function createLinearIntake({ store, board, tracker, secretOf, installations, projects, owner, strings, reply = async () => false, rework = async (key) => board.rework(key), ready, flush, now = Date.now, log = () => {} }) {
   const isGitHub = (installation) => installation.tracker === "github";
 
   const signedBy = (raw, header, github) => {
@@ -132,8 +138,10 @@ export function createLinearIntake({ store, board, tracker, secretOf, installati
     if (event.type === "gone") return board.cancel(key);
     if (event.type === "edited") {
       const held = store.state.cards[key];
+      const trusted = personOf(installation, event.email);
+      if (!trusted && (!held || held.state === "done" || pendingReady(held))) return ready?.edited(installation.id, cardId, event.labels);
       if (!held || held.state === "done") return;
-      if (personOf(installation, event.email)) return board.reword(key, event.words);
+      if (trusted) return board.reword(key, event.words);
       if (board.cancel(key) === "cancelled") say(cardId, "response", says.edited, event.id);
       return;
     }
@@ -183,12 +191,14 @@ export function createLinearIntake({ store, board, tracker, secretOf, installati
     const answer = (type, body) => say(sessionId, type, body, first);
 
     const person = personOf(installation, event.email);
+    // Vera delegating a ready card to herself may tell of itself too, with nobody's address: there is nobody to refuse.
+    if (!person && !event.email && store.state.cards[key]?.taken) return;
     if (!person) return answer("response", says.notAllowed);
     if (card.closed) return answer("response", says.finished);
     if (!card.delegated) return answer("response", says.notDelegated);
-    // A card already in hand keeps its project, whatever its labels say now.
+    // A card already in hand keeps its project, whatever its labels say now. A ready one Vera had not started is delegated as any other.
     const held = store.state.cards[key];
-    const inHand = held && held.state !== "done";
+    const inHand = held && held.state !== "done" && !pendingReady(held);
     // A mention on a card already in hand leaves the run in the session it has.
     if (event.mention && inHand) return answer(kindIn(sessionId), says.already);
     const { project, refused, labels } = inHand ? { project: projects.find(({ id }) => id === held.project) } : projectOf(installation, event.team, card.labels);
@@ -242,6 +252,15 @@ export function createLinearIntake({ store, board, tracker, secretOf, installati
       if (!delivery) return [400, { error: "a delivery id is required" }];
       const seen = `${installation.id}:${delivery}`;
       if (Object.hasOwn(store.state.intake.seen, seen) || Object.hasOwn(store.state.intake.seen, bytes)) return [200, { repeat: true }];
+      // Something moved: the next look for ready cards need not wait its turn. There is nothing else to do about it, so nothing is queued.
+      const moved = event?.type === "changed";
+      if (moved || event?.type === "status" || event?.type === "unassigned") ready?.poke(installation.id);
+      // What the payload says may already take a ready card out of the queue, or free one that was held back.
+      if (moved) {
+        if (event.fresh) board.learn(`${installation.id}:${event.cardId}`, event.fresh);
+        // Nothing else to do, so nothing of it is written down.
+        return [200, {}];
+      }
       store.update((state) => {
         for (const [old, at] of Object.entries(state.intake.seen)) if (now() - at > SEEN_TTL_MS) delete state.intake.seen[old];
         state.intake.seen[seen] = now();

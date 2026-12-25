@@ -4,6 +4,7 @@
 import { MAX_RESOLUTION } from "../escalation/gate-store.mjs";
 import { add } from "./outbox.mjs";
 import { byLabel } from "./project-of.mjs";
+import { pendingReady, unmarked } from "./queue.mjs";
 
 export const POLL_MS = 60_000;
 /** Jira's search lags behind a change, and two clocks differ. */
@@ -59,7 +60,7 @@ export function createJiraIntake({ store, board, tracker, installations, project
     // A card already in hand keeps its project, whatever its labels say now.
     const held = store.state.cards[`${installation.id}:${card.id}`];
     const { project, refused, labels } =
-      held && held.state !== "done" ? { project: projects.find((each) => each.id === held.project) } : byLabel(projects.filter((each) => each.installation === installation.id && each.team?.toLowerCase() === card.team.toLowerCase()), card.labels);
+      held && held.state !== "done" && !pendingReady(held) ? { project: projects.find((each) => each.id === held.project) } : byLabel(projects.filter((each) => each.installation === installation.id && each.team?.toLowerCase() === card.team.toLowerCase()), card.labels);
     if (refused) return say(installation.id, card.id, refused, undefined, undefined, labels.join(", "));
     if (!project) return say(installation.id, card.id, "noProject");
     const named = project.states?.rework;
@@ -99,7 +100,8 @@ export function createJiraIntake({ store, board, tracker, installations, project
       board.seenInRework(key, there);
       held = store.state.cards[key];
     }
-    if (held && held.state !== "done") {
+    // Nothing of a ready card Vera has not started is on the site: `learn` keeps it or takes it out.
+    if (held && held.state !== "done" && !unmarked(held)) {
       const moved = held.team !== undefined && held.team.toLowerCase() !== card.team.toLowerCase();
       const stopped = !card.delegated ? "unassigned" : moved ? "moved" : card.closed ? "closed" : null;
       // A card being delivered stays with the delivery, which reads it before it merges.
@@ -109,7 +111,8 @@ export function createJiraIntake({ store, board, tracker, installations, project
     const { delegations } = store.state.jira.polls[installation.id];
     if (card.delegated && !card.closed) {
       const delegation = await to.delegationOf(issue);
-      if (delegations[issue.id]?.id !== delegation.id) {
+      // The account's own assignment is a ready card being taken (`ready.mjs`), which asks nothing.
+      if (delegations[issue.id]?.id !== delegation.id && delegation.by !== me) {
         const person = personOf(installation, delegation.by);
         if (person) delegate(installation, card, `jira:${delegation.id}`, person);
         else if (!held || held.state === "done") say(installation.id, issue.id, "notAllowed");
@@ -176,7 +179,7 @@ export function createJiraIntake({ store, board, tracker, installations, project
     reconcile() {
       for (const [key, card] of Object.entries(store.state.cards)) {
         const { installation, id, run } = card;
-        if (!isJira(installation)) continue;
+        if (!isJira(installation) || unmarked(card)) continue;
         const last = jira().cards[key];
         const move = (to) => {
           const entry = `${key}/${run}/state/${to}`;
@@ -198,7 +201,8 @@ export function createJiraIntake({ store, board, tracker, installations, project
           move("review");
         } else if (card.state === "awaiting-owner" || (card.ask && card.ask.answer === undefined)) say(installation, id, "waiting");
         else if (card.state === "claimed") {
-          say(installation, id, "working");
+          // One she took by herself says so, and how to take it back.
+          say(installation, id, card.taken ? "taken" : "working");
           move("started");
         } else say(installation, id, "queued");
       }

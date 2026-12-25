@@ -1386,8 +1386,13 @@ const CodeProjectSchema = z
     label: nonEmpty().optional(),
     // The tracker's own names. `rework`, in Linear or Jira: a card moved there starts over. The others are Jira's transitions (or the statuses they
     // lead to), taken when a run starts, at the handoff and after the merge. And, in Jira only, the language of what is written on its cards, unset the installation's.
-    states: z.object({ started: nonEmpty().optional(), review: nonEmpty().optional(), done: nonEmpty().optional(), rework: nonEmpty().optional() }).strict().optional(),
+    states: z.object({ started: nonEmpty().optional(), review: nonEmpty().optional(), done: nonEmpty().optional(), rework: nonEmpty().optional(), ready: nonEmpty().optional() }).strict().optional(),
     language: z.enum(["en", "it"]).optional(),
+    // Whether Vera takes the project's ready cards by herself, as if the installation's person had delegated them (`services/code/ready.mjs`).
+    // Ready is Linear's state type "unstarted", in Jira `states.ready` or else the To Do category without the backlog, on GitHub the label below.
+    takeReady: z.boolean().default(false),
+    // GitHub only: the label that says an issue is ready. `vera` itself delegates, so it is not this one.
+    readyLabel: nonEmpty().optional(),
     repos: z
       .array(z.object({ repo: z.string().regex(/^[\w.-]+\/[\w.-]+$/, "a GitHub repository is `owner/name`"), branch: nonEmpty().default("main") }).strict())
       .min(1),
@@ -2853,6 +2858,9 @@ export const TenantSchema = z
         if (jiraOnly.length) ctx.addIssue({ code: "custom", path: at("states"), message: `project "${project.id}" sets states.${jiraOnly[0]}, which its tracker does not have` });
         if (github && project.team) ctx.addIssue({ code: "custom", path: at("team"), message: `project "${project.id}" names a team, which GitHub has not: its repositories say which issues are its own` });
         if (github && project.label) ctx.addIssue({ code: "custom", path: at("label"), message: `project "${project.id}" names a label: an issue of GitHub is its repository's project` });
+        if (!github && project.readyLabel !== undefined) ctx.addIssue({ code: "custom", path: at("readyLabel"), message: `project "${project.id}" sets readyLabel, which only a GitHub project has` });
+        if (github && project.takeReady && !project.readyLabel) ctx.addIssue({ code: "custom", path: at("readyLabel"), message: `project "${project.id}" takes ready issues: name the label that says an issue is ready in readyLabel` });
+        if (github && project.readyLabel?.toLowerCase() === "vera") ctx.addIssue({ code: "custom", path: at("readyLabel"), message: `project "${project.id}" names \`vera\` as its ready label: that one delegates an issue already, so choose another` });
         const taken = github ? project.repos.map(({ repo }) => repo.toLowerCase()) : [];
         for (const repo of taken) {
           if (teams.has(`${project.installation}:${repo}`)) ctx.addIssue({ code: "custom", path: at("repos"), message: `two projects of "${project.installation}" work ${repo}: an issue must have one project` });

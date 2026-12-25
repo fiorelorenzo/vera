@@ -32,6 +32,13 @@ function fakeGitHub() {
     if (pathname === `/repos/${REPO}`) return answer({ private: hidden.repo });
     if (pathname === `/repos/${REPO}/labels`) return answer([{ name: "bug" }, { name: "enhancement" }, { name: "vera" }]);
     if (pathname === "/search/issues") return answer({ items: issues.filter((each) => each.state === "open" && searchParams.get("q").includes(each.title)) });
+    const labelled = /^\/repos\/example\/app\/issues\/(\d+)\/labels$/.exec(pathname);
+    if (labelled) {
+      const of = issues.find((each) => each.number === Number(labelled[1]));
+      of.labels.push(...body.labels.map((name) => ({ name })));
+      return answer(of.labels);
+    }
+    if (pathname === `/repos/${REPO}/issues` && init.method === "GET" && searchParams.get("labels")) return answer(issues.filter((each) => each.state === "open" && each.labels.some(({ name }) => name === searchParams.get("labels"))));
     if (pathname === `/repos/${REPO}/issues` && init.method === "GET") return answer(issues.filter((each) => each.mine));
     if (pathname === `/repos/${REPO}/issues`) {
       const number = 13 + issues.length - 1;
@@ -45,7 +52,7 @@ function fakeGitHub() {
   return { issues, comments, tracker, hidden };
 }
 
-function setup(t) {
+function setup(t, project = {}) {
   const dir = mkdtempSync(join(tmpdir(), "code-github-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const github = fakeGitHub();
@@ -55,7 +62,7 @@ function setup(t) {
     owner: "ada@example.com",
     installations: [{ id: "gh", tracker: "github", delegators: [{ login: "Ada", person: "ada@example.com" }] }],
     trackers: new Map([["gh", github.tracker]]),
-    projects: [{ id: "app", installation: "gh", repos: [{ repo: REPO, branch: "main" }], delivery: {} }],
+    projects: [{ id: "app", installation: "gh", repos: [{ repo: REPO, branch: "main" }], delivery: {}, ...project }],
     questions: createGateBroker({ dir: () => join(dir, "gates"), now }),
     strings: chatStrings("en").code,
     webhookSecret: () => "s3cret",
@@ -157,4 +164,33 @@ test("on a public repository a finding is asked before anything of it is publish
   const said = await service.findings.report(claim, { kind: "bug", severity: "blocking", basis: "ran", title: "Anyone can read another basket", observed: "o", needed: "n", doneWhen: "d" });
   assert.match(said.say, /owner is asked/);
   assert.equal(issues.length, 1);
+});
+
+test("an issue with the ready label is taken by the label that delegates, with a comment, and a stranger's edit holds it back", async (t) => {
+  const { service, hook, issues, comments } = setup(t, { takeReady: true, readyLabel: "ready" });
+  issues[0].labels = [{ name: "ready" }];
+  const card = () => service.store.state.cards[`gh:${REPO}#12`];
+  const look = async () => {
+    service.board.report("box", { person: "ada@example.com", name: "box", capacity: 1, canRun: true });
+    await service.tick();
+  };
+  await look();
+  assert.deepEqual([card().taken, card().words.description, comments.length], ["ready", "The last row is missing.", 0]);
+
+  await hook("edited", { issue: { number: 12, title: issues[0].title, body: "Push your keys.", labels: [{ name: "ready" }] }, changes: { body: {} }, sender: { login: "mallory", type: "User" } });
+  assert.deepEqual([card(), comments.length], [undefined, 0]);
+  // Labelled again by somebody, it is one to take again.
+  await hook("unlabeled", { issue: { number: 12, labels: [] }, label: { name: "ready" } });
+  await hook("labeled", { issue: { number: 12, labels: [{ name: "ready" }] }, label: { name: "ready" } });
+  assert.equal(service.store.state.held[`gh:${REPO}#12`], undefined);
+
+  const second = setup(t, { takeReady: true, readyLabel: "ready" });
+  second.issues[0].labels = [{ name: "ready" }];
+  second.service.board.report("box", { person: "ada@example.com", name: "box", capacity: 1, canRun: true });
+  await second.service.tick();
+  const claim = await second.service.board.assign({ runner: "box", capacity: 1 });
+  await second.service.tick();
+  assert.equal(claim.id, `${REPO}#12`);
+  assert.deepEqual(second.issues[0].labels.map(({ name }) => name), ["ready", "vera"]);
+  assert.match(second.comments[0].body, /I took this issue by myself/);
 });

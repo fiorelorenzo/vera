@@ -9,6 +9,7 @@ import { EXPIRED_RESOLUTION } from "../escalation/gate-store.mjs";
 import { archiveClosed } from "./archive.mjs";
 import { add, idOf } from "./outbox.mjs";
 import { keptLabels } from "./project-of.mjs";
+import { holdBack } from "./queue.mjs";
 
 export const FINDING_KINDS = ["bug", "feature", "improvement", "debt"];
 export const SEVERITIES = ["low", "medium", "high", "blocking"];
@@ -214,6 +215,8 @@ export function createFindings({ store, board, projects, installations, tracker,
       // Asked before the search, which would have published it: the search comes now.
       if (finding.why === "public" && (await seen(key, finding, to, source))) return;
       const { id, identifier, url } = await to.createIssue(cardOf(finding, source));
+      // Nobody saw this one before it was filed, so Vera does not take it by herself until somebody moves or delegates it.
+      if (finding.auto) store.update((state) => holdBack(state, `${finding.installation}:${id}`, finding.project, now()));
       record(key, { status: "filed", identifier, url }, [{ about: "relate", kind: "relate", other: id }, comment("said", strings.findings.filed(finding.title, identifier, url))]);
       // A card the person was asked about needs no telling.
       if (finding.auto) filed({ person: finding.person, identifier, title: finding.title, url, source: finding.sourceName ?? source.identifier });

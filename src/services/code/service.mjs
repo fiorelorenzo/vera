@@ -11,6 +11,7 @@ import { JIRA_NOTICES } from "./jira.mjs";
 import { createFindings } from "./findings.mjs";
 import { createHeadApi } from "./head-api.mjs";
 import { createPlans } from "./plans.mjs";
+import { createReady } from "./ready.mjs";
 import { createRounds } from "./rounds.mjs";
 import { find } from "./status.mjs";
 import { createHandoffGate } from "./handoff.mjs";
@@ -35,12 +36,15 @@ const RECHECK_MS = 30_000;
 export function createCodeService({ stateDir, installations, trackers, owner, projects = [], limits, github, questions, strings, words = notificationsIn("en"), artifactExists, webhookSecret, agent, images, architectures, app, notify, zone, userIdOf, mayPublish, fetching, now = Date.now, log = () => {} }) {
   const store = createStore(join(stateDir, "board.json"));
   const tracker = (id) => trackers.get(id);
-  const board = createBoard({ store, tracker, projects, limits, architectures, owner, strings: strings?.waits, now, log });
+  // The board asks it what became of a ready card, and it offers the board new ones.
+  let ready;
+  const board = createBoard({ store, tracker, projects, limits, architectures, owner, strings: strings?.waits, ready: { keeps: (card, fresh) => ready.keeps(card, fresh), seen: (key, fresh) => ready.seen(key, fresh), take: (key) => ready.take(key), look: () => ready.look() }, now, log });
+  ready = createReady({ store, board, tracker, installations, projects, owner, strings, now, log });
   const askee = createAskee({ store, installations, owner, userIdOf, mayPublish, why: (who) => strings.question.forOwner(who) });
   const outbox = createOutbox({ store, tracker, now, log });
   const delivery = createDelivery({ store, board, projects, github, gate: createHandoffGate({ github, artifactExists }), questions, askee, strings, words, tracker, correct: (key, gate, text) => rounds.correct(key, gate, text), back: (key, news) => rounds.back(key, news), notify: (notice, person) => notify?.(notice, person, person ? askee.userOf(person) : null), fetching, now, log });
   const tools = createRunTools({ store, board, handoff: delivery.handoff, tracker, questions, askee, strings, now });
-  const intake = createLinearIntake({ store, board, tracker, secretOf: webhookSecret, installations: installations.filter((each) => each.tracker !== "jira"), projects, owner, strings: strings?.intake, reply: (key, id, text) => rounds.reply(key, id, text), rework: (key) => rounds.rework(key), flush: () => outbox.flush(), now, log });
+  const intake = createLinearIntake({ store, board, tracker, secretOf: webhookSecret, installations: installations.filter((each) => each.tracker !== "jira"), projects, owner, strings: strings?.intake, reply: (key, id, text) => rounds.reply(key, id, text), rework: (key) => rounds.rework(key), ready, flush: () => outbox.flush(), now, log });
   const findings = createFindings({ store, board, projects, installations, tracker, questions, askee, strings, filed: (card) => filed.add(card), now, log });
   const filed = createFiled({ store, words, notify: (notice, person) => notify(notice, person, person ? askee.userOf(person) : null), owner, zone, now });
   const plans = createPlans({ store, tracker, projects, questions, strings, words, notify: (notice, person) => notify(notice, person, askee.userOf(person)), owner, now, log });
@@ -142,6 +146,7 @@ export function createCodeService({ stateDir, installations, trackers, owner, pr
         await tools.collectAnswers();
         await intake.process();
         await jira.poll();
+        await ready.look();
         // Before and after: a delivery can end in the pass that first finds it.
         jira.reconcile();
         await delivery.advance();

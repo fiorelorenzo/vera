@@ -1,6 +1,7 @@
 // What the head asks for a signed-in person (docs/servers/code.md, "In the chat"): the run a card draws live, its stop, the cards filed
 // without asking and how they are told. The head says who (`email`); the key it shares with this service says it is the head.
 import { add } from "./outbox.mjs";
+import { unmarked } from "./queue.mjs";
 import { find } from "./status.mjs";
 
 /**
@@ -26,8 +27,10 @@ export function createHeadApi({ store, board, filed, strings, owner, administers
       if (found.told.run !== seen || !found.told.canStop) return [409, found.told];
       const { key } = found;
       const held = store.state.cards[key];
+      // Nothing was ever written on a ready card Vera had not started, so nothing is now.
+      const untouched = unmarked(held);
       board.stop(key);
-      store.update((state) => add(state, { key: `${key}/${held.run}/stopped`, installation: held.installation, card: held.id, sessionId: held.sessionId, ...(held.sessionId ? { kind: "activity", content: { type: "response", body: strings.stopped(email) } } : { kind: "comment", body: strings.stopped(email) }) }, now()));
+      if (!untouched) store.update((state) => add(state, { key: `${key}/${held.run}/stopped`, installation: held.installation, card: held.id, sessionId: held.sessionId, ...(held.sessionId ? { kind: "activity", content: { type: "response", body: strings.stopped(email) } } : { kind: "comment", body: strings.stopped(email) }) }, now()));
       return [200, run(email, card).told];
     },
     /**

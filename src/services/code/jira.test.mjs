@@ -17,6 +17,7 @@ const PR = `https://github.com/${REPO}/pull/7`;
 const HEAD = "a".repeat(40);
 const status = (name, category = "indeterminate") => ({ name, statusCategory: { key: category } });
 const STATUSES = [status("To Do", "new"), status("In Progress"), status("In Review"), status("Shipped", "done")];
+const BACKLOG = status("Backlog", "new");
 const doc = (...content) => ({ type: "doc", version: 1, content: [{ type: "paragraph", content }] });
 const words = (text) => ({ type: "text", text });
 const mention = { type: "mention", attrs: { id: ME, text: "@Vera" } };
@@ -59,11 +60,12 @@ function fakeJira(clock) {
     const method = init.method;
     if (method !== "GET") writes.push({ method, path, body });
     if (path === "3/myself") return answer({ accountId: ME });
+    if (path === "3/project/SHOP/statuses") return answer([{ name: "Task", statuses: [...STATUSES, ...(issues.some((of) => of.fields.status === BACKLOG) ? [BACKLOG] : [])] }]);
     if (path === "3/search/jql") {
       const jql = searchParams.get("jql");
       searches.push(jql);
       const held = (of) => of.changes.some((change) => change.items[0].to === ME);
-      const found = issues.filter(jql.startsWith("assignee = ") ? (of) => of.fields.assignee?.accountId === ME : jql.startsWith("assignee was ") ? held : () => false);
+      const found = issues.filter(jql.startsWith("project in ") ? (of) => of.fields.status.statusCategory.key === "new" : jql.startsWith("assignee = ") ? (of) => of.fields.assignee?.accountId === ME : jql.startsWith("assignee was ") ? held : () => false);
       // One issue a page.
       const from = Number(searchParams.get("nextPageToken") ?? 0);
       return answer({ issues: found.slice(from, from + 1), isLast: from + 1 >= found.length, ...(from + 1 < found.length ? { nextPageToken: String(from + 1) } : {}) });
@@ -84,6 +86,10 @@ function fakeJira(clock) {
       of.fields.status = STATUSES[Number(body.transition.id)];
       return answer(null, 204);
     }
+    if (rest === "/assignee") {
+      assign(of, body.accountId, ME);
+      return answer(null, 204);
+    }
     if (rest === "/remotelink") {
       of.links.push(body);
       return answer({}, 201);
@@ -98,14 +104,14 @@ function fakeJira(clock) {
   return { issues, issue, assign, edit, comment, fetch, failures, writes, searches };
 }
 
-function setup(t, { states = { started: "In Progress", review: "In Review", done: "Shipped" }, language = "en", label } = {}) {
+function setup(t, { states = { started: "In Progress", review: "In Review", done: "Shipped" }, language = "en", label, takeReady } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "code-jira-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const clock = { at: Date.parse("2026-03-04T10:00:00Z") };
   const site = fakeJira(clock);
   const told = [];
   const installation = { id: "shop", tracker: "jira", site: SITE, delegators: [{ accountId: ADA, person: "ada@example.com" }] };
-  const projects = [{ id: "app", installation: "shop", team: "SHOP", label, states, language, repos: [{ repo: REPO, branch: "main" }], checks: [], proofs: {}, ci: true, delivery: { merge: "auto", method: "merge", preview: { trigger: "none" }, production: { trigger: "none" } } }];
+  const projects = [{ id: "app", installation: "shop", team: "SHOP", label, states, language, takeReady, repos: [{ repo: REPO, branch: "main" }], checks: [], proofs: {}, ci: true, delivery: { merge: "auto", method: "merge", preview: { trigger: "none" }, production: { trigger: "none" } } }];
   const questions = createGateBroker({ dir: () => join(dir, "gates"), now: () => clock.at });
   let merged = false;
   const api = {
@@ -363,4 +369,34 @@ test("a 429 is waited out, and a refused token is reported until it works again"
   clock.at += 600_000;
   await tick();
   assert.equal(jira.service.status().trackers[0].ok, true);
+});
+
+test("a To Do issue is taken by assigning it to the account, the Backlog's is not, and assigning it away takes it back for good", async (t) => {
+  const jira = setup(t, { takeReady: true });
+  const { one, tick, said } = jira;
+  const later = jira.issue("SHOP-2", "SHOP");
+  later.fields.status = BACKLOG;
+  const look = async (times = 1) => {
+    for (let n = 0; n < times; n += 1) {
+      jira.service.board.report("box", { person: "ada@example.com", name: "box", capacity: 1, canRun: true });
+      await tick(2);
+    }
+  };
+  await look();
+  assert.deepEqual(jira.service.board.queue().map(({ card, taken }) => [card, taken]), [["SHOP-1", "ready"]]);
+  assert.deepEqual([said(), one.fields.assignee], [[], null]);
+
+  await jira.service.board.assign({ runner: "box", capacity: 1 });
+  await tick();
+  assert.equal(one.fields.assignee.accountId, ME);
+  assert.deepEqual(said(), [chatStrings("en").code.jira.status.taken()]);
+
+  jira.assign(one, null);
+  one.fields.status = STATUSES[0];
+  await look(5);
+  assert.equal(jira.card().state, "done");
+  assert.equal(await jira.service.board.assign({ runner: "box", capacity: 1 }), null);
+  assert.equal(one.fields.assignee, null);
+  assert.deepEqual(said(), ["This is no longer assigned to me, so I stopped."]);
+  assert.deepEqual(said(later), []);
 });
