@@ -890,11 +890,14 @@ export function createAccounts({ audit, tenantNow, docNow, can, credentialRoot, 
 
   // ---- erasing a person ----------------------------------------------------------------------------------------------
 
+  /** The addresses a grant names them by: those only they held, and the one they have now, whoever held it before them. */
+  const grantedAs = ({ email, addresses }) => new Set([...addresses, email].filter(Boolean).map(normalizeEmail));
+
   /** Whether a note names the person: as its owner by account id, or as one it is given to by an address of theirs. */
-  const notes = (note, { userId, addresses }) => ({
-    owns: ownerOfNote(note)?.id === userId,
-    granted: (poolOfNote(note)?.grants ?? []).some((grant) => addresses.includes(normalizeEmail(grant.who))),
-  });
+  const notes = (note, person) => {
+    const mine = grantedAs(person);
+    return { owns: ownerOfNote(note)?.id === person.userId, granted: (poolOfNote(note)?.grants ?? []).some((grant) => mine.has(normalizeEmail(grant.who))) };
+  };
 
   /** The notes of the accounts whose files are on the disk, for when the proxy that lists them is switched off. */
   function storedNotes(tenant) {
@@ -944,7 +947,8 @@ export function createAccounts({ audit, tenantNow, docNow, can, credentialRoot, 
       const { owns, granted } = notes(account.note, person);
       if (!owns && !granted) continue;
       const pool = poolOfNote(account.note);
-      const grants = (pool?.grants ?? []).filter((grant) => !addresses.includes(normalizeEmail(grant.who)));
+      const theirs = grantedAs(person);
+      const grants = (pool?.grants ?? []).filter((grant) => !theirs.has(normalizeEmail(grant.who)));
       if (owns && grants.length === 0) {
         await proxy.client.remove(account.name);
         cache.delete(`${account.name}|${account.authIndex}`);
