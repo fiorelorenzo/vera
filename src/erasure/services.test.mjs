@@ -33,7 +33,7 @@ import { createEngine } from "../services/watch/engine.mjs";
 import { createWatchStore } from "../services/watch/store.mjs";
 import { createWorkspace } from "../services/workspace/workspace.mjs";
 import { bankFor } from "../tenant/memory-bank.mjs";
-import { fieldReplacer, opaqueIdOf, rewriteAuthors } from "./forget.mjs";
+import { fieldReplacer, opaqueIdOf, redactText, rewriteAuthors } from "./forget.mjs";
 import { createErasureRoute } from "./route.mjs";
 
 const KEY = "k".repeat(64);
@@ -88,6 +88,21 @@ test("a history that stays loses only who made their versions: what was written,
   assert.deepEqual(git("log", "--all", "--format=%an <%ae>").trim().split("\n"), ["nada@example.com <nada@example.com>", `${ada.opaque} <${ada.opaque}@erased.invalid>`]);
   assert.match(git("log", "--all", "-p", "--format="), /\+ada@example\.com is the contact/, "what was written is not searched or replaced");
   assert.equal(await rewriteAuthors({ dir, person: ada }), 0);
+});
+
+test("what a job printed loses their whole address and id, and nothing of anybody else's", (t) => {
+  const dir = temp(t);
+  const file = join(dir, "job.json");
+  const printed = `${ada.email} bea@example.com n${ada.email} ${ada.email}.au\nrole x: ${ada.email.toUpperCase()}. (${ADA})`;
+  writeFileSync(file, JSON.stringify({ summary: `ask ${ada.email}`, steps: [{ output: printed }] }));
+
+  assert.equal(redactText(dir, ada, { keys: ["output"], write: false }), 1);
+  assert.equal(redactText(dir, ada, { keys: ["output"] }), 1);
+  const job = JSON.parse(readFileSync(file, "utf8"));
+  const gone = `${ada.opaque}@erased.invalid`;
+  assert.equal(job.steps[0].output, `${gone} bea@example.com n${ada.email} ${ada.email}.au\nrole x: ${gone}. (${ada.opaque})`);
+  assert.equal(job.summary, `ask ${ada.email}`, "a field that is not what a step printed is the field rules' own");
+  assert.equal(redactText(dir, ada, { keys: ["output"] }), 0);
 });
 
 test("a folder taken out of a history is named nowhere in its repository afterwards, the index included", async (t) => {

@@ -139,6 +139,41 @@ export function countTree(dir, person) {
   return count;
 }
 
+const quoted = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/**
+ * The text the product wrote down itself, which no field rule reaches (what a job printed): in the strings under `keys` of the records under `dir`,
+ * each whole address of theirs and their id are replaced, the rest staying as printed. A longer address that ends or begins like theirs is another's
+ * and stays. Answers the number of files that name them there; with `write: false` they are only counted.
+ * @param {{ userId: string, addresses?: string[], opaque: string }} person
+ */
+export function redactText(dir, { userId, addresses = [], opaque }, { keys, write = true }) {
+  const needles = [...addresses, userId].filter(Boolean);
+  if (needles.length === 0) return 0;
+  const whole = new RegExp(`(?<![\\w.%+-])(?:${needles.map(quoted).join("|")})(?![\\w%+@-]|\\.\\w)`, "gi");
+  const clean = (text) => text.replace(whole, (found) => (found === userId ? opaque : opaqueAddress(opaque)));
+  const walk = (value, printed) => {
+    if (typeof value === "string") return printed ? clean(value) : value;
+    if (value === null || typeof value !== "object") return value;
+    const entries = Object.entries(value).map(([key, item]) => [key, item, walk(item, printed || keys.includes(key))]);
+    if (entries.every(([, item, next]) => item === next)) return value;
+    return Array.isArray(value) ? entries.map(([, , next]) => next) : Object.fromEntries(entries.map(([key, , next]) => [key, next]));
+  };
+  let found = 0;
+  eachRecordFile(dir, (path, lines) => {
+    const record = lines ? null : parsed(readFileSync(path, "utf8"));
+    if (!record) return;
+    const next = walk(record.value, false);
+    if (next === record.value) return;
+    found += 1;
+    if (!write) return;
+    const mode = statSync(path).mode & 0o777;
+    writeFileAtomic(path, `${JSON.stringify(next, null, 2)}\n`);
+    if (mode !== 0o600) chmodSync(path, mode);
+  });
+  return found;
+}
+
 // ---- git histories --------------------------------------------------------------------------------------------------------------------------------
 
 const GIT_ENV = { GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null", GIT_TERMINAL_PROMPT: "0" };

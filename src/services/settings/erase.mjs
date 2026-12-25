@@ -8,12 +8,12 @@
 //   4. the configuration's history is kept as it is: every administrator's undo and record of changes. It is reported kept, and an undo of an older
 //      change is refused where it would put their access back (`erased-entries.mjs`).
 //   5. records, once 3 held: every field of the audit trail, the jobs and the secrets broker's records that is exactly their address or id names them
-//      by an opaque id. Text is never searched.
+//      by an opaque id. Text is searched in one place, what a job's steps printed, which the product wrote: for their whole address and id.
 //
 // It also answers for the services the tenant has switched off, which nobody can ask: whether what they held of this person is still on disk.
 import { existsSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { basename, join } from "node:path";
-import { countTree, fieldReplacer, opaqueAddress, redactTree } from "../../erasure/forget.mjs";
+import { countTree, fieldReplacer, opaqueAddress, redactText, redactTree } from "../../erasure/forget.mjs";
 import { ERASURE_SERVICES, erasureTargets, storesOf } from "../../erasure/registry.mjs";
 import { failed, kept, outcome } from "../../erasure/route.mjs";
 import { secretFilePath } from "../../secrets/secret-files.mjs";
@@ -81,6 +81,9 @@ const LEFT_BEHIND = {
   // The archive itself is in Hindsight's volume; the gate's state says the memory was ever on.
   "memory-gate": ({ svcState, tenantId }) => existsSync(join(svcState, "vera", tenantId, "memory-cleanup")),
 };
+
+/** Where a job keeps what its steps printed, and why it failed: text the product wrote, which may name anybody the installation has. */
+const PRINTED = { keys: ["output", "message"] };
 
 /** The subjects Settings composed with an address of theirs inside (a job keeps its subject as its summary), each as it reads without it. */
 function sentencesOf({ addresses, opaque }) {
@@ -190,7 +193,7 @@ export function createSettingsEraser({ settings, accounts, linkedAccounts, store
     const replace = fieldReplacer({ ...person, sentences: sentencesOf(person) });
     return settings.exclusive(async () => {
       // The audit chain first: sealed again, the sweep of the other records finds nothing left in it to change.
-      let count = audit.redact(replace) + redactTree(stateDir, replace);
+      let count = audit.redact(replace) + redactTree(stateDir, replace) + redactText(join(stateDir, "jobs"), person, PRINTED);
       if (broker) {
         const forgotten = await broker.forget({ addresses: person.addresses, userId: person.userId, opaque: person.opaque });
         count += forgotten.records + forgotten.entries;
@@ -273,7 +276,7 @@ export function createSettingsEraser({ settings, accounts, linkedAccounts, store
       browsers: await settings.browsers.countPerson(person.addresses),
       connectors: left.ops.length,
       roster: left.ops.length,
-      records: countTree(stateDir, { ...person, sentences: sentencesOf(person) }) + broken.records + broken.entries,
+      records: countTree(stateDir, { ...person, sentences: sentencesOf(person) }) + redactText(join(stateDir, "jobs"), person, { ...PRINTED, write: false }) + broken.records + broken.entries,
     };
   }
 
