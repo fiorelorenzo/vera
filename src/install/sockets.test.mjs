@@ -51,9 +51,11 @@ test("the directories are made by the installer's and `up`'s call, readable by a
   }
 });
 
-test("the relay's service is on only for a memory model on a plan or on Bedrock, and then it is an expected container of the install, with no credentials", () => {
-  const off = composeTenant({ features: "standard" });
-  assert.ok(!profilesFor(off, serviceValues(off, WHERE)).includes("hindsight-relay"), "a key's provider needs no relay");
+test("the relay's service is on with memory, whatever the memory model is paid with, and is an expected container of the install with no credentials", () => {
+  const off = composeTenant({ features: "minimal" });
+  assert.ok(!profilesFor(off, serviceValues(off, WHERE)).includes("hindsight-relay"), "no memory, no relay");
+  const key = composeTenant({ features: "standard" });
+  assert.ok(profilesFor(key, serviceValues(key, WHERE)).includes("hindsight-relay"), "a person's archive is paid through it on an installation that pays by key too");
   const on = onPlan();
   const profiles = profilesFor(on, serviceValues(on, WHERE));
   assert.ok(profiles.includes("hindsight-relay") && profiles.includes("hindsight"));
@@ -97,9 +99,10 @@ test("Hindsight reaches a plan at the relay service's address on its own bridge,
   assert.deepEqual(service.cap_drop, ["ALL"]);
   assert.ok(service.read_only === true && service.security_opt.includes("no-new-privileges:true") && service.healthcheck.test.includes(`\${VERA_MEMORY_SOCKETS:-/nonexistent}/${HINDSIGHT_RELAY.socket}`));
   assert.equal(service.ports, undefined, "it publishes nothing");
-  // Hindsight's own container holds nothing of this: recreating it leaves the path as it was.
+  // Hindsight's own container holds no socket, only its data and the request extension, read only: recreating it leaves the path as it was.
   const hindsight = compose.services.hindsight;
-  assert.equal(hindsight.volumes.length, 1);
+  assert.deepEqual(hindsight.volumes, ["hindsight-data:/home/hindsight/.pg0", "${VERA_STATE}/hindsight-payer:/opt/vera-payer:ro"]);
+  assert.equal(hindsight.environment.HINDSIGHT_API_LLM_REQUEST_RELAY, `http://${HINDSIGHT_RELAY_SERVICE.address}:${HINDSIGHT_RELAY_SERVICE.port}`);
   assert.equal(hindsight.network_mode, undefined);
   assert.ok(!JSON.stringify(hindsight).includes("sockets"));
 });
