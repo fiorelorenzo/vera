@@ -279,6 +279,7 @@ const STRINGS = {
       asks: (card, question) => `${card}: ${question}`,
       // Said on a queued card that no machine can run (`services/code/board.mjs`).
       waits: {
+        blocked: (cards) => `This card waits for ${cards.join(", ")}, which it depends on and ${cards.length > 1 ? "which are" : "which is"} not finished.`,
         none: "No machine of yours is online, so this card waits. Switch a code runner on, or check that it is running (`vera code status`).",
         unable: (lines) => `No machine of yours that is online can run this card, so it waits.\n${lines.map((line) => `- ${line}`).join("\n")}`,
         pinned: (line) => `This card waits for the machine that has its session, which cannot run it now:\n- ${line}\nIf this lasts, another machine takes it from the pushed branch.`,
@@ -618,6 +619,7 @@ const STRINGS = {
       },
       asks: (card, question) => `${card}: ${question}`,
       waits: {
+        blocked: (cards) => `Questa scheda aspetta ${cards.join(", ")}, da cui dipende e che ${cards.length > 1 ? "non sono finite" : "non è finita"}.`,
         none: "Nessuna tua macchina è online, quindi questa scheda aspetta. Accendi un runner, o controlla che sia in esecuzione (`vera code status`).",
         unable: (lines) => `Nessuna tua macchina online può lavorare questa scheda, quindi aspetta.\n${lines.map((line) => `- ${line}`).join("\n")}`,
         pinned: (line) => `Questa scheda aspetta la macchina che ha la sua sessione, che ora non può lavorarla:\n- ${line}\nSe continua così, la prende un'altra macchina dal ramo pubblicato.`,

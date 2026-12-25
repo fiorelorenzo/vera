@@ -12,8 +12,13 @@ const API = "https://api.atlassian.com/ex/jira";
 const STATUS = "vera.status";
 const COMMENT = "vera.comment";
 const PRIORITIES = { Highest: 1, High: 2, Medium: 3, Low: 4, Lowest: 4 };
-const FIELDS = "assignee,status,resolution,project,summary,description,priority,created,creator,labels";
+const FIELDS = "assignee,status,resolution,project,summary,description,priority,created,creator,labels,duedate,issuelinks";
 const labelsOf = (issue) => (issue.fields.labels ?? []).map((name) => ({ name, group: null }));
+/** The issues that block this one and are not done: the inward side of a `Blocks` link, whatever the site calls its type. */
+const blockersOf = (issue) =>
+  (issue.fields.issuelinks ?? [])
+    .filter(({ type, inwardIssue }) => inwardIssue && (same(type.name, "Blocks") || same(type.inward, "is blocked by")) && inwardIssue.fields.status.statusCategory.key !== "done")
+    .map(({ inwardIssue }) => ({ id: inwardIssue.id, identifier: inwardIssue.key }));
 const MAX_PAGES = 20;
 const PAGE = 100;
 
@@ -70,6 +75,8 @@ export function createJira({ site, token, projects, delegators = [], words, tell
   const trusted = (comment) => listed.has(comment.author?.accountId) && listed.has((comment.updateAuthor ?? comment.author).accountId);
   let self = null;
   const me = async () => (self ??= (await call("GET", "/rest/api/3/myself")).accountId);
+  /** A site without Jira Software has no `Rank` to order by: found out once. */
+  let unranked = false;
 
   const issuePath = (card) => `/rest/api/3/issue/${encodeURIComponent(card)}`;
   const read = (card, fields = FIELDS) => call("GET", `${issuePath(card)}?fields=${fields}`);
@@ -216,7 +223,28 @@ export function createJira({ site, token, projects, delegators = [], words, tell
         canceled: closed && !same(fields.status.name, project?.states?.done) && fields.resolution?.name !== "Done",
         priority: PRIORITIES[fields.priority?.name] ?? 0,
         createdAt: new Date(fields.created).toISOString(),
+        due: fields.duedate ?? null,
+        blockedBy: blockersOf(issue),
       };
+    },
+
+    /** Many issues at once by id, with each one's place in the board's rank among them where the site ranks. */
+    async readCards(cards) {
+      const account = await me();
+      const jql = `id in (${cards.join(",")})`;
+      let found;
+      if (!unranked) {
+        try {
+          found = await this.search(`${jql} ORDER BY Rank ASC`);
+        } catch (error) {
+          if (error.kind !== "permanent") throw error;
+        }
+      }
+      if (!found) {
+        found = await this.search(jql);
+        unranked = true;
+      }
+      return new Map(found.issues.map((issue, position) => [issue.id, { ...this.cardOf(issue, account), ...(unranked ? {} : { position }) }]));
     },
 
     async readCard(card) {

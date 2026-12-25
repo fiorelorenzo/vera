@@ -149,6 +149,7 @@ export function createLinearIntake({ store, board, tracker, secretOf, installati
     const linear = tracker(installation.id);
     // The card as it is now decides, not what an event said of it a moment or an hour ago.
     const card = await linear.readCard(cardId);
+    board.learn(key, card);
     if (event.type === "status") {
       const held = store.state.cards[key];
       const named = projects.find(({ id }) => id === held?.project)?.states?.rework;
@@ -193,7 +194,7 @@ export function createLinearIntake({ store, board, tracker, secretOf, installati
     const { project, refused, labels } = inHand ? { project: projects.find(({ id }) => id === held.project) } : projectOf(installation, event.team, card.labels);
     if (refused) return answer("response", says[refused](labels.join(", ")));
     if (!project) return answer("response", says.noProject);
-    const { queued } = board.enqueue({ installation: installation.id, project: project.id, delivery: event.id, sessionId, person, card: { id: cardId, identifier: event.identifier, title: card.title, words: event.words, priority: card.priority, createdAt: card.createdAt, team: event.teamId } });
+    const { queued } = board.enqueue({ installation: installation.id, project: project.id, delivery: event.id, sessionId, person, card: { id: cardId, identifier: event.identifier, title: card.title, words: event.words, priority: card.priority, createdAt: card.createdAt, team: event.teamId, due: card.due, position: card.position, blockedBy: card.blockedBy } });
     // Delegated while already in its rework state: this delegation is the new start.
     const inRework = project.states?.rework;
     if (inRework) board.seenInRework(key, card.state?.toLowerCase() === inRework.toLowerCase());

@@ -24,13 +24,31 @@ test("a comment is created under the entry's id, and the token is read for each 
 });
 
 test("a card is the run's while it is delegated to the token's own user and not finished", async () => {
-  const card = (delegate, type, archivedAt = null) => createLinear({ token: () => "t", fetch: answer(200, { data: { viewer: { id: "vera" }, issue: { priority: 2, createdAt: "2026-01-01T00:00:00Z", archivedAt, delegate, state: { type }, labels: { nodes: [{ name: "web", parent: { name: "repo" } }] } } } }) }).readCard("c");
-  assert.deepEqual(await card({ id: "vera" }, "started"), { delegated: true, closed: false, canceled: false, priority: 2, createdAt: "2026-01-01T00:00:00Z", labels: [{ name: "web", group: "repo" }] });
+  const card = (delegate, type, archivedAt = null) => createLinear({ token: () => "t", fetch: answer(200, { data: { viewer: { id: "vera" }, issue: { priority: 2, createdAt: "2026-01-01T00:00:00Z", archivedAt, dueDate: null, sortOrder: -12.5, delegate, state: { type }, inverseRelations: { nodes: [] }, labels: { nodes: [{ name: "web", parent: { name: "repo" } }] } } } }) }).readCard("c");
+  assert.deepEqual(await card({ id: "vera" }, "started"), { delegated: true, closed: false, canceled: false, priority: 2, createdAt: "2026-01-01T00:00:00Z", due: null, position: -12.5, blockedBy: [], labels: [{ name: "web", group: "repo" }] });
   assert.equal((await card({ id: "someone" }, "started")).delegated, false);
   assert.equal((await card(null, "started")).delegated, false);
   assert.equal((await card({ id: "vera" }, "completed")).closed, true);
   assert.deepEqual([(await card({ id: "vera" }, "completed")).canceled, (await card({ id: "vera" }, "canceled")).canceled], [false, true]);
   assert.equal((await card({ id: "vera" }, "started", "2026-01-02T00:00:00Z")).closed, true);
+});
+
+test("many cards are read in requests of a bounded size, each with what stands before it unfinished", async () => {
+  const relation = (type, id, state, archivedAt = null) => ({ type, issue: { id, identifier: id.toUpperCase(), archivedAt, state: { type: state } } });
+  const asked = [];
+  const linear = createLinear({
+    token: () => "t",
+    fetch: async (_url, init) => {
+      const { ids } = JSON.parse(init.body).variables;
+      asked.push(ids.length);
+      const nodes = ids.map((id) => ({ id, priority: 1, createdAt: "2026-01-01T00:00:00Z", archivedAt: null, dueDate: "2026-02-01", sortOrder: 4, delegate: { id: "vera" }, state: { type: "unstarted" }, inverseRelations: { nodes: [relation("blocks", "open", "started"), relation("blocks", "done", "completed"), relation("blocks", "gone", "started", "2026-01-02T00:00:00Z"), relation("related", "other", "started")] } }));
+      return answer(200, { data: { viewer: { id: "vera" }, issues: { nodes } } })();
+    },
+  });
+  const cards = await linear.readCards(Array.from({ length: 30 }, (_, i) => `c${i}`));
+  assert.deepEqual(asked, [25, 5]);
+  assert.equal(cards.size, 30);
+  assert.deepEqual(cards.get("c29").blockedBy, [{ id: "open", identifier: "OPEN" }]);
 });
 
 test("each refusal says what the outbox may do about it", async () => {

@@ -143,6 +143,25 @@ function setup(t, { states = { started: "In Progress", review: "In Review", done
   };
 }
 
+test("many issues are read with what blocks them unfinished and their place in the rank, without it where the site has none", async () => {
+  const link = (name, id, category) => ({ type: { name, inward: name === "Blocks" ? "is blocked by" : "relates to" }, inwardIssue: { id, key: `SHOP-${id}`, fields: { status: { statusCategory: { key: category } } } } });
+  const issue = (id) => ({ id, key: `SHOP-${id}`, fields: { summary: "s", project: { key: "SHOP" }, status: { name: "To Do", statusCategory: { key: "new" } }, assignee: null, priority: { name: "High" }, created: "2026-01-01T00:00:00Z", duedate: "2026-02-01", issuelinks: [link("Blocks", "8", "indeterminate"), link("Blocks", "9", "done"), link("Relates", "7", "new"), { type: { name: "Blocks" }, outwardIssue: { id: "6" } }] } });
+  const site = (ranked) => async (url) => {
+    const answer = (data, status = 200) => new Response(JSON.stringify(data), { status });
+    if (url.endsWith("tenant_info")) return answer({ cloudId: "c" });
+    if (url.endsWith("myself")) return answer({ accountId: "vera" });
+    const jql = new URL(url).searchParams.get("jql");
+    if (jql.includes("Rank") && !ranked) return answer({ errorMessages: ["Field 'Rank' does not exist"] }, 400);
+    return answer({ issues: jql.includes("Rank") ? [issue("2"), issue("1")] : [issue("1"), issue("2")], isLast: true });
+  };
+  for (const ranked of [true, false]) {
+    const jira = createJira({ site: SITE, token: () => "t", projects: [], words: () => ({}), fetch: site(ranked) });
+    const cards = await jira.readCards(["1", "2"]);
+    assert.deepEqual([cards.get("2").position, cards.get("1").position], ranked ? [0, 1] : [undefined, undefined]);
+    assert.deepEqual([cards.get("1").blockedBy, cards.get("1").due, cards.get("1").priority], [[{ id: "8", identifier: "SHOP-8" }], "2026-02-01", 2]);
+  }
+});
+
 test("an assigned card goes to a merged pull request with one status comment and the project's transitions", async (t) => {
   const jira = setup(t);
   const { one, tick, said } = jira;

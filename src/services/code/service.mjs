@@ -76,7 +76,7 @@ export function createCodeService({ stateDir, installations, trackers, owner, pr
     /** What a run asks while it works (`run-tools.mjs`); the runner calls it under its claim. */
     tools,
     /** What the head asks for a person (`head-api.mjs`), and what a voice reads and proposes in their name (`mcp.mjs`). */
-    head: createHeadApi({ store, board, filed, strings, owner, now }),
+    head: createHeadApi({ store, board, filed, strings, owner, administers: mayPublish, now }),
     propose: (caller, input) => plans.propose(caller, input),
     filed,
     find: ({ email, card }) => find({ board: store.state, email, owner, card, now: now() })?.told ?? null,
@@ -105,7 +105,10 @@ export function createCodeService({ stateDir, installations, trackers, owner, pr
       /** The key a run leases to push (`job.mjs`). */
       lease: jobs.lease,
     },
-    /** What `doctor` and the installation's own check read: whether each tracker answers its token, and each runner its heartbeat. */
+    /**
+     * What `doctor` and the installation's own check read: whether each tracker answers its token, and each runner its heartbeat. And the
+     * queue, the waiting cards in the order they are taken (`board.queue`).
+     */
     status() {
       const at = now();
       return {
@@ -119,6 +122,7 @@ export function createCodeService({ stateDir, installations, trackers, owner, pr
         }),
         // `running` counts everyone's cards on the machine: what a person is told of their own is counted again (`status.mjs`).
         runners: Object.entries(store.state.runners).map(([id, seenAt]) => ({ id, seenAt: new Date(seenAt).toISOString(), online: at - seenAt < RUNNER_OFFLINE_MS, running: Object.values(store.state.cards).filter((card) => card.claim?.runner === id).length, ...store.state.reports[id] })),
+        queue: board.queue(),
       };
     },
     async tick() {

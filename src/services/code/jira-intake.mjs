@@ -60,7 +60,7 @@ export function createJiraIntake({ store, board, tracker, installations, project
     if (refused) return say(installation.id, card.id, refused, undefined, undefined, labels.join(", "));
     if (!project) return say(installation.id, card.id, "noProject");
     const named = project.states?.rework;
-    const { queued } = board.enqueue({ installation: installation.id, project: project.id, delivery, person, card: { id: card.id, identifier: card.identifier, title: card.title, words: card.words, priority: card.priority, createdAt: card.createdAt, team: card.team } });
+    const { queued } = board.enqueue({ installation: installation.id, project: project.id, delivery, person, card: { id: card.id, identifier: card.identifier, title: card.title, words: card.words, priority: card.priority, createdAt: card.createdAt, team: card.team, due: card.due, blockedBy: card.blockedBy } });
     // Delegated while already there: this delegation is the new start.
     if (named) board.seenInRework(`${installation.id}:${card.id}`, card.state.toLowerCase() === named.toLowerCase());
     if (queued) say(installation.id, card.id, "queued");
@@ -87,6 +87,7 @@ export function createJiraIntake({ store, board, tracker, installations, project
   async function handle(installation, to, issue, me, cutoff) {
     const card = to.cardOf(issue, me);
     const key = `${installation.id}:${issue.id}`;
+    board.learn(key, card);
     let held = store.state.cards[key];
     const named = held && projects.find((each) => each.id === held.project)?.states?.rework;
     if (named) {

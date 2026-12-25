@@ -262,9 +262,66 @@ One file, `board.json`, replaced atomically: the cards and their claims, the wri
 
 ## Claims
 
-A delegation is queued once: the event that said it is remembered, and a replay starts nothing. A runner with room is given the next card by priority (none last) and then age, after the service reads it again: a card closed or taken back while it waited is dropped.
+A delegation is queued once: the event that said it is remembered, and a replay starts nothing. A runner with room is given the first card of the queue it can run ("The order of the queue"), after the service reads it again: a card closed or taken back while it waited is dropped.
 
 A claim carries an epoch and a lease of three heartbeats (30 s each, so 90 s; never under a minute). A runner that lets it run out is presumed lost: the card is queued again, the next claim has a higher epoch, and the old runner's heartbeats, messages and release are refused. A restart of the service changes nothing: the claims are on disk.
+
+## The order of the queue
+
+Every time a runner asks and could take a card, the waiting cards are ordered by what their trackers say then, not by what was true when they were delegated:
+
+1. the ones a person put first, the latest put first;
+2. then priority, 1 (urgent) to 4 (low), none last. A card that blocks a waiting card of a higher priority takes that one's priority, through a chain of waiting cards;
+3. then the due date, the nearest first, none last;
+4. then the order of the tracker's board, among cards of one tracker;
+5. then age, the oldest first.
+
+A card blocked by one that is not finished is not taken, whether or not that one was delegated. It says which: on the card (as soon as the service learns it), in `code_status` and in the queue. Cards that block each other in a circle all wait until the tracker breaks it.
+
+The person of a card, or an administrator (`users.manage`), can put it first and take that back: `POST /head/first` with `{ email, card, on }` on the service's port, `card` being its identifier or the queue's `key`. No screen calls it yet.
+
+**Reading the trackers.** What an event carries of a card is kept when it arrives (in Linear every event the card is read for, in Jira every poll). Before a choice the waiting cards are read again, at most 100 per tracker: Linear in one query per 25 cards, Jira in one JQL search, GitHub one by one and only the first 30 of the order. The card about to be taken is then read once more on its own, and if that changes the order the choice is made again. When every card the machine could take is blocked, they are read again every 30 seconds, not at each ask. A tracker that does not answer leaves the last known order and every card in the queue. A card known to be blocked is never taken, and neither is one that cannot be read at that moment: a run reads its card from the tracker. A spent request budget is waited out.
+
+| | Linear | Jira | GitHub |
+| --- | --- | --- | --- |
+| Priority | the issue's | Highest 1, High 2, Medium 3, Low and Lowest 4 | none |
+| Due date | the issue's | the issue's | none (a milestone's date is not read) |
+| Order of the board | the manual order (`sortOrder`), not the order within a priority (`prioritySortOrder`) | `Rank`, only where the site has Jira Software | none |
+| What blocks | a "blocks" relation | an "is blocked by" link | the issue's dependencies ("blocked by") |
+| A blocker is finished | completed, cancelled, duplicate or archived | a status of the done category | closed |
+
+A Jira card says nothing of its blocker, since a client reads what is written there and Jira shows the link itself. None of these fields has been measured against a live tracker: Linear's are taken from its public GraphQL schema (as is the cost of the query), Jira's and GitHub's from their documentation.
+
+`GET /status` carries the queue (`queue`), the waiting cards in the order they are taken:
+
+```json
+{
+  "key": "personal-linear:9a1f…",
+  "card": "APP-12",
+  "title": "Export the invoices",
+  "project": "app",
+  "person": "ada@example.com",
+  "priority": 3,
+  "raisedTo": 1,
+  "raisedBy": "APP-15",
+  "due": "2026-05-01",
+  "first": true,
+  "reasons": [{ "code": "blocked", "by": ["APP-9"] }]
+}
+```
+
+`title`, `raisedTo` and `raisedBy` (the priority it has from a card it blocks), `due` and `first` are there only when there is something to say. `reasons` says why it does not start now; with none, the next machine that asks may take it.
+
+| `code` | With | The card waits for |
+| --- | --- | --- |
+| `question` | | an answer to its run's question |
+| `usage-limit` | `until` | a provider's limit to reset |
+| `blocked` | `by` | those cards to be finished |
+| `no-machine` | | a machine of its person to be online |
+| `unable` | `lacks`: `{ machine, what }`, `what` one of `cannot`, `arch`, `browser`, `nested`, `memory` | a machine that can run it |
+| `pinned-unable` | `machine`, `lacks` | the machine with its session to be able to run it |
+| `machine-full` | `machine` | that machine to have room |
+| `machines-full` | | any of its person's machines to have room |
 
 ## Which machine takes a card
 
