@@ -27,6 +27,7 @@ import { faceConfigOf } from "../../tenant/face-config.mjs";
 import { CAPABILITY, CLASS_ORDER, annotateSchema } from "./fields.mjs";
 import { ChangeError, IMAGE_FILE, TEXT_FILE, isInstallServer, prepareChange } from "./changes.mjs";
 import { keepOutside } from "./outside.mjs";
+import { canSend } from "./tool-levels.mjs";
 import { isForeignVoiceFile, isMine, isPersonal, ownerOf, refsOfPersonal, touchesOwned, withoutPersonal } from "./personal.mjs";
 import { createConnections } from "./connections.mjs";
 import { initiativeReads, initiativeSources, listedByRound, toolUse } from "./initiative-sources.mjs";
@@ -235,6 +236,8 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
         toolUse: cur.tenant.features.initiative === true ? toolUse(cur.tenant, (cur.tenant.servers ?? []).filter((server) => !isPersonal(server)), readWatch(stateDir)) : {},
         // The servers that are the installation's own services or a person's browser: not connectors, so a role's picker leaves them out.
         ownServices: (cur.tenant.servers ?? []).filter((server) => isOwnService(server) || isPersonal(server)).map((server) => server.name),
+        // The connectors with a tool that sends, the only ones the `send` level of access from outside adds anything to.
+        sendConnectors: (cur.tenant.servers ?? []).filter(canSend).map((server) => server.name),
       };
     });
   }
