@@ -374,7 +374,7 @@ A card whose runner is lost goes to another. A lease that runs out queues the ca
 
 The lowest applies at each choice, so a new number counts at the next one, with nothing to do on a machine. Lowering a number stops no card in hand: none starts until fewer are held than it allows. A card is held while a run works on it: one waiting for an answer, or being delivered, holds no slot. Names are compared without regard to case, and two machines with the same name share the number each. Memory still limits a machine: cards of projects with `memoryMb` must fit its engine's memory together, and Settings, Code says when a machine's memory holds fewer cards than the number asked for.
 
-Keep the total at 1 for now: with more, two cards that change the same files stop at the merge.
+**The default of 1 is in all.** An installation with several machines, or several people, works one card at a time until `code.limits.atOnce` is raised, whatever each machine's `--capacity` says. Keep it at 1 for now: with more, two cards that change the same files stop at the merge.
 
 A machine enabled before Settings had these numbers, with no `--capacity` or `--capacity 1`, follows Settings once its client has updated; one enabled with a higher `--capacity` keeps it as its ceiling. A client that has not updated keeps its own number as its ceiling.
 
