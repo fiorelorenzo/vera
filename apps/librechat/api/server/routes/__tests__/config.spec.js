@@ -515,6 +515,29 @@ describe('GET /api/config', () => {
         expect(anonymous.body).not.toHaveProperty('face');
       });
 
+      it("should carry the drawing style and each voice's look, leaving out only what is malformed", async () => {
+        mockGetAppConfig.mockResolvedValue(baseAppConfig);
+        process.env.TENANT_FACE = JSON.stringify({
+          ...face,
+          style: 'ink',
+          looks: {
+            chat: { character: 'rossella', color: 'plum', glasses: true },
+            acme: { character: 'fox', accessory: '<b>', glasses: 'yes' },
+            broken: { color: 'plum' },
+          },
+        });
+
+        const sent = (await request(createApp(mockUser)).get('/api/config')).body.face;
+        expect(sent.style).toBe('ink');
+        expect(sent.looks).toEqual({
+          chat: { character: 'rossella', color: 'plum', glasses: true },
+          acme: { character: 'fox' },
+        });
+
+        process.env.TENANT_FACE = JSON.stringify({ ...face, style: 7, looks: [] });
+        expect((await request(createApp(mockUser)).get('/api/config')).body.face).toEqual(face);
+      });
+
       it('should say nothing of a face the tenant turned off or wrote badly, so the head draws the mark', async () => {
         mockGetAppConfig.mockResolvedValue(baseAppConfig);
         const before = (await request(createApp(mockUser)).get('/api/config')).text;
