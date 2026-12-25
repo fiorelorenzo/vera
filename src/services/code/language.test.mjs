@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { chatStrings } from "../../render/chat-strings.mjs";
 import { createGateBroker } from "../escalation/gate-store.mjs";
 import { detectLanguage } from "./language.mjs";
-import { replyTo } from "./run-tools.mjs";
+import { mayAnswer, replyTo } from "./run-tools.mjs";
 import { createCodeService } from "./service.mjs";
 import { fakeTracker } from "./tracker.fixture.mjs";
 
@@ -24,7 +24,7 @@ test("the language of a text is read from its function words, and is left unsaid
   assert.equal(detectLanguage("Errore\n```\nthe and of to is are with for this\n```\n`the of and` https://example.com/the/and/of the_and.of theAndOf"), null);
 });
 
-async function setup(t, { language, cards = {} } = {}) {
+async function setup(t, { language, cards = {}, tracker: kind } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "code-language-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const tracker = fakeTracker();
@@ -36,7 +36,7 @@ async function setup(t, { language, cards = {} } = {}) {
   });
   const questions = createGateBroker({ dir: () => join(dir, "gates") });
   const project = { id: "app", installation: "lin", language, repos: [{ repo: "acme/app", branch: "main" }], delivery: {} };
-  const service = createCodeService({ stateDir: dir, owner: "ada@example.com", installations: [{ id: "lin" }], trackers: new Map([["lin", tracker]]), projects: [project], questions, strings: chatStrings("it").code, appUrl: (path) => `https://vera.example.com${path}`, notify: () => {} });
+  const service = createCodeService({ stateDir: dir, owner: "ada@example.com", installations: [{ id: "lin", tracker: kind }], trackers: new Map([["lin", tracker]]), projects: [project], questions, strings: chatStrings("it").code, appUrl: (path) => `https://vera.example.com${path}`, notify: () => {} });
   /** Delegates the card, runs it and lets it fail, which says one of the service's sentences on it. */
   const failed = async (id) => {
     service.board.enqueue({ installation: "lin", project: "app", delivery: `${id}-${tracker.data.applied.length}`, card: { id, identifier: id, title: cards[id]?.title, priority: 1, createdAt: "2026-01-01T00:00:00Z" } });
@@ -100,8 +100,8 @@ const ASKED = { question: "Quale dei due?", options: ["Il primo", "Il secondo"] 
 const BOTH = { ...ASKED, cardQuestion: "Which of the two?", cardOptions: ["The first", "The second"] };
 
 /** A run on the card `c1` with its session, ready to ask. */
-async function running(t, cards = { c1: ENGLISH }) {
-  const run = await setup(t, { cards });
+async function running(t, cards = { c1: ENGLISH }, { tracker } = {}) {
+  const run = await setup(t, { cards, tracker });
   run.service.board.enqueue({ installation: "lin", project: "app", delivery: "d", sessionId: "s1", card: { id: "c1", identifier: "APP-1", priority: 1, createdAt: "2026-01-01T00:00:00Z" } });
   await run.service.tick();
   const claim = await run.service.board.assign({ runner: "r", capacity: 1 });
@@ -120,7 +120,7 @@ test("a question is asked of the person in Italian and shown on an English card 
     const [gate] = await run.gates();
     assert.deepEqual([gate.question, gate.options], ["APP-1: Quale dei due?", ASKED.options]);
     assert.equal(await run.shown(), "APP-1: Which of the two?\n\n- The first\n- The second");
-    assert.equal(replyTo(run.service.store.state.cards["lin:c1"].ask, reply), "Il secondo", reply);
+    assert.equal(replyTo(run.service.store.state.cards["lin:c1"].ask, reply).split("\n")[0], "Il secondo", reply);
   }
 });
 
@@ -146,4 +146,56 @@ test("a question in one language only is refused once, then the session says whe
   assert.equal((await run.service.tools.ask(run.claim, ASKED)).ok, true);
   const [gate] = await run.gates();
   assert.equal(await run.shown(), `APP-1: I have a question for you. Read and answer it in Vera: https://vera.example.com/c/new?ask=${gate.id}`);
+});
+
+test("a reply names an option only where one and no other has its words, and the words go along", () => {
+  const ask = { options: ["Remove", "Delete"], cardOptions: ["Elimina", "Elimina"] };
+  assert.equal(replyTo(ask, "Elimina"), "Elimina");
+  assert.equal(replyTo({ options: ["Sì", "No"], cardOptions: ["No", "Yes"] }, "No"), "No", "one list says one, the other another");
+  assert.equal(replyTo({ options: ["Il primo", "Il secondo"], cardOptions: ["The second", "The first"] }, "The first"), "Il secondo\n\nWritten on the card: The first");
+  assert.equal(replyTo(ask, "Remove"), "Remove");
+  assert.ok(mayAnswer({ to: "bo@example.com" }, "ada@example.com", "Ada@example.com"));
+  assert.ok(!mayAnswer({ to: "bo@example.com" }, "cara@example.com", "ada@example.com"));
+});
+
+test("on a GitHub issue a question left in one language links to Vera and names no gate", async (t) => {
+  const run = await running(t, { c1: ENGLISH }, { tracker: "github" });
+  await run.service.tools.ask(run.claim, ASKED);
+  await run.service.tools.ask(run.claim, ASKED);
+  assert.equal(await run.shown(), "APP-1: I have a question for you. Read and answer it in Vera: https://vera.example.com/");
+});
+
+/** Titles with the first line of a description, as cards are written: technical ones and short ones among them. */
+const CARDS = {
+  en: [
+    "Rate limit per IP and per key", "Timeout per request per user", "Make non-blocking, non-critical checks", "Fix flaky CI", "Bump node to 22",
+    "Add dark mode to the settings page", "CSV export drops the last row\nThe export should have all of the rows.", "Do not send the email twice", "Cache per tenant", "Come back to the list after saving",
+    "Remove the DAL layer", "Login fails with SSO\nUsers can not sign in when the token is expired.", "Retry on 429", "One-off script for the backfill", "Sort by date",
+    "Show a spinner while loading", "Pros and cons of server-side rendering", "Document the webhook\nIt must be clear which events are sent.", "Use a queue for the jobs", "The search is slow on large accounts",
+  ],
+  it: [
+    "Aggiungere il tema scuro alle impostazioni", "Il login con SSO non funziona\nGli utenti non possono entrare quando il token è scaduto.", "Correzione del bug di esportazione", "Errore nel salvataggio della scheda", "Aggiornare node alla 22",
+    "Limite di richieste per IP e per chiave\nIl limite deve valere per ogni chiave.", "La ricerca è lenta con gli account grandi", "Non inviare la mail due volte", "Mostrare uno spinner durante il caricamento", "Ordinare per data",
+    "Rimuovere il vecchio endpoint", "Il file esportato non ha l'ultima riga", "Cache per ogni tenant\nUna cache che si svuota quando cambia la configurazione.", "Timeout sulla coda dei lavori", "Documentare il webhook\nDeve essere chiaro quali eventi sono inviati.",
+    "Script una tantum per il backfill", "La pagina delle fatture mostra il totale sbagliato", "Permettere di annullare un invio", "Tradurre i messaggi di errore della procedura", "Pulizia dei rami dopo il merge",
+  ],
+};
+
+test("forty cards as they are written are read in their own language or not at all, never the other", () => {
+  for (const [language, cards] of Object.entries(CARDS)) {
+    for (const card of cards) assert.ok([language, null].includes(detectLanguage(card)), `${card}: ${detectLanguage(card)}`);
+    const read = cards.filter((card) => detectLanguage(card) === language).length;
+    assert.ok(read >= 6, `${language}: only ${read} of ${cards.length} read`);
+  }
+});
+
+test("a language fallen back on is read again from the card until something is written there", async (t) => {
+  const cards = { c1: { title: "CSV" } };
+  const run = await setup(t, { cards });
+  run.service.board.enqueue({ installation: "lin", project: "app", delivery: "d", language: "en", detected: false, card: { id: "c1", identifier: "APP-1", priority: 1, createdAt: "2026-01-01T00:00:00Z" } });
+  Object.assign(cards.c1, ITALIAN);
+  await run.service.tick();
+  const claim = await run.service.board.assign({ runner: "r", capacity: 1 });
+  assert.equal((await run.service.tools.ask(claim, ASKED)).ok, true, "an Italian card, so once is enough");
+  assert.equal(run.language("c1"), "it");
 });

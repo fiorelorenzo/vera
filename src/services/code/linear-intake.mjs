@@ -6,7 +6,7 @@ import { GITHUB_WEBHOOK_PATH, githubEventOf, signsGitHub } from "./github-intake
 import { chatStrings } from "../../render/chat-strings.mjs";
 import { MAX_RESOLUTION } from "../escalation/gate-store.mjs";
 import { add } from "./outbox.mjs";
-import { replyTo } from "./run-tools.mjs";
+import { mayAnswer, replyTo } from "./run-tools.mjs";
 import { byLabel } from "./project-of.mjs";
 
 export const WEBHOOK_PATH = "/hooks/linear";
@@ -37,7 +37,7 @@ function eventOf(body) {
     const about = { sessionId: session.id, cardId: session.issueId, identifier: session.issue?.identifier, team: session.issue?.team?.key, teamId: session.issue?.teamId };
     // A session the app made itself says so here too: it was made by what is already being handled.
     if (action === "created") return activity?.userId === appUserId ? null : { type: "session", mention: Boolean(session.commentId), email: session.creator?.email, ...about };
-    if (action === "prompted") return { type: activity?.signal === "stop" ? "stop" : "reply", ...(activity?.signal === "stop" ? {} : { userId: activity?.userId, text: activity?.content?.body }), ...about };
+    if (action === "prompted") return { type: activity?.signal === "stop" ? "stop" : "reply", ...(activity?.signal === "stop" ? {} : { userId: activity?.userId, text: activity?.content?.body, at: Date.parse(activity?.createdAt) || undefined }), ...about };
     return null;
   }
   if (type === "AppUserNotification") {
@@ -147,20 +147,30 @@ export function createLinearIntake({ languages, questions, store, board, tracker
       return;
     }
     if (event.type === "reply") {
-      // From somebody who may delegate: the answer to the run's open question, or on a card whose pull request waits, one more round.
+      // From somebody who may delegate. In the session the run asked in, and written after it asked: the answer to that question. Else, on a
+      // card whose pull request waits, one more round.
       const held = store.state.cards[key];
-      const open = held?.ask && held.ask.answer === undefined ? held.ask : null;
-      if (event.userId && event.text && (open || held?.pr)) {
+      const ask = held?.ask;
+      const answers = ask && event.sessionId === (ask.sessionId ?? held.sessionId) && !(event.at < ask.at);
+      const after = !ask && held?.answeredIn === event.sessionId;
+      if (event.userId && event.text && (answers || after || held?.pr)) {
         const { user } = await tracker(installation.id).call("query($id: String!) { user(id: $id) { email } }", { id: event.userId });
-        if (personOf(installation, user?.email)) {
-          if (open) {
-            // Answered in Vera in the meantime: that answer stands.
-            const taken = await questions.resolve({ gateId: open.gate, resolution: replyTo(open, event.text).slice(0, MAX_RESOLUTION) }).then(
-              () => true,
-              (error) => (log({ level: "warn", msg: "linear answer not taken", card: key, error: error.message }), false),
-            );
-            if (taken) return say(event.sessionId, "thought", says.answered, event.id);
-          } else if (await reply(key, event.id, event.text)) return;
+        const person = personOf(installation, user?.email);
+        if (person) {
+          const told = (body) => say(event.sessionId, "thought", body, event.id);
+          if (answers) {
+            if (ask.answer !== undefined) return told(says.alreadyAnswered);
+            if (!mayAnswer(ask, person, owner)) return told(says.askedOther(ask.to));
+            try {
+              await questions.resolve({ gateId: ask.gate, resolution: replyTo(ask, event.text).slice(0, MAX_RESOLUTION) });
+              return told(says.answered);
+            } catch (error) {
+              // Answered in Vera in the meantime: that answer stands.
+              if (error.code === "ALREADY_RESOLVED") return told(says.alreadyAnswered);
+              log({ level: "warn", msg: "linear answer not taken", card: key, error: error.message });
+            }
+          } else if (held.pr && (await reply(key, event.id, event.text))) return;
+          else if (after) return told(says.alreadyAnswered);
         }
       }
       return say(event.sessionId, kindIn(event.sessionId), says.reply, event.id);
@@ -274,7 +284,7 @@ export function createLinearIntake({ languages, questions, store, board, tracker
         for (const [old, at] of Object.entries(state.intake.seen)) if (now() - at > SEEN_TTL_MS) delete state.intake.seen[old];
         state.intake.seen[seen] = now();
         state.intake.seen[bytes] = now();
-        if (event) state.intake.inbox.push({ ...event, id: delivery, installation: installation.id, tries: 0, notBefore: event.type === "assigned" && !github ? now() + SETTLE_MS : 0 });
+        if (event) state.intake.inbox.push({ ...event, at: event.at ?? now(), id: delivery, installation: installation.id, tries: 0, notBefore: event.type === "assigned" && !github ? now() + SETTLE_MS : 0 });
       });
       return [200, {}];
     },

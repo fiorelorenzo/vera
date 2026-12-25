@@ -532,7 +532,7 @@ export function createBoard({ store, tracker, projects = [], limits = {}, archit
         // A run cut off may open one until its claim would have lapsed: the branch is searched only then.
         const after = card.claim && !open?.number ? now() + lease : 0;
         (card.replaced ??= []).push({ repo: open?.repo, number: open?.number, url: open?.url, branch: card.branch, after });
-        for (const field of ["claim", "delivery", "ask", "pinned", "holder", "session", "followUp", "pr", "again", "doneAt", "notBefore", "started", "waits", "rework", "merged", "change", "approved", "reask", "hold", "updates", "why", "unnamed", "unsaid"]) delete card[field];
+        for (const field of ["claim", "delivery", "ask", "pinned", "holder", "session", "followUp", "pr", "again", "doneAt", "notBefore", "started", "waits", "rework", "merged", "change", "approved", "reask", "hold", "updates", "why", "unnamed", "unsaid", "answeredIn"]) delete card[field];
         card.branch = `${card.branch.replace(/-r\d+$/, "")}-r${attempt}`;
         card.run = `${card.run.split("/")[0]}/a${attempt}`;
         Object.assign(card, { attempt, state: "queued" });
@@ -775,6 +775,8 @@ export function createBoard({ store, tracker, projects = [], limits = {}, archit
         const card = state.cards[key];
         if (!card?.ask) return;
         card.ask.answer = answer;
+        // The session that asked: a reply that comes after has nothing left to answer.
+        card.answeredIn = card.ask.sessionId;
         if (card.state === "awaiting-owner") card.state = "queued";
       });
     },

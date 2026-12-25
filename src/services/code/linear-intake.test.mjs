@@ -137,18 +137,39 @@ test("a session is left at work only where its card is in hand: a reply or a men
   assert.deepEqual(code.posted().slice(1).map(([where, type, body]) => [where === session, type, body]), [[true, "thought", said.reply], [false, "response", said.already]]);
 });
 
-test("a reply in the session answers the run's open question, and the option named in the card's language is the person's", async (t) => {
+test("a reply answers the run's question only in the session it was asked in, written after it, by whom it was put to", async (t) => {
   const { code, issueId, session } = await delegated(t);
   const { gateId } = await code.questions.create({ question: "Quale?", options: ["Il primo", "Il secondo"], form: { code: true } });
-  code.service.store.update((state) => (Object.values(state.cards)[0].ask = { gate: gateId, question: "Quale?", options: ["Il primo", "Il secondo"], cardOptions: ["The first", "The second"] }));
-  await code.send("session-prompted-select", {
-    change: (payload) => {
-      Object.assign(payload.agentSession, { issueId, id: session });
-      payload.agentActivity.content.body = "The second.";
-    },
-  });
-  assert.equal((await code.questions.list({})).gates[0].resolution, "Il secondo");
-  assert.equal(code.posted().at(-1)[2], said.answered);
+  const ask = { gate: gateId, question: "Quale?", options: ["Il primo", "Il secondo"], cardOptions: ["The first", "The second"], sessionId: session, to: OWNER, at: code.clock.at };
+  const asked = (over) => code.service.store.update((state) => (Object.values(state.cards)[0].ask = { ...ask, ...over }));
+  let n = 0;
+  const reply = (body, { id = session, at = code.clock.at + 1000 } = {}) =>
+    code.send("session-prompted-select", {
+      id: `reply-${(n += 1)}`,
+      change: (payload) => {
+        Object.assign(payload.agentSession, { issueId, id });
+        Object.assign(payload.agentActivity, { createdAt: new Date(at).toISOString() });
+        payload.agentActivity.content.body = body;
+      },
+    });
+  const gate = async () => (await code.questions.list({})).gates[0];
+  const last = () => code.posted().at(-1)[2];
+
+  asked();
+  await reply("The second", { id: "a-mention-thread" });
+  assert.equal((await gate()).status, "pending", "another session");
+  await reply("please also add a test", { at: code.clock.at - 1000 });
+  assert.equal((await gate()).status, "pending", "written before the question");
+  asked({ to: "bo@example.com" });
+  await code.send("session-prompted-select", { id: "not-asked", change: (payload) => Object.assign(payload.agentSession, { issueId, id: session }) });
+  assert.equal((await gate()).status, "pending");
+
+  asked();
+  await reply("The second.");
+  assert.equal((await gate()).resolution, "Il secondo\n\nWritten on the card: The second.");
+  assert.equal(last(), said.answered);
+  await reply("The first");
+  assert.equal(last(), said.alreadyAnswered);
 });
 
 test("somebody not on the list is refused in the session, and a person on it works as who they are in Vera", async (t) => {

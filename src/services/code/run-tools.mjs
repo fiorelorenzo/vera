@@ -17,11 +17,19 @@ const text = (value, max = MAX_TEXT) => (typeof value === "string" ? value.trim(
 const list = (value) => (Array.isArray(value) ? value.map((item) => text(item, 500)).filter(Boolean).slice(0, 20) : []);
 const choices = (value) => list(value).map((option) => option.slice(0, 200)).slice(0, MAX_OPTIONS);
 
-/** What a reply written on the card answers to the open question `ask`: the option it names, in either language, else its own words. */
+/** Whether `person` may answer the open question `ask` from the card: whom it was put to, or the installation's owner. */
+export const mayAnswer = (ask, person, owner) => !ask.to || person === ask.to || person === owner?.toLowerCase();
+
+/**
+ * What a reply written on the card answers to the open question `ask`: its own words, and where they name one option and no other, in either
+ * language, that option in the person's words ahead of them. The words go along, since the two lists may not be in one order.
+ */
 export function replyTo(ask, reply) {
   const plain = (value) => value.trim().replace(/[.!]+$/, "").toLowerCase();
-  const at = [ask.cardOptions, ask.options].map((options) => options?.findIndex((option) => plain(option) === plain(reply)) ?? -1).find((index) => index >= 0);
-  return at === undefined ? reply : ask.options[at];
+  const named = new Set([ask.cardOptions, ask.options].flatMap((options) => (options ?? []).flatMap((option, index) => (plain(option) === plain(reply) ? [index] : []))));
+  const option = named.size === 1 ? ask.options[[...named][0]] : undefined;
+  if (option === undefined) return reply;
+  return option === reply ? option : `${option}\n\nWritten on the card: ${reply}`;
 }
 const gone = { ok: false, say: "This run no longer holds its card: stop working." };
 
@@ -35,7 +43,7 @@ const gone = { ok: false, say: "This run no longer holds its card: stop working.
  * @param {ReturnType<typeof import("./askee.mjs").createAskee>} deps.askee
  * @param {ReturnType<typeof import("../../render/chat-strings.mjs").chatStrings>["code"]} deps.strings
  */
-export function createRunTools({ place, languages, appUrl, store, board, handoff, tracker, questions, askee, strings, now = Date.now }) {
+export function createRunTools({ place, languages, appUrl, installations = [], owner, store, board, handoff, tracker, questions, askee, strings, now = Date.now }) {
   /** Says something on the card: in its agent session when it has one, else as a comment. */
   const tell = (claim, event, body, type) => board.say(claim, event, board.holds(claim)?.sessionId ? { kind: "activity", content: { type, body } } : { kind: "comment", body });
 
@@ -66,6 +74,7 @@ export function createRunTools({ place, languages, appUrl, store, board, handoff
         asking.delete(claim.key);
         return { ok: false, say: `Not asked yet. The card is written in ${languageName(tag)}: ask again with \`cardQuestion\` and \`cardOptions\` too, the same question and the same options in ${languageName(tag)}, as many and in the same order.` };
       }
+      const whom = askee.of(card);
       let gateId;
       try {
         const about = makeAbout({
@@ -78,11 +87,12 @@ export function createRunTools({ place, languages, appUrl, store, board, handoff
           // Each is its own label: made plain, `> 10` and `< 10` would read the same.
           answers: options.map((value) => ({ value })),
         });
-        ({ gateId } = await questions.create({ question: body, options, ...askee.of(card), form: { code: true, about } }));
+        ({ gateId } = await questions.create({ question: body, options, ...whom, form: { code: true, about } }));
       } finally {
         asking.delete(claim.key);
       }
-      if (!board.asked(claim, gateId, question, { options, ...(both ? { cardOptions } : {}) })) {
+      const to = (whom.userId ? card.person : owner)?.toLowerCase();
+      if (!board.asked(claim, gateId, question, { options, ...(both ? { cardOptions } : {}), sessionId: card.sessionId, to, at: now() })) {
         // The claim went while the question was made: nobody would read its answer, so it leaves the phone.
         await questions.resolve({ gateId, resolution: strings.unanswered, closed: "withdrawn" });
         return gone;
@@ -92,7 +102,11 @@ export function createRunTools({ place, languages, appUrl, store, board, handoff
       let session = body;
       if (both) session = listed(place(card).asks(refOf(card), cardQuestion), cardOptions);
       // A run that would not say it in the card's language: the session says where to read it, and nothing in another.
-      else if (other) session = place(card).askedInVera(refOf(card), appUrl?.(appPath({ ask: gateId })));
+      else if (other) {
+        // An issue of GitHub may be anybody's to read: it gets the address of Vera and nothing of the question's.
+        const readByAnybody = installations.find(({ id }) => id === card.installation)?.tracker === "github";
+        session = place(card).askedInVera(refOf(card), appUrl?.(readByAnybody ? "/" : appPath({ ask: gateId })));
+      }
       tell(claim, `ask/${gateId}`, session, "elicitation");
       return { ok: true, say: "Sent. End your turn now: the answer comes as your next message, maybe hours from now." };
     },

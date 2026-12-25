@@ -2,15 +2,18 @@
 // the card, what a person is asked or told is in theirs. A card's is its project's `language` where one is set, else what its own words are
 // written in, else what the project's other cards are, else English, and it is kept on the card so that a card never changes half way.
 
-/** Words that say little by themselves and much together. Those two languages share are left out where they would only tie them. */
+/**
+ * Words that say little by themselves and much together. One that is also an English word (`per`, `come`, `do`, `is`) is left out of the other
+ * languages: an English card must never be taken for theirs.
+ */
 const FUNCTION_WORDS = {
   en: "the and of to is are with for this that it be when should not from can as on an by have has which but must does",
-  it: "il lo gli della delle dei nel nella che per non con sono una uno è più quando deve questo questa anche come dal alla degli sulla ma si",
+  it: "il lo gli di del della delle dei nel nella che non con sono una uno è più quando deve questo questa anche dal alla degli sulla sul ma si senza ogni",
   fr: "le les des une est pas pour dans avec sur qui que ce cette sont doit ne aux du et quand",
   de: "der die das und ist nicht mit für auf ein eine den dem wenn soll werden von zu",
-  es: "el los las una está para con por que del cuando debe esta este pero son como más",
-  pt: "os uma não para com que do da dos das quando deve este esta mas são mais em",
-  nl: "de het een en is niet met voor dat van wordt moet als op zijn",
+  es: "el los las una está para con por que del cuando debe esta este pero como más",
+  pt: "os uma não para com que da dos das quando deve este esta mas são mais em",
+  nl: "de het een en niet voor dat van wordt moet als op zijn",
 };
 const LANGUAGES = Object.entries(FUNCTION_WORDS).map(([tag, words]) => [tag, new Set(words.split(" "))]);
 /** Fewer function words than this is too little to go by, and so is a second language with more than half as many. */
@@ -24,7 +27,7 @@ export function detectLanguage(text) {
     .replace(/(```|~~~)[\s\S]*?(\1|$)/g, " ")
     .replace(/`[^`\n]*`/g, " ")
     .replace(/\b[a-z][a-z0-9+.-]*:\/\/\S+|\bwww\.\S+/gi, " ")
-    .replace(/\S*(?:[\p{L}\p{N}][./_\\@#=][\p{L}\p{N}]|\p{Ll}\p{Lu}|\p{N})\S*/gu, " ")
+    .replace(/\S*(?:[\p{L}\p{N}][-./_\\@#=][\p{L}\p{N}]|\p{Ll}\p{Lu}|\p{N})\S*/gu, " ")
     .toLowerCase();
   const words = prose.match(/[\p{L}]+/gu) ?? [];
   const [first, second] = LANGUAGES.map(([tag, known]) => [tag, words.filter((word) => known.has(word)).length]).sort((a, b) => b[1] - a[1]);
@@ -75,10 +78,13 @@ export function createLanguages({ store, projects, tracker, now = Date.now }) {
   const later = new Map();
   const of = (card) => card?.language ?? fixed(card?.project) ?? recent(card?.project) ?? "en";
 
-  /** Decides and keeps the language of the card at `key`, where it has none yet. */
+  /** Whether anything was written, or waits to be, on the card at `key`: from then on it keeps the language it has. */
+  const written = (key) => Object.keys(store.state.sent).some((entry) => entry.startsWith(`${key}/`)) || store.state.outbox.some((entry) => `${entry.installation}:${entry.card}` === key);
+
+  /** Decides and keeps the language of the card at `key`: once, or again while its own words may still say better and nothing is written. */
   async function ensure(key) {
     const card = store.state.cards[key];
-    if (card?.language) return card.language;
+    if (card?.language && (card.detected || fixed(card.project) || written(key))) return card.language;
     if (!card || later.get(key) > now()) return of(card);
     const decided = await decide(card);
     if (!decided) {
