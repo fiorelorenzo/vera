@@ -194,3 +194,165 @@ export function fakeRepository({ file, ci = () => [{ name: "test", conclusion: "
     save,
   };
 }
+
+/**
+ * GitHub as a GitHub App and the people who sign in to it see it: repositories, who reads each, the App's installations, the tokens
+ * it gives and what each reaches, sign-in with PKCE, and the manifest's conversion. For the tests of reading a project's code
+ * (`src/services/settings/repositories.test.mjs`). It answers only what a token may reach, as GitHub does.
+ *
+ * `world` is changed by a test as GitHub's own state would change: `readers` of a repository, `repos` of an installation, a `login`.
+ * `down` answers every request with that status.
+ */
+export function fakeGitHub() {
+  const world = {
+    /** id to login. */
+    users: { 1: "ada", 2: "bo", 3: "cy" },
+    repos: {
+      10: { fullName: "acme/app", private: true, archived: false, branches: ["main", "dev"], folders: ["server"], readers: [1], committed: "2026-12-20T10:00:00Z" },
+      11: { fullName: "acme/api", private: true, archived: false, branches: ["main"], folders: [], readers: [1, 2], committed: "2026-12-01T08:00:00Z" },
+    },
+    installations: { 100: { account: { login: "acme", type: "Organization" }, repos: [10, 11], permissions: { contents: "write", metadata: "read", issues: "write", pull_requests: "write" }, suspended_at: null } },
+    issues: { 10: [{ number: 7, title: "Login fails on a phone", assignees: [{ login: "ada" }] }, { number: 8, title: "A change", pull_request: {} }] },
+    boards: [{ id: "PVT_kwDOABCDEF", title: "Roadmap", closed: false, items: [{ number: 3, title: "Ship it", state: "OPEN", status: "In progress" }, { number: 2, title: "Done already", state: "CLOSED", status: "Done" }] }],
+    down: null,
+  };
+  /** What was asked, for a test that looks at what a token was asked to hold. */
+  const asked = [];
+  const tokens = new Map();
+  const codes = new Map();
+  const manifests = new Map();
+  let made = 0;
+  const issue = (kind, more) => {
+    made += 1;
+    const value = `${kind}_${made}`;
+    tokens.set(value, { kind, ...more });
+    return value;
+  };
+  const repoByName = (fullName) => Object.entries(world.repos).find(([, repo]) => repo.fullName === fullName);
+  const installationWith = (id) => Object.entries(world.installations).find(([, installation]) => installation.repos.includes(Number(id)));
+  /** What a token sees of a repository: the installation's own, or what both the person and an installation reach. */
+  const sees = (token, id) => {
+    if (token.kind === "installation") return token.repositoryIds.includes(Number(id)) && Boolean(world.repos[id]);
+    return Boolean(world.repos[id]) && (!world.repos[id].private || (world.repos[id].readers.includes(token.userId) && Boolean(installationWith(id))));
+  };
+  const shown = (id) => {
+    const repo = world.repos[id];
+    return { id: Number(id), full_name: repo.fullName, private: repo.private, archived: repo.archived, default_branch: repo.branches[0], pushed_at: repo.committed, html_url: `https://github.com/${repo.fullName}` };
+  };
+
+  /** A person's answer on GitHub's page for `url`: the code it redirects back with. */
+  const authorize = (url, userId) => {
+    const query = new URL(url).searchParams;
+    made += 1;
+    codes.set(`code_${made}`, { userId, challenge: query.get("code_challenge"), redirectUri: query.get("redirect_uri"), clientId: query.get("client_id") });
+    return `code_${made}`;
+  };
+  /** A person creating the App from a manifest: the code GitHub's page redirects with. */
+  const create = (manifest, app) => {
+    made += 1;
+    manifests.set(`manifest_${made}`, { ...app, manifest: JSON.parse(manifest) });
+    return `manifest_${made}`;
+  };
+
+  function grant(userId, userTokenSeconds = 28_800) {
+    const access = issue("user", { userId });
+    const refresh = issue("refresh", { userId });
+    return [200, { access_token: access, expires_in: userTokenSeconds, refresh_token: refresh, refresh_token_expires_in: 15_897_600, token_type: "bearer" }];
+  }
+
+  function answer(method, url, headers, body) {
+    const { hostname, pathname, searchParams } = new URL(url);
+    if (world.down) return [world.down, { message: world.down === 403 ? "API rate limit exceeded" : "Server Error" }];
+    if (hostname === "github.com" && pathname === "/login/oauth/access_token") {
+      if (body.grant_type === "refresh_token") {
+        const held = tokens.get(body.refresh_token);
+        if (held?.kind !== "refresh") return [200, { error: "bad_refresh_token" }];
+        tokens.delete(body.refresh_token);
+        return grant(held.userId);
+      }
+      const code = codes.get(body.code);
+      codes.delete(body.code);
+      if (!code || code.challenge !== createHash("sha256").update(body.code_verifier).digest("base64url") || code.redirectUri !== body.redirect_uri) return [200, { error: "bad_verification_code" }];
+      return grant(code.userId, world.tokenSeconds);
+    }
+    let match;
+    if (method === "POST" && (match = /^\/app-manifests\/(\w+)\/conversions$/.exec(pathname))) {
+      const app = manifests.get(match[1]);
+      manifests.delete(match[1]);
+      return app ? [201, { id: app.id, slug: app.slug, pem: app.pem, client_id: app.clientId, client_secret: app.clientSecret }] : [404, { message: "Not Found" }];
+    }
+    const bearer = (headers.authorization ?? "").replace(/^(Bearer|Basic) /, "");
+    if (bearer.split(".").length === 3) {
+      // The App's own token.
+      if (pathname === "/app") return [200, { id: 1, slug: "vera-test" }];
+      if ((match = /^\/repos\/([^/]+\/[^/]+)\/installation$/.exec(pathname))) {
+        const repo = repoByName(match[1]);
+        const installation = repo && installationWith(repo[0]);
+        return installation ? [200, { id: Number(installation[0]), permissions: installation[1].permissions, suspended_at: installation[1].suspended_at }] : [404, { message: "Not Found" }];
+      }
+      if ((match = /^\/app\/installations\/(\d+)\/access_tokens$/.exec(pathname))) {
+        const installation = world.installations[match[1]];
+        if (!body.repository_ids.every((id) => installation?.repos.includes(id))) return [422, { message: "There is at least one repository that does not exist or is not accessible to the parent installation." }];
+        const token = issue("installation", { repositoryIds: body.repository_ids, permissions: body.permissions });
+        return [201, { token, expires_at: "2027-01-01T00:00:00Z" }];
+      }
+      return [404, { message: "Not Found" }];
+    }
+    if (method === "DELETE" && /^\/applications\/[^/]+\/grant$/.test(pathname)) {
+      const held = tokens.get(body.access_token);
+      for (const [value, token] of tokens) if (token.userId === held?.userId && token.kind !== "installation") tokens.delete(value);
+      return [204, null];
+    }
+    const token = tokens.get(bearer);
+    if (!token || token.kind === "refresh") return [401, { message: "Bad credentials" }];
+    if (pathname === "/user") return [200, { id: token.userId, login: world.users[token.userId] }];
+    if ((match = /^\/user\/(\d+)$/.exec(pathname))) return world.users[match[1]] ? [200, { id: Number(match[1]), login: world.users[match[1]] }] : [404, { message: "Not Found" }];
+    if (pathname === "/user/installations") return [200, { installations: Object.entries(world.installations).map(([id, { account }]) => ({ id: Number(id), account })) }];
+    if ((match = /^\/user\/installations\/(\d+)\/repositories$/.exec(pathname))) {
+      const repositories = world.installations[match[1]].repos.filter((id) => sees(token, id)).map(shown);
+      return [200, { total_count: repositories.length, repositories }];
+    }
+    if (pathname === "/graphql") {
+      if (body.variables.login) return [200, { data: { organization: { projectsV2: { nodes: world.boards.map(({ id, title, closed }) => ({ id, title, closed, url: `https://github.com/orgs/acme/projects/1` })) } } } }];
+      const board = world.boards.find((each) => each.id === body.variables.id);
+      if (!board || token.userId !== 1) return [200, { data: { node: null } }];
+      const nodes = board.items.map(({ number, title, state, status }) => ({ status: { name: status }, content: { number, title, state, url: `https://github.com/acme/app/issues/${number}`, assignees: { nodes: [] } } }));
+      return [200, { data: { node: { title: board.title, url: "https://github.com/orgs/acme/projects/1", items: { pageInfo: { hasNextPage: false }, nodes } } } }];
+    }
+    if ((match = /^\/repositories\/(\d+)$/.exec(pathname))) return sees(token, match[1]) ? [200, shown(match[1])] : [404, { message: "Not Found" }];
+    if ((match = /^\/repos\/([^/]+\/[^/]+)(\/.*)$/.exec(pathname))) {
+      const found = repoByName(match[1]);
+      if (!found || !sees(token, found[0])) return [404, { message: "Not Found" }];
+      const [id, repo] = found;
+      const rest = match[2];
+      let part;
+      if ((part = /^\/collaborators\/([^/]+)\/permission$/.exec(rest))) {
+        const user = Object.entries(world.users).find(([, login]) => login === part[1]);
+        if (!user) return [404, { message: "Not Found" }];
+        const reads = repo.readers.includes(Number(user[0])) || !repo.private;
+        return [200, { permission: reads ? "read" : "none", user: { id: Number(user[0]), login: part[1] } }];
+      }
+      if ((part = /^\/branches\/(.+)$/.exec(rest))) return repo.branches.includes(decodeURIComponent(part[1])) ? [200, {}] : [404, { message: "Branch not found" }];
+      if ((part = /^\/contents\/(.+)$/.exec(rest))) return repo.folders.includes(decodeURIComponent(part[1])) ? [200, []] : [404, { message: "Not Found" }];
+      if (rest === "/commits") return [200, [{ sha: createHash("sha1").update(`${id}:${searchParams.get("sha")}`).digest("hex"), commit: { committer: { date: repo.committed } } }]];
+      if (rest === "/issues") return [200, (world.issues[id] ?? []).map((each) => ({ ...each, html_url: `https://github.com/${repo.fullName}/issues/${each.number}`, updated_at: repo.committed }))];
+    }
+    return [404, { message: "Not Found" }];
+  }
+
+  return {
+    world,
+    asked,
+    tokens,
+    authorize,
+    create,
+    /** What a token may reach: `{ kind, repositoryIds?, permissions?, userId? }`, or undefined for none this GitHub gave. */
+    token: (value) => tokens.get(value),
+    fetch: async (url, init = {}) => {
+      const body = init.body ? JSON.parse(init.body) : null;
+      asked.push({ method: init.method ?? "GET", path: new URL(url).pathname, body });
+      const [status, data] = answer(init.method ?? "GET", url, init.headers ?? {}, body);
+      return new Response(status === 204 ? null : JSON.stringify(data), { status });
+    },
+  };
+}
