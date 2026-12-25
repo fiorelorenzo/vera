@@ -183,6 +183,8 @@ export {
   CardFailure,
   CardFolded,
   CardFrame,
+  CardMotion,
+  useCardMotion,
   CardHeader,
   CardStatus,
 } from './components/card';
@@ -190,6 +192,7 @@ export type {
   CardButtonRole,
   CardFact,
   CardFrameProps,
+  CardMotionProps,
   CardState,
   CardTone,
 } from './components/card';
