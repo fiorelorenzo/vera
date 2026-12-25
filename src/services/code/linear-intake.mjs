@@ -125,7 +125,7 @@ export function createLinearIntake({ store, board, tracker, secretOf, installati
     };
 
     if (event.type === "stop") {
-      const delivering = board.cancel(key) === "delivering";
+      const delivering = board.stop(key) === "delivering";
       return say(event.sessionId, "response", delivering ? says.delivering : says.stopped, event.id);
     }
     // A transferred issue is another one now: nothing is said where it was.

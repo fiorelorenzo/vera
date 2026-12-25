@@ -26,7 +26,7 @@ export function createHeadApi({ store, board, filed, strings, owner, administers
       if (found.told.run !== seen || !found.told.canStop) return [409, found.told];
       const { key } = found;
       const held = store.state.cards[key];
-      board.cancel(key);
+      board.stop(key);
       store.update((state) => add(state, { key: `${key}/${held.run}/stopped`, installation: held.installation, card: held.id, sessionId: held.sessionId, ...(held.sessionId ? { kind: "activity", content: { type: "response", body: strings.stopped(email) } } : { kind: "comment", body: strings.stopped(email) }) }, now()));
       return [200, run(email, card).told];
     },

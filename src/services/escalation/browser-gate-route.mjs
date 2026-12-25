@@ -18,6 +18,7 @@
 //
 // Everything with a side effect is injected: the classifier, the page list, the push, the clock
 // and the log line.
+import { clipLine } from "../notify/notifications.mjs";
 import { createHash } from "node:crypto";
 import { escalationText } from "../../render/chat-strings.mjs";
 import { canReachServer } from "../../tenant/scope.mjs";
@@ -538,7 +539,7 @@ export function createBrowserGateRoute({
     try {
       result = await challengeDeps.raiseHandoff({
         profile,
-        reason: s.challengeReason(signal, profile),
+        reason: clipLine(s.challengeReason(signal, profile), 90),
         requestedBy: "browser-guard",
         ...(to.userId ? { userId: to.userId } : {}),
       });

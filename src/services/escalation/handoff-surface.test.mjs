@@ -84,7 +84,7 @@ test("a voice is offered the three tools, a mount's own address the two for its 
   assert.deepEqual((await tools("/mcp", USERS.dan)).map((t) => t.name).sort(), ["end_handoff", "list_browser_profiles", "request_handoff"]);
   const scoped = await tools("/handoff/personal", USERS.alice);
   assert.deepEqual(scoped.map((t) => t.name), ["request_handoff", "end_handoff"]);
-  assert.deepEqual(Object.keys(scoped[0].inputSchema.properties), ["reason", "page"], "the profile is the URL's, not the model's");
+  assert.deepEqual(Object.keys(scoped[0].inputSchema.properties), ["reason", "steps", "page"], "the profile is the URL's, not the model's");
 });
 
 test("list_browser_profiles tells each person their own profiles and accounts, and nobody else's", async () => {

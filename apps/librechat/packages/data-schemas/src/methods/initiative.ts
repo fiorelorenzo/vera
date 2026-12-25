@@ -1,0 +1,71 @@
+import type { Model } from 'mongoose';
+import type { IInitiativeCheck, IInitiativeCursor, IInitiativeRound } from '~/types';
+
+/** The most rounds asked for that are kept of one person. */
+const KEPT_ROUNDS = 50;
+
+export interface InitiativeCheckMethods {
+  /**
+   * Takes the person's next check: their record when the last one was claimed at or before `dueBefore`, null when it is not due or
+   * another process took it. One write, so two heads never check one person at once.
+   */
+  claimInitiativeCheck: (
+    user: string,
+    dueBefore: Date,
+    now: Date,
+  ) => Promise<IInitiativeCheck | null>;
+  /** What a claimed check saw, and the person's local day once its start had its rounds. */
+  saveInitiativeCheck: (
+    user: string,
+    found: { cursors: IInitiativeCursor[]; day?: string },
+  ) => Promise<void>;
+  addInitiativeRound: (user: string, round: IInitiativeRound) => Promise<void>;
+  deleteInitiativeCheckByUser: (user: string) => Promise<void>;
+}
+
+/** TENANT-ONLY (docs/head/new-chat.md, "Initiative"). Every query carries the person. */
+export function createInitiativeCheckMethods(
+  mongoose: typeof import('mongoose'),
+): InitiativeCheckMethods {
+  const checks = () => mongoose.models.InitiativeCheck as Model<IInitiativeCheck>;
+
+  return {
+    async claimInitiativeCheck(user, dueBefore, now) {
+      try {
+        return await checks()
+          .findOneAndUpdate(
+            {
+              user,
+              $or: [{ checkedAt: { $exists: false } }, { checkedAt: { $lte: dueBefore } }],
+            },
+            { $set: { checkedAt: now } },
+            { upsert: true, new: true },
+          )
+          .lean<IInitiativeCheck>();
+      } catch (error) {
+        /** The record exists and is not due, so the upsert meets the unique index: somebody else's check. */
+        if (error && typeof error === 'object' && 'code' in error && error.code === 11000) {
+          return null;
+        }
+        throw error;
+      }
+    },
+    async saveInitiativeCheck(user, { cursors, day }) {
+      await checks().updateOne(
+        { user },
+        { $set: { cursors, ...(day ? { day } : {}) } },
+        { runValidators: true },
+      );
+    },
+    async addInitiativeRound(user, round) {
+      await checks().updateOne(
+        { user },
+        { $push: { rounds: { $each: [round], $slice: -KEPT_ROUNDS } } },
+        { runValidators: true },
+      );
+    },
+    async deleteInitiativeCheckByUser(user) {
+      await checks().deleteMany({ user });
+    },
+  };
+}

@@ -204,6 +204,27 @@ describe('ScreenView', () => {
     expect(screen.getByRole('application', { name: 'Screen of Personale' })).toBeInTheDocument();
   });
 
+  it('shows why the screen was asked for and its steps beside it, and nothing for one the person took', async () => {
+    const why = {
+      reason: 'AWS sign-in: password and MFA code',
+      steps: ['Type the password', 'Press Done'],
+    };
+    routes[TICKET] = [{ body: { ...(ticket('t1').body as object), asked: why } }];
+    const view = render(
+      <ScreenView profile="personal" label="Personale" held onRelease={jest.fn()} />,
+    );
+    await live();
+
+    expect(screen.getByText(why.reason)).toBeInTheDocument();
+    expect(screen.getAllByRole('listitem').map((item) => item.textContent)).toEqual(why.steps);
+    view.unmount();
+
+    routes[HANDOFF] = [{ body: { granted: true, ticket: 't2' } }];
+    render(<ScreenView label="Personale" profile="personal" onRelease={jest.fn()} />);
+    await live();
+    expect(screen.queryByTestId('screen-asked')).not.toBeInTheDocument();
+  });
+
   it('starts the handoff when the ticket says none is open, then asks for the ticket again', async () => {
     routes[TICKET] = [noHandoff, ticket('t2')];
     routes[HANDOFF] = [{ body: { granted: true, deadline: '2026-10-20T10:00:00Z' } }];

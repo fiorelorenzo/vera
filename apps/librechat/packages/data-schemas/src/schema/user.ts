@@ -227,6 +227,11 @@ const userSchema: Schema<IUser> = new Schema<IUser>(
           type: [String],
           default: undefined,
         },
+        /** TENANT-ONLY: the time zone of the person's browser at their last message, for the start of their day. */
+        timezone: {
+          type: String,
+          maxlength: 64,
+        },
         /** TENANT-ONLY: the person's own switch for Vera's rounds; on unless they turned it off. */
         initiative: {
           type: Boolean,
