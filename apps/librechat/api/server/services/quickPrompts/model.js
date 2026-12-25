@@ -65,7 +65,14 @@ function textOf(content) {
 function usageOf(response) {
   const meta = response?.usage_metadata;
   if (meta != null) {
-    return { promptTokens: meta.input_tokens ?? 0, completionTokens: meta.output_tokens ?? 0 };
+    /** `input_tokens` counts what was written to and read from the cache too: they are billed at their own rates. */
+    const cacheWrite = meta.input_token_details?.cache_creation ?? 0;
+    const cacheRead = meta.input_token_details?.cache_read ?? 0;
+    return {
+      promptTokens: meta.input_tokens ?? 0,
+      completionTokens: meta.output_tokens ?? 0,
+      ...(cacheWrite || cacheRead ? { cacheWrite, cacheRead } : {}),
+    };
   }
   const raw = response?.response_metadata?.usage ?? response?.response_metadata?.tokenUsage ?? {};
   return {
@@ -232,7 +239,9 @@ async function spend(person, target, usage, appConfig, context, ledger = {}) {
   if (!usage.promptTokens && !usage.completionTokens) {
     return;
   }
-  await db.spendTokens(
+  const cached = (usage.cacheWrite ?? 0) + (usage.cacheRead ?? 0);
+  const record = cached > 0 ? db.spendStructuredTokens : db.spendTokens;
+  await record(
     {
       user: String(person._id ?? person.id),
       model: target.modelId,
@@ -246,7 +255,17 @@ async function spend(person, target, usage, appConfig, context, ledger = {}) {
         target.modelId,
       ),
     },
-    { promptTokens: usage.promptTokens, completionTokens: usage.completionTokens },
+    {
+      promptTokens:
+        cached > 0
+          ? {
+              input: Math.max(usage.promptTokens - cached, 0),
+              write: usage.cacheWrite ?? 0,
+              read: usage.cacheRead ?? 0,
+            }
+          : usage.promptTokens,
+      completionTokens: usage.completionTokens,
+    },
   );
 }
 

@@ -13,7 +13,7 @@ jest.mock('~/server/services/tenantMcpCall', () => ({
 }));
 
 const { createToolbox } = require('../toolbox');
-const { readRound } = require('../reader');
+const { readRound, shortened } = require('../reader');
 
 /** An invented tenant: a voice that works for a client, with mail, its memory and the web. */
 /** What a tool answers: the search's cited pages are data beside its words. */
@@ -61,8 +61,9 @@ beforeEach(() => {
   mockInvoke.mockReset().mockImplementation(async ({ tool }) => ANSWER(tool));
 });
 
-const toolbox = (mounted = voice) =>
+const toolbox = (mounted = voice, extra = {}) =>
   createToolbox({
+    ...extra,
     person,
     voice: mounted,
     agentId: 'agent_acme',
@@ -582,7 +583,7 @@ describe('a round of reading', () => {
   it('cuts a long answer and says by how much', async () => {
     mockInvoke.mockImplementation(async () => text('x'.repeat(10_000)));
     const answer = await (await toolbox()).use('post__search_mail', {});
-    expect(answer).toBe(`${'x'.repeat(8_000)}\n[cut: 2000 more characters]`);
+    expect(answer).toBe(`${'x'.repeat(5_000)}\n[cut: 5000 more characters]`);
   });
 
   it('spends its last call on handing over, with nothing else to call, when the tokens run low', async () => {
@@ -603,7 +604,7 @@ describe('a round of reading', () => {
         toolboxFor: () => toolbox(),
         modelFor: async () => async (messages, _signal, closing) => {
           offered.push(closing === true);
-          return { message: replies.shift(), used: 100_000 };
+          return { message: replies.shift(), used: 30_000 };
         },
         knownMatters: async () => [],
         matters,
@@ -634,6 +635,76 @@ describe('a round of reading', () => {
       },
     );
     expect(offered).toEqual([true]);
+  });
+
+  it('drops a matter that rests only on what already asks the person, and says so of an answer that names it', async () => {
+    mockInvoke.mockImplementation(async () => text('mail m1 is about LOR-7, mail m2 is new'));
+    const box = () => toolbox(voice, { asked: ['LOR-7', 'https://github.com/o/r/pull/3'] });
+    expect(await (await box()).use('post__search_mail', {})).toContain(
+      'no matter rests only on these: LOR-7]',
+    );
+    const { outcome } = await run(
+      [
+        say('hand_over', {
+          matters: [
+            { ...matter('x', 'open', 'Asked'), sources: [{ kind: 'tracker', ref: 'LOR-7' }] },
+            {
+              ...matter('y', 'open', 'Also asked'),
+              sources: [{ kind: 'tracker', ref: 'https://linear.app/t/issue/lor-7/words' }],
+            },
+            {
+              ...matter('z', 'open', 'More than it'),
+              sources: [
+                { kind: 'tracker', ref: 'LOR-7' },
+                { kind: 'mail', ref: 'm2' },
+              ],
+            },
+          ],
+        }),
+      ],
+      { toolboxFor: box },
+    );
+    expect(outcome.matters).toBe(1);
+    const kept = Object.keys(await states());
+    expect(kept).toContain('More than it');
+    expect(kept).not.toContain('Asked');
+    expect(kept).not.toContain('Also asked');
+  });
+
+  it('keeps a long title at a whole word or sentence', async () => {
+    const first = 'A first sentence long enough to stand for the whole of it.';
+    const title = `${first} ${'and then words '.repeat(12)}`;
+    await run([say('hand_over', { matters: [matter('t', 'open', title)] })]);
+    expect(Object.keys(await states())).toContain(first);
+    expect(shortened('word '.repeat(40), 42)).toBe('word word word word word word word word…');
+  });
+
+  it('opens a schema without what a call does not need', async () => {
+    mockConnect.mockImplementation(async ({ server }) => ({
+      state: 'connected',
+      tools:
+        server === 'post'
+          ? [
+              {
+                name: 'search_mail',
+                inputSchema: {
+                  $schema: 'x',
+                  type: 'object',
+                  properties: {
+                    title: { type: 'string', description: 'd'.repeat(500), examples: ['a'] },
+                  },
+                },
+              },
+            ]
+          : LISTED[server],
+    }));
+    const opened = JSON.parse(
+      await (await toolbox()).use('open_tools', { names: ['post__search_mail'] }),
+    );
+    expect(opened[0].parameters).toEqual({
+      type: 'object',
+      properties: { title: { type: 'string', description: 'd'.repeat(80) } },
+    });
   });
 
   it('stops inside one reply at its call limit', async () => {

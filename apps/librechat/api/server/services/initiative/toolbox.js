@@ -21,7 +21,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const MAX_TOOLS = 300;
 const MAX_OPENED = 15;
 /** A long answer is read once and sent again with every later call: what is past this is cut. */
-const MAX_RESULT_CHARS = 8_000;
+const MAX_RESULT_CHARS = 5_000;
 const MAX_CHATS = 20;
 const MAX_CHAT_CHARS = 1_000;
 /** The most web searches of one round. */
@@ -149,12 +149,41 @@ const clip = (text) =>
     ? `${text.slice(0, MAX_RESULT_CHARS)}\n[cut: ${text.length - MAX_RESULT_CHARS} more characters]`
     : text;
 
+const clipped = (value) => (typeof value === 'string' ? value.slice(0, 80) : value);
+
+/** A schema without what a call does not need: titles, examples, and all but the start of each description. */
+function compact(schema) {
+  if (Array.isArray(schema)) {
+    return schema.map(compact);
+  }
+  if (schema === null || typeof schema !== 'object') {
+    return schema;
+  }
+  return Object.fromEntries(
+    Object.entries(schema)
+      .filter(([key]) => !['$schema', 'title', 'examples'].includes(key))
+      .map(([key, value]) => {
+        if (key === 'description') {
+          return [key, clipped(value)];
+        }
+        /** A map of names to schemas: a name may be `title` or `description`. */
+        if (key === 'properties' || key === '$defs' || key === 'definitions') {
+          return [
+            key,
+            Object.fromEntries(Object.entries(value).map(([name, one]) => [name, compact(one)])),
+          ];
+        }
+        return [key, compact(value)];
+      }),
+  );
+}
+
 /** A tool in one line: its name and the first sentence of what it says of itself. */
 const lineOf = ({ name, description }) => {
   const first = description
     .trim()
     .split(/(?<=[.!?])\s|\n/)[0]
-    .slice(0, 90);
+    .slice(0, 60);
   return first === '' ? name : `${name}: ${first}`;
 };
 
@@ -228,11 +257,38 @@ async function recentChats(person, agentId, now) {
  * @param {(user: object) => Promise<object | null>} args.contextOf
  * @param {(person: object, voice: string, tools: object) => Promise<Record<string, string[]> | null>} args.fetchReads
  * @param {number} args.now
+ * @param {string[]} [args.asked] the refs of what already asks the person (`asked.js`): an answer that names one says so
  * @param {AbortSignal} [args.signal] the round's time, which connecting counts in
  * @returns {Promise<{ definitions: object[], use: (name: string, args: object, signal?: AbortSignal) => Promise<string>,
  *   cited: (url: string) => boolean, hasRead: (ref: string) => boolean, versionOf: (ref: string) => string | null }>}
  */
-async function createToolbox({ person, voice, agentId, contextOf, fetchReads, now, signal }) {
+async function createToolbox({
+  person,
+  voice,
+  agentId,
+  contextOf,
+  fetchReads,
+  now,
+  asked = [],
+  signal,
+}) {
+  const wanted = asked.map((ref) => String(ref).toLowerCase());
+  /** A ref as it stands, or as a whole part of an address or id that names it. */
+  const isAsked = (ref) => {
+    const value = String(ref).toLowerCase();
+    return wanted.some(
+      (one) =>
+        value === one || value.split(/[\s/?#]+/).includes(one) || value.startsWith(`${one}/`),
+    );
+  };
+  /** Only what an answer itself names is said of it: a ref of another voice's work reaches no round that did not read it. */
+  const noted = (text) => {
+    const lower = text.toLowerCase();
+    const named = asked.filter((ref) => lower.includes(String(ref).toLowerCase()));
+    return named.length > 0
+      ? `\n[already asked on the person's screen, so no matter rests only on these: ${named.join(', ')}]`
+      : '';
+  };
   /** Every call is the voice's: the workspace refuses one that names none, and the web search picks its model by it. */
   const session = createSession({ person, contextOf, agentId });
   /** A connector that does not answer in the round's time is left out, like one that is down. */
@@ -427,6 +483,7 @@ async function createToolbox({ person, voice, agentId, contextOf, fetchReads, no
     /** The connectors' tools, a line each, for the instructions: too long for one tool's description on some providers. */
     catalog: connectors.map((name) => lineOf(tools.get(name).definition)).join('\n'),
     cited: (url) => listedPages.has(url),
+    asked: isAsked,
     remember: (text) => recorded.push(text.toLowerCase()),
     hasRead: (ref) => sawSource(answers, ref),
     /** A file source: a mail or a page that names a path does not make it a file of the person's. */
@@ -437,7 +494,12 @@ async function createToolbox({ person, voice, agentId, contextOf, fetchReads, no
         const opened = (Array.isArray(args?.names) ? args.names : [])
           .filter((one) => connectors.includes(one))
           .slice(0, MAX_OPENED)
-          .map((one) => tools.get(one).definition);
+          .map((one) => tools.get(one).definition)
+          .map(({ name: tool, description, parameters }) => ({
+            name: tool,
+            description: description.slice(0, 300),
+            parameters: compact(parameters),
+          }));
         return opened.length > 0
           ? JSON.stringify(opened)
           : 'error: name tools listed under open_tools';
@@ -468,7 +530,7 @@ async function createToolbox({ person, voice, agentId, contextOf, fetchReads, no
           }
           note(answer);
         }
-        return clip(answer);
+        return `${clip(answer)}${noted(answer)}`;
       } catch (error) {
         return `error: ${error instanceof SourceError ? error.message : 'call_failed'}`;
       }

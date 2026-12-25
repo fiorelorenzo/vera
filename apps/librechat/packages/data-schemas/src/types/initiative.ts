@@ -13,6 +13,8 @@ export interface IInitiativeResult {
   limit?: string;
   calls?: number;
   promptTokens?: number;
+  /** Of the prompt tokens, those the provider read from its cache. */
+  cacheReadTokens?: number;
   completionTokens?: number;
 }
 
