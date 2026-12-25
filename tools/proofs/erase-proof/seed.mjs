@@ -349,7 +349,7 @@ const { connectDb } = require('~/db');
       deleteTokens: models.deleteTokens,
       findToken: models.findToken,
       clientInfo: { client_id: 'proof', client_secret: 'invented' },
-      metadata: { server_url: 'http://127.0.0.1:4480/mcp', token_endpoint: 'http://127.0.0.1:4480/token', revocation_endpoint: 'http://127.0.0.1:4480/revoke' },
+      metadata: { client_source: 'configured', server_url: 'http://127.0.0.1:9699/mcp', token_endpoint: 'http://127.0.0.1:9699/token', revocation_endpoint: 'http://127.0.0.1:9699/revoke' },
     });
     const both = { gone: true, bea: true };
     console.log('SEEDED:' + JSON.stringify({ projects, stores: {
@@ -408,10 +408,10 @@ for (const [index, p] of people.entries()) {
   writeFileSync(join(L.credentialDir, "google-client-" + p.name + ".secret"), JSON.stringify({ installed: { client_id: "proof.apps.googleusercontent.com", client_secret: "invented", redirect_uris: ["http://localhost"] } }) + "\\n", { mode: 0o600 });
   doc.addIn(["servers"], node({ name: "google-" + p.name, owner: p.email, transport: { kind: "streamable-http", url: "http://127.0.0.1:" + (8771 + index) + "/mcp" }, auth: { kind: "none" }, chatMenu: false, timeout: 60000, identity: "vera", gateUnclassified: true, hosted: { kind: "google-workspace", clientFile: "google-client-" + p.name + ".secret" } }));
 }
-// A connector of Ada's that signs in at a provider (the double on 4480), which refuses every revocation.
+// A connector of Ada's that signs in at a provider (the double on 9699, the far end of the range a browser profile is given, which the doctor takes as the install's), which refuses every revocation.
 secret("PROOF_OAUTH_ID", "proof-oauth-id.secret", "proof");
 secret("PROOF_OAUTH_SECRET", "proof-oauth-secret.secret");
-doc.addIn(["servers"], node({ name: "proof-oauth", owner: ada.email, title: "zzada-connectors-oauth", transport: { kind: "streamable-http", url: "http://127.0.0.1:4480/mcp" }, auth: { kind: "oauth", authorizationUrl: "http://127.0.0.1:4480/authorize", tokenUrl: "http://127.0.0.1:4480/token", clientIdRef: "PROOF_OAUTH_ID", clientSecretRef: "PROOF_OAUTH_SECRET" }, chatMenu: false, timeout: 60000, identity: "vera", gateUnclassified: true }));
+doc.addIn(["servers"], node({ name: "proof-oauth", owner: ada.email, title: "zzada-connectors-oauth", transport: { kind: "streamable-http", url: "http://127.0.0.1:9699/mcp" }, auth: { kind: "oauth", authorizationUrl: "http://127.0.0.1:9699/authorize", tokenUrl: "http://127.0.0.1:9699/token", clientIdRef: "PROOF_OAUTH_ID", clientSecretRef: "PROOF_OAUTH_SECRET" }, chatMenu: false, timeout: 60000, identity: "vera", gateUnclassified: true }));
 // Every connector is mounted on a voice, or no later change is accepted.
 for (const name of ["projects", "proof-oauth", ...people.flatMap((p) => ["proof-" + p.name, "google-" + p.name])]) doc.addIn(["voices", 0, "servers"], name);
 writeFileSync(file, String(doc));
