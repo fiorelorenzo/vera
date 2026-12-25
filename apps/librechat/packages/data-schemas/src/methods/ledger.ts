@@ -181,7 +181,7 @@ const JOB_OF_ROW = {
   $switch: {
     branches: [
       { case: { $in: ['$context', ['memory', 'memoryAgent']] }, then: 'memory' },
-      { case: { $in: ['$context', ['skills', 'research']] }, then: '$context' },
+      { case: { $in: ['$context', ['skills', 'research', 'initiative']] }, then: '$context' },
     ],
     default: 'chat',
   },

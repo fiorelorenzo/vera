@@ -761,8 +761,9 @@ function parseChatMessage(args: Record<string, unknown>, toolName: string): Chat
   const reply = shape.reply === undefined ? undefined : readId(args, shape.reply);
   if (reply !== undefined) drawn.add(shape.reply as string);
   let format: ChatModel['format'] = shape.kind === 'slack' ? 'slack' : 'plain';
-  const mode = shape.kind === 'telegram' ? readString(args, 'parse_mode') : undefined;
-  if (mode === 'html') format = 'html';
+  const mode =
+    shape.kind === 'telegram' ? readString(args, 'parse_mode')?.toLowerCase() : undefined;
+  if (mode === 'html' || mode === 'htm') format = 'html';
   else if (mode === 'md' || mode === 'markdown') format = 'telegram-md';
   if (shape.kind === 'telegram' && format !== 'plain') drawn.add('parse_mode');
   return {
@@ -1305,11 +1306,13 @@ function EditToggle({
 function BodyWell({
   body,
   format,
+  keepsBreaks = false,
   localize,
   onChange,
 }: {
   body: string;
   format: ChatModel['format'];
+  keepsBreaks?: boolean;
   localize: Localize;
   /** Given where the text can be changed before it is sent. */
   onChange?: (value: string) => void;
@@ -1322,10 +1325,14 @@ function BodyWell({
   const wellRef = useRef<HTMLDivElement>(null);
   const wellId = useId();
   const imageLabel = localize('com_ui_message_html_image');
+  const hiddenLabel = localize('com_ui_message_html_hidden');
   const html = format === 'html';
   const mail = useMemo(
-    () => (html ? mailDocument(text, imageLabel, visibleText) : null),
-    [html, text, imageLabel],
+    () =>
+      html
+        ? mailDocument(text, { image: imageLabel, hidden: hiddenLabel }, visibleText, keepsBreaks)
+        : null,
+    [html, text, imageLabel, hiddenLabel, keepsBreaks],
   );
   const asSource = html && (showSource || mail === null);
   const shown = visibleText(text);
@@ -1407,6 +1414,9 @@ function BodyWell({
         )}
       </div>
       {content}
+      {!asSource && mail?.hidden === true && (
+        <Flag>{localize('com_ui_message_html_hidden_note')}</Flag>
+      )}
       {!editing && !asSource && mail !== null && mail.links.length > 0 && (
         <ul className="mt-1 space-y-0.5" data-testid="message-links">
           {mail.links.map((link, index) => (
@@ -1821,6 +1831,7 @@ export const MessagePreview = memo(function MessagePreview({
       <BodyWell
         body={model.body}
         format={model.kind === 'email' ? model.bodyFormat : model.format}
+        keepsBreaks={model.kind !== 'email'}
         localize={localize}
         onChange={
           onEdit && model.bodyKey !== undefined

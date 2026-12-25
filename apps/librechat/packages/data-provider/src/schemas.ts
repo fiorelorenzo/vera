@@ -1275,6 +1275,8 @@ export const tConversationSchema = z.object({
   chatProjectId: z.string().nullable().optional(),
   /** Product patch: `<provider id>/<model id>` the person chose for this conversation, over the project's and the voice's. */
   modelOverride: z.string().nullable().optional(),
+  /** Product patch: the model Vera picked for this chat where the person has no account for the voice's, and that voice's agent. */
+  autoModel: z.object({ agent_id: z.string(), ref: z.string() }).nullable().optional(),
   createdAt: z.string(),
   updatedAt: z.string(),
   /** Set only when an assistant message is persisted; drives the unseen-reply indicator. */

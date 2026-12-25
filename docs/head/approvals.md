@@ -175,8 +175,11 @@ A gated send is shown as a message preview, not as a JSON block with an escaped 
   on the server disk and a URL the server downloads are flagged.
 - **An HTML body is drawn as it arrives, and can run or fetch nothing**
   (`approval/formatted.tsx`): a `DOMParser` document is copied element by element from an
-  allow-list, keeping of `style` only weight, italics, decoration and alignment so no word can be
-  hidden, into an iframe with `sandbox="allow-same-origin"` (no scripts, forms or popups; same
+  allow-list (any other element gives up its text; only scripts, style sheets, the head and
+  templates are left out; a field's value and a form's target are written out), keeping of `style`
+  only weight, italics, decoration and alignment. What the mail itself hides (`hidden`,
+  `display:none`, zero size, the colour of its ground, by its attributes or its style sheet) is
+  shown and marked as hidden. A Telegram HTML message keeps its line breaks. It goes into an iframe with `sandbox="allow-same-origin"` (no scripts, forms or popups; same
   origin only to read its height) whose policy is `default-src 'none'`. A link is drawn without its
   address and listed underneath with it, an image is named, and a toggle shows the source as text.
 - **A chat message's markers are drawn** as WhatsApp, Slack or Telegram (`parse_mode`) reads them,

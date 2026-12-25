@@ -285,7 +285,12 @@ const closePausePush = (user, pause) =>
 const reportReplyEnded = (user, reply) =>
   askCall(user, '/chat-reply/ended', reply, '/chat-reply/ended');
 
+/** A connected service's sign-in ended, or works again: the service tells the person once. */
+const reportSignIn = (user, report) =>
+  askCall(user, '/connection/sign-in', report, '/connection/sign-in');
+
 module.exports = {
+  reportSignIn,
   announcePause,
   closePausePush,
   reportReplyEnded,

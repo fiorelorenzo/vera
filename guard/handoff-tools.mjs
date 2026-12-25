@@ -1,6 +1,6 @@
 // The two tools a browser mount adds for its own Chrome profile when its args carry `--handoff-tools`:
 //
-//   request_handoff({ reason, page? })  hands this mount's profile screen to the person, for a login wall, a one-time code or a CAPTCHA.
+//   request_handoff({ reason, steps?, page? })  hands this mount's profile screen to the person, for a login wall, a one-time code or a CAPTCHA.
 //   end_handoff()                       closes the handoff the voice opened, when the person writes in chat that they are done.
 //
 // They are not a second implementation of the handoff. The escalation service serves `/handoff/<profile>` (one profile fixed by the
@@ -28,7 +28,8 @@ const REQUEST_HANDOFF = {
   inputSchema: {
     type: "object",
     properties: {
-      reason: { type: "string", description: "One line: what this is for and what the person is expected to do (log in, read a code, solve a CAPTCHA, confirm an action)" },
+      reason: { type: "string", maxLength: 90, description: "What site and what is needed, at most 90 characters: it is the whole notification on the person's phone" },
+      steps: { type: "array", maxItems: 10, items: { type: "string", maxLength: 200 }, description: "What the person has to do, one step a line: the app shows them beside the screen until they are done" },
       page: { type: "string", description: "http(s) URL of the page that needs them, e.g. the sign-in page; the screen opens on it. No #fragment: it is dropped on the way. Omit only if the window already shows it" },
     },
     required: ["reason"],
@@ -54,6 +55,7 @@ function argumentsFor(name, args) {
   if (name !== "request_handoff") return {};
   const out = {};
   if (typeof args?.reason === "string") out.reason = args.reason;
+  if (Array.isArray(args?.steps)) out.steps = args.steps;
   if (typeof args?.page === "string" && args.page !== "") out.page = args.page;
   return out;
 }

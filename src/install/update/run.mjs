@@ -23,6 +23,7 @@ import { composeVolumes, dropBackups, finishInterrupted, labelVolumes } from "./
 import { ACTIVATOR_SERVICES } from "../lazy-services.mjs";
 import { DOOR_SERVICE, checkVerdict, drained, establishedOn, failureKeepsRelease, headImageServices, phaseOf, recoveryOps, replaceableServices, specAgents, stepsFor } from "./plan.mjs";
 import { installationPulls, updateRefusal } from "./release.mjs";
+import { holdMaintenance } from "../../shared/maintenance.mjs";
 import { appendLog, backupRunning, currentRecord, previousRecord, readJson, restoreSnapshot, snapshot, updatePaths, writeJson } from "./state.mjs";
 
 /** The longest one request to the browser broker waits for its answer (ms), under the five minutes after which the engine's `fetch` gives up on a silent connection. */
@@ -113,6 +114,7 @@ export async function runUpdate({ layout: L, plan, io, env = {}, migrations }) {
   };
   if (running()) throw new UpdateError("an update is already running", { code: "busy" });
   writeJson(p.lock, { id: plan.id, startedAt });
+  const quiet = holdMaintenance(L.state, "update", { now: io.now });
   write();
   // A long step (a build, a pull) writes nothing of its own: the heartbeat says the updater is alive.
   const beat = setInterval(() => { try { write(); } catch { /* the next one */ } }, 20_000);
@@ -891,6 +893,7 @@ export async function runUpdate({ layout: L, plan, io, env = {}, migrations }) {
     }
   } finally {
     clearInterval(beat);
+    quiet();
     rmSync(p.lock, { force: true });
   }
 }

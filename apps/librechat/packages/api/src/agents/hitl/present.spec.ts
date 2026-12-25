@@ -286,6 +286,16 @@ describe('a surface never sends', () => {
         { component: 'Text', text: 'Friday works' },
       ),
     ],
+    [
+      'a field beside a draft',
+      {
+        components: [
+          { id: 'root', component: 'Column', children: ['draft', 'note'] },
+          { ...draft },
+          { id: 'note', component: 'TextField', label: 'Note', value: '' },
+        ],
+      },
+    ],
     ['a question under a draft', { ...surface(), questions: [{ label: 'Tone?' }] }],
   ])('refuses %s', (_name, input) => {
     expect(() => checkPresented(input, new Set(['send_message_mcp_telegram']))).toThrow(

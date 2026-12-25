@@ -27,6 +27,7 @@ async function setup(t, { locale = "en", title = LONG_TITLE, told = {}, delivery
   const github = {
     facts: async () => ({ head: HEAD, pull: { number: 7, url: PULL, head: HEAD, draft: false, changesRequested: false, unresolvedThreads: 0, checks: [{ name: "ci", state: "success" }], required: [], changesWorkflows: workflows, files: 3, additions: 40, deletions: 2 } }),
     pull: async (_repo, number) => ({ merged: merged.includes(number), mergeSha: HEAD, head: HEAD, base: "main" }),
+    drift: async () => ({ behind: 0 }),
     merge: async (_repo, number) => (merged.push(number), HEAD),
     watch: async () => seen,
     runs: async () => [{ path: "release.yml", status: "completed", conclusion: "failure", sha: HEAD }],

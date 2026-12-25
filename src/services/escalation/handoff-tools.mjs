@@ -28,7 +28,8 @@ export const REQUEST_HANDOFF_TOOL = {
     type: "object",
     properties: {
       profile: { type: "string", description: "chrome-profiles profile name exactly as `chrome-profiles list` shows it; never invent one" },
-      reason: { type: "string", description: "One line: what this is for and what he is expected to do (log in, read a code, solve a CAPTCHA, confirm an action)" },
+      reason: { type: "string", maxLength: 90, description: "What site and what is needed, at most 90 characters: it is the whole notification on his phone (\"AWS sign-in: password and MFA code\")" },
+      steps: { type: "array", maxItems: 10, items: { type: "string", maxLength: 200 }, description: "What he has to do, one step a line: the app shows them beside the screen until he is done" },
       page: { type: "string", description: "http(s) URL of the page that needs him, e.g. the sign-in page; the screen opens on it. No #fragment: it is dropped on the way. Omit only if the window already shows it" },
     },
     required: ["profile", "reason"],
@@ -146,7 +147,7 @@ export function createHandoffTools({ tenant, browserProfiles, requestHandoff, en
       const refused = profileRefusal(caller, args.profile);
       if (refused) return { isError: false, text: JSON.stringify({ granted: false, reason: refused }) };
       try {
-        const result = await requestHandoff({ profile: args.profile, reason: args.reason, requestedBy: "vera", conversationId, page: args.page, userId: caller.userId });
+        const result = await requestHandoff({ profile: args.profile, reason: args.reason, steps: args.steps, requestedBy: "vera", conversationId, page: args.page, userId: caller.userId });
         if (!result.granted) return { isError: false, text: JSON.stringify({ granted: false, reason: result.reason }) };
         // Deliberately not awaited past this point: `result.outcome` can run for the length of the handoff window, and holding this tool call open for it would hit the same MCP
         // client timeout `browser-gate.mjs` already measured (~2 minutes) against a blocking gate. The reply, when it comes, reaches this same chat through `requestHandoff`'s own

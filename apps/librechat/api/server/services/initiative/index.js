@@ -16,12 +16,15 @@ async function personWants(userId) {
 }
 
 /**
+ * A round is background work, so its model is asked as such: while the plan that would pay is above 80% of a window the answer
+ * is `window`, with the reset when it is known.
+ *
  * @param {{ id?: string, _id?: unknown, email?: string }} user the person, as the host services know them
  * @returns {Promise<
- *   | { runs: true, ref: string, everyMinutes: number }
- *   | { runs: false, reason: string, everyMinutes?: number }
+ *   | { runs: true, ref: string, account: string | null, everyMinutes: number }
+ *   | { runs: false, reason: string, resetsAt?: string, everyMinutes?: number }
  * >} `reason`: `unavailable` (the Settings service cannot be asked), `off` (for the installation), `person_off`, or why no
- * model of theirs runs it (`no_model`, `no_capable_model`, `account_unavailable`, `proxy_unreachable`)
+ * model of theirs runs it (`no_model`, `no_capable_model`, `account_unavailable`, `proxy_unreachable`, `window`)
  */
 async function initiativeFor(user) {
   const installation = await fetchInitiative(user);
@@ -35,11 +38,22 @@ async function initiativeFor(user) {
   if (!(await personWants(String(user.id ?? user._id)))) {
     return { runs: false, reason: 'person_off', everyMinutes };
   }
-  const model = await fetchJobModel(user, 'initiative');
+  const model = await fetchJobModel(user, 'initiative', { background: true, route: true });
   if (model?.ref == null) {
-    return { runs: false, reason: model?.reason ?? 'unavailable', everyMinutes };
+    const resetsAt = model?.resetsAt ? { resetsAt: model.resetsAt } : {};
+    return { runs: false, reason: model?.reason ?? 'unavailable', ...resetsAt, everyMinutes };
   }
-  return { runs: true, ref: model.ref, everyMinutes };
+  /** A model on a plan comes with the accounts background work may spend; one on a key names none. */
+  const account = model.route?.accounts?.[0]?.prefix ?? null;
+  if (model.route && account == null) {
+    return {
+      runs: false,
+      reason: model.route.waiting ? 'window' : 'account_unavailable',
+      ...(model.route.waiting?.resetsAt ? { resetsAt: model.route.waiting.resetsAt } : {}),
+      everyMinutes,
+    };
+  }
+  return { runs: true, ref: model.ref, account, everyMinutes };
 }
 
 module.exports = { initiativeFor, personWants };

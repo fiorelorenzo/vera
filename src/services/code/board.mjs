@@ -48,6 +48,11 @@ export function endCard(card, at) {
   delete card.started;
   delete card.waits;
   delete card.first;
+  // What belonged to the delivery: an approval, a place in the merge queue, how often the branch was brought up to date.
+  delete card.approved;
+  delete card.reask;
+  delete card.hold;
+  delete card.updates;
   if (card.again) {
     Object.assign(card, card.again, { state: "queued" });
     delete card.again;
@@ -524,7 +529,7 @@ export function createBoard({ store, tracker, projects = [], limits = {}, archit
         // A run cut off may open one until its claim would have lapsed: the branch is searched only then.
         const after = card.claim && !open?.number ? now() + lease : 0;
         (card.replaced ??= []).push({ repo: open?.repo, number: open?.number, url: open?.url, branch: card.branch, after });
-        for (const field of ["claim", "delivery", "ask", "pinned", "holder", "session", "followUp", "pr", "again", "doneAt", "notBefore", "started", "waits", "rework", "merged", "change"]) delete card[field];
+        for (const field of ["claim", "delivery", "ask", "pinned", "holder", "session", "followUp", "pr", "again", "doneAt", "notBefore", "started", "waits", "rework", "merged", "change", "approved", "reask", "hold", "updates"]) delete card[field];
         card.branch = `${card.branch.replace(/-r\d+$/, "")}-r${attempt}`;
         card.run = `${card.run.split("/")[0]}/a${attempt}`;
         Object.assign(card, { attempt, state: "queued" });
@@ -564,6 +569,8 @@ export function createBoard({ store, tracker, projects = [], limits = {}, archit
             delete card.pr.waiting;
             card.pr.stopped = true;
           }
+          delete card.approved;
+          delete card.hold;
           delete card.rework;
         });
       }
@@ -575,6 +582,23 @@ export function createBoard({ store, tracker, projects = [], limits = {}, archit
         // Its open question has nobody left to answer it (`run-tools.mjs`, `collectAnswers`).
         if (card.ask && card.ask.answer === undefined) (state.withdrawn ??= []).push(card.ask.gate);
         endCard(card, now());
+        return "cancelled";
+      });
+    },
+
+    /**
+     * The person pressed Stop: as `cancel`, and a delivery that has not merged yet merges nothing (`delivery.mjs` ends it and says so).
+     *
+     * @returns as `cancel`
+     */
+    stop(key) {
+      const outcome = this.cancel(key);
+      if (outcome !== "delivering") return outcome;
+      return store.update((state) => {
+        const { delivery } = state.cards[key];
+        if (delivery.step !== "merge" || delivery.merged) return "delivering";
+        delivery.stop = true;
+        delete delivery.notBefore;
         return "cancelled";
       });
     },
@@ -781,6 +805,16 @@ export function createBoard({ store, tracker, projects = [], limits = {}, archit
         // What outlives the delivery: the pull request a later round is for, and the runner and session it goes on in.
         const { repo, number, url } = delivery;
         card.pr = { ...card.pr, repo, number, url, holder: card.holder, session: card.session, lookAt: 0, stopped: false };
+        // A "one more round?" about the work before this handoff is moot.
+        if (card.pr.waiting) {
+          (state.withdrawn ??= []).push(card.pr.waiting.gate);
+          delete card.pr.waiting;
+          delete card.pr.asked;
+        }
+        // Spent or not, what a round left for this handoff is over with it (`delivery.mjs` has read it).
+        delete card.approved;
+        delete card.reask;
+        delete card.hold;
         delete card.followUp;
         // Worked: a later round takes its turn by the rest of the order.
         delete card.first;

@@ -137,7 +137,7 @@ export default function ScreenView({
     zoom,
     coarse,
   });
-  const { state, targetRef, rfbRef, doneBusy, doneError } = session;
+  const { state, targetRef, rfbRef, doneBusy, doneError, asked } = session;
   const live = state.phase === 'live';
   // Full screen also asks the host for a desktop and a window of the layer's size (and gives them back), so the remote page is
   // drawn at the viewport's size and not scaled up.
@@ -428,6 +428,22 @@ export default function ScreenView({
       </div>
 
       <footer className="shrink-0 px-3 py-2.5" data-testid="screen-footer">
+        {/* Why the screen was asked for and what to do in it, until "I'm done"; the keyboard takes its room for the screen. */}
+        {asked != null && !keyboardOpen && state.phase !== 'ended' && (
+          <div
+            data-testid="screen-asked"
+            className="text-text-primary mb-2 max-h-32 overflow-y-auto text-xs [overflow-wrap:anywhere]"
+          >
+            <p className="m-0 font-medium">{asked.reason}</p>
+            {asked.steps.length > 0 && (
+              <ol className="text-text-secondary m-0 mt-1 list-decimal pl-5">
+                {asked.steps.map((step, index) => (
+                  <li key={index}>{step}</li>
+                ))}
+              </ol>
+            )}
+          </div>
+        )}
         {/* One sentence, one live region: waiting has the loader's line, ended and error the overlay's. */}
         {!keyboardOpen && live && state.framed && (
           <p
