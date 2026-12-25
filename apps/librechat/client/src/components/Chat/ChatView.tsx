@@ -4,7 +4,7 @@ import { useRecoilValue } from 'recoil';
 import { useForm } from 'react-hook-form';
 import { useParams } from 'react-router-dom';
 import { Constants } from 'librechat-data-provider';
-import { ChatScreen, QueuedTurnPortalProvider } from '@librechat/chat/components';
+import { ChatScreen, QueuedTurnPortalProvider, getChatPaneView } from '@librechat/chat/components';
 import {
   ChatSessionProvider,
   useScrollbarGutterSeed,
@@ -35,6 +35,7 @@ import { TraceSurface } from './Trace';
 import AskHost from './AskHost';
 import Landing from './Landing';
 import Header from './Header';
+import { cn } from '~/utils';
 import store from '~/store';
 
 type ChatViewProps = {
@@ -85,6 +86,14 @@ function ChatViewPane({
   const pendingAction = useAtomValue(
     pendingApprovalActionFamily(conversationId ?? Constants.NEW_CONVO),
   );
+
+  /** Whether this is the new chat screen, decided as the pane itself decides it: the router stays at `/c/new` for a chat that was
+   *  started there, so its address says nothing. The line above the composer and the right panel both take this one. */
+  const { isLanding: newChat } = getChatPaneView({
+    conversationId,
+    isLoading,
+    hasMessages: (messages?.length ?? 0) > 0,
+  });
 
   /** A routed conversation shows its messages as soon as they arrive, so the list's code
    *  loads alongside them instead of after. */
@@ -160,7 +169,7 @@ function ChatViewPane({
                       isSubmitting={chat.isSubmitting}
                     >
                       <ApprovalProvider pendingAction={pendingAction}>
-                        <Presentation routePending={routePending}>
+                        <Presentation routePending={routePending} newChat={newChat}>
                           <TraceSurface conversationId={conversationId}>
                             <ChatScreen
                               index={index}
@@ -203,7 +212,7 @@ function ChatViewPane({
                               }) => (
                                 /* Typing a first message is the cue that the list is next. */
                                 <div className="contents" onFocusCapture={warmMessages}>
-                                  <ChatQuestions />
+                                  <ChatQuestions started={!newChat} />
                                   <BrowserStrip />
                                   <ChatForm
                                     index={index}
@@ -219,7 +228,11 @@ function ChatViewPane({
                                   />
                                 </div>
                               )}
-                              landingBandClassName={centerFormOnLanding ? 'sm:mb-auto' : undefined}
+                              /* Under rows that wait (`Initiative`) the composer stays on screen, however many there are. */
+                              landingBandClassName={cn(
+                                '[:has([data-initiative])~&]:sticky [:has([data-initiative])~&]:bottom-0 [:has([data-initiative])~&]:bg-surface-canvas',
+                                centerFormOnLanding && 'sm:mb-auto',
+                              )}
                               renderFooter={renderFooter}
                             />
                           </TraceSurface>

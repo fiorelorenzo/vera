@@ -31,6 +31,8 @@ jest.mock('~/hooks', () => {
   };
 });
 jest.mock('~/components/Chat/Menus/OpenSidebar', () => () => null);
+/** The list of what waits is its own component, with its own specs (`WaitingSection.spec.tsx`). */
+jest.mock('../WaitingSection', () => () => null);
 jest.mock('@librechat/client', () => ({
   StatusBadge: jest.requireActual('@librechat/client').StatusBadge,
   Button: ({ children, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement>) => (
@@ -275,7 +277,7 @@ describe('ApprovalLedgerView', () => {
 
     expect(screen.getByTestId('ledger-filter-all').textContent).toBe('All3');
     expect(screen.getByTestId('ledger-filter-rejected').textContent).toBe('Rejected1');
-    expect(screen.getByTestId('ledger-filter-pending').textContent).toBe('Pending0');
+    expect(screen.getByTestId('ledger-filter-pending').textContent).toBe('No result yet0');
   });
 
   it('guides an empty ledger instead of drawing an empty table', () => {

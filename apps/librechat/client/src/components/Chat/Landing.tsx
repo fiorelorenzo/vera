@@ -8,6 +8,7 @@ import { useChatContext, useAgentsMapContext, useAssistantsMapContext } from '~/
 import Description from '~/components/ui/Description';
 import GetStarted from '~/components/Chat/GetStarted';
 import ConversationStarters from '~/components/Chat/Input/ConversationStarters';
+import Initiative from '~/components/Chat/Initiative/Initiative';
 import { useGetEndpointsQuery, useGetStartupConfig } from '~/data-provider';
 import { getIconEndpoint, getEntity, getModelSpec } from '~/utils';
 import { useLocalize, useAuthContext, useGreeting } from '~/hooks';
@@ -225,10 +226,11 @@ export default function Landing({ centerFormOnLanding }: { centerFormOnLanding: 
    *  a short window makes the page scroll (the column in `ChatView` owns the scrolling) instead of clipping the top. `pt-14` keeps the
    *  mark clear of the floating header. Where the composer is centred (`centerFormOnLanding`, from the `sm` width up) the block takes the
    *  free space above the group and the composer the free space below it, so the pair sits in the middle of a tall window and stacks from
-   *  the top of a short one; otherwise the block fills the room above a composer that rests at the bottom. */
+   *  the top of a short one; otherwise the block fills the room above a composer that rests at the bottom. While rows wait
+   *  (`data-initiative`) it starts from the top instead: centred on its height, one arriving would move the others. */
   return (
     <div
-      className={`flex w-full transform-gpu flex-col items-center pt-14 pb-4 transition-all duration-200 max-sm:flex-1 max-sm:justify-center ${centerFormOnLanding ? 'sm:mt-auto' : 'flex-1 justify-center'} ${getDynamicMargin}`}
+      className={`flex w-full transform-gpu flex-col items-center pt-14 pb-4 transition-all duration-200 has-[[data-initiative]]:mt-0 has-[[data-initiative]]:justify-start max-sm:flex-1 max-sm:justify-center ${centerFormOnLanding ? 'sm:mt-auto' : 'flex-1 justify-center'} ${getDynamicMargin}`}
     >
       <div className="flex w-full max-w-3xl flex-col items-center gap-0 p-2 xl:max-w-4xl">
         <div
@@ -257,7 +259,7 @@ export default function Landing({ centerFormOnLanding }: { centerFormOnLanding: 
           />
         )}
         <GetStarted />
-        <ConversationStarters />
+        <Initiative fallback={<ConversationStarters />} />
       </div>
     </div>
   );

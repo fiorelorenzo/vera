@@ -33,7 +33,7 @@ import { CREATED_LABEL, FRONT_PORT, OWNER_LABEL, PORT_LABEL, PROFILE_LABEL, PURP
 import { SANDBOX_SOCKETS_ENV } from "../shared/sockets.mjs";
 import { badBackupDir } from "./backup/sink.mjs";
 import { HELPER_LABEL, HELPER_NAME, HELPER_PREFIX, TARGET_AT, VOLUME_AT, VOLUME_READ, targetCommandOf } from "./backup/helper.mjs";
-import { SANDBOX_EGRESS_DIR, SANDBOX_ENV, SANDBOX_HOME, SANDBOX_LABEL, SANDBOX_LEASE_TOKEN, SANDBOX_LEASE_TOKEN_ENV, SANDBOX_MAX_CODE_BYTES, SANDBOX_PERSON, SANDBOX_PREFIX, SANDBOX_HOST_KEYS, SANDBOX_RUNTIMES, SANDBOX_TMPFS_OPTIONS, SANDBOX_TOP_KEYS, SANDBOX_USER, SANDBOX_VOICE, SANDBOX_WORK, capsOf } from "../services/workspace/sandbox-shape.mjs";
+import { SANDBOX_EGRESS_DIR, SANDBOX_ENV, SANDBOX_HOME, SANDBOX_LABEL, SANDBOX_LEASE_TOKEN, SANDBOX_LEASE_TOKEN_ENV, SANDBOX_MAX_CODE_BYTES, SANDBOX_OFFLINE_ENV, SANDBOX_OFFLINE_LABEL, SANDBOX_SCRATCH, SANDBOX_SCRATCH_NAME, SANDBOX_PERSON, SANDBOX_PREFIX, SANDBOX_HOST_KEYS, SANDBOX_RUNTIMES, SANDBOX_TMPFS_OPTIONS, SANDBOX_TOP_KEYS, SANDBOX_USER, SANDBOX_VOICE, SANDBOX_WORK, capsOf } from "../services/workspace/sandbox-shape.mjs";
 import { UPDATER_LABEL, UPDATER_NAME, UPDATER_PREFIX, updaterCreateProblem, updaterWhy } from "./update/helper.mjs";
 
 /** The deny-by-default shape of what this guard lets through, built from the tenant. */
@@ -327,13 +327,14 @@ export function checkSandboxCreate(policy, name, body) {
   if (body.Image !== policy.image) return `image ${JSON.stringify(body.Image)} is not the sandbox image ${policy.image}`;
   if (body.User !== SANDBOX_USER) return `a run is ${SANDBOX_USER}`;
   const labels = body.Labels ?? {};
-  if (!objectOrNull(labels) || labels[policy.label] !== "true" || Object.keys(labels).length !== 1) return `a run carries the one label ${policy.label}=true`;
+  const offline = objectOrNull(labels) && labels[SANDBOX_OFFLINE_LABEL] === "true";
+  if (!objectOrNull(labels) || labels[policy.label] !== "true" || Object.keys(labels).length !== (offline ? 2 : 1)) return `a run carries the one label ${policy.label}=true, and ${SANDBOX_OFFLINE_LABEL}=true as well when it is offline`;
   if (body.WorkingDir !== SANDBOX_WORK) return `a run starts in ${SANDBOX_WORK}`;
   // The fixed names, and one more: a job's lease token, which is the one value that differs from run to run (its shape is checked, and it is only useful where the socket is bound, below).
   let leaseTokens = 0;
   for (const entry of body.Env ?? []) {
     const text = String(entry);
-    if (SANDBOX_ENV.includes(text)) continue;
+    if ((offline ? SANDBOX_OFFLINE_ENV : SANDBOX_ENV).includes(text)) continue;
     if (text.startsWith(`${SANDBOX_LEASE_TOKEN_ENV}=`) && SANDBOX_LEASE_TOKEN.test(text.slice(SANDBOX_LEASE_TOKEN_ENV.length + 1))) {
       leaseTokens += 1;
       if (leaseTokens > 1) return `a run has one ${SANDBOX_LEASE_TOKEN_ENV}`;
@@ -365,6 +366,12 @@ export function checkSandboxCreate(policy, name, body) {
   if (!Number.isFinite(host.PidsLimit) || host.PidsLimit <= 0 || host.PidsLimit > policy.caps.pids) return `a process limit of at most ${policy.caps.pids} is required`;
   if (!Number.isFinite(host.Memory) || host.Memory <= 0 || host.Memory > policy.caps.memory || host.MemorySwap !== host.Memory) return `a memory limit of at most ${policy.caps.memory} bytes, with no swap, is required`;
   if (!Number.isFinite(host.NanoCpus) || host.NanoCpus <= 0 || host.NanoCpus > policy.caps.nanoCpus) return `a CPU limit of at most ${policy.caps.nanoCpus / 1e9} CPUs is required`;
+  // An offline run sees one directory of its own and nothing else of the person's: no folder, no home, no socket.
+  if (offline) {
+    if (leaseTokens > 0) return "an offline run has no key: no lease token";
+    const scratch = new RegExp(`^${escapeRe(policy.workspace)}/${SANDBOX_SCRATCH}/${SANDBOX_SCRATCH_NAME}:${SANDBOX_WORK}(:rw)?$`);
+    return Array.isArray(host.Binds) && host.Binds.length === 1 && scratch.test(String(host.Binds[0])) ? null : `an offline run is given one directory of its own under ${policy.workspace}/${SANDBOX_SCRATCH} at ${SANDBOX_WORK}, and nothing else`;
+  }
   const binds = sandboxBindProblem(policy, host.Binds);
   if (binds) return binds;
   // A token is for the lease socket, which lives in the person's egress directory: without that bind it would be a credential carried into a run for nothing.

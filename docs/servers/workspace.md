@@ -158,6 +158,15 @@ with the signed `voice` claim, like every voice tool: the Files page runs nothin
     bounds the reading of it. The run's end ends any other. The database's own login is not revoked by any of this.
 - The sandbox runs files and scripts, never repository changes: a change to a repository is done with the owner's own tools, outside Vera (`docs/decisions.md`, "Vera does no coding").
 
+### Offline runs
+
+`workspace_run` takes three arguments that are not in its schema, `offline`, `folder` and `inputs`, which the head sets for the runs of Vera's rounds ([Initiative](../head/new-chat.md#initiative-veras-own-rounds)). An offline run never sees the voice's folder or home:
+
+- The service makes a fresh directory for the run under `scratch/` of the workspace directory, outside every person's folders, and that directory at `/work` is the run's only mount (`HOME` is the tmpfs).
+- Into it go copies of the files of `folder` (one folder under `Vera/`) and, read-only under `inputs/`, of the voice's files named in `inputs`.
+- When the run has ended, the regular files it made or changed are copied into `folder`: no link, no device, no hidden name, only documents, sheets, pages and pictures by their extension, no control or direction character in the name, at most 50 files, 25 MiB each and 50 MiB together; what is left out is named in `notCopied`. A folder the run shut is opened again before it is measured or removed, and one that cannot be read, or more than 5,000 entries, counts as over the run's size limit. `inputs/` is never copied back. The directory is removed.
+- There is no egress directory, so no way to any host, and no leased key (`secrets` is refused). The container carries the label `com.vera.sandbox.offline`, and the sandbox guard refuses one with that label that has any other mount or a lease token.
+
 ## Files from a browser
 
 A browser mount that a voice mounts with the workspace saves a file from its Chrome profile into that voice's folder (`save_url_to_workspace`, `save_page_pdf_to_workspace`, `docs/servers/browser.md`, "Saving a file from a profile into the person's workspace").

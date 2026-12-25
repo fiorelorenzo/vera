@@ -76,9 +76,38 @@ export interface GateAsk extends AskBase {
   lease?: LeaseFacts;
   /** The connected machine that asked, by name; absent for a question of the assistant's own. */
   from?: string;
+  /** Present on a question of Vera Code. */
+  about?: AskAbout;
 }
 
 export type TenantAsk = PasswordAsk | GateAsk;
+
+/** What a question of Vera Code is about, as data beside its plain `question` (docs/servers/code.md, "What a question carries"). */
+export interface AskAbout {
+  v: 1;
+  kind:
+    | 'merge'
+    | 'workflows'
+    | 'preview'
+    | 'release'
+    | 'revert'
+    | 'round'
+    | 'plan'
+    | 'finding'
+    | 'choice';
+  title: string;
+  summary?: string;
+  card?: string;
+  facts: Array<{ type: string } & Record<string, string | number | boolean | string[]>>;
+  links: { type: 'change' | 'card' | 'preview'; url: string }[];
+  answers: {
+    value: string;
+    label: string;
+    consequence?: string;
+    /** The words that go with this answer, and with no other. */
+    text?: { name: string; label: string; required: boolean; maxLength: number };
+  }[];
+}
 
 /** An answer to a gate: what its schema asks for, which the service checks. */
 export type AskField = { title?: string; default?: string; maxLength?: number; enum?: string[] };
@@ -211,6 +240,9 @@ export function useTenantAsks() {
   return {
     asks: query.data ?? [],
     isLoading: query.isLoading,
+    /** Whether the list is known: read, refused, or not there to be read on this deployment. */
+    answered: !escalation || query.data !== undefined || query.isError,
+    failed: query.isError,
     refresh,
     submitSecret,
     cancelSecret,
