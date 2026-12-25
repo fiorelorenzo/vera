@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { createArtifactsWatch, readManifests, scanArtifacts, artifactTag, GROUP_MS, RETRY_MS, WINDOW_MS } from "./artifacts-watch.mjs";
+import { createArtifactsWatch, readManifests, scanArtifacts, artifactTag, GROUP_MS, CORRECTION_MS, SETTLING_MS, RETRY_MS, WINDOW_MS } from "./artifacts-watch.mjs";
 import { isTag } from "../../shared/push-tags.mjs";
 import { notificationsIn } from "../notify/notifications.mjs";
 
@@ -25,7 +25,7 @@ function publish(dir, slug, { createdAt = new Date(START).toISOString(), title =
 
 const words = () => notificationsIn("en");
 
-function watch(b, { now = () => START, startedAt = START, groupMs = 0, push, close } = {}) {
+function watch(b, { now = () => START, startedAt = START, groupMs = 0, standing, push, close } = {}) {
   const pushes = [];
   const closes = [];
   const w = createArtifactsWatch({
@@ -35,6 +35,7 @@ function watch(b, { now = () => START, startedAt = START, groupMs = 0, push, clo
     startedAt,
     words,
     groupMs,
+    standing,
     push: push ?? (async (payload) => { pushes.push(payload); return { sent: 1 }; }),
     close: close ?? (async (tags) => { closes.push(tags); }),
   });
@@ -116,6 +117,31 @@ test("a page replaced while its notification stands is a correction: nothing is 
     fs.rmSync(path.join(b.dir, "draft"), { recursive: true });
     await w.tick();
     assert.deepEqual(closes, [["artifact-draft"]]);
+  } finally {
+    b.done();
+  }
+});
+
+test("a page replaced after its notification left the devices, or a day later, is told again", async () => {
+  const b = box();
+  try {
+    let clock = START;
+    let onDevice = true;
+    publish(b.dir, "draft");
+    const { w, pushes } = watch(b, { now: () => clock, standing: () => onDevice });
+    await w.tick();
+    const replace = async (after) => {
+      clock += after;
+      publish(b.dir, "draft", { createdAt: new Date(clock).toISOString() });
+      await w.tick();
+      return pushes.length;
+    };
+    onDevice = false;
+    assert.equal(await replace(SETTLING_MS - 1), 1, "a phone push held back is not recorded yet");
+    assert.equal(await replace(2), 2, "nothing stands any more");
+    onDevice = true;
+    assert.equal(await replace(CORRECTION_MS - 1), 2);
+    assert.equal(await replace(2), 3, "a day after it was told");
   } finally {
     b.done();
   }

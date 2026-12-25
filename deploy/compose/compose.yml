@@ -138,6 +138,8 @@ services:
       # host's network namespace cannot read the conversations with no password. The devbox keeps the unauthenticated loopback default.
       - MONGO_URI=${VERA_DB_URI:-mongodb://127.0.0.1:27018/LibreChat}
       - NODE_ENV=production
+      # The mounted folder: by itself the head picks one from its working directory (/app/logs), which goes with the container (the error log at every update).
+      - LIBRECHAT_LOG_DIR=/app/api/logs
       # Where the head listens. The devbox's head answers on 3080 itself; on the compose profile the render sets 3081 and the `head-switch` below owns 3080,
       # so a second head can run beside this one while an update is checked, and everything that reaches the head at 127.0.0.1:3080 keeps doing so.
       - PORT=${VERA_HEAD_PORT:-3080}
@@ -201,6 +203,7 @@ services:
     environment:
       - MONGO_URI=${VERA_DB_URI:-mongodb://127.0.0.1:27018/LibreChat}
       - NODE_ENV=production
+      - LIBRECHAT_LOG_DIR=/app/api/logs
       - MEILI_HOST=http://172.30.4.10:7700
       - PORT=${VERA_HEAD_NEXT_PORT:-3082}
       - SCHEDULES_DISABLED=true

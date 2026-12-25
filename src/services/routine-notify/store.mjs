@@ -30,8 +30,8 @@ export function createStore({ mongo, ownerUserId }) {
       return rows.map((r) => ({ id: r.id, name: r.name, disabledReason: r.disabledReason }));
     },
     /**
-     * The first line of the newest answer each of these conversations holds, by conversation id; `""` for an answer that is only a card, no
-     * entry for one with nothing to read. `messages.user` is the owner's id as
+     * The first line of the newest answer each of these conversations holds, by conversation id; `""` for an answer that is only a card, null
+     * for one with nothing to read, and no entry while no finished answer is saved. `messages.user` is the owner's id as
      * the head stores it, a string (unlike `scheduleruns.user`, an ObjectId), so a conversation of anybody else's is never read.
      */
     async resultLines(conversationIds) {
@@ -40,7 +40,7 @@ export function createStore({ mongo, ownerUserId }) {
       const rows = await db
         .collection("messages")
         .find({ user: ownerUserId, conversationId: { $in: conversationIds }, isCreatedByUser: false })
-        .project({ conversationId: 1, content: 1, text: 1 })
+        .project({ conversationId: 1, content: 1, text: 1, unfinished: 1 })
         .sort({ createdAt: -1 })
         .limit(500)
         .toArray();
@@ -50,8 +50,7 @@ export function createStore({ mongo, ownerUserId }) {
         // The newest answer alone: one with no line of its own never takes an older one's, which could be the quiet marker of an earlier check.
         if (read.has(row.conversationId)) continue;
         read.add(row.conversationId);
-        const line = firstLineOf(row) ?? (presentsCard(row) ? "" : null);
-        if (line !== null) lines[row.conversationId] = line;
+        if (row.unfinished !== true) lines[row.conversationId] = firstLineOf(row) ?? (presentsCard(row) ? "" : null);
       }
       return lines;
     },

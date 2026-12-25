@@ -44,6 +44,7 @@ An unseen result is a run that settled (`success`, `error`, `interrupted`) after
 | --- | --- |
 | `success` | one short note in the run's conversation, so the push opens the result; it carries the first line of the answer (markdown stripped, at most 140 characters), or only says the run is done when the answer is a presented card. The answer is what the voice wrote after its last step (tool call); a presented card is part of it, not a step |
 | `success` with nothing to read (no text and no card) | nothing |
+| `success` whose answer is not saved yet | read again on the next poll, for up to an hour |
 | `success` whose first line is the quiet marker | nothing; see below |
 | `error` | one message for the first failure after a success; repeats are silent |
 | `requires_action` | "waiting for your approval, it expires after 24 hours" |

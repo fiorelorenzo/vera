@@ -27,6 +27,7 @@ export const FEATURE_GROUPS: Array<{
       { id: 'budgetGuard' },
       { id: 'subscriptionProxy' },
       { id: 'usageReport', needs: ['inboxPush'] },
+      { id: 'initiative' },
     ],
   },
   {
@@ -66,6 +67,44 @@ export function missingFeatures(
 }
 
 const CLEANUP_SCHEDULES = ['daily', 'weekly', 'off'] as const;
+
+/**
+ * How often Vera looks for something new, under the Initiative switch; its model is a row of Models and accounts. Drawn from
+ * the service's own schema; a service that does not know it (an older one) draws nothing.
+ */
+function InitiativeSettings(p: AreaProps) {
+  const localize = useLocalize();
+  const every = p.schema.properties?.initiative?.properties?.every;
+  if (!every) return null;
+  const value = currentValue(p.state.config, p.staged, ['initiative', 'every']) ?? every.default;
+  const dirty = JSON.stringify(['initiative', 'every']) in p.staged.edits;
+  return (
+    <div className="mt-4" data-testid="initiative-settings">
+      <div className={card}>
+        <SettingRow
+          label={pick(every['x-vera']?.label, p.lang)}
+          labelId="feat-initiative-every-label"
+          dirty={dirty}
+        >
+          <Segmented
+            label="feat-initiative-every-label"
+            labelledBy="feat-initiative-every-label"
+            value={typeof value === 'string' ? value : undefined}
+            disabled={!p.canWrite}
+            onChange={(next) => p.onChange(['initiative', 'every'], next)}
+            options={(every.enum ?? []).map((option) => ({
+              value: String(option),
+              label: localize(`com_tenant_settings_feat_initiative_${option}` as TranslationKeys),
+            }))}
+          />
+        </SettingRow>
+      </div>
+      <p className="text-text-secondary mt-2 text-xs">
+        {localize('com_tenant_settings_feat_initiative_model')}
+      </p>
+    </div>
+  );
+}
 
 /**
  * The memory cleanup's schedule, under the memory switch: when it runs, at what time, and how old an experience has to be
@@ -218,6 +257,7 @@ export default function Features(p: AreaProps) {
               })}
             </ul>
             {group.id === 'memory' && isOn('memory') ? <MemoryCleanup {...p} /> : null}
+            {group.id === 'agents' && isOn('initiative') ? <InitiativeSettings {...p} /> : null}
           </Block>
         );
       })}

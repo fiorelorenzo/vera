@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { deliver, emptyState, planNotifications, SEEN_LIMIT } from "./notify.mjs";
+import { ANSWER_WAIT_MS, deliver, emptyState, planNotifications, SEEN_LIMIT } from "./notify.mjs";
 import { tick } from "./tick.mjs";
 import { chatStrings } from "../../render/chat-strings.mjs";
 
@@ -39,8 +39,19 @@ test("a success says the first line of what came out when its chat has one, and 
   ]);
 });
 
+test("a success whose answer is not saved yet is read again on the next poll, and holds the cursor and its schedule's later runs", async () => {
+  const runs = [run("r1", "s1", "success", 1), run("r2", "s2", "success", 2, { conversationId: "c-r2" }), run("r3", "s1", "error", 3, { error: "boom" })];
+  const early = await runPlan({ runs, resultLines: { "c-r2": "Two replies waiting" }, now: T(4) });
+  assert.deepEqual([early.sent.map((m) => m.conversationId), early.state.seen, early.state.cursor], [["c-r2"], ["r2:success"], null]);
+  const later = await runPlan({ runs, state: early.state, resultLines: { "c-r1": "Three stories" }, now: T(5) });
+  assert.deepEqual(later.sent.map((m) => m.conversationId), ["c-r1", "c-r3"]);
+  assert.equal(later.state.cursor, T(3).toISOString());
+  const gaveUp = await runPlan({ runs: [run("r4", "s1", "success", 6)], resultLines: {}, now: new Date(T(6).getTime() + ANSWER_WAIT_MS) });
+  assert.deepEqual([gaveUp.sent, gaveUp.state.seen], [[], ["r4:success"]]);
+});
+
 test("a success with nothing to read and no card sends nothing and is not replayed", async () => {
-  const { sent, state } = await runPlan({ runs: [run("r1", "s1", "success", 1)], resultLines: {} });
+  const { sent, state } = await runPlan({ runs: [run("r1", "s1", "success", 1)], resultLines: { "c-r1": null } });
   assert.deepEqual(sent, []);
   assert.deepEqual(state.seen, ["r1:success"]);
 });

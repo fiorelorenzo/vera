@@ -31,6 +31,8 @@ import { notificationsIn } from "../notify/notifications.mjs";
 
 /** How many `${runId}:${status}` keys are remembered to survive the inclusive cursor. */
 export const SEEN_LIMIT = 500;
+/** How long a success waits for its answer to be saved before it counts as having answered nothing. */
+export const ANSWER_WAIT_MS = 3600_000;
 const ERROR_CLIP = 240;
 
 /** The English phrasebook; `server.mjs` passes the tenant's (`chatStrings(locale).routine`). */
@@ -67,15 +69,15 @@ export function emptyState() {
  *   Every schedule that is currently off with a reason, newest state, not just the new ones.
  * @param {Record<string, string>} args.names scheduleId -> display name, for the runs and the disabled.
  * @param {ReturnType<typeof emptyState>} args.state
- * @param {Record<string, string>|null} [args.resultLines] conversationId -> the first line of what the run answered, `""` for an answer that is
- *   only a card; a chat with no entry answered nothing to read. Null when the answers could not be read: each success then says it is done.
+ * @param {Record<string, string|null>|null} [args.resultLines] conversationId -> the first line of what the run answered, `""` for an answer that is
+ *   only a card, null for one with nothing to read; a chat with no entry has no saved answer yet. Null when the answers could not be read: each success then says it is done.
  * @param {typeof DEFAULT_STRINGS} [args.strings] `chatStrings(locale).routine`
  * @param {ReturnType<typeof notificationsIn>} [args.words] the notifications in the tenant's language
  * @returns {{ messages: Array<{key: string, text: string|null, notification?: {from: string, text: string}, conversationId?: string, apply: (state: ReturnType<typeof emptyState>) => void}> }}
  *   `apply` records one message as delivered. The caller applies them in order and stops at the
  *   first send that fails, so an undelivered message is planned again on the next tick.
  */
-export function planNotifications({ runs, disabled, names, state, resultLines = {}, strings = DEFAULT_STRINGS, words = notificationsIn("en") }) {
+export function planNotifications({ runs, disabled, names, state, resultLines = {}, strings = DEFAULT_STRINGS, words = notificationsIn("en"), now = new Date() }) {
   const messages = [];
   const nameOf = (id) => names[id] ?? strings.unnamed;
   const seen = new Set(state.seen);
@@ -90,20 +92,29 @@ export function planNotifications({ runs, disabled, names, state, resultLines = 
   const recovered = state.disabled.filter((id) => !nowDisabled.has(id));
   for (const id of recovered) delete projected[id];
 
+  /** Schedules with a run whose answer is not saved yet: it and the later ones are planned on a later poll, in their order. */
+  const waiting = new Set();
   for (const run of ordered) {
     const key = `${run._id}:${run.status}`;
     if (seen.has(key)) continue;
+    const unsaved = run.status === "success" && resultLines !== null && run.conversationId != null && resultLines[run.conversationId] === undefined;
+    if (waiting.has(run.scheduleId) || (unsaved && now - new Date(run.updatedAt) < ANSWER_WAIT_MS)) {
+      waiting.add(run.scheduleId);
+      continue;
+    }
+    /** The cursor stays at the oldest run still waited for, so the next poll reads it again. */
+    const held = waiting.size > 0;
     const at = new Date(run.updatedAt).toISOString();
     const done = (state_) => {
       state_.seen = [...state_.seen, key].slice(-SEEN_LIMIT);
-      state_.cursor = at;
+      if (!held) state_.cursor = at;
     };
     const name = nameOf(run.scheduleId);
     if (run.status === "success") {
       projected[run.scheduleId] = "success";
       const unread = resultLines === null;
       const line = run.conversationId != null ? resultLines?.[run.conversationId] : undefined;
-      const nothing = !unread && line === undefined;
+      const nothing = !unread && (line === undefined || line === null);
       messages.push({
         key,
         conversationId: run.conversationId,

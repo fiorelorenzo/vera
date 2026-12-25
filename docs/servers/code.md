@@ -145,6 +145,43 @@ Questions are answered in Vera, not in the issue: a comment is not read yet.
 
 A run's questions, a delivery's and a finding's go to the person who delegated the card, on their own devices, while the card's installation still lists them and Vera knows which user they are (a machine of theirs says it). Otherwise they go to the owner. A release to production, and a merge that changes workflows or actions, is asked of the delegator only when they hold `users.manage`; else the owner is asked and told whose card it is.
 
+## What a question carries
+
+Every question Vera Code asks has its plain `question` and, beside it, `about`: the same question as data, which `GET /api/tenant/asks` returns for a surface to draw. The plain text stands on its own for who reads only that (the push, an older app): its first paragraph, which is all a push shows, is the title, then one sentence that names the card and asks, with no address. Under it a plan lists its cards, and a finding has what was observed, what is needed and when it is done, as the run wrote them. A run's own question is as the run wrote it.
+
+No question of Vera Code expires (`gates.pendingTtlHours` is not theirs): it stays until it is answered, or withdrawn with what it asked about, as when its card is cancelled in the tracker or its run stopped. One that expired before this was so is asked again. A pull request merged or closed by hand takes its question away too, looked at every minute for a delivery and every five for another round: merged, the delivery goes on, still only with the commit that passed the handoff; closed, it stops.
+
+| Field of `about` | What it is |
+| --- | --- |
+| `v` | the version of this shape, 1; a surface that does not know it reads `question` |
+| `kind` | `merge`, `workflows` (a merge that changes workflows or actions), `preview`, `release`, `revert`, `round`, `plan`, `finding`, `choice` (a run's own question) |
+| `title` | the run's short name of its change, else the card's or finding's whole title, else the card's id |
+| `summary` | optional: what the change does, in one or two sentences of the run's; for a finding what was observed, for a `choice` the run's question |
+| `card` | optional: the card's id |
+| `facts` | typed facts, below |
+| `links` | `{ type, url }`, `type` one of `change` (the pull request, or the revert's), `card`, `preview` (a preview that passed its check); https only |
+| `answers` | `{ value, label, consequence?, text? }` in the order to offer them |
+
+`value` is what is sent back as `content.answer`, one of the gate's options, and the first is the yes. `label` says the action. `consequence` is what follows: `merged`, `merged-and-released`, `left-open`, `new-round`, `preview-made`, `no-preview`, `released`, `not-released`, `reverted`, `revert-left-open`, `cards-created`, `nothing-created`, `filed`, `discarded`. `text` (`{ name, label, required, maxLength }`) is a field that goes with that answer, as `content.text`; a required one left empty is refused, as are words sent with an answer that takes none, and the question stays open. A `choice` with no `answers` is answered with a line of text.
+
+| `facts[].type` | Its other fields |
+| --- | --- |
+| `size` | `files`, `additions`, `deletions` |
+| `checks` | `passed`, `failed`, at the handoff |
+| `base` | `branch` |
+| `preview` | `state`: `pull-request`, `after-merge`, `started`, `ready`, `skipped` |
+| `workflows`, `review-standing` | none |
+| `deploys-base` | `workflow`, `branch` |
+| `release-failed` | `detail`: what the check found, with no address |
+| `rounds` | `done` |
+| `reason` | `text`: why another round would start |
+| `run-stopped` | none: a run waits for the answer |
+| `finding` | `kind`, `severity` |
+| `public` | none: what is filed is read by others |
+| `cards` | `titles` |
+
+The run writes `askTitle` and `askSummary` in `handoff_ready`, in the installation's language (`locale.default`), which its brief names. Every word a run or a tracker wrote is made plain text with no markup and no address, and bounded; an address in `links` is only one the service holds.
+
 ## After the handoff
 
 A pull request a run opened brings its card back, as one more round on the same branch and, on the runner that has it, the same session:
@@ -155,6 +192,7 @@ A pull request a run opened brings its card back, as one more round on the same 
 | A review of the owner, a member or a collaborator asks for changes | who, and what they wrote |
 | New comments on an open review thread, from the same people | each with its file and line |
 | A listed person replies in the card's Linear session, or mentions the account on a Jira card | their words |
+| The person asked to merge asks for a correction | their words; the merge question ends there and the next handoff asks again. It counts as one of the rounds but is never refused by the limit |
 
 The service looks at a pull request every five minutes while it waits (the card is done with it still open, or its merge waits for a yes): one GraphQL request each look, so ten open pull requests cost 120 requests an hour, and no webhook of GitHub is needed. What one look finds makes one round. Bots start nothing, the runs' own App among them, and neither does a stranger's comment on a public repository, a closed or merged pull request, or a card that was stopped, taken back or closed. After `rounds` rounds (`code.projects[].rounds`, 3) the person is asked once whether to have one more.
 
@@ -294,7 +332,7 @@ A run holds no tracker token. It has five tools the runner executes (`runner/hos
 | `tracker_link` | a link on the card, once per address |
 | `report_finding` | a bug or idea found beside the card is filed by the project's policy ("What a run finds") |
 
-A project needs `features.escalation`, which pushes the question and expires it. While a question is unanswered the run cannot hand off, and a second question is refused. A run with a question out is stopped and holds no slot (a usage limit included): the card waits, with no lease to lose. When the answer is there, the runner that has the session is given the card again, with the same session and the answer as its next message. A runner that dies with a question out leaves the card waiting the same way; if it is not heard from for three minutes, or is removed for good, another starts afresh with the question and its answer. A question nobody answers before it expires (`gates.pendingTtlHours`) resumes the run saying so.
+A project needs `features.escalation`, which pushes the question. While a question is unanswered the run cannot hand off, and a second question is refused. A run with a question out is stopped and holds no slot (a usage limit included): the card waits, with no lease to lose. When the answer is there, the runner that has the session is given the card again, with the same session and the answer as its next message. A runner that dies with a question out leaves the card waiting the same way; if it is not heard from for three minutes, or is removed for good, another starts afresh with the question and its answer. The question waits as long as it takes ("What a question carries").
 
 ## What a run finds
 
@@ -303,7 +341,7 @@ A run reports a bug, a missing feature, an improvement or a debt it met beside i
 - An open card of the team with a near title gets a comment and a relation instead of a second card.
 - A finding is asked about, whatever the policy says, when it belongs to a repository that is not the project's, when it rests only on a note or document in the repository, or past `perRun` (3) or `perDay` (10) cards filed without asking.
 - The new card takes the source card's team, project, milestone and `repo` label, a label named after its kind and one for its area when the team has them, a priority from its severity and, where the team estimates, an estimate. It is related to the source card, which is told in a comment what became of each finding. A card filed without asking is told with no push of its own: it is a ticket card in the chat, and a person who asked for it gets the day's titles in one push, through a notice the code service leaves beside the gates and the escalation service sends.
-- The question has two answers, file and discard. A question nobody answers discards it.
+- The question has two answers, file and discard. Until it is answered nothing is filed or discarded.
 - A run reports at most 10 findings; more are refused.
 - A tracker that does not answer is asked again after 30 seconds, then twice as long each time, up to an hour; nothing is asked while its token is refused or its budget spent.
 - With `archiveDone`, a card waits while finished ones are archived to make room.
@@ -332,7 +370,7 @@ A handoff that passes ends the run's claim, and the service delivers with the pr
 | `workflow:<file>` | yes | yes | dispatches the workflow on the base branch |
 | `tag:<pattern>` | | yes | tags the merged commit; `{sha}` and `{date}` are filled in |
 
-Only what passed the handoff is delivered: a pull request with other commits or another base, merged or not, ends the delivery, and GitHub refuses a merge whose head moved. A pull request that changes `.github/workflows/**` or `.github/actions/**` is asked about even with `merge: auto`, saying why. A card cancelled in the tracker before the merge stops it, and a card delegated again during a delivery is queued when the delivery ends. A `workflow:` production step deploys the head of the base branch, and its question says so. An `ask` is a question in Vera (yes or no), pushed like any other, so a project needs `features.escalation`; a question nobody answers before it expires counts as no. Each outcome is a comment on the card. A refusal from GitHub ends the delivery with its reason; an outage, an expired token or a base branch that moved under the merge is retried. `never` for merge stops there and leaves the pull request to you.
+Only what passed the handoff is delivered: a pull request with other commits or another base, merged or not, ends the delivery, and GitHub refuses a merge whose head moved. A pull request that changes `.github/workflows/**` or `.github/actions/**` is asked about even with `merge: auto`, saying why. A card cancelled in the tracker before the merge stops it, and one cancelled while a later question waits stops what is left, and a card delegated again during a delivery is queued when the delivery ends. A `workflow:` production step deploys the head of the base branch, and its question says so. An `ask` is a question in Vera ("What a question carries"), pushed like any other, so a project needs `features.escalation`; a merge can also be answered with a correction ("After the handoff"). Nobody answering is never a no ("What a question carries"). Each outcome is a comment on the card. A refusal from GitHub ends the delivery with its reason; an outage, an expired token or a base branch that moved under the merge is retried. `never` for merge stops there and leaves the pull request to you.
 
 ## Verification
 

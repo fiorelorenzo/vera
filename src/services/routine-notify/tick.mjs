@@ -87,7 +87,7 @@ export async function tick({ store, send, statePath, now = () => new Date(), log
   const ids = [...new Set([...runs.map((r) => r.scheduleId), ...disabled.map((s) => s.id)])];
   const names = ids.length > 0 ? await store.scheduleNames(ids) : {};
   const resultLines = await readResultLines(store, runs, loaded, log);
-  const plan = planNotifications({ runs, disabled, names, state: loaded, resultLines, ...(strings ? { strings } : {}), ...(words ? { words } : {}) });
+  const plan = planNotifications({ runs, disabled, names, state: loaded, resultLines, now: now(), ...(strings ? { strings } : {}), ...(words ? { words } : {}) });
   const result = await deliver({ plan, state: loaded, send, persist: keep });
   await keep(result.state);
   if (result.failed) log({ level: "warn", msg: "delivery failed, will retry", error: result.failed });

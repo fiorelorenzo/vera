@@ -47,6 +47,10 @@ export const artifactPath = (slug) => `/artifacts/${slug}`;
 export const ARTIFACTS_PATH = "/artifacts";
 /** Artifacts published within this long of one another make one push. */
 export const GROUP_MS = 60_000;
+/** A page replaced this long after it was told is news again, whatever stands on a device. */
+export const CORRECTION_MS = 24 * 3600_000;
+/** Time for a push held back from the phone to arrive and be recorded: a replacement this soon is a correction. */
+export const SETTLING_MS = 5 * 60_000;
 
 /** An artifact made this long before the watcher started still counts as new. */
 export const WINDOW_MS = 10 * 60 * 1000;
@@ -149,9 +153,10 @@ const tagFor = (rec, slug, who) => rec.tags?.[String(who)] ?? artifactTag(slug);
  * @param {() => number} [deps.now]
  * @param {number} [deps.startedAt] when this watcher began; the age rule counts back from it
  * @param {number} [deps.groupMs] how long a new artifact waits for others to be told with it
+ * @param {(tag: string) => boolean} [deps.standing] whether the notification under a tag is still on a device (`notificationStanding`)
  * @param {(line: string) => void} [deps.log]
  */
-export function createArtifactsWatch({ dir, statePath, push, close = async () => {}, subscribers = () => [], ownerUserId = () => null, words, now = Date.now, startedAt = now(), groupMs = GROUP_MS, log = () => {} }) {
+export function createArtifactsWatch({ dir, statePath, push, close = async () => {}, subscribers = () => [], ownerUserId = () => null, words, now = Date.now, startedAt = now(), groupMs = GROUP_MS, standing = () => true, log = () => {} }) {
   const state = loadState(statePath, log);
   const complained = new Set();
   /** When each person's push for an artifact was first tried here: a late share is retried for `RETRY_MS` from then, not from the artifact's creation. */
@@ -208,7 +213,8 @@ export function createArtifactsWatch({ dir, statePath, push, close = async () =>
     for (const m of manifests) {
       const known = state.pushed[m.slug];
       /** Replaced where it is while its notification stands: a correction, told already. */
-      if (known && known.createdAt !== m.createdAt && known.outcome === "sent" && !known.closedAt) {
+      const stands = () => at - known.at < SETTLING_MS || recipients(known).some((who) => standing(tagFor(known, m.slug, who)));
+      if (known && known.createdAt !== m.createdAt && known.outcome === "sent" && !known.closedAt && at - known.at < CORRECTION_MS && stands()) {
         known.createdAt = m.createdAt;
         keep();
       }

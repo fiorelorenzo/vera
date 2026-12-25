@@ -2,11 +2,13 @@
 // one question, from the card in Vera or from the phone. Only on a yes are they created, beside a delegated card of theirs, whose team, project,
 // milestone and labels they take.
 import { notificationsIn } from "../notify/notifications.mjs";
+import { plainText } from "../../shared/question.mjs";
 import { EXPIRED_RESOLUTION } from "../escalation/gate-store.mjs";
+import { askAgain, makeAbout } from "./about.mjs";
 import { idOf } from "./outbox.mjs";
 
 export const MAX_PLAN_CARDS = 20;
-/** A plan nobody answered and every finished one are forgotten after this. */
+/** A finished plan is forgotten after this; one still asked waits for its answer. */
 const KEPT_MS = 30 * 24 * 3600_000;
 const MAX_RETRY_MS = 3600_000;
 
@@ -15,7 +17,7 @@ const text = (value, max) => (typeof value === "string" ? value.trim().slice(0, 
 /** Every card of a plan, each title short enough that the question shows them all. */
 function listed(cards) {
   const room = Math.floor(3400 / cards.length);
-  return cards.map(({ title }) => `- ${title.length > room ? `${title.slice(0, room)}…` : title}`).join("\n");
+  return cards.map(({ title }) => `- ${plainText(title, room) ?? "-"}`).join("\n");
 }
 
 /**
@@ -24,7 +26,7 @@ function listed(cards) {
  * @param {(installation: string) => object} deps.tracker - `readSource` and `createIssue`.
  * @param {Pick<ReturnType<typeof import("../escalation/gate-store.mjs").createGateBroker>, "create" | "list">} deps.questions
  * @param {ReturnType<typeof import("../../render/chat-strings.mjs").chatStrings>["code"]} deps.strings
- * @param {(text: string, email: string) => void} [deps.notify] - tells the person of a plan that could not be created.
+ * @param {(notice: { from: string, text: string }, email: string) => void} [deps.notify] - tells the person of a plan that could not be created.
  * @param {string} [deps.owner]
  */
 export function createPlans({ store, tracker, questions, strings, words = notificationsIn("en"), notify = () => {}, owner, now = Date.now, log = () => {} }) {
@@ -72,11 +74,19 @@ export function createPlans({ store, tracker, questions, strings, words = notifi
       const cards = (Array.isArray(input.cards) ? input.cards : []).map((card) => ({ title: text(card?.title, 200), description: text(card?.description, 4000) })).filter((card) => card.title);
       if (!title || !cards.length || cards.length > MAX_PLAN_CARDS) return { ok: false, say: `A plan has a title and from 1 to ${MAX_PLAN_CARDS} cards, each with a title.` };
       const options = [strings.plan.create, strings.plan.drop];
-      const { gateId } = await questions.create({ question: strings.plan.question(title, listed(cards)), options, form: { code: true }, ...(caller.userId ? { userId: caller.userId } : {}) });
+      const about = makeAbout({
+        kind: "plan",
+        title: plainText(title, 200) ?? found.identifier ?? found.id,
+        facts: [{ type: "cards", titles: cards.map((card) => plainText(card.title, 200) ?? "-") }],
+        answers: [{ value: options[0], consequence: "cards-created" }, { value: options[1], consequence: "nothing-created" }],
+      });
+      // The cards follow the sentence: who reads only this text must see what they say yes to.
+      const question = `${about.title}\n${strings.plan.question(cards.length)}\n\n${listed(cards)}`;
+      const { gateId } = await questions.create({ question, options, form: { code: true, about }, ...(caller.userId ? { userId: caller.userId } : {}) });
       const plan = { gate: gateId, installation: found.installation, beside: found.id, title, cards, person: who, at: now(), status: "asking" };
       store.update((state) => {
         state.plans ??= {};
-        for (const [old, { at }] of Object.entries(state.plans)) if (now() - at > KEPT_MS) delete state.plans[old];
+        for (const [old, { at }] of Object.entries(state.plans)) if (now() - at > KEPT_MS && state.plans[old].status !== "asking" && state.plans[old].status !== "creating") delete state.plans[old];
         state.plans[gateId] = plan;
       });
       return { ok: true, say: "The plan is put to the person as a question. Nothing is in the tracker until they say yes; do not ask them again.", plan };
@@ -93,8 +103,12 @@ export function createPlans({ store, tracker, questions, strings, words = notifi
           if (plan.status === "asking") {
             const gate = gates.find((candidate) => candidate.id === plan.gate);
             if (gate?.status === "pending") continue;
+            if (gate?.resolution === EXPIRED_RESOLUTION) {
+              change(id, { gate: (await askAgain(questions, gate)).gateId });
+              continue;
+            }
             // Anything but a yes leaves the tracker alone.
-            const yes = gate && gate.resolution !== EXPIRED_RESOLUTION && gate.resolution === strings.plan.create;
+            const yes = gate && gate.resolution === gate.options[0];
             change(id, { status: yes ? "creating" : "dropped" });
             if (!yes) continue;
           }

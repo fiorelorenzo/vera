@@ -47,7 +47,7 @@ function noteOf(...content) {
     disabled: [],
     names: { s1: "Evening check" },
     state: emptyState(),
-    resultLines: line === null ? {} : { c1: line },
+    resultLines: { c1: line },
     strings: chatStrings("it").routine,
   }).messages;
   return message.text;

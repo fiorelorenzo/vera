@@ -2,15 +2,18 @@
 // as the project says, done by the service with the project's token. Every step is written down before the next, and every action can be
 // repeated: a restart half way finishes the delivery and merges, tags or dispatches nothing twice. A step the project verifies is followed to
 // its end (`verify.mjs`), and a release that fails gets its revert opened, merged only on a yes.
+import { MAX_ANSWER_TEXT, plainText } from "../../shared/question.mjs";
+import { EXPIRED_RESOLUTION } from "../escalation/gate-store.mjs";
+import { SUMMARY_MAX, TITLE_MAX, cardLink, changeFacts, makeAbout, refOf, titleOf } from "./about.mjs";
 import { notificationsIn } from "../notify/notifications.mjs";
-import { cardName, endCard } from "./board.mjs";
+import { endCard } from "./board.mjs";
 import { add } from "./outbox.mjs";
 import { TrackerError } from "./tracker.mjs";
 import { POLL_MS, askAddress, triggerEnd } from "./verify.mjs";
 
 const STEPS = ["merge", "preview", "production"];
 const RETRY_MS = 60_000;
-/** How often a card waiting on a merge question is read again, to see whether it was cancelled. */
+/** How often a card waiting on a question is read again, to see whether it was cancelled. */
 const LOOK_MS = 60_000;
 /** A revert somebody said yes to waits this long for the base branch's checks. */
 const REVERT_WAIT_MS = 30 * 60_000;
@@ -32,10 +35,11 @@ const isFinal = (error) => error.kind === "permanent" || (error.status >= 400 &&
  * @param {ReturnType<typeof import("./askee.mjs").createAskee>} deps.askee
  * @param {ReturnType<typeof import("../../render/chat-strings.mjs").chatStrings>["code"]} deps.strings
  * @param {(installation: string) => { readCard: (id: string) => Promise<{ canceled: boolean }> }} deps.tracker
- * @param {(text: string, person?: string) => void} [deps.notify] - to the person's devices.
+ * @param {(notice: { from: string, text: string }, person?: string) => void} [deps.notify] - to the person's devices.
+ * @param {(key: string, gate: string, text: string) => Promise<boolean>} deps.correct - sends a card back to its run with what the person wants changed (`rounds.mjs`).
  * @param {object} [deps.fetching] - test hooks of the web reader, for the address a release is checked at.
  */
-export function createDelivery({ store, board, projects, github, gate, questions, askee, strings, words = notificationsIn("en"), tracker, notify = () => {}, fetching, now = Date.now, log = () => {} }) {
+export function createDelivery({ store, board, projects, github, gate, questions, askee, strings, words = notificationsIn("en"), tracker, correct, notify = () => {}, fetching, now = Date.now, log = () => {} }) {
   const projectOf = (id) => projects.find((project) => project.id === id);
 
   /** Changes a card's delivery and, with `say`, owes the tracker a comment about it, in one write. */
@@ -45,10 +49,11 @@ export function createDelivery({ store, board, projects, github, gate, questions
       if (say) add(state, { key: `${key}/${card.run}/delivery/${say.about}`, installation: card.installation, card: card.id, kind: "comment", body: say.body }, now());
       change(card.delivery, card);
     });
-  const next = (key, step, say) =>
+  const next = (key, step, say, preview) =>
     record(
       key,
       (delivery, card) => {
+        if (preview) delivery.preview = preview;
         const following = STEPS[STEPS.indexOf(step) + 1];
         if (following) {
           delivery.step = following;
@@ -67,26 +72,120 @@ export function createDelivery({ store, board, projects, github, gate, questions
     if (!of) throw new TrackerError("permanent", `the tracker installation ${card.installation} is no longer configured`);
     return (await of.readCard(card.id)).canceled;
   };
-  /** Ends a delivery whose card was cancelled before its merge, and takes its question off the phone. */
+  /** Ends a delivery whose card was cancelled, and takes its question off the phone. */
   async function abandon(key, delivery) {
     if (delivery.question) await questions.resolve({ gateId: delivery.question, resolution: strings.no }).catch(() => {});
-    stop(key, { about: "merge", body: strings.cancelled(delivery.url) });
+    stop(key, { about: delivery.revert ? "revert-answer" : delivery.step, body: delivery.merged ? strings.cancelledMerged : strings.cancelled(delivery.url) });
   }
 
-  /** "yes", "no", or null while nobody answered. One question per step, found again by its text after a crash between asking and writing it down. */
-  async function answer(key, delivery, text, needs) {
+  /**
+   * "yes", "no", `{ gate, text }` for a correction asked, or null while nobody answered. One question per step, found again by its text and
+   * change after a crash between asking and writing it down. The first option a gate was made with is its yes, whatever words it was made with.
+   */
+  async function answer(key, delivery, sentence, needs, about) {
     const { userId, note } = askee.of(store.state.cards[key], needs);
-    const question = note ? `${text}\n\n${note}` : text;
-    const { gates } = await questions.list({});
-    const asked = delivery.question ? gates.find((g) => g.id === delivery.question) : gates.find((g) => g.question === question && Date.parse(g.createdAt) >= delivery.startedAt);
+    const question = [`${about.title}\n${sentence}`, note].filter(Boolean).join("\n\n");
+    // One that expired said nothing: it is asked again, never read as a no.
+    const gates = (await questions.list({})).gates.filter((g) => g.resolution !== EXPIRED_RESOLUTION);
+    // Two cards may read the same: only the question about this very change is this delivery's.
+    const change = about.links.find((link) => link.type === "change")?.url;
+    const same = (g) => g.question === question && Date.parse(g.createdAt) >= delivery.startedAt && g.form?.about?.links.some((link) => link.type === "change" && link.url === change);
+    const asked = gates.find(delivery.question ? (g) => g.id === delivery.question : same);
     if (!asked) {
-      const { gateId } = await questions.create({ question, options: [strings.yes, strings.no], form: { code: true }, ...(userId ? { userId } : {}) });
+      const options = about.answers.map((each) => each.value);
+      const text = about.answers.find((each) => each.text)?.text;
+      // The person's words go with the answer that asks for them.
+      const requestedSchema = text && {
+        type: "object",
+        properties: { answer: { type: "string", enum: options }, [text.name]: { type: "string", title: text.label, maxLength: text.maxLength, default: "" } },
+        required: ["answer"],
+      };
+      const { gateId } = await questions.create({ question, options, form: { code: true, about, ...(requestedSchema ? { requestedSchema } : {}) }, ...(userId ? { userId } : {}) });
       record(key, (stored) => (stored.question = gateId));
       return null;
     }
     if (delivery.question !== asked.id) record(key, (stored) => (stored.question = asked.id));
-    if (asked.status === "pending") return null;
-    return asked.resolution === strings.yes ? "yes" : "no";
+    if (asked.status === "pending") {
+      // It has no end of its own: a card cancelled in the tracker takes it away.
+      if (now() - (delivery.lookedAt ?? 0) >= LOOK_MS) {
+        record(key, (stored) => (stored.lookedAt = now()));
+        if (await cancelled(store.state.cards[key])) await abandon(key, store.state.cards[key].delivery);
+        else await byHand(key);
+      }
+      return null;
+    }
+    const content = asked.answer?.content;
+    const said = content?.answer ?? asked.resolution;
+    if (said === asked.options[0]) return "yes";
+    const text = typeof content?.text === "string" ? content.text.trim() : "";
+    // The gate's own words, which another language of the installation may have made since.
+    return text && said === asked.form?.about?.answers.find((each) => each.text)?.value ? { gate: asked.id, text } : "no";
+  }
+
+  /**
+   * A pull request merged or closed by a person leaves nothing to ask. Its question is withdrawn in the write that says what follows: a merge
+   * goes on to the merge step, which holds it to the commit that passed the handoff; a closed one ends the delivery.
+   */
+  async function byHand(key) {
+    const { delivery, project } = store.state.cards[key];
+    const { revert: opened, step } = delivery;
+    const number = opened ? opened.number : step === "merge" ? delivery.number : null;
+    if (number === null) return;
+    const pull = await github(projectOf(project)).pull(delivery.repo, number);
+    if (!pull.merged && !pull.closed) return;
+    const withdraw = (state) => (state.withdrawn ??= []).push(delivery.question);
+    if (!opened && pull.merged) {
+      return store.update((state) => {
+        withdraw(state);
+        delete state.cards[key].delivery.question;
+        state.cards[key].delivery.byHand = true;
+      });
+    }
+    let body = strings.closedByHand(delivery.url);
+    if (opened) body = pull.merged ? strings.verify.revertedByHand(opened.url) : strings.verify.revertClosed(opened.url);
+    store.update(withdraw);
+    stop(key, { about: opened ? "revert-answer" : "merge", body });
+  }
+
+  /** What a step's question is about, from what the handoff recorded and what the project says happens next. */
+  function aboutStep(card, project, kind) {
+    const { delivery, change } = card;
+    const { preview, production } = project.delivery;
+    const words = strings.answers;
+    const released = production.mode === "auto" && production.trigger !== "none";
+    const deploys = kind === "release" && production.trigger.startsWith("workflow:");
+    const state = delivery.preview ?? (preview.trigger === "pr" ? "pull-request" : preview.trigger !== "none" && delivery.step === "merge" ? "after-merge" : null);
+    const facts = [...changeFacts(change), { type: "base", branch: delivery.base }];
+    if (state) facts.push({ type: "preview", state });
+    if (delivery.changesWorkflows) facts.push({ type: "workflows" });
+    if (delivery.reviewPending) facts.push({ type: "review-standing" });
+    if (deploys) facts.push({ type: "deploys-base", workflow: production.trigger.slice("workflow:".length), branch: delivery.base });
+    if (kind === "revert") facts.push({ type: "release-failed", detail: plainText(delivery.revert.said.replace(/https?:\/\/([^/\s]+)\S*/g, "$1"), 500) ?? "-" });
+    const merge = [
+      { value: words.merge, consequence: released ? "merged-and-released" : "merged" },
+      { value: words.noMerge, consequence: "left-open" },
+      { value: words.correct, consequence: "new-round", text: { name: "text", label: words.correctField, required: true, maxLength: MAX_ANSWER_TEXT } },
+    ];
+    const answers = {
+      merge,
+      workflows: merge,
+      preview: [{ value: words.preview, consequence: "preview-made" }, { value: words.noPreview, consequence: "no-preview" }],
+      release: [{ value: words.release, consequence: "released" }, { value: words.noRelease, consequence: "not-released" }],
+      revert: [{ value: words.merge, consequence: "reverted" }, { value: words.noMerge, consequence: "revert-left-open" }],
+    }[kind];
+    return makeAbout({
+      kind,
+      title: titleOf(card),
+      summary: change?.summary,
+      card: refOf(card),
+      facts,
+      links: [
+        ["change", kind === "revert" ? delivery.revert.url : delivery.url],
+        ["card", change?.url],
+        ["preview", delivery.preview === "ready" ? preview.verify?.check : undefined],
+      ],
+      answers,
+    });
   }
 
   const ACTIONS = {
@@ -170,7 +269,7 @@ export function createDelivery({ store, board, projects, github, gate, questions
     const { ok, said } = await askAddress(rules, version, strings.verify, fetching);
     if (ok) {
       saw(key, said);
-      return next(key, step, { about: `verify-${step}`, body: strings.verify.passed[step](said) });
+      return next(key, step, { about: `verify-${step}`, body: strings.verify.passed[step](said) }, step === "preview" ? "ready" : undefined);
     }
     if (now() >= until) return releaseFailed(key, rules, said);
     saw(key, said);
@@ -188,9 +287,10 @@ export function createDelivery({ store, board, projects, github, gate, questions
     }
     if (opened.yesAt === undefined) {
       // Merging it releases: that yes is for who may publish.
-      const said = await answer(key, store.state.cards[key].delivery, strings.question.revert(cardName(card), opened.url, opened.said), { publishing: true });
+      const held = store.state.cards[key];
+      const said = await answer(key, held.delivery, strings.question.revert(refOf(card)), { publishing: true }, aboutStep(held, project, "revert"));
       if (said === null) return;
-      if (said === "no") return stop(key, { about: "revert-answer", body: strings.verify.kept(opened.url) });
+      if (said !== "yes") return stop(key, { about: "revert-answer", body: strings.verify.kept(opened.url) });
       record(key, (stored) => (stored.revert.yesAt = now()));
     }
     if (!(await api.pull(delivery.repo, opened.number)).merged) await api.merge(delivery.repo, opened.number, opened.sha, project.delivery.method);
@@ -215,7 +315,10 @@ export function createDelivery({ store, board, projects, github, gate, questions
     const delivery = card.delivery;
     const { step } = delivery;
     const project = projectOf(card.project);
-    if (!project) return stop(key, { about: step, body: strings.projectGone });
+    if (!project) {
+      if (delivery.question) await questions.resolve({ gateId: delivery.question, resolution: strings.no }).catch(() => {});
+      return stop(key, { about: step, body: strings.projectGone });
+    }
     if (delivery.revert || delivery.verify) {
       try {
         return await (delivery.revert ? revert : verify)(key, card, project);
@@ -236,33 +339,33 @@ export function createDelivery({ store, board, projects, github, gate, questions
     const verified = step !== "merge" && project.delivery[step].verify;
     // Nothing to do at this step: no trigger, or the preview is the pull request's own. A repository that releases on merge by itself is still checked.
     if (kind === "none" || kind === "pr") return verified && kind === "none" ? startVerify(key) : next(key, step);
-    if (mode === "never") return step === "merge" ? stop(key, { about: "merge", body: strings.leftToMerge(delivery.url) }) : next(key, step);
+    if (mode === "never") return step === "merge" ? stop(key, { about: "merge", body: strings.leftToMerge(delivery.url) }) : next(key, step, undefined, step === "preview" ? "skipped" : undefined);
     try {
-      if (mode === "ask") {
-        const name = cardName(card);
-        let question = strings.question[step](name, delivery.url);
-        if (delivery.changesWorkflows && step === "merge") question = strings.question.workflows(name, delivery.url);
-        else if (risky) question = strings.question.reviewed(name, delivery.url);
-        else if (step === "production" && kind === "workflow") question = strings.question.deploysBase(name, delivery.url, target, delivery.base);
+      if (mode === "ask" && !(step === "merge" && delivery.byHand)) {
+        const name = refOf(card);
+        let sentence = strings.question[step](name);
+        if (delivery.changesWorkflows && step === "merge") sentence = strings.question.workflows(name);
+        else if (risky) sentence = strings.question.reviewed(name);
+        else if (step === "production" && kind === "workflow") sentence = strings.question.deploysBase(name, target, delivery.base);
+        const asked = step === "production" ? "release" : delivery.changesWorkflows && step === "merge" ? "workflows" : step;
         // With production automatic, a yes to any step before it releases: those are for who may publish, as a release is.
         const released = project.delivery.production.mode === "auto" && project.delivery.production.trigger !== "none";
-        const said = await answer(key, delivery, question, { publishing: released || step === "production" || risky });
-        if (said === null) {
-          if (step === "merge" && now() - (delivery.lookedAt ?? 0) >= LOOK_MS) {
-            record(key, (stored) => (stored.lookedAt = now()));
-            if (await cancelled(card)) await abandon(key, store.state.cards[key].delivery);
-          }
-          return;
-        }
+        const said = await answer(key, delivery, sentence, { publishing: released || step === "production" || risky }, aboutStep(card, project, asked));
+        if (said === null) return;
         if (said === "no") {
           const say = { about: step, body: strings.declined[step] };
-          return step === "merge" ? stop(key, say) : next(key, step, say);
+          return step === "merge" ? stop(key, say) : next(key, step, say, step === "preview" ? "skipped" : undefined);
+        }
+        // Only the merge offers a correction: the round ends this delivery, and the next handoff asks again.
+        if (said !== "yes") {
+          if (!(await correct(key, said.gate, said.text))) stop(key, { about: "merge", body: strings.notCorrected(delivery.url) });
+          return;
         }
       }
       if (step === "merge" && (await cancelled(card))) return await abandon(key, store.state.cards[key].delivery);
       const body = await ACTIONS[kind]({ key, delivery: store.state.cards[key].delivery, api: github(project), project }, target);
       if (verified) startVerify(key, { about: step, body });
-      else next(key, step, { about: step, body });
+      else next(key, step, { about: step, body }, step === "preview" ? "started" : undefined);
     } catch (error) {
       log({ level: "warn", msg: "delivery step failed", card: key, step, error: error.message });
       if (isFinal(error)) {
@@ -280,9 +383,10 @@ export function createDelivery({ store, board, projects, github, gate, questions
      *
      * @param {object} claim - as `board.assign` gave it.
      * @param {object} run - what the runner observed (`handoff.mjs`), and `repo` when the project has several.
+     * @param {{ askTitle?: string, askSummary?: string }} [told] - the run's words for the person who is asked, untrusted.
      * @returns {Promise<{ ok: boolean, missing: string[] } | null>} null when the claim is no longer the runner's.
      */
-    async handoff(claim, run) {
+    async handoff(claim, run, told = {}) {
       const card = board.holds(claim);
       if (!card) return null;
       const project = projectOf(card.project);
@@ -290,7 +394,17 @@ export function createDelivery({ store, board, projects, github, gate, questions
       if (!repo) return { ok: false, missing: ["The card's repository is not one of a project of Vera Code."] };
       const { ok, missing, pull } = await gate.check({ project, repo, branch: card.branch, run, reviewAnswered: card.followUp?.reviewAsked });
       if (!ok) return { ok, missing };
-      const taken = board.handOff(claim, { step: "merge", repo: repo.repo, base: repo.branch, number: pull.number, url: pull.url, sha: run.head, changesWorkflows: pull.changesWorkflows, reviewPending: pull.changesRequested, startedAt: now() });
+      const url = await cardLink(tracker, card);
+      const taken = board.handOff(claim, { step: "merge", repo: repo.repo, base: repo.branch, number: pull.number, url: pull.url, sha: run.head, changesWorkflows: pull.changesWorkflows, reviewPending: pull.changesRequested, startedAt: now() }, {
+        title: plainText(told.askTitle, TITLE_MAX),
+        summary: plainText(told.askSummary, SUMMARY_MAX),
+        files: pull.files,
+        additions: pull.additions,
+        deletions: pull.deletions,
+        passed: pull.checks.filter((check) => check.state === "success").length,
+        failed: pull.checks.filter((check) => check.state === "failure").length,
+        url,
+      });
       return taken ? { ok, missing } : null;
     },
 

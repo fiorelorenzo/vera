@@ -471,6 +471,9 @@ export async function closeNotifications({ tags = [], conversationId, exceptEndp
   return outcome;
 }
 
+/** Whether what was pushed under `tag` still stands on a device: the ledger holds it until something closes it. */
+export const notificationStanding = (tag) => fs.existsSync(path.join(sentDir(), `${tag}.json`));
+
 /** Sends the closes the head asked for (its route cannot: the VAPID key is on this side). Run on
  * a timer by the escalation service, the one long-lived process on the host that already holds
  * this module; returns how many requests it handled. */

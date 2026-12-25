@@ -353,7 +353,8 @@ required. **An artifact with only a `question` has no questions** (`total` 0): t
 `src/services/escalation/artifacts-watch.mjs` watches the same directory, so a publish through the service is pushed
 once, keyed on the slug and `createdAt`, and a close clears the notification. A seen mark rewrites the manifest
 but neither its slug nor its `createdAt`, so it never pushes again. An artifact published again under the same slug
-while its notification stands is a correction and pushes nothing.
+while its notification stands (or within five minutes, while a phone push may still be held back) is a correction and pushes nothing;
+once the notification has left the devices, or a day after it was told, it is pushed again.
 
 The title is the artifact's and the text says how many questions it asks. Artifacts published for the same person
 within a minute are one notification, which counts and names them, opens `/artifacts` and is taken down once every

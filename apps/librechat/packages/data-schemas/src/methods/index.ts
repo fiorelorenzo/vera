@@ -221,6 +221,7 @@ import {
 } from './skill';
 import { createScheduleMethods, type ScheduleMethods } from './schedule';
 import { createMatterMethods, type MatterMethods } from './matter';
+export { CHAT_SOURCE } from './matter';
 import {
   createAgentQueuedTurnMethods,
   AgentQueuedTurnCapacityError,

@@ -32,7 +32,7 @@ import { loadTenant } from "../../tenant/tenant.mjs";
 import { createAuthorizer } from "../../secrets/identity-service.mjs";
 import { ownerUserIdOf } from "../../tenant/scope.mjs";
 // The push transport.
-import { pushToEveryDevice, pushToSubscribers, closeNotifications, drainClosures, subscriberIds } from "../notify/librechat-say.mjs";
+import { pushToEveryDevice, pushToSubscribers, closeNotifications, notificationStanding, drainClosures, subscriberIds } from "../notify/librechat-say.mjs";
 import { createStuckGates } from "./stuck-gates.mjs";
 // The classifier and the gate itself live next door, so the `/browser-gate` route
 // below is only a transport for them.
@@ -864,6 +864,7 @@ if (tenantFeature("artifacts")) {
     // To the person the artifact is for (its manifest names them, none is the owner's).
     push: (payload, { userId }) => pushToSubscribers(payload, { userId }),
     close: (tags, { userId }) => closeNotifications({ tags, userId }),
+    standing: notificationStanding,
     // An artifact shared with everyone goes to every person that has a device, read from the file `pushToSubscribers` reads.
     subscribers: subscriberIds,
     ownerUserId: () => ownerUserIdOf(currentTenant()),
