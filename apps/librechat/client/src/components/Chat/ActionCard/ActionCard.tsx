@@ -8,7 +8,9 @@
  *
  * The card is drawn at once, before the composer model has written anything (`card.status === 'composing'`): the facts band and the
  * plain yes and no, which already work, with the small V mark where the title will be and no note or footer yet. The words arrive on
- * the same card (the title, the note, the labels) without anything moving: no skeleton, and a button keeps its place.
+ * the same card (the title, the note, the labels) without anything moving: no skeleton, and a button keeps its place. A plain card, one
+ * no model has worded (yet, or at all), says what the gate would (`wording`) under its header and opens with its arguments
+ * shown, since the facts band holds only the first few, cut short, and one press runs all of them.
  *
  * Nothing here is written by the model except the title, the note and the button labels; the facts, the chip, the colours, the
  * icons and the effect captions come from code and from the state. States: waiting, working (the small V drawing inside the pressed
@@ -83,6 +85,8 @@ export interface ActionCardProps<B extends ActionCardButton = ActionCardButton> 
   decidedAt?: Date;
   /** Why the answer failed, under the buttons; the buttons stay so the same answer can be sent again. */
   failure?: string;
+  /** The gate's own words for the call, drawn while no model's words are on the card: who reads what is saved, a call nobody could read. */
+  wording?: { title?: string; description: string };
   /** A narrow surface (the browser band): the same card with less padding. */
   compact?: boolean;
   /** What the person chose, on a decided card: shown after the title on the folded line. */
@@ -143,6 +147,7 @@ export default function ActionCard<B extends ActionCardButton = ActionCardButton
   notice,
   decidedAt,
   failure,
+  wording,
   compact = false,
   outcome,
   onPress,
@@ -154,6 +159,7 @@ export default function ActionCard<B extends ActionCardButton = ActionCardButton
   const working = state === 'working';
   const hasNote = card.note.trim() !== '';
   const composing = card.status === 'composing';
+  const plain = composing || card.model === '';
   const title = card.title !== '' ? card.title : localize('com_ui_action_card_title_fallback');
   const chipLabel = localize(CARD_STATE_KEY[state]);
   const time = decidedAt == null ? null : formatTime(decidedAt, i18n.language);
@@ -205,6 +211,15 @@ export default function ActionCard<B extends ActionCardButton = ActionCardButton
             trailing={<CardChip state={state} label={chipLabel} />}
           />
 
+          {plain && wording != null && (
+            <div className="mt-3 text-sm" data-testid="action-card-wording">
+              {wording.title != null && (
+                <p className="text-text-primary font-semibold">{wording.title}</p>
+              )}
+              <p className="text-text-secondary">{wording.description}</p>
+            </div>
+          )}
+
           {notice}
 
           {draft != null ? (
@@ -228,6 +243,7 @@ export default function ActionCard<B extends ActionCardButton = ActionCardButton
             <Disclosure
               showKey="com_ui_action_card_details_show"
               hideKey="com_ui_action_card_details_hide"
+              defaultOpen={plain}
               toggleTestId="action-card-details-toggle"
               contentTestId="action-card-details"
               className="mt-2"

@@ -49,8 +49,9 @@ jest.mock('~/Providers/ChatContext', () => ({
   ChatContext: jest.requireActual('react').createContext(null),
 }));
 const mockMutate = jest.fn();
+let mockServers: Record<string, unknown> | undefined;
 jest.mock('~/data-provider', () => ({
-  useMCPServersQuery: () => ({ data: undefined }),
+  useMCPServersQuery: () => ({ data: mockServers }),
   useSubmitToolApprovalMutation: () => ({ mutate: mockMutate }),
   useSubmitAskAnswerMutation: () => ({ mutate: jest.fn() }),
 }));
@@ -476,5 +477,32 @@ describe('ComposedApprovalCard outside a thread', () => {
       </RecoilRoot>,
     );
     expect(screen.getByTestId('action-card')).toBeInTheDocument();
+  });
+});
+
+describe('a plain card, whose writer failed', () => {
+  afterEach(() => {
+    mockServers = undefined;
+  });
+
+  test('a write to the group memory still says everyone reads it, with the arguments open', () => {
+    mockServers = { 'team-memory': { title: 'Team memory', groupMemory: true } };
+    const action = pending({ ...CARD, status: 'composed', title: '', note: '', model: '' });
+    if (action.payload.type === 'tool_approval') {
+      action.payload.action_requests[0].name = 'retain_mcp_team-memory';
+    }
+    renderThread(action);
+
+    expect(screen.getByTestId('action-card-wording')).toHaveTextContent(
+      'What is saved here is shared with everyone on this installation, not only with you.',
+    );
+    expect(screen.getByTestId('action-card-details')).toBeInTheDocument();
+  });
+
+  test('a worded card keeps the writer’s words alone, its arguments behind their toggle', () => {
+    renderThread(pending());
+
+    expect(screen.queryByTestId('action-card-wording')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('action-card-details')).not.toBeInTheDocument();
   });
 });
