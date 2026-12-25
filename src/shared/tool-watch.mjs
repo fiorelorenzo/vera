@@ -134,11 +134,13 @@ export function observe(previous, server, voices, tools) {
     ? [...new Set(listed.filter((tool) => tool.readOnly === true).map((tool) => toolWords(tool.short)))].sort()
     : previous?.declared;
   const hinted = previous?.hinted ?? declared;
-  if (!server.gateUnclassified) unsorted.push(...listed.filter((tool) => tool.readOnly === true && !hinted.includes(toolWords(tool.short)) && !sorted(tool)).map((tool) => tool.short));
+  // Kept apart from the unsorted ones: a known tool goes on running in a chat as before, it is only Vera's rounds that wait for a look.
+  const hinting = hinted && !server.gateUnclassified ? [...new Set(listed.filter((tool) => tool.readOnly === true && !hinted.includes(toolWords(tool.short)) && !sorted(tool) && !unsorted.includes(tool.short)).map((tool) => tool.short))].sort() : [];
   return {
     present,
     ...(declared ? { declared } : {}),
     ...(hinted ? { hinted } : {}),
+    ...(hinting.length > 0 ? { hinting } : {}),
     known,
     reads,
     matched,
@@ -154,7 +156,7 @@ export function observe(previous, server, voices, tools) {
 /** The entry after somebody looked: what is listed is known, and a rule that matches nothing is not waited for any more. */
 export function seen(entry) {
   const quiet = new Set(entry.quiet.map(({ list, rule }) => `${list}:${rule}`));
-  return { ...entry, ...(entry.declared ? { hinted: entry.declared } : {}), known: [...new Set(entry.present.map(toolWords))].sort(), matched: entry.matched.filter((id) => !quiet.has(id)), unmatched: [], quiet: [], hold: false, unclassified: [] };
+  return { ...entry, ...(entry.declared ? { hinted: entry.declared } : {}), hinting: [], known: [...new Set(entry.present.map(toolWords))].sort(), matched: entry.matched.filter((id) => !quiet.has(id)), unmatched: [], quiet: [], hold: false, unclassified: [] };
 }
 
 /**
@@ -168,7 +170,7 @@ export function acceptedHint(state, server, tool) {
 }
 
 /** Whether there is something to look at. */
-export const needsLooking = (entry) => entry.quiet.length > 0 || entry.unclassified.length > 0;
+export const needsLooking = (entry) => entry.quiet.length > 0 || entry.unclassified.length > 0 || (entry.hinting?.length ?? 0) > 0;
 
 /**
  * Folds the tools of the servers that were listed into the file and returns the new state. A connector the tenant no longer has is
@@ -209,7 +211,7 @@ export function changesOf(stateDir, names) {
   return Object.fromEntries(
     names
       .filter((name) => Object.hasOwn(servers, name) && needsLooking(servers[name]))
-      .map((name) => [name, { quiet: servers[name].quiet.map(({ rule }) => rule), tools: servers[name].unclassified }]),
+      .map((name) => [name, { quiet: servers[name].quiet.map(({ rule }) => rule), tools: servers[name].unclassified, ...(servers[name].hinting?.length ? { reads: servers[name].hinting } : {}) }]),
   );
 }
 
@@ -218,5 +220,6 @@ export function summaryOf(entry) {
   const parts = [];
   if (entry.quiet.length > 0) parts.push(`rules that match no tool: ${some(entry.quiet.map(({ list, rule }) => `${rule} (${list})`))}`);
   if (entry.unclassified.length > 0) parts.push(`tools nobody sorted, which ask until somebody looks: ${some(entry.unclassified)}`);
+  if (entry.hinting?.length) parts.push(`tools that now declare they only read, which Vera's rounds leave out until somebody looks: ${some(entry.hinting)}`);
   return parts.join("; ");
 }

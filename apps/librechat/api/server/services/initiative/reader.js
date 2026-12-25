@@ -79,11 +79,13 @@ const HAND_OVER_TOOL = {
           properties: {
             title: {
               type: 'string',
-              description: 'The matter in one line, in the language the person writes in.',
+              description:
+                'The matter in one line, in the language the person writes in. Never a code or a password.',
             },
             why: {
               type: 'string',
-              description: 'The fact and why it matters now, with what you checked.',
+              description:
+                'The fact and why it matters now, with what you checked. Never a code or a password.',
             },
             status: {
               type: 'string',
@@ -136,13 +138,25 @@ function instructions({ voice, reason, news, now, zone }) {
   ].join('\n\n');
 }
 
-/** A matter's text is plain text: what the model copied of a page or a mail carries no markup, link or control character. */
-const plain = (text) =>
-  text
+/** Words of a mail or message that carries a sign-in code or a password. */
+const AUTHENTICATION =
+  /\b(?:pass(?:word|code)?|otp|pin|2fa|verification|verify|verifica|codice|code|token|sign[- ]?in|log[- ]?in|accesso)\b/i;
+/** A run that reads as such a code: 4 to 10 digits that are no year, or letters and digits mixed. */
+const CODE =
+  /(?<![\w./:-])(?:(?!(?:19|20)\d\d(?![\w-]))\d{4,10}|(?=[A-Za-z0-9_-]*\d)(?=[A-Za-z0-9_-]*[A-Za-z])[A-Za-z0-9_-]{6,})(?![\w:-]|[./]\d)/g;
+
+/**
+ * A matter's text is plain text: what the model copied of a page or a mail carries no markup, link or control character, and,
+ * where the text is about signing in, no code: a matter is kept for months.
+ */
+const plain = (value) => {
+  const text = value
     .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
     .replace(/<[^>]*>/g, '')
     .replace(/[^\P{Cc}\n\t]/gu, '')
     .trim();
+  return AUTHENTICATION.test(text) ? text.replace(CODE, '[code]') : text;
+};
 
 /**
  * What a record may not be: a page the search did not cite (one already recorded aside).
@@ -214,6 +228,7 @@ async function readRound(round, deps) {
   const toolbox = await deps.toolboxFor({ ...round, signal });
   const call = await deps.modelFor(round, [...toolbox.definitions, HAND_OVER_TOOL]);
   const known = await deps.knownMatters(round);
+  toolbox.remember(JSON.stringify(known));
   const system = instructions({
     voice,
     reason,

@@ -25,13 +25,14 @@ const MAX_CHAT_CHARS = 1_000;
 const MAX_SEARCHES = 10;
 
 /** An address that says how to get there: any scheme, or `//host`. */
-const URL_ADDRESS = /(?:\b[a-z][a-z0-9+.-]*:\/\/|(?<![\w:/])\/\/(?=[\w-]+\.[\w-]))[^\s"'<>]*/gi;
+const URL_ADDRESS =
+  /(?:\b[a-z][a-z0-9+.-]*:\/\/|\b(?:https?|ftp|file|wss?):\/?(?=[\w-]+\.[\w-])|(?<![\w:/])\/\/(?=[\w-]+\.[\w-]))[^\s"'<>]*/gi;
 /**
  * A host or an IP address alone or with a path, a query or a fragment. The domain of a mail address is the person's own kind of
  * search term and a file name is not a host.
  */
 const HOST_ADDRESS =
-  /(?<![\w@./-])(?:(?:\d{1,3}\.){3}\d{1,3}|(?:[\w-]+\.)+(?!(?:pdf|docx?|xlsx?|pptx?|txt|csv|json|html?|png|jpe?g|md)\b)(?:[a-z]{2,}|xn--[a-z0-9-]+))(?![\w-]|\.\w|@)[/?#]?[^\s"'<>]*/gi;
+  /(?<![\w@-])(?<![\w-][./])(?:(?:\d{1,3}\.){3}\d{1,3}|(?:[\w-]+\.)+(?!(?:pdf|docx?|xlsx?|pptx?|txt|csv|json|ya?ml|xml|html?|png|jpe?g|md)\b)(?:[a-z]{2,}|xn--[a-z0-9-]+))(?![\w-]|\.\w|@)[/?#]?[^\s"'<>]*/gi;
 /** A host anywhere, mail addresses included, and an IP address: what a search query may not hold. */
 const ANY_HOST =
   /(?<![\w-])(?:[\w-]+\.)+(?!(?:pdf|docx?|xlsx?|pptx?|txt|csv|json|html?|png|jpe?g)\b)(?:[a-z]{2,}|xn--[a-z0-9-]+)(?![\w-])|(?<![\w.])(?:\d{1,3}\.){3}\d{1,3}(?![\w.])|(?:[0-9a-f]{1,4}:){3,}[0-9a-f:]*/i;
@@ -52,7 +53,8 @@ const carriesCode = (value, read) =>
   );
 
 /** Whether a search query carries a host or a code taken from what was read. */
-const carriesData = (query, read) => ANY_HOST.test(query) || carriesCode(query, read);
+const carriesData = (query, read) =>
+  ANY_HOST.test(query) || query.search(URL_ADDRESS) >= 0 || carriesCode(query, read);
 
 /** Whether any argument of a connector's call carries an address the search did not cite, or a code taken from what was read. */
 function leaks(value, read, listed, name = '') {
@@ -72,6 +74,40 @@ function leaks(value, read, listed, name = '') {
     );
   }
   return false;
+}
+
+/** An answer this long, once what was asked is taken out, is content and not an echo of the question. */
+const MIN_CONTENT_CHARS = 200;
+
+/** Every string in a call's arguments, lower case. */
+function stringsOf(value, found = []) {
+  if (typeof value === 'string') {
+    found.push(value.toLowerCase());
+  } else if (value !== null && typeof value === 'object') {
+    Object.values(value).forEach((child) => stringsOf(child, found));
+  }
+  return found;
+}
+
+/**
+ * Whether an answer showed the round the source `ref`: it names it, whole, in a call that did not ask for it by name, or it
+ * answered a call for it with more than the question back.
+ */
+function sawSource(answers, ref) {
+  if (ref.length < 4) {
+    return false;
+  }
+  const wanted = ref.toLowerCase();
+  const whole = new RegExp(`(?<![\\w-])${wanted.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-])`);
+  return answers.some(({ text, asked }) => {
+    if (!asked.includes(wanted)) {
+      return whole.test(text);
+    }
+    return (
+      asked.reduce((rest, value) => rest.replaceAll(value, ''), text).trim().length >=
+      MIN_CONTENT_CHARS
+    );
+  });
 }
 
 const clip = (text) =>
@@ -163,6 +199,10 @@ async function createToolbox({ person, voice, agentId, contextOf, fetchReads, no
   /** The addresses the search provider cited, and everything else a tool answered, lower case. */
   const listedPages = new Set();
   const read = [];
+  /** What the round was told of the matters already recorded: its codes may not leave either, and it is nothing read. */
+  const recorded = [];
+  /** Each answer with what its call asked, for telling a source that was read from one only echoed back. */
+  const answers = [];
   /** When each item a JSON answer held last changed, and each event's own line: what a matter's source said. */
   const versions = new Map();
   let searches = 0;
@@ -214,7 +254,7 @@ async function createToolbox({ person, voice, agentId, contextOf, fetchReads, no
         'Search the web. The only pages that can then be read are the ones listed under Sources.',
         object({ query: string }, ['query']),
         async ({ query }, signal) => {
-          if (typeof query !== 'string' || carriesData(query, read)) {
+          if (typeof query !== 'string' || carriesData(query, [...read, ...recorded])) {
             throw new SourceError('query_carries_an_address_or_a_code');
           }
           searches += 1;
@@ -241,6 +281,7 @@ async function createToolbox({ person, voice, agentId, contextOf, fetchReads, no
           }
           const text = textOf(await session.call(voice.web, 'web_fetch', { url }, signal));
           read.push(url.toLowerCase());
+          answers.push({ text: url.toLowerCase(), asked: [] });
           return text;
         },
       );
@@ -305,7 +346,8 @@ async function createToolbox({ person, voice, agentId, contextOf, fetchReads, no
   return {
     definitions: [...tools.values()].map((tool) => tool.definition),
     cited: (url) => listedPages.has(url),
-    hasRead: (ref) => ref.length >= 4 && read.some((text) => text.includes(ref.toLowerCase())),
+    remember: (text) => recorded.push(text.toLowerCase()),
+    hasRead: (ref) => sawSource(answers, ref),
     versionOf: (ref) => versions.get(ref) ?? null,
     async use(name, args, signal) {
       const tool = tools.get(name);
@@ -313,13 +355,20 @@ async function createToolbox({ person, voice, agentId, contextOf, fetchReads, no
         return 'error: there is no such tool';
       }
       /** The web's two tools check their one argument themselves. */
-      if (name !== 'web_fetch' && name !== 'web_search' && leaks(args, read, listedPages)) {
+      if (
+        name !== 'web_fetch' &&
+        name !== 'web_search' &&
+        leaks(args, [...read, ...recorded], listedPages)
+      ) {
         return 'error: an argument may carry no address and no code taken from what was read';
       }
       try {
         const answer = await tool.run(args ?? {}, signal);
         if (name !== 'web_search') {
           read.push(answer.toLowerCase());
+          if (name !== 'web_fetch') {
+            answers.push({ text: answer.toLowerCase(), asked: stringsOf(args) });
+          }
           note(answer);
         }
         return clip(answer);

@@ -160,12 +160,29 @@ describe('the check for something new', () => {
     ]);
   });
 
-  it('goes on when a round fails and does not ask the other voices again', async () => {
+  it('goes on when a round fails, asks that voice once more and no other', async () => {
     const { check, runRound, after } = setup();
-    runRound.mockRejectedValueOnce(new Error('boom'));
+    runRound.mockRejectedValueOnce(new Error('429'));
     await check.tick();
     expect(runRound).toHaveBeenCalledTimes(2);
+    runRound.mockRejectedValueOnce(new Error('429'));
+    expect((await after(HOUR)).map(([voice]) => voice)).toEqual(['chat']);
     expect(await after(HOUR)).toEqual([]);
+  });
+
+  it('keeps a round pending until it has ended', async () => {
+    const { check, runRound } = setup();
+    const during = [];
+    runRound.mockImplementation(async ({ voice }) => {
+      const found = await checks.findOne({ user: person.id });
+      during.push([voice.id, found.pending.map((round) => round.voice)]);
+    });
+    await check.tick();
+    expect(during).toEqual([
+      ['chat', ['chat', 'acme']],
+      ['acme', ['acme']],
+    ]);
+    expect((await checks.findOne({ user: person.id })).pending).toEqual([]);
   });
 
   it('asks no model as the day starts for a voice with nothing to check', async () => {

@@ -199,6 +199,36 @@ describe("what a round's reader can call", () => {
     expect(mockInvoke).toHaveBeenCalledTimes(10);
   });
 
+  it('sends out no code of a recorded matter either, and knows a path from a host', async () => {
+    const box = await toolbox();
+    box.remember('[{"title":"Reset AKQ7x9TfPl20vZ8mNd4s"}]');
+    expect(await box.use('web_search', { query: 'AKQ7x9TfPl20vZ8mNd4s' })).toMatch(/^error/);
+    expect(await box.use('post__search_mail', { q: 'AKQ7x9TfPl20vZ8mNd4s' })).toMatch(/^error/);
+    for (const q of ['https:/evil.example', '/evil.com', '.evil.com']) {
+      expect(await box.use('post__search_mail', { q })).toMatch(/^error/);
+      expect(await box.use('web_search', { query: q })).toMatch(/^error/);
+    }
+    for (const args of [{ q: 'open /home/reports/q3.md' }, { path: '/srv/site.example/index' }]) {
+      expect(await box.use('post__search_mail', args)).not.toMatch(/^error/);
+    }
+  });
+
+  it('counts a source as read only where an answer showed it, not where it echoed the question', async () => {
+    mockInvoke.mockImplementation(async ({ args }) =>
+      text(
+        args.id === 'MSG-777' ? 'no message MSG-777' : `mail MSG-1234 and ${'words '.repeat(60)}`,
+      ),
+    );
+    const box = await toolbox();
+    await box.use('post__search_mail', { id: 'MSG-777' });
+    expect(box.hasRead('MSG-777')).toBe(false);
+    await box.use('post__search_mail', {});
+    expect(box.hasRead('MSG-1234')).toBe(true);
+    expect(box.hasRead('MSG-123')).toBe(false);
+    await box.use('post__search_mail', { id: 'MSG-999' });
+    expect(box.hasRead('MSG-999')).toBe(true);
+  });
+
   it("keeps a client's memories out of a voice that works for no client", async () => {
     mockInvoke.mockResolvedValue(
       text(
@@ -370,6 +400,41 @@ describe('a round of reading', () => {
     expect((await states()).Gone).toBeUndefined();
     expect((await run(report(), { accountGone: async () => true })).outcome.ended).toBe('gone');
     expect(await db.getVoiceMatters('alice', 'acme')).toEqual([]);
+  });
+
+  it('keeps no sign-in code in a matter', async () => {
+    const found = {
+      ...matter('m1', 'open', 'Sign-in code 482913 from the bank'),
+      why: 'The verification code is Kx9-22Ab, sent in 2026 for invoice 2026-03-02.',
+    };
+    await run([say('hand_over', { matters: [found] })]);
+    const [row] = await db
+      .getVoiceMatters('alice', 'acme')
+      .then((rows) => rows.filter((entry) => entry.title.startsWith('Sign-in')));
+    expect(row.title).toBe('Sign-in code [code] from the bank');
+    expect(row.prepared[0].text).toBe(
+      'The verification code is [code], sent in 2026 for invoice 2026-03-02.',
+    );
+  });
+
+  it("ends on time when the round's signal cuts a model call", async () => {
+    const abort = new AbortController();
+    const outcome = await readRound(
+      { person, voice: 'acme', reason: 'day', news: [], signal: abort.signal },
+      {
+        toolboxFor: () => toolbox(),
+        modelFor: async () => async () => {
+          abort.abort();
+          throw new Error('aborted');
+        },
+        knownMatters: async () => [],
+        matters,
+        mayWrite: async () => true,
+        accountGone: async () => false,
+        zoneOf: async () => 'UTC',
+      },
+    );
+    expect(outcome.ended).toBe('time');
   });
 
   it('stops inside one reply at its call limit', async () => {
