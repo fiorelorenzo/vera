@@ -116,6 +116,10 @@ Browsers, lent keys, rules and skills synced to disk, notifications and question
 | M8 | a connector tool whose name, description or schema changed since it was accepted: it leaves the list until the administrator accepts it again | OWASP MCP03 | LOR-1842 |
 | M9 | a handle (a run, a draft, a page) that was made for another person, whatever the token says | "State Handle Hijacking" | LOR-1841 |
 
+### Which level a tool belongs to
+
+`src/services/settings/tool-levels.mjs` answers it. For a connector of the catalog, the vendor's tools are classified by hand (`connector-catalog/levels.mjs`, and the entry's `readTools`); a test fails when a tool of the recorded lists has none. A tool whose arguments decide (an event with or without guests, a share or a change of access) is judged on each call, with the strict answer when they do not say. A tenant file adds only reads (`readTools`) and refusals (`approval.deny`): `writeTools` says that a tool asks in the chat, not how far it reaches, so on a connector the catalog does not know nothing beyond reading is offered. Vendors whose tool list was never recorded offer their read tools only.
+
 ### Writing, sending, records and limits
 
 No question is asked before a write or a send, so these rules are what stands in for one. A tool that reads a hostile text can act on it within the levels that are open.
