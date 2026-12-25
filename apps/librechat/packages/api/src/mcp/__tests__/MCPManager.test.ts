@@ -5832,6 +5832,7 @@ describe('MCPManager', () => {
       await expect(
         manager.appToolCall({
           ...context('srv', config, { signal }),
+          authorize: async () => true,
           toolName: 'do_thing',
           toolArguments: { value: 1 },
         }),
@@ -5852,6 +5853,7 @@ describe('MCPManager', () => {
       await expect(
         hiddenManager.appToolCall({
           ...context('srv', config),
+          authorize: async () => true,
           toolName: 'do_thing',
           toolArguments: {},
         }),
@@ -5879,6 +5881,7 @@ describe('MCPManager', () => {
         await expect(
           manager.appToolCall({
             ...context('srv', config),
+            authorize: async () => true,
             toolName: 'do_thing',
             toolArguments: {},
           }),
@@ -5889,6 +5892,7 @@ describe('MCPManager', () => {
         await expect(
           manager.appToolCall({
             ...context('srv', config),
+            authorize: async () => true,
             toolName: 'do_thing',
             toolArguments: {},
           }),
@@ -5901,6 +5905,7 @@ describe('MCPManager', () => {
         await expect(
           manager.appToolCall({
             ...context('srv', config),
+            authorize: async () => true,
             toolName: 'do_thing',
             toolArguments: {},
           }),

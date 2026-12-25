@@ -6,7 +6,8 @@
  *   topic     the titles of the person's conversations with their root voice in the last 30 days, grouped, newest first, with how
  *             many conversations carried the title and the date of the last one; at most 15. The newest 8 of the last 14 days also
  *             carry where they stand (the owner's choice of 2026-11-30): the person's first request (`asked`, 240
- *             characters) and the end of the assistant's last reply (`ended`, its last 400 characters). No other message is read.
+ *             characters) and the end of the assistant's last reply (`ended`, its last 400 characters), a note the system posted
+ *             (`tenantNotes.js`) being no reply. No other message is read.
  *   schedule  a schedule of the person's that failed, stopped or is due within a day; at most 5
  *   memory    items of the person's own bank, newest first, never a `client:<x>` item and never a redacted one; at most 20
  *
@@ -16,11 +17,14 @@
  * email (`promptFor` strips every `ref` and `at`), and the digest is never logged: the job logs the person's id, the model, the
  * token counts and the outcome.
  *
+ * `keep` leaves out the items whose matter is closed (`services/matters`), so a refused one takes no place.
+ *
  * `hash` covers the items (a topic's last activity included), the maximum and the model: unchanged, the job stops before the model;
  * new activity in a conversation or a changed setting recomputes.
  */
 const { createHash } = require('node:crypto');
 const mongoose = require('mongoose');
+const { NOT_A_NOTE } = require('~/server/services/tenantNotes');
 const { MARK } = require('./compute');
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -88,7 +92,7 @@ async function withWhereTheyStand(db, userId, topics, now) {
             { ...projection, sort: { createdAt: 1 } },
           ),
           db.messages.findOne(
-            { ...filter, isCreatedByUser: false, error: { $ne: true } },
+            { ...filter, ...NOT_A_NOTE, isCreatedByUser: false, error: { $ne: true } },
             { ...projection, sort: { createdAt: -1 } },
           ),
         ]);
@@ -245,9 +249,21 @@ async function schedulesOf(db, userId, rootAgentId, now) {
  * @param {ReturnType<typeof digestCollections>} args.db
  * @param {{ listMemory: Function }} args.sources
  * @param {(message: string) => void} [args.warn] a source that failed is skipped, never the whole digest
- * @returns {Promise<{ items: object[], hash: string }>}
+ * @param {(items: object[]) => Promise<object[]>} [args.keep] the items that may be proposed
+ * @returns {Promise<{ items: object[], hash: string, waiting: string[] | null }>} `waiting` is every schedule that waits on the
+ * person, or null when that could not be told (a failed read, or more than the digest holds)
  */
-async function buildDigest({ user, rootAgentId, now, max, model, db, sources, warn = () => {} }) {
+async function buildDigest({
+  user,
+  rootAgentId,
+  now,
+  max,
+  model,
+  db,
+  sources,
+  warn = () => {},
+  keep = async (items) => items,
+}) {
   const userId = String(user?.id ?? user?._id ?? '');
   if (userId === '') {
     throw new Error('quick prompts digest: a person is required');
@@ -257,7 +273,7 @@ async function buildDigest({ user, rootAgentId, now, max, model, db, sources, wa
       return await read();
     } catch (error) {
       warn(`${name}: ${error?.message ?? error}`);
-      return [];
+      return null;
     }
   };
   const [topics, schedules, memory] = await Promise.all([
@@ -265,17 +281,22 @@ async function buildDigest({ user, rootAgentId, now, max, model, db, sources, wa
     guarded('schedules', () => schedulesOf(db, userId, rootAgentId, now)),
     guarded('memory', () => sources.listMemory(user, { limit: MAX_MEMORY })),
   ]);
-  const items = [
-    ...schedules,
-    ...topics,
-    ...memory.slice(0, MAX_MEMORY).map((entry, index) => ({
+  const items = await keep([
+    ...(schedules ?? []),
+    ...(topics ?? []),
+    ...(memory ?? []).slice(0, MAX_MEMORY).map((entry, index) => ({
       id: `m${index + 1}`,
       kind: 'memory',
+      ref: entry.id,
       text: clean(entry.text, 200),
     })),
-  ];
+  ]);
   const hash = createHash('sha256').update(JSON.stringify({ max, model, items })).digest('hex');
-  return { items, hash };
+  const waiting =
+    rootAgentId && schedules != null && schedules.length < MAX_SCHEDULES
+      ? schedules.map((schedule) => schedule.ref)
+      : null;
+  return { items, hash, waiting };
 }
 
 module.exports = {

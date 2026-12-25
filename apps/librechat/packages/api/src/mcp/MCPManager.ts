@@ -1,7 +1,13 @@
 import pick from 'lodash/pick';
 import { logger } from '@librechat/data-schemas';
 import { CallToolResultSchema, ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js';
-import { Permissions, PermissionTypes, DEFAULT_MCP_APPS_POLICY } from 'librechat-data-provider';
+import {
+  Permissions,
+  PermissionTypes,
+  DEFAULT_MCP_APPS_POLICY,
+  normalizeServerName,
+  stripServerNamePrefixes,
+} from 'librechat-data-provider';
 import type { RequestOptions } from '@modelcontextprotocol/sdk/shared/protocol.js';
 import type { TokenMethods, IUser } from '@librechat/data-schemas';
 import type { TMCPAppsPolicy } from 'librechat-data-provider';
@@ -12,7 +18,7 @@ import type {
   UpstreamTokenProviderResolver,
 } from '~/mcp/oauth/obo';
 import type { ScheduledMCPInvocation } from '~/schedules/authorization/execution';
-import type { MCPAppOperationContext, MCPAppValidationContext } from './apps';
+import type { MCPAppOperationContext, MCPAppValidationContext, MCPAppToolAuthorizer } from './apps';
 import type { ScheduledMCPBearerInvocation } from '~/schedules/bearer';
 import type { MCPClientCapabilityProfile } from './capabilities';
 import type { AuthIdentityContext } from '~/utils/identity';
@@ -2772,10 +2778,12 @@ Please follow these instructions when using tools from the respective MCP server
     serverName,
     toolName,
     toolArguments,
+    authorize,
     ...context
   }: MCPAppOperationContext & {
     toolName: string;
     toolArguments: Record<string, unknown>;
+    authorize: MCPAppToolAuthorizer;
   }): Promise<unknown> {
     const userId = context.user.id;
     const logPrefix = `[MCP][User: ${userId}][${serverName}]`;
@@ -2800,6 +2808,18 @@ Please follow these instructions when using tools from the respective MCP server
         throw new McpError(
           ErrorCode.InvalidRequest,
           `${logPrefix} Tool "${toolName}" is not available to apps (visibility excludes "app").`,
+        );
+      }
+      /** TENANT-ONLY: an App has no approval card, so only a call the approval policy lets run without one is made. The policy
+       *  names a tool as the agent does, with the server's own prefix dropped, so it is asked about that name. */
+      const agentName = stripServerNamePrefixes(
+        [...(this.knownToolNamesCache.get(cacheKey) ?? [])],
+        normalizeServerName(serverName),
+      ).get(toolName);
+      if (!(await authorize(agentName ?? toolName, toolArguments))) {
+        throw new McpError(
+          ErrorCode.InvalidRequest,
+          `${logPrefix} Tool "${toolName}" asks for approval or is denied, so an app cannot call it.`,
         );
       }
       return connection.client.request(

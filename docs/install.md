@@ -37,6 +37,7 @@ The installer asks for what the command line left out. Everything it asks it als
 | `--ingress` | `acme`, `internal`, `tunnel`, `private` or `none` | `acme` |
 | `--listen-address`, `--listen-port`, `--trusted-proxy` | with `--ingress private`: the address and port to listen on, and the load balancer's ranges (repeatable) | port 80 |
 | `--acme-email` | contact of the certificate account | none |
+| `--apps-host` | the second name MCP Apps views are served from; with `private` or `none`, passing it says you serve it ([below](#the-name-mcp-apps-are-served-from)) | `apps.<domain>` |
 | `--tunnel-token-file` | file with the Cloudflare tunnel token (`tunnel`) | `$TUNNEL_TOKEN` |
 | `--anthropic-api-key-file` | file with the API key | `$ANTHROPIC_API_KEY` |
 | `--anthropic-base-url` | an Anthropic-compatible endpoint in front of the key (a proxy, a test double); it becomes the provider's `baseURL` | none |
@@ -190,7 +191,7 @@ An installation made before this release runs its first update with the old code
 
 | `deploy.ingress.kind` | What runs | What you do |
 | --- | --- | --- |
-| `acme` | `proxy` (Caddy) asks Let's Encrypt for `domain` | point the name at the machine; open 80 and 443 |
+| `acme` | `proxy` (Caddy) asks Let's Encrypt for `domain` and `apps.<domain>` | point both names at the machine; open 80 and 443 |
 | `internal` | `proxy` signs a certificate with its own authority | install its CA on the clients: `docker cp vera-proxy:/data/caddy/pki/authorities/local/root.crt .` |
 | `tunnel` | `tunnel` (cloudflared) dials out | create the tunnel and give the installer its token; see below |
 | `private` | `proxy` answers plain HTTP on one private address | put a load balancer with the certificate in front; see below |
@@ -233,6 +234,20 @@ For a remotely managed tunnel, create the tunnel and a public hostname pointing 
 Whichever the kind, the head is told one client address, the one the proxy in front saw, so its limits on sign-ins and messages and its bans count per client. A proxy of your own (`none`) has to add the client's address at the end of `X-Forwarded-For`. Cloudflare's proxy in front of the project's own proxy or of a balancer, without the tunnel, needs Cloudflare's address ranges listed as trusted there, or everyone behind one of its edges shares the limits.
 
 The proxy sets security headers, an upload ceiling and long timeouts for a streamed answer, and the authorization server's fixed paths for a tenant with an `oauth-user` server (`src/install/caddy.mjs`).
+
+### The name MCP Apps are served from
+
+A view of an MCP App runs in a frame of another origin than the head's, so the installation has a second name, `apps.<domain>` (`deploy.ingress.appsHost` names another). It answers one page, `/api/mcp/sandbox`, with no cookie in either direction, and 404 for everything else. Only the head may frame it. When Apps are on, the head draws MCP App resources and opens each person's own connection to every MCP server on first use, instead of the one shared connection per server.
+
+| Access kind | Who serves the name | What you do | Apps are on |
+| --- | --- | --- | --- |
+| `acme` | the proxy, with its own certificate | add the DNS record for `apps.<domain>`, as for `domain` | yes |
+| `internal` | the proxy, signed by the same authority as `domain` | make the name resolve on the clients | yes |
+| `private` | your balancer, forwarding to the proxy, which answers that `Host` already | add the name and its certificate to the balancer, then set `appsHost` | once `appsHost` is set |
+| `none` | your proxy | serve that name over HTTPS, forward `/api/mcp/sandbox` of it and nothing else to the head, pass no `Cookie` or `Set-Cookie`, then set `appsHost` | once `appsHost` is set |
+| `tunnel` | nobody | nothing | no |
+
+A missing DNS record on `acme` costs only the Apps: the proxy gets the head's certificate and serves it as before, and keeps asking for the second one. `doctor`'s `apps` row asks for the page and warns, never fails, when the name is not served or answers something else.
 
 ## Model access
 

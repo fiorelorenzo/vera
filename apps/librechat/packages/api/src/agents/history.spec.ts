@@ -1,7 +1,16 @@
 import { formatAgentMessages } from '@librechat/agents';
-import { Constants, ContentTypes } from 'librechat-data-provider';
+import { Constants, ContentTypes, presentSurface } from 'librechat-data-provider';
 import { AIMessage, ToolMessage } from '@librechat/agents/langchain/messages';
+import { getBufferString } from '@langchain/core/messages';
 import type { TPayload } from '@librechat/agents';
+import {
+  checkPresented,
+  presentAsQuestions,
+  presentOutcome,
+  presentToolSchema,
+} from './hitl/present';
+import { attachAskUserQuestionAnswer, attachAskUserQuestionArgs } from './hitl/resume';
+import { withShortCards, withWrittenPresentCalls } from './hitl/presentHistory';
 import { buildRunToolSet } from './tools';
 
 describe('agent tool history formatting', () => {
@@ -59,6 +68,110 @@ describe('agent tool history formatting', () => {
     ]);
     expect(JSON.stringify(assistant.content)).not.toContain('Tool:');
     expect(toolMessages.map(({ name }) => name)).toEqual([transferName, 'research_database']);
+  });
+
+  /** TENANT-ONLY: the tools `run.ts` adds beside the voice's definitions (`graphTools.ts`). */
+  it('keeps a presented card, what was pressed on it and the run file tools', () => {
+    const voice = { toolDefinitions: [{ name: 'ask_user_question' }] };
+    const pressed = JSON.stringify({
+      surface: 'Reply to the plumber',
+      pressed: { id: 'send', label: 'Send', action: 'answer' },
+      values: { draft: 'Thursday at nine works.' },
+    });
+    const call = (id: string, name: string, output: string) => ({
+      type: ContentTypes.TOOL_CALL,
+      tool_call: { id, name, args: '{"questions":[]}', output },
+    });
+    const payload: TPayload = [
+      { role: 'user', content: 'Draft a reply' },
+      {
+        role: 'assistant',
+        content: [
+          call('card-1', 'present', pressed),
+          /** A pause nobody answered: left, expired or stopped. */
+          call('card-2', 'present', ''),
+          call('files-1', 'list_run_files', '[]'),
+          call('files-2', 'publish_artifact', '{"file_id":"f","filename":"a.txt"}'),
+        ],
+      },
+      { role: 'user', content: 'What did I just send?' },
+    ];
+
+    const { messages } = formatAgentMessages(payload, undefined, buildRunToolSet(voice));
+    const results = messages.filter((message) => message instanceof ToolMessage) as ToolMessage[];
+
+    expect(results.map(({ tool_call_id }) => tool_call_id)).toEqual([
+      'card-1',
+      'card-2',
+      'files-1',
+      'files-2',
+    ]);
+    expect(results[0].content).toBe(pressed);
+    const calls = messages.flatMap((message) => (message as AIMessage).tool_calls ?? []);
+    expect(calls.map(({ name }) => name)).toEqual([
+      'present',
+      'present',
+      'list_run_files',
+      'publish_artifact',
+    ]);
+  });
+
+  /** TENANT-ONLY: the rows are the ones the pause and the resume write (`attachAskUserQuestionArgs`, `…Answer`). */
+  it('gives the model a paused card as the tool takes it, and the memory agent its outcome', () => {
+    const written = {
+      title: 'Reply',
+      components: [
+        { id: 'root', component: 'Column', children: ['draft'] },
+        {
+          id: 'draft',
+          component: 'vera.MessageDraft',
+          channel: 'mail',
+          to: 'a@example.com',
+          body: { '@path': '/body' },
+          editable: true,
+        },
+      ],
+      data: { body: 'Nine works for me. '.repeat(20) },
+      questions: [{ label: 'When?', options: ['Now', 'Later'] }],
+    };
+    const checked = checkPresented(written, new Set());
+    const request = presentAsQuestions(checked);
+    const part = (id: string) => ({
+      type: ContentTypes.TOOL_CALL,
+      tool_call: { id, name: 'present', args: '', output: '' },
+    });
+    const output = presentOutcome(checked, {
+      card: '_send',
+      form: JSON.stringify({ _q1: ['Now'] }),
+    });
+    const content = attachAskUserQuestionAnswer(
+      attachAskUserQuestionArgs([part('sent'), part('left')], request, 'left'),
+      request,
+      output,
+      'sent',
+    );
+    const stored = JSON.stringify(content);
+
+    const prompt = withWrittenPresentCalls(content);
+    const { messages } = formatAgentMessages(
+      [{ role: 'assistant', content: prompt }],
+      undefined,
+      buildRunToolSet({ toolDefinitions: [{ name: 'ask_user_question' }] }),
+    );
+
+    const calls = messages.flatMap((message) => (message as AIMessage).tool_calls ?? []);
+    expect(calls).toHaveLength(2);
+    for (const call of calls) {
+      const args = presentToolSchema.parse(call.args);
+      expect(presentSurface(args)?.document).toEqual(checked.document);
+    }
+    expect(JSON.stringify(content)).toBe(stored);
+
+    const memory = getBufferString(withShortCards(messages));
+    expect(memory).toContain('"pressed":');
+    expect(memory).toContain('Now');
+    expect(memory).not.toContain('Nine works');
+    expect(memory).not.toContain('components');
   });
 
   it('preserves an authorized MCP wildcard call without a live catalog', () => {

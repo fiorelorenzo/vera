@@ -67,7 +67,7 @@ import { checkAccess } from "./doctor-access.mjs";
 import { checkPeopleAddresses } from "./doctor-people.mjs";
 import { serverProbeHeaders } from "./probe-headers.mjs";
 import { checkSandboxRun } from "./doctor-sandbox.mjs";
-import { checkComposeServices, checkIngress, expectedServices } from "../../install/doctor-compose.mjs";
+import { checkAppsHost, checkComposeServices, checkIngress, expectedServices } from "../../install/doctor-compose.mjs";
 import { checkCode } from "../../install/doctor-code.mjs";
 import { checkFileStorage } from "../../install/files-probe.mjs";
 import { readActivatorStatus } from "../../install/lazy-services.mjs";
@@ -624,6 +624,7 @@ export async function runDoctor({ repoRoot, tenant: tenantId, compose: composeAr
   const tunnel = offline
     ? { status: "skipped", reason: "offline" }
     : await checkIngress(tenant, { publicFn: checkTunnel });
+  const apps = offline ? skip("apps") : await checkAppsHost(tenant);
   // The request-only services start on a request (`src/install/lazy-services.mjs`): the server checks above have just asked for the ones the tenant file names, and a service that is idle,
   // stopped, is healthy when the activator says so and broken when it says its last start failed.
   const services = offline
@@ -661,14 +662,15 @@ export async function runDoctor({ repoRoot, tenant: tenantId, compose: composeAr
   const bedrockModels = await checkBedrockAnswers(tenant, { offline });
   // The paths a host firewall cuts, each asked from inside a container, the way an agent and Hindsight reach it.
   const paths = offline ? [{ name: "paths", status: "skipped", reason: "offline" }] : [...(await checkSocketPaths(tenant)), ...(await checkMetadataReach(tenant))];
-  const anyFail = [...features, ...servers, tunnel, ...services, gates, handoffs, ...access, ...skills, ...search, ...gws, ...subscriptionProxy, ...installServers, ...paths, ...code, openid, sharepoint, openidAccounts, peopleAddresses, awsStaticKey, bedrockCredential, ...bedrockModels, residency, sandboxImage, sandboxRun, fileStorage].some((c) => c.status === "fail");
-  const report = { features, servers, tunnel: { name: tenant.domain, ...tunnel }, services, gates, handoffs, access, skills, search, gws, subscriptionProxy, installServers, paths, openid, sharepoint, openidAccounts, peopleAddresses, awsStaticKey, bedrockCredential, bedrockModels, residency, sandboxImage, sandboxRun, workspaceRunTimeout, code, fileStorage };
+  const anyFail = [...features, ...servers, tunnel, apps, ...services, gates, handoffs, ...access, ...skills, ...search, ...gws, ...subscriptionProxy, ...installServers, ...paths, ...code, openid, sharepoint, openidAccounts, peopleAddresses, awsStaticKey, bedrockCredential, ...bedrockModels, residency, sandboxImage, sandboxRun, fileStorage].some((c) => c.status === "fail");
+  const report = { features, servers, tunnel: { name: tenant.domain, ...tunnel }, apps, services, gates, handoffs, access, skills, search, gws, subscriptionProxy, installServers, paths, openid, sharepoint, openidAccounts, peopleAddresses, awsStaticKey, bedrockCredential, bedrockModels, residency, sandboxImage, sandboxRun, workspaceRunTimeout, code, fileStorage };
   if (json) {
     log(JSON.stringify(report, null, 2));
   } else {
     for (const f of features) log(`feature ${f.name}: ${f.status} (${f.reason})`);
     for (const s of servers) log(`server ${s.name}: ${s.status}${s.reason ? ` (${s.reason})` : ""}`);
     log(`head https://${tenant.domain}: ${tunnel.status}${tunnel.reason ? ` (${tunnel.reason})` : ""}`);
+    log(`apps: ${apps.status}${apps.reason ? ` (${apps.reason})` : ""}`);
     for (const u of services) log(`service ${u.name}: ${u.status}${u.reason ? ` (${u.reason})` : ""}`);
     log(`gates ${gates.name}: ${gates.status}${gates.reason ? ` (${gates.reason})` : ""}`);
     log(`handoffs ${handoffs.name}: ${handoffs.status}${handoffs.reason ? ` (${handoffs.reason})` : ""}`);

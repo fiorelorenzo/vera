@@ -253,6 +253,26 @@ describe('setRefreshTokenCookie', () => {
   });
 });
 
+/** The head's sandbox origin is a name under the head's own domain: a session cookie that named a
+ * `Domain`, or was not strict, would reach it. */
+describe('the session cookies stay on the head', () => {
+  it('are strict and host-only', () => {
+    const res = { cookie: jest.fn(), clearCookie: jest.fn() };
+
+    setLocalSessionCookies(res as unknown as import('express').Response, {
+      refreshToken: 'rt-value',
+      expires: new Date(Date.now() + 1000),
+      userId: 'user-1',
+    });
+
+    expect(res.cookie).toHaveBeenCalledTimes(3);
+    for (const [, , options] of res.cookie.mock.calls) {
+      expect(options).toEqual(expect.objectContaining({ sameSite: 'strict' }));
+      expect(options).not.toHaveProperty('domain');
+    }
+  });
+});
+
 describe('setSessionHintCookie', () => {
   it('names the owner and expiry, readable by the page and expiring with the session', () => {
     const res = { cookie: jest.fn() } as unknown as import('express').Response;

@@ -429,6 +429,7 @@ A voice with `voices[].asks: true` (`docs/tenants.md`) may put a surface in the 
 - **`open`.** One of the head's own paths from a fixed table (`/c/<id>`, `/approvals`, `/artifacts`, `/artifacts/<slug>`, `/schedules`, `/skills`, `/memory`, `/connections`, `/search`) or an `https` link with no credentials in it (`resolveOpenTarget`, `packages/data-provider/src/cards.ts`). An `https` link opens in a new tab with `noopener,noreferrer`, the host written after the label. It never answers the pause.
 - **A surface that does not wait.** `answer` sends the button's words, with what was filled in, as the person's next message, `call_tool` sends a message asking for that call, `dismiss` hides it and `open` opens the target. It is drawn only after the tool confirmed it showed it.
 - **Reload.** The pause stamps the batch onto the tool call part and the answer onto its output, so a reloaded thread draws the surface folded to its title and the button that was pressed ("Answered"), one nobody answered before the turn ended reads "Expired", and one still waiting is drawn by the live pause alone. A chat that holds a call to the card tool `present` replaced shows that card's title and note as text.
+- **In later turns.** The call and its outcome stay in the history the model reads, and each card is also quoted with the retained answers (its title, what was pressed and filled in, or that it was not answered), so a summary does not lose it.
 - **Drawn** by `Chat/Surface/SurfaceView.tsx` on the card frame.
 - **Specs.** `present.spec.ts`, `present.integration.spec.ts` (a real run with the gate on), `api/server/controllers/agents/__tests__/present.e2e.spec.js` (the real resume route), `data-provider/src/a2ui/a2ui.spec.ts` and `Surface/__tests__/`.
 
@@ -462,6 +463,10 @@ it) are untouched. A card is a way to answer the question the gate asks, never a
 6. Verify with a real message: a gated tool should pause with a card; send a harmless
    probe to yourself, confirm the pause from the tool side (a direct MCP call, not the
    chat transcript), then delete the probe conversation.
+
+## Calls from an MCP App
+
+A view of an MCP App may ask the head to call a tool of its own server (`POST /api/mcp/app-tool-call`). There is no card for such a call, so the head makes it only when the policy lets it run without one (`approvalOf` of `api/server/services/tenantMcpCall.js`, the reading every call outside a chat takes, under the name the agent sees the tool by). A tool that is denied, that asks, that nobody has classified or sorted since its connector changed, or whose arguments are not one of its listed reads is refused on the server, whatever the view's own dialog said. With the policy off every such call is refused. A call that goes through writes no receipt.
 
 ## Left to the operator: the `bypass` question
 
