@@ -61,6 +61,11 @@ const loadApprovalLedgerView = () =>
     Component: m.default,
   }));
 
+const loadCodeQueueView = () =>
+  import('~/components/Code/Queue').then((m) => ({
+    Component: m.default,
+  }));
+
 const loadSchedulesView = () =>
   import('~/components/Schedules').then((m) => ({
     Component: m.SchedulesView,
@@ -270,6 +275,11 @@ export const router = createBrowserRouter(
                 {
                   path: 'approvals',
                   lazy: loadApprovalLedgerView,
+                },
+                {
+                  /** TENANT-ONLY: Vera Code's queue. */
+                  path: 'code',
+                  lazy: loadCodeQueueView,
                 },
                 {
                   /** Connessioni is a section of Impostazioni: the old address and its `?tab=` and wizard links redirect. */

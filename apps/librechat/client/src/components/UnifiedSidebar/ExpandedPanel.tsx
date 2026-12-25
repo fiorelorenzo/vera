@@ -209,6 +209,9 @@ function ExpandedPanel({
     if (id === 'approvals') {
       return location.pathname.startsWith('/approvals');
     }
+    if (id === 'code') {
+      return location.pathname === '/code';
+    }
     if (id === 'tenant-settings') {
       return location.pathname.startsWith('/settings');
     }
