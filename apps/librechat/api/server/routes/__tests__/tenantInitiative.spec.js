@@ -5,13 +5,22 @@ const mockUpdateUser = jest.fn();
 const mockFetchInitiative = jest.fn();
 const mockPersonWants = jest.fn();
 
-jest.mock('~/models', () => ({ updateUser: (...args) => mockUpdateUser(...args) }));
+jest.mock('~/models', () => ({
+  updateUser: (...args) => mockUpdateUser(...args),
+  getUserById: async () => ({ personalization: { timezone: 'Europe/Rome' } }),
+}));
 jest.mock('~/server/services/tenantChoices', () => ({
   fetchInitiative: (...args) => mockFetchInitiative(...args),
 }));
 jest.mock('~/server/services/initiative', () => ({
   personWants: (...args) => mockPersonWants(...args),
+  initiativeOn: async (user) => (await mockFetchInitiative(user))?.on === true && mockPersonWants(),
 }));
+const mockSetState = jest.fn();
+jest.mock('~/server/services/matters', () => ({
+  answerMatter: (...args) => mockSetState(...args),
+}));
+jest.mock('~/server/services/initiative/feed', () => ({ feedFor: jest.fn() }));
 jest.mock('~/server/middleware', () => ({
   requireJwtAuth: (req, _res, next) => {
     req.user = { id: 'me', email: 'me@example.com' };
@@ -52,5 +61,35 @@ describe('the initiative switch of the signed-in person', () => {
     const res = await request(app).put('/api/tenant/initiative').send({ enabled: 'no' });
     expect(res.status).toBe(400);
     expect(mockUpdateUser).not.toHaveBeenCalled();
+  });
+});
+
+describe('what the person says of a matter', () => {
+  const ID = 'a'.repeat(64);
+  const say = (action, id = ID) =>
+    request(app).post(`/api/tenant/initiative/matters/${id}`).send({ action });
+
+  beforeEach(() => mockSetState.mockResolvedValue(true));
+
+  it('is recorded on their own matter: done, not interested, or put off to the next morning', async () => {
+    jest.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-03-02T14:30:00Z'));
+    await say('done').expect(200);
+    await say('not_interested').expect(200);
+    await say('put_off').expect(200);
+    expect(mockSetState.mock.calls.map(([user, , state]) => [user, state])).toEqual([
+      ['me', 'used'],
+      ['me', 'refused'],
+      ['me', 'put_off'],
+    ]);
+    expect(mockSetState.mock.calls[2][3]).toEqual({ returnAt: new Date('2026-03-03T05:00:00Z') });
+    jest.restoreAllMocks();
+  });
+
+  it('refuses another action or a malformed id, and says when there is no such matter', async () => {
+    await say('delete').expect(400);
+    await say('done', 'nope').expect(400);
+    expect(mockSetState).not.toHaveBeenCalled();
+    mockSetState.mockResolvedValue(false);
+    await say('done').expect(404);
   });
 });

@@ -176,6 +176,19 @@ async function setMatterState(userId, key, state, { returnAt, recurs } = {}, now
 }
 
 /**
+ * What the person says of a matter. One already refused, used or settled stays so: a list read earlier, on another device say,
+ * reopens nothing.
+ * @returns {Promise<boolean>} false when the person has no such matter
+ */
+async function answerMatter(userId, key, state, options, now = Date.now()) {
+  const standing = (await standingsOf(userId, [key])).get(key);
+  if (['refused', 'used', 'settled'].includes(standing?.state)) {
+    return true;
+  }
+  return setMatterState(userId, key, state, options, now);
+}
+
+/**
  * Settles the voice's matters that rest only on sources of `kind` of which none is among `waiting`: what they waited on is
  * done, and the next time it waits it is a new matter.
  */
@@ -213,6 +226,7 @@ module.exports = {
   openFindings,
   closedKeys,
   noteMatter,
+  answerMatter,
   setMatterState,
   settleGone,
   sameAsFound,

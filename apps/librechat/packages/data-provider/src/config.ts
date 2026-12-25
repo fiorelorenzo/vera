@@ -4184,6 +4184,8 @@ export type TStartupConfig = {
   workspaceFilesEnabled?: boolean;
   /** Product patch: the tenant turned quick prompts on. */
   quickPromptsEnabled?: boolean;
+  /** TENANT-ONLY: Vera's own rounds are on for the installation. */
+  initiativeEnabled?: boolean;
   /** Product patch: this deployment has the escalation service, so the head shows the person's open questions in cards. */
   escalationEnabled?: boolean;
   codeEnabled?: boolean;

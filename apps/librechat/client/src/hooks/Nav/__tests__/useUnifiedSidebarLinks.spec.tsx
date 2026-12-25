@@ -9,6 +9,7 @@ let mockInsightsAccess = true;
 let mockSchedules: Array<{ unseenRuns?: number }> = [];
 let mockScheduleAccess = true;
 let mockWaiting = 0;
+let mockQueueEntry = false;
 
 jest.mock('librechat-data-provider/react-query', () => ({
   useUserKeyQuery: () => ({ data: { expiresAt: undefined } }),
@@ -28,6 +29,10 @@ jest.mock('~/components/PublishedArtifacts/usePublishedArtifacts', () => ({
 }));
 jest.mock('~/components/ApprovalLedger/useWaiting', () => ({
   useWaiting: () => ({ count: mockWaiting }),
+}));
+jest.mock('~/components/Code/Queue/useQueueEntry', () => ({
+  __esModule: true,
+  default: () => mockQueueEntry,
 }));
 jest.mock('~/hooks/Nav/useSideNavLinks', () => ({
   __esModule: true,
@@ -72,6 +77,16 @@ describe('useUnifiedSidebarLinks page entries', () => {
     expect(ids()).toEqual(expect.arrayContaining(['memory-browser', 'approvals']));
     mockStartupConfig = { memoryBrowserEnabled: false };
     expect(ids()).not.toContain('memory-browser');
+  });
+
+  it('offers Vera Code only with the feature on and to who has or may see its cards', () => {
+    mockStartupConfig = { codeEnabled: true };
+    expect(ids()).not.toContain('code');
+    mockQueueEntry = true;
+    expect(ids()).toContain('code');
+    mockStartupConfig = {};
+    expect(ids()).not.toContain('code');
+    mockQueueEntry = false;
   });
 
   it('keeps the pages next to insights when insights is on', () => {
