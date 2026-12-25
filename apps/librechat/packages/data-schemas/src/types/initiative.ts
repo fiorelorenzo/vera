@@ -14,6 +14,9 @@ export interface IInitiativeRound {
   at: Date;
 }
 
+/** A round that is due and not asked yet. */
+export type IInitiativePending = Pick<IInitiativeRound, 'voice' | 'reason' | 'news'>;
+
 /** Where Vera's check stands for one person. */
 export interface IInitiativeCheck {
   _id?: Types.ObjectId;
@@ -24,6 +27,7 @@ export interface IInitiativeCheck {
   day?: string;
   cursors: IInitiativeCursor[];
   rounds: IInitiativeRound[];
+  pending?: IInitiativePending[];
   tenantId?: string;
 }
 

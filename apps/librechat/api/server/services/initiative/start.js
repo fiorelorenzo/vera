@@ -7,13 +7,14 @@
 const mongoose = require('mongoose');
 const { logger } = require('@librechat/data-schemas');
 const db = require('~/models');
+const matters = require('~/server/services/matters');
 const {
   settingsConfigured,
   fetchInitiative,
   fetchInitiativeSources,
 } = require('~/server/services/tenantChoices');
 const { initiativeFor } = require('.');
-const { createInitiativeCheck } = require('./check');
+const { createInitiativeCheck, localTime } = require('./check');
 const { createReader } = require('./sources');
 const { runRound } = require('./round');
 const { isZone } = require('./timezone');
@@ -54,6 +55,20 @@ async function voiceAgents() {
   );
 }
 
+/** Whether the start of `day` is worth a round: a matter of the voice still to check, or one put off whose deadline is that day. */
+async function hasMatters(person, voice, day, zone) {
+  const rows = await db.getVoiceMatters(person.id, voice);
+  const closed = await matters.closedKeys(
+    person.id,
+    rows.map((row) => row.key),
+  );
+  return rows.some(
+    (row) =>
+      !closed.has(row.key) ||
+      (row.state === 'put_off' && row.deadline && localTime(zone, row.deadline).day === day),
+  );
+}
+
 const contextOf = (user) => require('~/server/services/machineConnectors').contextOf(user);
 
 async function readerFor(person, now) {
@@ -77,6 +92,7 @@ function startInitiativeCheck() {
       initiativeFor,
       zoneOf,
       readerFor,
+      hasMatters,
       runRound: async (round) =>
         runRound(
           { ...round, agentId: (await voiceAgents())[round.voice.id] },

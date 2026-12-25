@@ -36,6 +36,7 @@ beforeEach(() => checks.deleteMany({}));
 
 function setup(overrides = {}) {
   const world = { t: MORNING, items: { post: ['m1'], board: ['t1'], chats: [] }, down: new Set() };
+  world.matters = new Set(['chat', 'acme']);
   const runRound = jest.fn().mockResolvedValue();
   const read = jest.fn(async (_voice, source) => {
     if (world.down.has(source.server)) {
@@ -53,6 +54,7 @@ function setup(overrides = {}) {
       zoneOf: async () => 'Europe/Rome',
       readerFor: async () => read,
       runRound,
+      hasMatters: async (_person, voice) => world.matters.has(voice),
       store,
       now: () => world.t,
       log: { info: jest.fn(), warn: jest.fn() },
@@ -164,5 +166,35 @@ describe('the check for something new', () => {
     await check.tick();
     expect(runRound).toHaveBeenCalledTimes(2);
     expect(await after(HOUR)).toEqual([]);
+  });
+
+  it('asks no model as the day starts for a voice with nothing to check', async () => {
+    const { world, after } = setup();
+    world.matters = new Set(['acme']);
+    expect((await after(0)).map(([voice]) => voice)).toEqual(['acme']);
+  });
+
+  it("leaves what does not fit a person's minutes to the next check, losing nothing", async () => {
+    const { world, runRound, after } = setup();
+    world.matters = new Set();
+    await after(0);
+    world.items.post = ['m2', 'm1'];
+    world.items.board = ['t2', 't1'];
+    runRound.mockImplementationOnce(async () => {
+      world.t += 9 * 60 * 1000;
+    });
+    expect((await after(HOUR)).map(([voice]) => voice)).toEqual(['chat']);
+    expect(await after(HOUR)).toEqual([['acme', 'new', [{ kind: 'tracker', count: 1 }]]]);
+    expect(await after(HOUR)).toEqual([]);
+  });
+
+  it('asks again later a round the plan stopped', async () => {
+    const { world, runRound, after } = setup();
+    world.matters = new Set();
+    await after(0);
+    world.items.post = ['m2', 'm1'];
+    runRound.mockRejectedValueOnce(new Error('window'));
+    await after(HOUR);
+    expect((await after(HOUR)).map(([voice]) => voice)).toEqual(['chat']);
   });
 });

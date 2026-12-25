@@ -5,8 +5,9 @@
  * its memory's `recall` with the voice's own tags, the person's recent chats with the voice, and the web's search and page
  * reader. Nothing else exists for the model: no tool that writes, no browser, no sandbox.
  *
- * An address in an argument must be one the web search answered or one the person wrote to the voice themselves. An address a
- * mail, a message or a page carries is refused, so nothing a stranger wrote decides what is opened or where words are sent.
+ * A page is opened only at an address the web search listed, compared whole. Any other argument carrying an address the search
+ * did not list is refused. A search query is what leaves for the world, so it may carry no host at all and no long code taken
+ * from what was read: nothing a stranger wrote decides what is opened or where words are sent.
  */
 const mongoose = require('mongoose');
 const { SourceError, createSession, textOf } = require('./session');
@@ -20,6 +21,21 @@ const MAX_CHAT_CHARS = 1_000;
 const ADDRESS = /(?:https?:\/\/|www\.)[^\s"'<>()[\]{}]+/gi;
 /** A host with a path and no scheme, which a tool or a search provider may still open. */
 const BARE_ADDRESS = /(?<![\w@./-])(?:[a-z0-9-]+\.)+[a-z]{2,}\/[^\s"'<>]*/gi;
+/** A host alone, which in a search query can carry data in its name; the domain of a mail address is one too. */
+const HOST = /(?<![\w-])(?:[a-z0-9_-]+\.)+(?:[a-z]{2,}|xn--[a-z0-9-]+)(?![\w-])/i;
+/** A run that may be a code, a token or data put into one word. */
+const LONG_RUN = /[A-Za-z0-9+/_=-]{16,}/g;
+
+/** Whether a run looks made rather than written: digits among letters, capitals inside, or longer than a word gets. */
+const looksRandom = (run) =>
+  (/\d/.test(run) && /[a-z]/i.test(run)) || /[a-z][A-Z]/.test(run) || run.length >= 32;
+
+/** Whether a search query carries a host, or a long random-looking run that is in what the round has read. */
+const carriesData = (query, read) =>
+  HOST.test(query) ||
+  [...query.matchAll(LONG_RUN)].some(
+    ([run]) => looksRandom(run) && read.some((text) => text.includes(run.toLowerCase())),
+  );
 
 const trimmed = (address) => address.replace(/[.,;:!?]+$/, '');
 
@@ -46,9 +62,7 @@ function searchedAddresses(text) {
   if (at < 0) {
     return [];
   }
-  return [...text.slice(at).matchAll(/^\d+\. (?:.* - )?(https?:\/\/\S+)$/gm)].map((m) =>
-    trimmed(m[1]),
-  );
+  return [...text.slice(at).matchAll(/^\d+\. (?:.* - )?(https?:\/\/\S+)$/gm)].map((m) => m[1]);
 }
 
 const clip = (text) =>
@@ -115,7 +129,9 @@ async function recentChats(person, agentId, now) {
 async function createToolbox({ person, voice, agentId, contextOf, fetchReads, now }) {
   const session = createSession({ person, contextOf });
   const tools = new Map();
-  const allowed = new Set();
+  /** The addresses the search listed, and everything else a tool answered, lower case. */
+  const listedPages = new Set();
+  const read = [];
   const add = (name, description, parameters, run) => {
     const unique = name.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64);
     if (tools.size < MAX_TOOLS && !tools.has(unique)) {
@@ -128,11 +144,7 @@ async function createToolbox({ person, voice, agentId, contextOf, fetchReads, no
     'What the person themselves wrote to this assistant in the last seven days, newest first.',
     object({}, []),
     async () => {
-      const said = await recentChats(person, agentId, now);
-      for (const address of addressesIn(said.map((entry) => entry.said))) {
-        allowed.add(address);
-      }
-      return JSON.stringify(said);
+      return JSON.stringify(await recentChats(person, agentId, now));
     },
   );
 
@@ -164,11 +176,14 @@ async function createToolbox({ person, voice, agentId, contextOf, fetchReads, no
         'Search the web. The only pages that can then be read are the ones listed under Sources.',
         object({ query: string }, ['query']),
         async ({ query }, signal) => {
+          if (typeof query !== 'string' || carriesData(query, read)) {
+            throw new SourceError('query_carries_an_address_or_a_code');
+          }
           const text = textOf(
             await session.call(voice.web, 'web_search', { query, round: true }, signal),
           );
           for (const address of searchedAddresses(text)) {
-            allowed.add(address);
+            listedPages.add(address);
           }
           return text;
         },
@@ -177,10 +192,10 @@ async function createToolbox({ person, voice, agentId, contextOf, fetchReads, no
     if (web.has('web_fetch')) {
       add(
         'web_fetch',
-        'Read one page a search listed, or one the person wrote to you.',
+        'Read one page a search listed, at exactly that address.',
         object({ url: string }, ['url']),
         async ({ url }, signal) => {
-          if (!allowed.has(url)) {
+          if (!listedPages.has(url)) {
             throw new SourceError('address_not_allowed');
           }
           return textOf(await session.call(voice.web, 'web_fetch', { url }, signal));
@@ -232,11 +247,16 @@ async function createToolbox({ person, voice, agentId, contextOf, fetchReads, no
       if (!tool) {
         return 'error: there is no such tool';
       }
-      if (addressesIn(args).some((address) => !allowed.has(address))) {
-        return 'error: an address may only come from the web search or from the person';
+      /** A page is checked whole by its own tool; every other argument may name only a page the search listed. */
+      if (name !== 'web_fetch' && addressesIn(args).some((address) => !listedPages.has(address))) {
+        return 'error: an address may only come from the web search';
       }
       try {
-        return clip(await tool.run(args ?? {}, signal));
+        const answer = await tool.run(args ?? {}, signal);
+        if (name !== 'web_search') {
+          read.push(answer.toLowerCase());
+        }
+        return clip(answer);
       } catch (error) {
         return `error: ${error instanceof SourceError ? error.message : 'call_failed'}`;
       }
@@ -244,4 +264,4 @@ async function createToolbox({ person, voice, agentId, contextOf, fetchReads, no
   };
 }
 
-module.exports = { addressesIn, searchedAddresses, createToolbox };
+module.exports = { addressesIn, carriesData, searchedAddresses, createToolbox };

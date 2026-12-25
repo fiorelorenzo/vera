@@ -11,6 +11,19 @@ export const initiativeCheckSchema: Schema<IInitiativeCheckDocument> =
       type: [new Schema({ key: { type: String, required: true }, seen: [String] }, { _id: false })],
       default: [],
     },
+    pending: {
+      type: [
+        new Schema(
+          {
+            voice: { type: String, required: true },
+            reason: { type: String, enum: ['new', 'day'], required: true },
+            news: [new Schema({ kind: String, count: Number }, { _id: false })],
+          },
+          { _id: false },
+        ),
+      ],
+      default: [],
+    },
     rounds: {
       type: [
         new Schema(

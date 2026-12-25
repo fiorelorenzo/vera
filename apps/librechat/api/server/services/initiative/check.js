@@ -3,16 +3,19 @@
  *
  * The check for something new, in code, with no model call. For each person whose rounds run, at the installation's frequency:
  * each voice's connectors and chats are asked what they hold, compared with what they held last time, and a round is asked for
- * each voice with something new, and for every voice at the start of the person's day.
+ * each voice with something new, and, at the start of the person's day, for a voice that also has a matter to check.
  *
  *   cursor   per person, voice and source, hashes of the items seen (`initiativecheck`). The first look at a source is its
  *            baseline and is not news. A source that cannot be read keeps its cursor and stops nothing else; it is tried again
  *            at the next check, never sooner.
  *   claim    one atomic write of `checkedAt`, so two heads (a roll keeps two up) never check one person at once.
+ *   budget   a person's rounds take at most `PERSON_BUDGET_MS` of a pass; what is left is kept as `pending` and asked at
+ *            the next check, so one person never holds the others for long.
  *   waiting  while the rounds do not run for a person (off, no model, the plan above 80%) nothing is read and no cursor
  *            moves, so what arrived meanwhile is news when they run again.
  */
 const { logger } = require('@librechat/data-schemas');
+const { MAX_MS } = require('./reader');
 
 const MINUTE_MS = 60 * 1000;
 const DAY_MS = 24 * 60 * MINUTE_MS;
@@ -20,6 +23,8 @@ const TICK_MS = 5 * MINUTE_MS;
 /** The person's local hour from which their day has started. */
 const MORNING_HOUR = 6;
 const MAX_SEEN = 500;
+/** The time one person's rounds may take of a pass. */
+const PERSON_BUDGET_MS = 10 * MINUTE_MS;
 
 /** The person's local day (`YYYY-MM-DD`), hour and minute at `at`, in `zone`. */
 function localTime(zone, at) {
@@ -53,6 +58,8 @@ function localTime(zone, at) {
  * @param {(user: object) => Promise<string>} deps.zoneOf the person's time zone
  * @param {(user: object, now: number) => Promise<(voice: string, source: object) => Promise<string[]>>} deps.readerFor
  * @param {(round: object) => Promise<void>} deps.runRound
+ * @param {(person: object, voice: string, day: string, zone: string) => Promise<boolean>} deps.hasMatters whether the voice has
+ * a matter the start of `day` is worth a round for
  * @param {object} deps.store the `InitiativeCheck` methods
  * @param {() => number} [deps.now]
  * @param {{ info: Function, warn: Function }} [deps.log]
@@ -66,6 +73,7 @@ function createInitiativeCheck({
   zoneOf,
   readerFor,
   runRound,
+  hasMatters,
   store,
   now = Date.now,
   log = logger,
@@ -83,7 +91,8 @@ function createInitiativeCheck({
     if (voices == null) {
       return 'unavailable';
     }
-    const local = localTime(await zoneOf(person), at);
+    const zone = await zoneOf(person);
+    const local = localTime(zone, at);
     const morning = local.hour >= MORNING_HOUR && state.day !== local.day;
     const read = await readerFor(person, at);
     const held = new Map((state.cursors ?? []).map((cursor) => [cursor.key, [...cursor.seen]]));
@@ -114,21 +123,48 @@ function createInitiativeCheck({
         }
         cursors.push({ key, seen: [...new Set([...items, ...(seen ?? [])])].slice(0, MAX_SEEN) });
       }
-      if (counts.size > 0 || morning) {
-        due.push({
-          voice,
-          reason: counts.size > 0 ? 'new' : 'day',
-          news: [...counts].map(([kind, count]) => ({ kind, count })),
-        });
+      const waiting = (state.pending ?? []).find((round) => round.voice === voice.id);
+      for (const { kind, count } of waiting?.news ?? []) {
+        counts.set(kind, (counts.get(kind) ?? 0) + count);
       }
+      if (
+        counts.size === 0 &&
+        !waiting &&
+        !(morning && (await hasMatters(person, voice.id, local.day, zone)))
+      ) {
+        continue;
+      }
+      due.push({
+        voice,
+        waited: waiting != null,
+        reason: counts.size > 0 ? 'new' : 'day',
+        news: [...counts].map(([kind, count]) => ({ kind, count })),
+      });
     }
-    /** Saved before any round: a round that fails or a head that stops never asks an earlier voice again. */
+    /** Those that waited go first, so a voice late in the list is not left behind for good. */
+    due.sort((a, b) => Number(b.waited) - Number(a.waited));
+    const kept = ({ voice, reason, news }) => ({ voice: voice.id, reason, news });
+    /**
+     * Saved before any round, with every round due as pending: a failure or a head that stops never asks an earlier voice
+     * again, and loses none that was not asked yet.
+     */
     await store.saveInitiativeCheck(person.id, {
       cursors,
+      pending: due.map(kept),
       ...(morning ? { day: local.day } : {}),
     });
+    const started = now();
+    const later = [];
     let rounds = 0;
-    for (const round of due) {
+    for (const [index, { voice, reason, news }] of due.entries()) {
+      const round = { voice, reason, news };
+      if (index > 0 && now() - started + MAX_MS > PERSON_BUDGET_MS) {
+        later.push(...due.slice(index).map(kept));
+        break;
+      }
+      await store.saveInitiativeCheck(person.id, {
+        pending: [...later, ...due.slice(index + 1).map(kept)],
+      });
       try {
         await runRound({
           ...round,
@@ -142,8 +178,13 @@ function createInitiativeCheck({
         log.warn(
           `[initiative] ${person.id}: the round of ${round.voice.id} failed (${error?.message})`,
         );
+        /** The plan filled up while it ran: it waits like the others. */
+        if (error?.message === 'window') {
+          later.push(kept(round));
+        }
       }
     }
+    await store.saveInitiativeCheck(person.id, { pending: later });
     /** Looked at after the writes, so an account deleted meanwhile keeps nothing. */
     if ((await loadPerson(person.id)) == null) {
       await store.deleteInitiativeCheckByUser(person.id);
@@ -215,4 +256,4 @@ function createInitiativeCheck({
   return { start, tick };
 }
 
-module.exports = { TICK_MS, MORNING_HOUR, localTime, createInitiativeCheck };
+module.exports = { TICK_MS, MORNING_HOUR, PERSON_BUDGET_MS, localTime, createInitiativeCheck };
