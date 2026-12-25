@@ -66,6 +66,13 @@ test("the budget guard is given the proxy's management key as a credential file,
   assert.ok(!credentialEntriesOf("budget-guard", on).some((e) => e.file === MANAGEMENT_KEY_FILE));
 });
 
+test("the budget guard is given the database's password, which it reads the spend ledger and the accounts with", () => {
+  const tenant = fullTenant();
+  assert.ok(credentialEntriesOf("budget-guard", tenant).some((e) => e.ref === "MONGO_PASSWORD"));
+  const spec = serviceSpec("budget-guard", serviceValues(tenant, WHERE), { repo: REPO, home: HOME });
+  assert.ok(spec.env.MONGO_PASSWORD_FILE.endsWith(`/${tenant.credentials.MONGO_PASSWORD}`));
+});
+
 test("a tenant that turns features off runs only what is left: the always-on websearch and the activator that holds its address, and the timers it kept", () => {
   const minimal = fullTenant({ features: "minimal" });
   assert.deepEqual(enabledServices(serviceValues(minimal, WHERE)), ["websearch", "activator"]);

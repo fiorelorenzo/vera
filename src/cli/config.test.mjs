@@ -144,3 +144,22 @@ test("runSyncRoles fails with the script's exit status and runs it against the t
   assert.equal(calls[0].env.VERA_TENANT_DIR, "/t/home");
   assert.doesNotThrow(() => runSyncRoles({ tenantDir: "/t" }, () => {}, () => ({ status: 0 })));
 });
+
+test("an up that syncs goes on, with the tenant it resolved, to the owner's binding, the accounts and the doctor", async (t) => {
+  scratch(t);
+  const done = [];
+  const result = await runUp({ repoRoot: "/repo", tenant: "homebase", compose: "/tmp/compose.yml" }, () => {}, {
+    startedAt: () => null,
+    render: async ({ out }) => (mkdirSync(out, { recursive: true }), writeFileSync(join(out, "compose.env"), "")),
+    up: async () => ({ status: 0 }),
+    settle: async () => {},
+    sync: () => ({ exitCode: 0 }),
+    recreate: async () => true,
+    syncRoles: () => done.push("roles"),
+    bind: async ({ tenant }) => done.push(`bind ${tenant.id}`),
+    leftovers: async ({ tenant }) => done.push(`accounts ${tenant.id}`),
+    doctor: async () => (done.push("doctor"), { exitCode: 0 }),
+  });
+  assert.deepEqual(result, { exitCode: 0 });
+  assert.deepEqual(done, ["roles", "bind homebase", "accounts homebase", "doctor"]);
+});

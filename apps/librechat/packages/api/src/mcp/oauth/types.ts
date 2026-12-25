@@ -34,6 +34,8 @@ export interface OAuthStoredClientMetadata extends OAuthMetadata {
   credential_set_id?: string;
   /** Internal upstream rejection marker, valid only while it matches this credential generation. */
   rejected_credential_set_id?: string;
+  /** TENANT-ONLY: the credential set whose refresh grant the provider refused (`invalid_grant`). */
+  refused_refresh_set_id?: string;
   /** Canonical MCP server URL the tokens and client registration are bound to. */
   server_url: string;
   /** Whether the client came from server configuration or dynamic client registration. */
@@ -114,6 +116,8 @@ export interface MCPOAuthFlowMetadata extends FlowMetadata {
 export interface MCPOAuthTokens extends OAuthTokens {
   /** Internal identifier for the persisted credential set; never sent to the OAuth provider. */
   credential_set_id?: string;
+  /** TENANT-ONLY: identifies the interactive sign-in; a refresh carries it on. Kept in the token records' metadata. */
+  sign_in_id?: string;
   /** When the tokens were obtained */
   obtained_at: number;
   /** Calculated expiry time */
