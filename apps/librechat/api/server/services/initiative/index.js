@@ -56,10 +56,27 @@ async function initiativeFor(user) {
   return { runs: true, ref: model.ref, account, everyMinutes };
 }
 
-/** Whether Vera's rounds are on for this person: the installation has them on and the person did not switch theirs off. */
-async function initiativeOn(user) {
-  const installation = await fetchInitiative(user);
-  return installation?.on === true && (await personWants(String(user.id ?? user._id)));
+const AVAILABLE_MS = 60_000;
+let available = null;
+
+/**
+ * Whether the installation has the rounds on. The same for everyone and asked at every page load and quick prompts read, so an
+ * answer is kept for a minute; none while it cannot be told.
+ */
+async function initiativeAvailable(user, now = Date.now()) {
+  if (available == null || now - available.at >= AVAILABLE_MS) {
+    const installation = await fetchInitiative(user);
+    if (installation == null) {
+      return false;
+    }
+    available = { at: now, on: installation.on };
+  }
+  return available.on;
 }
 
-module.exports = { initiativeFor, initiativeOn, personWants };
+/** Whether Vera's rounds are on for this person: the installation has them on and the person did not switch theirs off. */
+async function initiativeOn(user) {
+  return (await initiativeAvailable(user)) && (await personWants(String(user.id ?? user._id)));
+}
+
+module.exports = { initiativeAvailable, initiativeFor, initiativeOn, personWants };

@@ -74,7 +74,7 @@ it('shows two rows on a phone and the rest as one line that opens them', () => {
   draw();
 
   expect(titles()).toEqual(['a', 'b', 'filed']);
-  fireEvent.click(screen.getByRole('button', { name: '2 more' }));
+  fireEvent.click(screen.getByRole('button', { name: '2 more questions' }));
   expect(titles()).toEqual(['a', 'b', 'c', 'd', 'filed']);
 });
 

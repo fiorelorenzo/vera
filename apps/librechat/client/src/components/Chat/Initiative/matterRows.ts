@@ -2,7 +2,8 @@
  * TENANT-ONLY. The matters of Vera's rounds as rows: each with its work, a press that opens a chat with its voice, and what the
  * person can say of it; under them, one quiet line of what was checked and found settled.
  */
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useRecoilValue } from 'recoil';
 import { useTranslation } from 'react-i18next';
 import { CircleCheck, Sparkles } from 'lucide-react';
@@ -14,6 +15,7 @@ import type {
 } from '~/data-provider/Initiative/matters';
 import type { InitiativeRow, RowAction } from './types';
 import { useMatterAction, useMattersQuery } from '~/data-provider/Initiative/matters';
+import { useGetStartupConfig } from '~/data-provider';
 import { useAuthContext, useLocalize } from '~/hooks';
 import { formatDay, formatTime } from '~/utils/format';
 import temporaryStore from '~/store/temporary';
@@ -27,11 +29,11 @@ const filesOf = (matters: Matter[]) =>
     matter.work.flatMap((work) => (work.kind === 'file' ? [work.path] : [])),
   );
 
-/** The chat a press opens: the matter's voice, and what it rests on and what was prepared in the composer, not yet sent. */
-export function chatOf(matter: MatterRow, localize: Localize): string {
+/** What the composer of a matter's chat starts with: what it rests on and what was prepared. */
+export function promptOf(matter: MatterRow, localize: Localize): string {
   const all = [matter, ...(matter.also ?? [])];
   const files = filesOf(all);
-  const prompt = [
+  return [
     localize('com_ui_matter_prompt', { 0: matter.title }),
     ...all.map((one) => one.summary),
     files.length > 0 ? localize('com_ui_matter_prompt_files', { 0: files.join(', ') }) : '',
@@ -43,7 +45,11 @@ export function chatOf(matter: MatterRow, localize: Localize): string {
   ]
     .filter((part) => part !== '')
     .join('\n\n');
-  return `/c/new?spec=${encodeURIComponent(matter.voice)}&prompt=${encodeURIComponent(prompt)}`;
+}
+
+/** The chat a press opens: the matter's voice. Only its id is in the address: its words are from mail and pages of others. */
+export function chatOf(matter: MatterRow): string {
+  return `/c/new?spec=${encodeURIComponent(matter.voice)}&matter=${encodeURIComponent(matter.id)}`;
 }
 
 export function rowOfMatter(
@@ -53,7 +59,8 @@ export function rowOfMatter(
   lang?: string,
 ): InitiativeRow {
   const all = [matter, ...(matter.also ?? [])];
-  const ids = all.map((one) => one.id);
+  /** The row's own matter last: should one of the others fail, the row is still there to say so. */
+  const ids = [...all.slice(1), matter].map((one) => one.id);
   const files = filesOf(all);
   const questions = all.flatMap((one) =>
     one.work.flatMap((work) => (work.kind === 'question' ? [work.text] : [])),
@@ -82,7 +89,8 @@ export function rowOfMatter(
     icon: Sparkles,
     title: matter.title,
     note: matter.note ?? deadline,
-    state: matter.state,
+    /** Nothing is stopped by a matter, a question of it included: only a job's question is `blocking`. */
+    state: 'waiting',
     summary: matter.summary,
     facts: [
       ...(deadline ? [{ label: localize('com_ui_matter_deadline'), value: deadline }] : []),
@@ -103,7 +111,7 @@ export function rowOfMatter(
       {
         id: 'open',
         label: localize('com_ui_matter_open'),
-        to: chatOf(matter, localize),
+        to: chatOf(matter),
         run: async () => {},
       },
       say('done', localize('com_ui_matter_done')),
@@ -147,10 +155,45 @@ export function aboutTitles(answer: MattersAnswer | undefined): string {
     .join(', ');
 }
 
+/** What the rounds hold, for a new chat of an installation that has them on: none in a temporary chat, cached answers included. */
 export function useMatters(): MattersAnswer | undefined {
   const { isAuthenticated } = useAuthContext();
   const isTemporary = useRecoilValue(temporaryStore.isTemporary);
-  return useMattersQuery(isAuthenticated && !isTemporary).data;
+  const enabled = useGetStartupConfig().data?.initiativeEnabled === true;
+  const { data, isError } = useMattersQuery(isAuthenticated && enabled && !isTemporary);
+  /** A held copy whose read failed holds room for nothing. */
+  return isTemporary || !enabled || (isError && data?.held != null) ? undefined : data;
+}
+
+/**
+ * The composer of a chat opened on a matter (`?matter=<id>`): once the matters are read, its words take the id's place in the
+ * address, on this page only, where `useQueryParams` puts them in the composer and strips them. An id no longer listed is dropped.
+ */
+export function useOpenMatter(): void {
+  const localize = useLocalize();
+  const [params, setParams] = useSearchParams();
+  const answer = useMatters();
+  const [asked, setAsked] = useState<{ id: string; spec: string } | null>(null);
+  const id = params.get('matter');
+  const spec = params.get('spec') ?? '';
+  useEffect(() => {
+    if (id != null) {
+      setAsked({ id, spec });
+    }
+  }, [id, spec]);
+  useEffect(() => {
+    if (asked == null || answer == null || answer.held != null) {
+      return;
+    }
+    const matter = answer.rows.find((row) => row.id === asked.id);
+    setAsked(null);
+    setParams(
+      matter
+        ? new URLSearchParams({ spec: asked.spec, prompt: promptOf(matter, localize) })
+        : new URLSearchParams(asked.spec ? { spec: asked.spec } : {}),
+      { replace: true },
+    );
+  }, [asked, answer, localize, setParams]);
 }
 
 export function useMatterRows(): InitiativeRow[] {

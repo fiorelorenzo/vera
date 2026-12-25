@@ -18,7 +18,7 @@ jest.mock('~/server/services/initiative', () => ({
 }));
 const mockSetState = jest.fn();
 jest.mock('~/server/services/matters', () => ({
-  setMatterState: (...args) => mockSetState(...args),
+  answerMatter: (...args) => mockSetState(...args),
 }));
 jest.mock('~/server/services/initiative/feed', () => ({ feedFor: jest.fn() }));
 jest.mock('~/server/middleware', () => ({

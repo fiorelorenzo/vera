@@ -184,4 +184,15 @@ describe('the last pass', () => {
       .findOne({ user: 'alice' });
     expect(found.brief).toBeUndefined();
   });
+
+  it("is made of the rounds' matters alone, not the quick prompts job's", async () => {
+    await matters.noteMatter('alice', {
+      voice: 'acme',
+      sources: [{ kind: 'topic', ref: 'c1' }],
+      title: 'An old suggestion',
+      prepared: [{ kind: 'prompt', text: 'Pick up where you left off' }],
+    });
+    const { rows } = await feed();
+    expect(rows.map((row) => row.title)).not.toContain('An old suggestion');
+  });
 });

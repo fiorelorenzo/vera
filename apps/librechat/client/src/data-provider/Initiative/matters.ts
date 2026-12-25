@@ -30,6 +30,8 @@ export interface MatterRow extends Matter {
 export interface MattersAnswer {
   /** The opening line and the ids of the matters it speaks of. */
   line: { text: string; about: string[] } | null;
+  /** Only on the copy kept on this device (`Boot/bootCopy.ts`), which holds no word of a matter: how many rows to hold room for. */
+  held?: number;
   rows: MatterRow[];
   checked: Array<Pick<Matter, 'id' | 'voice' | 'voiceLabel' | 'title'>>;
 }
@@ -48,7 +50,11 @@ export function useMattersQuery(enabled: boolean) {
   });
 }
 
-/** Records what the person says of these matters: one row may hold several. */
+/**
+ * Records what the person says of these matters: one row may hold several. The list is read again only once all are recorded,
+ * without holding the answer back: a row that left before it said what became of it would read as gone, and one that failed
+ * half way stays to say so.
+ */
 export function useMatterAction() {
   const queryClient = useQueryClient();
   return useMutation(
@@ -57,6 +63,10 @@ export function useMatterAction() {
         await request.post(`${url()}/${id}`, { action });
       }
     },
-    { onSettled: () => queryClient.invalidateQueries(MATTERS_KEY) },
+    {
+      onSuccess: () => {
+        void queryClient.invalidateQueries(MATTERS_KEY);
+      },
+    },
   );
 }

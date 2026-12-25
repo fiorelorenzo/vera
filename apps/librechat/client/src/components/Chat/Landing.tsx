@@ -9,13 +9,14 @@ import Description from '~/components/ui/Description';
 import GetStarted from '~/components/Chat/GetStarted';
 import ConversationStarters from '~/components/Chat/Input/ConversationStarters';
 import Initiative from '~/components/Chat/Initiative/Initiative';
-import { aboutTitles, useMatters } from '~/components/Chat/Initiative/matterRows';
+import HeldMatters from '~/components/Chat/Initiative/HeldMatters';
+import { aboutTitles, useMatters, useOpenMatter } from '~/components/Chat/Initiative/matterRows';
 import { useGetEndpointsQuery, useGetStartupConfig } from '~/data-provider';
 import { getIconEndpoint, getEntity, getModelSpec } from '~/utils';
 import { useLocalize, useAuthContext, useGreeting } from '~/hooks';
 import { useChatSettings } from '~/Providers/ChatSettingsContext';
 import ConvoIcon from '~/components/Endpoints/ConvoIcon';
-import { VoiceAvatar, useVoiceLook } from '~/components/Face';
+import { VoiceAvatar, useIsRootVoice, useVoiceLook } from '~/components/Face';
 
 const containerClassName =
   'relative flex h-full items-center justify-center rounded-full bg-presentation text-text-primary';
@@ -123,7 +124,12 @@ export default function Landing({ centerFormOnLanding }: { centerFormOnLanding: 
 
   /** What counts most now, in Vera's words, takes the greeting's place on her own new chat; with nothing to say she greets. */
   const matters = useMatters();
-  const openingLine = !isTemporary && (faceOnLanding || !name) ? matters?.line?.text : null;
+  const isRootVoice = useIsRootVoice(conversation?.agent_id);
+  const ownLine = !isTemporary && isRootVoice ? matters?.line : null;
+  const openingLine = ownLine?.text || null;
+  /** The copy kept on this device knows there is a line and not its words: the heading holds its place. */
+  const lineHeld = ownLine != null && matters?.held != null;
+  useOpenMatter();
   /** A heading keeps a line under it in a temporary chat, and under Vera's opening line, which says which matters it speaks of.
    *  A voice's own description is not shown on the new chat screen. */
   let description = '';
@@ -209,7 +215,7 @@ export default function Landing({ centerFormOnLanding }: { centerFormOnLanding: 
 
   /** The heading: empty room while the voice is unknown, the voice's name, or the tenant's greeting. */
   let heading: ReactNode;
-  if (identityPending) {
+  if (identityPending || lineHeld) {
     heading = <div aria-hidden="true" className="h-9 w-28" />;
   } else if (name && openingLine == null) {
     heading = (
@@ -267,13 +273,14 @@ export default function Landing({ centerFormOnLanding }: { centerFormOnLanding: 
           </div>
           {heading}
         </div>
-        {isTemporary && (
+        {description !== '' && (
           <Description
             description={description}
             className="animate-fadeIn text-text-secondary mt-4 max-w-md text-center text-sm font-normal"
           />
         )}
         <GetStarted />
+        {matters?.held ? <HeldMatters count={matters.held} /> : null}
         <Initiative fallback={<ConversationStarters />} />
       </div>
     </div>

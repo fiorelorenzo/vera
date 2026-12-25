@@ -19,7 +19,10 @@ const MAX_ROWS = 60;
  */
 async function openMatters(userId, voices) {
   const allowed = new Set(voices);
-  const rows = (await db.getPersonMatters(userId)).filter((row) => allowed.has(row.voice));
+  /** A matter of the rounds carries what they found (`brief`): the quick prompts job's records are not Vera's work. */
+  const rows = (await db.getPersonMatters(userId)).filter(
+    (row) => allowed.has(row.voice) && row.prepared?.some((entry) => entry.kind === 'brief'),
+  );
   const closed = await matters.closedKeys(
     userId,
     rows.map((row) => row.key),

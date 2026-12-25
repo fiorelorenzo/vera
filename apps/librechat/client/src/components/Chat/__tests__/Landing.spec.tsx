@@ -80,7 +80,9 @@ jest.mock('~/utils', () => ({
 }));
 
 let mockFaceOnLanding = false;
+let mockRoot: string | undefined;
 jest.mock('~/components/Face', () => ({
+  useIsRootVoice: (agentId?: string) => agentId === mockRoot,
   useVoiceLook: () => (mockFaceOnLanding ? { look: { character: 'bob' } } : undefined),
   VoiceAvatar: ({ fallback }: { fallback: React.ReactNode }) => (
     <span data-testid="landing-face">{fallback}</span>
@@ -90,9 +92,11 @@ jest.mock('~/components/Face', () => ({
 jest.mock('~/components/Chat/GetStarted', () => () => null);
 jest.mock('~/components/Chat/Input/ConversationStarters', () => () => null);
 jest.mock('~/components/Chat/Initiative/Initiative', () => () => null);
+jest.mock('~/components/Chat/Initiative/HeldMatters', () => () => null);
 jest.mock('~/components/Chat/Initiative/matterRows', () => ({
   useMatters: () => mockMatters,
   aboutTitles: () => 'Call at eleven',
+  useOpenMatter: () => {},
 }));
 jest.mock('~/components/Endpoints/ConvoIcon', () => () => <span data-testid="convo-icon" />);
 
@@ -183,10 +187,25 @@ describe("Vera's opening line", () => {
     mockMatters = undefined;
   });
 
+  afterAll(() => {
+    mockRoot = undefined;
+  });
+
+  it("takes the root voice's heading, with what it speaks of under it", () => {
+    mockRoot = 'agent-1';
+    mockMatters = { line: { text: 'You are in two places at eleven.', about: ['a'] } };
+    renderLanding();
+    expect(screen.getByText('You are in two places at eleven.')).toBeInTheDocument();
+    expect(screen.getByText('com_ui_matter_line_about')).toBeInTheDocument();
+    expect(screen.queryByText('Portal Remote Agent')).not.toBeInTheDocument();
+  });
+
   it('does not take the heading of another voice, and is not shown in a temporary chat', () => {
+    mockRoot = 'agent-2';
     mockMatters = { line: { text: 'You are in two places at eleven.', about: ['a'] } };
     renderLanding();
     expect(screen.getByText('Portal Remote Agent')).toBeInTheDocument();
+    mockRoot = 'agent-1';
     renderLanding({ isTemporary: true });
     expect(screen.queryByText('You are in two places at eleven.')).not.toBeInTheDocument();
   });

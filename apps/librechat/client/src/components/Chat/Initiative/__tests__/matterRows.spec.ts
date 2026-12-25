@@ -1,4 +1,4 @@
-import { aboutTitles, chatOf, rowOfChecked, rowOfMatter } from '../matterRows';
+import { aboutTitles, chatOf, promptOf, rowOfChecked, rowOfMatter } from '../matterRows';
 import { localize as strings } from '../localize.fixture';
 import type { MatterRow } from '~/data-provider/Initiative/matters';
 
@@ -30,12 +30,14 @@ const act = jest.fn().mockResolvedValue(undefined);
 
 beforeEach(() => act.mockClear());
 
-it('opens a chat of the matter voice with its sources and work in the composer, sending nothing', () => {
-  const url = new URL(chatOf(matter, localize), 'http://head');
+it('opens a chat of the matter voice by its id, with no word of it in the address', () => {
+  const url = new URL(chatOf(matter), 'http://head');
   expect(url.pathname).toBe('/c/new');
-  expect(url.searchParams.get('spec')).toBe('acme');
-  expect(url.searchParams.get('submit')).toBeNull();
-  const prompt = url.searchParams.get('prompt') ?? '';
+  expect([...url.searchParams]).toEqual([
+    ['spec', 'acme'],
+    ['matter', 'a'],
+  ]);
+  const prompt = promptOf(matter, localize);
   expect(prompt).toContain('Vera/2026-03-02-a/figures.xlsx');
   expect(prompt).toContain('mail m1');
 });
@@ -50,7 +52,7 @@ it('records what the person says on every matter of the row, and says why when i
   ]);
   expect(row.items?.map((item) => item.title)).toEqual(['Interview at eleven']);
   await row.actions[2].run({ draft: {} });
-  expect(act).toHaveBeenCalledWith(['a', 'b'], 'put_off');
+  expect(act).toHaveBeenCalledWith(['b', 'a'], 'put_off');
   act.mockRejectedValueOnce(new Error('500'));
   await expect(row.actions[1].run({ draft: {} })).rejects.toThrow(
     localize('com_ui_ask_error_unreachable'),

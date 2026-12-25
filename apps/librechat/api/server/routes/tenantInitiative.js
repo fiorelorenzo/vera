@@ -20,7 +20,7 @@ const { fetchInitiative, fetchInitiativeSources } = require('~/server/services/t
 const { feedFor } = require('~/server/services/initiative/feed');
 const { initiativeOn, personWants } = require('~/server/services/initiative');
 const { MORNING_HOUR, localTime, zoneOf } = require('~/server/services/initiative/timezone');
-const { setMatterState } = require('~/server/services/matters');
+const { answerMatter } = require('~/server/services/matters');
 const { updateUser } = require('~/models');
 
 const router = express.Router();
@@ -82,7 +82,7 @@ router.post('/matters/:id', express.json({ limit: '1kb' }), async (req, res) => 
   try {
     const returnAt = action === 'put_off' ? await nextMorning(req.user, Date.now()) : undefined;
     /** Only a matter of this person is found: the store carries the person in every query. */
-    const moved = await setMatterState(req.user.id, req.params.id, ACTIONS[action], { returnAt });
+    const moved = await answerMatter(req.user.id, req.params.id, ACTIONS[action], { returnAt });
     return moved ? res.json({ ok: true }) : res.status(404).json({ error: 'no such matter' });
   } catch (error) {
     logger.error(`[tenant/initiative] a matter could not be moved: ${error?.message ?? error}`);
