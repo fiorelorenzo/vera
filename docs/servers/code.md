@@ -401,7 +401,7 @@ A Jira card says nothing of its blocker, since a client reads what is written th
 | `code` | With | The card waits for |
 | --- | --- | --- |
 | `question` | | an answer to its run's question |
-| `unread` | | its tracker to answer for it |
+| `unread` | | its tracker to answer for it, or to accept the mark of a card Vera would take by herself |
 | `usage-limit` | `until` | a provider's limit to reset |
 | `blocked` | `by` | those cards to be finished |
 | `no-machine` | | a machine of its person to be online |

@@ -192,7 +192,8 @@ export function createBoard({ store, tracker, projects = [], limits = {}, archit
   const reasonsOf = (state, key, card) => {
     const reasons = [];
     if (card.state === "awaiting-owner") reasons.push({ code: "question" });
-    if (unreadable.get(key) > now() || silent.get(card.installation) > now()) reasons.push({ code: "unread" });
+    // A ready card its tracker would not mark is passed over like one it did not answer for.
+    if (unreadable.get(key) > now() || unmarkable.get(key) > now() || silent.get(card.installation) > now()) reasons.push({ code: "unread" });
     if (card.notBefore > now()) reasons.push({ code: "usage-limit", until: new Date(card.notBefore).toISOString() });
     if (blocked(card)) reasons.push({ code: "blocked", by: card.blockedBy.map(({ identifier }) => identifier) });
     const limit = full(state, card);
