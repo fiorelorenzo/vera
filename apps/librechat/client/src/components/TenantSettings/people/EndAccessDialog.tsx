@@ -100,6 +100,7 @@ export function EndAccessDialog({ open, onClose, email, roleName, onJob, onErase
           <ul className="text-text-secondary list-disc space-y-1 pl-5 text-sm">
             <li>{t('com_tenant_settings_people_end_effect_now')}</li>
             <li>{t('com_tenant_settings_people_end_effect_signin')}</li>
+            <li>{t('com_tenant_settings_people_end_effect_projects')}</li>
             <li>{t('com_tenant_settings_people_end_effect_records')}</li>
           </ul>
           <p className="text-text-secondary text-sm">{t('com_tenant_settings_people_end_again')}</p>

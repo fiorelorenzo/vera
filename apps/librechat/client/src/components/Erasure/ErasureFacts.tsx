@@ -14,14 +14,20 @@ const SECTIONS: Array<{ title: string; items: string[] }> = [
   },
   {
     title: 'com_erase_passed_title',
-    items: ['com_erase_passed_projects', 'com_erase_passed_shared'],
+    items: [
+      'com_erase_passed_projects',
+      'com_erase_passed_shared',
+      'com_erase_passed_accounts',
+    ],
   },
   {
     title: 'com_erase_stays_title',
     items: [
       'com_erase_stays_audit',
       'com_erase_stays_backups',
+      'com_erase_stays_history',
       'com_erase_stays_shared_memory',
+      'com_erase_stays_text',
       'com_erase_stays_outside',
       'com_erase_stays_logs',
     ],

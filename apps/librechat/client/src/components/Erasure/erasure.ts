@@ -7,7 +7,7 @@ import type { TranslationKeys } from '~/hooks';
  * view make. The job runs on the server and goes on by itself; a record names nobody, only an opaque id.
  */
 export type StoreState = 'pending' | 'done' | 'nothing' | 'failed' | 'kept';
-export type ErasureState = 'running' | 'waiting' | 'done';
+export type ErasureState = 'running' | 'waiting' | 'done' | 'cancelled';
 
 export type ErasureRecord = {
   ref: string;
@@ -18,6 +18,8 @@ export type ErasureRecord = {
   startedAt: string;
   finishedAt?: string;
   nextAttemptAt?: string;
+  /** Nothing is erased yet, so it can still be called off. */
+  cancellable?: boolean;
   stores: Array<{
     id: string;
     state: StoreState;
@@ -34,6 +36,10 @@ export type ErasureList = {
   erasures: ErasureRecord[];
   ended: EndedAccount[];
 };
+
+/** Whether the job is over: finished, or called off before anything was erased. */
+export const isOver = (record: ErasureRecord) =>
+  record.state === 'done' || record.state === 'cancelled';
 
 /** What deleting one's own account does here: `erases` is the whole erasure, and `reason` says why this account may not. */
 export type SelfErasure = { erases: boolean; allowed: boolean; reason?: string };
@@ -55,7 +61,7 @@ export function useErasures(enabled: boolean) {
     retry: false,
     /** A job that is running or waiting its turn changes by itself. */
     refetchInterval: (data) =>
-      data?.erasures.some((record) => record.state !== 'done') ? 5000 : false,
+      data?.erasures.some((record) => !isOver(record)) ? 5000 : false,
   });
 }
 
@@ -84,6 +90,14 @@ export function useRetryErasure() {
   );
 }
 
+export function useCancelErasure() {
+  const refresh = useRefresh();
+  return useMutation<{ erasure: ErasureRecord }, unknown, string>(
+    (ref) => request.post(`${PEOPLE()}/erasures/${encodeURIComponent(ref)}/cancel`, {}),
+    { onSettled: refresh },
+  );
+}
+
 const CODES = [
   'forbidden',
   'owner',
@@ -93,6 +107,11 @@ const CODES = [
   'no_account',
   'sync_account',
   'not_configured',
+  'needs_settings',
+  'too_late',
+  'busy',
+  'unreachable',
+  'not_found',
 ] as const;
 
 /** The key of the sentence for what the head refused with, or the general one. */
@@ -108,12 +127,45 @@ export const STORE_STATE_KEY = (state: StoreState) =>
 export const ERASURE_STATE_KEY = (state: ErasureState) =>
   `com_erase_state_${state}` as TranslationKeys;
 
-/** The details that are a sentence of their own; another is the server's words about a failure. */
-export const DETAIL_KEY: Record<string, TranslationKeys> = {
-  off: 'com_erase_detail_off' as TranslationKeys,
-  remote: 'com_erase_detail_remote' as TranslationKeys,
-  not_revoked: 'com_erase_detail_not_revoked' as TranslationKeys,
-};
+const DETAILS = [
+  'cleanup_running',
+  'history',
+  'lockout',
+  'no_answer',
+  'no_config',
+  'not_configured',
+  'not_revoked',
+  'not_verified',
+  'off',
+  'off_unchecked',
+  'remaining',
+  'search_off',
+  'shared_address',
+  'shared_provider',
+  'storage_off',
+  'unreachable',
+  'unsupported',
+  'waits_accounts',
+  'waits_config',
+] as const;
+
+/**
+ * The key of the sentence for a store's detail. A detail is a code, sometimes followed by `: ` and the server's words; anything else
+ * is the server's words alone, and has no key.
+ */
+export function detailKey(detail: string): TranslationKeys | null {
+  const [code] = detail.split(':', 1);
+  const known = DETAILS.find((candidate) => candidate === code);
+  return known ? (`com_erase_detail_${known}` as TranslationKeys) : null;
+}
 
 /** Where the sign-in page reads that the account that just left was being erased. */
 export const ERASED_FLAG = 'vera:erased';
+
+/** What the sign-in page is told: `unrevoked` when access stays at a provider, otherwise where the job stands. */
+export function signedOutFlag(record: ErasureRecord): string {
+  const unrevoked = record.stores.some(
+    (store) => store.detail === 'not_revoked' || store.detail === 'shared_provider',
+  );
+  return unrevoked ? 'unrevoked' : record.state;
+}

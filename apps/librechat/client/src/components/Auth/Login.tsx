@@ -12,6 +12,11 @@ import { useAuthContext } from '~/hooks/AuthContext';
 import { useLocalize } from '~/hooks';
 import LoginForm from './LoginForm';
 
+const ERASED_MESSAGE: Record<string, string> = {
+  done: 'com_erase_signed_out_done',
+  unrevoked: 'com_erase_signed_out_unrevoked',
+};
+
 interface LoginLocationState {
   redirect_to?: string;
 }
@@ -135,7 +140,7 @@ function Login() {
           className="border-status-success-border bg-status-success-subtle text-text-primary mb-4 rounded-lg border px-4 py-3 text-sm"
         >
           {localize(
-            erased === 'done' ? 'com_erase_signed_out_done' : 'com_erase_signed_out_running',
+            (ERASED_MESSAGE[erased] ?? 'com_erase_signed_out_running') as TranslationKeys,
           )}
         </p>
       )}

@@ -4,6 +4,8 @@ import { ErasureStores } from '~/components/Erasure/ErasureStores';
 import {
   ERASURE_STATE_KEY,
   erasureProblemKey,
+  isOver,
+  useCancelErasure,
   useRetryErasure,
   type ErasureList,
   type ErasureRecord,
@@ -18,6 +20,8 @@ const day = (iso: string, language: string) =>
 function Record({ record, language }: { record: ErasureRecord; language: string }) {
   const t = useLocalize();
   const retry = useRetryErasure();
+  const cancel = useCancelErasure();
+  const error = retry.error ?? cancel.error;
   const [shown, setShown] = useState(false);
   const failed = record.stores.some((store) => store.state === 'failed');
   return (
@@ -33,7 +37,7 @@ function Record({ record, language }: { record: ErasureRecord; language: string 
             </span>
           </p>
         </div>
-        {record.state === 'done' ? null : (
+        {isOver(record) ? null : (
           <Button
             type="button"
             variant="outline"
@@ -44,6 +48,17 @@ function Record({ record, language }: { record: ErasureRecord; language: string 
             {t('com_erase_retry')}
           </Button>
         )}
+        {record.cancellable ? (
+          <Button
+            type="button"
+            variant="outline"
+            className="min-h-11"
+            loading={cancel.isLoading}
+            onClick={() => cancel.mutate(record.ref)}
+          >
+            {t('com_erase_cancel')}
+          </Button>
+        ) : null}
         <Button
           type="button"
           variant="outline"
@@ -54,9 +69,12 @@ function Record({ record, language }: { record: ErasureRecord; language: string 
           {t(shown ? 'com_erase_hide' : 'com_erase_show')}
         </Button>
       </div>
-      {retry.error ? (
+      {record.cancellable ? (
+        <p className="text-text-secondary mt-1 text-xs">{t('com_erase_cancel_help')}</p>
+      ) : null}
+      {error ? (
         <Callout tone="error" role="alert" className="mt-2">
-          {t(erasureProblemKey(retry.error))}
+          {t(erasureProblemKey(error))}
         </Callout>
       ) : null}
       {shown ? (

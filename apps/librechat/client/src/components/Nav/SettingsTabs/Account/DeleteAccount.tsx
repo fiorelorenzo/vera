@@ -21,13 +21,19 @@ import type { TranslationKeys } from '~/hooks';
 import type { ErasureRecord } from '~/components/Erasure/erasure';
 import BackupCodeInput, { isBackupCode } from '~/components/Auth/BackupCodeInput';
 import { ErasureFacts } from '~/components/Erasure/ErasureFacts';
-import { ERASED_FLAG, useSelfErasure } from '~/components/Erasure/erasure';
+import { ERASED_FLAG, signedOutFlag, useSelfErasure } from '~/components/Erasure/erasure';
 import { useDeleteUserMutation } from '~/data-provider';
 import { useAuthContext } from '~/hooks/AuthContext';
 import { LocalizeFunction } from '~/common';
 import { useLocalize } from '~/hooks';
 import { cn } from '~/utils';
 import ActionRow from '../ActionRow';
+
+/** Why deleting one's own account is refused here, by the server's reason. */
+const REFUSED_HELP: Record<string, TranslationKeys> = {
+  owner: 'com_erase_self_owner',
+  needs_settings: 'com_erase_self_needs_settings' as TranslationKeys,
+};
 
 const DeleteAccount = ({ disabled = false }: { title?: string; disabled?: boolean }) => {
   const localize = useLocalize();
@@ -38,13 +44,13 @@ const DeleteAccount = ({ disabled = false }: { title?: string; disabled?: boolea
   const refused = erasure?.allowed === false;
   let help: TranslationKeys = erases ? 'com_erase_self_help' : 'com_settings_delete_account_help';
   if (refused) {
-    help = erasure?.reason === 'owner' ? 'com_erase_self_owner' : 'com_erase_self_protected';
+    help = REFUSED_HELP[erasure?.reason ?? ''] ?? 'com_erase_self_protected';
   }
   const { mutate: deleteUser, isLoading: isDeleting } = useDeleteUserMutation({
     onSuccess: (data) => {
-      const state = (data as { erasure?: ErasureRecord } | undefined)?.erasure?.state;
-      if (state) {
-        sessionStorage.setItem(ERASED_FLAG, state);
+      const record = (data as { erasure?: ErasureRecord } | undefined)?.erasure;
+      if (record) {
+        sessionStorage.setItem(ERASED_FLAG, signedOutFlag(record));
       }
       logout();
     },
