@@ -1,7 +1,8 @@
 /**
  * TENANT-ONLY. Never goes upstream: see docs/head/settings.md ("Invite and reset links").
  *
- * A person is added to an installation, and a lost password is reset, with a link an administrator hands over (* `docs/multi-user.md`, "Adding a person with a link"). No email is sent: the head shows the link once to whoever made it.
+ * A person is added to an installation, and a lost password is reset, with a link an administrator makes (`docs/multi-user.md`, "Adding a person with a link"). The head shows the link once to whoever made it, and mails it where mail is
+ * configured (`tenantAccountMail.js`, `docs/head/mail.md`).
  *
  *   - The link is `<domain>/invite#<token>`: the token sits in the fragment, so no server, proxy or log ever sees it in a URL,
  *     and the page posts it in a body. The token is 32 random bytes; only its SHA-256 is stored (the `Token` collection, TTL
@@ -40,15 +41,27 @@ const {
   joinsByRoster,
 } = require('./tenantAccess');
 
-/** `Token.type` of an invite and of a reset. */
-const TYPES = Object.freeze({ invite: 'tenant_invite', reset: 'tenant_reset' });
+/** `Token.type` of an invite, of a reset and of an address to confirm. */
+const TYPES = Object.freeze({
+  invite: 'tenant_invite',
+  reset: 'tenant_reset',
+  verify: 'tenant_verify',
+});
 const KINDS = Object.freeze(Object.keys(TYPES));
+/** The kinds an administrator makes; a confirmation is made by the change of an address alone. */
+const MADE_BY_HAND = Object.freeze(['invite', 'reset']);
 /** `Token.type` of a guest's link: not in `TYPES`, so the People page's list of pending links never shows it. */
 const GUEST_TYPE = 'tenant_guest';
 /** Every type of link this file claims. */
 const CLAIMABLE_TYPES = Object.freeze([...Object.values(TYPES), GUEST_TYPE]);
-/** How long a link lives, in seconds: an invite is passed on by hand and may wait days, a reset is wanted at once. */
-const LIFETIME_SECONDS = Object.freeze({ invite: 7 * 24 * 60 * 60, reset: 24 * 60 * 60 });
+/** How long a link lives, in seconds: an invite may wait days, a reset is wanted at once. */
+const LIFETIME_SECONDS = Object.freeze({
+  invite: 7 * 24 * 60 * 60,
+  reset: 24 * 60 * 60,
+  verify: 24 * 60 * 60,
+});
+/** A reset the person asked for from the sign-in page is read at once. */
+const OWN_RESET_SECONDS = 60 * 60;
 const PASSWORD_MIN = Math.max(parseInt(process.env.MIN_PASSWORD_LENGTH, 10) || 8, 8);
 const PASSWORD_MAX = 128;
 const NAME_MAX = 80;
@@ -113,8 +126,57 @@ function createInvites(deps) {
     if (record.type === GUEST_TYPE) {
       return 'guest';
     }
-    return record.type === TYPES.reset ? 'reset' : 'invite';
+    return KINDS.find((kind) => TYPES[kind] === record.type) ?? 'invite';
   };
+
+  /** Writes a new link for `email`, stopping any earlier one of its type, and answers its token. */
+  async function write({ type, email, userId, seconds, metadata }) {
+    const token = mintToken();
+    const expiresAt = new Date(now() + seconds * 1000);
+    await Token.deleteMany({ email, type });
+    await Token.create({
+      userId,
+      email,
+      type,
+      token: hashOf(token),
+      createdAt: new Date(now()),
+      expiresAt,
+      metadata,
+    });
+    return { token, expiresAt };
+  }
+
+  /**
+   * A link the head mails by itself, so it needs no administrator: a password the person asked for (the owner's too: it reaches the
+   * owner's mailbox alone), or a new address to confirm. Null where the address has no account that may use it.
+   * @param {{ email: string, kind: 'reset' | 'verify' }} args
+   * @returns {Promise<{ token: string, expiresAt: Date } | null>}
+   */
+  async function mintOwn({ email: rawEmail, kind }) {
+    const email = normalizeEmail(rawEmail);
+    if (!tenantActive() || !EMAIL.test(email) || (kind === 'reset' && !passwordsOn())) {
+      return null;
+    }
+    const account = await User.findOne(
+      { email },
+      '_id provider accessEndedAt guestExpiresAt',
+    ).lean();
+    if (
+      !account ||
+      isAccessEnded(account, now()) ||
+      (kind === 'reset' && (account.provider ?? 'local') !== 'local') ||
+      (await require('./tenantErasure').isErasingAddress(email))
+    ) {
+      return null;
+    }
+    return write({
+      type: TYPES[kind],
+      email,
+      userId: account._id,
+      seconds: kind === 'reset' ? OWN_RESET_SECONDS : LIFETIME_SECONDS[kind],
+      metadata: { mailed: true },
+    });
+  }
 
   /** Whether a guest's link still means something: its account is a guest's and neither ended nor past its days. */
   const liveGuest = (account) =>
@@ -127,21 +189,16 @@ function createInvites(deps) {
    */
   async function mintGuest({ userId, email: rawEmail, guestExpiresAt, by }) {
     const email = normalizeEmail(rawEmail);
-    const token = mintToken();
-    const expiresAt = new Date(
-      Math.min(now() + LIFETIME_SECONDS.invite * 1000, new Date(guestExpiresAt).getTime()),
-    );
-    await Token.deleteMany({ email, type: GUEST_TYPE });
-    await Token.create({
-      userId,
-      email,
+    return write({
       type: GUEST_TYPE,
-      token: hashOf(token),
-      createdAt: new Date(now()),
-      expiresAt,
+      email,
+      userId,
+      seconds: Math.min(
+        LIFETIME_SECONDS.invite,
+        (new Date(guestExpiresAt).getTime() - now()) / 1000,
+      ),
       metadata: { role: GUEST_ROLE, by: String(by ?? '') },
     });
-    return { token, expiresAt };
   }
 
   /** The head's own role name for a declared role: the administrators' is `ADMIN`; a custom one only once `sync-roles` made it. */
@@ -161,7 +218,7 @@ function createInvites(deps) {
     if (!tenantActive() || tenantAccess() === null) {
       return failure(404, 'not_found');
     }
-    if (!KINDS.includes(kind)) {
+    if (!MADE_BY_HAND.includes(kind)) {
       return failure(400, 'bad_kind');
     }
     const email = normalizeEmail(rawEmail);
@@ -202,16 +259,11 @@ function createInvites(deps) {
       }
     }
 
-    const token = mintToken();
-    const expiresAt = new Date(now() + LIFETIME_SECONDS[kind] * 1000);
-    await Token.deleteMany({ email, type: TYPES[kind] });
-    await Token.create({
-      userId: account?._id ?? new mongoose.Types.ObjectId(),
-      email,
+    const { token, expiresAt } = await write({
       type: TYPES[kind],
-      token: hashOf(token),
-      createdAt: new Date(now()),
-      expiresAt,
+      email,
+      userId: account?._id ?? new mongoose.Types.ObjectId(),
+      seconds: LIFETIME_SECONDS[kind],
       metadata: { role: role?.name ?? null, by: String(actor?.id ?? actor?._id ?? '') },
     });
     if (kind === 'invite' && !passwordsOn()) {
@@ -258,7 +310,7 @@ function createInvites(deps) {
         : failure(404, 'invalid_link');
     }
     const live = account && account.accessEndedAt == null;
-    if ((kind === 'invite' && live) || (kind === 'reset' && !live)) {
+    if (kind === 'invite' ? live : !live) {
       return failure(404, 'invalid_link');
     }
     const role = kind === 'invite' ? rosterRoleOf(record.email) : null;
@@ -275,10 +327,28 @@ function createInvites(deps) {
     };
   }
 
-  /** Whether `token` is a guest's link that still stands (not claimed): so a guest may set its password where company sign-in turned passwords off. */
-  async function guestLinkPending(token) {
+  /**
+   * The type of the link `token` still stands for (not claimed), or null: a guest may set its password where company sign-in turned
+   * passwords off, and a confirmation of an address sets none.
+   */
+  async function pendingType(token) {
     const query = claimable(token);
-    return query ? (await Token.exists({ ...query, type: GUEST_TYPE })) != null : false;
+    return query ? ((await Token.findOne(query, 'type').lean())?.type ?? null) : null;
+  }
+
+  /** Uses a confirmation link: mail reaches the person at this address. It signs nobody in and changes no password. */
+  async function confirmAddress(token) {
+    const claimed = await Token.findOneAndDelete(claimable(token)).lean();
+    if (!claimed) {
+      return failure(404, 'invalid_link');
+    }
+    const account = await User.findOne({ email: claimed.email }, '_id accessEndedAt').lean();
+    if (!account || account.accessEndedAt != null) {
+      return failure(404, 'invalid_link');
+    }
+    await updateAccount(account._id, { emailVerified: true });
+    logger.info(`[tenant/invites] address confirmed for ${claimed.email}`);
+    return { ok: true, kind: 'verify', userId: account._id, email: claimed.email };
   }
 
   /** A username that is free: the address's local part, with a short suffix when it is taken. */
@@ -304,8 +374,12 @@ function createInvites(deps) {
    * @returns {Promise<{ ok: true, kind: string, userId: unknown, email: string } | { ok: false, status: number, code: string }>}
    */
   async function redeem({ token, password, name }) {
+    const pending = await pendingType(token);
+    if (pending === TYPES.verify) {
+      return confirmAddress(token);
+    }
     /* A guest's link needs no company password door: the guest's own is the one it signs in by. */
-    if (!passwordsOn() && !(typeof token === 'string' && (await guestLinkPending(token)))) {
+    if (!passwordsOn() && pending !== GUEST_TYPE) {
       return failure(400, 'passwords_off');
     }
     if (
@@ -362,7 +436,12 @@ function createInvites(deps) {
         ) {
           return failure(404, 'invalid_link');
         }
-        await User.updateOne({ _id: account._id }, { $set: { password: hash } });
+        /* A link that came by mail proves the address too. */
+        const mailed = claimed.metadata?.get?.('mailed') ?? claimed.metadata?.mailed;
+        await User.updateOne(
+          { _id: account._id },
+          { $set: { password: hash, ...(mailed === true ? { emailVerified: true } : {}) } },
+        );
         await deleteAllUserSessions({ userId: account._id });
         logger.info(`[tenant/invites] reset link used for ${email}`);
         return { ok: true, kind, userId: account._id, email };
@@ -451,7 +530,9 @@ function createInvites(deps) {
       ok: true,
       pending,
       accounts: accounts.map((account) => account.email),
-      lifetimeHours: Object.fromEntries(KINDS.map((kind) => [kind, LIFETIME_SECONDS[kind] / 3600])),
+      lifetimeHours: Object.fromEntries(
+        MADE_BY_HAND.map((kind) => [kind, LIFETIME_SECONDS[kind] / 3600]),
+      ),
       passwords: passwordsOn(),
       joinPolicy: joinPolicyShown(),
     };
@@ -468,7 +549,7 @@ function createInvites(deps) {
   /** Stops a pending link (and, under `oidc` (company sign-in), the address's authorisation while it has no account). */
   async function revoke({ actor, email: rawEmail, kind }) {
     const email = normalizeEmail(rawEmail);
-    if (!KINDS.includes(kind) || !EMAIL.test(email)) {
+    if (!MADE_BY_HAND.includes(kind) || !EMAIL.test(email)) {
       return failure(400, 'bad_request');
     }
     const allowed = mayManagePerson(actor, email);
@@ -506,7 +587,7 @@ function createInvites(deps) {
     await Invited().deleteOne({ email });
   }
 
-  return { mint, mintGuest, inspect, redeem, list, revoke, forget, isInvitedAddress };
+  return { mint, mintOwn, mintGuest, inspect, redeem, list, revoke, forget, isInvitedAddress };
 }
 
 let shared;

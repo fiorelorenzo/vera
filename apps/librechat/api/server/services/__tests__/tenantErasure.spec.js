@@ -89,6 +89,7 @@ describe('the erasure job', () => {
   let eraseHead;
   let targets;
   let released;
+  let told;
   let revoke;
 
   const done = (ids) => Object.fromEntries(ids.map((id) => [id, { state: 'done', count: 1 }]));
@@ -102,6 +103,8 @@ describe('the erasure job', () => {
       revoke,
       holdAddress: async () => asked.push('hold'),
       releaseAddress: async (email) => released.push(email),
+      languageOf: async () => 'it',
+      tellErased: async (person) => told.push(person),
       opaqueOf: (userId) => `erased-${userId.slice(0, 12)}`,
       sign: ({ userId }) => ({ 'x-vera-identity': userId }),
       now: () => clock,
@@ -127,6 +130,7 @@ describe('the erasure job', () => {
     asked = [];
     answers = {};
     released = [];
+    told = [];
     targets = TARGETS;
     lockOut = jest.fn(async () => {
       asked.push('lockout');
@@ -157,6 +161,8 @@ describe('the erasure job', () => {
       ...SERVICES_DONE,
     ]);
     expect(released).toEqual(['ada@example.com']);
+    /* Told once it is over, in the language they had, and the record keeps neither. */
+    expect(told).toEqual([{ email: 'ada@example.com', language: 'it' }]);
     expect(view.state).toBe('done');
     expect(state(view, 'watches')).toBe('nothing');
     expect(JSON.stringify(view)).not.toMatch(/ada@example\.com/i);
@@ -632,6 +638,10 @@ describe('the head’s own records', () => {
       principalId: 'USER',
     });
     await mongoose.connection.collection('tenantinviteds').insertOne({ email });
+    await mongoose.connection.collection('tenantsignindevices').insertOne({ userId, hash: userId });
+    await mongoose.connection
+      .collection('tenantmailsends')
+      .insertOne({ to: email, kind: 'invite' });
     await mongoose.connection
       .collection('tenantguests')
       .insertOne({ userId: `guest${email}`, inviterId: userId, inviterEmail: email });
@@ -663,6 +673,8 @@ describe('the head’s own records', () => {
 
     expect(await theirs(ADA)).toEqual([]);
     expect(await theirs(GRACE)).toEqual(before);
+    const mailed = await mongoose.connection.collection('tenantmailsends').find().toArray();
+    expect(mailed.map((send) => send.to)).toEqual(['nada@example.com']);
     for (const dir of ['images', 'uploads']) {
       expect(fs.existsSync(path.join(root, dir, ADA))).toBe(false);
       expect(fs.existsSync(path.join(root, dir, GRACE, 'picture.png'))).toBe(true);

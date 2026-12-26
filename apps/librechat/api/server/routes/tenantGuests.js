@@ -24,6 +24,8 @@ const { identityHeaders } = require('~/server/services/tenantIdentity');
 const { requireJwtAuth } = require('~/server/middleware');
 const { tenantActive } = require('~/server/services/tenantAccess');
 const { defaultGuests } = require('~/server/services/tenantGuests');
+const { defaultMailer, mailOn } = require('~/server/services/tenantMail');
+const { defaultAccountMail } = require('~/server/services/tenantAccountMail');
 const tenantInviteLimiter = require('~/server/middleware/limiters/tenantInviteLimiter');
 
 const OBJECT_ID = /^[0-9a-f]{24}$/i;
@@ -80,11 +82,16 @@ async function tellSettings(user, event) {
   }
 }
 
-/** @param {{ guests?: () => ReturnType<typeof defaultGuests>, limiter?: import('express').RequestHandler, tell?: typeof tellSettings }} [options] what a spec replaces */
+/**
+ * @param {{ guests?: () => ReturnType<typeof defaultGuests>, limiter?: import('express').RequestHandler, tell?: typeof tellSettings,
+ *   mailer?: () => ReturnType<typeof defaultMailer>, accountMail?: () => ReturnType<typeof defaultAccountMail> }} [options] what a spec replaces
+ */
 function createRouter({
   guests = defaultGuests,
   limiter = tenantInviteLimiter,
   tell = tellSettings,
+  mailer = defaultMailer,
+  accountMail = defaultAccountMail,
 } = {}) {
   const router = express.Router();
 
@@ -115,6 +122,12 @@ function createRouter({
         return reply(res, result);
       }
       const { ok: _ok, ...state } = result;
+      if (mailOn()) {
+        const last = await mailer().lastSends(state.guests.map((guest) => guest.email));
+        state.guests = state.guests.map((guest) =>
+          last[guest.email] ? { ...guest, mail: last[guest.email] } : guest,
+        );
+      }
       return res.json(state);
     } catch (error) {
       logger.error(`[tenant/guests] the guests could not be listed: ${error?.message ?? error}`);
@@ -168,11 +181,22 @@ function createRouter({
           expiresAt: result.guest.expiresAt,
         });
       }
+      const mail =
+        result.token && mailOn()
+          ? await accountMail().link({
+              kind: 'guest',
+              email: result.guest.email,
+              token: result.token,
+              expiresAt: result.linkExpiresAt,
+              guestUntil: result.guest.expiresAt,
+            })
+          : undefined;
       return res.status(result.existing ? 200 : 201).json({
         guest: result.guest,
         existing: result.existing,
         link: result.token ? `${linkBase(req)}/invite#${result.token}` : null,
         linkExpiresAt: result.linkExpiresAt,
+        ...(mail ? { mail } : {}),
       });
     } catch (error) {
       logger.error(`[tenant/guests] a guest could not be invited: ${error?.message ?? error}`);
@@ -190,6 +214,7 @@ function createRouter({
         return reply(res, result);
       }
       await tell(req.user, { action: 'end', email: result.email, by: result.by });
+      void accountMail().ended(result.email);
       return res.json({ ok: true, failures: result.failures });
     } catch (error) {
       logger.error(`[tenant/guests] a guest could not be ended: ${error?.message ?? error}`);

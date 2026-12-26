@@ -47,6 +47,8 @@ function erasureModel() {
       /** The account and its address, until the job is done or cancelled: then both are removed. */
       userId: { type: String },
       email: { type: String },
+      /** The language of the mail that says it is over, kept while the address is. */
+      language: { type: String },
       opaque: { type: String, required: true },
       by: { type: String, enum: ['self', 'member'], required: true },
       requestedBy: { type: String },
@@ -288,11 +290,13 @@ function createErasures(deps) {
     await records.rememberAllShared();
     await records.rememberAllAddresses();
     const ref = randomUUID();
+    const language = await deps.languageOf?.(email.trim().toLowerCase());
     try {
       await Jobs.create({
         ref,
         userId,
         email: email.trim().toLowerCase(),
+        ...(language ? { language } : {}),
         opaque,
         by,
         ...(by === 'member' ? { requestedBy } : {}),
@@ -532,6 +536,7 @@ function createErasures(deps) {
     if (!job.released) {
       await deps.releaseAddress(job.email);
     }
+    await deps.tellErased?.({ email: job.email, language: job.language });
     return true;
   }
 
@@ -580,7 +585,7 @@ function createErasures(deps) {
           finished
             ? {
                 $set: { state: 'done', finishedAt: new Date(now()), attempts },
-                $unset: { userId: '', email: '', nextAttemptAt: '' },
+                $unset: { userId: '', email: '', language: '', nextAttemptAt: '' },
               }
             : {
                 $set: {
@@ -637,7 +642,7 @@ function createErasures(deps) {
           { ref },
           {
             $set: { state: 'cancelled', cancelledBy: by, finishedAt: new Date(now()) },
-            $unset: { userId: '', email: '', nextAttemptAt: '' },
+            $unset: { userId: '', email: '', language: '', nextAttemptAt: '' },
           },
         );
         return { ok: true, erasure: await get(ref) };
@@ -898,6 +903,9 @@ function defaultErasures() {
       targets: targetsFromEnv,
       records,
       lockOut: lockOutPerson,
+      languageOf: async (email) =>
+        (await require('./tenantAccountMail').defaultAccountMail().readerAt(email)).language,
+      tellErased: (person) => require('./tenantAccountMail').defaultAccountMail().erased(person),
       revoke: revokeConnectorTokens,
       holdAddress: markAddress,
       releaseAddress: liftAddress,

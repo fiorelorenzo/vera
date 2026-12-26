@@ -64,6 +64,7 @@ const { isWorkspaceFilesConfigured } = require('~/server/services/workspaceFiles
 const { isQuickPromptsEnabled } = require('~/server/services/quickPrompts/config');
 const { liveTenantFace, liveIcons } = require('~/server/services/tenantFace');
 const { isGuest } = require('~/server/services/guestRole');
+const { mailResetOn } = require('~/server/middleware/tenantMailReset');
 
 const router = express.Router();
 
@@ -161,6 +162,8 @@ function buildPreLoginPayload() {
     socialLoginEnabled: isEnabled(process.env.ALLOW_SOCIAL_LOGIN),
     emailEnabled: checkEmailConfig(),
     passwordResetEnabled,
+    /** TENANT-ONLY: a password link by mail (`tenantMailReset.js`), offered like upstream's reset. */
+    ...(mailResetOn() ? { passwordResetEnabled: true, mailResetEnabled: true } : {}),
     twoFactorAuthenticationRequired: isEnabled(process.env.ENFORCE_TWO_FACTOR_AUTHENTICATION),
   };
 

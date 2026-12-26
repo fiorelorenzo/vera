@@ -65,6 +65,7 @@ const SWEEP = {
 const RAW_SWEEP = {
   account: {
     mcp_authorization_fence_retries: ['userId'],
+    tenantsignindevices: ['userId'],
     /** The apps they let in (`outside/`): the cascade removes them (`eraseOutsideUser`), this is what finds one left over. */
     tenantoutsideaccesses: ['userId'],
     tenantoutsidechoices: ['userId'],
@@ -354,6 +355,7 @@ function createHeadEraser(deps) {
       await gone(raw('logs'), { _id: { $in: bans } });
     }
     const invited = await gone(raw('tenantinviteds'), { email: { $in: addresses } });
+    const mailed = await gone(raw('tenantmailsends'), { to: { $in: addresses } });
     const pendingChange = await gone(raw('tenantaddresschanges'), { userId });
     const notRevoked = revocations.failed > 0 ? 'not_revoked' : undefined;
     const sharedGrant = revocations.shared > 0 ? 'shared_provider' : undefined;
@@ -365,6 +367,7 @@ function createHeadEraser(deps) {
           sessions.length +
           bans.length +
           invited +
+          mailed +
           pendingChange +
           (hadAccount ? 1 : 0),
       ),
@@ -407,7 +410,8 @@ function createHeadEraser(deps) {
         (await theirSessions(userId, addresses)).length +
         (await theirBans(userId)).length +
         (await modelOf('User').collection.countDocuments({ _id: ids[1] })) +
-        (await raw('tenantinviteds').countDocuments({ email: { $in: addresses } })),
+        (await raw('tenantinviteds').countDocuments({ email: { $in: addresses } })) +
+        (await raw('tenantmailsends').countDocuments({ to: { $in: addresses } })),
       chats:
         (await countStore('chats')) +
         (await deps.files.count(userId, { tenantId, kept })) +
