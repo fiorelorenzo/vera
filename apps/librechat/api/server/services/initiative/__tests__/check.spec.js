@@ -379,4 +379,32 @@ describe('the check for something new', () => {
     ]);
     expect(await after(HOUR)).toEqual([]);
   });
+
+  it('compares a voice with no other once it also reads a second source of the kind', async () => {
+    const built = setup({
+      fetchSources: async () => [
+        { id: 'chat', sources: [{ server: 'post', kind: 'tracker', account: 'a' }] },
+        {
+          id: 'acme',
+          sources: [
+            { server: 'copy', kind: 'tracker', account: 'a' },
+            { server: 'own', kind: 'tracker', account: 'b' },
+          ],
+        },
+        { id: 'rebase', sources: [{ server: 'twin', kind: 'tracker', account: 'a' }] },
+      ],
+      hasMatters: async () => true,
+      sortItems: async () => ({ voices: [], cost: {} }),
+    });
+    built.world.items = { post: [], copy: [], own: [], twin: [] };
+    await built.after(0);
+    const shared = Object.fromEntries(
+      built.runRound.mock.calls.map(([round]) => [round.voice.id, round.shared]),
+    );
+    expect(shared).toEqual({
+      chat: { tracker: ['rebase'] },
+      acme: {},
+      rebase: { tracker: ['chat'] },
+    });
+  });
 });

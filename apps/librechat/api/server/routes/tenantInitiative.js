@@ -63,6 +63,7 @@ router.get('/matters', async (req, res) => {
         voices: voices.map((voice) => voice.id),
         labels,
         asked: await askedRefs(req.user),
+        zone: await zoneOf(req.user),
       }),
     );
   } catch (error) {

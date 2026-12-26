@@ -729,6 +729,16 @@ describe('a round of reading', () => {
     );
   });
 
+  it('counts a matter as asked when the rest of it is the same tracker item’s opaque id', () => {
+    const asking = matcherOf([{ ref: 'LOR-1961' }]);
+    const tracker = (ref) => ({ kind: 'tracker', ref });
+    const card = tracker('LOR-1961');
+    expect(asking.covers([card, tracker('d87c0986-1f2e-4c3b-9a7d-0123456789ab')])).toBe(true);
+    expect(asking.covers([card, tracker('LOR-2000')])).toBe(false);
+    expect(asking.covers([card, { kind: 'mail', ref: '18c0ffee' }])).toBe(false);
+    expect(asking.covers([tracker('10001')])).toBe(false);
+  });
+
   it('keeps a long title at a whole word or sentence', async () => {
     const first = 'A first sentence long enough to stand for the whole of it.';
     const title = `${first} ${'And then words '.repeat(12)}`;

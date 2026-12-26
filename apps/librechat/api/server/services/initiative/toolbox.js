@@ -498,7 +498,7 @@ async function createToolbox({
     /** The connectors' tools, a line each, for the instructions: too long for one tool's description on some providers. */
     catalog: connectors.map((name) => lineOf(tools.get(name).definition)).join('\n'),
     cited: (url) => listedPages.has(url),
-    asked: asking.rests,
+    asked: asking.covers,
     remember: (text) => recorded.push(text.toLowerCase()),
     hasRead: (ref) => sawSource(answers, ref),
     /** Whether a call asked for this item by its id: a list that only names it has not looked at it. */
