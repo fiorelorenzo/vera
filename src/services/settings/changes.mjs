@@ -418,8 +418,8 @@ const clip = (value) => {
  * it did to the file (`personalVerdict`: their own connectors and what mounts them, nothing else) instead of by the capability of each
  * path, and adding or changing a connector needs the capability of its kind, removing one needs none.
  *
- * @param {{ text: string, ops?: object[], afterText?: string, files?: object[], checkedFiles?: object[], replacedRefs?: string[], trusted?: boolean, actor?: string|null, personal?: boolean, catalog?: { match: (server: object) => unknown }, authorize?: (capabilities: Set<string>) => void, resolve?: (host: string) => Promise<Array<{address: string}>> }} input
- * @returns {Promise<{ afterText: string, paths: Array<Array<string|number>>, summary: object[], files: object[], capabilities: string[], restart: string, services: string[], pictures: boolean, tenant: object }>}
+ * @param {{ text: string, ops?: object[], afterText?: string, files?: object[], checkedFiles?: object[], replacedRefs?: string[], trusted?: boolean, actor?: string|null, personal?: boolean, catalog?: { match: (server: object) => unknown }, authorize?: (capabilities: Set<string>, ownKeys: boolean) => void, resolve?: (host: string) => Promise<Array<{address: string}>> }} input
+ * @returns {Promise<{ afterText: string, paths: Array<Array<string|number>>, summary: object[], files: object[], capabilities: string[], ownKeys: boolean, restart: string, services: string[], pictures: boolean, tenant: object }>}
  *   A `ChangeError` carries every problem found.
  */
 export async function prepareChange({ text, ops = [], afterText: given, files = [], checkedFiles, replacedRefs = [], trusted = false, actor = null, personal = false, catalog = NO_CATALOG, authorize, resolve = (host) => lookup(host, { all: true }) }) {
@@ -441,9 +441,11 @@ export async function prepareChange({ text, ops = [], afterText: given, files = 
   const problems = [];
   let modelIntegrity = [];
   const capabilities = new Set();
+  let ownKeys = false;
   if (!trusted) {
     // A change of a person's own connectors is judged by what it did to the file; any other change may not touch another person's.
-    const own = personal ? personalVerdict(before, after, actor, catalog) : null;
+    const own = personal ? personalVerdict(before, after, actor, catalog, new Set(replacedRefs)) : null;
+    ownKeys = own?.ownKeys === true;
     // The paths that add a connector (and mount it) are judged by the kind of the connector, not by `settings.write`.
     const additions = additionsOf(before, after, catalog);
     const code = codeChange(before, after, paths.filter((path) => path[0] === "code"), installationRefs(before));
@@ -457,10 +459,10 @@ export async function prepareChange({ text, ops = [], afterText: given, files = 
     if (own !== null) for (const capability of own.capabilities) capabilities.add(capability);
     if (checked.length > 0) capabilities.add(CAPABILITY.write);
     // Who may not make this change is told so before anything else about it: no resolved address, no problem found in it, no schema message.
-    authorize?.(capabilities);
+    authorize?.(capabilities, ownKeys);
     const managed = new Set([...managedRefs(before), ...managedRefs(after)]);
     const connectors = await connectorProblems(before, after, resolve, new Set(replacedRefs), catalog);
-    if (connectors.needsCredentials) capabilities.add(CAPABILITY.credentials);
+    if (connectors.needsCredentials && !ownKeys) capabilities.add(CAPABILITY.credentials);
     problems.push(...credentialProblems(before, after, managed), ...connectors.problems, ...fileReferenceProblems(paths, after));
     problems.push(...codeKeyProblems(before, after));
     problems.push(...secretProblems(before, after, { credentials: after.credentials, managed: new Set([...managed, ...codeRefsOf(after)]), editable: editableRefs(after), personal: refsOfPersonal(after, "", { others: true }), newRef: NEW_REF }));
@@ -475,7 +477,7 @@ export async function prepareChange({ text, ops = [], afterText: given, files = 
     }
   }
   // The credentials a change needs are known only once its connectors, repositories and providers were read; still before any of what was found is said.
-  if (!trusted) authorize?.(capabilities);
+  if (!trusted) authorize?.(capabilities, ownKeys);
   if (problems.length > 0) throw new ChangeError(problems.length === 1 ? problems[0].message : `${problems.length} things in this change are not allowed`, { code: "forbidden", status: 403, problems });
   // Whoever wrote it, a value that would add a line to an environment file is refused with the field named (the renderer refuses
   // it as well, for a hand edit).
@@ -544,5 +546,5 @@ export async function prepareChange({ text, ops = [], afterText: given, files = 
   });
   for (const file of checked) summary.push({ path: file.path, label: null, group: null, kind: file.bytes === null ? "removed" : "file", before: undefined, after: file.bytes === null ? undefined : `${file.bytes.length} bytes` });
 
-  return { afterText, paths, summary, files: checked, capabilities: [...capabilities], restart, services: classification.services, pictures, tenant };
+  return { afterText, paths, summary, files: checked, capabilities: [...capabilities], ownKeys, restart, services: classification.services, pictures, tenant };
 }

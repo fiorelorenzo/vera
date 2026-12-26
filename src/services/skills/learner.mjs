@@ -29,6 +29,7 @@ import { randomBytes } from "node:crypto";
 import { cleanNote } from "./lint.mjs";
 import { findPatchedOutputs, renderPatchHints } from "./patches.mjs";
 import { SkillError, learnerActor } from "./store.mjs";
+import { askedAmong } from "../../shared/asked-chats.mjs";
 import { buildTranscript, conversationPersonKey, conversationStats, fenced, findIdleConversations, isNonTrivial, loadMessages } from "./transcript.mjs";
 import { collectUsage } from "./usage.mjs";
 
@@ -188,8 +189,11 @@ export function createLearner({ store, mongo, modelFor, voices, agentIds, config
     findIdle: findIdleConversations,
     loadMessages,
     collectUsage,
-    conversation: async (conversationId) =>
-      (await mongo.db()).collection("conversations").findOne({ conversationId }, { projection: { agent_id: 1, user: 1, isTemporary: 1, updatedAt: 1, expiredAt: 1, modelOverride: 1 } }),
+    conversation: async (conversationId) => {
+      const db = await mongo.db();
+      const found = await db.collection("conversations").findOne({ conversationId }, { projection: { agent_id: 1, user: 1, isTemporary: 1, updatedAt: 1, expiredAt: 1, modelOverride: 1 } });
+      return found && { ...found, askedByApp: (await askedAmong(db, [conversationId])).size > 0 };
+    },
     ...io,
   };
   const voiceIds = voices.map((v) => v.id);
@@ -404,6 +408,7 @@ export function createLearner({ store, mongo, modelFor, voices, agentIds, config
     if (forKey !== null && key !== forKey) return { skipped: "no such conversation" };
     if (key && gone(key)) return { skipped: "no such conversation" };
     if (convo.isTemporary) return { skipped: "temporary chats are never learned from" };
+    if (convo.askedByApp) return { skipped: "a chat an outside app asked in is never learned from" };
     if (!key) return { skipped: "this conversation belongs to no person whose library could keep a skill" };
     const voice = forcedVoice ?? agentToVoice[convo.agent_id];
     if (!voice) return { skipped: "this conversation is not on one of the tenant's voices" };

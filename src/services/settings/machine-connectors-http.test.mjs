@@ -102,6 +102,23 @@ test("where Vera takes ready cards by herself, writing a card from outside is a 
       ])
     ).levels;
   assert.deepEqual(await asked({}), ["write", "write", "write"]);
-  assert.deepEqual(await asked({ features: { code: true }, code: { projects: [{ takeReady: false }] } }), ["write", "write", "write"]);
+  assert.deepEqual(await asked({ features: { code: true }, code: { projects: [{ takeReady: false }] } }), ["send", "write", "send"], "a delegated card's words steer a run, taken by herself or not");
   assert.deepEqual(await asked({ features: { code: true }, code: { projects: [{ takeReady: true }] } }), ["send", "write", "send"]);
+});
+
+test("an edit of an existing Google file is a send that names the file; a new file is a write that says it makes one", async () => {
+  const google = { name: "google", hosted: { kind: "google-workspace", account: "one" }, transport: { kind: "streamable-http", url: "http://127.0.0.1:8770/mcp" }, auth: { kind: "none" }, outside: "send" };
+  const tenant = { access: { owner: "sam@example.com" }, voices: [{ id: "chat", servers: ["google"] }], servers: [google] };
+  const edits = [
+    ["modify_doc_text", { document_id: "d1", text: "x" }],
+    ["insert_doc_elements", { document_id: "d1", element_type: "paragraph" }],
+    ["modify_sheet_values", { spreadsheet_id: "s1", range_name: "A1", values: [["x"]] }],
+    ["batch_update_doc", { document_id: "d1", operations: [{ type: "insert_text", text: "x" }] }],
+    ["batch_update_presentation", { presentation_id: "p1", requests: [{ insertText: { text: "x" } }] }],
+    ["batch_update_form", { form_id: "f1", requests: [{ updateFormInfo: {} }] }],
+  ];
+  const answer = await createMachineConnectors({ current: async () => ({ tenant }) }).levels({ email: "sam@example.com" }, [...edits, ["create_doc", { title: "x" }]].map(([name, args]) => ({ connector: "google", name, args })));
+  assert.deepEqual(answer.levels, ["send", "send", "send", "send", "send", "send", "write"]);
+  assert.deepEqual(answer.edits, [["d1"], ["d1"], ["s1"], ["d1"], ["p1"], ["f1"], null]);
+  assert.deepEqual(answer.makes, [false, false, false, false, false, false, true]);
 });

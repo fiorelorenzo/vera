@@ -457,6 +457,9 @@ export function createConflictStore(dir) {
   };
 }
 
+/** Whether an app outside Vera saved the memory: its claim, never a reason to settle or rewrite what the person holds. */
+export const appSaved = (memory) => (memory?.tags ?? []).some((tag) => tag.startsWith("app:"));
+
 /** Whether the person confirmed a listed fact: by its id, or by the document a confirmed answer was stored under. */
 export function confirmedChecker(store, bank) {
   const { confirmed, confirmedDocuments } = store.read(bank);
@@ -580,7 +583,8 @@ export async function findConflicts({ call, callModel, facts, store, bank, seeds
         quoteFound: verdict.quoteFound,
         eligible: SETTLED_BY_CLEANUP.has(verdict.class) && verdict.signals.sameSubject && verdict.signals.newerReplaces && verdict.signals.clearFromText && !verdict.signals.bothCanHold
           && verdict.attribute !== "" && verdict.quoteFound
-          && seenA !== null && seenB !== null && seenB > seenA && pair.score >= limits.settleMinScore,
+          && seenA !== null && seenB !== null && seenB > seenA && pair.score >= limits.settleMinScore
+          && !appSaved(pair.b),
         ...(verdict.rewrite ? { proposedRewrite: verdict.rewrite } : {}),
         createdAt: at,
         updatedAt: at,
@@ -653,7 +657,7 @@ export async function findConflicts({ call, callModel, facts, store, bank, seeds
   // Settle what the cleanup may settle: oldest records first, never a confirmed older side, at most `settlePerRun` a run.
   const invalidated = new Set();
   const eligible = Object.values(store.read(bank).records)
-    .filter((r) => r.state === "open" && r.eligible && r.quoteFound === true && r.confirm?.ok === true && !r.undoneAt)
+    .filter((r) => r.state === "open" && r.eligible && r.quoteFound === true && r.confirm?.ok === true && !r.undoneAt && !appSaved(r.b))
     .sort((p, q) => p.createdAt.localeCompare(q.createdAt));
   for (const record of eligible) {
     if (invalidated.size >= settleCap) break;

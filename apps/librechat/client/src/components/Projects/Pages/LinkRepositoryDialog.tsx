@@ -17,6 +17,7 @@ import {
   useLinkRepository,
 } from '~/data-provider';
 import { useLocalize } from '~/hooks';
+import { useAccountAllowed, useNoPermissionText } from '~/hooks/Nav/useTenantSections';
 
 const ERRORS: Record<string, TranslationKeys> = {
   not_installed: 'com_ui_project_code_error_not_installed',
@@ -53,6 +54,8 @@ export default function LinkRepositoryDialog({
   const signedIn = status.data?.account != null;
   const choices = useGithubChoicesQuery(open && signedIn);
   const signIn = useGithubSignIn();
+  const mayConnect = useAccountAllowed('github');
+  const noPermission = useNoPermissionText();
   const link = useLinkRepository(projectId);
   const repositories = choices.data?.repositories ?? [];
   const picked = repositories.find((each) => String(each.repositoryId) === chosen);
@@ -75,14 +78,18 @@ export default function LinkRepositoryDialog({
     body = (
       <div className="space-y-3">
         <p className="text-text-secondary text-sm">{localize('com_ui_project_code_sign_in_why')}</p>
-        <Button
-          type="button"
-          variant="outline"
-          disabled={signIn.isLoading}
-          onClick={() => signIn.mutate(`/projects/${projectId}?code=link`)}
-        >
-          {localize('com_ui_project_code_sign_in')}
-        </Button>
+        {mayConnect ? (
+          <Button
+            type="button"
+            variant="outline"
+            disabled={signIn.isLoading}
+            onClick={() => signIn.mutate(`/projects/${projectId}?code=link`)}
+          >
+            {localize('com_ui_project_code_sign_in')}
+          </Button>
+        ) : (
+          <p className="text-text-secondary text-sm">{noPermission}</p>
+        )}
       </div>
     );
   } else if (status.isError || choices.isError) {

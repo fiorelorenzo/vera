@@ -11,6 +11,7 @@
  * was found is opened, so it may hold a code, but never an address with a host. Words rewritten by the model are not caught.
  */
 const mongoose = require('mongoose');
+const { withoutAsked } = require('~/server/services/outside/askedChats');
 const { createHash } = require('node:crypto');
 const { logger } = require('@librechat/data-schemas');
 const { matcherOf } = require('./asked');
@@ -227,12 +228,13 @@ async function recentChats(person, agentId, now) {
     .sort({ updatedAt: -1 })
     .limit(MAX_CHATS)
     .toArray();
+  const chats = await withoutAsked(conversations.map((c) => c.conversationId));
   const messages = await mongoose.connection
     .collection('messages')
     .find(
       {
         user: person.id,
-        conversationId: { $in: conversations.map((c) => c.conversationId) },
+        conversationId: { $in: chats },
         isCreatedByUser: true,
         createdAt: { $gte: since },
       },

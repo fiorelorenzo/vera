@@ -289,7 +289,9 @@ function saved({ status, body }) {
   if (status === 404) {
     throw new Problem('There is no skill of that name.');
   }
-  const reasons = Array.isArray(body?.problems) ? body.problems.join('; ') : '';
+  const reasons = Array.isArray(body?.problems)
+    ? body.problems.map((problem) => problem?.message ?? String(problem)).join('; ')
+    : '';
   if (status >= 500) {
     throw maybeDone();
   }
@@ -392,6 +394,7 @@ const REFUSED_WRITES = [
   ],
   [/find occurs/, 'The text to find must occur exactly once in the page.'],
   [/status\.md is not written/, 'status.md is not written from outside Vera.'],
+  [/brief changes only/, 'brief.md is changed by the person alone.'],
   [/named by a short slug/, 'A new page is named by a short slug, such as drafts/reply.md.'],
   [/shared/, 'This project is shared, so it is not changed from outside Vera.'],
 ];

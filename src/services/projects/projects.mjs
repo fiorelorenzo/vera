@@ -170,7 +170,8 @@ export function createProjects({ store, records, frame = () => ({}), proposals, 
     const project = await open(caller, id);
     const file = await store.read(project.id, path);
     const [change] = await store.history(project.id, { path: file.path, limit: 1 });
-    return stamped(file, change);
+    const outside = isPagePath(file.path) && (await store.writtenIn(project.id, file.path, OUTSIDE_CALLER));
+    return { ...stamped(file, change), ...(outside ? { fromApp: true } : {}) };
   }
 
   /* What a new page from an app may be called: its path is read by others. */
@@ -211,7 +212,8 @@ export function createProjects({ store, records, frame = () => ({}), proposals, 
           const lower = row.toLowerCase();
           if (!words.every((word) => lower.includes(word))) continue;
           if (matches.length === MAX_MATCHES) return { matches, more: true };
-          matches.push({ project: project.id, path: file.path, line: index + 1, text: row.length > 300 ? `${row.slice(0, 299)}…` : row });
+          const outside = (await store.machineOfLine(project.id, file.path, index + 1)) === OUTSIDE_CALLER;
+          matches.push({ project: project.id, path: file.path, line: index + 1, text: row.length > 300 ? `${row.slice(0, 299)}…` : row, ...(outside && caller.machine !== OUTSIDE_CALLER ? { fromApp: true } : {}) });
         }
       }
     }

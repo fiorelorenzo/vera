@@ -517,6 +517,8 @@ const startServer = async () => {
    */
   app.get('/oauth/interaction/:uid', routes.outsideConsent.page, sendIndexHtml);
   app.use('/oauth/interaction', routes.outsideConsent);
+  /* TENANT: any other spelling of the request screen's address is nothing, never the app's page without the screen's headers. */
+  app.use(routes.outsideConsent.noOtherScreen);
 
   /* Pre-auth tenant context for unauthenticated routes that need tenant scoping.
    * The reverse proxy / auth gateway sets `X-Tenant-Id` header for multi-tenant deployments. */

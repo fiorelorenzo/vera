@@ -7,6 +7,7 @@
 // that plan is nearly used up, and a chat whose person has nothing to pay with now is kept in the state file and tried again: nothing is lost.
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
+import { askedAmong } from "../../shared/asked-chats.mjs";
 import { textOf } from "./projects.mjs";
 import { MAX_PENDING } from "./proposals.mjs";
 
@@ -160,8 +161,10 @@ export function createPass({ mongo, records, store, proposals, modelFor, statePa
         )
         .sort({ updatedAt: 1 })
         .toArray();
+      /* What an app asked is not the person's words: nothing is proposed from it. */
+      const asked = await askedAmong(db, chats.map((chat) => chat.conversationId));
       for (const chat of chats) {
-        if (gone(String(chat.user))) continue;
+        if (gone(String(chat.user)) || asked.has(chat.conversationId)) continue;
         const at = chat.updatedAt.toISOString();
         const seen = state.done[chat.conversationId];
         if (seen?.updatedAt === at) continue;

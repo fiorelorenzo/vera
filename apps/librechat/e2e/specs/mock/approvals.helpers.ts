@@ -25,10 +25,10 @@ export const BATCH_APPROVAL_PROMPT_MARKER = 'E2E_TOOL_APPROVAL_BATCH:';
 export const RESTRICTED_APPROVAL_PROMPT_MARKER = 'E2E_TOOL_APPROVAL_RESTRICTED:';
 export const REWRITTEN_APPROVAL_PROMPT_MARKER = 'E2E_TOOL_APPROVAL_REWRITE:';
 /**
- * What the card asks of the probe. The mock config has no sentence catalog, so the head words the
- * question from the tool's own name and its server's title.
+ * What names the probe on its card. The mock config has no sentence catalog, so the head words the card from the tool's own
+ * name and its server's title: as the question, or on the line under it when the probe's one argument reads as a code.
  */
-export const APPROVAL_QUESTION = 'Use "Approval probe" of E2E Memory?';
+export const APPROVAL_QUESTION = 'Use "Approval probe" of E2E Memory';
 export const APPROVAL_ERROR = 'Something went wrong submitting your decision. Please try again.';
 export const APPROVAL_EXPIRED = 'This request expired or was already handled.';
 const DESCRIPTION = 'Verifies human approval behavior for MCP tool calls in mock E2E tests.';

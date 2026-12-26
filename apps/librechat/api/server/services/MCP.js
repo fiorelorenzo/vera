@@ -72,6 +72,7 @@ const {
   PermissionTypes,
   resolveMCPAppsPolicy,
 } = require('librechat-data-provider');
+const { heldConfig } = require('~/server/services/outside/askedPolicy');
 const { noticeGoogleSignIn } = require('~/server/services/tenantSignInNotify');
 const {
   getOAuthReconnectionManager,
@@ -1451,9 +1452,10 @@ function createToolInstance({
       ];
       const receipt = await openWriteReceipt({
         getPolicy: async () =>
-          (await getAppConfigForUser(effectiveUser?.id, effectiveUser))?.endpoints?.[
-            EModelEndpoint.agents
-          ]?.toolApproval,
+          heldConfig(
+            receiptConversationId,
+            await getAppConfigForUser(effectiveUser?.id, effectiveUser),
+          )?.endpoints?.[EModelEndpoint.agents]?.toolApproval,
         again: resent,
         names: [normalizedToolKey, currentToolName, serverToolName]
           .filter(Boolean)

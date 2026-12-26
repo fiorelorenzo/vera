@@ -121,3 +121,21 @@ test("a job runs its steps in that order, and the service is started before the 
   assert.equal(jobs.get(job.id).status, "done");
   assert.deepEqual(seen, ["apply:render", "services", "apply:sync", "apply:doctor"]);
 });
+
+test("members' own jobs that wait are applied together, in one restart", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "jobs-batch-"));
+  const { createJobs } = await import("./jobs.mjs");
+  let release;
+  const held = new Promise((resolve) => (release = resolve));
+  const seen = [];
+  const jobs = createJobs({ dir, executor: { run: async (step) => { seen.push(step.kind === "apply" ? `apply:${step.class}` : step.kind); if (seen.length === 1) await held; return { ok: true, code: 0, output: "" }; } } });
+  const first = jobs.enqueue({ restart: "sync", batch: true });
+  await new Promise((resolve) => setImmediate(resolve));
+  const second = jobs.enqueue({ restart: "render", batch: true });
+  const third = jobs.enqueue({ restart: "sync", batch: true });
+  release();
+  await jobs.idle();
+  assert.deepEqual(seen, ["apply:sync", "apply:render", "services", "apply:sync", "apply:doctor"], "the two that waited: one plan, of the heavier class");
+  for (const job of [first, second, third]) assert.equal(jobs.get(job.id).status, "done");
+  assert.deepEqual(jobs.get(third.id).steps, jobs.get(second.id).steps);
+});
