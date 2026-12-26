@@ -6,6 +6,7 @@ import type { LCAvailableTools } from './types';
 import {
   isKeptAcrossRestarts,
   isOfAnotherService,
+  keptListServers,
   LIST_FORM,
   createMCPLastToolLists,
   readMCPSignIn,
@@ -148,6 +149,49 @@ describe('the list of a service somebody else runs', () => {
     expect(isOfAnotherService(at('https://mcp.example.com/mcp'))).toBe(true);
     expect(isOfAnotherService(at('http://127.0.0.1:8333/mcp'))).toBe(false);
     expect(isOfAnotherService({ command: 'node' } as unknown as ParsedServerConfig)).toBe(false);
+  });
+});
+
+describe('a list met under a configuration that did not write it', () => {
+  it('is what a failed inspection leaves: no configuration to judge its lists by', () => {
+    const inspected = { type: 'streamable-http', url: 'https://a.example.com/mcp' };
+    const failed = { ...inspected, inspectionFailed: true };
+
+    const servers = keptListServers({
+      known: inspected as ParsedServerConfig,
+      unknown: failed as ParsedServerConfig,
+    });
+
+    expect(servers.filter(({ serverName }) => serverName === 'known')).toEqual([
+      { serverName: 'known', configGeneration: expect.any(String) },
+      { serverName: 'known', configGeneration: expect.any(String) },
+    ]);
+    expect(servers.filter(({ serverName }) => serverName === 'unknown')).toEqual([
+      { serverName: 'unknown' },
+    ]);
+  });
+
+  it('survives a prune that could not tell the configuration of its server', async () => {
+    const kept = lists();
+    await kept.save({ ...scope, tools: tools('a') });
+
+    await kept.prune([{ serverName: scope.serverName }]);
+
+    await expect(kept.load(scope)).resolves.toEqual(tools('a'));
+  });
+
+  it('survives a read under a signed-in server configuration that did not write it', async () => {
+    const signed = createMCPLastToolLists(
+      createMCPLastToolListMethods(mongoose),
+      () => 'r1',
+      async () => 'sign-in',
+    );
+    const under = { ...scope, underSignIn: true };
+    await signed.save({ ...under, tools: tools('a'), signInId: 'sign-in' });
+
+    await expect(signed.load({ ...under, configGeneration: 'a-stub' })).resolves.toBeNull();
+
+    await expect(signed.load(under)).resolves.toEqual(tools('a'));
   });
 });
 

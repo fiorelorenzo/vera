@@ -199,7 +199,7 @@ describe('the line of a slow turn', () => {
     await timeTurnPhase(turn, 'memory', Promise.resolve());
 
     expect(describeSlowTurn(turn, { sentAt: 1_003_000, firstTokenAt: 1_004_500 })).toMatch(
-      /^Slow turn: 4\.5 s to the model's first answer \(tools 2\.5 s, run built at 2\.8 s, memory 0\.0 s, instructions n\/a, model 1\.5 s\)$/,
+      /^Slow turn: 4\.5 s to the model's first answer \(tools 2\.5 s, of which definitions n\/a, run built at 2\.8 s, memory 0\.0 s, instructions n\/a, model 1\.5 s\)$/,
     );
   });
 

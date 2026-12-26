@@ -22,14 +22,9 @@ const SERVED = {
   skills: ['closed', 'read', 'write'],
   projects: ['closed', 'read', 'write'],
   connector: ['closed', 'read', 'write', 'send'],
+  voice: ['closed', 'open'],
 };
-/** A voice is asked by a program key only, so far; apps cannot yet. */
-const levelsServed = (kind) => {
-  if (kind === 'voice') {
-    return ['closed', 'open'];
-  }
-  return SERVED[kind] ?? [];
-};
+const levelsServed = (kind) => SERVED[kind] ?? [];
 const connectorOf = (id) => id.slice('connector:'.length);
 
 /** The switches as the page draws them: the levels each is served at, and the connectors awaiting a sign-in. */

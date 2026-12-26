@@ -498,6 +498,10 @@ function agentNoter(client) {
  * disposes of the client once the run is paused.
  */
 function readPause(client, payload) {
+  /* The second read says whether the person asked for a call: of an app's question it cannot. */
+  if (client.options.req?._outsideAsk) {
+    return undefined;
+  }
   const turn = turnSoFar(client);
   return secondReadFor({
     payload,
@@ -3621,7 +3625,12 @@ class AgentClient extends BaseClient {
     this.processMemory = undefined;
 
     /** TENANT-ONLY: a temporary chat reads the memories and extracts none. */
-    if (!isMemoryAgentEnabled(memoryConfig) || isTemporaryChat(this.options.req)) {
+    /** TENANT-ONLY: nor does a chat an app's question made, whose words are not the person's (`services/outside/asks.js`). */
+    if (
+      !isMemoryAgentEnabled(memoryConfig) ||
+      isTemporaryChat(this.options.req) ||
+      this.options.req._askedChat
+    ) {
       try {
         const { withKeys, withoutKeys } = await getRequestMemories({
           req: this.options.req,

@@ -47,6 +47,7 @@ const {
   messageUserLimiter,
   loadStreamKeepaliveMs,
 } = require('~/server/middleware');
+const { holdAsked } = require('~/server/services/outside/asks');
 const SteerController = require('~/server/controllers/agents/steer');
 const {
   AgentQueuedTurnEnqueueController,
@@ -170,6 +171,8 @@ router.use((req, _res, next) => {
   captureScheduleFireContext(req);
   next();
 });
+/* TENANT: a turn an app's question starts or resumes is narrowed and asks before it writes (`services/outside/asks.js`). */
+router.use('/chat', holdAsked);
 // Denials may persist submitted text on chat control routes too. Load policy before
 // any such denial; transformation remains limited to fresh interactive turns.
 const privateTextIngress = createPrivateTextIngress({
