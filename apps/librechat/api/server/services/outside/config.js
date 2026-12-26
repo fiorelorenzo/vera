@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/outside-doors.md.
+ * TENANT-ONLY. Never goes upstream: see docs/develop/outside-doors.md.
  *
  * What the head is told about letting apps in (`features.outside`): `TENANT_OUTSIDE`, one JSON object the host renders only while the
  * feature is on (`src/render/render-env.mjs`). Without it there is no sign-in for apps, no `/mcp` and no metadata: every one of those

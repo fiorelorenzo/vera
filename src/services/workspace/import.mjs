@@ -1,5 +1,5 @@
 // `workspace_import`: a file a hosted Google account hands back by link (`get_gmail_attachment_content`, `get_drive_file_download_url`), saved into the calling voice's folder
-// without its bytes passing through a model (docs/servers/workspace.md, "Files from a hosted Google account").
+// without its bytes passing through a model (docs/develop/servers/workspace.md, "Files from a hosted Google account").
 //
 // The link is `http://localhost:<port>/attachments/<uuid>`, which only this machine reaches, so the service fetches it itself. That makes the tool a way to make the service issue a request, which is
 // why it is narrow: the link must be the attachment endpoint of a hosted Google server (`hosted.kind: google-workspace`) that the person reaches and the calling voice mounts, by its own entry or by another entry with the same transport address, on that server's own

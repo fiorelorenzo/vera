@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/head/new-chat.md.
+ * TENANT-ONLY. Never goes upstream: see docs/develop/head/new-chat.md.
  *
  * How one voice looks, checked against the ids the head knows: the tenant file is read by another program, and a character this
  * head does not draw must fall back to what the surface drew before, never break it.

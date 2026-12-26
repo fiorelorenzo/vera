@@ -2,7 +2,7 @@ import type { KeyboardEvent } from 'react';
 import { cn } from '~/utils';
 
 /**
- * The underline tabs that sit at the top of a page's content, under its title (`docs/decisions.md`, 2026-12-01, one frame): the page's
+ * The underline tabs that sit at the top of a page's content, under its title (`docs/develop/decisions.md`, 2026-12-01, one frame): the page's
  * sections one at a time, each with an optional count. Left and Right (and Home and End) move between them; the tab on show is the caller's to
  * keep, in the address. On a screen too narrow for them all they wrap onto a second line rather than scroll, so no tab is ever out of sight.
  */

@@ -43,7 +43,7 @@ export interface InitiativeCheckMethods {
   deleteInitiativeCheckByUser: (user: string) => Promise<void>;
 }
 
-/** TENANT-ONLY (docs/head/new-chat.md, "Initiative"). Every query carries the person. */
+/** TENANT-ONLY (docs/develop/head/new-chat.md, "Initiative"). Every query carries the person. */
 export function createInitiativeCheckMethods(
   mongoose: typeof import('mongoose'),
 ): InitiativeCheckMethods {

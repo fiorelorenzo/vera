@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/fork.md.
+ * TENANT-ONLY. Never goes upstream: see docs/develop/fork.md.
  *
  * The person's own Claude and ChatGPT plan accounts in their Account settings: sign one in, see how much of its 5-hour and weekly
  * windows is used, remove it. A turn on a plan model spends only the account of the person whose turn it is, so this is where a person

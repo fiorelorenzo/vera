@@ -37,7 +37,7 @@ type Props = {
 };
 
 /**
- * The browsers of the installation, or of one person (`docs/decisions.md` 2026-11-21): one table, the same rows, with the owner as a
+ * The browsers of the installation, or of one person (`docs/develop/decisions.md` 2026-11-21): one table, the same rows, with the owner as a
  * column and a filter by person for an administrator and without either for a person's own list. A row's Manage opens its panel; Sign in opens the wizard
  * on that browser. The dialogs of the cookie import, the name and the removal are this table's, so the two pages that draw it share them.
  */

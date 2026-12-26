@@ -1,11 +1,11 @@
 #!/usr/bin/env node
-// publishes a release of Vera (docs/install.md, "Installing a published release").
+// publishes a release of Vera (docs/self-host/install.md, "Installing a published release").
 //
 //   node deploy/install/release.mjs publish --registry <prefix> --version <1.4.0> --services <image> [--worker <image>] --head <image> [--browser <image>] [--sandbox <image>] [--sandbox-chrome <image>] [--runner <image>] [--runner-chrome <image>] [--from <version>] [--source <repository url>]
 //
 // Each image is pushed under `<prefix>/<name>:<version>`, its digest is read from the registry's own answer, and `<prefix>/vera-release:<version>`, a manifest of labels built
 // from nothing, is pushed last. An image already given as `<name>@sha256:<digest>` is not pushed again. `--from` is the oldest release that may update straight to this one, for a
-// release that removes what an earlier one added (docs/install.md, "Migrations only add"). `--source` is the repository the images belong to (`https://github.com/<owner>/<repo>`): the release image carries it as `org.opencontainers.image.source`, which links a GHCR package to the repository. Needs `docker` logged in to the registry with a token that may write packages.
+// release that removes what an earlier one added (docs/operate/running.md, "Migrations only add"). `--source` is the repository the images belong to (`https://github.com/<owner>/<repo>`): the release image carries it as `org.opencontainers.image.source`, which links a GHCR package to the repository. Needs `docker` logged in to the registry with a token that may write packages.
 import { spawn } from "node:child_process";
 import { parseArgs } from "node:util";
 import { mirrorRelease } from "../../src/install/update/mirror.mjs";
@@ -40,7 +40,7 @@ if (positionals[0] === "mirror" && values.version && values.registry && values.t
 }
 if (positionals[0] !== "publish" || !values.version || !values.registry) {
   console.error("usage: node deploy/install/release.mjs publish --registry <prefix> --version <1.4.0> --head <image> --services <image> [--browser <image>] [--sandbox <image>] [--sandbox-chrome <image>] [--runner <image>] [--runner-chrome <image>] [--from <version>] [--source <repository url>]");
-  console.error("       node deploy/install/release.mjs mirror --registry <from prefix> --to <prefix> --version <1.4.0>   (copy a release, digests kept: docs/install.md)");
+  console.error("       node deploy/install/release.mjs mirror --registry <from prefix> --to <prefix> --version <1.4.0>   (copy a release, digests kept: docs/self-host/install.md)");
   process.exit(2);
 }
 try {

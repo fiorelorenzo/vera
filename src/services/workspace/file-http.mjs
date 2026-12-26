@@ -1,5 +1,5 @@
 // A voice's file, by path, over HTTP: what the head reads to hand a workspace file to another tool (`servers[].fileRefs` of the tenant file,
-// docs/servers/workspace.md, "Handing a file to another tool"). The bytes go from here to the head's call and never through a model.
+// docs/develop/servers/workspace.md, "Handing a file to another tool"). The bytes go from here to the head's call and never through a model.
 //
 //   GET /v1/file?path=<path in the voice's folder>        the file's bytes, `content-type` from its extension, up to 25 MiB
 //   GET /v1/file/stat?path=<path>                         `{ path, name, type, size, modifiedAt, sha256 }`, what an approval card names and the head holds the send to

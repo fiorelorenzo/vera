@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/fork.md.
+ * TENANT-ONLY. Never goes upstream: see docs/develop/fork.md.
  *
  * The api's half of the per-person MCP placeholders. `packages/api` resolves a config's
  * `{{VERA_IDENTITY:<aud>}}` and `{{VERA_USER_BANK}}` through the one resolver registered here, so the HMAC

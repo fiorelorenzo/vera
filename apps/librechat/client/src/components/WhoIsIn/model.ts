@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/outside-doors.md, "Who is in".
+ * TENANT-ONLY. Never goes upstream: see docs/develop/outside-doors.md, "Who is in".
  *
  * Everything that can enter for one person, put into one shape from the routes that already answer for each kind.
  */

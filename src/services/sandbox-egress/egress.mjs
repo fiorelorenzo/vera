@@ -1,4 +1,4 @@
-// The way out of a sandbox run: one proxy per person, each on a Unix socket of its own (docs/servers/workspace.md, "Network").
+// The way out of a sandbox run: one proxy per person, each on a Unix socket of its own (docs/develop/servers/workspace.md, "Network").
 //
 // A run's container has no network interface (`NetworkMode: none`, `sandbox-shape.mjs`). When the installation runs this service the guard lets one more bind through, read-only: the directory
 // `<root>/u-<id>` that holds THIS person's socket, and the image's entry pipes 127.0.0.1:3128 inside the container to it. So a run's only way out is a file it was given, and the file is its

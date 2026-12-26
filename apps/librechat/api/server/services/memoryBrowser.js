@@ -4,7 +4,7 @@ const { accessOf, isOwner } = require('~/server/services/tenantAccess');
 const { getUserById } = require('~/models');
 
 /**
- * Product patch: the read-only memory view's data (docs/head/memory.md, "The memory page").
+ * Product patch: the read-only memory view's data (docs/develop/head/memory.md, "The memory page").
  *
  * The bank is not an input. `TENANT_MEMORY_URL` is the Hindsight bank's own URL
  * (`.../v1/default/banks/<bank>`, rendered from the tenant file) and `TENANT_MEMORY_API_KEY` the key

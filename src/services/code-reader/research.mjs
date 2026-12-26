@@ -1,4 +1,4 @@
-// A question about code, split among a few readers that work at the same time (docs/servers/code-reader.md, "Research"). Each reader is a
+// A question about code, split among a few readers that work at the same time (docs/develop/servers/code-reader.md, "Research"). Each reader is a
 // loop of plain model calls (`shared/research/steps.mjs`, the step web research uses): the model says which lines to search and read, CODE
 // runs that with the reader's own functions and gives back what they answered, and the model records what the lines say, each point with
 // the lines and a quoted piece of them. Code then checks every point against what that run really showed (`evidence.mjs`).

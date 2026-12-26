@@ -43,7 +43,7 @@ export function SkillRow({
         )}
         <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1.5">
           <OriginTag origin="team" />
-          {/* A team skill reaches every voice and no coding agent (docs/skills.md). */}
+          {/* A team skill reaches every voice and no coding agent (docs/develop/skills.md). */}
           <UsedBy voices={!skill.error} agents={false} />
         </div>
         <p className="text-text-secondary mt-1 text-xs">

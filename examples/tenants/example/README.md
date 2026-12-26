@@ -1,6 +1,6 @@
 # Example tenant
 
-An invented tenant that ships with the product. It is what `docs/tenants.md` starts from, and CI renders it on every pull request.
+An invented tenant that ships with the product. It is what `docs/self-host/tenants.md` starts from, and CI renders it on every pull request.
 
 Try it without installing anything:
 

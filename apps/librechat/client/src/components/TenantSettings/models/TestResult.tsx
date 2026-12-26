@@ -20,7 +20,7 @@ export type ModelVerdict =
 /** What a test of a Bedrock provider also says: where it asked, who AWS says is calling, and each model's own outcome. */
 type BedrockTest = Pick<ModelTest, 'region' | 'identity' | 'checks'>;
 
-/** The label key of a failure code the service names (`POST /models/test`, `docs/servers/settings.md`). */
+/** The label key of a failure code the service names (`POST /models/test`, `docs/develop/servers/settings.md`). */
 export const MODEL_TEST_CODES = {
   no_key: 'com_tenant_settings_models_test_code_no_key',
   bad_key: 'com_tenant_settings_models_test_code_bad_key',

@@ -1,4 +1,4 @@
-// The doctor's `sharepoint` row (`documents.sharepoint`, docs/sign-in.md, "SharePoint files"): the address in the tenant file is a SharePoint of
+// The doctor's `sharepoint` row (`documents.sharepoint`, docs/administer/sign-in.md, "SharePoint files"): the address in the tenant file is a SharePoint of
 // the directory people sign in with. SharePoint names its directory to anyone who asks without a token (`WWW-Authenticate: Bearer realm="<id>"`),
 // so no permission and no person are needed.
 const NEEDS = "the app registration needs the delegated permissions SharePoint AllSites.Read, Microsoft Graph Files.Read.All and User.Read with admin consent, and the exposed scope api://<client id>/access_as_user (only a sign-in proves them)";

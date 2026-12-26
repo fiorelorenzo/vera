@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/head/new-chat.md.
+ * TENANT-ONLY. Never goes upstream: see docs/develop/head/new-chat.md.
  *
  * Head shapes and hair styles, on a head centred in 0,0: 78 wide, the chin at 47. `back` is drawn behind the body, `front` over
  * the face.

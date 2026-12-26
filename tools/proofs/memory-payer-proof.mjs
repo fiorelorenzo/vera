@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Who pays for memory work, proven on a throwaway Hindsight of the pinned image (docs/servers/hindsight.md, "Who pays for memory work"). Run it on a
+// Who pays for memory work, proven on a throwaway Hindsight of the pinned image (docs/develop/servers/hindsight.md, "Who pays for memory work"). Run it on a
 // machine with Docker after a bump of that image, and whenever the request extension, the relay or the payer changes:
 //
 //   node tools/proofs/memory-payer-proof.mjs

@@ -1,4 +1,4 @@
-// What happens to a plan (docs/servers/planning.md): a voice starts it in a project chat, records what it found, asks and
+// What happens to a plan (docs/develop/servers/planning.md): a voice starts it in a project chat, records what it found, asks and
 // proposes; the person answers in a question row or on an artifact; the tick takes each answer in once, and the plan goes on
 // by itself in its chat. A yes to a proposal files it on the tracker the project links, as its person (`filing/`). Every step is
 // written down before it is done elsewhere, so a restart at any point does it again under the same names and nothing happens

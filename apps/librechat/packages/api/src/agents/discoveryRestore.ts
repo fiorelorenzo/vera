@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/fork.md.
+ * TENANT-ONLY. Never goes upstream: see docs/develop/fork.md.
  *
  * A deferred tool a `tool_search` found must be callable on the agent's next step. The SDK arranges that by reading the batch's `tool_search`
  * results out of the graph state, but it only looks when the LAST message of the state is a tool result. A batch whose results are followed

@@ -35,7 +35,7 @@ function assignmentToolEntries() {
 /** Why a tenant file or a command that asks for the Cloudflare tunnel is refused, and the way out. */
 export const TUNNEL_REMOVED =
   "the Cloudflare tunnel was removed: use deploy.ingress.kind acme (the proxy gets a public certificate; ports 80 and 443 reachable from the internet), " +
-  'or internal, private or none, and delete tunnelTokenRef, tunnelCredentialsRef and tunnelId (docs/install.md, "Public access")';
+  'or internal, private or none, and delete tunnelTokenRef, tunnelCredentialsRef and tunnelId (docs/self-host/install.md, "Public access")';
 
 const tunnelEntry = (key, extra = {}) => ({ path: ["deploy", "ingress", key], message: `deploy.ingress.${key}${extra.equals ? ` "${extra.equals}"` : ""}: ${TUNNEL_REMOVED}`, ...extra });
 
@@ -65,7 +65,7 @@ export const RETIRED_FIELDS = Object.freeze([
     path: ["auth", "kind"],
     equals: "google-sso",
     message:
-      'auth.kind "google-sso" was removed: use auth: { kind: oidc, provider: google, allowedDomains: [<your domain>] } (docs/tenants.md, "Company sign-in"); ' +
+      'auth.kind "google-sso" was removed: use auth: { kind: oidc, provider: google, allowedDomains: [<your domain>] } (docs/self-host/tenants.md, "Company sign-in"); ' +
       "the single allowedDomain became the list allowedDomains, and the credentials GOOGLE_OIDC_CLIENT_ID and GOOGLE_OIDC_CLIENT_SECRET are now named OIDC_CLIENT_ID and OIDC_CLIENT_SECRET (keep the files, change the names)",
   },
   { path: ["auth", "allowedDomain"], message: 'auth.allowedDomain was removed: use auth.allowedDomains, a list (auth: { kind: oidc, provider: google, allowedDomains: ["example.com"] })' },

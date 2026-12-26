@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/outside-doors.md, "Who is in".
+ * TENANT-ONLY. Never goes upstream: see docs/develop/outside-doors.md, "Who is in".
  */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiBaseUrl, request } from 'librechat-data-provider';

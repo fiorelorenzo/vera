@@ -47,7 +47,7 @@ const model = (over: Partial<ModelCatalogModel>): ModelCatalogModel => ({
 
 describe('the words for a failed read', () => {
   it('has a label in both languages for every code the service names, and a generic one for the rest', () => {
-    // The codes of `modelCatalog.providers[].code` (docs/servers/settings.md).
+    // The codes of `modelCatalog.providers[].code` (docs/develop/servers/settings.md).
     expect(Object.keys(READ_CODES).sort()).toEqual(
       [
         'auth',

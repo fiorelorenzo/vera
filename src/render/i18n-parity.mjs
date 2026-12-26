@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// A key one language has and the other lost (`docs/i18n.md`). Two tables, held to the
+// A key one language has and the other lost (`docs/develop/i18n.md`). Two tables, held to the
 // same rule from a step in `pnpm run check`:
 //
 //   - the fork's client locales, `apps/librechat/client/src/locales/{en,it}/translation.json`:

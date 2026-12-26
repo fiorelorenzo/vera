@@ -1,4 +1,4 @@
-// The rows a host service's model calls leave in the head's ledger (`POST /api/tenant/usage/jobs`, docs/usage.md): the head prices them like
+// The rows a host service's model calls leave in the head's ledger (`POST /api/tenant/usage/jobs`, docs/develop/usage.md): the head prices them like
 // any other turn, so the usage page shows memory, learning and web research next to the chats. The service presents a key the head already
 // holds (`token`), which says which job it may write. The head answers what the row cost at its own prices, for a job that has a limit of
 // money (`repo_research`). A row that cannot be written is said in the log and lost: the call it counts was made, and the job is not

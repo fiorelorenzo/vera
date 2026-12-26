@@ -89,7 +89,7 @@ function gwsService() {
 test("gws sits behind its own compose profile, and its image is tag-AND-digest pinned", () => {
   const service = gwsService();
   assert.deepEqual(service.profiles, ["gws"]);
-  // The isolation story is a property of ONE release (the session-to-email binding of the version pinned here, docs/servers/gws.md, "Upgrade procedure"); a floating tag would let a
+  // The isolation story is a property of ONE release (the session-to-email binding of the version pinned here, docs/develop/servers/gws.md, "Upgrade procedure"); a floating tag would let a
   // rebuild silently move the authorization server's semantics. Which release is a bump's to decide (deploy/pins), so the test pins the shape: a version and a digest.
   assert.match(service.image, /^ghcr\.io\/taylorwilsdon\/google_workspace_mcp:\d+\.\d+\.\d+@sha256:[0-9a-f]{64}$/);
 });

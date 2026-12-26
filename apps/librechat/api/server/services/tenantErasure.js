@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/multi-user.md ("Erasing a person").
+ * TENANT-ONLY. Never goes upstream: see docs/administer/multi-user.md ("Erasing a person").
  *
  * Erasing a person is a job kept in the database, so it survives the restarts it causes and whatever fails on the way. In order: the
  * person is locked out (the steps of ending their access, `tenantEndAccess.js`); each host service is asked to erase its own, one at a

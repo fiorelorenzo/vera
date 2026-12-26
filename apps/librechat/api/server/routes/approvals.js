@@ -7,7 +7,7 @@ const { requireSection } = require('~/server/services/tenantAccess');
 const db = require('~/models');
 
 /**
- * Product patch: the approval ledger page's data (docs/head/approval-ledger.md, "The approval ledger page").
+ * Product patch: the approval ledger page's data (docs/develop/head/approval-ledger.md, "The approval ledger page").
  * Read-only: nothing is approved, rejected or retried from here. `/waiting` names what still waits.
  */
 const router = express.Router();

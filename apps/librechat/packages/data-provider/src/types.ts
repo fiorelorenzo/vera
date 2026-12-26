@@ -1079,7 +1079,7 @@ export type TRegenerateBackupCodesResponse = {
   backupCodesHash: TBackupCode[];
 };
 
-/** TENANT-ONLY `confirm`: the person's address, typed, which a tenant asks before erasing them (`docs/multi-user.md`). */
+/** TENANT-ONLY `confirm`: the person's address, typed, which a tenant asks before erasing them (`docs/administer/multi-user.md`). */
 export type TDeleteUserRequest = TOTPVerificationPayload & { confirm?: string };
 
 export type TRequestPasswordReset = {

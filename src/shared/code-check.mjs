@@ -1,4 +1,4 @@
-// What the two ends of a project's check agree on (`repo_check`, docs/servers/code-reader.md, "Running a check"): the code reader, which
+// What the two ends of a project's check agree on (`repo_check`, docs/develop/servers/code-reader.md, "Running a check"): the code reader, which
 // makes the archive of one commit and asks for the run, and the workspace service, which runs it in its sandbox.
 
 export const CHECK = Object.freeze({

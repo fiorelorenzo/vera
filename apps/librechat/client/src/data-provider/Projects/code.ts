@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/servers/code-access.md.
+ * TENANT-ONLY. Never goes upstream: see docs/develop/servers/code-access.md.
  *
  * The GitHub repositories a project links and the person's sign-in to the installation's GitHub App. The head holds nothing of it:
  * every read asks the Settings service, which checks who may.

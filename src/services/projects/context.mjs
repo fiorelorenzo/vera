@@ -1,5 +1,5 @@
 // The block a project chat carries on every turn: what the project is for, its brief, the first section of its status page, the brief
-// of the project it sits under and an index of the other pages. It goes into the cached system prompt (docs/decisions.md, "The system
+// of the project it sits under and an index of the other pages. It goes into the cached system prompt (docs/develop/decisions.md, "The system
 // prompt stays put in the prompt cache"), so it holds nothing that changes on its own: the same pages give the same text, with no
 // times or authors, and it stays under a fixed cap however long the pages grow.
 

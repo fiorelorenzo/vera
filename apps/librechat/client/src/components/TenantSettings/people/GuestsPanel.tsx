@@ -31,7 +31,7 @@ const STATUS = {
 } as const;
 
 /**
- * The guests from outside the installation, for whoever holds `users.manage` (`docs/multi-user.md`, "Guests"): who invited each, what was shared, when it ends, and
+ * The guests from outside the installation, for whoever holds `users.manage` (`docs/administer/multi-user.md`, "Guests"): who invited each, what was shared, when it ends, and
  * the two things an administrator may do, give an active one more days (never past the longest a guest lasts) and end it now. A status is a colour, an icon and a word.
  */
 export function GuestsPanel({ language }: { language: string }) {

@@ -1,4 +1,4 @@
-// What a runner needs to work the card it claimed (docs/servers/code.md, "What a run is given"): the card as its brief, the repository and the
+// What a runner needs to work the card it claimed (docs/develop/servers/code.md, "What a run is given"): the card as its brief, the repository and the
 // branch, the project's checks, how its agent is configured and which image it runs in. And the keys a run leases, in the protocol `vera-lease`
 // speaks, so git inside the container asks when it needs one and nothing of the run holds it before: tokens of the runs' GitHub App
 // (`github-app.mjs`), of the one repository, never the credential the service delivers with.
@@ -62,10 +62,10 @@ export function createJobs({ board, projects, agent = {}, images = {}, tracker, 
     try {
       const { branches, tags } = guardedRefs(project);
       for (const branch of branches) {
-        if (!(await app.protects(repo, branch))) return `the branch \`${branch}\` of ${repo} takes pushes or merges from the runs' GitHub App: restrict its updates with a ruleset (docs/servers/code.md, "What a run is given")`;
+        if (!(await app.protects(repo, branch))) return `the branch \`${branch}\` of ${repo} takes pushes or merges from the runs' GitHub App: restrict its updates with a ruleset (docs/develop/servers/code.md, "What a run is given")`;
       }
       for (const tag of tags) {
-        if (!(await app.protectsTag(repo, tag))) return `the runs' GitHub App can make a tag like \`${tag}\` in ${repo}, which delivers: restrict the creation and update of those tags with a ruleset (docs/servers/code.md, "What a run is given")`;
+        if (!(await app.protectsTag(repo, tag))) return `the runs' GitHub App can make a tag like \`${tag}\` in ${repo}, which delivers: restrict the creation and update of those tags with a ruleset (docs/develop/servers/code.md, "What a run is given")`;
       }
     } catch (error) {
       // GitHub may answer in a moment.

@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/head/new-chat.md.
+ * TENANT-ONLY. Never goes upstream: see docs/develop/head/new-chat.md.
  *
  * The drawing of the faces (`rig/`) is a chunk of its own, loaded when the first face mounts and never with the first page.
  */

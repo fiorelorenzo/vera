@@ -182,7 +182,7 @@ function PreviewBody({
 }
 
 /**
- * Shares one of the person's own chats, read only, with chosen people and roles of the installation (`docs/multi-user.md`, "Chats shared
+ * Shares one of the person's own chats, read only, with chosen people and roles of the installation (`docs/administer/multi-user.md`, "Chats shared
  * with colleagues"). What a person it is shared with opens is a copy of the chat as it was when it was shared or last updated: the messages
  * and the tool results, the attached files only if they were ticked. Nobody else can open it unless they chose "anyone with the link" where the installation and their role allow it, and stopping the sharing ends access at once;
  * a new link stops working after the installation's lifetime for links, unless its owner renews it or removes that end. The words follow the artifacts' General access dialog.

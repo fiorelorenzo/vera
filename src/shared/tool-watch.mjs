@@ -1,4 +1,4 @@
-// The watch on the rules of a tenant's connectors (`docs/write-approval-gate.md`, "When a connector changes its tools").
+// The watch on the rules of a tenant's connectors (`docs/develop/write-approval-gate.md`, "When a connector changes its tools").
 //
 // A rule is a name or pattern written for the tools a server lists: `approval.ask`, `approval.deny`, `writeTools`, `readTools`, the tool of a
 // `readCalls` or `askCalls` rule, and a voice's `keep`, `deny` and `eager`. Its maker can rename those tools at any time. At each sync and self

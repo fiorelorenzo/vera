@@ -12,7 +12,7 @@ import type { ProviderModel } from './ops';
 
 type Config = Record<string, any>;
 
-/** The label key of each reason a read of a provider's list failed (`code` of the catalog, `docs/servers/settings.md`). */
+/** The label key of each reason a read of a provider's list failed (`code` of the catalog, `docs/develop/servers/settings.md`). */
 export const READ_CODES = {
   auth: 'com_tenant_settings_models_catalog_code_auth',
   no_key: 'com_tenant_settings_models_catalog_code_no_key',

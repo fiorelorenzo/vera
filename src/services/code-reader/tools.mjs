@@ -1,4 +1,4 @@
-// The tools a voice reads a project's code with, and tries it with (docs/servers/code-reader.md, "The tools"). Who is asking, and in which project, comes
+// The tools a voice reads a project's code with, and tries it with (docs/develop/servers/code-reader.md, "The tools"). Who is asking, and in which project, comes
 // only from the head's signed identity of audience `code-read`, never from an argument.
 //
 // Answers are text, kept short on purpose: every call pays for what it says. Each names the repository and the commit on a line of its

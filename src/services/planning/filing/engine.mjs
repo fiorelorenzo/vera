@@ -1,4 +1,4 @@
-// The steps of a filing, the same for every tracker (docs/servers/planning.md, "Filing"): the project, the milestones, the cards,
+// The steps of a filing, the same for every tracker (docs/develop/servers/planning.md, "Filing"): the project, the milestones, the cards,
 // the existing ones to update, the dependencies, the links, then everything read back. Each step writes down what it made, and
 // before making anything looks for it by its marker, so that a crash or a retry at any point makes nothing twice. What was made
 // gets a baseline when the run that made it ends: undoing and cleaning up touch only a card that still matches its own.

@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/servers/file-storage.md.
+ * TENANT-ONLY. Never goes upstream: see docs/develop/servers/file-storage.md.
  *
  * Azure Blob with a private container (`AZURE_STORAGE_PUBLIC_ACCESS` other than `true`, which is what an installation renders). Upstream stores a blob's own URL,
  * which only a public container answers. Here a file is recorded under a path of the head instead, `/<images|uploads>/<user id>/<name>`, and read through it: a

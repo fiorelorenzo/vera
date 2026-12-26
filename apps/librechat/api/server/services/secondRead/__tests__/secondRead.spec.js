@@ -1,4 +1,4 @@
-/** TENANT-ONLY: who re-reads a payment, within a person's grants (docs/write-approval-gate.md). */
+/** TENANT-ONLY: who re-reads a payment, within a person's grants (docs/develop/write-approval-gate.md). */
 jest.mock('~/server/services/tenantChoices', () => ({
   fetchJobModel: jest.fn(),
   settingsConfigured: jest.fn(),

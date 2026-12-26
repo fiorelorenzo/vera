@@ -20,7 +20,7 @@ export const PEOPLE = Object.freeze({
 
 export const declareRoles = (doc) => declare(doc, PEOPLE);
 
-/** Appends `server` to the tenant's servers and its name to the mounts of the voice at `voice`: what a person does by hand to add a Google account the old way (docs/servers/gws.md, "Several accounts"). */
+/** Appends `server` to the tenant's servers and its name to the mounts of the voice at `voice`: what a person does by hand to add a Google account the old way (docs/develop/servers/gws.md, "Several accounts"). */
 export function addServer(doc, server, voice = 0) {
   doc.get("servers").add(doc.createNode(server));
   const mounts = doc.getIn(["voices", voice, "servers"], true);

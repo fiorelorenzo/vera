@@ -194,7 +194,7 @@ test("parseArgs: a flag needing a value at the end of argv fails loudly", () => 
   assert.throws(() => parseArgs(["render", "--tenant"]), /--tenant needs a value/);
 });
 
-// --- resolveTenant: the absent-tenants-root states (docs/tenants.md) ------------------------
+// --- resolveTenant: the absent-tenants-root states (docs/self-host/tenants.md) ------------------------
 
 /** Runs `fn` with `VERA_TENANTS_ROOT` pointing at `root` and no `VERA_TENANT_DIR`
  * override (that one switches the root checks off), restoring both afterwards. */
@@ -900,7 +900,7 @@ test("checkGws: pass when the compose healthcheck reports healthy, naming what t
   const result = checkGws("/nonexistent", () => "healthy");
   assert.equal(result.name, "gws");
   assert.equal(result.status, "pass");
-  assert.match(result.reason, /isolation is docs\/servers\/gws\.md/);
+  assert.match(result.reason, /isolation is docs\/develop\/servers\/gws\.md/);
 });
 
 test("checkGws: fail, naming the health value, when compose reports anything else", () => {
@@ -914,7 +914,7 @@ test("checkGws: fail, naming that nothing is running, when compose finds no cont
   assert.deepEqual(result, { name: "gws", status: "fail", reason: "container not running" });
 });
 
-// --- doctor: the subscription proxy (docs/servers/subscription-proxy.md) -------------------------
+// --- doctor: the subscription proxy (docs/operate/subscription-proxy.md) -------------------------
 
 async function withFakeProxy({ credentials = [], status = 200 }, run) {
   const seen = [];

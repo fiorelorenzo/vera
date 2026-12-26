@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/multi-user.md, "Shared projects".
+ * TENANT-ONLY. Never goes upstream: see docs/administer/multi-user.md, "Shared projects".
  *
  * A project shared with people and roles of the installation: an ACL entry per principal, as a shared chat has, with read or edit.
  * The record stays the owner's; a grant adds who else reads it, and every read asks again, so a removed grant stops at once.

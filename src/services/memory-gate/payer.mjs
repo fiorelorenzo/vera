@@ -1,4 +1,4 @@
-// Who pays for a model call made on one memory archive (docs/servers/hindsight.md, "Who pays for memory work"). A person's own archive runs on the model the
+// Who pays for a model call made on one memory archive (docs/develop/servers/hindsight.md, "Who pays for memory work"). A person's own archive runs on the model the
 // resolver gives THAT person for the `memory` job, on their own account or key (`person-jobs.mjs`); every other archive (the group's, a bank of another shape)
 // is the installation's and runs as before. Which bank is whose comes from the bank's name and the head's users, never from the text of a memory.
 //

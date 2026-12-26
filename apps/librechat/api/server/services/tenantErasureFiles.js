@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/multi-user.md ("Erasing a person").
+ * TENANT-ONLY. Never goes upstream: see docs/administer/multi-user.md ("Erasing a person").
  *
  * The files kept under a person's own folder, on disk and in an S3 bucket or an Azure container: their uploads, pictures and
  * avatars, which the cascade removes only where a file record names them (an avatar has none). An avatar of an agent that stays with

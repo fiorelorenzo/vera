@@ -24,7 +24,7 @@ import { WEBHOOK_PATH } from "../services/code/linear-intake.mjs";
 import { SANDBOX_PATH, appsSandbox } from "../tenant/apps-host.mjs";
 import { listenAddresses } from "../tenant/compose-profile.mjs";
 
-// The authorization server's own fixed routes (docs/servers/gws.md; the same list `site.conf.tmpl` carries).
+// The authorization server's own fixed routes (docs/develop/servers/gws.md; the same list `site.conf.tmpl` carries).
 const GWS_PATHS = ["/.well-known/oauth-authorization-server", "/.well-known/oauth-protected-resource", "/authorize", "/token", "/register", "/consent", "/oauth2callback", "/attachments/*"];
 
 const HEAD = "127.0.0.1:3080";

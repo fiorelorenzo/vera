@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/outside-doors.md.
+ * TENANT-ONLY. Never goes upstream: see docs/develop/outside-doors.md.
  *
  * What the sign-in for apps keeps in the head's Mongo, so that it survives an update and both heads of an update see the same:
  *

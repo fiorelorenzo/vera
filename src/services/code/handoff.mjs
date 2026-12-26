@@ -1,4 +1,4 @@
-// The proof a handoff needs before anything is merged (docs/servers/code.md, "Handoff"). Nothing here takes the agent's word: the facts about
+// The proof a handoff needs before anything is merged (docs/develop/servers/code.md, "Handoff"). Nothing here takes the agent's word: the facts about
 // the branch, the pull request, its checks and its review come from GitHub, and what only the run's machine can see (the commit it is at, the
 // project's own checks, the open items of its plan, the proofs it published) comes from the runner, never from the agent's arguments.
 

@@ -107,7 +107,7 @@ models:
 # toolApproval list, evaluated outside the model), the voice's own `deny` below keeps the
 # sync from ever putting those tools in front of the model, and the `limit` note renders
 # into the per-server `description` users read. Sources and the
-# re-derivation step for the deny lists: `docs/servers/`.
+# re-derivation step for the deny lists: `docs/develop/servers/`.
 servers:
   - name: crm-acme
     transport:
@@ -241,7 +241,7 @@ servers:
         - "*unblock_contact"
         - "*upsert_*"
     # The `gateUnclassified` mechanism: the reads of Brevo's published surface are exactly
-    # `brevo_get_*` (27 of 51 tools, docs/servers/shared-key-readonly.md); everything else asks, and
+    # `brevo_get_*` (27 of 51 tools, docs/administer/shared-key-readonly.md); everything else asks, and
     # the `approval.deny` globs above still refuse the writes outright (deny outranks allow).
     # Brevo publishes no per-tool list in its docs (developers.brevo.com/docs/mcp-protocol names
     # only the 27 modules), so this family rests on that earlier `tools/list` round.
@@ -253,7 +253,7 @@ servers:
 # deployment runs the authorization server itself (the `gws` compose service, loopback 8780),
 # and each user authorizes with their own account; the credential refs name the tenant's Google
 # OAuth client for the SERVER, not a token for the head. A deployed tenant
-# may carry the same block commented out until docs/servers/gws.md's isolation runbook passes
+# may carry the same block commented out until docs/develop/servers/gws.md's isolation runbook passes
 # with two real accounts; this fixture carries it live because the renderers must be proven
 # against the shape the gate turns on.
   - name: gws
@@ -269,7 +269,7 @@ servers:
       clientSecretRef: GOOGLE_MCP_CLIENT_SECRET
       # `scope` deliberately unset: LibreChat's DCR request then asks for exactly the scopes the
       # AS advertises, which the gws server derives from its own enabled tool set (upstream's
-      # model). A pinned scope would have to track that set by hand; docs/servers/gws.md owns
+      # model). A pinned scope would have to track that set by hand; docs/develop/servers/gws.md owns
       # the decision.
     # The composer's picker is the per-user sign-in door: with `chatMenu: false` a user could
     # only reach the authorize flow through the voice prompt, and this server's whole point is
@@ -281,12 +281,12 @@ servers:
     # This server saves a download and links to it on the tenant's public address
     # (`WORKSPACE_EXTERNAL_URL=https://<domain>`), not the loopback one the head reaches it on;
     # naming that origin lets the head take the link for the server's own and fetch the file
-    # from the loopback one (docs/servers/gws.md, "Files the server hands back").
+    # from the loopback one (docs/develop/servers/gws.md, "Files the server hands back").
     fileLinks:
       - /attachments/
     fileLinkOrigin: https://vera.acme.example.com
     # The tools whose results carry the server's own download links. `get_gmail_message_content` is not one: its result holds the body a sender wrote, and a link
-    # written there is shown as written and never fetched (docs/head/tool-files.md).
+    # written there is shown as written and never fetched (docs/develop/head/tool-files.md).
     fileLinkTools:
       - get_drive_file_download_url
       - get_gmail_attachment_content
@@ -321,7 +321,7 @@ voices:
       # The same 24 tools `approval.deny` refuses at runtime, denied a second time here so
       # the sync never puts them in front of the model at all: this read-only mount is
       # belt (surface) and braces (runtime) together, because this server's credential is
-      # shared and an accidental write is every user's accident. `docs/servers/shared-key-readonly.md`
+      # shared and an accidental write is every user's accident. `docs/administer/shared-key-readonly.md`
       # carries the re-derivation step for both lists.
       campaigns-acme:
         - brevo_cancel_scheduled_email

@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/servers/code.md, "Setting it up from Settings".
+ * TENANT-ONLY. Never goes upstream: see docs/develop/servers/code.md, "Setting it up from Settings".
  *
  * The head's half of connecting Vera's app in Linear and of the checks Settings, Code shows, for an administrator. The trip to Linear is held
  * by the code service; this gives the browser the value that ties the trip to it (an HttpOnly cookie only these routes receive). Linear sends

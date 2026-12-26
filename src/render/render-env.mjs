@@ -227,7 +227,7 @@ function faceValue(tenant) {
 }
 
 /**
- * `TENANT_OUTSIDE`: what the head is told about letting apps in (`features.outside`, docs/outside-doors.md): the longest access,
+ * `TENANT_OUTSIDE`: what the head is told about letting apps in (`features.outside`, docs/develop/outside-doors.md): the longest access,
  * the most each function may be opened to, and the connectors and voices of the installation with their names. A person's own
  * connectors are in `TENANT_ACCESS`'s `serverOwners`; `never` names the servers no app is offered, anybody's own included (the
  * installation's services, the browsers, the databases). One JSON object in single quotes like `TENANT_TEXTS`.
@@ -607,7 +607,7 @@ export const subscriptionProxyAuthDir = (data) => join(data, "subscription-proxy
 /**
  * With `features.subscriptionProxy`: makes the proxy's two keys under the tenant's credential root (never rotated), writes its
  * `config.yaml` (0600, it holds both keys) and creates the directory its sign-ins persist in (0700; the container runs as uid 1000,
- * so the render user is expected to be 1000, docs/servers/subscription-proxy.md). Removes `logs/` from that directory: the files of
+ * so the render user is expected to be 1000, docs/operate/subscription-proxy.md). Removes `logs/` from that directory: the files of
  * refused requests, conversation included, that a proxy rendered before `commercial-mode` wrote there. Returns the paths written, none
  * when the feature is off.
  */

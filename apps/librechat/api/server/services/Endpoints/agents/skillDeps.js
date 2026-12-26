@@ -148,7 +148,7 @@ function isAgentSkillAuthoringEnabledForRun({
     return false;
   }
   /**
-   * Product patch (docs/head/approvals.md): with Vera's skills service, a skill is written into the person's library by its own tools.
+   * Product patch (docs/develop/head/approvals.md): with Vera's skills service, a skill is written into the person's library by its own tools.
    * `create_file` and `edit_file` would write it into the head's database, where no voice's library looks.
    */
   if ((process.env.TENANT_SKILLS_URL ?? '') !== '') {

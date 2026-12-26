@@ -1,5 +1,5 @@
 // What an administrator sets up of Vera Code from Settings that is more than editing a value: the tracker's keys, the runs' GitHub App, a
-// project's delivery token and the voices that get the chat's tools (docs/servers/settings.md, "Setting up Vera Code"). Each is one change of
+// project's delivery token and the voices that get the chat's tools (docs/develop/servers/settings.md, "Setting up Vera Code"). Each is one change of
 // the tenant file, made by the service from a few checked values: the caller never names a path, a credential or a file, and a value is
 // sealed in the vault and never answered back. All of them take an administrator: settings.write, credentials.write and users.manage.
 import { createHash, createPrivateKey, randomBytes } from "node:crypto";
@@ -14,7 +14,7 @@ import { CAPABILITY } from "./fields.mjs";
 const ADMIN = [CAPABILITY.write, CAPABILITY.credentials, CAPABILITY.users];
 const LINEAR_KEYS = { clientId: "Client ID", clientSecret: "Client secret", webhookSecret: "Webhook signing secret" };
 const APP_KEY = { ref: `${CODE_REF_PREFIX}GITHUB_APP_KEY`, file: "code-github-app.pem" };
-/** The client secret people sign in to the App with (docs/servers/code-access.md). */
+/** The client secret people sign in to the App with (docs/develop/servers/code-access.md). */
 const APP_SECRET = { ref: `${CODE_REF_PREFIX}GITHUB_CLIENT_SECRET`, file: "code-github-client.secret" };
 const LINEAR_REFS = { clientId: `${CODE_REF_PREFIX}LINEAR_CLIENT_ID`, clientSecret: `${CODE_REF_PREFIX}LINEAR_CLIENT_SECRET`, webhookSecret: `${CODE_REF_PREFIX}LINEAR_WEBHOOK_SECRET` };
 /** A project's token: its id, cut, with a hash of the whole of it, so two long ids never share one. */

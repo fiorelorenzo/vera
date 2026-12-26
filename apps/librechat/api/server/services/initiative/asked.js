@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/head/new-chat.md ("Initiative").
+ * TENANT-ONLY. Never goes upstream: see docs/develop/head/new-chat.md ("Initiative").
  *
  * What already asks the person on their new chat screen or their Approvals page: the pending questions (a Vera Code question
  * names its card and its pull request), the chats paused on an approval, and their artifacts with a question unanswered. A round

@@ -3,7 +3,7 @@ const https = require('node:https');
 const { logger } = require('@librechat/data-schemas');
 
 /**
- * TENANT-ONLY. Never goes upstream: see docs/head/machines.md ("Machines: pairing and the relay").
+ * TENANT-ONLY. Never goes upstream: see docs/develop/head/machines.md ("Machines: pairing and the relay").
  *
  * What the relay that takes a key and no session uses (`routes/machinesRemote.js`): the request goes to
  * one upstream as bytes, and the answer comes back as it arrives, an event stream included. The caller builds the upstream headers

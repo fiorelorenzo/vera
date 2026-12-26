@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/servers/planning.md, "Whose access", in the Vera repo.
+ * TENANT-ONLY. Never goes upstream: see docs/develop/servers/planning.md, "Whose access", in the Vera repo.
  *
  * What the planning service reads and writes for a plan, always as the plan's person: the tracker projects the plan's Vera
  * project links, through the person's own connector (Linear, Jira) or sign-in to the installation's GitHub App (asked of the

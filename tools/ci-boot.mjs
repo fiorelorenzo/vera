@@ -5,7 +5,7 @@
 // The problem the job answers is real even though its citation was not: the request credited an
 // "AGENTS.md CI rule" about a second job booting the artifact, and no such sentence existed
 // in AGENTS.md before this change (the file names the job now). What does exist is the
-// incident `docs/overlay.md` records: `index.html.gz` inside the image running on the live
+// incident `docs/develop/overlay.md` records: `index.html.gz` inside the image running on the live
 // box still decoded to the upstream `<title>LibreChat</title>` after the overlay stamp had
 // rewritten the plain file beside it (measured 2026-09-18 by decoding both out of the running
 // container). That is exactly a stale build being served behind a green health check, and no
@@ -86,12 +86,12 @@
 // started: the other services run from the services image a release publishes, and
 // the nightly's `install` lane boots those from a published release. The proxy is not booted
 // either: the issue's surface list is the application's, and TLS termination is the
-// deployment's own acceptance (`docs/install.md`), not a CI container's; its Caddyfile is
+// deployment's own acceptance (`docs/self-host/install.md`), not a CI container's; its Caddyfile is
 // rendered and printed.
 //
 // The base image (`--base`, the overlay build's `FROM`) defaults to the local image built from
 // `apps/librechat` at HEAD, `vera-librechat:src-<tree12>` (`deploy/fork/base-image.mjs`,
-// `docs/fork.md`, "Building the image"). It is not built here (the fork's `npm ci` plus `npm run
+// `docs/develop/fork.md`, "Building the image"). It is not built here (the fork's `npm ci` plus `npm run
 // frontend` measured 7m12s, the note above `deploy/compose/compose.yml`'s `image:`): the step
 // before this one in the `image` lane of `.github/workflows/nightly.yml` builds it, and
 // it must carry the tree it was built from (`assertBaseMatchesSource`). What this job proves is
@@ -375,7 +375,7 @@ export function patchEnv(text, { origin, mongoUri, meiliUrl, keepAuth = false })
   // honest render says false (it has no password form), and with the flag false the fork's login page renders the SSO button and no local form; the OpenID strategy needs a
   // provider, and `writeStandInSecrets` leaves `OPENID_SESSION_SECRET` out, which keeps the head from configuring OpenID (`api/server/socialLogins.js`) and so from asking the
   // provider's discovery document at boot. What this job asserts about `/api/config` is `appTitle` and `buildInfo`, neither of which this touches; a real sign-in through a
-  // provider is the company sign-in proof's job (`tools/oidc-proof.mjs`, docs/sign-in.md, "Proving it"), which boots the honest render.
+  // provider is the company sign-in proof's job (`tools/oidc-proof.mjs`, docs/administer/sign-in.md, "Proving it"), which boots the honest render.
   if (!keepAuth) text = text.replace(/^ALLOW_EMAIL_LOGIN=.*$/m, "ALLOW_EMAIL_LOGIN=true");
   text = text.replace(/^SEARCH=.*$/m, "SEARCH=true");
   // The two fixtures' `features.meilisearch` differ (one may say false) and this project
@@ -426,7 +426,7 @@ export function patchLibrechatYaml(text, { origin, keepServers = false, withoutM
  * `stamp` is written into the container's environment because the fork's build-info resolver
  * reads `BUILD_COMMIT`/`BUILD_BRANCH`/`BUILD_DATE` before it tries local git
  * (`packages/api/src/app/build.ts:44-48` at `product`), and the base image has neither: its
- * Dockerfile declares all three as empty `ARG`s (`Dockerfile:68-73`) that `docs/fork.md`'s
+ * Dockerfile declares all three as empty `ARG`s (`Dockerfile:68-73`) that `docs/develop/fork.md`'s
  * documented build command never passes, and `/app/.git` and `git` are both absent inside it
  * (measured in `vera-librechat:tenant`, 2026-09-22). So the version the container answers
  * with is the one this run gives it; `assertServedArtifact` supplies the half an env var

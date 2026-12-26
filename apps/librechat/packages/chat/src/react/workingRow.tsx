@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/fork.md.
+ * TENANT-ONLY. Never goes upstream: see docs/develop/fork.md.
  *
  * Where the elapsed time of a working answer is drawn. `MessageRow` (this package) provides it around the answer's body and footer. The
  * working row (`WorkingRow`) registers the element its line keeps for the time; while one is registered, the row's footer timer

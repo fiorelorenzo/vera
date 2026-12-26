@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/head/new-chat.md ("Initiative").
+ * TENANT-ONLY. Never goes upstream: see docs/develop/head/new-chat.md ("Initiative").
  *
  * The check for something new, in code, with no model call. For each person whose rounds run, at the installation's frequency:
  * each voice's connectors and chats are asked what they hold, compared with what they held last time, and a round is asked for

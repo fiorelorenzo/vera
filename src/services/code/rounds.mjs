@@ -1,4 +1,4 @@
-// What brings a card back after its handoff (docs/servers/code.md, "After the handoff"): a check that fails, a review that asks for changes or
+// What brings a card back after its handoff (docs/develop/servers/code.md, "After the handoff"): a check that fails, a review that asks for changes or
 // leaves an open thread, or the person's reply in the card's session. The service looks at each pull request it delivers, on a timer, and each
 // look that finds something new queues one round of the same card: same branch, same session, told what happened. Nothing waits inside a run.
 import { plainText } from "../../shared/question.mjs";

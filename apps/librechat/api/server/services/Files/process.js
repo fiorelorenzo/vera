@@ -911,7 +911,7 @@ const processAgentFileUpload = async ({ req, res, metadata, sseStream }) => {
     );
   }
 
-  /* Product patch (docs/head/tool-files.md, "A scan or a photo a person attaches"): a scan or a photo sent to text extraction is read by the model instead. */
+  /* Product patch (docs/develop/head/tool-files.md, "A scan or a photo a person attaches"): a scan or a photo sent to text extraction is read by the model instead. */
   const scanRoute = await routeScanUpload({
     file,
     appConfig,
@@ -989,7 +989,7 @@ const processAgentFileUpload = async ({ req, res, metadata, sseStream }) => {
           text,
         });
       }
-      /* Product patch (docs/head/tool-files.md, "A text file longer than the conversation takes"): over the storage limit the file is
+      /* Product patch (docs/develop/head/tool-files.md, "A text file longer than the conversation takes"): over the storage limit the file is
        * still kept, with the head of its text only, and the model is told it reads a part. */
       const textPartial = Buffer.byteLength(text, 'utf8') > MAX_STORED_EXTRACTED_TEXT_BYTES;
       if (

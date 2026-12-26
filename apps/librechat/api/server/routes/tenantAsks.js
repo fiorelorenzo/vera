@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/fork.md.
+ * TENANT-ONLY. Never goes upstream: see docs/develop/fork.md.
  *
  * The head's question cards: the questions that reach the owner through a push open the app on a
  * card, and the card reads and answers them here. Two kinds that no run's task panel answers:

@@ -386,7 +386,7 @@ function Runs(p: Props) {
 }
 
 /**
- * Vera Code (`docs/servers/code.md`): where delegated cards come from, what each project's card is worked in, how runs are set up and on
+ * Vera Code (`docs/develop/servers/code.md`): where delegated cards come from, what each project's card is worked in, how runs are set up and on
  * which machines. Each value says where it comes from, and is staged in the one bar. Who may not write sees the projects, and changes nothing.
  */
 export default function Code(p: AreaProps) {

@@ -60,7 +60,7 @@ whichever of these the session has, in this order:
 2. **The HTTP API** on the loopback address the artifacts service listens on, with the bearer key
    file the installation names: `POST /artifacts` with the same fields, `GET /artifacts`,
    `GET /artifacts/<slug>` (one artifact with its questions and answers, what `get_artifact` reads),
-   `GET /artifacts/<slug>/thumb`, `POST /artifacts/<slug>/close`. `docs/servers/artifacts.md` in
+   `GET /artifacts/<slug>/thumb`, `POST /artifacts/<slug>/close`. `docs/develop/servers/artifacts.md` in
    Vera repo has the full contract.
 3. **A command-line client** the installation may provide on top of that API. It is the same
    service, not a second store.

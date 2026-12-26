@@ -449,7 +449,7 @@ export function createBrowserGateRoute({
   // decision id is one this route issued, a signal is one the detector can emit, and every
   // string is capped. What a local process that can reach the port can still do is write rows
   // under a kind it picks; the log's initiator answers "who started the run" for the shim, not
-  // against a hostile process on the box (docs/servers/browser.md says so).
+  // against a hostile process on the box (docs/develop/servers/browser.md says so).
   const safeTool = (t) => (typeof t === "string" && /^[a-z][a-z0-9_]{0,63}$/.test(t) ? t : "unknown");
   const safeRun = (r) => (typeof r === "string" ? r.slice(0, 80) : null);
 

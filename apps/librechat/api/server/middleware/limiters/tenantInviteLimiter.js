@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/head/settings.md ("Invite and reset links").
+ * TENANT-ONLY. Never goes upstream: see docs/develop/head/settings.md ("Invite and reset links").
  *
  * The two public calls behind an invite or reset link (look at it, use it) take a token nobody can guess, so this is not what
  * keeps them safe; it keeps a page left open on a phone, or a script, from hammering them. Thirty calls per address in ten minutes
