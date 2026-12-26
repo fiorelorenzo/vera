@@ -2,8 +2,8 @@ import { useId } from 'react';
 import { CircleCheck, KeyRound, OctagonAlert, Trash2 } from 'lucide-react';
 import { Button, Input } from '@librechat/client';
 import type { TranslationKeys } from '~/hooks';
+import { cn, formatDay } from '~/utils';
 import { useLocalize } from '~/hooks';
-import { cn } from '~/utils';
 import { Callout, FormRow, StepDialog } from '../ui';
 import { problemText } from '../useTenantSettings';
 import type { KeyProvider, OwnKey } from './types';
@@ -46,7 +46,7 @@ export function KeyRow({
   const name = t('com_ui_accounts_key_name', { provider: own.label });
   const on = own.state === 'ok';
   const Icon = on ? CircleCheck : OctagonAlert;
-  const added = new Date(own.addedAt).toLocaleDateString(lang, { dateStyle: 'medium' });
+  const added = formatDay(own.addedAt, lang);
   let state: TranslationKeys = 'com_ui_accounts_key_ok';
   if (!on) {
     state =
