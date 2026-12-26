@@ -93,7 +93,15 @@ export type RulesAnswer = {
 export type NotesAnswer = { machine: string; text: string; tokens: number; limit: number };
 
 /** The origins a person filters by, in the order of the filter. */
-export const ORIGINS = ['authored', 'agent', 'learned', 'team', 'product', 'vendored'] as const;
+export const ORIGINS = [
+  'authored',
+  'agent',
+  'app',
+  'learned',
+  'team',
+  'product',
+  'vendored',
+] as const;
 export type OriginKey = (typeof ORIGINS)[number];
 export type OriginFilter = 'all' | OriginKey;
 
@@ -114,6 +122,9 @@ export function personOf(skill: { sourceMetadata?: unknown }): string | undefine
 /** The page's list also lists the product's, the team's and the person's own skills; `entry` is the library's word on a skill of theirs. */
 export function originOf(skill: Listed, entry: LibrarySkill | undefined): Origin {
   if (personOf(skill) !== undefined && entry) {
+    if (entry.origin.startsWith('app:')) {
+      return { key: 'app', source: entry.origin.slice('app:'.length) };
+    }
     if (entry.origin.startsWith('vendored:')) {
       return { key: 'vendored', source: entry.origin.slice('vendored:'.length) };
     }
@@ -147,6 +158,7 @@ export function tabOfOrigin(origin: Origin): OriginTab {
   switch (origin.key) {
     case 'authored':
     case 'agent':
+    case 'app':
       return 'mine';
     default:
       return origin.key;
@@ -154,7 +166,15 @@ export function tabOfOrigin(origin: Origin): OriginTab {
 }
 
 /** Yours first, then what your agents and your chats wrote, what you follow, the team's and the product's. */
-const RANK: readonly OriginKey[] = ['authored', 'agent', 'learned', 'vendored', 'team', 'product'];
+const RANK: readonly OriginKey[] = [
+  'authored',
+  'agent',
+  'app',
+  'learned',
+  'vendored',
+  'team',
+  'product',
+];
 export const originRank = (origin: Origin): number => RANK.indexOf(origin.key);
 
 /** Who gets a skill: `voices` is `'all'` for every voice of the tenant, else the ones named. */

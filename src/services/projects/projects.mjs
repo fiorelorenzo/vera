@@ -1,7 +1,7 @@
 // What a caller may reach and do. A caller is `{ userId, email, voice?, machine? }` from the head's signed identity and nothing else
 // (`../../tenant/service-access.mjs`). Every operation starts from the projects that person can read (`records`), narrowed to the
 // voice's own for a call through a client voice, so a project outside that reach answers as one that does not exist.
-import { composeBlock, firstLine } from "./context.mjs";
+import { composeBlock, firstLine, firstLineAt, FROM_OUTSIDE } from "./context.mjs";
 import { ProjectError, isPagePath } from "./store.mjs";
 
 /** The person's own frame, edited like a project: `/v1/projects/frame/...`. */
@@ -68,10 +68,10 @@ export function createProjects({ store, records, frame = () => ({}), proposals, 
 
   /**
    * A repository a project has never had starts from its owner's frame, else the installation's. Someone who only reads it leaves
-   * it unstarted, and so does an app outside Vera.
+   * it unstarted, and so does an app outside Vera that only reads.
    */
-  async function seed(caller, project) {
-    if (project.access === "viewer" || caller.machine === OUTSIDE_CALLER || store.exists(project.id)) return;
+  async function seed(caller, project, { writing = false } = {}) {
+    if (project.access === "viewer" || (caller.machine === OUTSIDE_CALLER && !writing) || store.exists(project.id)) return;
     const own = `${FRAME}-${project.userId}`;
     const mine = project.id === own ? [] : await store.files(own);
     const changes = mine.length
@@ -97,24 +97,44 @@ export function createProjects({ store, records, frame = () => ({}), proposals, 
     };
   }
 
-  /** A page's first line by its version: the content of a version never changes, so neither does its line. */
+  /**
+   * A page's first line by its version: the content of a version never changes, so neither does its line. One an app outside Vera
+   * wrote is not carried into a chat's instructions: what stands there says whose it is.
+   */
   const lines = new Map();
   async function lineOf(repo, file) {
     if (!isPagePath(file.path)) return null;
-    let line = lines.get(file.version);
+    const key = `${repo}\0${file.path}\0${file.version}`;
+    let line = lines.get(key);
     if (line === undefined) {
-      line = firstLine(textOf(await store.blob(repo, file.version)) ?? "");
+      const text = textOf(await store.blob(repo, file.version)) ?? "";
+      const at = firstLineAt(text);
+      const outside = at > 0 && (await store.machineOfLine(repo, file.path, at)) === OUTSIDE_CALLER;
+      line = outside ? FROM_OUTSIDE : firstLine(text);
       if (lines.size > 5000) lines.clear();
-      lines.set(file.version, line);
+      lines.set(key, line);
     }
     return line;
+  }
+
+  /** Whether an app outside Vera created the page: asked once a version, which is when a page can have been made anew. */
+  const made = new Map();
+  async function fromApp(repo, file) {
+    const key = `${repo}\0${file.path}\0${file.version}`;
+    let answer = made.get(key);
+    if (answer === undefined) {
+      answer = (await store.machineOfPage(repo, file.path)) === OUTSIDE_CALLER;
+      if (made.size > 5000) made.clear();
+      made.set(key, answer);
+    }
+    return answer;
   }
 
   /** Every page with its first line, a few reads at a time: each is a `git` process, and a project holds up to 2,000 pages. */
   async function linesOf(repo, files) {
     const out = [];
     for (let at = 0; at < files.length; at += READS_AT_ONCE) {
-      out.push(...(await Promise.all(files.slice(at, at + READS_AT_ONCE).map(async (file) => ({ path: file.path, line: await lineOf(repo, file) })))));
+      out.push(...(await Promise.all(files.slice(at, at + READS_AT_ONCE).map(async (file) => ({ path: file.path, line: await lineOf(repo, file), fromApp: await fromApp(repo, file) })))));
     }
     return out;
   }
@@ -153,9 +173,16 @@ export function createProjects({ store, records, frame = () => ({}), proposals, 
     return stamped(file, change);
   }
 
+  /* What a new page from an app may be called: its path is read by others. */
+  const SLUG = /^(?:[a-z0-9-]{1,40}\/){0,2}[a-z0-9-]{1,40}\.(?:md|txt)$/;
+
   async function write(caller, id, changes, actor, meta) {
     const project = await openToWrite(caller, id);
-    await seed(caller, project);
+    await seed(caller, project, { writing: true });
+    if (caller.machine === OUTSIDE_CALLER) {
+      const held = new Set((await store.files(project.id)).map((file) => file.path));
+      if (changes.some((change) => !held.has(change.path) && !SLUG.test(change.path))) throw new ProjectError("invalid", "a new page from outside Vera is named by a short slug, such as drafts/reply.md");
+    }
     return store.write(project.id, changes, actor, meta);
   }
 
@@ -194,11 +221,12 @@ export function createProjects({ store, records, frame = () => ({}), proposals, 
   /** A new note under `notes/`, never over another one. */
   async function addNote(caller, id, { title, content, date }, actor) {
     const project = await openToWrite(caller, id);
-    await seed(caller, project);
+    await seed(caller, project, { writing: true });
     const slug = title.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "").slice(0, 60) || "note";
+    const named = caller.machine === OUTSIDE_CALLER ? slug.replace(/[^a-z0-9-]+/g, "").slice(0, 28).replace(/^-+|-+$/g, "") || "note" : slug;
     const taken = new Set((await store.files(project.id)).map((file) => file.path));
-    let path = `notes/${date}-${slug}.md`;
-    for (let n = 2; taken.has(path); n += 1) path = `notes/${date}-${slug}-${n}.md`;
+    let path = `notes/${date}-${named}.md`;
+    for (let n = 2; taken.has(path); n += 1) path = `notes/${date}-${named}-${n}.md`;
     const text = content.startsWith("#") ? content : `# ${title}\n\n${content}`;
     const written = await store.write(project.id, [{ path, content: text.endsWith("\n") ? text : `${text}\n` }], actor);
     return { ...written, path };
