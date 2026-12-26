@@ -9,7 +9,7 @@ import { connectionTag, outsideTag } from "../../shared/push-tags.mjs";
 import { notificationsIn } from "../notify/notifications.mjs";
 
 const SERVER = /^[A-Za-z0-9_.-]{1,64}$/;
-const OUTSIDE_KINDS = ["connected", "trying", "unusual"];
+const OUTSIDE_KINDS = ["connected", "trying", "unusual", "ending"];
 
 /**
  * @param {object} deps

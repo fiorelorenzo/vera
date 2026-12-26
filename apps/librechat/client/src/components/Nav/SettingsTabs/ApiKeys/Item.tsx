@@ -13,6 +13,14 @@ type ItemProps = {
   apiKey: TAgentApiKeyListItem;
 };
 
+/** What is said of a key that is marked: made before the access rules, or closed by them. */
+const marked = (key: TAgentApiKeyListItem) => {
+  if (key.closed === 'endless') {
+    return 'com_ui_api_key_endless_closed';
+  }
+  return key.closed ? 'com_ui_api_key_old_closed' : 'com_ui_api_key_old';
+};
+
 export default function Item({ apiKey }: ItemProps) {
   const localize = useLocalize();
   const lang = useLang();
@@ -60,6 +68,9 @@ export default function Item({ apiKey }: ItemProps) {
               : localize('com_ui_api_key_no_expiration')}
           </span>
         </div>
+        {apiKey.old || apiKey.closed ? (
+          <p className="text-status-warning text-xs">{localize(marked(apiKey))}</p>
+        ) : null}
       </div>
       <Button
         ref={deleteButtonRef}

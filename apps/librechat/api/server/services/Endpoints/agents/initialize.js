@@ -112,6 +112,7 @@ const { checkPermission, findAccessibleResources } = require('~/server/services/
 const AgentClient = require('~/server/controllers/agents/client');
 const { processAddedConvo } = require('./addedConvo');
 const { addReachNote } = require('~/server/services/tenantReach');
+const programKeys = require('~/server/services/outside/programKeys');
 const { resolveTurnModel, addModelNote } = require('~/server/services/tenantModel');
 const { scheduledAgent } = require('~/server/services/tenantScheduleModel');
 const { addOtherVoicesNote } = require('~/server/services/tenantOtherVoices');
@@ -251,9 +252,12 @@ const initializeClientWithProvider = async ({
     throw new Error('Endpoint option not provided');
   }
   const appConfig = req.config;
-  const completionWakeupsEnabled = backgroundCompletionWakeupsEnabled(
-    appConfig?.endpoints?.[EModelEndpoint.agents],
-  );
+  /* TENANT: the run of an event a program key sent finds no voice behind a handoff or a subagent that the key does not reach. */
+  const reached = programKeys.narrowing(req);
+  /* A run a program key narrows starts no turn by itself: that turn would carry no key to be judged by. */
+  const completionWakeupsEnabled =
+    backgroundCompletionWakeupsEnabled(appConfig?.endpoints?.[EModelEndpoint.agents]) &&
+    !programKeys.narrowed(req);
   const ordinaryToolCancellationEnabled =
     appConfig?.endpoints?.[EModelEndpoint.agents]?.backgroundTasks?.ordinaryToolCancellation ===
     true;
@@ -960,7 +964,7 @@ const initializeClientWithProvider = async ({
       memoryAvailable,
     },
     {
-      getAgent: db.getAgent,
+      getAgent: reached(db.getAgent),
       checkPermission,
       logViolation,
       db: {
@@ -1342,7 +1346,7 @@ const initializeClientWithProvider = async ({
     delegatedAgent({
       user: req.user,
       appConfig,
-      agent: await db.getAgentWithVersionCount({ id: agentId }),
+      agent: await reached(db.getAgentWithVersionCount)({ id: agentId }),
     });
 
   const loadViewableSubagent = createViewableSubagentLoader({
@@ -1770,7 +1774,10 @@ const initializeClientWithProvider = async ({
     if (skippedAgentIds.has(memberId)) return null;
     assertSubagentGraphRoom(memberId);
     subagentGraphIds.add(memberId);
-    const agent = await waitForAbort(db.getAgentWithVersionCount({ id: memberId }), signal);
+    const agent = await waitForAbort(
+      reached(db.getAgentWithVersionCount)({ id: memberId }),
+      signal,
+    );
     if (!agent || !(await hasSubagentViewAccess(agent, memberId, signal))) {
       skippedAgentIds.add(memberId);
       return null;
@@ -1825,7 +1832,7 @@ const initializeClientWithProvider = async ({
     isSkipped: (memberId) => skippedAgentIds.has(memberId),
     skip: (memberId) => skippedAgentIds.add(memberId),
     getAgent: (memberId, graphSignal) =>
-      waitForAbort(db.getAgentWithVersionCount({ id: memberId }), graphSignal),
+      waitForAbort(reached(db.getAgentWithVersionCount)({ id: memberId }), graphSignal),
     canView: (agent, memberId, graphSignal) => hasSubagentViewAccess(agent, memberId, graphSignal),
     initialize: ({ agent, memberId, context }) =>
       initializeLoadedSubagent({

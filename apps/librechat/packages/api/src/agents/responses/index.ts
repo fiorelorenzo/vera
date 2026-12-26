@@ -29,6 +29,7 @@ export { pauseResponseForReview, type ResponsePauseDependencies } from './pause'
 export { createBackgroundResponseQueue, backgroundResponseDeliveryKey } from './queue';
 export {
   createBackgroundResponseWorkerAuth,
+  getBackgroundResponseWorkerRecord,
   mintBackgroundResponseWorkerToken,
   mintResponseResumeWorkerToken,
 } from './worker';

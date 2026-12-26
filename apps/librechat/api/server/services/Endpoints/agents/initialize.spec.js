@@ -615,6 +615,25 @@ describe('initializeClient — processAgent ACL gate', () => {
     );
   });
 
+  it.each([
+    ['a person’s own run', false, 'function'],
+    ['a run a program key narrows', true, 'undefined'],
+  ])('starts a turn by itself after a tool only for %s', async (_who, held, preregister) => {
+    const programKeys = require('~/server/services/outside/programKeys');
+    const narrowed = jest.spyOn(programKeys, 'narrowed').mockReturnValue(held);
+    mockInitializeAgent.mockResolvedValue(makePrimaryConfig([]));
+    await initializeClient({
+      req: makeReq(),
+      res: {},
+      signal: new AbortController().signal,
+      endpointOption: makeEndpointOption(),
+    });
+    expect(typeof capturedToolExecuteOptions.backgroundToolCompletion.preregister).toBe(
+      preregister,
+    );
+    narrowed.mockRestore();
+  });
+
   it('publishes event-root activity through the owning child task stream', async () => {
     const subagentThreadTaskStore = require('./subagentThreadStore');
     const publishTaskActivity = jest

@@ -27,6 +27,13 @@ export interface BackgroundResponseAuthorityDependencies {
   getConfig: (user: IUser) => Promise<AppConfig>;
   getAgentPermissions: (agentId: string, user: { id: string; role: string }) => Promise<number>;
   isPrincipalActive: (userId: string) => Promise<boolean>;
+  /** TENANT-ONLY: whether a personal key still reaches this agent under the rules of everything outside; asked at every run. */
+  mayUseKey?: (input: {
+    keyId: string;
+    agentId: string;
+    user: IUser & { id: string };
+    modelSpecs: AppConfig['modelSpecs'];
+  }) => Promise<boolean>;
   now?: () => number;
 }
 
@@ -74,6 +81,18 @@ export function createBackgroundResponseAuthority(deps: BackgroundResponseAuthor
           { userId: owner.userId, tenantId },
           agentId,
         ))
+      )
+        return false;
+      if (
+        key &&
+        !key.binding &&
+        deps.mayUseKey &&
+        !(await deps.mayUseKey({
+          keyId: sourceKeyId,
+          agentId,
+          user: Object.assign({}, user, { id: owner.userId }),
+          modelSpecs: config.modelSpecs,
+        }))
       )
         return false;
       return Boolean(
