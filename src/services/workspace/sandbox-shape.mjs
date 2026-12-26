@@ -83,13 +83,21 @@ export const SANDBOX_ENV = Object.freeze([
   "LANG=C.UTF-8",
 ]);
 
+/** The two directories of a run of a voice, as the daemon sees them: `hostRoot` is the workspace directory on the host. */
+export function sandboxMounts(hostRoot, userId, voice) {
+  const person = `${hostRoot}/people/u-${userId}`;
+  return [{ from: `${person}/files/${voice}`, to: SANDBOX_WORK }, { from: `${person}/home/${voice}`, to: SANDBOX_HOME }];
+}
+
+/** A mount as the daemon takes it. */
+export const bindOf = ({ from, to, readOnly = false }) => `${from}:${to}${readOnly ? ":ro" : ""}`;
+
 /**
- * The bind sources of a run, as the daemon sees them: `hostRoot` is the workspace directory on the host. With `egressRoot` (the directory of the egress sockets on the host) the person's
- * own socket directory comes third, read-only.
+ * The bind sources of a run. With `egressRoot` (the directory of the egress sockets on the host) the person's own socket directory comes third,
+ * read-only.
  */
 export function sandboxBinds(hostRoot, userId, voice, egressRoot = null) {
-  const person = `${hostRoot}/people/u-${userId}`;
-  return [`${person}/files/${voice}:${SANDBOX_WORK}`, `${person}/home/${voice}:${SANDBOX_HOME}`, ...(egressRoot ? [`${egressRoot}/${sandboxEgressDirName(userId)}:${SANDBOX_EGRESS_DIR}:ro`] : [])];
+  return [...sandboxMounts(hostRoot, userId, voice).map(bindOf), ...(egressRoot ? [bindOf({ from: `${egressRoot}/${sandboxEgressDirName(userId)}`, to: SANDBOX_EGRESS_DIR, readOnly: true })] : [])];
 }
 
 /** The caps of a tenant's `workspace.jobs` as the daemon takes them. */
@@ -98,15 +106,16 @@ export const capsOf = (jobs) => ({ memory: jobs.memoryMb * MIB, nanoCpus: Math.r
 /**
  * The create body of one run. `binds` come from `sandboxBinds`, `caps` from `capsOf`. Only the keys the guard knows are present.
  * With `leaseToken` (a job's token, `SANDBOX_LEASE_TOKEN`) the environment carries it as `SANDBOX_LEASE_TOKEN_ENV`: the run's own way to lease the keys it was given, and only with the socket bound.
- * @param {{ image: string, runtime: keyof typeof SANDBOX_RUNTIMES, code: string, binds: string[], caps: ReturnType<typeof capsOf>, leaseToken?: string, offline?: boolean, check?: boolean }} run
+ * The command is `runtime` and its `code`, or the same already put together.
+ * @param {{ image: string, runtime?: keyof typeof SANDBOX_RUNTIMES, code?: string, command?: string[], binds: string[], caps: ReturnType<typeof capsOf>, leaseToken?: string, offline?: boolean, check?: boolean }} run
  */
-export function sandboxCreateBody({ image, runtime, code, binds, caps, leaseToken, offline = false, check = false }) {
+export function sandboxCreateBody({ image, runtime, code, command = [...SANDBOX_RUNTIMES[runtime], code], binds, caps, leaseToken, offline = false, check = false }) {
   return {
     Image: image,
     User: SANDBOX_USER,
     Labels: { [SANDBOX_LABEL]: "true", ...(offline ? { [SANDBOX_OFFLINE_LABEL]: "true" } : {}), ...(check ? { [SANDBOX_CHECK_LABEL]: "true" } : {}) },
     Env: offline ? [...SANDBOX_OFFLINE_ENV] : check ? [...SANDBOX_CHECK_ENV] : [...SANDBOX_ENV, ...(leaseToken ? [`${SANDBOX_LEASE_TOKEN_ENV}=${leaseToken}`] : [])],
-    Cmd: [...SANDBOX_RUNTIMES[runtime], code],
+    Cmd: command,
     WorkingDir: SANDBOX_WORK,
     HostConfig: {
       Binds: binds,

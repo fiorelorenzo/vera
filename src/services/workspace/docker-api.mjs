@@ -1,6 +1,9 @@
 // The few calls of the Docker Engine API a sandbox run makes, over the socket of the sandbox guard (`DOCKER_HOST`, `unix:///run/docker-guard/docker.sock`): the guard forwards exactly these
 // and refuses the rest (`src/install/docker-guard.mjs`, `decideSandbox`). No docker CLI is involved, so the body the guard judges is the one `sandbox-shape.mjs` builds, key for key.
+import { randomBytes } from "node:crypto";
 import { request } from "node:http";
+import { defineRuntime } from "../../../runner/runtime.mjs";
+import { SANDBOX_EGRESS_DIR, SANDBOX_LABEL, SANDBOX_LEASE_TOKEN_ENV, SANDBOX_PREFIX, bindOf, sandboxCreateBody } from "./sandbox-shape.mjs";
 
 /** The socket path of a `unix://` `DOCKER_HOST`. */
 export function socketOf(host) {
@@ -14,6 +17,40 @@ export class DockerError extends Error {
     super(message);
     this.status = status;
   }
+}
+
+/**
+ * The Docker adapter of the runtime interface (`runner/runtime.mjs`) for a program that runs to its end: one container each, created from the
+ * body `sandbox-shape.mjs` builds, which also holds the fixed environment of a run, of an offline one and of a check.
+ *
+ * @param {ReturnType<typeof dockerClient>} client
+ */
+export function sandboxRuntime(client) {
+  return defineRuntime(
+    { job: true, sweep: true, outbound: ["proxy"] },
+    {
+      create: ({ owner, image, command, mounts, limits, outbound, secrets, offline = false }) =>
+        client.create(
+          `${SANDBOX_PREFIX(owner.tenant)}${randomBytes(6).toString("hex")}`,
+          sandboxCreateBody({
+            image,
+            command,
+            offline,
+            check: owner.use === "check",
+            // The one way out of a container with no network: the directory of a proxy's socket.
+            binds: [...mounts, ...(outbound ? [{ from: outbound.proxy, to: SANDBOX_EGRESS_DIR, readOnly: true }] : [])].map(bindOf),
+            caps: { memory: limits.memory, nanoCpus: Math.round(limits.cpus * 1e9), pids: limits.pids, logBytes: limits.output },
+            leaseToken: secrets?.[SANDBOX_LEASE_TOKEN_ENV],
+          }),
+        ),
+      start: (id) => client.start(id),
+      wait: (id) => client.wait(id),
+      kill: (id) => client.kill(id),
+      output: (id, options) => client.logs(id, options),
+      destroy: (id) => client.remove(id),
+      list: () => client.labelled(`${SANDBOX_LABEL}=true`),
+    },
+  );
 }
 
 /**
