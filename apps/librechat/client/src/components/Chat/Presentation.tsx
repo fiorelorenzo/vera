@@ -17,6 +17,7 @@ import { SidePanelGroup } from '~/components/SidePanel';
 import { BrowserLiveProvider } from '~/components/Chat/BrowserPanel/BrowserLiveContext';
 import BrowserPanelAuto from '~/components/Chat/BrowserPanel/BrowserPanelAuto';
 import ActivitySync from '~/hooks/Activity/ActivitySync';
+import { StepAnnouncer } from './BrowserPanel/StepLine';
 import { RightPanelProvider } from '~/components/RightPanel/RightPanelContext';
 import RightPanelHost from '~/components/RightPanel/RightPanelHost';
 import AppChatSurface from '~/components/Chat/Surface';
@@ -154,6 +155,7 @@ export default function Presentation({
             <RightPanelProvider>
               <BrowserLiveProvider>
                 <ActivitySync />
+                <StepAnnouncer />
                 <BrowserPanelAuto />
                 <SidePanelGroup panel={panelElement}>
                   {/* A size container: the composer caps its width against this column

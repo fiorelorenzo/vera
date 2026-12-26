@@ -7,16 +7,22 @@
  */
 import { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { atom, useAtomValue, useSetAtom } from 'jotai';
+import { atom, useAtomValue, useSetAtom, useStore } from 'jotai';
 import { atomFamily } from 'jotai/utils';
 import { useRecoilValue } from 'recoil';
 import { Constants, ContentTypes, QueryKeys } from 'librechat-data-provider';
 import type { TMessage } from 'librechat-data-provider';
-import { isSubmittingFamily, pendingApprovalActionFamily } from '@librechat/chat/react';
+import {
+  isSubmittingFamily,
+  pendingApprovalActionFamily,
+  retainSubagentProgress,
+  subagentProgressByToolCallId,
+  subagentProgressKey,
+} from '@librechat/chat/react';
 import { useTenantAsks } from '~/hooks/useTenantAsks';
 import store from '~/store';
 import { IDLE_ACTIVITY, nextFeedExpiry, reduceActivity } from './activityModel';
-import type { ActivityFeed, ActivityState } from './activityModel';
+import type { ActivityFeed, ActivityInputs, ActivityState } from './activityModel';
 
 const activityFamily = atomFamily((_conversationId: string) => atom<ActivityState>(IDLE_ACTIVITY));
 
@@ -33,7 +39,50 @@ function newestResponse(messages: readonly TMessage[] | undefined) {
   }
   const parts = last.content ?? [];
   const errored = last.error === true || parts.some((part) => part?.type === ContentTypes.ERROR);
-  return { parts, errored };
+  return { parts, errored, messageId: last.messageId };
+}
+
+/**
+ * The live transcript of each subagent call of a response, by the call's index: what the stream folds from the helper's own
+ * updates, the same the helper's thread panel draws. Nothing is fetched and no new channel is opened.
+ */
+function useHelperParts(
+  messageId: string | undefined,
+  parts: ActivityInputs['parts'],
+): NonNullable<ActivityInputs['helpers']> {
+  /** `[index, key]` of each subagent call, as a string so that a streamed delta with the same calls changes nothing. */
+  const signature = JSON.stringify(
+    parts.flatMap((part, index) => {
+      if (messageId == null || part?.type !== ContentTypes.TOOL_CALL) {
+        return [];
+      }
+      const call = part[ContentTypes.TOOL_CALL] as { id?: string; name?: string } | undefined;
+      return call?.name === Constants.SUBAGENT && call.id
+        ? [[index, subagentProgressKey(messageId, call.id, index)]]
+        : [];
+    }),
+  );
+  const calls = useMemo(() => JSON.parse(signature) as Array<[number, string]>, [signature]);
+  const store = useStore();
+  useEffect(() => {
+    const releases = calls.map(([, key]) => retainSubagentProgress(store, key));
+    return () => releases.forEach((release) => release());
+  }, [calls, store]);
+  const transcripts = useMemo(
+    () =>
+      atom((get) => {
+        const live = new Map<number, ActivityInputs['parts']>();
+        for (const [index, key] of calls) {
+          const content = get(subagentProgressByToolCallId(key))?.contentParts;
+          if (content != null && content.length > 0) {
+            live.set(index, content as ActivityInputs['parts']);
+          }
+        }
+        return live;
+      }),
+    [calls],
+  );
+  return useAtomValue(transcripts);
 }
 
 /** The one writer. `feed` is the live browser service's activity feed (`null` where there is none). */
@@ -50,6 +99,7 @@ export function useActivitySync(feed: ActivityFeed | null): void {
   const [tick, setTick] = useState(0);
 
   const response = useMemo(() => newestResponse(messages), [messages]);
+  const helpers = useHelperParts(response.messageId, response.parts);
   const pending = useMemo(() => asks.filter((ask) => ask.status === 'pending'), [asks]);
 
   // The feed ages by itself: a profile stops being driven some seconds after its tabs last moved, with no new event to say so.
@@ -71,9 +121,10 @@ export function useActivitySync(feed: ActivityFeed | null): void {
       asks: pending.map((ask) => ({ profile: ask.profile })),
       feed,
       now: Date.now(),
+      helpers,
     });
     if (next !== state) {
       setState(next);
     }
-  }, [state, setState, submitting, response, pendingAction, pending, feed, tick]);
+  }, [state, setState, submitting, response, helpers, pendingAction, pending, feed, tick]);
 }

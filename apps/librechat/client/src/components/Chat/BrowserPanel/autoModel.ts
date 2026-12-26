@@ -24,7 +24,10 @@ const changedAtOf = (feed: ActivityFeed | null, name: string): number | null =>
   feed?.profiles.find((profile) => profile.name === name)?.changedAt ?? null;
 
 /** The baseline for a turn that just ended: the feed's `changedAt` of every profile the chat called. */
-export function baselineOf(state: ActivityState, feed: ActivityFeed | null): TurnBaseline {
+export function baselineOf(
+  state: Pick<ActivityState, 'touched'>,
+  feed: ActivityFeed | null,
+): TurnBaseline {
   return new Map(state.touched.map((name) => [name, changedAtOf(feed, name)]));
 }
 
@@ -71,7 +74,7 @@ export function wantOf(
  * own whose tabs moved after the turn ended.
  */
 export function drivenByOthers(
-  state: ActivityState,
+  state: Pick<ActivityState, 'driven'>,
   feed: ActivityFeed | null,
   baseline: TurnBaseline,
 ): string[] {

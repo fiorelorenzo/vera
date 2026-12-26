@@ -2,12 +2,13 @@
  * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
  * The one line under the profile chips that says the assistant waits for the person on this profile (an approval or a
- * handoff). Driving is drawn by the picture's moving edge, not here, and the head closes the panel it opened
- * the moment the work is over, so there is nothing to count down. It draws nothing when there is nothing to say.
+ * handoff). What the assistant does while it drives is said under the picture (`StepLine`), not here, and the head closes
+ * the panel it opened the moment the work is over, so there is nothing to count down. It draws nothing when there is
+ * nothing to say.
  */
-import { MarkGlyph } from '~/components/Loading';
 import { useLocalize } from '~/hooks';
 import { useActivity } from '~/hooks/Activity';
+import { StillDot } from './StepLine';
 
 export default function PanelActivity({
   conversationId,
@@ -32,7 +33,7 @@ export default function PanelActivity({
         role="status"
         className="border-status-warning-border bg-status-warning-subtle text-status-warning flex items-center gap-1.5 rounded-full border px-2 py-px text-[11px] leading-snug"
       >
-        <MarkGlyph className="size-3" still />
+        <StillDot tone="waiting" />
         {localize('com_ui_browser_live_state_waiting')}
       </span>
     </div>
