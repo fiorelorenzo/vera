@@ -321,6 +321,8 @@ const { connectDb } = require('~/db');
       await add('aclentries', { principalType: 'user', principalModel: 'User', principalId: id(p.id), resourceType: 'agent', resourceId: agent, permBits: 15, grantedBy: id(p.id) });
       const alone = await add('chatprojects', { user: p.id, name: mark('shared-projects') });
       projects[p.name] = { alone: String(alone) };
+      // A plan they started, ended, so the planning service moves nothing of it.
+      await add('veraplans', { _id: 'plan-' + p.name.padEnd(16, '0').slice(0, 16), by: p.id, email: p.email, project: String(alone), title: mark('plans'), stage: 'dropped', done: true, questions: [], revision: 1 });
       await models.recordAuditEntry({ action: 'audit.purged', actor: { type: 'user', id: p.id, name: p.email }, target: { type: 'audit_log' }, metadata: { note: p === ada ? 'proof-a' : 'zzbea-head-audit-item' } });
     }
     // Ada's project, shared with Bea to write; a project of Bea's that Ada can read, and a role grant of Ada's own.
@@ -360,7 +362,7 @@ const { connectDb } = require('~/db');
     const both = { gone: true, bea: true };
     console.log('SEEDED:' + JSON.stringify({ projects, stores: {
       account: both, chats: both, usage: both, machines: both, channels: both, devices: both,
-      creations: both, 'shared-projects': { gone: true, stays: true, bea: true }, grants: both,
+      creations: both, 'shared-projects': { gone: true, stays: true, bea: true }, grants: both, plans: both,
     } }));
   }
   process.exit(0);

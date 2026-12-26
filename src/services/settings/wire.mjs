@@ -29,6 +29,7 @@ import { createBrokerClient } from "../../secrets/broker-client.mjs";
 import { installContext } from "../../install/backup/context.mjs";
 import { challengeCounts, defaultChallengeFile } from "../escalation/challenge-count.mjs";
 import { createGitHubAccounts } from "./github-accounts.mjs";
+import { createPlanStore } from "../planning/store.mjs";
 import { createRepositories, personIn } from "./repositories.mjs";
 import { createMongo } from "../skills/mongo.mjs";
 import { mongoUri } from "../../shared/mongo-uri.mjs";
@@ -147,6 +148,7 @@ export async function wireSettings({ tenant, tenantDir, can, env = process.env, 
     audit,
     erasedEntries,
     repositories,
+    plans: createPlanStore({ mongo }),
     broker: createBrokerClient({ env }),
     tenantNow,
     configNow: async () => parseYaml(await readFile(join(tenantDir, "tenant.yaml"), "utf8")) ?? {},

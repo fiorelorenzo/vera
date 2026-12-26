@@ -119,6 +119,7 @@ function sentencesOf({ addresses, opaque }) {
  *   erasedEntries: { add: Function },
  *   broker?: { forget: Function } | null,
  *   repositories?: ReturnType<import("./repositories.mjs").createRepositories> | null,
+ *   plans?: Pick<ReturnType<import("../planning/store.mjs").createPlanStore>, "erasePerson" | "find"> | null,
  *   tenantNow: () => Promise<object | null>,
  *   configNow: () => Promise<object>,
  *   context: () => { svcState: string, tenantId: string, workspaceDir?: string, artifactsDir?: string, skillsDir?: string, svcSkillsDir?: string },
@@ -128,7 +129,7 @@ function sentencesOf({ addresses, opaque }) {
  * }} deps `stateDir` is the service's own `settings/` directory
  * @returns {{ erase: (person: object) => Promise<object>, remaining: (person: object) => Promise<Record<string, number>> }}
  */
-export function createSettingsEraser({ settings, accounts, linkedAccounts, store, audit, erasedEntries, broker = null, repositories = null, tenantNow, configNow, context, stateDir, dataDir, clientsDir, fileOfCredential, fetchFn = fetch }) {
+export function createSettingsEraser({ settings, accounts, linkedAccounts, store, audit, erasedEntries, broker = null, repositories = null, plans = null, tenantNow, configNow, context, stateDir, dataDir, clientsDir, fileOfCredential, fetchFn = fetch }) {
   /** Account id to the token directories its erasure removed, so they can be looked for again. */
   const removedHomes = new Map();
 
@@ -242,11 +243,20 @@ export function createSettingsEraser({ settings, accounts, linkedAccounts, store
     });
   }
 
-  function eraseOff(tenant, person) {
+  async function eraseOff(tenant, person) {
     const { services } = erasureTargets(tenant);
     const results = {};
     for (const service of ERASURE_SERVICES) {
       if (service === "settings" || services[service]) continue;
+      // Plans are in the head's database, which this service reaches: with planning off nothing runs them, so they are erased from here.
+      if (service === "planning") {
+        try {
+          if (plans) results.plans = outcome(await plans.erasePerson(person.userId));
+        } catch (error) {
+          results.plans = failed(words(error));
+        }
+        continue;
+      }
       let detail = null;
       try {
         if (LEFT_BEHIND[service](context(), person)) detail = "off";
@@ -268,7 +278,7 @@ export function createSettingsEraser({ settings, accounts, linkedAccounts, store
     erasedEntries.hold(person);
     const tenant = await tenantNow();
     if (tenant === null) return Object.fromEntries(storesOf("settings").map((id) => [id, failed("no_config")]));
-    const results = eraseOff(tenant, person);
+    const results = await eraseOff(tenant, person);
     let ready = true;
     try {
       const done = await eraseAccounts(tenant, person);

@@ -10,6 +10,7 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { dirname, join } from "node:path";
+import { createErasureRoute, outcome } from "../../erasure/route.mjs";
 import { chatStrings } from "../../render/chat-strings.mjs";
 import { artifactsDirFor } from "../../tenant/artifacts-dir.mjs";
 import { clientsDir } from "../../tenant/install.mjs";
@@ -54,8 +55,9 @@ const filing = tenant.features.code
   ? codeFiling({ url: `http://127.0.0.1:${tenant.code.port ?? DEFAULT_CODE_PORT}`, key: () => readCodeKey(join(clientsDir(), tenant.id)) })
   : null;
 
+const store = createPlanStore({ mongo });
 const plans = createPlans({
-  store: createPlanStore({ mongo }),
+  store,
   records: createRecords({ mongo }),
   gates,
   artifacts: tenant.features.artifacts ? artifactsIn(artifactsDirFor(tenant), { owner: ownerUserIdOf(tenant) }) : undefined,
@@ -84,7 +86,23 @@ setInterval(async () => {
 }, TICK_MS).unref();
 
 const tools = createTools({ plans, authorize: access.authorize, filing: Boolean(filing), strings });
+// Erasing a person takes their plans and the questions still out for them; a plan left in the store would ask again.
+const erase = createErasureRoute({
+  tenant: () => {
+    try {
+      return loadTenant(tenantDir());
+    } catch {
+      return null;
+    }
+  },
+  tenantId: tenant.id,
+  log,
+  erase: async (person) => ({ plans: outcome(await plans.erasePerson(person.userId)) }),
+  remaining: async (person) => ({ plans: (await store.find({ by: person.userId }, { all: true })).length }),
+});
+
 const server = serveMcp({
+  erase,
   port,
   token,
   serverName: "planning",

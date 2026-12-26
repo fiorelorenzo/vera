@@ -75,11 +75,12 @@ export const STORES = [
   },
   { id: "files", by: "workspace", how: "erase", holds: "their workspace files and their trash, the home of their sandbox runs; runs in progress are stopped", services: ["workspace"], backup: ["workspace"], state: ["meta.json"] },
   { id: "sandbox-logs", by: "workspace", how: "erase", holds: "which addresses their sandbox runs reached (the egress proxy's logs and socket)", services: ["sandbox-egress"], state: ["sandbox-egress"] },
-  { id: "artifacts", by: "artifacts", how: "pass-on", holds: "artifacts they published (those shared with others stay, the owner's), their name in others' readers, their opening times", services: ["artifacts"], backup: ["artifacts"], state: ["artifact.json", "artifacts-pushed.json", "manifest.json"] },
+  { id: "artifacts", by: "artifacts", how: "pass-on", holds: "artifacts they published (those shared with others stay, the owner's), their name in others' readers, their opening times", services: ["artifacts", "planning"], backup: ["artifacts"], state: ["artifact.json", "artifacts-pushed.json", "manifest.json"] },
   { id: "pages", by: "pages", how: "erase", holds: "saved drafts and documents", services: ["pages"], backup: ["svc-state"], state: ["pages.json"] },
   { id: "projects", by: "projects", how: "pass-on", byAddress: true, holds: "the pages of their projects (shared projects stay, the author of their versions an opaque id), their frame for new ones, proposals", services: ["projects"], backup: ["svc-state"], state: ["repos", "proposals", "pass.json"] },
   { id: "skills", by: "skills", how: "erase", byAddress: true, holds: "their library (skills, rules, machine notes) in every version, the learner's notes of their conversations; team skills they wrote stay, the author an opaque id", services: ["skills"], backup: ["skills"], state: ["skills", "learner.json", "learner.log.jsonl", "sources.json"] },
   { id: "watches", by: "watch", how: "erase", holds: "their watched addresses and alerts", services: ["watch"], backup: ["svc-state"], state: ["watch.json"] },
+  { id: "plans", by: "planning", how: "erase", holds: "the plans they started, and the questions still out for them", collections: ["veraplans"], services: ["planning"] },
   { id: "questions", by: "escalation", how: "erase", holds: "questions, password requests and handoffs waiting for them, their notices, which signed-out connectors they were told of", services: ["escalation"], backup: ["svc-state"], state: ["sign-ins.json", "by-profile", "current.json", "handoff.lock", "screen-fit", "state.json", "artifacts-pushed.json"] },
   { id: "delegated-work", by: "code", how: "erase", byAddress: true, holds: "cards they delegated to Vera Code, their runners, their linked sessions and preferences", services: ["code"], backup: ["svc-state"], state: ["board.json"] },
 
@@ -125,8 +126,11 @@ const unique = (values) => [...new Set(values)];
 /** The stores a person is told of, by who erases them. */
 export const storesOf = (by) => STORES.filter((store) => store.by === by).map((store) => store.id);
 
-/** The services the head asks, in the order it asks them: the Settings service last, since what it changes restarts the head and services. */
-export const ERASURE_SERVICES = ["escalation", "code", "workspace", "artifacts", "pages", "watch", "projects", "skills", "memory-gate", "settings"];
+/**
+ * The services the head asks, in the order it asks them: planning before escalation, which removes the questions planning closes; the Settings
+ * service last, since what it changes restarts the head and services.
+ */
+export const ERASURE_SERVICES = ["planning", "escalation", "code", "workspace", "artifacts", "pages", "watch", "projects", "skills", "memory-gate", "settings"];
 
 export const covered = (field) => unique(STORES.flatMap((store) => store[field] ?? []));
 
@@ -144,6 +148,7 @@ export function erasureTargets(tenant) {
     return port ? loopback(port) : null;
   };
   const addresses = {
+    planning: features.planning ? server("planning") : null,
     escalation: features.escalation ? loopback(8321) : null,
     code: features.code ? loopback(tenant.code?.port ?? DEFAULT_CODE_PORT) : null,
     workspace: features.workspace ? server("workspace") : null,
