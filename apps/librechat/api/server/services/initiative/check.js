@@ -49,6 +49,8 @@ const PERSON_BUDGET_MS = 10 * MINUTE_MS;
  * line over every voice, after rounds ran
  * @param {(person: object, voice: string, day: string, zone: string) => Promise<boolean>} deps.hasMatters whether the voice has
  * a matter the start of `day` is worth a round for
+ * @param {(pass: { person: object, voices: string[] }) => Promise<unknown>} [deps.pushUrgent] sends to the phone what cannot
+ * wait (`urgent.js`), looked at at every check
  * @param {object} deps.store the `InitiativeCheck` methods
  * @param {(userId: string) => Promise<boolean>} [deps.gone] whether the person was erased meanwhile
  * @param {() => number} [deps.now]
@@ -66,6 +68,7 @@ function createInitiativeCheck({
   runLastPass,
   hasMatters,
   sortItems,
+  pushUrgent,
   store,
   gone = async () => false,
   now = Date.now,
@@ -178,10 +181,25 @@ function createInitiativeCheck({
     return { others: [...theirs].map(([owner, items]) => ({ voice: owner, items })), cost };
   };
 
+  async function urgent(person, voices) {
+    if (!pushUrgent || voices == null) {
+      return;
+    }
+    try {
+      await pushUrgent({ person, voices: voices.map((voice) => voice.id) });
+    } catch (error) {
+      log.warn(`[initiative] ${person.id}: what cannot wait was not looked at (${error?.message})`);
+    }
+  }
+
   /** One claimed check of one person; returns the outcome word the log carries. */
   async function checkPerson(person, state, at) {
     const answer = await initiativeFor(person);
     if (!answer.runs) {
+      /** The plan's window holds the rounds, which ask a model; a push asks none. */
+      if (answer.reason === 'window') {
+        await urgent(person, await fetchSources(person));
+      }
       return answer.reason;
     }
     const voices = await fetchSources(person);
@@ -423,6 +441,8 @@ function createInitiativeCheck({
         log.warn(`[initiative] ${person.id}: the last pass failed (${error?.message})`);
       }
     }
+    /** At every check, not only after rounds: what the night held back goes out in the morning. */
+    await urgent(person, voices);
     /** Looked at after the writes, so an account deleted meanwhile keeps nothing. */
     if ((await loadPerson(person.id)) == null) {
       await store.deleteInitiativeCheckByUser(person.id);

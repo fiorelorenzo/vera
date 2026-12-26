@@ -896,7 +896,8 @@ test("a plan takes a research report's findings by its id, so no model copies a 
   await call("plan_start", { title: "Refunds" });
   const noted = await call("plan_note", { research: "research-1", findings: [{ claim: "The button is in web." }] });
   assert.equal(noted.isError, false, noted.text);
-  assert.deepEqual(JSON.parse(noted.text).plan.findings, [found, { claim: "The button is in web.", sources: [], verified: false }]);
+  assert.equal(JSON.parse(noted.text).plan.findings, 2);
+  assert.deepEqual(JSON.parse((await call("plan_status", {})).text).plan.findings, [found, { claim: "The button is in web.", sources: [], verified: false }]);
   assert.deepEqual(asked, [["research-1", "signed"]]);
   const gone = await call("plan_note", { research: "research-2" });
   assert.equal(gone.isError, true);
@@ -919,4 +920,31 @@ test("the board of the chat's project is searched with no plan started, and only
   assert.deepEqual(await it.plans.status(ADA, {}, "chat-new").then((status) => status.plans ?? []), []);
   await assert.rejects(it.plans.board(CY, {}, "chat-new"), /no board/);
   await assert.rejects(it.plans.board({ ...ADA, project: null }, {}, "chat-new"), /no board/);
+});
+
+test("a card of eight points or more is asked to be split, by the call that estimates it", async (t) => {
+  const it = world(t);
+  const tools = createTools({ plans: it.plans, authorize: () => ({ ok: true, caller: ADA }) });
+  const call = async (name, args) => JSON.parse((await tools.call(name, args, { conversationId: CHAT })).text);
+  await call("plan_start", { title: "Returns" });
+  assert.match((await call("plan_propose", PROPOSAL)).say, /c1: 8 points or more\. Split/);
+  assert.doesNotMatch((await call("plan_propose", { cards: [{ id: "c2", title: "Refund on arrival" }] })).say, /points or more/);
+});
+
+test("findings are only counted while the tree is read, and a note says where the older ones are read", async (t) => {
+  const it = world(t);
+  const tools = createTools({ plans: it.plans, authorize: () => ({ ok: true, caller: ADA }) });
+  const call = async (name, args, conversationId = CHAT) => JSON.parse((await tools.call(name, args, { conversationId })).text);
+  const { plan } = await call("plan_start", { title: "Returns" });
+  assert.doesNotMatch((await call("plan_note", { findings: [{ claim: "The status exists." }] })).say, /plan_status/);
+  assert.equal((await call("plan_status", {})).plan.findings.length, 1);
+  assert.equal((await call("plan_status", { cards: ["c1"] })).plan.findings, 1);
+  assert.match((await call("plan_note", { plan: plan.id, stage: "reading" }, OTHER_CHAT)).say, /holds 1 findings; plan_status reads them/);
+});
+
+test("the board names the areas every new card has to give one of", async () => {
+  const board = { tracker: "linear", projects: [], milestones: [], labels: [{ name: "area:web" }, { name: "bug" }], unread: [] };
+  const tools = createTools({ plans: { board: async () => ({ board, total: 0, cards: [] }) }, authorize: () => ({ ok: true, caller: ADA }), board: true });
+  const { say } = JSON.parse((await tools.call("plan_board", { query: "cart" }, {})).text);
+  assert.equal(say, "Every new card takes one of these in its `area`: area:web.");
 });
