@@ -338,6 +338,12 @@ const { connectDb } = require('~/db');
       await add('tenantoutsidechoices', { userId: p.id, levels: { ['connector:' + app]: 'read' } });
       await add('tenantoutsidecalls', { userId: p.id, grantId: 'grant-' + p.name, clientId: 'app', tool: app, function: null, outcome: 'ok', at: new Date() });
     }
+    // GitHub as the Settings service keeps it: each one's sign-in (sealed; no App is set up here to open it or take it back) and a repository
+    // each linked, Ada's in her shared project and Bea's in one of hers.
+    const link = (p, at) => ({ id: at, host: 'github', repositoryId: p === ada ? 1 : 2, fullName: 'proof/' + p.name, branch: 'main', linkedBy: p.id, linkedByLogin: (p === ada ? 'zzada-' : 'zzbea-') + 'linked-accounts-item-login', state: 'ok' });
+    await db.collection('chatprojects').updateOne({ _id: shared }, { $set: { repositories: [link(ada, 'proof-link-ada')] } });
+    await add('chatprojects', { user: bea.id, name: 'zzbea-linked-accounts-item-project', repositories: [link(bea, 'proof-link-bea')] });
+    for (const p of people) await db.collection('veragithubaccounts').insertOne({ _id: p.id, githubId: p === ada ? 1 : 2, login: (p === ada ? 'zzada-' : 'zzbea-') + 'linked-accounts-item-account', sealed: 'proof' });
     // Ada signed in to a connector whose provider refuses to take the access back.
     const { MCPTokenStorage } = require('@librechat/api');
     await MCPTokenStorage.storeTokens({

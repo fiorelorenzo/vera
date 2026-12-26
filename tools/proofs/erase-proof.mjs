@@ -29,6 +29,7 @@ import { ACCOUNTS_SCRIPT, BUDGET_SCRIPT, HEAD_SCRIPT, MEMORY_DUMP, SEED_SCRIPT, 
 
 /** What this proof cannot show, and why: a whole store, or a `part` of one. A store not listed here that cannot be filled fails the proof. */
 export const UNPROVEN = [
+  { store: "linked-accounts", part: "GitHub's own revocation", why: "no GitHub App can be pointed at a double in a running installation, so the sign-in is removed here and reads not revoked; the call to GitHub is shown by unit tests" },
   { store: "linked-accounts", part: "Telegram", why: "signing a Telegram account in, which its sign-out needs, takes a code Telegram sends to a real phone" },
   { store: "linked-accounts", part: "the sign-out at WhatsApp", why: "linking takes a phone that scans a code: the session is made at the gateway and never started, so only its removal there is shown" },
 ];
@@ -425,6 +426,9 @@ async function proof() {
       check(holdingsAfter && !holdingsAfter.plans.some((p) => p.note.includes(ada.email)), "a plan still names Ada"),
       check(revoked.includes("zzada-linked-accounts-item-token"), "Google was not asked to revoke Ada's token"),
       check(!revoked.includes("zzbea-linked-accounts-item-token"), "Google was asked to revoke Bea's token"),
+      check(linesIn(before, /database\.jsonl$/, "proof-link-ada").length === 1, "Ada's repository link was not there before"),
+      check(linesIn(afterwards, /database\.jsonl$/, "proof-link-ada").every((hit) => hit.text.includes(opaque) && hit.text.includes("paused")) && linesIn(afterwards, /database\.jsonl$/, "proof-link-ada").length === 1, "Ada's repository link is not paused under the opaque id"),
+      check(record.stores.find((each) => each.id === "linked-accounts")?.detail === "not_revoked", "a GitHub sign-in nothing could take back does not read so"),
     ] });
   } else seeded["linked-accounts"] = { unfilled: "the accounts at the providers could not be made" };
   const spendKey = (person) => `spend|${person.id}|budget`;
