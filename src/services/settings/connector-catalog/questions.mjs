@@ -293,10 +293,13 @@ const WIX = [
   question(wix({ "request.action": "^publish$", "request.segment": "site-publisher|site" }),
     ["Pubblico il sito?", ["Le modifiche diventano visibili a tutti."], "Pubblica il sito", "Sito pubblicato"],
     ["Publish the site?", ["The changes become visible to everyone."], "Publish site", "Published the site"]),
-  ...SITE_NAMED.map(([action, it, en]) =>
-    question(wix({ "request.action": `^${action}$` }),
-      [`${it[0]} {request.resource} "{request.title|request.id:name}" ${it[1]}?`, ["Sito \"{siteId:name}\".", it[2]], it[3], it[4]],
-      [`${en[0]} {request.resource} "{request.title|request.id:name}" ${en[1]}?`, ["Site \"{siteId:name}\".", en[2]], en[3], en[4]])),
+  ...SITE_NAMED.map(([action, it, en]) => {
+    /* What is changed is named by its id alone: a name in the body is what it will be called, not what it is. */
+    const name = /^(create|send)$/.test(action) ? "{request.id:name|request.title}" : "{request.id:name}";
+    return question(wix({ "request.action": `^${action}$` }),
+      [`${it[0]} {request.resource} "${name}" ${it[1]}?`, ["Sito \"{siteId:name}\".", it[2]], it[3], it[4]],
+      [`${en[0]} {request.resource} "${name}" ${en[1]}?`, ["Site \"{siteId:name}\".", en[2]], en[3], en[4]]);
+  }),
   question(wix({ "request.action": "^publish$" }),
     ["Pubblico {request.resource} sul sito?", ["Lo vede chi apre il sito.", "Sito \"{siteId:name}\"."], "Pubblica", "Pubblicato sul sito"],
     ["Publish {request.resource} on the site?", ["Visitors of the site see it.", "Site \"{siteId:name}\"."], "Publish", "Published on the site"]),
@@ -533,13 +536,24 @@ const ownServer = (entry) => {
   return OWN[entry.tool[0]] ? { ...entry, server: OWN[entry.tool[0]] } : entry;
 };
 
+/** The most entries the head's schema takes (`toolApprovalQuestionsSchema`): past it the head would not start. */
+export const QUESTIONS_MAX = 4096;
+
 /**
  * The questions of one installation: each entry of a connector is repeated for the server names it is mounted under, and dropped
  * where it is not. `mounted` is `[{ name, connector }]`.
  */
 export function scopeQuestions(questions, mounted) {
+  let room = QUESTIONS_MAX - questions.templates.filter((entry) => entry.connectors === undefined).length;
+  /* A server whose entries no longer fit is asked about in plain words: better than a head that refuses its configuration. */
+  const worded = mounted.filter(({ connector }) => {
+    const size = questions.templates.filter((entry) => entry.connectors?.includes(connector)).length;
+    if (size > room) return false;
+    room -= size;
+    return true;
+  });
   const templates = questions.templates.flatMap(({ connectors, ...entry }) =>
-    connectors === undefined ? [entry] : mounted.filter(({ connector }) => connectors.includes(connector)).map(({ name }) => ({ ...entry, server: name })),
+    connectors === undefined ? [entry] : worded.filter(({ connector }) => connectors.includes(connector)).map(({ name }) => ({ ...entry, server: name })),
   );
   return { ...questions, templates };
 }

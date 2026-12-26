@@ -1543,7 +1543,8 @@ const localizedWordSchema = z.record(
 );
 
 export const toolApprovalQuestionsSchema = z.object({
-  templates: z.array(toolApprovalQuestionSchema).max(512),
+  /** `QUESTIONS_MAX` of the renderer, which trims to it. */
+  templates: z.array(toolApprovalQuestionSchema).max(4096),
   /** The noun a REST path names, by its last word. */
   resources: localizedWordSchema.optional(),
   /** The same nouns for more than one of them. */

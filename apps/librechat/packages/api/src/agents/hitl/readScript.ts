@@ -220,25 +220,29 @@ function urlText(node: AnyNode): string {
 
 const TITLE_KEYS = new Set(['name', 'title', 'subject']);
 
-/** The first name or title written out in a request's body. */
-function titleIn(node: AnyNode): string | undefined {
-  if (node.type === 'ObjectExpression') {
-    for (const property of node.properties as AnyNode[]) {
-      const key = property.key as AnyNode | undefined;
-      const value = property.value as AnyNode | undefined;
-      if (key == null || value == null) {
-        continue;
-      }
-      if (
-        TITLE_KEYS.has(String(key.type === 'Identifier' ? key.name : key.value)) &&
-        value.type === 'Literal' &&
-        typeof value.value === 'string'
-      ) {
-        return value.value;
-      }
+/** The properties written out in an object literal, by name. */
+function written(node: AnyNode | undefined): Array<[string, AnyNode]> {
+  if (node?.type !== 'ObjectExpression') {
+    return [];
+  }
+  return (node.properties as AnyNode[]).flatMap((property): Array<[string, AnyNode]> => {
+    const key = property.key as AnyNode | undefined;
+    return key == null
+      ? []
+      : [[String(key.type === 'Identifier' ? key.name : key.value), property.value as AnyNode]];
+  });
+}
+
+/** The name or title written in a request's body or its single wrapper, never deeper: that is another thing's name. */
+function titleIn(body: AnyNode): string | undefined {
+  const top = written(body);
+  const held = [...top, ...(top.length === 1 ? written(top[0][1]) : [])];
+  for (const [key, value] of held) {
+    if (TITLE_KEYS.has(key) && value.type === 'Literal' && typeof value.value === 'string') {
+      return value.value;
     }
   }
-  return children(node).map(titleIn).find(Boolean);
+  return undefined;
 }
 
 function reader(object: string, method: string) {

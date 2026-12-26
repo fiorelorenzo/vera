@@ -298,35 +298,42 @@ function siteOf(
     const path = url.split(/[?#]/)[0];
     return !READ_METHOD.test(method) && !(method.toUpperCase() === 'POST' && READ_PATH.test(path));
   });
-  const [gravest] = writes
-    .map((request) => siteRequest(request, resources))
-    .sort((a, b) => GRAVITY[b.action] - GRAVITY[a.action]);
+  const read = writes.map((request) => siteRequest(request, resources));
+  /* A write made again, whichever it is, means the call is not about the one thing the sentence would name. */
+  const many = read.some((request) => request.many);
+  const [gravest] = read.sort((a, b) => GRAVITY[b.action] - GRAVITY[a.action]);
   if (gravest == null) {
     return { action: 'read', segment: '', id: '', title: '', many: false, others: 0 };
   }
-  return { ...gravest, others: writes.length - 1 };
+  const named = many ? { id: '', title: '' } : {};
+  return { ...gravest, ...named, many, others: writes.length - 1 };
 }
 
-/** The first name or title a request's body argument holds. */
-function titleOf(value: unknown, depth = 0): string | undefined {
-  if (typeof value === 'string' && depth === 0) {
+/**
+ * The name or title of the thing a request's body describes: of the body itself or of its single wrapper, never of something
+ * nested in it, whose name is another thing's.
+ */
+function titleOf(body: unknown): string | undefined {
+  let value = body;
+  if (typeof body === 'string') {
     try {
-      return titleOf(JSON.parse(value), 1);
+      value = JSON.parse(body);
     } catch {
       return undefined;
     }
   }
-  if (!isObject(value) || depth > 4) {
+  if (!isObject(value)) {
     return undefined;
   }
-  for (const key of ['name', 'title', 'subject']) {
-    if (typeof value[key] === 'string') {
-      return value[key];
+  const inner = Object.values(value);
+  const wrapped = inner.length === 1 && isObject(inner[0]) ? inner[0] : undefined;
+  for (const held of [value, wrapped]) {
+    const title = held?.name ?? held?.title ?? held?.subject;
+    if (typeof title === 'string') {
+      return title;
     }
   }
-  return Object.values(value)
-    .map((inner) => titleOf(inner, depth + 1))
-    .find(Boolean);
+  return undefined;
 }
 
 /** Everything a slot of one call can be filled from. */

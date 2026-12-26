@@ -206,4 +206,23 @@ describe('describeQuestions', () => {
     const question = ask(action('run_op_mcp_studio', { op: 'x7', ref: 'ref_8Hs72kLmQ9' }));
     expect(question?.ask).toBe('Non so dire cosa fa: chiedilo a Vera prima');
   });
+
+  it('names nothing when any write of a script is made again', () => {
+    const words = { ask: '{request.resource} {request.id}', line: [], yes: 'x', done: 'x' };
+    const many = { ask: '{request.resource}', line: [], yes: 'x', done: 'x' };
+    const questions: TToolApprovalQuestions = {
+      resources: { products: { en: 'a product', it: 'un prodotto' } },
+      resourcesMany: { products: { en: 'several products', it: 'più prodotti' } },
+      templates: [words, many].map((each) => ({ tool: ['run'], it: each, en: each })),
+    };
+    const url = 'https://api.example/v1/products';
+    const question = ask(action('run_mcp_site', { code: 'x' }), {
+      questions,
+      scriptRequests: () => [
+        { method: 'DELETE', url: `${url}/first` },
+        { method: 'POST', url, repeated: true },
+      ],
+    });
+    expect(question?.ask).toBe('più prodotti');
+  });
 });
