@@ -1,9 +1,10 @@
 // Every adapter of the runtime interface against the one suite (`runner/runtime-suite.fixture.mjs`): each against a fake of its engine, and
-// against a real one where its image is named (`VERA_TEST_SANDBOX_IMAGE`, `VERA_TEST_BROWSER_IMAGE`). The real containers have throwaway names.
+// against a real one where its image is named (`VERA_TEST_SANDBOX_IMAGE`, `VERA_TEST_BROWSER_IMAGE`, `VERA_TEST_RUNNER_IMAGE`). The real
+// containers have throwaway names.
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { createServer as createTcpServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -11,6 +12,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { promisify } from "node:util";
 import { optIn } from "../../../deploy/test-sandbox/prerequisites.mjs";
+import { engineRuntime } from "../../../runner/container.mjs";
 import { conformance } from "../../../runner/runtime-suite.fixture.mjs";
 import { defineRuntime } from "../../../runner/runtime.mjs";
 import { browserRuntime, createDocker, DockerError, FRONT_PORT } from "../../browsers/docker.mjs";
@@ -43,6 +45,82 @@ test("an adapter has the verbs of what it says it can do, no more and no fewer",
   assert.throws(() => defineRuntime({ suspend: true, outbound: [] }, verbs), /lacks the verb suspend/);
   assert.throws(() => defineRuntime({ outbound: [] }, { ...verbs, suspend() {} }), /has the verb suspend/);
 });
+
+// -- card runs: the engine's CLI on the runner's machine ------------------------------------------------------------------------------------
+
+const RUNNER_PROGRAMS = { exit: "echo out; exit 3", sleep: "sleep 600", echo: 'read line; echo "got $line"; exit 3' };
+
+const cardSpec = (tenant, image) => (program) => ({
+  owner: { tenant, person: null, use: "card-run" },
+  image,
+  command: ["sh", "-c", RUNNER_PROGRAMS[program]],
+  stdin: true,
+  mounts: [],
+  limits: { memory: "256m", pids: 100 },
+});
+
+/** An engine that runs nothing in isolation: `run` is this process's child, what it holds is a file for each container. */
+const FAKE_ENGINE = `#!${process.execPath}
+const fs = require("node:fs"), path = require("node:path"), { spawn } = require("node:child_process");
+const held = path.join(path.dirname(process.argv[1]), "held");
+const [verb, ...args] = process.argv.slice(2);
+const after = (flag) => args[args.indexOf(flag) + 1];
+if (verb === "run") {
+  const file = path.join(held, after("--name"));
+  const at = args.indexOf("sh");
+  const child = spawn("sh", args.slice(at + 1), { stdio: "inherit" });
+  fs.writeFileSync(file, JSON.stringify({ args, pid: child.pid }));
+  child.on("close", (code) => { fs.rmSync(file, { force: true }); process.exit(code ?? 137); });
+} else if (verb === "ps") console.log(fs.readdirSync(held).join("\\n"));
+else if (verb === "rm") for (const name of args.filter((a) => a !== "--force")) {
+  const file = path.join(held, name);
+  if (!fs.existsSync(file)) continue;
+  try { process.kill(JSON.parse(fs.readFileSync(file)).pid, "SIGKILL"); } catch {}
+  fs.rmSync(file, { force: true });
+}
+`;
+
+conformance("the engine adapter of a card run, against a fake engine", async (defer) => {
+  const dir = scratch(defer);
+  const engine = join(dir, "engine");
+  const held = join(dir, "held");
+  mkdirSync(held);
+  writeFileSync(engine, FAKE_ENGINE);
+  chmodSync(engine, 0o755);
+  const tenant = unique();
+  const of = (name) => JSON.parse(readFileSync(join(held, name), "utf8"));
+  const after = (name, flag) => of(name).args[of(name).args.indexOf(flag) + 1];
+  return {
+    runtime: engineRuntime({ engine, stateDir: join(dir, "state"), session: tenant }),
+    spec: cardSpec(tenant, "runner:fake"),
+    instances: async () => readdirSync(held),
+    running: async (name) => existsSync(join(held, name)),
+    closed: async (name) => after(name, "--network") === "none",
+    limits: async (name) => ({ memory: after(name, "--memory"), pids: Number(after(name, "--pids-limit")) }),
+  };
+});
+
+const RUNNER_IMAGE = process.env.VERA_TEST_RUNNER_IMAGE;
+
+conformance(
+  "the engine adapter of a card run, in real containers",
+  async (defer) => {
+    const session = unique();
+    const instances = async () => lines(await docker("ps", "--all", "--format", "{{.Names}}", "--filter", `label=vera.run=${session}`));
+    return {
+      runtime: engineRuntime({ stateDir: join(scratch(defer), "state"), session }),
+      spec: cardSpec(session, RUNNER_IMAGE),
+      instances,
+      running: (name) => inspect(name).then((i) => i.State.Running, () => false),
+      closed: (name) => docker("exec", name, "node", "-e", 'const s = require("node:net").connect(443, "1.1.1.1"); s.setTimeout(3000, () => process.exit(0)); s.on("error", () => process.exit(0)); s.on("connect", () => process.exit(1));').then(() => true, () => false),
+      limits: async (name) => {
+        const { HostConfig } = await inspect(name);
+        return { memory: HostConfig.Memory === 256 * MIB ? "256m" : HostConfig.Memory, pids: HostConfig.PidsLimit };
+      },
+    };
+  },
+  { skip: optIn("VERA_TEST_RUNNER_IMAGE", "a built runner image (deploy/runner/Dockerfile)") },
+);
 
 // -- browsers: the `docker` CLI ---------------------------------------------------------------------------------------------------------------
 
