@@ -17,6 +17,6 @@ A browser is yours alone: your chats use it, and so can your own connected machi
 
 ## Passwords
 
-When a site asks for a password, Vera can ask you for it instead of guessing. You get a box titled **Password for** the site: type it and press **Send to the browser**. It goes into the page and is never shown to the assistant or written in the chat. Never type a password into the chat.
+When a site asks for a password, Vera can ask you for it instead of guessing. You get a card that says **Vera asks for your password for** the site: type it and press **Send password**, or **No** if it is not the site you expect. It goes into the page and is never shown to the assistant or written in the chat. Never type a password into the chat.
 
 A sign-in that needs a code or a CAPTCHA also lands on your screen: take control, finish it, hand it back.

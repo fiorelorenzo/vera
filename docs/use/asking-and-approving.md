@@ -1,23 +1,31 @@
 # Asking for something to be done and approving it
 
-Say what you want. An action set to ask, such as sending a mail or deleting something, stops and waits for your yes. Which actions ask is set for your installation.
+Say what you want. Vera reads, drafts and fills in forms without asking. She waits for your yes before she pays, deletes for good, publishes, or sends something to another person in your name. Your administrator can make more actions ask, and an action Vera does not know asks too.
 
-![A card waiting for a yes](img/approval.en.png)
+## Messages to send
 
-## Do this
+A message Vera means to send appears as a card, **Messages to send**, and nothing has left yet.
 
-1. Ask in plain words: who, what, by when. For example "Draft a reply to Sam saying Tuesday works".
-2. Read the panel above the message box. It shows what will happen: who gets it and what it says.
-3. Press **Approve** to let it through, or **Reject** to stop it. To change the details first, press **Edit**.
-4. If a **Continue** button appears, press it to send your decision.
+![Two mails waiting to be sent](img/messages.en.png)
 
-## What the buttons do
+- Above each one is who gets it; a mail shows its subject too. Check where it goes.
+- Change the text or the subject in place. Empty a message to take it out.
+- Press **Send**, **Send both** or **Send all 3** (the button counts them). The arrow beside a message sends that one only. **Never mind** sends nothing.
+- Or type just "send" in the chat. Anything else you type is an ordinary message: Vera answers it and the messages go on waiting.
 
-- **Approve**: it runs once.
-- **Reject**: nothing is done. You can add a reason, and Vera reads it.
-- **Respond**: answer in words instead of yes or no.
+Each message shows when it is leaving and when it left. If one fails, the ones after it are held back: the card says which did not leave and why, and offers **Retry**. If it says **It may have left. Check the chat** (or your sent mail), check before you press **Send again, it may arrive twice**.
 
-A risky **browser** step, such as one that pays, sends or deletes, asks in the same way and shows **Waiting for your yes**. **No, leave it** stops it.
+## Other questions
+
+For anything else, a question appears above the message box: one sentence that says what happens, and a line with what matters, such as how much and whether it can be undone.
+
+![A question waiting for a yes](img/approval.en.png)
+
+1. Read it. **Details** shows the rest.
+2. Press the first button, named after the action, or **No**.
+3. To change something, press **No** and say what to change.
+
+With more than one, they come one at a time.
 
 Two things do not stop at a Vera card:
 
@@ -27,5 +35,3 @@ Two things do not stop at a Vera card:
 ## If you are not at the screen
 
 With notifications on, the question reaches your phone ([Phone and notifications](phone-and-notifications.md)). Every decision is kept: press **Approvals** in the side bar to open the **Approval ledger**.
-
-Vera says what she did. If a result is unknown, the card says so: check before you ask again.

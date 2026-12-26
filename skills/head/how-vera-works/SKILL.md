@@ -23,7 +23,7 @@ Running the installation (people and roles, sign-in, models for everyone, voices
 | what-vera-does | what Vera is, what she can do | cos'è Vera, cosa sa fare |
 | first-chat | start a chat, send a message, attach a file to a chat, temporary chat | iniziare una chat, mandare un messaggio, allegare, chat temporanea |
 | voices | choose a voice, the picker, why several assistants | scegliere una voce, il selettore, più assistenti |
-| asking-and-approving | approve or reject, the yes Vera waits for before she is let to send or change something, approval ledger | approvare o rifiutare, cosa Vera chiede prima di mandare o cambiare, registro delle approvazioni |
+| asking-and-approving | the yes Vera waits for before she is let to send, pay or delete, send all messages, say manda, may have left, approval ledger | il sì che Vera aspetta prima di mandare, pagare o cancellare, invia tutti, scrivere manda, potrebbe essere partito, registro delle approvazioni |
 | projects-and-planning | make a project, plan a piece of work, create cards | creare un progetto, pianificare un lavoro, creare schede |
 | memory | what Vera remembers, forget something, pause the memory | cosa ricorda, dimenticare, mettere in pausa la memoria |
 | files | download, upload, find a file she made, trash | scaricare, caricare, trovare un file, cestino |

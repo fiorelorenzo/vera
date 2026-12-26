@@ -17,6 +17,6 @@ Un browser è solo tuo: lo usano le tue chat, e possono usarlo le tue macchine c
 
 ## Password
 
-Quando un sito chiede una password, Vera può chiederla a te invece di indovinare. Compare il riquadro **Password per** il sito: scrivila e premi **Invia al browser**. Entra nella pagina e non viene mai mostrata all'assistente né scritta nella chat. Non scrivere mai una password nella chat.
+Quando un sito chiede una password, Vera può chiederla a te invece di indovinare. Compare una scheda che dice **Vera ti chiede la password di** quel sito: scrivila e premi **Invia la password**, oppure **No** se il sito non è quello che ti aspetti. Entra nella pagina e non viene mai mostrata all'assistente né scritta nella chat. Non scrivere mai una password nella chat.
 
 Anche un accesso che vuole un codice o un CAPTCHA arriva sul tuo schermo: prendi il controllo, finiscilo, restituiscilo.
