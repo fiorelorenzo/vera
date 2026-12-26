@@ -211,7 +211,7 @@ export async function namesOf({
   toolName: string;
   message: ApprovalMessage;
   args: Record<string, unknown>;
-  calls: readonly ReadCall[];
+  calls: readonly AnswerCall[];
   directory?: Directory;
   read: Map<string, Promise<string | undefined>>;
   holds: (toolName: string) => boolean;
