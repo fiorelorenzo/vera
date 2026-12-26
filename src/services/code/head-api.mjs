@@ -104,12 +104,12 @@ export function createHeadApi({ place, store, board, filed, tracker, projects = 
       }
     },
     /** One card of an approved plan. `key` names it for good: asked again after a lost answer, the tracker answers the card it made. */
-    async "plan-card"({ email, beside, key, title, description, kind, area }) {
+    async "plan-card"({ email, beside, key, title, description, estimate, kind, area }) {
       const found = besideOf(email, beside);
       if (!found) return [404, { error: "no such card of yours" }];
-      if (typeof key !== "string" || !/^plan-[0-9a-f]{16}\/\d{1,3}$/.test(key) || typeof title !== "string" || !title.trim()) return [400, { error: "a key and a title are required" }];
+      if (typeof key !== "string" || !/^plan-[0-9a-f]{16}\/[a-z][a-z0-9-]{0,23}$/.test(key) || typeof title !== "string" || !title.trim()) return [400, { error: "a key and a title are required" }];
       const project = projects.find(({ id }) => id === found.project);
-      const card = { title: title.slice(0, 200), description: String(description ?? "").slice(0, 4000), kind, area };
+      const card = { title: title.slice(0, 200), description: String(description ?? "").slice(0, 4000), estimate: Number.isInteger(estimate) ? estimate : undefined, kind, area };
       try {
         const made = await fileBeside(tracker(found.installation), project, found.id, idOf(key), card);
         return [200, { identifier: made.identifier }];

@@ -83,7 +83,7 @@ setInterval(async () => {
   }
 }, TICK_MS).unref();
 
-const tools = createTools({ plans, authorize: access.authorize, filing: Boolean(filing), strings });
+const tools = createTools({ plans, authorize: access.authorize, filing: Boolean(filing) });
 const server = serveMcp({
   port,
   token,

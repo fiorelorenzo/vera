@@ -25,8 +25,8 @@ export function codeFiling({ url, key }) {
       if (!answer.ok) throw new Error(`Vera Code answered ${answer.status}`);
       return null;
     },
-    async card(email, beside, name, { title, description, kind, area }) {
-      const answer = await post(`${url}/head/plan-card`, key, { email, beside, key: name, title, description, kind, area });
+    async card(email, beside, name, { title, body: description, estimate, kind, area }) {
+      const answer = await post(`${url}/head/plan-card`, key, { email, beside, key: name, title, description, estimate, kind, area });
       const body = await answer.json().catch(() => ({}));
       if (answer.ok && body.identifier) return body.identifier;
       // What the tracker refuses for good, or a card that is delegated no more, is not tried again by itself.

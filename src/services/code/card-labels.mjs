@@ -47,7 +47,7 @@ export function cardLabels(source, project, { kind = "feature", area }) {
  *
  * @param {{ readSource(card: string): Promise<object>, createIssue(input: object): Promise<{ identifier: string }> }} to
  * @param {{ label?: string } | undefined} project
- * @param {{ title: string, description?: string, kind?: string, area?: string }} card
+ * @param {{ title: string, description?: string, estimate?: number, kind?: string, area?: string }} card
  */
 export async function fileBeside(to, project, beside, id, card) {
   const source = await to.readSource(beside);
@@ -60,5 +60,6 @@ export async function fileBeside(to, project, beside, id, card) {
     labelIds: cardLabels(source, project, card).map((label) => label.id),
     ...(source.projectId ? { projectId: source.projectId } : {}),
     ...(source.milestoneId ? { projectMilestoneId: source.milestoneId } : {}),
+    ...(source.estimates && card.estimate !== undefined ? { estimate: card.estimate } : {}),
   });
 }

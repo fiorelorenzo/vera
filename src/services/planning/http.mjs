@@ -4,13 +4,40 @@
 //
 //   GET  /v1/plans?project=<id>            the plans of a project the person reads
 //   GET  /v1/plans?conversation=<id>       their plans of one chat
-//   POST /v1/plans/<id>/retry              go on again after it stopped (their own plan only)
-//   POST /v1/plans/<id>/drop               end it (their own plan only)
-import { PlanError } from "./plan.mjs";
+//   GET  /v1/plans/<id>                    one plan of a project the person reads
+//   POST /v1/plans/<id>/retry              go on again after it stopped
+//   POST /v1/plans/<id>/drop               end it
+//   POST /v1/plans/<id>/edit    { op, card, … }   one change of the proposal
+//   POST /v1/plans/<id>/change  { text, card? }   ask the voice to redo a part
+//   POST /v1/plans/<id>/approve { version }       yes to that version of the proposal and no other
+//   POST /v1/plans/<id>/seen    { version }       the version the person has looked at
+// Every POST is the person's, on their own plan only.
+import { PlanError } from "./error.mjs";
 
-const ACT = /^\/v1\/plans\/(plan-[0-9a-f]{16})\/(retry|drop)$/;
+const ONE = /^\/v1\/plans\/(plan-[0-9a-f]{16})$/;
+const ACT = /^\/v1\/plans\/(plan-[0-9a-f]{16})\/(retry|drop|edit|change|approve|seen)$/;
 const PROJECT = /^[0-9a-f]{24}$/;
 const CONVERSATION = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** A card's body and title, escaped. */
+const MAX_BODY = 64 * 1024;
+
+async function bodyOf(req) {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > MAX_BODY) throw new PlanError("The request is too large.", 413);
+    chunks.push(chunk);
+  }
+  if (!size) return {};
+  try {
+    const value = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    if (value && typeof value === "object" && !Array.isArray(value)) return value;
+  } catch {
+    /* refused below */
+  }
+  throw new PlanError("The body is not a JSON object.");
+}
 
 /**
  * @param {object} deps
@@ -39,11 +66,13 @@ export function createHttp({ plans, authorize, log = () => {} }) {
         if (!project && !conversation) return send(res, 400, { error: "name a project or a conversation" });
         return send(res, 200, { plans: await plans.list(who.caller, project ? { project } : { conversation }) });
       }
+      const one = req.method === "GET" && ONE.exec(url.pathname);
+      if (one) return send(res, 200, { plan: await plans.one(who.caller, one[1]) });
       const act = req.method === "POST" && ACT.exec(url.pathname);
-      if (act) return send(res, 200, { plan: await plans[act[2]](who.caller, act[1]) });
+      if (act) return send(res, 200, { plan: await plans[act[2]](who.caller, act[1], await bodyOf(req)) });
       return false;
     } catch (error) {
-      if (error instanceof PlanError) return send(res, error.status, { error: error.message });
+      if (error instanceof PlanError) return send(res, error.status, { error: error.message, ...(error.code ? { code: error.code } : {}) });
       log({ level: "error", msg: "planning request failed", error: error.message });
       return send(res, 500, { error: "internal error" });
     }

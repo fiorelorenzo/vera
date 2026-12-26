@@ -72,13 +72,13 @@ test("a card is put first, and back, by its own person or by who administers, an
 
 test("an approved plan's cards are filed beside the person's own delegated card, under an id of their own", async (t) => {
   const { service, created } = await setup(t);
-  const card = { beside: "app-1", key: "plan-0123456789abcdef/0", title: "Exporter", description: "d", area: "api" };
+  const card = { beside: "app-1", key: "plan-0123456789abcdef/c1", title: "Exporter", description: "d", area: "api" };
   assert.equal((await service.head.handle("plan-beside", { email: "bo@example.com", beside: "APP-1" }))[0], 404, "another person's card");
   assert.equal((await service.head.handle("plan-card", { ...card, email: "bo@example.com" }))[0], 404);
   assert.equal(created.length, 0);
   assert.equal((await service.head.handle("plan-card", { ...card, email: ADA }))[0], 200);
   await service.head.handle("plan-card", { ...card, email: ADA });
-  await service.head.handle("plan-card", { ...card, email: ADA, key: "plan-0123456789abcdef/1", title: "Button", kind: "bug", area: "area:web" });
+  await service.head.handle("plan-card", { ...card, email: ADA, key: "plan-0123456789abcdef/c2", title: "Button", kind: "bug", area: "area:web" });
   assert.deepEqual(
     [created[0], created[2]].map((each) => [each.title, each.teamId, each.projectId, each.labelIds]),
     [

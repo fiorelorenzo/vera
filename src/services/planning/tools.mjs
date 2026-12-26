@@ -1,7 +1,9 @@
 // The planning tools of a voice. Who is calling (the person, the voice and the project of the chat) comes only from the
 // head's signed identity header, the chat from the call's own metadata, never from an argument.
 import { CARD_KINDS } from "../code/card-labels.mjs";
-import { LIMITS, PlanError, viewOf } from "./plan.mjs";
+import { PlanError } from "./error.mjs";
+import { LIMITS, viewOf } from "./plan.mjs";
+import { CHOICES, TREE } from "./tree.mjs";
 
 const ok = (value) => ({ isError: false, text: JSON.stringify(value, null, 2) });
 const fail = (text) => ({ isError: true, text });
@@ -15,32 +17,32 @@ const SOURCE = {
   additionalProperties: false,
 };
 
-/** The document a proposal is drawn with: its cards as a table. */
-export function proposalSurface(proposal, strings) {
-  const components = [
-    { id: "root", component: "Column", children: ["title", "cards", "note"] },
-    { id: "title", component: "Text", text: proposal.title },
-    { id: "cards", component: "vera.Table", columns: [{ key: "n", label: "#" }, { key: "card", label: strings.cardColumn }], rows: { "@path": "/cards" } },
-    { id: "note", component: "Text", variant: "caption", text: strings.proposalNote },
-  ];
-  return {
-    title: proposal.title,
-    messages: [
-      { version: "1.0", createSurface: { surfaceId: "plan", catalogId: "vera:catalog/v1", dataModel: { cards: proposal.cards.map((card, i) => ({ n: String(i + 1), card: card.title })) } } },
-      { version: "1.0", updateComponents: { surfaceId: "plan", components } },
-    ],
-  };
-}
+const CARD_PROPERTIES = {
+  id: { type: "string", description: "Yours and short, like c1. Keep it for the life of the plan: it is how you change that card." },
+  milestone: { type: "string", description: "The id of its milestone." },
+  before: { type: "string", description: "The id of the card it goes before, to place it among others." },
+  title: { type: "string" },
+  body: { type: "string", description: "What is observed, what is needed and when it is done, in markdown." },
+  estimate: { type: ["integer", "null"], description: `Points, from 0 to ${TREE.estimate}.` },
+  kind: { type: "string", enum: CARD_KINDS },
+  area: { type: "string", description: "The team's area label for the part of the product. Left out, the areas of `beside`." },
+  after: { type: "array", items: { type: "string" }, description: "Ids of the cards it waits for." },
+  overlaps: {
+    type: ["object", "null"],
+    description: "The existing card it repeats or touches, when you found one. The person picks what to do with it.",
+    properties: { id: { type: "string" }, title: { type: "string" }, url: { type: "string" }, choice: { type: "string", enum: CHOICES, description: "What you recommend." } },
+    additionalProperties: false,
+  },
+};
 
 /**
  * @param {object} deps
  * @param {ReturnType<import("./plans.mjs").createPlans>} deps.plans
  * @param {(headers: object) => { ok: boolean, caller?: object, reason?: string }} deps.authorize
  * @param {boolean} deps.filing - whether this installation can file a proposal's cards
- * @param {object} deps.strings - `chatStrings(...).planning`
  */
-export function createTools({ plans, authorize, filing, strings }) {
-  const told = (plan, caller, say) => ok({ say, plan: viewOf(plan, caller.userId) });
+export function createTools({ plans, authorize, filing }) {
+  const told = (plan, caller, say) => ok({ say, plan: viewOf(plan, caller.userId, { bodies: [] }) });
 
   const tools = [
     {
@@ -86,8 +88,8 @@ export function createTools({ plans, authorize, filing, strings }) {
     },
     {
       name: "plan_status",
-      description: "Where the plan stands: stage, what it waits for, findings, questions with their answers and the proposal. Outside the plan's chat, lists the plans of this project; to go on with one of the person's here, name it to plan_note.",
-      inputSchema: schema({ plan: PLAN }),
+      description: "Where the plan stands: stage, what it waits for, findings, questions with their answers and the proposal, its cards without their bodies unless you name them. Outside the plan's chat, lists the plans of this project; to go on with one of the person's here, name it to plan_note.",
+      inputSchema: schema({ plan: PLAN, cards: { type: "array", items: { type: "string" }, description: "Ids of the cards whose bodies you need." } }),
       annotations: { readOnlyHint: true },
       run: async (args, caller, conversationId) => ok(await plans.status(caller, args, conversationId)),
     },
@@ -95,30 +97,24 @@ export function createTools({ plans, authorize, filing, strings }) {
       ? [
           {
             name: "plan_propose",
-            description: "Propose the plan's cards to the person, who answers yes or no before anything is written. They take the team and project of the delegated card `beside`. Write their titles and descriptions in the language of that card and its board, whatever language the chat is in.",
-            inputSchema: schema(
-              {
-                plan: PLAN,
-                title: { type: "string", description: "What the cards are for." },
-                beside: { type: "string", description: "One of the person's delegated cards, like APP-12." },
-                cards: {
-                  type: "array",
-                  items: schema(
-                    {
-                      title: { type: "string" },
-                      description: { type: "string" },
-                      kind: { type: "string", enum: CARD_KINDS },
-                      area: { type: "string", description: "The team's area label for the part of the product. Left out, the areas of `beside`." },
-                    },
-                    ["title", "description", "kind"],
-                  ),
-                },
-              },
-              ["beside", "cards"],
-            ),
+            description: `Put the plan to the person as a tree of milestones and cards they read, edit and approve: at most ${TREE.cards} cards and ${TREE.milestones} milestones. The first time give beside, project and every card with title, body and kind. To redo a part, give only what changes: a card or milestone by its id with the fields to change, a new id to add, ids in remove to take away; everything else stays. What the person dropped or edited stays theirs. Nothing is written in the tracker until they approve, and the cards take the team and project of the delegated card beside. Write titles and bodies in the language of that card and its board, whatever language the chat is in.`,
+            inputSchema: schema({
+              plan: PLAN,
+              title: { type: "string", description: "What the cards are for." },
+              beside: { type: "string", description: "One of the person's delegated cards, like APP-12. Needed the first time." },
+              project: schema({ title: { type: "string" }, new: { type: "boolean", description: "True when it does not exist yet." } }, ["title"]),
+              milestones: { type: "array", items: schema({ id: { type: "string", description: "Yours and short, like m1." }, title: { type: "string" }, before: { type: "string" } }, ["id"]) },
+              cards: { type: "array", items: schema(CARD_PROPERTIES, ["id"]) },
+              remove: { type: "array", items: { type: "string" }, description: "Ids of cards or milestones to take away." },
+              leftOut: { type: "array", items: { type: "string" }, description: "What is left out of the plan, a short line each. Replaces the list." },
+            }),
             run: async (args, caller, conversationId) => {
-              const plan = await plans.propose(caller, args, conversationId);
-              return { ...told(plan, caller, "The plan is put to the person as a question. Nothing is in the tracker until they say yes; do not ask them again."), surface: proposalSurface(plan.proposal, strings) };
+              const { plan, kept, changed } = await plans.propose(caller, args, conversationId);
+              const stayed = kept.length ? ` The person's own changes stayed: ${kept.map(({ id, fields }) => `${id} (${fields.join(", ")})`).join("; ")}.` : "";
+              const say = changed
+                ? "The person sees the tree and approves it there. Nothing is in the tracker until they do; do not ask them again."
+                : "Nothing changed.";
+              return told(plan, caller, `${say}${stayed}`);
             },
           },
         ]

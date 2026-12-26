@@ -141,7 +141,7 @@ export function world(t) {
         const error = filing.fail(key);
         if (error) throw error;
       }
-      if (!made.has(key)) made.set(key, { identifier: `APP-${made.size + 2}`, title: card.title });
+      if (!made.has(key)) made.set(key, { identifier: `APP-${made.size + 2}`, title: card.title, estimate: card.estimate });
       return made.get(key).identifier;
     },
   };
