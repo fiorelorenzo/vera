@@ -187,12 +187,16 @@ function createReader({ person, contextOf, agents, now }) {
           isCreatedByUser: true,
           createdAt: { $gte: since },
         },
-        { projection: { messageId: 1 } },
+        { projection: { messageId: 1, conversationId: 1 } },
       )
       .sort({ createdAt: -1 })
       .limit(MAX_ITEMS)
       .toArray();
-    return messages.map(({ messageId }) => ({ hash: hashOf(messageId), id: messageId }));
+    /** News by the message, named by its chat: that is what a round is shown of it, and what a matter rests on. */
+    return messages.map(({ messageId, conversationId }) => ({
+      hash: hashOf(messageId),
+      id: conversationId,
+    }));
   }
 
   /** What `source` of `voice` holds now; throws when it cannot be read. */

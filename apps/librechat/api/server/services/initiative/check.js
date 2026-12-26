@@ -89,9 +89,9 @@ function createInitiativeCheck({
   /** The items of both lists, each once. */
   const merged = (before = [], now = []) => [
     ...new Map(
-      [...before, ...now].map(({ kind, id, again }) => [
+      [...before, ...now].map(({ kind, id, again, quiet }) => [
         `${kind}|${id}`,
-        { kind, id, ...(again && { again }) },
+        { kind, id, ...(again && { again }), ...(quiet && { quiet }) },
       ]),
     ).values(),
   ];
@@ -312,10 +312,12 @@ function createInitiativeCheck({
         retried,
         reason: counts.size > 0 ? 'new' : 'day',
         news: [...counts].map(([kind, count]) => ({ kind, count })),
-        /** What the round is told is its own, only of a box others read too. */
+        /** All that is new and its own, to count what it looked at; it is told only those of a box others read too. */
         items: merged(
           waiting?.items,
-          own.get(voice.id).filter(({ box }) => boxes.get(box)?.voices.size > 1),
+          own
+            .get(voice.id)
+            .map((item) => ({ ...item, quiet: !(boxes.get(item.box)?.voices.size > 1) })),
         ),
         shared: sharedWith(voice.id),
         others: merged(waiting?.others, others.get(voice.id)).slice(-MAX_OTHERS),
@@ -399,7 +401,10 @@ function createInitiativeCheck({
         }
         /** Asked once more only where it ran out before handing anything over: one that did would only spend it again. */
         /** What a round at its limit never looked at comes back at the next check, an item once. */
-        const back = (outcome?.unseen ?? []).filter((item) => !item.again).slice(0, MAX_BACK);
+        const atLimit = outcome?.limit != null || LIMITS.has(outcome?.ended);
+        const back = atLimit
+          ? (outcome.unseen ?? []).filter((item) => !item.again).slice(0, MAX_BACK)
+          : [];
         if (LIMITS.has(outcome?.ended) && !retried) {
           later.push(again());
         } else if (back.length > 0) {

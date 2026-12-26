@@ -866,6 +866,49 @@ describe('a round of reading', () => {
     expect((await round({ tracker: ['chat'] }, [record('PROJ-2', 'Both, newer')])).matters).toBe(1);
   });
 
+  it('counts the new items of every source, listed to it or not, by what of each it saw', async () => {
+    let seen;
+    const listing = 'ID: event-seen1 | Link: x\nPROJ-31 Fix it\n"chat":"convo-seen"';
+    const round = (items, replies) =>
+      readRound(
+        { person, voice: 'acme', reason: 'new', news: [{ kind: 'mail', count: 1 }], items },
+        {
+          toolboxFor: () => toolbox(),
+          modelFor: async () => async (messages) => {
+            seen = messages[0].content;
+            return { message: replies.shift() ?? new AIMessage(''), used: 1 };
+          },
+          knownMatters: async () => [],
+          matters,
+          mayWrite: async () => true,
+          accountGone: async () => false,
+          zoneOf: async () => 'UTC',
+        },
+      );
+    mockInvoke.mockImplementation(async () => text(`${listing}\nmail-listed`));
+    const items = [
+      { kind: 'mail', id: 'mail-listed', quiet: true },
+      { kind: 'calendar', id: 'event-seen1', quiet: true },
+      { kind: 'calendar', id: 'event-other', quiet: true },
+      { kind: 'tracker', id: 'PROJ-31', quiet: true },
+      { kind: 'tracker', id: 'PROJ-32', quiet: true },
+      { kind: 'chats', id: 'convo-seen', quiet: true },
+      { kind: 'chats', id: 'convo-other', quiet: true },
+    ];
+    const outcome = await round(items, [
+      say('post__search_mail', {}),
+      say('hand_over', { matters: [] }),
+    ]);
+    expect(seen).not.toContain('event-other');
+    expect(outcome.unseen.map(({ id }) => id)).toEqual([
+      'mail-listed',
+      'event-other',
+      'PROJ-32',
+      'convo-other',
+    ]);
+    expect((await round([], [say('hand_over', { matters: [] })])).unseen).toEqual([]);
+  });
+
   it('says which of its new items a round at its limit never looked at', async () => {
     let seen;
     const outcome = await readRound(
@@ -1050,6 +1093,6 @@ describe('a round of reading', () => {
 
   it('writes nothing for a model that hands nothing over', async () => {
     const { outcome } = await run([new AIMessage('I will just talk')]);
-    expect(outcome).toEqual({ ended: 'no_record', matters: 0, toMake: [] });
+    expect(outcome).toEqual({ ended: 'no_record', matters: 0, toMake: [], unseen: [] });
   });
 });

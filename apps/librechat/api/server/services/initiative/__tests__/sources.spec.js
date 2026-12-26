@@ -142,7 +142,8 @@ describe('the chats of a voice', () => {
       agents: { chat: 'agent_a' },
       now,
     });
-    expect(await read('chat', { kind: 'chats' })).toHaveLength(1);
+    /** By the id of its chat, which is what a round is shown of it. */
+    expect((await read('chat', { kind: 'chats' })).map(({ id }) => id)).toEqual(['c1']);
     expect(await read('unknown', { kind: 'chats' })).toEqual([]);
   });
 });

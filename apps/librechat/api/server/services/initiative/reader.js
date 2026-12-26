@@ -143,9 +143,9 @@ function instructions({ voice, reason, news, items, now, zone, catalog }) {
     `You are the person's assistant "${voice}", looking around on your own. Nobody is waiting for an answer and nobody reads what you write outside ${HAND_OVER}.`,
     `It is ${new Date(now).toISOString()}; the person is in the time zone ${zone}.`,
     reason === 'day' ? "The person's day is starting." : `Something arrived: ${found}.`,
-    ...(items?.length
+    ...(items?.some((item) => !item.quiet)
       ? [
-          `The new items that are yours, by id (${ownItems(items)}). Another new item of the same inbox or tracker is another assistant's: report nothing that rests only on it.`,
+          `The new items that are yours, by id (${ownItems(items.filter((item) => !item.quiet))}). Another new item of the same inbox or tracker is another assistant's: report nothing that rests only on it.`,
         ]
       : []),
     'What would a great assistant who knows this person do now? Follow a trail as far as it goes. You can only read.',
@@ -441,24 +441,24 @@ async function readRound(round, deps) {
     const limit = LIMITS.has(outcome.ended) ? outcome.ended : outcome.limit;
     outcome = { ended: 'done', value: held, ...(limit ? { limit } : {}) };
   }
-  /** Of its own new items, those a round at its limit never looked at: they come back at the next check. */
+  /**
+   * Of its own new items, those it never looked at: a mail it did not ask for by id, any other whose id no answer it saw
+   * held. Counted for every round; one at its limit has them back at the next check (`check.js`).
+   */
   const rested = new Set(
     (outcome.value?.matters ?? []).flatMap((m) => m.sources).map((s) => s.ref),
   );
-  const unseen =
-    outcome.limit || LIMITS.has(outcome.ended)
-      ? (items ?? []).filter(
-          ({ kind, id }) =>
-            !rested.has(id) && !(kind === 'mail' ? toolbox.lookedAt(id) : toolbox.hasRead(id)),
-        )
-      : [];
+  const unseen = (items ?? []).filter(
+    ({ kind, id }) =>
+      !rested.has(id) && !toolbox.lookedAt(id) && (kind === 'mail' || !toolbox.hasRead(id)),
+  );
   if (outcome.ended !== 'done') {
     logger.debug(`[initiative] ${person.id}: a round of ${voice} ended (${outcome.ended})`);
     return {
       ended: outcome.ended === 'silent' ? 'no_record' : outcome.ended,
       matters: 0,
       toMake: [],
-      ...(unseen.length > 0 ? { unseen } : {}),
+      unseen,
     };
   }
   /** Asked again after the reading: nobody who left, or switched the rounds off, gets anything written. */
@@ -502,7 +502,7 @@ async function readRound(round, deps) {
     ...(outcome.limit ? { limit: outcome.limit } : {}),
     matters: written,
     toMake,
-    ...(unseen.length > 0 ? { unseen } : {}),
+    unseen,
     ...(handed.length > 0 ? { handed } : {}),
     ...(sorted?.cost ? { sorting: sorted.cost } : {}),
   };

@@ -337,7 +337,11 @@ describe('the check for something new', () => {
     await after(0);
     world.items.post = ['m2', 'm1'];
     await after(HOUR);
-    expect(runRound.mock.calls[0][0]).toMatchObject({ items: [], others: [], shared: {} });
+    expect(runRound.mock.calls[0][0]).toMatchObject({
+      items: [{ kind: 'mail', id: 'm2', quiet: true }],
+      others: [],
+      shared: {},
+    });
   });
 
   it('describes the new items through the voice of the box that may read their headers', async () => {
@@ -377,6 +381,15 @@ describe('the check for something new', () => {
     expect(runRound.mock.calls.map(([round]) => round.items)).toEqual([
       [{ kind: 'mail', id: 'm3', again: true }],
     ]);
+    expect(await after(HOUR)).toEqual([]);
+  });
+
+  it('gives nothing back of what a round within its limits left unread', async () => {
+    const { world, after, runRound } = shared();
+    await after(0);
+    give(world, ['m3', 'm1']);
+    runRound.mockImplementation(async (round) => ({ ended: 'handed_over', unseen: round.items }));
+    await after(HOUR);
     expect(await after(HOUR)).toEqual([]);
   });
 
