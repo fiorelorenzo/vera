@@ -359,6 +359,15 @@ describe('the erasure job', () => {
     },
   );
 
+  it('leaves a switched-off part waiting where the Settings configuration does not load', async () => {
+    const noConfig = { state: 'failed', detail: 'no_config' };
+    answers = { settings: [{ roster: noConfig, records: noConfig }] };
+    const jobs = erasures();
+    const { ref } = await ask(jobs);
+    expect(state(await jobs.run(ref), 'watches')).toBe('pending');
+    expect(state(await jobs.retry(ref), 'watches')).toBe('nothing');
+  });
+
   it('leaves a switched-off part waiting, never nothing there, until the Settings service has looked', async () => {
     answers = { settings: [new Error('down')] };
     const jobs = erasures();
