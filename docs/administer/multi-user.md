@@ -94,7 +94,7 @@ A person connects their own accounts and subscriptions only under a permission a
 
 **What a member can take of what everybody shares** is limited, and administrators are not held to the first two:
 
-- **Restarts.** Adding or removing a connector of one's own applies with a restart of the head, which keeps answering while it is replaced. A member does it at most six times an hour, and the ones waiting are applied together, in one restart.
+- **Restarts.** Changing a connector of one's own (adding, removing, a new key, the voices that use it) applies with a restart of the head, which keeps answering while it is replaced. A member does it at most six times an hour, and the ones waiting are applied together, in one restart.
 - **Google accounts:** two for each member; the installation holds nine.
 - **WhatsApp numbers:** four in the installation, whoever asks, because they share one container of 2 GiB. The row in People and roles shows how many are in use.
 - **Browsers:** three for each member.

@@ -305,3 +305,21 @@ test("a member's additions are limited: six an hour, two Google accounts, and th
   const tenant = parseYaml(readFileSync(join(s.dir, "tenant.yaml"), "utf8"));
   assert.throws(() => assertWhatsappRoom({ ...tenant, servers: linked.map((server) => ({ ...server, hosted: server.hosted })) }, MIA.email), (error) => error.code === "whatsapp_full" && error.reason === OWNER.email);
 });
+
+test("a member's own changes that restart are counted too: a new key, a connector moved between voices", async (t) => {
+  const { s, call, administer, tenantNow } = await install(t);
+  const chat = (await tenantNow()).voices.find((voice) => voice.id === "chat");
+  await administer([{ op: "set", path: ["roles"], value: [{ name: "team", capabilities: {}, members: [MIA.email], grants: ["accounts.services"], voices: ["*"], connectors: ["*"] }] }]);
+  await administer([{ op: "append", path: ["voices"], value: { ...parseYaml(readFileSync(join(s.dir, "tenant.yaml"), "utf8")).voices.find((voice) => voice.id === chat.id), id: "work", softDefault: false } }]);
+  const view = async () => (await call("mia", "/v1/connections")).json;
+  const post = async (body) => call("mia", "/v1/connections/changes", { method: "POST", body: { ...body, expectedRevision: (await view()).revision } });
+  const app = catalog.serverFor(catalog.get("github"), { name: "github", refs: { key: "CONN_GITHUB_MIA" } });
+  const key = { op: "set", path: ["credentials", "CONN_GITHUB_MIA"], value: "conn_github_mia.secret" };
+  const value = (text) => [{ ref: "CONN_GITHUB_MIA", action: "set", value: text }];
+  assert.equal((await post({ ops: [key, { op: "append", path: ["servers"], value: app }], credentials: value("first") })).status, 200);
+  for (let n = 0; n < 2; n += 1) assert.equal((await post({ ops: [key], credentials: value(`key-${n}`) })).status, 200);
+  for (const voices of [["work"], ["chat"], ["work"]]) assert.equal((await post({ ops: [{ op: "set", path: ["mounts", "github"], value: voices }] })).status, 200);
+  const seventh = await post({ ops: [{ op: "set", path: ["mounts", "github"], value: ["chat"] }] });
+  assert.deepEqual([seventh.status, seventh.json.code], [429, "too_many_changes"], JSON.stringify(seventh.json));
+  await s.jobs.idle();
+});

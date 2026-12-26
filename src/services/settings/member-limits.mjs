@@ -1,10 +1,10 @@
-// What one member may take of what everybody shares: restarts of the head (adding or removing a connector of their own applies with one), and the few slots the
+// What one member may take of what everybody shares: restarts of the head (a change of a connector of their own applies with one), and the few slots the
 // installation has for messengers, Google accounts and browsers. Administrators are not held to the hourly count or to the slots of one person.
 import { normalizeEmail, ownerEmail, roleOf } from "../../tenant/capabilities.mjs";
 import { BROWSERS_PER_MEMBER, GOOGLE_ACCOUNTS, GOOGLE_PER_MEMBER, WHATSAPP_ACCOUNTS, hostedOf } from "../../tenant/hosted-servers.mjs";
 import { ChangeError } from "./changes.mjs";
 
-/** How many times an hour a member may add or remove a connector of their own. */
+/** How many times an hour a member may change their own connectors in a way that restarts the head. */
 export const OWN_CHANGES_PER_HOUR = 6;
 const HOUR_MS = 3_600_000;
 
@@ -23,7 +23,7 @@ function full(tenant, email, what, code) {
 
 const ownedBy = (servers, email) => (servers ?? []).filter((server) => normalizeEmail(server.owner) === normalizeEmail(email));
 
-/** Whether the change adds or removes a connector (a browser's included) of `email`'s own. */
+/** Whether the change adds or removes a connector (a browser's included) of `email`'s own, from whichever page it is made. */
 export function changesOwnConnectors(before, after, email) {
   const was = ownedBy(before?.servers, email).map((server) => server.name);
   const now = ownedBy(after?.servers, email).map((server) => server.name);
@@ -47,7 +47,7 @@ export function assertBrowserRoom(tenant, email, held) {
   if (!isAdministrator(tenant, email) && held >= BROWSERS_PER_MEMBER) throw refusal(`You have ${BROWSERS_PER_MEMBER} browsers here, which is the most for each person.`, "browsers_yours", 422);
 }
 
-/** The hourly count of each member's own additions and removals, held in memory: a restart of the service starts it again. */
+/** The hourly count of each member's own changes, held in memory: a restart of the service starts it again. */
 export function createOwnChangeCount({ now = () => Date.now() } = {}) {
   const at = new Map();
   const recent = (email) => {
@@ -62,7 +62,7 @@ export function createOwnChangeCount({ now = () => Date.now() } = {}) {
       const list = recent(email);
       if (list.length < OWN_CHANGES_PER_HOUR) return;
       const resetAt = new Date(list[0] + HOUR_MS).toISOString();
-      throw refusal(`You have added or removed connections ${OWN_CHANGES_PER_HOUR} times in the last hour. Try again after ${resetAt.slice(11, 16)} UTC.`, "too_many_changes", 429, { resetAt });
+      throw refusal(`You have changed your connections ${OWN_CHANGES_PER_HOUR} times in the last hour. Try again after ${resetAt.slice(11, 16)} UTC.`, "too_many_changes", 429, { resetAt });
     },
     record(email) {
       recent(email).push(now());

@@ -235,7 +235,7 @@
   "com_citation_source": "Fonte",
   "com_click_to_download": "(clicca qui per scaricare)",
   "com_connections_limit_browsers": "Hai già tre browser, il massimo per ogni persona.",
-  "com_connections_limit_changes": "Hai aggiunto o rimosso molti collegamenti nell'ultima ora. Puoi riprovare da {{0}}.",
+  "com_connections_limit_changes": "Hai cambiato i tuoi collegamenti molte volte nell'ultima ora. Puoi riprovare da {{0}}.",
   "com_connections_limit_google": "Tutti gli account Google di questa installazione sono in uso. Chiedi al tuo amministratore ({{0}}).",
   "com_connections_limit_google_admin": "Tutti gli account Google di questa installazione sono in uso. Rimuovine prima uno.",
   "com_connections_limit_google_yours": "Hai già due account Google, il massimo per ogni persona.",

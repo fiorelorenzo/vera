@@ -666,9 +666,19 @@ export function createAccounts({ audit, tenantNow, docNow, can, credentialRoot, 
     const mine = { uid: session.uid, email: session.email, grants: [{ who: normalizeEmail(session.email), models: [ALL_MODELS] }] };
     let accountId = null;
     let pending = null;
+    let refused = false;
     for (const account of changed) {
       const before = session.snapshot.get(account.name)?.note ?? "";
       const prior = poolOfNote(before);
+      // Signing in again only: an account that was not the signer's is neither made theirs nor offered to them. One the sign-in added is taken out again,
+      // one that was there is put back as it was.
+      if (session.againOnly && prior?.owner.id !== session.uid) {
+        refused = true;
+        if (!session.snapshot.has(account.name)) await session.client.remove(account.name);
+        else await session.client.stamp(account.name, { prefix: prefixOf(key, account), note: before });
+        cache.delete(`${account.name}|${account.authIndex}`);
+        continue;
+      }
       let stamp;
       if (prior === null) {
         stamp = { prefix: accountPrefix(key, account.name), note: poolNote(mine) };
@@ -688,6 +698,7 @@ export function createAccounts({ audit, tenantNow, docNow, can, credentialRoot, 
       await makeUsable(session.client, account.name);
       accountId ??= account.name;
     }
+    if (accountId === null && refused) return { refused: true };
     return pending !== null ? { pending } : { accountId };
   }
 
@@ -742,7 +753,11 @@ export function createAccounts({ audit, tenantNow, docNow, can, credentialRoot, 
       }
       try {
         const outcome = await assign(session);
-        if (outcome.pending) {
+        if (outcome.refused) {
+          const tenant = await tenantNow();
+          end(session, "error", { error: refusedMessage(tenant, "plan") });
+          audit.record({ actor, action: "account.signin.done", target: session.service, outcome: "denied", detail: { reason: "not allowed here" } });
+        } else if (outcome.pending) {
           const tenant = await tenantNow();
           end(session, "confirm", { pending: outcome.pending, accountId: outcome.pending.id, canShare: tenant !== null && isAdmin(tenant, actor) });
           audit.record({ actor, action: "account.signin.done", target: outcome.pending.id, outcome: "refused", detail: { service: session.service, reason: "held by someone else" } });
@@ -772,8 +787,9 @@ export function createAccounts({ audit, tenantNow, docNow, can, credentialRoot, 
     const service = body.service;
     if (!PROXY_SERVICES.includes(service)) throw fail(`Name the service to sign in to: ${PROXY_SERVICES.join(" or ")}.`, "invalid", 400);
     if (!caller?.userId) throw fail("This request does not say whose it is, so an account cannot be made yours.", "invalid", 400);
-    // Signing in again to an account one already has is not connecting a new one.
-    if (accountAccess(tenant, caller.email, "plan") === null && !(await ownsAccountOf(tenant, caller, service))) {
+    // Signing in again to an account one already has is not connecting a new one: without the permission the sign-in may end on no other (`assign`).
+    const againOnly = accountAccess(tenant, caller.email, "plan") === null;
+    if (againOnly && !(await ownsAccountOf(tenant, caller, service))) {
       audit.record({ actor: caller, action, target: service, outcome: "denied", detail: { reason: "not allowed here" } });
       throw fail(refusedMessage(tenant, "plan"), "forbidden", 403);
     }
@@ -801,6 +817,7 @@ export function createAccounts({ audit, tenantNow, docNow, can, credentialRoot, 
         uid: caller.userId,
         email: caller.email,
         service,
+        againOnly,
         client: proxy.client,
         startedAt: now(),
         expiresAt: now() + ttlMs,

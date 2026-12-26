@@ -840,7 +840,7 @@ kind's permission (`accountAccess`, `src/tenant/capabilities.mjs`; `own-accounts
 `connectors.add_supported` (with `credentials.write` where a key is typed). With the permission the keys such a change sets take no `credentials.write`; a key already in
 the file that was not theirs is refused, a new key's file is named after it, and so are refused a messaging account added other than by linking it and a Google account
 name that was somebody else's in an earlier version of the file (the container keeps a sign-in in a store of that name). A database and a connector the catalog does not
-list keep their capability: the installation connects to an address the person typed. A member's own additions and removals are counted (`member-limits.mjs`: six an
+list keep their capability: the installation connects to an address the person typed. A member's own changes that restart the head are counted (`member-limits.mjs`: six an
 hour, 429 `too_many_changes` with `resetAt`; the waiting jobs run as one, `jobs.mjs`), and the slots are bounded: `google_yours` and `google_full`, `whatsapp_full`,
 `browsers_yours` (422; `reason` names the owner to a member).
 See [multi-user.md](../../administer/multi-user.md), "Connecting one's own accounts".

@@ -615,11 +615,13 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, erased
   }
 
   /**
-   * Whether the change adds or removes a connector of the caller's own, which restarts the head for everybody: counted by the hour, and refused past the count,
-   * unless the caller administers the installation.
+   * A change of one's own that restarts the head for everybody: a connector added, removed, keyed again or moved between voices. Counted by the hour, refused
+   * past the count and applied with the others that wait, unless the caller administers the installation.
+   * @param {boolean} mine whether the change is the caller's own
+   * @param {boolean} restarts whether applying it restarts the head
    */
-  function changesOwn(before, after, caller) {
-    if (!caller?.email || before === null || isAdministrator(before, caller.email) || !changesOwnConnectors(before, after, caller.email)) return false;
+  function ownRestart(caller, before, mine, restarts) {
+    if (!mine || !restarts || !caller?.email || before === null || isAdministrator(before, caller.email)) return false;
     ownChanges.assertRoom(before, caller.email);
     return true;
   }
@@ -687,7 +689,8 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, erased
         internal?.guard?.(cur, verdict);
         if (!trusted && !internal) await ownAccountGuard(caller, cur.tenant, verdict.tenant, personal !== null);
         refuseHeld(cur.text, verdict.afterText);
-        const own = !trusted && changesOwn(cur.tenant, verdict.tenant, caller);
+        const mine = personal !== null || internal?.action === "browser.mount" || changesOwnConnectors(cur.tenant, verdict.tenant, caller.email);
+        const own = !trusted && ownRestart(caller, cur.tenant, mine, creds.length > 0 || verdict.restart !== "live");
         if (personal) {
           // A person's own change sets or removes the keys of their own connectors, and no other.
           const theirs = new Set([...refsOfPersonal(cur.config, caller.email), ...refsOfPersonal(verdict.tenant, caller.email)]);
@@ -749,8 +752,8 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, erased
         const checkedFiles = [...plan.files.entries()].filter(([path]) => path !== "tenant.yaml").map(([path, bytes]) => ({ path, bytes, kind: path.endsWith(".md") ? "text" : "image" }));
         if (erasedEntries?.brings({ before: cur.text, after: afterText, commit: entry.id, history: entries })) throw new ChangeError("that change would put back the access of an account that was erased; it cannot be undone", { code: "erased", status: 409 });
         refuseHeld(cur.text, afterText);
-        const own = !trusted && changesOwn(cur.tenant, parseTenantText(afterText, "tenant.yaml"), caller);
         const verdict = await prepareChange({ text: cur.text, afterText, checkedFiles, trusted, actor: caller.email, personal, authorize: (caps) => authorizeChange(caller, cur.tenant, caps, false, action), ...(connectorCatalog ? { catalog: connectorCatalog } : {}), ...(resolveHost ? { resolve: resolveHost } : {}) });
+        const own = !trusted && ownRestart(caller, cur.tenant, personal || changesOwnConnectors(cur.tenant, verdict.tenant, caller.email), verdict.restart !== "live");
         const undone = await commitChange({ batch: own, caller, cur, verdict, note, kind: "undo", action, extraTrailers: { Undoes: entry.id, ...(personal || touchesOwned(cur.tenant, verdict.tenant) ? { Personal: "1" } : {}) }, subject: say(languageOf(cur.tenant), "undo", { subject: entry.fields?.length ? subjectFor(entry.fields, languageOf(cur.tenant)) : entry.subject }).slice(0, 100), trusted });
         if (own && !undone.unchanged) ownChanges.record(caller.email);
         return undone;

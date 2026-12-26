@@ -70,7 +70,7 @@ export function AccountsBlock({
     >
       <Button
         type="button"
-        variant="outline"
+        variant="secondary"
         className="mb-3 min-h-11"
         disabled={!canManage || all}
         onClick={() =>

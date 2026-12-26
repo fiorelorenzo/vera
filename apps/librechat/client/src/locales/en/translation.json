@@ -1,7 +1,7 @@
 {
   "com_account_not_allowed": "This takes a permission: ask your administrator ({{0}}).",
   "com_connections_limit_browsers": "You already have three browsers, the most for each person.",
-  "com_connections_limit_changes": "You have added or removed many connections in the last hour. Try again after {{0}}.",
+  "com_connections_limit_changes": "You have changed your connections many times in the last hour. Try again after {{0}}.",
   "com_connections_limit_google": "Every Google account of this installation is in use. Ask your administrator ({{0}}).",
   "com_connections_limit_google_admin": "Every Google account of this installation is in use. Remove one first.",
   "com_connections_limit_google_yours": "You already have two Google accounts, the most for each person.",
