@@ -4,7 +4,7 @@
 // runs through `executeWrite`; where an administrator denies that, it is said on the card instead. Points only where the
 // project's screen has a field for them.
 import { textOfAdf } from "../../code/jira.mjs";
-import { footer, listOf, markedIds, short, FilingStop } from "./common.mjs";
+import { footer, listOf, markerOf, short, FilingStop } from "./common.mjs";
 
 const PAGE = 100;
 const MAX_PAGES = 20;
@@ -107,14 +107,18 @@ export function createJira(context) {
   };
 
   /** An epic of this plan's marker, or a new one. */
-  async function epic(id, title, existing) {
-    const known = existing.find((entry) => markedIds(planId, entry.body).includes(id));
+  async function epic(id, title) {
+    const marker = new RegExp(`${markerOf(planId, id)}(?![a-z0-9-])`);
+    const known = (await inPlan()).find((entry) => marker.test(entry.body));
     if (known) return { ref: known.ref, url: known.url, made: true };
     const made = await create({ issueType: typeFor(["Epic"]), title, body: footer(context, id), labels: [] });
     return { ...made, made: true };
   }
 
-  const inPlan = () => search(`project = "${link.id}" AND labels = "${planLabel(planId)}" ORDER BY created ASC`, found.estimateField ? [...FIELDS, found.estimateField] : FIELDS);
+  /** The issues of this plan, which its label gathers. */
+  async function inPlan() {
+    return (await search(`project = "${link.id}" AND labels = "${planLabel(planId)}" ORDER BY created ASC`, found.estimateField ? [...FIELDS, found.estimateField] : FIELDS)).map(entryOf);
+  }
 
   return {
     kind: "jira",
@@ -151,17 +155,15 @@ export function createJira(context) {
     async container() {
       if (!found.newProject || found.milestones) return found.besideParent ? { ref: found.besideParent, url: browse(found.besideParent), made: false } : null;
       if (!typeFor(["Epic"])) return null;
-      return epic("plan", tree.project.title, await inPlan());
+      return epic("_plan", tree.project.title);
     },
 
     async milestone(milestone) {
       if (!found.milestones) return { ref: null, made: false };
-      return epic(milestone.id, milestone.title, await inPlan());
+      return epic(milestone.id, milestone.title);
     },
 
-    async list() {
-      return (await inPlan()).map(entryOf);
-    },
+    list: inPlan,
 
     async create(card, { container, milestone, body }) {
       const names = KINDS[card.kind] ?? KINDS.feature;
