@@ -106,7 +106,10 @@ export default function SkillsSidePanel({ className }: SkillsSidePanelProps) {
             <SkillListPanel rows={shown} activeSkillId={activeSkillId} />
           </div>
         ) : (
-          ORIGINS.map(section)
+          /* Apps' skills have a section only once there is one. */
+          ORIGINS.map((key) =>
+            key === 'app' && !shown.some((row) => row.origin.key === key) ? null : section(key),
+          )
         )}
         {counted && filtering && shown.length === 0 ? (
           <p className="text-text-secondary px-3 py-4 text-center text-xs">

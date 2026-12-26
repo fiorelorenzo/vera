@@ -151,8 +151,8 @@ export function createStore({ root, limits: overrides } = {}) {
   /** `actor`: `{ kind: "person" | "voice" | "machine", email, voice?, machine?, chat? }`. */
   async function commit(id, subject, actor, extra = {}) {
     const email = oneLine(actor.email || "unknown").replace(/[<> ]/g, "");
-    const by = actor.kind === "voice" ? `${actor.voice} for ${email}` : actor.kind === "machine" ? `${actor.machine ?? "machine"} for ${email}` : email;
-    const trailers = Object.entries({ Actor: actor.kind, Voice: actor.voice, Machine: actor.machine, Chat: actor.chat, ...extra })
+    const by = actor.kind === "voice" ? `${actor.voice} for ${email}` : actor.kind === "machine" ? `${actor.app ?? actor.machine ?? "machine"} for ${email}` : email;
+    const trailers = Object.entries({ Actor: actor.kind, Voice: actor.voice, Machine: actor.machine, App: actor.app, Chat: actor.chat, ...extra })
       .filter(([, value]) => value !== undefined && value !== null && value !== "")
       .map(([key, value]) => `${key}: ${oneLine(value)}`)
       .join("\n");
@@ -346,5 +346,16 @@ export function createStore({ root, limits: overrides } = {}) {
   /** Whether somebody else made any version; yes too when the history cannot be read, so that nothing of theirs is destroyed by guessing. */
   const writtenByOthers = (id, person) => locked(id, async () => exists(id) && (await hasOtherAuthor({ dir: dirOf(id), person }).catch(() => true)));
 
-  return { limits, exists, files, read, blob, write, history, lastChanges, undo, recover, ids, destroy, forgetAuthor, authored, writtenByOthers };
+  /** The machine whose change last wrote line `line` (from 1) of the page at `path`, or '' for a person's, a voice's or none. */
+  async function machineOfLine(id, path, line) {
+    const blamed = await git(id, ["blame", "--porcelain", "-L", `${line},${line}`, "HEAD", "--", checkPath(path, limits)]);
+    return (await git(id, ["show", "-s", "--format=%(trailers:key=Machine,valueonly)", blamed.slice(0, 40)])).trim();
+  }
+
+  /** The machine that created the page at `path` as it is now, or '' for a person's or a voice's. */
+  async function machineOfPage(id, path) {
+    return (await git(id, ["log", "-n1", "--diff-filter=A", "--no-renames", "--format=%(trailers:key=Machine,valueonly)", "HEAD", "--", checkPath(path, limits)])).trim();
+  }
+
+  return { machineOfPage, machineOfLine, limits, exists, files, read, blob, write, history, lastChanges, undo, recover, ids, destroy, forgetAuthor, authored, writtenByOthers };
 }

@@ -13,6 +13,7 @@ const WRITTEN: Record<string, TranslationKeys> = {
   agentUnknown: 'com_skills_written_agent_unknown',
   run: 'com_skills_written_run',
   learner: 'com_skills_written_learner',
+  app: 'com_skills_written_app',
   team: 'com_skills_written_team',
   unknown: 'com_skills_written_unknown',
 };
@@ -22,6 +23,7 @@ const CHANGED: Record<string, TranslationKeys> = {
   agentUnknown: 'com_skills_changed_agent_unknown',
   run: 'com_skills_changed_run',
   learner: 'com_skills_changed_learner',
+  app: 'com_skills_changed_app',
   team: 'com_skills_changed_team',
   unknown: 'com_skills_changed_unknown',
 };
@@ -36,10 +38,12 @@ const sentenceOf = (
 /** What a sentence about a change names: what the actor is, the agent and its machine, or the voice of a chat. */
 export function whoOf(entry: HistoryEntry, directory: Directory) {
   const actor = actorOf(entry.actor);
+  /* An app outside Vera writes as an agent of no machine of the person's. */
+  const outside = actor.kind === 'agent' && actor.machine === 'outside-app';
   return {
-    kind: actor.kind,
+    kind: outside ? 'app' : actor.kind,
     agent: actor.kind === 'agent' && actor.agent !== 'unknown' ? actor.agent : '',
-    machine: actor.kind === 'agent' ? directory.machineName(actor.machine) : '',
+    machine: actor.kind === 'agent' && !outside ? directory.machineName(actor.machine) : '',
     voice: actor.kind === 'learner' ? directory.voiceName(actor.voice) : '',
   };
 }

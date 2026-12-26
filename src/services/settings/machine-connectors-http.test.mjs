@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { can as realCan } from "../../tenant/capabilities.mjs";
 import { makeSettings } from "./test-support.mjs";
 import { createServer } from "./http.mjs";
-import { outsideConnectors } from "./machine-connectors.mjs";
+import { createMachineConnectors, outsideConnectors } from "./machine-connectors.mjs";
 import { databaseTransport } from "./connector-catalog/database.mjs";
 
 const KEY = "k".repeat(40);
@@ -88,4 +88,20 @@ test("a database connector is served to no app, however it is started", () => {
   const other = { name: "notes", transport: { kind: "streamable-http", url: "https://notes.example.com/mcp" }, outside: "read" };
   const tenant = { access: { owner: "sam@example.com" }, voices: [{ id: "chat", servers: ["warehouse", "notes"] }], servers: [postgres, other] };
   assert.deepEqual(outsideConnectors(tenant, { email: "sam@example.com" }).connectors.map((c) => c.name), ["notes"]);
+});
+
+test("where Vera takes ready cards by herself, writing a card from outside is a send", async () => {
+  const linear = { name: "linear", transport: { kind: "streamable-http", url: "https://mcp.linear.app/mcp" }, auth: { kind: "none" }, outside: "send" };
+  const tenant = { access: { owner: "sam@example.com" }, voices: [{ id: "chat", servers: ["linear"] }], servers: [linear] };
+  const asked = async (more) =>
+    (
+      await createMachineConnectors({ current: async () => ({ tenant: { ...tenant, ...more } }) }).levels({ email: "sam@example.com" }, [
+        { connector: "linear", name: "CreateIssue", args: { title: "x" } },
+        { connector: "linear", name: "CreateDocument", args: { title: "x" } },
+        { connector: "linear", name: "RestoreIssue", args: { id: "x" } },
+      ])
+    ).levels;
+  assert.deepEqual(await asked({}), ["write", "write", "write"]);
+  assert.deepEqual(await asked({ features: { code: true }, code: { projects: [{ takeReady: false }] } }), ["write", "write", "write"]);
+  assert.deepEqual(await asked({ features: { code: true }, code: { projects: [{ takeReady: true }] } }), ["send", "write", "send"]);
 });

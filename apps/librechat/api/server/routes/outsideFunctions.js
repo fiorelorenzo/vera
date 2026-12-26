@@ -15,15 +15,21 @@ const { outsideConfig } = require('~/server/services/outside/config');
 const { choicesOf, choose } = require('~/server/services/outside/apps');
 const access = require('~/server/services/outside/access');
 const { awaitingSignIn } = require('~/server/services/outside/connectors');
+const { SEND_COMES_WITH_WRITE } = require('~/server/services/outside/levels');
 
-/** The kinds of function a tool is served for, at `read` alone. */
-const SERVED_KINDS = new Set(['memory', 'skills', 'projects', 'connector']);
+/** The levels something is served at by kind of function: only a connector sends. */
+const SERVED = {
+  memory: ['closed', 'read', 'write'],
+  skills: ['closed', 'read', 'write'],
+  projects: ['closed', 'read', 'write'],
+  connector: ['closed', 'read', 'write', ...(SEND_COMES_WITH_WRITE ? [] : ['send'])],
+};
 /** A voice is asked by a program key only, so far; apps cannot yet. */
 const levelsServed = (kind) => {
   if (kind === 'voice') {
     return ['closed', 'open'];
   }
-  return SERVED_KINDS.has(kind) ? ['closed', 'read'] : [];
+  return SERVED[kind] ?? [];
 };
 const connectorOf = (id) => id.slice('connector:'.length);
 

@@ -72,7 +72,7 @@ export function SkillsTable({
       {rows.map((row) => {
         const { skill, origin, reach, entry } = row;
         const open = skill._id === activeId;
-        const ownText = ['authored', 'agent', 'learned'].includes(origin.key);
+        const ownText = ['authored', 'agent', 'app', 'learned'].includes(origin.key);
         const editable = ownText && canWrite;
         const used = usage?.get(skill.name) ?? (usage ? 0 : null);
         const originChip = (

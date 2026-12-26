@@ -10,7 +10,7 @@
 import { isMessagingServer } from "./servers.mjs";
 import { databaseShape } from "./connector-catalog/database.mjs";
 import { ENTRIES } from "./connector-catalog/entries.mjs";
-import { CATALOG_LEVELS } from "./connector-catalog/levels.mjs";
+import { CATALOG_LEVELS, readsServerFile } from "./connector-catalog/levels.mjs";
 import { matchesAsking, toolPatternToRegex } from "../../shared/tool-pattern.mjs";
 
 const array = (value) => (Array.isArray(value) ? value : []);
@@ -61,7 +61,7 @@ function fromCatalog(server, tool, declared, args) {
  * @returns {"read" | "write" | "send" | "never" | "unknown"}
  */
 export function toolLevel(server, tool, declared = {}, args) {
-  if (refused(server, tool)) return "never";
+  if (refused(server, tool) || readsServerFile(args)) return "never";
   const known = fromCatalog(server, tool, declared, args);
   if (known !== undefined) return known;
   const asks = [...array(server?.approval?.ask), ...array(server?.writeTools)].some((rule) => matchesAsking(rule, tool)) || array(server?.askCalls).some((call) => call.tool === tool);

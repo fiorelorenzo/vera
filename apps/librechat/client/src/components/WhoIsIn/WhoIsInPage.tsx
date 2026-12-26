@@ -29,7 +29,7 @@ import {
   useLinkExpiry,
   useWhoIsIn,
 } from './api';
-import { choosable, entriesOf, isOpen, isTool } from './model';
+import { addsWriting, choosable, entriesOf, isOpen, isTool } from './model';
 import { formatDay, formatWhen } from '~/utils';
 import useLang from '~/hooks/useLang';
 import { useLocalize } from '~/hooks';
@@ -98,6 +98,13 @@ const NAMED_KINDS = new Set(['memory', 'skills', 'projects', 'connector', 'voice
 
 const COLUMNS =
   'md:grid md:grid-cols-[minmax(0,1.5fr)_minmax(0,1.5fr)_minmax(0,0.9fr)_minmax(0,0.9fr)_10rem] md:items-center md:gap-4';
+
+const openingTitle = (level: Level) => {
+  if (level === 'write') {
+    return 'com_who_opening_title_write';
+  }
+  return level === 'send' ? 'com_who_opening_title_send' : 'com_who_opening_title';
+};
 
 function Mark({ entry }: { entry: Entry }) {
   const box =
@@ -181,6 +188,10 @@ export default function WhoIsInPage() {
     .filter((fn) => fn.kind !== 'voice')
     .map(nameOf)
     .join(', ');
+  const changed = opened
+    .filter((fn) => fn.level === 'write' || fn.level === 'send')
+    .map(nameOf)
+    .join(', ');
   const asked = opened
     .filter((fn) => fn.kind === 'voice')
     .map((fn) => fn.name ?? '')
@@ -220,10 +231,10 @@ export default function WhoIsInPage() {
   };
 
   const setLevel = (fn: OutsideFunction, level: Level) => {
+    /* Turning on write or send is confirmed whoever is in: what follows is done without asking. */
     if (
-      level !== 'closed' &&
-      fn.level === 'closed' &&
-      (apps.length > 0 || unread.includes('apps'))
+      addsWriting(fn.level, level) ||
+      (level !== 'closed' && fn.level === 'closed' && (apps.length > 0 || unread.includes('apps')))
     ) {
       setOpening({ fn, level });
       return;
@@ -236,9 +247,12 @@ export default function WhoIsInPage() {
       return localize('com_who_not_tracked');
     }
     if (each.kind === 'app') {
-      return reached
-        ? localize('com_who_reach_app', { names: reached })
-        : localize('com_who_reach_nothing');
+      if (!reached) {
+        return localize('com_who_reach_nothing');
+      }
+      return changed
+        ? localize('com_who_reach_app_writes', { names: reached, changed })
+        : localize('com_who_reach_app', { names: reached });
     }
     if (each.kind === 'key') {
       if (functions.isError) {
@@ -502,7 +516,7 @@ export default function WhoIsInPage() {
         <StepDialog
           open
           onOpenChange={(next) => (next ? undefined : setOpening(null))}
-          title={localize('com_who_opening_title', { name: nameOf(opening.fn) })}
+          title={localize(openingTitle(opening.level), { name: nameOf(opening.fn) })}
           step={0}
           steps={1}
           footer={
@@ -524,9 +538,13 @@ export default function WhoIsInPage() {
                   setOpening(null);
                 }}
               >
-                {unread.includes('apps')
-                  ? localize('com_who_opening_anyway')
-                  : localize('com_who_opening_confirm', { count: apps.length })}
+                {unread.includes('apps') ? localize('com_who_opening_anyway') : null}
+                {!unread.includes('apps') && apps.length > 0
+                  ? localize('com_who_opening_confirm', { count: apps.length })
+                  : null}
+                {!unread.includes('apps') && apps.length === 0
+                  ? localize('com_who_opening_plain')
+                  : null}
               </Button>
             </>
           }
@@ -543,6 +561,9 @@ export default function WhoIsInPage() {
               </li>
             ))}
           </ul>
+          {addsWriting(opening.fn.level, opening.level) ? (
+            <Callout tone="warn">{localize('com_who_opening_no_asking')}</Callout>
+          ) : null}
           <p className="text-text-secondary text-sm">{localize('com_who_opening_later')}</p>
         </StepDialog>
       ) : null}

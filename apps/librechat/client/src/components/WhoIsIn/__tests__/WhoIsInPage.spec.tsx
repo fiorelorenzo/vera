@@ -247,6 +247,31 @@ describe('who is in', () => {
     expect(put).not.toHaveBeenCalled();
   });
 
+  it('says nothing will ask before turning on writing, with no app in too', async () => {
+    serve({
+      ...answers(),
+      '/tenant/outside/apps': { apps: [] },
+      '/tenant/outside/functions': {
+        functions: [{ ...switches[0], level: 'read', served: ['closed', 'read', 'write'] }],
+      },
+    });
+    const put = jest.spyOn(request, 'put').mockResolvedValue({ functions: switches });
+    render(<WhoIsInPage />);
+    await screen.findByRole('option', { name: 'Write' });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Memory' }), {
+      target: { value: 'write' },
+    });
+    expect(await screen.findByText('Let it write: Memory?')).toBeInTheDocument();
+    expect(screen.getByText(/write or send is done without asking you/)).toBeInTheDocument();
+    expect(put).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Open' }));
+    await waitFor(() =>
+      expect(put).toHaveBeenCalledWith(expect.stringContaining('/tenant/outside/functions'), {
+        levels: { memory: 'write' },
+      }),
+    );
+  });
+
   it('closes one in one press, and takes one already gone as closed', async () => {
     serve();
     const removed = jest.spyOn(request, 'delete').mockRejectedValue(refused(404));
