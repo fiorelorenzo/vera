@@ -4,19 +4,17 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { IDENTITY_HEADER, signIdentity } from "../secrets/identity.mjs";
-import { IDENTITY_KEY_FILE_ENV } from "../secrets/identity-key.mjs";
 import { serviceAccess } from "./service-access.mjs";
+import { testIdentity } from "../secrets/identity.fixture.mjs";
 
-const KEY = "s".repeat(64);
+const KEYS = testIdentity("t");
+const KEY = KEYS.head;
 const multi = { access: { owner: "owner@example.com", ownerUserId: "uOwner", member: { grants: [] } }, roles: [] };
 const as = (uid, email, aud = "pages") => ({ [IDENTITY_HEADER]: signIdentity({ uid, email, aud }, KEY) });
 
 function withKey(t) {
   const dir = mkdtempSync(join(tmpdir(), "service-access-"));
-  writeFileSync(join(dir, "identity.key"), `${KEY}\n`);
-  process.env[IDENTITY_KEY_FILE_ENV] = join(dir, "identity.key");
   t.after(() => {
-    delete process.env[IDENTITY_KEY_FILE_ENV];
     rmSync(dir, { recursive: true, force: true });
   });
 }
@@ -53,7 +51,7 @@ test("no identity is a 401, another audience or a forged key is a 401", (t) => {
   const access = serviceAccess({ aud: "pages", tenant: multi, tenantId: "t" });
   assert.equal(access.authorize({}).status, 401);
   assert.equal(access.authorize(as("uSam", "sam@example.com", "artifacts")).status, 401);
-  assert.equal(access.authorize({ [IDENTITY_HEADER]: signIdentity({ uid: "uSam", email: "sam@example.com", aud: "pages" }, "z".repeat(64)) }).status, 401);
+  assert.equal(access.authorize({ [IDENTITY_HEADER]: signIdentity({ uid: "uSam", email: "sam@example.com", aud: "pages" }, { ...KEY, kid: "0".repeat(16) }) }).status, 401);
 });
 
 test("a tenant that is read afresh shows an access change without a restart", (t) => {

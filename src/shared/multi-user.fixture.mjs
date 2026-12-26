@@ -5,10 +5,14 @@ import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { signIdentity, IDENTITY_HEADER } from "../secrets/identity.mjs";
+import { testIdentity } from "../secrets/identity.fixture.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
-export const KEY = "k".repeat(64);
+const KEYS = testIdentity("homebase");
+/** What the head of this tenant signs with, and what points a spawned service at its keys. */
+export const KEY = KEYS.head;
+export const IDENTITY_ENV = KEYS.env;
 export const USERS = {
   owner: { uid: "u-owner", email: "owner@example.com" },
   alice: { uid: "u-alice", email: "alice@example.com" },

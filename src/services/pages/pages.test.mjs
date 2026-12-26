@@ -9,9 +9,9 @@ import { createPages, LIMITS } from "./pages.mjs";
 import { createPageStore } from "./store.mjs";
 import { createTools } from "./tools.mjs";
 import { IDENTITY_HEADER, signIdentity } from "../../secrets/identity.mjs";
-import { IDENTITY_KEY_FILE_ENV } from "../../secrets/identity-key.mjs";
 import { serviceAccess } from "../../tenant/service-access.mjs";
-import { writeTenant } from "../../shared/multi-user.fixture.mjs";
+import { USERS, writeTenant } from "../../shared/multi-user.fixture.mjs";
+import { testIdentity } from "../../secrets/identity.fixture.mjs";
 
 const TOKEN = "test-token";
 
@@ -20,10 +20,9 @@ function temp() {
 }
 
 // The head names the caller in a signed header on every call; these tests are the owner's.
-const IDENTITY_KEY = "k".repeat(64);
+const KEYS = testIdentity("t");
+const IDENTITY_KEY = KEYS.head;
 const keyDir = temp();
-writeFileSync(join(keyDir, "identity.key"), `${IDENTITY_KEY}\n`);
-process.env[IDENTITY_KEY_FILE_ENV] = join(keyDir, "identity.key");
 const access = serviceAccess({ aud: "pages", tenant: { access: { owner: "owner@example.com", ownerUserId: "uOwner" }, roles: [] }, tenantId: "t" });
 const OWNER = { userId: "uOwner", email: "owner@example.com", isOwner: true };
 /** A fresh signed identity header for the owner (it expires within a minute). */
@@ -39,10 +38,10 @@ async function startServer(dir) {
   return { server, pages, client: await connect(url) };
 }
 
-async function connect(url, token = TOKEN) {
+async function connect(url, token = TOKEN, who = owner) {
   let id = 0;
   const post = (body, session) =>
-    fetch(url, { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream", authorization: `Bearer ${token}`, ...owner(), ...(session ? { "mcp-session-id": session } : {}) }, body: JSON.stringify(body) });
+    fetch(url, { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream", authorization: `Bearer ${token}`, ...who(), ...(session ? { "mcp-session-id": session } : {}) }, body: JSON.stringify(body) });
   const init = await post({ jsonrpc: "2.0", id: ++id, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "t", version: "1" } } });
   const session = init.headers.get("mcp-session-id");
   await post({ jsonrpc: "2.0", method: "notifications/initialized" }, session);
@@ -405,7 +404,9 @@ test("the real server.mjs creates its own 0600 token, binds loopback, rejects a 
     assert.match(token, /^[0-9a-f]{64}$/);
     const url = `http://127.0.0.1:${listening.port}/mcp`;
     assert.equal((await fetch(url, { method: "POST", headers: { authorization: "Bearer wrong" }, body: "{}" })).status, 401);
-    const client = await connect(url, token);
+    // The server reads its tenant from the file it was given, so the head of that tenant signs.
+    const head = testIdentity("homebase").head;
+    const client = await connect(url, token, () => ({ [IDENTITY_HEADER]: signIdentity({ uid: "uOwner", email: USERS.owner.email, aud: "pages" }, head) }));
     const made = await client.call("page_create", { title: "via server.mjs", content: "x" });
     assert.equal(made.json.revision, 1);
     assert.equal(statSync(join(dir, "state", "pages.json")).mode & 0o777, 0o600);

@@ -28,9 +28,11 @@ import { writeBrowserSecret, writeTenant } from "../../shared/multi-user.fixture
 import { startListeningServer } from "../../shared/listening-server.fixture.mjs";
 import { IDENTITY_HEADER, signIdentity } from "../../secrets/identity.mjs";
 import { needs } from "../../../deploy/test-sandbox/prerequisites.mjs";
+import { testIdentity } from "../../secrets/identity.fixture.mjs";
 
 const GATE_KEY = "e".repeat(64);
-const ID_KEY = "i".repeat(64);
+const KEYS = testIdentity("homebase");
+const ID_KEY = KEYS.head;
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SHIM = join(HERE, "../../../guard/mcp-shim.mjs");
 const CANARY = "Zq9-canary-PASSWORD-7731";
@@ -174,14 +176,12 @@ async function boot(t, { shimEnv = {} } = {}) {
 
   const keyFile = join(home, "browser-gate.key");
   writeFileSync(keyFile, `${GATE_KEY}\n`, { mode: 0o600 });
-  const idKeyFile = join(home, "identity.key");
-  writeFileSync(idKeyFile, `${ID_KEY}\n`, { mode: 0o600 });
   // The server listens on port 0 and says which port it got; the portal's redirects read `escPort` when they are asked.
   const { child: server, port, base, output } = await startListeningServer({
     script: join(HERE, "server.mjs"),
     portEnv: "ESCALATION_PORT",
     env: {
-      BROWSER_GATE_KEY_FILE: keyFile, VERA_IDENTITY_KEY_FILE: idKeyFile, HOME: home, VERA_TENANT_DIR: join(home, "tenant"), VERA_CLIENTS_DIR: join(home, "clients"),
+      BROWSER_GATE_KEY_FILE: keyFile, ...KEYS.env, HOME: home, VERA_TENANT_DIR: join(home, "tenant"), VERA_CLIENTS_DIR: join(home, "clients"),
       BROWSER_DECISION_LOG: join(home, "decisions.jsonl"), SECRET_ALLOW_LOOPBACK: "1", SECRET_MAX_ASKS: "50",
     },
   });

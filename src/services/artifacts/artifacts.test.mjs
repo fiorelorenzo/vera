@@ -9,8 +9,8 @@ import { createArtifactsServer } from "./http.mjs";
 import { createArtifactsWatch, readManifests } from "../escalation/artifacts-watch.mjs";
 import { notificationsIn } from "../notify/notifications.mjs";
 import { IDENTITY_HEADER, signIdentity } from "../../secrets/identity.mjs";
-import { IDENTITY_KEY_FILE_ENV } from "../../secrets/identity-key.mjs";
 import { serviceAccess } from "../../tenant/service-access.mjs";
+import { testIdentity } from "../../secrets/identity.fixture.mjs";
 
 const AGENT = "a".repeat(40);
 const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from("not really a picture")]);
@@ -20,10 +20,9 @@ const BODY = { slug: "demo-one", title: "Demo", project: "vera", question: "A or
 const temp = () => mkdtempSync(join(tmpdir(), "artifacts-test-"));
 
 // The head names the caller in a signed header on every request; these tests are the owner's.
-const IDENTITY_KEY = "k".repeat(64);
+const KEYS = testIdentity("t");
+const IDENTITY_KEY = KEYS.head;
 const keyDir = temp();
-writeFileSync(join(keyDir, "identity.key"), `${IDENTITY_KEY}\n`);
-process.env[IDENTITY_KEY_FILE_ENV] = join(keyDir, "identity.key");
 const tenant = { access: { owner: "owner@example.com", ownerUserId: "uOwner" }, roles: [] };
 const access = serviceAccess({ aud: "artifacts", tenant, tenantId: "t" });
 /** A fresh signed identity header for the owner (it expires within a minute). */

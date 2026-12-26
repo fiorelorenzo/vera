@@ -2,7 +2,7 @@
 // the person the head signed into it, on that person's own library.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createStore, personActor } from "./store.mjs";
@@ -10,7 +10,7 @@ import { createTools } from "./tools.mjs";
 import { createRpcHandler, serveMcp } from "./mcp-http.mjs";
 import { createAuthorizer } from "../../secrets/identity-service.mjs";
 import { IDENTITY_HEADER, signIdentity } from "../../secrets/identity.mjs";
-import { IDENTITY_KEY_FILE_ENV } from "../../secrets/identity-key.mjs";
+import { testIdentity } from "../../secrets/identity.fixture.mjs";
 import { parseTenantText } from "../../tenant/tenant.mjs";
 
 const VOICES = ["chat", "acme"];
@@ -245,22 +245,18 @@ test("with the service's real authorizer: a head-signed identity for the audienc
   const tenantText = readFileSync(new URL("../../tenant/tenant.homebase.fixture.yaml", import.meta.url), "utf8");
   const tenant = parseTenantText(tenantText, "fixture");
   const dir = mkdtempSync(join(tmpdir(), "skills-tools-real-"));
-  const keyFile = join(dir, "identity.key");
-  const key = "k".repeat(40);
-  writeFileSync(keyFile, `${key}\n`);
-  const saved = process.env[IDENTITY_KEY_FILE_ENV];
-  process.env[IDENTITY_KEY_FILE_ENV] = keyFile;
+  const keys = testIdentity(tenant.id);
   try {
     const real = createAuthorizer({ tenant, tenantId: tenant.id, aud: "skills" });
     const store = createStore({ dir: join(dir, "repo"), knownVoices: VOICES });
     await store.init();
     const tools = createTools({ store, mongo: {}, learner: null, voices: VOICES, agentIds: () => ({ chat: "agent-chat" }), authorize: real, conversation: async () => ({ agentId: "agent-chat", userId: A }) });
     const owner = tenant.access.owner;
-    const signed = (aud, email = owner, k = key) => ({ conversationId: CONV_A, headers: { [IDENTITY_HEADER]: signIdentity({ uid: A, email, aud }, k) } });
+    const signed = (aud, email = owner, k = keys.head) => ({ conversationId: CONV_A, headers: { [IDENTITY_HEADER]: signIdentity({ uid: A, email, aud }, k) } });
     const written = await tools.call("write_skill", { name: "checking-ci-before-merge", ...body }, signed("skills"));
     assert.equal(written.isError, false, written.text);
     assert.ok(await store.library(A).get("checking-ci-before-merge"), "the owner's signed uid names the library");
-    for (const refused of [signed("dispatch"), signed("skills", owner, "z".repeat(40))]) {
+    for (const refused of [signed("dispatch"), signed("skills", owner, keys.signer("skills"))]) {
       assert.equal((await tools.call("list_skills", {}, refused)).isError, true);
     }
     // a member without skills.create reads but does not write
@@ -268,8 +264,6 @@ test("with the service's real authorizer: a head-signed identity for the audienc
     assert.equal((await tools.call("list_skills", {}, member)).isError, false);
     assert.match((await tools.call("write_skill", { name: "other-thing-here", ...other }, member)).text, /not allowed to change skills/);
   } finally {
-    if (saved === undefined) delete process.env[IDENTITY_KEY_FILE_ENV];
-    else process.env[IDENTITY_KEY_FILE_ENV] = saved;
     rmSync(dir, { recursive: true, force: true });
   }
 });
