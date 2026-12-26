@@ -11,6 +11,7 @@ export * from './held';
 export * from './order';
 export * from './pause';
 export * from './send';
+export * from './unsent';
 
 /** An agent of the run, as far as the schemas of its tools go. */
 interface SchemaAgent {

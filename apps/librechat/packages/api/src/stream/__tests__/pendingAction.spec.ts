@@ -961,7 +961,9 @@ describe('ApprovalLifecycle via GenerationJobManager.approvals (in-memory)', () 
       await manager.approvals.pause(streamId, action);
       await manager.approvals.resolve(streamId, action.actionId);
 
-      expect(await manager.approvals.amendPending(streamId, action.actionId, withWarning)).toBeNull();
+      expect(
+        await manager.approvals.amendPending(streamId, action.actionId, withWarning),
+      ).toBeNull();
       expect(await manager.getJobStatus(streamId)).toBe('running');
     });
 
@@ -971,7 +973,9 @@ describe('ApprovalLifecycle via GenerationJobManager.approvals (in-memory)', () 
       const action = buildAction(streamId);
       await manager.approvals.pause(streamId, action);
 
-      expect(await manager.approvals.amendPending(streamId, 'other-action', withWarning)).toBeNull();
+      expect(
+        await manager.approvals.amendPending(streamId, 'other-action', withWarning),
+      ).toBeNull();
       expect(
         await manager.approvals.amendPending(
           streamId,
@@ -985,7 +989,9 @@ describe('ApprovalLifecycle via GenerationJobManager.approvals (in-memory)', () 
       await jobStore.updateJob(streamId, {
         pendingAction: { ...action, expiresAt: Date.now() - 1 },
       });
-      expect(await manager.approvals.amendPending(streamId, action.actionId, withWarning)).toBeNull();
+      expect(
+        await manager.approvals.amendPending(streamId, action.actionId, withWarning),
+      ).toBeNull();
     });
   });
 

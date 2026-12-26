@@ -401,10 +401,33 @@ describe('what a review found', () => {
     expect(screen.getByTestId('send-card')).toHaveTextContent('one');
   });
 
-  test('one with no result after a reload was never tried', () => {
+  /* A stop mid-send, a delegated voice's restart and a send that had no pause all leave a part with no result. */
+  test('one with no result after the run is over may have left', () => {
     draw([three[0]], null, false);
+    expect(screen.getByTestId('action-card-folded')).toHaveTextContent('Check');
+    expect(screen.getByTestId('action-card-folded')).not.toHaveTextContent('Not sent');
+  });
+
+  test('one the head marked as never tried says so', () => {
+    draw(
+      [{ ...three[0], output: '[message not sent] Not sent: the question expired.' }],
+      null,
+      false,
+    );
     expect(screen.getByTestId('action-card-folded')).toHaveTextContent('Not sent');
-    expect(screen.getByTestId('action-card-folded')).not.toHaveTextContent('Check');
+  });
+
+  test('a draft is not shown as sent once another device had answered', () => {
+    mockMutate.mockImplementation((_body, callbacks) =>
+      callbacks.onError({ response: { status: 409 } }),
+    );
+    const { update } = draw([three[0]], pause([three[0]]));
+    fireEvent.change(screen.getByLabelText('Message 1'), { target: { value: 'never left' } });
+    fireEvent.click(screen.getByTestId('send-all'));
+    update([{ ...three[0], output: 'ok' }], false);
+    fireEvent.click(screen.getByTestId('action-card-folded'));
+    expect(screen.getByTestId('send-card')).not.toHaveTextContent('never left');
+    expect(screen.getByTestId('send-card')).toHaveTextContent('one');
   });
 
   test('a text the policy does not let change is not written in', () => {

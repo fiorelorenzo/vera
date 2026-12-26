@@ -68,7 +68,8 @@ export function itemsOf(
       status,
       answerable: status === 'waiting' && request != null,
       draft: memory.drafts[call.id],
-      mine: memory.posted[call.id] != null,
+      /* A pause closed elsewhere was answered there: the draft here is not what left. */
+      mine: memory.posted[call.id] != null && !memory.closed[call.id],
       closed,
       allowed:
         request == null

@@ -81,11 +81,11 @@ export function statusOf({
   if (posted != null) {
     return live ? 'sending' : 'unknown';
   }
-  if (asked) {
-    return live ? 'waiting' : 'not_sent';
+  /* No result proves nothing: the head says "not sent" itself where it knows nothing left (a question expired or stopped). */
+  if (!live) {
+    return 'unknown';
   }
-  /* The head writes "may have left" on a message before it leaves: one with no result never did. */
-  return live ? 'sending' : 'not_sent';
+  return asked ? 'waiting' : 'sending';
 }
 
 const asRecord = (value: unknown): Record<string, unknown> =>
