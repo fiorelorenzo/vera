@@ -40,3 +40,7 @@ Files go in and out as directory mounts only. Verbs that copy files are deferred
 The Docker adapters write the owner only where they already did: the tenant in a sandbox's name, tenant and profile on a browser's labels. A card run carries neither: the runner knows the Vera it is paired with, not the tenant or the person.
 
 `src/shared/runtime/conformance.test.mjs` runs one suite (`runner/runtime-suite.fixture.mjs`) against every adapter with a fake engine, and against a real one where `VERA_TEST_SANDBOX_IMAGE`, `VERA_TEST_BROWSER_IMAGE` or `VERA_TEST_RUNNER_IMAGE` names an image. A new adapter adds a harness there.
+
+## Elsewhere
+
+[What each function would be on Azure Container Apps Sandboxes and on a plain VM](runtime-azure.md), none of it built.
