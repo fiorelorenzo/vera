@@ -188,7 +188,7 @@ function KindRow({
       ) : null}
       {held.includes('other') ? (
         <p className="text-text-secondary mt-2 text-sm">
-          {t('com_tenant_settings_accounts_other')}
+          {t('com_tenant_settings_accounts_anyway')}
         </p>
       ) : null}
     </Fold>

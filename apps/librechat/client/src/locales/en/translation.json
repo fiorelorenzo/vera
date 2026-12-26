@@ -304,7 +304,7 @@
   "com_tenant_settings_accounts_machine": "Their own computers",
   "com_tenant_settings_accounts_no_role": "No role",
   "com_tenant_settings_accounts_no_role_words": "people with no role",
-  "com_tenant_settings_accounts_other": "Who holds the permission to add connectors or to change settings can connect it in any case.",
+  "com_tenant_settings_accounts_anyway": "Who holds the permission to add connectors or to change settings can connect it in any case.",
   "com_tenant_settings_accounts_plan": "Their Claude or ChatGPT plan",
   "com_tenant_settings_accounts_services": "Other services from the list",
   "com_tenant_settings_accounts_some": "Some…",

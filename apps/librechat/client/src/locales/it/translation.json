@@ -1239,7 +1239,7 @@
   "com_tenant_settings_accounts_machine": "I propri computer",
   "com_tenant_settings_accounts_no_role": "Senza ruolo",
   "com_tenant_settings_accounts_no_role_words": "chi è senza ruolo",
-  "com_tenant_settings_accounts_other": "Chi ha il permesso di aggiungere connettori o di cambiare le impostazioni lo collega comunque.",
+  "com_tenant_settings_accounts_anyway": "Chi ha il permesso di aggiungere connettori o di cambiare le impostazioni lo collega comunque.",
   "com_tenant_settings_accounts_plan": "Il proprio piano Claude o ChatGPT",
   "com_tenant_settings_accounts_services": "Altri servizi dell'elenco",
   "com_tenant_settings_accounts_some": "Alcuni…",
