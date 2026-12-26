@@ -7,13 +7,16 @@ import { MongoMemoryServer } from 'mongodb-memory-server';
 import { HumanMessage } from '@langchain/core/messages';
 import { FakeChatModel, GraphEvents } from '@librechat/agents';
 import { messageState } from 'librechat-data-provider';
+import type { ApprovalMessage } from 'librechat-data-provider';
 import type { ToolExecuteBatchRequest, EventHandler } from '@librechat/agents';
 import type { Agents } from 'librechat-data-provider';
 import type { BaseMessage } from '@langchain/core/messages';
 import { buildToolApprovalExecutionConfig } from '../hitl/runtime';
 import { resolveToolApprovalResume } from '../hitl/resume';
 import { createMessageDescriber } from './describe';
-import { describePausedMessages } from './pause';
+import { bindRunMessages, describePausedMessages, stampMessages } from './pause';
+import { createTurnMessages } from './index';
+import { editedCalls } from '../hitl/edited';
 import { createRun } from '../run';
 import { isGoAhead } from './held';
 import { sendInOrder } from './send';
@@ -107,6 +110,8 @@ class ScriptedModel extends FakeChatModel {
 let ran: string[] = [];
 let seen: BaseMessage[][] = [];
 let failing = new Set<string>();
+/** The sends whose answer is lost on the way back. */
+let timingOut = new Set<string>();
 let chats = 0;
 
 const executor: EventHandler = {
@@ -116,13 +121,11 @@ const executor: EventHandler = {
       batch.toolCalls.map((tc) => {
         const what = String(tc.args.text ?? tc.args.note ?? tc.args.key);
         ran.push(`${tc.name.split('_mcp_')[0]}:${what}`);
-        return failing.delete(what)
-          ? {
-              toolCallId: tc.id,
-              status: 'error' as const,
-              content: '',
-              errorMessage: 'no network',
-            }
+        const error =
+          (failing.delete(what) && 'no network') ||
+          (timingOut.delete(what) && 'MCP error -32001: Request timed out');
+        return error
+          ? { toolCallId: tc.id, status: 'error' as const, content: '', errorMessage: error }
           : { toolCallId: tc.id, status: 'success' as const, content: `done:${what}` };
       }),
     );
@@ -178,7 +181,14 @@ function chat(step: Call[], after: Script = () => ({ text: 'Done.' })) {
     version: 'v2' as const,
   };
 
-  async function build(approvedMessages?: string[], heldMessages?: string[]) {
+  /** What the answer's record was told ahead of each send. */
+  const leaving: Array<{ after: number; outputs: Record<string, string> }> = [];
+
+  async function build(
+    approvedMessages?: string[],
+    heldMessages?: string[],
+    edited?: ReturnType<typeof editedCalls>,
+  ) {
     const run = await createRun({
       agents: [parent] as unknown as Parameters<typeof createRun>[0]['agents'],
       appConfig: appConfig as unknown as Parameters<typeof createRun>[0]['appConfig'],
@@ -189,6 +199,10 @@ function chat(step: Call[], after: Script = () => ({ text: 'Done.' })) {
       hitlCapable: true,
       approvedMessages,
       heldMessages,
+      edited,
+      onMessageLeaving: async (outputs) => {
+        leaving.push({ after: ran.length, outputs: Object.fromEntries(outputs) });
+      },
       user: { id: 'user-1' } as unknown as Parameters<typeof createRun>[0]['user'],
       requestBody: { conversationId },
       tokenCounter: (text) => String(text ?? '').length,
@@ -213,6 +227,7 @@ function chat(step: Call[], after: Script = () => ({ text: 'Done.' })) {
   };
 
   return {
+    leaving,
     async start() {
       const run = await build();
       await run.processStream({ messages: [new HumanMessage('go')] }, config);
@@ -227,7 +242,11 @@ function chat(step: Call[], after: Script = () => ({ text: 'Done.' })) {
       if ('error' in mapped) {
         throw new Error(mapped.error);
       }
-      const run = await build(mapped.approved, mapped.held);
+      const run = await build(
+        mapped.approved,
+        mapped.held,
+        editedCalls(pause.action_requests, mapped.decisions),
+      );
       await run.resume(mapped.resumeValue, config);
       return pauseOf(run);
     },
@@ -266,6 +285,7 @@ beforeEach(() => {
   ran = [];
   seen = [];
   failing = new Set();
+  timingOut = new Set();
 });
 
 it('sends on its own yes, before the reads and a subagent that asks in the same step', async () => {
@@ -349,6 +369,99 @@ it('stops at a failure, brings back what did not leave and never sends twice', a
   ]);
 });
 
+it('keeps what the person wrote when a message they changed has to be tried again', async () => {
+  const { start, decide } = chat([send('tc_1', 'one'), send('tc_2', 'two')]);
+  failing.add('two, mine');
+
+  const second = await decide(await start(), [
+    ...yes('tc_1'),
+    {
+      tool_call_id: 'tc_2',
+      decision: 'edit',
+      editedArguments: { chatId: 'c2', text: 'two, mine' },
+    },
+  ]);
+  expect(second!.action_requests[0].arguments).toEqual({ chatId: 'c2', text: 'two, mine' });
+
+  expect(await decide(second!, yes('tc_2'))).toBeUndefined();
+  expect(ran).toEqual([
+    'MessageSendText:one',
+    'MessageSendText:two, mine',
+    'MessageSendText:two, mine',
+  ]);
+  const step = seen[1].find((message) => message.getType() === 'ai') as BaseMessage & {
+    tool_calls?: Call[];
+  };
+  expect(step.tool_calls?.[1].args).toEqual({ chatId: 'c2', text: 'two, mine' });
+});
+
+it('holds a send that may have left until a press that says it may arrive twice', async () => {
+  const { start, decide, leaving } = chat([send('tc_1', 'one'), send('tc_2', 'two')]);
+  timingOut.add('one');
+
+  const second = await decide(await start(), yes('tc_1', 'tc_2'));
+  expect(second!.action_requests[0].message?.unknown).toContain('timed out');
+  expect(second!.action_requests[1].message?.stopped).toBe(true);
+  /** Before the first left, the record was told what a restart would leave: one maybe out, one not tried. */
+  expect(leaving[0].after).toBe(0);
+  expect(messageState(leaving[0].outputs.tc_1)).toBe('unknown');
+  expect(messageState(leaving[0].outputs.tc_2)).toBe('not_sent');
+
+  await expect(decide(second!, yes('tc_1', 'tc_2'))).rejects.toThrow('arrive twice');
+  const third = await decide(second!, yes('tc_1', 'tc_2'), { typed: 'manda' });
+  expect(ran).toEqual(['MessageSendText:one', 'MessageSendText:two']);
+  expect(asked(third)).toEqual(['tc_1']);
+
+  expect(
+    await decide(third!, [{ tool_call_id: 'tc_1', decision: 'approve', twice: true }]),
+  ).toBeUndefined();
+  expect(ran).toEqual(['MessageSendText:one', 'MessageSendText:two', 'MessageSendText:one']);
+});
+
+it.each([
+  ['another person', 'c2', ['tc_1', 'tc_new']],
+  ['the same person', 'c1', ['tc_new']],
+])('a message written since, to %s', async (_who, chatId, waiting) => {
+  let wrote = false;
+  const { start, decide } = chat([send('tc_1', 'one')], (history) => {
+    if (wrote || !history.some((message) => String(message.content).includes('message held'))) {
+      return { text: 'Done.' };
+    }
+    wrote = true;
+    return { toolCalls: [call(SEND, 'tc_new', { chatId, text: 'new' })] };
+  });
+
+  const second = await decide(await start(), yes('tc_1'), { typed: 'write to someone too' });
+  expect(asked(second)).toEqual(waiting);
+  expect(await decide(second!, yes(...waiting))).toBeUndefined();
+  expect(ran).toEqual(waiting.map((id) => `MessageSendText:${id === 'tc_1' ? 'one' : 'new'}`));
+});
+
+it('names a recipient only from a record that is theirs', () => {
+  const run = {};
+  const { turn } = createTurnMessages({
+    servers: appConfig.mcpConfig,
+    agents: [],
+    asks: () => false,
+  });
+  bindRunMessages(run, turn);
+  const read = JSON.stringify([
+    { organizer: 'c1', name: 'Weekly sync' },
+    { id: 'c2', name: 'Rossi', title: 'Manager' },
+    { id: 'c3', title: 'Board' },
+  ]);
+  const sends: Array<{ id: string; name: string; args: object; message?: ApprovalMessage }> = [
+    'c1',
+    'c2',
+    'c3',
+  ].map((chatId) => ({ id: chatId, name: SEND, args: { chatId, text: 'x' } }));
+  stampMessages(run, [
+    { type: 'tool_call', tool_call: { id: 'r', name: 'list_mcp_chat', output: read } },
+    ...sends.map((tool_call) => ({ type: 'tool_call', tool_call })),
+  ]);
+  expect(sends.map((made) => made.message?.names)).toEqual([undefined, { c2: 'Rossi' }, undefined]);
+});
+
 it('answers what is written instead of a yes, keeps the card, and takes a plain go-ahead', async () => {
   const { start, decide } = chat([send('tc_1', 'one'), send('tc_2', 'two')], (history) => ({
     text: history.some((message) => String(message.content).includes('message held'))
@@ -420,11 +533,13 @@ describe('a connector nobody described', () => {
 });
 
 it('reads a plain go-ahead and nothing else as a yes', () => {
-  for (const yesWords of ['manda', 'Ok manda 👍', 'sì, manda', 'send it', 'Invia.']) {
+  for (const yesWords of ['manda', 'Ok, manda!', 'sì, manda', 'send it', 'Invia.']) {
     expect(isGoAhead(yesWords)).toBe(true);
   }
   for (const other of [
     'non manda',
+    'manda ❌',
+    'manda 👎',
     'manda?',
     'manda solo il primo',
     'ok',

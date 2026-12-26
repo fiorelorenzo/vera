@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 import { CATALOG_LEVELS } from "./levels.mjs";
@@ -11,6 +12,22 @@ test("every tool a catalog connector sends with is described as a message or nam
     const others = SENDS_WITHOUT_MESSAGE[id] ?? [];
     for (const tool of levels.send ?? []) {
       assert.ok(Object.hasOwn(described, tool) !== others.includes(tool), `${id}: ${tool} sends, so it takes one entry in messages.mjs`);
+    }
+  }
+});
+
+/** What the running connectors take, argument by argument. */
+const SCHEMAS = JSON.parse(readFileSync(new URL("./message-schemas.fixture.json", import.meta.url), "utf8"));
+
+// A card draws what the description names: an argument nobody named would leave unseen.
+test("every argument of a described tool is named by a field, and every field names one of its arguments", () => {
+  for (const [id, tools] of Object.entries(CATALOG_MESSAGES)) {
+    for (const [tool, { fields }] of Object.entries(tools)) {
+      const taken = SCHEMAS[id]?.[tool];
+      assert.ok(taken, `${id}: ${tool} has no recorded schema`);
+      const named = new Set(Object.values(fields).flat());
+      assert.deepEqual(taken.filter((argument) => !named.has(argument)), [], `${id}: ${tool} has arguments no field names`);
+      assert.deepEqual([...named].filter((argument) => !taken.includes(argument)), [], `${id}: ${tool} names arguments it does not take`);
     }
   }
 });

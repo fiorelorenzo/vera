@@ -3,7 +3,12 @@
  * before arrived. One that fails stops the rest, a stopped turn sends nothing more, and each result says which left
  * (docs/develop/head/approvals.md, "Messages leave first"). What else the batch holds runs beside them.
  */
-import { MESSAGE_FAILED_MARK, MESSAGE_NOT_SENT_MARK } from 'librechat-data-provider';
+import { logger } from '@librechat/data-schemas';
+import {
+  MESSAGE_FAILED_MARK,
+  MESSAGE_NOT_SENT_MARK,
+  MESSAGE_UNKNOWN_MARK,
+} from 'librechat-data-provider';
 import type {
   EventHandler,
   ToolCallRequest,
@@ -12,15 +17,42 @@ import type {
 } from '@librechat/agents';
 import type { TurnMessages } from './order';
 
+/** An error that does not prove nothing left: the answer was lost, not refused. */
+const UNPROVEN =
+  /-3200[01]\b|tim(?:ed ?)?out|connection closed|ECONNRESET|ECONNABORTED|EPIPE|socket hang up|fetch failed|other side closed|PARTIALLY_SENT/i;
+
+/** What the answer's record says of a batch the server stops in: the one on its way, and the ones behind it. */
+export function interruptedOutputs(
+  leaving: string,
+  queued: ReadonlyArray<{ id: string }>,
+): Map<string, string> {
+  return new Map([
+    [
+      leaving,
+      `${MESSAGE_UNKNOWN_MARK} The server stopped while this was being sent: check the chat before sending it again.`,
+    ],
+    ...queued.map(
+      (call) =>
+        [
+          call.id,
+          `${MESSAGE_NOT_SENT_MARK} Not sent: the server stopped before this one was tried.`,
+        ] as const,
+    ),
+  ]);
+}
+
 export function sendInOrder(
   handler: EventHandler,
   turn: TurnMessages,
   {
     signal,
     onSettled,
+    onLeaving,
   }: {
     /** The turn's Stop. */
     signal?: AbortSignal;
+    /** Told before each message leaves, with the ones that wait for it: what a restart in the middle leaves behind. */
+    onLeaving?: (call: ToolCallRequest, queued: ToolCallRequest[]) => Promise<void>;
     /** Told of each message as it leaves or does not, ahead of the batch's end. */
     onSettled?: (call: ToolCallRequest, result: ToolExecuteResult) => Promise<void>;
   } = {},
@@ -44,8 +76,9 @@ export function sendInOrder(
         const results: ToolExecuteResult[] = [];
         let sent = 0;
         let failed = false;
-        for (const call of messages) {
-          const stopped = batch.signal?.aborted === true || signal?.aborted === true;
+        const stoppedNow = () => batch.signal?.aborted === true || signal?.aborted === true;
+        for (const [index, call] of messages.entries()) {
+          const stopped = stoppedNow();
           let result: ToolExecuteResult;
           if (failed || stopped) {
             const why = failed ? 'the one before it failed' : 'the turn was stopped';
@@ -56,6 +89,11 @@ export function sendInOrder(
               errorMessage: `${MESSAGE_NOT_SENT_MARK} Not sent: ${why}. ${sent} of the ${messages.length} left.`,
             };
           } else {
+            try {
+              await onLeaving?.(call, messages.slice(index + 1));
+            } catch (error) {
+              logger.warn('[messages] What is about to leave could not be written down', error);
+            }
             try {
               [result] = await run([call]);
             } catch (error) {
@@ -68,10 +106,16 @@ export function sendInOrder(
             }
             if (result.status === 'error') {
               failed = true;
-              const left = messages.length - results.length - 1;
+              const said = String(result.errorMessage ?? '');
+              /** A stop while it was on its way leaves it on its way. */
+              const unproven =
+                said.includes(MESSAGE_UNKNOWN_MARK) || UNPROVEN.test(said) || stoppedNow();
+              const counted = `(${sent} of the ${messages.length} left before it; the ${messages.length - index - 1} after it were not sent.)`;
               result = {
                 ...result,
-                errorMessage: `${MESSAGE_FAILED_MARK} ${result.errorMessage} (${sent} of the ${messages.length} left before it; the ${left} after it were not sent.)`,
+                errorMessage: unproven
+                  ? `${MESSAGE_UNKNOWN_MARK} ${said.replaceAll(MESSAGE_UNKNOWN_MARK, '').trim()} It may have left: check the chat before anything else, and do not send it again. ${counted}`
+                  : `${MESSAGE_FAILED_MARK} ${said} ${counted}`,
               };
             } else {
               sent++;

@@ -128,6 +128,7 @@ import {
   bindRunMessages,
   bindTurnMessages,
   createTurnMessages,
+  interruptedOutputs,
   sendInOrder,
 } from '~/agents/messages'; // TENANT-ONLY
 import type { TurnMessages } from '~/agents/messages';
@@ -2470,6 +2471,7 @@ export async function createRun({
   edited,
   approvedMessages,
   heldMessages,
+  onMessageLeaving,
   onAgent,
   toolApprovalAllows,
   toolInputValidationErrors,
@@ -2660,6 +2662,8 @@ export async function createRun({
   approvedMessages?: readonly string[];
   /** TENANT-ONLY: on a resume, the messages still waiting for the person. */
   heldMessages?: readonly string[];
+  /** TENANT-ONLY: told what each of these calls reads should the server stop before the message ahead of it answers. */
+  onMessageLeaving?: (outputs: ReadonlyMap<string, string>) => Promise<void>;
   /** TENANT-ONLY: told each agent of the run, and each subagent as it is resolved, with the model it runs on. */
   onAgent?: (agent: SubagentTreeNode) => void;
   /** Plugin-hook SessionStart lifecycle source: 'startup' (default) or 'resume' on HITL-rebuild paths. */
@@ -2773,6 +2777,8 @@ export async function createRun({
     approved: approvedMessages,
     held: heldMessages,
     asks: (name, args) => mayAsk(name, args),
+    edited,
+    keep: textWriter && ((toolCallId) => textWriter.keep(toolCallId)),
   });
   const buildAgentInput = (agent: RunAgent, opts: { isSubagent?: boolean } = {}): AgentInputs => {
     if (agent.id !== agents[0]?.id && agent.sdk_runtime != null) {
@@ -3589,6 +3595,9 @@ export async function createRun({
           messageTurn.turn,
           {
             signal,
+            onLeaving:
+              onMessageLeaving &&
+              ((call, queued) => onMessageLeaving(interruptedOutputs(call.id, queued))),
             onSettled:
               completed &&
               (async (call, result) => {

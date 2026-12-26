@@ -93,6 +93,8 @@ export interface TextWriter {
   write: (input: WriteInput) => Promise<Record<string, unknown> | null>;
   /** The arguments a call of this run was given by `write`, or undefined where it runs as the voice wrote it. */
   argsOf: (toolUseId: string) => Record<string, unknown> | undefined;
+  /** The person wrote this call's text: it is not written again, and what was written for it is forgotten. */
+  keep: (toolUseId: string) => void;
   /** What the voice is told after a call whose text is not the one it wrote: the text it ran with, the person's edits included. */
   note: (input: WriteInput) => string | null;
   /** Everything written, to carry over a pause. */
@@ -317,6 +319,12 @@ export function createTextWriter({
       return call;
     },
     argsOf: (toolUseId) => rewritten.get(toolUseId),
+    keep(toolUseId) {
+      asked.add(toolUseId);
+      records.delete(toolUseId);
+      calls.delete(toolUseId);
+      rewritten.delete(toolUseId);
+    },
     note({ toolName, toolInput, toolUseId }) {
       if (!records.has(toolUseId)) {
         return null;

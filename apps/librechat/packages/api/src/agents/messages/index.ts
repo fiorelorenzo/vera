@@ -2,6 +2,7 @@
 import type { LCTool } from '@librechat/agents';
 import type { MessageServer } from './describe';
 import type { TurnMessages } from './order';
+import type { EditedCall } from '../hitl/edited';
 import { createMessageDescriber } from './describe';
 
 export * from './describe';
@@ -22,12 +23,16 @@ export function createTurnMessages({
   asks,
   approved,
   held,
+  edited,
+  keep,
 }: {
   servers: Record<string, MessageServer | undefined> | undefined;
   agents: readonly SchemaAgent[];
   asks: TurnMessages['asks'];
   approved?: readonly string[];
   held?: readonly string[];
+  edited?: ReadonlyMap<string, EditedCall>;
+  keep?: TurnMessages['keep'];
 }): { turn: TurnMessages; addAgent: (agent: SchemaAgent) => void } {
   const schemas = new Map<string, unknown>();
   const addAgent = (agent: SchemaAgent) => {
@@ -47,6 +52,8 @@ export function createTurnMessages({
       approved: new Set(approved),
       held: new Set(held),
       returned: new Map(),
+      edited: edited ?? new Map(),
+      keep,
     },
   };
 }

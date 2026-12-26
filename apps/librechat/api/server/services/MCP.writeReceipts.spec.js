@@ -189,7 +189,7 @@ describe('createMCPTool: a receipt per approved call (patch 31)', () => {
     const tool = await makeTool('send_gmail_message', 'gws-personal');
 
     await expect(invoke(tool, args, 'toolu_1')).rejects.toThrow(
-      /tool call failed: Request timed out/,
+      /tool call failed: \[may have happened\] Request timed out/,
     );
     await expect(invoke(tool, args, 'toolu_2')).rejects.toThrow(
       /may or may not have gone through.*was not run again/s,

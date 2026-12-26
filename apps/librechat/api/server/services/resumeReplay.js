@@ -47,6 +47,11 @@ const digestOf = (body) =>
         decisions: body?.decisions ?? null,
         answer: body?.answer ?? null,
         answers: body?.answers ?? null,
+        /** TENANT-ONLY: a message is also decided by writing, in part, or by its card's button. */
+        typed: body?.typed ?? null,
+        partial: body?.partial ?? null,
+        card: body?.card ?? null,
+        note: body?.note ?? null,
       }),
     )
     .digest('hex');
