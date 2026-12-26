@@ -9,6 +9,7 @@ import { useProjectWorkQuery, useUnlinkTrackerProject, useGithubSignIn } from '~
 import LinkWorkDialog from './LinkWorkDialog';
 import { formatDay } from '~/utils';
 import { useLocalize } from '~/hooks';
+import { useAccountAllowed } from '~/hooks/Nav/useTenantSections';
 import store from '~/store';
 
 const HEALTH: Record<string, TranslationKeys> = {
@@ -94,6 +95,7 @@ export default function Work({
   const { data, isError } = useProjectWorkQuery(projectId);
   const unlink = useUnlinkTrackerProject(projectId);
   const signIn = useGithubSignIn();
+  const mayConnect = useAccountAllowed('github');
 
   if (isError) {
     return (
@@ -164,7 +166,7 @@ export default function Work({
               {localize(STATE[link.state], { connector: title(link.server) })}
             </p>
           )}
-          {link.kind === 'github' && link.state === 'needs_sign_in' ? (
+          {mayConnect && link.kind === 'github' && link.state === 'needs_sign_in' ? (
             <Button
               type="button"
               variant="outline"

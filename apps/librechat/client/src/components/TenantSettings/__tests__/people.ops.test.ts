@@ -1,3 +1,5 @@
+import { EMPTY_STAGED } from '../ops';
+import { everybodyHolds, holding, permissionEdits } from '../people/accounts';
 import { CAPABILITIES, capKey, heldBy } from '../labels';
 import {
   addPersonRequest,
@@ -119,6 +121,13 @@ describe('capabilities', () => {
       'sharing.guests',
       'sharing.public',
       'outside.connect',
+      'accounts.google',
+      'accounts.services',
+      'accounts.whatsapp',
+      'accounts.telegram',
+      'accounts.machine',
+      'accounts.plan',
+      'accounts.github',
     ]);
     expect(CAPABILITIES.map((c) => capKey(c))).toEqual([
       'com_tenant_settings_cap_settings_read',
@@ -135,6 +144,13 @@ describe('capabilities', () => {
       'com_tenant_settings_cap_sharing_guests',
       'com_tenant_settings_cap_sharing_public',
       'com_tenant_settings_cap_outside_connect',
+      'com_tenant_settings_cap_accounts_google',
+      'com_tenant_settings_cap_accounts_services',
+      'com_tenant_settings_cap_accounts_whatsapp',
+      'com_tenant_settings_cap_accounts_telegram',
+      'com_tenant_settings_cap_accounts_machine',
+      'com_tenant_settings_cap_accounts_plan',
+      'com_tenant_settings_cap_accounts_github',
     ]);
     expect(capKey('users.manage', '_help')).toBe('com_tenant_settings_cap_users_manage_help');
   });
@@ -303,5 +319,50 @@ describe('the people a browser may be given to', () => {
       }),
     ).toEqual(['giulia@example.com', 'luca@example.com', 'sam@example.com']);
     expect(peopleOf({})).toEqual([]);
+  });
+});
+
+describe('the permissions of one’s own accounts', () => {
+  const file = (ownAccounts?: string) => ({
+    access: { owner: 'o@example.com', ...(ownAccounts ? { ownAccounts } : {}) },
+    roles: [{ name: 'sales', capabilities: {}, grants: ['sharing'] }],
+  });
+
+  it('gives a kind as a grant of each block, and takes it back', () => {
+    const edits = permissionEdits(file('by-permission'), EMPTY_STAGED, { google: (i) => i === 1 });
+    expect(edits).toEqual([
+      [
+        ['roles', 0, 'grants'],
+        ['sharing', 'accounts.google'],
+      ],
+    ]);
+  });
+
+  it('keeps everybody else what an older file gave them, when one of the three is first taken', () => {
+    // Nothing is written while nothing is taken from anybody.
+    expect(permissionEdits(file(), EMPTY_STAGED, { machine: () => true })).toEqual([]);
+    const edits = permissionEdits(file(), EMPTY_STAGED, { machine: (i) => i === 0 });
+    expect(edits).toEqual([
+      [
+        ['access', 'member', 'grants'],
+        ['accounts.machine', 'accounts.plan', 'accounts.github'],
+      ],
+      [
+        ['roles', 0, 'grants'],
+        ['sharing', 'accounts.plan', 'accounts.github'],
+      ],
+      [['access', 'ownAccounts'], 'by-permission'],
+    ]);
+  });
+
+  it('counts a kind held through a wider grant, and gives a new role what every block holds', () => {
+    const wider = { roles: [{ name: 'a', grants: ['settings.write'] }] };
+    expect(holding(wider, EMPTY_STAGED, ['roles', 0], 'browser')).toBe('other');
+    expect(holding(wider, EMPTY_STAGED, ['roles', 0], 'google')).toBe('other');
+    const everybody = {
+      access: { member: { grants: ['accounts.google'] } },
+      roles: [{ name: 'a', grants: ['accounts.google', 'accounts.telegram'] }],
+    };
+    expect(everybodyHolds(everybody)).toEqual(['accounts.google']);
   });
 });

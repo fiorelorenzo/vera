@@ -36,6 +36,7 @@ describe('changing a person’s address', () => {
   let forgetInvites;
   let changeAddress;
   let updates;
+  let devices;
 
   beforeAll(async () => {
     server = await MongoMemoryServer.create();
@@ -72,7 +73,9 @@ describe('changing a person’s address', () => {
       },
       askSettings: (...args) => askSettings(...args),
       forgetInvites,
+      renamePushState: (userId, email) => devices.push([userId, email]),
     });
+    devices = [];
     await mongoose.models.TenantAddressChange.deleteMany({});
   });
 
@@ -137,6 +140,8 @@ describe('changing a person’s address', () => {
       [false, 'sue@example.com', 'susan@example.org'],
     ]);
     expect(forgetInvites).toHaveBeenCalledWith('sue@example.com');
+    // Their devices are recorded under the new address too.
+    expect(devices).toEqual([[String(sue._id), 'susan@example.org']]);
   });
 
   it('refuses an address another account already holds, and touches neither the account nor the file', async () => {

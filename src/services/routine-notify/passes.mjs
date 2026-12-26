@@ -1,9 +1,8 @@
 // Which users one notifier process speaks to, and how.
 //
-// One pass per inbox user, each with its own cursor and already-told set (`routine-notify.<userId>.json`), each reading only
-// that user's schedules (`store.mjs` scopes by user) and each posting through that user's own sender and devices
-// (`say({ userId })` resolves the sender and its token from the tenant). A user without a sender is refused when the passes
-// are resolved, never skipped silently and never given another user's token.
+// One pass per inbox sender user and per person who has a schedule, each with its own cursor and already-told set
+// (`routine-notify.<userId>.json`), each reading only that user's schedules (`store.mjs` scopes by user) and each posting as
+// that user and to their devices (`say({ userId })` uses their sender's token, else their notice token, never another's).
 import { readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { NO_DEVICE } from "../../shared/push-tags.mjs";
@@ -12,14 +11,15 @@ import { NO_DEVICE } from "../../shared/push-tags.mjs";
 const FILE_SAFE_ID = /^[A-Za-z0-9_-]{1,64}$/;
 
 /**
- * @param {{ tenant: any, stateDir: string, userId?: string|null }} args `userId` is `ROUTINE_NOTIFY_USER_ID`: when set, that user only
+ * @param {{ tenant: any, stateDir: string, userId?: string|null, scheduled?: string[] }} args `userId` is `ROUTINE_NOTIFY_USER_ID`: when set, that user only.
+ *   `scheduled` are the accounts that have a schedule (`scheduleOwners`, `store.mjs`).
  * @returns {{ ownerUserId: string, statePath: string }[]}
  */
-export function resolvePasses({ tenant, stateDir, userId = null }) {
+export function resolvePasses({ tenant, stateDir, userId = null, scheduled = [] }) {
   const senders = tenant.inbox?.senders ?? [];
   if (senders.length === 0) throw new Error("the tenant has no inbox.senders, so there is no token to notify with");
-  const users = [...new Set(senders.map((s) => s.userId))];
-  if (userId && !users.includes(userId)) throw new Error(`ROUTINE_NOTIFY_USER_ID ${userId} matches no inbox.senders entry, so no token reaches that user`);
+  const users = [...new Set([...senders.map((s) => s.userId), ...scheduled])];
+  if (userId && !users.includes(userId)) throw new Error(`ROUTINE_NOTIFY_USER_ID ${userId} matches no inbox.senders entry and nobody with a schedule, so there is nobody to tell`);
   return (userId ? [userId] : users).map((id) => {
     if (!FILE_SAFE_ID.test(id)) throw new Error(`inbox user id "${id}" cannot name a state file`);
     return { ownerUserId: id, statePath: join(stateDir, `routine-notify.${id}.json`) };

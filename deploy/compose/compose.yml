@@ -1046,6 +1046,9 @@ services:
       com.vera.inputs: ${VERA_INPUTS_WATCH:-none}
     profiles: [watch]
     command: ["node", "src/install/run-service.mjs", "watch"]
+    environment:
+      <<: *service-env
+      VERA_IDENTITY_SIGNING_KEY_FILE: /run/vera/identity-signing.pem
     volumes:
       - *svc-home
       - *tenant-mount
@@ -1053,6 +1056,8 @@ services:
       - *identity-mount
       - *push-mount
       - *vapid-mount
+      # This service's own key, for the notes it posts to a person with no sender of their own (`src/secrets/notice-key.mjs`).
+      - ${VERA_CONFIG_HOME:-/nonexistent}/identity/${VERA_TENANT_ID:-vera}.watch.pem:/run/vera/identity-signing.pem:ro
 
   pages:
     <<: *service
@@ -1220,12 +1225,17 @@ services:
       com.vera.inputs: ${VERA_INPUTS_ROUTINE_NOTIFY:-none}
     profiles: [routine-notify]
     command: ["node", "src/install/run-service.mjs", "routine-notify"]
+    environment:
+      <<: *service-env
+      VERA_IDENTITY_SIGNING_KEY_FILE: /run/vera/identity-signing.pem
     volumes:
       - *svc-home
       - *tenant-mount
       - ${VERA_STATE:-/nonexistent}/svc/routine-notify/credentials:/run/vera/credentials:ro
       - *push-mount
       - *vapid-mount
+      # This service's own key, for the notes it posts to a person with no sender of their own (`src/secrets/notice-key.mjs`).
+      - ${VERA_CONFIG_HOME:-/nonexistent}/identity/${VERA_TENANT_ID:-vera}.routine-notify.pem:/run/vera/identity-signing.pem:ro
 
   artifacts:
     <<: *service
