@@ -3,18 +3,22 @@
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { signIdentity, verifyIdentity } from "../secrets/identity.mjs";
+import { SIGNERS, signIdentity, verifyIdentity } from "../secrets/identity.mjs";
+import { testIdentity } from "../secrets/identity.fixture.mjs";
+import { readServiceIdentityKey, readServiceSigner } from "../secrets/identity-service.mjs";
 import { credentialRootFor } from "../render/render-env.mjs";
 import { ensureProxyKeys } from "./subscription-proxy.mjs";
 import { createPersonJobs } from "./person-jobs.mjs";
 
-export const IDENTITY_KEY = "k".repeat(32);
+/** The keys of the tenant every `serviceTenant` is. */
+export const KEYS = testIdentity("homebase");
+export const verifier = () => readServiceIdentityKey("homebase");
 export const SERVICE_KEY = "s".repeat(40);
 export const ADA = { userId: "a".repeat(24), email: "ada@example.com" };
 export const GRACE = { userId: "b".repeat(24), email: "grace@example.com" };
 
 /** The identity header the head signs for `person`'s call to the service `aud`. */
-export const identityHeaders = (person, aud, extra = {}) => ({ "x-vera-identity": signIdentity({ uid: person.userId, email: person.email, aud, ...extra }, IDENTITY_KEY) });
+export const identityHeaders = (person, aud, extra = {}, options = {}) => ({ "x-vera-identity": signIdentity({ uid: person.userId, email: person.email, aud, ...extra }, KEYS.head, options) });
 
 const json = (status, body) => ({ ok: status < 400, status, json: async () => body, text: async () => JSON.stringify(body) });
 
@@ -40,7 +44,7 @@ export function personJobsDouble({ tenant, aud, people, model, readCredential = 
     const { pathname, searchParams } = new URL(url);
     if (!pathname.startsWith("/v1/accounts/")) return model(url, init);
     if (init.headers.authorization !== `Bearer ${SERVICE_KEY}`) return json(401, {});
-    const checked = verifyIdentity(init.headers["x-vera-identity"], IDENTITY_KEY, { aud });
+    const checked = verifyIdentity(init.headers["x-vera-identity"], verifier(), { aud: aud === "websearch" ? ["websearch", "code-read", "planning"] : aud, signers: aud in SIGNERS ? ["head", aud] : ["head"] });
     if (!checked.ok) return json(401, {});
     const { email } = checked.identity;
     asked.push({ path: pathname, email, query: Object.fromEntries(searchParams) });
@@ -49,6 +53,6 @@ export function personJobsDouble({ tenant, aud, people, model, readCredential = 
     return json(200, { accounts: person.accounts ?? [], waiting: person.waiting, unavailable: person.unavailable });
   };
   const ledger = { record: async (row) => void rows.push(row) };
-  const jobs = createPersonJobs({ tenant: () => tenant, aud, ledger, bearer: () => SERVICE_KEY, identityKey: () => IDENTITY_KEY, readCredentialFor: () => readCredential, fetch, env });
+  const jobs = createPersonJobs({ tenant: () => tenant, aud, ledger, bearer: () => SERVICE_KEY, verifier, signer: () => (aud in SIGNERS ? readServiceSigner("homebase", aud) : null), readCredentialFor: () => readCredential, fetch, env });
   return { jobs, asked, rows, apiKey, fetch, env, done: () => rmSync(clients, { recursive: true, force: true }) };
 }

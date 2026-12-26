@@ -5,13 +5,13 @@
 // reads trackers nobody has to trust, and holds no key either.
 //
 // What a caller must present: the relay's own key (`model-relay.key`, given to this service and those two and accepted nowhere
-// else) and the identity of the person the call is made for, audience `code-read` or `planning`. What it gets is one plain model
+// else) and the identity the head signed for the call it is made for, audience `code-read` or `planning`, forwarded as it came. What it gets is one plain model
 // call on the research job's model and account of that person, booked to them and the project: no tool, no web search, no choice
 // of model, the answer's length capped. The provider's call is given up when the connection closes.
 //
-// Calls at once and money in an hour are bounded here, outside the process that asks. A caller that is not what it should be holds the
-// identity key and can name anybody, so the bound that holds against it is the installation's own; a person's is a second one, by the
-// address their model access follows, not by the id. A call's dearest price is set aside before it is made and replaced by what it
+// Calls at once and money in an hour are bounded here, outside the process that asks. A caller that is not what it should be holds no
+// key to sign with: it can name only the people whose calls reach it, while their identity lives. A person's bound is by the address
+// their model access follows, not by the id. A call's dearest price is set aside before it is made and replaced by what it
 // cost: one that starts and never comes back keeps it.
 import { timingSafeEqual } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
@@ -21,6 +21,8 @@ import { readServiceIdentityKey } from "../../secrets/identity-service.mjs";
 import { unpricedUsd } from "../../shared/research/steps.mjs";
 
 export const RELAY_PATH = "/v1/research/model";
+/** The services whose calls ask here: what the head signed for them is what the relay takes. */
+const CALLERS = ["code-read", "planning"];
 export const MODEL_RELAY_KEY_FILE = "model-relay.key";
 /** The installation's spend of the last hour, in the services' state (no person in it); left out of a backup. */
 export const RELAY_SPEND_FILE = "research-relay-spend.json";
@@ -94,10 +96,10 @@ const sum = (entries) => entries.reduce((total, each) => total + each.usd, 0);
  * @param {() => import("../../tenant/tenant.mjs").Tenant} deps.tenant read at each call.
  * @param {{ open: Function }} deps.jobs this service's `createPersonJobs`.
  * @param {() => string | null} deps.key the relay's key, or null where research on code is not on.
- * @param {(tenantId: string) => string | null} [deps.identityKey]
+ * @param {(tenantId: string) => object | null} [deps.verifier]
  * @param {string} [deps.spendFile] where the installation's hour is kept across restarts (the service idles out); in memory without it.
  */
-export function createModelRelay({ tenant: tenantNow, jobs, key, identityKey = readServiceIdentityKey, spendFile, now = Date.now, log = () => {} }) {
+export function createModelRelay({ tenant: tenantNow, jobs, key, verifier = readServiceIdentityKey, spendFile, now = Date.now, log = () => {} }) {
   const lastHour = (entries) => entries.filter((each) => now() - each.at < HOUR_MS);
   const everybody = { running: 0, spent: spendFile ? spentIn(spendFile) : [] };
   /** Address -> `{ running, spent }`, in memory: a restart forgets a person's own hour, never the installation's. */
@@ -145,12 +147,12 @@ export function createModelRelay({ tenant: tenantNow, jobs, key, identityKey = r
     if (!expected || !bearer.startsWith("Bearer ") || !sameKey(bearer.slice(7), expected)) return send(401, { message: "unauthorized" });
     const tenant = tenantNow();
     const signed = req.headers[IDENTITY_HEADER];
-    const [who] = ["code-read", "planning"].map((aud) => verifyIdentity(signed, identityKey(tenant.id), { aud })).filter((each) => each.ok);
-    if (!who?.identity.project) return send(401, { message: "the call names no person in a project" });
+    const who = verifyIdentity(signed, verifier(tenant.id), { aud: CALLERS });
+    if (!who.ok || !who.identity.project) return send(401, { message: "the call names no person in a project" });
     const call = plainCall(await readBody(req));
     if (!call) return send(400, { message: "not a model call" });
 
-    const { userId, email, voice, project } = who.identity;
+    const { email, voice, project } = who.identity;
     const { readers, usd } = tenant.codeReader.research;
     const mine = of(email);
     everybody.spent = lastHour(everybody.spent);
@@ -168,7 +170,7 @@ export function createModelRelay({ tenant: tenantNow, jobs, key, identityKey = r
     keep();
     let started = false;
     try {
-      const session = await jobs.open({ job: "research", person: { userId, email }, voice, projectId: project });
+      const session = await jobs.open({ job: "research", identity: signed, audiences: CALLERS, voice, projectId: project });
       if (stop.signal.aborted) return;
       started = true;
       const out = await session.call({ ...call, signal: stop.signal });

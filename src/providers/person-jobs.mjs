@@ -2,10 +2,10 @@
 // model the resolver gives that person for the job, and on that person's own account or key. Whose data it is decides who pays.
 //
 // Who the person is comes from two places and never from a request's body or a model's output: the identity the head signed for the call
-// (`identity`, forwarded by a chat tool), or the owner of the record the job is about (`person`, a conversation's `user`), which the service
-// signs itself with the installation's identity key. Either way the Settings service is asked with the service's own bearer, which opens the
-// model of this service's job and the accounts of the person named, and nothing else: it says which model (`/v1/accounts/model`) and, for a
-// plan, which of their accounts (`/v1/accounts/route`). An installation with no Settings service gives nobody a plan account, so the model is
+// (`identity`, forwarded as it came), or, for work nobody is waiting for, the owner of the record the job is about (`person`, a conversation's
+// `user`), which the service signs with its own key, good for that and for nothing else (`identity.mjs`). Either way the Settings service is
+// asked with the service's own bearer, which opens the model of this service's job and the accounts of the person named, and nothing else: it
+// says which model (`/v1/accounts/model`) and, for a plan, which of their accounts (`/v1/accounts/route`). An installation with no Settings service gives nobody a plan account, so the model is
 // resolved here from the key grants of the tenant file.
 //
 // A job that cannot be paid for now is a `JobWaitingError` with a reason a person can act on, never a call on somebody else's account. Work
@@ -18,7 +18,7 @@ import { credentialRootFor } from "../render/render-env.mjs";
 import { bedrockCredentialsDir } from "../secrets/bedrock-credentials.mjs";
 import { credentialReader } from "../secrets/credential-reader.mjs";
 import { IDENTITY_HEADER, signIdentity, verifyIdentity } from "../secrets/identity.mjs";
-import { readServiceIdentityKey } from "../secrets/identity-service.mjs";
+import { readServiceIdentityKey, readServiceSigner } from "../secrets/identity-service.mjs";
 import { clientsDir, subscriptionProxyPort } from "../tenant/install.mjs";
 import { DEFAULT_SETTINGS_PORT } from "../tenant/tenant.mjs";
 import { tenantDir } from "../tenant/tenant-dir.mjs";
@@ -77,7 +77,8 @@ function unusableSentence(plan, unavailable) {
  * @param {(tenant: object) => (name: string) => string} [deps.readCredentialFor]
  * @param {typeof fetch} [deps.fetch]
  * @param {NodeJS.ProcessEnv} [deps.env]
- * @param {(tenant: object) => string | null} [deps.identityKey]
+ * @param {(tenant: object) => object | null} [deps.verifier] - what a forwarded identity is checked with.
+ * @param {(tenant: object) => object | null} [deps.signer] - this service's own key, for a job about a record; a service that only forwards has none.
  */
 export function createPersonJobs({
   tenant: tenantNow,
@@ -88,18 +89,19 @@ export function createPersonJobs({
   readCredentialFor = credentialReader,
   fetch: fetchImpl = globalThis.fetch,
   env = process.env,
-  identityKey = (tenant) => readServiceIdentityKey(tenant.id),
+  verifier = (tenant) => readServiceIdentityKey(tenant.id),
+  signer = (tenant) => readServiceSigner(tenant.id, aud),
 }) {
   /** The signed identity to send and who it names: the one the call came with, or one for the owner of the record. */
-  function identityOf(tenant, { identity, person }) {
-    const key = identityKey(tenant);
+  function identityOf(tenant, { identity, person, audiences = aud }) {
     if (identity !== undefined) {
-      const checked = verifyIdentity(identity, key, { aud });
+      const checked = verifyIdentity(identity, verifier(tenant), { aud: audiences });
       if (!checked.ok) throw new JobWaitingError("no_identity");
       return { header: identity, userId: checked.identity.userId, email: checked.identity.email, voice: checked.identity.voice };
     }
-    if (!person?.userId || !person.email || !key) throw new JobWaitingError("no_identity");
-    return { header: signIdentity({ uid: person.userId, email: person.email, aud }, key), userId: person.userId, email: person.email };
+    const own = person?.userId && person.email ? signer(tenant) : null;
+    if (!own) throw new JobWaitingError("no_identity");
+    return { header: signIdentity({ uid: person.userId, email: person.email, aud }, own), userId: person.userId, email: person.email };
   }
 
   async function ask(tenant, header, path, query) {
@@ -137,14 +139,15 @@ export function createPersonJobs({
    * @param {object} request
    * @param {"skills" | "research" | "memory"} request.job
    * @param {string} [request.identity] - the identity header of a chat tool's call, as the head signed it.
+   * @param {string[]} [request.audiences] - whom the head may have signed it for, when not for this service: a service that forwarded it here.
    * @param {{ userId: string, email: string } | null} [request.person] - the owner of the record a background job is about.
    * @param {string} [request.voice] - the voice of the conversation or library the job is about; a forwarded identity may name it itself.
    * @param {string} [request.chat] - the model the conversation runs on, when it was picked for it.
    * @param {boolean} [request.background] - nobody is waiting: held while the plan is nearly used up.
    */
-  async function settle({ job, identity, person, voice, chat, background = false }) {
+  async function settle({ job, identity, audiences, person, voice, chat, background = false }) {
     const tenant = tenantNow();
-    const who = identityOf(tenant, { identity, person });
+    const who = identityOf(tenant, { identity, audiences, person });
     const own = tenant.voices.find((entry) => entry.id === (voice ?? who.voice))?.model;
     const answer = await modelOf(tenant, who, { job, own, chat, background });
     if (!answer?.ref) throw new JobWaitingError(answer?.reason ?? "settings_unavailable", { resetsAt: answer?.resetsAt });
