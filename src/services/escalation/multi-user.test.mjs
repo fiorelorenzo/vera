@@ -338,3 +338,20 @@ test("HTTP /head/asks/stream: the stream says nothing while the questions do not
   await createGateBroker({ dir: () => quietGates }).create({ runId: null, question: "A new one?", options: ["yes", "no"], userId: USERS.bob.uid });
   assert.equal(await stream.waitFor(1, 1000), true);
 });
+
+test("HTTP /initiative/urgent: a person with no browser capability is answered, like any other of the tenant", async () => {
+  const body = { key: "a".repeat(64), voice: "chat", title: "Sign the form", deadline: "2026-12-26T23:59:00Z", timeZone: "UTC" };
+  assert.equal((await post("/initiative/urgent", body, { who: USERS.carol })).status, 200);
+  assert.equal((await post("/initiative/urgent", body, {})).status, 401, "nobody");
+});
+
+for (const [path, body] of [
+  ["/connection/sign-in", { server: "post", name: "Post", state: "ended" }],
+  ["/connection/outside", { kind: "connected", name: "An app", id: "app-1" }],
+]) {
+  test(`HTTP ${path}: a person with no browser capability is told about their own account`, async () => {
+    const out = await post(path, body, { who: USERS.carol });
+    assert.equal(out.status, 200, JSON.stringify(out.body));
+    assert.equal((await post(path, body, {})).status, 401, "nobody");
+  });
+}

@@ -107,8 +107,10 @@ export function buildHook(options = {}, { fetch: doFetch = globalThis.fetch, env
 
       if (verdict?.decision === "allow") return {};
       if (verdict?.decision === "ask" && typeof verdict.reason === "string") {
-        // The head has a second model re-read the classes that pay or delete (docs/develop/write-approval-gate.md).
-        context?.noteAsk?.(input.toolUseId, { class: verdict.class });
+        // What the guard read of the call: the head has a second model re-read the classes that pay or delete
+        // (docs/develop/write-approval-gate.md) and words the card from the rest.
+        const about = Object.fromEntries(["class", "host", "label", "context", "amount"].filter((key) => typeof verdict[key] === "string" && verdict[key] !== "").map((key) => [key, verdict[key]]));
+        context?.noteAsk?.(input.toolUseId, about);
         return { decision: "ask", reason: verdict.reason, allowedDecisions: ["approve", "reject"] };
       }
       if (verdict?.decision === "deny" && typeof verdict.reason === "string") {

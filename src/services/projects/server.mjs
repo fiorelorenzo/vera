@@ -24,7 +24,7 @@ import { createProjects } from "./projects.mjs";
 import { createProposals } from "./proposals.mjs";
 import { createRecords } from "./records.mjs";
 import { createStore, ProjectError } from "./store.mjs";
-import { createTools } from "./tools.mjs";
+import { TEMPORARY_READS, createTools } from "./tools.mjs";
 import { createErasureRoute } from "../../erasure/route.mjs";
 import { eraseProjectsPerson, projectsRemaining } from "./erase.mjs";
 import { erasedSet } from "../../erasure/erased.mjs";
@@ -109,6 +109,7 @@ const server = serveMcp({
   probes: ["list_projects"],
   tools: tools.definitions,
   call: tools.call,
+  temporaryReads: TEMPORARY_READS,
   erase,
   http: createHttp({ projects, authorize: access.authorize, fileBytes: store.limits.fileBytes, log }),
   status: () => ({ repositories: readdirSync(join(stateDir, "repos")).length, waiting: pass?.waiting() ?? [] }),

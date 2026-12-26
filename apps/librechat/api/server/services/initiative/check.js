@@ -49,6 +49,8 @@ const PERSON_BUDGET_MS = 10 * MINUTE_MS;
  * line over every voice, after rounds ran
  * @param {(person: object, voice: string, day: string, zone: string) => Promise<boolean>} deps.hasMatters whether the voice has
  * a matter the start of `day` is worth a round for
+ * @param {(pass: { person: object, voices: string[] }) => Promise<unknown>} [deps.pushUrgent] sends to the phone what cannot
+ * wait (`urgent.js`), looked at at every check
  * @param {object} deps.store the `InitiativeCheck` methods
  * @param {(userId: string) => Promise<boolean>} [deps.gone] whether the person was erased meanwhile
  * @param {() => number} [deps.now]
@@ -66,6 +68,7 @@ function createInitiativeCheck({
   runLastPass,
   hasMatters,
   sortItems,
+  pushUrgent,
   store,
   gone = async () => false,
   now = Date.now,
@@ -83,15 +86,22 @@ function createInitiativeCheck({
     return [...counts].map(([kind, count]) => ({ kind, count }));
   };
 
-  /** The items of both lists, each once. */
-  const merged = (before = [], now = []) => [
-    ...new Map(
-      [...before, ...now].map(({ kind, id, again }) => [
-        `${kind}|${id}`,
-        { kind, id, ...(again && { again }) },
-      ]),
-    ).values(),
-  ];
+  /** The items of both lists, each once; one that was given back stays so when it is new again. */
+  const merged = (before = [], now = []) => {
+    const items = new Map();
+    for (const { kind, id, key, again, quiet } of [...before, ...now]) {
+      const at = `${kind}|${id}`;
+      const given = again || items.get(at)?.again;
+      items.set(at, {
+        kind,
+        id,
+        ...(key && { key }),
+        ...(given && { again: given }),
+        ...(quiet && { quiet }),
+      });
+    }
+    return [...items.values()];
+  };
 
   /** What two calls of a sorting cost together. */
   const added = (cost, more) => ({
@@ -178,10 +188,25 @@ function createInitiativeCheck({
     return { others: [...theirs].map(([owner, items]) => ({ voice: owner, items })), cost };
   };
 
+  async function urgent(person, voices) {
+    if (!pushUrgent || voices == null) {
+      return;
+    }
+    try {
+      await pushUrgent({ person, voices: voices.map((voice) => voice.id) });
+    } catch (error) {
+      log.warn(`[initiative] ${person.id}: what cannot wait was not looked at (${error?.message})`);
+    }
+  }
+
   /** One claimed check of one person; returns the outcome word the log carries. */
   async function checkPerson(person, state, at) {
     const answer = await initiativeFor(person);
     if (!answer.runs) {
+      /** The plan's window holds the rounds, which ask a model; a push asks none. */
+      if (answer.reason === 'window') {
+        await urgent(person, await fetchSources(person));
+      }
       return answer.reason;
     }
     const voices = await fetchSources(person);
@@ -233,7 +258,13 @@ function createInitiativeCheck({
         }
         const known = new Set(seen);
         for (const item of seen ? items.filter(({ hash }) => !known.has(hash)) : []) {
-          fresh.push({ kind: source.kind, id: item.id, subject: item.subject, box });
+          fresh.push({
+            kind: source.kind,
+            id: item.id,
+            ...(item.key && { key: item.key }),
+            subject: item.subject,
+            box,
+          });
         }
         const hashes = items.map(({ hash }) => hash);
         cursors.push({ key, seen: [...new Set([...hashes, ...(seen ?? [])])].slice(0, MAX_SEEN) });
@@ -294,10 +325,12 @@ function createInitiativeCheck({
         retried,
         reason: counts.size > 0 ? 'new' : 'day',
         news: [...counts].map(([kind, count]) => ({ kind, count })),
-        /** What the round is told is its own, only of a box others read too. */
+        /** All that is new and its own, to count what it looked at; it is told only those of a box others read too. */
         items: merged(
           waiting?.items,
-          own.get(voice.id).filter(({ box }) => boxes.get(box)?.voices.size > 1),
+          own
+            .get(voice.id)
+            .map((item) => ({ ...item, quiet: !(boxes.get(item.box)?.voices.size > 1) })),
         ),
         shared: sharedWith(voice.id),
         others: merged(waiting?.others, others.get(voice.id)).slice(-MAX_OTHERS),
@@ -381,7 +414,10 @@ function createInitiativeCheck({
         }
         /** Asked once more only where it ran out before handing anything over: one that did would only spend it again. */
         /** What a round at its limit never looked at comes back at the next check, an item once. */
-        const back = (outcome?.unseen ?? []).filter((item) => !item.again).slice(0, MAX_BACK);
+        const atLimit = outcome?.limit != null || LIMITS.has(outcome?.ended);
+        const back = atLimit
+          ? (outcome.unseen ?? []).filter((item) => !item.again).slice(0, MAX_BACK)
+          : [];
         if (LIMITS.has(outcome?.ended) && !retried) {
           later.push(again());
         } else if (back.length > 0) {
@@ -423,6 +459,8 @@ function createInitiativeCheck({
         log.warn(`[initiative] ${person.id}: the last pass failed (${error?.message})`);
       }
     }
+    /** At every check, not only after rounds: what the night held back goes out in the morning. */
+    await urgent(person, voices);
     /** Looked at after the writes, so an account deleted meanwhile keeps nothing. */
     if ((await loadPerson(person.id)) == null) {
       await store.deleteInitiativeCheckByUser(person.id);

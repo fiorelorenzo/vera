@@ -755,6 +755,15 @@ test("TENANT_BROWSER_PANEL and the live service's address appear only when featu
   assert.doesNotMatch(on, /\{\{(?!VERA_USER_BANK)/);
   const tenant = fixtureTenant();
   tenant.features.browserPanel = false;
+  assert.doesNotMatch(renderEnv(tenant), /TENANT_BROWSER_(PANEL|LIVE_URL)/);
+});
+
+// The head tells the broker when a turn is over, panel or no panel.
+test("TENANT_BROWSER_BROKER_URL appears whenever features.browser is on, and only then", () => {
+  const tenant = fixtureTenant();
+  tenant.features.browserPanel = false;
+  assert.match(renderEnv(tenant), /^TENANT_BROWSER_BROKER_URL=http:\/\/127\.0\.0\.1:8322$/m);
+  tenant.features.browser = false;
   assert.doesNotMatch(renderEnv(tenant), /TENANT_BROWSER/);
 });
 

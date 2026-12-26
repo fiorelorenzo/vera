@@ -195,3 +195,108 @@ describe('who is in', () => {
     expect((await apps(users.ada)).status).toBe(404);
   });
 });
+
+describe('what an app remembered', () => {
+  let gate;
+  const asked = [];
+  let held;
+  let status;
+
+  beforeAll(async () => {
+    gate = await new Promise((resolve) => {
+      const made = http
+        .createServer((req, res) => {
+          const chunks = [];
+          req.on('data', (chunk) => chunks.push(chunk));
+          req.on('end', () => {
+            const url = new URL(req.url, 'http://gate.invalid');
+            const body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString()) : null;
+            asked.push({ path: url.pathname, auth: req.headers.authorization, body });
+            const tags = url.searchParams.getAll('tag');
+            const answer = body
+              ? { saved: 0, removed: 2 }
+              : { counts: Object.fromEntries(tags.map((tag) => [tag, held(tag)])) };
+            res.writeHead(status, { 'content-type': 'application/json' });
+            res.end(JSON.stringify(answer));
+          });
+        })
+        .listen(0, '127.0.0.1', () => resolve(made));
+    });
+    process.env.TENANT_MEMORY_GATE_URL = `http://127.0.0.1:${gate.address().port}`;
+    process.env.MEMORY_GATE_KEY = 'gate-key';
+  });
+  afterAll(async () => {
+    delete process.env.TENANT_MEMORY_GATE_URL;
+    delete process.env.MEMORY_GATE_KEY;
+    await new Promise((done) => gate.close(done));
+  });
+  beforeEach(() => {
+    asked.length = 0;
+    status = 200;
+    process.env.TENANT_ACCESS = JSON.stringify({
+      owner: 'owner@example.com',
+      member: { grants: [], voices: ['*'], connectors: ['*'] },
+      roles: [{ name: 'staff', members: ['ada@example.com'], grants: ['outside.connect'] }],
+      memoryServer: { name: 'memory', identity: 'vera-owner' },
+    });
+  });
+
+  const forget = (user, id, body) =>
+    fetch(`${origin}/api/tenant/outside/apps/${id}/memories`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${session(user)}`, 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+
+  it('counts by each access’s own tag, so another app of the same name is untouched', async () => {
+    const first = await connect(users.ada);
+    const second = await connect(users.ada);
+    const { accessTag } = require('~/server/services/outside/functions');
+    held = (tag) => ({ saved: tag === accessTag(first.grantId) ? 3 : 0, removed: 0 });
+    const shown = await listed(users.ada);
+    expect(Object.fromEntries(shown.map((each) => [each.id, each.memories]))).toEqual({
+      [first.grantId]: { saved: 3, removed: 0 },
+      [second.grantId]: undefined,
+    });
+    expect(accessTag(first.grantId)).not.toBe(accessTag(second.grantId));
+
+    const answer = await forget(users.ada, first.grantId, { remove: true });
+    expect(await answer.json()).toEqual({ saved: 0, removed: 2 });
+    expect(asked.at(-1)).toMatchObject({
+      path: `/remembered/vera-owner-${users.ada._id}`,
+      auth: 'Bearer gate-key',
+      body: { tag: accessTag(first.grantId), action: 'remove' },
+    });
+  });
+
+  it('asks about more than fifty accesses a few at a time, and says when the memory is paused', async () => {
+    const access = require('~/server/services/outside/access');
+    for (let n = 0; n < 60; n += 1) {
+      await access.give({
+        user: { id: String(users.ada._id), email: users.ada.email },
+        grantId: `grant-${n}`,
+        clientId: CLAUDE,
+        name: 'Claude Code',
+        days: 1,
+      });
+    }
+    held = () => ({ saved: 1, removed: 0 });
+    expect((await listed(users.ada)).filter((each) => each.memories?.saved === 1)).toHaveLength(60);
+    expect(asked).toHaveLength(2);
+
+    status = 423;
+    expect((await listed(users.ada))[0].memories).toEqual({ paused: true });
+    expect((await forget(users.ada, 'grant-0', { remove: true })).status).toBe(423);
+    status = 202;
+    expect((await forget(users.ada, 'grant-0', { remove: true })).status).toBe(202);
+  });
+
+  it('is nobody else’s to remove, and needs to be said which way', async () => {
+    const claude = await connect(users.ada);
+    held = () => ({ saved: 1, removed: 0 });
+    asked.length = 0;
+    expect((await forget(users.bea, claude.grantId, { remove: true })).status).toBe(404);
+    expect((await forget(users.ada, claude.grantId, {})).status).toBe(400);
+    expect(asked).toEqual([]);
+  });
+});

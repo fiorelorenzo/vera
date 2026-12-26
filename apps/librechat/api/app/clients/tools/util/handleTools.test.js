@@ -908,6 +908,49 @@ describe('Tool Handlers', () => {
       );
     });
 
+    /** TENANT-ONLY: the stored chat says whether a tool may keep anything, not the request's own flag. */
+    it.each([
+      ['a stored temporary chat whose later message says otherwise', { isTemporary: true }, false],
+      ['a chat that begins temporary', null, true],
+      ['a resumed approval of a temporary chat', undefined, true],
+    ])('marks the MCP tools of %s', async (_name, resolvedConversation, isTemporary) => {
+      mockGetServerConfig.mockResolvedValue({ type: 'streamable-http', url: 'http://x/mcp' });
+      mockCreateMCPTool.mockResolvedValue({ name: 'loaded-mcp-tool' });
+
+      await loadTools({
+        user: fakeUser._id.toString(),
+        tools: [`retain${Constants.mcp_delimiter}memory`],
+        options: {
+          req: {
+            user: { id: fakeUser._id.toString(), role: 'USER' },
+            body: { isTemporary },
+            ...(resolvedConversation !== undefined && { resolvedConversation }),
+          },
+        },
+      });
+
+      expect(mockCreateMCPTool).toHaveBeenCalledWith(expect.objectContaining({ temporary: true }));
+    });
+
+    it('marks no MCP tool of a saved chat, whatever its message says', async () => {
+      mockGetServerConfig.mockResolvedValue({ type: 'streamable-http', url: 'http://x/mcp' });
+      mockCreateMCPTool.mockResolvedValue({ name: 'loaded-mcp-tool' });
+
+      await loadTools({
+        user: fakeUser._id.toString(),
+        tools: [`retain${Constants.mcp_delimiter}memory`],
+        options: {
+          req: {
+            user: { id: fakeUser._id.toString(), role: 'USER' },
+            body: { isTemporary: true },
+            resolvedConversation: { isTemporary: false },
+          },
+        },
+      });
+
+      expect(mockCreateMCPTool).toHaveBeenCalledWith(expect.objectContaining({ temporary: false }));
+    });
+
     it('uses run-scoped MCP tool definitions before cache lookup', async () => {
       const serverName = 'body-scoped';
       const toolKey = `search${Constants.mcp_delimiter}${serverName}`;

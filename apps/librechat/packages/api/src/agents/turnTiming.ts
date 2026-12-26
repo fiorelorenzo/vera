@@ -117,7 +117,7 @@ export function markTurnStartup(
 /** Times a part of the wait before the first model call that runs beside the others, for the slow turn's log line. */
 export async function timeTurnPhase<T>(
   req: { turnPhases?: Record<string, number> },
-  phase: 'memory' | 'instructions',
+  phase: 'definitions' | 'memory' | 'instructions',
   work: Promise<T>,
 ): Promise<T> {
   const start = Date.now();
@@ -156,7 +156,8 @@ export function describeSlowTurn(
     ms == null ? 'n/a' : `${(ms / 1000).toFixed(1)} s`;
   return (
     `Slow turn: ${seconds(answeredAt - req.turnStartedAt)} to the model's first answer ` +
-    `(tools ${seconds(req.turnStartup?.initialized)}, run built at ${seconds(req.turnStartup?.run)}, ` +
+    `(tools ${seconds(req.turnStartup?.initialized)}, of which definitions ${seconds(req.turnPhases?.definitions)}, ` +
+    `run built at ${seconds(req.turnStartup?.run)}, ` +
     `memory ${seconds(req.turnPhases?.memory)}, ` +
     `instructions ${seconds(req.turnPhases?.instructions)}, model ${seconds(answeredAt - call.sentAt)})`
   );

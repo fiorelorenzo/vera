@@ -32,7 +32,7 @@ import { loadTenant } from "../../tenant/tenant.mjs";
 import { createAuthorizer, readDerivationKey } from "../../secrets/identity-service.mjs";
 import { ownerUserIdOf } from "../../tenant/scope.mjs";
 // The push transport.
-import { pushToEveryDevice, pushToSubscribers, closeNotifications, notificationStanding, drainClosures, subscriberIds } from "../notify/librechat-say.mjs";
+import { pushToEveryDevice, pushToSubscribers, closeNotifications, notificationStanding, drainClosures, subscriberIds, isLooking } from "../notify/librechat-say.mjs";
 import { createStuckGates } from "./stuck-gates.mjs";
 // The classifier and the gate itself live next door, so the `/browser-gate` route
 // below is only a transport for them.
@@ -41,6 +41,7 @@ import { createBrowserGateRoute, readBoundedJson } from "./browser-gate-route.mj
 import { createChatPauseRoute } from "./chat-pause-route.mjs";
 import { createChatReplyRoute } from "./chat-reply-route.mjs";
 import { createConnectionRoute } from "./connection-route.mjs";
+import { createInitiativeRoute } from "./initiative-route.mjs";
 // The screen handoffs live in their own file; the only thing this
 // process does for it is close the handoffs nothing supports any more, on the same cadence it
 // already polls gates on. `pollGates` below needs no change for it: a handoff's gate is
@@ -145,6 +146,7 @@ const POLL_INTERVAL_MS = 7000;
 const GATE_CLOSE_WINDOW_MS = 24 * 60 * 60 * 1000;
 
 const STATE_DIR = join(homedir(), ".local/state/agent-escalation");
+const initiative = createInitiativeRoute({ push: pushToEveryDevice, looking: isLooking, locale: tenantLocale });
 const connection = createConnectionRoute({
   push: pushToSubscribers,
   close: (tags, to) => closeNotifications({ tags, ...to }),
@@ -577,7 +579,7 @@ const server = createServer(async (req, res) => {
   // before a browser tool runs, the fork's resume path after the person answers the card). Same
   // loopback checks as every route here; they are JSON-only POSTs with the same bounded reader.
   // `/chat-pause/*` is the push of any question a chat paused on (`chat-pause-route.mjs`), `/chat-reply/ended` of a reply that ended
-  // (`chat-reply-route.mjs`), `/connection/sign-in` of a sign-in that ended and `/connection/outside` of an app outside Vera (`connection-route.mjs`): a signed person is enough for them, since they only ever reach that person's own devices.
+  // (`chat-reply-route.mjs`), `/connection/sign-in` of a sign-in that ended and `/connection/outside` of an app outside Vera (`connection-route.mjs`), `/initiative/urgent` of a matter that cannot wait (`initiative-route.mjs`): a signed person is enough for them, since they only ever reach that person's own devices.
   const chatRoutes = {
     "/browser-gate/preflight": browserGate.preflight,
     "/browser-gate/chat-decision": browserGate.chatDecision,
@@ -586,6 +588,7 @@ const server = createServer(async (req, res) => {
     "/chat-reply/ended": chatReply.ended,
     "/connection/sign-in": connection.signIn,
     "/connection/outside": connection.outside,
+    "/initiative/urgent": initiative.urgent,
   };
   const chatRoute = Object.hasOwn(chatRoutes, req.url) ? chatRoutes[req.url] : null;
   if (chatRoute && req.method === "POST") {
@@ -607,7 +610,9 @@ const server = createServer(async (req, res) => {
       return;
     }
     // Several users: the head also names whose question this is, signed (`x-vera-identity`, aud `escalation`).
-    const checked = authorizeHead(req.headers, req.url.startsWith("/chat-") ? undefined : "browser.use");
+    // A notice to the person about their own chats, accounts or rounds asks no capability: whoever has them is told, a browser or not.
+    const open = ["/chat-", "/connection/", "/initiative/"].some((prefix) => req.url.startsWith(prefix));
+    const checked = authorizeHead(req.headers, open ? undefined : "browser.use");
     if (!checked.ok) return refuse(checked.status, checked.reason);
     res.writeHead(200, { "content-type": "application/json" });
     res.end(JSON.stringify(await chatRoute(payload, checked.caller)));

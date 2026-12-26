@@ -23,7 +23,7 @@ import { textIn } from "./tenant-text.mjs";
 import { legalPage } from "./render-legal.mjs";
 import { SANDBOX_PATH, appsSandbox } from "../tenant/apps-host.mjs";
 import { isBrowserMount } from "../../guard/gated-tools.mjs";
-import { offersHandoff, profileOfMount, wantsWorkspaceTools, withShimFlag, WORKSPACE_TOOLS_FLAG } from "../services/browser-broker/profile-mount.mjs";
+import { offersHandoff, profileOfMount, wantsWorkspaceTools, withShimFlag, TURN_TABS_FLAG, WORKSPACE_TOOLS_FLAG } from "../services/browser-broker/profile-mount.mjs";
 import { identityPlaceholder, identityServers } from "../tenant/access-export.mjs";
 import { IDENTITY_HEADER } from "../secrets/identity.mjs";
 import { agentMode } from "../tenant/capabilities.mjs";
@@ -35,6 +35,7 @@ import { CREDENTIAL_ENV_ALIASES } from "./render-env.mjs";
 import { credentialOf, libreChatProviderName, providerOfRef, splitModelRef } from "../providers/model-providers.mjs";
 import { API_KEY_ENV, DEFAULT_SUBSCRIPTION_PROXY_PORT, subscriptionProxyUrl } from "../providers/subscription-proxy.mjs";
 import { HEAD_WATCH_FILE, hasAskingRules, isWatchedServer } from "../shared/tool-watch.mjs";
+import { chatPolicy } from "../services/settings/connector-catalog/chat.mjs";
 
 const DEFAULT_DOCS_DIR = "docs/develop/servers";
 
@@ -176,6 +177,8 @@ function buildServerEntry(server, tenant) {
     if (server.transport.args.some((a) => String(a).endsWith("browser-guard/mcp-shim.mjs"))) {
       // The key the service demands on /browser-gate/secret/* and /challenge, from the head's env (`secrets.env`).
       entry.env = { ...entry.env, BROWSER_INITIATOR: "person", BROWSER_GATE_KEY: "${BROWSER_GATE_KEY}" };
+      // The tabs a chat's turn opens are closed when it ends, on every browser mount.
+      if (isBrowserMount(server.name)) entry.args = withShimFlag(entry.args, TURN_TABS_FLAG);
     }
     // A mount that hands its own profile's screen over (`--handoff-tools`) is told which profile and where the escalation service is by its
     // environment, never by an argument or a tool argument: the URL names the profile and the bearer is the head's key the shim already holds
@@ -408,6 +411,9 @@ function buildToolApproval(servers) {
   // The head asks for any call that matches a rule, and for any call it cannot check (`docs/develop/write-approval-gate.md`, "Asking only for the calls that cannot be taken back").
   const askCalls = servers.flatMap((server) => server.askCalls.map((rule) => ({ tool: withServerSuffix(rule.tool, server.name), when: rule.when })));
   if (askCalls.length > 0) policy.askCalls = askCalls;
+  // What the product knows of a connector (`connector-catalog/chat.mjs`): read by the chat alone, so an installation gets it without editing its file.
+  const chat = chatPolicy(servers, HEAD_WATCH_FILE);
+  if (chat) policy.chat = chat;
   // `reason` is one endpoint-level template the card shows for every paused call; the SDK
   // interpolates `{tool}` (`createToolPolicyHook.mjs:14-17`). Emitted only when some server
   // actually declares `writeTools` (or opts into `gateUnclassified`), so a tenant curated the

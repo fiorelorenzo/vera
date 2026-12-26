@@ -485,7 +485,7 @@ export const KNOWN_TOOLS = new Set([
   "get_heapsnapshot_summary", "get_heapsnapshot_details", "get_heapsnapshot_class_nodes", "get_heapsnapshot_retainers", "close_heapsnapshot",
   "get_heapsnapshot_retaining_paths", "get_heapsnapshot_edges", "get_heapsnapshot_dominators", "compare_heapsnapshots", "get_heapsnapshot_duplicate_strings",
   "get_heapsnapshot_object_details", "query_heapsnapshot_objects", "get_tab_id", "open_devtools", "reveal_in_devtools", "get_devtools_comments", "resolve_devtools_comment",
-  "request_secret", "fill_secret",
+  "request_secret", "fill_secret", "keep_page",
   ...SCRIPT_TOOLS,
 ]);
 

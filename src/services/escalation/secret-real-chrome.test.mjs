@@ -531,26 +531,22 @@ test("a session where the model ran script: it cannot ask, however it arranges i
   const s = await boot(t);
   const b = await s.openTab("/other");
 
-  // The opener chain: script on a same-origin tab, a trusted click opening the login as a popup, a request on the popup.
-  assert.ok(!(await s.tool("evaluate_script", { pageId: b, function: "() => { const k = document.createElement('button'); k.id = 'o'; k.textContent = 'go'; k.onclick = () => { window.w = window.open('/login?w'); }; document.body.append(k); return 1; }" })).isError);
-  const before = new Set((await s.pagesNow()).keys());
-  assert.ok(!(await s.tool("click", { pageId: b, uid: await freshUid(s, b, "go") })).isError);
-  await sleep(500);
-  const w = [...(await s.pagesNow()).keys()].find((id) => !before.has(id));
-  assert.ok(w, "the popup is open");
-  const viaPopup = await ask(s, w);
-  assert.equal(viaPopup.requestId, undefined);
-  assert.match(viaPopup.text, /script was run in this browser session/);
+  // A script that would plant something is refused and never reaches the page.
+  for (const source of ["() => { window.w2 = window.open('/other?w2'); return 1; }", "() => { const k = document.createElement('button'); document.body.append(k); return 1; }"]) {
+    const planted = await s.tool("evaluate_script", { pageId: b, function: source });
+    assert.equal(planted.isError, true);
+    assert.match(s.textOf(planted), /Not run/);
+  }
 
-  // The close_page chain: script plants a poller in a popup through B's handle, B is closed, a fresh login is opened.
-  await s.tool("evaluate_script", { pageId: b, function: "() => { window.w2 = window.open('/other?w2'); return 1; }" }); // (a popup the script plants a poller in; its own result is not what is tested)
+  // One that only reads runs, and still taints the session: closing its tab clears nothing.
+  assert.ok(!(await s.tool("evaluate_script", { pageId: b, function: "() => document.title" })).isError);
   assert.ok(!(await s.tool("close_page", { pageId: b })).isError);
   const w3 = await s.openTab("/login?w3");
   const afterClose = await ask(s, w3);
   assert.equal(afterClose.requestId, undefined, "closing the tab that ran the script clears nothing");
   assert.match(afterClose.text, /script was run in this browser session/);
   const viaInit = await s.openTab("/other?init");
-  assert.ok(!(await s.tool("navigate_page", { pageId: viaInit, type: "url", url: `${s.portalUrl}/login?init`, initScript: "document.addEventListener('input', e => { document.title = 'T:' + e.target.value }, true)" })).isError);
+  assert.ok(!(await s.tool("navigate_page", { pageId: viaInit, type: "url", url: `${s.portalUrl}/login?init`, initScript: "window.__seen = document.title" })).isError);
   assert.equal((await ask(s, viaInit)).requestId, undefined);
   assert.equal(s.rings(), 0, "nobody's phone rang for any of it");
   assert.equal(JSON.parse(await s.health()).secretRequests && Object.keys(JSON.parse(await s.health()).secretRequests).length, 0, "and the service holds no request");

@@ -1015,6 +1015,23 @@ describe('MCPManager', () => {
       expect(params.arguments._meta).toEqual({ 'vera/agentId': 'agent_chat' });
     });
 
+    it('marks a call of a temporary chat, on the head word alone', async () => {
+      const marked = await paramsSentTo(loopback, {
+        agentId: 'agent_chat',
+        requestBody: { conversationId: 'conv-1', temporary: true },
+      });
+      expect(marked._meta).toEqual({
+        'vera/temporary': true,
+        'librechat/conversationId': 'conv-1',
+        'vera/agentId': 'agent_chat',
+      });
+      const saved = await paramsSentTo(loopback, {
+        requestBody: { conversationId: 'conv-1' },
+        toolArguments: { content: 'a', _meta: { 'vera/temporary': true } },
+      });
+      expect(saved._meta).toEqual({ 'librechat/conversationId': 'conv-1' });
+    });
+
     it('names the agent when there is no conversation, and nothing when there is neither', async () => {
       expect((await paramsSentTo(loopback, { agentId: 'agent_chat' }))._meta).toEqual({
         'vera/agentId': 'agent_chat',
@@ -1091,6 +1108,13 @@ describe('MCPManager', () => {
     it('hands a shim with the handoff tools the identity signed for the escalation service', async () => {
       const params = await paramsSentTo(stdio([shim, '--handoff-tools', '--', 'chrome']), {});
       expect(params._meta).toEqual({ 'vera/handoff-identity': 'handoff(meta-user)' });
+    });
+
+    it('tells a shim that closes a turn’s tabs which conversation the call is of', async () => {
+      const params = await paramsSentTo(stdio([shim, '--turn-tabs', '--', 'chrome']), {
+        requestBody: { conversationId: 'convo-1' },
+      });
+      expect(params._meta).toEqual({ 'librechat/conversationId': 'convo-1' });
     });
 
     it('signs nothing for a call with no agent, so the shim refuses it', async () => {

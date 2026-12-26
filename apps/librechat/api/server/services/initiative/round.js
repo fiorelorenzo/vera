@@ -19,6 +19,7 @@ const { makerTools, makeWork } = require('./maker');
 const { createToolbox } = require('./toolbox');
 const { askedRefs } = require('./asked');
 const { lastPass } = require('./lastPass');
+const { localTime } = require('./timezone');
 const { ofRounds, openMatters } = require('./feed');
 
 const MAX_OUTPUT_TOKENS = 8192;
@@ -189,11 +190,11 @@ async function runRound(round, { contextOf, loadPerson, initiativeFor, zoneOf })
   };
   let ended = 'failed';
   let limit;
-  /** How many of the new items a round at its limit never looked at: a blind round, not a cheap one. */
+  /** How many of the new items the round never looked at: a blind round, not a cheap one. */
   let unseen;
   const note = async () => {
     logger.info(
-      `[initiative] ${person.id}: the round of ${voice.id} ended (${ended}${limit ? ` at the ${limit} limit` : ''}, ${cost.calls} calls, ${cost.promptTokens} prompt (${cost.cacheReadTokens} read from cache) and ${cost.completionTokens} completion tokens${unseen ? `, ${unseen} new items never looked at` : ''})`,
+      `[initiative] ${person.id}: the round of ${voice.id} ended (${ended}${limit ? ` at the ${limit} limit` : ''}, ${cost.calls} calls, ${cost.promptTokens} prompt (${cost.cacheReadTokens} read from cache) and ${cost.completionTokens} completion tokens${unseen == null ? '' : `, ${unseen} new items never looked at`})`,
     );
     /** A record that could not be written fails nothing: the round ran, and its own error is the one to report. */
     await db
@@ -309,6 +310,31 @@ async function runLastPass({ person, ref, voices }, { zoneOf, languageOf, loadPe
           zone: await zoneOf(person),
         });
   if ((await loadPerson(person.id)) != null) {
+    /** A mark not pushed yet (the night, an unreachable phone) holds while its matter is open, whatever this pass says. */
+    const record = await db.getInitiativeCheck(person.id);
+    const now = Date.now();
+    const marked = new Set((brief.urgent ?? []).map(({ key }) => key));
+    const done = new Set((record?.pushed ?? []).map(({ key }) => key));
+    const waiting = new Set(
+      open.filter((row) => new Date(row.deadline ?? 0).getTime() > now).map((row) => row.key),
+    );
+    const held = (record?.brief?.urgent ?? []).filter(
+      ({ key }) => waiting.has(key) && !marked.has(key) && !done.has(key),
+    );
+    /** Each mark keeps when it was first given for the day it is due: a list read since then has shown it. */
+    const zone = await zoneOf(person);
+    const due = new Map(
+      open.map((row) => [row.key, row.deadline ? localTime(zone, row.deadline).day : undefined]),
+    );
+    const before = new Map((record?.brief?.urgent ?? []).map((mark) => [mark.key, mark]));
+    const since = (key) =>
+      before.get(key)?.day === due.get(key) ? before.get(key)?.at : undefined;
+    brief.urgent = [...(brief.urgent ?? []), ...held].map(({ key, private: hidden }) => ({
+      key,
+      private: hidden,
+      at: since(key) ?? brief.at,
+      day: due.get(key),
+    }));
     await db.saveInitiativeCheck(person.id, { brief });
   }
 }

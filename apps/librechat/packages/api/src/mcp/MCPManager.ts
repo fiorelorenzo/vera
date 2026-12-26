@@ -88,7 +88,12 @@ import { guardUnattendedOAuth } from './oauth/unattended';
 import { OAuthLifecycleRelay } from './oauth/pending';
 import { getMCPAgentConnectionKey } from './utils';
 import { isOwnedAbortError } from '~/utils/errors';
-import { shimIdentityMeta, withTenantCall } from '~/utils/tenantPlaceholders';
+import {
+  markBrowserConversation,
+  startsTurnTabs,
+  shimIdentityMeta,
+  withTenantCall,
+} from '~/utils/tenantPlaceholders';
 import { markMCPToolResultError } from './status';
 import { withMCPRequestSignal } from './signal';
 import { MCPConnection } from './connection';
@@ -2026,9 +2031,13 @@ Please follow these instructions when using tools from the respective MCP server
         );
         const tenantMeta =
           tenantLoopback &&
-          (typeof requestBody?.conversationId === 'string' || typeof agentId === 'string')
+          (typeof requestBody?.conversationId === 'string' ||
+            typeof agentId === 'string' ||
+            requestBody?.temporary === true)
             ? {
                 _meta: {
+                  /** The chat is temporary: the memory gate and the services that keep things refuse what would keep something of it. */
+                  ...(requestBody?.temporary === true && { 'vera/temporary': true }),
                   ...(typeof requestBody?.conversationId === 'string' && {
                     'librechat/conversationId': requestBody.conversationId,
                   }),
@@ -2049,9 +2058,18 @@ Please follow these instructions when using tools from the respective MCP server
              * for this call, so its file tools save into the voice's folder as that person and its handoff is theirs. Only that server gets them (`shimIdentityMeta`).
              */
             const identityMeta = shimIdentityMeta(rawConfig, user);
-            const callMeta = identityMeta
-              ? { ...tenantMeta?._meta, ...identityMeta }
-              : tenantMeta?._meta;
+            /** TENANT-ONLY: a browser mount that closes a turn's tabs (`--turn-tabs`, a stdio server too) is told which conversation the call is of. */
+            const tabsMeta =
+              startsTurnTabs(rawConfig) && typeof requestBody?.conversationId === 'string'
+                ? { 'librechat/conversationId': requestBody.conversationId }
+                : undefined;
+            if (tabsMeta) {
+              markBrowserConversation(tabsMeta['librechat/conversationId']);
+            }
+            const callMeta =
+              identityMeta || tabsMeta
+                ? { ...tenantMeta?._meta, ...tabsMeta, ...identityMeta }
+                : tenantMeta?._meta;
             if (isScheduledMCPBearer(requestScopedConnections) && directBearerRecovery) {
               if (!scheduledBearerInvocation)
                 throw new ScheduledMCPBearerError('tool_policy_denied', serverName);

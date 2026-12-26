@@ -1,0 +1,1385 @@
+{
+ "reads": [
+  "debug_docs_runtime_info_mcp_google",
+  "debug_table_structure_mcp_google",
+  "ReadCodingSessionTrace_mcp_linear",
+  "ViewImage_mcp_linear",
+  "SuggestCustomerProperties_mcp_linear",
+  "SuggestCustomerRequestProperties_mcp_linear",
+  "SuggestDocumentProperties_mcp_linear",
+  "SuggestIconProperties_mcp_linear",
+  "SuggestInitiativeProperties_mcp_linear",
+  "SuggestIssueProperties_mcp_linear",
+  "SuggestProjectProperties_mcp_linear",
+  "getJiraIssue_mcp_jira",
+  "listJiraIssueComments_mcp_jira",
+  "searchJiraIssuesUsingJql_mcp_jira",
+  "WixREADME_mcp_wix",
+  "SearchWixRESTDocumentation_mcp_wix",
+  "SearchWixSDKDocumentation_mcp_wix",
+  "SearchWixWDSDocumentation_mcp_wix",
+  "SearchWixCLIDocumentation_mcp_wix",
+  "SearchWixHeadlessDocumentation_mcp_wix",
+  "SearchBuildAppsDocumentation_mcp_wix",
+  "SearchDevelopmentDocumentation_mcp_wix",
+  "SearchWixHelpCenter_mcp_wix",
+  "SearchWixAPISpec_mcp_wix",
+  "ReadFullDocsArticle_mcp_wix",
+  "ReadFullDocsMethodSchema_mcp_wix",
+  "BrowseWixRESTDocsMenu_mcp_wix",
+  "ListWixSites_mcp_wix",
+  "GetSiteContext_mcp_wix",
+  "CheckDomainAvailability_mcp_wix",
+  "GetSuggestedDomains_mcp_wix",
+  "SearchSiteTemplates_mcp_wix",
+  "pullSiteCreationJob_mcp_wix"
+ ],
+ "readCalls": [
+  {
+   "tools": [
+    "manage_focus_time_mcp_google",
+    "manage_out_of_office_mcp_google"
+   ],
+   "when": [
+    {
+     "argument": "action",
+     "oneOf": [
+      "list"
+     ]
+    }
+   ],
+   "optional": [
+    {
+     "argument": "calendar_id",
+     "oneOf": [
+      "primary"
+     ]
+    },
+    {
+     "argument": "user_google_email",
+     "any": true
+    }
+   ],
+   "plain": [
+    "time_min",
+    "time_max",
+    "max_results"
+   ]
+  },
+  {
+   "tools": [
+    "CallWixSiteAPI_mcp_wix",
+    "ManageWixSite_mcp_wix"
+   ],
+   "when": [
+    {
+     "argument": "method",
+     "oneOf": [
+      "GET",
+      "HEAD"
+     ]
+    },
+    {
+     "argument": "url",
+     "pattern": "^https://(www\\.)?wixapis\\.com/[\\s\\S]*$"
+    }
+   ],
+   "optional": [
+    {
+     "argument": "siteId",
+     "any": true
+    },
+    {
+     "argument": "body",
+     "any": true
+    },
+    {
+     "argument": "reason",
+     "any": true
+    },
+    {
+     "argument": "whyNotExecuteWixAPI",
+     "any": true
+    },
+    {
+     "argument": "sourceDocUrl",
+     "any": true
+    }
+   ]
+  },
+  {
+   "tools": [
+    "CallWixSiteAPI_mcp_wix",
+    "ManageWixSite_mcp_wix"
+   ],
+   "when": [
+    {
+     "argument": "method",
+     "oneOf": [
+      "POST"
+     ]
+    },
+    {
+     "argument": "url",
+     "pattern": "^https://(www\\.)?wixapis\\.com/[A-Za-z0-9_./-]*/(query|search|count|aggregate)(\\?[\\s\\S]*)?$"
+    }
+   ],
+   "optional": [
+    {
+     "argument": "siteId",
+     "any": true
+    },
+    {
+     "argument": "body",
+     "any": true
+    },
+    {
+     "argument": "reason",
+     "any": true
+    },
+    {
+     "argument": "whyNotExecuteWixAPI",
+     "any": true
+    },
+    {
+     "argument": "sourceDocUrl",
+     "any": true
+    }
+   ]
+  },
+  {
+   "tools": [
+    "ExecuteWixAPI_mcp_wix"
+   ],
+   "when": [
+    {
+     "argument": "code",
+     "script": {
+      "client": "wix.request",
+      "reads": [
+       [
+        {
+         "argument": "method",
+         "oneOf": [
+          "GET",
+          "HEAD"
+         ]
+        },
+        {
+         "argument": "url",
+         "pattern": "^https://(www\\.)?wixapis\\.com/[\\s\\S]*$"
+        }
+       ],
+       [
+        {
+         "argument": "method",
+         "oneOf": [
+          "POST"
+         ]
+        },
+        {
+         "argument": "url",
+         "pattern": "^https://(www\\.)?wixapis\\.com/[A-Za-z0-9_./-]*/(query|search|count|aggregate)(\\?[\\s\\S]*)?$"
+        }
+       ]
+      ]
+     }
+    }
+   ],
+   "optional": [
+    {
+     "argument": "siteId",
+     "any": true
+    },
+    {
+     "argument": "reason",
+     "any": true
+    },
+    {
+     "argument": "sourceDocUrls",
+     "any": true
+    }
+   ]
+  }
+ ],
+ "writeCalls": [
+  {
+   "tools": [
+    "modify_gmail_message_labels_mcp_google"
+   ],
+   "optional": [
+    {
+     "argument": "user_google_email",
+     "any": true
+    }
+   ],
+   "plain": [
+    "message_id",
+    "add_label_ids",
+    "remove_label_ids"
+   ]
+  },
+  {
+   "tools": [
+    "batch_modify_gmail_message_labels_mcp_google"
+   ],
+   "optional": [
+    {
+     "argument": "user_google_email",
+     "any": true
+    }
+   ],
+   "plain": [
+    "message_ids",
+    "add_label_ids",
+    "remove_label_ids"
+   ]
+  },
+  {
+   "tools": [
+    "draft_gmail_message_mcp_google"
+   ],
+   "optional": [
+    {
+     "argument": "body_format",
+     "oneOf": [
+      "plain"
+     ]
+    },
+    {
+     "argument": "to",
+     "any": true
+    },
+    {
+     "argument": "cc",
+     "any": true
+    },
+    {
+     "argument": "bcc",
+     "any": true
+    },
+    {
+     "argument": "from_email",
+     "any": true
+    },
+    {
+     "argument": "in_reply_to",
+     "any": true
+    },
+    {
+     "argument": "references",
+     "any": true
+    },
+    {
+     "argument": "user_google_email",
+     "any": true
+    }
+   ],
+   "plain": [
+    "subject",
+    "body",
+    "from_name",
+    "thread_id",
+    "include_signature"
+   ]
+  },
+  {
+   "tools": [
+    "create_doc_mcp_google"
+   ],
+   "optional": [
+    {
+     "argument": "user_google_email",
+     "any": true
+    }
+   ],
+   "plain": [
+    "title",
+    "content"
+   ]
+  },
+  {
+   "tools": [
+    "modify_doc_text_mcp_google"
+   ],
+   "optional": [
+    {
+     "argument": "user_google_email",
+     "any": true
+    }
+   ],
+   "plain": [
+    "document_id",
+    "start_index",
+    "end_index",
+    "text",
+    "bold",
+    "italic",
+    "underline",
+    "font_size",
+    "font_family"
+   ]
+  },
+  {
+   "tools": [
+    "find_and_replace_doc_mcp_google"
+   ],
+   "optional": [
+    {
+     "argument": "user_google_email",
+     "any": true
+    }
+   ],
+   "plain": [
+    "document_id",
+    "find_text",
+    "replace_text",
+    "match_case"
+   ]
+  },
+  {
+   "tools": [
+    "create_spreadsheet_mcp_google"
+   ],
+   "optional": [
+    {
+     "argument": "user_google_email",
+     "any": true
+    }
+   ],
+   "plain": [
+    "title",
+    "sheet_names"
+   ]
+  },
+  {
+   "tools": [
+    "create_sheet_mcp_google"
+   ],
+   "optional": [
+    {
+     "argument": "user_google_email",
+     "any": true
+    }
+   ],
+   "plain": [
+    "spreadsheet_id",
+    "sheet_name"
+   ]
+  },
+  {
+   "tools": [
+    "create_presentation_mcp_google"
+   ],
+   "optional": [
+    {
+     "argument": "user_google_email",
+     "any": true
+    }
+   ],
+   "plain": [
+    "title"
+   ]
+  },
+  {
+   "tools": [
+    "create_calendar_mcp_google"
+   ],
+   "optional": [
+    {
+     "argument": "user_google_email",
+     "any": true
+    }
+   ],
+   "plain": [
+    "summary",
+    "description",
+    "timezone"
+   ]
+  },
+  {
+   "tools": [
+    "create_drive_file_mcp_google"
+   ],
+   "optional": [
+    {
+     "argument": "mime_type",
+     "pattern": "^(text/plain|text/markdown|application/pdf|image/(png|jpeg)|application/vnd\\.google-apps\\.(document|presentation))$"
+    },
+    {
+     "argument": "folder_id",
+     "oneOf": [
+      "root"
+     ]
+    },
+    {
+     "argument": "user_google_email",
+     "any": true
+    }
+   ],
+   "plain": [
+    "file_name",
+    "content"
+   ]
+  },
+  {
+   "tools": [
+    "create_drive_folder_mcp_google"
+   ],
+   "optional": [
+    {
+     "argument": "parent_folder_id",
+     "oneOf": [
+      "root"
+     ]
+    },
+    {
+     "argument": "user_google_email",
+     "any": true
+    }
+   ],
+   "plain": [
+    "folder_name"
+   ]
+  },
+  {
+   "tools": [
+    "copy_drive_file_mcp_google"
+   ],
+   "optional": [
+    {
+     "argument": "parent_folder_id",
+     "oneOf": [
+      "root"
+     ]
+    },
+    {
+     "argument": "user_google_email",
+     "any": true
+    }
+   ],
+   "plain": [
+    "file_id",
+    "new_name"
+   ]
+  },
+  {
+   "tools": [
+    "export_doc_to_pdf_mcp_google"
+   ],
+   "optional": [
+    {
+     "argument": "folder_id",
+     "oneOf": [
+      "root"
+     ]
+    },
+    {
+     "argument": "user_google_email",
+     "any": true
+    }
+   ],
+   "plain": [
+    "document_id",
+    "pdf_filename"
+   ]
+  },
+  {
+   "tools": [
+    "import_to_google_doc_mcp_google"
+   ],
+   "when": [
+    {
+     "argument": "source_format",
+     "oneOf": [
+      "md",
+      "markdown",
+      "txt",
+      "text",
+      "plain"
+     ]
+    }
+   ],
+   "optional": [
+    {
+     "argument": "folder_id",
+     "oneOf": [
+      "root"
+     ]
+    },
+    {
+     "argument": "user_google_email",
+     "any": true
+    }
+   ],
+   "plain": [
+    "file_name",
+    "content"
+   ]
+  },
+  {
+   "tools": [
+    "insert_doc_image_mcp_google"
+   ],
+   "when": [
+    {
+     "argument": "image_source",
+     "pattern": "^[A-Za-z0-9_-]+$"
+    }
+   ],
+   "optional": [
+    {
+     "argument": "user_google_email",
+     "any": true
+    }
+   ],
+   "plain": [
+    "document_id",
+    "index",
+    "width",
+    "height"
+   ]
+  },
+  {
+   "tools": [
+    "update_drive_file_mcp_google"
+   ],
+   "optional": [
+    {
+     "argument": "user_google_email",
+     "any": true
+    }
+   ],
+   "plain": [
+    "file_id",
+    "name",
+    "description",
+    "starred",
+    "trashed"
+   ]
+  },
+  {
+   "tools": [
+    "manage_event_mcp_google"
+   ],
+   "when": [
+    {
+     "argument": "action",
+     "oneOf": [
+      "create"
+     ]
+    }
+   ],
+   "optional": [
+    {
+     "argument": "send_updates",
+     "oneOf": [
+      "none"
+     ]
+    },
+    {
+     "argument": "visibility",
+     "oneOf": [
+      "default",
+      "private"
+     ]
+    },
+    {
+     "argument": "calendar_id",
+     "oneOf": [
+      "primary"
+     ]
+    },
+    {
+     "argument": "user_google_email",
+     "any": true
+    }
+   ],
+   "plain": [
+    "start_time",
+    "end_time",
+    "summary",
+    "description",
+    "timezone",
+    "recurrence",
+    "location",
+    "start_timezone",
+    "end_timezone",
+    "add_google_meet",
+    "reminders",
+    "method",
+    "minutes",
+    "use_default_reminders",
+    "transparency",
+    "color_id"
+   ]
+  },
+  {
+   "tools": [
+    "manage_focus_time_mcp_google",
+    "manage_out_of_office_mcp_google"
+   ],
+   "when": [
+    {
+     "argument": "action",
+     "oneOf": [
+      "create"
+     ]
+    },
+    {
+     "argument": "auto_decline_mode",
+     "oneOf": [
+      "declineNone"
+     ]
+    }
+   ],
+   "optional": [
+    {
+     "argument": "calendar_id",
+     "oneOf": [
+      "primary"
+     ]
+    },
+    {
+     "argument": "user_google_email",
+     "any": true
+    }
+   ],
+   "plain": [
+    "start_time",
+    "end_time",
+    "summary",
+    "description",
+    "timezone",
+    "recurrence",
+    "chat_status"
+   ]
+  },
+  {
+   "tools": [
+    "manage_gmail_label_mcp_google"
+   ],
+   "when": [
+    {
+     "argument": "action",
+     "oneOf": [
+      "create",
+      "update"
+     ]
+    }
+   ],
+   "optional": [
+    {
+     "argument": "user_google_email",
+     "any": true
+    }
+   ],
+   "plain": [
+    "name",
+    "label_id",
+    "label_list_visibility",
+    "message_list_visibility",
+    "background_color",
+    "text_color",
+    "clear_color"
+   ]
+  },
+  {
+   "tools": [
+    "manage_doc_tab_mcp_google"
+   ],
+   "when": [
+    {
+     "argument": "action",
+     "oneOf": [
+      "create",
+      "update",
+      "rename",
+      "move",
+      "populate"
+     ]
+    }
+   ],
+   "optional": [
+    {
+     "argument": "user_google_email",
+     "any": true
+    }
+   ],
+   "plain": [
+    "document_id",
+    "title",
+    "index",
+    "tab_id",
+    "parent_tab_id",
+    "markdown_text",
+    "replace_existing"
+   ]
+  },
+  {
+   "tools": [
+    "manage_sheet_tab_mcp_google"
+   ],
+   "when": [
+    {
+     "argument": "action",
+     "oneOf": [
+      "create",
+      "update",
+      "rename",
+      "move",
+      "add"
+     ]
+    }
+   ],
+   "optional": [
+    {
+     "argument": "user_google_email",
+     "any": true
+    }
+   ],
+   "plain": [
+    "spreadsheet_id",
+    "sheet_name",
+    "new_name",
+    "new_index"
+   ]
+  },
+  {
+   "tools": [
+    "manage_named_range_mcp_google"
+   ],
+   "when": [
+    {
+     "argument": "action",
+     "oneOf": [
+      "create",
+      "update",
+      "rename",
+      "add"
+     ]
+    }
+   ],
+   "optional": [
+    {
+     "argument": "user_google_email",
+     "any": true
+    }
+   ],
+   "plain": [
+    "spreadsheet_id",
+    "name",
+    "range_name",
+    "named_range_id",
+    "new_name",
+    "new_range"
+   ]
+  },
+  {
+   "tools": [
+    "manage_conditional_formatting_mcp_google"
+   ],
+   "when": [
+    {
+     "argument": "action",
+     "oneOf": [
+      "create",
+      "update",
+      "add"
+     ]
+    }
+   ],
+   "optional": [
+    {
+     "argument": "user_google_email",
+     "any": true
+    }
+   ],
+   "plain": [
+    "spreadsheet_id",
+    "range_name",
+    "condition_type",
+    "condition_values",
+    "background_color",
+    "text_color",
+    "rule_index",
+    "sheet_name"
+   ]
+  },
+  {
+   "tools": [
+    "CreateAttachmentFromUpload_mcp_linear",
+    "CreateCustomer_mcp_linear",
+    "CreateCustomerRequest_mcp_linear",
+    "CreateDocument_mcp_linear",
+    "CreateDocumentTemplate_mcp_linear",
+    "CreateFile_mcp_linear",
+    "CreateInitiative_mcp_linear",
+    "CreateInitiativeLabel_mcp_linear",
+    "CreateInitiativeView_mcp_linear",
+    "CreateIssueLabel_mcp_linear",
+    "CreateIssueTemplate_mcp_linear",
+    "CreateIssueView_mcp_linear",
+    "CreateProjectLabel_mcp_linear",
+    "CreateProjectMilestone_mcp_linear",
+    "CreateProjectTemplate_mcp_linear",
+    "CreateProjectView_mcp_linear",
+    "CreateTeamResource_mcp_linear",
+    "CreateWorkspaceResource_mcp_linear",
+    "UpdateAttachment_mcp_linear",
+    "UpdateCustomer_mcp_linear",
+    "UpdateCustomerRequest_mcp_linear",
+    "UpdateCycle_mcp_linear",
+    "UpdateDocument_mcp_linear",
+    "UpdateDocumentTemplate_mcp_linear",
+    "UpdateInboxNotification_mcp_linear",
+    "UpdateInitiative_mcp_linear",
+    "UpdateInitiativeLabel_mcp_linear",
+    "UpdateInitiativeView_mcp_linear",
+    "UpdateIssueLabel_mcp_linear",
+    "UpdateIssueTemplate_mcp_linear",
+    "UpdateIssueView_mcp_linear",
+    "UpdateProject_mcp_linear",
+    "UpdateProjectLabel_mcp_linear",
+    "UpdateProjectMilestone_mcp_linear",
+    "UpdateProjectTemplate_mcp_linear",
+    "UpdateProjectView_mcp_linear",
+    "UpdatePullRequestReviewFinding_mcp_linear",
+    "UpdateTeamResource_mcp_linear",
+    "UpdateWorkspaceResource_mcp_linear",
+    "UpsertInitiativeUpdateDraft_mcp_linear",
+    "UpsertProjectUpdateDraft_mcp_linear"
+   ],
+   "plain": [
+    "attachedTo",
+    "attachment",
+    "blockedByLocalIds",
+    "body",
+    "children",
+    "color",
+    "content",
+    "createdAt",
+    "customer",
+    "customerRequest",
+    "cycle",
+    "date",
+    "dateTime",
+    "defaultValue",
+    "description",
+    "displayOptions",
+    "document",
+    "domains",
+    "dueDate",
+    "duration",
+    "emoji",
+    "encoding",
+    "endsWith",
+    "estimate",
+    "externalIds",
+    "facet",
+    "field",
+    "filter",
+    "findingId",
+    "folder",
+    "groupType",
+    "grouping",
+    "health",
+    "icon",
+    "id",
+    "ids",
+    "important",
+    "index",
+    "indexes",
+    "initialIssues",
+    "initiative",
+    "initiativeId",
+    "initiatives",
+    "isArchived",
+    "isBlockedBy",
+    "isBlocking",
+    "isDuplicateOf",
+    "isDuplicatedBy",
+    "isGroup",
+    "isRead",
+    "isRelatedTo",
+    "issue",
+    "issueRelations",
+    "issues",
+    "key",
+    "keyDocument",
+    "label",
+    "labelGroup",
+    "labels",
+    "layout",
+    "localId",
+    "milestone",
+    "milestoneIndex",
+    "milestones",
+    "mimeType",
+    "name",
+    "next",
+    "nextTo",
+    "notification",
+    "options",
+    "ordering",
+    "orderingDirection",
+    "parent",
+    "parentDocument",
+    "parentInitiative",
+    "path",
+    "paths",
+    "personal",
+    "pinId",
+    "placeholder",
+    "placement",
+    "points",
+    "position",
+    "priority",
+    "project",
+    "projectId",
+    "projectMilestone",
+    "projectRelations",
+    "rejected",
+    "relationships",
+    "required",
+    "resolution",
+    "revenue",
+    "section",
+    "showCompletedIssues",
+    "showSubIssues",
+    "showTriageIssues",
+    "size",
+    "slaBreachDate",
+    "slaType",
+    "snoozedUntil",
+    "snoozedUntilAt",
+    "startDate",
+    "startsWith",
+    "state",
+    "status",
+    "subGrouping",
+    "subtitle",
+    "summary",
+    "targetDate",
+    "team",
+    "teamId",
+    "teams",
+    "templateDescription",
+    "tier",
+    "title",
+    "type",
+    "unrelatedTo",
+    "updatedAt",
+    "value",
+    "values",
+    "user_google_email"
+   ]
+  },
+  {
+   "tools": [
+    "CreateIssue_mcp_linear",
+    "UpdateIssue_mcp_linear",
+    "BulkUpdateIssue_mcp_linear"
+   ],
+   "optional": [
+    {
+     "argument": "assignee",
+     "oneOf": [
+      "me"
+     ]
+    }
+   ],
+   "plain": [
+    "attachedTo",
+    "attachment",
+    "blockedByLocalIds",
+    "body",
+    "children",
+    "color",
+    "content",
+    "createdAt",
+    "customer",
+    "customerRequest",
+    "cycle",
+    "date",
+    "dateTime",
+    "defaultValue",
+    "description",
+    "displayOptions",
+    "document",
+    "domains",
+    "dueDate",
+    "duration",
+    "emoji",
+    "encoding",
+    "endsWith",
+    "estimate",
+    "externalIds",
+    "facet",
+    "field",
+    "filter",
+    "findingId",
+    "folder",
+    "groupType",
+    "grouping",
+    "health",
+    "icon",
+    "id",
+    "ids",
+    "important",
+    "index",
+    "indexes",
+    "initialIssues",
+    "initiative",
+    "initiativeId",
+    "initiatives",
+    "isArchived",
+    "isBlockedBy",
+    "isBlocking",
+    "isDuplicateOf",
+    "isDuplicatedBy",
+    "isGroup",
+    "isRead",
+    "isRelatedTo",
+    "issue",
+    "issueRelations",
+    "issues",
+    "key",
+    "keyDocument",
+    "label",
+    "labelGroup",
+    "labels",
+    "layout",
+    "localId",
+    "milestone",
+    "milestoneIndex",
+    "milestones",
+    "mimeType",
+    "name",
+    "next",
+    "nextTo",
+    "notification",
+    "options",
+    "ordering",
+    "orderingDirection",
+    "parent",
+    "parentDocument",
+    "parentInitiative",
+    "path",
+    "paths",
+    "personal",
+    "pinId",
+    "placeholder",
+    "placement",
+    "points",
+    "position",
+    "priority",
+    "project",
+    "projectId",
+    "projectMilestone",
+    "projectRelations",
+    "rejected",
+    "relationships",
+    "required",
+    "resolution",
+    "revenue",
+    "section",
+    "showCompletedIssues",
+    "showSubIssues",
+    "showTriageIssues",
+    "size",
+    "slaBreachDate",
+    "slaType",
+    "snoozedUntil",
+    "snoozedUntilAt",
+    "startDate",
+    "startsWith",
+    "state",
+    "status",
+    "subGrouping",
+    "subtitle",
+    "summary",
+    "targetDate",
+    "team",
+    "teamId",
+    "teams",
+    "templateDescription",
+    "tier",
+    "title",
+    "type",
+    "unrelatedTo",
+    "updatedAt",
+    "value",
+    "values",
+    "user_google_email"
+   ]
+  },
+  {
+   "tools": [
+    "DeleteDocument_mcp_linear",
+    "DeleteInitiative_mcp_linear",
+    "DeleteIssue_mcp_linear",
+    "DeleteProject_mcp_linear",
+    "PinDocument_mcp_linear",
+    "RestoreDocument_mcp_linear",
+    "RestoreInitiative_mcp_linear",
+    "RestoreInitiativeLabel_mcp_linear",
+    "RestoreIssue_mcp_linear",
+    "RestoreIssueLabel_mcp_linear",
+    "RestoreProject_mcp_linear",
+    "RestoreProjectLabel_mcp_linear",
+    "RetireInitiativeLabel_mcp_linear",
+    "RetireIssueLabel_mcp_linear",
+    "RetireProjectLabel_mcp_linear"
+   ],
+   "plain": [
+    "id",
+    "ids"
+   ]
+  },
+  {
+   "tools": [
+    "SetReminder_mcp_linear"
+   ],
+   "plain": [
+    "id",
+    "date",
+    "dateTime",
+    "duration"
+   ]
+  },
+  {
+   "tools": [
+    "createJiraIssue_mcp_jira",
+    "editJiraIssue_mcp_jira",
+    "transitionJiraIssue_mcp_jira"
+   ],
+   "optional": [
+    {
+     "argument": "cloudId",
+     "any": true
+    }
+   ],
+   "plain": [
+    "projectKey",
+    "projectIdOrKey",
+    "issueIdOrKey",
+    "issueType",
+    "issueTypeName",
+    "summary",
+    "description",
+    "parent",
+    "labels",
+    "priority",
+    "duedate",
+    "name",
+    "id",
+    "key",
+    "contentFormat",
+    "responseContentFormat",
+    "actionSource",
+    "targetStatus",
+    "transition",
+    "fields",
+    "issuetype",
+    "project"
+   ]
+  }
+ ],
+ "hints": {
+  "watch": "/watch.json",
+  "servers": {
+   "google": "http://127.0.0.1:8771/mcp",
+   "linear": "https://mcp.linear.app/mcp",
+   "jira": "https://mcp.atlassian.com/v2/mcp",
+   "wix": "https://mcp.wix.com/mcp"
+  },
+  "except": [
+   "send_gmail_message_mcp_google",
+   "set_publish_settings_mcp_google",
+   "manage_gmail_filter_mcp_google",
+   "start_google_auth_mcp_google",
+   "get_gmail_attachment_content_mcp_google",
+   "get_drive_file_download_url_mcp_google",
+   "batch_modify_gmail_message_labels_mcp_google",
+   "create_calendar_mcp_google",
+   "create_doc_mcp_google",
+   "create_form_mcp_google",
+   "create_presentation_mcp_google",
+   "create_sheet_mcp_google",
+   "create_spreadsheet_mcp_google",
+   "create_table_with_data_mcp_google",
+   "find_and_replace_doc_mcp_google",
+   "format_sheet_range_mcp_google",
+   "insert_doc_elements_mcp_google",
+   "modify_doc_text_mcp_google",
+   "modify_gmail_message_labels_mcp_google",
+   "move_sheet_rows_mcp_google",
+   "resize_sheet_dimensions_mcp_google",
+   "update_doc_headers_footers_mcp_google",
+   "update_paragraph_style_mcp_google",
+   "get_gmail_message_content_mcp_google",
+   "manage_event_mcp_google",
+   "manage_focus_time_mcp_google",
+   "manage_out_of_office_mcp_google",
+   "manage_drive_access_mcp_google",
+   "set_drive_file_permissions_mcp_google",
+   "update_drive_file_mcp_google",
+   "copy_drive_file_mcp_google",
+   "create_drive_folder_mcp_google",
+   "create_drive_file_mcp_google",
+   "export_doc_to_pdf_mcp_google",
+   "import_to_google_doc_mcp_google",
+   "import_to_google_sheets_mcp_google",
+   "import_to_google_slides_mcp_google",
+   "insert_doc_image_mcp_google",
+   "draft_gmail_message_mcp_google",
+   "modify_sheet_values_mcp_google",
+   "append_table_rows_mcp_google",
+   "batch_update_doc_mcp_google",
+   "batch_update_presentation_mcp_google",
+   "batch_update_form_mcp_google",
+   "manage_gmail_label_mcp_google",
+   "manage_doc_tab_mcp_google",
+   "manage_sheet_tab_mcp_google",
+   "manage_named_range_mcp_google",
+   "manage_conditional_formatting_mcp_google",
+   "manage_document_comment_mcp_google",
+   "manage_presentation_comment_mcp_google",
+   "manage_spreadsheet_comment_mcp_google",
+   "CreateInitiativeUpdate_mcp_linear",
+   "CreateProject_mcp_linear",
+   "CreateProjectSlackChannel_mcp_linear",
+   "CreateProjectUpdate_mcp_linear",
+   "EditComment_mcp_linear",
+   "EditPullRequestComment_mcp_linear",
+   "PostComment_mcp_linear",
+   "ResolveComment_mcp_linear",
+   "ShareDocument_mcp_linear",
+   "SubmitPullRequestReview_mcp_linear",
+   "SubmitToolFeedback_mcp_linear",
+   "UpdateInitiativeUpdate_mcp_linear",
+   "UpdateProjectUpdate_mcp_linear",
+   "UpdatePullRequest_mcp_linear",
+   "CreateUserSkill_mcp_linear",
+   "SaveReviewCriterion_mcp_linear",
+   "UpdateRiskAssessment_mcp_linear",
+   "UpdateUserSkill_mcp_linear",
+   "AddTeamMember_mcp_linear",
+   "BulkAddTeamMember_mcp_linear",
+   "CreateAutomation_mcp_linear",
+   "CreateTeam_mcp_linear",
+   "DeleteAttachment_mcp_linear",
+   "DeleteAutomation_mcp_linear",
+   "DeleteComment_mcp_linear",
+   "DeleteCustomer_mcp_linear",
+   "DeleteCustomerRequest_mcp_linear",
+   "DeleteDocumentTemplate_mcp_linear",
+   "DeleteInitiativeLabel_mcp_linear",
+   "DeleteIssueLabel_mcp_linear",
+   "DeleteProjectLabel_mcp_linear",
+   "DeleteInitiativeUpdate_mcp_linear",
+   "DeleteInitiativeUpdateDraft_mcp_linear",
+   "DeleteInitiativeView_mcp_linear",
+   "DeleteIssueView_mcp_linear",
+   "DeleteProjectMilestone_mcp_linear",
+   "DeleteProjectUpdate_mcp_linear",
+   "DeleteProjectUpdateDraft_mcp_linear",
+   "DeleteProjectView_mcp_linear",
+   "DeletePullRequestComment_mcp_linear",
+   "DeleteReviewCriterion_mcp_linear",
+   "DeleteTeamResource_mcp_linear",
+   "DeleteUserSkill_mcp_linear",
+   "DeleteWorkspaceResource_mcp_linear",
+   "EditAutomation_mcp_linear",
+   "EnablePullRequestAutoMerge_mcp_linear",
+   "MergeInitiativeLabels_mcp_linear",
+   "MergeIssueLabels_mcp_linear",
+   "MergeProjectLabels_mcp_linear",
+   "MergePullRequest_mcp_linear",
+   "PromptCodingSession_mcp_linear",
+   "RemoveTeamMember_mcp_linear",
+   "RerunPullRequestReview_mcp_linear",
+   "RetryPullRequestCheck_mcp_linear",
+   "RunAutomation_mcp_linear",
+   "StopCodingSession_mcp_linear",
+   "UpdateAutomation_mcp_linear",
+   "UpdateTeam_mcp_linear",
+   "UpdateTeamMemberRole_mcp_linear",
+   "CreateAttachmentFromUpload_mcp_linear",
+   "CreateCustomer_mcp_linear",
+   "CreateCustomerRequest_mcp_linear",
+   "CreateDocument_mcp_linear",
+   "CreateDocumentTemplate_mcp_linear",
+   "CreateFile_mcp_linear",
+   "CreateInitiative_mcp_linear",
+   "CreateInitiativeLabel_mcp_linear",
+   "CreateInitiativeView_mcp_linear",
+   "CreateIssueLabel_mcp_linear",
+   "CreateIssueTemplate_mcp_linear",
+   "CreateIssueView_mcp_linear",
+   "CreateProjectLabel_mcp_linear",
+   "CreateProjectMilestone_mcp_linear",
+   "CreateProjectTemplate_mcp_linear",
+   "CreateProjectView_mcp_linear",
+   "CreateTeamResource_mcp_linear",
+   "CreateWorkspaceResource_mcp_linear",
+   "DeleteDocument_mcp_linear",
+   "DeleteInitiative_mcp_linear",
+   "DeleteIssue_mcp_linear",
+   "DeleteProject_mcp_linear",
+   "PinDocument_mcp_linear",
+   "PrepareFileUpload_mcp_linear",
+   "RestoreDocument_mcp_linear",
+   "RestoreInitiative_mcp_linear",
+   "RestoreInitiativeLabel_mcp_linear",
+   "RestoreIssue_mcp_linear",
+   "RestoreIssueLabel_mcp_linear",
+   "RestoreProject_mcp_linear",
+   "RestoreProjectLabel_mcp_linear",
+   "RetireInitiativeLabel_mcp_linear",
+   "RetireIssueLabel_mcp_linear",
+   "RetireProjectLabel_mcp_linear",
+   "SetReminder_mcp_linear",
+   "UpdateAttachment_mcp_linear",
+   "UpdateCustomer_mcp_linear",
+   "UpdateCustomerRequest_mcp_linear",
+   "UpdateCycle_mcp_linear",
+   "UpdateDocument_mcp_linear",
+   "UpdateDocumentTemplate_mcp_linear",
+   "UpdateInboxNotification_mcp_linear",
+   "UpdateInitiative_mcp_linear",
+   "UpdateInitiativeLabel_mcp_linear",
+   "UpdateInitiativeView_mcp_linear",
+   "UpdateIssueLabel_mcp_linear",
+   "UpdateIssueTemplate_mcp_linear",
+   "UpdateIssueView_mcp_linear",
+   "UpdateProject_mcp_linear",
+   "UpdateProjectLabel_mcp_linear",
+   "UpdateProjectMilestone_mcp_linear",
+   "UpdateProjectTemplate_mcp_linear",
+   "UpdateProjectView_mcp_linear",
+   "UpdatePullRequestReviewFinding_mcp_linear",
+   "UpdateTeamResource_mcp_linear",
+   "UpdateWorkspaceResource_mcp_linear",
+   "UpsertInitiativeUpdateDraft_mcp_linear",
+   "UpsertProjectUpdateDraft_mcp_linear",
+   "CreateIssue_mcp_linear",
+   "UpdateIssue_mcp_linear",
+   "BulkUpdateIssue_mcp_linear",
+   "get_gmail_attachment_content_mcp_linear",
+   "get_drive_file_download_url_mcp_linear",
+   "addOrEditJiraIssueComment_mcp_jira",
+   "executeDestructive_mcp_jira",
+   "executeWrite_mcp_jira",
+   "createJiraIssue_mcp_jira",
+   "editJiraIssue_mcp_jira",
+   "transitionJiraIssue_mcp_jira",
+   "get_gmail_attachment_content_mcp_jira",
+   "get_drive_file_download_url_mcp_jira",
+   "CallWixSiteAPI_mcp_wix",
+   "ManageWixSite_mcp_wix",
+   "ExecuteWixAPI_mcp_wix"
+  ]
+ }
+}

@@ -91,6 +91,21 @@ export const WORKSPACE_IDENTITY_TTL_SEC = 300;
 const WORKSPACE_TOOLS_FLAG = '--workspace-tools';
 const HANDOFF_TOOLS_FLAG = '--handoff-tools';
 
+/** The shim flag the renderer adds to every browser mount, so the tabs a turn opens are closed when it ends (`guard/mcp-shim.mjs`). */
+const TURN_TABS_FLAG = '--turn-tabs';
+
+/** Whether `config` is the browser guard's shim started with `--turn-tabs`: it is told which conversation each call is of. */
+export const startsTurnTabs = (config?: unknown): boolean => hasShimFlag(config, TURN_TABS_FLAG);
+
+/** The conversations that have called such a shim and whose tabs are still to be closed, so a turn with no browser asks nothing. */
+const browserConversations = new Set<string>();
+export const markBrowserConversation = (conversationId: string): void => {
+  browserConversations.add(conversationId);
+};
+/** Whether `conversationId` had such a call, forgetting it: the caller marks it again when its tabs could not all be closed. */
+export const takeBrowserConversation = (conversationId: string): boolean =>
+  browserConversations.delete(conversationId);
+
 /**
  * The flags of the browser guard's shim in `config`, when it starts that shim: the arguments between the shim's path and the `--` that starts
  * the browser server's command. The same word after the `--` is an argument of the browser server.
@@ -108,6 +123,9 @@ export function shimFlags(config?: unknown): string[] {
   const sep = args.indexOf('--', shim + 1);
   return args.slice(shim + 1, sep < 0 ? undefined : sep);
 }
+
+/** Whether `config` is the browser guard's shim started with `flag` among its own flags. */
+const hasShimFlag = (config: unknown, flag: string): boolean => shimFlags(config).includes(flag);
 
 /**
  * TENANT-ONLY. The identities the browser guard's own tools act as, for one call, signed by the head exactly as the header of an HTTP server is (the same

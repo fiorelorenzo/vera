@@ -147,7 +147,7 @@ test("a browser mount whose voice mounts the workspace gets --workspace-tools an
   const before = structuredClone(tenant.servers.find((s) => s.name === "browser-studio").transport.args);
   const rendered = parseYaml(renderLibrechat(tenant));
   const studio = rendered.mcpServers["browser-studio"];
-  assert.deepEqual(studio.args.slice(0, 4), ["/app/browser-guard/mcp-shim.mjs", "--workspace-tools", "--handoff-tools", "--"]);
+  assert.deepEqual(studio.args.slice(0, 5), ["/app/browser-guard/mcp-shim.mjs", "--workspace-tools", "--turn-tabs", "--handoff-tools", "--"]);
   assert.deepEqual([studio.env.BROWSER_WORKSPACE_URL, studio.env.BROWSER_WORKSPACE_KEY, studio.env.BROWSER_WORKSPACE_MOUNT], ["http://127.0.0.1:8330", "${WORKSPACE_API_KEY}", "browser-studio"]);
   assert.equal(JSON.stringify(studio.args).includes("WORKSPACE_API_KEY"), false, "no credential, not even its name, in the argv");
   assert.equal(studio.env.VERA_IDENTITY_KEY, undefined, "no key that signs is given to a mount");
@@ -338,7 +338,7 @@ test("a mount switches the typed-password tools on with the flag before the --, 
   browser.transport.args.splice(at, 0, "--secret-tools");
   const rendered = parseYaml(renderLibrechat(tenant));
   const args = rendered.mcpServers.browser.args;
-  assert.deepEqual(args.slice(0, 3), ["/app/browser-guard/mcp-shim.mjs", "--secret-tools", "--"]);
+  assert.deepEqual(args.slice(0, 4), ["/app/browser-guard/mcp-shim.mjs", "--turn-tabs", "--secret-tools", "--"]);
   assert.equal(rendered.mcpServers["browser-studio"].args.includes("--secret-tools"), false, "per mount: the others stay dark");
 });
 
@@ -347,19 +347,19 @@ test("a mount keeps a picture of each page with --page-frames before the --, whi
   const browser = tenant.servers.find((x) => x.name === "browser");
   browser.transport.args.splice(browser.transport.args.indexOf("--"), 0, "--page-frames");
   const rendered = parseYaml(renderLibrechat(tenant));
-  assert.deepEqual(rendered.mcpServers.browser.args.slice(0, 3), ["/app/browser-guard/mcp-shim.mjs", "--page-frames", "--"]);
+  assert.deepEqual(rendered.mcpServers.browser.args.slice(0, 4), ["/app/browser-guard/mcp-shim.mjs", "--turn-tabs", "--page-frames", "--"]);
   for (const other of ["browser-studio"]) assert.equal(rendered.mcpServers[other].args.includes("--page-frames"), false, "per mount: the others keep no picture");
   // The flag sits beside the secret tools' without either changing the other.
   browser.transport.args.splice(1, 0, "--secret-tools");
   const both = parseYaml(renderLibrechat(tenant)).mcpServers.browser.args;
-  assert.deepEqual(both.slice(0, 4), ["/app/browser-guard/mcp-shim.mjs", "--secret-tools", "--page-frames", "--"]);
+  assert.deepEqual(both.slice(0, 5), ["/app/browser-guard/mcp-shim.mjs", "--turn-tabs", "--secret-tools", "--page-frames", "--"]);
 });
 
 // A mount that hands its own profile's screen over is told which profile, where the escalation service is and who is asking by its environment.
 test("a mount with --handoff-tools gets the escalation address of its own profile and its person, and no key", () => {
   const rendered = parseYaml(renderLibrechat(fixtureTenant()));
   const studio = rendered.mcpServers["browser-studio"];
-  assert.deepEqual(studio.args.slice(0, 3), ["/app/browser-guard/mcp-shim.mjs", "--handoff-tools", "--"]);
+  assert.deepEqual(studio.args.slice(0, 4), ["/app/browser-guard/mcp-shim.mjs", "--turn-tabs", "--handoff-tools", "--"]);
   assert.deepEqual(studio.env, {
     BROWSER_TOKEN: "${BROWSER_TOKEN_STUDIO}",
     BROWSER_INITIATOR: "person",
