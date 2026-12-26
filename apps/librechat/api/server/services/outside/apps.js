@@ -4,6 +4,8 @@
  * What the request screen says of an app that asks to come in, and what it would reach.
  */
 const mongoose = require('mongoose');
+const { getTenantId } = require('@librechat/data-schemas');
+const { tenantSchema } = require('../tenantScope');
 const { recordAuditEntry } = require('~/models');
 const tenantAccess = require('~/server/services/tenantAccess');
 
@@ -73,7 +75,7 @@ function choiceModel() {
   if (mongoose.models.TenantOutsideChoice) {
     return mongoose.models.TenantOutsideChoice;
   }
-  const schema = new mongoose.Schema(
+  const schema = tenantSchema(
     {
       userId: { type: String, required: true, unique: true },
       /** `{ "<function>": "<level>" }`: `memory`, `skills`, `projects`, `connector:<name>`, `voice:<id>`. */
@@ -177,6 +179,7 @@ async function choicesOf(person, config) {
 /** A change of somebody's switches, in the head's audit log: who changed them and each function's level from then on. */
 const auditChange = (userId, actor, levels) =>
   recordAuditEntry({
+    tenantId: getTenantId(),
     action: 'outside_function.changed',
     actor,
     target: { type: 'outside_function', id: userId, name: 'outside functions' },

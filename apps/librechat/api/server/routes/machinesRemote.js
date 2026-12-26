@@ -1,6 +1,6 @@
 const http = require('node:http');
 const express = require('express');
-const { logger } = require('@librechat/data-schemas');
+const { logger, runInTenant } = require('@librechat/data-schemas');
 const { pipeToUpstream } = require('~/server/services/relayPipe');
 const tenantAccess = require('~/server/services/tenantAccess');
 const tenantEscalation = require('~/server/services/TenantEscalationClient');
@@ -1120,7 +1120,8 @@ function attachBrowserUpgrade(server) {
       return;
     }
     socket.on('error', () => {});
-    browserUpgrade(req, socket, head).catch((error) => {
+    /* No express middleware runs before an upgrade: the installation's tenant, as every door of a machine's key is in. */
+    runInTenant(undefined, async () => browserUpgrade(req, socket, head)).catch((error) => {
       logger.error(`[machines] a browser upgrade failed: ${error.message}`);
       if (!socket.destroyed) {
         refuseUpgrade(socket, 502, 'Bad Gateway');

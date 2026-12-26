@@ -7,7 +7,7 @@
  */
 const { createHash } = require('node:crypto');
 const mongoose = require('mongoose');
-const { logger } = require('@librechat/data-schemas');
+const { logger, tenantCollection } = require('@librechat/data-schemas');
 const { SourceError, createSession, textOf } = require('./session');
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -171,8 +171,7 @@ function createReader({ person, contextOf, agents, now }) {
       return [];
     }
     const since = new Date(now - 2 * DAY_MS);
-    const conversations = await mongoose.connection
-      .collection('conversations')
+    const conversations = await tenantCollection(mongoose.connection.collection('conversations'))
       .find(
         {
           user: person.id,
@@ -185,8 +184,7 @@ function createReader({ person, contextOf, agents, now }) {
       )
       .limit(MAX_ITEMS)
       .toArray();
-    const messages = await mongoose.connection
-      .collection('messages')
+    const messages = await tenantCollection(mongoose.connection.collection('messages'))
       .find(
         {
           user: person.id,

@@ -1,0 +1,224 @@
+/**
+ * TENANT-ONLY. Two tenants in one database, with isolation strict: neither reads, counts, searches or erases the other's, a
+ * query with no tenant is refused, every collection is judged (`config/tenant-stamp.js`), and stamping the records of before
+ * twice changes nothing the second time.
+ */
+process.env.TENANT_ISOLATION_STRICT = 'true';
+process.env.VERA_TENANT_ID = 'alpha';
+
+const { readFileSync, readdirSync } = require('node:fs');
+const { join, resolve } = require('node:path');
+const mongoose = require('mongoose');
+const { MongoMemoryServer } = require('mongodb-memory-server');
+const {
+  createModels,
+  createMethods,
+  tenantStorage,
+  runAsSystem,
+  tenantCollection,
+  installationTenantId,
+} = require('@librechat/data-schemas');
+const { SCOPED, OUTSIDE, stampTenant } = require('../../../../config/tenant-stamp');
+
+const FORK = resolve(__dirname, '../../../..');
+const MARK = Symbol.for('librechat:tenantIsolation');
+const inTenant = (tenantId, work) => tenantStorage.run({ tenantId }, work);
+
+/** Every source file under `dir`, tests, fixtures and built output aside. */
+function sources(dir) {
+  const skip =
+    /node_modules|^dist$|__tests__|__mocks__|^test$|[.-](spec|test|fixture|helper)\.[cm]?[jt]s$|\.d\.ts$|^harness\.ts$/;
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    if (skip.test(entry.name)) {
+      return [];
+    }
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) {
+      return sources(path);
+    }
+    return /\.[cm]?[jt]s$/.test(entry.name) ? [path] : [];
+  });
+}
+
+const HEAD = ['api', 'packages/api/src', 'packages/data-schemas/src'].map((dir) => join(FORK, dir));
+
+let server;
+let models;
+
+beforeAll(async () => {
+  server = await MongoMemoryServer.create();
+  await mongoose.connect(server.getUri(), { autoIndex: false, autoCreate: false });
+  createModels(mongoose);
+  createMethods(mongoose, {});
+  require('~/server/services/tenantGuests').guestModel();
+  models = Object.values(mongoose.models);
+}, 120_000);
+
+afterAll(async () => {
+  await mongoose.disconnect();
+  await server?.stop();
+});
+
+beforeEach(async () => {
+  await mongoose.connection.db.dropDatabase();
+});
+
+describe('every collection is judged', () => {
+  it('has each model of the head and its packages in one of the two lists', () => {
+    const found = new Set();
+    const named =
+      /(?:\b(?:mongoose|connection|conn|db|database)\.|(?<![.\w]))model(?:<[^()]{0,200}?>)?\(\s*["']([A-Z][A-Za-z]+)["']\s*,/g;
+    for (const path of HEAD.flatMap(sources)) {
+      for (const [, name] of readFileSync(path, 'utf8').matchAll(named)) {
+        found.add(name);
+      }
+    }
+    expect(found).toContain('TenantOutsideState');
+    const pluralize = mongoose.pluralize();
+    const judged = [...SCOPED, ...Object.keys(OUTSIDE)];
+    const unjudged = [...found, ...models.map((model) => model.modelName)]
+      .map((name) => mongoose.models[name]?.collection.collectionName ?? pluralize(name))
+      .filter((collection) => !judged.includes(collection));
+    expect(unjudged).toEqual([]);
+    expect(SCOPED.filter((name) => name in OUTSIDE)).toEqual([]);
+  });
+
+  it('keeps each scoped model in its tenant through the plugin, and none it judged outside', () => {
+    for (const model of models) {
+      const collection = model.collection.collectionName;
+      if (collection === 'systemgrants') {
+        continue;
+      }
+      expect([collection, model.schema[MARK] === true]).toEqual([
+        collection,
+        SCOPED.includes(collection),
+      ]);
+      if (SCOPED.includes(collection)) {
+        expect([collection, model.schema.path('tenantId') != null]).toEqual([collection, true]);
+      }
+    }
+  });
+
+  it('declares no schema of the head without its tenant', () => {
+    const bare = [];
+    for (const path of sources(join(FORK, 'api/server/services'))) {
+      const text = readFileSync(path, 'utf8');
+      if (/new mongoose\.Schema\(/.test(text) && !path.endsWith('tenantScope.js')) {
+        bare.push(path.slice(FORK.length + 1));
+      }
+    }
+    /* The installation's signing keys alone (`outside/store.js`). */
+    expect(bare).toEqual(['api/server/services/outside/store.js']);
+  });
+});
+
+describe('two tenants in one database', () => {
+  const scopedModels = () => models.filter((model) => model.schema[MARK] === true);
+
+  it('lets neither read, count, search, change or erase the other one', async () => {
+    const checked = [];
+    for (const model of scopedModels()) {
+      const name = model.collection.collectionName;
+      await model.collection.insertMany([
+        { tenantId: 'alpha', marker: 'alpha' },
+        { tenantId: 'beta', marker: 'beta' },
+      ]);
+      await inTenant('alpha', async () => {
+        const found = await model.find({}).lean();
+        expect([name, found.map((row) => row.tenantId)]).toEqual([name, ['alpha']]);
+        expect([name, await model.countDocuments({})]).toEqual([name, 1]);
+        expect([name, await model.distinct('tenantId')]).toEqual([name, ['alpha']]);
+        const [sum] = await model.aggregate([{ $count: 'n' }]);
+        expect([name, sum.n]).toEqual([name, 1]);
+        expect([name, await model.findOne({ marker: 'beta' }).lean()]).toEqual([name, null]);
+      });
+      checked.push(name);
+    }
+    expect(checked.length).toBeGreaterThan(50);
+    for (const model of scopedModels()) {
+      await inTenant('alpha', async () => model.deleteMany({}));
+      const left = await model.collection.find({}).toArray();
+      expect([model.collection.collectionName, left.map((row) => row.tenantId)]).toEqual([
+        model.collection.collectionName,
+        ['beta'],
+      ]);
+    }
+  }, 60_000);
+
+  it('refuses a query with no tenant', async () => {
+    const { Message, Conversation, User, TenantGuest } = mongoose.models;
+    for (const model of [Message, Conversation, User, TenantGuest]) {
+      await expect(model.find({}).lean()).rejects.toThrow('without tenant context');
+      await expect(model.countDocuments({})).rejects.toThrow('without tenant context');
+    }
+    const native = tenantCollection(mongoose.connection.collection('quickprompts'));
+    expect(() => native.findOne({})).toThrow('without tenant context');
+  });
+
+  it('keeps a native collection in its tenant, and lets the system see every one', async () => {
+    const raw = mongoose.connection.collection('quickprompts');
+    await raw.insertMany([
+      { user: 'a', tenantId: 'alpha' },
+      { user: 'b', tenantId: 'beta' },
+    ]);
+    const native = tenantCollection(raw);
+    await inTenant('alpha', async () => {
+      expect(await native.countDocuments({})).toBe(1);
+      expect(await native.findOne({ user: 'b' })).toBeNull();
+      expect((await native.deleteMany({})).deletedCount).toBe(1);
+    });
+    await runAsSystem(async () => {
+      expect((await native.find({}).toArray()).map((row) => row.user)).toEqual(['b']);
+    });
+  });
+});
+
+describe('stamping the records of before', () => {
+  it('gives each scoped record the tenant, leaves the rest, and changes nothing the second time', async () => {
+    const db = mongoose.connection.db;
+    for (const name of SCOPED) {
+      await db.collection(name).insertOne({ marker: name });
+    }
+    await db.collection('users').insertOne({ tenantId: 'beta', marker: 'theirs' });
+    await db.collection('auditlogs').insertOne({ marker: 'chain' });
+    await db
+      .collection('systemgrants')
+      .insertOne({ principalType: 'role', principalId: 'ADMIN', capability: 'access:admin' });
+
+    const first = await stampTenant(db, installationTenantId());
+    expect(Object.keys(first.stamped).sort()).toEqual([...SCOPED].sort());
+    expect(Object.values(first.stamped).every((count) => count === 1)).toBe(true);
+    expect((await db.collection('users').findOne({ marker: 'theirs' })).tenantId).toBe('beta');
+    expect((await db.collection('auditlogs').findOne({})).tenantId).toBeUndefined();
+    expect(
+      (await db.collection('systemgrants').findOne({ principalId: 'ADMIN' })).tenantId,
+    ).toBeUndefined();
+
+    expect(await stampTenant(db, 'alpha')).toEqual({ stamped: {}, refused: {} });
+  });
+
+  it('leaves a record a unique index refuses, and stamps the others', async () => {
+    const roles = mongoose.connection.db.collection('accessroles');
+    await roles.createIndex({ accessRoleId: 1, tenantId: 1 }, { unique: true });
+    await roles.insertMany([
+      { accessRoleId: 'viewer', tenantId: 'alpha' },
+      { accessRoleId: 'viewer' },
+      { accessRoleId: 'editor' },
+    ]);
+    const { stamped, refused } = await stampTenant(mongoose.connection.db, 'alpha');
+    expect(stamped.accessroles).toBe(1);
+    expect(refused).toEqual({ accessroles: 1 });
+  });
+
+  it("takes a tenantless role for the installation's only while its tenant has none of that name", async () => {
+    const roles = mongoose.connection.db.collection('roles');
+    await roles.insertMany([
+      { name: 'ADMIN', tenantId: 'alpha' },
+      { name: 'ADMIN' },
+      { name: 'USER' },
+    ]);
+    const { stamped, refused } = await stampTenant(mongoose.connection.db, 'alpha');
+    expect([stamped.roles, refused]).toEqual([1, {}]);
+    expect(await roles.countDocuments({ name: 'ADMIN', tenantId: { $exists: false } })).toBe(1);
+  });
+});

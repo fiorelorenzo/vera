@@ -19,7 +19,7 @@ const mongoose = require('mongoose');
 const passport = require('passport');
 const compression = require('compression');
 const cookieParser = require('cookie-parser');
-const { logger, runAsSystem } = require('@librechat/data-schemas');
+const { logger, runAsSystem, runAsInstallation } = require('@librechat/data-schemas');
 const mongoSanitize = require('express-mongo-sanitize');
 const {
   isEnabled,
@@ -517,7 +517,9 @@ if (cluster.isMaster) {
     }
 
     /** Seed database (idempotent) */
-    await runAsSystem(seedDatabase);
+    /* TENANT-ONLY: as `server/index.js`. */
+    await require('./services/tenantScope').stampInstallationRecords();
+    await runAsInstallation(seedDatabase);
 
     /* Mirrors `server/index.js`; `runAsSystem` for tenant-isolated File. */
     runAsSystem(sweepOrphanedPreviews).catch((err) => {
@@ -548,7 +550,7 @@ if (cluster.isMaster) {
       basePath: path.resolve(__dirname, '../..'),
     });
     expiredFileSweep.configure({ appConfig, loadAppConfig: getAppConfig });
-    await runAsSystem(async () => {
+    await runAsInstallation(async () => {
       await performStartupChecks(appConfig);
       await updateInterfacePerms({
         appConfig,

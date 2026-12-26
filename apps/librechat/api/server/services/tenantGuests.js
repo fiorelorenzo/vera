@@ -22,6 +22,7 @@
  */
 const crypto = require('node:crypto');
 const mongoose = require('mongoose');
+const { tenantSchema } = require('./tenantScope');
 const { logger } = require('@librechat/data-schemas');
 const { GUEST_ROLE } = require('./guestRole');
 const { BARE_ADDRESS } = require('./tenantMail');
@@ -58,9 +59,9 @@ function guestModel() {
   if (mongoose.models.TenantGuest) {
     return mongoose.models.TenantGuest;
   }
-  const schema = new mongoose.Schema({
+  const schema = tenantSchema({
     userId: { type: String, required: true, unique: true },
-    email: { type: String, required: true, unique: true, lowercase: true, trim: true },
+    email: { type: String, required: true, lowercase: true, trim: true },
     inviterId: { type: String, required: true, index: true },
     inviterEmail: { type: String, default: '' },
     scope: { type: [String], default: [] },
@@ -73,6 +74,8 @@ function guestModel() {
     /** Whether what ending leaves to do (sessions, grants, connections) is done: the sweep repeats it until it is. */
     swept: { type: Boolean, default: false },
   });
+  /* One guest of an address in each tenant. */
+  schema.index({ email: 1, tenantId: 1 }, { unique: true });
   return mongoose.model('TenantGuest', schema);
 }
 
@@ -299,7 +302,7 @@ function createGuests(deps) {
     const userId = String(record.userId);
     /* The record outlives the account it was made for. When that account is gone, or is no longer a guest (a member since: a former guest taken on by an
        invite), there is nothing to end, and nothing of a member's may be touched: the record is only closed. */
-    const account = await User.findById(userId, 'role').lean();
+    const account = await User.findById(userId, 'role tenantId').lean();
     if (account == null || account.role !== GUEST_ROLE) {
       await Guest.updateOne(
         { _id: record._id },
@@ -339,7 +342,7 @@ function createGuests(deps) {
     await step('retire', () => retire(userId, stampedAt));
     await step('grants', () => removeGrants(userId));
     await step('connections', () => closeConnections(userId));
-    await step('generations', () => abortGenerations(userId));
+    await step('generations', () => abortGenerations(userId, account.tenantId));
     await step('links', () => forgetLinks(record.email));
     if (failures.length === 0) {
       /* Last, once nothing of it is left to retire: the account goes, so the address is free for company sign-in or a new guest. */
@@ -600,9 +603,9 @@ function defaultGuests() {
         return Array.isArray(domains) ? domains : [];
       },
       closeConnections: (userId) => require('./liveConnections').closeUser(userId),
-      abortGenerations: async (userId) => {
+      abortGenerations: async (userId, tenantId) => {
         const { GenerationJobManager } = require('@librechat/api');
-        for (const id of await GenerationJobManager.getActiveJobIdsForUser(userId)) {
+        for (const id of await GenerationJobManager.getActiveJobIdsForUser(userId, tenantId)) {
           await GenerationJobManager.abortJob(id);
         }
       },

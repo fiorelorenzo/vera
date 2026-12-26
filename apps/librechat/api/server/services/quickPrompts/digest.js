@@ -24,7 +24,7 @@
  */
 const { createHash } = require('node:crypto');
 const mongoose = require('mongoose');
-const { CHAT_SOURCE } = require('@librechat/data-schemas');
+const { CHAT_SOURCE, tenantCollection } = require('@librechat/data-schemas');
 const { NOT_A_NOTE } = require('~/server/services/tenantNotes');
 const { MARK } = require('./compute');
 
@@ -114,13 +114,14 @@ async function withWhereTheyStand(db, userId, topics, now) {
   return topics;
 }
 
-/** The collections the digest reads, as native collections of the connection. */
+/** The collections the digest reads, as native collections of the connection, in the tenant of the context. */
 function digestCollections(connection = mongoose.connection) {
+  const collection = (name) => tenantCollection(connection.collection(name));
   return {
-    conversations: connection.collection('conversations'),
-    schedules: connection.collection('schedules'),
-    scheduleruns: connection.collection('scheduleruns'),
-    messages: connection.collection('messages'),
+    conversations: collection('conversations'),
+    schedules: collection('schedules'),
+    scheduleruns: collection('scheduleruns'),
+    messages: collection('messages'),
   };
 }
 

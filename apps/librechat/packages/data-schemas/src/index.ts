@@ -184,6 +184,16 @@ export {
   isReservedTenantId,
 } from './config/tenantContext';
 export type { TenantContext } from './config/tenantContext';
+/* TENANT-ONLY: the one tenant a head serves where no signed-in account says, and the rule for native queries. */
+export {
+  installationTenantId,
+  runInTenant,
+  runAsInstallation,
+  tenantMatch,
+  tenantCollection,
+} from './config/installationTenant';
+export type { TenantCollection } from './config/installationTenant';
+export { applyTenantIsolation } from './models/plugins/tenantIsolation';
 export {
   MCPServerNameMigrationError,
   createMCPAuthorityLookupIndexes,

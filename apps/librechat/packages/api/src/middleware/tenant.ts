@@ -7,6 +7,7 @@ import {
   logger,
   SYSTEM_TENANT_ID,
   isReservedTenantId,
+  installationTenantId,
 } from '@librechat/data-schemas';
 import type { Response, NextFunction, RequestHandler } from 'express';
 import type { TenantContext } from '@librechat/data-schemas';
@@ -108,16 +109,20 @@ export function buildTenantContext(
 export function buildRequestContext(req: ContextRequest): TenantContext {
   const requestContext = buildSafeRequestLogContext(req);
 
+  /* TENANT-ONLY: a request nobody has signed in to is the installation's (`VERA_TENANT_ID`), never what it says itself. */
+  const tenantId = installationTenantId();
   return {
     requestId: requestContext.request_id,
     requestMethod: requestContext.request_method,
     requestPath: requestContext.request_path,
+    ...(tenantId && { tenantId }),
   };
 }
 
 /**
  * Establishes safe, request-level correlation before authentication. It carries
- * no tenant or user identity, so strict tenant isolation remains fail-closed.
+ * no user identity, and no tenant unless the installation serves one, so strict
+ * tenant isolation otherwise remains fail-closed.
  */
 export function requestContextMiddleware(
   req: ContextRequest,
@@ -190,7 +195,8 @@ export function tenantContextMiddleware(
   }
 
   if (!user) {
-    runWithTenantContext(context, next);
+    /* TENANT-ONLY: with nobody signed in, the installation's tenant of `buildRequestContext` stands. */
+    runWithTenantContext({ ...context, tenantId: tenantId ?? installationTenantId() }, next);
     return;
   }
 

@@ -27,6 +27,7 @@
 const crypto = require('node:crypto');
 const bcrypt = require('bcryptjs');
 const mongoose = require('mongoose');
+const { tenantSchema } = require('./tenantScope');
 const { logger } = require('@librechat/data-schemas');
 const { SystemRoles } = require('librechat-data-provider');
 const { isEnabled } = require('@librechat/api');
@@ -78,15 +79,15 @@ function invitedModel() {
   if (mongoose.models.TenantInvited) {
     return mongoose.models.TenantInvited;
   }
-  return mongoose.model(
-    'TenantInvited',
-    new mongoose.Schema({
-      email: { type: String, required: true, unique: true, lowercase: true, trim: true },
-      expiresAt: { type: Date, required: true },
-      invitedBy: { type: String },
-      createdAt: { type: Date, default: Date.now },
-    }),
-  );
+  const schema = tenantSchema({
+    email: { type: String, required: true, lowercase: true, trim: true },
+    expiresAt: { type: Date, required: true },
+    invitedBy: { type: String },
+    createdAt: { type: Date, default: Date.now },
+  });
+  /* Each tenant invites an address for itself. */
+  schema.index({ email: 1, tenantId: 1 }, { unique: true });
+  return mongoose.model('TenantInvited', schema);
 }
 
 /** Whether people sign in with a password here (`email-only`): the install's own switch, rendered into the head's environment. */

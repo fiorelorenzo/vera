@@ -25,6 +25,7 @@
  */
 const { logger } = require('@librechat/data-schemas');
 const mongoose = require('mongoose');
+const { tenantSchema } = require('./tenantScope');
 const { tenantAccess, tenantActive, accessOf, can, mayManagePerson } = require('./tenantAccess');
 
 const normalizeEmail = (email) => (typeof email === 'string' ? email.trim().toLowerCase() : '');
@@ -43,7 +44,7 @@ function pendingStore() {
     mongoose.models.TenantAddressChange ??
     mongoose.model(
       'TenantAddressChange',
-      new mongoose.Schema({
+      tenantSchema({
         userId: { type: String, required: true, unique: true },
         from: { type: String, required: true },
         to: { type: String, required: true },

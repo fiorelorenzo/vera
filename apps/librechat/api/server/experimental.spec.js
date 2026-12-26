@@ -76,10 +76,10 @@ describe('Experimental server configuration', () => {
     expect(source).not.toContain('initializeScheduleEngine(');
   });
 
-  it('runs cross-tenant startup work in the system context', () => {
-    expect(source).toContain('await runAsSystem(seedDatabase);');
+  it("runs startup work in the installation's tenant, or across tenants where it has none", () => {
+    expect(source).toContain('await runAsInstallation(seedDatabase);');
     expect(source).toMatch(
-      /await runAsSystem\(async \(\) => \{\s+await performStartupChecks\(appConfig\);\s+await updateInterfacePerms/,
+      /await runAsInstallation\(async \(\) => \{\s+await performStartupChecks\(appConfig\);\s+await updateInterfacePerms/,
     );
   });
 

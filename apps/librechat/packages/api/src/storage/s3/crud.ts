@@ -751,7 +751,9 @@ export async function deleteFileFromS3(
     logger.error(message);
     throw new Error(message);
   }
-  if ((parsedKey.tenantId ?? null) !== fileTenantId) {
+  /* TENANT-ONLY: a key with no tenant is a file stored before its account had one, whose record was given one since
+     (`config/tenant-stamp.js`); the owner check above holds. A key that names a tenant has to be the record's. */
+  if (parsedKey.tenantId != null && parsedKey.tenantId !== fileTenantId) {
     const message = `[deleteFileFromS3] Tenant ID mismatch: ${fileTenantId} vs ${key}`;
     logger.error(message);
     throw new Error(message);

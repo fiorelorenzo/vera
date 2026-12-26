@@ -18,8 +18,9 @@ const http = require('node:http');
 const https = require('node:https');
 const { randomUUID } = require('node:crypto');
 const mongoose = require('mongoose');
-const { logger } = require('@librechat/data-schemas');
+const { logger, runAsSystem } = require('@librechat/data-schemas');
 const { erasureHeaders, erasedIdOf } = require('./tenantIdentity');
+const { tenantSchema } = require('./tenantScope');
 const { tenantAccess } = require('./tenantAccess');
 
 /** A store in one of these needs nothing more. */
@@ -41,7 +42,7 @@ function erasureModel() {
   if (mongoose.models.TenantErasure) {
     return mongoose.models.TenantErasure;
   }
-  const schema = new mongoose.Schema(
+  const schema = tenantSchema(
     {
       ref: { type: String, required: true, unique: true },
       /** The account and its address, until the job is done or cancelled: then both are removed. */
@@ -508,12 +509,14 @@ function createErasures(deps) {
    * the address is one nobody has.
    */
   async function personOf(job) {
+    const tenant = job.tenantId ? { tenantId: job.tenantId } : {};
     return job.released
-      ? { userId: job.userId, email: `${job.opaque}@erased.invalid`, addresses: [] }
+      ? { userId: job.userId, email: `${job.opaque}@erased.invalid`, addresses: [], ...tenant }
       : {
           userId: job.userId,
           email: job.email,
           addresses: await records.exclusiveAddresses(job.userId, job.email),
+          ...tenant,
         };
   }
 
@@ -816,13 +819,16 @@ async function revokeConnectorTokens(userId, { unrevoked = [], keep = async () =
   const { getAppConfig } = require('./Config');
   const appConfig = await getAppConfig({ userId });
   for (const [server, mine] of byServer) {
-    const others = await Token.find(
-      {
-        userId: { $ne: userId },
-        identifier: { $in: mine.map((token) => token.identifier) },
-      },
-      'token',
-    ).lean();
+    /** Across tenants: a provider's grant is one whoever holds it, and revoking it would sign them out. */
+    const others = await runAsSystem(async () =>
+      Token.find(
+        {
+          userId: { $ne: userId },
+          identifier: { $in: mine.map((token) => token.identifier) },
+        },
+        'token',
+      ).lean(),
+    );
     const grants = new Set((await Promise.all(mine.map(grantOf))).filter(Boolean));
     const used = (await Promise.all(others.map(grantOf))).some(
       (grant) => grant && grants.has(grant),

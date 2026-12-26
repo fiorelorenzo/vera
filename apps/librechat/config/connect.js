@@ -6,7 +6,13 @@ const basePath = path.resolve(__dirname, '..', 'api');
 moduleAlias.addAlias('~', basePath);
 
 const { connectDb } = require('~/db/connect');
+const { tenantStorage, installationTenantId } = require('@librechat/data-schemas');
 require('./helpers');
+
+/* TENANT-ONLY: an operator's script works in the installation's tenant. Entered as this module loads, so it holds for all the script does after. */
+if (installationTenantId()) {
+  tenantStorage.enterWith({ tenantId: installationTenantId() });
+}
 
 async function connect() {
   /**

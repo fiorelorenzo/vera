@@ -5,6 +5,7 @@
  * create the moment they do. The mark an account carries (`accessEndedAt`) cannot exist yet, so it is kept here, by address, and the company
  * sign-in asks it for an address with no account. Adding the person again (an invite) lifts it.
  */
+const { tenantSchema } = require('./tenantScope');
 const mongoose = require('mongoose');
 
 const normalize = (email) => (typeof email === 'string' ? email.trim().toLowerCase() : '');
@@ -13,14 +14,14 @@ function endedModel() {
   if (mongoose.models.TenantAccessEnded) {
     return mongoose.models.TenantAccessEnded;
   }
-  return mongoose.model(
-    'TenantAccessEnded',
-    new mongoose.Schema({
-      email: { type: String, required: true, unique: true, lowercase: true, trim: true },
-      endedAt: { type: Date, default: Date.now },
-      endedBy: { type: String },
-    }),
-  );
+  const schema = tenantSchema({
+    email: { type: String, required: true, lowercase: true, trim: true },
+    endedAt: { type: Date, default: Date.now },
+    endedBy: { type: String },
+  });
+  /* An address is ended in a tenant, and may be another tenant's member. */
+  schema.index({ email: 1, tenantId: 1 }, { unique: true });
+  return mongoose.model('TenantAccessEnded', schema);
 }
 
 /** Keeps the first time and the first administrator when it is asked twice. */

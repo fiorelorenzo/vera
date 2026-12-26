@@ -13,6 +13,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const mongoose = require('mongoose');
+const { tenantSchema } = require('./tenantScope');
 const nodemailer = require('nodemailer');
 const { logger } = require('@librechat/data-schemas');
 const paths = require('~/config/paths');
@@ -159,7 +160,7 @@ function sendModel() {
   if (mongoose.models.TenantMailSend) {
     return mongoose.models.TenantMailSend;
   }
-  const schema = new mongoose.Schema({
+  const schema = tenantSchema({
     to: { type: String, required: true },
     kind: { type: String, required: true },
     state: { type: String, required: true },

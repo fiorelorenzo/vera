@@ -5,6 +5,7 @@ jest.mock(
     logger: { info: jest.fn(), warn: jest.fn(), debug: jest.fn(), error: jest.fn() },
     runAsSystem: (callback) => callback(),
     getTenantId: jest.fn(() => undefined),
+    installationTenantId: () => 'home',
     DEFAULT_SESSION_EXPIRY: 900000,
     DEFAULT_REFRESH_TOKEN_EXPIRY: 604800000,
   }),
@@ -1965,6 +1966,22 @@ describe('registerUser - allowedDomains admin-panel override', () => {
     expect(countUsers).not.toHaveBeenCalled();
     expect(createUser).toHaveBeenCalledWith(
       expect.objectContaining({ role: 'USER' }),
+      undefined,
+      expect.any(Boolean),
+      true,
+    );
+  });
+
+  it("makes the first account of the installation's own tenant its administrator", async () => {
+    getTenantId.mockReturnValue('home');
+    countUsers.mockResolvedValue(0);
+    createUser.mockResolvedValue({ _id: 'new-user', emailVerified: true });
+    checkEmailConfig.mockReturnValue(false);
+
+    await registerUser(validUser);
+
+    expect(createUser).toHaveBeenCalledWith(
+      expect.objectContaining({ role: 'ADMIN' }),
       undefined,
       expect.any(Boolean),
       true,

@@ -13,15 +13,16 @@
  */
 const crypto = require('node:crypto');
 const mongoose = require('mongoose');
+const { tenantSchema } = require('../tenantScope');
 const { encryptV3, decryptV3 } = require('@librechat/data-schemas');
 
 const KEYS_ID = 'keys';
 
-function model(name, definition, indexes = []) {
+function model(name, definition, indexes = [], schemaOf = tenantSchema) {
   if (mongoose.models[name]) {
     return mongoose.models[name];
   }
-  const schema = new mongoose.Schema(definition, { versionKey: false });
+  const schema = schemaOf(definition, { versionKey: false });
   for (const [fields, options] of indexes) {
     schema.index(fields, options);
   }
@@ -47,8 +48,14 @@ const stateModel = () =>
     ],
   );
 
+/** The installation's, not a tenant's: one set of keys signs for the whole head. */
 const keysModel = () =>
-  model('TenantOutsideKeys', { _id: { type: String }, sealed: { type: String, required: true } });
+  model(
+    'TenantOutsideKeys',
+    { _id: { type: String }, sealed: { type: String, required: true } },
+    [],
+    (definition, options) => new mongoose.Schema(definition, options),
+  );
 
 const keyOf = (name, id) => `${name}:${crypto.createHash('sha256').update(id).digest('base64url')}`;
 
