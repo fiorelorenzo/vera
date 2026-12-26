@@ -3,9 +3,10 @@
  *
  * The signed-in person's own switch for Vera's rounds:
  *
- *   GET /api/tenant/initiative   { available, enabled }: whether the installation has them on (asked now, so an administrator's
- *                                change shows at once) and whether this person does
- *   PUT /api/tenant/initiative   { enabled }: sets this person's switch
+ *   GET /api/tenant/initiative   { available, enabled, push }: whether the installation has them on (asked now, so an
+ *                                administrator's change shows at once), whether this person does, and whether what cannot wait
+ *                                is pushed to their devices
+ *   PUT /api/tenant/initiative   { enabled } or { push }: sets one of this person's two switches
  *   GET /api/tenant/initiative/matters   { line, rows, checked }: what the rounds hold for this person (`services/initiative/feed.js`),
  *                                empty while the rounds do not run for them
  *   POST /api/tenant/initiative/matters/:id   { action: 'done' | 'put_off' | 'not_interested' }: what the person says of one of
@@ -22,9 +23,12 @@ const { askedRefs } = require('~/server/services/initiative/asked');
 const { initiativeOn, personWants } = require('~/server/services/initiative');
 const { MORNING_HOUR, localTime, zoneOf } = require('~/server/services/initiative/timezone');
 const { answerMatter } = require('~/server/services/matters');
-const { updateUser } = require('~/models');
+const { getUserById, updateUser, saveInitiativeCheck } = require('~/models');
 
 const router = express.Router();
+
+/** The field of the person's record each switch is kept in. */
+const FIELDS = { enabled: 'initiative', push: 'initiativePush' };
 
 router.use((_req, res, next) => {
   res.set('Cache-Control', 'no-store');
@@ -35,11 +39,19 @@ router.use(requireJwtAuth);
 
 router.get('/', async (req, res) => {
   try {
-    const [installation, enabled] = await Promise.all([
+    const [installation, enabled, found] = await Promise.all([
       fetchInitiative(req.user),
       personWants(req.user.id),
+      getUserById(req.user.id, 'personalization.initiativePush'),
     ]);
-    return res.json({ available: installation?.on === true, enabled });
+    return res.json({
+      available: installation?.on === true,
+      enabled,
+      /** A head with no key to the service that pushes has nothing to switch. */
+      ...(process.env.BROWSER_GATE_KEY && {
+        push: found?.personalization?.initiativePush !== false,
+      }),
+    });
   } catch (error) {
     logger.error(`[tenant/initiative] could not be read: ${error?.message ?? error}`);
     return res.status(500).json({ error: 'could not read the setting' });
@@ -57,15 +69,16 @@ router.get('/matters', async (req, res) => {
     const labels = Object.fromEntries(
       (appConfig?.modelSpecs?.list ?? []).map((spec) => [spec.name, spec.label]),
     );
-    return res.json(
-      await feedFor({
-        userId: req.user.id,
-        voices: voices.map((voice) => voice.id),
-        labels,
-        asked: await askedRefs(req.user),
-        zone: await zoneOf(req.user),
-      }),
-    );
+    const feed = await feedFor({
+      userId: req.user.id,
+      voices: voices.map((voice) => voice.id),
+      labels,
+      asked: await askedRefs(req.user),
+      zone: await zoneOf(req.user),
+    });
+    /** What it holds has now been on their screen: nothing marked before this is pushed (`services/initiative/urgent.js`). */
+    await saveInitiativeCheck(req.user.id, { listedAt: new Date() });
+    return res.json(feed);
   } catch (error) {
     logger.error(`[tenant/initiative] the matters could not be read: ${error?.message ?? error}`);
     return res.status(500).json({ error: 'could not read the matters' });
@@ -98,13 +111,15 @@ router.post('/matters/:id', express.json({ limit: '1kb' }), async (req, res) => 
 });
 
 router.put('/', express.json({ limit: '1kb' }), async (req, res) => {
-  const { enabled } = req.body ?? {};
-  if (typeof enabled !== 'boolean') {
-    return res.status(400).json({ error: 'enabled must be true or false' });
+  const { enabled, push } = req.body ?? {};
+  const set = Object.entries({ enabled, push }).filter(([, value]) => value !== undefined);
+  if (set.length !== 1 || typeof set[0][1] !== 'boolean') {
+    return res.status(400).json({ error: 'enabled or push must be true or false' });
   }
+  const [[name, value]] = set;
   try {
-    await updateUser(req.user.id, { 'personalization.initiative': enabled });
-    return res.json({ enabled });
+    await updateUser(req.user.id, { [`personalization.${FIELDS[name]}`]: value });
+    return res.json({ [name]: value });
   } catch (error) {
     logger.error(`[tenant/initiative] could not be saved: ${error?.message ?? error}`);
     return res.status(500).json({ error: 'could not save the setting' });

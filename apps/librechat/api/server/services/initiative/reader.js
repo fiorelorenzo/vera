@@ -113,7 +113,8 @@ const HAND_OVER_TOOL = {
             },
             deadline: {
               type: 'string',
-              description: 'An ISO 8601 instant with its offset, when there is one.',
+              description:
+                'An ISO 8601 instant with its offset, when there is one. Of several dates, the nearest still ahead by which the person must act; a person waiting for an answer today makes it today.',
             },
             work: {
               type: 'string',
