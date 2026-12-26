@@ -6,6 +6,10 @@ const mongoose = require('mongoose');
 const { MongoMemoryServer } = require('mongodb-memory-server');
 
 const mockNotice = jest.fn(async () => ({ ok: true }));
+const mockDelivery = jest.fn();
+jest.mock('~/server/services/Agents/triggers', () => ({
+  getAgentTriggerDelivery: (...args) => mockDelivery(...args),
+}));
 const mockRecords = new Map();
 jest.mock('@librechat/data-schemas', () => ({
   ...jest.requireActual('@librechat/data-schemas'),
@@ -360,4 +364,37 @@ it('holds a run a key is behind, and no other', async () => {
   expect(keys.narrowed(request({}, { apiKeyId: undefined }))).toBe(false);
   feature(false);
   expect(keys.narrowed(request())).toBe(false);
+});
+
+it('keeps the key of a paused run past the approval that resumes it, and only for that run', async () => {
+  const { GenerationJobManager } = require('@librechat/api');
+  const job = jest.spyOn(GenerationJobManager, 'getJob').mockResolvedValue({ createdAt: 7 });
+  await keys.noteRun(request(), 'chat-1', 7);
+  const resumed = async () => {
+    const req = request(
+      { conversationId: 'chat-1' },
+      { apiKeyId: undefined, method: 'POST', path: '/resume' },
+    );
+    await keys.holdKey(req, {}, (error) => expect(error).toBeUndefined());
+    return keys.narrowed(req);
+  };
+  expect(await resumed()).toBe(true);
+  /* A later turn of the person's in that chat is theirs. */
+  job.mockResolvedValue({ createdAt: 8 });
+  expect(await resumed()).toBe(false);
+  job.mockRestore();
+});
+
+it('K2: gives no delivery back of a voice the key no longer reaches', async () => {
+  await open({ 'voice:nora': 'open' });
+  mockDelivery.mockResolvedValue({ envelope: { target: { agentId: 'agent_nora' } } });
+  const read = async () => {
+    let answer;
+    const res = { status: (code) => ({ json: () => (answer = code) }) };
+    await keys.eventGate(request({}, { params: { id: 'delivery' } }), res, () => (answer = 'next'));
+    return answer;
+  };
+  expect(await read()).toBe('next');
+  await open({ 'voice:nora': 'closed' });
+  expect(await read()).toBe(403);
 });

@@ -38,6 +38,7 @@ beforeEach(async () => {
       };
       if (req.url === "/v1/default/banks") return json({ banks: [{ bank_id: PERSONAL }, { bank_id: GROUP }] });
       if (req.url.endsWith("/config")) return json({ config: { memory_defense: { enabled: true } } });
+      if (req.url.includes("/tags?")) return json({ items: [] });
       seen.push({ url: req.url, body });
       json({ jsonrpc: "2.0", id: body?.id ?? null, result: { content: [{ type: "text", text: "{}" }] } });
     });

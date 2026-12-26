@@ -43,6 +43,12 @@ function startFake() {
           res.end(JSON.stringify({ bank_id: bank, config: configs[bank] ?? {} }));
           return;
         }
+        /* The gate's own look for an app's memories before a synthesised answer: the bank `apps` holds one. */
+        if (req.url.includes("/tags?")) {
+          res.writeHead(200, { "content-type": "application/json" });
+          res.end(JSON.stringify({ items: req.url.includes("/banks/apps/") ? [{ tag: "app:claude-code", count: 1 }] : [] }));
+          return;
+        }
         seen.push({ method: req.method, url: req.url, headers: req.headers, body: text === "" ? null : JSON.parse(text) });
         // Hindsight's answers when the archive's work waits for its payer: the two MCP tools and the REST write of a correction.
         if (req.url.includes("waiting=")) {
@@ -465,3 +471,9 @@ for (const tool of ["sync_retain", "reflect"]) {
     assert.equal(res.json.result.structuredContent, undefined);
   });
 }
+
+test("an answer written from memories says it may draw on an app's claims when the archive holds any", async () => {
+  const said = async (bank) => JSON.stringify(await call(`/mcp/${bank}/?result=success-json`, { body: rpc("reflect", { query: "q" }, 1) }));
+  assert.match(await said("apps"), /app outside Vera/);
+  assert.doesNotMatch(await said("sam"), /app outside Vera/);
+});

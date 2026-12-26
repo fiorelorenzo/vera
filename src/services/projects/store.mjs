@@ -352,10 +352,19 @@ export function createStore({ root, limits: overrides } = {}) {
     return (await git(id, ["show", "-s", "--format=%(trailers:key=Machine,valueonly)", blamed.slice(0, 40)])).trim();
   }
 
+  /** Whether any line of the page as it is now was written by `machine`. */
+  async function writtenIn(id, path, machine) {
+    const blamed = await git(id, ["blame", "--porcelain", "HEAD", "--", checkPath(path, limits)]);
+    const commits = [...new Set(blamed.match(/^[0-9a-f]{40}(?= )/gm) ?? [])];
+    if (commits.length === 0) return false;
+    const machines = await git(id, ["show", "-s", "--format=%(trailers:key=Machine,valueonly)", ...commits]);
+    return machines.split("\n").some((line) => line.trim() === machine);
+  }
+
   /** The machine that created the page at `path` as it is now, or '' for a person's or a voice's. */
   async function machineOfPage(id, path) {
     return (await git(id, ["log", "-n1", "--diff-filter=A", "--no-renames", "--format=%(trailers:key=Machine,valueonly)", "HEAD", "--", checkPath(path, limits)])).trim();
   }
 
-  return { machineOfPage, machineOfLine, limits, exists, files, read, blob, write, history, lastChanges, undo, recover, ids, destroy, forgetAuthor, authored, writtenByOthers };
+  return { machineOfPage, machineOfLine, writtenIn, limits, exists, files, read, blob, write, history, lastChanges, undo, recover, ids, destroy, forgetAuthor, authored, writtenByOthers };
 }

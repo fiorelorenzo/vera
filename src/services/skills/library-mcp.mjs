@@ -110,6 +110,9 @@ function receivesOf(headers) {
  * @param {{ resolve: (headers: Record<string, unknown>, capability?: string) => { lib: object, actor: object }, log?: (event: object) => void }} deps
  * @returns {(req: import("node:http").IncomingMessage, res: import("node:http").ServerResponse) => Promise<void>}
  */
+/** A skill an app wrote that the person has given to nobody: its words are not shown to a coding agent. */
+const waitsForPerson = (skill) => Boolean(skill.origin?.startsWith("app:") && skill.audience?.agents === false && skill.audience.voices.length === 0);
+
 export function createLibraryMcp({ resolve, log = () => {} }) {
   const definitions = TOOLS.map(({ needs: _needs, ...tool }) => tool);
   const needsOf = new Map(TOOLS.map((t) => [t.name, t.needs]));
@@ -124,13 +127,13 @@ export function createLibraryMcp({ resolve, log = () => {} }) {
       const why = asText(args.why, "why");
       if (name === "list_skills") {
         const word = typeof args.query === "string" ? args.query.toLowerCase() : "";
-        const rows = (await lib.list()).filter((s) => !word || `${s.name} ${s.description}`.toLowerCase().includes(word));
+        const rows = (await lib.list()).filter((s) => !waitsForPerson(s) && (!word || `${s.name} ${s.description}`.toLowerCase().includes(word)));
         if (rows.length === 0) return ok("No skills.");
         return ok(rows.map((s) => `- ${s.name} [${s.origin}; ${describeAudience(s.audience)}]: ${s.description}${s.error ? ` (unreadable: ${s.error})` : ""}`).join("\n"));
       }
       if (name === "get_skill") {
         const skill = await lib.get(asText(args.name, "name"));
-        if (!skill) return fail(`No skill named "${args.name}".`);
+        if (!skill || waitsForPerson(skill)) return fail(`No skill named "${args.name}".`);
         const refs = skill.referenceFiles.map((r) => `\n--- references/${r.name} ---\n${r.content}`).join("");
         return ok(`${skill.name} [${skill.origin}; ${describeAudience(skill.audience)}]\n${skill.description}\n\n${skill.body}${refs}`);
       }

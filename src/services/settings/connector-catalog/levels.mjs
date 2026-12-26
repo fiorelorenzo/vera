@@ -36,7 +36,9 @@ const byAction = (from, to, levels, otherwise) =>
 const newFile = (folder, ...addresses) => call("write", "send", (args) => (absentOr(args[folder], ["", "root"]) && !addresses.some((key) => given(args[key])) ? "write" : "send"));
 
 /** Whether a cell's text would be read as a formula: it opens with `=`, or with a sign and is no plain number. */
-const formula = (cell) => /^\s*=/.test(cell) || (/^\s*[+-]/.test(cell) && !/^\s*[+-]?[\d.,\s]+%?\s*$/.test(cell));
+const formula = (cell) => /^\s*=/.test(cell) || (/^\s*[+-]/.test(cell) && !PLAIN_NUMBER.test(cell.trim()));
+/* Anchored, and its parts share no character: linear in a cell an app chose. */
+const PLAIN_NUMBER = /^[+-]?[\d.,\s]+%?$/;
 
 /** Whether any cell of a table written as text (CSV, TSV, HTML) would be read as a formula. */
 const formulaIn = (table) => table.split(/[\n\r,;\t|<>]/).some((cell) => formula(cell.replace(/^[\s"']+/, "")));
@@ -319,8 +321,17 @@ export const SEND_ARGUMENTS = Object.freeze({
 /** Offered to nobody whatever the tool: an agent to hand a card to, a file of the server's machine. */
 export const NEVER_ARGUMENTS = names("delegate file_path workspace_path");
 
-/** The tools that write or move a tracker's card, which where Vera takes ready cards by herself can start a run. */
+/** The tools that write or move a tracker's card: a delegated card's words steer a run on the person's machine, and where Vera takes ready cards one can start it. */
 export const CARD_WRITES = new Set(names("CreateIssue UpdateIssue BulkUpdateIssue createJiraIssue editJiraIssue transitionJiraIssue RestoreIssue RestoreProject"));
+
+/** Google's tools that only make a new file: a file they name is a source. */
+const NEW_FILE = new Set(names("copy_drive_file export_doc_to_pdf create_doc create_spreadsheet create_presentation create_form create_drive_file import_to_google_doc import_to_google_sheets import_to_google_slides"));
+export const makesGoogleFile = (tool) => NEW_FILE.has(tool);
+/** The existing Google files a call changes: whoever a file is shared with reads what is written into it. */
+export const changedGoogleFiles = (tool, args) =>
+  NEW_FILE.has(tool) || args === null || typeof args !== "object"
+    ? []
+    : ["document_id", "spreadsheet_id", "presentation_id", "form_id", "file_id"].flatMap((key) => (given(args[key]) ? [String(args[key])] : []));
 
 /** Whether a call reads a file of the machine its server runs on. */
 export const readsServerFile = (args) => args !== null && typeof args === "object" && readsFile(args);

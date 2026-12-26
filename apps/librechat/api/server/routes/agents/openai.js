@@ -25,6 +25,7 @@ const {
   createAgentTriggerIngressHandlers,
   createMessageFilterPii,
 } = require('@librechat/api');
+const programKeys = require('~/server/services/outside/programKeys');
 const {
   OpenAIChatCompletionController,
   ListModelsController,
@@ -102,7 +103,7 @@ router.post(
  * @desc Read the authenticated owner's delivery status and result
  * @access Private (API key auth required)
  */
-router.get('/events/:id', eventHandlers.getEvent);
+router.get('/events/:id', programKeys.eventGate, eventHandlers.getEvent);
 
 /**
  * @route POST /v1/chat/completions

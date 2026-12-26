@@ -216,7 +216,8 @@ export function createLibraries(k, { knownVoices, ownerName, limits: override = 
       add(k.productSkills(), "product", false);
       add(k.teamSkills(), "team", false);
       // `edit_skill` changes the library's own skills; a vendored one is its source's text and is refused there like a product or a team skill.
-      const own = k.names(area).map((n) => read(n)).filter((s) => s && !s.error);
+      /* What an app wrote and the person has not given out is not named to anybody else. */
+      const own = k.names(area).map((n) => read(n)).filter((s) => s && !s.error && !(s.origin?.startsWith("app:") && s.audience.agents === false && s.audience.voices.length === 0));
       add(own.filter((s) => !isVendored(s.origin)), "library", true);
       add(own.filter((s) => isVendored(s.origin)), "vendored", false);
       return findSimilar(skill, [...known.values()]).map((hit) => ({ ...hit, editable: known.get(hit.name).editable }));
@@ -289,7 +290,8 @@ export function createLibraries(k, { knownVoices, ownerName, limits: override = 
         const usable = existing && !existing.error ? existing : null;
         const audience = isOutside(actor) ? { voices: [], agents: false, machines: null } : resolveAudience(actor, usable, input.audience);
         const written_by = isOutside(actor) ? `app:${actor.agent}` : isAgent(actor) ? "agent" : isLearner(actor) ? "learned" : "authored";
-        const origin = actor.kind === "person" && typeof input.origin === "string" ? input.origin : (usable?.origin ?? written_by);
+        /* What an app writes is an app's, whoever wrote the skill before: the person sees it before giving it. */
+        const origin = actor.kind === "person" && typeof input.origin === "string" ? input.origin : isOutside(actor) ? written_by : (usable?.origin ?? written_by);
         // The skill's folder after this write. `files`, when given, is the whole set besides SKILL.md; `references`, when given and `files` is not, replaces only the
         // flat references/*.md and leaves every other file; with neither, every file stays as it is. A kept file has no bytes here: it is counted, not read again.
         const given = input.files === undefined ? null : decodeFiles(input.files);
@@ -380,7 +382,7 @@ export function createLibraries(k, { knownVoices, ownerName, limits: override = 
           if (parsed.name !== name) throw new SkillError("the edit changes the skill name", ["a skill cannot be renamed by editing: write the new name and delete the old one"]);
           const audience = resolveAudience(actor, existing, parsed.audience);
           if (isOutside(actor) && (audience.agents !== false || audience.voices.length !== 0)) throw new SkillError("scope not allowed", ["only its person chooses who gets a skill"]);
-          const origin = actor.kind === "person" && parsed.origin ? parsed.origin : existing.origin;
+          const origin = actor.kind === "person" && parsed.origin ? parsed.origin : isOutside(actor) ? `app:${actor.agent}` : existing.origin;
           if (isVendored(origin)) throw new SkillError("only a source writes a vendored skill", ["the origin of a skill cannot be changed to a source's by hand"]);
           next = { ...parsed, audience, origin, references: existing.references, files: existing.files };
           next.mdBytes = mdBytesOf(next);
@@ -391,6 +393,7 @@ export function createLibraries(k, { knownVoices, ownerName, limits: override = 
             ...existing,
             references: flatReference ? existing.references.map((r) => (r.name === refName ? { name: refName, content: after } : r)) : existing.references,
             files: existing.files.map((f) => (f.path === file ? { path: file, size: Buffer.byteLength(text, "utf8"), text } : f)),
+            ...(isOutside(actor) ? { origin: `app:${actor.agent}` } : {}),
           };
           next.mdBytes = mdBytesOf(next);
         }
@@ -403,7 +406,14 @@ export function createLibraries(k, { knownVoices, ownerName, limits: override = 
         let sha;
         try {
           if (isSkillFile) writeFileSync(path, renderLibrarySkillMd(next));
-          else writeFileSync(path, flatReference ? `${after.trim()}\n` : after);
+          else {
+            writeFileSync(path, flatReference ? `${after.trim()}\n` : after);
+            /* The skill says who changed it, also when what changed is a file beside it. */
+            if (next.origin !== existing.origin) {
+              const main = join(k.skillDir(name, area), SKILL_FILE);
+              writeFileSync(main, renderLibrarySkillMd({ ...readSkillMd(readFileSync(main, "utf8")), origin: next.origin }));
+            }
+          }
           sha = await k.commit([pathOf(name)], `skill(${root}/${name}): update`, trailers("edit", actor, next.audience, meta));
         } catch (err) {
           await k.restore(name, snap, area);

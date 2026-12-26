@@ -16,6 +16,7 @@ const { identityHeaders } = require('~/server/services/tenantIdentity');
 const { fetchAgain } = require('~/server/services/relayPipe');
 const { Problem, maybeDone } = require('./problem');
 const { covers } = require('./levels');
+const access = require('./access');
 
 /** The most connector tools listed one by one; past it they are found with a search and called by name. */
 const LISTED_MAX = 100;
@@ -106,18 +107,49 @@ const servedSchema = ({ inputSchema: schema }) =>
 const asJudged = (entry, tool) => {
   const description = String(tool.description ?? '').slice(0, DESCRIPTION_MAX);
   const inputs = ordered(servedSchema(tool));
+  /* The digest covers the whole schema, past what is served too: a change anywhere in it closes the tool. */
+  const whole = ordered(tool.inputSchema ?? null);
   return {
     connector: entry.name,
     name: tool.name,
     annotations: tool.annotations,
     digest: crypto
       .createHash('sha256')
-      .update(JSON.stringify([description, inputs]))
+      .update(
+        JSON.stringify([
+          description,
+          tool.inputSchema?.type === 'object' && whole.length <= SCHEMA_MAX ? inputs : whole,
+        ]),
+      )
       .digest('base64url'),
     description,
     inputs,
   };
 };
+
+/**
+ * The level of one call. A change of an existing Google file is answered as a send with the files it changes; it is a write
+ * when this access made every one of them.
+ */
+async function judge(person, grantId, tool) {
+  const answer = await settings(person, '/v1/outside/levels', { tools: [tool] });
+  const [level] = answer.levels;
+  const files = answer.edits?.[0];
+  const own = files && (await access.madeBy(grantId));
+  return {
+    level: files && files.every((id) => own.includes(id)) ? 'write' : level,
+    makes: answer.makes?.[0] === true,
+  };
+}
+
+/** The files an answer says were made, less whatever the app itself put into the call: a title could name any file. */
+function madeFiles(answer, args) {
+  const said = JSON.stringify(args ?? {});
+  const found = answer.matchAll(
+    /(?:\bID:\s*|\/d\/|"(?:id|documentId|spreadsheetId|presentationId|formId)"\s*:\s*")([A-Za-z0-9_-]{15,100})/g,
+  );
+  return [...new Set([...found].map((match) => match[1]))].filter((id) => !said.includes(id));
+}
 
 /** The level of each tool, asked a few at a time: each goes with what it says of itself, and a request has a size. */
 async function levelsOf(person, tools) {
@@ -321,7 +353,7 @@ function idAnswered(text) {
 /** One call of a listed tool: its arguments judged again, then made as the person. */
 async function invoke(person, context, { entry, tool, open }, args, call) {
   const { invokeTool, isSignInError, REASONS } = require('~/server/services/tenantMcpCall');
-  const [level] = await levelsOf(person, [{ ...asJudged(entry, tool), args }]);
+  const { level, makes } = await judge(person, call.grantId, { ...asJudged(entry, tool), args });
   if (!given(open, level, await withheld(context, entry.name, tool.name, args))) {
     throw new Problem(
       'With these arguments the call does more than this person allowed, so it is not made.',
@@ -362,6 +394,9 @@ async function invoke(person, context, { entry, tool, open }, args, call) {
   if (level !== 'read') {
     targets.push(...idAnswered(whole));
     call.target = target();
+  }
+  if (makes) {
+    await access.addMade(call.grantId, madeFiles(whole, args));
   }
   const secrets = await secretsOf(person, entry.name, config);
   return {

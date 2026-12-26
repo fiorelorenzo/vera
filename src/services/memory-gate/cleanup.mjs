@@ -31,7 +31,7 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { consolidateFacts } from "./consolidate.mjs";
-import { confirmedChecker, findConflicts } from "./conflicts.mjs";
+import { confirmedChecker, findConflicts, appSaved } from "./conflicts.mjs";
 import { recheckOpenRecords } from "./conflict-recheck.mjs";
 import { findLibraryConflicts } from "./library-conflicts.mjs";
 import { reconcileRuleRecords } from "./library-answers.mjs";
@@ -338,7 +338,9 @@ export async function cleanBank({ hindsightUrl, hindsightKey, bank, trigger, sta
   // The facts the mechanical rules already chose are left out: a copy the next run invalidates is no source for a merge.
   if (callModel && listed) {
     await step("merge", async () => {
-      const done = await consolidateFacts({ call, callModel, facts: listed, skip: planned, isConfirmed, now, log });
+      /* What an app saved is never merged: a merged memory would carry its words as the person's. */
+      const skip = new Set([...planned, ...listed.filter(appSaved).map((fact) => fact.id)]);
+      const done = await consolidateFacts({ call, callModel, facts: listed, skip, isConfirmed, now, log });
       invalidated = done.invalidated;
       mergeConflicts = done.conflicts;
       Object.assign(counts, { merged: done.counts.merged, mergedInto: done.counts.mergedInto, narration: done.counts.narration });
