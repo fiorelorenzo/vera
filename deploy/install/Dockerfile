@@ -57,6 +57,7 @@ RUN pnpm install --frozen-lockfile --prod --ignore-scripts --store-dir /tmp/pnpm
     && rm -rf /tmp/pnpm-store /root/.cache /root/.local \
     && chmod -R go-w,a+rX /opt/vera
 COPY src ./src
+COPY apps/librechat/config/tenant-stamp.js ./apps/librechat/config/tenant-stamp.js
 COPY guard ./guard
 COPY connect ./connect
 # The settings service checks a run's agent settings as a run would (`runner/compile.mjs`).

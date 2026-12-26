@@ -8,6 +8,8 @@
 .gitmodules
 .gitleaks.toml
 apps
+# The one file of the fork the services read: the update's migration runs it inside the head (`src/install/update/migrations.mjs`).
+!apps/librechat/config/tenant-stamp.js
 docs
 node_modules
 **/node_modules
