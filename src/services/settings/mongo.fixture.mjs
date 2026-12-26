@@ -23,7 +23,8 @@ const valuesAt = (doc, path) =>
 const holds = (values, wanted) => {
   if (wanted && typeof wanted === "object" && !(wanted instanceof ObjectId) && !(wanted instanceof Date)) {
     return Object.entries(wanted).every(([op, arg]) => {
-      if (op === "$ne") return !values.some((value) => same(value, arg));
+      // As the database: a field that is missing equals null.
+      if (op === "$ne") return !values.some((value) => (arg === null ? value === undefined || value === null : same(value, arg)));
       if (op === "$in") return values.some((value) => arg.some((one) => same(value, one)));
       if (op === "$lt") return values.some((value) => value < arg);
       if (op === "$exists") return values.some((value) => value !== undefined) === arg;
@@ -75,6 +76,7 @@ function apply(doc, filter, update, { arrayFilters = [] } = {}) {
 export function memoryMongo(data = {}) {
   const docs = (name) => (data[name] ??= []);
   const collection = (name) => ({
+    countDocuments: async (filter) => docs(name).filter((doc) => matches(doc, filter)).length,
     findOne: async (filter) => clone(docs(name).find((doc) => matches(doc, filter)) ?? null),
     find: (filter) => {
       const cursor = { sort: () => cursor, limit: () => cursor, toArray: async () => clone(docs(name).filter((doc) => matches(doc, filter))) };

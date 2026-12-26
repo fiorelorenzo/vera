@@ -118,6 +118,7 @@ function sentencesOf({ addresses, opaque }) {
  *   audit: { redact: Function, record: Function },
  *   erasedEntries: { add: Function },
  *   broker?: { forget: Function } | null,
+ *   repositories?: ReturnType<import("./repositories.mjs").createRepositories> | null,
  *   tenantNow: () => Promise<object | null>,
  *   configNow: () => Promise<object>,
  *   context: () => { svcState: string, tenantId: string, workspaceDir?: string, artifactsDir?: string, skillsDir?: string, svcSkillsDir?: string },
@@ -127,7 +128,7 @@ function sentencesOf({ addresses, opaque }) {
  * }} deps `stateDir` is the service's own `settings/` directory
  * @returns {{ erase: (person: object) => Promise<object>, remaining: (person: object) => Promise<Record<string, number>> }}
  */
-export function createSettingsEraser({ settings, accounts, linkedAccounts, store, audit, erasedEntries, broker = null, tenantNow, configNow, context, stateDir, dataDir, clientsDir, fileOfCredential, fetchFn = fetch }) {
+export function createSettingsEraser({ settings, accounts, linkedAccounts, store, audit, erasedEntries, broker = null, repositories = null, tenantNow, configNow, context, stateDir, dataDir, clientsDir, fileOfCredential, fetchFn = fetch }) {
   /** Account id to the token directories its erasure removed, so they can be looked for again. */
   const removedHomes = new Map();
 
@@ -148,7 +149,7 @@ export function createSettingsEraser({ settings, accounts, linkedAccounts, store
     if (!answer.ok && answer.status !== 400) throw new Error(`Google answered ${answer.status} to the revocation`);
   }
 
-  /** Signs out and removes every account of theirs: `{ count, sharedGrant }`. */
+  /** Signs out and removes every account of theirs: `{ count, sharedGrant, unrevoked }`. */
   async function eraseAccounts(tenant, person) {
     const theirs = (kind) => hostedOf(tenant, kind).filter((server) => person.addresses.includes(normalizeEmail(server.owner)));
     let count = 0;
@@ -156,6 +157,13 @@ export function createSettingsEraser({ settings, accounts, linkedAccounts, store
     for (const server of [...theirs("openwa"), ...theirs("telegram")]) {
       await linkedAccounts.remove({ email: normalizeEmail(server.owner), userId: person.userId }, server.name);
       count += 1;
+    }
+    // Their GitHub sign-in, and their name on the links they made, which pause.
+    let unrevoked = false;
+    if (repositories) {
+      const github = await repositories.forgetPerson(person.userId, { erase: true, opaque: person.opaque });
+      count += (github.had ? 1 : 0) + github.links;
+      unrevoked = !github.revoked;
     }
     const homes = removedHomes.get(person.userId) ?? new Set();
     removedHomes.set(person.userId, homes);
@@ -187,7 +195,7 @@ export function createSettingsEraser({ settings, accounts, linkedAccounts, store
       rmSync(home, { recursive: true, force: true });
     }
     const plans = await accounts.erasePerson(person);
-    return { count: count + plans.removed + plans.passedOn + plans.ungranted, sharedGrant };
+    return { count: count + plans.removed + plans.passedOn + plans.ungranted, sharedGrant, unrevoked };
   }
 
   /** Their entries leave the tenant file, as one change; then the files nothing names any more. */
@@ -265,7 +273,7 @@ export function createSettingsEraser({ settings, accounts, linkedAccounts, store
     try {
       const done = await eraseAccounts(tenant, person);
       // Access that stays at the provider is not "done": another connection here uses the same account.
-      results["linked-accounts"] = done.sharedGrant ? kept("shared_provider", done.count) : outcome(done.count);
+      results["linked-accounts"] = done.unrevoked ? kept("not_revoked", done.count) : done.sharedGrant ? kept("shared_provider", done.count) : outcome(done.count);
     } catch (error) {
       results["linked-accounts"] = failed(words(error));
       ready = false;
@@ -307,7 +315,7 @@ export function createSettingsEraser({ settings, accounts, linkedAccounts, store
     // The broker counts by forgetting again; one that cannot (its own chain does not verify) has not been verified, and that is something left.
     const broken = broker ? await broker.forget({ addresses: person.addresses, userId: person.userId, opaque: person.opaque }).catch(() => ({ records: 0, entries: 1 })) : { records: 0, entries: 0 };
     return {
-      "linked-accounts": homes + teamTokens(person).theirs.length + (await accounts.countPerson(person)),
+      "linked-accounts": homes + teamTokens(person).theirs.length + (await accounts.countPerson(person)) + (repositories ? await repositories.countPerson(person.userId) : 0),
       browsers: await settings.browsers.countPerson(person.addresses),
       connectors: left.ops.length,
       roster: left.ops.length,

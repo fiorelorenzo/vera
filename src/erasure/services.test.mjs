@@ -431,7 +431,7 @@ test("personal skills: theirs leave the library and every version of it, the oth
 });
 
 /** A Settings eraser over a real tenants repository, with everything it asks of others stood in for. */
-function settingsRig(t, { config, tenant = { servers: [], features: {}, credentials: {} }, accounts = () => ({ removed: 0, passedOn: 0, ungranted: 0 }), fetchFn } = {}) {
+function settingsRig(t, { config, tenant = { servers: [], features: {}, credentials: {} }, accounts = () => ({ removed: 0, passedOn: 0, ungranted: 0 }), fetchFn, repositories } = {}) {
   const state = temp(t);
   const tenants = temp(t);
   const dataDir = join(state, "data");
@@ -444,6 +444,7 @@ function settingsRig(t, { config, tenant = { servers: [], features: {}, credenti
   const calls = [];
   const erasedEntries = [];
   const erase = createSettingsEraser({
+    repositories,
     settings: { browsers: { erasePerson: async (addresses) => (calls.push(`browsers ${addresses}`), 1), countPerson: async () => 0 }, change: async () => calls.push("change"), exclusive: (run) => run() },
     accounts: { erasePerson: async (person) => accounts(person), countPerson: async () => 0 },
     linkedAccounts: { remove: async () => calls.push("linked") },
@@ -545,6 +546,15 @@ test("code: the hold is the account's and goes whole, though fewer addresses are
   assert.equal(isBeingErased(state, "old@example.com"), false);
   assert.equal(isBeingErased(state, "ada@example.com"), false);
   assert.equal(isBeingErased(state, "bea@example.com"), true);
+});
+
+test("settings: their GitHub sign-in goes, and one GitHub did not take back is not reported as done", async (t) => {
+  const asked = [];
+  const repositories = { forgetPerson: async (userId, options) => (asked.push([userId, options]), { had: true, revoked: false, links: 1 }), countPerson: async () => 0 };
+  const r = settingsRig(t, { config: STAFF, repositories });
+  const results = await r.erase.erase(ada);
+  assert.deepEqual(asked, [[ada.userId, { erase: true, opaque: ada.opaque }]]);
+  assert.deepEqual(results["linked-accounts"], { state: "kept", detail: "not_revoked", count: 2 });
 });
 
 test("settings: a team Google token file is found by the address its name encodes", async (t) => {

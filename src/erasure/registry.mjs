@@ -87,10 +87,11 @@ export const STORES = [
   { id: "browsers", by: "settings", how: "erase", byAddress: true, holds: "their browser profiles: cookies and sessions of every site they signed in to; running browsers are stopped", services: ["settings", "browser-broker", "browser-live", "docker-guard", "docker-guard-lazy"], backup: ["browser:*"], state: ["browser-profiles.json", "lock.json"] },
   {
     id: "linked-accounts", by: "settings", how: "erase", byAddress: true,
-    holds: "their WhatsApp, Telegram and Google accounts, their Claude or ChatGPT plans and a token file the team Google server keeps under their address, signed out and revoked at the provider where it offers that",
+    holds: "their WhatsApp, Telegram and Google accounts, their Claude or ChatGPT plans and a token file the team Google server keeps under their address, their GitHub sign-in and their account on the repository links they made, signed out and revoked at the provider where it offers that",
     services: ["openwa", "telegram-mcp", "telegram-gate", "telegram-login", "gws-accounts", "subscription-proxy"],
     volumes: ["openwa-data", "telegram-data"],
     backup: ["compose:openwa-data", "compose:telegram-data", "data/gws-accounts", "data/subscription-proxy"],
+    collections: ["veragithubaccounts", "veragithubflows"],
   },
   { id: "connectors", by: "settings", how: "erase", byAddress: true, holds: "their own connectors, voices and machine keys, with their credentials", backup: ["credentials", "credentials-shared"], state: ["secret-index.sealed", "account-preferences.json"] },
   { id: "roster", by: "settings", how: "erase", byAddress: true, holds: "their entries in the tenant file: roles, push routing, model grants, key grants, delegations", services: [], backup: ["tenant", "config"] },
@@ -102,6 +103,7 @@ export const STORES = [
   { id: "usage-alerts", by: "self:budget-guard", how: "erase", holds: "which usage alerts were already sent, and account windows", services: ["budget-guard"], state: ["alerts.json", "sign-ins.json", "windows.json", "usage-windows.json"] },
 
   // ---- what stays --------------------------------------------------------------------------------------------------
+  { id: "repository-copies", by: "none", how: "keep", holds: "read-only copies of the repositories projects link", why: "they are the repositories' content, nobody's in particular; the reader drops a copy no project links", services: ["code-reader"], volumes: ["code-reader-copies"], state: ["meta.json"] },
   { id: "shared-memory", by: "none", how: "keep", holds: "what they added to the shared memory", why: "the installation's knowledge stays; it carries only the account id, which names nobody once the account is gone" },
   { id: "backups", by: "none", how: "keep", holds: "copies of all of the above", why: "a backup is one encrypted file and is not rewritten; it is gone when it expires or is deleted" },
   { id: "logs", by: "none", how: "keep", holds: "service and proxy logs naming accounts, the browser gate's decision log, the handoff log and the usage guard's own log", why: "logs are not rewritten; container logs rotate away", services: ["proxy", "head-switch", "api", "api-next", "self-monitor", "activator", "websearch"], volumes: ["proxy-data", "proxy-config"], backup: ["compose:proxy-data", "compose:proxy-config"], state: ["handoff.log", "browser-decisions.jsonl", "browser-challenges.jsonl", "update.log"] },
@@ -131,7 +133,7 @@ export const covered = (field) => unique(STORES.flatMap((store) => store[field] 
 /**
  * Where the head asks each service of `ERASURE_SERVICES` this tenant runs (`TENANT_ERASURE`, written by `render-env.mjs`). A service the tenant does not run
  * has no address: the Settings service then says whether it left files behind.
- * @returns {{ services: Record<string, string>, stores: Record<string, string[]> }}
+ * @returns {{ services: Record<string, string>, stores: Record<string, string[]>, byAddress: string[] }}
  */
 export function erasureTargets(tenant) {
   const features = featuresFromTenant(tenant);

@@ -228,10 +228,37 @@ export function createGitHubAccounts({ tenantNow, credential, mongo, person, can
       return { returnTo: flow.returnTo };
     },
 
-    /** What erasing a person takes from here: their token, taken back on GitHub too, and what they had started. */
-    async forget(userId) {
+    /** For a person whose access was ended: their token, taken back on GitHub where it can be, and what they had started. */
+    async drop(userId) {
       await signOut(userId);
       await (await collection(FLOWS)).deleteMany({ userId });
+    },
+
+    /**
+     * What erasing a person takes from here, asked strictly: `revoked` is false where GitHub was never made to take its authorisation
+     * back. Where GitHub did not answer it throws and the token stays, so that it is asked again.
+     * @returns {Promise<{ had: boolean, revoked: boolean }>}
+     */
+    async forget(userId) {
+      await (await collection(FLOWS)).deleteMany({ userId });
+      if (!(await (await collection(ACCOUNTS)).findOne({ _id: userId }))) return { had: false, revoked: true };
+      let revoked = false;
+      try {
+        const held = await tokenFor(userId);
+        if (held) {
+          const { clientId, clientSecret } = await signInApp();
+          // 404 is GitHub's answer for an authorisation that no longer stands, which is what was asked.
+          await github.revoke({ clientId, clientSecret, access: held.token }).catch((error) => {
+            if (error.status !== 404) throw error;
+          });
+          revoked = true;
+        }
+      } catch (error) {
+        const unanswered = error.code !== "not_configured" && (error.status === undefined || error.status >= 500 || error.rateLimited);
+        if (unanswered) throw error;
+      }
+      await forgetAccount(userId);
+      return { had: true, revoked };
     },
   };
 }
