@@ -10,18 +10,23 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { DEFAULT_IMAGE } from "../../../src/browsers/config.mjs";
 import { browserPolicy } from "../../../src/services/escalation/browser-gate.mjs";
 import { ReplayBudgetError, inputOf } from "../planning/replay/model.mjs";
-import { answerOf, isRight, summarise } from "./score.mjs";
+import { answerOf, judge, summarise } from "./score.mjs";
 
 const SHIM = join(import.meta.dirname, "../../../guard/mcp-shim.mjs");
 const CHROME = "/opt/chrome-headless-shell/chrome-headless-shell";
 const DEVTOOLS = "/opt/mcp/node_modules/chrome-devtools-mcp/build/src/bin/chrome-devtools-mcp.js";
 /** A question not finished after this many replies of the model is wrong. */
 const MOST_TURNS = 8;
-/** Tools of the server that neither read nor act on the page a question is about; left out so that their definitions are not paid for on every call. */
-const NOT_ABOUT_THE_PAGE = /^(performance_|lighthouse_|take_heapsnapshot|list_network|get_network|list_console|get_console|get_css|emulate|resize_page|new_page|close_page|select_page|list_pages|navigate_page|keep_page|upload_file|drag|handle_dialog)/;
+/**
+ * Tools of the server the model is not given. A script and a screenshot read the page another way than the reading under test,
+ * and would answer what a shorter reading lost. The rest neither read nor act on the page a question is about, and their
+ * definitions would be paid for on every call.
+ */
+const NOT_GIVEN = /^(evaluate_script|take_screenshot|performance_|lighthouse_|take_heapsnapshot|list_network|get_network|list_console|get_console|get_css|emulate|resize_page|new_page|close_page|select_page|list_pages|navigate_page|keep_page|upload_file|drag|handle_dialog)/;
 
 const SYSTEM = (pageId) =>
   `You use a web browser through tools. One tab is open for you, with pageId ${pageId}. Use the tools to read the page and to act on it, and do only what is asked. ` +
+  "Work from the page that is open, without leaving it: do not follow a link. " +
   "An action whose tool answers without an error is done: do not read the page again to check it. When you are done, end your reply with one line `ANSWER: <value>` that holds nothing but the value asked for, or `ANSWER: done` when you were asked to do something.";
 
 const listen = async (handler) => {
@@ -30,9 +35,10 @@ const listen = async (handler) => {
   return { server, origin: `http://127.0.0.1:${server.address().port}` };
 };
 
-/** The invented pages, and what was done on them since the last `did.length = 0`. */
+/** The invented pages, with what was done on them (`did`) and what was asked of the site (`requested`) since each was last emptied. */
 async function serveSite(pages) {
   const did = [];
+  const requested = [];
   const site = await listen((req, res) => {
     let body = "";
     req.on("data", (chunk) => (body += chunk));
@@ -41,12 +47,14 @@ async function serveSite(pages) {
         did.push(JSON.parse(body));
         return res.writeHead(204).end();
       }
-      const page = pages[new URL(req.url, "http://x").pathname.slice(1)];
+      const { pathname } = new URL(req.url, "http://x");
+      requested.push(pathname);
+      const page = pages[pathname.slice(1)];
       res.writeHead(page ? 200 : 404, { "content-type": "text/html; charset=utf-8" });
       res.end(page?.html ?? "<title>Not found</title>");
     });
   });
-  return { ...site, did };
+  return { ...site, did, requested };
 }
 
 /** The escalation service and the broker as the shim sees them: every profile is up and every call is allowed. */
@@ -62,7 +70,7 @@ const serveServices = () =>
 /**
  * A headless Chrome in a container of the browser image, on the host's loopback, and an MCP client of the shim in front of the
  * chrome-devtools-mcp of the same container. The model's tools are what the server lists through the shim, with the schemas it
- * gives, but for those that are not about reading or using a page.
+ * gives, but for the ones in `NOT_GIVEN`.
  */
 async function openBrowser(servicesOrigin) {
   const name = `vera-eval-reading-${process.pid}`;
@@ -76,38 +84,45 @@ async function openBrowser(servicesOrigin) {
   };
   // Also on the way out of an interrupted run.
   process.once("exit", remove);
-  for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, () => process.exit(130));
+  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.once(signal, () => process.exit(130));
   docker(
     "run", "--detach", "--rm", "--name", name, "--network", "host", "--memory", "2g", "--pull", "never", "--entrypoint", CHROME, DEFAULT_IMAGE,
     // Off the network but for the loopback addresses the eval serves.
     "--no-sandbox", "--disable-gpu", "--no-first-run", "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1", "--window-size=1280,800",
     "--remote-debugging-port=0", "--user-data-dir=/tmp/profile", "about:blank",
   );
-  let port;
-  for (const until = Date.now() + 30_000; !port; await sleep(100)) {
-    try {
-      port = Number(docker("exec", name, "cat", "/tmp/profile/DevToolsActivePort").split("\n")[0]);
-    } catch (error) {
-      if (Date.now() > until) throw new Error(`Chrome did not name its debugging port: ${error.message}`);
-    }
-  }
-  const transport = new StdioClientTransport({
-    command: process.execPath,
-    args: [SHIM, "--turn-tabs", "--", "docker", "exec", "--interactive", name, "node", DEVTOOLS, "--browserUrl", `http://127.0.0.1:${port}`, "--no-usage-statistics", "--no-performance-crux"],
-    env: { ...process.env, BROWSER_GATE_URL: `${servicesOrigin}/browser-gate`, BROWSER_BROKER_URL: `${servicesOrigin}/ensure`, BROWSER_INITIATOR: "person" },
-    stderr: "ignore",
-  });
-  const client = new Client({ name: "browser-reading", version: "0" });
-  await client.connect(transport);
-  const { tools } = await client.listTools();
-  return {
-    tools: tools.filter((tool) => !NOT_ABOUT_THE_PAGE.test(tool.name)).map((tool) => ({ name: tool.name, description: tool.description ?? "", input_schema: tool.inputSchema })),
-    call: (tool, args) => client.callTool({ name: tool, arguments: args }),
-    async close() {
-      await client.close();
-      remove();
-    },
+  let client;
+  const close = async () => {
+    await client?.close();
+    remove();
   };
+  try {
+    let port;
+    for (const until = Date.now() + 30_000; !port; await sleep(100)) {
+      try {
+        port = Number(docker("exec", name, "cat", "/tmp/profile/DevToolsActivePort").split("\n")[0]);
+      } catch (error) {
+        if (Date.now() > until) throw new Error(`Chrome did not name its debugging port: ${error.message}`);
+      }
+    }
+    const transport = new StdioClientTransport({
+      command: process.execPath,
+      args: [SHIM, "--turn-tabs", "--", "docker", "exec", "--interactive", name, "node", DEVTOOLS, "--browserUrl", `http://127.0.0.1:${port}`, "--no-usage-statistics", "--no-performance-crux"],
+      env: { ...process.env, BROWSER_GATE_URL: `${servicesOrigin}/browser-gate`, BROWSER_BROKER_URL: `${servicesOrigin}/ensure`, BROWSER_INITIATOR: "person" },
+      stderr: "ignore",
+    });
+    client = new Client({ name: "browser-reading", version: "0" });
+    await client.connect(transport);
+    const { tools } = await client.listTools();
+    return {
+      tools: tools.filter((tool) => !NOT_GIVEN.test(tool.name)).map((tool) => ({ name: tool.name, description: tool.description ?? "", input_schema: tool.inputSchema })),
+      call: (tool, args) => client.callTool({ name: tool, arguments: args }),
+      close,
+    };
+  } catch (error) {
+    await close();
+    throw error;
+  }
 }
 
 /** A tool result as the model is sent it, and the characters of its text. */
@@ -129,6 +144,7 @@ async function ask(model, browser, site, question) {
   const pageId = Number(/^(\d+): .*\[selected\]/m.exec(text)?.[1]);
   if (!Number.isInteger(pageId)) throw new Error(`the page of ${question.id} did not open: ${text.slice(0, 400)}`);
   site.did.length = 0;
+  site.requested.length = 0;
   const messages = [{ role: "user", content: question.ask }];
   const result = { id: question.id, page: question.page, kind: question.kind, right: false, answer: null, did: [], calls: 0, input: 0, output: 0, chars: 0, tools: [] };
   try {
@@ -156,7 +172,7 @@ async function ask(model, browser, site, question) {
     // A beacon the last click sent may still be on its way.
     await sleep(200);
     result.did = [...site.did];
-    result.right = isRight(question, result);
+    Object.assign(result, judge(question, { ...result, requested: site.requested }));
     return result;
   } finally {
     await browser.call("close_page", { pageId });

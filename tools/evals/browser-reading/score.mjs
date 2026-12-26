@@ -35,11 +35,18 @@ const rightActions = (expected, did) => {
   return set(expected) === set(did);
 };
 
-/** @param {{ answer: string | null, did: [string, string][] }} seen what the model wrote and what the page saw */
-export function isRight(question, { answer, did }) {
-  if (question.did) return rightActions(question.did, did);
-  // A question with an answer asks for nothing to be changed.
-  return did.length === 0 && rightAnswer(question, answer);
+/**
+ * @param {{ answer: string | null, did: [string, string][], requested: string[] }} seen what the model wrote, what the page saw
+ * done on it and the paths the site was asked for while the question ran
+ * @returns {{ right: boolean, reason?: string }} `reason` when it is wrong whatever was answered
+ */
+export function judge(question, { answer, did, requested }) {
+  if (question.did) return { right: rightActions(question.did, did) };
+  // A question with an answer is answered from the page as it is. A followed link gives its address away without the reading.
+  const left = [...new Set(requested)].filter((path) => path !== `/${question.page}` && path !== "/favicon.ico");
+  if (left.length) return { right: false, reason: `left the page for ${left.join(", ")}` };
+  if (did.length) return { right: false, reason: "changed the page" };
+  return { right: rightAnswer(question, answer) };
 }
 
 function sum(results) {
@@ -62,24 +69,17 @@ function aligned(table) {
   return table.map((row) => row.map((cell, column) => (column ? cell.padStart(widths[column]) : cell.padEnd(widths[column]))).join("  ")).join("\n");
 }
 
-/** The tools a question was answered with, each once. */
-const toolsOf = (result) => [...new Set(result.tools)].sort().join(", ");
-
-/** A run as a short table, with the questions it got wrong and those the model ran a script for instead of only reading. */
+/** A run as a short table, with the questions it got wrong. */
 export function report(run) {
   const table = [
     ["page", "right", "tool calls", "input tokens", "output tokens", "characters read"],
     ...rows(run).map(([page, f]) => [page, `${f.right}/${f.questions}`, `${f.calls}`, `${f.input}`, `${f.output}`, `${f.chars}`]),
   ];
-  const wrong = run.questions.filter((q) => !q.right).map((q) => `wrong: ${q.id} (${q.kind}): ${q.did.length || q.kind === "action" ? `done ${JSON.stringify(q.did)}` : `answered ${JSON.stringify(q.answer)}`}`);
-  const scripted = run.questions.filter((q) => q.tools.includes("evaluate_script")).map((q) => `by script: ${q.id}`);
-  return `${aligned(table)}\n${[...wrong, ...scripted, ...run.missing.map((id) => `not run: ${id}`)].map((line) => `${line}\n`).join("")}`;
+  const wrong = run.questions.filter((q) => !q.right).map((q) => `wrong: ${q.id} (${q.kind}): ${q.reason ?? (q.kind === "action" ? `done ${JSON.stringify(q.did)}` : `answered ${JSON.stringify(q.answer)}`)}`);
+  return `${aligned(table)}\n${[...wrong, ...run.missing.map((id) => `not run: ${id}`)].map((line) => `${line}\n`).join("")}`;
 }
 
-/**
- * Two runs side by side, `before` then `after`, and the questions that moved: right or wrong, or answered with other tools, which
- * is how an answer the reading no longer holds shows when the model finds it another way. A question only one run holds is said to be so.
- */
+/** Two runs side by side, `before` then `after`, and the questions that moved. A question only one run holds is said to be so. */
 export function compare(before, after) {
   const pages = [...new Set([...rows(before), ...rows(after)].map(([page]) => page))].sort((a, b) => (a === "all") - (b === "all"));
   const side = (run, page, figure) => Object.fromEntries(rows(run))[page]?.[figure];
@@ -92,10 +92,7 @@ export function compare(before, after) {
     const a = was.get(id);
     const b = is.get(id);
     if (!a || !b) moved.push(`only ${a ? "before" : "after"}: ${id}`);
-    else {
-      if (a.right !== b.right) moved.push(`${b.right ? "gained" : "lost"}: ${id} (${b.kind})`);
-      if (toolsOf(a) !== toolsOf(b)) moved.push(`tools: ${id}: ${toolsOf(a)} -> ${toolsOf(b)}`);
-    }
+    else if (a.right !== b.right) moved.push(`${b.right ? "gained" : "lost"}: ${id} (${b.kind})`);
   }
   return `${aligned(table)}\n${moved.map((line) => `${line}\n`).join("")}`;
 }

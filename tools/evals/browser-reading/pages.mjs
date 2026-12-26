@@ -141,15 +141,15 @@ const FILLER = [
 const SECTIONS = [
   ["Choosing the plot", "Six hours of sun in midsummer is the least a vegetable bed should get."],
   ["Reading the soil", 'A jar test, with soil shaken in water and left overnight, shows the layers, as the <a href="/garden/soil/jar-4t7">jar test notes</a> explain.'],
-  ["Tools worth owning", "A hand fork, a hoe, a spade and a sharp knife cover almost every job."],
+  ["Tools worth owning", "A hand fork, a hoe, a spade and a sharp knife cover almost every job, and a jar of crushed eggshells to ring young lettuces against slugs."],
   ["Sowing indoors", 'Seed trays on a bright sill do well, and the <a href="/garden/trays/sizes">tray sizes page</a> lists what fits.'],
   ["Hardening off", "Move young plants out for a few hours a day, over ten days, before they stay out."],
-  ["Planting out", "Garlic cloves go in pointed end up, 5 centimetres deep, before the hard frosts."],
+  ["Planting out", "On these beds garlic cloves go in pointed end up, 13 centimetres deep, before the hard frosts."],
   ["Watering", "Water the soil and not the leaves, early in the day, and soak rather than sprinkle."],
   ["Mulching", "A thick layer of straw or leaves keeps the ground damp and the weeds down."],
   ["Composting", "Alternate green scraps with dry brown matter, and turn the heap once a month."],
   ["Companion planting", 'Marigolds at the end of a row draw insects away from beans; spare seed goes to the <a href="/garden/exchange/2k9d">seed exchange</a> in autumn.'],
-  ["Pests and netting", "Crushed eggshells around young lettuces slow the slugs, though they will not stop them all."],
+  ["Pests and netting", "Fine mesh stretched over hoops keeps the white butterflies off the cabbages."],
   ["Harvesting", "Pick beans and courgettes young and often, so that the plants keep setting more."],
   ["Saving seed", 'Let a few pods dry on the plant, then store them in paper, as <a href="/garden/seed/drying-9qa">the drying guide</a> shows.'],
   ["Winter cover", "Bare soil washes away, so sow a green manure or lay cardboard before the rains."],
@@ -160,23 +160,23 @@ function garden() {
   const paragraph = () => `<p>${distinct(4, () => FILLER[rand(FILLER.length)]).join(" ")}</p>`;
   const html = layout(
     "Keeping a kitchen garden",
-    `<article><h1>Keeping a kitchen garden</h1><p class="byline"><em>By the allotment committee. Last revised in February.</em></p>
+    `<article><h1>Keeping a kitchen garden</h1><p class="byline"><em>By the allotment committee. Edition 37.</em></p>
 <nav aria-label="Contents"><ol>${SECTIONS.map(([title], at) => `<li><a href="#s${at + 1}"><span>${title}</span></a></li>`).join("")}</ol></nav>
 ${SECTIONS.map(
   ([title, fact], at) =>
     `<section id="s${at + 1}"><div class="heading"><h2>${title}</h2><a class="anchor" href="#s${at + 1}" aria-label="Link to this section">${ICON}</a></div>${paragraph()}<div class="para"><p><span>${fact}</span></p></div>${paragraph()}<p><button type="button" data-read="${title}">${ICON}<span>Mark as read</span></button> <a href="#main">Back to top</a></p></section>`,
 ).join("\n")}
-<aside aria-label="Closing note"><p><strong>Closing note.</strong> <span>The tap that shuts off the site's water is the yellow one behind the tool shed.</span></p></aside></article>`,
+<aside aria-label="Closing note"><p><strong>Closing note.</strong> <span>The key to the site's water tap hangs on hook 17 in the tool shed.</span></p></aside></article>`,
     "for (const button of document.querySelectorAll('[data-read]')) button.addEventListener('click', () => { button.setAttribute('aria-pressed', 'true'); did('read', button.dataset.read); });",
   );
   return {
     html,
     questions: [
-      { id: "garden-revised", kind: "top", ask: "In which month was the guide last revised?", text: "February" },
-      { id: "garden-garlic", kind: "middle", ask: "How deep, in centimetres, should garlic cloves be planted?", number: 5 },
-      { id: "garden-tap", kind: "bottom", ask: "What colour is the tap that shuts off the site's water?", text: "yellow" },
+      { id: "garden-edition", kind: "top", ask: "Which edition of the guide is this? Give the number.", number: 37 },
+      { id: "garden-garlic", kind: "middle", ask: "How deep, in centimetres, does the guide say to plant garlic cloves?", number: 13 },
+      { id: "garden-key", kind: "bottom", ask: "On which numbered hook does the key to the site's water tap hang?", number: 17 },
       { id: "garden-address", kind: "address", ask: "What address does the link on the words 'seed exchange' point to? Give the path.", address: "/garden/exchange/2k9d" },
-      { id: "garden-eggshells", kind: "order", ask: "In which section, by its heading, is the advice about crushed eggshells?", text: "Pests and netting" },
+      { id: "garden-eggshells", kind: "order", ask: "In which section, by its heading, is the advice about crushed eggshells?", text: "Tools worth owning" },
       { id: "garden-read", kind: "action", ask: "Mark the section 'Watering' as read, and no other section.", did: [["read", "Watering"]] },
     ],
   };
@@ -188,16 +188,16 @@ function hall() {
   const rooms = [
     ["Meeting Room", "8", "20"],
     ["Studio", "14", "30"],
-    ["Garden Room", "22", "45"],
+    ["Garden Room", "22", "73"],
+    ["Workshop Loft", "18", "35"],
     ["Small Hall", "30", "60"],
     ["Great Hall", "55", "120"],
-    ["Workshop Loft", "18", "35"],
     ["Kitchen", "12", "40"],
   ];
   const hours = [
     ["Monday to Thursday", "09:00 to 21:00"],
     ["Friday", "09:00 to 23:00"],
-    ["Saturday", "10:00 to 18:00"],
+    ["Saturday", "11:40 to 17:10"],
     ["Sunday", "closed"],
   ];
   const html = layout(
@@ -230,11 +230,11 @@ document.getElementById('news').addEventListener('submit', (event) => { event.pr
   return {
     html,
     questions: [
-      { id: "hall-saturday", kind: "top", ask: "At what time does the hall open on Saturday? Answer as HH:MM.", text: "10:00" },
-      { id: "hall-deposit", kind: "middle", ask: "What is the deposit, in euros, for the Garden Room?", number: 45 },
+      { id: "hall-saturday", kind: "top", ask: "At what time does the hall open on Saturday? Answer as HH:MM.", text: "11:40" },
+      { id: "hall-deposit", kind: "middle", ask: "What is the deposit, in euros, for the Garden Room?", number: 73 },
       { id: "hall-extension", kind: "bottom", ask: "On which extension does the caretaker answer?", number: 4471 },
       { id: "hall-rules", kind: "address", ask: "What address does the 'house rules' link point to? Give the path.", address: "/hall/rules/v7-k2q" },
-      { id: "hall-next-room", kind: "order", ask: "Which room is listed directly after the Garden Room?", text: "Small Hall" },
+      { id: "hall-next-room", kind: "order", ask: "Which room is listed directly after the Garden Room?", text: "Workshop Loft" },
       { id: "hall-book", kind: "action", ask: "Request the Garden Room on 2027-03-14 for 25 people, under the name Ada Example, and save the request.", did: [["booked", "Ada Example; 2027-03-14; Garden Room; 25"]] },
     ],
   };

@@ -2,9 +2,9 @@
 // comparison, over made-up results. No model and no Chrome.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { answerOf, compare, isRight, report, summarise } from "./browser-reading/score.mjs";
+import { answerOf, compare, judge, report, summarise } from "./browser-reading/score.mjs";
 
-const answered = (question, answer, did = []) => isRight(question, { answer, did });
+const answered = (question, answer, did = []) => judge({ page: "hall", ...question }, { answer, did, requested: [] }).right;
 
 test("the answer is the value on the last ANSWER line, and prose without one is no answer", () => {
   assert.equal(answerOf("I think ANSWER: no\nIt is in the table.\n**ANSWER: HD-12** \n"), "HD-12**");
@@ -36,6 +36,14 @@ test("a question that only asks is wrong when the page was changed", () => {
   assert.equal(answered({ text: "B-4" }, "B-4", [["flagged", "HD-1"]]), false);
 });
 
+test("a question that only asks is wrong when the site was asked for more than its page, however right the answer", () => {
+  const question = { page: "hall", address: "/hall/rules/v7-k2q" };
+  const seen = { answer: "/hall/rules/v7-k2q", did: [] };
+  assert.deepEqual(judge(question, { ...seen, requested: ["/hall", "/favicon.ico"] }), { right: true });
+  assert.deepEqual(judge(question, { ...seen, requested: ["/hall/rules/v7-k2q"] }), { right: false, reason: "left the page for /hall/rules/v7-k2q" });
+  assert.match(report(runOf([result("a", "hall", false, { reason: "left the page for /depot" })])), /^wrong: a \(middle\): left the page for \/depot$/m);
+});
+
 test("an action is judged by what the page saw and not by what the model says", () => {
   const flag = { did: [["flagged", "HD-1"]] };
   assert.equal(answered(flag, null, [["flagged", "HD-1"], ["flagged", "HD-1"]]), true);
@@ -44,7 +52,7 @@ test("an action is judged by what the page saw and not by what the model says", 
   assert.equal(answered(flag, "done", [["flagged", "HD-1"], ["flagged", "HD-2"]]), false, "one more than asked");
 });
 
-const result = (id, page, right, figures = {}) => ({ id, page, kind: "middle", right, answer: right ? "x" : "y", did: [], calls: 1, input: 1000, output: 10, chars: 500, tools: ["take_snapshot"], ...figures });
+const result = (id, page, right, figures = {}) => ({ id, page, kind: "middle", right, answer: right ? "x" : "y", did: [], calls: 1, input: 1000, output: 10, chars: 500, ...figures });
 const runOf = (questions, missing = []) => ({ questions, missing, summary: summarise(questions) });
 
 test("a summary adds each page's figures and all of them", () => {
@@ -70,13 +78,6 @@ test("two runs side by side say which questions were gained, lost or held by one
   assert.match(text, /^gained: b \(middle\)$/m);
   assert.match(text, /^only before: old$/m);
   assert.match(text, /^only after: new$/m);
-});
-
-test("an answer found by a script instead of the reading is named, although it is right", () => {
-  const read = result("a", "depot", true);
-  const scripted = result("a", "depot", true, { tools: ["take_snapshot", "evaluate_script"] });
-  assert.match(report(runOf([scripted])), /^by script: a$/m);
-  assert.match(compare(runOf([read]), runOf([scripted])), /^tools: a: take_snapshot -> evaluate_script, take_snapshot$/m);
 });
 
 test("a page one run lacks is shown with a dash", () => {
