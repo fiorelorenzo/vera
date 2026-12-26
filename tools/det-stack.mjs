@@ -33,7 +33,6 @@ import { textIn } from "../src/render/tenant-text.mjs";
 import { agentModelFields, agentToolKeys, offeredToolKeys } from "../src/providers/model-providers.mjs";
 import { autoEagerKeys } from "../src/tenant/auto-eager.mjs";
 import { composeEnvContent } from "../src/cli/lib/render.mjs";
-import { ensureIdentityKeys } from "../src/secrets/identity-key.mjs";
 import { configHome } from "../src/tenant/install.mjs";
 import { subscriptionProxyPort } from "../src/tenant/install.mjs";
 import { composeProfileLines } from "../src/install/render-compose.mjs";
@@ -49,6 +48,7 @@ import {
   assertPortIsFree,
   composeOverlayYaml,
   composeWhere,
+  standInIdentityKeys,
   log,
   materializeTenantDir,
   patchEnv,
@@ -304,7 +304,7 @@ export async function startDetStack({ base = defaultBaseImage(), apiPort = DET_A
     writeStandInCredentialFiles(where.clientsDir, tenant);
     // The keys the head signs identities with, where compose mounts them from; a `extend` whose services check them takes a copy of the directory.
     const config = configHome(installEnv, where.home);
-    ensureIdentityKeys(tenant.id, { home: config });
+    standInIdentityKeys(tenant.id, config);
     const stack = composeProfileLines(tenant, { ...where, env: installEnv, values: serviceValues(tenant, where), outDir: stateDir, data: dataDir });
     writeFileSync(
       join(stateDir, "compose.env"),

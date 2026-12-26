@@ -116,7 +116,7 @@ import { composeEnvContent } from "../src/cli/lib/render.mjs";
 import { composeProfileLines, renderComposeProfile } from "../src/install/render-compose.mjs";
 import { HEAD_PORT } from "../src/install/update/head-switch.mjs";
 import { serviceValues } from "../src/install/service-spec.mjs";
-import { ensureIdentityKeys } from "../src/secrets/identity-key.mjs";
+import { ensureIdentityKeys, keyringFile, signingKeyFile } from "../src/secrets/identity-key.mjs";
 import { configHome } from "../src/tenant/install.mjs";
 import { REVISION_LABEL, defaultBaseImage } from "../deploy/fork/base-image.mjs";
 import { forkTree } from "../deploy/fork/base-tag.mjs";
@@ -490,6 +490,18 @@ export function prepareBindMounts(dataDir) {
   }
 }
 
+/**
+ * The identity keys of a throwaway stack, where compose mounts them into the head from (without them Docker would make directories where the files should
+ * be). The head runs as uid 1000, which is not always who runs this (a CI runner is 1001): what it mounts is made readable to it, which only keys that live
+ * for one run may be.
+ */
+export function standInIdentityKeys(tenantId, home) {
+  ensureIdentityKeys(tenantId, { home });
+  chmodSync(signingKeyFile(tenantId, "head", home), 0o644);
+  chmodSync(dirname(keyringFile(tenantId, home)), 0o755);
+  chmodSync(keyringFile(tenantId, home), 0o644);
+}
+
 /** Stand-in instance secrets: one line per credential ref the fixture names, plus the four
  * LibreChat validates at boot and the one Meilisearch reads from the same file. `renderSecrets`
  * is the one place this repo reads a real credential and CI has none, so this file is composed
@@ -735,8 +747,7 @@ async function runBootCheckInner({ tenant: tenantId, base, break: breakWhat }, b
   // the proxy's Caddyfile (`renderComposeProfile`). The credentials it reads are stand-in files
   // in a throwaway clients directory (`writeStandInCredentialFiles`).
   const { env: installEnv, ...where } = composeWhere({ runDir, tenantDir });
-  // The keys the head mounts (its private one and the keyring): without them Docker would make directories where the files should be.
-  ensureIdentityKeys(tenant.id, { home: configHome(installEnv, where.home) });
+  standInIdentityKeys(tenant.id, configHome(installEnv, where.home));
   writeStandInCredentialFiles(where.clientsDir, tenant);
   const stack = composeProfileLines(tenant, { ...where, env: installEnv, values: serviceValues(tenant, where), outDir: stateDir, data: dataDir });
   const rendered = renderComposeProfile(tenant, { outDir: stateDir, home: where.home, root: installEnv.VERA_ROOT, svcHome: stack.svcHome, data: dataDir, pushState: join(dataDir, "push"), clientsDir: where.clientsDir, services: stack.services });
