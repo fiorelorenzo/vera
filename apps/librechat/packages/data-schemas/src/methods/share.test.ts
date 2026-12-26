@@ -860,7 +860,9 @@ describe('Share Methods', () => {
       const said = { args: CODE_NOT_SHARED, output: CODE_NOT_SHARED };
       expect(calls[0].tool_call).toMatchObject({ name: 'repo_read_mcp_code-reader', ...said });
       expect(calls[1].tool_call).toMatchObject({ args: 'look at it', output: 'It sets `secret`.' });
-      expect((calls[1].tool_call.subagent_content as typeof calls)[0].tool_call).toMatchObject(said);
+      expect((calls[1].tool_call.subagent_content as typeof calls)[0].tool_call).toMatchObject(
+        said,
+      );
       expect(calls[2].tool_call).toMatchObject({ output: 'const secret = 1;' });
     });
 
