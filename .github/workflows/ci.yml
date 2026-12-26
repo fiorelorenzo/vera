@@ -87,10 +87,12 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: python3 .github/kit/bin/pr_lint.py --github
 
-      # A warning only: a screen or a word a person sees changed, and no page for who uses or administers did.
+      # A string of the interface or a settings field added or changed comes with its page for who uses or administers, or with
+      # `Docs: none, <reason>` in the body or a commit. A draft is not held to it yet.
       - name: A change a person sees has its page
-        if: github.event_name == 'pull_request'
-        continue-on-error: true
+        if: github.event_name == 'pull_request' && env.HEAVY == 'true'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: node deploy/ci/docs-reminder.mjs "origin/${{ github.base_ref }}"
 
       # From here on a draft stops: pnpm/action-setup reads the version from package.json's "packageManager" field, and actions/setup-node resolves Node from .nvmrc and caches

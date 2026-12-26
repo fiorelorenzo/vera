@@ -6,7 +6,7 @@ import path from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { checkDocs, collectFacts, repoFiles } from "./docs-check.mjs";
-import { missingPage } from "./docs-reminder.mjs";
+import { NONE, missingPage } from "./docs-reminder.mjs";
 
 const facts = collectFacts(fileURLToPath(new URL("../..", import.meta.url)));
 const roots = [];
@@ -135,9 +135,68 @@ test("a mark covers its line, its block or its section, and nothing past it", ()
   assert.deepEqual(findings(layout(page)), ["docs/operate/running.md:3: dead link gone.md", "docs/operate/running.md:16: tenant.yaml has no setting features.dispatch"]);
 });
 
-test("a pull request is reminded of a page only when what a person sees changed without one", () => {
-  const screen = "apps/librechat/client/src/components/Chat/Input.tsx";
-  assert.deepEqual(missingPage([screen, "docs/develop/head/new-chat.md", "apps/librechat/client/src/components/Chat/Input.spec.tsx"]), [screen]);
-  assert.deepEqual(missingPage([screen, "docs/use/what-vera-does.md"]), []);
-  assert.deepEqual(missingPage(["src/install/install.mjs"]), []);
+/** A repository with history: each step writes its files and commits them with its message. */
+function history(steps) {
+  const root = mkdtempSync(path.join(tmpdir(), "docs-check-"));
+  roots.push(root);
+  const git = (...args) => execFileSync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false", ...args], { cwd: root });
+  git("init", "-q");
+  for (const [message, pages] of steps) {
+    for (const [file, text] of Object.entries(pages)) {
+      mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+      writeFileSync(path.join(root, file), text);
+    }
+    git("add", "-A");
+    git("commit", "-q", "-m", message);
+  }
+  return checkDocs({ root, facts: { ...facts, pointers: [], files: repoFiles(root) } });
+}
+
+const GUIDE = {
+  "docs/use/README.md": "# Use\n\n[Chat](chat.md), [in Italian](it/README.md)\n",
+  "docs/use/chat.md": "# Chat\n",
+  "docs/use/it/README.md": "# Usare\n\n[La chat](chat.md)\n",
+  "docs/use/it/chat.md": "# La chat\n",
+};
+
+test("the guide has each page in both languages, a technical reference in English alone", () => {
+  assert.deepEqual(history([["docs: guide", GUIDE]]), []);
+  const reference = { "docs/administer/README.md": "# A\n\n[R](r.md)\n", "docs/administer/r.md": "<!-- reference: English only -->\n\n# R\n" };
+  assert.deepEqual(history([["docs: guide", { ...GUIDE, ...reference }]]), []);
+  const oneLanguage = { ...GUIDE, "docs/use/README.md": `${GUIDE["docs/use/README.md"]}[Files](files.md)\n`, "docs/use/files.md": "# Files\n" };
+  oneLanguage["docs/use/it/README.md"] += "[Sola](sola.md)\n";
+  oneLanguage["docs/use/it/sola.md"] = "# Sola\n";
+  assert.deepEqual(history([["docs: guide", oneLanguage]]).sort(), [
+    "docs/use/files.md:1: no Italian page docs/use/it/files.md",
+    "docs/use/it/sola.md:1: an Italian page with no English page docs/use/sola.md",
+  ]);
+});
+
+test("an Italian page its English one has moved past fails, unless the commit says it need not change", () => {
+  const start = ["docs: guide", GUIDE];
+  const stale = "docs/use/it/chat.md:1: older than docs/use/chat.md: change it with it, or say `Italian: unchanged` on a line of the commit that changed the English page";
+  const edit = (text) => ({ "docs/use/chat.md": `# Chat\n\n${text}\n` });
+  assert.deepEqual(history([start, ["docs: more", edit("Press Send.")]]), [stale]);
+  assert.deepEqual(history([start, ["docs: typo\n\nItalian: unchanged, a typo", edit("Press Send.")]]), []);
+  // One excused commit does not excuse the one before it.
+  assert.deepEqual(history([start, ["docs: more", edit("Press Send.")], ["docs: typo\n\nItalian: unchanged", edit("Press send.")]]), [stale]);
+  assert.deepEqual(history([start, ["docs: more", edit("Press Send.")], ["docs: italiano", { "docs/use/it/chat.md": "# La chat\n\nPremi Invia.\n" }]]), []);
+});
+
+test("a changed string or settings field fails without a page of the guide, and a screen's code alone does not", () => {
+  const catalogue = "apps/librechat/client/src/locales/en/translation.json";
+  const sources = (before, after, added = "") => ({ read: () => ({ before: JSON.stringify(before), after: JSON.stringify(after) }), diff: () => added });
+  assert.deepEqual(missingPage([catalogue], sources({ a: "Send" }, { a: "Send now", b: "New" })), [`${catalogue}: a`, `${catalogue}: b`]);
+  assert.deepEqual(missingPage([catalogue], sources({ a: "Send", b: "Old" }, { a: "Send" })), [], "a key taken away is nothing to learn");
+  assert.deepEqual(missingPage([catalogue, "docs/use/it/chat.md"], sources({}, { a: "Send" })), []);
+  assert.deepEqual(missingPage(["src/tenant/tenant-fields.mjs"], sources({}, {}, '+++ b/x\n+  label: { en: "Quiet hours", it: "Ore di silenzio" },')), ["src/tenant/tenant-fields.mjs"]);
+  assert.deepEqual(missingPage(["src/tenant/tenant-fields.mjs"], sources({}, {}, "+// a comment about \"words\"\n+  restart: live,")), []);
+  assert.deepEqual(missingPage(["apps/librechat/client/src/components/Chat/Input.tsx", "src/install/install.mjs"], sources({}, {}, '+const a = "words";')), []);
+});
+
+test("the way out names its reason", () => {
+  assert.match("Fixes a wrap.\n\nDocs: none, only the spacing changed\n", NONE);
+  assert.match("docs: none: internal", NONE);
+  assert.doesNotMatch("Docs: none", NONE);
+  assert.doesNotMatch("Docs: none, \nmore text", NONE);
 });

@@ -8,7 +8,11 @@
 //     `vera` or `pnpm run` command, a compose service or `vera-*` name, an `/api/` or `/v1/` route, or a file of this
 //     repository that the sources no longer have;
 //   - a pointer in the code to a page of `docs/` that has moved;
-//   - a page under `docs/` that has no reader: outside the five folders, or not listed on its folder's `README.md`.
+//   - a page under `docs/` that has no reader: outside the five folders, or not listed on its folder's `README.md`;
+//   - a page of the guide (`docs/use`, `docs/administer`) that one language has and the other lacks (`it/<name>.md`, unless
+//     the English page is a technical reference, `<!-- reference: English only -->` on its first line), or an Italian page
+//     older than its English one: a commit changed the English page after the Italian page's last change, and its message
+//     does not say `Italian: unchanged` on a line of its own.
 //
 // Something gone on purpose is marked `<!-- historic -->`, another program's key or file `<!-- external -->`: at the end of a line it covers that line, alone on a line the
 // paragraph or fenced block below it, on a heading the whole section; links are checked on a marked line all the same.
@@ -23,6 +27,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseAllDocuments } from "yaml";
 import { HOSTED_CONTAINERS, LOOPBACK_CONTAINERS, SERVICES } from "../../src/install/service-spec.mjs";
+import { GUIDE_SKILLS, REFERENCE_MARK } from "../../src/services/skills/guide.mjs";
 import { CAPABILITIES } from "../../src/tenant/capabilities.mjs";
 import { tenantJsonSchema } from "../../src/tenant/tenant-json-schema.mjs";
 
@@ -449,7 +454,55 @@ export function checkDocs({ root, facts }) {
       continue;
     }
     if (rest.join("/") === "README.md") continue;
-    if (!linked.get(`docs/${reader}/README.md`)?.has(page)) findings.push(`${page}:1: a page with no reader: list it on docs/${reader}/README.md`);
+    // The Italian pages of a door are listed on their own index, and that index on the door's.
+    const italian = rest.length === 2 && rest[0] === "it" && Object.hasOwn(GUIDE_SKILLS, reader);
+    const index = italian && rest[1] !== "README.md" ? `docs/${reader}/it/README.md` : `docs/${reader}/README.md`;
+    if (!linked.get(index)?.has(page)) findings.push(`${page}:1: a page with no reader: list it on ${index}`);
+  }
+  findings.push(...languageFindings(root, known, texts));
+  return findings;
+}
+
+/** The guide's two languages: every page in both, and no Italian page left behind by a change of its English one. */
+function languageFindings(root, known, texts) {
+  const findings = [];
+  const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+  /** The commit that last changed a page, or none where there is no history of it. */
+  const changed = (page) => {
+    try {
+      return git("log", "-1", "--format=%H", "--", page).trim();
+    } catch {
+      return "";
+    }
+  };
+  const isAncestor = (older, newer) => {
+    try {
+      git("merge-base", "--is-ancestor", older, newer);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  for (const door of Object.keys(GUIDE_SKILLS)) {
+    const english = new RegExp(`^docs/${door}/(?!README\\.md$)([^/]+\\.md)$`);
+    const italian = new RegExp(`^docs/${door}/it/(?!README\\.md$)([^/]+\\.md)$`);
+    for (const page of texts.keys()) {
+      const twin = page.match(italian)?.[1];
+      if (twin && !known.has(`docs/${door}/${twin}`)) findings.push(`${page}:1: an Italian page with no English page docs/${door}/${twin}`);
+      const name = page.match(english)?.[1];
+      if (!name || texts.get(page).startsWith(REFERENCE_MARK)) continue;
+      const other = `docs/${door}/it/${name}`;
+      if (!known.has(other)) {
+        findings.push(`${page}:1: no Italian page ${other}`);
+        continue;
+      }
+      const [en, it] = [changed(page), changed(other)];
+      if (!en || !it || en === it || !isAncestor(it, en)) continue;
+      const since = git("log", "--no-merges", "--format=%B%x00", `${it}..${en}`, "--", page).split("\0").filter((message) => message.trim());
+      if (since.some((message) => !/^Italian: unchanged\b/m.test(message))) {
+        findings.push(`${other}:1: older than ${page}: change it with it, or say \`Italian: unchanged\` on a line of the commit that changed the English page`);
+      }
+    }
   }
   return findings;
 }
