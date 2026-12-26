@@ -17,7 +17,7 @@ import { assertToolApprovalExecution, withToolApprovalTransport } from '~/tools/
 import { canUseAppConnection, requiresEphemeralUserConnection } from './utils';
 import { normalizeJsonSchema, resolveJsonSchemaRefs } from './zod';
 import { STANDARD_MCP_CAPABILITY_PROFILE } from './capabilities';
-import { isKeptAcrossRestarts, signsInByOAuth } from './lastTools';
+import { isKeptAcrossRestarts, isOfAnotherService, signsInByOAuth } from './lastTools';
 import { getMCPToolCatalogGeneration } from './toolsChanged';
 import { isMCPToolResultError } from './status';
 import { isToolHiddenFromModel } from './apps';
@@ -101,6 +101,7 @@ export interface MCPToolCacheDeps {
       /** TENANT-ONLY: also keep this list across restarts (`lastTools.ts`). */
       keepAcrossRestarts?: boolean;
       underSignIn?: boolean;
+      anyRelease?: boolean;
       signInId?: string;
     },
   ) => Promise<boolean>;
@@ -120,6 +121,7 @@ export interface MCPToolCacheDeps {
     serverName: string;
     configGeneration: string;
     underSignIn?: boolean;
+    anyRelease?: boolean;
   }) => Promise<LCAvailableTools | null>;
   getServerConfig: (serverName: string, userId?: string) => Promise<ParsedServerConfig | undefined>;
   getAllServerConfigs?: () => Promise<Record<string, ParsedServerConfig>>;
@@ -392,6 +394,7 @@ export function createMCPToolCacheService(deps: MCPToolCacheDeps): MCPToolCacheS
             publicationGeneration,
             keepAcrossRestarts: resolvedConfig != null && isKeptAcrossRestarts(resolvedConfig),
             underSignIn: resolvedConfig != null && signsInByOAuth(resolvedConfig),
+            anyRelease: resolvedConfig != null && isOfAnotherService(resolvedConfig),
             signInId: params.signInId,
           });
           if (!current) {
@@ -606,6 +609,7 @@ export function createMCPToolCacheService(deps: MCPToolCacheDeps): MCPToolCacheS
           publicationGeneration,
           keepAcrossRestarts: resolvedConfig != null && isKeptAcrossRestarts(resolvedConfig),
           underSignIn: resolvedConfig != null && signsInByOAuth(resolvedConfig),
+          anyRelease: resolvedConfig != null && isOfAnotherService(resolvedConfig),
           signInId: params.signInId,
         });
         if (!current) {
@@ -727,6 +731,7 @@ export function createMCPToolCacheService(deps: MCPToolCacheDeps): MCPToolCacheS
         serverName,
         configGeneration,
         underSignIn: signsInByOAuth(serverConfig),
+        anyRelease: isOfAnotherService(serverConfig),
       });
       return normalizeCachedToolKeys(tools, serverName);
     } catch (error) {

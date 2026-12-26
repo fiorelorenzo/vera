@@ -4,6 +4,7 @@ import { createModels, createMethods, createMCPLastToolListMethods } from '@libr
 import type { LCAvailableTools } from './types';
 import {
   isKeptAcrossRestarts,
+  isOfAnotherService,
   createMCPLastToolLists,
   readMCPSignIn,
   refreshAfterFirstCall,
@@ -95,6 +96,29 @@ describe('kept tool lists', () => {
       mongoose.connection.collection('mcp_last_tool_lists').countDocuments(),
     ).resolves.toBe(1);
     await expect(kept.load(scope)).resolves.not.toBeNull();
+  });
+});
+
+describe('the list of a service somebody else runs', () => {
+  const remote = { ...scope, anyRelease: true };
+
+  it('outlives an update, through its prune, where the installation own does not', async () => {
+    await lists().save({ ...remote, tools: tools('a') });
+    await lists().save({ ...scope, serverName: 'own', tools: tools('b') });
+
+    await lists('r2').prune([scope, { ...scope, serverName: 'own' }]);
+
+    await expect(lists('r2').load(remote)).resolves.toEqual(tools('a'));
+    await expect(lists('r2').load({ ...scope, serverName: 'own' })).resolves.toBeNull();
+    await expect(lists('r2').load({ ...remote, configGeneration: 'g2' })).resolves.toBeNull();
+  });
+
+  it('is one reached over https', () => {
+    const at = (url: string) => ({ type: 'streamable-http', url }) as ParsedServerConfig;
+
+    expect(isOfAnotherService(at('https://mcp.example.com/mcp'))).toBe(true);
+    expect(isOfAnotherService(at('http://127.0.0.1:8333/mcp'))).toBe(false);
+    expect(isOfAnotherService({ command: 'node' } as unknown as ParsedServerConfig)).toBe(false);
   });
 });
 

@@ -51,6 +51,8 @@ export interface MCPLastToolListScope {
   configGeneration: string;
   /** The server signs the person in (`signsInByOAuth`): its list stands only under the sign-in that read it, while that holds. */
   underSignIn?: boolean;
+  /** The server is a service of somebody else (`isOfAnotherService`): its list is no matter of this program's build. */
+  anyRelease?: boolean;
   /** Of a list being saved: the sign-in of the connection that read it (`MCPConnection.getSignInId`). */
   signInId?: string;
 }
@@ -93,6 +95,13 @@ export function createMCPLastToolLists(
     createHash('sha256')
       .update(JSON.stringify([release(), configGeneration]))
       .digest('hex');
+  /** Nor does the list of another's service, which an update of this program does not change. */
+  const lastingKeyOf = (configGeneration: string): string =>
+    createHash('sha256')
+      .update(JSON.stringify(['list', configGeneration]))
+      .digest('hex');
+  const listKeyOf = ({ configGeneration, anyRelease }: MCPLastToolListScope): string =>
+    anyRelease ? lastingKeyOf(configGeneration) : keyOf(configGeneration);
   /** A note's key carries no build: that a server wants the person's sign-in, or does not answer, is no matter of this program's
    * version, and an update must not have their next message try it again. */
   const noteKeyOf = (configGeneration: string): string =>
@@ -101,7 +110,8 @@ export function createMCPLastToolLists(
       .digest('hex');
 
   return {
-    async load({ userId, serverName, configGeneration, underSignIn }) {
+    async load(scope) {
+      const { userId, serverName, underSignIn } = scope;
       let credential: string | undefined;
       if (underSignIn) {
         const held = await signIn?.(userId, serverName);
@@ -113,7 +123,7 @@ export function createMCPLastToolLists(
       }
       const tools = await methods.findMCPLastToolList(
         { userId, serverName },
-        keyOf(configGeneration),
+        listKeyOf(scope),
         credential,
       );
       /** Read under another sign-in, or under none that is told apart: nobody's now. */
@@ -122,7 +132,8 @@ export function createMCPLastToolLists(
       }
       return tools == null ? null : (JSON.parse(tools) as LCAvailableTools);
     },
-    async save({ userId, serverName, configGeneration, tools, underSignIn, signInId }) {
+    async save(scope) {
+      const { userId, serverName, tools, underSignIn, signInId } = scope;
       const credential = underSignIn ? await signIn?.(userId, serverName) : undefined;
       /** A list is kept only when the connection that read it used the sign-in the person holds. */
       if (underSignIn && (credential == null || credential !== signInId)) {
@@ -132,7 +143,7 @@ export function createMCPLastToolLists(
         ...(credential != null && { credential }),
         userId,
         serverName,
-        key: keyOf(configGeneration),
+        key: listKeyOf(scope),
         tools: JSON.stringify(tools),
       });
     },
@@ -176,10 +187,19 @@ export function createMCPLastToolLists(
       methods.pruneMCPLastToolLists(
         servers.flatMap(({ serverName, configGeneration }) => [
           { serverName, key: keyOf(configGeneration) },
+          { serverName, key: lastingKeyOf(configGeneration) },
           { serverName, key: noteKeyOf(configGeneration) },
         ]),
       ),
   };
+}
+
+/**
+ * A server somebody else runs, reached over https: its tools change when they change it, not when this program is updated. A process
+ * of this machine or a service on plain http is the installation's own, which an update may well change.
+ */
+export function isOfAnotherService(config: ParsedServerConfig): boolean {
+  return 'url' in config && typeof config.url === 'string' && config.url.startsWith('https://');
 }
 
 /** A server that signs the person in with tokens the head keeps for them. */
