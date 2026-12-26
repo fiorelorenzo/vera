@@ -236,6 +236,10 @@ const userSchema: Schema<IUser> = new Schema<IUser>(
         initiative: {
           type: Boolean,
         },
+        /** TENANT-ONLY: whether what cannot wait is pushed to their devices; on unless they turned it off. */
+        initiativePush: {
+          type: Boolean,
+        },
       },
       default: {},
     },

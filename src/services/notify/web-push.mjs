@@ -101,7 +101,10 @@ function encrypt(payload, { p256dh, auth }) {
  * useful ones**, since they mean the subscription is dead and the caller must delete it, which
  * is the difference between a channel that degrades and one that silently stops.
  */
-export async function sendPush(subscription, payload, { ttl = 600, urgency = "normal" } = {}) {
+/** A push service that does not answer holds nobody up; under the head's own wait on a route that awaits the send. */
+const SEND_TIMEOUT_MS = 10_000;
+
+export async function sendPush(subscription, payload, { ttl = 600, urgency = "normal", timeoutMs = SEND_TIMEOUT_MS } = {}) {
   const body = encrypt(typeof payload === "string" ? payload : JSON.stringify(payload), subscription.keys);
   const response = await fetch(subscription.endpoint, {
     method: "POST",
@@ -113,6 +116,7 @@ export async function sendPush(subscription, payload, { ttl = 600, urgency = "no
       Urgency: urgency,
     },
     body,
+    signal: AbortSignal.timeout(timeoutMs),
   });
   return {
     status: response.status,

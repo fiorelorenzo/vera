@@ -153,6 +153,7 @@ const gate = await startGate({
   pauses,
   cleanup,
   library,
+  log,
 });
 cleanup.startTimer();
 digest.startTimer(TICK_MS);
