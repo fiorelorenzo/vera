@@ -18,12 +18,12 @@ jest.mock('@librechat/data-schemas', () => ({
 }));
 
 const router = require('../tenantPostgresTest');
+const { IDENTITY_ENV } = require('../../../test/identity');
 
 const app = express();
 app.use('/api/tenant/connectors/postgres', router);
 
 const KEY = `settings-${'k'.repeat(24)}`;
-const IDENTITY_KEY = 'i'.repeat(40);
 const originalEnv = { ...process.env };
 const CONNECTION = Buffer.from('{"host":"db.example.com"}').toString('base64');
 
@@ -56,7 +56,7 @@ describe('POST /api/tenant/connectors/postgres/test', () => {
     upstream = await startUpstream();
     process.env.TENANT_SETTINGS_URL = `${upstream.url}/`;
     process.env.TENANT_SETTINGS_API_KEY = KEY;
-    process.env.VERA_IDENTITY_KEY = IDENTITY_KEY;
+    Object.assign(process.env, IDENTITY_ENV);
   });
   afterEach(() => {
     upstream.server.close();
@@ -78,7 +78,7 @@ describe('POST /api/tenant/connectors/postgres/test', () => {
     expect(upstream.seen).toHaveLength(1);
     expect(upstream.seen[0].url).toBe('/v1/connectors/catalog');
     expect(upstream.seen[0].headers.authorization).toBe(`Bearer ${KEY}`);
-    expect(upstream.seen[0].headers['x-vera-identity']).toMatch(/^v1\./);
+    expect(upstream.seen[0].headers['x-vera-identity']).toMatch(/^v2\./);
     expect(probe).toHaveBeenCalledWith({ connection: CONNECTION, readOnly: true });
     expect(res.headers['cache-control']).toBe('no-store');
   });

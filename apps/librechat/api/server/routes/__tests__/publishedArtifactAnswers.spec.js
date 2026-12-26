@@ -24,6 +24,7 @@ jest.mock('@librechat/data-schemas', () => ({
 jest.mock('../tenant', () => ({ postNote: (...args) => mockPostNote(...args) }));
 
 const router = require('../publishedArtifactAnswers');
+const { IDENTITY_ENV } = require('../../../test/identity');
 
 const CONVERSATION = 'c0ffee00-1111-4222-8333-444455556666';
 const QUESTIONS = [
@@ -68,7 +69,8 @@ describe('POST /api/artifacts/items/:slug/answers', () => {
     'TENANT_ARTIFACTS_URL',
     'ARTIFACTS_API_KEY',
     'TENANT_ACCESS',
-    'VERA_IDENTITY_KEY',
+    'VERA_IDENTITY_SIGNING_KEY_FILE',
+      'VERA_TENANT_ID',
   ].map((name) => [name, process.env[name]]);
 
   /** The artifacts service, just enough of it: it files answers and the post record in the manifest the head reads. */
@@ -110,7 +112,7 @@ describe('POST /api/artifacts/items/:slug/answers', () => {
       member: { grants: [], voices: ['*'], connectors: ['*'] },
       roles: [],
     });
-    process.env.VERA_IDENTITY_KEY = 'k'.repeat(64);
+    Object.assign(process.env, IDENTITY_ENV);
     serviceCalls = [];
     fetchSpy = jest
       .spyOn(global, 'fetch')
@@ -330,7 +332,7 @@ describe('POST /api/artifacts/items/:slug/answers', () => {
 
     beforeEach(() => {
       process.env.TENANT_ACCESS = JSON.stringify(ACCESS);
-      process.env.VERA_IDENTITY_KEY = 'k'.repeat(64);
+      Object.assign(process.env, IDENTITY_ENV);
     });
 
     it("answers another person's artifact exactly as one that does not exist, and calls nothing", async () => {

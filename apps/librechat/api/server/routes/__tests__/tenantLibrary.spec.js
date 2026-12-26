@@ -25,6 +25,7 @@ jest.mock('@librechat/data-schemas', () => ({
 }));
 
 const router = require('../tenantLibrary');
+const { IDENTITY_ENV } = require('../../../test/identity');
 
 const ADA = { id: '65f0c0ffee0123456789abcd', email: 'ada@example.com' };
 const SAM = { id: '65f0c0ffee0123456789abce', email: 'sam@example.com' };
@@ -58,7 +59,7 @@ beforeEach(() => {
   process.env.SKILLS_API_KEY = 'bearer-key';
   process.env.DEPLOYMENT_SKILLS_PEOPLE_DIR = '/skills/people';
   process.env.TENANT_VOICE_AGENTS = JSON.stringify({ agent_a: 'chat', agent_b: 'work' });
-  process.env.VERA_IDENTITY_KEY = 'k'.repeat(64);
+  Object.assign(process.env, IDENTITY_ENV);
   process.env.TENANT_ACCESS = JSON.stringify({ owner: 'ada@example.com' });
   mockSections.allowed = true;
   asked = [];
@@ -76,7 +77,8 @@ afterEach(() => {
     'SKILLS_API_KEY',
     'DEPLOYMENT_SKILLS_PEOPLE_DIR',
     'TENANT_VOICE_AGENTS',
-    'VERA_IDENTITY_KEY',
+    'VERA_IDENTITY_SIGNING_KEY_FILE',
+      'VERA_TENANT_ID',
     'TENANT_ACCESS',
   ]) {
     if (ENV[key] === undefined) {

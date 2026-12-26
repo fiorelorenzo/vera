@@ -2,6 +2,7 @@ import { EModelEndpoint } from 'librechat-data-provider';
 import type { AnthropicClientOptions } from '@librechat/agents';
 import type { BaseInitializeParams, ServerRequest } from '~/types';
 import { FINE_GRAINED_TOOL_STREAMING_BETA } from './helpers';
+import { setTenantPlaceholderResolver } from '~/utils/tenantPlaceholders';
 import { initializeAnthropic } from './initialize';
 
 const getDefaultHeaders = (llmConfig: unknown): Record<string, string> =>
@@ -109,12 +110,10 @@ describe('initializeAnthropic – custom headers', () => {
 });
 
 describe('initializeAnthropic – subscription prefix', () => {
-  const KEY = '0123456789abcdef0123456789abcdef';
   const PREFIX = 'uddc35e7efcbf02b66ad6e2d7';
   const env = {
     ANTHROPIC_API_KEY: 'unused-see-subscription-proxy',
     ANTHROPIC_REVERSE_PROXY: 'http://127.0.0.1:8331',
-    VERA_IDENTITY_KEY: KEY,
     TENANT_SETTINGS_URL: 'http://127.0.0.1:8340',
     TENANT_SETTINGS_API_KEY: 'settings-key',
     TENANT_MODEL_PROVIDERS: JSON.stringify({
@@ -144,6 +143,8 @@ describe('initializeAnthropic – subscription prefix', () => {
   let wire: jest.Mock;
 
   beforeEach(() => {
+    /** The api's signer of the person's identity. */
+    setTenantPlaceholderResolver(() => 'signed');
     wire = jest.fn(
       async () =>
         new Response(JSON.stringify(message), { headers: { 'content-type': 'application/json' } }),
@@ -157,6 +158,7 @@ describe('initializeAnthropic – subscription prefix', () => {
 
   afterEach(() => {
     globalThis.fetch = realFetch;
+    setTenantPlaceholderResolver();
   });
 
   /** One real `ChatAnthropic` call built from the options the endpoint returns; only the network (`globalThis.fetch`) is stubbed. */

@@ -18,6 +18,7 @@ const {
   PrincipalModel,
   PermissionBits,
 } = require('librechat-data-provider');
+const { IDENTITY_ENV } = require('../../test/identity');
 
 const TEST_TENANT = 'tenant-skills-personal';
 
@@ -440,7 +441,7 @@ describe('personal skills over the skills service’s library', () => {
     process.env.TENANT_SKILLS_URL = 'http://127.0.0.1:8330';
     process.env.SKILLS_API_KEY = 'service-bearer';
     process.env.DEPLOYMENT_SKILLS_PEOPLE_DIR = '/people';
-    process.env.VERA_IDENTITY_KEY = 'i'.repeat(48);
+    Object.assign(process.env, IDENTITY_ENV);
     process.env.TENANT_VOICE_AGENTS = JSON.stringify({ agent_a: 'chat', agent_b: 'work' });
     fetchMock = jest.fn(async (url, init) => {
       const { pathname } = new URL(url);
@@ -461,7 +462,8 @@ describe('personal skills over the skills service’s library', () => {
       'TENANT_SKILLS_URL',
       'SKILLS_API_KEY',
       'DEPLOYMENT_SKILLS_PEOPLE_DIR',
-      'VERA_IDENTITY_KEY',
+      'VERA_IDENTITY_SIGNING_KEY_FILE',
+      'VERA_TENANT_ID',
       'TENANT_VOICE_AGENTS',
     ]) {
       delete process.env[name];

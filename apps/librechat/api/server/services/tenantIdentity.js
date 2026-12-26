@@ -2,26 +2,36 @@
  * TENANT-ONLY. Never goes upstream: see docs/fork.md.
  *
  * The signed identity of the signed-in person, the value the head sends the host services in
- * `x-vera-identity` so they know whose call it is. Byte for byte what `src/secrets/identity.mjs` signs and
+ * `x-vera-identity` so they know whose call it is and in which tenant. What `src/secrets/identity.mjs`
  * verifies (a spec cross-checks the two):
  *
- *   v1.<base64url JSON {uid, email, iat, exp, aud?, voice?, project?, machine?}>.<base64url HMAC-SHA256(key, "v1." + the claims part)>
+ *   v2.<base64url JSON {kid, tid, uid, email, iat, exp, aud?, voice?, project?, machine?}>.<base64url Ed25519(private key, "v2." + the claims part)>
  *
- * The key is `VERA_IDENTITY_KEY` (secrets.env). Without it nothing is signed and the caller must not send the
- * call: a host service refuses an unidentified one anyway. A user id is only ever taken
- * from the verified session (`req.user`), never from a body, a query or a tool argument.
+ * The private key is mounted into the head alone (`VERA_IDENTITY_SIGNING_KEY_FILE`); the services check with the public
+ * one. The tenant is the account's (`user.tenantId`, its membership, set when the account is made), else the one this
+ * installation serves (`VERA_TENANT_ID`): never a header, an address or an argument. Without a key or a tenant nothing is
+ * signed and the caller must not send the call: a host service refuses an unidentified one anyway. A user id is only ever
+ * taken from the verified session (`req.user`), never from a body, a query or a tool argument.
+ *
+ * For the release of the update to these keys the value travels inside one of before, signed with the old shared secret
+ * (`VERA_IDENTITY_KEY`), so a rollback in between finds services that still read it (the keyring says until when).
  */
-const { createHmac } = require('node:crypto');
+const { createHash, createHmac, createPrivateKey, createPublicKey, sign } = require('node:crypto');
+const { readFileSync } = require('node:fs');
 const { isGuest } = require('./guestRole');
 
 /** The audience that erases a person (`src/erasure/route.mjs`). Only `signErasureIdentity` signs it: never `signIdentity`, so no header placeholder, tool or model reaches it. */
 const ERASURE_AUDIENCE = 'erasure';
 
 const IDENTITY_HEADER = 'x-vera-identity';
-const VERSION = 'v1';
 const DEFAULT_TTL_SEC = 60;
 const MAX_TTL_SEC = 300;
+/** The code reader's research uses the identity of its call to its end, at most ten minutes (`CODE_READ_TTL_SEC` of `identity.mjs`). */
+const CODE_READ_TTL_SEC = 600;
+/** The longest header the services of before take. */
+const OLD_HEADER_BYTES = 2048;
 const UID = /^[A-Za-z0-9._:-]{1,64}$/;
+const TENANT = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,190}$/;
 /** The placeholder a rendered MCP header carries for the head to fill per request: `{{VERA_IDENTITY:<aud>}}`. */
 const IDENTITY_PLACEHOLDER = /\{\{VERA_IDENTITY:([a-z][a-z-]{0,31})\}\}/g;
@@ -40,10 +50,45 @@ const PROJECT = /^[0-9a-f]{24}$/;
 
 const b64 = (value) => Buffer.from(value).toString('base64url');
 
-const identityKey = () => {
-  const key = process.env.VERA_IDENTITY_KEY ?? '';
+/** The shared secret of before: the opaque id of an erased account, and the old value around the new one. */
+const sharedSecret = (env = process.env) => {
+  const key = env.VERA_IDENTITY_KEY ?? '';
   return key.length >= 32 ? key : null;
 };
+
+/** Each file parsed once for the life of the head: a key is never rotated under a running one. */
+const read = new Map();
+function readOnce(file, parse) {
+  if (!file) {
+    return null;
+  }
+  if (!read.has(file)) {
+    try {
+      read.set(file, parse(readFileSync(file, 'utf8')));
+    } catch {
+      return null;
+    }
+  }
+  return read.get(file);
+}
+
+/** The head's private key with the id its public half has in the keyring, or null. */
+const headKey = (env) =>
+  readOnce(env.VERA_IDENTITY_SIGNING_KEY_FILE, (pem) => {
+    const key = createPrivateKey(pem);
+    const spki = createPublicKey(key).export({ type: 'spki', format: 'der' });
+    return { key, kid: createHash('sha256').update(spki).digest('hex').slice(0, 16) };
+  });
+
+/** Until when (seconds) services of before may have to read what the head signs; 0 when they never do. */
+const oldUntil = (env) =>
+  readOnce(env.VERA_IDENTITY_KEYRING_FILE, (text) => JSON.parse(text).shared?.until ?? 0) ?? 0;
+
+/** The tenant the head signs `user` into: their membership, else the installation's one. */
+const tenantOf = (user, env = process.env) => String(user?.tenantId || env.VERA_TENANT_ID || '');
+
+/** Whether the head can sign at all. */
+const canSign = (env = process.env) => headKey(env) !== null && TENANT.test(tenantOf(null, env));
 
 /**
  * The user a request is for, as the id and the email of the signed-in session, or null. A guest is none: the head signs nothing for
@@ -60,10 +105,10 @@ function personOf(user) {
 }
 
 /**
- * The signed value for `user`, for the service named `aud`; null when there is no key or the session has no usable
- * id and email.
- * @param {{ id?: string, _id?: unknown, email?: string } | null | undefined} user
- * @param {{ aud?: string, voice?: string, project?: string, machine?: string, now?: number, ttlSec?: number, key?: string | null }} [opts] `now` in milliseconds; `voice`: the voice the call goes through, signed as the `voice` claim (a malformed one signs nothing); `project`: the project of the chat that makes it
+ * The signed value for `user`, for the service named `aud`; null when there is no key or tenant, or the session has no
+ * usable id and email.
+ * @param {{ id?: string, _id?: unknown, email?: string, tenantId?: string } | null | undefined} user
+ * @param {{ aud?: string, voice?: string, project?: string, machine?: string, now?: number, ttlSec?: number, env?: NodeJS.ProcessEnv }} [opts] `now` in milliseconds; `voice`: the voice the call goes through, signed as the `voice` claim (a malformed one signs nothing); `project`: the project of the chat that makes it
  */
 function signIdentity(
   user,
@@ -73,12 +118,13 @@ function signIdentity(
     project,
     machine,
     now = Date.now(),
-    ttlSec = DEFAULT_TTL_SEC,
-    key = identityKey(),
+    ttlSec = aud === 'code-read' ? CODE_READ_TTL_SEC : DEFAULT_TTL_SEC,
+    env = process.env,
   } = {},
 ) {
   const person = personOf(user);
-  if (!person || !key || ttlSec < 1 || ttlSec > MAX_TTL_SEC || aud === ERASURE_AUDIENCE) {
+  const maxTtl = aud === 'code-read' ? CODE_READ_TTL_SEC : MAX_TTL_SEC;
+  if (!person || ttlSec < 1 || ttlSec > maxTtl || aud === ERASURE_AUDIENCE) {
     return null;
   }
   if (voice !== undefined && (typeof voice !== 'string' || !VOICE.test(voice))) {
@@ -101,12 +147,25 @@ function signIdentity(
     ...(project ? { project } : {}),
     ...(machine ? { machine } : {}),
   };
-  return seal(claims, key);
+  return seal(claims, tenantOf(user, env), env);
 }
 
-function seal(claims, key) {
-  const body = `${VERSION}.${b64(JSON.stringify(claims))}`;
-  return `${body}.${b64(createHmac('sha256', key).update(body).digest())}`;
+/** `claims` signed for `tenant`, inside a value of before while services of before may read it; null without a key or tenant. */
+function seal(claims, tenant, env) {
+  const signer = headKey(env);
+  if (!signer || !TENANT.test(tenant)) {
+    return null;
+  }
+  const body = `v2.${b64(JSON.stringify({ kid: signer.kid, tid: tenant, ...claims }))}`;
+  const value = `${body}.${b64(sign(null, Buffer.from(body), signer.key))}`;
+  const secret = claims.iat < oldUntil(env) ? sharedSecret(env) : null;
+  if (!secret) {
+    return value;
+  }
+  const exp = Math.min(claims.exp, claims.iat + MAX_TTL_SEC);
+  const old = `v1.${b64(JSON.stringify({ ...claims, exp, v2: value }))}`;
+  const both = `${old}.${b64(createHmac('sha256', secret).update(old).digest())}`;
+  return both.length <= OLD_HEADER_BYTES ? both : value;
 }
 
 /**
@@ -115,8 +174,8 @@ function seal(claims, key) {
  * a service may match: theirs alone.
  */
 function erasureHeaders(
-  { userId, email, addresses },
-  { now = Date.now(), key = identityKey() } = {},
+  { userId, email, addresses, tenantId },
+  { now = Date.now(), env = process.env } = {},
 ) {
   const uid = String(userId ?? '');
   const normal = (value) =>
@@ -126,7 +185,6 @@ function erasureHeaders(
   const address = normal(email);
   const matched = (addresses ?? [address]).map(normal);
   if (
-    !key ||
     !UID.test(uid) ||
     !EMAIL.test(address) ||
     !matched.every((each) => EMAIL.test(each))
@@ -142,11 +200,12 @@ function erasureHeaders(
     exp: iat + DEFAULT_TTL_SEC,
     aud: ERASURE_AUDIENCE,
   };
-  return { [IDENTITY_HEADER]: seal(claims, key) };
+  const value = seal(claims, tenantOf({ tenantId }, env), env);
+  return value ? { [IDENTITY_HEADER]: value } : null;
 }
 
 /** What stands for an erased account everywhere a record stays: the same value `opaqueIdOf` gives the services (`src/erasure/forget.mjs`). */
-function erasedIdOf(userId, key = identityKey()) {
+function erasedIdOf(userId, key = sharedSecret()) {
   if (!key) {
     return null;
   }
@@ -205,4 +264,6 @@ module.exports = {
   fillIdentity,
   voiceOfAgent,
   personOf,
+  canSign,
+  tenantOf,
 };

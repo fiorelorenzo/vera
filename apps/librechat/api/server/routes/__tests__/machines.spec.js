@@ -48,13 +48,13 @@ const machinesRemote = require('../machinesRemote');
 const machinesRouter = require('../machines');
 const { Machine, MachinePairing } = require('~/db/models');
 const { sha256, slugOf } = require('~/server/services/machines');
+const { IDENTITY_ENV, coreVerify } = require('../../../test/identity');
 
 const ADA = { id: '65f0c0ffee0123456789abcd', email: 'ada@example.com' };
 const SAM = { id: '65f0c0ffee0123456789abce', email: 'sam@example.com' };
 const asUser = (user) => ({ 'x-test-user': `${user.id}:${user.email}` });
 const ENV = { ...process.env };
 const BOOT_TIMEOUT_MS = 120_000;
-const IDENTITY_KEY = 'k'.repeat(64);
 const realFetch = global.fetch;
 
 let mongod;
@@ -134,7 +134,7 @@ beforeAll(async () => {
   process.env.MEMORY_GATE_KEY = 'gate-secret-'.padEnd(40, 'x');
   process.env.TENANT_SKILLS_URL = urlOf(skills);
   process.env.SKILLS_API_KEY = 'skills-bearer';
-  process.env.VERA_IDENTITY_KEY = IDENTITY_KEY;
+  Object.assign(process.env, IDENTITY_ENV);
   process.env.DOMAIN_CLIENT = 'https://vera.example.test/';
   process.env.TENANT_ACCESS = JSON.stringify({
     owner: ADA.email,
@@ -688,14 +688,7 @@ describe('the relay', () => {
     expect(call.headers['x-vera-agent']).toBe('claude-code');
     expect(call.headers.cookie).toBeUndefined();
     expect(call.headers['x-vera-identity']).not.toBe('v1.forged');
-    const verify = `import(${JSON.stringify(path.resolve(__dirname, '../../../../../../src/secrets/identity.mjs'))}).then((m) => process.stdout.write(JSON.stringify(m.verifyIdentity(process.argv[1], process.argv[2], { aud: 'skills' }))));`;
-    const verified = JSON.parse(
-      execFileSync(
-        process.execPath,
-        ['-e', verify, call.headers['x-vera-identity'], IDENTITY_KEY],
-        { encoding: 'utf8' },
-      ),
-    );
+    const verified = coreVerify(call.headers['x-vera-identity'], { aud: 'skills' });
     expect(verified).toMatchObject({
       ok: true,
       identity: { userId: SAM.id, email: SAM.email, aud: 'skills' },
@@ -976,12 +969,11 @@ describe('the relay', () => {
       (await request(app).get('/api/machines/remote/skills/v1/library/skills').set(auth)).status,
     ).toBe(502);
     process.env.TENANT_SKILLS_URL = saved;
-    const key = process.env.VERA_IDENTITY_KEY;
-    delete process.env.VERA_IDENTITY_KEY;
+    delete process.env.VERA_IDENTITY_SIGNING_KEY_FILE;
     expect(
       (await request(app).get('/api/machines/remote/skills/v1/library/skills').set(auth)).status,
     ).toBe(503);
-    process.env.VERA_IDENTITY_KEY = key;
+    Object.assign(process.env, IDENTITY_ENV);
     expect(seen).toHaveLength(0);
   });
 });

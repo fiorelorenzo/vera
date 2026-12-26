@@ -22,6 +22,7 @@ jest.mock('@librechat/data-schemas', () => ({
 }));
 
 const browserRouter = require('../tenantBrowser');
+const { IDENTITY_ENV } = require('../../../test/identity');
 
 const app = express();
 app.use(express.json());
@@ -39,7 +40,7 @@ describe('tenant routes', () => {
     jest.clearAllMocks();
     process.env = {
       ...originalEnv,
-      VERA_IDENTITY_KEY: KEY,
+      ...IDENTITY_ENV,
       TENANT_BROWSER_PANEL: 'true',
     };
   });

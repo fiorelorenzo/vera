@@ -8,6 +8,7 @@ const jwt = require('jsonwebtoken');
 const mongoose = require('mongoose');
 const passport = require('passport');
 const { MongoMemoryServer } = require('mongodb-memory-server');
+const { IDENTITY_ENV } = require('../../../test/identity');
 
 const CLAUDE = 'https://claude.ai/oauth/claude-code-client-metadata';
 const OTHER = 'https://agenda.example/oauth/client.json';
@@ -38,7 +39,7 @@ beforeAll(async () => {
     const made = http.createServer(app).listen(0, '127.0.0.1', () => resolve(made));
   });
   origin = `http://127.0.0.1:${server.address().port}`;
-  Object.assign(process.env, { DOMAIN_SERVER: origin, VERA_IDENTITY_KEY: 'k'.repeat(64) });
+  Object.assign(process.env, { DOMAIN_SERVER: origin, ...IDENTITY_ENV });
 }, 120_000);
 
 afterAll(async () => {

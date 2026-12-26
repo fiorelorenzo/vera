@@ -37,11 +37,7 @@ async function askWorkspace(
 ) {
   const base = env.TENANT_WORKSPACE_URL;
   const key = env.WORKSPACE_API_KEY;
-  const identity = identityHeaders(person, {
-    aud: 'workspace',
-    voice,
-    key: env.VERA_IDENTITY_KEY,
-  });
+  const identity = identityHeaders(person, { aud: 'workspace', voice, env });
   if (!base || !key || Object.keys(identity).length === 0) {
     throw new Error('no_workspace');
   }

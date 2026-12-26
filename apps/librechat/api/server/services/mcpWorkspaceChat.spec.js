@@ -18,6 +18,7 @@ const {
   sendWorkspaceFileToChat,
 } = require('./mcpWorkspaceChat');
 const { FILE_LINKS_ARTIFACT } = require('./mcpFileLinks');
+const { IDENTITY_ENV } = require('../../test/identity');
 
 const KEY = 'k'.repeat(64);
 const BEARER = 'workspace-bearer';
@@ -83,7 +84,7 @@ const startWorkspace = async () => {
 const makeEnv = (url) => ({
   TENANT_WORKSPACE_URL: url,
   WORKSPACE_API_KEY: BEARER,
-  VERA_IDENTITY_KEY: KEY,
+  ...IDENTITY_ENV,
   TENANT_VOICE_AGENTS: JSON.stringify({ agent_elia: 'elia' }),
 });
 

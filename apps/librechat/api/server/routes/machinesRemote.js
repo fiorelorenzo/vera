@@ -397,7 +397,7 @@ function profileState(profile) {
 async function personsProfiles(config, user) {
   const identity = identityHeaders(user, { aud: LIVE_AUDIENCE });
   if (Object.keys(identity).length === 0) {
-    logger.error('[machines] the browser identity cannot be signed (VERA_IDENTITY_KEY)');
+    logger.error('[machines] the browser identity cannot be signed (the identity key)');
     return { status: 503, code: 'BROWSER_UNAVAILABLE' };
   }
   const controller = new AbortController();
@@ -580,7 +580,7 @@ async function proxyBrowser(req, res, { config, user, machine, target }) {
   }
   const headers = brokerHeaders(config, user, machine);
   if (headers === null) {
-    logger.error('[machines] the broker identity cannot be signed (VERA_IDENTITY_KEY)');
+    logger.error('[machines] the broker identity cannot be signed (the identity key)');
     return send(res, 503, { code: 'BROWSER_UNAVAILABLE' });
   }
   let answer;
@@ -684,7 +684,7 @@ async function askEscalation(user, machine, profile, name, args) {
     };
   } catch (error) {
     if (error.unidentified) {
-      logger.error('[machines] the escalation identity cannot be signed (VERA_IDENTITY_KEY)');
+      logger.error('[machines] the escalation identity cannot be signed (the identity key)');
       return { status: 503, body: { code: 'HANDOFF_UNAVAILABLE' } };
     }
     if (error.toolError) {
@@ -947,7 +947,7 @@ async function relayArtifacts(req, res) {
   }
   const identity = identityHeaders(user, { aud: 'artifacts' });
   if (Object.keys(identity).length === 0) {
-    logger.error('[machines] the artifacts identity cannot be signed (VERA_IDENTITY_KEY)');
+    logger.error('[machines] the artifacts identity cannot be signed (the identity key)');
     return send(res, 503, { code: 'ARTIFACTS_UNAVAILABLE' });
   }
   const headers = { authorization: `Bearer ${key}`, ...identity };
@@ -1615,7 +1615,7 @@ function relaySkills(req, res, { machine, user, target, watch }) {
   }
   const identity = identityHeaders(user, { aud: AUDIENCE });
   if (Object.keys(identity).length === 0) {
-    logger.error('[machines] the skills identity cannot be signed (VERA_IDENTITY_KEY)');
+    logger.error('[machines] the skills identity cannot be signed (the identity key)');
     return send(res, 503, { code: 'SKILLS_UNAVAILABLE' });
   }
   const agent = String(req.headers['x-vera-agent'] ?? '');

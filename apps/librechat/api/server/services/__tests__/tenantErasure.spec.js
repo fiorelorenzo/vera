@@ -13,6 +13,7 @@ const records = require('../tenantErasureRecords');
 const { createFileEraser } = require('../tenantErasureFiles');
 const { SWEEP, createHeadEraser } = require('../tenantErasureHead');
 const { signIdentity, erasureHeaders, erasedIdOf, fillIdentity } = require('../tenantIdentity');
+const { IDENTITY_ENV, coreVerify } = require('../../../test/identity');
 
 const KEY = 'k'.repeat(48);
 const ADA = 'a'.repeat(24);
@@ -37,7 +38,7 @@ let server;
 let models;
 
 beforeAll(async () => {
-  process.env.VERA_IDENTITY_KEY = KEY;
+  Object.assign(process.env, IDENTITY_ENV, { VERA_IDENTITY_KEY: KEY });
   server = await MongoMemoryServer.create();
   await mongoose.connect(server.getUri());
   models = createModels(mongoose);
@@ -47,6 +48,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await mongoose.disconnect();
   await server?.stop();
+  delete process.env.VERA_IDENTITY_SIGNING_KEY_FILE;
   delete process.env.VERA_IDENTITY_KEY;
 });
 
@@ -59,24 +61,23 @@ describe('the erasure identity', () => {
 
   it('is signed only by its own function: no audience asked of signIdentity or a header placeholder gives it', () => {
     const user = { id: ADA, email: 'ada@example.com' };
-    expect(signIdentity(user, { aud: 'erasure', key: KEY })).toBeNull();
-    expect(fillIdentity('x={{VERA_IDENTITY:erasure}}', user, { key: KEY })).toBe('x=');
+    expect(signIdentity(user, { aud: 'erasure' })).toBeNull();
+    expect(fillIdentity('x={{VERA_IDENTITY:erasure}}', user)).toBe('x=');
 
-    const headers = erasureHeaders({ userId: ADA, email: 'Ada@example.com' }, { key: KEY });
+    const headers = erasureHeaders({ userId: ADA, email: 'Ada@example.com' });
     expect(claims(headers['x-vera-identity'])).toMatchObject({
       uid: ADA,
       email: 'ada@example.com',
       aud: 'erasure',
     });
-    expect(erasureHeaders({ userId: '', email: 'ada@example.com' }, { key: KEY })).toBeNull();
+    expect(erasureHeaders({ userId: '', email: 'ada@example.com' })).toBeNull();
   });
 
   it('is accepted by the services’ verifier, which derives the same opaque id', async () => {
     const root = path.resolve(__dirname, '../../../../../..');
-    const { verifyIdentity } = await import(path.join(root, 'src/secrets/identity.mjs'));
     const { opaqueIdOf } = await import(path.join(root, 'src/erasure/forget.mjs'));
-    const headers = erasureHeaders({ userId: ADA, email: 'ada@example.com' }, { key: KEY });
-    expect(verifyIdentity(headers['x-vera-identity'], KEY, { aud: 'erasure' }).ok).toBe(true);
+    const headers = erasureHeaders({ userId: ADA, email: 'ada@example.com' });
+    expect(coreVerify(headers['x-vera-identity'], { aud: 'erasure' }).ok).toBe(true);
     expect(erasedIdOf(ADA, KEY)).toBe(opaqueIdOf(ADA, KEY));
   });
 });

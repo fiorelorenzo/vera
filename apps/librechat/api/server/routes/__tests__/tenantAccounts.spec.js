@@ -18,12 +18,12 @@ jest.mock('@librechat/data-schemas', () => ({
 }));
 
 const router = require('../tenantAccounts');
+const { IDENTITY_ENV } = require('../../../test/identity');
 
 const app = express();
 app.use('/api/tenant/accounts', router);
 
 const KEY = 'settings-key-0001';
-const IDENTITY_KEY = 'i'.repeat(40);
 const originalEnv = { ...process.env };
 
 /** The host's Settings service, stood in for: records what it was asked and answers as the test says. */
@@ -63,7 +63,7 @@ describe('/api/tenant/accounts', () => {
     upstream = await startUpstream();
     process.env.TENANT_SETTINGS_URL = `${upstream.url}/`;
     process.env.TENANT_SETTINGS_API_KEY = KEY;
-    process.env.VERA_IDENTITY_KEY = IDENTITY_KEY;
+    Object.assign(process.env, IDENTITY_ENV);
   });
   afterEach(() => {
     upstream.server.close();
@@ -100,7 +100,7 @@ describe('/api/tenant/accounts', () => {
     expect(call.headers.authorization).toBe(`Bearer ${KEY}`);
     expect(call.headers.cookie).toBeUndefined();
     const [version, claims] = call.headers['x-vera-identity'].split('.');
-    expect(version).toBe('v1');
+    expect(version).toBe('v2');
     expect(JSON.parse(Buffer.from(claims, 'base64url').toString())).toMatchObject({
       uid: 'user-1',
       email: 'ada@example.com',
@@ -315,9 +315,9 @@ describe('/api/tenant/accounts', () => {
   });
 
   it('answers 401 and sends nothing when the session cannot be signed', async () => {
-    delete process.env.VERA_IDENTITY_KEY;
+    delete process.env.VERA_IDENTITY_SIGNING_KEY_FILE;
     await request(app).get('/api/tenant/accounts').expect(401);
-    process.env.VERA_IDENTITY_KEY = IDENTITY_KEY;
+    Object.assign(process.env, IDENTITY_ENV);
     mockUser = { id: 'user-1' };
     const res = await request(app).delete('/api/tenant/accounts/claude-a.json').expect(401);
     expect(res.body.code).toBe('identity_unavailable');

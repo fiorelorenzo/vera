@@ -8,7 +8,7 @@
  * cleaned here and judged again by the service. Nothing but those seven routes is asked.
  */
 const { logger } = require('@librechat/data-schemas');
-const { identityHeaders } = require('./tenantIdentity');
+const { canSign, identityHeaders } = require('./tenantIdentity');
 
 const AUDIENCE = 'workspace-files';
 const MAX_PATH_CHARS = 1024;
@@ -27,13 +27,9 @@ class WorkspaceFilesError extends Error {
   }
 }
 
-/** Whether this deployment has a workspace to show: its address, its key, and the key the person's identity is signed with. */
+/** Whether this deployment has a workspace to show: its address, its key, and a way to sign the person's identity. */
 function isWorkspaceFilesConfigured(env = process.env) {
-  return (
-    Boolean(env.TENANT_WORKSPACE_URL) &&
-    Boolean(env.WORKSPACE_API_KEY) &&
-    (env.VERA_IDENTITY_KEY ?? '').length >= 32
-  );
+  return Boolean(env.TENANT_WORKSPACE_URL) && Boolean(env.WORKSPACE_API_KEY) && canSign(env);
 }
 
 /**
@@ -77,7 +73,7 @@ async function ask({
   if (!isWorkspaceFilesConfigured(env)) {
     throw new WorkspaceFilesError(404, 'WORKSPACE_NOT_CONFIGURED');
   }
-  const identity = identityHeaders(user, { aud: AUDIENCE, key: env.VERA_IDENTITY_KEY });
+  const identity = identityHeaders(user, { aud: AUDIENCE, env });
   if (Object.keys(identity).length === 0) {
     throw new WorkspaceFilesError(503, 'WORKSPACE_UNAVAILABLE');
   }

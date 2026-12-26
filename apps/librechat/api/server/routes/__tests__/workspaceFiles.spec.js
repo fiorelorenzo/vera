@@ -16,8 +16,8 @@ jest.mock('@librechat/data-schemas', () => ({
 }));
 
 const workspaceRouter = require('../workspaceFiles');
+const { IDENTITY_ENV, verifiedClaims } = require('../../../test/identity');
 
-const IDENTITY_KEY = 'k'.repeat(48);
 const API_KEY = 'workspace-bearer';
 const app = express();
 app.set('query parser', 'extended');
@@ -26,14 +26,7 @@ app.use('/api/workspace', workspaceRouter);
 
 const claimsOf = (header) =>
   JSON.parse(Buffer.from(String(header).split('.')[1], 'base64url').toString('utf8'));
-const signatureOk = (header) => {
-  const [version, claims, signature] = String(header).split('.');
-  const expected = crypto
-    .createHmac('sha256', IDENTITY_KEY)
-    .update(`${version}.${claims}`)
-    .digest('base64url');
-  return signature === expected;
-};
+const signatureOk = (header) => verifiedClaims(header) !== null;
 
 /** The workspace service's person routes, as a stub that keeps what it was asked and answers what the test set. */
 let service;
@@ -86,14 +79,14 @@ beforeEach(() => {
   mockUser = { id: 'user-1', email: 'Alice@Example.com', role: 'USER' };
   process.env.TENANT_WORKSPACE_URL = `http://127.0.0.1:${service.address().port}`;
   process.env.WORKSPACE_API_KEY = API_KEY;
-  process.env.VERA_IDENTITY_KEY = IDENTITY_KEY;
+  Object.assign(process.env, IDENTITY_ENV);
   delete process.env.TENANT_ACCESS;
 });
 
 afterEach(() => {
   delete process.env.TENANT_WORKSPACE_URL;
   delete process.env.WORKSPACE_API_KEY;
-  delete process.env.VERA_IDENTITY_KEY;
+  delete process.env.VERA_IDENTITY_SIGNING_KEY_FILE;
   delete process.env.TENANT_ACCESS;
 });
 
@@ -301,7 +294,8 @@ describe('what the page is told', () => {
   });
 
   it('is bound to nothing without a workspace, a key or an identity key', async () => {
-    for (const name of ['TENANT_WORKSPACE_URL', 'WORKSPACE_API_KEY', 'VERA_IDENTITY_KEY']) {
+    for (const name of ['TENANT_WORKSPACE_URL', 'WORKSPACE_API_KEY', 'VERA_IDENTITY_SIGNING_KEY_FILE',
+      'VERA_TENANT_ID']) {
       const held = process.env[name];
       delete process.env[name];
       const res = await request(app).get('/api/workspace/list');
