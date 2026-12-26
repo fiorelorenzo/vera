@@ -91,6 +91,7 @@ export async function wireSettings({ tenant, tenantDir, can, env = process.env, 
   });
   // Each person's own WhatsApp and Telegram, linked from the Connections page; the tenant file is read fresh, like the others'. Adding and removing one is a change of the tenant file, made through the same pipeline as any other.
   const linkedAccounts = createLinkedAccounts({
+    ownChanges: settings.ownChanges,
     audit,
     can,
     tenantNow,
@@ -101,6 +102,7 @@ export async function wireSettings({ tenant, tenantDir, can, env = process.env, 
   });
   // The Google accounts the install hosts: the client file of one about to be added and the sign-in of one added. A sign-in is opened on a browser profile the person may manage.
   const googleAccounts = createGoogleAccounts({
+    uploads: settings.clientUploads,
     audit,
     can,
     tenantNow,

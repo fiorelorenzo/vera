@@ -15,6 +15,8 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, w
 import { join } from "node:path";
 
 const KEEP = 60;
+/** The restart classes, the lighter first. */
+const CLASSES = ["live", "sync", "service", "render"];
 const OWN_SERVICE = "settings";
 const DOCTOR = { kind: "apply", class: "doctor" };
 const RENDER = { kind: "apply", class: "render", roles: false, doctor: false, sync: false };
@@ -73,6 +75,8 @@ export function createJobs({ dir, executor, now = () => new Date(), rebuild = "q
   let chain = Promise.resolve();
   /** By job id: what checks a job's change once it is applied (`enqueue`'s `after`). In memory only: it holds what the check puts back. */
   const checks = new Map();
+  /** By job id: the members' own jobs still waiting their turn (`enqueue`'s `batch`), which are applied together. */
+  const waiting = new Map();
 
   const fileOf = (id) => join(dir, `${id}.json`);
   const save = (job) => {
@@ -117,6 +121,8 @@ export function createJobs({ dir, executor, now = () => new Date(), rebuild = "q
 
   /** A job changes the installation from its first step to the check that follows it: `hold` says so, and takes it back. */
   async function execute(job) {
+    // Applied already, with a job that was ahead of it.
+    if (job.status !== "queued") return;
     const done = hold();
     try {
       await run(job);
@@ -125,14 +131,49 @@ export function createJobs({ dir, executor, now = () => new Date(), rebuild = "q
     }
   }
 
+  /**
+   * `job` and, when it is a member's own, every other member's own that waits: one plan for all of them, so one restart. Each keeps its id and reads the same
+   * steps and end. A step reads the configuration as it is when it runs, which every waiting change is already in.
+   */
+  function gather(job) {
+    if (!waiting.delete(job.id)) return [job];
+    const together = [job, ...waiting.values()];
+    waiting.clear();
+    if (together.length === 1) return together;
+    const request = together.reduce((all, each) => ({
+      restart: CLASSES.indexOf(each.restart) > CLASSES.indexOf(all.restart) ? each.restart : all.restart,
+      services: [...new Set([...all.services, ...each.services])],
+      roles: all.roles || each.roles,
+      pictures: all.pictures || each.pictures,
+      // What the later change asked for a service wins over an earlier one.
+      enable: [...all.enable.filter((name) => !each.disable.includes(name)), ...each.enable],
+      disable: [...all.disable.filter((name) => !each.enable.includes(name)), ...each.disable],
+      doctor: all.doctor && each.doctor,
+    }));
+    Object.assign(job, request, { steps: stepsFor(request) });
+    return together;
+  }
+
+  const stepsFor = (request) => planFor({ ...request, rebuild }).map((spec) => ({ label: label(spec), spec, status: "pending" }));
+
   async function run(job) {
+    const together = gather(job);
+    /** Writes the job, and what it reads the same into every job applied with it. */
+    const record = () => {
+      save(job);
+      for (const other of together.slice(1)) {
+        const { status, steps, startedAt, finishedAt, message } = job;
+        Object.assign(other, { status, steps, startedAt, finishedAt, message });
+        save(other);
+      }
+    };
     job.status = "running";
     job.startedAt = now().toISOString();
-    save(job);
+    record();
     for (const step of job.steps) {
       step.status = "running";
       step.startedAt = now().toISOString();
-      save(job);
+      record();
       let result;
       try {
         result = await executor.run(step.spec);
@@ -162,17 +203,18 @@ export function createJobs({ dir, executor, now = () => new Date(), rebuild = "q
     if (check) await verify(job, check, failed);
     if (job.status === "running") job.status = status;
     job.finishedAt = now().toISOString();
-    save(job);
+    record();
   }
 
   /**
    * Queues a job for a restart class. Returns the job (status `queued`, or already `done` when there is nothing to run).
    * @param {{ restart: string, services?: string[], roles?: boolean, pictures?: boolean, enable?: string[], disable?: string[], commit?: string|null, actor?: object, summary?: string, doctor?: boolean,
-   *   after?: (result: { applied: boolean }) => Promise<null | { code: string, reason: string, reverted: boolean }> }} request
+   *   after?: (result: { applied: boolean }) => Promise<null | { code: string, reason: string, reverted: boolean }>, batch?: boolean }} request `batch`: a member's own change,
+   *   applied together with the others of the kind that wait (never one with a check, which puts its own change back)
    */
-  function enqueue({ restart, services = [], roles = false, pictures = false, enable = [], disable = [], commit = null, actor = null, summary = "", doctor = true, after }) {
+  function enqueue({ restart, services = [], roles = false, pictures = false, enable = [], disable = [], commit = null, actor = null, summary = "", doctor = true, after, batch = false }) {
     const id = `${now().toISOString().replace(/[-:.TZ]/g, "").slice(0, 14)}-${randomBytes(3).toString("hex")}`;
-    const steps = planFor({ restart, services, roles, pictures, rebuild, enable, disable, doctor }).map((spec) => ({ label: label(spec), spec, status: "pending" }));
+    const steps = stepsFor({ restart, services, roles, pictures, enable, disable, doctor });
     const job = {
       id,
       createdAt: now().toISOString(),
@@ -194,6 +236,7 @@ export function createJobs({ dir, executor, now = () => new Date(), rebuild = "q
     save(job);
     prune();
     if (after) checks.set(id, after);
+    else if (batch && restart !== "rebuild") waiting.set(id, job);
     chain = chain.then(() => execute(job)).catch(() => {});
     return structuredClone(job);
   }

@@ -12,19 +12,21 @@
 //                     port, path, the `state` of the link), and hands it to the account's own port from here. The code in it is single-use, is never written down and never logged.
 //   the state         `GET /v1/google-accounts`: the accounts, which of them answer, the next free port and what the person may use to sign in.
 //
-// Who may: everybody, for their own account, unless `notAllowed` refuses `google` (`accountAccess`); a role written before that rule needs `connectors.add_supported` and
-// `credentials.write` (the first adds the connector, the second makes the client file). Refused, a person still signs in again to the account they have. A sign-in is the
+// Who may: whoever holds the permission for a Google account of their own (`accounts.google`), or `connectors.add_supported` with `credentials.write` (the first adds the
+// connector, the second makes the client file). Without either, a person still signs in again to the account they have. A sign-in is the
 // caller's own: one open flow per account, and another person's is refused until it ends. Flows live in memory for ten minutes (a restart ends them).
 import { randomBytes } from "node:crypto";
-import { closeSync, openSync, readSync, rmSync } from "node:fs";
+import { closeSync, existsSync, openSync, readSync, rmSync } from "node:fs";
 import { GWS_ACCOUNT_PORTS, googleClientFileFor, hostedOf, portOf } from "../../tenant/hosted-servers.mjs";
 import { clientsDir as installClientsDir } from "../../tenant/install.mjs";
 import { resolveCredentialPath } from "../../render/render-env.mjs";
 import { MAX_CREDENTIAL_BYTES, credentialAad, isEnvelope, writeVaultCredential } from "../../secrets/vault.mjs";
 import { ChangeError } from "./changes.mjs";
-import { accountAccess, accountRefused } from "../../tenant/capabilities.mjs";
+import { accountAccess } from "../../tenant/capabilities.mjs";
 import { CAPABILITY } from "./fields.mjs";
 import { refusedMessage } from "./own-accounts.mjs";
+import { createClientUploads } from "./client-uploads.mjs";
+import { assertGoogleRoom, isAdministrator } from "./member-limits.mjs";
 
 /** A flow is open for this long. */
 export const FLOW_TTL_MS = 10 * 60_000;
@@ -88,7 +90,7 @@ export const linkIn = (text) => {
  * }} options `browserProfilesFor` is the harness's `BrowserProfiles` (its `readSession` reads the sign-in browser's tabs, its `closePages` closes this flow's tabs when it ends, its `list` says whether there are browsers at all); `profilesOf` the
  *   profiles the caller may manage (`settings.browsers.list`), which is the only set a sign-in may be opened on; `nameTaken` whether an account name was another's before (`settings.googleNameTaken`).
  */
-export function createGoogleAccounts({ audit, can, tenantNow, browserProfilesFor = async () => ({ list: async () => ({ enabled: false }) }), profilesOf = async () => [], keepCheck = () => {}, nameTaken = async () => false, env = process.env, fetch: fetchImpl = globalThis.fetch, now = () => Date.now(), ttlMs = FLOW_TTL_MS, log = () => {} }) {
+export function createGoogleAccounts({ audit, can, tenantNow, browserProfilesFor = async () => ({ list: async () => ({ enabled: false }) }), profilesOf = async () => [], keepCheck = () => {}, nameTaken = async () => false, uploads = createClientUploads(), env = process.env, fetch: fetchImpl = globalThis.fetch, now = () => Date.now(), ttlMs = FLOW_TTL_MS, log = () => {} }) {
   /** flow id -> the open or recently ended flow (process memory only). */
   const flows = new Map();
 
@@ -109,14 +111,11 @@ export function createGoogleAccounts({ audit, can, tenantNow, browserProfilesFor
     const email = caller?.email ?? null;
     if (email && accountAccess(tenant, email, "google") === "open") return;
     if (again && email && hostedOf(tenant, "google-workspace").some((server) => lower(server.owner) === lower(email))) return;
-    if (email && accountRefused(tenant, email, "google")) {
-      audit.record({ actor: caller, action, target, outcome: "denied", detail: { reason: "not allowed here" } });
-      throw fail(refusedMessage("google"), "forbidden", 403);
-    }
     for (const capability of [CAPABILITY.addSupported, CAPABILITY.credentials]) {
       if (can(tenant, caller?.email ?? null, capability)) continue;
       audit.record({ actor: caller, action, target, outcome: "denied", detail: { capability } });
-      throw fail(`this needs the ${capability} capability`, "forbidden", 403);
+      // Without the permission to add one at all, the person is told who gives it.
+      throw fail(capability === CAPABILITY.addSupported ? refusedMessage(tenant, "google") : `this needs the ${capability} capability`, "forbidden", 403);
     }
   }
 
@@ -192,6 +191,7 @@ export function createGoogleAccounts({ audit, can, tenantNow, browserProfilesFor
     need(tenant, caller, action, server || null);
     if (!SERVER_NAME.test(server)) throw fail("Name the account with lower-case letters, digits and hyphens, starting with a letter.", "bad_server", 422);
     if ((tenant.servers ?? []).some((each) => each.name === server) || (await nameTaken(server, caller?.email))) throw fail("A server with that name already exists. Choose another name for this account.", "exists", 409);
+    assertGoogleRoom(tenant, caller.email);
     const read = readClientFile(body.file);
     if (read.code) {
       audit.record({ actor: caller, action, target: server, outcome: "refused", detail: { code: read.code } });
@@ -200,11 +200,16 @@ export function createGoogleAccounts({ audit, can, tenantNow, browserProfilesFor
     const clientFile = googleClientFileFor(server);
     const path = fileOf(tenant, clientFile);
     if (handMade(path)) throw fail("A credential file of that name is already there and was not made from here. Choose another name for this account.", "exists", 409);
+    if (existsSync(path) && !sentBy(tenant, caller, server)) throw fail("A server with that name already exists. Choose another name for this account.", "exists", 409);
     // Only what the container reads (`sidecars/gws/accounts.py`): the rest of Google's file (its project, its addresses) is not kept.
     writeVaultCredential(path, JSON.stringify({ installed: { client_id: read.id, client_secret: read.secret } }), { aad: credentialAad(tenant.id, clientFile), env });
+    uploads.record(server, caller.email);
     audit.record({ actor: caller, action, target: server, outcome: "ok", detail: {} });
     return { saved: true, clientFile };
   }
+
+  /** Whether the file of the account `server` is the caller's to write over or remove: they sent it, or they administer the installation. */
+  const sentBy = (tenant, caller, server) => uploads.holderOf(server) === lower(caller?.email) || isAdministrator(tenant, caller?.email);
 
   /** Takes back a client file made for an account that was never added (the wizard was left). */
   async function removeClient(caller, server) {
@@ -216,6 +221,7 @@ export function createGoogleAccounts({ audit, can, tenantNow, browserProfilesFor
     if (hostedOf(tenant, "google-workspace").some((each) => each.hosted.clientFile === clientFile)) throw fail("An account of this installation uses that file.", "in_use", 409);
     const path = fileOf(tenant, clientFile);
     if (handMade(path)) throw fail("That file was not made from here, so it is not removed from here.", "not_ours", 409);
+    if (existsSync(path) && !sentBy(tenant, caller, server)) throw fail("Another person sent that file.", "not_ours", 409);
     let removed = true;
     try {
       rmSync(path);
@@ -223,6 +229,7 @@ export function createGoogleAccounts({ audit, can, tenantNow, browserProfilesFor
       if (err?.code !== "ENOENT") throw err;
       removed = false;
     }
+    uploads.forget(server);
     audit.record({ actor: caller, action, target: server, outcome: "ok", detail: { removed } });
     return { removed };
   }

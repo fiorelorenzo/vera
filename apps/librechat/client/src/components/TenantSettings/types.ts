@@ -232,7 +232,10 @@ export type SettingsState = {
   toolUse?: Record<string, ConnectorToolUse>;
   jobs: Job[];
   capabilities: string[];
-  /** On the person's own page: they set the keys of their own accounts, with or without `credentials.write`. */
+  /** On the person's own page: the kinds of their own account they hold no permission for, and who gives it. */
+  cannotConnect?: string[];
+  permissionFrom?: string | null;
+  /** On the person's own page: a kind's permission is theirs, so their own connector takes a key with no `credentials.write`. */
   ownKeys?: boolean;
   /** The connectors people added for themselves, by name and owner only; their entries in `config.servers` are stubs flagged `personal`. Administrators only. */
   personal?: PersonalConnector[];

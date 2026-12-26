@@ -13,7 +13,7 @@
 //
 // Nothing here takes who the person is from a request: the caller comes from the signed identity, and `owner` is written by the service.
 import { isDeepStrictEqual } from "node:util";
-import { accountsNotAllowed, canUseVoice, mayConnectSome, normalizeEmail } from "../../tenant/capabilities.mjs";
+import { CONNECTOR_KINDS, accountAccess, cannotConnect, canUseVoice, mayConnectSome, normalizeEmail, ownerEmail } from "../../tenant/capabilities.mjs";
 import { canReachServer } from "../../tenant/scope.mjs";
 import { ChangeError } from "./changes.mjs";
 import { checkProblem } from "./connector-checks.mjs";
@@ -168,8 +168,10 @@ export function createConnections({ current, can, change, undo, head, toolWatch 
       mounts: Object.fromEntries(mine.map((name) => [name, usable.filter((voice) => array(voice.servers).includes(name)).map((voice) => voice.id)])),
       may: { supported: mayConnectSome(cur.tenant, email), custom: can(cur.tenant, email, CAPABILITY.addCustom), browser: can(cur.tenant, email, CAPABILITY.addBrowser) },
       // The kinds of their own account this person may not connect, and whether the key of one they may is theirs to set.
-      notAllowed: accountsNotAllowed(cur.tenant, email),
-      ownKeys: mayConnectSome(cur.tenant, email),
+      cannotConnect: cannotConnect(cur.tenant, email),
+      permissionFrom: ownerEmail(cur.tenant),
+      // Whether a kind's permission is theirs, so their own connector of it takes a key with no `credentials.write`.
+      ownKeys: CONNECTOR_KINDS.some((kind) => accountAccess(cur.tenant, email, kind) === "open"),
       browsers: await browsers.list(caller, { own: true }),
     };
   }

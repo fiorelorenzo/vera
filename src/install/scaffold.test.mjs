@@ -149,8 +149,8 @@ test("the inbox user is the placeholder until the admin exists, then theirs", ()
 });
 
 test("the first admin is the owner from the first write, and their head id follows when known", () => {
-  assert.deepEqual(buildTenant(base).access, { owner: "admin@vera.example.test" });
-  assert.deepEqual(buildTenant({ ...base, adminEmail: "Ada@Example.Test", adminUserId: "65f0c0ffee0000000000abcd" }).access, { owner: "ada@example.test", ownerUserId: "65f0c0ffee0000000000abcd" });
+  assert.deepEqual(buildTenant(base).access, { owner: "admin@vera.example.test", ownAccounts: "by-permission" });
+  assert.deepEqual(buildTenant({ ...base, adminEmail: "Ada@Example.Test", adminUserId: "65f0c0ffee0000000000abcd" }).access, { owner: "ada@example.test", ownerUserId: "65f0c0ffee0000000000abcd", ownAccounts: "by-permission" });
   assert.equal(load({ ...base, features: "full" }).servers.find((s) => s.name === "browser").owner, "admin@vera.example.test", "a browser mount names its owner");
   assert.throws(() => buildTenant({ ...base, adminEmail: undefined }), /admin email/);
 });

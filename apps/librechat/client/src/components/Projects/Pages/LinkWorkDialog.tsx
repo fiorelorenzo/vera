@@ -13,7 +13,7 @@ import { useLinkTrackerProject, useTrackerProjectsQuery, useGithubSignIn } from 
 import type { ProjectWork } from '~/data-provider';
 import { NotificationSeverity } from '~/common';
 import { useLocalize } from '~/hooks';
-import { useAccountAllowed } from '~/hooks/Nav/useTenantSections';
+import { useAccountAllowed, useNoPermissionText } from '~/hooks/Nav/useTenantSections';
 
 /** Links one tracker project: the connector, then a Linear project of the person's or the key of a Jira one. */
 export default function LinkWorkDialog({
@@ -39,6 +39,7 @@ export default function LinkWorkDialog({
   const link = useLinkTrackerProject(projectId);
   const signIn = useGithubSignIn();
   const mayConnect = useAccountAllowed('github');
+  const noPermission = useNoPermissionText();
   const id = chosen.trim();
   /** GitHub is read with the person's own sign-in, which they may not have made yet. */
   const mustSignIn =
@@ -92,7 +93,7 @@ export default function LinkWorkDialog({
   } else if (choices.isLoading) {
     field = <Spinner className="size-5" />;
   } else if (mustSignIn && !mayConnect) {
-    field = <p className="text-text-secondary text-sm">{localize('com_account_not_allowed')}</p>;
+    field = <p className="text-text-secondary text-sm">{noPermission}</p>;
   } else if (mustSignIn) {
     field = (
       <Button

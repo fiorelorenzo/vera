@@ -15,11 +15,11 @@ access:
   member:                            # the built-in role of everyone in no declared role
     voices: ["*"]
     connectors: ["*"]
-  notAllowed: [telegram]             # kinds of their own account nobody but an administrator connects
+  ownAccounts: by-permission         # what `veractl install` writes: see "Connecting one's own accounts"
 roles:
   - name: sales
     members: [sam@example.com]
-    notAllowed: [whatsapp]           # and this role's own
+    grants: [browser.use, accounts.google]
     voices: [support]
     connectors: [crm]
 servers:
@@ -49,7 +49,7 @@ The role is not in the header. It is resolved from the tenant file by email (`sr
 
 1. the owner (`access.owner`) and the members of the role marked `admin: true` are administrators: every capability, voice and connector, except what belongs to one person (below);
 2. a member of a declared role holds that role's `grants`, `voices` and `connectors`;
-3. everyone else holds `access.member`: with the file silent, their own accounts and browser, every voice and shared connector, no Settings.
+3. everyone else holds `access.member`.
 
 A role edited in the file applies to the next call, and nothing the head signs can widen what the file grants. `src/render/sync-roles.mjs` keeps the head's own role records converged on the same file.
 
@@ -61,11 +61,12 @@ A role edited in the file applies to the next call, and nothing the head signs c
 | `settings.write` | change features, voices, connectors, appearance; undo |
 | `credentials.write` | set, replace or remove a credential (never read back) |
 | `users.manage` | change who holds which role; make invite and reset links |
-| `browser.use` | use one's own browser profiles, their panel and "take control"; everybody's unless `browser` is not allowed (below) |
+| `browser.use` | use one's own browser profiles, their panel and "take control" |
 | `skills.create` | write personal skills on the head's Skills page; off for the built-in member role, on for administrators |
-| `connectors.add_supported` | add a connector from the catalog for everyone (Settings), or a database; one's own account needs no grant |
+| `connectors.add_supported` | add a connector from the catalog of supported services, for everyone or for oneself |
 | `connectors.add_custom` | add a connector by its address |
-| `browsers.add` | make a new, empty browser profile and put one's accounts in it; everybody's like `browser.use` |
+| `browsers.add` | make a new, empty browser profile and put one's accounts in it (using it is `browser.use`) |
+| `accounts.google`, `accounts.services`, `accounts.whatsapp`, `accounts.telegram`, `accounts.machine`, `accounts.plan`, `accounts.github` | connect one's own account of that kind ("Connecting one's own accounts", below) |
 | `sharing` | share one of one's own chats, read only, with chosen colleagues or a role of the installation ("Chats shared with colleagues" below); off for the built-in member role, on for administrators |
 | `sharing.public` | open a shared chat to anyone who has the link, without signing in; needs `sharing` and `sharing.publicLinks`; administrators only until a role is given it |
 | `outside.connect` | let an app into Vera as oneself and make a key for a program, where `features.outside` is on; administrators only until a role is given it |
@@ -75,23 +76,32 @@ Some grants hold others, so no installation loses anything when a capability is 
 
 ## Connecting one's own accounts
 
-Every person connects their own accounts, and only their chats reach them: a shared voice answers each person with the accounts of whoever is speaking. The administrator says what is not allowed, for everybody (`access.notAllowed`) or for a role (`roles[].notAllowed`, `access.member.notAllowed` for those in none), in **People and roles, "What people may connect"**. Administrators are never limited. A refused kind cannot be connected (the service that would connect it answers 403); what is already connected stays until somebody removes it, and can be signed in to again.
+A person connects their own accounts and subscriptions only under a permission an administrator gives, and only their chats reach them: a shared voice answers each person with the accounts of whoever is speaking. Administrators always can. A permission is a grant like any other, on a role or on `access.member` (those in no role), and there is one for each kind. **People and roles, "What people may connect"** shows each kind as one row: "Administrators only" (how a fresh installation starts), "Everybody", or those who may; one press gives everything to everybody. A role made afterwards gets what every block already holds. Without the permission the service that would connect the account answers 403 and names the owner, and the pages say whom to ask. What is already connected stays until somebody removes it, and can be signed in to again. Notices need no permission.
 
-| Kind | What it is | Refused by |
-| --- | --- | --- |
-| `google` | a Google account: mail, calendar, files | Settings service |
-| `services` | a service of the catalog (a tracker, a notes app), GitHub's included | Settings service |
-| `whatsapp`, `telegram` | the person's own messenger | Settings service |
-| `browser` | their browser, the sites signed in to it, its panel | Settings service and every service that asks `browser.use` |
-| `machine` | a computer of theirs, paired | the head's pairing routes |
-| `plan` | their Claude or ChatGPT plan (their role must also reach a model on it) | Settings service |
-| `github` | their GitHub sign-in (the installation's App must exist) and the GitHub connector of the catalog | Settings service |
+| Kind | Permission | What it is | Refused by |
+| --- | --- | --- | --- |
+| `google` | `accounts.google` | a Google account: mail, calendar, files | Settings service |
+| `services` | `accounts.services` | a service of the catalog (a tracker, a notes app, GitHub's connector) | Settings service |
+| `whatsapp`, `telegram` | `accounts.whatsapp`, `accounts.telegram` | the person's own messenger | Settings service |
+| `browser` | `browser.use` and `browsers.add` | their browser, the sites signed in to it, its panel | Settings service and every service that asks `browser.use` |
+| `machine` | `accounts.machine` | a computer of theirs, paired | the head's pairing routes |
+| `plan` | `accounts.plan` | their Claude or ChatGPT plan (their role must also reach a model on it) | Settings service |
+| `github` | `accounts.github` | their GitHub sign-in, for Vera Code (the installation's App must exist) | Settings service |
 
-What is not one's own stays a grant, because it costs the installation or opens it: a connector for everybody, a connector by its address (the installation connects to whatever was typed), a database (the same, from inside the installation), and anything that runs a command (the operator's alone). The installation's own settings a kind needs (the Telegram application, the GitHub App, the features that start a container) stay an administrator's.
+`connectors.add_supported`, which connected one's own account before, still does for the first four, with `credentials.write` where a key is typed. What is not one's own stays as strict: a connector for everybody, a connector by its address (the installation connects to whatever was typed), a database (the same, from inside the installation), and anything that runs a command (the operator's alone). The installation's own settings a kind needs (the Telegram application, the GitHub App, the features that start a container) stay an administrator's. A person has no API key of their own for a model: the keys of `models.providers` are the installation's, and `providers[].grants` says who spends them.
 
-**A role written before this rule**, with a `grants` list and no `notAllowed`, keeps being judged by its list: `google`, `services`, `whatsapp` and `telegram` take `connectors.add_supported`, `browser` takes `browsers.add` (which `browser.use` and `settings.write` hold), and the other kinds are allowed. The block shows such a role as it is, and the first press writes its `notAllowed` list, which decides from then on. A new role is made with an empty one. A release older than this one does not know `notAllowed` and refuses a file that has it: undo that change from History before going back.
+**An installation made before these permissions** has no `access.ownAccounts`. It keeps `machine`, `plan` and `github` everybody's, as they were, and judges the other kinds by the grants its roles already hold, so the update takes nothing from anybody, gives nothing and writes nothing. The first time one of those three is taken from somebody, the block writes `access.ownAccounts: by-permission` and gives everybody else what they had; `veractl install` writes that key from the start. A release older than this one knows neither the key nor the `accounts.*` grants and refuses a file that has them: after giving or taking a permission, undo that change from History before going back.
 
-A person is told of their own schedules, watches, runs and questions on the devices they turned notifications on for, with no line of theirs in the tenant file: a person with no `inbox.senders` entry is posted to with a token made from the key the head keeps beside the push subscriptions (`notice.key`), which names that one person and only adds a note to their own chat.
+**What a member can take of what everybody shares** is limited, and administrators are not held to the first two:
+
+- **Restarts.** Adding or removing a connector of one's own applies with a restart of the head, which keeps answering while it is replaced. A member does it at most six times an hour, and the ones waiting are applied together, in one restart.
+- **Google accounts:** two for each member; the installation holds nine.
+- **WhatsApp numbers:** four in the installation, whoever asks, because they share one container of 2 GiB. The row in People and roles shows how many are in use.
+- **Browsers:** three for each member.
+
+A person's own connector keeps its key in a new file named after the key (`conn_x.secret`), never in a file that is already there, and a Google client file is written over or removed only by whoever sent it.
+
+A person is told of their own schedules, watches, runs and questions on the devices they turned notifications on for, with no line of theirs in the tenant file. For a person with no `inbox.senders` entry, the service that posts signs the note with a key of its own (`<config home>/identity/<tenant>.watch.pem` and `.routine-notify.pem`, made by `render` and mounted into that service alone). The token names the person and the service, lives two minutes and only adds a note to the person's own chat; the head holds the public halves (`VERA_NOTICE_KEYS`).
 
 `can(tenant, who, capability)` is the one question every surface asks. The `settings.*`, `credentials.write` and `users.manage` grants are always read from the file. `canUseVoice` and `canUseConnector` answer for a role's `voices` and `connectors`.
 

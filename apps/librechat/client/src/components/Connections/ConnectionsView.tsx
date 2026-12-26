@@ -78,6 +78,11 @@ function ConnectionsBody({ state, lang, onJob }: BodyProps) {
   const [linking, setLinking] = useState<Account | null>(null);
   const { sees } = useTenantSections();
   const mayPair = useAccountAllowed('machine');
+  /** Some account of their own takes a permission they do not hold: said once, with who gives it. */
+  const permissionMissing =
+    state.cannotConnect?.some(
+      (kind) => kind !== 'machine' && kind !== 'plan' && kind !== 'github',
+    ) === true;
 
   const { may, browsers } = state;
   const servers: Array<Record<string, any>> = state.config.servers ?? [];
@@ -306,6 +311,11 @@ function ConnectionsBody({ state, lang, onJob }: BodyProps) {
           <p className="text-text-secondary mb-5 max-w-prose text-sm">
             {localize('com_connections_intro')}
           </p>
+        ) : null}
+        {tab === 'connectors' && permissionMissing ? (
+          <Callout tone="info">
+            {localize('com_connections_no_permission', { 0: state.permissionFrom ?? '' })}
+          </Callout>
         ) : null}
         {tab === 'connectors' && nothing ? (
           <EmptyState

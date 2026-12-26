@@ -79,8 +79,9 @@ export function GrantsPicker({
   outside: boolean;
 }) {
   const t = useLocalize();
-  /* A browser of one's own is everybody's: "What people may connect" says who may not, so it is no switch here. What a role already lists stays listed. */
-  const personal = (grant: string) => grant === 'browser.use' || grant === 'browsers.add';
+  /* The permissions of one's own accounts, the browser's two among them, are given in "What people may connect", so they are no switch here. */
+  const personal = (grant: string) =>
+    grant.startsWith('accounts.') || grant === 'browser.use' || grant === 'browsers.add';
   const options = useCapabilityOptions(everything ? [] : value).filter(
     (option) =>
       !personal(option.value) &&

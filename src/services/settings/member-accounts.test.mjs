@@ -1,14 +1,14 @@
-// LOR-1950: a person invited with the defaults of a fresh installation connects a calendar, schedules a chat and is told of it, with nobody touching a file, and
-// what the administrator does not allow is refused by the service. Real parts throughout: the installer's own tenant, the Settings service over its HTTP routes,
+// LOR-1950: on a fresh installation an administrator gives a permission; the member then connects a calendar, schedules a chat and is told of it, all alone and with
+// nobody touching a file; and without the permission the service refuses. Real parts throughout: the installer's own tenant, the Settings service over its HTTP routes,
 // the Google account's sign-in, the notifier's pass and the push sender. Stood in: the Google account's container, the head's database and inbox, the push network.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createServer as createHttp } from "node:http";
-import { createHmac } from "node:crypto";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createPublicKey, verify } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { parse as parseYaml } from "yaml";
-import { accountsNotAllowed, can as realCan, canUseConnector, sectionsOf } from "../../tenant/capabilities.mjs";
+import { can as realCan, canUseConnector, cannotConnect, sectionsOf } from "../../tenant/capabilities.mjs";
 import { parseTenantText } from "../../tenant/tenant.mjs";
 import { buildTenant, tenantFiles } from "../../install/scaffold.mjs";
 import { scheduleOwners, createStore } from "../routine-notify/store.mjs";
@@ -20,6 +20,8 @@ import { createServer } from "./http.mjs";
 import { createGoogleAccounts } from "./google-accounts.mjs";
 import { createLinkedAccounts } from "./linked-accounts.mjs";
 import { catalog } from "./connector-catalog/index.mjs";
+import { ensureNoticeKeys, noticeKeyFile } from "../../secrets/notice-key.mjs";
+import { assertWhatsappRoom } from "./member-limits.mjs";
 
 const KEY = "k".repeat(40);
 const OWNER = { email: "owner@example.com", name: "Olive Owner", userId: "65f0c0ffee00000000000001" };
@@ -52,8 +54,8 @@ async function install(t) {
   };
   const can = (tenant, email, capability) => tenant !== null && realCan(tenant, email, capability);
   const deps = { audit: s.audit, can, tenantNow, env: s.env };
-  const googleAccounts = createGoogleAccounts({ ...deps, fetch: fetchGoogle, nameTaken: s.settings.googleNameTaken });
-  const linkedAccounts = createLinkedAccounts({ ...deps, change: s.settings.change, jobs: s.jobs });
+  const googleAccounts = createGoogleAccounts({ ...deps, fetch: fetchGoogle, nameTaken: s.settings.googleNameTaken, uploads: s.settings.clientUploads });
+  const linkedAccounts = createLinkedAccounts({ ...deps, change: s.settings.change, jobs: s.jobs, ownChanges: s.settings.ownChanges, docker: async () => ({ code: 1, stdout: "" }) });
   t.after(() => googleAccounts.close());
   const server = createServer({
     settings: s.settings,
@@ -112,15 +114,28 @@ function headDatabase({ users, schedules, runs, messages }) {
   return { db: async () => ({ collection: (name) => ({ find: (query) => find(tables[name].filter((row) => match(row, query))), distinct: async (field, query) => [...new Set(tables[name].filter((row) => match(row, query)).map((row) => row[field]))] }) }) };
 }
 
-test("invited with defaults: a member connects a calendar, schedules a chat and is told of it, and nobody touches a file", async (t) => {
+test("given the permission, a member connects a calendar, schedules a chat and is told of it, alone; without it the service refuses", async (t) => {
   const { s, call, administer, tenantNow, asked } = await install(t);
 
   // The administrator, from People and roles: a role as "Add role" makes it, then the person.
-  await administer([{ op: "set", path: ["roles"], value: [{ name: "team", capabilities: {}, members: [], grants: [], notAllowed: [], voices: ["*"], connectors: ["*"] }] }]);
+  await administer([{ op: "set", path: ["roles"], value: [{ name: "team", capabilities: {}, members: [], voices: ["*"], connectors: ["*"] }] }]);
   await administer([{ op: "append", path: ["roles", 0, "members"], value: MIA.email }]);
-  const tenant = await tenantNow();
-  assert.deepEqual(accountsNotAllowed(tenant, MIA.email), []);
-  assert.ok(sectionsOf(tenant, MIA.email).has("schedules"));
+  assert.deepEqual(cannotConnect(await tenantNow(), MIA.email), ["google", "services", "whatsapp", "telegram", "browser", "machine", "plan", "github"], "a fresh installation gives nothing of this");
+  assert.ok(sectionsOf(await tenantNow(), MIA.email).has("schedules"));
+
+  // Before the permission: refused at the service, saying who gives it, and nothing is written.
+  const early = await addGoogle(call, "mia", "gws-mia", MIA.email);
+  assert.equal(early.status, 403, JSON.stringify(early.json));
+  assert.match(early.json.message, /takes a permission: ask your administrator \(owner@example\.com\)/);
+  const before = await call("mia", "/v1/connections");
+  assert.deepEqual([before.json.may.supported, before.json.ownKeys, before.json.permissionFrom], [false, false, OWNER.email]);
+  const linear = catalog.serverFor(catalog.get("linear"), { name: "linear" });
+  assert.equal((await call("mia", "/v1/connections/changes", { method: "POST", body: { ops: [{ op: "append", path: ["servers"], value: linear }], expectedRevision: before.json.revision } })).status, 403);
+  assert.equal((await call("mia", "/v1/linked-accounts/accounts", { method: "POST", body: { kind: "whatsapp" } })).status, 403);
+
+  // One press in People and roles.
+  await administer([{ op: "set", path: ["roles", 0, "grants"], value: ["accounts.google"] }]);
+  assert.ok(!cannotConnect(await tenantNow(), MIA.email).includes("google"));
 
   // A calendar: her own Google account, added and signed in from her Connections page.
   const view = await call("mia", "/v1/connections");
@@ -152,11 +167,14 @@ test("invited with defaults: a member connects a calendar, schedules a chat and 
     messages: [{ user: MIA.userId, conversationId, isCreatedByUser: false, text: "Two meetings today.", content: [{ type: "text", text: "Two meetings today." }] }],
   });
 
-  // The head's inbox: the key it keeps beside the subscriptions, and her device.
+  // The head's inbox, with the public keys `render` gives it; the notifier with its own key; and her device.
   const push = join(s.scratch, "push");
   mkdirSync(push, { recursive: true });
-  const noticeKey = "n".repeat(64);
-  writeFileSync(join(push, "notice.key"), noticeKey);
+  const home = join(s.scratch, "config");
+  const [, ...keys] = ensureNoticeKeys("homebase", { home }).split(",");
+  const publicKeys = new Map(keys.map((entry) => [entry.slice(0, entry.indexOf("=")), createPublicKey({ key: Buffer.from(entry.slice(entry.indexOf("=") + 1), "base64"), format: "der", type: "spki" })]));
+  process.env.VERA_NOTICE_SERVICE = "routine-notify";
+  process.env.VERA_IDENTITY_SIGNING_KEY_FILE = noticeKeyFile("homebase", "routine-notify", home);
   writeFileSync(join(push, "subscriptions.json"), JSON.stringify([{ endpoint: "https://push.example.test/mia", keys: {}, userId: MIA.userId, email: MIA.email, kind: "mobile" }, { endpoint: "https://push.example.test/owner", keys: {}, userId: OWNER.userId, kind: "mobile" }]));
   const posted = [];
   const inbox = createHttp((req, res) => {
@@ -164,9 +182,11 @@ test("invited with defaults: a member connects a calendar, schedules a chat and 
     req.on("data", (chunk) => (body += chunk));
     req.on("end", () => {
       // The head's own rule (`tenant.js`, which its spec checks against the sender's token).
-      const [, userId, mac] = /^p1\.([0-9a-f]{24})\.(.+)$/.exec(req.headers["x-tenant-token"]) ?? [];
-      if (!userId || mac !== createHmac("sha256", noticeKey).update(`vera-notice.v1.${userId}`).digest("base64url")) return res.writeHead(401).end();
-      posted.push({ userId, ...JSON.parse(body) });
+      const [version, part, signature] = String(req.headers["x-tenant-token"]).split(".");
+      const claims = part ? JSON.parse(Buffer.from(part, "base64url")) : {};
+      if (!publicKeys.has(claims.svc) || !verify(null, Buffer.from(`${version}.${part}`), publicKeys.get(claims.svc), Buffer.from(signature, "base64url"))) return res.writeHead(401).end();
+      assert.ok(claims.exp - claims.iat <= 300, "a token lives minutes");
+      posted.push({ userId: claims.uid, ...JSON.parse(body) });
       res.writeHead(201, { "content-type": "application/json" }).end(JSON.stringify({ conversationId }));
     });
   });
@@ -192,41 +212,23 @@ test("invited with defaults: a member connects a calendar, schedules a chat and 
   assert.match(JSON.stringify(sent[0].payload), /Morning brief/);
 });
 
-test("what the administrator does not allow is refused by the service, for everybody and for a role, and another account is never taken over", async (t) => {
+test("each kind is its own permission, to a role or to those in none, and another account is never taken over", async (t) => {
   const { s, call, administer, tenantNow } = await install(t);
-  await administer([{ op: "set", path: ["roles"], value: [{ name: "team", capabilities: {}, members: [MIA.email], grants: [], notAllowed: [], voices: ["*"], connectors: ["*"] }] }]);
-
-  await administer([{ op: "set", path: ["access", "notAllowed"], value: ["whatsapp"] }]);
-  await administer([{ op: "set", path: ["roles", 0, "notAllowed"], value: ["google", "services"] }]);
-  const client = await addGoogle(call, "mia", "gws-mia", MIA.email);
-  assert.equal(client.status, 403);
-  assert.match(client.json.error ?? client.json.message, /does not allow connecting a Google account/);
-  const catalogSeen = await call("mia", "/v1/connectors/catalog");
-  assert.deepEqual(catalogSeen.json.entries.map((entry) => entry.id), ["telegram"], "only what she may connect is offered");
-
-  // Not only the screens: the change itself, written by hand as the page would send it, and the linking route.
-  const view = (await call("mia", "/v1/connections")).json;
-  const linear = catalog.serverFor(catalog.get("linear"), { name: "linear" });
-  const refused = await call("mia", "/v1/connections/changes", { method: "POST", body: { ops: [{ op: "append", path: ["servers"], value: linear }], expectedRevision: view.revision } });
-  assert.equal(refused.status, 403);
-  assert.match(JSON.stringify(refused.json), /does not allow connecting a service from the list/);
-  await administer([{ op: "set", path: ["roles", 0, "notAllowed"], value: ["github"] }]);
+  await administer([{ op: "set", path: ["roles"], value: [{ name: "team", capabilities: {}, members: [MIA.email], grants: ["accounts.services"], voices: ["*"], connectors: ["*"] }] }]);
   const offered = (await call("mia", "/v1/connectors/catalog")).json.entries.map((entry) => entry.id);
-  assert.ok(offered.includes("linear") && !offered.includes("github"), "refusing GitHub refuses its connector of the list too");
-  const app = catalog.serverFor(catalog.get("github"), { name: "github", refs: { key: "CONN_GITHUB_MIA" } });
-  const again = await call("mia", "/v1/connections/changes", { method: "POST", body: { ops: [{ op: "append", path: ["servers"], value: app }], expectedRevision: (await call("mia", "/v1/connections")).json.revision } });
-  assert.equal(again.status, 403);
-  assert.match(JSON.stringify(again.json), /does not allow connecting GitHub/);
-  await administer([{ op: "set", path: ["roles", 0, "notAllowed"], value: ["google", "services"] }]);
-  assert.equal((await call("mia", "/v1/linked-accounts/accounts", { method: "POST", body: { kind: "whatsapp" } })).status, 403);
+  assert.ok(offered.includes("linear") && offered.includes("github") && !offered.includes("google-workspace") && !offered.includes("whatsapp"), "only what she holds a permission for is offered");
+  assert.equal((await addGoogle(call, "mia", "gws-mia", MIA.email)).status, 403);
+  // Her permission opens no connector for everybody, none by its address, and no database.
+  const linear = catalog.serverFor(catalog.get("linear"), { name: "linear" });
+  const custom = { ...linear, name: "elsewhere", transport: { kind: "streamable-http", url: "https://mcp.elsewhere.example/mcp" } };
+  const view = (await call("mia", "/v1/connections")).json;
+  assert.equal((await call("mia", "/v1/connections/changes", { method: "POST", body: { ops: [{ op: "append", path: ["servers"], value: custom }], expectedRevision: view.revision } })).status, 403);
+  assert.equal((await call("mia", "/v1/changes", { method: "POST", body: { ops: [{ op: "append", path: ["servers"], value: linear }], expectedRevision: view.revision } })).status, 403);
   assert.equal(parseYaml(readFileSync(join(s.dir, "tenant.yaml"), "utf8")).servers.filter((server) => server.owner === MIA.email).length, 0);
 
-  // A person in no role is bound by everybody's list alone, and still opens no shared connector nor one by its address.
-  const custom = { ...linear, name: "elsewhere", transport: { kind: "streamable-http", url: "https://mcp.elsewhere.example/mcp" } };
-  const leo = (await call("leo", "/v1/connections")).json;
-  assert.equal((await call("leo", "/v1/connections/changes", { method: "POST", body: { ops: [{ op: "append", path: ["servers"], value: custom }], expectedRevision: leo.revision } })).status, 403);
-  assert.equal((await call("leo", "/v1/changes", { method: "POST", body: { ops: [{ op: "append", path: ["servers"], value: linear }], expectedRevision: leo.revision } })).status, 403);
-
+  // Leo, in no role, holds nothing until the member block is given it.
+  assert.equal((await addGoogle(call, "leo", "gws-main", LEO.email)).status, 403);
+  await administer([{ op: "set", path: ["access", "member"], value: { grants: ["accounts.google"] } }]);
   // Leo's Google account, removed: its name holds his sign-in in the container, so nobody else is given it.
   const mine = await addGoogle(call, "leo", "gws-main", LEO.email);
   assert.equal(mine.status, 200, JSON.stringify(mine.json));
@@ -235,8 +237,71 @@ test("what the administrator does not allow is refused by the service, for every
   const at = now.config.servers.findIndex((server) => server.name === "gws-main");
   assert.equal((await call("leo", "/v1/connections/changes", { method: "POST", body: { ops: [{ op: "unset", path: ["servers", at] }], expectedRevision: now.revision } })).status, 200);
   await s.jobs.idle();
-  await administer([{ op: "set", path: ["roles", 0, "notAllowed"], value: [] }]);
+  await administer([{ op: "set", path: ["roles", 0, "grants"], value: ["accounts.services", "accounts.google"] }]);
   const taken = await addGoogle(call, "mia", "gws-main", LEO.email);
   assert.equal(taken.status, 409, JSON.stringify(taken.json));
   assert.ok(!(await tenantNow()).servers.some((server) => server.name === "gws-main"));
+});
+
+test("a person's own connector names no file of its choosing: nobody else's sealed file is written over", async (t) => {
+  const { s, call } = await install(t);
+  const role = { op: "set", path: ["roles"], value: [{ name: "team", capabilities: {}, members: [MIA.email, LEO.email], grants: ["accounts.google", "accounts.services"], voices: ["*"], connectors: ["*"] }] };
+  assert.equal((await call("owner", "/v1/changes", { method: "POST", body: { ops: [role], expectedRevision: await s.store.head() } })).status, 200);
+  await s.jobs.idle();
+  const mine = await addGoogle(call, "leo", "gws-leo", LEO.email);
+  assert.equal(mine.status, 200, JSON.stringify(mine.json));
+  await s.jobs.idle();
+  const clientFile = join(s.clients, "homebase", "google-client-gws-leo.secret");
+  const before = readFileSync(clientFile, "utf8");
+
+  const app = catalog.serverFor(catalog.get("github"), { name: "github", refs: { key: "CONN_GITHUB_MIA" } });
+  const add = async (file) => {
+    const view = (await call("mia", "/v1/connections")).json;
+    return call("mia", "/v1/connections/changes", { method: "POST", body: { ops: [{ op: "set", path: ["credentials", "CONN_GITHUB_MIA"], value: file }, { op: "append", path: ["servers"], value: app }], credentials: [{ ref: "CONN_GITHUB_MIA", action: "set", value: "invented-token" }], expectedRevision: view.revision } });
+  };
+  // Leo's client file, and a file the installation makes later: neither is Mia's to name.
+  for (const file of ["google-client-gws-leo.secret", "openwa-admin.secret"]) {
+    const refused = await add(file);
+    assert.equal(refused.status, 422, JSON.stringify(refused.json));
+  }
+  assert.equal(readFileSync(clientFile, "utf8"), before);
+  assert.ok(!existsSync(join(s.clients, "homebase", "openwa-admin.secret")));
+  const made = await add("conn_github_mia.secret");
+  assert.equal(made.status, 200, JSON.stringify(made.json));
+  await s.jobs.idle();
+
+  // A client file another person sent for an account they have not added yet.
+  const client = (as) => call(as, "/v1/google-accounts/client", { method: "PUT", body: { server: "gws-later", file: JSON.stringify({ installed: { client_id: "2-b.apps.googleusercontent.com", client_secret: "other" } }) } });
+  assert.equal((await client("leo")).status, 200);
+  assert.equal((await client("mia")).status, 409);
+  assert.equal((await call("mia", "/v1/google-accounts/client/gws-later", { method: "DELETE" })).status, 409);
+});
+
+test("a member's additions are limited: six an hour, two Google accounts, and the installation's four WhatsApp numbers", async (t) => {
+  const { s, call, administer } = await install(t);
+  await administer([{ op: "set", path: ["roles"], value: [{ name: "team", capabilities: {}, members: [MIA.email], grants: ["accounts.google"], voices: ["*"], connectors: ["*"] }] }]);
+  for (const name of ["gws-one", "gws-two"]) assert.equal((await addGoogle(call, "mia", name, MIA.email)).status, 200);
+  const third = await addGoogle(call, "mia", "gws-three", MIA.email);
+  assert.deepEqual([third.status, third.json.code], [422, "google_yours"]);
+
+  const remove = async (name) => {
+    const view = (await call("mia", "/v1/connections")).json;
+    const at = view.config.servers.findIndex((server) => server.name === name);
+    return call("mia", "/v1/connections/changes", { method: "POST", body: { ops: [{ op: "unset", path: ["servers", at] }], expectedRevision: view.revision } });
+  };
+  // Two additions so far; four more changes, and the seventh is refused. The administrator is not counted.
+  for (const name of ["gws-one", "gws-two"]) {
+    assert.equal((await remove(name)).status, 200);
+    assert.equal((await addGoogle(call, "mia", name, MIA.email)).status, 200);
+  }
+  const seventh = await remove("gws-one");
+  assert.deepEqual([seventh.status, seventh.json.code], [429, "too_many_changes"], JSON.stringify(seventh.json));
+  assert.ok(Date.parse(seventh.json.resetAt) > Date.now());
+  assert.equal((await addGoogle(call, "owner", "gws-owner", OWNER.email)).status, 200);
+  await s.jobs.idle();
+
+  // Four numbers in the one container: the fifth is refused, and a member is told whom to ask.
+  const linked = ["a", "b", "c", "d"].map((id) => catalog.serverFor(catalog.get("whatsapp"), { name: `whatsapp-${id}`, account: id, refs: { key: `CONN_WHATSAPP_${id.toUpperCase()}` }, files: { adminKeyFile: "openwa-admin.secret" } }));
+  const tenant = parseYaml(readFileSync(join(s.dir, "tenant.yaml"), "utf8"));
+  assert.throws(() => assertWhatsappRoom({ ...tenant, servers: linked.map((server) => ({ ...server, hosted: server.hosted })) }, MIA.email), (error) => error.code === "whatsapp_full" && error.reason === OWNER.email);
 });

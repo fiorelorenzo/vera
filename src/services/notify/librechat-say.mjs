@@ -47,10 +47,11 @@ import { chatStrings, clipToBytes, plainPreview } from "../../render/chat-string
 import { loadTenant } from "../../tenant/tenant.mjs";
 import { ownerUserIdOf, recipientOf } from "../../tenant/scope.mjs";
 import { resolveCredentialPath } from "../../render/render-env.mjs";
+import { noticeToken } from "../../secrets/notice-key.mjs";
 import { clientsDir } from "../../tenant/install.mjs";
 import { sendPush } from "./web-push.mjs";
 import { planPush, shouldEscalate, DEFAULT_MOBILE_DELAY_MS } from "./push-routing.mjs";
-import { createHmac, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { chatTag, runTag, noteTag, NO_DEVICE, closePayload, isTag } from "../../shared/push-tags.mjs";
 import { appPath, isAppPath } from "../../shared/push-path.mjs";
 import { clipLine, TEXT_MAX, TITLE_MAX } from "./notifications.mjs";
@@ -145,24 +146,13 @@ function forRecipient(tenant, userId) {
 /** Presence entries (`{ [deviceId]: { ..., userId } }`) of the recipient alone. */
 const presenceOf = (presence, scope) => Object.fromEntries(Object.entries(presence ?? {}).filter(([, p]) => scope.keep(p)));
 
-/** The notice token of `userId` (`p1.<id>.<HMAC>`, what the head's inbox route checks), or null when the head has left no key here. */
-export function noticeToken(userId) {
-  let key;
-  try {
-    key = fs.readFileSync(path.join(path.dirname(subscriptionFile()), "notice.key"), "utf8").trim();
-  } catch {
-    return null;
-  }
-  return key.length >= 32 ? `p1.${userId}.${createHmac("sha256", key).update(`vera-notice.v1.${userId}`).digest("base64url")}` : null;
-}
-
 /** The inbox token of the recipient: the sender entry whose `userId` is the recipient's, else their own notice token, never another
  * user's (a recipient with neither is refused, saying who). */
 function tokenFor(tenant, userId) {
   const recipient = recipientOf(tenant, userId);
   const sender = recipient === null ? undefined : (tenant.inbox?.senders ?? []).find((s) => s.userId === recipient);
   if (!sender) {
-    const own = recipient === null ? null : noticeToken(recipient);
+    const own = recipient === null ? null : noticeToken(recipient, tenant.id);
     if (own) return own;
     throw new Error(`no inbox sender for user ${recipient ?? "(the owner, unknown)"}: this installation has several users and a message is posted only with the recipient's own sender token or notice token`);
   }

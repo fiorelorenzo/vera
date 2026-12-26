@@ -47,7 +47,7 @@ import { ACCOUNT_SERVICE_IDS, RETIRED_HOLDERS, SERVICE_HOLDER_PREFIX, serviceHol
 import { backgroundHold } from "../../providers/usage-windows.mjs";
 import { PROXY_SERVICES, accountPrefix, createProxyClient, ownerOfNote, poolNote, poolOfNote, readManagementKey, createRenewalCheck, sweepRefreshReceipts } from "../../providers/subscription-proxy.mjs";
 import { ChangeError } from "./changes.mjs";
-import { accountRefused } from "../../tenant/capabilities.mjs";
+import { accountAccess } from "../../tenant/capabilities.mjs";
 import { refusedMessage } from "./own-accounts.mjs";
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -773,9 +773,9 @@ export function createAccounts({ audit, tenantNow, docNow, can, credentialRoot, 
     if (!PROXY_SERVICES.includes(service)) throw fail(`Name the service to sign in to: ${PROXY_SERVICES.join(" or ")}.`, "invalid", 400);
     if (!caller?.userId) throw fail("This request does not say whose it is, so an account cannot be made yours.", "invalid", 400);
     // Signing in again to an account one already has is not connecting a new one.
-    if (accountRefused(tenant, caller.email, "plan") && !(await ownsAccountOf(tenant, caller, service))) {
+    if (accountAccess(tenant, caller.email, "plan") === null && !(await ownsAccountOf(tenant, caller, service))) {
       audit.record({ actor: caller, action, target: service, outcome: "denied", detail: { reason: "not allowed here" } });
-      throw fail(refusedMessage("plan"), "forbidden", 403);
+      throw fail(refusedMessage(tenant, "plan"), "forbidden", 403);
     }
     if (!reachesService(tenant, caller.email, service, { admin: isAdmin(tenant, caller) }) && !(await holdsAccountOf(tenant, caller, service))) {
       audit.record({ actor: caller, action, target: service, outcome: "denied", detail: { reason: "no model on this service" } });

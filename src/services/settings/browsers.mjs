@@ -12,7 +12,7 @@
 // Who may manage a profile (`mayManage`, the one rule): whoever holds `settings.write`, or its owner holding `browser.use` or
 // `browsers.add` (whoever may make a browser of their own may put their accounts in it). Listing needs `settings.read` like the rest of
 // /v1 and shows a caller without `settings.write` only the profiles they may manage. Who may MAKE one (`mayCreate`) is the `browsers.add`
-// capability, which `settings.write` and `browser.use` hold, and everybody unless `notAllowed` refuses `browser` (`capabilities.mjs`).
+// capability, which `settings.write` and `browser.use` hold (`capabilities.mjs`: it is the permission for a browser of one's own).
 //
 // A cookie's name and value pass through this file once, on their way to the harness: they are never written to the record, the
 // audit trail, a log or an answer. What is kept is counts and domain names.
@@ -35,6 +35,7 @@ import { MAX_ACCOUNT_NOTE, MAX_CONFIRMED, accountList, storedConfirmations, stor
 import { detectSignIns } from "./browser-signins.mjs";
 import { ChangeError } from "./changes.mjs";
 import { CAPABILITY } from "./fields.mjs";
+import { assertBrowserRoom, createOwnChangeCount, isAdministrator } from "./member-limits.mjs";
 import { domainsOf, parseCookies } from "./cookies.mjs";
 
 const MAX_PURPOSE = 300;
@@ -143,7 +144,7 @@ const portOf = (cdpUrl) => {
  * }} options `file` is where the records of what this service made and imported are kept (`browser-profiles.json`). `challengeCounts` answers how many bot challenges each profile met in the last 7 days (`{ <profile>: <n> }`, `../escalation/challenge-count.mjs`); without it every profile has none. `logos` is where a site's
  *   logo is fetched (`../../render/logos.mjs`); without it no profile has any.
  */
-export function createBrowsers({ file, audit, tenantNow, can, adapterFor, current, change, challengeCounts = () => ({}), logos = { site: async () => null }, now = () => new Date(), log = () => {} }) {
+export function createBrowsers({ ownChanges = createOwnChangeCount(), file, audit, tenantNow, can, adapterFor, current, change, challengeCounts = () => ({}), logos = { site: async () => null }, now = () => new Date(), log = () => {} }) {
   const lock = new Mutex();
   let timer = null;
 
@@ -393,6 +394,11 @@ export function createBrowsers({ file, audit, tenantNow, can, adapterFor, curren
       const snap = await snapshot(tenant, adapter);
       if (!snap.enabled) throw refuse(fail(snap.reason, "not_enabled", 409));
       if (snap.all.has(name)) throw refuse(fail("a browser profile with that name already exists on this machine; choose another name", "taken", 409));
+      // A member makes three, and mounting one restarts the head: refused before anything is made. An administrator making one for somebody is not held.
+      if (!isAdministrator(tenant, caller.email)) {
+        assertBrowserRoom(tenant, caller.email, snap.owned.filter((each) => each.owner === owner).length);
+        ownChanges.assertRoom(tenant, caller.email);
+      }
 
       // The record first: a profile made and not recorded would be nobody's. A failed creation takes it back.
       const records = readRecords();

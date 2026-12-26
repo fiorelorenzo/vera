@@ -10,7 +10,7 @@ import { loadVaultKey, openSealed, seal } from "../../secrets/vault.mjs";
 import { ChangeError } from "./changes.mjs";
 import { CAPABILITY } from "./fields.mjs";
 import { refusedMessage } from "./own-accounts.mjs";
-import { accountRefused } from "../../tenant/capabilities.mjs";
+import { accountAccess } from "../../tenant/capabilities.mjs";
 
 export const ACCOUNTS = "veragithubaccounts";
 export const FLOWS = "veragithubflows";
@@ -184,9 +184,9 @@ export function createGitHubAccounts({ tenantNow, credential, mongo, person, can
       const found = await member(caller);
       const { tenant, clientId } = await signInApp();
       // Signing in again where one is signed in already is not connecting a new account.
-      if (accountRefused(tenant, found.email, "github") && !(await (await collection(ACCOUNTS)).findOne({ _id: found.userId }))?.login) {
+      if (accountAccess(tenant, found.email, "github") === null && !(await (await collection(ACCOUNTS)).findOne({ _id: found.userId }))?.login) {
         audit.record({ actor: caller, action: "github.sign_in", outcome: "denied", detail: { reason: "not allowed here" } });
-        throw invalid(refusedMessage("github"), "forbidden", 403);
+        throw invalid(refusedMessage(tenant, "github"), "forbidden", 403);
       }
       const verifier = random();
       const { state, binding } = await start({ kind: "user", userId: found.userId, verifier, returnTo: RETURN_TO.test(returnTo ?? "") ? returnTo : "/" }, FLOW_MS);

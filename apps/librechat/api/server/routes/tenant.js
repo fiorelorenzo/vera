@@ -17,7 +17,13 @@
 const express = require('express');
 const fs = require('node:fs');
 const path = require('node:path');
-const { randomUUID, randomBytes, createHash, createHmac, timingSafeEqual } = require('node:crypto');
+const {
+  randomUUID,
+  createHash,
+  createPublicKey,
+  timingSafeEqual,
+  verify: verifySignature,
+} = require('node:crypto');
 const { logger } = require('@librechat/data-schemas');
 const {
   GenerationJobManager,
@@ -135,38 +141,59 @@ function lookupToken(tokens, presented) {
   return matched;
 }
 
-/**
- * The key of the notices for people with no sender of their own (`notice.key`, beside the push subscriptions): made by the head,
- * read by the host's senders (`src/services/notify/librechat-say.mjs`), so a person invited today is told of their schedules with no
- * line of theirs in the tenant file. Null where the directory cannot be written.
- */
-function noticeKey() {
-  const file = path.join(PUSH_DIR, 'notice.key');
-  try {
-    fs.mkdirSync(PUSH_DIR, { recursive: true });
-    fs.writeFileSync(file, randomBytes(32).toString('hex'), { flag: 'wx', mode: 0o600 });
-  } catch (error) {
-    if (error.code !== 'EEXIST') {
-      return null;
+/** The services that post notes (`NOTE_SENDERS`, `src/secrets/notice-key.mjs`) and the longest one of their tokens may live. */
+const NOTICE_MAX_TTL_SEC = 300;
+const NOTICE_SKEW_SEC = 30;
+const OBJECT_ID = /^[0-9a-f]{24}$/;
+
+/** `VERA_NOTICE_KEYS` (`<tenant id>,<service>=<base64 public key>,...`, rendered into `secrets.env`): the tenant and each service's key. */
+function noticeKeys() {
+  const [tenant, ...entries] = (process.env.VERA_NOTICE_KEYS ?? '').split(',');
+  const keys = new Map();
+  for (const entry of entries) {
+    const at = entry.indexOf('=');
+    const der = Buffer.from(entry.slice(at + 1), 'base64');
+    if (at > 0 && der.length > 0) {
+      keys.set(entry.slice(0, at), createPublicKey({ key: der, format: 'der', type: 'spki' }));
     }
   }
-  const key = fs.readFileSync(file, 'utf8').trim();
-  return key.length >= 32 ? key : null;
+  return { tenant, keys };
 }
-/** Made as the head starts, so it is there before anybody's first notice. */
-noticeKey();
 
-const NOTICE_TOKEN = /^p1\.([0-9a-f]{24})\.([A-Za-z0-9_-]{43})$/;
-
-/** The person a notice token speaks to (`p1.<user id>.<HMAC of it>`), or null. It posts a note into their own chat and does nothing else. */
+/**
+ * The person a notice token speaks to, or null (`v2.<claims>.<Ed25519 signature>`, `src/secrets/notice-key.mjs`): signed by the service it names with that service's
+ * own key, for this tenant, and alive. It posts a note into the person's own chat and does nothing else.
+ */
 function noticeRecipient(presented) {
-  const [, userId, mac] = NOTICE_TOKEN.exec(presented) ?? [];
-  const key = userId ? noticeKey() : null;
-  if (!key) {
+  const [version, part, signature, ...rest] = presented.split('.');
+  if (version !== 'v2' || !signature || rest.length > 0) {
     return null;
   }
-  const expected = createHmac('sha256', key).update(`vera-notice.v1.${userId}`).digest('base64url');
-  return timingSafeEqual(digest(mac), digest(expected)) ? userId : null;
+  let claims;
+  try {
+    claims = JSON.parse(Buffer.from(part, 'base64url').toString('utf8'));
+  } catch {
+    return null;
+  }
+  const { tenant, keys } = noticeKeys();
+  const key = keys.get(claims?.svc);
+  const now = Math.floor(Date.now() / 1000);
+  const alive =
+    Number.isInteger(claims?.iat) &&
+    Number.isInteger(claims.exp) &&
+    claims.exp - claims.iat <= NOTICE_MAX_TTL_SEC &&
+    claims.iat <= now + NOTICE_SKEW_SEC &&
+    now <= claims.exp;
+  if (!key || !alive || claims.aud !== 'notice' || claims.tid !== tenant) {
+    return null;
+  }
+  const signed = verifySignature(
+    null,
+    Buffer.from(`${version}.${part}`),
+    key,
+    Buffer.from(signature, 'base64url'),
+  );
+  return signed && OBJECT_ID.test(claims.uid) ? claims.uid : null;
 }
 
 /** The person the request's token posts to. `notices` also takes a person's own notice token; without it, a sender's token alone. */
@@ -894,6 +921,19 @@ router.delete('/push/subscribe', requireJwtAuth, express.json({ limit: '8kb' }),
 });
 
 /**
+ * A person's address changed (`services/tenantChangeAddress.js`): their devices are theirs under the new one, since the host's services find a person's devices by
+ * address (a browser's password request), and an address given to somebody else later must not find them.
+ */
+function renameUserPushState(userId, email) {
+  const key = String(userId);
+  const all = readSubscriptions();
+  const next = all.map((s) => (String(s.userId) === key ? { ...s, email } : s));
+  if (next.some((s, i) => s !== all[i] && s.email !== all[i].email)) {
+    writeSubscriptions(next);
+  }
+}
+
+/**
  * Ending a person's access (`services/tenantEndAccess.js`): their push subscriptions and the presence of their devices go, so nothing is pushed to a
  * phone that now belongs to nobody, and their endpoints leave the pushes not yet closed. All are the host sender's input.
  * @returns {number} how many subscriptions were removed
@@ -926,3 +966,4 @@ function forgetUserPushState(userId) {
 module.exports = router;
 module.exports.postNote = postNote;
 module.exports.forgetUserPushState = forgetUserPushState;
+module.exports.renameUserPushState = renameUserPushState;

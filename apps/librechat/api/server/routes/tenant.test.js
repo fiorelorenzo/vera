@@ -136,20 +136,28 @@ describe('POST /api/tenant/inbox with a notice token (a person with no sender of
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'notice-'));
   let served;
 
-  /** The token the host's sender makes (`librechat-say.mjs`), by the module itself: the two halves cannot drift. */
-  const hostToken = (userId) => {
-    const sender = pathToFileURL(
-      path.resolve(__dirname, '../../../../../src/services/notify/librechat-say.mjs'),
-    ).href;
-    const script = `const { noticeToken } = await import(${JSON.stringify(sender)}); process.stdout.write(noticeToken(${JSON.stringify(userId)}) ?? '');`;
-    return execFileSync(process.execPath, ['--input-type=module', '-e', script], {
-      env: { ...process.env, LIBRECHAT_PUSH_FILE: path.join(dir, 'subscriptions.json') },
-      encoding: 'utf8',
-    });
-  };
+  /** Keys as `render` makes them and tokens as the sender signs them (`notice-key.mjs`), by the module itself: the two halves cannot drift. */
+  const host = (script) =>
+    execFileSync(
+      process.execPath,
+      [
+        '--input-type=module',
+        '-e',
+        `const m = await import(${JSON.stringify(
+          pathToFileURL(path.resolve(__dirname, '../../../../../src/secrets/notice-key.mjs')).href,
+        )}); process.stdout.write(String(${script}));`,
+      ],
+      { env: { ...process.env, VERA_NOTICE_SERVICE: 'watch', HOME: dir }, encoding: 'utf8' },
+    );
+  const hostToken = (userId, options = '') =>
+    host(
+      `m.noticeToken(${JSON.stringify(userId)}, 'homebase', { env: { VERA_NOTICE_SERVICE: 'watch', VERA_IDENTITY_SIGNING_KEY_FILE: m.noticeKeyFile('homebase', 'watch', ${JSON.stringify(dir)}) }${options} })`,
+    );
 
   beforeAll(() => {
-    process.env.TENANT_PUSH_DIR = dir;
+    process.env.VERA_NOTICE_KEYS = host(
+      `m.ensureNoticeKeys('homebase', { home: ${JSON.stringify(dir)} })`,
+    );
     jest.isolateModules(() => {
       served = express();
       served.use('/api/tenant', require('./tenant'));
@@ -157,7 +165,7 @@ describe('POST /api/tenant/inbox with a notice token (a person with no sender of
   });
   beforeEach(() => jest.clearAllMocks());
   afterAll(() => {
-    delete process.env.TENANT_PUSH_DIR;
+    delete process.env.VERA_NOTICE_KEYS;
     fs.rmSync(dir, { recursive: true, force: true });
   });
 
@@ -173,8 +181,15 @@ describe('POST /api/tenant/inbox with a notice token (a person with no sender of
 
   it('refuses a token made for one person and presented as another, and never starts a turn', async () => {
     setTokens({ 'token-a': 'user-a' });
-    const forged = hostToken(PERSON).replace(PERSON, '65f0c0ffee0123456789abce');
-    expect((await post('inbox', forged)).status).toBe(401);
+    const [version, claims, signature] = hostToken(PERSON).split('.');
+    const other = Buffer.from(
+      Buffer.from(claims, 'base64url').toString().replace(PERSON, '65f0c0ffee0123456789abce'),
+    ).toString('base64url');
+    expect((await post('inbox', `${version}.${other}.${signature}`)).status).toBe(401);
+    // A token lives two minutes.
+    expect((await post('inbox', hostToken(PERSON, ', now: Date.now() - 3600_000'))).status).toBe(
+      401,
+    );
     expect((await post('resume', hostToken(PERSON), { conversationId: 'convo-1' })).status).toBe(
       401,
     );

@@ -3,7 +3,7 @@ import { Plus, UserRoundCheck } from 'lucide-react';
 import { Button, EmptyState } from '@librechat/client';
 import { useGetStartupConfig } from '~/data-provider';
 import { useLocalize } from '~/hooks';
-import { useAccountAllowed } from '~/hooks/Nav/useTenantSections';
+import { useAccountAllowed, useNoPermissionText } from '~/hooks/Nav/useTenantSections';
 import type { Service } from '../models/kinds';
 import { AreaLoading, Callout, card } from '../ui';
 import { AccountRow } from './AccountRow';
@@ -33,6 +33,7 @@ export default function AccountsPanel({ lang }: { lang?: string }) {
   const t = useLocalize();
   const accounts = useAccounts();
   const allowed = useAccountAllowed('plan');
+  const noPermission = useNoPermissionText();
   const fromModels = useOfferedServices();
   const offered = fromModels;
   const [adding, setAdding] = useState<{ service?: Service } | null>(null);
@@ -72,7 +73,7 @@ export default function AccountsPanel({ lang }: { lang?: string }) {
 
   return (
     <div className="flex flex-col gap-4" data-testid="accounts-panel">
-      {allowed ? null : <Callout tone="info">{t('com_account_not_allowed')}</Callout>}
+      {allowed ? null : <Callout tone="info">{noPermission}</Callout>}
       {proxy.state === 'off' ? (
         <Callout tone="warn">{t('com_ui_accounts_proxy_off')}</Callout>
       ) : null}

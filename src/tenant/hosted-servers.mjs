@@ -21,6 +21,16 @@ export const GWS_USER_SERVER_PORT = 8780;
  */
 export const GWS_ACCOUNT_PORTS = Object.freeze({ from: 8771, to: GWS_USER_SERVER_PORT - 1 });
 
+/** The Google accounts the whole installation holds (one port each), and how many of them one member may add. */
+export const GOOGLE_ACCOUNTS = GWS_ACCOUNT_PORTS.to - GWS_ACCOUNT_PORTS.from + 1;
+export const GOOGLE_PER_MEMBER = 2;
+
+/** The WhatsApp numbers the installation links: every one is a session of 300 to 500 MB in the one `openwa` container, which `deploy/compose/compose.yml` limits to 2 GiB. */
+export const WHATSAPP_ACCOUNTS = 4;
+
+/** The browsers one member may make for themselves: each is a container, a volume and a port. */
+export const BROWSERS_PER_MEMBER = 3;
+
 /** The file under the credential root that holds the Google OAuth client of the account the Settings area adds as server `name`. Sealed by the vault under `<tenant>/<file>`. */
 export const googleClientFileFor = (name) => `google-client-${name}.secret`;
 

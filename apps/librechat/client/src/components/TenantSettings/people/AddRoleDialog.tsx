@@ -13,6 +13,7 @@ import {
   roleNameProblem,
   scopeComplete,
 } from './ops';
+import { everybodyHolds } from './accounts';
 import type { RoleNameProblem, Scope } from './ops';
 import { useLocalize } from '~/hooks';
 type Translate = ReturnType<typeof useLocalize>;
@@ -73,12 +74,19 @@ export function AddRoleDialog({ open, onClose, config, revision, options, onJob 
     return step === 2 ? scopeComplete(voices) && scopeComplete(connectors) : true;
   })();
   const send = () =>
-    save.mutate(addRoleRequest(config, newRole({ name, grants, voices, connectors }), revision), {
-      onSuccess: (result) => {
-        close();
-        if (result.job) onJob(result.job.id);
+    save.mutate(
+      addRoleRequest(
+        config,
+        newRole({ name, grants: [...grants, ...everybodyHolds(config)], voices, connectors }),
+        revision,
+      ),
+      {
+        onSuccess: (result) => {
+          close();
+          if (result.job) onJob(result.job.id);
+        },
       },
-    });
+    );
 
   const can = orderGrants(grants)
     .map((capability) => t(capKey(capability)).toLowerCase())

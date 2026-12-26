@@ -577,34 +577,30 @@ describe('tenantAccess against packages/core (the host rule)', () => {
   });
 });
 
-describe('what a person may not connect', () => {
-  const before = process.env.TENANT_ACCESS;
-  afterEach(() => {
-    process.env.TENANT_ACCESS = before;
-  });
-
-  it('keeps a refused browser refused whatever else a grant implies, and counts nobody’s own as something held over them', () => {
+describe('cannotConnect', () => {
+  it('answers what the host resolved for the role of the person, and nothing for an administrator', () => {
+    const before = process.env.TENANT_ACCESS;
     process.env.TENANT_ACCESS = JSON.stringify({
       owner: 'owner@example.com',
-      member: {
-        grants: ['browser.use', 'browsers.add'],
-        ownGrants: ['browser.use', 'browsers.add'],
-      },
       roles: [
         {
-          name: 'ops',
-          members: ['ops@example.com'],
-          grants: ['settings.write', 'users.manage'],
-          notAllowed: ['browser', 'machine'],
+          name: 'team',
+          members: ['sam@example.com'],
+          grants: ['accounts.google'],
+          cannotConnect: ['whatsapp'],
         },
       ],
+      member: { grants: [], cannotConnect: ['google', 'whatsapp'] },
     });
-    const ops = { email: 'ops@example.com' };
-    expect(access.can(ops, 'browsers.add')).toBe(false);
-    expect(access.can(ops, 'connectors.add_custom')).toBe(true);
-    expect(access.accountsNotAllowed(ops)).toEqual(['browser', 'machine']);
-    expect(access.accountsNotAllowed({ email: 'owner@example.com' })).toEqual([]);
-    /* `ops` holds no browser, and may still manage a member who has their own. */
-    expect(access.mayManagePerson(ops, 'new@example.com')).toEqual({ ok: true });
+    let access;
+    jest.isolateModules(() => {
+      access = require('../tenantAccess');
+    });
+    expect(access.cannotConnect({ email: 'sam@example.com' })).toEqual(['whatsapp']);
+    expect(access.cannotConnect({ email: 'lee@example.com' })).toEqual(['google', 'whatsapp']);
+    expect(access.cannotConnect({ email: 'owner@example.com' })).toEqual([]);
+    expect(access.can({ email: 'sam@example.com' }, 'accounts.google')).toBe(true);
+    expect(access.permissionFrom()).toBe('owner@example.com');
+    process.env.TENANT_ACCESS = before;
   });
 });

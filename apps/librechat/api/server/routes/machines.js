@@ -1,7 +1,7 @@
 const express = require('express');
 const { logger } = require('@librechat/data-schemas');
 const { requireJwtAuth } = require('~/server/middleware');
-const { requireSection, accountsNotAllowed } = require('~/server/services/tenantAccess');
+const { requireSection, cannotConnect, permissionFrom } = require('~/server/services/tenantAccess');
 const machines = require('~/server/services/machines');
 const { withdrawAsks } = require('~/server/services/machineAsks');
 
@@ -119,10 +119,14 @@ router.put('/hook-settings', async (req, res) => {
   }
 });
 
-/** Pairing a machine is connecting something of one's own: refused where the installation does not allow it (`notAllowed: [machine]`). */
+/** Pairing a machine is connecting something of one's own: refused without the permission for it (`accounts.machine`), saying who gives it. */
 const machineRefused = (req, res) =>
-  accountsNotAllowed(req.user).includes('machine') &&
-  Boolean(res.status(403).json({ code: 'ACCOUNT_NOT_ALLOWED', kind: 'machine' }));
+  cannotConnect(req.user).includes('machine') &&
+  Boolean(
+    res
+      .status(403)
+      .json({ code: 'ACCOUNT_NOT_ALLOWED', kind: 'machine', permissionFrom: permissionFrom() }),
+  );
 
 router.post('/tickets', async (req, res) => {
   if (machineRefused(req, res)) {

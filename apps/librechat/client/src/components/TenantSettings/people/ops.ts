@@ -220,7 +220,6 @@ export const ROLE_KEYS = [
   'members',
   'admin',
   'grants',
-  'notAllowed',
   'voices',
   'connectors',
   'sections',
@@ -233,8 +232,6 @@ export type NewRole = {
   capabilities: Record<string, string[]>;
   members: string[];
   grants: Capability[];
-  /** Nothing refused: a role made now is judged by this list, not by its grants. */
-  notAllowed: string[];
   voices: string[];
   connectors: string[];
 };
@@ -251,7 +248,6 @@ export function newRole(input: {
     capabilities: {},
     members: [],
     grants: orderGrants(input.grants),
-    notAllowed: [],
     voices: scopeList(input.voices),
     connectors: scopeList(input.connectors),
   };
