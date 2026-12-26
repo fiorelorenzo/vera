@@ -1317,6 +1317,18 @@ const CodeReaderSchema = z
     diskGiB: z.number().int().min(1).max(2000).default(20),
     repositoryGiB: z.number().int().min(1).max(500).default(4),
     keepDays: z.number().int().min(1).max(3650).default(30),
+    // What each reader of one `repo_research` run may spend, and how many there may be (docs/servers/code-reader.md, "Research").
+    research: z
+      .object({
+        readers: z.number().int().min(1).max(5).default(3),
+        calls: z.number().int().min(2).max(12).default(6),
+        tokens: z.number().int().min(10_000).max(500_000).default(60_000),
+        // Under the server entry's `timeout` (10 minutes), which the run must end within.
+        seconds: z.number().int().min(30).max(480).default(240),
+        usd: z.number().min(0.01).max(20).default(0.5),
+      })
+      .strict()
+      .prefault({}),
   })
   .strict();
 

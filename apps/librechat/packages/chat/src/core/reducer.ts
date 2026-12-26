@@ -277,6 +277,15 @@ export function reduceStep(state: StreamState, event: StepEvent, ctx: StepContex
     return effects;
   }
 
+  if (event.event === StepEvents.ON_TOOL_PROGRESS) {
+    effects.push({
+      type: 'tool-progress',
+      event: event.data,
+      parentMessageId: resolveResponseId(submission, event.data.runId),
+    });
+    return effects;
+  }
+
   if (event.event === StepEvents.ON_SUBAGENT_UPDATE) {
     const { phase } = event.data;
     effects.push(

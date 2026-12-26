@@ -25,6 +25,7 @@ export type { UsageHandlers } from './usage';
 export type { StepHandlers } from './step';
 export { sandboxStartingByToolCallId } from './sandbox';
 export { ptcTraceKey, ptcTraceByToolCallId, EMPTY_PTC_TRACE, PTC_TRACE_MAX_ENTRIES } from './ptc';
+export { toolProgressByToolCallId } from './toolProgress';
 export type {
   StreamHost,
   StreamChat,
