@@ -77,6 +77,17 @@ test("a call is stopped by its own person's cancellation, or by the connection c
   assert.deepEqual(await settled(2), ["aborted", "aborted"]);
 });
 
+test("a second call under the same id does not take the first one's place: the first can still be stopped", async (t) => {
+  const { post, ended, settled } = await serve(t, { steps: 100 });
+  const first = post(call(5));
+  await new Promise((done) => setTimeout(done, 30));
+  await (await post(call(5, { steps: 1 }))).text();
+  assert.deepEqual(ended, ["finished"]);
+  await post({ method: "notifications/cancelled", params: { requestId: 5 } });
+  await (await first).text();
+  assert.deepEqual(await settled(2), ["finished", "aborted"]);
+});
+
 test("a signed route answers without the bearer only what it takes; everything else still needs it", async (t) => {
   const { base } = await serve(t, {
     signed: (req, res) => {

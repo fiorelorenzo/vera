@@ -8,8 +8,9 @@
 // cannot write, is said to be data, and can change none of those: at most it changes what the model writes about it, and a point still has
 // to stand on lines that were read.
 import { randomBytes } from "node:crypto";
-import { Stop, clip, createAsk, oneLine } from "../../shared/research/steps.mjs";
-import { createEvidence } from "./evidence.mjs";
+import { Stop, clip, createAsk, oneLine, unpricedUsd } from "../../shared/research/steps.mjs";
+import { CodeReaderError } from "./errors.mjs";
+import { QUOTE_MIN, createEvidence } from "./evidence.mjs";
 
 export const DEFAULT_RESEARCH_LIMITS = Object.freeze({ readers: 3, calls: 6, tokens: 60_000, seconds: 240, usd: 0.5 });
 export const ACTIONS_PER_CALL = 4;
@@ -50,7 +51,7 @@ const SPLIT_STEP = {
 const READ_STEP = {
   name: "a reader's step",
   format: `{"findings": [{"repository": "owner/name", "path": "src/a.ts", "from": 12, "to": 18, "quote": "text copied exactly from those lines", "claim": "One sentence."}], "notFound": ["something you looked for that is not there"], "actions": [{"tool": "search", "query": "regular expression or text", "path": "src"}, {"tool": "name", "name": "anIdentifier"}, {"tool": "read", "path": "src/a.ts", "from": 1, "to": 120}, {"tool": "tree", "path": "src"}]}`,
-  rules: `"findings": only what the lines shown to you now say and you have not recorded yet; "quote" is one line or part of it, copied exactly, at least ${8} characters; "claim" is one sentence under 30 words. "actions": at most ${ACTIONS_PER_CALL}, what to look at next ("repository" when you may read several); an empty list when your part is answered. "notFound" and the lists may be empty.`,
+  rules: `"findings": only what the lines shown to you now say and you have not recorded yet; "quote" is one line or part of it from between "from" and "to", copied exactly, at least ${QUOTE_MIN} characters with a name in it; "claim" is one sentence under 30 words. "actions": at most ${ACTIONS_PER_CALL}, what to look at next ("repository" when you may read several); an empty list when your part is answered. "notFound" and the lists may be empty.`,
   parse(value) {
     if (!Array.isArray(value.findings) && !Array.isArray(value.actions)) throw new Error('"findings" and "actions" must be lists');
     return {
@@ -95,10 +96,12 @@ export async function runCodeResearch({ question, context = "", repositories, pa
     const used = (out.usage?.inputTokens ?? 0) + (out.usage?.outputTokens ?? 0);
     into.tokens += used;
     total.tokens += used;
-    if (typeof out.costUsd === "number") {
-      into.usd += out.costUsd;
-      total.usd += out.costUsd;
-    } else {
+    const priced = typeof out.costUsd === "number";
+    // A price nobody could say still counts against the limit, at a dear rate; the report then says the cost is not known.
+    const cost = priced ? out.costUsd : unpricedUsd(out.usage);
+    into.usd += cost;
+    total.usd += cost;
+    if (!priced) {
       into.priced = false;
       total.priced = false;
     }
@@ -273,7 +276,7 @@ export async function runCodeResearch({ question, context = "", repositories, pa
           reader.dropped += 1;
           continue;
         }
-        const kept = { claim: clip(claim, CLAIM_CHARS), repository: repository.name, commit: repository.commit, path, from: stands.from, to: stands.to, checked: stands.status === "checked" };
+        const kept = { claim: clip(claim, CLAIM_CHARS), repository: repository.name, commit: repository.commit, path, from: stands.from, to: stands.to, checked: stands.checked };
         if (reader.claims.some((one) => one.repository === kept.repository && one.path === path && one.from === kept.from && one.claim === kept.claim)) continue;
         if (reader.claims.length >= CLAIMS_PER_READER) reader.over += 1;
         else reader.claims.push(kept);
@@ -347,11 +350,12 @@ export async function runCodeResearch({ question, context = "", repositories, pa
   progress();
 
   const failure = readers.find((each) => each.failure)?.failure;
-  if (!signal?.aborted && readers.every((each) => !each.claims.length) && readers.some((each) => each.failure)) throw new Error(`the research found nothing: ${failure}`);
+  if (!signal?.aborted && readers.every((each) => !each.claims.length) && readers.some((each) => each.failure)) throw new CodeReaderError("unavailable", `the research found nothing: ${failure}`);
   const unique = (items) => [...new Map(items.map((each) => [JSON.stringify(each), each])).values()];
   return {
     readers: readers.map(({ n, topic, repository, state, stop, failure: failed, claims, calls, tokens, usd }) => ({ n, topic, repository, state, stop, failure: failed, claims, calls, tokens, usd })),
-    notFound: unique(readers.flatMap((each) => [...each.notFound, ...[...each.said].map((text) => ({ text }))])),
+    notFound: unique(readers.flatMap((each) => each.notFound)),
+    said: unique(readers.flatMap((each) => [...each.said])),
     leftOut: unique(readers.flatMap((each) => [...each.leftOut])),
     dropped: readers.reduce((sum, each) => sum + each.dropped, 0),
     over: readers.reduce((sum, each) => sum + each.over, 0),

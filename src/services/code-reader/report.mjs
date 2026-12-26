@@ -2,19 +2,37 @@
 // checked or said to be unchecked. A claim is a model's sentence about a repository nobody has to trust, so it is made one line that can
 // hold no link, picture or markup.
 
-/** A repository's or a model's words as inert Markdown on one line. A `code span` stays one (nothing inside it is read as markup). */
+/** Written as a character reference: the head's Markdown reads `\[`, `\]` and `\(` as the start and end of a formula. */
+const REFERENCE = Object.freeze({ "[": "&#91;", "]": "&#93;", "\\": "&#92;" });
+
+/**
+ * A repository's or a model's words as inert Markdown on one line. No mark of theirs survives as markup: where a code span begins and
+ * ends is not something to guess at (three backticks before an image are text, and the image is real), so backticks go, and everything
+ * else that could open a link, a picture, HTML, a reference, an entity or a formula is escaped. What the reader turns into a link by
+ * itself from the decoded text (an address, `www.`, a mail address) is broken apart.
+ */
 export function plain(text) {
-  // eslint-disable-next-line no-control-regex
-  const line = String(text).replace(/[\u0000-\u001f\u007f\u0085\u2028\u2029]+/g, " ").trim().replaceAll("://", "[:]//").replace(/\bwww\./gi, "www[.]");
-  const parts = line.split("`");
-  const paired = parts.length % 2 === 1;
-  return parts.map((part, index) => (paired && index % 2 === 1 ? part : part.replace(/[\\`*_[\]<>!|#~]/g, "\\$&"))).join("`");
+  return (
+    String(text)
+      // eslint-disable-next-line no-control-regex
+      .replace(/[\u0000-\u001f\u007f\u0085\u2028\u2029]+/g, " ")
+      .replaceAll("`", "")
+      .trim()
+      .replaceAll("://", "[:]//")
+      .replace(/www\./gi, "www[.]")
+      .replace(/@(?=[\w-]+\.)/g, "[@]")
+      .replace(/[\\*_[\]<>!|#~$^&]/g, (mark) => REFERENCE[mark] ?? `\\${mark}`)
+      .replace(/^[-+=]/, "\\$&")
+      .replace(/^(\d{1,9})([.)])/, "$1\\$2")
+  );
 }
 
 /** `path:from-to` as the head links it (`client/src/utils/codeCalls.ts`), with the repository when the run read several. */
 function citation({ repository, path, from, to }, several) {
   const spot = `${several ? `${repository}:` : ""}${path}:${from}${to > from ? `-${to}` : ""}`;
-  return spot.includes("`") ? plain(spot) : `\`${spot}\``;
+  // A file name may hold anything git allows: one that would leave its code span is written as words.
+  // eslint-disable-next-line no-control-regex
+  return /[`\u0000-\u001f\u007f\u0085\u2028\u2029]/.test(spot) ? plain(spot) : `\`${spot}\``;
 }
 
 /**
@@ -42,8 +60,12 @@ export function reportMarkdown(result, { words, question, repositories, skipped 
         : words.nothing,
     );
   }
+  // What code searched for and did not find apart from what a reader only says is missing, which nothing checked.
   if (result.notFound.length) {
-    out.push(`### ${words.notFound}`, result.notFound.map((each) => `- ${each.text ? plain(each.text) : words.searched(plain(each.query), each.repository)}`).join("\n"));
+    out.push(`### ${words.notFound}`, result.notFound.map((each) => `- ${words.searched(plain(each.query), each.repository)}`).join("\n"));
+  }
+  if (result.said.length) {
+    out.push(`### ${words.said}`, result.said.map((each) => `- ${plain(each)}`).join("\n"));
   }
   const left = [
     ...result.readers.filter((each) => each.stop).map((each) => words.stopped(plain(each.topic), words.stops[each.stop])),

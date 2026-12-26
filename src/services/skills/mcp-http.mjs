@@ -117,6 +117,8 @@ export function serveMcp({ host = "127.0.0.1", port, path = "/mcp", token, serve
         if (!res.writableFinished) stop.abort();
       });
       key = runKey(req.headers, msg.id);
+      // Two calls under one id (a second connection of the same person): the first keeps its place, and can still be stopped.
+      if (running.has(key)) key = null;
       if (key) running.set(key, stop);
       const progressToken = msg.params?._meta?.progressToken;
       if (progressToken !== undefined) {

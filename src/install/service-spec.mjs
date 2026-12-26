@@ -8,6 +8,7 @@ import { credentialOf, providerOfRef } from "../providers/model-providers.mjs";
 import { bedrockCredentialRef } from "../secrets/bedrock-credentials.mjs";
 import { MEMORY_GATE_KEY_FILE } from "../services/memory-gate/gate-key.mjs";
 import { CODE_KEY_FILE } from "../services/code/key.mjs";
+import { MODEL_RELAY_KEY_FILE } from "../services/websearch/model-relay.mjs";
 import { isCodeService, appCredentials } from "../tenant/tenant.mjs";
 import { GWS_IMAGE, HOSTED_PROFILES, OPENWA_IMAGE, OPENWA_PORT, TELEGRAM_IMAGE, TELEGRAM_PORT, hostedOf } from "../tenant/hosted-servers.mjs";
 import { SCHEDULES } from "./schedule.mjs";
@@ -206,7 +207,7 @@ export const SERVICE_CREDENTIALS = {
   "browser-live": (t) => [masterFile(t)].filter(Boolean),
   // Not the Settings key: a job done for one person asks Settings what that person may run it on with the service's own bearer (`WEBSEARCH_API_KEY`, which Settings accepts on those two reads)
   // and the person's identity as the head signed it, forwarded unchanged.
-  websearch: (t) => ["WEBSEARCH_API_KEY", ...personRefs(t)],
+  websearch: (t) => ["WEBSEARCH_API_KEY", ...personRefs(t), ...(t.features.codeReader ? [{ file: MODEL_RELAY_KEY_FILE }] : [])],
   // Not the Settings key, which would let it sign the owner's identity: the skills service holds no credential of the signed-in person. It asks Settings with its own bearer (`SKILLS_API_KEY`).
   skills: (t) => ["SKILLS_API_KEY", "MONGO_PASSWORD", ...modelRefs(t), ...personRefs(t)],
   watch: (t) => ["WATCH_API_KEY", ...inboxRefs(t)],
@@ -215,9 +216,9 @@ export const SERVICE_CREDENTIALS = {
   projects: (t) => ["PROJECTS_API_KEY", "MONGO_PASSWORD", ...modelRefs(t), ...personRefs(t)],
   // Its own bearer, the database, and, to file the cards of an approved plan, the key the head presents to Vera Code.
   planning: (t) => ["PLANNING_API_KEY", "MONGO_PASSWORD", ...(t.features.code ? [{ file: CODE_KEY_FILE }] : [])],
-  // Its own bearer, which the access service also takes from it (no GitHub key and no person's token is ever on its disk), and what a model job
-  // done for one person needs (`repo_research`): the providers' keys and, with a plan, the proxy's client key, as the websearch service holds.
-  "code-reader": (t) => ["CODE_READER_API_KEY", ...personRefs(t)],
+  // Its own bearer, which the access service also takes from it, and the key of the model relay (`repo_research`, websearch/model-relay.mjs):
+  // no GitHub key, no person's token and no provider's key is ever on its disk.
+  "code-reader": () => ["CODE_READER_API_KEY", { file: MODEL_RELAY_KEY_FILE }],
   workspace: () => ["WORKSPACE_API_KEY"],
   "routine-notify": (t) => [...inboxRefs(t), "MONGO_PASSWORD"],
   // The operator key (`artifacts-operator.token`, beside the bearer key's file, docs/servers/artifacts.md) is no declared credential, so it is a file by name: the service is given its own
@@ -297,7 +298,7 @@ export const TENANT_INPUTS = {
   "browser-broker": ["containerBrowser"],
   "browser-live": ["containerBrowser"],
   // Its limits, the port of the Settings service it asks for access and for a person's model, and the language of its reports.
-  "code-reader": ["codeReader", "settings", "features", "locale"],
+  "code-reader": ["codeReader", "settings", "locale"],
   settings: ["containerBrowser"],
   "docker-guard": ["containerBrowser"],
   "docker-guard-settings": ["containerBrowser"],

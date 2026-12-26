@@ -25,6 +25,7 @@ jest.mock('~/models', () => ({
     endpointTokenConfig?.[model]?.[tokenType] ?? (tokenType === 'prompt' ? 3 : 15),
   getCacheMultiplier: ({ cacheType, endpointTokenConfig, model }) =>
     endpointTokenConfig?.[model]?.[cacheType] ?? null,
+  getValueKey: (model) => (model.startsWith('claude') ? model : undefined),
 }));
 jest.mock('~/server/services/Config/app', () => ({
   getAppConfig: async () => ({
@@ -498,10 +499,9 @@ describe('POST /api/tenant/usage/jobs', () => {
     expect((await post(row({ providerId: 'anthropic', usage: million }))).body.costUsd).toBe(24);
   });
 
-  it('lets the code reader write research rows alone', async () => {
-    process.env.CODE_READER_API_KEY = 'reader-key';
-    expect((await post(row({ job: 'research' }), 'reader-key')).status).toBe(200);
-    expect((await post(row(), 'reader-key')).status).toBe(401);
+  it('says no cost for a model nothing prices, rather than the default guess', async () => {
+    const res = await post(row({ providerId: 'anthropic', model: 'house-model' }));
+    expect(res.body).toEqual({ costUsd: null });
   });
 
   it('writes a row of no person with no balance to take from', async () => {

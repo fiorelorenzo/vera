@@ -88,6 +88,20 @@ A round starts only while under 70% of the tokens are used and with time left fo
 
 The log (stderr) names a run by a random id with the counts of each round and how it ended, never the question or a page.
 
+## The research relay
+
+The [code reader](code-reader.md#research) reads repositories nobody has to trust with git, so it holds no provider's key; the model calls
+of its `repo_research` are made here (`model-relay.mjs`), where those keys already are. `POST /v1/research/model` on the service's port
+takes, and only takes, the relay's own key (`model-relay.key`, made by `render` when `features.codeReader` is on, copied to these two
+services and accepted nowhere else) and the head's signed identity of audience `code-read` of a chat in a project. The body is
+`{ system, messages, maxTokens, timeoutMs }` of plain text: one call on the research job's model and account of that person, booked to them
+and the project, with no tool, no web search and no choice of model, at most 4,000 tokens out. Anything else in the body is not passed on.
+The answer is `{ content, stopReason, usage, costUsd, plan }`.
+
+A person has at most five calls in flight and may spend, in an hour, four research runs' worth (`codeReader.research`: readers times the
+money of a reader, times four), an unpriced call counted at the dearest list price; past either the answer is `429`. These are kept here,
+outside the process that asks, and in memory: a restart forgets the hour. A connection that closes gives the provider's call up.
+
 ## A page's title and main picture
 
 Beside the text of an HTML page, `web_fetch` answers a `Title:` line and a `Main picture:` line, so a card can show a page's

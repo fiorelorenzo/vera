@@ -208,7 +208,7 @@ export function createTools({ reader, authorize, pull, research, now = Date.now,
 
   const run = {
     async repo_research(session, args, ctx) {
-      const report = await research({ ...session, named: (name) => named(session.links, name), pin: (link) => current(session, link, true) }, args, ctx);
+      const report = await research({ ...session, named: (name) => named(session.links, name), pin: (link, who) => current({ ...session, who }, link, true) }, args, ctx);
       if (report.research) session.extra.research = report.research;
       return [report.text];
     },

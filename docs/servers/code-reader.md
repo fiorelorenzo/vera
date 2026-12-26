@@ -80,7 +80,8 @@ model (`researchCanSearch`).
 
 **Whose it is.** As [web research](websearch.md#web_research-a-research-run): the research job's model of the person who asked, on their own
 account or key, with the head's signed identity and nothing from an argument. Each model call is a ledger row of theirs, `research`, with
-the chat's project. The service asks Settings which model and account under its own bearer, and the head answers what each row cost.
+the chat's project. The reader makes no call to a provider and holds no provider's key: it asks the websearch service's
+[research relay](websearch.md#the-research-relay) for each one.
 
 **The loop.** A first call splits the question into parts, one a reader. Each reader then works in steps: it is shown what its last actions
 answered, records what those lines say, and asks for at most four more actions: a search, a name's definitions and uses, lines of a file, a
@@ -89,16 +90,19 @@ folder. The step a model is asked (words in, JSON found and checked by code, one
 read at (its branch's head when the run starts). A reader has no other tool: nothing is written or run, and nothing reaches the network.
 
 **Every claim is checked by code** (`evidence.mjs`) against the lines that reader was actually shown, not the ones a command fetched:
-a claim comes with its lines and a quoted piece of them. Where the quote is on lines that were read, the claim cites those lines; where
-the lines were read and the quote is not there, the claim stays marked "not checked"; where the lines were never read, it is dropped and
-counted. A checked claim says its quoted text is there, not that the sentence is right. The report is written by code, so it holds no
-point that went through no check, and a claim's words are made inert Markdown (no link, picture or markup). It also lists what was looked
-for and not found, what was left out, and the readers, calls, tokens, money and time it took.
+a claim comes with its lines and a quoted piece of them. It is unmarked, and `verified` in a plan, only when the quote is on the lines the
+reader itself cited and tells something (at least 12 characters with a name that is no keyword). A quote found elsewhere in what was read
+moves the citation there and leaves the claim marked "not checked", as does a quote that is not there or tells nothing; a claim whose
+lines were never read, with its quote nowhere else, is dropped and counted. A checked claim says its quoted text is there, not that the
+sentence is right. The report is written by code, so it holds no point that went through no check, and the words of a model or a
+repository are made inert Markdown (no link, picture, markup or formula). It lists what code searched for and did not find, apart from
+what a reader only says is missing (marked as not checked), what was left out, and the readers, calls, tokens, money and time it took.
 
 **Limits** (`codeReader.research`) are each reader's: model calls, tokens, money and time. At 70% of its tokens or money, or near its time,
 a reader makes a last call to write down what it has. The money is the ledger's price of each call, on a key or on a plan (then what the
-tokens would have cost); a row the head could not price leaves the money unknown, and the other limits hold. One run at a time for a person,
-three on the service.
+tokens would have cost). A call the head could not price (the row was not written, or the table has no price for the model) counts against
+the limit at the dearest list price (15 and 75 dollars a million tokens in and out), and the report says the cost is not known. One run at
+a time for a person, three on the service; the relay bounds a person's calls and money again on its own side.
 
 **In the chat**, the call's row shows who reads what: the service sends MCP progress notifications, which the head turns into
 `on_tool_progress` events (asked of the code reader alone, `packages/api/src/mcp/progress.ts`), and the finished call draws its report
@@ -108,7 +112,8 @@ in the middle loses the run.
 
 **In a plan**, `plan_note({ research: "<id>" })` records the report's findings with their sources. The planning service fetches them from
 the reader (`GET /v1/research/<id>`) with the identity the head signed for it, so no model copies a commit or a line number. The
-findings are kept in memory for a day, for the person and project they were made for; after a restart the voice gives them itself.
+findings are kept in memory for a day, for the person and project they were made for, and answered only while that person may still read
+every repository of the report; a link that is removed takes its reports with it. After a restart the voice gives them itself.
 
 A reader checks again that the person may read a link at least once a minute (signing the call's identity again for itself), so a paused or
 removed link stops being read.
@@ -156,9 +161,8 @@ vera_code-reader-copies` removes what it holds.
   which is read from a pipe: it is in no argument, variable, file or log.
 - Every fetch and read has a time limit and every answer a size limit, so a repository built to unpack into millions of files ends at them.
 - `blame` follows a file to where it came from: a line last written outside the linked folder is shown without who and when.
-- The service has no home, a read-only root and no capability. It is given its own bearer, the key that verifies identities and, for
-  `repo_research`, what a model job done for one person needs: the providers' keys and the subscription proxy's client key, as the websearch
-  service holds. git has none of them in its environment, and no code of a repository runs.
+- The service has no home, a read-only root and no capability; it is given its own bearer, the key that verifies identities and the key of
+  the websearch service's model relay, which opens one capped, booked model call for a person and nothing else. No provider's key is here.
 - A text that asks a reader to change its task, read elsewhere or call a tool can change nothing but what the reader writes: the task, the
   actions, the scope and the limits are code, the text is put between marks no file can know, and a claim has to stand on lines that were read.
 

@@ -1,12 +1,17 @@
 // What the readers of a research run were really shown, and whether a claim rests on it. Lines are recorded as they are put in front of
 // a model, never as they were fetched: a line that was cut from an answer was not read. Pure.
 
-/** A quoted text shorter than this (without spaces at the ends) would match anything, so it proves nothing. */
-export const QUOTE_MIN = 8;
+/** A quoted text shorter than this (without spaces at the ends), or made of punctuation and keywords alone, would match anything. */
+export const QUOTE_MIN = 12;
 /** The most lines one claim may cite. */
 export const CITED_LINES = 60;
 
 const squash = (text) => String(text).replace(/\s+/g, " ").trim();
+
+const KEYWORDS = new Set("abstract and async await break case catch class const constructor continue def default defer delete elif else enum except export extends false final finally for from func function get implements import interface let match mod new nil none not null override package pass private protected public raise readonly return self set static struct super switch this throw throws trait true try type typeof undefined use var void while with yield".split(" "));
+
+/** Whether a quote tells one place from another: long enough, with a name in it. */
+const telling = (quote) => quote.length >= QUOTE_MIN && (quote.match(/[\p{L}_][\p{L}\p{N}_]{2,}/gu) ?? []).some((word) => !KEYWORDS.has(word.toLowerCase()));
 
 export function createEvidence() {
   /** `<repository>\0<path>` -> line number -> its text. */
@@ -56,9 +61,9 @@ export function createEvidence() {
     },
 
     /**
-     * `{ from, to, status }`: `checked` when the quoted text is on lines that were read (the lines are then those where it is),
-     * `unquoted` when the cited lines were read but the quote is not there or says nothing. `null` when the lines were never read
-     * and the quote is on none that were: the claim rests on nothing.
+     * `{ from, to, checked }`: checked only when a telling quote stands on the lines the reader itself cited, all of them read. A
+     * quote found elsewhere in what was read moves the citation there, unchecked: the reader did not say that. Unchecked too when the
+     * cited lines were read and the quote is not there or tells nothing. `null` when neither: the claim rests on nothing.
      */
     check({ repository, path, from, to, quote }) {
       const seen = files.get(key(repository, path));
@@ -68,12 +73,11 @@ export function createEvidence() {
       let read = first > 0;
       for (let line = first; read && line <= last; line += 1) read = seen.has(line);
       const wanted = squash(quote ?? "");
-      if (wanted.length >= QUOTE_MIN) {
+      if (telling(wanted)) {
         const found = locate(seen, wanted, first || 1);
-        // The cited lines stand when the quote is among them; otherwise the claim is cited where its quote really is.
-        if (found) return read && found.from >= first && found.to <= last ? { from: first, to: last, status: "checked" } : { ...found, status: "checked" };
+        if (found) return read && found.from >= first && found.to <= last ? { from: first, to: last, checked: true } : { ...found, checked: false };
       }
-      return read ? { from: first, to: last, status: "unquoted" } : null;
+      return read ? { from: first, to: last, checked: false } : null;
     },
   };
 }

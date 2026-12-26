@@ -6,6 +6,13 @@
 
 export const MIN_STEP_MS = 5_000;
 
+/**
+ * What a call whose price nobody could say counts as against a limit of money, per token: the list price of the dearest models, so
+ * that an unknown price never makes a limit looser.
+ */
+const UNPRICED_USD = Object.freeze({ input: 15e-6, output: 75e-6 });
+export const unpricedUsd = (usage) => (usage?.inputTokens ?? 0) * UNPRICED_USD.input + (usage?.outputTokens ?? 0) * UNPRICED_USD.output;
+
 /** A model answer the step cannot use (no object, the wrong shape, cut at the output limit); `truncated` says it ran out of room, which a shorter ask can fix. */
 export class Unusable extends Error {
   constructor(message, truncated = false) {

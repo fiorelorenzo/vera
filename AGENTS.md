@@ -102,7 +102,7 @@ src/
                     and the service that runs them (docs/skills.md)
     workspace/      a file area per person with a folder per voice, and `workspace_run`, one sandbox container per call (docs/servers/workspace.md);
     sandbox-egress/ the proxy a sandbox run reaches the public internet through, and the lease relay for its keys
-    websearch/      `web_search`, `web_fetch` and `web_research`, a search and a research run paid by the person who asks (docs/servers/websearch.md)
+    websearch/      `web_search`, `web_fetch` and `web_research`, a search and a research run paid by the person who asks, and the one model relay the code reader's research goes through (docs/servers/websearch.md)
     artifacts/      the one writer of the artifacts directory: an HTTP API and an MCP server over it, used by the head, the chat voice and a command-line client;
                     `features.artifacts`, off by default (docs/servers/artifacts.md)
     watch/          watches a URL or price and alerts once per change; `features.watch`, off by default (docs/servers/watch.md)

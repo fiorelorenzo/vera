@@ -11,7 +11,7 @@
  * (`src/providers/job-ledger.mjs`). No session: the service presents a key the head already holds (`LEDGER_WRITERS`), which
  * says which one job it may write. The row is priced like a turn's and carries the person (absent where it is not known: the
  * installation's), the job as its `context`, the model, the provider and the account that paid. The answer is `{ costUsd }`,
- * that row at the same prices, for a job with a limit of money.
+ * that row at the same prices, for a job with a limit of money; `null` for a model neither the provider nor the table prices.
  *
  *   GET /api/tenant/usage?from=&to=&groupBy=person|voice|model|provider|project|conversation|job|day&scope=own|all
  *
@@ -86,7 +86,6 @@ const LEDGER_WRITERS = [
   ['SKILLS_API_KEY', 'skills'],
   ['PROJECTS_API_KEY', 'skills'],
   ['WEBSEARCH_API_KEY', 'research'],
-  ['CODE_READER_API_KEY', 'research'],
   /** A search one of Vera's rounds asked for. */
   ['WEBSEARCH_API_KEY', 'initiative'],
 ];
@@ -197,8 +196,11 @@ const readOptions = () => ({
   legacyProvider: legacyChatProvider(),
 });
 
-/** A job row's cost in US dollars at the ledger's own prices (`createStructuredTransaction`). */
+/** A job row's cost in US dollars at the ledger's own prices (`createStructuredTransaction`), or null where they are a default guess. */
 function costOf({ model, usage }, endpointTokenConfig) {
+  if (!endpointTokenConfig?.[model] && !db.getValueKey(model)) {
+    return null;
+  }
   const inputTokenCount = usage.input + usage.cacheWrite + usage.cacheRead;
   const priced = { model, endpointTokenConfig, inputTokenCount };
   const input = db.getMultiplier({ ...priced, tokenType: 'prompt' });
