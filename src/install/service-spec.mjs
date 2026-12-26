@@ -8,6 +8,7 @@ import { credentialOf, providerOfRef } from "../providers/model-providers.mjs";
 import { bedrockCredentialRef } from "../secrets/bedrock-credentials.mjs";
 import { MEMORY_GATE_KEY_FILE } from "../services/memory-gate/gate-key.mjs";
 import { CODE_KEY_FILE } from "../services/code/key.mjs";
+import { CHECK_KEY_FILE } from "../shared/code-check.mjs";
 import { MODEL_RELAY_KEY_FILE, RELAY_SPEND_FILE } from "../services/websearch/model-relay.mjs";
 import { isCodeService, appCredentials } from "../tenant/tenant.mjs";
 import { GWS_IMAGE, HOSTED_PROFILES, OPENWA_IMAGE, OPENWA_PORT, TELEGRAM_IMAGE, TELEGRAM_PORT, hostedOf } from "../tenant/hosted-servers.mjs";
@@ -218,9 +219,10 @@ export const SERVICE_CREDENTIALS = {
   // on a tracker goes through the head, as the plan's person.
   planning: () => ["PLANNING_API_KEY", "MONGO_PASSWORD", { file: MODEL_RELAY_KEY_FILE }],
   // Its own bearer, which the access service also takes from it, and the key of the model relay (`repo_research`, websearch/model-relay.mjs):
-  // no GitHub key, no person's token and no provider's key is ever on its disk.
-  "code-reader": () => ["CODE_READER_API_KEY", { file: MODEL_RELAY_KEY_FILE }],
-  workspace: () => ["WORKSPACE_API_KEY"],
+  // no GitHub key, no person's token and no provider's key is ever on its disk. With checks on it also asks the workspace service to run them,
+  // with a key that opens that route and nothing else.
+  "code-reader": (t) => ["CODE_READER_API_KEY", { file: MODEL_RELAY_KEY_FILE }, ...(t.features.codeChecks ? [{ file: CHECK_KEY_FILE }] : [])],
+  workspace: (t) => ["WORKSPACE_API_KEY", ...(t.features.codeChecks ? [{ file: CHECK_KEY_FILE }] : [])],
   "routine-notify": (t) => [...inboxRefs(t), "MONGO_PASSWORD"],
   // The operator key (`artifacts-operator.token`, beside the bearer key's file, docs/servers/artifacts.md) is no declared credential, so it is a file by name: the service is given its own
   // copy when the credential root has one (a devbox's, carried by a move; the owner's own tools hold the same value) and starts with the operator key off, logged, when it has none.
@@ -298,8 +300,8 @@ export const TENANT_INPUTS = {
   escalation: ["containerBrowser"],
   "browser-broker": ["containerBrowser"],
   "browser-live": ["containerBrowser"],
-  // Its limits, the port of the Settings service it asks for access and for a person's model, and the language of its reports.
-  "code-reader": ["codeReader", "settings", "locale"],
+  // Its limits, the port of the Settings service it asks for access and for a person's model, the language of its reports, and whether it offers checks.
+  "code-reader": ["codeReader", "settings", "locale", "features"],
   settings: ["containerBrowser"],
   "docker-guard": ["containerBrowser"],
   "docker-guard-settings": ["containerBrowser"],
@@ -309,8 +311,8 @@ export const TENANT_INPUTS = {
   // Which parts it works with (the drawings, Vera Code) and the language of its questions are read once, when it starts.
   planning: ["features", "codeReader", "artifacts", "locale", "domain"],
   "docker-guard-sandbox": ["workspace", "sandbox"],
-  // The installation's own names (`domain`, `domainAliases`), which no run reaches, are read once, when it starts.
-  "sandbox-egress": ["domain", "domainAliases"],
+  // The installation's own names (`domain`, `domainAliases`), which no run reaches, and the registries a check reads are read once, when it starts.
+  "sandbox-egress": ["domain", "domainAliases", "workspace"],
   // Its targets: which request-only services the tenant runs (`features`) and the address of each (the `servers` entries, the `artifacts` block).
   activator: ["features", "servers", "artifacts"],
   // The memory relay's model (a plan's accounts or a Bedrock model, `model-relay.mjs`) is read once, when the gate starts: `INPUT_DIGESTS` below holds the part of `models` it reads.

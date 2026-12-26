@@ -20,7 +20,7 @@ import { cn } from '~/utils';
 const sourceWords = (source: PlanSource) =>
   source.url ??
   source.page ??
-  `${source.repository}@${source.commit?.slice(0, 7)} ${source.path}${source.line ? `:${source.line}` : ''}`;
+  `${source.repository}@${source.commit?.slice(0, 7)} ${source.command ?? `${source.path}${source.line ? `:${source.line}` : ''}`}`;
 
 const linkClasses =
   'text-text-primary rounded-sm text-sm font-medium underline underline-offset-4 focus-visible:ring-ring-primary focus-visible:ring-2 focus-visible:outline-none';

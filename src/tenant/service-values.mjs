@@ -66,7 +66,7 @@ export function defaultValues() {
     ports: { escalation: 8321, broker: 8322, websearch: 8320, skills: 8323, watch: 8324, pages: 8325, projects: 8335, workspace: 8330, live: BROWSER_LIVE_PORT, artifacts: DEFAULT_ARTIFACTS_PORT, settings: DEFAULT_SETTINGS_PORT, secretsBroker: DEFAULT_BROKER_PORT, memoryGate: MEMORY_GATE_PORT, code: DEFAULT_CODE_PORT, codeReader: DEFAULT_CODE_READER_PORT },
     // routineNotify and watch default off even here: their services need an inbox user a bare
     // values object does not carry, so a caller that forces them on must pass a tenant.
-    features: { escalation: true, browser: true, budgetGuard: true, selfMonitor: false, skills: true, routineNotify: false, watch: false, pages: false, projects: false, workspace: false, artifacts: false, browserPanel: false, settings: false, memory: false, code: false, codeReader: false },
+    features: { escalation: true, browser: true, budgetGuard: true, selfMonitor: false, skills: true, routineNotify: false, watch: false, pages: false, projects: false, workspace: false, artifacts: false, browserPanel: false, settings: false, memory: false, code: false, codeReader: false, codeChecks: false },
   };
 }
 

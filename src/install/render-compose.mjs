@@ -40,6 +40,7 @@ export function withoutOwned(env) {
 import { credentialAad, loadVaultKey, readCredential, vaultRingDir, writeFileAtomic } from "../secrets/vault.mjs";
 import { ensureServiceKey } from "../secrets/service-key.mjs";
 import { ensureCodeKey } from "../services/code/key.mjs";
+import { CHECK_KEY_FILE } from "../shared/code-check.mjs";
 import { MODEL_RELAY_KEY_FILE } from "../services/websearch/model-relay.mjs";
 import { ensureBrokerKey, ensureSandboxEgressKey, ensureSandboxJobsKey } from "../secrets/broker-key.mjs";
 import { loadInstallEnv } from "../tenant/install.mjs";
@@ -330,6 +331,8 @@ export function renderComposeProfile(tenant, { outDir, home, svcHome = join(dirn
     // The workspace service mints and ends the token of a run that names keys with another (`sandbox-jobs.key`): the broker is mounted with it too.
     // The code service is given its copy of the key the head presents.
     if (tenant.features.code) ensureCodeKey(join(clientsDir, tenant.id));
+    // The code reader asks the workspace service to run a check with a key of its own, which opens that and nothing else.
+    if (tenant.features.codeChecks) ensureServiceKey(join(clientsDir, tenant.id), CHECK_KEY_FILE);
     // The code reader and the planning service ask the websearch service for model calls with a key of their own, a copy for each.
     if (tenant.features.codeReader || tenant.features.planning) ensureServiceKey(join(clientsDir, tenant.id), MODEL_RELAY_KEY_FILE);
     if (tenant.features.workspace || tenant.features.settings) {

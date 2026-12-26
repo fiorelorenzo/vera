@@ -10,10 +10,14 @@
 // goes. The token and every lease under it end when the call does, whatever way it ends (`leaseKeys`).
 //
 // Who runs comes only from the signed identity (`caller`), as for the file tools; the caps are the tenant's `workspace.jobs`, which the guard enforces too.
+//
+// A project's check (`check`, asked by the code reader through `check.mjs`) is the same container with nothing of anybody's: a directory of its own that holds the archive of one commit
+// and everything the run writes, no folder, home or key, and as its only way out the socket that reads the package registries. It is removed with the run.
 import { randomBytes } from "node:crypto";
 import { MAX_JOB_SECRETS, SECRET_NAME } from "../../secrets/secret-schema.mjs";
+import { CHECK } from "../../shared/code-check.mjs";
 import { SCRATCH } from "./workspace.mjs";
-import { SANDBOX_LABEL, SANDBOX_MAX_CODE_BYTES, SANDBOX_PREFIX, SANDBOX_RUNTIMES, SANDBOX_SCRATCH, SANDBOX_WORK, capsOf, sandboxBinds, sandboxCreateBody } from "./sandbox-shape.mjs";
+import { SANDBOX_CHECK_MARK, SANDBOX_EGRESS_DIR, SANDBOX_LABEL, SANDBOX_MAX_CODE_BYTES, SANDBOX_PREFIX, SANDBOX_RUNTIMES, SANDBOX_SCRATCH, SANDBOX_WORK, capsOf, sandboxBinds, sandboxCreateBody } from "./sandbox-shape.mjs";
 
 /** What a run's answer carries of each stream: the end of it, where an error is. */
 export const OUTPUT_TAIL_BYTES = 64 * 1024;
@@ -33,6 +37,27 @@ const nap = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const fail = (error) => ({ ok: false, error });
 
+/** The name of the archive in a check's directory. */
+export const CHECK_ARCHIVE = "tree.tar";
+const quoted = (value) => `'${value.replaceAll("'", `'\\''`)}'`;
+
+/**
+ * What the container of a check runs: unpack the copy in a place of its own, say on stderr that this is done with the run's own word (read
+ * from a file that is gone before anything of the repository runs), then the command at the root of the linked folder with both its streams on
+ * stdout. No word on stderr is a setup that failed, whatever the exit code says.
+ */
+export const checkScript = (command, folder) =>
+  [
+    `read -r mark < /work/${SANDBOX_CHECK_MARK} && rm -f /work/${SANDBOX_CHECK_MARK} || exit 125`,
+    'mkdir -p "$HOME" /work/repo || exit 125',
+    `tar -xf /work/${CHECK_ARCHIVE} -C /work/repo || { echo "the copy could not be unpacked" >&2; exit 125; }`,
+    `rm -f /work/${CHECK_ARCHIVE}`,
+    `cd ${quoted(`/work/repo/${folder}`)} || { echo "the linked folder is not in the copy" >&2; exit 125; }`,
+    'export PATH="$HOME/.local/pypkgs/bin:$PATH"',
+    'echo "$mark ready" >&2',
+    `exec bash -o pipefail -c ${quoted(command)} 2>&1`,
+  ].join("\n");
+
 /**
  * @param {{
  *   workspace: ReturnType<typeof import("./workspace.mjs").createWorkspace>,
@@ -43,17 +68,20 @@ const fail = (error) => ({ ok: false, error });
  *   egress?: { root: string, control: { ensure: (who: { userId: string, email: string }) => Promise<{ ok: boolean, error?: string }> } } | null,
  *   leases?: Pick<ReturnType<typeof import("../../secrets/broker-client.mjs").createBrokerClient>, "mintJob" | "revokeJob" | "revokeJobs"> | null,
  *   jobs: { cpus: number, memoryMb: number, timeoutSeconds: number, outputMb: number, homeMb: number, concurrentPerPerson: number, totalMemoryMb: number },
+ *   checks?: { registries: string[], concurrentPerProject: number, diskMb: number },
  *   log?: (event: object) => void,
  *   watchMs?: number, removeRetryMs?: number, stuckRetryMs?: number, keysRetryMs?: number, stopKeysMs?: number,
  * }} options `hostRoot` is the workspace directory as the daemon sees it on the host (the service's own `WORKSPACE_DIR` is where this container mounts it). `egress.root` is the directory of the
  * egress sockets as the daemon sees it on the host, and `egress.control` is how the egress service is asked to have a person's socket ready; without `egress` a run has no way out at all. `leases` is how a
  * run's keys are asked of the secrets broker (the workspace service's own key, which mints and ends a job's token and nothing else); without it a call that names keys is refused.
  */
-export function createSandbox({ workspace, docker, tenantId, image, hostRoot, egress = null, leases = null, jobs, log = () => {}, watchMs = WATCH_MS, removeRetryMs = 500, stuckRetryMs = 30_000, keysRetryMs = 200, stopKeysMs = STOP_KEYS_MS }) {
+export function createSandbox({ workspace, docker, tenantId, image, hostRoot, egress = null, leases = null, jobs, checks = null, log = () => {}, watchMs = WATCH_MS, removeRetryMs = 500, stuckRetryMs = 30_000, keysRetryMs = 200, stopKeysMs = STOP_KEYS_MS }) {
   const caps = capsOf(jobs);
   const prefix = SANDBOX_PREFIX(tenantId);
   /** Runs going now: by person (a count), by person and voice (one at a time: two would snapshot each other's changes) and the containers to remove on shutdown. */
   const perPerson = new Map();
+  /** Checks going now, by project. */
+  const perProject = new Map();
   // The voices with a run going (or held): key to the promise that settles when it is released and when it must be over by.
   const voices = new Map();
   const live = new Set();
@@ -61,9 +89,13 @@ export function createSandbox({ workspace, docker, tenantId, image, hostRoot, eg
   const ownerOf = new Map();
   let memoryInUse = 0;
 
+  const counted = (map, key, by) => {
+    const left = (map.get(key) ?? 0) + by;
+    if (left > 0) map.set(key, left);
+    else map.delete(key);
+  };
   const release = (userId, key) => {
-    perPerson.set(userId, (perPerson.get(userId) ?? 1) - 1);
-    if (perPerson.get(userId) <= 0) perPerson.delete(userId);
+    counted(perPerson, userId, -1);
     voices.get(key)?.finish();
     voices.delete(key);
     memoryInUse -= caps.memory;
@@ -90,15 +122,15 @@ export function createSandbox({ workspace, docker, tenantId, image, hostRoot, eg
   }
 
   /** A container that would not go keeps its person's slot, its voice's lock and its memory until a later try removes it: the voice's files stay closed to every tool and to the next run. */
-  function hold(id, settle, userId, key) {
-    stuck.set(id, { settle, userId, key });
+  function hold(id, settle, free) {
+    stuck.set(id, { settle, free });
     stuckTimer ??= setInterval(async () => {
       for (const [stuckId, entry] of [...stuck]) {
         if (!(await discard(stuckId, { tries: 1 }))) continue;
         stuck.delete(stuckId);
         const settled = await entry.settle();
         if (!settled.ok) log({ level: "error", msg: "a late run could not be settled: its snapshot is kept", snapshot: settled.snapshot, error: settled.error });
-        release(entry.userId, entry.key);
+        entry.free();
       }
       if (stuck.size === 0) {
         clearInterval(stuckTimer);
@@ -193,18 +225,23 @@ export function createSandbox({ workspace, docker, tenantId, image, hostRoot, eg
    * The container's life: created, started, waited on until it ends or the time is up (then killed), read, and removed whatever happened. While it goes the disk is measured, and the run is
    * killed when the person's files pass their quota or the home passes its limit. Fills `outcome` and sets `outcome.container` when the container could not be removed.
    */
-  async function execute({ runtime, code, voice, userId, email, seconds, run, keys, scratch }, outcome) {
+  async function execute({ runtime, code, voice, userId, email, seconds, run, keys, scratch, check = false, signal }, outcome) {
     let container = null;
+    let registries = null;
+    let stop = null;
     let timer = null;
     const watch = { stopped: false, timer: null, wake: null };
     let watching = Promise.resolve();
     try {
       // The person's socket is made ready first: a service that does not answer, or that cannot make it, costs the run its network and nothing else, and the answer says so.
       let egressRoot = null;
-      if (scratch) outcome.noNetwork = "this run is offline";
+      if (scratch && !check) outcome.noNetwork = "this run is offline";
       else if (egress) {
-        const ready = await egress.control.ensure({ userId, email });
-        if (ready.ok) egressRoot = egress.root;
+        const ready = await (check ? egress.control.openRegistries() : egress.control.ensure({ userId, email }));
+        if (ready.ok) {
+          egressRoot = egress.root;
+          if (check) registries = ready.name;
+        }
         else {
           outcome.noNetwork = ready.error;
           log({ level: "warn", msg: "a run goes without a network", voice, error: ready.error });
@@ -212,7 +249,15 @@ export function createSandbox({ workspace, docker, tenantId, image, hostRoot, eg
       }
       // The lease socket is in the person's directory: a run that was given keys and not that directory could not use them, so it does not start.
       if (keys && egressRoot === null) throw new Error(`the keys of this run are leased through the egress service's socket, which is not available${outcome.noNetwork ? `: ${outcome.noNetwork}` : ""}`);
-      container = await docker.create(`${prefix}${randomBytes(6).toString("hex")}`, sandboxCreateBody({ image, runtime, code, binds: scratch ? [`${hostRoot}/${SANDBOX_SCRATCH}/${scratch.name}:${SANDBOX_WORK}`] : sandboxBinds(hostRoot, userId, voice, egressRoot), caps, offline: Boolean(scratch), ...(keys ? { leaseToken: keys.token } : {}) }));
+      const own = scratch ? [`${hostRoot}/${SANDBOX_SCRATCH}/${scratch.name}:${SANDBOX_WORK}`] : null;
+      const binds = !own ? sandboxBinds(hostRoot, userId, voice, egressRoot) : registries ? [...own, `${egressRoot}/${registries}:${SANDBOX_EGRESS_DIR}:ro`] : own;
+      // A check that was to have the registries and has no socket to them ran short of the network, whatever it then did.
+      if (check && !registries && checks.registries.length) outcome.refused = ["the registries"];
+      if (signal?.aborted) {
+        outcome.stopped = true;
+        return;
+      }
+      container = await docker.create(`${prefix}${randomBytes(6).toString("hex")}`, sandboxCreateBody({ image, runtime, code, binds, caps, offline: Boolean(scratch) && !check, check, ...(keys ? { leaseToken: keys.token } : {}) }));
       live.add(container);
       ownerOf.set(container, userId);
       await docker.start(container);
@@ -223,6 +268,14 @@ export function createSandbox({ workspace, docker, tenantId, image, hostRoot, eg
           docker.kill(container).catch(() => {});
           resolve(null);
         }, seconds * 1000);
+        // Whoever asked went away: nothing waits for what the run would print.
+        stop = () => {
+          outcome.stopped = true;
+          docker.kill(container).catch(() => {});
+          resolve(null);
+        };
+        if (signal?.aborted) stop();
+        else signal?.addEventListener("abort", stop, { once: true });
       });
       watching = (async () => {
         let delay = watchMs;
@@ -233,9 +286,10 @@ export function createSandbox({ workspace, docker, tenantId, image, hostRoot, eg
           });
           if (watch.stopped) break;
           const began = Date.now();
-          const used = await (scratch ? workspace.measureScratch(scratch).then((bytes) => ({ scratchBytes: bytes })) : workspace.measureRun(run)).catch(() => null);
+          const used = await (scratch ? workspace[check ? "measureCheck" : "measureScratch"](scratch).then((bytes) => ({ scratchBytes: bytes })) : workspace.measureRun(run)).catch(() => null);
           if (!used) continue;
-          const reason = scratch ? (used.scratchBytes > SCRATCH.runBytes ? `the run's directory passed ${SCRATCH.runBytes} bytes` : null) : used.filesBytes > used.quotaBytes ? `the person's files passed their ${used.quotaBytes} byte quota (${used.filesBytes} bytes)` : used.homeBytes > jobs.homeMb * 1024 ** 2 ? `the voice's home passed its ${jobs.homeMb} MiB limit (${used.homeBytes} bytes)` : null;
+          const limit = check ? checks.diskMb * 1024 ** 2 : SCRATCH.runBytes;
+          const reason = scratch ? (used.scratchBytes > limit ? `the run's directory passed ${limit} bytes` : null) : used.filesBytes > used.quotaBytes ? `the person's files passed their ${used.quotaBytes} byte quota (${used.filesBytes} bytes)` : used.homeBytes > jobs.homeMb * 1024 ** 2 ? `the voice's home passed its ${jobs.homeMb} MiB limit (${used.homeBytes} bytes)` : null;
           if (reason) {
             outcome.limit = reason;
             docker.kill(container).catch(() => {});
@@ -264,6 +318,12 @@ export function createSandbox({ workspace, docker, tenantId, image, hostRoot, eg
       await watching;
       // Whatever the daemon's last word was, the container must be gone before the folder is settled or another run starts on it.
       if (container && !(await discard(container))) outcome.container = container;
+      signal?.removeEventListener("abort", stop);
+      if (registries) {
+        const closed = await egress.control.closeRegistries(registries);
+        // A service that cannot say what it refused leaves no ground to say the run was short of nothing.
+        outcome.refused = closed.ok ? closed.refused : ["the registries"];
+      }
     }
   }
 
@@ -287,7 +347,7 @@ export function createSandbox({ workspace, docker, tenantId, image, hostRoot, eg
       }
       if ((perPerson.get(userId) ?? 0) >= jobs.concurrentPerPerson) return fail(`${jobs.concurrentPerPerson} runs of yours are going already: wait for one to end`);
       if (memoryInUse + caps.memory > jobs.totalMemoryMb * 1024 ** 2) return fail("every run the machine has memory for is going: try again in a moment");
-      perPerson.set(userId, (perPerson.get(userId) ?? 0) + 1);
+      counted(perPerson, userId, 1);
       let finish;
       voices.set(key, { ended: new Promise((done) => (finish = done)), finish, endsBy: Date.now() + seconds * 1000 });
       memoryInUse += caps.memory;
@@ -312,7 +372,7 @@ export function createSandbox({ workspace, docker, tenantId, image, hostRoot, eg
         if (outcome.container) {
           // It may still be running and writing: the voice stays locked, nothing is snapshotted over it, and the call fails.
           held = true;
-          hold(outcome.container, settle, userId, key);
+          hold(outcome.container, settle, () => release(userId, key));
           return fail("the run's container could not be removed: this voice's files and runs stay closed until it is (the service keeps trying)");
         }
         const settled = await settle();
@@ -353,6 +413,70 @@ export function createSandbox({ workspace, docker, tenantId, image, hostRoot, eg
         // Whatever way the call left (a refusal, a failure to begin, an error nobody foresaw), the run's keys end with it.
         await keys?.end();
         if (!held) release(userId, key);
+      }
+    },
+
+    /**
+     * A project's check: `fill(dir)` writes the archive of the commit into the run's own directory as `CHECK_ARCHIVE`, then the command runs on what it unpacks to. Answers what was
+     * printed (the end of it) and how it ended; nothing of the run is kept.
+     * @param {{ userId: string, email: string, project?: string }} caller from the signed identity
+     * @param {{ command: string, folder: string, timeoutSeconds?: number }} params
+     */
+    async check(caller, { command, folder, timeoutSeconds }, fill, { signal } = {}) {
+      if (!checks) return fail("this installation runs no checks");
+      if (!image) return fail("this installation has no sandbox image: its release names none and the tenant file sets none");
+      const { userId, email, project } = caller;
+      if (!project) return fail("a check belongs to a project");
+      if ((perProject.get(project) ?? 0) >= checks.concurrentPerProject) return fail(checks.concurrentPerProject === 1 ? "a check of this project is running already: run this one when it has ended" : `${checks.concurrentPerProject} checks of this project are running already: wait for one to end`);
+      if ((perPerson.get(userId) ?? 0) >= jobs.concurrentPerPerson) return fail(`${jobs.concurrentPerPerson} runs of yours are going already: wait for one to end`);
+      if (memoryInUse + caps.memory > jobs.totalMemoryMb * 1024 ** 2) return fail("every run the machine has memory for is going: try again in a moment");
+      const seconds = Math.min(timeoutSeconds ?? jobs.timeoutSeconds, jobs.timeoutSeconds, CHECK.maxSeconds);
+      counted(perProject, project, 1);
+      counted(perPerson, userId, 1);
+      memoryInUse += caps.memory;
+      const free = () => {
+        counted(perProject, project, -1);
+        counted(perPerson, userId, -1);
+        memoryInUse -= caps.memory;
+      };
+      let scratch = null;
+      let held = false;
+      try {
+        const mark = randomBytes(16).toString("hex");
+        scratch = await workspace.beginCheck(mark);
+        await fill(scratch.dir);
+        const started = Date.now();
+        const outcome = { exitCode: null, timedOut: false, stdout: Buffer.alloc(0), stderr: Buffer.alloc(0), stdoutBytes: 0, stderrBytes: 0, error: null };
+        await execute({ runtime: "shell", code: checkScript(command, folder), userId, email, seconds, scratch, check: true, signal }, outcome);
+        if (outcome.container) {
+          held = true;
+          const left = scratch;
+          hold(outcome.container, () => workspace.endCheck(left).then(() => ({ ok: true }), (error) => ({ ok: false, error: error.message })), free);
+          return fail("the run's container could not be removed (the service keeps trying)");
+        }
+        if (outcome.stopped) return fail("the check was stopped");
+        if (outcome.error && outcome.exitCode === null && !outcome.timedOut) return fail(`the sandbox could not run this: ${outcome.error}`);
+        const said = outcome.stderr.toString("utf8").split("\n");
+        const ready = said.indexOf(`${mark} ready`);
+        return {
+          ok: true,
+          exitCode: outcome.exitCode,
+          timedOut: outcome.timedOut,
+          ...(outcome.limit ? { stoppedBecause: outcome.limit } : {}),
+          ...(ready === -1 ? { setupFailed: true } : {}),
+          ...(outcome.refused?.length ? { refused: outcome.refused } : {}),
+          durationMs: Date.now() - started,
+          output: outcome.stdout.toString("utf8"),
+          stderr: said.filter((_, index) => index !== ready).join("\n"),
+          outputTruncated: outcome.stdoutBytes > outcome.stdout.length,
+          registries: outcome.noNetwork ? [] : egress ? checks.registries : [],
+          ...(outcome.noNetwork ? { network: outcome.noNetwork } : {}),
+        };
+      } finally {
+        if (!held) {
+          if (scratch) await workspace.endCheck(scratch).catch((error) => log({ level: "error", msg: "a check's directory could not be removed: the next start removes it", error: error.message }));
+          free();
+        }
       }
     },
 

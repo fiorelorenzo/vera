@@ -18,16 +18,17 @@ export const newPlanId = () => `plan-${randomBytes(8).toString("hex")}`;
 const text = (value, max) => (typeof value === "string" ? value.trim().slice(0, max) : "");
 const line = (value, max) => plainText(value, max) ?? "";
 
-/** One source of a finding: code at a commit, a web address or a project page. Anything else is refused. */
+/** One source of a finding: code at a commit, a command run on a commit, a web address or a project page. Anything else is refused. */
 function sourceOf(source) {
   if (source && typeof source === "object") {
     const { line: at, url } = source;
-    const [repository, commit, path, page] = [line(source.repository, 200), line(source.commit, 64), line(source.path, 500), line(source.page, 240)];
+    const [repository, commit, path, page, command] = [line(source.repository, 200), line(source.commit, 64), line(source.path, 500), line(source.page, 240), line(source.command, 300)];
     if (repository && commit && path) return { repository, commit, path, ...(Number.isInteger(at) && at > 0 ? { line: at } : {}) };
+    if (repository && commit && command) return { repository, commit, command };
     if (/^https?:\/\/\S+$/.test(text(url, 2000))) return { url: text(url, 2000) };
     if (page) return { page };
   }
-  throw new PlanError("A source is { repository, commit, path, line }, { url } or { page }.");
+  throw new PlanError("A source is { repository, commit, path, line }, { repository, commit, command }, { url } or { page }.");
 }
 
 export function findingsOf(given) {
@@ -117,7 +118,7 @@ export function dueToGoOn(plan, now) {
   return !open.length || now - last >= OPTIONAL_GRACE_MS;
 }
 
-const sourceWords = (source) => (source.url ?? source.page ?? `${source.repository}@${source.commit.slice(0, 12)} ${source.path}${source.line ? `:${source.line}` : ""}`);
+const sourceWords = (source) => (source.url ?? source.page ?? `${source.repository}@${source.commit.slice(0, 12)} ${source.command ? `ran ${source.command}` : `${source.path}${source.line ? `:${source.line}` : ""}`}`);
 
 /**
  * The input of the turn that goes on: the header, one JSON line the chat draws from, then what was found and answered. It is

@@ -17,6 +17,7 @@ Then: read, ask, draw, check, propose, write. **Nothing of a plan is written to 
 - The board, before proposing anything: projects, milestones, open and recently closed cards near this work. Where `plan_board` is there, search with it: it reads the board once, so do not list and open the cards one by one. Update, extend or link what exists instead of filing it twice.
 - What the work touches: the code (`repo_tree`, `repo_search`, `repo_read`, `repo_history`), documents, pages, the web. Work without code is planned the same way, on its documents and board.
 - Say what is **verified** (with file, line and commit, or the page or address) and what you **suppose**. A card's text or a summary is not proof of what the code does. "There is no X" holds only after searching for it.
+- That a test passes, a build works or a dependency is old is verified by running it where you can (the code reader's repo_check), with its command and commit. A run that gave no verdict is not one.
 - **Deployed is not merged.** Say what people run today apart from what is only in the main branch or a draft. If you cannot see the running version, say so.
 - Without a tool for one of these, say what you did not see and go on.
 

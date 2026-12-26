@@ -102,6 +102,16 @@ export function createReader({ copies, access, git, remote = "https://github.com
     },
 
     tree: ({ path, ...who }) => on(who, (copy, commit, folder) => reading.tree(copy, commit, { folder, path })),
+    /**
+     * The tree of a commit as an archive, handed to `consume` while the copy is held: it takes all of `chunks()` before it returns, and
+     * what it then still waits for goes in a property of its answer, so that no reader's turn is held for it.
+     */
+    archive: ({ consume, ...who }) =>
+      on(who, async (copy, commit, folder) => {
+        const made = await reading.archive(copy, commit, { folder });
+        const { files, bytes, leftOut, missing } = made;
+        return { commit, folder: folder ?? "", files, bytes, leftOut, missing, ...(await consume(made, folder ?? "")) };
+      }),
     search: ({ query, regex, ignoreCase, path, glob, ...who }) => on(who, (copy, commit, folder) => reading.search(copy, commit, { folder, query, regex, ignoreCase, path, glob })),
     usages: ({ name, path, glob, ...who }) => on(who, (copy, commit, folder) => reading.usages(copy, commit, { folder, name, path, glob })),
     changes: ({ path, ...who }) => on(who, (copy, commit, folder) => reading.changes(copy, commit, { folder, path })),
