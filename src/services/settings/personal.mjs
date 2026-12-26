@@ -19,8 +19,8 @@ import { isDeepStrictEqual } from "node:util";
 import { normalizeEmail } from "../../tenant/capabilities.mjs";
 import { isClientVoiceOf } from "../../tenant/memory-bank.mjs";
 import { classOf } from "../../secrets/secret-schema.mjs";
-import { capabilityOfKind } from "./connector-adds.mjs";
-import { isInstallServer, refsOfServer } from "./servers.mjs";
+import { accountKindOf, ownConnectorNeeds } from "./own-accounts.mjs";
+import { isInstallServer, isMessagingServer, refsOfServer } from "./servers.mjs";
 
 const array = (value) => (Array.isArray(value) ? value : []);
 const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
@@ -79,15 +79,18 @@ function stripped(config, names, refs) {
 /**
  * What a change by `email` does, judged as a change of THEIR OWN connectors: the servers it adds (every one is theirs), changes or removes
  * must be theirs, and the rest of the file (every other server, every voice but for the mounts of those servers, every role, every
- * credential no one of them names) must be exactly as it was. Returns the problems found and the capabilities the change needs (the
- * kind's capability for each connector it adds or changes; a removal needs none).
+ * credential no one of them names) must be exactly as it was. Returns the problems found, the capabilities the change needs for each
+ * connector it adds or changes (`ownConnectorNeeds`: none for an account that is everybody's; a removal needs none), and `ownKeys`:
+ * whether the keys it sets are all of accounts that are everybody's, which take no `credentials.write`.
+ * A WhatsApp or Telegram account is added by linking it (`linked-accounts.mjs`), which names the session: never by this change.
  * @param {object} before parsed configuration before
  * @param {object} after parsed configuration after
  * @param {string} email
  * @param {{ match: (server: object) => unknown }} catalog
- * @returns {{ problems: Array<{ path?: string, message: string }>, capabilities: Set<string> }}
+ * @param {Set<string>} [replaced] the credential names whose value the change sets
+ * @returns {{ problems: Array<{ path?: string, message: string }>, capabilities: Set<string>, ownKeys: boolean }}
  */
-export function personalVerdict(before, after, email, catalog) {
+export function personalVerdict(before, after, email, catalog, replaced = new Set()) {
   const wanted = normalizeEmail(email);
   const problems = [];
   const capabilities = new Set();
@@ -98,16 +101,34 @@ export function personalVerdict(before, after, email, catalog) {
   for (const name of now.keys()) if (!was.has(name)) mine.add(name);
   const refs = new Set();
   for (const name of mine) for (const server of [was.get(name), now.get(name)]) if (server) for (const ref of refsOfServer(server)) refs.add(ref);
+  // The names of keys that were theirs before this change.
+  const held = refsOfPersonal(before, wanted);
+  let ownKeys = true;
   for (const name of mine) {
     const server = now.get(name);
     if (server === undefined) continue;
     if (ownerOf(server) !== wanted) problems.push({ path: "servers", message: `"${name}" is made for you alone: its owner is you, and nobody else's` });
-    if (!isDeepStrictEqual(was.get(name), server)) capabilities.add(capabilityOfKind(catalog.match(server) ? "supported" : "custom"));
+    const prior = was.get(name);
+    const changed = !isDeepStrictEqual(prior, server);
+    if (!changed && !refsOfServer(server).some((ref) => replaced.has(ref))) continue;
+    const needs = ownConnectorNeeds(before, wanted, accountKindOf(server, catalog));
+    // A refused one is refused below, in its own words, not for a key it would have needed.
+    if (needs.open !== true && needs.refused === undefined) ownKeys = false;
+    if (!changed) continue;
+    if (needs.refused) problems.push({ path: "servers", message: needs.refused });
+    else if (needs.capability) capabilities.add(needs.capability);
+    if (isMessagingServer(server) && (prior === undefined || !isDeepStrictEqual([prior.hosted, prior.auth], [server.hosted, server.auth]))) {
+      problems.push({ path: "servers", message: `"${name}": a WhatsApp or Telegram account is added by linking it, from the Connections page` });
+    }
+    // A key that is already in the file and was not theirs is somebody else's account.
+    for (const ref of refsOfServer(server)) {
+      if (!held.has(ref) && Object.hasOwn(before?.credentials ?? {}, ref)) problems.push({ path: "servers", message: `"${name}": the credential ${ref} is not yours: a connector of yours has a key of its own` });
+    }
   }
   if (problems.length === 0 && !isDeepStrictEqual(stripped(before, mine, refs), stripped(after, mine, refs))) {
     problems.push({ message: "this page changes your own connectors and nothing else" });
   }
-  return { problems, capabilities };
+  return { problems, capabilities, ownKeys };
 }
 
 /**

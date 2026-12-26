@@ -191,6 +191,19 @@ export function openStore({ tenantDir, git = "git" }) {
     }
   }
 
+  /** `rel` as it was after every commit that added or removed `words` in it, newest first. */
+  async function versionsNaming(rel, words) {
+    need();
+    let hashes = [];
+    try {
+      hashes = (await text(["log", "--format=%H", `-S${words}`, "--", rel])).split("\n").filter(Boolean);
+    } catch {
+      return []; // no commit yet
+    }
+    const versions = await Promise.all(hashes.map((hash) => fileAt(hash, rel)));
+    return versions.filter(Boolean).map((bytes) => bytes.toString("utf8"));
+  }
+
   async function readWork(rel) {
     try {
       return await readFile(join(dir, rel));
@@ -257,5 +270,5 @@ export function openStore({ tenantDir, git = "git" }) {
     if (tracked.length > 0) await g(["checkout", "-q", "HEAD", "--", ...tracked]);
   }
 
-  return { init, head, dirty, snapshot, commit, history, show, planUndo, discard, readWork, root: () => root, STORE_PATHS };
+  return { init, head, dirty, snapshot, commit, history, show, planUndo, discard, versionsNaming, readWork, root: () => root, STORE_PATHS };
 }

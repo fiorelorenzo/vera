@@ -13,13 +13,13 @@ access:
   sessionDays: 90                    # days a person stays signed in before signing in again (1 to 365); unset is 90
   agents: central                    # central | personal (below)
   member:                            # the built-in role of everyone in no declared role
-    grants: []
     voices: ["*"]
     connectors: ["*"]
+  ownAccounts: by-permission         # what `veractl install` writes: see "Connecting one's own accounts"
 roles:
   - name: sales
     members: [sam@example.com]
-    grants: [browser.use]
+    grants: [browser.use, accounts.google]
     voices: [support]
     connectors: [crm]
 servers:
@@ -63,15 +63,45 @@ A role edited in the file applies to the next call, and nothing the head signs c
 | `users.manage` | change who holds which role; make invite and reset links |
 | `browser.use` | use one's own browser profiles, their panel and "take control" |
 | `skills.create` | write personal skills on the head's Skills page; off for the built-in member role, on for administrators |
-| `connectors.add_supported` | add a connector from the catalog of supported services |
+| `connectors.add_supported` | add a connector from the catalog of supported services, for everyone or for oneself |
 | `connectors.add_custom` | add a connector by its address |
-| `browsers.add` | make a new, empty browser profile (using it is `browser.use`) |
+| `browsers.add` | make a new, empty browser profile and put one's accounts in it (using it is `browser.use`) |
+| `accounts.google`, `accounts.services`, `accounts.whatsapp`, `accounts.telegram`, `accounts.machine`, `accounts.plan`, `accounts.github` | connect one's own account of that kind ("Connecting one's own accounts", below) |
 | `sharing` | share one of one's own chats, read only, with chosen colleagues or a role of the installation ("Chats shared with colleagues" below); off for the built-in member role, on for administrators |
 | `sharing.public` | open a shared chat to anyone who has the link, without signing in; needs `sharing` and `sharing.publicLinks`; administrators only until a role is given it |
 | `outside.connect` | let an app into Vera as oneself and make a key for a program, where `features.outside` is on; administrators only until a role is given it |
 | `secrets.write` | name a key a connected machine may read, say which machines and which person may, and set its value; reading a key needs the grant on the key, never this capability |
 
 Some grants hold others, so no installation loses anything when a capability is split out: `settings.write` holds `connectors.add_supported`, `connectors.add_custom` and `browsers.add`; `browser.use` holds `browsers.add`. The rule is `IMPLIED` in `src/tenant/capabilities.mjs`, and the head carries the same table (a spec compares the two). In the Settings area, People and roles shows such a switch ticked and fixed, naming the grant that holds it.
+
+## Connecting one's own accounts
+
+A person connects their own accounts and subscriptions only under a permission an administrator gives, and only their chats reach them: a shared voice answers each person with the accounts of whoever is speaking. Administrators always can. A permission is a grant like any other, on a role or on `access.member` (those in no role), and there is one for each kind. **People and roles, "What people may connect"** shows each kind as one row: "Administrators only" (how a fresh installation starts), "Everybody", or those who may; one press gives everything to everybody. A role made afterwards gets what every block already holds. Without the permission the service that would connect the account answers 403 and names the owner, and the pages say whom to ask. What is already connected stays until somebody removes it, and can be signed in to again. Notices need no permission.
+
+| Kind | Permission | What it is | Refused by |
+| --- | --- | --- | --- |
+| `google` | `accounts.google` | a Google account: mail, calendar, files | Settings service |
+| `services` | `accounts.services` | a service of the catalog (a tracker, a notes app, GitHub's connector) | Settings service |
+| `whatsapp`, `telegram` | `accounts.whatsapp`, `accounts.telegram` | the person's own messenger | Settings service |
+| `browser` | `browser.use` and `browsers.add` | their browser, the sites signed in to it, its panel | Settings service and every service that asks `browser.use` |
+| `machine` | `accounts.machine` | a computer of theirs, paired | the head's pairing routes |
+| `plan` | `accounts.plan` | their Claude or ChatGPT plan (their role must also reach a model on it) | Settings service |
+| `github` | `accounts.github` | their GitHub sign-in, for Vera Code (the installation's App must exist) | Settings service |
+
+`connectors.add_supported`, which connected one's own account before, still does for the first four, with `credentials.write` where a key is typed. What is not one's own stays as strict: a connector for everybody, a connector by its address (the installation connects to whatever was typed), a database (the same, from inside the installation), and anything that runs a command (the operator's alone). The installation's own settings a kind needs (the Telegram application, the GitHub App, the features that start a container) stay an administrator's. A person has no API key of their own for a model: the keys of `models.providers` are the installation's, and `providers[].grants` says who spends them.
+
+**An installation made before these permissions** has no `access.ownAccounts`. It keeps `machine`, `plan` and `github` everybody's, as they were, and judges the other kinds by the grants its roles already hold, so the update takes nothing from anybody, gives nothing and writes nothing. The first time one of those three is taken from somebody, the block writes `access.ownAccounts: by-permission` and gives everybody else what they had; `veractl install` writes that key from the start. A release older than this one knows neither the key nor the `accounts.*` grants and refuses a file that has them: after giving or taking a permission, undo that change from History before going back.
+
+**What a member can take of what everybody shares** is limited, and administrators are not held to the first two:
+
+- **Restarts.** Changing a connector of one's own (adding, removing, a new key, the voices that use it) applies with a restart of the head, which keeps answering while it is replaced. A member does it at most six times an hour, and the ones waiting are applied together, in one restart.
+- **Google accounts:** two for each member; the installation holds nine.
+- **WhatsApp numbers:** four in the installation, whoever asks, because they share one container of 2 GiB. The row in People and roles shows how many are in use.
+- **Browsers:** three for each member.
+
+A person's own connector keeps its key in a new file named after the key (`conn_x.secret`), never in a file that is already there, and a Google client file is written over or removed only by whoever sent it.
+
+A person is told of their own schedules, watches, runs and questions on the devices they turned notifications on for, with no line of theirs in the tenant file. For a person with no `inbox.senders` entry, the service that posts signs the note with a key of its own (`<config home>/identity/<tenant>.watch.pem` and `.routine-notify.pem`, made by `render` and mounted into that service alone). The token names the person and the service, lives two minutes and only adds a note to the person's own chat; the head holds the public halves (`VERA_NOTICE_KEYS`).
 
 `can(tenant, who, capability)` is the one question every surface asks. The `settings.*`, `credentials.write` and `users.manage` grants are always read from the file. `canUseVoice` and `canUseConnector` answer for a role's `voices` and `connectors`.
 
@@ -128,7 +158,7 @@ Two more kinds of skill sit beside them. The team's skills are written by an adm
 | Surface | How it is scoped | Where |
 | --- | --- | --- |
 | Gates and handoffs | the gate carries `userId` (a run's gate takes the run's); the head's gate routes check the key, the identity (audience `escalation`, `settings.write` while runs still finish) and that the run is the caller's | `src/services/escalation/gate-store.mjs`, `src/services/escalation/head-ask-route.mjs` |
-| Pushes | subscriptions and presence are filtered by recipient; an entry with no `userId` is the owner's; a post goes through the recipient's own inbox sender and refuses rather than borrow another's | `src/services/notify/librechat-say.mjs` |
+| Pushes | subscriptions and presence are filtered by recipient; an entry with no `userId` is the owner's; a post goes through the recipient's own inbox sender, else their notice token, and never borrows another's | `src/services/notify/librechat-say.mjs` |
 | Browser questions | keyed to the signed identity; a decision is accepted only from the user asked | `src/services/escalation/browser-gate-route.mjs` |
 | Bot challenge, password request | go to the profile's owner (`servers[].owner`, then `inbox.senders[].email` or `access.ownerUserId` to a user id); no owner or no id means refused | `src/services/escalation/profile-recipient.mjs` |
 | Browser panel | each viewer is streamed only the profiles they can reach; another person's is never read | `src/services/browser-live/` |

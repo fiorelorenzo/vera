@@ -124,7 +124,7 @@ test("making a profile follows browsers.add: alone it is enough, browser.use and
   assert.equal((await browsers.list({ email: "adder@example.com" })).canCreate, true);
   const made = await browsers.create({ email: "adder@example.com" }, { name: "adder-work" });
   assert.equal(made.owner, "adder@example.com", "what a person makes is theirs");
-  assert.equal(made.canManage, false, "using it is browser.use, which this role does not hold");
+  assert.equal(made.canManage, true, "whoever may make a browser of their own may put their accounts in it");
   await reject(browsers.create({ email: "conn@example.com" }, { name: "conn-work" }), { status: 403, code: "forbidden" });
   assert.deepEqual(fake.created.map((c) => c.name), ["adder-work"]);
   assert.equal(entries().find((e) => e.outcome === "denied").detail.capability, "browsers.add", "the audit names the capability that was missing");

@@ -117,7 +117,7 @@ servers:
 ## Adding an account from the Settings area
 
 On a compose install an administrator adds a Google account from the Connectors area, "Add a connector", Google Workspace, with no edit of the tenant file. Each run of the wizard adds one account (its own server, port from 8771 to 8779, client file and sign-in);
-`docs/develop/servers/settings.md`, "A Google account from the catalog", has the routes and what each judges. It needs `connectors.add_supported` and `credentials.write`. The steps:
+`docs/develop/servers/settings.md`, "A Google account from the catalog", has the routes and what each judges. A person's own account takes `accounts.google`; `connectors.add_supported` with `credentials.write` also adds one, for everyone too. The steps:
 
 1. **Make a Google OAuth client of type Desktop app**, in a Google Cloud project of the person's own (any Google account may own it; it does not have to be the one added). In the Google Cloud console: make a project (the project picker, New project, Create); turn on the Gmail, Drive,
    Calendar, Docs, Sheets, Slides and Forms APIs (the wizard links each one); open Google Auth Platform and choose Get started (an app name, the person's email as support address, External as audience, the person's email as contact, agree, Create); open Audience and choose Publish app

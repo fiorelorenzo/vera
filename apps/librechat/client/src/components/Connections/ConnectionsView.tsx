@@ -8,7 +8,7 @@ import { Loading } from '~/components/Loading';
 import { useGetStartupConfig } from '~/data-provider';
 import { useAuthContext, useLocalize } from '~/hooks';
 import { useMCPConnectionStatus } from '~/hooks/MCP/useMCPConnectionStatus';
-import useTenantSections from '~/hooks/Nav/useTenantSections';
+import useTenantSections, { useAccountAllowed } from '~/hooks/Nav/useTenantSections';
 import store from '~/store';
 import { cn } from '~/utils';
 import { JobStatus } from '~/components/TenantSettings/JobStatus';
@@ -77,6 +77,12 @@ function ConnectionsBody({ state, lang, onJob }: BodyProps) {
   const [removing, setRemoving] = useState<string | null>(null);
   const [linking, setLinking] = useState<Account | null>(null);
   const { sees } = useTenantSections();
+  const mayPair = useAccountAllowed('machine');
+  /** Some account of their own takes a permission they do not hold: said once, with who gives it. */
+  const permissionMissing =
+    state.cannotConnect?.some(
+      (kind) => kind !== 'machine' && kind !== 'plan' && kind !== 'github',
+    ) === true;
 
   const { may, browsers } = state;
   const servers: Array<Record<string, any>> = state.config.servers ?? [];
@@ -306,6 +312,11 @@ function ConnectionsBody({ state, lang, onJob }: BodyProps) {
             {localize('com_connections_intro')}
           </p>
         ) : null}
+        {tab === 'connectors' && permissionMissing ? (
+          <Callout tone="info">
+            {localize('com_connections_no_permission', { 0: state.permissionFrom ?? '' })}
+          </Callout>
+        ) : null}
         {tab === 'connectors' && nothing ? (
           <EmptyState
             icon={Plug}
@@ -454,7 +465,8 @@ function ConnectionsBody({ state, lang, onJob }: BodyProps) {
             data={machines.data}
             isError={machines.isError}
             lang={lang}
-            canConnect={offeredFlags.length > 0}
+            canConnect={offeredFlags.length > 0 && mayPair}
+            refused={!mayPair}
             onConnect={openMachineWizard}
             googleAccounts={own
               .filter(({ server }) => isHostedAccount(server))

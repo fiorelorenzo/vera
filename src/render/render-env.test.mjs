@@ -25,7 +25,7 @@ function fixtureTenant() {
 }
 
 /** The generated keys (browser gate, identity) are not credentials this tenant declared; these tests are about the declared ones. */
-const GENERATED_KEYS = ["BROWSER_GATE_KEY=", "VERA_IDENTITY_KEY=", "MEMORY_GATE_KEY="];
+const GENERATED_KEYS = ["BROWSER_GATE_KEY=", "VERA_IDENTITY_KEY=", "VERA_NOTICE_KEYS=", "MEMORY_GATE_KEY="];
 const withoutGateKey = (text) => text.split("\n").filter((line) => !GENERATED_KEYS.some((key) => line.startsWith(key))).join("\n");
 
 /** A scratch directory with credential files laid out the way `renderSecrets` expects. */
@@ -927,7 +927,7 @@ test("TENANT_ACCESS is rendered for every tenant, carrying no secret, and TENANT
   const access = JSON.parse(/^TENANT_ACCESS='(.*)'$/m.exec(team)?.[1]);
   assert.equal(access.owner, "owner@example.com");
   assert.deepEqual(access.roles[0].members, ["sam@example.com"]);
-  assert.deepEqual(access.member.grants, ["browser.use"]);
+  assert.deepEqual(access.member.grants, ["browser.use", "browsers.add", "accounts.machine", "accounts.plan", "accounts.github"], "what the list implies, and what an installation from before keeps everybody's, is resolved for the head");
 });
 
 // With `servers[].scope: user` the memory page's bank is the signed-in user's: the URL carries the placeholder

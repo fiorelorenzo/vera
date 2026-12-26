@@ -56,7 +56,7 @@
 
 import { serviceGate } from "./service-servers.mjs";
 
-export const CAPABILITIES = Object.freeze(["settings.read", "settings.write", "credentials.write", "users.manage", "browser.use", "skills.create", "connectors.add_supported", "connectors.add_custom", "browsers.add", "secrets.write", "sharing", "sharing.guests", "sharing.public", "outside.connect"]);
+export const CAPABILITIES = Object.freeze(["settings.read", "settings.write", "credentials.write", "users.manage", "browser.use", "skills.create", "connectors.add_supported", "connectors.add_custom", "browsers.add", "secrets.write", "sharing", "sharing.guests", "sharing.public", "outside.connect", "accounts.google", "accounts.services", "accounts.whatsapp", "accounts.telegram", "accounts.machine", "accounts.plan", "accounts.github"]);
 
 /** What a grant holds besides itself: the additions that `settings.write` and `browser.use` already allowed before they were capabilities of their own. */
 export const IMPLIED = Object.freeze({
@@ -70,6 +70,60 @@ const withImplied = (grants) => {
   for (const grant of grants) for (const also of IMPLIED[grant] ?? []) held.add(also);
   return held;
 };
+
+/** The kinds of account a person connects for themselves, each under a permission an administrator gives. Each is theirs alone: nobody else's chat reaches it. */
+export const ACCOUNT_KINDS = Object.freeze(["google", "services", "whatsapp", "telegram", "browser", "machine", "plan", "github"]);
+
+/** The permission of each kind: the grants that are given for it, the last of them the one that is asked. A browser of one's own is using it and making it. */
+export const ACCOUNT_GRANTS = Object.freeze({
+  google: Object.freeze(["accounts.google"]),
+  services: Object.freeze(["accounts.services"]),
+  whatsapp: Object.freeze(["accounts.whatsapp"]),
+  telegram: Object.freeze(["accounts.telegram"]),
+  browser: Object.freeze(["browser.use", "browsers.add"]),
+  machine: Object.freeze(["accounts.machine"]),
+  plan: Object.freeze(["accounts.plan"]),
+  github: Object.freeze(["accounts.github"]),
+});
+
+/** The kinds that are a connector of the tenant file (the rest are not servers). */
+export const CONNECTOR_KINDS = Object.freeze(["google", "services", "whatsapp", "telegram"]);
+
+/**
+ * The kinds that took no permission before there was one: a tenant file that does not say `access.ownAccounts: by-permission` (an installation from then) keeps them
+ * everybody's, so an update takes nothing from anybody. `install` writes the key, and People and roles writes it when one of them is first taken from somebody.
+ */
+export const UNGATED_BEFORE = Object.freeze(["machine", "plan", "github"]);
+export const BY_PERMISSION = "by-permission";
+
+/** The grants of the people of `source` (a declared role, or `access.member`): its list, what that implies, and what the installation gave everybody before. */
+export function sourceGrants(tenant, source) {
+  const held = withImplied(source?.grants ?? []);
+  if (tenant && tenant.access?.ownAccounts !== BY_PERMISSION) for (const kind of UNGATED_BEFORE) held.add(ACCOUNT_GRANTS[kind].at(-1));
+  return held;
+}
+
+/**
+ * How `grants` let their holder connect their own account of `kind`: `"open"` (the kind's permission), `"grant"` (no permission of the kind, but the one to add
+ * supported connectors, which connected one's own before and still does, with what it asks besides), or null.
+ */
+function accountWith(grants, kind) {
+  if (!ACCOUNT_KINDS.includes(kind)) throw new Error(`unknown account kind "${kind}" (known: ${ACCOUNT_KINDS.join(", ")})`);
+  if (grants.has(ACCOUNT_GRANTS[kind].at(-1))) return "open";
+  return CONNECTOR_KINDS.includes(kind) && grants.has("connectors.add_supported") ? "grant" : null;
+}
+
+/** `accountWith` for `who`; an administrator holds everything. */
+export const accountAccess = (tenant, who, kind) => accountWith(accessOf(tenant, who).grants, kind);
+
+/** Whether `who` may connect a connector of their own of any kind from the list. */
+export const mayConnectSome = (tenant, who) => CONNECTOR_KINDS.some((kind) => accountAccess(tenant, who, kind) !== null);
+
+/** The kinds `who` may not connect. */
+export const cannotConnect = (tenant, who) => ACCOUNT_KINDS.filter((kind) => accountAccess(tenant, who, kind) === null);
+
+/** The kinds the people of `source` may not connect, for the head, which does not judge the file's grants by itself. */
+export const sourceCannotConnect = (tenant, source) => ACCOUNT_KINDS.filter((kind) => accountWith(sourceGrants(tenant, source), kind) === null);
 
 /** In a `voices` or `connectors` list: every voice, every server. */
 export const ALL = "*";
@@ -126,7 +180,7 @@ export function accessOf(tenant, who) {
   const voicePicker = pickerOf(tenant, who);
   if (found.kind === "admin") return { email, role: found.name, kind: found.kind, grants: new Set(CAPABILITIES), voices: [ALL], connectors: [ALL], models: [ALL], voicePicker };
   const source = found.kind === "custom" ? found.role : tenant?.access?.member ?? {};
-  return { email, role: found.name, kind: found.kind, grants: withImplied(source.grants ?? []), voices: listOf(source.voices), connectors: listOf(source.connectors), models: [...(source.models ?? [])], voicePicker };
+  return { email, role: found.name, kind: found.kind, grants: sourceGrants(tenant, source), voices: listOf(source.voices), connectors: listOf(source.connectors), models: [...(source.models ?? [])], voicePicker };
 }
 
 /** Whether `who` sees the voice picker (`accessOf().voicePicker`). */

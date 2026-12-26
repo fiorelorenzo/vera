@@ -158,7 +158,7 @@ test("a file that is not a Desktop app's client is refused with its reason, and 
 test("saving a client needs connectors.add_supported and credentials.write both, refuses a name that is taken, and never writes over a file it did not make", async (t) => {
   const r = await rig(t);
   for (const who of [SUPPORTER, KEYHOLDER, person("nobody@example.com")]) {
-    await assert.rejects(r.accounts.saveClient(who, { server: "gws-new", file: clientFile() }), (err) => err.status === 403 && /capability/.test(err.message), who.email);
+    await assert.rejects(r.accounts.saveClient(who, { server: "gws-new", file: clientFile() }), (err) => err.status === 403 && /capability|takes a permission/.test(err.message), who.email);
   }
   assert.deepEqual(readdirSync(r.root), []);
   await assert.rejects(r.accounts.saveClient(ADMIN, { server: "gws-work", file: clientFile() }), (err) => err.code === "exists" && err.status === 409);

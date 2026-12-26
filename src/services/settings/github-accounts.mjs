@@ -9,6 +9,8 @@ import { authorizeUrl, createGitHubUser, GITHUB_WEB } from "../code/github-user.
 import { loadVaultKey, openSealed, seal } from "../../secrets/vault.mjs";
 import { ChangeError } from "./changes.mjs";
 import { CAPABILITY } from "./fields.mjs";
+import { refusedMessage } from "./own-accounts.mjs";
+import { accountAccess } from "../../tenant/capabilities.mjs";
 
 export const ACCOUNTS = "veragithubaccounts";
 export const FLOWS = "veragithubflows";
@@ -181,6 +183,11 @@ export function createGitHubAccounts({ tenantNow, credential, mongo, person, can
     async startSignIn(caller, { returnTo } = {}) {
       const found = await member(caller);
       const { tenant, clientId } = await signInApp();
+      // Signing in again where one is signed in already is not connecting a new account.
+      if (accountAccess(tenant, found.email, "github") === null && !(await (await collection(ACCOUNTS)).findOne({ _id: found.userId }))?.login) {
+        audit.record({ actor: caller, action: "github.sign_in", outcome: "denied", detail: { reason: "not allowed here" } });
+        throw invalid(refusedMessage(tenant, "github"), "forbidden", 403);
+      }
       const verifier = random();
       const { state, binding } = await start({ kind: "user", userId: found.userId, verifier, returnTo: RETURN_TO.test(returnTo ?? "") ? returnTo : "/" }, FLOW_MS);
       return { url: authorizeUrl({ clientId, redirectUri: `${publicBase(tenant)}/api/tenant/github/callback`, state, verifier }), binding };

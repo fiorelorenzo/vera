@@ -41,17 +41,15 @@ function writeDigestState(dir, state) {
 }
 
 /**
- * The people to tell: every person the inbox names with a user id, and the owner by `access.ownerUserId` when the inbox does not name them. `admin` is the role the
- * Memory page uses to show the group archive's questions.
+ * The people to tell: every person the inbox names with a user id, the owner by `access.ownerUserId`, and those who subscribed a device (`devices`). `admin` is the
+ * role the Memory page uses to show the group archive's questions.
  *
  * @returns {{ userId: string | null, isOwner: boolean, admin: boolean }[]}
  */
-export function peopleToTell(tenant) {
+export function peopleToTell(tenant, devices = []) {
   const owner = ownerEmail(tenant);
   const ownerId = ownerUserIdOf(tenant);
-  const people = peopleOf(tenant).map((p) => ({ userId: p.userId, email: p.email }));
-  if (ownerId && !people.some((p) => p.userId === ownerId)) people.push({ userId: ownerId, email: owner });
-  return people.map((p) => {
+  return peopleOf(tenant, devices).map((p) => {
     const isOwner = (p.email !== null && p.email === owner) || (ownerId !== null && p.userId === ownerId);
     return { userId: p.userId, isOwner, admin: isOwner || roleOf(tenant, normalizeEmail(p.email)).kind === "admin" };
   });
@@ -59,16 +57,17 @@ export function peopleToTell(tenant) {
 
 /**
  * @param {{ dir: string, conflicts: ReturnType<import("./conflicts.mjs").createConflictStore>, pauses?: { isPaused: (bank: string) => boolean }, loadTenant: () => object,
- *   push?: (payload: object, options: object) => Promise<object>, now?: () => number, log?: (entry: object) => void }} options
- *   `dir` is the cleanup's directory; `push` is `pushToEveryDevice` (loaded when first used, so a test never needs the push key).
+ *   push?: (payload: object, options: object) => Promise<object>, devices?: () => Promise<object[]>|object[], now?: () => number, log?: (entry: object) => void }} options
+ *   `dir` is the cleanup's directory; `push` is `pushToEveryDevice` and `devices` is `devicePeople` (loaded when first used, so a test never needs the push key).
  */
-export function createDigest({ dir, conflicts, pauses = { isPaused: () => false }, loadTenant, push, now = Date.now, log = () => {}, gone = () => false }) {
+export function createDigest({ dir, conflicts, pauses = { isPaused: () => false }, loadTenant, push, devices, now = Date.now, log = () => {}, gone = () => false }) {
   const since = now();
   let tenant = loadTenant();
   let timer = null;
   let running = null;
 
   const send = push ?? (async (payload, options) => (await import("../notify/librechat-say.mjs")).pushToEveryDevice(payload, options));
+  const listDevices = devices ?? (async () => (await import("../notify/librechat-say.mjs")).devicePeople());
 
   /** How many questions are open in an archive the person has not paused. */
   const openIn = (bank) => (bank === null || pauses.isPaused(bank) ? 0 : listOpenConflicts(conflicts, bank).length);
@@ -89,7 +88,7 @@ export function createDigest({ dir, conflicts, pauses = { isPaused: () => false 
   /** Tells every person who has something to hear, once each; resolves with how many were told. Not gated by the clock (the weekly look is `tick`). */
   async function tellEveryone() {
     let told = 0;
-    for (const person of peopleToTell(tenant)) {
+    for (const person of peopleToTell(tenant, await listDevices())) {
       const message = messageFor(person);
       if (message === null || gone(person.userId)) continue;
       try {

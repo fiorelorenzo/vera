@@ -40,7 +40,7 @@ import { serviceChanges } from "./feature-services.mjs";
 import { isBearerRef } from "./browser-mounts.mjs";
 import { CODE_KEYS_KIND, CODE_READER_REF, CODE_TOOLS_REF, createCodeSetup } from "./code-setup.mjs";
 import { accessEndedSubject, addressChangedSubject, describeChange, languageOf, say, subjectFor } from "./text.mjs";
-import { accessOf, normalizeEmail, ownerEmail } from "../../tenant/capabilities.mjs";
+import { accessOf, accountAccess, mayConnectSome, normalizeEmail, ownerEmail } from "../../tenant/capabilities.mjs";
 import { holdingsOf, isNamed, moveOps, slotsOf } from "../../tenant/address-slots.mjs";
 import { StoreError } from "./store.mjs";
 import { pathToString } from "./ops.mjs";
@@ -64,6 +64,11 @@ import { loginFileOf, readLogin } from "../../install/oidc-accounts.mjs";
 import { createSignIn } from "./sign-in.mjs";
 import { listProxyModels, readApiKey } from "../../providers/subscription-proxy.mjs";
 import { isOwnService } from "../../tenant/service-servers.mjs";
+import { accountKindOf, entryIsOpen, refusedMessage } from "./own-accounts.mjs";
+import { assertGoogleRoom, changesOwnConnectors, createOwnChangeCount, isAdministrator } from "./member-limits.mjs";
+import { createClientUploads } from "./client-uploads.mjs";
+import { googleClientFileFor } from "../../tenant/hosted-servers.mjs";
+import { isMessagingServer } from "./servers.mjs";
 import { notEnabled } from "../../shared/not-enabled.mjs";
 import { checkStorageChange, completeStorageOps, createStorage } from "./storage.mjs";
 import { checkMailChange, checkOwnerChange, completeMailOps } from "./mail.mjs";
@@ -119,7 +124,7 @@ const maxClass = (a, b) => (CLASS_ORDER.indexOf(a) >= CLASS_ORDER.indexOf(b) ? a
  *   stand in for `https.request` in a test (the connector test, the discovery probe and the logo lookup; the model providers' test call and list); `proxyFetch` stands in for `fetch` toward the subscription proxy's model list, `openidFetch` for the one toward a sign-in provider's discovery document (the check after a change to the OAuth client),
  *   `signInFetch` for the requests of a sign-in test (discovery, token, userinfo).
  */
-export function createSettings({ tenantId, tenantDir, store, audit, jobs, erasedEntries = null, executor, scratchDir, stateDir = dirname(scratchDir), can, env = process.env, resolveHost, browserProfilesFor = () => ({ list: async () => notEnabled("Browser profiles are not available here.") }), connectorCatalog = shippedCatalog, connectorTransport, modelTransport, proxyFetch, openidFetch = (url) => fetch(url, { signal: AbortSignal.timeout(5000) }), signInFetch, storageFetch, codeFetch, bedrockTest = createBedrockTest(), broker = createBrokerClient({ env }), challengeCounts = () => ({}) }) {
+export function createSettings({ tenantId, tenantDir, store, audit, jobs, erasedEntries = null, executor, scratchDir, stateDir = dirname(scratchDir), can, env = process.env, resolveHost, browserProfilesFor = () => ({ list: async () => notEnabled("Browser profiles are not available here.") }), connectorCatalog = shippedCatalog, connectorTransport, modelTransport, proxyFetch, openidFetch = (url) => fetch(url, { signal: AbortSignal.timeout(5000) }), signInFetch, storageFetch, codeFetch, bedrockTest = createBedrockTest(), broker = createBrokerClient({ env }), challengeCounts = () => ({}), ownChanges = createOwnChangeCount() }) {
   const lock = new Mutex();
   const credentials = createCredentials({ env });
   const signIn = createSignIn({ current: () => current(), readSecret: (tenant, ref) => credentials.readValue(tenant, ref), checkValue: credentials.checkValue, can, audit, ...(signInFetch ? { fetchFn: signInFetch } : {}) });
@@ -127,6 +132,7 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, erased
   const yamlFile = join(tenantDir, "tenant.yaml");
   const connectorChecks = openConnectorChecks({ file: join(scratchDir, "connector-checks.json") });
   const connectorPending = openConnectorPending({ file: join(scratchDir, "connector-pending.json") });
+  const clientUploads = createClientUploads({ file: join(scratchDir, "google-client-uploads.json") });
   let schemaCache;
 
   // ---- reading -------------------------------------------------------------------------------------------------------
@@ -423,7 +429,7 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, erased
   /** A credential the service makes the value of itself, for a change of its own: a generated browser mount's bearer, the one of Vera Code's chat tools and the code reader's. */
   const isOwnRef = (ref) => isBearerRef(ref) || ref === CODE_TOOLS_REF || ref === CODE_READER_REF;
 
-  async function commitChange({ caller, cur, verdict, creds = [], note = "", kind, action, extraTrailers = {}, subject, trusted = false, internal = false, onCommitted }) {
+  async function commitChange({ caller, cur, verdict, creds = [], note = "", kind, action, extraTrailers = {}, subject, trusted = false, internal = false, onCommitted, batch = false, personal = false }) {
     const tenantNow = cur.tenant;
     // A provider a change adds, or whose key it re-points, has a key by the time it is applied: already set, or typed in this very change.
     // The render that applies it would otherwise stop at a missing file, after the change was saved.
@@ -462,7 +468,11 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, erased
         const problem = (message) => new ChangeError(message, { code: "invalid", status: 422, problems: [{ path: `credentials.${ref}`, message }] });
         if (!typing.has(ref)) throw problem(`the credential ${ref} has no value yet: type it in the same change`);
         const file = credentials.fileOf(verdict.tenant, ref);
-        if (file === null || !credentials.freeForNew(file)) throw problem(`the file of ${ref} already exists and is not one Settings wrote; choose another file name`);
+        // A file of the vault can be somebody else's (a Google client file, a session's door), and a key pointed at it would write over it, or take it away with the key.
+        // Only an administrator may take a vault file over; a person's own change names no file of its choosing at all, it is the key's name.
+        const takeover = !internal && !isAdministrator(tenantNow, caller.email);
+        if (file === null || (personal || takeover ? existsSync(file) : !credentials.freeForNew(file))) throw problem(`the file of ${ref} already exists; choose another name`);
+        if (personal && verdict.tenant.credentials[ref] !== `${ref.toLowerCase()}.secret`) throw problem(`the file of ${ref} is ${ref.toLowerCase()}.secret, named after the key`);
       }
       // Whoever may manage users may not hand out what they do not hold: no new grant, no new membership of a role that holds more,
       // no promotion to the administrators, and not a new owner.
@@ -475,7 +485,7 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, erased
     if (!trusted) checkMailChange({ caller, before: tenantNow, paths: verdict.paths, creds });
     if (!trusted) checkOwnerChange({ caller, before: tenantNow, after: verdict.tenant });
     const caps = new Set(verdict.capabilities);
-    if (creds.length > 0) caps.add(CAPABILITY.credentials);
+    if (creds.length > 0 && !verdict.ownKeys) caps.add(CAPABILITY.credentials);
     if (!trusted) for (const cap of caps) need(caller, tenantNow, cap, action);
     // How people sign in is the owner's, and a new OAuth client is one a test passed with; read before anything is written.
     const signInChange = trusted ? null : signIn.guard(caller, tenantNow, verdict.paths, creds);
@@ -534,7 +544,7 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, erased
     const { enable, disable } = serviceChanges(tenantNow.features, verdict.tenant.features);
     // An undo is not checked: it is what a failed check does.
     const after = signInChange !== null && kind === "change" ? signInCheck(caller, commit, signInChange) : undefined;
-    const queued = jobs.enqueue({ restart, services: verdict.services, roles, pictures: verdict.pictures, enable, disable, commit, actor: caller, summary: summaryText, after });
+    const queued = jobs.enqueue({ restart, services: verdict.services, roles, pictures: verdict.pictures, enable, disable, commit, actor: caller, summary: summaryText, after, batch });
     audit.record({
       actor: caller,
       action,
@@ -593,6 +603,51 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, erased
   }
 
   /**
+   * Whether an earlier version of the file gave a hosted Google account the name `name` to somebody else (or to the installation). The container keeps
+   * an account's sign-in in a store of its name, so a new account under that name would answer with the old one's.
+   */
+  async function googleNameTaken(name, email) {
+    for (const version of await store.versionsNaming("tenant.yaml", googleClientFileFor(name))) {
+      const was = (parseYaml(version)?.servers ?? []).find((server) => server?.name === name && server.hosted?.kind === "google-workspace");
+      if (was && normalizeEmail(was.owner) !== normalizeEmail(email)) return true;
+    }
+    return false;
+  }
+
+  /**
+   * A change of one's own that restarts the head for everybody: a connector added, removed, keyed again or moved between voices. Counted by the hour, refused
+   * past the count and applied with the others that wait, unless the caller administers the installation.
+   * @param {boolean} mine whether the change is the caller's own
+   * @param {boolean} restarts whether applying it restarts the head
+   */
+  function ownRestart(caller, before, mine, restarts) {
+    if (!mine || !restarts || !caller?.email || before === null || isAdministrator(before, caller.email)) return false;
+    ownChanges.assertRoom(before, caller.email);
+    return true;
+  }
+
+  /**
+   * What a change that adds a connector owned by a person must hold besides its capabilities, from whichever page it is made: a refused kind is refused
+   * (the Connections page's change has said so already), a messaging account comes from linking it, and a Google account takes no name that was another's.
+   */
+  async function ownAccountGuard(caller, tenant, after, personal) {
+    const had = new Set((tenant.servers ?? []).map((server) => server.name));
+    for (const server of after.servers ?? []) {
+      if (had.has(server.name)) continue;
+      const kind = accountKindOf(server, connectorCatalog);
+      if (!personal && kind !== null && normalizeEmail(server.owner) === normalizeEmail(caller.email)) {
+        const account = kind === "database" ? "services" : kind;
+        if (accountAccess(tenant, caller.email, account) === null) throw new ChangeError(refusedMessage(tenant, account), { code: "forbidden", status: 403 });
+      }
+      if (!personal && isMessagingServer(server) && !can(tenant, caller.email, CAPABILITY.write)) throw new ChangeError("a WhatsApp or Telegram account is added by linking it, from the Connections page", { code: "forbidden", status: 403 });
+      if (server.hosted?.kind !== "google-workspace") continue;
+      assertGoogleRoom(tenant, caller.email);
+      const sentBy = clientUploads.holderOf(server.name);
+      if ((sentBy !== null && sentBy !== normalizeEmail(server.owner) && !isAdministrator(tenant, caller.email)) || (await googleNameTaken(server.name, server.owner))) throw new ChangeError(`the name "${server.name}" was used by another account here: choose another name`, { code: "name_taken", status: 409 });
+    }
+  }
+
+  /**
    * A change from the head: operations on `tenant.yaml`, files, credentials.
    *
    * `internal` is the service's own change on behalf of a caller (today: the classification of a connector's tools, `classifyConnector`): its
@@ -630,15 +685,19 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, erased
           if (creds.some((c) => foreign.has(c.ref))) throw new ChangeError("that key belongs to another person's own connector: only its owner changes it", { code: "forbidden", status: 403 });
         }
         const ops = personal ? personal.plan(cur, request) : internal?.plan ? internal.plan(cur, request) : completeMailOps(cur.config, completeStorageOps(cur.config, request.ops ?? [], creds), creds);
-        const verdict = await prepareChange({ text: cur.text, ops, afterText: trusted ? request.afterText : undefined, files: request.files ?? [], replacedRefs: creds.filter((c) => c.action === "set").map((c) => c.ref), trusted: trusted || internal !== null, actor: caller.email, personal: personal !== null, authorize: (caps) => authorizeChange(caller, cur.tenant, caps, creds.length > 0, action), ...(connectorCatalog ? { catalog: connectorCatalog } : {}), ...(resolveHost ? { resolve: resolveHost } : {}) });
+        const verdict = await prepareChange({ text: cur.text, ops, afterText: trusted ? request.afterText : undefined, files: request.files ?? [], replacedRefs: creds.filter((c) => c.action === "set").map((c) => c.ref), trusted: trusted || internal !== null, actor: caller.email, personal: personal !== null, authorize: (caps, ownKeys) => authorizeChange(caller, cur.tenant, caps, creds.length > 0 && !ownKeys, action), ...(connectorCatalog ? { catalog: connectorCatalog } : {}), ...(resolveHost ? { resolve: resolveHost } : {}) });
         internal?.guard?.(cur, verdict);
+        if (!trusted && !internal) await ownAccountGuard(caller, cur.tenant, verdict.tenant, personal !== null);
         refuseHeld(cur.text, verdict.afterText);
+        const mine = personal !== null || internal?.action === "browser.mount" || changesOwnConnectors(cur.tenant, verdict.tenant, caller.email);
+        const own = !trusted && ownRestart(caller, cur.tenant, mine, creds.length > 0 || verdict.restart !== "live");
         if (personal) {
           // A person's own change sets or removes the keys of their own connectors, and no other.
-          const own = new Set([...refsOfPersonal(cur.config, caller.email), ...refsOfPersonal(verdict.tenant, caller.email)]);
-          if (creds.some((c) => !own.has(c.ref))) throw new ChangeError("a key is set or removed for your own connectors, and for no other", { code: "forbidden", status: 403 });
+          const theirs = new Set([...refsOfPersonal(cur.config, caller.email), ...refsOfPersonal(verdict.tenant, caller.email)]);
+          if (creds.some((c) => !theirs.has(c.ref))) throw new ChangeError("a key is set or removed for your own connectors, and for no other", { code: "forbidden", status: 403 });
         }
-        const result = await commitChange({ caller, cur, verdict, creds, note: request.note, kind: trusted ? "import" : internal?.kind ?? "change", subject: internal?.subject, action, extraTrailers: personal || touchesOwned(cur.tenant, verdict.tenant) ? { Personal: "1" } : {}, trusted: trusted || internal !== null, internal: internal !== null, onCommitted: internal?.onCommitted });
+        const result = await commitChange({ caller, cur, verdict, creds, note: request.note, kind: trusted ? "import" : internal?.kind ?? "change", subject: internal?.subject, action, extraTrailers: personal || touchesOwned(cur.tenant, verdict.tenant) ? { Personal: "1" } : {}, trusted: trusted || internal !== null, internal: internal !== null, onCommitted: internal?.onCommitted, batch: own, personal: personal !== null });
+        if (own && !result.unchanged) ownChanges.record(caller.email);
         if (!trusted && !internal && !result.unchanged) notePending(caller, cur.tenant, verdict.tenant);
         return result;
       } catch (err) {
@@ -694,7 +753,10 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, erased
         if (erasedEntries?.brings({ before: cur.text, after: afterText, commit: entry.id, history: entries })) throw new ChangeError("that change would put back the access of an account that was erased; it cannot be undone", { code: "erased", status: 409 });
         refuseHeld(cur.text, afterText);
         const verdict = await prepareChange({ text: cur.text, afterText, checkedFiles, trusted, actor: caller.email, personal, authorize: (caps) => authorizeChange(caller, cur.tenant, caps, false, action), ...(connectorCatalog ? { catalog: connectorCatalog } : {}), ...(resolveHost ? { resolve: resolveHost } : {}) });
-        return await commitChange({ caller, cur, verdict, note, kind: "undo", action, extraTrailers: { Undoes: entry.id, ...(personal || touchesOwned(cur.tenant, verdict.tenant) ? { Personal: "1" } : {}) }, subject: say(languageOf(cur.tenant), "undo", { subject: entry.fields?.length ? subjectFor(entry.fields, languageOf(cur.tenant)) : entry.subject }).slice(0, 100), trusted });
+        const own = !trusted && ownRestart(caller, cur.tenant, personal || changesOwnConnectors(cur.tenant, verdict.tenant, caller.email), verdict.restart !== "live");
+        const undone = await commitChange({ batch: own, caller, cur, verdict, note, kind: "undo", action, extraTrailers: { Undoes: entry.id, ...(personal || touchesOwned(cur.tenant, verdict.tenant) ? { Personal: "1" } : {}) }, subject: say(languageOf(cur.tenant), "undo", { subject: entry.fields?.length ? subjectFor(entry.fields, languageOf(cur.tenant)) : entry.subject }).slice(0, 100), trusted });
+        if (own && !undone.unchanged) ownChanges.record(caller.email);
+        return undone;
       } catch (err) {
         return refuse(caller, action, err);
       }
@@ -724,7 +786,7 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, erased
 
   // Logos: one fetcher for connectors and sites, behind the address policy of the connector test; its cache lives as long as this service.
   const logos = createLogos({ ...(resolveHost ? { resolveHost } : {}), ...(connectorTransport ? { transport: connectorTransport } : {}) });
-  const browsers = createBrowsers({ file: join(scratchDir, "browser-profiles.json"), audit, tenantNow: async () => (await current()).tenant, can, adapterFor: browserProfilesFor, current, change, challengeCounts, logos, log: (line) => process.stdout.write(`${JSON.stringify({ at: new Date().toISOString(), ...line })}\n`) });
+  const browsers = createBrowsers({ ownChanges, file: join(scratchDir, "browser-profiles.json"), audit, tenantNow: async () => (await current()).tenant, can, adapterFor: browserProfilesFor, current, change, challengeCounts, logos, log: (line) => process.stdout.write(`${JSON.stringify({ at: new Date().toISOString(), ...line })}\n`) });
   // What a person sees of the connectors and browsers that are theirs, and the one change they make to them (`connections.mjs`).
   const connections = createConnections({ current, can, change, undo, head: () => store.head(), toolWatch: (names) => changesOf(stateDir, names), toolDigestsUnreadable: () => digestsUnreadable(stateDir), credentials, connectorChecks, jobs, browsers, record: recordConnectorCheck, audit, history: () => store.history({ limit: 500 }) });
   // The connectors a connected machine of a person receives, asked by the head's relay (`machine-connectors.mjs`).
@@ -739,6 +801,12 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, erased
   const invalid = (message) => new ChangeError(message, { code: "invalid", status: 422 });
   // eslint-disable-next-line no-control-regex
   const toolName = (text) => text.length >= 1 && text.length <= 120 && !/[\u0000-\u001f\u007f]/.test(text);
+
+  /** A catalog entry is used by who may add the supported connectors, and by anybody connecting their own account of a kind that is everybody's. */
+  function needEntry(caller, tenant, entry, action) {
+    if (tenant !== null && caller?.email && entry && entryIsOpen(tenant, caller.email, entry)) return;
+    need(caller, tenant, CAPABILITY.addSupported, action);
+  }
 
   /** The capability a connector is added, and so tested and checked, under: the catalog's for one it lists, the custom one's for any other. */
   const capabilityOfServer = (server) => (connectorCatalog.match(server) ? CAPABILITY.addSupported : CAPABILITY.addCustom);
@@ -811,8 +879,8 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, erased
       }
     } else if (body.catalog !== undefined) {
       if (typeof body.catalog !== "string") throw invalid("send the catalog entry's id as `catalog`");
-      need(caller, cur.tenant, CAPABILITY.addSupported, action);
       const entry = connectorCatalog.get?.(body.catalog);
+      needEntry(caller, cur.tenant, entry, action);
       if (!entry) throw new ChangeError("there is no such connector in the catalog", { code: "not_found", status: 404 });
       if (entry.auth.kind === "hosted" || entry.auth.kind === "database") throw invalid("this connector has no address of its own to test: the installation runs it, and it is checked once it is added");
       url = entry.url;
@@ -857,15 +925,17 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, erased
 
   /**
    * The catalog of supported connectors for the wizard (`GET /v1/connectors/catalog`): each entry as the page draws it (no sources), and the names of the
-   * connectors of the tenant that are exactly that entry (`added`). Needs `connectors.add_supported`.
+   * connectors of the tenant that are exactly that entry (`added`). Who holds `connectors.add_supported` gets every entry; anyone else the ones of the kinds they may
+   * connect their own account of (`needEntry`).
    * @param {{email: string, name?: string, userId?: string}} caller
    */
   async function connectorCatalogView(caller) {
     const cur = await current();
-    need(caller, cur.tenant, CAPABILITY.addSupported, "connector.catalog");
+    const all = cur.tenant !== null && Boolean(caller?.email) && can(cur.tenant, caller.email, CAPABILITY.addSupported);
+    if (!all && !(cur.tenant !== null && caller?.email && mayConnectSome(cur.tenant, caller.email))) need(caller, cur.tenant, CAPABILITY.addSupported, "connector.catalog");
     const servers = cur.tenant.servers ?? [];
     // A hosted entry and a person's own WhatsApp or Telegram are containers of the installation's own compose project, and they have no address of their own.
-    const entries = (connectorCatalog.entries?.() ?? []).map((entry) => ({
+    const entries = (connectorCatalog.entries?.() ?? []).filter((entry) => all || entryIsOpen(cur.tenant, caller.email, entry)).map((entry) => ({
       id: entry.id,
       name: entry.name,
       summary: entry.summary,
@@ -882,10 +952,10 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, erased
     return { entries };
   }
 
-  /** The product's own logo of a catalog entry, `{ type, bytes }`, or null for an id the catalog does not have. Needs `connectors.add_supported`. */
+  /** The product's own logo of a catalog entry, `{ type, bytes }`, or null for an id the catalog does not have. For who may add or connect something of the list. */
   async function connectorCatalogLogo(caller, id) {
     const cur = await current();
-    need(caller, cur.tenant, CAPABILITY.addSupported, "connector.catalog");
+    if (!(cur.tenant !== null && caller?.email && mayConnectSome(cur.tenant, caller.email))) need(caller, cur.tenant, CAPABILITY.addSupported, "connector.catalog");
     return connectorCatalog.logo?.(id) ?? null;
   }
 
@@ -1360,5 +1430,5 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, erased
   /** Runs `fn` under the lock every change holds, so nothing writes the tenant file or its history meanwhile. */
   const exclusive = (fn) => lock.run(fn);
 
-  return { exclusive, signIn, face, initiative, initiativeProbes, initiativeToolReads, state, schema, textFile, imageFile, tools, history, diff, audit: auditLog, jobs: jobList, job, change, undo, importText, retry, browsers, connections, machineConnectors, secrets, storage, connectorLogo, connectorCatalogView, connectorCatalogLogo, discoverConnector, proposeTools, classifyConnector, endAccess, changeAddress, recordGuestEvent, recordConnectorCheck, markToolsSeen, acceptTools, keepCheck: (name, body) => connectorChecks.record(name, body), codeSetup, testConnector, testModel, refreshModels, listPlanModels, catalogAction, scheduleModelRefresh, stopModelRefresh: () => catalog.stop(), scheduleBrowserAccounts: (options) => browsers.start(options), stopBrowserAccounts: () => browsers.stop() };
+  return { exclusive, ownChanges, clientUploads, googleNameTaken, signIn, face, initiative, initiativeProbes, initiativeToolReads, state, schema, textFile, imageFile, tools, history, diff, audit: auditLog, jobs: jobList, job, change, undo, importText, retry, browsers, connections, machineConnectors, secrets, storage, connectorLogo, connectorCatalogView, connectorCatalogLogo, discoverConnector, proposeTools, classifyConnector, endAccess, changeAddress, recordGuestEvent, recordConnectorCheck, markToolsSeen, acceptTools, keepCheck: (name, body) => connectorChecks.record(name, body), codeSetup, testConnector, testModel, refreshModels, listPlanModels, catalogAction, scheduleModelRefresh, stopModelRefresh: () => catalog.stop(), scheduleBrowserAccounts: (options) => browsers.start(options), stopBrowserAccounts: () => browsers.stop() };
 }

@@ -98,7 +98,7 @@ export function PersonalEditor({
   if (database) noKeyNote = 'com_tenant_settings_pg_edit_note';
   else if (signsInThemselves) noKeyNote = 'com_tenant_settings_connectors_key_person';
   // Replacing a key is `credentials.write`; removing the connector with its key is not.
-  const canKeys = state.capabilities.includes('credentials.write');
+  const canKeys = state.ownKeys === true || state.capabilities.includes('credentials.write');
 
   return (
     <div className="border-border-light border-t pb-3" data-testid={`personal-editor-${name}`}>

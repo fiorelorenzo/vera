@@ -190,16 +190,17 @@ access:
   ownerUserId: 64f0c0ffee0000000000abcd   # the owner's id in the head; the installer writes it once the first admin exists
   sessionDays: 90                 # days a person stays signed in (the refresh token's lifetime), 1 to 365; unset is 90
   agents: central                 # central | personal
+  ownAccounts: by-permission      # machines, plans and GitHub need their permission too (`veractl install` writes it)
   member: { grants: [], voices: ["*"], connectors: ["*"] }   # what everyone in no declared role may do
 roles:
   - name: sales
     members: [sam@example.com]
-    grants: [browser.use]
+    grants: [browser.use, accounts.google]
     voices: [support]
     connectors: [crm]
 ```
 
-This is the model of who may do what; [multi-user.md](../administer/multi-user.md) explains it in full: grants (`settings.read`, `settings.write`, `credentials.write`, `users.manage`, `browser.use`, `outside.connect`, `skills.create`, `connectors.add_supported`, `connectors.add_custom`, `browsers.add`, `secrets.write`, `sharing`, `sharing.guests`), `sections`, `voicePicker`, `models`, and what the loader refuses. `roles[].capabilities` and `roles[].system` carry the head's own per-feature and admin permissions (validated against the head's lists); a role holds exactly what it names. A role name must not be `user`, `admin`, `members` or `permissions`, and one person holds exactly one role. At most one role is `admin: true`, and it carries no grants of its own.
+This is the model of who may do what; [multi-user.md](../administer/multi-user.md) explains it in full: grants (`settings.read`, `settings.write`, `credentials.write`, `users.manage`, `browser.use`, `outside.connect`, `skills.create`, `connectors.add_supported`, `connectors.add_custom`, `browsers.add`, `secrets.write`, `sharing`, `sharing.guests`, and the `accounts.*` of [connecting one's own accounts](../administer/multi-user.md#connecting-ones-own-accounts)), `sections`, `voicePicker`, `models`, and what the loader refuses. `roles[].capabilities` and `roles[].system` carry the head's own per-feature and admin permissions (validated against the head's lists); a role holds exactly what it names. A role name must not be `user`, `admin`, `members` or `permissions`, and one person holds exactly one role. At most one role is `admin: true`, and it carries no grants of its own.
 
 Roles are applied by the sync (`veractl apply --class sync --roles`), not at start, because the head has no yaml for custom roles. The head reads who holds a role from its environment, so a change of members is a render.
 

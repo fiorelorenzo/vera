@@ -248,7 +248,9 @@ export function ToggleChip({
         className="peer sr-only"
         onChange={(e) => onChange(e.target.checked)}
       />
-      <span className={cn(PILL.box, PILL.chips, FOCUS, 'font-medium')}>{label}</span>
+      <span className={cn(PILL.box, PILL.chips, FOCUS, 'border-border-medium font-medium')}>
+        {label}
+      </span>
     </label>
   );
 }

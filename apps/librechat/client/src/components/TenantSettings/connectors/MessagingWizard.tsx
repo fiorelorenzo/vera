@@ -191,7 +191,7 @@ export function MessagingWizard({
           onPick={(picked) => patch(choosePatch(picked, []))}
           lang={lang}
           byAddress={onByAddress}
-          canKeys={state.capabilities.includes('credentials.write')}
+          canKeys={state.ownKeys === true || state.capabilities.includes('credentials.write')}
         />
       );
     }

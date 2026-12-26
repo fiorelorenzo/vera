@@ -79,16 +79,23 @@ export function GrantsPicker({
   outside: boolean;
 }) {
   const t = useLocalize();
+  /* The permissions of one's own accounts, the browser's two among them, are given in "What people may connect", so they are no switch here. */
+  const personal = (grant: string) =>
+    grant.startsWith('accounts.') || grant === 'browser.use' || grant === 'browsers.add';
   const options = useCapabilityOptions(everything ? [] : value).filter(
-    (option) => outside || option.value !== 'outside.connect' || value.includes(option.value),
+    (option) =>
+      !personal(option.value) &&
+      (outside || option.value !== 'outside.connect' || value.includes(option.value)),
   );
   return (
     <Checklist
       legend={t('com_tenant_settings_people_can')}
       help={everything ? t('com_tenant_settings_people_can_admin') : undefined}
       options={options}
-      value={everything ? options.map((option) => option.value) : value}
-      onChange={(next) => onChange(orderGrants(next))}
+      value={
+        everything ? options.map((option) => option.value) : value.filter((each) => !personal(each))
+      }
+      onChange={(next) => onChange(orderGrants([...next, ...value.filter(personal)]))}
       disabled={disabled || everything}
     />
   );

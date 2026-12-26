@@ -1927,6 +1927,9 @@ const AccessSchema = z
     // the head, an administrator included. `personal`: the roles whose sections hold `agents` also build their own, beside the
     // voices; a synced voice is never editable there.
     agents: z.enum(AGENT_MODES).default("central"),
+    // Set, each kind of one's own account is connected only under its permission (`capabilities.mjs`, `UNGATED_BEFORE`); unset, an installation from before
+    // keeps machines, plan accounts and GitHub everybody's.
+    ownAccounts: z.literal("by-permission").optional(),
     // The built-in member role: everyone signed in who is in no declared role.
     member: MemberAccessSchema.prefault({}),
   })
