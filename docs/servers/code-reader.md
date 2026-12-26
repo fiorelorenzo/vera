@@ -35,8 +35,9 @@ A voice reads the code of its chat's project with four tools of the MCP server `
 | `repo_history` | the commits of the branch or of a file, who last wrote some lines, what a commit changed, what a pull request changes |
 
 `repo_tree` is loaded from the start and the other three wait behind `tool_search`, so a voice pays about 400 tokens a turn for the
-reader, and about 1,900 once it has loaded all four (estimated as `src/shared/tool-cost.mjs` does). A voice whose ceiling has no room
-for the door keeps it behind `tool_search` too.
+reader, and about 1,900 once it has loaded all four (estimated as `src/shared/tool-cost.mjs` does). The sync never fails for the
+reader's sake (`src/shared/voice-tools.mjs`): a voice whose ceiling has no room for the door keeps it behind `tool_search` too, and
+one that cannot hold even that without losing something it had goes without the reader, which the sync says.
 
 The person, the project and the voice come from the head's signed identity alone. A chat outside a project, or of a project with no
 linked repository, is told in one sentence how to get there.
@@ -50,16 +51,20 @@ is asked. When GitHub cannot be reached, the last copy is read and the answer sa
 re-export or a destructuring that renames, a computed or generated name, and a signature that runs over several lines in a language
 with no keyword for functions; symbols that share a name are not told apart.
 
-**In the chat**, a step's row says what was read (`Read api/orders/status.ts, lines 40-60`), and a `path:line` the answer cites in
-code marks opens that line on GitHub at the commit it was read at. The head builds the address from the lines of the tools' answers
-that name the repository and the files, never from an address in a repository or in the model's text, and only for a file that answer
-read or found.
+**In the chat**, a step's row says what was read (`Read api/orders/status.ts, lines 40-60`), and a `path:line` cited in code marks
+opens that line on GitHub at the commit it was read at, in the answer that read or found the file and in the ones after it in the
+conversation. The head builds the address from the structured content of the tools' results (`{ code: [{ repository, commit, paths }] }`,
+at most 12 KB of paths a call), never from the text of a result, of a repository or of the model.
+
+In the text, every line that comes from a repository is behind a line number, a commit id, an indent, a diff mark or `>`, and a name
+or a message that may hold one is made one line.
 
 ### Mounting
 
 With `features.codeReader` on, the loader adds the server `code-reader` (on `codeReader.port`) to the voices that mount the `projects`
 server, or to every voice where none does: turning the feature on in Settings is all it takes, and no tenant file names it. A file that
-declares a server `code-reader` with the reader's bearer says itself which voices get it.
+declares a server `code-reader` with the reader's bearer says itself which voices get it. A voice narrows the mounted server with
+`deny` or `keep`, as any other.
 
 ## The copy
 
