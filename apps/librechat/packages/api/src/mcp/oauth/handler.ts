@@ -32,6 +32,14 @@ import {
   selectRegistrationAuthMethod,
   inferClientAuthMethod,
 } from './methods';
+import {
+  connectAppOf,
+  startConnectSignIn,
+  refreshThroughConnect,
+  revokeThroughConnect,
+  exchangeThroughConnect,
+  type ConnectApp,
+} from './connect';
 import { isSSRFTarget, resolveHostnameSSRF, isOAuthUrlAllowed } from '~/auth';
 import { MCPTokenStorage, MCPTokenRefreshUnavailableError } from './tokens';
 import { probeResourceMetadataHint } from './resourceHint';
@@ -821,6 +829,46 @@ export class MCPOAuthHandler {
     logger.debug(`[MCPOAuth] Generated flowId: ${flowId}`);
 
     try {
+      /** TENANT-ONLY: Vera's app through the connect service, which builds the address and holds the secret. */
+      const connect = connectAppOf(config);
+      if (connect && config?.client_id && config.authorization_url && config.token_url) {
+        const redirectUri = this.getDefaultRedirectUri(serverName);
+        const { url, state: signed } = await startConnectSignIn(connect, userId, {
+          server: serverName,
+          scope: config.scope,
+        });
+        /** The service ignores it; the client reads it to bind the browser to this server's callback (`Responses/OAuth.tsx`). */
+        const authorizationUrl = new URL(url);
+        authorizationUrl.searchParams.set('redirect_uri', redirectUri);
+        return {
+          authorizationUrl: authorizationUrl.toString(),
+          flowId,
+          flowMetadata: {
+            serverName,
+            userId,
+            serverUrl,
+            state: signed,
+            connect,
+            clientInfo: {
+              client_id: config.client_id,
+              redirect_uris: [redirectUri],
+              scope: config.scope,
+              token_endpoint_auth_method: 'none',
+            },
+            clientSource: 'configured',
+            metadata: {
+              authorization_endpoint: config.authorization_url,
+              token_endpoint: config.token_url,
+              issuer: connect.url,
+              revocation_endpoint: config.revocation_endpoint,
+              token_endpoint_auth_methods_supported: ['none'],
+            },
+            oauthHeaders,
+            ...(tenantId && { tenantId }),
+          },
+        };
+      }
+
       this.assertNoUnpinnedClientSecret(config);
       const sendResourceParameter = this.shouldSendResourceParameter(config);
 
@@ -1298,7 +1346,11 @@ export class MCPOAuthHandler {
       }
 
       const metadata = flowMetadata;
-      if (!metadata.metadata || !metadata.clientInfo || !metadata.codeVerifier) {
+      if (
+        !metadata.metadata ||
+        !metadata.clientInfo ||
+        !(metadata.codeVerifier || metadata.connect)
+      ) {
         throw new Error('Invalid flow metadata');
       }
 
@@ -1337,20 +1389,26 @@ export class MCPOAuthHandler {
               ) as string,
             };
 
-      const tokens = await exchangeAuthorization(metadata.serverUrl, {
-        redirectUri: metadata.clientInfo.redirect_uris?.[0] || this.getDefaultRedirectUri(),
-        metadata: exchangeMetadata as unknown as SDKOAuthMetadata,
-        clientInformation: metadata.clientInfo,
-        codeVerifier: metadata.codeVerifier,
-        authorizationCode,
-        resource,
-        fetchFn: this.createOAuthFetch(
-          oauthHeaders,
-          metadata.clientInfo,
-          metadata.allowedDomains,
-          metadata.allowedAddresses,
-        ),
-      }).catch((error: unknown) => {
+      const exchange = metadata.connect
+        ? exchangeThroughConnect(metadata.connect, metadata.userId, {
+            state: metadata.state,
+            code: authorizationCode,
+          })
+        : exchangeAuthorization(metadata.serverUrl, {
+            redirectUri: metadata.clientInfo.redirect_uris?.[0] || this.getDefaultRedirectUri(),
+            metadata: exchangeMetadata as unknown as SDKOAuthMetadata,
+            clientInformation: metadata.clientInfo,
+            codeVerifier: metadata.codeVerifier as string,
+            authorizationCode,
+            resource,
+            fetchFn: this.createOAuthFetch(
+              oauthHeaders,
+              metadata.clientInfo,
+              metadata.allowedDomains,
+              metadata.allowedAddresses,
+            ),
+          });
+      const tokens = await exchange.catch((error: unknown) => {
         throw getSafeOAuthError(error, 'OAuth token exchange failed');
       });
 
@@ -1833,6 +1891,8 @@ export class MCPOAuthHandler {
     refreshToken: string,
     metadata: {
       serverName: string;
+      /** Whose tokens: the connect service is asked in their name. */
+      userId?: string;
       serverUrl?: string;
       clientInfo?: OAuthClientInformation;
       storedTokenEndpoint?: string;
@@ -1850,6 +1910,33 @@ export class MCPOAuthHandler {
     logger.debug(`[MCPOAuth] Refreshing tokens for ${metadata.serverName}`);
 
     try {
+      /** TENANT-ONLY: renewal of a sign-in with Vera's app, after the same check that the stored one is this server's. */
+      const connect = connectAppOf(config);
+      if (connect) {
+        if (metadata.storedServerUrl !== undefined || metadata.clientSource !== undefined) {
+          this.assertStoredClientBinding(
+            metadata.serverName,
+            metadata.serverUrl,
+            metadata.clientInfo,
+            {
+              token_endpoint: metadata.storedTokenEndpoint ?? '',
+              token_endpoint_auth_methods_supported: metadata.storedAuthMethods,
+              server_url: metadata.storedServerUrl ?? '',
+              client_source: metadata.clientSource,
+              resource: metadata.resource,
+            },
+            config,
+          );
+        }
+        const renewed = await refreshThroughConnect(
+          connect,
+          metadata.userId,
+          { serverName: metadata.serverName, refreshToken },
+          signal,
+        );
+        return this.processRefreshResponse(renewed, metadata.serverName, 'connect service');
+      }
+
       /** If we have stored client information from the original flow, use that first */
       if (metadata.clientInfo?.client_id) {
         logger.debug(
@@ -2255,11 +2342,18 @@ export class MCPOAuthHandler {
       clientSecret: string;
       revocationEndpoint?: string;
       revocationEndpointAuthMethodsSupported?: string[];
+      /** Set for a sign-in with Vera's app: the connect service revokes, in the person's name. */
+      connect?: ConnectApp;
+      userId?: string;
     },
     oauthHeaders: Record<string, string> = {},
     allowedDomains?: string[] | null,
     allowedAddresses?: string[] | null,
   ): Promise<void> {
+    if (metadata.connect) {
+      await revokeThroughConnect(metadata.connect, metadata.userId, { token, tokenType });
+      return;
+    }
     const revokeUrl: URL =
       metadata.revocationEndpoint != null
         ? new URL(metadata.revocationEndpoint)

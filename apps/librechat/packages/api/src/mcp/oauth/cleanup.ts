@@ -7,6 +7,7 @@ import type { MCPOAuthTokens } from './types';
 import { getMCPAppToolsPublicationGeneration } from '~/mcp/toolsChanged';
 import { getMCPOAuthLeaseId, MCPTokenStorage } from './tokens';
 import { MCPOAuthHandler } from './handler';
+import { connectAppOf } from './connect';
 import { isOAuthServer } from '~/mcp/utils';
 
 export function getMCPServerGeneration(config: ParsedServerConfig): string {
@@ -649,7 +650,10 @@ async function cleanupMCPServerOAuthWithFenceHeld({
     return;
   }
 
+  const connect = connectAppOf(serverConfig.oauth);
   const revocationMetadata = {
+    /** Vera's app, when the stored sign-in is one of it: its client id is the one the configuration names. */
+    ...(connect && clientInfo.client_id === serverConfig.oauth?.client_id && { connect, userId }),
     serverUrl: storedServerUrl,
     clientId: clientInfo.client_id,
     clientSecret: clientInfo.client_secret ?? '',
