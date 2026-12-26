@@ -34,7 +34,7 @@
 import { RULE_FILES, isMachineId } from "../../tenant/library-layout.mjs";
 import { userKeyOf } from "../../tenant/memory-bank.mjs";
 import { isValidSkillName } from "./lint.mjs";
-import { SkillError, agentActor, personActor, runActor } from "./store.mjs";
+import { OUTSIDE_MACHINE, SkillError, agentActor, personActor, runActor } from "./store.mjs";
 import { HttpError, MAX_FOLDER_BODY, SHA, asText, filesOf, readJson, referencesOf, sendJson } from "./http-util.mjs";
 import { buildBundle } from "./library-bundle.mjs";
 import { createLibraryMcp } from "./library-mcp.mjs";
@@ -75,7 +75,7 @@ function actorOf(headers, key) {
     return runActor(key, run);
   }
   if (machine === undefined) return personActor(key);
-  if (typeof machine !== "string" || !isMachineId(machine)) throw new HttpError(400, "x-vera-machine is not a machine id");
+  if (typeof machine !== "string" || !(machine === OUTSIDE_MACHINE || isMachineId(machine))) throw new HttpError(400, "x-vera-machine is not a machine id");
   const agent = headers["x-vera-agent"];
   return agentActor(key, { machine, agent: typeof agent === "string" && AGENT_NAME.test(agent) ? agent : "unknown" });
 }
