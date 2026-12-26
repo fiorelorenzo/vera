@@ -30,6 +30,7 @@ const TARGETS = {
     projects: ['projects'],
     settings: ['roster', 'records'],
   },
+  byAddress: ['account', 'delegated-work', 'projects', 'roster', 'records'],
 };
 
 let server;
@@ -326,7 +327,7 @@ describe('the erasure job', () => {
     expect((await jobs.get(ref)).releasable).toBe(true);
     asked = [];
     expect((await jobs.release(ref)).erasure).toMatchObject({ released: true });
-    expect(asked).toEqual(['settings done']);
+    expect(asked).toEqual(['settings done', 'code done']);
     expect(released).toEqual(['ada@example.com']);
     expect([...(await erasingAddresses())]).toEqual([]);
 
@@ -335,6 +336,46 @@ describe('the erasure job', () => {
     expect(last.userId).toBe(ADA);
     expect(last.addresses).toEqual([]);
     expect(last.email).not.toContain('ada');
+  });
+
+  it('offers the address back once a part has failed for an hour, then erases the account and calls nothing it missed by address erased', async () => {
+    const down = () => new Error('down');
+    answers = { projects: Array.from({ length: 4 }, down) };
+    const jobs = erasures();
+    const { ref } = await ask(jobs);
+    await jobs.run(ref);
+    expect((await jobs.get(ref)).releasable).toBeUndefined();
+    expect(await jobs.release(ref)).toMatchObject({ ok: false, code: 'too_early' });
+
+    clock += 3_600_000;
+    await jobs.tick();
+    expect((await jobs.get(ref)).releasable).toBe(true);
+    expect(eraseHead).not.toHaveBeenCalled();
+    asked = [];
+    expect((await jobs.release(ref)).erasure).toMatchObject({ released: true });
+    expect(asked).toEqual(['settings done', 'code done']);
+
+    await jobs.retry(ref);
+    const [person] = eraseHead.mock.calls.at(-1);
+    expect(person.addresses).toEqual([]);
+    let view = await jobs.get(ref);
+    expect(view.stores.find((store) => store.id === 'account')).toMatchObject({
+      state: 'kept',
+      detail: 'address_released',
+    });
+    expect(state(view, 'chats')).toBe('done');
+    expect(state(view, 'roster')).toBe('done');
+    expect(state(view, 'projects')).toBe('failed');
+
+    /** The part comes back and finds nothing by the account id: it looked for no address, so it says what it kept. */
+    answers = { projects: [{ projects: { state: 'nothing' } }] };
+    await jobs.retry(ref);
+    view = await jobs.get(ref);
+    expect(view.state).toBe('done');
+    expect(view.stores.find((store) => store.id === 'projects')).toMatchObject({
+      state: 'kept',
+      detail: 'address_released',
+    });
   });
 
   it('erases nothing while the person cannot be locked out', async () => {

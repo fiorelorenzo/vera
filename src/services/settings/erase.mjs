@@ -53,6 +53,16 @@ function tokenFiles(dir) {
   });
 }
 
+/** The address a token file is named by: the team Google server URL-encodes it (`a%2Bb@example.com.json`). */
+function addressOfFile(name) {
+  const stem = name.replace(/\.json$/, "");
+  try {
+    return decodeURIComponent(stem).toLowerCase();
+  } catch {
+    return stem;
+  }
+}
+
 /** Whether a file says any of `needles`. */
 function says(path, needles) {
   let text;
@@ -122,13 +132,13 @@ export function createSettingsEraser({ settings, accounts, linkedAccounts, store
   const removedHomes = new Map();
 
   /**
-   * The team Google server keeps one token file a Google account, named by it (`sidecars/gws`). Theirs are those named by an address of theirs; one of
-   * another Google account names nobody here, and the person is told it stays.
+   * Where the team Google server writes token files (not under the OAuth 2.1 sign-in the compose install runs, which it keeps encrypted and by
+   * token), each is named by its Google account. Theirs are those named by an address of theirs; one of another account names nobody here.
    */
   function teamTokens({ email, addresses }) {
     const mine = new Set([...addresses, email].filter(Boolean).map(normalizeEmail));
     const all = tokenFiles(join(dataDir, "gws"));
-    const theirs = all.filter((file) => mine.has(file.account.replace(/\.json$/, "")));
+    const theirs = all.filter((file) => mine.has(addressOfFile(file.account)));
     return { theirs, others: all.filter((file) => !theirs.includes(file)) };
   }
 

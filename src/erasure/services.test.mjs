@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { parse as parseYaml } from "yaml";
 import { signIdentity, IDENTITY_HEADER } from "../secrets/identity.mjs";
 import { createArtifactStore } from "../services/artifacts/store.mjs";
-import { eraseCodePerson } from "../services/code/erase.mjs";
+import { eraseCodePerson, holdPerson, isBeingErased } from "../services/code/erase.mjs";
 import { createStore as createCodeStore } from "../services/code/store.mjs";
 import { eraseEscalationPerson, escalationRemaining } from "../services/escalation/erase.mjs";
 import { createGateBroker } from "../services/escalation/gate-store.mjs";
@@ -532,6 +532,29 @@ test("settings: a Google account another connection also signs in to is not revo
   assert.deepEqual(results["linked-accounts"], { state: "kept", detail: "shared_provider", count: 1 });
   assert.equal(existsSync(join(r.dataDir, "gws-accounts", "mail-ada")), false);
   assert.equal(existsSync(join(r.dataDir, "gws-accounts", "mail-team")), true);
+});
+
+test("code: the hold is the account's and goes whole, though fewer addresses are sent when it is let go", () => {
+  const state = {};
+  const store = { state, update: (change) => change(state) };
+  holdPerson({ store }, { userId: "u-ada", addresses: ["ada@example.com", "old@example.com"] });
+  holdPerson({ store }, { userId: "u-bea", addresses: ["bea@example.com"] });
+  assert.equal(isBeingErased(state, "Old@example.com"), true);
+
+  holdPerson({ store }, { userId: "u-ada", addresses: [] }, { release: true });
+  assert.equal(isBeingErased(state, "old@example.com"), false);
+  assert.equal(isBeingErased(state, "ada@example.com"), false);
+  assert.equal(isBeingErased(state, "bea@example.com"), true);
+});
+
+test("settings: a team Google token file is found by the address its name encodes", async (t) => {
+  const r = settingsRig(t, { config: STAFF, fetchFn: async () => ({ ok: true, status: 200 }) });
+  mkdirSync(join(r.dataDir, "gws", "credentials"), { recursive: true });
+  const file = join(r.dataDir, "gws", "credentials", "ada%2Bwork@example.com.json");
+  writeFileSync(file, JSON.stringify({ refresh_token: "t-ada" }));
+
+  await r.erase.erase({ ...ada, addresses: [...ada.addresses, "ada+work@example.com"] });
+  assert.equal(existsSync(file), false);
 });
 
 test("settings: their sign-in to the team Google server is revoked and its file removed, another person's stays", async (t) => {

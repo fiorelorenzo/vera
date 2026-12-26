@@ -32,6 +32,10 @@ const LEASE_MS = 2 * 60_000;
 const SERVICE_TIMEOUT_MS = 10 * 60_000;
 const TICK_MS = 30_000;
 const LOCK = 'erasure';
+/** A part failing this long no longer keeps the address from being given back. */
+const STUCK_MS = 60 * 60_000;
+/** The services that refuse the address of a person being erased until told it is over. */
+const HOLDERS = ['settings', 'code'];
 /** A call that failed this way never reached the service, so it erased nothing. */
 const NEVER_SENT = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EHOSTUNREACH', 'EAI_AGAIN']);
 
@@ -63,6 +67,10 @@ function erasureModel() {
       unrevoked: { type: [String], default: undefined },
       /** An administrator gave the address back while the rest is still being erased: nothing is matched by it from then on. */
       released: { type: Boolean },
+      /** The stores matched by address that had not finished when it was given back: they never read erased. */
+      unmatched: { type: [String], default: undefined },
+      /** The services still keeping the given-back address refused, until one hears it is over. */
+      holds: { type: [String], default: undefined },
       /** Push subscriptions the lockout removed. */
       devices: { type: Number },
       stores: {
@@ -75,6 +83,8 @@ function erasureModel() {
             count: Number,
             passedOn: Number,
             detail: String,
+            /** Since when it has been failing without a break. */
+            failedAt: Date,
           },
         ],
         default: [],
@@ -94,7 +104,7 @@ function erasureModel() {
   return mongoose.model('TenantErasure', schema);
 }
 
-/** `TENANT_ERASURE`: `{ services: { <name>: url }, stores: { head: [ids], <name>: [ids] } }`, or null. */
+/** `TENANT_ERASURE`: `{ services: { <name>: url }, stores: { head: [ids], <name>: [ids] }, byAddress: [ids] }`, or null. */
 function targetsFromEnv(env = process.env) {
   try {
     const value = JSON.parse(env.TENANT_ERASURE ?? '');
@@ -109,14 +119,22 @@ const cancellable = (job) =>
   !job.touched &&
   !job.stores.some((store) => store.state === 'done' || store.count > 0 || store.passedOn > 0);
 
-/** Whether the address can be given again before the job is over: the account itself is erased, and only the rest is waited for. */
-const releasable = (job) =>
+/**
+ * Whether the address can be given again before the job is over: the person is locked out, and either the account itself is erased or a part
+ * has been failing for long enough that waiting for it would keep the address for good.
+ */
+const releasable = (job, at) =>
   OPEN.includes(job.state) &&
   !job.released &&
-  job.stores.some((store) => store.id === 'account' && SETTLED.has(store.state));
+  job.locked &&
+  job.stores.some(
+    (store) =>
+      (store.id === 'account' && SETTLED.has(store.state)) ||
+      (store.state === 'failed' && store.failedAt && at - store.failedAt >= STUCK_MS),
+  );
 
 /** What an administrator, and the person asking, may read of a job: nothing that names who was erased. */
-const viewOf = (job) => ({
+const viewOf = (job, at) => ({
   ref: job.ref,
   person: job.opaque,
   by: job.by,
@@ -125,7 +143,7 @@ const viewOf = (job) => ({
   ...(job.finishedAt ? { finishedAt: job.finishedAt } : {}),
   ...(job.state === 'waiting' && job.nextAttemptAt ? { nextAttemptAt: job.nextAttemptAt } : {}),
   ...(cancellable(job) ? { cancellable: true } : {}),
-  ...(releasable(job) ? { releasable: true } : {}),
+  ...(releasable(job, at) ? { releasable: true } : {}),
   ...(job.released ? { released: true } : {}),
   stores: job.stores.map(({ id, state, count, passedOn, detail }) => ({
     id,
@@ -147,6 +165,24 @@ function answered(store, answer) {
   store.count = count || undefined;
   store.passedOn = passedOn || undefined;
   store.detail = settledBefore ? (detail ?? store.detail) : detail;
+}
+
+/**
+ * What the record may say after a part answered: a store matched by an address that was given back before it finished never reads erased, and
+ * a failure is dated from its start.
+ */
+function settle(job, at) {
+  for (const store of job.stores) {
+    if (job.unmatched?.includes(store.id) && (store.state === 'done' || store.state === 'nothing')) {
+      store.state = 'kept';
+      store.detail = 'address_released';
+    }
+    if (store.state !== 'failed') {
+      delete store.failedAt;
+    } else {
+      store.failedAt ??= new Date(at);
+    }
+  }
 }
 
 const fail = (stores, detail) => {
@@ -327,6 +363,26 @@ function createErasures(deps) {
     }
   }
 
+  /** Tells the services still holding a given-back address that it is free; those that do not answer are told on a later run. */
+  async function dropHolds(job) {
+    const targets = deps.targets();
+    const person = await personOf(job);
+    const left = [];
+    for (const name of job.holds) {
+      const url = targets?.services[name];
+      try {
+        if (!url) {
+          throw new Error('switched off');
+        }
+        await call(`${url}/done`, 'POST', person);
+      } catch (error) {
+        logger.warn(`[tenant/erasure] ${job.ref}: ${name} still holds the address: ${error.message}`);
+        left.push(name);
+      }
+    }
+    job.holds = left;
+  }
+
   async function advance(job, save, fence) {
     const targets = deps.targets();
     if (!targets) {
@@ -358,6 +414,10 @@ function createErasures(deps) {
         await save();
       },
     });
+    if (job.holds?.length) {
+      await fence();
+      await dropHolds(job);
+    }
     const person = await personOf(job);
     const owned = (name) => job.stores.filter((store) => store.by === name);
     const off = (name) => name !== 'head' && !targets.services[name];
@@ -416,8 +476,8 @@ function createErasures(deps) {
       }
       await save();
     }
-    /** The head last: its records say what is the person's, and the services read them. */
-    if (job.stores.some((store) => store.by !== 'head' && !SETTLED.has(store.state))) {
+    /** The head last: its records say what is the person's, and the services read them. An address given back stops it waiting for them. */
+    if (!job.released && job.stores.some((store) => store.by !== 'head' && !SETTLED.has(store.state))) {
       return undefined;
     }
     const head = owned('head');
@@ -503,8 +563,9 @@ function createErasures(deps) {
           return;
         }
         job.asked ??= [];
-        const save = () =>
-          Jobs.updateOne(
+        const save = () => {
+          settle(job, now());
+          return Jobs.updateOne(
             { ref },
             {
               $set: {
@@ -513,10 +574,12 @@ function createErasures(deps) {
                 touched: job.touched,
                 asked: job.asked,
                 ...(job.unrevoked === undefined ? {} : { unrevoked: job.unrevoked }),
+                ...(job.holds === undefined ? {} : { holds: job.holds }),
                 ...(job.devices === undefined ? {} : { devices: job.devices }),
               },
             },
           );
+        };
         try {
           await advance(job, save, fence);
         } catch (error) {
@@ -601,8 +664,8 @@ function createErasures(deps) {
   }
 
   /**
-   * Gives the address of an erasure that cannot finish back, once the account itself is erased: the job stays open for the rest, which from then on
-   * is looked for by the account id alone.
+   * Gives the address of an erasure that cannot finish back (`releasable`): the job stays open for the rest, the head's part included, which
+   * from then on is looked for by the account id alone. What is matched by address and had not finished reads `kept`.
    * @returns {Promise<{ ok: true, erasure: object } | { ok: false, status: number, code: string }>}
    */
   async function releaseHeldAddress(ref) {
@@ -612,22 +675,31 @@ function createErasures(deps) {
         if (!job) {
           return { ok: false, status: 404, code: 'not_found' };
         }
-        if (!releasable(job)) {
+        if (!releasable(job, now())) {
           return { ok: false, status: 409, code: 'too_early' };
         }
-        /** The Settings service refuses it in a tenant file too, until told it is over for this address. */
-        const settings = deps.targets()?.services.settings;
-        if (settings && job.asked?.includes('settings')) {
-          await fence();
-          try {
-            await call(`${settings}/done`, 'POST', await personOf(job));
-          } catch (error) {
-            logger.warn(`[tenant/erasure] ${ref}: settings kept the address: ${error.message}`);
-            return { ok: false, status: 502, code: 'unreachable' };
-          }
-        }
+        const byAddress = deps.targets()?.byAddress ?? [];
+        job.released = true;
+        job.unmatched = job.stores
+          .filter((store) => byAddress.includes(store.id) && !SETTLED.has(store.state))
+          .map((store) => store.id);
+        /** Each keeps the address refused (the Settings service in a tenant file, the code service on a card) until told. */
+        job.holds = HOLDERS.filter((name) => job.asked?.includes(name));
+        await fence();
         await deps.releaseAddress(job.email);
-        await Jobs.updateOne({ ref }, { $set: { released: true } });
+        await Jobs.updateOne(
+          { ref },
+          {
+            $set: {
+              released: true,
+              unmatched: job.unmatched,
+              holds: job.holds,
+              nextAttemptAt: new Date(now()),
+            },
+          },
+        );
+        await dropHolds(job);
+        await Jobs.updateOne({ ref }, { $set: { holds: job.holds } });
         return { ok: true, erasure: await get(ref) };
       },
       () => ({ ok: false, status: 409, code: 'busy' }),
@@ -636,12 +708,13 @@ function createErasures(deps) {
 
   async function get(ref) {
     const job = await Jobs.findOne({ ref }).lean();
-    return job ? viewOf(job) : null;
+    return job ? viewOf(job, now()) : null;
   }
 
   /** Every job, the newest first. */
   async function list() {
-    return (await Jobs.find({}).sort({ createdAt: -1 }).limit(200).lean()).map(viewOf);
+    const jobs = await Jobs.find({}).sort({ createdAt: -1 }).limit(200).lean();
+    return jobs.map((job) => viewOf(job, now()));
   }
 
   /** An administrator asks again now, without waiting for the next turn. */

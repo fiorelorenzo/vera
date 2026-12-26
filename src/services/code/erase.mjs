@@ -8,15 +8,18 @@ const lower = (text) => String(text ?? "").toLowerCase();
 const fingerprint = (address) => createHash("sha256").update(lower(address)).digest("hex");
 
 /** Whether a card may not be taken for `person` (an address): their erasure is running. */
-export const isBeingErased = (state, person) => Boolean(person) && Boolean(state.erasing?.includes(fingerprint(person)));
+export const isBeingErased = (state, person) => Boolean(person) && Object.values(state.erasing ?? {}).some((held) => held.includes(fingerprint(person)));
 
-/** Stops cards being taken for their addresses, or (`release`) lets them again. Only fingerprints are kept. */
-export function holdPerson({ store }, { addresses }, { release = false } = {}) {
+/**
+ * Stops cards being taken for their addresses, or (`release`) lets them again. The hold is the account's, and goes whole: by then the head may
+ * send fewer addresses than it was taken for. Only fingerprints are kept.
+ */
+export function holdPerson({ store }, { userId, addresses }, { release = false } = {}) {
   store.update((state) => {
-    const theirs = new Set(addresses.map(fingerprint));
-    const others = (state.erasing ?? []).filter((each) => !theirs.has(each));
-    const next = release ? others : [...others, ...theirs];
-    if (next.length > 0) state.erasing = next;
+    const held = { ...state.erasing };
+    if (release) delete held[userId];
+    else if (addresses.length > 0) held[userId] = [...new Set([...(held[userId] ?? []), ...addresses.map(fingerprint)])];
+    if (Object.keys(held).length > 0) state.erasing = held;
     else delete state.erasing;
   });
 }

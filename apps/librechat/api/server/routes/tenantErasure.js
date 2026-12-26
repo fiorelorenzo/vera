@@ -230,9 +230,10 @@ members.post('/erasures/:ref/release', managesPeople, async (req, res) => {
     return res.status(403).json({ code: 'forbidden' });
   }
   try {
-    const released = await defaultErasures().release(String(req.params.ref));
+    const erasures = defaultErasures();
+    const released = await erasures.release(String(req.params.ref));
     return released.ok
-      ? res.json({ erasure: released.erasure })
+      ? res.json({ erasure: await runFor(released.erasure.ref, erasures) })
       : res.status(released.status).json({ code: released.code });
   } catch (error) {
     logger.error(`[tenant/erasure] release: ${error?.message ?? error}`);

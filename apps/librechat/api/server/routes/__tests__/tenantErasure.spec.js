@@ -184,6 +184,6 @@ describe('cancelling an erasure', () => {
     const res = await request(app).post('/people/erasures/r1/cancel');
     expect(res.status).toBe(409);
     expect(res.body.code).toBe('too_late');
-    expect(mockCancel).toHaveBeenCalledWith('r1', ADMIN.id);
+    expect(mockCancel).toHaveBeenCalledWith('r1', ADMIN.id, expect.any(Function));
   });
 });

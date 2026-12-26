@@ -145,6 +145,7 @@ const DETAILS = [
   'no_answer',
   'no_config',
   'not_configured',
+  'address_released',
   'not_revoked',
   'not_verified',
   'off',
