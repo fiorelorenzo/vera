@@ -1,3 +1,5 @@
+<!-- reference: English only -->
+
 # People, roles and ownership
 
 One installation has one tenant file and any number of people. Each person sees and answers only their own runs, questions, pushes, memory, browser profiles, pages and artifacts, and what a person may do is what their role grants. There is no single-user mode and no flag: a call with no signed identity is refused, and a record with no stamp belongs to the owner (`access.owner`, required in the tenant file).

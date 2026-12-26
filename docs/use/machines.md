@@ -1,0 +1,18 @@
+# Your machines
+
+Connect the computer where your coding tools run, and they get your memory, skills and rules. It takes a permission ([Connecting your accounts](connected-accounts.md)).
+
+## Connect one
+
+1. Open **Settings**, then **Connections**, then **Machines**.
+2. Press **Connect a machine**, give it a name and choose **What it receives**.
+3. Copy the command and run it on the computer (Linux or macOS, no administrator rights needed).
+4. Back in Vera, check that the code matches the one in the terminal, then press **Approve**. If it is not yours, press **It is not mine**.
+
+The command holds no key: the computer gets one only after you approve it.
+
+## Change or remove
+
+On the machine's row, the switches under **What it can reach** hold from its next call. **Disconnect** ends its key at once; **Remove** then takes the row away.
+
+An administrator sees which machines are connected, not what you keep on them.
