@@ -13,13 +13,24 @@ import { fileURLToPath } from "node:url";
 const SHIM = join(dirname(fileURLToPath(import.meta.url)), "mcp-shim.mjs");
 
 // Answers every tools/call with the text its `pageHex` argument carries (hex, so a rendered page may hold line breaks the
-// shim refuses in a real argument): the page it "renders".
+// shim refuses in a real argument): the page it "renders". `seesHex`, given by a call the browser server gets, is what the
+// page holds beyond any call's own words: what the shim reads on it afterwards (its probe for a bot wall) and what a
+// snapshot the shim takes for itself returns.
 const FAKE_CHROME = `
 import { createInterface } from "node:readline";
+let sees = "";
 createInterface({ input: process.stdin }).on("line", (l) => {
   const m = JSON.parse(l);
   const a = m.params?.arguments ?? {};
-  console.log(JSON.stringify({ jsonrpc: "2.0", id: m.id, result: { isError: a.fail === true, content: [{ type: "text", text: a.echo === true ? JSON.stringify(a) : a.pageHex ? Buffer.from(a.pageHex, "hex").toString() : "ok" }] } }));
+  const own = String(m.id).startsWith("vera-secret-");
+  if (a.seesHex) sees = Buffer.from(a.seesHex, "hex").toString();
+  let text = a.echo === true ? JSON.stringify(a) : a.pageHex ? Buffer.from(a.pageHex, "hex").toString() : "ok";
+  if (own && m.params.name === "take_snapshot") text = sees;
+  // The pages the debugging port lists, and whether a message is being written on one: its text says so.
+  if (own && m.params.name === "list_pages") text = "## Pages\\n" + JSON.parse(process.env.FAKE_PAGES).map((p, i) => (i + 1) + ": " + p.url + (i === 0 ? " [selected]" : "")).join("\\n");
+  if (own && String(a.function).includes("aria-readonly")) text = "\`\`\`json\\n" + sees.includes("half a message") + "\\n\`\`\`";
+  if (own && String(a.function).includes("cf-turnstile")) text = "\`\`\`json\\n" + JSON.stringify({ title: "", text: sees, extras: "" }) + "\\n\`\`\`";
+  console.log(JSON.stringify({ jsonrpc: "2.0", id: m.id, result: { isError: a.fail === true, content: [{ type: "text", text }] } }));
 });
 `;
 
@@ -65,7 +76,7 @@ async function withShim(t, env, fn, { pages = [] } = {}) {
   await new Promise((r) => service.listen(0, "127.0.0.1", r));
   const port = service.address().port;
   const shim = spawn(process.execPath, [SHIM, "--", process.execPath, child, "--browserUrl", `http://127.0.0.1:${cdp.address().port}`], {
-    env: { ...process.env, BROWSER_GATE_URL: `http://127.0.0.1:${port}/browser-gate`, BROWSER_BROKER_URL: "http://127.0.0.1:1/ensure", BROWSER_BROKER_TIMEOUT_MS: "300", ...env },
+    env: { ...process.env, BROWSER_GATE_URL: `http://127.0.0.1:${port}/browser-gate`, BROWSER_BROKER_URL: "http://127.0.0.1:1/ensure", BROWSER_BROKER_TIMEOUT_MS: "300", FAKE_PAGES: JSON.stringify(pages), ...env },
     stdio: ["pipe", "pipe", "ignore"],
   });
   const replies = new Map();
@@ -86,8 +97,9 @@ async function withShim(t, env, fn, { pages = [] } = {}) {
     rmSync(dir, { recursive: true, force: true });
   });
   const call = async (id, name, rawArgs) => {
-    const { page, ...rest } = rawArgs ?? {};
-    const args = page === undefined ? rest : { ...rest, pageHex: Buffer.from(page).toString("hex") };
+    const { page, sees, ...args } = rawArgs ?? {};
+    if (page !== undefined) args.pageHex = Buffer.from(page).toString("hex");
+    if (sees !== undefined) args.seesHex = Buffer.from(sees).toString("hex");
     shim.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id, method: "tools/call", params: { name, arguments: args } })}\n`);
     const deadline = Date.now() + 8000;
     while (!replies.has(id)) {
@@ -129,9 +141,29 @@ test("a normal page, and a challenge-shaped string from a tool that does not ren
 test("a challenge when the service cannot answer still tells the model to stop, and returns the page", async (t) => {
   await withShim(t, {}, async ({ call, answers }) => {
     answers.challenge = "not an object";
-    const result = await call(1, "navigate_page", { page: "Verifying you are human" });
-    assert.match(textOf(result), /Verifying you are human/);
+    const result = await call(1, "navigate_page", { page: "Successfully navigated.", sees: "Verifying you are human" });
+    assert.match(textOf(result), /Successfully navigated/);
     assert.match(textOf(result), /no handoff could be raised/);
+  });
+});
+
+const LISTING = "## Pages\n1: Shop (https://shop.example.test/) [selected]\n2: Just a moment... (https://dash.cloudflare.com/security)";
+
+test("another tab's title or address raises nothing: not in a listing, not beside the page that was opened", async (t) => {
+  await withShim(t, {}, async ({ call, seen }) => {
+    await call(1, "list_pages", { page: LISTING });
+    await call(2, "new_page", { url: "https://shop.example.test/", page: LISTING, sees: "Welcome to the shop" });
+    await call(3, "navigate_page", { url: "https://shop.example.test/", page: `Successfully navigated.\n${LISTING}` });
+    await call(4, "take_snapshot", { page: `uid=1_0 RootWebArea "Shop"\n${LISTING}` });
+    assert.equal(seen.filter((s) => s.url.endsWith("/challenge")).length, 0);
+  });
+});
+
+test("a wall on the page that was opened is caught, though the call's own words say nothing of it", async (t) => {
+  await withShim(t, {}, async ({ call, seen }) => {
+    const result = await call(1, "new_page", { url: "https://shop.example.test/", page: LISTING, sees: "Attendi mentre verifichiamo il browser" });
+    assert.match(textOf(result), /A handoff was raised/);
+    assert.equal(seen.filter((s) => s.url.endsWith("/challenge"))[0].body.signal, "phrase:verifichiamo-browser");
   });
 });
 
@@ -164,28 +196,24 @@ test("the pre-filter judges a click by the label its uid had in the last snapsho
   }, { pages: [{ url: "https://example.test/billing", title: "Billing" }] });
 });
 
-test("an open billing tab does not make an ordinary click a candidate; a checkout page makes an unreadable one", async (t) => {
+test("an open billing tab does not make anything a candidate on another page, and an Enter on a page never read is read first", async (t) => {
   const { browserPolicy } = await import("../src/services/escalation/browser-gate.mjs");
-  const asked = async (pages, steps) => {
-    let out;
-    await withShim(t, { BROWSER_INITIATOR: "person" }, async ({ call, seen, answers }) => {
-      answers.policy = browserPolicy();
-      await steps(call);
-      out = seen.filter((s) => s.url.endsWith("/browser-gate")).map((s) => s.body.tool);
-    }, { pages });
-    return out;
-  };
-  const billing = [{ url: "https://billing-cost.console.alibabacloud.com/home/intl/record", title: "Billing" }, { url: "https://dashboard.stripe.com/payments", title: "Payments" }];
-  assert.deepEqual(await asked(billing, async (call) => {
+  await withShim(t, { BROWSER_INITIATOR: "person" }, async ({ call, seen, answers }) => {
+    answers.policy = browserPolicy();
     await call(1, "click", { uid: "9_9" });
     await call(2, "navigate_page", { type: "url", url: "https://example.test/payments/payment-history" });
     await call(3, "fill", { uid: "9_9", value: "search words" });
+    await call(10, "list_console_messages", { sees: 'uid=1_0 RootWebArea "Inbox" url="https://example.test/inbox"\n  uid=1_1 searchbox "Search" focusable focused' });
     await call(4, "press_key", { key: "Enter" });
-  }), []);
-  assert.deepEqual(await asked([{ url: "https://example.test/checkout", title: "Checkout" }], async (call) => {
-    await call(1, "click", { uid: "9_9" });
-    await call(2, "navigate_page", { type: "url", url: "https://example.test/home" });
-  }), ["click"]);
+    assert.deepEqual(seen.filter((s) => s.url.endsWith("/browser-gate")).map((s) => s.body.tool), []);
+  }, { pages: [{ url: "https://example.test/checkout", title: "Checkout" }, { url: "https://dashboard.stripe.com/payments", title: "Payments" }] });
+  // The page acted on is itself where a payment is confirmed, and its snapshot says so: asked.
+  await withShim(t, { BROWSER_INITIATOR: "person" }, async ({ call, seen, answers }) => {
+    answers.policy = browserPolicy();
+    await call(10, "list_console_messages", { sees: 'uid=1_0 RootWebArea "Checkout" url="https://example.test/checkout"' });
+    await call(1, "press_key", { key: "Enter" });
+    assert.deepEqual(seen.filter((s) => s.url.endsWith("/browser-gate")).map((s) => s.body.tool), ["press_key"]);
+  });
 });
 
 test("typing a card number is a candidate and a search is not", async (t) => {
@@ -240,17 +268,66 @@ test("a tool that only echoes page text is not read for labels, so a page cannot
   }, { pages: [] });
 });
 
-test("once a tree was returned, a click on a uid the shim holds no label for is asked; before one it is not", async (t) => {
+test("a click on a uid the shim holds no label for takes a fresh snapshot and is judged by what it finds, or not run", async (t) => {
   const { browserPolicy } = await import("../src/services/escalation/browser-gate.mjs");
   await withShim(t, { BROWSER_INITIATOR: "person" }, async ({ call, seen, answers }) => {
     answers.policy = browserPolicy();
-    await call(1, "click", { uid: "9_9" });
-    assert.equal(seen.filter((s) => s.url.endsWith("/browser-gate")).length, 0);
-    await call(2, "take_snapshot", { page: SNAP(["4_1", "link", "Home"]) });
-    await call(3, "click", { uid: "9_9" });
-    const [asked] = seen.filter((s) => s.url.endsWith("/browser-gate")).map((s) => s.body);
-    assert.deepEqual([asked.args.uid, asked.target.snapshotted, asked.target.elements[0].found], ["9_9", true, false]);
+    await call(1, "take_snapshot", { page: SNAP(["4_1", "link", "Home"]) });
+    await call(10, "list_console_messages", { sees: SNAP(["4_1", "link", "Home"], ["5_1", "button", "Open menu"]) });
+    const found = await call(2, "click", { uid: "5_1" });
+    assert.equal(found.isError, false);
+    assert.equal(seen.filter((s) => s.url.endsWith("/browser-gate")).length, 0, "an ordinary button, once read, is no question");
+    await call(11, "list_console_messages", { sees: SNAP(["6_1", "button", "Pay now"]) });
+    await call(3, "click", { uid: "6_1" });
+    assert.deepEqual(seen.filter((s) => s.url.endsWith("/browser-gate")).map((s) => s.body.target.elements[0].name), ["Pay now"]);
+    const gone = await call(4, "click", { uid: "9_9" });
+    assert.equal(gone.isError, true);
+    assert.match(textOf(gone), /not on the page now/);
+    assert.equal(seen.filter((s) => s.url.endsWith("/browser-gate")).length, 1, "nothing was asked about it");
   }, { pages: [{ url: "https://example.test/home", title: "Home" }] });
+});
+
+test("a script never reaches the gate: none runs on a money or message page, and elsewhere one seen to act is refused", async (t) => {
+  const { browserPolicy } = await import("../src/services/escalation/browser-gate.mjs");
+  const pages = [
+    { url: "https://example.test/", title: "Example" },
+    { url: "https://dashboard.stripe.com/payments", title: "Payments" },
+    { url: "https://mail.google.com/mail/u/0/#inbox", title: "Posta in arrivo" },
+    { url: "https://shop.test/checkout", title: "Cassa" },
+  ];
+  await withShim(t, { BROWSER_INITIATOR: "person" }, async ({ call, seen, answers }) => {
+    answers.policy = browserPolicy();
+    let id = 0;
+    const run = async (pageId, source = "() => document.title") => call(++id, "evaluate_script", { pageId, function: source });
+    assert.equal((await run(1)).isError, false);
+    for (const source of ["() => document.forms[0].submit()", "() => fetch('/pay', {method: 'POST'})", "() => { document.title = 'x' }"]) {
+      const result = await run(1, source);
+      assert.equal(result.isError, true, source);
+      assert.match(textOf(result), /Not run: `evaluate_script` was refused because it .*use the page's own controls/);
+    }
+    // The page it targets decides, whatever else is open and however harmless the script.
+    for (const pageId of [2, 3, 4]) {
+      const result = await run(pageId);
+      assert.equal(result.isError, true, pages[pageId - 1].url);
+      assert.match(textOf(result), /scripts are off .*take_snapshot or take_screenshot/);
+    }
+    await call(++id, "take_snapshot", { sees: "half a message" });
+    assert.match(textOf(await run(1)), /scripts are off/, "a box holds words");
+    await call(++id, "take_snapshot", { sees: "nothing" });
+    assert.equal((await run(1)).isError, false);
+    // A navigation's script runs on the page it opens.
+    assert.match(textOf(await call(++id, "navigate_page", { pageId: 1, url: "https://web.whatsapp.com/", initScript: "1" })), /scripts are off/);
+    assert.equal((await call(++id, "navigate_page", { pageId: 1, url: "https://example.test/", initScript: "localStorage.setItem('a', 'b')" })).isError, true);
+    assert.equal((await call(++id, "navigate_page", { pageId: 1, url: "javascript:document.forms[0].submit()" })).isError, true);
+    assert.equal(seen.filter((s) => s.url.endsWith("/browser-gate") && s.body.tool === "evaluate_script").length, 0);
+  }, { pages });
+});
+
+test("with the policy unreachable no script runs, since a money page cannot be told, and nothing is asked", async (t) => {
+  await withShim(t, {}, async ({ call, seen }) => {
+    assert.equal((await call(1, "evaluate_script", { function: "() => document.title" })).isError, true);
+    assert.equal(seen.filter((s) => s.url.endsWith("/browser-gate")).length, 0);
+  }, { pages: [{ url: "https://example.test/", title: "Example" }] });
 });
 
 test("Enter is a candidate when the newest tree has a button that would pay, and carries those buttons to the service", async (t) => {

@@ -1103,6 +1103,13 @@ describe('MCPManager', () => {
       expect(params.arguments._meta).toEqual({ 'vera/identity': 'forged' });
     });
 
+    it('tells a shim that closes a turn’s tabs which conversation the call is of', async () => {
+      const params = await paramsSentTo(stdio([shim, '--turn-tabs', '--', 'chrome']), {
+        requestBody: { conversationId: 'convo-1' },
+      });
+      expect(params._meta).toEqual({ 'librechat/conversationId': 'convo-1' });
+    });
+
     it('signs nothing for a call with no agent, so the shim refuses it', async () => {
       expect(
         (await paramsSentTo(stdio([shim, '--workspace-tools', '--', 'chrome']), {}))._meta,

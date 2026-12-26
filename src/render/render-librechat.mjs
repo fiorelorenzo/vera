@@ -23,7 +23,7 @@ import { textIn } from "./tenant-text.mjs";
 import { legalPage } from "./render-legal.mjs";
 import { SANDBOX_PATH, appsSandbox } from "../tenant/apps-host.mjs";
 import { isBrowserMount } from "../../guard/gated-tools.mjs";
-import { offersHandoff, profileOfMount, wantsWorkspaceTools, withShimFlag, WORKSPACE_TOOLS_FLAG } from "../services/browser-broker/profile-mount.mjs";
+import { offersHandoff, profileOfMount, wantsWorkspaceTools, withShimFlag, TURN_TABS_FLAG, WORKSPACE_TOOLS_FLAG } from "../services/browser-broker/profile-mount.mjs";
 import { identityPlaceholder, identityServers } from "../tenant/access-export.mjs";
 import { IDENTITY_HEADER } from "../secrets/identity.mjs";
 import { agentMode } from "../tenant/capabilities.mjs";
@@ -177,6 +177,8 @@ function buildServerEntry(server, tenant) {
     if (server.transport.args.some((a) => String(a).endsWith("browser-guard/mcp-shim.mjs"))) {
       // The key the service demands on /browser-gate/secret/* and /challenge, from the head's env (`secrets.env`).
       entry.env = { ...entry.env, BROWSER_INITIATOR: "person", BROWSER_GATE_KEY: "${BROWSER_GATE_KEY}" };
+      // The tabs a chat's turn opens are closed when it ends, on every browser mount.
+      if (isBrowserMount(server.name)) entry.args = withShimFlag(entry.args, TURN_TABS_FLAG);
     }
     // A mount that hands its own profile's screen over (`--handoff-tools`) is told which profile, where the escalation service is and who is asking,
     // by its environment and never by an argument or a tool argument: the URL names the profile, the bearer is the head's key the shim already holds
