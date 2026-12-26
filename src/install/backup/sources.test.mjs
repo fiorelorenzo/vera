@@ -95,7 +95,7 @@ test("every person's workspace files are a tree of their own, read without stopp
   };
   const docker = { listVolumes: async () => [], volumeLabels: async () => null, pathsPresent: async () => [] };
   const steps = await installPlan(ctx, { docker, visible: [root] });
-  assert.deepEqual(steps.find((s) => s.meta.key === "workspace").meta, { kind: "tree", key: "workspace", paths: [], whole: true });
+  assert.deepEqual(steps.find((s) => s.meta.key === "workspace").meta, { kind: "tree", key: "workspace", paths: [], whole: true, excludes: ["./scratch"] });
   const without = await installPlan({ ...ctx, workspaceDir: join(root, "no-such-folder") }, { docker, visible: [root] });
   assert.ok(!without.some((s) => s.meta.key === "workspace"), "a feature that is off has no folder and no entry");
 });

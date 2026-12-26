@@ -115,8 +115,8 @@ finding, whose source is `{ repository, commit, command }` ([planning.md](planni
 calls, none of it is in a shared copy of the chat.
 
 Nothing of a check is stored but the chat's own message: the copy, what was installed and what was written are removed with the run (the
-next start of the workspace service removes what a crash left). The egress service's log (`registries.log`) has the registry hosts
-reached and the refusals, with no person in it.
+next start of the workspace service removes what a crash left, and a backup never carries the workspace's `scratch/`). The egress
+service's log (`registries.log`) has the registry hosts reached and the refusals, with no person in it.
 
 ## The copy
 
