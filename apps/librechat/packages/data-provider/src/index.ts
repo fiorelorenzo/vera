@@ -5,6 +5,7 @@ export * from './approvalDecline';
 export * from './decidedCall';
 export * from './approvalUnreadable';
 export * from './approvalShared';
+export * from './messageTools';
 export * from './cards';
 export * from './drawnTools';
 export * from './balance';

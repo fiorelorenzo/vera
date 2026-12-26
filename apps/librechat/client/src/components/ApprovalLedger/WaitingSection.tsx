@@ -3,14 +3,16 @@
  * is answered here; a paused chat and an artifact open where theirs is.
  */
 import { MessagesSquare, Shapes } from 'lucide-react';
-import { useEffect, useId, useRef } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
+import { useEffect, useId, useRef, useState } from 'react';
+import { useQueries, useQueryClient } from '@tanstack/react-query';
 import type { InitiativeRow } from '../Chat/Initiative/types';
 import { isProposal, planOf, rowOfPassword, useQuestionRows } from '../Chat/Asks/questionRows';
-import { useBrowserPanelEnabled } from '~/hooks/useBrowserLive';
 import { useWaiting, useWaitingChats } from './useWaiting';
 import useTenantSections from '~/hooks/Nav/useTenantSections';
+import { fetchStreamStatus, streamStatusQueryKey } from '~/data-provider/SSE/queries';
+import { sendRequests } from '../Chat/Messages/Send/pause';
 import { useGetStartupConfig } from '~/data-provider';
+import WaitingSends from './WaitingSends';
 import RowList from '../Chat/Initiative/RowList';
 import PlanApproval from '../Plans/PlanApproval';
 import { useLocalize } from '~/hooks';
@@ -34,11 +36,8 @@ export default function WaitingSection() {
   const proposals = asks.flatMap((ask) =>
     ask.status === 'pending' && isProposal(ask) ? [planOf(ask)!.id] : [],
   );
-  const browserPanel = useBrowserPanelEnabled();
   const passwords = asks.flatMap((ask) =>
-    ask.kind === 'password' && ask.status === 'pending'
-      ? [rowOfPassword(ask, localize, browserPanel)]
-      : [],
+    ask.kind === 'password' && ask.status === 'pending' ? [rowOfPassword(ask, localize)] : [],
   );
   const queryClient = useQueryClient();
   /** What stops waiting has joined the record below. */
@@ -46,31 +45,64 @@ export default function WaitingSection() {
     void queryClient.invalidateQueries(LEDGER_QUERY_KEY);
   }, [count, queryClient]);
 
-  const chats: InitiativeRow[] = chatIds.map((conversationId) => {
-    const chat = waiting?.chats.find((each) => each.conversationId === conversationId);
-    let note: string | undefined;
-    if (chat != null) {
-      note =
-        chat.tools.length === 0
-          ? localize('com_ui_waiting_chat_question')
-          : localize('com_ui_waiting_chat_approval', {
-              0: chat.tools.map(toolTitle).join(', '),
-            });
-    }
-    return {
-      id: `chat:${conversationId}`,
-      kind: 'question',
-      icon: MessagesSquare,
-      voice: localize('com_ui_waiting_chat'),
-      title: chat?.title ?? localize('com_ui_waiting_chat_untitled'),
-      note,
-      state: 'waiting',
-      facts: [],
-      links: [],
-      actions: [],
-      opens: { to: `/c/${conversationId}` },
-    };
+  /** A chat paused on messages is answered here, on their card; it stays once answered, to show them leaving. */
+  const [answered, setAnswered] = useState<readonly string[]>([]);
+  const watched = [...new Set([...chatIds, ...answered])];
+  const statuses = useQueries({
+    queries: watched.map((conversationId) => ({
+      queryKey: streamStatusQueryKey(conversationId),
+      queryFn: () => fetchStreamStatus(conversationId),
+      retry: false,
+      refetchInterval: answered.includes(conversationId) ? 1500 : (false as const),
+    })),
   });
+  const sending = new Set(answered);
+  watched.forEach((conversationId, index) => {
+    if (sendRequests(statuses[index].data?.pendingAction).length > 0) {
+      sending.add(conversationId);
+    }
+  });
+  const fresh = [...sending].filter((conversationId) => !answered.includes(conversationId));
+  useEffect(() => {
+    if (fresh.length > 0) {
+      setAnswered((held) => [...new Set([...held, ...fresh])]);
+    }
+  }, [fresh]);
+  const titleOf = (conversationId: string) =>
+    waiting?.chats.find((each) => each.conversationId === conversationId)?.title ??
+    localize('com_ui_waiting_chat_untitled');
+
+  const chats: InitiativeRow[] = chatIds
+    .filter((id) => !sending.has(id))
+    .map((conversationId) => {
+      const chat = waiting?.chats.find((each) => each.conversationId === conversationId);
+      let note: string | undefined;
+      if (chat != null) {
+        if (chat.tools.length === 0) {
+          note = localize('com_ui_waiting_chat_question');
+        } else {
+          note =
+            chat.asks != null && chat.asks.length > 0
+              ? chat.asks.join(' ')
+              : localize('com_ui_waiting_chat_approval', {
+                  0: chat.tools.map(toolTitle).join(', '),
+                });
+        }
+      }
+      return {
+        id: `chat:${conversationId}`,
+        kind: 'question',
+        icon: MessagesSquare,
+        voice: localize('com_ui_waiting_chat'),
+        title: chat?.title ?? localize('com_ui_waiting_chat_untitled'),
+        note,
+        state: 'waiting',
+        facts: [],
+        links: [],
+        actions: [],
+        opens: { to: `/c/${conversationId}` },
+      };
+    });
   const pages: InitiativeRow[] = artifacts.map((artifact) => ({
     id: `artifact:${artifact.slug}`,
     kind: 'question',
@@ -90,7 +122,8 @@ export default function WaitingSection() {
   drawn.current ||=
     startupConfig != null &&
     known &&
-    (chatIds.length === 0 || waiting !== undefined || titlesFailed);
+    (chatIds.length === 0 || waiting !== undefined || titlesFailed) &&
+    statuses.every((status) => !status.isInitialLoading);
   let said = localize('com_ui_waiting_checking');
   if (drawn.current) {
     said = count === 0 ? '' : localize('com_ui_waiting_count', { count });
@@ -112,6 +145,15 @@ export default function WaitingSection() {
           {localize('com_ui_waiting_failed')}
         </p>
       )}
+      {drawn.current &&
+        [...sending].map((conversationId) => (
+          <WaitingSends
+            key={conversationId}
+            conversationId={conversationId}
+            title={titleOf(conversationId)}
+            status={statuses[watched.indexOf(conversationId)]?.data}
+          />
+        ))}
       {proposals.map((planId) => (
         <div key={planId} className="mt-3">
           <PlanApproval planId={planId} />

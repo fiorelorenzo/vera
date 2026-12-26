@@ -16,6 +16,8 @@ export interface WaitingChat {
   title: string | null;
   /** The calls an approval holds; empty for a question the voice asked. */
   tools: string[];
+  /** The sentence each of those calls is asked with. */
+  asks?: string[];
   since: string;
 }
 

@@ -175,8 +175,6 @@ function blockFlags(tenant) {
     face: tenant.features.face === true,
     // Where a voice makes pictures the head is told its routes; with none switched on it offers no route at all.
     pictures: anyVoiceMakesPictures(tenant),
-    // approval cards are composed only where a model writes them (`models.services.cards`, the loader's default included).
-    cardComposer: serviceModelRef(tenant, "cards") !== undefined,
     // Texts in a person's name are written by their own model where one is named (the loader's default included).
     writer: serviceModelRef(tenant, "writing") !== undefined,
     // Payments and deletions are re-read before their card where a model is named for it (the loader's default included).
@@ -255,9 +253,6 @@ const pictureRoutesValue = (tenant) => `'${JSON.stringify(pictureRoutes(tenant))
 
 /** `TENANT_QUICK_PROMPTS`: the maximum, the model that writes the prompts and the tenant's fixed ones, as one JSON object in single quotes like `TENANT_TEXTS`. */
 const quickPromptsValue = (tenant) => `'${JSON.stringify({ max: tenant.quickPrompts?.max ?? 4, model: serviceModelRef(tenant, "quickPrompts") ?? null, fallback: tenant.quickPrompts?.fallback ?? [] }).replaceAll("'", "\\u0027")}'`;
-
-/** `TENANT_CARD_COMPOSER`: the model that composes approval cards, `{ model }` as one JSON object in single quotes like `TENANT_TEXTS`. */
-const cardComposerValue = (tenant) => `'${JSON.stringify({ model: serviceModelRef(tenant, "cards") }).replaceAll("'", "\\u0027")}'`;
 
 /**
  * `{ model }`, the model of `models.services.<job>`, for a job made inside a person's turn: it says the head runs it, and the Settings
@@ -429,8 +424,6 @@ function templateValues(tenant, { agentIds = {} } = {}) {
     pictureRoutesJson: pictureRoutesValue(tenant),
     // Only read inside the `quickPrompts` block, which only renders with `features.quickPrompts`.
     quickPromptsJson: quickPromptsValue(tenant),
-    // Only read inside the `cardComposer` block, which renders with a card model (`models.services.cards`).
-    cardComposerJson: cardComposerValue(tenant),
     // Only read inside the `writer` block.
     writerJson: turnJobValue(tenant, "writing"),
     // Only read inside the `secondRead` block.

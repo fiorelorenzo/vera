@@ -8,7 +8,7 @@ const MAX_DESCRIPTION_CHARS = 1024;
 const MAX_TOOL_NAME_CHARS = 256;
 
 export interface ApprovalPreview {
-  kind: 'command' | 'create' | 'edit' | 'email' | 'whatsapp' | 'message' | 'generic';
+  kind: 'command' | 'create' | 'edit' | 'message' | 'generic';
   toolName: string;
   description?: string;
   target?: string;
@@ -85,27 +85,6 @@ export function parseArguments(
   }
 }
 
-export type MessageToolKind = 'email' | 'whatsapp' | 'message';
-
-/**
- * The send tools that get a message preview, keyed by the mounted name (`<tool>_mcp_<server>`, any server): Gmail send, the WhatsApp
- * text, reply, image and document verbs, and `message` for Telegram's and Slack's sends. The head drops a server's name from the
- * front of its tool's name (`slack_send_message` of a server `slack` is `send_message_mcp_slack`), so which of the two a `message`
- * is, is read from its arguments, and a tool of another server with one of these names and other arguments keeps the JSON.
- */
-export function messageKindForTool(name: string): MessageToolKind | undefined {
-  if (/^send_gmail_message_mcp_.+/.test(name)) return 'email';
-  if (/^(MessageSendText|MessageReply|MessageSendImage|MessageSendDocument)_mcp_.+/.test(name)) {
-    return 'whatsapp';
-  }
-  if (
-    /^(slack_)?(send_message|schedule_message|reply_to_message|forward_message)_mcp_.+/.test(name)
-  ) {
-    return 'message';
-  }
-  return undefined;
-}
-
 export interface EffectiveArguments {
   /** The object that will run: the original arguments, or the parsed edit when Edit is active. */
   arguments: Agents.ToolApprovalRequest['arguments'];
@@ -173,7 +152,7 @@ export function buildApprovalPreview(
   maxChars: number = MAX_PREVIEW_CHARS,
 ): ApprovalPreview {
   const parsed = parseArguments(request.arguments);
-  let kind: ApprovalPreview['kind'] = messageKindForTool(request.name) ?? 'generic';
+  let kind: ApprovalPreview['kind'] = request.message != null ? 'message' : 'generic';
   let target: string | undefined;
   let rawBody = stringifyArguments(request.arguments);
 

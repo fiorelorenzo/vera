@@ -169,7 +169,7 @@ models:
   titles:
     language: conversation
   # The jobs beside the voices and memory that call a model, each with a model of its own (`<provider id>/<model id>`): `skills`,
-  # `research`, `titles`, `quickPrompts`, `cards` and `summaries`. Each is optional: one left out runs on Vera's default, worked out from
+  # `research`, `titles`, `quickPrompts` and `summaries`. Each is optional: one left out runs on Vera's default, worked out from
   # the providers above (docs/self-host/tenants.md, "The model of every job"), and `summaries` on the conversation's own model. A job on an API-key
   # provider pays with that provider's key; on a `subscription` provider research and the learner pay with the accounts given to them in
   # Settings, Models and accounts, the others with the plan of the person whose chat it is.

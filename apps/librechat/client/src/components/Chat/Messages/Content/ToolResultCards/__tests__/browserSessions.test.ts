@@ -1,14 +1,12 @@
 import { ContentTypes, approvalDeclinedReason } from 'librechat-data-provider';
-import type { Agents, TMessageContentParts } from 'librechat-data-provider';
+import type { TMessageContentParts } from 'librechat-data-provider';
 import {
-  applyAnswers,
   browserCallIds,
   browserServerOf,
   browserSessions,
   cardTabs,
   defaultTabIndex,
   framesOfTab,
-  isAllBrowserAction,
   parsePages,
   sessionState,
   splitMountedTool,
@@ -769,245 +767,30 @@ describe('browserSessions', () => {
     });
   });
 
-  describe('pending questions', () => {
-    const requests = [{ tool_call_id: 'b', description: 'a sentence from the guard' }];
-
-    it('mark a call of the server whose request is pending as waiting and give it a question', () => {
-      const [session] = browserSessions(
-        [
-          done(
-            'a',
-            'list_pages_mcp_browser',
-            pages('1: Feed (https://www.linkedin.com/feed/) [selected]'),
-          ),
-          part('b', 'click_mcp_browser'),
-        ],
-        { isSubmitting: true, pendingRequests: requests },
-      );
-      expect(session.steps.map((s) => s.status)).toEqual(['done', 'waiting']);
-      expect(session.asks).toEqual([
-        {
-          id: 'b',
-          tool: 'click',
-          host: 'www.linkedin.com',
-          neutral: false,
-          description: 'a sentence from the guard',
-        },
-      ]);
-      expect(sessionState(session, true)).toBe('waiting');
-    });
-
-    it("name the element a click acts on, from the profile's last snapshot", () => {
-      const snapshot = [
-        'uid=3_0 RootWebArea "Shop"',
-        '  uid=3_1 button "Cronologia pagamenti"',
-        '  uid=3_2 button "Paga ora" focusable',
-      ].join('\n');
-      const ask = (uid: string, content = snapshot) =>
-        browserSessions(
-          [
-            done('a', 'take_snapshot_mcp_browser', content),
-            part('b', 'click_mcp_browser', { args: JSON.stringify({ uid }) }),
-          ],
-          { isSubmitting: true, pendingRequests: requests },
-        )[0].asks[0];
-      expect(ask('3_2').element).toBe('Paga ora');
-      expect(ask('3_1').element).toBe('Cronologia pagamenti');
-      expect(ask('3_9').element).toBeUndefined();
-      expect(ask('3_2', 'no snapshot lines here').element).toBeUndefined();
-    });
-
-    it('give a navigation the host of its target, not of the page it leaves', () => {
-      const [session] = browserSessions(
-        [
-          done(
-            'a',
-            'list_pages_mcp_browser',
-            pages('1: Feed (https://www.linkedin.com/feed/) [selected]'),
-          ),
-          part('b', 'navigate_page_mcp_browser', {
-            args: '{"type":"url","url":"https://bank.example/pay?x=1"}',
-          }),
-        ],
-        { isSubmitting: true, pendingRequests: requests },
-      );
-      expect(session.asks[0].host).toBe('bank.example');
-    });
-
-    it.each([
-      ['an address with no http(s) host', '{"type":"url","url":"file:///etc/passwd"}'],
-      ['a javascript: address', '{"type":"url","url":"javascript:alert(1)"}'],
-      ['a chrome: page', '{"type":"url","url":"chrome://settings/passwords"}'],
+  it('marks as waiting only the unfinished call the pending action asks about', () => {
+    const [session] = browserSessions(
       [
-        'a backslash that fools the parser',
-        '{"type":"url","url":"https://evil.example\\\\@good.example/"}',
+        done(
+          'a',
+          'list_pages_mcp_browser',
+          pages('1: Feed (https://www.linkedin.com/feed/) [selected]'),
+        ),
+        part('b', 'click_mcp_browser'),
       ],
-      ['no address at all', '{"type":"url"}'],
-      ['a reload', '{"type":"reload"}'],
-      ['going back', '{"type":"back"}'],
-      ['going forward', '{"type":"forward"}'],
-    ])('ask %s without naming the page the profile is on', (_label, args) => {
-      const [session] = browserSessions(
-        [
-          done(
-            'a',
-            'list_pages_mcp_browser',
-            pages('1: Feed (https://www.linkedin.com/feed/) [selected]'),
-          ),
-          part('b', 'navigate_page_mcp_browser', { args }),
-        ],
-        { isSubmitting: true, pendingRequests: requests },
-      );
-      expect(session.asks).toHaveLength(1);
-      expect(session.asks[0].host).toBeUndefined();
-      expect(session.asks[0].neutral).toBe(true);
-    });
-
-    it('ask a new tab with no host in the same neutral way, and never the current site', () => {
-      const [session] = browserSessions(
-        [
-          done(
-            'a',
-            'list_pages_mcp_browser',
-            pages('1: Feed (https://www.linkedin.com/feed/) [selected]'),
-          ),
-          part('b', 'new_page_mcp_browser', { args: '{"url":"data:text/html,hi"}' }),
-        ],
-        { isSubmitting: true, pendingRequests: requests },
-      );
-      expect(session.asks[0]).toMatchObject({ host: undefined, neutral: true });
-    });
-
-    it('does not go neutral for a navigation that has a host, nor for any other tool', () => {
-      const [session] = browserSessions(
-        [
-          done(
-            'a',
-            'list_pages_mcp_browser',
-            pages('1: Feed (https://www.linkedin.com/feed/) [selected]'),
-          ),
-          part('b', 'navigate_page_mcp_browser', {
-            args: '{"type":"url","url":"https://bank.example/x"}',
-          }),
-          part('c', 'click_mcp_browser'),
-        ],
-        { isSubmitting: true, pendingRequests: [{ tool_call_id: 'b' }, { tool_call_id: 'c' }] },
-      );
-      expect(session.asks.map((ask) => [ask.id, ask.host, ask.neutral])).toEqual([
-        ['b', 'bank.example', false],
-        ['c', 'www.linkedin.com', false],
-      ]);
-    });
-
-    it('does not carry the site of an earlier page to a later call after a navigation to an address with no host', () => {
-      const [session] = sessionsOf([
-        done('a', 'list_pages_mcp_browser', pages('1: Old (https://old.example/) [selected]')),
-        done('b', 'navigate_page_mcp_browser', 'ok', '{"type":"url","url":"file:///tmp/x.html"}'),
-        done('c', 'click_mcp_browser'),
-      ]);
-      expect(session.steps.map((step) => step.host)).toEqual(['old.example', undefined, undefined]);
-    });
-
-    it('put a question only in the session of the call it concerns', () => {
-      const sessions = browserSessions(
-        [part('a', 'click_mcp_browser-seaview'), part('b', 'click_mcp_browser')],
-        { isSubmitting: true, pendingRequests: requests },
-      );
-      expect(sessions.map((s) => [s.server, s.asks.map((ask) => ask.id)])).toEqual([
-        ['browser-seaview', []],
-        ['browser', ['b']],
-      ]);
-    });
-
-    it('ignore a request of a call that already has a result, and a request that is not a browser call', () => {
-      const [session] = browserSessions([done('b', 'click_mcp_browser')], {
-        isSubmitting: false,
-        pendingRequests: requests,
-      });
-      expect(session.asks).toEqual([]);
-      expect(session.steps[0].status).toBe('done');
-      expect(
-        browserSessions([part('b', 'send_gmail_message_mcp_gws-personal')], {
-          isSubmitting: true,
-          pendingRequests: requests,
-        }),
-      ).toEqual([]);
-    });
+      { isSubmitting: true, pendingRequests: [{ tool_call_id: 'a' }, { tool_call_id: 'b' }] },
+    );
+    expect(session.steps.map((s) => s.status)).toEqual(['done', 'waiting']);
+    expect(sessionState(session, true)).toBe('waiting');
   });
 });
 
 describe('sessionState', () => {
-  const base = { asks: [], running: false };
-  it('is waiting while a question is open, working while a call runs or the message streams, else finished', () => {
-    expect(sessionState({ ...base, asks: [{ id: 'a', tool: 'click' }] }, true)).toBe('waiting');
+  const base = { waiting: false, running: false };
+  it('is waiting while a call waits for a yes, working while one runs or the message streams, else finished', () => {
+    expect(sessionState({ ...base, waiting: true }, true)).toBe('waiting');
     expect(sessionState({ ...base, running: true }, false)).toBe('working');
     expect(sessionState(base, true)).toBe('working');
     expect(sessionState(base, false)).toBe('finished');
-  });
-});
-
-describe('applyAnswers', () => {
-  const steps = [
-    { id: 'a', tool: 'click', verb: 'click' as const, status: 'failed' as const },
-    { id: 'b', tool: 'click', verb: 'click' as const, status: 'waiting' as const },
-    { id: 'c', tool: 'click', verb: 'click' as const, status: 'done' as const },
-  ];
-
-  it('shows a call the person declined as answered no, once it is no longer waiting', () => {
-    expect(
-      applyAnswers(steps, { a: 'reject', b: 'reject', c: 'approve' }).map((s) => s.status),
-    ).toEqual(['answered-no', 'waiting', 'done']);
-  });
-
-  it('changes nothing without an answer', () => {
-    expect(applyAnswers(steps, {})).toEqual(steps);
-  });
-});
-
-describe('isAllBrowserAction', () => {
-  const payload = (
-    names: Record<string, string>,
-    allowed: Agents.ToolApprovalDecisionType[] = ['approve', 'reject'],
-  ): Agents.ToolApprovalInterruptPayload => ({
-    type: 'tool_approval',
-    action_requests: Object.entries(names).map(([tool_call_id, name]) => ({
-      tool_call_id,
-      name,
-      arguments: {},
-    })),
-    review_configs: Object.entries(names).map(([tool_call_id, action_name]) => ({
-      tool_call_id,
-      action_name,
-      allowed_decisions: allowed,
-    })),
-  });
-
-  it('is true when every request is a call of a browser mount, of any profile', () => {
-    expect(isAllBrowserAction(payload({ a: 'click_mcp_browser' }))).toBe(true);
-    expect(
-      isAllBrowserAction(
-        payload({ a: 'click_mcp_browser', b: 'navigate_page_mcp_browser-seaview' }),
-      ),
-    ).toBe(true);
-  });
-
-  it('is false when the action also holds any other tool', () => {
-    expect(
-      isAllBrowserAction(
-        payload({ a: 'click_mcp_browser', b: 'send_gmail_message_mcp_gws-personal' }),
-      ),
-    ).toBe(false);
-    expect(isAllBrowserAction(payload({ a: 'bash' }))).toBe(false);
-    expect(isAllBrowserAction(payload({ a: 'click_mcp_browserless' }))).toBe(false);
-  });
-
-  it('is false for an empty action, and when a review config holds back the yes or the no', () => {
-    expect(isAllBrowserAction(payload({}))).toBe(false);
-    expect(isAllBrowserAction(payload({ a: 'click_mcp_browser' }, ['approve']))).toBe(false);
-    expect(isAllBrowserAction(payload({ a: 'click_mcp_browser' }, ['reject', 'edit']))).toBe(false);
-    const noConfig = payload({ a: 'click_mcp_browser' });
-    noConfig.review_configs = [];
-    expect(isAllBrowserAction(noConfig)).toBe(false);
   });
 });
 

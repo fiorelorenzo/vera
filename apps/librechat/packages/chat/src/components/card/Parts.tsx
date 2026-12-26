@@ -134,25 +134,31 @@ export function CardActions({
 }
 
 /** What a button is for: a yes, a no, the one the card hopes for, or any other. */
-export type CardButtonRole = 'approve' | 'decline' | 'primary' | 'secondary' | 'destructive';
+export type CardButtonRole = 'primary' | 'secondary' | 'destructive';
 
 const BUTTON_VARIANT: Record<CardButtonRole, ComponentProps<typeof Button>['variant']> = {
-  approve: 'approve',
-  decline: 'reject',
-  primary: 'submit',
-  secondary: 'secondary',
+  primary: 'default',
+  secondary: 'outline',
   destructive: 'destructive-soft',
 };
 
 /**
- * A card's button. The small V draws inside it while its answer is in flight (`loading`), and every other button of the card is
- * `disabled` meanwhile, so a second tap sends nothing.
+ * A card's button, at least 44 px tall. The small V draws inside it while its answer is in flight (`loading`), and every other
+ * button of the card is `disabled` meanwhile, so a second tap sends nothing.
  */
 export function CardButton({
   intent = 'secondary',
+  className,
   ...props
 }: Omit<ComponentProps<typeof Button>, 'variant'> & { intent?: CardButtonRole }): ReactNode {
-  return <Button type="button" variant={BUTTON_VARIANT[intent]} {...props} />;
+  return (
+    <Button
+      type="button"
+      variant={BUTTON_VARIANT[intent]}
+      className={cn('min-h-11', className)}
+      {...props}
+    />
+  );
 }
 
 /** Why the answer did not go, under the buttons. The buttons stay, so the same answer can be sent again. */
@@ -221,10 +227,18 @@ export function CardFolded({
         className={cn(
           'group-data-[changed]/card:motion-safe:zoom-in-50 size-4 shrink-0',
           CARD_DRAWS_IN,
-          state === 'done' ? 'text-status-success' : 'text-text-secondary',
+          state === 'done' && 'text-status-success',
+          state === 'failed' && 'text-status-error',
+          state !== 'done' && state !== 'failed' && 'text-text-secondary',
         )}
       />
-      <span className="text-text-primary min-w-0 flex-1 truncate text-sm font-medium">
+      <span
+        className={cn(
+          'text-text-primary min-w-0 flex-1 text-sm font-medium',
+          /* A call that failed is named whole: its stamp takes the room a short line would need. */
+          state === 'failed' ? '[overflow-wrap:anywhere]' : 'truncate',
+        )}
+      >
         {title}
         {outcome != null && outcome !== '' && (
           <span className="text-text-secondary font-normal" data-testid="action-card-outcome">

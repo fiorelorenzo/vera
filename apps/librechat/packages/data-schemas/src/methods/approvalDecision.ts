@@ -264,7 +264,7 @@ export function createApprovalDecisionMethods(
     return ApprovalDecision.find({ conversationId, user })
       .sort({ decidedAt: -1 })
       .limit(MAX_CONVERSATION_DECISIONS)
-      .select('toolCallId name decision reason outcome withheld messageId decidedAt')
+      .select('toolCallId name decision reason outcome withheld messageId decidedAt asked')
       .lean<t.ApprovalDecision[]>();
   }
 

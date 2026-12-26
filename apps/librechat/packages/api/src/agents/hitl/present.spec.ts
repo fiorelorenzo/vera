@@ -298,9 +298,8 @@ describe('a surface never sends', () => {
     ],
     ['a question under a draft', { ...surface(), questions: [{ label: 'Tone?' }] }],
   ])('refuses %s', (_name, input) => {
-    expect(() => checkPresented(input, new Set(['send_message_mcp_telegram']))).toThrow(
-      PresentError,
-    );
+    const held = new Set(['send_message_mcp_telegram']);
+    expect(() => checkPresented(input, held, (name) => held.has(name))).toThrow(PresentError);
   });
 
   it('shows a draft read-only, without waiting and without adding a button', () => {

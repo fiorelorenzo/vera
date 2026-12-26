@@ -2,12 +2,9 @@
  * TENANT-ONLY. Never goes upstream: see docs/develop/head/new-chat.md.
  *
  * The gesture the face makes for the tool that runs, decided here from the tool's name and its connector, never by the model
- * (the table of `docs/develop/head/new-chat.md`). The head's own tools go by the kind `getToolIconType` gives them and the send tools by
- * `messageKindForTool`, the two classifications the tool cards already use; a connector's tools by the rules below, first match
- * wins. A tool with no rule is plain `working`.
+ * (the table of `docs/develop/head/new-chat.md`). The head's own tools go by the kind `getToolIconType` gives them; a connector's
+ * tools by the rules below, first match wins. A tool with no rule is plain `working`.
  */
-import { messageKindForTool } from '@librechat/chat';
-import { Constants } from 'librechat-data-provider';
 import type { ToolIconType } from '~/components/Chat/Messages/Content/ToolOutput/ToolIcon';
 import { getToolIconType } from '~/components/Chat/Messages/Content/ToolOutput/ToolIcon';
 import type { FaceExpression } from './ids';
@@ -38,7 +35,10 @@ interface Rule {
 const RULES: readonly Rule[] = [
   { gesture: 'secret', tool: /secret|password/i },
   { gesture: 'reminder', tool: /remind|schedul(?!e_message)|^watch_/i },
-  { gesture: 'sending', tool: /^(send|reply|forward)_|(^|_)post_message$/i },
+  {
+    gesture: 'sending',
+    tool: /(^|_)(send|reply|forward)_|(^|_)(post|schedule)_message$|^Message(Send|Reply)/i,
+  },
   { gesture: 'writing', tool: /^(draft|compose)_|(^|_)draft$/i },
   {
     gesture: 'remembering',
@@ -103,8 +103,6 @@ export function gestureOf(connector: string, tool: string): FaceExpression {
     if (own != null) {
       return own;
     }
-  } else if (messageKindForTool(`${tool}${Constants.mcp_delimiter}${connector}`) != null) {
-    return 'sending';
   }
   const rule =
     RULES.find((r) => r.tool?.test(tool) === true) ??

@@ -79,21 +79,6 @@ test("TENANT_QUICK_PROMPTS is rendered only with the feature on, and names the m
   assert.ok(!line.slice("TENANT_QUICK_PROMPTS='".length, -1).includes("'"));
 });
 
-test("TENANT_CARD_COMPOSER names the card model, the title model when none is set, and is absent with neither", () => {
-  const line = (tenant) => renderEnv(tenant).split("\n").find((l) => l.startsWith("TENANT_CARD_COMPOSER="));
-  const own = fixtureTenant();
-  own.models.services = { ...own.models.services, cards: { model: own.models.services.titles.model } };
-  const inherited = fixtureTenant();
-  for (const tenant of [own, inherited]) {
-    const found = line(tenant);
-    assert.ok(found, "the line is rendered");
-    assert.deepEqual(JSON.parse(found.slice("TENANT_CARD_COMPOSER=".length).replace(/^'|'$/g, "")), { model: tenant.models.services.titles.model });
-  }
-  const none = fixtureTenant();
-  none.models.services = {};
-  assert.equal(line(none), undefined);
-});
-
 test("TENANT_FACE carries the root voice's palette entry and words, and is absent with features.face off", () => {
   const on = fixtureTenant();
   on.persona.personality.statusWords = { done: { it: "Fatto, l'ho finito.", en: "Done." } };
