@@ -17,7 +17,11 @@ import {
   Input,
 } from '@librechat/client';
 import type { TDeleteUserRequest } from 'librechat-data-provider';
+import type { TranslationKeys } from '~/hooks';
+import type { ErasureRecord } from '~/components/Erasure/erasure';
 import BackupCodeInput, { isBackupCode } from '~/components/Auth/BackupCodeInput';
+import { ErasureFacts } from '~/components/Erasure/ErasureFacts';
+import { ERASED_FLAG, signedOutFlag, useSelfErasure } from '~/components/Erasure/erasure';
 import { useDeleteUserMutation } from '~/data-provider';
 import { useAuthContext } from '~/hooks/AuthContext';
 import { LocalizeFunction } from '~/common';
@@ -25,15 +29,37 @@ import { useLocalize } from '~/hooks';
 import { cn } from '~/utils';
 import ActionRow from '../ActionRow';
 
+/** Why deleting one's own account is refused here, by the server's reason. */
+const REFUSED_HELP: Record<string, TranslationKeys> = {
+  owner: 'com_erase_self_owner',
+  needs_settings: 'com_erase_self_needs_settings' as TranslationKeys,
+};
+
 const DeleteAccount = ({ disabled = false }: { title?: string; disabled?: boolean }) => {
   const localize = useLocalize();
   const { user, logout } = useAuthContext();
+  /** In a tenant, deleting an account erases the person everywhere (`docs/multi-user.md`, "Erasing a person"). */
+  const erasure = useSelfErasure(!disabled).data;
+  const erases = erasure?.erases === true;
+  const refused = erasure?.allowed === false;
+  let help: TranslationKeys = erases ? 'com_erase_self_help' : 'com_settings_delete_account_help';
+  if (refused) {
+    help = REFUSED_HELP[erasure?.reason ?? ''] ?? 'com_erase_self_protected';
+  }
   const { mutate: deleteUser, isLoading: isDeleting } = useDeleteUserMutation({
-    onSuccess: () => logout(),
+    onSuccess: (data) => {
+      const record = (data as { erasure?: ErasureRecord } | undefined)?.erasure;
+      if (record) {
+        sessionStorage.setItem(ERASED_FLAG, signedOutFlag(record));
+      }
+      logout();
+    },
+    onError: () => sessionStorage.removeItem(ERASED_FLAG),
   });
 
   const [isDialogOpen, setDialogOpen] = useState<boolean>(false);
   const [isLocked, setIsLocked] = useState(true);
+  const [typed, setTyped] = useState('');
   const [otpToken, setOtpToken] = useState('');
   const [useBackup, setUseBackup] = useState(false);
 
@@ -48,6 +74,11 @@ const DeleteAccount = ({ disabled = false }: { title?: string; disabled?: boolea
     if (needs2FA && otpToken.trim()) {
       payload = useBackup ? { backupCode: otpToken.trim() } : { token: otpToken.trim() };
     }
+    if (erases) {
+      payload = { ...payload, confirm: typed };
+      /** Ending the access signs every open tab out: the sign-in page says why, whichever request notices first. */
+      sessionStorage.setItem(ERASED_FLAG, 'running');
+    }
 
     deleteUser(payload);
   };
@@ -57,6 +88,7 @@ const DeleteAccount = ({ disabled = false }: { title?: string; disabled?: boolea
       const isEmailCorrect =
         newEmailInput.trim().toLowerCase() === user?.email.trim().toLowerCase();
       setIsLocked(!isEmailCorrect);
+      setTyped(newEmailInput);
     },
     [user?.email],
   );
@@ -69,20 +101,20 @@ const DeleteAccount = ({ disabled = false }: { title?: string; disabled?: boolea
         <ActionRow
           id="delete-account"
           title={localize('com_nav_delete_account')}
-          help={localize('com_settings_delete_account_help')}
+          help={localize(help)}
         >
           <OGDialogTrigger asChild>
             <Button
               variant="reject"
               className="min-h-11"
               onClick={() => setDialogOpen(true)}
-              disabled={disabled}
+              disabled={disabled || refused}
             >
               {localize('com_settings_delete_account_action')}
             </Button>
           </OGDialogTrigger>
         </ActionRow>
-        <OGDialogContent className="w-11/12 max-w-md">
+        <OGDialogContent className="max-h-[90dvh] w-11/12 max-w-md overflow-y-auto">
           <OGDialogHeader>
             <OGDialogTitle className="text-lg leading-6 font-medium">
               {localize('com_nav_delete_account_confirm')}
@@ -91,8 +123,13 @@ const DeleteAccount = ({ disabled = false }: { title?: string; disabled?: boolea
           <div className="text-text-primary mb-8 text-sm">
             <ul className="text-text-warning font-semibold">
               <li>{localize('com_nav_delete_warning')}</li>
-              <li>{localize('com_nav_delete_data_info')}</li>
+              {erases ? null : <li>{localize('com_nav_delete_data_info')}</li>}
             </ul>
+            {erases ? (
+              <div className="mt-3">
+                <ErasureFacts self />
+              </div>
+            ) : null}
           </div>
           <div className="flex-col items-center justify-center">
             <div className="mb-4">

@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 import { IMPLIED } from "../../tenant/capabilities.mjs";
 import { openAudit } from "./audit.mjs";
 import { createJobs } from "./jobs.mjs";
+import { createErasedEntries } from "./erased-entries.mjs";
 import { createSettings } from "./settings.mjs";
 import { openStore } from "./store.mjs";
 import { openBroker } from "../secrets-broker/service.mjs";
@@ -113,6 +114,7 @@ export async function makeSettings({ executor = fakeExecutor(), rebuild = "queue
   const engine = openBroker({ tenantDir: t.dir, stateDir: join(state, "broker"), env: childEnv });
   // `brokerFor` puts something between Settings and the engine (the real HTTP surface and client, for a test of the door).
   const broker = await brokerFor(engine);
-  const settings = createSettings({ tenantId: "homebase", tenantDir: t.dir, store, audit, jobs, executor, scratchDir: state, can: canOf, env: childEnv, broker, resolveHost, ...(connectorCatalog ? { connectorCatalog } : {}), ...(browserProfilesFor ? { browserProfilesFor } : {}), ...(challengeCounts ? { challengeCounts } : {}), ...(connectorTransport ? { connectorTransport } : {}), ...(modelTransport ? { modelTransport } : {}), ...(proxyFetch ? { proxyFetch } : {}), openidFetch, signInFetch, codeFetch });
-  return { ...t, store, audit, jobs, executor, settings, broker: engine, env: childEnv, state };
+  const erasedEntries = createErasedEntries({ file: join(state, "erased-entries.json"), key: () => "k".repeat(64) });
+  const settings = createSettings({ tenantId: "homebase", tenantDir: t.dir, store, audit, jobs, erasedEntries, executor, scratchDir: state, can: canOf, env: childEnv, broker, resolveHost, ...(connectorCatalog ? { connectorCatalog } : {}), ...(browserProfilesFor ? { browserProfilesFor } : {}), ...(challengeCounts ? { challengeCounts } : {}), ...(connectorTransport ? { connectorTransport } : {}), ...(modelTransport ? { modelTransport } : {}), ...(proxyFetch ? { proxyFetch } : {}), openidFetch, signInFetch, codeFetch });
+  return { ...t, store, audit, jobs, executor, settings, erasedEntries, broker: engine, env: childEnv, state };
 }

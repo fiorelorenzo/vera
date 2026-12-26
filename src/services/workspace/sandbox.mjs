@@ -85,6 +85,8 @@ export function createSandbox({ workspace, docker, tenantId, image, hostRoot, eg
   // The voices with a run going (or held): key to the promise that settles when it is released and when it must be over by.
   const voices = new Map();
   const live = new Set();
+  /** Whose each live container is, so a person being erased has theirs stopped. */
+  const ownerOf = new Map();
   let memoryInUse = 0;
 
   const counted = (map, key, by) => {
@@ -109,6 +111,7 @@ export function createSandbox({ workspace, docker, tenantId, image, hostRoot, eg
       try {
         await docker.remove(id);
         live.delete(id);
+        ownerOf.delete(id);
         return true;
       } catch (error) {
         log({ level: "warn", msg: "a sandbox container could not be removed", id, attempt, error: error.message });
@@ -256,6 +259,7 @@ export function createSandbox({ workspace, docker, tenantId, image, hostRoot, eg
       }
       container = await docker.create(`${prefix}${randomBytes(6).toString("hex")}`, sandboxCreateBody({ image, runtime, code, binds, caps, offline: Boolean(scratch) && !check, check, ...(keys ? { leaseToken: keys.token } : {}) }));
       live.add(container);
+      ownerOf.set(container, userId);
       await docker.start(container);
       const stopped = docker.wait(container);
       const limit = new Promise((resolve) => {
@@ -507,6 +511,19 @@ export function createSandbox({ workspace, docker, tenantId, image, hostRoot, eg
           log({ level: "warn", msg: "the keys of earlier runs could not be revoked: they end by their own clocks", error: error.message });
         }
       }
+    },
+
+    /**
+     * Stops the runs of one person and waits until each has settled into their folders (so nothing writes there after), at most `waitMs`. Throws when
+     * a run is still going: the caller then tries again.
+     */
+    async stopPerson(userId, { waitMs = 30_000 } = {}) {
+      await Promise.all([...ownerOf].filter(([, owner]) => owner === userId).map(([id]) => discard(id)));
+      const running = [...voices].filter(([key]) => key.startsWith(`${userId}/`)).map(([, run]) => run.ended);
+      let timer;
+      const ended = await Promise.race([Promise.all(running).then(() => true), new Promise((resolve) => (timer = setTimeout(() => resolve(false), waitMs)))]);
+      clearTimeout(timer);
+      if (!ended) throw new Error("a sandbox run of theirs is still going");
     },
 
     /** Removes the containers of the runs going now and ends their keys, waiting for the broker a few seconds at the most (the service is stopping, and a token a run left would live to its clock). */

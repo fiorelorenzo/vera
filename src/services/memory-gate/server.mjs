@@ -45,6 +45,10 @@ import { memoryModel } from "./memory-model.mjs";
 import { createPauseStore, defaultPauseDir } from "./pause.mjs";
 import { createLibraryClient } from "./library-client.mjs";
 import { personKeyOfBank } from "../../tenant/memory-bank.mjs";
+import { createErasureRoute } from "../../erasure/route.mjs";
+import { erasedSet } from "../../erasure/erased.mjs";
+import { readServiceIdentityKey } from "../../secrets/identity-service.mjs";
+import { createMemoryEraser, memoryRemaining } from "./erase.mjs";
 
 const argv = process.argv.slice(2);
 const portArg = argv.indexOf("--port");
@@ -86,7 +90,14 @@ const recordRelayed = ({ model, usage, accountId, userId, provider = providerOfR
   ledger.record({ job: "memory", userId, providerId: provider.id, providerKind: provider.kind, model, accountId, usage });
 // What the map service looks at: the banks written to or cleaned.
 const marks = createMarks(join(cleanupDir, "marks"));
+// The archives of erased people, which nothing opens, cleans or writes about again (`../../erasure/erased.mjs`).
+const erased = erasedSet({ file: join(cleanupDir, "erased-accounts.json"), key: () => readServiceIdentityKey(tenant.id) });
+const gone = (bank) => {
+  const person = personKeyOfBank(tenantNow(), bank);
+  return person !== null && erased.has(person);
+};
 const cleanup = createCleanupRunner({
+  gone,
   marks,
   hindsightUrl,
   hindsightKey,
@@ -107,9 +118,25 @@ const cleanup = createCleanupRunner({
 });
 
 const pauses = createPauseStore(process.env.MEMORY_PAUSE_DIR ?? defaultPauseDir(tenant.id));
-const digest = createDigest({ dir: cleanupDir, conflicts: cleanup.conflicts, pauses, loadTenant: () => loadTenant(tenantDir()), log });
+const digest = createDigest({ dir: cleanupDir, conflicts: cleanup.conflicts, pauses, loadTenant: () => loadTenant(tenantDir()), log, gone: (userId) => erased.has(userId) });
+
+const erase = createErasureRoute({
+  tenant: () => {
+    try {
+      return tenantNow();
+    } catch {
+      return null;
+    }
+  },
+  log,
+  erased,
+  erase: createMemoryEraser({ tenant: tenantNow, hindsightUrl, hindsightKey, cleanupDir, pauses, cleanup }),
+  remaining: (person) => memoryRemaining({ tenant: tenantNow, hindsightUrl, hindsightKey, cleanupDir, pauses }, person),
+});
 
 const gate = await startGate({
+  erase,
+  gone,
   port,
   hindsightUrl,
   hindsightKey,

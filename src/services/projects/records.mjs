@@ -38,6 +38,13 @@ async function sharedWith(db, userId) {
   for (const { resourceId, permBits = 0 } of entries) {
     if (permBits & VIEW) shared.set(String(resourceId), shared.get(String(resourceId)) || (permBits & EDIT) !== 0);
   }
+  // A grant of someone whose access ended opens nothing: the grant stays, so the record can say what was shared.
+  if (shared.size > 0) {
+    const owned = await db.collection("chatprojects").find({ _id: { $in: [...shared.keys()].map((key) => new ObjectId(key)) } }, { projection: { user: 1 } }).toArray();
+    const owners = owned.map((project) => String(project.user)).filter((owner) => OBJECT_ID.test(owner));
+    const ended = new Set((await db.collection("users").find({ _id: { $in: owners.map((owner) => new ObjectId(owner)) }, accessEndedAt: { $ne: null } }, { projection: { _id: 1 } }).toArray()).map((user) => String(user._id)));
+    for (const project of owned) if (ended.has(String(project.user))) shared.delete(String(project._id));
+  }
   return shared;
 }
 
@@ -54,12 +61,19 @@ export function createRecords({ mongo = createMongo() } = {}) {
       const docs = await db.collection("chatprojects").find(theirs, { projection: FIELDS }).sort({ name: 1 }).limit(MAX_PROJECTS).toArray();
       /** Which of them anyone besides the owner reads. */
       const granted = new Set((await db.collection("aclentries").find({ resourceType: "project", resourceId: { $in: docs.map((doc) => doc._id) } }, { projection: { resourceId: 1 } }).toArray()).map((entry) => String(entry.resourceId)));
+      // Shared once, even if not now: colleagues may have written in it (the head keeps the list, `tenantSharedProjects.js`).
+      const once = new Set((await db.collection("tenantsharedprojects").find({ _id: { $in: docs.map((doc) => String(doc._id)) } }, { projection: { _id: 1 } }).toArray()).map((entry) => String(entry._id)));
       return docs.map((doc) => {
-        const record = { ...toRecord(doc), shared: granted.has(String(doc._id)) };
+        const record = { ...toRecord(doc), shared: granted.has(String(doc._id)), everShared: granted.has(String(doc._id)) || once.has(String(doc._id)) };
         const access = record.userId === userId ? "owner" : shared.get(record.id) ? "editor" : "viewer";
         // The names of the owner's tracker projects are not for a member's chats: they read the open work with their own connectors.
         return { ...record, ...(access === "owner" ? {} : { trackerLinks: [] }), access };
       });
+    },
+    /** Keeps these projects, by id, among those that were shared (`tenantErasureRecords.js`): their owner's erasure passes them on. */
+    async rememberShared(ids) {
+      const db = await mongo.db();
+      for (const id of ids) await db.collection("tenantsharedprojects").updateOne({ _id: String(id) }, { $setOnInsert: { _id: String(id) } }, { upsert: true });
     },
     close: () => mongo.close(),
   };

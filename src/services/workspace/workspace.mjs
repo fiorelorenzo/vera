@@ -318,6 +318,18 @@ export function createWorkspace({ dir, quotaBytes = DEFAULTS.quotaBytes, maxText
   };
 
   return {
+    /** Removes everything a person has here (their folders, trash, sandbox home and snapshots), by account id; true when there was anything. */
+    async erasePerson(userId) {
+      if (typeof userId !== "string" || !/^[A-Za-z0-9._:-]{1,64}$/.test(userId) || userId === "." || userId === "..") throw new Error("erasing needs an account id");
+      const person = join(root, "people", `u-${userId}`);
+      const there = await lstat(person).then(() => true, () => false);
+      if (there) await rm(person, { recursive: true, force: true });
+      return there;
+    },
+
+    /** Whether anything of this account is still here. */
+    holdsPerson: (userId) => lstat(join(root, "people", `u-${userId}`)).then(() => true, () => false),
+
     /** Waits for a run `{ ended, endsBy }` to end within the same bound as a voice's own write: null when it did, else the seconds waited. */
     waitForEnd,
 

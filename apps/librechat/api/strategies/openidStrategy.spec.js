@@ -117,6 +117,10 @@ jest.mock('@librechat/data-schemas', () => ({
   },
   hashToken: jest.fn().mockResolvedValue('hashed-token'),
 }));
+const mockRememberAddress = jest.fn();
+jest.mock('~/server/services/tenantErasureRecords', () => ({
+  rememberAddress: (...args) => mockRememberAddress(...args),
+}));
 jest.mock('~/server/services/endedAddresses', () => ({
   isEndedAddress: jest.fn(async () => false),
 }));
@@ -517,6 +521,24 @@ describe('setupOpenId', () => {
 
     // Assert
     expect(user.name).toBe('Custom Name');
+  });
+
+  it('keeps the address the provider replaced, for an erasure to match', async () => {
+    findUser.mockImplementation(async (query) =>
+      query.openidId === tokenset.claims().sub
+        ? {
+            _id: 'existingUserId',
+            provider: 'openid',
+            email: 'old@example.com',
+            openidId: tokenset.claims().sub,
+            openidIssuer: 'https://fake-issuer.com',
+          }
+        : null,
+    );
+
+    await validate(tokenset);
+
+    expect(mockRememberAddress).toHaveBeenCalledWith('existingUserId', 'old@example.com');
   });
 
   it('should update an existing user on login', async () => {

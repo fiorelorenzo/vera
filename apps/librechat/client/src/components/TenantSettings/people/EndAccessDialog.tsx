@@ -19,13 +19,15 @@ type Props = {
   roleName: string;
   /** Tells the area a change is being applied, as the other People dialogs do. */
   onJob: (id: string) => void;
+  /** Goes on to erasing the person instead, where the installation can. */
+  onErase?: (email: string) => void;
 };
 
 /**
  * Ending one person's access: one question that says exactly what happens, and what does not. The parent mounts it with a new `key` per
  * opening, so a second opening never shows the first answer. Not a staged change: the button does it now, and the answer says so.
  */
-export function EndAccessDialog({ open, onClose, email, roleName, onJob }: Props) {
+export function EndAccessDialog({ open, onClose, email, roleName, onJob, onErase }: Props) {
   const t = useLocalize();
   const end = useEndAccess();
   const told = useRef<string | null>(null);
@@ -98,9 +100,20 @@ export function EndAccessDialog({ open, onClose, email, roleName, onJob }: Props
           <ul className="text-text-secondary list-disc space-y-1 pl-5 text-sm">
             <li>{t('com_tenant_settings_people_end_effect_now')}</li>
             <li>{t('com_tenant_settings_people_end_effect_signin')}</li>
+            <li>{t('com_tenant_settings_people_end_effect_projects')}</li>
             <li>{t('com_tenant_settings_people_end_effect_records')}</li>
           </ul>
           <p className="text-text-secondary text-sm">{t('com_tenant_settings_people_end_again')}</p>
+          {onErase ? (
+            <Button
+              type="button"
+              variant="reject"
+              className="min-h-11"
+              onClick={() => onErase(email)}
+            >
+              {t('com_erase_instead')}
+            </Button>
+          ) : null}
           <Callout tone="info">
             {t(RESTART_TEXT[END_ACCESS_RESTART])} {t('com_tenant_settings_bar_who_everyone')}
           </Callout>

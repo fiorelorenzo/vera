@@ -9,6 +9,7 @@
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { createErasureRoute, outcome } from "../../erasure/route.mjs";
 import { chatStrings } from "../../render/chat-strings.mjs";
 import { verifyIdentity, IDENTITY_HEADER } from "../../secrets/identity.mjs";
 import { readServiceIdentityKey } from "../../secrets/identity-service.mjs";
@@ -64,7 +65,23 @@ const complete = createModelClient({ url: RELAY_URL, key: () => readServiceKey(j
 const research = createRepoResearch({ tenant: tenantNow, complete, reader, reports, identityKey, words: chatStrings(tenant.locale.default).codeResearch, log });
 const tools = createTools({ reader, authorize, pull: createPulls(), research, sandbox: sandboxClient(), log });
 
+// Erasing a person takes the findings of their research, which are kept in memory alone.
+const erase = createErasureRoute({
+  tenant: () => {
+    try {
+      return tenantNow();
+    } catch {
+      return null;
+    }
+  },
+  tenantId: tenant.id,
+  log,
+  erase: async ({ userId }) => ({ "code-reports": outcome(reports.erasePerson(userId)) }),
+  remaining: async ({ userId }) => ({ "code-reports": reports.countPerson(userId) }),
+});
+
 const server = serveMcp({
+  erase,
   port: PORT,
   token: key(),
   serverName: "code-reader",

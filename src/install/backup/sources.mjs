@@ -32,6 +32,16 @@ const isDir = (path) => {
   }
 };
 
+/** The head's files a backup carries, under its data directory. */
+export const DATA_PATHS = ["images", "uploads", "gws", "gws-accounts", "subscription-proxy"];
+
+/**
+ * Every part a backup may hold, by the key of its step; a compose volume's is `compose:<name>` (`COMPOSE_VOLUMES`), a browser profile's `browser:<volume>`.
+ * A part that is not listed stops the plan: each one holds something of a person or says it does not, in the erasure registry (`../../erasure/registry.mjs`),
+ * whose test reads this list.
+ */
+export const BACKUP_KEYS = ["tenant", "config", "credentials", "credentials-shared", "skills", "artifacts", "workspace", "push", "state", "svc-state", "data", "head", "hindsight"];
+
 /** The compose volumes a backup carries. Sockets and caches are not state. Hindsight's volume is read as a database dump while it runs (`hindsightStep`), as its files only when it does not. */
 export const COMPOSE_VOLUMES = [
   { name: "librechat-data" },
@@ -183,7 +193,7 @@ export async function installPlan(ctx, { docker, visible }) {
   add(await treeStep({ key: "svc-state", base: ctx.svcState, whole: true, excludes: [...BACKUP_LEFT_OUT["svc-state"]] }, deps));
 
   // The head's files and its database, read while the head runs: the database is dumped by its own server, the files are copied as they are.
-  add(await treeStep({ key: "data", base: ctx.dataDir, paths: ["images", "uploads", "gws", "gws-accounts", "subscription-proxy"], excludes: [...BACKUP_LEFT_OUT.data] }, deps));
+  add(await treeStep({ key: "data", base: ctx.dataDir, paths: DATA_PATHS, excludes: [...BACKUP_LEFT_OUT.data] }, deps));
   add(mongoStep({ ...ctx.mongo }, deps));
   const own = new Map(COMPOSE_VOLUMES.map((v) => [v.name, v]));
   for (const logical of ctx.composeVolumes) {
@@ -200,6 +210,8 @@ export async function installPlan(ctx, { docker, visible }) {
 
   // A browser profile's volume, copied as it is: a running profile stays running and a stopped one stays stopped (the broker wakes it on the next call and puts it to sleep by its own idle clock).
   for (const volume of await browserVolumes({ tenantId: ctx.tenantId }, deps)) add(await volumeStep({ key: `browser:${volume}`, volume, role: "browser", image }, deps));
+  const undeclared = steps.find(({ meta }) => !BACKUP_KEYS.includes(meta.key) && !/^(compose|browser):/.test(meta.key));
+  if (undeclared) throw new Error(`backup: ${undeclared.meta.key} is not a declared part (BACKUP_KEYS)`);
   return steps;
 }
 

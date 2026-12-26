@@ -286,6 +286,19 @@ export function createSecretStore({
     return bound(e, binding) ? e : null;
   };
 
+  /** The requests waiting for this account id. */
+  function waitingFor(userId) {
+    sweep();
+    return [...entries.values()].filter((e) => e.userId === userId && LIVE.has(e.status));
+  }
+
+  /** Cancels every request waiting for this account id (a person being erased); how many. */
+  function cancelFor(userId) {
+    const theirs = waitingFor(userId);
+    for (const e of theirs) cancel(e.id, "the person was erased");
+    return theirs.length;
+  }
+
   /** What the asking shim is told: a status and the facts it pinned, never the value or the link. */
   function status(id, binding) {
     const e = asked(id, binding);
@@ -418,5 +431,5 @@ export function createSecretStore({
     return out;
   }
 
-  return { create, bindGate, openHolds, byGate, list, submit, cancel, status, wait, claim, report, sweep, onChange, describe, MAX_VALUE_CHARS, MIN_VALUE_CHARS };
+  return { create, bindGate, openHolds, byGate, list, submit, cancel, cancelFor, waitingFor, status, wait, claim, report, sweep, onChange, describe, MAX_VALUE_CHARS, MIN_VALUE_CHARS };
 }

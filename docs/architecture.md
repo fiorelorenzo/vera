@@ -186,3 +186,16 @@ A fresh machine loses all of this unless it is restored. The paths below are on 
 | `proxy-data` | re-issued on start; a fresh ACME account counts against the certificate authority's limits |
 
 Not in a copy, because each can be made again: the images, the search index, the code reader's copies of repositories (`code-reader-copies`) and caches. Not in a copy either, because the coding work that wrote them is gone: the run records and worktrees of earlier releases (`home/.local/state/agent-pickup`), their repository clones (`home/projects`) and the sealed GitHub App records (`settings/github`); `veractl coding-data` exports the run records and removes the three ([cli.md](cli.md#coding-data)). A restore of an older copy that carries them reads past them. The update state (`<state>/update/`, `head-switch/`) is not in a copy either: a restored installation has no update history and runs what `install.env` names until the next update. The pull token for the registry (`credentials/<id>/registry-login`) is in the credentials, and has to be given again if the registry has revoked it.
+
+### What erasing a person removes
+
+`src/erasure/registry.mjs` is the list, and its test holds it to the services, the volumes, the backup's parts, the database models and collections and the services' state files ([multi-user.md](multi-user.md#erasing-a-person) says who may ask, the order and what is passed on).
+
+| Where | Erased | Stays |
+| --- | --- | --- |
+| the head's database, search indexes, `uploads`, `images`, a bucket or container | the account, conversations, files, creations only theirs, grants, usage, paired machines, channels | projects ever shared (the owner's now), shared agents, prompts and skills without their name, the audit log under an opaque id |
+| Hindsight | their own archive and what the cleanup keeps of it | the shared memory |
+| the host services' state, `workspace/`, artifacts, the skills copy | their plans, research reports, questions, delegated cards, files, artifacts, pages, projects, skills and watches | what others can open; in a shared history, their versions under an opaque id |
+| browser profile volumes, OpenWA, Telegram, `gws-accounts`, the subscription proxy | their profiles and connected accounts, signed out | a plan others use (the owner's now); access a provider would not revoke |
+| the tenant directory, `settings/`, the secrets broker's ledger | their address, voices, connectors and keys; their fields in audit records | earlier versions of the configuration, for undo |
+| backups, logs, outside services | | all of it, until it expires or rotates |

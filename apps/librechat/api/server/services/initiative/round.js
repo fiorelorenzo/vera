@@ -27,8 +27,11 @@ const MAX_KNOWN = 30;
 const MAX_MADE = 2;
 const MIN_MAKE_MS = 30 * 1000;
 
-/** Whether the account is deleted or being deleted: not one whose access only ended, whose records stay. */
+/** Whether the account is deleted, being deleted or erased: not one whose access only ended, whose records stay. */
 async function accountGone(userId) {
+  if (await require('~/server/services/tenantErasureRecords').isErased(userId)) {
+    return true;
+  }
   const found = await db.getUserById(userId, 'email +agentTriggerDeletionStartedAt');
   return found == null || found.agentTriggerDeletionStartedAt != null;
 }

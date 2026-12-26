@@ -482,6 +482,31 @@ export function createSandboxEgress({ dir, logDir, broker = null, ownNames = [],
       }
     },
 
+    /**
+     * Forgets a person who is being erased: their socket and lease socket are closed, their directory and their logs removed. Resolves the number of log
+     * files removed (0 when there was nothing).
+     */
+    async forget(userId) {
+      if (typeof userId !== "string" || !PERSON_ID.test(userId)) throw new Error("not a person id");
+      const made = people.get(userId);
+      people.delete(userId);
+      const person = await made?.catch(() => null);
+      if (person) {
+        for (const client of person.clients) client.destroy();
+        await new Promise((done) => person.server.close(() => done()));
+        await person.current.proxy.close();
+        if (person.lease) {
+          person.lease.closeAllConnections();
+          await new Promise((done) => person.lease.close(() => done()));
+        }
+      }
+      const name = sandboxEgressDirName(userId);
+      rmSync(join(dir, name), { recursive: true, force: true });
+      const theirs = readdirSync(logDir).filter((file) => file === `${name}.log` || file.startsWith(`${name}.log.`) || file === `${name}.deny.log` || file.startsWith(`${name}.deny.log.`));
+      for (const file of theirs) rmSync(join(logDir, file), { force: true });
+      return theirs.length;
+    },
+
     /** The person's own proxy objects, for a test: what keys it holds and the log's path. */
     async inspect(userId) {
       const person = await people.get(userId);

@@ -121,6 +121,32 @@ function recipientsOf(rec) {
   return rec?.outcome === "sent" ? [typeof rec.userId === "string" && USER_ID.test(rec.userId) ? rec.userId : null] : [];
 }
 
+const namesIn = (rec, userId) => rec.userId === userId || Boolean(rec.userIds?.includes(userId)) || Boolean(rec.gaveUp?.includes(userId)) || Object.hasOwn(rec.tags ?? {}, userId);
+
+/**
+ * The ledger's erasure (`../../erasure`): how many records name an account, and taking it out of who was pushed, whom a push was given up for and
+ * whose tag is kept. `state` is the running watcher's, or else read from the file.
+ */
+export function artifactsLedger(statePath, state = loadState(statePath, () => {})) {
+  return {
+    names: (userId) => Object.values(state.pushed).filter((rec) => namesIn(rec, userId)).length,
+    forget(userId) {
+      const theirs = Object.values(state.pushed).filter((rec) => namesIn(rec, userId));
+      for (const rec of theirs) {
+        if (rec.userId === userId) {
+          delete rec.userId;
+          /** An empty list, or the record would read as pushed to the owner. */
+          rec.userIds ??= [];
+        }
+        for (const list of ["userIds", "gaveUp"]) if (rec[list]) rec[list] = rec[list].filter((id) => id !== userId);
+        if (rec.tags) delete rec.tags[userId];
+      }
+      if (theirs.length > 0) saveState(statePath, state);
+      return theirs.length;
+    },
+  };
+}
+
 function loadState(file, log) {
   try {
     const parsed = JSON.parse(fs.readFileSync(file, "utf8"));
@@ -156,7 +182,7 @@ const tagFor = (rec, slug, who) => rec.tags?.[String(who)] ?? artifactTag(slug);
  * @param {(tag: string) => boolean} [deps.standing] whether the notification under a tag is still on a device (`notificationStanding`)
  * @param {(line: string) => void} [deps.log]
  */
-export function createArtifactsWatch({ dir, statePath, push, close = async () => {}, subscribers = () => [], ownerUserId = () => null, words, now = Date.now, startedAt = now(), groupMs = GROUP_MS, standing = () => true, log = () => {} }) {
+export function createArtifactsWatch({ dir, statePath, push, close = async () => {}, subscribers = () => [], ownerUserId = () => null, gone: erased = () => false, words, now = Date.now, startedAt = now(), groupMs = GROUP_MS, standing = () => true, log = () => {} }) {
   const state = loadState(statePath, log);
   const complained = new Set();
   /** When each person's push for an artifact was first tried here: a late share is retried for `RETRY_MS` from then, not from the artifact's creation. */
@@ -173,7 +199,7 @@ export function createArtifactsWatch({ dir, statePath, push, close = async () =>
     const out = [];
     const add = (id) => {
       const who = canon(id);
-      if (!out.includes(who)) out.push(who);
+      if (!out.includes(who) && !erased(who)) out.push(who);
     };
     add(m.userId ?? null);
     for (const id of m.share?.users ?? []) add(id);
@@ -346,5 +372,5 @@ export function createArtifactsWatch({ dir, statePath, push, close = async () =>
     if (pruned) keep();
   }
 
-  return { tick, state };
+  return { tick, state, ...artifactsLedger(statePath, state) };
 }

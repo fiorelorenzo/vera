@@ -6,6 +6,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
+import { hasOtherAuthor, rewriteAuthors, versionsAuthoredBy } from "../../erasure/forget.mjs";
 
 const exec = promisify(execFile);
 const MiB = 1024 * 1024;
@@ -325,5 +326,25 @@ export function createStore({ root, limits: overrides } = {}) {
     });
   }
 
-  return { limits, exists, files, read, blob, write, history, lastChanges, undo, recover };
+  /** The repositories there are. */
+  const ids = () => (existsSync(root) ? readdirSync(root).filter((id) => REPO_ID.test(id) && exists(id)) : []);
+
+  /** Removes a repository, pages and history; true when there was one. */
+  const destroy = (id) =>
+    locked(id, () => {
+      const there = exists(id);
+      rmSync(dirOf(id), { recursive: true, force: true });
+      return there;
+    });
+
+  /** Replaces a person as the author of the versions they made (`../../erasure/forget.mjs`); true when a commit changed. */
+  const forgetAuthor = (id, person) => locked(id, async () => exists(id) && (await rewriteAuthors({ dir: dirOf(id), person })) > 0);
+
+  /** How many versions still name the person as their author. */
+  const authored = (id, person) => locked(id, async () => (exists(id) ? versionsAuthoredBy({ dir: dirOf(id), person }) : 0));
+
+  /** Whether somebody else made any version; yes too when the history cannot be read, so that nothing of theirs is destroyed by guessing. */
+  const writtenByOthers = (id, person) => locked(id, async () => exists(id) && (await hasOtherAuthor({ dir: dirOf(id), person }).catch(() => true)));
+
+  return { limits, exists, files, read, blob, write, history, lastChanges, undo, recover, ids, destroy, forgetAuthor, authored, writtenByOthers };
 }

@@ -88,6 +88,23 @@ describe('changing a person’s address', () => {
     });
   const emailOf = async (user) => (await models.User.findById(user._id).lean()).email;
 
+  it('neither takes an address from, nor gives one to, a person while that address is being erased', async () => {
+    const sue = await person('sue@example.com');
+    const jobs = mongoose.connection.collection('tenanterasures');
+    for (const erasing of ['sue@example.com', 'susan@example.org']) {
+      await jobs.insertOne({ ref: erasing, state: 'running', email: erasing });
+      const refused = await changeAddress.change({
+        actor: actor('pat@example.com'),
+        email: 'sue@example.com',
+        newEmail: 'susan@example.org',
+      });
+      expect(refused).toMatchObject({ ok: false, status: 409, code: 'erasing' });
+      await jobs.deleteMany({});
+    }
+    expect(askSettings).not.toHaveBeenCalled();
+    expect(await emailOf(sue)).toBe('sue@example.com');
+  });
+
   it('renames the account before the file moves, so the roles the apply syncs find it by its new address', async () => {
     const sue = await person('sue@example.com');
     let accountAtTheChange;

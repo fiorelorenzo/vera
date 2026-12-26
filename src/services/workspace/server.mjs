@@ -30,6 +30,8 @@ import { createTools } from "./tools.mjs";
 import { createImporter } from "./import.mjs";
 import { createCheckRoute } from "./check.mjs";
 import { createRoutes } from "./routes.mjs";
+import { createErasureRoute } from "../../erasure/route.mjs";
+import { eraseWorkspacePerson, workspaceRemaining } from "./erase.mjs";
 import { dockerClient, socketOf } from "./docker-api.mjs";
 import { createSandbox } from "./sandbox.mjs";
 import { controlClient } from "../sandbox-egress/control.mjs";
@@ -80,6 +82,8 @@ const freshTenant = () => {
 };
 const filesAccess = serviceAccess({ aud: "workspace-files" });
 const tools = createTools({ workspace, sandbox, authorize: access.authorize, authorizeFiles: filesAccess.authorize, importLink: createImporter({ workspace, tenant: freshTenant }) });
+const egressControl = () => (egressRoot ? controlClient({ dir: egressRoot }) : null);
+const erase = createErasureRoute({ tenant: freshTenant, log, erase: (person) => eraseWorkspacePerson({ workspace, sandbox, egress: egressControl() }, person), remaining: (person) => workspaceRemaining({ workspace, egress: egressControl() }, person) });
 
 const server = serveMcp({
   port: PORT,
@@ -89,6 +93,7 @@ const server = serveMcp({
   serverName: "workspace",
   tools: tools.definitions,
   call: tools.call,
+  erase,
   http: createRoutes({ workspace, authorize: access.authorize, authorizeFiles: filesAccess.authorize, tenant: freshTenant, check: createCheckRoute({ sandbox, authorize: serviceAccess({ aud: "code-read" }).authorize, tenant: freshTenant, log }) }),
   status: () => ({ ok: true, quotaBytes }),
   onListening: (addr) => log({ level: "info", msg: "workspace MCP server listening", host: addr.address, port: addr.port, dir }),

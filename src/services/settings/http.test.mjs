@@ -58,6 +58,12 @@ test("every /v1 call needs the key and a named person; health needs neither", as
   assert.equal((await call("/v1/nope")).status, 404);
 });
 
+test("a request the erasure route answers is logged with the status it sent", async (t) => {
+  const { call, logs } = await start(t, {}, { erase: async (req, res) => req.url === "/erase" && (res.writeHead(403), res.end("{}"), true) });
+  assert.equal((await call("/erase", { method: "POST" })).status, 403);
+  assert.equal(logs.find((line) => line.path === "/erase").status, 403);
+});
+
 test("a change over HTTP: result, history, diff, undo, jobs", async (t) => {
   const { s, call } = await start(t);
   const state = (await call("/v1/state")).json;

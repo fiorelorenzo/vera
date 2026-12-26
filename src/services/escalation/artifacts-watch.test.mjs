@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { createArtifactsWatch, readManifests, scanArtifacts, artifactTag, GROUP_MS, CORRECTION_MS, SETTLING_MS, RETRY_MS, WINDOW_MS } from "./artifacts-watch.mjs";
+import { artifactsLedger, createArtifactsWatch, readManifests, scanArtifacts, artifactTag, GROUP_MS, CORRECTION_MS, SETTLING_MS, RETRY_MS, WINDOW_MS } from "./artifacts-watch.mjs";
 import { isTag } from "../../shared/push-tags.mjs";
 import { notificationsIn } from "../notify/notifications.mjs";
 
@@ -572,6 +572,29 @@ test("a machine's artifact is pushed under the machine's name, and not at all wi
     const { w, pushes } = watch(b);
     await w.tick();
     assert.deepEqual(pushes.map(({ from, text }) => [from, text]), [["Loud", "To look at. From Work laptop."]]);
+  } finally {
+    b.done();
+  }
+});
+
+test("an erased person is taken out of the ledger, and is told of nothing again while a manifest still names them", async () => {
+  const b = box();
+  try {
+    const [ada, grace] = ["a".repeat(24), "b".repeat(24)];
+    publish(b.dir, "shared", { userId: ada, share: { everyone: false, users: [grace] } });
+    const pushes = [];
+    const erased = new Set();
+    const w = createArtifactsWatch({ dir: b.dir, statePath: b.statePath, now: () => START, startedAt: START, words, groupMs: 0, gone: (id) => erased.has(id), push: async (payload, { userId }) => (pushes.push(userId), { sent: 1 }) });
+    await w.tick();
+    assert.deepEqual(pushes, [ada, grace]);
+
+    erased.add(ada);
+    assert.equal(w.names(ada), 1);
+    assert.equal(w.forget(ada), 1);
+    await w.tick();
+    assert.equal(pushes.length, 2);
+    assert.ok(!fs.readFileSync(b.statePath, "utf8").includes(ada));
+    assert.equal(artifactsLedger(b.statePath).names(grace), 1, "the other person's record stays");
   } finally {
     b.done();
   }
