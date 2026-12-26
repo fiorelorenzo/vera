@@ -9289,6 +9289,7 @@
   "com_ledger_nav_aria_one": "Approvazioni, {{count}} in attesa di te",
   "com_ledger_nav_aria_other": "Approvazioni, {{count}} in attesa di te",
   "com_ui_waiting_title": "Aspetta te",
+  "com_ui_waiting_from_app": "Dall'app {{0}}",
   "com_ui_waiting_none": "Niente aspetta una tua risposta.",
   "com_ui_waiting_count_one": "{{count}} cosa aspetta.",
   "com_ui_waiting_count_other": "{{count}} cose aspettano.",
