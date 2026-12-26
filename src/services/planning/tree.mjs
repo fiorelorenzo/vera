@@ -85,8 +85,33 @@ export function ordered(proposal) {
   return groups.flatMap((id) => proposal.cards.filter((card) => (card.milestone ?? null) === id));
 }
 
-/** The cards a yes creates: not dropped, and not one the person chose to update or link instead. */
-export const toFile = (proposal) => ordered(proposal).filter((card) => !card.dropped && (card.overlaps?.choice ?? "create") === "create");
+/** The cards a yes creates: not dropped, and not one the person chose to write into the existing card instead. */
+export const toFile = (proposal) => ordered(proposal).filter((card) => !card.dropped && card.overlaps?.choice !== "update");
+
+/**
+ * Where a filing stands, as the plan is shown: what was made, what is left, what differs from the plan when read back, why it
+ * stopped and what was taken back. The tracker's ids of what was made are kept from nobody: they are what the person opens.
+ */
+function filingView(proposal) {
+  const { filing } = proposal;
+  if (!filing) return null;
+  const { target, cards, updated, milestones, container, diff, failed, finishedAt, undoUntil, undo, page, record } = filing;
+  const made = Object.fromEntries(Object.entries(cards).map(([id, { key, url }]) => [id, { key, ...(url ? { url } : {}) }]));
+  return {
+    target,
+    total: { create: toFile(proposal).length, update: ordered(proposal).filter((card) => !card.dropped && card.overlaps?.choice === "update").length },
+    ...(container?.made ? { project: { ...(container.url ? { url: container.url } : {}) } } : {}),
+    milestones: Object.values(milestones).filter((each) => each.made).length,
+    cards: made,
+    updated: Object.fromEntries(Object.entries(updated).map(([id, { key, url, missing }]) => [id, { key, ...(url ? { url } : {}), ...(missing ? { missing } : {}) }])),
+    diff,
+    ...(failed ? { failed } : {}),
+    ...(finishedAt ? { finishedAt, undoUntil } : {}),
+    ...(page ? { page: page.path } : {}),
+    ...(record ? { page: record } : {}),
+    ...(undo ? { undo: { closed: undo.closed, kept: undo.kept ?? [], ...(undo.finishedAt ? { finishedAt: undo.finishedAt } : {}), ...(undo.failed ? { failed: undo.failed } : {}) } } : {}),
+  };
+}
 
 /** A circle among `after`, as the ids that close it, or null. */
 function circleOf(cards) {
@@ -418,12 +443,16 @@ export function editTree(proposal, edit) {
  */
 export function proposalView(proposal, { bodies } = {}) {
   if (!proposal) return null;
-  const { version, title, beside, besideChanged, project, projectChanged, milestones, leftOut, leftOutChanged, removed, seen, decision, refused, created = {} } = proposal;
+  const { version, title, beside, besideChanged, project, projectChanged, milestones, leftOut, leftOutChanged, removed, seen, decision, refused, target, targetChanged, created = {} } = proposal;
+  const filing = filingView(proposal);
   return {
     version,
     title,
-    beside,
+    ...(beside ? { beside } : {}),
     ...(besideChanged ? { besideChanged } : {}),
+    ...(target ? { target } : {}),
+    ...(targetChanged ? { targetChanged } : {}),
+    ...(filing ? { filing } : {}),
     ...(project ? { project } : {}),
     ...(projectChanged ? { projectChanged } : {}),
     milestones,

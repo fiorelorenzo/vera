@@ -57,6 +57,11 @@ export function questionsOf(given) {
 
 export const isOpen = (question) => question.answer === undefined && !question.skipped && !question.withdrawn;
 export const isDone = (plan) => plan.stage === "filed" || plan.stage === "dropped";
+/** A filed (or half filed) plan whose cards are being taken back, which the tick still works on. */
+export const isUndoing = (plan) => {
+  const undo = plan.proposal?.filing?.undo;
+  return Boolean(undo && !undo.finishedAt && !undo.failed);
+};
 
 /** What the plan waits for, the first thing that holds it. Null when the next move is in the chat. */
 function waitsFor(plan) {
@@ -84,7 +89,7 @@ export function settle(plan) {
     else plan.stage = plan.base ?? "reading";
   }
   plan.waitsFor = waitsFor(plan);
-  plan.done = isDone(plan);
+  plan.done = isDone(plan) && !isUndoing(plan);
   return plan;
 }
 

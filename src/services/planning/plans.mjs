@@ -1,13 +1,27 @@
 // What happens to a plan (docs/servers/planning.md): a voice starts it in a project chat, records what it found, asks and
 // proposes; the person answers in a question row or on an artifact; the tick takes each answer in once, and the plan goes on
-// by itself in its chat. A yes to a proposal is filed by Vera Code's service. Every step is written down before it is done
-// elsewhere, so a restart at any point does it again under the same names and nothing happens twice.
+// by itself in its chat. A yes to a proposal files it on the tracker the project links, as its person (`filing/`). Every step is
+// written down before it is done elsewhere, so a restart at any point does it again under the same names and nothing happens
+// twice.
+import { randomBytes } from "node:crypto";
 import { plainText } from "../../shared/question.mjs";
 import { PlanError } from "./error.mjs";
-import { LIMITS, dueToGoOn, findingsOf, isDone, isOpen, newPlanId, questionsOf, turnInput, viewOf } from "./plan.mjs";
+import { newFiling, updatesOf } from "./filing/index.mjs";
+import { LIMITS, dueToGoOn, findingsOf, isDone, isOpen, isUndoing, newPlanId, questionsOf, turnInput, viewOf } from "./plan.mjs";
 import { editTree, revise, toFile } from "./tree.mjs";
 
 const MAX_RETRY_MS = 3600_000;
+/** How often a filing that keeps failing is tried before it stops for the person. */
+const MAX_TRIES = 8;
+/** How long one process holds a filing it is working on; renewed at every step, taken over when it lapses. */
+const LEASE_MS = 5 * 60_000;
+/** What a plan cannot do until its person has put something right: looked at again when they say yes. */
+const RECHECKED = new Set(["sign_in", "access", "denied", "full", "no_issues", "app_read_only", "tracker", "no_pages"]);
+/** Whether another process took the filing over: this one stops and leaves it. */
+const LEASE_LOST = Symbol("lease lost");
+/** The number of cards and updates a yes writes. */
+const writes = (proposal) => toFile(proposal).length + updatesOf(proposal).length;
+const sameTarget = (a, b) => JSON.stringify([a?.tracker, a?.server, a?.id, a?.newProject, a?.cannot, a?.blocked?.code]) === JSON.stringify([b?.tracker, b?.server, b?.id, b?.newProject, b?.cannot, b?.blocked?.code]);
 /** How often a plan that waits for its person is checked to still have its project and its chat. */
 const PROBE_MS = 3600_000;
 /** Why a plan stopped that working on it again puts right. */
@@ -24,14 +38,16 @@ const PROPOSAL = "proposal";
  * @param {() => Promise<object[]>} [deps.artifacts] - the manifests of the artifacts published from a chat (`artifacts.mjs`)
  * @param {(turn: { userId: string, conversationId: string, plan: string, round?: number, since?: number, input?: string, cancel?: boolean, probe?: boolean, project?: string }) => Promise<{ state: "queued" | "running" | "done" | "failed", reason?: string }>} deps.turn
  *   The head: admits a round's turn and says where it stands, takes a waiting one back (`cancel`), or says whether the chat is still the project's (`probe`).
- * @param {null | { check(email: string, beside: string, cards: object[]): Promise<string | null>, card(email: string, beside: string, key: string, card: object): Promise<string> }} [deps.filing]
- *   Vera Code's service (`code.mjs`), where the installation has it.
+ * @param {ReturnType<typeof import("./filing/index.mjs").createFiler>} deps.filer - files an approved proposal as its person.
  * @param {(notice: { userId: string, title: string, text: string }) => void} [deps.notify]
  * @param {ReturnType<typeof import("../../render/chat-strings.mjs").chatStrings>["planning"]} deps.strings
  */
-export function createPlans({ store, records, gates, artifacts = async () => [], turn, filing = null, notify = () => {}, strings, now = Date.now, log = () => {} }) {
+export function createPlans({ store, records, gates, artifacts = async () => [], turn, filer, notify = () => {}, strings, now = Date.now, log = () => {} }) {
   const reaches = async (userId, project) => (await records.list(userId)).some(({ id }) => id === project);
   const busy = new Set();
+  /** The filings under way in this process, which the tick does not wait for: thirty cards take longer than a tick. */
+  const filings = new Map();
+  const me = randomBytes(8).toString("hex");
   const locks = new Map();
   const probed = new Map();
   const elsewhere = new Map();
@@ -105,7 +121,7 @@ export function createPlans({ store, records, gates, artifacts = async () => [],
   function gateOfProposal(plan) {
     const { title } = plan.proposal;
     return {
-      question: [title, strings.proposalReady(toFile(plan.proposal).length)].join("\n"),
+      question: [title, strings.proposalReady(writes(plan.proposal))].join("\n"),
       options: [strings.drop],
       userId: plan.by,
       form: {
@@ -414,38 +430,125 @@ export function createPlans({ store, records, gates, artifacts = async () => [],
     return halt(plan.id, reason);
   }
 
-  /** The approved cards, one by one, each under a name of its own so that asking again makes no second one. */
-  async function file(plan) {
-    if (!(await reaches(plan.by, plan.project))) return halt(plan.id, "access");
-    if (!filing) return halt(plan.id, "filing");
-    const { beside } = plan.proposal;
-    for (const card of toFile(plan.proposal)) {
-      if (plan.proposal.created[card.id]) continue;
-      try {
-        const identifier = await filing.card(plan.email, beside, `${plan.id}/${card.key ?? card.id}`, card);
-        plan = await store.change(plan.id, (next) => {
-          next.proposal.created[card.id] = identifier;
-        });
-      } catch (error) {
-        log({ level: "warn", msg: "a plan's card was not created", plan: plan.id, error: error.message });
-        // Said with the tracker's words, so that the person corrects the card or leaves it out.
-        // A refusal of the card to file beside is no fault of the one in hand.
-        if (error.permanent) return halt(plan.id, "filing", (next) => (next.proposal.refused = { ...(error.beside ? {} : { card: card.id }), reason: plainText(error.message, 300) ?? "" }));
-        await store.change(plan.id, (next) => {
-          next.proposal.tries = (next.proposal.tries ?? 0) + 1;
-          next.proposal.notBefore = now() + Math.min(MAX_RETRY_MS, 30_000 * 2 ** next.proposal.tries);
-        });
-        return;
-      }
-    }
-    await store.change(plan.id, (next) => {
-      next.stage = "filed";
+  /** Claims the plan's filing for this process, or answers null where another holds it. */
+  async function lease(id) {
+    let held = false;
+    const plan = await store.change(id, (next) => {
+      const filing = next.proposal.filing;
+      held = !(filing.lease && filing.lease.by !== me && filing.lease.until > now());
+      if (!held) return false;
+      filing.lease = { by: me, until: now() + LEASE_MS };
     });
+    return held ? plan : null;
+  }
+
+  /** A plan approved by a release that filed through Vera Code, or by its old question: where it goes is looked at now. */
+  async function prepared(plan) {
+    if (plan.proposal.filing) return plan;
+    const target = plan.proposal.target ?? (await filer.inspect(plan, plan.proposal));
+    return store.change(plan.id, (next) => {
+      if (next.proposal.filing) return false;
+      const filing = newFiling(target, now());
+      for (const [id, key] of Object.entries(next.proposal.created)) filing.cards[id] = { ref: key, key, legacy: true };
+      next.proposal.filing = filing;
+    });
+  }
+
+  /**
+   * One step of filing or of taking back, written down as it goes (`filing/engine.mjs`). A tracker that does not answer is asked
+   * again later; a refusal stops the plan where it is, saying what is missing.
+   */
+  async function work(id) {
+    let plan = await store.get(id);
+    if (!plan) return;
+    const undo = isUndoing(plan);
+    if (!undo && (plan.halted || plan.stage !== "filing")) return;
+    if (!(await reaches(plan.by, plan.project))) return void (await stopFiling(id, { code: "project_access" }, undo));
+    try {
+      if (!undo) plan = await prepared(plan);
+    } catch (error) {
+      return void (await failed(id, error, undo));
+    }
+    plan = await lease(id);
+    if (!plan) return;
+    const state = () => plan.proposal.filing;
+    const save = async (apply) => {
+      plan = await store.change(id, (next) => {
+        if (next.proposal.filing.lease?.by !== me) throw LEASE_LOST;
+        apply(next.proposal.filing, next.proposal);
+        next.proposal.filing.lease.until = now() + LEASE_MS;
+      });
+    };
+    const alive = async () => {
+      await save(() => {});
+      if (plan.stage === "dropped" && !undo) throw LEASE_LOST;
+      if (!(await reaches(plan.by, plan.project))) throw Object.assign(new Error("the project is not theirs to read"), { code: "project_access" });
+    };
+    try {
+      await (undo ? filer.undo(plan, { state, save, alive }) : filer.run(plan, { state, save, alive }));
+      await store.change(id, (next) => {
+        delete next.proposal.filing.lease;
+        delete next.proposal.filing.failed;
+        delete next.proposal.refused;
+        Object.assign(next.proposal, { tries: 0, notBefore: 0 });
+        if (!undo) next.stage = "filed";
+      });
+    } catch (error) {
+      if (error === LEASE_LOST) return;
+      await failed(id, error, undo);
+    }
+  }
+
+  /** Where it stopped and why, in words the person can act on. */
+  async function failed(id, error, undo) {
+    log({ level: "warn", msg: undo ? "a plan was not taken back" : "a plan was not filed", plan: id, step: error.step, error: error.message });
+    const waits = error.state === "rate_limited" || error.code === "rate";
+    const again = waits || error.state === "timeout" || error.state === "error" || (!error.state && !error.tool && !error.code);
+    let stop = false;
+    await store.change(id, (next) => {
+      const { proposal } = next;
+      delete proposal.filing?.lease;
+      if (!again) return;
+      proposal.tries = (proposal.tries ?? 0) + (waits ? 0 : 1);
+      stop = proposal.tries > MAX_TRIES;
+      proposal.notBefore = error.resetAt ?? now() + Math.min(MAX_RETRY_MS, 30_000 * 2 ** proposal.tries);
+    });
+    if (!again || stop) await stopFiling(id, error, undo);
+  }
+
+  async function stopFiling(id, error, undo) {
+    const code = error.code ?? { needs_sign_in: "sign_in", no_access: "access", denied: "denied" }[error.state] ?? "tracker";
+    const reason = plainText(error.message, 300) ?? "";
+    const missing = { code, reason, ...(error.step ? { step: error.step } : {}), ...(error.card ? { card: error.card } : {}), ...(error.full ? { full: error.full } : {}) };
+    if (undo) {
+      const after = await store.change(id, (next) => {
+        next.proposal.filing.undo.failed = missing;
+      });
+      return void stop(after, "filing");
+    }
+    await halt(id, code === "project_access" ? "access" : "filing", (next) => {
+      if (next.proposal.filing) next.proposal.filing.failed = missing;
+      // The tracker refused this card: said with its words, so that the person corrects it or leaves it out.
+      if (error.tool && error.card && error.step === "card") next.proposal.refused = { card: error.card, reason };
+    });
+  }
+
+  /** Starts what a plan's filing needs, unless this process is already at it. */
+  function startFiling(id) {
+    if (filings.has(id)) return;
+    const run = work(id)
+      .catch((error) => log({ level: "warn", msg: "a filing did not run", plan: id, error: error.message }))
+      .finally(() => filings.delete(id));
+    filings.set(id, run);
   }
 
   async function advance(id, held, published) {
     const before = await store.get(id);
     if (!before) return;
+    if (isUndoing(before)) {
+      if (!(before.proposal.notBefore > now())) startFiling(id);
+      return;
+    }
     const byId = await lookUp(before, held.byId);
     const adopt = await drawsHere(before, published);
     let plan = await store.change(id, (next) => {
@@ -469,7 +572,7 @@ export function createPlans({ store, records, gates, artifacts = async () => [],
       plan = await ensureGates(id, held);
     }
     if (plan.proposal?.decision === "create") {
-      if (!(plan.proposal.notBefore > now())) await file(plan);
+      if (!(plan.proposal.notBefore > now())) startFiling(id);
       return;
     }
     if (dueToGoOn(plan, now())) plan = await claim(plan);
@@ -525,6 +628,13 @@ export function createPlans({ store, records, gates, artifacts = async () => [],
   const undecided = (plan) => Boolean(plan.proposal) && !plan.proposal.decision && !isDone(plan);
   /** Also after the yes, once the tracker refused a card: what is not in it yet is theirs to correct. */
   const correctable = (plan) => undecided(plan) || (!isDone(plan) && plan.halted === "filing" && Boolean(plan.proposal?.refused));
+  /** What was made can be taken back for a while after filing, or where filing stopped half way. */
+  const undoable = (plan) => {
+    const filing = plan.proposal?.filing;
+    if (!filing || filing.undo) return false;
+    if (plan.stage === "filed") return filing.undoUntil > now();
+    return plan.halted === "filing" && (Object.keys(filing.cards).length > 0 || Boolean(filing.page));
+  };
 
   /** A change to the person's own proposal, on the plan as it is by then: a yes that landed in between closes it. */
   async function changeOwn(caller, id, allowed, apply) {
@@ -609,20 +719,25 @@ export function createPlans({ store, records, gates, artifacts = async () => [],
 
     /**
      * Proposes the tree, or redoes a part of it by id. Answers `{ plan, kept, changed }`: `kept` says what the person had
-     * changed that the call would have. A tree that changed is put to the person again.
+     * changed that the call would have. A tree that changed, or that would now go elsewhere, is put to the person again.
      */
     async propose(caller, input, conversationId) {
-      if (!filing) throw new PlanError("This installation cannot file cards from a plan: write the plan in the project's pages instead.");
       const found = await mine(caller, conversationId, input.plan);
       if (found.proposal?.decision) throw new PlanError("This plan's cards are already being created.", 409);
-      const beside = text(input.beside, 60) || found.proposal?.beside;
-      if (!beside) throw new PlanError("Name in `beside` one of the person's delegated cards: the new ones take its team and project.");
-      const part = { ...input, beside, ...(found.proposal ? {} : { title: input.title ?? found.title }) };
+      const beside = text(input.beside, 60);
+      const part = { ...input, ...(beside ? { beside } : {}), ...(found.proposal ? {} : { title: input.title ?? found.title }) };
       // Tried on the tree as it is, to refuse what is wrong before anything is asked or taken back.
       const tried = revise(found.proposal, part);
-      const refused = await filing.check(caller.email, beside, toFile(tried.proposal));
-      if (refused) throw new PlanError(refused);
-      if (!tried.changed) return { plan: found, kept: tried.kept, changed: false };
+      let target;
+      try {
+        target = await filer.inspect(found, tried.proposal, text(input.destination, 200) || found.proposal?.target?.name);
+      } catch (error) {
+        if (error.code === "beside" || error.code === "area") throw new PlanError(error.message);
+        log({ level: "warn", msg: "a plan's tracker was not looked at", plan: found.id, error: error.message });
+        throw new PlanError("The project's tracker could not be looked at just now: try again.", 502);
+      }
+      const moved = !sameTarget(found.proposal?.target, target);
+      if (!tried.changed && !moved) return { plan: found, kept: tried.kept, changed: false };
       // A new version replaces the question still asked.
       if (found.proposal?.gate && !(await withdraw(found.proposal.gate))) throw new PlanError("The person has just answered the last proposal: read plan_status.", 409);
       let kept;
@@ -632,6 +747,11 @@ export function createPlans({ store, records, gates, artifacts = async () => [],
         const result = revise(next.proposal, part);
         kept = result.kept;
         next.proposal = { ...result.proposal, created: result.proposal.created ?? {} };
+        if (moved) {
+          if (!result.changed) next.proposal.version += 1;
+          if (next.proposal.target) next.proposal.targetChanged = next.proposal.version;
+          next.proposal.target = target;
+        }
         delete next.proposal.gate;
         return true;
       });
@@ -675,8 +795,33 @@ export function createPlans({ store, records, gates, artifacts = async () => [],
 
     /** A yes to the version of the proposal the person saw: a newer one is not approved by it. */
     async approve(caller, id, input) {
-      if (!(await own(caller, id)).proposal) throw closed();
+      const found = await own(caller, id);
+      if (!found.proposal) throw closed();
       return locked(id, async () => {
+        const before = await store.get(id);
+        const target = before.proposal.target;
+        /* What stood in the way may have been put right: looked at again before the yes is taken. */
+        if (undecided(before) && (!target || target.unchecked || RECHECKED.has(target.blocked?.code))) {
+          const now_ = await filer.inspect(before, before.proposal, target?.name).catch((error) => {
+            log({ level: "warn", msg: "a plan's tracker was not looked at before a yes", plan: id, error: error.message });
+            throw new PlanError("The project's tracker could not be looked at just now: try again.", 502, "unread");
+          });
+          if (!sameTarget(target, now_) || target?.unchecked) {
+            const after = await store.change(id, (next) => {
+              if (!undecided(next)) return false;
+              next.proposal.target = now_;
+              if (sameTarget(target, now_)) return true;
+              next.proposal.version += 1;
+              next.proposal.targetChanged = next.proposal.version;
+              return true;
+            });
+            // Elsewhere, or holding less, than what the person said yes to: they are shown it first.
+            if (after.proposal.version !== input?.version) throw new PlanError("The plan changed since you looked: read it again.", 409, "changed");
+          }
+          if (now_.blocked) throw new PlanError("The tracker does not take this plan yet.", 409, "blocked");
+        } else if (target?.blocked) {
+          throw new PlanError("The tracker does not take this plan yet.", 409, "blocked");
+        }
         let gate;
         const after = await store.change(id, (next) => {
           const { proposal } = next;
@@ -687,8 +832,9 @@ export function createPlans({ store, records, gates, artifacts = async () => [],
             throw new PlanError("A change you asked for is not made yet.", 409, "changing");
           }
           if (input?.version !== proposal.version) throw new PlanError("The plan changed since you looked: read it again.", 409, "changed");
-          if (!toFile(proposal).length) throw new PlanError("There is no card to create.", 409, "empty");
+          if (!writes(proposal)) throw new PlanError("There is no card to create.", 409, "empty");
           proposal.decision = "create";
+          proposal.filing = newFiling(proposal.target, now());
           gate = proposal.gate;
           // Filing needs no chat and no turn: what had stopped the plan does not hold the cards back.
           delete next.halted;
@@ -696,6 +842,23 @@ export function createPlans({ store, records, gates, artifacts = async () => [],
           return true;
         });
         await withdraw(gate);
+        return viewOf(after, caller.userId);
+      });
+    },
+
+    /** Takes back what filing made and nobody touched since; what stays is listed on the plan. */
+    async undo(caller, id) {
+      if (!undoable(await own(caller, id))) throw new PlanError("This plan can no longer be taken back.", 409, "closed");
+      return locked(id, async () => {
+        const after = await store.change(id, (next) => {
+          if (!undoable(next)) return false;
+          next.proposal.filing.undo = { at: now(), closed: [] };
+          Object.assign(next.proposal, { tries: 0, notBefore: 0 });
+          // A plan taken back half way is over.
+          if (next.stage !== "filed") next.stage = "dropped";
+          delete next.halted;
+        });
+        startFiling(id);
         return viewOf(after, caller.userId);
       });
     },
@@ -778,10 +941,15 @@ export function createPlans({ store, records, gates, artifacts = async () => [],
       });
     },
 
-    /** Goes on again after it stopped: a new round, or the cards not yet created. */
+    /** Goes on again after it stopped: a new round, the cards not yet created, or a taking back that stopped. */
     async retry(caller, id) {
       const found = await own(caller, id);
       const after = await store.change(found.id, (next) => {
+        if (next.proposal?.filing?.undo?.failed) {
+          delete next.proposal.filing.undo.failed;
+          Object.assign(next.proposal, { tries: 0, notBefore: 0 });
+          return true;
+        }
         if (!next.halted && next.wake?.state !== "failed") return false;
         if (next.halted === "drawing") next.again = true;
         delete next.halted;
@@ -790,10 +958,16 @@ export function createPlans({ store, records, gates, artifacts = async () => [],
         if (next.proposal) {
           Object.assign(next.proposal, { tries: 0, notBefore: 0 });
           delete next.proposal.refused;
+          delete next.proposal.filing?.failed;
         }
         return true;
       });
       return viewOf(after, caller.userId);
+    },
+
+    /** Waits for the filings under way in this process. */
+    async idle() {
+      while (filings.size) await Promise.all(filings.values());
     },
 
     /** The service's tick: nothing here calls a model, and a plan nobody answered costs one look at its gates. */

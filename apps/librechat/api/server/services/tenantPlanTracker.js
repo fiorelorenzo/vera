@@ -291,7 +291,12 @@ function createPlanTracker(deps) {
     if (response.ok) {
       return {
         status: 200,
-        body: { page: action === 'read' ? { version: body.version, text: body.text } : body },
+        body: {
+          page:
+            action === 'read'
+              ? { version: body.version, text: body.text }
+              : { version: body.files?.[0]?.version ?? null },
+        },
       };
     }
     if (action === 'read' && response.status === 404) {

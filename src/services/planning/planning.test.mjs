@@ -6,6 +6,7 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createHeadAsks } from "../escalation/head-ask-route.mjs";
 import { OPTIONAL_GRACE_MS } from "./plan.mjs";
+import { TransportError } from "./transport.mjs";
 import { createTools } from "./tools.mjs";
 import { TREE } from "./tree.mjs";
 import { ADA, BO, CHAT, CY, HOUR, OTHER_CHAT, world } from "./planning.fixture.mjs";
@@ -225,14 +226,14 @@ const byId = (proposal, id) => proposal.cards.find((each) => each.id === id);
 test("a proposal files nothing until the yes, then each card once through failures and restarts", async (t) => {
   const it = world(t);
   const { id } = await it.plans.start(ADA, { title: "Returns" }, CHAT);
-  await assert.rejects(it.plans.propose(ADA, { ...PROPOSAL, beside: "APP-9" }, CHAT), /delegated cards/);
+  await assert.rejects(it.plans.propose(ADA, { ...PROPOSAL, beside: "APP-9" }, CHAT), /no card APP-9 on Linear/);
   await it.plans.propose(ADA, PROPOSAL, CHAT);
   await it.settle();
   assert.equal(it.made.size, 0);
   const [gate] = await it.pending();
   assert.deepEqual(gate.options, [it.strings.drop], "no surface that shows only the question can say yes");
   let calls = 0;
-  it.filing.fail = () => (++calls === 2 ? new Error("the tracker did not answer") : null);
+  it.tracker.breaks = (tool) => (tool === "CreateIssue" && ++calls === 2 ? { before: new TransportError("the tracker did not answer") } : undefined);
   await it.plans.approve(ADA, id, { version: (await treeOf(it, id)).version });
   assert.equal((await it.pending()).length, 0, "the question is taken back");
   await it.settle();
@@ -345,16 +346,29 @@ test("sixty cards in ten milestones are proposed, asked in one short question an
   assert.deepEqual([...it.made.keys()].slice(0, 3), ["c1", "c11", "c21"].map((each) => `${id}/${each}`));
 });
 
-test("a card that overlaps an existing one is created only if the person says so, and their pick outlives a redo", async (t) => {
+test("a card that overlaps an existing one is written into it or linked to it as the person picked, and their pick outlives a redo", async (t) => {
   const it = world(t);
-  const overlaps = { id: "APP-7", title: "List the returns at the till", url: "https://tracker.example/APP-7", choice: "update" };
+  const overlaps = { id: "APP-7", title: "List the returns at the till", url: "https://linear.app/acme/issue/APP-7", choice: "create" };
   const id = await proposed(it, { ...PROPOSAL, cards: [...PROPOSAL.cards.slice(0, 2), { ...PROPOSAL.cards[2], overlaps }] });
-  await it.plans.edit(ADA, id, { op: "choice", card: "c3", choice: "link" });
+  await it.plans.edit(ADA, id, { op: "choice", card: "c3", choice: "update" });
   await it.plans.propose(ADA, { cards: [{ id: "c3", overlaps }] }, CHAT);
-  assert.equal(byId(await treeOf(it, id), "c3").overlaps.choice, "link");
+  assert.equal(byId(await treeOf(it, id), "c3").overlaps.choice, "update");
   await it.plans.approve(ADA, id, { version: (await treeOf(it, id)).version });
   await it.settle();
-  assert.deepEqual([...it.made.keys()], [`${id}/c1`, `${id}/c2`]);
+  assert.deepEqual([...it.made.keys()], [`${id}/c1`, `${id}/c2`], "no second card for what exists");
+  const existing = it.tracker.issues.find((each) => each.identifier === "APP-7");
+  assert.equal(existing.title, "List the returns at the till");
+  assert.equal(existing.description, "Somebody's words.", "their text is never replaced");
+  assert.equal(existing.comments.length, 1);
+  assert.match(existing.comments[0].body, /Show the returns\./);
+  assert.equal((await it.plans.one(ADA, id)).proposal.filing.updated.c3.key, "APP-7");
+
+  const linked = world(t);
+  const other = await proposed(linked, { ...PROPOSAL, cards: [{ ...PROPOSAL.cards[2], overlaps: { ...overlaps, choice: "link" } }] });
+  await linked.plans.approve(ADA, other, { version: 1 });
+  await linked.settle();
+  const made = linked.made.get(`${other}/c3`);
+  assert.deepEqual(made.relations, [{ relationType: "related", issue: { id: linked.tracker.issues.find((each) => each.identifier === "APP-7").id } }]);
 });
 
 test("a change asked on the tree starts one turn in the plan's chat, with what was asked and nothing twice", async (t) => {
@@ -675,7 +689,7 @@ test("a flat proposal from 1.0.0-rc.90 reads as a tree, and files the rest under
   assert.equal(byId((await it.plans.one(ADA, id)).proposal, "c2").body, "On arrival.");
   await it.settle();
   await it.settle();
-  assert.deepEqual([...it.made.keys()], [`${id}/1`]);
+  assert.deepEqual([...it.made.keys()], [`${id}/c2`]);
   assert.equal((await it.store.get(id)).stage, "filed");
 });
 
@@ -686,14 +700,14 @@ test("a flat proposal still waiting takes the yes of its old question, and can b
   Object.assign(it.collection.docs.get(id).proposal, { gate: gateId });
   await it.gates.resolve({ gateId, resolution: "Create them", answer: { action: "accept", content: { answer: "Create them" } } });
   await it.settle();
-  assert.deepEqual([...it.made.keys()], [`${id}/0`, `${id}/1`]);
+  assert.deepEqual([...it.made.keys()], [`${id}/c1`, `${id}/c2`]);
 
   const again = world(t);
   const redone = await flat(again, {});
   await again.plans.propose(ADA, { cards: [{ id: "c2", title: "Refund the order" }, card("c3", "Tell the customer")] }, CHAT);
   await again.plans.approve(ADA, redone, { version: 2 });
   await again.settle();
-  assert.deepEqual([...again.made.keys()], [`${redone}/0`, `${redone}/1`, `${redone}/c3`]);
+  assert.deepEqual([...again.made.keys()], [`${redone}/c1`, `${redone}/c2`, `${redone}/c3`]);
 });
 
 test("another card to file beside is a new version, which the old yes does not reach", async (t) => {
@@ -743,7 +757,8 @@ test("an edit that changes nothing says so, and a list carries no card's body", 
 test("a card the tracker refuses is named with its words, corrected or left out, and the filing goes on", async (t) => {
   const it = world(t);
   const id = await proposed(it);
-  it.filing.fail = (key) => (key.endsWith("/c2") || key.endsWith("/c3") ? Object.assign(new Error("Estimate is not on the team's scale."), { permanent: true }) : null);
+  const refused = new Set(["Refund when it arrives", "Show the returns"]);
+  it.tracker.breaks = (tool, args) => (tool === "CreateIssue" && refused.has(args.title) ? { before: Object.assign(new Error("Estimate is not on the team's scale."), { tool: true }) } : undefined);
   await it.plans.approve(ADA, id, { version: 1 });
   await it.settle();
   let plan = await it.plans.one(ADA, id);
@@ -757,7 +772,7 @@ test("a card the tracker refuses is named with its words, corrected or left out,
   plan = await it.plans.one(ADA, id);
   assert.equal(plan.proposal.refused.card, "c3");
   await it.plans.edit(ADA, id, { op: "card", card: "c3", title: "Show returns" });
-  it.filing.fail = null;
+  it.tracker.breaks = null;
   await it.plans.retry(ADA, id);
   await it.settle();
   assert.deepEqual([...it.made.values()].map((made) => made.title), ["Start a return", "Show returns", "Tell the customer"]);
@@ -795,13 +810,14 @@ test("an old yes taken in on a stopped plan sets it going", async (t) => {
   assert.equal((await it.store.get(id)).stage, "filed");
 });
 
-test("a refusal of the card to file beside blames no card", async (t) => {
+test("a card to file beside that is gone stops the filing and blames no card of the plan", async (t) => {
   const it = world(t);
   const id = await proposed(it);
-  it.filing.fail = () => Object.assign(new Error("no such card of yours"), { permanent: true, beside: true });
+  it.tracker.issues = it.tracker.issues.filter((each) => each.identifier !== "APP-1");
   await it.plans.approve(ADA, id, { version: 1 });
   await it.settle();
-  assert.deepEqual((await treeOf(it, id)).refused, { reason: "no such card of yours" });
+  const tree = await treeOf(it, id);
+  assert.deepEqual([tree.refused, tree.filing.failed.code, it.made.size], [undefined, "beside", 0]);
 });
 
 test("a change not made yet goes with the plan to another chat, and is told there", async (t) => {
@@ -827,7 +843,7 @@ test("a plan takes a research report's findings by its id, so no model copies a 
     return id === "research-1" ? [found] : null;
   };
   const caller = { ...ADA };
-  const tools = createTools({ plans: it.plans, authorize: () => ({ ok: true, caller }), filing: false, reports });
+  const tools = createTools({ plans: it.plans, authorize: () => ({ ok: true, caller }), reports });
   const call = (name, args) => tools.call(name, args, { headers: { "x-vera-identity": "signed" }, conversationId: CHAT });
   await call("plan_start", { title: "Refunds" });
   const noted = await call("plan_note", { research: "research-1", findings: [{ claim: "The button is in web." }] });

@@ -316,6 +316,21 @@ const STRINGS = {
         access: "Stopped: the project is not yours to read any more.",
         filing: "The cards were not all created. Try again from the plan.",
       },
+      // What filing writes on the tracker and the project's page, in the language of the cards (`services/planning/filing`).
+      filing: {
+        planLink: (title) => `Vera plan: ${title}`,
+        estimate: (points) => `Estimate: ${points} points`,
+        related: (address) => `Related to ${address}`,
+        blockedBy: (cards) => `Blocked by ${cards}`,
+        updateFrom: (title) => `From the plan "${title}":`,
+        points: (points) => (points === 1 ? "1 point" : `${points} points`),
+        after: (titles) => `after ${titles}`,
+        cards: "Cards",
+        leftOut: "Left out",
+        decided: "Decided",
+        rests: "What it rests on",
+        unverified: "to check",
+      },
     },
     // The report `repo_research` answers (`services/code-reader/report.mjs`).
     codeResearch: {
@@ -849,6 +864,20 @@ const STRINGS = {
         error: "Non ha potuto proseguire. Riprova dal piano.",
         access: "Fermo: non puoi più leggere il progetto.",
         filing: "Non tutte le schede sono state create. Riprova dal piano.",
+      },
+      filing: {
+        planLink: (title) => `Piano di Vera: ${title}`,
+        estimate: (points) => `Stima: ${points} punti`,
+        related: (address) => `Collegata a ${address}`,
+        blockedBy: (cards) => `Bloccata da ${cards}`,
+        updateFrom: (title) => `Dal piano "${title}":`,
+        points: (points) => (points === 1 ? "1 punto" : `${points} punti`),
+        after: (titles) => `dopo ${titles}`,
+        cards: "Schede",
+        leftOut: "Lasciato fuori",
+        decided: "Deciso",
+        rests: "Su cosa si basa",
+        unverified: "da verificare",
       },
     },
     // The report `repo_research` answers (`services/code-reader/report.mjs`).

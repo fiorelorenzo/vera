@@ -26,7 +26,7 @@ const CARD_PROPERTIES = {
   body: { type: "string", description: "What is observed, what is needed and when it is done, in markdown." },
   estimate: { type: ["integer", "null"], description: `Points, from 0 to ${TREE.estimate}.` },
   kind: { type: "string", enum: CARD_KINDS },
-  area: { type: "string", description: "The team's area label for the part of the product. Left out, the areas of `beside`." },
+  area: { type: "string", description: "The team's area label for the part of the product, where the board has them." },
   after: { type: "array", items: { type: "string" }, description: "Ids of the cards it waits for." },
   overlaps: {
     type: ["object", "null"],
@@ -40,10 +40,9 @@ const CARD_PROPERTIES = {
  * @param {object} deps
  * @param {ReturnType<import("./plans.mjs").createPlans>} deps.plans
  * @param {(headers: object) => { ok: boolean, caller?: object, reason?: string }} deps.authorize
- * @param {boolean} deps.filing - whether this installation can file a proposal's cards
  * @param {(id: string, identity: string) => Promise<object[] | null>} [deps.reports] - `codeReports`, where the installation reads code
  */
-export function createTools({ plans, authorize, filing, reports }) {
+export function createTools({ plans, authorize, reports }) {
   const told = (plan, caller, say) => ok({ say, plan: viewOf(plan, caller.userId, { bodies: [] }) });
 
   const tools = [
@@ -102,32 +101,29 @@ export function createTools({ plans, authorize, filing, reports }) {
       annotations: { readOnlyHint: true },
       run: async (args, caller, conversationId) => ok(await plans.status(caller, args, conversationId)),
     },
-    ...(filing
-      ? [
-          {
-            name: "plan_propose",
-            description: `Put the plan to the person as a tree of milestones and cards they read, edit and approve: at most ${TREE.cards} cards and ${TREE.milestones} milestones. The first time give beside, project and every card with title, body and kind. To redo a part, give only what changes: a card or milestone by its id with the fields to change, a new id to add, ids in remove to take away; everything else stays. What the person dropped or edited stays theirs. Nothing is written in the tracker until they approve, and the cards take the team and project of the delegated card beside. Write titles and bodies in the language of that card and its board, whatever language the chat is in.`,
-            inputSchema: schema({
-              plan: PLAN,
-              title: { type: "string", description: "What the cards are for." },
-              beside: { type: "string", description: "One of the person's delegated cards, like APP-12. Needed the first time." },
-              project: schema({ title: { type: "string" }, new: { type: "boolean", description: "True when it does not exist yet." } }, ["title"]),
-              milestones: { type: "array", items: schema({ id: { type: "string", description: "Yours and short, like m1." }, title: { type: "string" }, before: { type: "string" } }, ["id"]) },
-              cards: { type: "array", items: schema(CARD_PROPERTIES, ["id"]) },
-              remove: { type: "array", items: { type: "string" }, description: "Ids of cards or milestones to take away." },
-              leftOut: { type: "array", items: { type: "string" }, description: "What is left out of the plan, a short line each. Replaces the list." },
-            }),
-            run: async (args, caller, conversationId) => {
-              const { plan, kept, changed } = await plans.propose(caller, args, conversationId);
-              const stayed = kept.length ? ` The person's own changes stayed: ${kept.map(({ id, fields }) => `${id} (${fields.join(", ")})`).join("; ")}.` : "";
-              const say = changed
-                ? "The person sees the tree and approves it there. Nothing is in the tracker until they do; do not ask them again."
-                : "Nothing changed.";
-              return told(plan, caller, `${say}${stayed}`);
-            },
-          },
-        ]
-      : []),
+    {
+      name: "plan_propose",
+      description: `Put the plan to the person as a tree of milestones and cards they read, edit and approve: at most ${TREE.cards} cards and ${TREE.milestones} milestones. The first time give project and every card with title, body and kind. To redo a part, give only what changes: a card or milestone by its id with the fields to change, a new id to add, ids in remove to take away; everything else stays. What the person dropped or edited stays theirs. Nothing is written until they approve: then the cards are made on the tracker the project links, as them, or the plan becomes a page of the project where it links none. The answer's \`target\` says where, and what that tracker cannot hold. Write titles and bodies in the language of that board, whatever language the chat is in.`,
+      inputSchema: schema({
+        plan: PLAN,
+        title: { type: "string", description: "What the cards are for." },
+        destination: { type: "string", description: "The name of the linked tracker project the cards go to, where the project links more than one." },
+        beside: { type: "string", description: "A card of that tracker, like APP-12, whose team, project, milestone and labels the new ones take. Not needed." },
+        project: schema({ title: { type: "string" }, new: { type: "boolean", description: "True when it does not exist yet." } }, ["title"]),
+        milestones: { type: "array", items: schema({ id: { type: "string", description: "Yours and short, like m1." }, title: { type: "string" }, before: { type: "string" } }, ["id"]) },
+        cards: { type: "array", items: schema(CARD_PROPERTIES, ["id"]) },
+        remove: { type: "array", items: { type: "string" }, description: "Ids of cards or milestones to take away." },
+        leftOut: { type: "array", items: { type: "string" }, description: "What is left out of the plan, a short line each. Replaces the list." },
+      }),
+      run: async (args, caller, conversationId) => {
+        const { plan, kept, changed } = await plans.propose(caller, args, conversationId);
+        const stayed = kept.length ? ` The person's own changes stayed: ${kept.map(({ id, fields }) => `${id} (${fields.join(", ")})`).join("; ")}.` : "";
+        const say = changed
+          ? "The person sees the tree and approves it there. Nothing is written until they do; do not ask them again."
+          : "Nothing changed.";
+        return told(plan, caller, `${say}${stayed}`);
+      },
+    },
   ];
   const byName = new Map(tools.map((tool) => [tool.name, tool]));
 
