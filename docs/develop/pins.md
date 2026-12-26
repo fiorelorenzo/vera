@@ -12,6 +12,7 @@ Everything the product installs or pulls from outside this repository is pinned 
 | MongoDB, Meilisearch | `compose.yml` | version alone, held to the 8.0 line and the 1.35 patches |
 | Chrome (Chrome for Testing) | `deploy/browser-container/Dockerfile` | version and the sha256 of the archive; the browser image's tag names it |
 | chrome-devtools-mcp | `deploy/browser-container` | exact version; the lockfile pins the tree |
+| NOCA's desktop controller | `deploy/desktop-container/Dockerfile` | version, the commit of its tag and the sha256 of that commit's archive; the desktop image's tag names the version. Its Python dependencies are locked by hash in `requirements.lock` |
 | the model double (`@copilotkit/aimock`) | `package.json`, `pnpm-lock.yaml` | exact version |
 | gitleaks | `.github/workflows/ci.yml` | version and the sha256 of the tarball |
 | omp, the harness of a delegated run | `runner/omp-pin.json`, `deploy/runner/Dockerfile` | version and the sha256 of each platform's binary, from the release's signed checksum list |

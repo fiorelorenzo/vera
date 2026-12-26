@@ -13,7 +13,7 @@
 //
 // `versionPattern` holds a tool to a line of versions (a regular expression source tested on the version). `image` is `{ ref, tag }` and adds `digest`, the digest of the
 // manifest list a tag names, which is what `docker pull <ref>@<digest>` verifies. `hashes` is `{ <name>: { url } }` and adds `<name>`, the sha256 of that download. Templates
-// may use {version} and {tag} (the release tag: the source's `tagPrefix` and the version). A tool whose release publishes a signed list of its checksums names it in
+// may use {version}, {tag} (the release tag: the source's `tagPrefix` and the version) and what else the source gives (a tag's {commit}). A tool whose release publishes a signed list of its checksums names it in
 // `checksums`; each of `hashes` is then `{ asset }`, a name of that list, read only after the list's signature verified as the `signer`'s.
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -200,7 +200,7 @@ export function createResolver({ fetch = globalThis.fetch, token = process.env.G
     const kind = kinds[tool.source.kind];
     if (!kind) throw new Error(`${tool.id}: no source kind ${tool.source.kind}`);
     const found = await kind(tool.source);
-    const vars = { version: found.version, tag: found.tag };
+    const vars = { version: found.version, tag: found.tag, ...found.extra };
     const values = { ...(found.version ? { version: found.version } : {}), ...found.extra };
     const evidence = [];
     if (found.version) evidence.push(`version ${found.version}: newest release of ${describe(tool.source)}`);
