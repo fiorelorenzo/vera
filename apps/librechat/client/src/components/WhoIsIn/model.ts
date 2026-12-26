@@ -203,8 +203,13 @@ export const isOpen = (each: Entry) => each.endedAt == null;
 export const isTool = (each: Entry) =>
   each.kind === 'app' || each.kind === 'key' || each.kind === 'machine';
 
+const RANK: Record<Level, number> = { closed: 0, read: 1, write: 2, send: 3, open: 1 };
+
+/** Whether going from one level to another lets something be written or sent that was not before. */
+export const addsWriting = (from: Level, to: Level) =>
+  (to === 'write' || to === 'send') && RANK[to] > RANK[from];
+
 /** A function's levels the person can choose here: what is served, within what the administrator allows. */
 export function choosable(fn: OutsideFunction): Level[] {
-  const rank: Record<Level, number> = { closed: 0, read: 1, write: 2, send: 3, open: 1 };
-  return fn.served.filter((level) => rank[level] <= rank[fn.most]);
+  return fn.served.filter((level) => RANK[level] <= RANK[fn.most]);
 }
