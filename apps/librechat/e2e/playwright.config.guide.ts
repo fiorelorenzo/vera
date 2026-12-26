@@ -27,5 +27,11 @@ export default defineConfig({
   })),
   retries: 0,
   reporter: [['list']],
-  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'], deviceScaleFactor: 1 } }],
+  projects: [
+    {
+      name: 'chromium',
+      /** The full browser, not the headless shell: the shell reports notifications as blocked whatever it is granted. */
+      use: { ...devices['Desktop Chrome'], channel: 'chromium', deviceScaleFactor: 1 },
+    },
+  ],
 });

@@ -50,6 +50,8 @@ test("ten common questions each land on their page", () => {
     ["Come aggiorno la versione di questa installazione?", "administer/backup-and-updates"],
     ["How do I share this chat with a colleague?", "use/sharing"],
     ["Come cancello i dati di una persona?", "administer/erasing-a-person"],
+    // And one that must not be sent to the administrators' pages: a person's own account.
+    ["How do I delete my account?", "use/your-data"],
   ]) {
     assert.equal(lookup(question, table), page, question);
   }

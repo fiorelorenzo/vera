@@ -16,3 +16,8 @@ How to use Vera, one page per thing to do. In Italian: [it/](it/README.md).
 - [Your machines](machines.md)
 - [Vera Code](vera-code.md)
 - [Sharing](sharing.md)
+- [Your chats](chats.md): find, rename, archive, delete, export.
+- [Language, theme and sign-in](your-settings.md): also passkeys, two-factor and voice input.
+- [Models and usage](models-and-usage.md)
+- [Skills and prompts](skills-and-prompts.md)
+- [Your data](your-data.md): export, import, delete your account.

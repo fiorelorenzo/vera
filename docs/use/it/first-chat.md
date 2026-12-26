@@ -15,4 +15,5 @@ Premi **Nuova chat**, scrivi nella casella in basso e premi Invio.
 
 - La risposta si scrive sotto i tuoi occhi. Puoi mandare subito un altro messaggio: aspetta il suo turno o orienta la risposta in corso, come dice la riga sotto la casella.
 - Se a Vera serve il tuo sì, compare una scheda nella chat: vedi [Chiedere di fare qualcosa](asking-and-approving.md).
-- Per una chat da non ricordare, attiva **Chat temporanea** prima di scrivere. Non entra nella memoria.
+- Per una chat da non ricordare, attiva **Chat temporanea** prima di scrivere. Non resta nella cronologia, e niente di essa viene scritto in memoria.
+- Per parlare invece di scrivere, premi **Usa microfono** accanto alla casella ([come impostarlo](your-settings.md)).

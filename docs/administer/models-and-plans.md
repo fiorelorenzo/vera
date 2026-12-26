@@ -2,7 +2,7 @@
 
 Which models Vera answers with, and who pays. Open **Settings**, then **Models and accounts**.
 
-## Give people something to run on
+## Give people a model to use
 
 1. Press **Add** under **Accounts and keys**.
 2. Choose a Claude or ChatGPT plan and sign in, or a provider key and paste it.

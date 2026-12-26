@@ -2,7 +2,7 @@
 
 Con quali modelli risponde Vera e chi paga. Apri **Impostazioni**, poi **Modelli e account**.
 
-## Dare qualcosa su cui girare
+## Dare alle persone un modello da usare
 
 1. Premi **Aggiungi** sotto **Account e chiavi**.
 2. Scegli un piano Claude o ChatGPT ed entra, oppure la chiave di un fornitore e incollala.

@@ -19,4 +19,4 @@ Dove l'installazione usa i piani, gli account del tuo piano stanno in **Impostaz
 
 ## Toglierlo
 
-Rimuovi lì il connettore o l'account. La sessione salvata viene cancellata.
+Rimuovi lì un connettore che hai aggiunto tu, o un tuo account Claude o ChatGPT: la sessione salvata viene cancellata. L'accesso a un connettore dell'installazione non ha lì un pulsante per toglierlo.

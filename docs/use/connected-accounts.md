@@ -19,4 +19,4 @@ Where the installation uses plans, your own plan accounts are in **Settings**, *
 
 ## Take it away
 
-Remove the connector or the account there. The session saved for it is deleted.
+Remove there a connector you added, or a Claude or ChatGPT account of yours: its saved session is deleted. Your sign-in to a connector of the installation has no button to remove it there.

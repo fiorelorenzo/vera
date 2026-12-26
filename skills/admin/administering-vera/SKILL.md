@@ -27,3 +27,7 @@ If no page covers it, say that the guide does not say, and do not invent a butto
 | sending-mail | set up email, SMTP, DNS records | configurare la posta, SMTP, record DNS |
 | backup-and-updates | back up, restore, update the version, go back | fare il backup, ripristinare, aggiornare la versione, tornare indietro |
 | erasing-a-person | erase a person's data, delete somebody | cancellare i dati di una persona, eliminare qualcuno |
+| vera-code | set up Vera Code, connect Linear or GitHub, who may start a card | preparare Vera Code, collegare Linear o GitHub, chi può avviare una scheda |
+| skills | write a skill for everyone | scrivere una skill per tutti |
+| storage | keep files in an S3 bucket or Azure | tenere i file in un bucket S3 o Azure |
+| access-from-outside | let apps and programs connect to Vera, API keys for programs | far entrare app e programmi, chiavi per programmi |

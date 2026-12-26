@@ -1,6 +1,6 @@
 # Files
 
-Every voice has a folder of its own, where Vera saves what she makes and what you give her.
+Every voice has a folder of its own, where Vera saves what she makes and what you give her. The page is there where the installation has the work area on.
 
 ![The Files page](img/files.en.png)
 

@@ -6,6 +6,8 @@ import { MOCK_ENDPOINTS, getAccessToken, requestJson } from '../specs/mock/helpe
 
 const OUT = path.resolve(__dirname, '../../../../docs/use/img');
 const PHONE = { width: 390, height: 844 };
+/** A phone held long enough for a whole approval panel, its buttons included. */
+const TALL_PHONE = { width: 390, height: 1100 };
 const DESKTOP = { width: 1440, height: 900 };
 const NOW = new Date();
 
@@ -15,6 +17,8 @@ const LANGUAGES = [
     locale: 'en-US',
     voice: 'Home',
     other: 'Work',
+    start: 'Getting started',
+    reach: 'Notifications and app',
     ask: 'Tell Sam that Tuesday works for me',
     mail: {
       to: 'sam@example.com',
@@ -28,6 +32,8 @@ const LANGUAGES = [
     locale: 'it-IT',
     voice: 'Casa',
     other: 'Lavoro',
+    start: 'Per iniziare',
+    reach: 'Notifiche e app',
     ask: 'Di a Sam che martedì va bene',
     mail: { to: 'sam@example.com', subject: 'Martedì', body: 'Ciao Sam,\nmartedì va bene.\nAlex' },
     files: ['Lista valigia.md', 'Spese del viaggio.csv', 'Locandina.png'],
@@ -84,7 +90,7 @@ async function chatWith(page: Page, name: string) {
 
 for (const language of LANGUAGES) {
   test.describe(language.code, () => {
-    test.use({ locale: language.locale, colorScheme: 'light', permissions: ['notifications'] });
+    test.use({ locale: language.locale, colorScheme: 'light' });
 
     test.beforeEach(async ({ page }) => {
       await page.addInitScript((lang) => {
@@ -94,24 +100,30 @@ for (const language of LANGUAGES) {
       }, language.locale);
     });
 
-    test('the start of a new chat', async ({ page }) => {
+    test('the start of a new chat', async ({ page, context }) => {
+      await context.grantPermissions(['notifications']);
       await page.setViewportSize(DESKTOP);
-      /** No chats of an earlier run in the list. */
-      await page.route('**/api/convos?**', (route) =>
+      /** A person who has not chatted yet, whatever an earlier test of this run left behind. */
+      await page.route(/\/api\/convos(\?.*)?$/, (route) =>
         json(route, { conversations: [], nextCursor: null }),
       );
       await page.goto('/c/new');
       await voice(page, language.other);
       await chatWith(page, language.voice);
+      await expect(page.getByText(language.start).first()).toBeVisible();
       await shoot(page, 'new-chat', language.code);
+    });
 
+    test('notifications on a phone', async ({ page }) => {
       await page.setViewportSize(PHONE);
-      await chatWith(page, language.voice);
+      await page.goto('/settings?area=account');
+      await expect(page.getByText(language.reach, { exact: true }).first()).toBeVisible();
+      await page.mouse.move(0, 0);
       await shoot(page, 'phone', language.code);
     });
 
     test('a call waiting for a yes', async ({ page }) => {
-      await page.setViewportSize(PHONE);
+      await page.setViewportSize(TALL_PHONE);
       await page.goto('/c/new');
       await chatWith(page, language.voice);
       await page.getByTestId('text-input').fill(language.ask);
@@ -129,7 +141,7 @@ for (const language of LANGUAGES) {
       });
       const call = {
         id: 'call_guide',
-        name: 'send_gmail_message_mcp_gws',
+        name: 'send_gmail_message_mcp_Gmail',
         args: JSON.stringify(language.mail),
         type: 'tool_call',
       };

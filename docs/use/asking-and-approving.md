@@ -1,6 +1,6 @@
 # Asking for something to be done and approving it
 
-Say what you want. When Vera is about to change something outside the chat, she stops and waits for your yes.
+Say what you want. An action set to ask, such as sending a mail or deleting something, stops and waits for your yes. Which actions ask is set for your installation.
 
 ![A card waiting for a yes](img/approval.en.png)
 
@@ -16,9 +16,8 @@ Say what you want. When Vera is about to change something outside the chat, she 
 - **Approve**: it runs once.
 - **Reject**: nothing is done. You can add a reason, and Vera reads it.
 - **Respond**: answer in words instead of yes or no.
-- **Always allow**, where it is offered: that tool stops asking for the rest of this chat.
 
-A **browser** step asks in the same way, and shows **Waiting for your yes**. **No, leave it** stops it.
+A risky **browser** step, such as one that pays, sends or deletes, asks in the same way and shows **Waiting for your yes**. **No, leave it** stops it.
 
 ## If you are not at the screen
 

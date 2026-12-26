@@ -17,8 +17,8 @@ Metti Vera sul telefono e fatti avvisare quando ha bisogno di te.
 
 Su iPhone le notifiche funzionano solo dall'icona nella schermata Home. Se sono bloccate, la pagina dice come consentirle.
 
-## Cosa ti viene detto
+## Di cosa ti avvisa
 
-Le domande che ti aspettano, le risposte finite mentre eri via, le chat pianificate e le osservazioni, per quanto l'installazione le ha attive. Tocca una notifica per aprire la domanda o la chat.
+Le domande che ti aspettano, le risposte finite mentre eri via, le chat pianificate e i controlli di una pagina, per quanto l'installazione le ha attive. Tocca una notifica per aprire la domanda o la chat.
 
 Fallo su ogni dispositivo su cui vuoi essere avvisato.

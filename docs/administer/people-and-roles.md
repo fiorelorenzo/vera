@@ -14,6 +14,7 @@ Saving restarts the assistant for about a minute.
 
 - Press **Add a role** to make one. A role holds permissions, **Which voices**, **Which connectors** and **What they see in Vera**.
 - Each person has one role. Anyone in none gets **Everyone else**.
+- **Show the voice picker**: with it off, as it is by default, the role's people see no list of voices and every new chat starts on their default voice.
 
 ## Change or end access
 
@@ -22,4 +23,4 @@ On the person's row:
 - **Change address**, **Reset password**, **Invite link**.
 - **Remove access**: they are locked out the same day and their data is kept. To delete it, [erase the person](erasing-a-person.md).
 
-**Guests from outside** lists people invited to read one shared thing: end or extend them there.
+**Guests from outside** lists people invited to read what was shared with them: end or extend them there.

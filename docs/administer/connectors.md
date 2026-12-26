@@ -14,6 +14,6 @@ A connector is a service Vera can use: mail, a tracker, a database. Open **Setti
 - **The installation's connectors** are shared. Where a connector signs in per person, each one signs in from their own **Connections**.
 - A person's own connectors are theirs alone. Whether they may add one is a permission of their role.
 
-Actions that change something ask for a yes in the chat. When a connector changes its actions, the new ones ask until someone looks at them.
+Actions set to ask wait for a yes in the chat. When a connector changes its actions, the new ones ask until someone looks at them.
 
 Removing a connector deletes it from the voices.

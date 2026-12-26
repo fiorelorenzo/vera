@@ -9,6 +9,8 @@ Fai leggere o lavorare gli altri su qualcosa di tuo. Cosa puoi condividere dipen
 
 La copia è di sola lettura. Smette di funzionare alla data indicata.
 
+Dove l'installazione lo permette, **Chiunque abbia il link** fa leggere la chat a chi ha il link, risultati degli strumenti compresi, senza accedere. Anche un artefatto può avere un link pubblico.
+
 ## Un progetto
 
 1. Apri il progetto.

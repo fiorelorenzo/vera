@@ -1,4 +1,4 @@
-# Chat pianificate e osservazioni
+# Chat pianificate e controlli di una pagina
 
 Due modi per far fare qualcosa a Vera senza chiederlo ogni volta.
 
@@ -12,8 +12,8 @@ Una voce esegue un prompt a orari fissi e lascia il risultato in una chat.
 
 Un'esecuzione che aspetta il tuo sì lo attende nella sua chat.
 
-## Un'osservazione
+## Il controllo di una pagina
 
-Un'osservazione legge una pagina web a intervalli e manda una notifica quando cambia, contiene una frase o mostra un prezzo sotto il tuo limite. Chiedilo nella chat, per esempio "Dimmi quando questo prezzo scende sotto i 100" con l'indirizzo. Chiedi "Cosa stai tenendo d'occhio?" per vederle, e chiedi di metterne una in pausa o cancellarla.
+Un controllo legge una pagina web a intervalli e manda una notifica quando cambia, contiene una frase o mostra un prezzo sotto il tuo limite. Chiedilo nella chat, per esempio "Dimmi quando questo prezzo scende sotto i 100" con l'indirizzo. Chiedi "Cosa stai tenendo d'occhio?" per vederli, e chiedi di metterne uno in pausa o cancellarlo.
 
-Le osservazioni richiedono le notifiche sul telefono. La tua installazione può averle spente.
+I controlli richiedono le notifiche sul telefono. La tua installazione può averli spenti.

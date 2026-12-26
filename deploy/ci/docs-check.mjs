@@ -11,8 +11,9 @@
 //   - a page under `docs/` that has no reader: outside the five folders, or not listed on its folder's `README.md`;
 //   - a page of the guide (`docs/use`, `docs/administer`) that one language has and the other lacks (`it/<name>.md`, unless
 //     the English page is a technical reference, `<!-- reference: English only -->` on its first line), or an Italian page
-//     older than its English one: a commit changed the English page after the Italian page's last change, and its message
-//     does not say `Italian: unchanged` on a line of its own.
+//     older than its English one: a commit changed the English page after the Italian page's last change, its message
+//     does not say `Italian: unchanged` on a line of its own, and the English page does not read again as it did then (a
+//     revert). An Italian page with changes not yet committed is being worked on and is not held.
 //
 // Something gone on purpose is marked `<!-- historic -->`, another program's key or file `<!-- external -->`: at the end of a line it covers that line, alone on a line the
 // paragraph or fenced block below it, on a heading the whole section; links are checked on a marked line all the same.
@@ -475,6 +476,13 @@ function languageFindings(root, known, texts) {
       return "";
     }
   };
+  const shownAt = (commit, page) => {
+    try {
+      return git("show", `${commit}:${page}`);
+    } catch {
+      return null;
+    }
+  };
   const isAncestor = (older, newer) => {
     try {
       git("merge-base", "--is-ancestor", older, newer);
@@ -498,6 +506,7 @@ function languageFindings(root, known, texts) {
       }
       const [en, it] = [changed(page), changed(other)];
       if (!en || !it || en === it || !isAncestor(it, en)) continue;
+      if (git("status", "--porcelain", "--", other).trim() || texts.get(page) === shownAt(it, page)) continue;
       const since = git("log", "--no-merges", "--format=%B%x00", `${it}..${en}`, "--", page).split("\0").filter((message) => message.trim());
       if (since.some((message) => !/^Italian: unchanged\b/m.test(message))) {
         findings.push(`${other}:1: older than ${page}: change it with it, or say \`Italian: unchanged\` on a line of the commit that changed the English page`);

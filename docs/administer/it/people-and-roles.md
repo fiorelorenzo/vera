@@ -14,6 +14,7 @@ Salvando, l'assistente si riavvia per circa un minuto.
 
 - Premi **Aggiungi un ruolo** per crearne uno. Un ruolo ha i permessi, **Quali voci**, **Quali connettori** e **Cosa vedono in Vera**.
 - Ogni persona ha un solo ruolo. Chi non ne ha nessuno ha quello di **Tutti gli altri**.
+- **Mostra il selettore delle voci**: spento, com'è in partenza, le persone del ruolo non vedono nessun elenco di voci e ogni nuova chat parte dalla loro voce predefinita.
 
 ## Cambiare o chiudere l'accesso
 
@@ -22,4 +23,4 @@ Sulla riga della persona:
 - **Cambia indirizzo**, **Reimposta password**, **Link di invito**.
 - **Rimuovi accesso**: resta fuori lo stesso giorno e i suoi dati si conservano. Per cancellarli, [cancella la persona](erasing-a-person.md).
 
-**Ospiti esterni** elenca chi è stato invitato a leggere una sola cosa condivisa: lì si termina o si estende.
+**Ospiti esterni** elenca chi è stato invitato a leggere ciò che è stato condiviso con lui: lì si termina o si estende.

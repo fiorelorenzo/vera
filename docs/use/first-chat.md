@@ -15,4 +15,5 @@ Press **New chat**, type in the box at the bottom and press Enter.
 
 - The reply is written as you watch. You can send another message at once: it waits its turn or steers the running reply, as the line under the box says.
 - If Vera needs your yes, a card appears in the chat: see [Asking for something to be done](asking-and-approving.md).
-- A chat you do not want remembered: turn on **Temporary Chat** before you write. It does not enter the memory.
+- A chat you do not want remembered: turn on **Temporary Chat** before you write. It is not kept in the history, and nothing of it is written to memory.
+- To speak instead of typing, press **Use microphone** next to the box ([set it up](your-settings.md)).

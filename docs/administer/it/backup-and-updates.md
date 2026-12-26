@@ -6,7 +6,7 @@ Apri **Impostazioni**, poi **Backup**. Lo vede solo il titolare.
 
 1. Premi **Fai una copia adesso**.
 2. Conserva la chiave mostrata in un posto che non sia questa macchina. Senza, una copia non si apre.
-3. Imposta **Pianificazione** e **Dove vanno le copie** perché le copie si facciano da sole e lascino anche la macchina.
+3. Imposta **Pianificazione** e **Dove vanno le copie** perché le copie si facciano da sole e finiscano anche fuori dalla macchina.
 
 Il ripristino si fa sul server, con la chiave.
 

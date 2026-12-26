@@ -9,6 +9,8 @@ Let others read or work on something of yours. What you can share depends on you
 
 The copy is read only. It stops working on the date shown.
 
+Where the installation allows it, **Anyone with the link** lets whoever has the link read the chat, tool results included, without signing in. An artifact can have a public link too.
+
 ## A project
 
 1. Open the project.

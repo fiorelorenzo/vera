@@ -1,6 +1,6 @@
 # Vera Code
 
-Affidi una scheda del tuo tracker a Vera e lei la lavora sul tuo computer.
+Affidi una scheda del tuo tracker a Vera e lei ci lavora sul tuo computer.
 
 ## Prima della prima scheda
 

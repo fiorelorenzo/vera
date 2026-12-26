@@ -11,6 +11,10 @@ For whoever runs an installation for its people, one page per thing to do in Set
 - [Mail](sending-mail.md)
 - [Backup and updates](backup-and-updates.md)
 - [Erasing a person](erasing-a-person.md)
+- [Vera Code](vera-code.md)
+- [Skills for everyone](skills.md)
+- [Storage](storage.md)
+- [Access from outside](access-from-outside.md)
 
 The technical references, in English, for the tenant file and the services:
 

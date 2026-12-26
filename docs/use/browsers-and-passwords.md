@@ -7,16 +7,16 @@ Vera can drive a real browser, signed in to your accounts, to do things on websi
 1. Open **Settings**, then **Connections**, then the **Browsers** tab.
 2. Press **Add a browser** and follow the steps.
 
-A browser is yours alone: only your chats use it.
+A browser is yours alone: your chats use it, and so can your own connected machines, where **Browser** is on for them ([Your machines](machines.md)).
 
 ## While she browses
 
 - A card in the chat shows the page and each step.
-- A step that changes something asks you first: see [Asking for something to be done](asking-and-approving.md).
+- A risky step, such as paying, sending or deleting, asks you first: see [Asking for something to be done](asking-and-approving.md).
 - To do a part yourself, such as signing in, press **Take control** in the browser panel, do it, then hand control back.
 
 ## Passwords
 
 When a site asks for a password, Vera can ask you for it instead of guessing. You get a box titled **Password for** the site: type it and press **Send to the browser**. It goes into the page and is never shown to the assistant or written in the chat. Never type a password into the chat.
 
-A sign-in that needs a code or a picture puzzle also lands on your screen: take control, finish it, hand it back.
+A sign-in that needs a code or a CAPTCHA also lands on your screen: take control, finish it, hand it back.

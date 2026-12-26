@@ -6,14 +6,27 @@ Ending access keeps a person's data. Erasing deletes it and cannot be undone.
 
 1. Open **Settings**, then **People and roles**.
 2. Press **Remove access** on the person's row and choose **Erase their data instead**, or, for someone whose access already ended, press **Erase** under **Erasing**.
-3. Read what is erased, what passes to others and what stays. Press **Erase everything**.
+3. Read what is erased, what passes to others and what stays, type the person's address to confirm and press **Erase everything**.
 
 You need the permission to manage users. The record shows what was done; what fails is tried again by itself.
 
 ## For yourself
 
-Open **Settings**, **Account**, and press **Delete account**, where the installation allows it.
+Open **Settings**, **Data and privacy**, and press **Delete account**, where the installation allows it.
+
+## What passes to others
+
+- Projects ever shared with colleagues pass to the owner, with everything written in them.
+- A Claude or ChatGPT plan that others use passes to the owner.
+- Artifacts others can see, team skills and shared agents stay, without the person's name.
 
 ## What stays
 
-Audit records with an anonymous id, backups until they expire, server logs, what already left the installation, and what others wrote that mentions them. Shared projects pass to the owner.
+- Audit records, where an anonymous id stands for them, for as long as the records are kept.
+- Backups, until they expire or are deleted.
+- Server logs, which are not rewritten.
+- Earlier versions of the configuration, kept for undo, which still name them. An undo never gives their access back.
+- What was added to the shared memory, as written, which may mention them.
+- What colleagues wrote that mentions them.
+- What already left the installation (sent messages, tracker cards, requests to model providers) and copies on the person's own computers.
+- What the team Google server keeps of a sign-in: disconnect it from that Google account's security page.

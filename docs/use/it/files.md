@@ -1,6 +1,6 @@
 # I file
 
-Ogni voce ha una sua cartella, dove Vera salva ciò che produce e ciò che le dai.
+Ogni voce ha una sua cartella, dove Vera salva ciò che produce e ciò che le dai. La pagina c'è dove l'installazione ha attiva l'area di lavoro.
 
 ![La pagina File](../img/files.it.png)
 

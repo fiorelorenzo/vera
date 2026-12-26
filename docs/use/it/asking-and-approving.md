@@ -1,6 +1,6 @@
 # Chiedere di fare qualcosa e approvarlo
 
-Di' cosa vuoi. Quando Vera sta per cambiare qualcosa fuori dalla chat, si ferma e aspetta il tuo sì.
+Di' cosa vuoi. Un'azione impostata per chiedere, per esempio mandare una mail o eliminare qualcosa, si ferma e aspetta il tuo sì. Quali azioni chiedono è deciso per la tua installazione.
 
 ![Una scheda in attesa di un sì](../img/approval.it.png)
 
@@ -16,9 +16,8 @@ Di' cosa vuoi. Quando Vera sta per cambiare qualcosa fuori dalla chat, si ferma 
 - **Approva**: si esegue una volta.
 - **Rifiuta**: non si fa nulla. Puoi aggiungere il motivo, e Vera lo legge.
 - **Rispondi**: rispondi a parole invece che con sì o no.
-- **Consenti sempre**, dove c'è: quello strumento smette di chiedere per il resto di questa chat.
 
-Un passo nel **browser** chiede allo stesso modo e mostra **In attesa del tuo sì**. **No, lascia stare** lo ferma.
+Un passo rischioso nel **browser**, per esempio uno che paga, invia o elimina, chiede allo stesso modo e mostra **In attesa del tuo sì**. **No, lascia stare** lo ferma.
 
 ## Se non sei davanti allo schermo
 
