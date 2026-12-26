@@ -2,7 +2,8 @@
  * TENANT-ONLY. Never goes upstream: see docs/outside-doors.md, rule R2.
  *
  * What one person's apps may take of Vera: calls of one tool and of all of them in ten minutes, characters answered in the same
- * time and in one answer, calls in progress at once and the time of one. They are counted on the record of the calls, so both
+ * time and in one answer, calls in progress at once and the time of one. One app gets at most half of each total, so that it
+ * cannot leave the others with nothing. They are counted on the record of the calls, so both
  * heads of an update count the same and a restart forgets nothing; what is in progress is this head's own. A limit reached, and a
  * use far past what an access ever did, are told to the person once a day.
  */
@@ -22,33 +23,55 @@ const LIMITS = Object.freeze({
   total: 5_000_000,
   answer: 200_000,
   atOnce: 8,
+  /** Of the calls, characters and places of a person, what one access may take. */
+  share: 0.5,
   callMs: 45_000,
 });
 /** An hour of an access is unusual from this many calls on, and past this many times its busiest hour before. */
-const UNUSUAL = Object.freeze({ floor: 100, times: 4 });
+const UNUSUAL = Object.freeze({ floor: 100, times: 4, everyMs: 5 * 60 * 1000 });
 
 const running = new Map();
 
-/** Takes one of the person's places among the requests in progress; answers what gives it back, or null when all are taken. */
-function enter(userId) {
-  const taken = running.get(userId) ?? 0;
-  if (taken >= LIMITS.atOnce) {
-    return null;
-  }
-  running.set(userId, taken + 1);
+function take(key) {
+  running.set(key, (running.get(key) ?? 0) + 1);
   return () => {
-    const left = running.get(userId) - 1;
+    const left = running.get(key) - 1;
     if (left > 0) {
-      running.set(userId, left);
+      running.set(key, left);
     } else {
-      running.delete(userId);
+      running.delete(key);
     }
   };
 }
 
-/** The words for the limit a call of `tool` would pass now, or null when there is room. */
-async function reached(userId, tool) {
-  const [used] = await callModel().aggregate([
+/**
+ * Takes one of the places among the requests in progress, of the person's and of this access's share; answers what gives it back, or
+ * null when none is left. Lists and calls have places of their own, so calls in progress never keep an app from seeing its tools.
+ */
+function enter(userId, grantId, kind) {
+  const person = `${kind}:${userId}`;
+  const ofAccess = `${person}:${grantId}`;
+  if (
+    (running.get(person) ?? 0) >= LIMITS.atOnce ||
+    (running.get(ofAccess) ?? 0) >= LIMITS.atOnce * LIMITS.share
+  ) {
+    return null;
+  }
+  const leave = [take(person), take(ofAccess)];
+  return () => leave.forEach((give) => give());
+}
+
+const AGAIN = 'Try again in a few minutes.';
+const sum = (rows, field) => rows.reduce((total, row) => total + row[field], 0);
+/** The access that took the most of `field`: the one a limit is told about, whoever was refused. */
+const most = (rows, field) => rows.reduce((top, row) => (row[field] > top[field] ? row : top))._id;
+
+/**
+ * The limit a call of `tool` through the access `grantId` would pass now: its words, the access to tell the person about, and the
+ * function of the tool when it was called before. Null when there is room. Nothing is connected to for this.
+ */
+async function reached(userId, grantId, tool) {
+  const rows = await callModel().aggregate([
     {
       $match: {
         userId,
@@ -58,23 +81,30 @@ async function reached(userId, tool) {
     },
     {
       $group: {
-        _id: null,
+        _id: '$grantId',
         calls: { $sum: 1 },
         size: { $sum: '$size' },
         same: { $sum: { $cond: [{ $eq: ['$tool', tool] }, 1, 0] } },
+        function: { $max: { $cond: [{ $eq: ['$tool', tool] }, '$function', null] } },
       },
     },
   ]);
-  if (!used) {
+  if (rows.length === 0) {
     return null;
   }
-  if (used.same >= LIMITS.tool) {
-    return 'Too many calls of this tool. Try again in a few minutes.';
+  const own = rows.find((row) => row._id === grantId) ?? { calls: 0, size: 0 };
+  const passed = [
+    [sum(rows, 'same') >= LIMITS.tool, 'Too many calls of this tool.', () => most(rows, 'same')],
+    [own.calls >= LIMITS.person * LIMITS.share, 'Too many calls.', () => grantId],
+    [sum(rows, 'calls') >= LIMITS.person, 'Too many calls.', () => most(rows, 'calls')],
+    [own.size >= LIMITS.total * LIMITS.share, 'Too much has been read.', () => grantId],
+    [sum(rows, 'size') >= LIMITS.total, 'Too much has been read.', () => most(rows, 'size')],
+  ].find(([over]) => over);
+  if (!passed) {
+    return null;
   }
-  if (used.calls >= LIMITS.person) {
-    return 'Too many calls. Try again in a few minutes.';
-  }
-  return used.size >= LIMITS.total ? 'Too much has been read. Try again in a few minutes.' : null;
+  const known = rows.find((row) => row.function != null);
+  return { words: `${passed[1]} ${AGAIN}`, by: passed[2](), function: known?.function ?? null };
 }
 
 /** Tells the person, at most once a day for this access, that it is using far more than it does. */
@@ -86,9 +116,21 @@ async function tellUnusual(grantId) {
   }
 }
 
+/** Until when each access was last looked at: a call in a loop does not count the history again and again. */
+const looked = new Map();
+
 /** Looks at the last hour of an access against its busiest hour of the two weeks before. */
 async function watchUse(userId, grantId) {
+  const due = looked.get(grantId) ?? 0;
+  if (Date.now() < due) {
+    return;
+  }
+  looked.set(grantId, Date.now() + UNUSUAL.everyMs);
   try {
+    /* Told today already: there is nothing left to look for. */
+    if (await access.toldSince(grantId, 'unusual', new Date(Date.now() - DAY_MS))) {
+      return;
+    }
     const hourAgo = Date.now() - HOUR_MS;
     const now = await callModel().countDocuments({
       userId,

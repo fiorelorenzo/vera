@@ -39,7 +39,7 @@
 //   GET    /v1/connections/browsers      the caller's own browser profiles (an administrator's too), without `settings.read`
 //   GET    /v1/machine/connectors?machineId=  the connectors the caller's machine receives: the servers they reach and one of their voices mounts, with those voices (and the client each works for) and what each says of the connector's tools; needs no capability (the head's relay asks it)
 //   GET    /v1/outside/connectors        the connectors an app outside Vera may be served as the caller (no database connector), in the shape above; needs no capability (the head asks it)
-//   POST   /v1/outside/levels            { tools: [{ connector, name, annotations?, args?, digest? }] } -> { levels }: each tool's level of access from outside, the call's when `args` is given; needs no capability
+//   POST   /v1/outside/levels            { tools: [{ connector, name, annotations?, args?, digest?, description?, inputs? }] } -> { levels }: each tool's level of access from outside, the call's when `args` is given; needs no capability
 //   GET    /v1/machine/secrets?machineId=  the keys the caller's machine may read: [{ name, kind, note, path }], never a value; needs no capability, the grant on each key is the rule (the head's relay asks it)
 //   GET    /v1/secrets                   the keys machines may read: name, note, kind, path, owner, what holds the value, the machines granted, whether a value is set and when it was last read; never a value; needs settings.read
 //   PUT    /v1/secrets/:name             { value, machineId?, note?, kind?, path? } seals a value (201 for a new name, which the caller owns and which is granted to `machineId`); needs secrets.write
@@ -72,6 +72,7 @@
 //   POST   /v1/connectors/proposal       { tools: [{ name, readOnly }] } what each tool would do by default: { proposal: { [name]: "free" | "asks" } }; needs connectors.add_custom
 //   POST   /v1/connectors/:name/classify { readTools, expectedRevision } sets which tools of a custom connector just added run freely, once; a change like any other
 //   POST   /v1/connectors/:name/seen     somebody looked at the tools a connector changed: they are known from now on, and stop asking
+//   POST   /v1/connectors/:name/accept   { tools: { name: digest } } tools whose description or inputs changed are given to apps outside again, in the form shown
 //   POST   /v1/connectors/:name/check    { ok, tools?, asks?, code?, reason?, call? } records the last check of a connector (the head's own check route posts it)
 //   POST   /v1/models/test               { provider, model? } or { kind, baseURL?, model, key } one tiny completion to a provider (a saved one with its stored key, or a draft with the key typed) and the models it lists
 //   POST   /v1/models/refresh            { provider? } reads the model list of every provider that has one (or of one) now: per provider ok, how many it listed, the model ids new and gone, and the catalog
@@ -396,6 +397,7 @@ export function createServer({ settings, accounts, linkedAccounts, googleAccount
       if (req.method === "POST" && seg[0] === "connectors" && seg.length === 3 && seg[2] === "classify" && SERVER_NAME.test(seg[1])) return send(200, await settings.classifyConnector(caller, seg[1], await readJson(req)));
       if (req.method === "POST" && seg[0] === "connectors" && seg.length === 3 && seg[2] === "check" && SERVER_NAME.test(seg[1])) return send(200, await settings.recordConnectorCheck(caller, seg[1], await readJson(req)));
       if (req.method === "POST" && seg[0] === "connectors" && seg.length === 3 && seg[2] === "seen" && SERVER_NAME.test(seg[1])) return send(200, await settings.markToolsSeen(caller, seg[1]));
+      if (req.method === "POST" && seg[0] === "connectors" && seg.length === 3 && seg[2] === "accept" && SERVER_NAME.test(seg[1])) return send(200, await settings.acceptTools(caller, seg[1], await readJson(req)));
       if (req.method === "POST" && seg[0] === "models" && seg[1] === "test" && seg.length === 2) return send(200, await settings.testModel(caller, await readJson(req)));
       if (req.method === "POST" && seg[0] === "models" && seg[1] === "refresh" && seg.length === 2) return send(200, await settings.refreshModels(caller, await readJson(req)));
       if (req.method === "POST" && seg[0] === "models" && seg[1] === "plan" && seg.length === 2) return send(200, await settings.listPlanModels(caller, await readJson(req)));

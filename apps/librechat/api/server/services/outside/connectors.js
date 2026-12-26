@@ -23,6 +23,7 @@ const FOUND_MAX = 10;
 const NAME_MAX = 52;
 const DESCRIPTION_MAX = 1000;
 const SCHEMA_MAX = 10_000;
+const INPUTS_SHOWN_MAX = 2000;
 const TEXT_MAX = 40_000;
 /** More than a link or a token is long. */
 const SPLIT_MAX = 4096;
@@ -91,20 +92,23 @@ const ordered = (value) =>
       : each,
   );
 
-/** What a tool says of itself to whoever calls it: a change closes it until somebody looks (the Settings service keeps the last). */
-const digestOf = ({ description, inputSchema }) =>
-  crypto
-    .createHash('sha256')
-    .update(ordered([description ?? '', inputSchema ?? null]))
-    .digest('base64url');
-
-/** One tool as the Settings service judges it. */
-const asJudged = (entry, tool) => ({
+/**
+ * One tool as the Settings service judges it. What it says of itself to whoever calls it goes as a digest of the whole, which a
+ * change closes it by, and as text cut to a length, which is what a person reads before accepting the change.
+ */
+const asJudged = (entry, { name, annotations, description = '', inputSchema = null }) => ({
   connector: entry.name,
-  name: tool.name,
-  annotations: tool.annotations,
-  digest: digestOf(tool),
+  name,
+  annotations,
+  digest: crypto
+    .createHash('sha256')
+    .update(ordered([description, inputSchema]))
+    .digest('base64url'),
+  description: shortened(String(description), DESCRIPTION_MAX),
+  inputs: shortened(ordered(inputSchema) ?? '', INPUTS_SHOWN_MAX),
 });
+
+const shortened = (text, most) => (text.length > most ? `${text.slice(0, most)}…` : text);
 
 /**
  * Whether the head's own policy keeps this call from running with nobody to ask: denied, a tool nobody looked at since its connector

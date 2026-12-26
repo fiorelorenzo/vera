@@ -255,11 +255,28 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
     else need(caller, cur.tenant, CAPABILITY.write, action);
     const before = readWatch(stateDir).servers;
     const entry = server && Object.hasOwn(before, name) ? markSeen(stateDir, name) : undefined;
-    // What a tool says of itself, for apps outside Vera: looked at with the rest.
-    const changed = server ? acceptDigests(stateDir, name) : 0;
-    if (entry === undefined && changed === 0) throw new ChangeError("there is nothing to look at for a connector of that name", { code: "not_found", status: 404 });
-    audit.record({ actor: caller, action, target: name.slice(0, 64), outcome: "ok", detail: { rules: before[name]?.quiet.length ?? 0, tools: (before[name]?.unclassified.length ?? 0) + changed } });
+    if (entry === undefined) throw new ChangeError("there is nothing to look at for a connector of that name", { code: "not_found", status: 404 });
+    audit.record({ actor: caller, action, target: name.slice(0, 64), outcome: "ok", detail: { rules: before[name].quiet.length, tools: before[name].unclassified.length } });
     return { ok: true };
+  }
+
+  /**
+   * Somebody read what tools of a connector now say of themselves and lets apps outside Vera have them again (`POST
+   * /v1/connectors/<name>/accept`, `{ tools: { name: digest } }`): only the form that was shown is accepted. Who may is as for
+   * `markToolsSeen`, which never does this: it was pressed about other things.
+   */
+  async function acceptTools(caller, name, body) {
+    const action = "connector.tools_accepted";
+    const cur = await current();
+    const server = (cur.tenant?.servers ?? []).find((each) => each.name === name);
+    if (server && isPersonal(server)) savedConnector(caller, cur, name, action);
+    else need(caller, cur.tenant, CAPABILITY.write, action);
+    const tools = body?.tools;
+    if (tools === null || typeof tools !== "object" || Array.isArray(tools)) throw new ChangeError("send the tools to accept", { code: "invalid", status: 400 });
+    const accepted = server ? acceptDigests(stateDir, name, tools) : 0;
+    if (accepted === 0) throw new ChangeError("those tools changed again or are not waiting: look once more", { code: "conflict", status: 409 });
+    audit.record({ actor: caller, action, target: name.slice(0, 64), outcome: "ok", detail: { tools: accepted } });
+    return { ok: true, accepted };
   }
 
   async function schema(caller) {
@@ -1330,5 +1347,5 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, execut
     });
   }
 
-  return { signIn, face, initiative, initiativeProbes, initiativeToolReads, state, schema, textFile, imageFile, tools, history, diff, audit: auditLog, jobs: jobList, job, change, undo, importText, retry, browsers, connections, machineConnectors, secrets, storage, connectorLogo, connectorCatalogView, connectorCatalogLogo, discoverConnector, proposeTools, classifyConnector, endAccess, changeAddress, recordGuestEvent, recordConnectorCheck, markToolsSeen, keepCheck: (name, body) => connectorChecks.record(name, body), codeSetup, testConnector, testModel, refreshModels, listPlanModels, catalogAction, scheduleModelRefresh, stopModelRefresh: () => catalog.stop(), scheduleBrowserAccounts: (options) => browsers.start(options), stopBrowserAccounts: () => browsers.stop() };
+  return { signIn, face, initiative, initiativeProbes, initiativeToolReads, state, schema, textFile, imageFile, tools, history, diff, audit: auditLog, jobs: jobList, job, change, undo, importText, retry, browsers, connections, machineConnectors, secrets, storage, connectorLogo, connectorCatalogView, connectorCatalogLogo, discoverConnector, proposeTools, classifyConnector, endAccess, changeAddress, recordGuestEvent, recordConnectorCheck, markToolsSeen, acceptTools, keepCheck: (name, body) => connectorChecks.record(name, body), codeSetup, testConnector, testModel, refreshModels, listPlanModels, catalogAction, scheduleModelRefresh, stopModelRefresh: () => catalog.stop(), scheduleBrowserAccounts: (options) => browsers.start(options), stopBrowserAccounts: () => browsers.stop() };
 }

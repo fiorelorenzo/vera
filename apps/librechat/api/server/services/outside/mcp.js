@@ -80,9 +80,9 @@ function serverFor({ person, grantId, clientId }, config) {
     return [...own, ...(await connectorTools(person, names, asked))];
   };
 
-  /** Runs `handler` in one of the person's places, or says that all are taken. */
-  const inTurn = async (handler, busy) => {
-    const leave = enter(person.id);
+  /** Runs `handler` in one of the places of this access, or says that none is left. */
+  const inTurn = async (kind, handler, busy) => {
+    const leave = enter(person.id, grantId, kind);
     if (leave === null) {
       return busy();
     }
@@ -103,7 +103,7 @@ function serverFor({ person, grantId, clientId }, config) {
   });
 
   const list = () =>
-    inTurn(listNow, () => {
+    inTurn('list', listNow, () => {
       throw new ProtocolError(INTERNAL_ERROR, 'Too many requests at once.');
     });
 
@@ -119,37 +119,38 @@ function serverFor({ person, grantId, clientId }, config) {
       name = String(args.name);
       args = inner;
     }
-    const tool = (await openNow(name)).find(
-      (each) => each.name === name && (!found || each.openWorld),
-    );
-    const record = async (outcome, size = 0) => {
+    const record = async (tool, outcome, { size = 0, function: known } = {}) => {
       await recordCall({
         userId: person.id,
         grantId,
         clientId,
         /* A name that is no tool is the app's own words, and is not kept. */
-        tool: tool || BY_NAME.has(name) ? name : 'unknown',
-        function: (tool ?? BY_NAME.get(name))?.function ?? null,
+        tool: tool || known || BY_NAME.has(name) ? name : 'unknown',
+        function: (tool ?? BY_NAME.get(name))?.function ?? known ?? null,
         outcome,
         size,
       });
       void watchUse(person.id, grantId);
     };
+    /* Judged on the record alone, before anything is read or connected to. */
+    const past = await reached(person.id, grantId, name);
+    if (past !== null) {
+      await record(null, 'limited', { function: past.function });
+      void tellUnusual(past.by);
+      return refusal(past.words);
+    }
+    const tool = (await openNow(name)).find(
+      (each) => each.name === name && (!found || each.openWorld),
+    );
     if (!tool) {
-      await record('refused');
+      await record(tool, 'refused');
       throw new ProtocolError(INVALID_PARAMS, `Unknown tool: ${String(name).slice(0, 64)}`);
     }
     /* A connector checks its own tools' arguments; Vera's are checked here. */
     const problem = tool.openWorld ? null : argumentProblem(tool.inputSchema, args);
     if (problem) {
-      await record('error');
+      await record(tool, 'error');
       return refusal(problem);
-    }
-    const past = await reached(person.id, name);
-    if (past !== null) {
-      await record('limited');
-      void tellUnusual(grantId);
-      return refusal(past);
     }
     try {
       const result = answer(
@@ -158,10 +159,10 @@ function serverFor({ person, grantId, clientId }, config) {
       );
       const size = result.content[0].text.length;
       if (size > LIMITS.answer) {
-        await record('limited');
+        await record(tool, 'limited');
         return refusal('The answer is too long to give. Ask for less.');
       }
-      await record('ok', size);
+      await record(tool, 'ok', { size });
       return result;
     } catch (error) {
       /* The kind of the failure only: its words can quote what was read. */
@@ -169,13 +170,14 @@ function serverFor({ person, grantId, clientId }, config) {
       if (cause) {
         logger.error(`[outside] ${name} failed: ${cause.code ?? cause.cause?.code ?? cause.name}`);
       }
-      await record('error');
+      await record(tool, 'error');
       return refusal(error instanceof Problem ? error.message : 'Vera could not read that now.');
     }
   };
 
   const call = (request) =>
     inTurn(
+      'call',
       () => callNow(request),
       () => refusal('Too many calls at once. Try again when one has answered.'),
     );

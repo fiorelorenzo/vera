@@ -74,6 +74,13 @@ test("an app gets the person's connectors whatever their machine scope, never a 
   assert.equal(await level("first"), "read");
   assert.equal(await level("second"), "unknown");
   assert.equal(await level("first"), "read");
+  // The press for what the chat asks about accepts nothing an app reads; only the form that was shown is accepted.
+  const post = (path, body) => call(`/v1/connectors/gws-personal/${path}`, { body });
+  assert.equal((await post("seen", {})).status, 404);
+  assert.equal((await post("accept", { tools: { get_events: "another" } })).status, 409);
+  assert.equal(await level("second"), "unknown");
+  assert.deepEqual((await post("accept", { tools: { get_events: "second" } })).json, { ok: true, accepted: 1 });
+  assert.equal(await level("second"), "read");
 });
 
 test("a database connector is served to no app, however it is started", () => {

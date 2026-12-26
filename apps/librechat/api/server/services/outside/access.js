@@ -182,6 +182,11 @@ async function notify(grantId, kind, since) {
   }
 }
 
+/** Whether the notice of `kind` was sent for this access since `since`. */
+async function toldSince(grantId, kind, since) {
+  return (await accessModel().exists({ grantId, [`told.${kind}`]: { $gte: since } })) != null;
+}
+
 /** A token that holds nothing was presented: when it was a closed access's, the person is told once that the app still tries. */
 async function retried(value) {
   if (typeof value !== 'string' || value === '' || value.length > 512) {
@@ -357,6 +362,7 @@ module.exports = {
   end,
   endForUser,
   notify,
+  toldSince,
   retried,
   activeAccess,
   lastEnded,

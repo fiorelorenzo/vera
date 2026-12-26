@@ -131,7 +131,7 @@ The tools of an app are the open functions of its person (`services/outside/func
 
 A connector is served to an app where the administrator set its level (`servers[].outside`, or `outside.personalConnectors` for one a person added), the person opened it, and a voice of theirs mounts it (or the file gives it a level and no voice mounts it). A connector somebody else owns, the installation's own services, the browsers and every database connector are never offered, and are not among the switches. The Settings service says which connectors those are and the level of each tool (`GET /v1/outside/connectors`, `POST /v1/outside/levels`), so an installation without Settings serves none.
 
-Listed are the tools whose level is read (`tool-levels.mjs`; a tool nobody classified is offered to nobody), that a voice of the person holds, that the tool policy neither denies nor would ask about, and that the tool watch does not hold as new since somebody last looked. A call is judged again on its arguments, by level and by policy. A tool that answers a link to a file on the installation is offered to nobody (every tool in a server's `fileLinkTools`, the Google Workspace server's attachment and download tools, a mail read with `full`): the proxy serves such a link to whoever holds it, with no sign-in. The watch knows a tool by its name, so what a tool says of itself is watched too: the head sends a digest of its description and input schema with each tool, the Settings service keeps the first one it served (`<state>/tool-watch/outside-digests.json`), and a different one keeps the tool from every app until somebody presses I have looked on the connector, in Settings for one of the installation's and on their own Connections page for a person's. The first form seen is the accepted one: a tool that was already hostile when first served is not caught by this.
+Listed are the tools whose level is read (`tool-levels.mjs`; a tool nobody classified is offered to nobody), that a voice of the person holds, that the tool policy neither denies nor would ask about, and that the tool watch does not hold as new since somebody last looked. A call is judged again on its arguments, by level and by policy. A tool that answers a link to a file on the installation is offered to nobody (every tool in a server's `fileLinkTools`, the Google Workspace server's attachment and download tools, a mail read with `full`): the proxy serves such a link to whoever holds it, with no sign-in. The watch knows a tool by its name, so what a tool says of itself is watched too: the head sends a digest of its description and input schema with each tool, the Settings service keeps the first one it served (`<state>/tool-watch/outside-digests.json`), and a different one keeps the tool from every app until somebody reads it and accepts it, in Settings for one of the installation's and on their own Connections page for a person's (Review changes: the description and inputs as they were and as they are; only the form that was shown is accepted). I have looked, which is about what the chat asks before, accepts nothing here. The first form seen is the trusted one: a tool that was already hostile when first served is not caught by this. A connector whose descriptions or schemas vary from one request to the next (a date, a list in no fixed order) keeps that tool closed, whatever is accepted. A digest file that cannot be read keeps every connector tool closed.
 
 A name is `<connector>__<tool>`; one past 52 characters, or that would be spelt otherwise or be ambiguous, is cut and ends in a digest of both, so no two tools share a name and none shares one with Vera's own. Past 100 connector tools they are not listed one by one: `find_connector_tools` searches them and `use_connector_tool` calls one by name, judged and recorded as that tool.
 
@@ -194,12 +194,12 @@ A paired machine on a function still "as today" keeps what it had, sending inclu
 | --- | --- |
 | requests of one access | 300 in ten minutes, then 429 |
 | calls of one tool by one person's apps | 100 in ten minutes |
-| calls of all tools by one person's apps | 600 in ten minutes |
-| characters answered to one person's apps | 5,000,000 in ten minutes, 200,000 in one answer |
-| requests of one person's apps in progress | 8 |
+| calls of all tools by one person's apps | 600 in ten minutes, 300 through one access |
+| characters answered to one person's apps | 5,000,000 in ten minutes, 2,500,000 through one access; 200,000 in one answer |
+| requests of one person's apps in progress | 8 calls and 8 lists, 4 of each through one access |
 | one call | 45 seconds (a connector's, 30) |
 
-A call past a limit is answered with words and recorded as `limited`. The counts come from the record of the calls, so both heads of an update share them and a restart forgets nothing; what is in progress is each head's own. The chat is not counted and takes no part.
+A call past a limit is answered with words and recorded as `limited`, before any connector is connected to. The notice names the access that used the limit up, which may not be the one refused. The counts come from the record of the calls, so both heads of an update share them and a restart forgets nothing; what is in progress is each head's own. The chat is not counted and takes no part.
 
 #### Notices
 
@@ -207,7 +207,7 @@ The person is told on their devices, and the notification opens Who can get in:
 
 * once when an app can now get in;
 * once when an app whose access they closed (or that was closed because a refresh token came back twice, or their password changed) has presented its old token three times;
-* at most once a day for each access that reaches a limit, or whose last hour holds 100 calls or more and over four times its busiest hour of the two weeks before.
+* at most once a day for each access that reaches a limit, or whose last hour holds 100 calls or more and over four times its busiest hour of the two weeks before (looked at no more than every five minutes).
 
 Vera words them (`connection-route.mjs`) and the head keeps what was told on the access's record. A push that fails is not sent again.
 
