@@ -197,6 +197,10 @@ export function planOf(ask: TenantAsk): { id: string; chat?: string } | null {
     : { id: String(fact.id), ...(fact.chat != null && { chat: String(fact.chat) }) };
 }
 
+/** Whether the question says a plan's proposal waits: it is read and approved as the plan's tree (`Plans/PlanTree`). */
+export const isProposal = (ask: TenantAsk) =>
+  hasAbout(ask) && ask.about.kind === 'plan' && planOf(ask) != null;
+
 /** Whether the question is drawn with the plan of the chat `conversationId` (`Plans/PlanLine`), and so nowhere else in that chat. */
 export function isOfThisChat(ask: TenantAsk, conversationId: string | null | undefined): boolean {
   const chat = planOf(ask)?.chat;
@@ -255,7 +259,28 @@ function closedOf(ask: GateAsk, localize: Localize): Pick<InitiativeRow, 'closed
   return ask.status === 'pending' ? {} : { closed: localize('com_ui_ask_gate_expired') };
 }
 
+/** A plan's proposal, outside the places that draw its tree: the row goes to where it is. */
+function rowOfProposal(ask: AboutAsk, localize: Localize): InitiativeRow {
+  const chat = planOf(ask)?.chat;
+  return {
+    id: ask.id,
+    kind: 'question',
+    voice: localize('com_ui_plan_voice'),
+    icon: ListChecks,
+    title: localize('com_ui_plan_tree_row', { 0: ask.about.title }),
+    state: 'waiting',
+    facts: [],
+    links: [],
+    actions: [],
+    opens: { to: chat == null ? '/approvals' : `/c/${chat}` },
+    ...closedOf(ask, localize),
+  };
+}
+
 export function rowOfAsk(ask: AboutAsk, localize: Localize, answer: Answer): InitiativeRow {
+  if (isProposal(ask)) {
+    return rowOfProposal(ask, localize);
+  }
   const { about } = ask;
   const send = sender(ask.id, localize, answer);
   const wordFields = about.answers.flatMap((each) => (each.text ? [each.text.name] : []));

@@ -1,11 +1,13 @@
 /**
- * TENANT-ONLY. The plans of a project or of a chat (`/api/tenant/plans`, docs/servers/planning.md). A plan is answered in
- * its question rows (`useTenantAsks`), so this only reads them, and drops or tries again the person's own.
+ * TENANT-ONLY. The plans of a project or of a chat, or one plan (`/api/tenant/plans`, docs/servers/planning.md). A plan's
+ * questions are answered in their rows (`useTenantAsks`); its proposal is edited, approved and asked to change here, and
+ * the person's own plan can be tried again or dropped.
  */
 import { useCallback, useContext } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 // The context itself, not `useAuthContext`: that hook imports half the app.
 import { AuthContext } from '~/hooks/AuthContext';
+import { ASKS_QUERY_KEY } from '~/hooks/useTenantAsks';
 import { useGetStartupConfig } from '~/data-provider';
 
 export type PlanStage =
@@ -32,6 +34,48 @@ export interface PlanSource {
   page?: string;
 }
 
+export type PlanChoice = 'update' | 'link' | 'create';
+
+/** A card of the proposal. `added` and `changed` are the versions in which the voice did so. */
+export interface PlanNode {
+  id: string;
+  milestone: string | null;
+  title: string;
+  body?: string;
+  estimate?: number;
+  after: string[];
+  overlaps?: { id: string; title: string; url: string; choice: PlanChoice };
+  dropped?: boolean;
+  added?: number;
+  changed?: number;
+  created?: string;
+}
+
+export interface PlanTreeData {
+  version: number;
+  title: string;
+  /** The delegated card the new ones are filed beside. */
+  beside: string;
+  project: { title: string; new: boolean };
+  projectChanged?: number;
+  milestones: { id: string; title: string; added?: number; changed?: number }[];
+  /** Those of no milestone first, then each milestone's, in order. */
+  cards: PlanNode[];
+  leftOut: string[];
+  leftOutChanged?: number;
+  removed: { id: string; title: string; at: number }[];
+  /** The version the person last looked at. */
+  seen: number;
+  decision?: 'create' | 'drop';
+}
+
+/** One change of the person to their proposal. */
+export type PlanEdit =
+  | { op: 'drop'; card: string; dropped: boolean }
+  | { op: 'card'; card: string; title?: string; body?: string; estimate?: number | null }
+  | { op: 'move'; card: string; milestone: string | null; before: string | null }
+  | { op: 'choice'; card: string; choice: PlanChoice };
+
 export interface Plan {
   id: string;
   project: string;
@@ -50,20 +94,37 @@ export interface Plan {
     answer?: string;
     skipped?: boolean;
   }[];
-  proposal: {
-    title: string;
-    cards: { title: string; created?: string }[];
-    decision?: 'create' | 'drop';
-  } | null;
+  proposal: PlanTreeData | null;
   /** Only on the person's own. */
   conversationId?: string;
   /** The voice the plan is made with, told to the person who started it alone. */
   voice?: string;
   drawings?: string[];
+  /** The changes the person asked of the proposal; `sent` once a turn was told. */
+  requests?: { id: string; text: string; card?: string; sent?: boolean }[];
   updatedAt: string;
 }
 
-export type PlanScope = { project: string } | { conversation: string };
+export type PlanScope = { project: string } | { conversation: string } | { plan: string };
+
+export type PlanAction = 'retry' | 'drop' | 'edit' | 'change' | 'approve' | 'seen';
+
+/** Answers the plan as it is afterwards. */
+export type PlanAct = (
+  planId: string,
+  action: PlanAction,
+  body?: object,
+) => Promise<Plan | undefined>;
+
+export class PlanActionError extends Error {
+  code?: string;
+
+  constructor(message: string, code?: string) {
+    super(message);
+    this.name = 'PlanActionError';
+    this.code = code;
+  }
+}
 
 const LIVE_MS = 5000;
 
@@ -80,14 +141,18 @@ export function usePlans(scope: PlanScope | null) {
   const query = useQuery<Plan[]>(
     plansKey(scope),
     async () => {
-      const response = await fetch(`/api/tenant/plans?${new URLSearchParams({ ...scope })}`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      const one = scope != null && 'plan' in scope;
+      const response = await fetch(
+        one
+          ? `/api/tenant/plans/${encodeURIComponent(scope.plan)}`
+          : `/api/tenant/plans?${new URLSearchParams({ ...scope })}`,
+        { headers: { Authorization: `Bearer ${token}` } },
+      );
       if (!response.ok) {
         throw new Error(`plans answered ${response.status}`);
       }
-      const body: { plans: Plan[] } = await response.json();
-      return body.plans;
+      const body: { plans?: Plan[]; plan?: Plan } = await response.json();
+      return one ? [body.plan as Plan] : (body.plans as Plan[]);
     },
     {
       enabled,
@@ -98,16 +163,29 @@ export function usePlans(scope: PlanScope | null) {
     },
   );
 
-  const act = useCallback(
-    async (planId: string, action: 'retry' | 'drop') => {
+  const act: PlanAct = useCallback(
+    async (planId, action, body) => {
       const response = await fetch(`/api/tenant/plans/${planId}/${action}`, {
         method: 'POST',
-        headers: { Authorization: `Bearer ${token}` },
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify(body ?? {}),
       });
-      await queryClient.invalidateQueries({ queryKey: ['tenantPlans'] });
-      if (!response.ok) {
-        throw new Error(`plan ${action} answered ${response.status}`);
+      const answer: { plan?: Plan; code?: string } = await response.json().catch(() => ({}));
+      const after = response.ok ? answer.plan : undefined;
+      if (after != null) {
+        queryClient.setQueriesData<Plan[]>(['tenantPlans'], (plans) =>
+          plans?.map((plan) => (plan.id === after.id ? after : plan)),
+        );
       }
+      if (action !== 'seen') {
+        /* A yes or a drop takes the plan's question back too. */
+        void queryClient.invalidateQueries(ASKS_QUERY_KEY);
+        await queryClient.invalidateQueries(['tenantPlans']);
+      }
+      if (!response.ok) {
+        throw new PlanActionError(`plan ${action} answered ${response.status}`, answer.code);
+      }
+      return after;
     },
     [token, queryClient],
   );

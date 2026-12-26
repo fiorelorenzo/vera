@@ -1,16 +1,20 @@
 /**
- * TENANT-ONLY. A plan in the chat it goes on in, above the composer: its stage, what it waits for and its questions as
- * rows, answered there. Only a chat of a project has one.
+ * TENANT-ONLY. A plan in the chat it goes on in, above the composer: its stage, what it waits for, its questions as rows,
+ * answered there, and its proposal as the tree to edit and approve. Only a chat of a project has one.
  */
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { ChevronDown } from 'lucide-react';
+import { Button } from '@librechat/client';
 import { useRecoilState, useRecoilValue } from 'recoil';
 import RowList from '~/components/Chat/Initiative/RowList';
-import { planOf, useQuestionRows } from '~/components/Chat/Asks/questionRows';
+import { isProposal, planOf, useQuestionRows } from '~/components/Chat/Asks/questionRows';
 import { useTenantAsks } from '~/hooks/useTenantAsks';
 import { isPlanDone, usePlans } from '~/hooks/usePlans';
 import { useLocalize } from '~/hooks';
 import PlanHeader from './PlanHeader';
+import PlanTree from './PlanTree';
 import store from '~/store';
+import { cn } from '~/utils';
 
 export default function PlanLine({ submitting }: { submitting: boolean }) {
   const conversation = useRecoilValue(store.conversationByIndex(0));
@@ -29,7 +33,7 @@ function ChatPlan({ conversationId, submitting }: { conversationId: string; subm
   const { asks, answerGate } = useTenantAsks();
   const [focus, setFocus] = useRecoilState(store.askFocus);
   const rows = useQuestionRows(
-    asks.filter((ask) => planOf(ask)?.chat === conversationId),
+    asks.filter((ask) => planOf(ask)?.chat === conversationId && !isProposal(ask)),
     answerGate,
     focus,
   );
@@ -44,9 +48,13 @@ function ChatPlan({ conversationId, submitting }: { conversationId: string; subm
 
   /* The newest under way, else the one that just ended here. */
   const plan = plans.find((each) => !isPlanDone(each)) ?? plans[0];
+  /* Open while the proposal is the person's move, or being redone for them; theirs to close. */
+  const [shown, setShown] = useState<boolean | null>(null);
   if (plan == null || plan.stage === 'dropped') {
     return null;
   }
+  const waits = plan.waitsFor?.kind;
+  const expanded = shown ?? (plan.proposal != null && (waits === 'approval' || waits === 'turn'));
   return (
     <section
       aria-label={localize('com_ui_plan_voice')}
@@ -54,8 +62,31 @@ function ChatPlan({ conversationId, submitting }: { conversationId: string; subm
       data-testid="plan-line"
     >
       <div className="border-border-light bg-surface-primary mb-2 rounded-xl border px-3 py-2">
-        <PlanHeader plan={plan} act={act} />
+        <PlanHeader plan={plan} act={act}>
+          {plan.proposal != null && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="max-sm:min-h-11"
+              aria-expanded={expanded}
+              aria-label={localize(expanded ? 'com_ui_plan_tree_hide' : 'com_ui_plan_tree_show')}
+              onClick={() => setShown(!expanded)}
+            >
+              <ChevronDown
+                aria-hidden="true"
+                className={cn('size-4 motion-safe:transition-transform', expanded && 'rotate-180')}
+              />
+            </Button>
+          )}
+        </PlanHeader>
       </div>
+      {plan.proposal != null && expanded && (
+        /* Its own scroll, so that the chat stays reachable above it. */
+        <div className="border-border-light mb-2 max-h-[55dvh] overflow-y-auto rounded-xl border-b">
+          <PlanTree plan={plan} act={act} />
+        </div>
+      )}
       {rows.length > 0 && (
         <div className="mb-2 max-h-[40vh] overflow-y-auto">
           <RowList
