@@ -95,6 +95,7 @@ export interface AskAbout {
     | 'revert'
     | 'round'
     | 'plan'
+    | 'plan-question'
     | 'finding'
     | 'choice';
   title: string;

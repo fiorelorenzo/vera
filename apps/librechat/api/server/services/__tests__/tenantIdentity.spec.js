@@ -65,6 +65,27 @@ describe('tenantIdentity', () => {
     }
   });
 
+  it('names the voice and the project of the chat to the planning service, where a plan lives', () => {
+    process.env.VERA_IDENTITY_KEY = KEY;
+    process.env.TENANT_VOICE_AGENTS = JSON.stringify({ agent_a: 'chat' });
+    const projectId = 'b'.repeat(24);
+    try {
+      const value = fillIdentity('{{VERA_IDENTITY:planning}}', user, {
+        now: NOW,
+        agentId: 'agent_a',
+        projectId,
+      });
+      expect(JSON.parse(Buffer.from(value.split('.')[1], 'base64url').toString())).toMatchObject({
+        aud: 'planning',
+        voice: 'chat',
+        project: projectId,
+      });
+    } finally {
+      delete process.env.VERA_IDENTITY_KEY;
+      delete process.env.TENANT_VOICE_AGENTS;
+    }
+  });
+
   it('names the paired machine to the projects service only', () => {
     process.env.VERA_IDENTITY_KEY = KEY;
     const claims = (aud) => {

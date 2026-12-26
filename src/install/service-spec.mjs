@@ -67,6 +67,14 @@ export const SERVICES = {
     args: (v) => ["--port", String(v.ports.projects)],
     env: (v, home) => ({ PROJECTS_TOKEN_FILE: v.projectsTokenFile, VERA_STATE_DIR: `${home}/.local/state/vera/${v.tenant}/projects`, ...mongoEnv(v), ...TMP(v, home) }),
   },
+  // Plans that last for days (docs/servers/planning.md): kept in the head's database; it reads the questions from the gate store under the services'
+  // home and the drawings from the artifacts directory.
+  planning: {
+    image: "services",
+    script: "src/services/planning/server.mjs",
+    args: (v) => ["--port", String(v.ports.planning)],
+    env: (v, home) => ({ PLANNING_TOKEN_FILE: v.planningTokenFile, ...mongoEnv(v), ...TMP(v, home) }),
+  },
   // The copies of the linked repositories (docs/servers/code-reader.md): on a volume of this service's alone (compose.yml), so no other service reads them and no backup carries them.
   "code-reader": {
     image: "services",
@@ -205,6 +213,8 @@ export const SERVICE_CREDENTIALS = {
   pages: () => ["PAGES_API_KEY"],
   // The notes on quiet project chats are a model job done for the person whose chat it is (`src/services/projects/pass.mjs`), so it holds what such a job needs.
   projects: (t) => ["PROJECTS_API_KEY", "MONGO_PASSWORD", ...modelRefs(t), ...personRefs(t)],
+  // Its own bearer, the database, and, to file the cards of an approved plan, the key the head presents to Vera Code.
+  planning: (t) => ["PLANNING_API_KEY", "MONGO_PASSWORD", ...(t.features.code ? [{ file: CODE_KEY_FILE }] : [])],
   // Its own bearer alone, which the access service also takes from it: no GitHub key and no person's token is ever on its disk.
   "code-reader": () => ["CODE_READER_API_KEY"],
   workspace: () => ["WORKSPACE_API_KEY"],
@@ -293,6 +303,8 @@ export const TENANT_INPUTS = {
   // The caps a run is held to (`workspace.jobs`) and the image (`sandbox`) are read once, when the service and its guard start.
   workspace: ["workspace", "sandbox"],
   code: ["code"],
+  // Which parts it works with (the drawings, Vera Code) and the language of its questions are read once, when it starts.
+  planning: ["features", "code", "artifacts", "locale"],
   "docker-guard-sandbox": ["workspace", "sandbox"],
   // The installation's own names (`domain`, `domainAliases`), which no run reaches, are read once, when it starts.
   "sandbox-egress": ["domain", "domainAliases"],

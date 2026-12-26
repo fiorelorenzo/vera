@@ -42,3 +42,10 @@ test("a helper that loaded everything keeps that, and a server of the same name 
   const theirs = voiceTools(voice(1000), [MAIL, ...READER], { costs, known: {} });
   assert.deepEqual([theirs.mounted, theirs.noRoom], [[MAIL, ...READER], undefined]);
 });
+
+test("the reader never takes the room of the door to planning", () => {
+  const PLAN = "plan_start_mcp_planning";
+  const priced = { ...costs, [PLAN]: { estimate: 500 } };
+  const fitted = voiceTools(voice(1000 + SEARCH + 500), [MAIL, PLAN, ...READER], { costs: priced, known: {}, reader: true });
+  assert.deepEqual([fitted.eager, fitted.mounted.includes(DOOR), fitted.noRoom], [[MAIL, PLAN], true, undefined]);
+});

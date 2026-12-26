@@ -273,7 +273,7 @@ describe('Landing face', () => {
     mockFaceOnLanding = true;
     const { container } = renderLanding();
     expect(screen.getByTestId('landing-face')).toBeInTheDocument();
-    expect(container.querySelector('.size-32')).not.toBeNull();
+    expect(container.querySelector('[class*="size-(--landing-face)"]')).not.toBeNull();
     expect(container.querySelector('.md\\:flex-row')).toBeNull();
   });
 
@@ -281,7 +281,7 @@ describe('Landing face', () => {
     const { container } = renderLanding();
     expect(screen.queryByTestId('landing-face')).not.toBeInTheDocument();
     expect(screen.getByTestId('convo-icon')).toBeInTheDocument();
-    expect(container.querySelector('.size-32')).toBeNull();
+    expect(container.querySelector('[class*="size-(--landing-face)"]')).toBeNull();
   });
 
   it('never replaces the temporary chat glyph', () => {

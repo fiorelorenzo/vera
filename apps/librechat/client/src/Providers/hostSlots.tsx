@@ -14,6 +14,8 @@ import { BrowserSessionCards } from '~/components/Chat/Messages/Content/ToolResu
 import { hasToolResultCard } from '~/components/Chat/Messages/Content/ToolResultCards';
 import { parseBrowserReturned } from '~/components/Chat/Messages/Content/Parts/browserReturned';
 import BrowserReturned from '~/components/Chat/Messages/Content/BrowserReturned';
+import { parsePlanResumed } from '~/components/Chat/Messages/Content/Parts/planResumed';
+import PlanResumed from '~/components/Chat/Messages/Content/PlanResumed';
 import { useMCPConnectors, resolveConnector } from '~/hooks/MCP';
 import { useIsRootAgent } from '~/components/Face';
 import { liveFace } from '~/components/Face/live';
@@ -80,10 +82,14 @@ export function RootVoiceWorkingRow({ fallback }: { fallback: ReactNode }) {
   );
 }
 
-/** The system line of a turn the head started because the person handed a browser back; no hooks, called by the row. */
+/** The system line of a turn the head started by itself: a browser handed back, or a plan answered. No hooks, called by the row. */
 export function renderBrowserReturned(message: TMessage): ReactNode {
   const returned = parseBrowserReturned(message.text);
-  return returned ? <BrowserReturned returned={returned} /> : null;
+  if (returned) {
+    return <BrowserReturned returned={returned} />;
+  }
+  const resumed = parsePlanResumed(message.text);
+  return resumed ? <PlanResumed resumed={resumed} /> : null;
 }
 
 /** The generic card for a turn that ended unfinished, drawn after a beat so a settling turn never flashes it. */

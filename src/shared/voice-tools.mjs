@@ -1,7 +1,7 @@
 // What a voice's agent holds of the tools offered to it: which arrive loaded, what LibreChat's own tools add to them, whether the ask tools
 // still fit, and, where the product mounted the code reader by itself, whether there is room for it at all. Pure: `sync-agents.mjs` asks it
 // before it writes anything.
-import { autoEagerKeys, doorKeys } from "../tenant/auto-eager.mjs";
+import { addWhereRoom, autoEagerKeys, doorKeys } from "../tenant/auto-eager.mjs";
 import { askToolsFor, estimateSet, withPictureTool, LIBRECHAT_OWN_TOOLS } from "./tool-cost.mjs";
 import { respelled } from "./tool-pattern.mjs";
 
@@ -35,6 +35,11 @@ function priced(voice, mounted, { costs, known, subagents, doors = [] }) {
   // The spawn tool a voice has only for its helpers is not charged to its ceiling, so adding helpers never stops a sync.
   const { subagent, ...charged } = own;
   const asking = askToolsFor(voice, eager, costs, known, withPictureTool(voice, voice.helperOnly ? charged : own));
+  // The door to planning, where there is still room after everything else.
+  addWhereRoom(eager, mounted, (keys) => {
+    const { total, unmeasured } = estimateSet(keys, costs, known, asking.ownTools);
+    return unmeasured.length === 0 && total <= voice.ceiling;
+  });
   return { mounted, eager, asking, total: estimateSet(eager, costs, known, asking.ownTools).total };
 }
 

@@ -22,7 +22,7 @@
 //   - `voices[].subagents`   <- `childVoices` / `allowSelf` on the `chat` entry in `VOICES`
 //   - `voices[].softDefault` <- `softDefault` on the same `VOICES` entries
 //   - `models.defaults`      <- `MAX_CONTEXT`/`MAX_OUTPUT`, hardcoded before, homed here
-import { isCodeReaderService, isCodeService } from "./service-servers.mjs";
+import { isCodeReaderService, isCodeService, isPlanningService } from "./service-servers.mjs";
 import { parseTarget } from "../services/websearch/url-guard.mjs";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -1236,6 +1236,11 @@ const FeaturesSchema = z
     // Default false. Needs a `projects` server entry (the loopback URL the service binds), the `PROJECTS_API_KEY` credential
     // (its bearer) and the database password, since a project's record is the head's.
     projects: z.boolean().default(false),
+    // `planning` service, plans that last for days and go on by themselves when answered (`src/services/planning`,
+    // docs/servers/planning.md). Default false, and on where `code` and `escalation` are and it says nothing (`impliedPlanning`,
+    // which adds what it needs). Needs a `planning` server entry (the loopback URL the service binds), the
+    // `PLANNING_API_KEY` credential (its bearer), the database password and `escalation`, which carries the questions.
+    planning: z.boolean().default(false),
     // `workspace` service, a file area per person with a folder per voice (`src/services/workspace`,
     // docs/servers/workspace.md). Default false. Needs a `workspace` server entry (the loopback URL the
     // service binds) and the `WORKSPACE_API_KEY` credential (its bearer). Its files live under the install's data directory.
@@ -1323,6 +1328,9 @@ export function codeReaderLimits(tenant) {
 
 // Vera Code's own settings (`features.code`, docs/servers/code.md). Every field has a default.
 export const DEFAULT_CODE_PORT = 8329;
+/** The port of the planning service (`features.planning`, docs/servers/planning.md). */
+export const DEFAULT_PLANNING_PORT = 8338;
+export const PLANNING_CREDENTIAL = "PLANNING_API_KEY";
 const CODE_ID = /^[a-z0-9][a-z0-9-]*$/;
 const codeId = () => z.string().regex(CODE_ID, "an id is lowercase letters, digits and hyphens, like `personal-linear`");
 const CodeInstallationSchema = z
@@ -1541,6 +1549,7 @@ export const SERVER_FEATURE = {
   watch: "watch",
   pages: "pages",
   projects: "projects",
+  planning: "planning",
   artifacts: "artifacts",
   workspace: "workspace",
   code: "code",
@@ -1550,9 +1559,9 @@ export const SERVER_FEATURE = {
 /** The `features` flag that gates `server`, or undefined: a memory server by its `memory` field, any other by its name. */
 /** `projects` is a likely name for somebody else's server too: only the one with this service's bearer is the product's. */
 export const isProjectsService = (server) => server.name === "projects" && server.auth?.ref === "PROJECTS_API_KEY";
-export { isCodeReaderService, isCodeService };
+export { isCodeReaderService, isCodeService, isPlanningService };
 /** The names a third party's server may carry too: only the one with the service's own bearer is the product's. */
-const NAMED_BY_BEARER = { projects: isProjectsService, code: isCodeService, "code-reader": isCodeReaderService };
+const NAMED_BY_BEARER = { projects: isProjectsService, code: isCodeService, "code-reader": isCodeReaderService, planning: isPlanningService };
 export const featureOf = (server) => {
   if (server.memory) return "memory";
   if (NAMED_BY_BEARER[server.name]?.(server) === false) return undefined;
@@ -2910,6 +2919,18 @@ export const TenantSchema = z
         ctx.addIssue({ code: "custom", path: ["servers"], message: 'server "projects" must use header auth with ref PROJECTS_API_KEY and healthcheck tool list_projects, so doctor can prove it with a real call' });
       }
     }
+    if (tenant.features.planning) {
+      if (!credentialRefs.has("PLANNING_API_KEY")) ctx.addIssue({ code: "custom", path: ["credentials"], message: 'features.planning requires the credential "PLANNING_API_KEY" (the bearer token of the planning service)' });
+      if (!tenant.features.escalation) ctx.addIssue({ code: "custom", path: ["features", "planning"], message: "features.planning asks you questions, which reach you through features.escalation" });
+      const planning = tenant.servers.find((s) => s.name === "planning");
+      if (!planning) {
+        ctx.addIssue({ code: "custom", path: ["servers"], message: 'features.planning requires a server named "planning" (its loopback URL is the port the service binds)' });
+      } else if (!loopbackServerPort(planning)) {
+        ctx.addIssue({ code: "custom", path: ["servers"], message: 'server "planning" must be streamable-http on http://127.0.0.1:<port>/mcp, the only address the service binds' });
+      } else if (!isPlanningService(planning) || planning.healthcheck?.tool !== "plan_status") {
+        ctx.addIssue({ code: "custom", path: ["servers"], message: 'server "planning" must use header auth with ref PLANNING_API_KEY and healthcheck tool plan_status, so doctor can prove it with a real call' });
+      }
+    }
     if (tenant.features.codeReader) {
       if (!credentialRefs.has("CODE_READER_API_KEY")) ctx.addIssue({ code: "custom", path: ["credentials"], message: 'features.codeReader requires the credential "CODE_READER_API_KEY" (the bearer token of the code reader)' });
       if (!tenant.features.settings) ctx.addIssue({ code: "custom", path: ["features", "codeReader"], message: "features.codeReader requires features.settings, which holds the access to GitHub" });
@@ -3048,6 +3069,36 @@ export const TenantSchema = z
 /** @typedef {z.infer<typeof TenantSchema>} Tenant */
 
 /**
+ * The card proposals of Vera Code's `code_plan` are `plan_propose` of the planning service now, so an installation with Vera
+ * Code on that says nothing of `features.planning` has it on where a voice had the `code` server, and keeps them: the server
+ * and the credential it needs are added where it declares none, for those voices, and the render makes the key. Nothing is
+ * asked of who installs. With no such voice there was nothing to keep (and a server no voice mounts is refused by the sync),
+ * without `features.escalation` there is nowhere to ask, and a server of somebody else's named `planning` is left as it is.
+ */
+function impliedPlanning(tenant) {
+  const features = tenant?.features;
+  if (features?.code !== true || features.escalation !== true || features.planning !== undefined || !Array.isArray(tenant.servers)) return;
+  const declared = tenant.servers.find((server) => server?.name === "planning");
+  if (declared && !isPlanningService(declared)) return;
+  const proposers = tenant.servers.some(isCodeService) && Array.isArray(tenant.voices) ? tenant.voices.filter((voice) => Array.isArray(voice?.servers) && voice.servers.includes("code")) : [];
+  if (!declared && !proposers.length) return;
+  features.planning = true;
+  tenant.credentials = { [PLANNING_CREDENTIAL]: "planning.token", ...tenant.credentials };
+  if (declared) return;
+  for (const voice of proposers) voice.servers.push("planning");
+  tenant.servers.push({
+    name: "planning",
+    transport: { kind: "streamable-http", url: `http://127.0.0.1:${DEFAULT_PLANNING_PORT}/mcp` },
+    auth: { kind: "header", header: "Authorization", ref: PLANNING_CREDENTIAL, scheme: "Bearer" },
+    chatMenu: false,
+    timeout: 60000,
+    identity: tenant.id,
+    healthcheck: { tool: "plan_status", args: {} },
+    writeTools: [],
+  });
+}
+
+/**
  * Reads and validates `<dir>/tenant.yaml`.
  *
  * @param {string} dir - the tenant directory, e.g. `tenants/acme`.
@@ -3097,6 +3148,7 @@ export function parseTenantText(raw, label = "tenant.yaml", { retired = RETIRED_
     throw Object.assign(new Error(issues.map((issue) => `tenant.yaml: ${filePath} ${issue.message}`).join("\n")), { issues });
   }
 
+  impliedPlanning(parsed);
   const result = TenantSchema.safeParse(parsed, { error: fieldMessage });
   if (!result.success) {
     const issues = withoutShadowedIssues(result.error.issues);

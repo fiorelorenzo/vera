@@ -70,36 +70,32 @@ test("a card is put first, and back, by its own person or by who administers, an
   assert.deepEqual(all(), ["APP-2", "APP-1"]);
 });
 
-test("a plan writes nothing until the person says yes, and then each card once", async (t) => {
-  const { service, questions, created } = await setup(t);
-  const plan = { beside: "APP-1", title: "Export", cards: [{ title: "Exporter", description: "d", area: "api" }, { title: "Button", description: "d", kind: "bug", area: "area:web" }] };
-  assert.equal((await service.propose({ email: "bo@example.com" }, plan)).ok, false);
-  assert.equal((await service.propose({ email: ADA }, plan)).ok, true);
-  await service.tick();
+test("an approved plan's cards are filed beside the person's own delegated card, under an id of their own", async (t) => {
+  const { service, created } = await setup(t);
+  const card = { beside: "app-1", key: "plan-0123456789abcdef/0", title: "Exporter", description: "d", area: "api" };
+  assert.equal((await service.head.handle("plan-beside", { email: "bo@example.com", beside: "APP-1" }))[0], 404, "another person's card");
+  assert.equal((await service.head.handle("plan-card", { ...card, email: "bo@example.com" }))[0], 404);
   assert.equal(created.length, 0);
-  const [gate] = (await questions.list({ status: "pending" })).gates;
-  assert.match(gate.question, /Exporter/);
-  await questions.resolve({ gateId: gate.id, resolution: "Create them" });
-  await service.tick();
-  await service.tick();
-  assert.deepEqual(created.map((card) => [card.title, card.teamId, card.projectId, card.labelIds]), [
-    ["Exporter", "team", "proj", ["l-repo", "l-feature", "l-api"]],
-    ["Button", "team", "proj", ["l-repo", "l-bug", "l-web"]],
-  ]);
-
-  await service.propose({ email: ADA }, plan);
-  const [second] = (await questions.list({ status: "pending" })).gates;
-  await questions.resolve({ gateId: second.id, resolution: "Drop" });
-  await service.tick();
-  assert.equal(created.length, 2);
+  assert.equal((await service.head.handle("plan-card", { ...card, email: ADA }))[0], 200);
+  await service.head.handle("plan-card", { ...card, email: ADA });
+  await service.head.handle("plan-card", { ...card, email: ADA, key: "plan-0123456789abcdef/1", title: "Button", kind: "bug", area: "area:web" });
+  assert.deepEqual(
+    [created[0], created[2]].map((each) => [each.title, each.teamId, each.projectId, each.labelIds]),
+    [
+      ["Exporter", "team", "proj", ["l-repo", "l-feature", "l-api"]],
+      ["Button", "team", "proj", ["l-repo", "l-bug", "l-web"]],
+    ],
+  );
+  assert.equal(created[0].id, created[1].id, "asked again, the tracker is given the same id and makes no second card");
+  assert.notEqual(created[2].id, created[0].id);
 });
 
-test("a plan with a card that would get no area is refused with the team's areas, and nobody is asked", async (t) => {
-  const { service, questions } = await setup(t);
-  const refused = await service.propose({ email: ADA }, { beside: "APP-1", title: "Export", cards: [{ title: "Exporter", description: "d", area: "web" }, { title: "Button", description: "d", area: "nowhere" }] });
-  assert.equal(refused.ok, false);
-  assert.match(refused.say, /area:web, area:api/);
-  assert.equal((await questions.list({})).gates.length, 0);
+test("a plan with a card that would get no area is refused with the team's areas before anyone is asked", async (t) => {
+  const { service } = await setup(t);
+  const [status, body] = await service.head.handle("plan-beside", { email: ADA, beside: "APP-1", cards: [{ area: "web" }, { area: "nowhere" }] });
+  assert.equal(status, 422);
+  assert.match(body.error, /area:web, area:api/);
+  assert.equal((await service.head.handle("plan-beside", { email: ADA, beside: "APP-1", cards: [{ area: "web" }, { area: "api" }] }))[0], 200);
 });
 
 test("a filed card is a ticket until put away, and pushed only once a day to a person who asked", async (t) => {
@@ -173,4 +169,22 @@ test("a card's address is asked of its tracker for who may see the card, and non
   assert.equal((await head.handle("link", { email: "bo@example.com", card: "lin:c1" }))[0], 404);
   url = null;
   assert.deepEqual(await head.handle("link", { email: ADA, card: "APP-1" }), [200, {}]);
+});
+
+test("a code plan from before the update keeps its yes: asked, being created or answered meanwhile, each card is filed once", async (t) => {
+  const { service, questions, created } = await setup(t);
+  const asked = async () => (await questions.create({ question: "Create these cards?", options: ["Create them", "Drop"], form: { code: true } })).gateId;
+  const [waiting, answered, turnedDown, halfway] = [await asked(), await asked(), await asked(), await asked()];
+  await questions.resolve({ gateId: answered, resolution: "Create them" });
+  await questions.resolve({ gateId: turnedDown, resolution: "Drop" });
+  const old = (gate, title, more = {}) => ({ gate, installation: "lin", project: "app", beside: "c1", title, cards: [{ title: `${title} 1`, description: "d" }, { title: `${title} 2`, description: "d" }], person: ADA, at: 0, status: "asking", ...more });
+  service.store.update((state) => (state.plans = { [waiting]: old(waiting, "Waiting"), [answered]: old(answered, "Answered"), [turnedDown]: old(turnedDown, "Dropped"), [halfway]: old(halfway, "Halfway", { status: "creating", created: { 0: "APP-9" } }) }));
+  await service.tick();
+  await service.tick();
+  assert.deepEqual(created.map((card) => card.title).sort(), ["Answered 1", "Answered 2", "Halfway 2"]);
+  assert.deepEqual(Object.keys(service.store.state.plans), [waiting]);
+  await questions.resolve({ gateId: waiting, resolution: "Create them" });
+  await service.tick();
+  assert.equal(created.length, 5);
+  assert.equal(service.store.state.plans, undefined);
 });
