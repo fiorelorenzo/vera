@@ -2,7 +2,8 @@
 //
 // Shelled out to the `docker` CLI rather than a client library: the repo already reaches every
 // other substrate this way, and the verbs needed are a handful. There is no passthrough here
-// either: a caller of this module asks for an instance of a profile and never names a
+// either: a caller of this module holds the Docker adapter of the runtime interface
+// (`browserRuntime`, `runner/runtime.mjs`), asks for an instance of a profile and never names a
 // container, a volume or an argument.
 //
 // Every container and volume this creates carries `OWNER_LABEL`. Stop, remove and reset refuse
@@ -12,7 +13,9 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { promisify } from "node:util";
-import { PUBLIC_EGRESS } from "./config.mjs";
+import { defineRuntime } from "../../runner/runtime.mjs";
+import { isIdent, MAX_DNS_LABEL, namesFor, PUBLIC_EGRESS } from "./config.mjs";
+import { tokenDigest } from "./token.mjs";
 
 const execFileAsync = promisify(execFile);
 
@@ -99,31 +102,31 @@ const labelFlags = (labels) => Object.entries(labels).flatMap(([k, v]) => ["--la
  *                             container names still resolve through docker's embedded resolver
  *   --runtime runsc           optional gVisor, when the tenant names it
  *
- * `headed` keeps the profile's Chrome headed (`BROWSER_HEADED=1`, deploy/browser-container/entrypoint.mjs); it is part of the argv, so a profile whose setting changed is recreated on its next `up`
+ * The spec's variables are part of the argv, so a profile whose setting changed (`BROWSER_HEADED`, deploy/browser-container/entrypoint.mjs) is recreated on its next `up`
  * (the volumes stay).
  *
- * @param {{ names: ReturnType<import("./config.mjs").namesFor>, labels: Record<string,string>, config: any, network: string, proxyServer: string, headed?: boolean }} a
+ * @param {{ names: ReturnType<import("./config.mjs").namesFor>, labels: Record<string,string>, spec: any, ociRuntime?: string, proxyServer: string }} a
  */
-export function buildRunArgs({ names, labels, config, network, proxyServer, headed = false }) {
+function buildRunArgs({ names, labels, spec, ociRuntime, proxyServer }) {
+  const { image, limits, disks, secrets, env } = spec;
   return [
     "run", "-d",
     "--name", names.container,
     ...labelFlags(labels),
-    ...confinement({ pids: config.pidsLimit, memory: config.memory }),
-    ...(config.cpus ? ["--cpus", String(config.cpus)] : []),
+    ...confinement({ pids: limits.pids, memory: limits.memory }),
+    ...(limits.cpus ? ["--cpus", String(limits.cpus)] : []),
     "--shm-size", "1g",
-    ...(config.runtime ? ["--runtime", config.runtime] : []),
-    "--network", network,
+    ...(ociRuntime ? ["--runtime", ociRuntime] : []),
+    "--network", names.network,
     "--dns", "192.0.2.1",
-    "-v", `${names.profileVolume}:/data/profile`,
-    "-v", `${names.workspaceVolume}:/data/workspace`,
+    ...disks.flatMap(({ disk, to }) => ["-v", `${names[`${disk}Volume`]}:${to}`]),
     // The bearer is passed by NAME so its value is in docker's environment for this one
     // process, never in an argv another user could read with `ps`.
-    "-e", "BROWSER_TOKEN",
+    ...Object.keys(secrets).flatMap((name) => ["-e", name]),
     "-e", `BROWSER_PROXY_SERVER=${proxyServer}`,
-    ...(headed ? ["-e", "BROWSER_HEADED=1"] : []),
+    ...Object.entries(env).flatMap(([name, value]) => ["-e", `${name}=${value}`]),
     "--",
-    config.image,
+    image,
   ];
 }
 
@@ -133,28 +136,31 @@ export function buildRunArgs({ names, labels, config, network, proxyServer, head
  * browser's internal network afterwards (`docker run` takes one network). The only port it
  * publishes is the front's, on loopback.
  *
- * @param {{ names: ReturnType<import("./config.mjs").namesFor> & { proxy: string }, labels: Record<string,string>, config: any, port: number, allow: string[] | "public" }} a - `allow` is the hosts the browser may reach, or `"public"`: any host whose address is public (`EGRESS_MODE=public`, no list).
+ * @param {{ names: ReturnType<import("./config.mjs").namesFor> & { proxy: string }, labels: Record<string,string>, spec: any, ociRuntime?: string }} a - the spec's `outbound.allow` is the hosts the browser may reach, or `"public"`: any host whose address is public
+ *   (`EGRESS_MODE=public`, no list). With no way out asked, none.
  */
-export function buildProxyRunArgs({ names, labels, config, port, allow }) {
+function buildProxyRunArgs({ names, labels, spec, ociRuntime }) {
+  const { image, port } = spec;
+  const allow = spec.outbound?.allow ?? [];
   return [
     "run", "-d",
     "--name", names.proxy,
     ...labelFlags(labels),
     ...confinement({ pids: 128, memory: "256m" }),
-    ...(config.runtime ? ["--runtime", config.runtime] : []),
+    ...(ociRuntime ? ["--runtime", ociRuntime] : []),
     "--network", "bridge",
-    "-p", `127.0.0.1:${port}:${FRONT_PORT}`,
+    "-p", `127.0.0.1:${port.host}:${port.inside}`,
     "-e", allow === PUBLIC_EGRESS ? `EGRESS_MODE=${PUBLIC_EGRESS}` : `EGRESS_ALLOW=${allow.join(",")}`,
-    "-e", `FRONT_UPSTREAM=${names.container}:${FRONT_PORT}`,
+    "-e", `FRONT_UPSTREAM=${names.container}:${port.inside}`,
     "--entrypoint", "node",
     "--",
-    config.image,
+    image,
     "/opt/browser/egress-proxy.mjs",
   ];
 }
 
 /** Digest over the argv, the resolved image id and the credential digest. */
-export function specOf({ args, imageId, credentialDigest }) {
+function specOf({ args, imageId, credentialDigest }) {
   return createHash("sha256").update(JSON.stringify({ args, imageId, credentialDigest })).digest("hex").slice(0, 32);
 }
 
@@ -265,4 +271,183 @@ export function createDocker({ exec = defaultExec } = {}) {
 
     exec,
   };
+}
+
+/**
+ * The Docker adapter of the runtime interface (`runner/runtime.mjs`) for a browser: a long-lived container on an internal network with no route
+ * out, an egress sidecar that is its one way out and publishes its port, and volumes that outlive both. A spec's `name` is the profile; a
+ * handle, or `{ owner, name }`, names an instance. `create` makes what it stands on, `start` makes or starts the containers, one made for
+ * another spec replaced.
+ *
+ * @param {{ docker?: ReturnType<typeof createDocker>, prefix: string, ociRuntime?: string }} options
+ */
+export function browserRuntime({ docker = createDocker(), prefix, ociRuntime }) {
+  const namesOf = ({ owner, name }) => namesFor({ prefix, tenantId: owner.tenant, profile: name });
+  const labelsOf = ({ owner, name }) => labelsFor({ tenantId: owner.tenant, profile: name });
+  const volumeOf = (ref, disk) => namesOf(ref)[`${disk}Volume`];
+  const containersOf = (ref) => {
+    const { container, proxy } = namesOf(ref);
+    return [container, proxy];
+  };
+
+  async function owned(container) {
+    const existing = await docker.inspectContainer(container);
+    if (existing && existing.labels[OWNER_LABEL] !== "true") {
+      throw new Error(`a container named ${container} exists and was not made by this product; it will not be adopted. Remove or rename it.`);
+    }
+    return existing;
+  }
+
+  /** Runs `args` as container `name` unless an identical one is there; replaces one made for another spec. @returns {Promise<{ replaced: boolean }>} */
+  async function ensureContainer(name, args, spec, { token, afterRun } = {}) {
+    // Two attempts, the second only for losing a race to a concurrent `up` (the broker and the
+    // CLI can both start the same instance); a second loss means something else is removing
+    // the container and retrying forever would hide that behind a hang.
+    let replaced = false;
+    for (let attempt = 2; attempt > 0; attempt--) {
+      let existing = await owned(name);
+      if (existing && existing.labels[SPEC_LABEL] !== spec) {
+        await docker.remove(name);
+        existing = null;
+        replaced = true;
+      }
+      try {
+        if (!existing) {
+          await docker.run(args, { token });
+          await afterRun?.();
+        } else if (!existing.running) {
+          await docker.start(name);
+        }
+      } catch (err) {
+        if (attempt > 1 && err instanceof DockerError && /already in use|Conflict/i.test(err.stderr)) continue;
+        throw err;
+      }
+      break;
+    }
+    return { replaced };
+  }
+
+  async function ensureNetwork(name, labels) {
+    const existing = await docker.networkLabels(name);
+    if (existing === null) return docker.createInternalNetwork(name, labels);
+    if (existing[OWNER_LABEL] !== "true") throw new Error(`a network named ${name} exists and was not made by this product; it will not be used.`);
+  }
+
+  const withSpec = (args, spec) => {
+    args.splice(args.indexOf("--label"), 0, "--label", `${SPEC_LABEL}=${spec}`);
+    return args;
+  };
+
+  /** The disks that outlive an instance. A made profile's record (its port and purpose) is the labels of one, and nothing else on disk. */
+  const disks = {
+    /** The made profiles of an owner's tenant: a volume counts only when it is named for the profile its label says. */
+    async made(owner) {
+      const volumes = await docker.listVolumes({ [OWNER_LABEL]: "true", [TENANT_LABEL]: owner.tenant, [CREATED_LABEL]: "true" });
+      // One `docker volume inspect` per volume, side by side: each is a process of the CLI (about 150 ms on a loaded machine), and a person taking control waits for the sum.
+      const labelled = await Promise.all(volumes.map(async (volume) => [volume, await docker.volumeLabels(volume)]));
+      return labelled.flatMap(([volume, labels]) => {
+        const name = labels?.[PROFILE_LABEL];
+        return isIdent(name) && volume === volumeOf({ owner, name }, "profile") ? [{ name, port: labels[PORT_LABEL], purpose: labels[PURPOSE_LABEL] ?? "" }] : [];
+      });
+    },
+    /** `null` when there is no such disk; `ours` false for one this product did not make. */
+    async record(ref, disk) {
+      const id = volumeOf(ref, disk);
+      const labels = await docker.volumeLabels(id);
+      return labels && { id, ours: labels[OWNER_LABEL] === "true", made: labels[CREATED_LABEL] === "true", port: labels[PORT_LABEL], purpose: labels[PURPOSE_LABEL] };
+    },
+    /** An empty disk; with `made`, the record of a profile made from Settings. */
+    async create(ref, disk, made) {
+      await docker.createVolume(volumeOf(ref, disk), { ...labelsOf(ref), ...(made ? { [CREATED_LABEL]: "true", [PORT_LABEL]: String(made.port), [PURPOSE_LABEL]: made.purpose } : {}) });
+    },
+    async remove(ref, disk) {
+      await docker.removeVolume(volumeOf(ref, disk));
+    },
+  };
+
+  return defineRuntime(
+    { service: true, suspend: true, disks: true, port: true, outbound: ["allow"] },
+    {
+      disks,
+
+      /** How long a profile's name may be when the one given is too long to make names of, else `null`: the sidecar's name is a DNS label. */
+      nameLimit(ref) {
+        const { proxy } = namesOf(ref);
+        return proxy.length > MAX_DNS_LABEL ? MAX_DNS_LABEL - (proxy.length - ref.name.length) : null;
+      },
+
+      async create(spec) {
+        const names = namesOf(spec);
+        const labels = labelsOf(spec);
+        const imageId = await docker.imageId(spec.image);
+        // Ownership of everything first, so a foreign object under one of our names stops `up`
+        // before any of the other two has been created or started.
+        await owned(names.container);
+        await owned(names.proxy);
+        await ensureNetwork(names.network, labels);
+        for (const { disk } of spec.disks) {
+          if ((await docker.volumeLabels(names[`${disk}Volume`])) === null) await disks.create(spec, disk);
+        }
+        return { id: names.container, owner: spec.owner, name: spec.name, spec, names, labels, imageId };
+      },
+
+      async start({ spec, names, labels, imageId }) {
+        // The egress sidecar first (the one door out, and the published loopback port in), then the browser itself.
+        const proxyArgs = buildProxyRunArgs({ names, labels, spec, ociRuntime });
+        const proxySpec = specOf({ args: proxyArgs, imageId, credentialDigest: "" });
+        const proxy = await ensureContainer(names.proxy, withSpec(proxyArgs, proxySpec), proxySpec, {
+          // `docker run` joins one network; the sidecar is on the bridge first and on the browser's
+          // internal network second.
+          afterRun: () => docker.connectNetwork(names.network, names.proxy).catch(async (err) => {
+            await docker.remove(names.proxy);
+            throw err;
+          }),
+        });
+
+        const token = spec.secrets.BROWSER_TOKEN;
+        const runArgs = buildRunArgs({ names, labels, spec, ociRuntime, proxyServer: `http://${names.proxy}:${PROXY_PORT}` });
+        const wanted = specOf({ args: runArgs, imageId, credentialDigest: tokenDigest(token) });
+        // A replaced sidecar may come back at another address on the internal network, and Chrome
+        // keeps the address it resolved for its proxy, so the browser is recreated with it. The
+        // volumes are not touched.
+        if (proxy.replaced) await docker.remove(names.container);
+        await ensureContainer(names.container, withSpec(runArgs, wanted), wanted, { token });
+      },
+
+      /** Of an instance that should be running: `null`, or which part is not and the end of what it said. */
+      async exited(ref) {
+        for (const container of containersOf(ref)) {
+          const state = await docker.inspectContainer(container);
+          if (!state?.running) return { name: container, tail: (await docker.logsTail(container, 15)).trim().split("\n").slice(-5).join(" | ") };
+        }
+        return null;
+      },
+
+      async suspend(ref) {
+        for (const container of containersOf(ref)) {
+          const existing = await owned(container);
+          if (existing?.running) await docker.stop(container);
+        }
+      },
+
+      async resume(ref) {
+        // The door first: the browser asks for its proxy as it starts.
+        for (const container of containersOf(ref).reverse()) {
+          const existing = await owned(container);
+          if (existing && !existing.running) await docker.start(container);
+        }
+      },
+
+      /** Removes the containers and the network, never a disk; what there was of each. */
+      async destroy(ref) {
+        const { container, proxy, network } = namesOf(ref);
+        const instance = await owned(container);
+        const door = await owned(proxy);
+        if (instance) await docker.remove(container);
+        if (door) await docker.remove(proxy);
+        if ((await docker.networkLabels(network))?.[OWNER_LABEL] === "true") await docker.removeNetwork(network);
+        return { instance: Boolean(instance), door: Boolean(door) };
+      },
+    },
+  );
 }

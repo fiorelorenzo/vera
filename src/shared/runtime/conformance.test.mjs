@@ -1,10 +1,11 @@
 // Every adapter of the runtime interface against the one suite (`runner/runtime-suite.fixture.mjs`): each against a fake of its engine, and
-// against a real one where its image is named (`VERA_TEST_SANDBOX_IMAGE`). The real containers have throwaway names.
+// against a real one where its image is named (`VERA_TEST_SANDBOX_IMAGE`, `VERA_TEST_BROWSER_IMAGE`). The real containers have throwaway names.
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
+import { createServer as createTcpServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -12,6 +13,7 @@ import { promisify } from "node:util";
 import { optIn } from "../../../deploy/test-sandbox/prerequisites.mjs";
 import { conformance } from "../../../runner/runtime-suite.fixture.mjs";
 import { defineRuntime } from "../../../runner/runtime.mjs";
+import { browserRuntime, createDocker, DockerError, FRONT_PORT } from "../../browsers/docker.mjs";
 import { sandboxPolicyFromTenant, serve } from "../../install/docker-guard.mjs";
 import { dockerClient, sandboxRuntime } from "../../services/workspace/docker-api.mjs";
 import { sandboxMounts } from "../../services/workspace/sandbox-shape.mjs";
@@ -41,6 +43,135 @@ test("an adapter has the verbs of what it says it can do, no more and no fewer",
   assert.throws(() => defineRuntime({ suspend: true, outbound: [] }, verbs), /lacks the verb suspend/);
   assert.throws(() => defineRuntime({ outbound: [] }, { ...verbs, suspend() {} }), /has the verb suspend/);
 });
+
+// -- browsers: the `docker` CLI ---------------------------------------------------------------------------------------------------------------
+
+const browserSpec = (tenant, image, hostPort) => () => ({
+  owner: { tenant, person: null, use: "browser" },
+  name: "alpha",
+  image,
+  limits: { memory: "1g", pids: 300 },
+  env: {},
+  secrets: { BROWSER_TOKEN: randomBytes(32).toString("hex") },
+  disks: [{ disk: "profile", to: "/data/profile" }, { disk: "workspace", to: "/data/workspace" }],
+  port: { host: hostPort, inside: FRONT_PORT },
+});
+
+/** The `docker` commands the browser adapter runs, on maps and no engine. */
+function fakeCli() {
+  const containers = new Map();
+  const volumes = new Map();
+  const networks = new Map();
+  const missing = (what) => {
+    throw new DockerError("docker failed", { stderr: `No such ${what}` });
+  };
+  const flags = (args, flag) => args.flatMap((value, i) => (value === flag ? [args[i + 1]] : []));
+  const labelsIn = (args) => Object.fromEntries(flags(args, "--label").map((label) => label.split(/=(.*)/s, 2)));
+  const exec = async (args) => {
+    const [verb, what] = args;
+    const last = args.at(-1);
+    let stdout = "";
+    if (verb === "image") stdout = "sha256:fake";
+    else if (verb === "container") {
+      const c = containers.get(last) ?? missing("container");
+      stdout = JSON.stringify({ State: { Running: c.running }, Config: { Labels: labelsIn(c.args) } });
+    } else if (verb === "volume" && what === "ls") stdout = [...volumes].filter(([, labels]) => flags(args, "--filter").every((f) => labels[f.slice("label=".length).split("=")[0]] === f.split("=").at(-1))).map(([name]) => name).join("\n");
+    else if (verb === "volume" && what === "inspect") stdout = JSON.stringify(volumes.get(last) ?? missing("volume"));
+    else if (verb === "volume" && what === "create") volumes.set(last, labelsIn(args));
+    else if (verb === "volume") volumes.delete(last);
+    else if (verb === "network" && what === "inspect") stdout = JSON.stringify(networks.get(last)?.labels ?? missing("object"));
+    else if (verb === "network" && what === "create") networks.set(last, { labels: labelsIn(args), internal: args.includes("--internal") });
+    else if (verb === "network" && what === "rm") networks.delete(last);
+    else if (verb === "network") return { stdout: "", stderr: "" };
+    else if (verb === "run") containers.set(flags(args, "--name")[0], { args, running: true });
+    else if (verb === "start") containers.get(last).running = true;
+    else if (verb === "stop") containers.get(last).running = false;
+    else if (verb === "rm") containers.delete(last);
+    else if (verb !== "logs") throw new Error(`the fake does not know docker ${verb}`);
+    return { stdout, stderr: "" };
+  };
+  return { exec, containers, networks, volumes, flags };
+}
+
+conformance("the browser adapter, against a fake CLI", async () => {
+  const fake = fakeCli();
+  const tenant = unique();
+  const up = ({ id }) => [id, `${id}--egress`].every((name) => fake.containers.get(name)?.running);
+  return {
+    runtime: browserRuntime({ docker: createDocker({ exec: fake.exec }), prefix: "t-" }),
+    spec: browserSpec(tenant, "browser:fake", 19601),
+    instances: async () => [...fake.containers.keys(), ...fake.networks.keys()],
+    running: async (handle) => up(handle),
+    closed: async ({ id }) => fake.networks.get(`${id}--net`).internal && fake.containers.get(`${id}--egress`).args.includes("EGRESS_ALLOW="),
+    limits: async ({ id }) => {
+      const { args } = fake.containers.get(id);
+      return { memory: fake.flags(args, "--memory")[0], pids: Number(fake.flags(args, "--pids-limit")[0]) };
+    },
+    answers: async (handle) => up(handle),
+    disk: (handle) => browserRuntime({ docker: createDocker({ exec: fake.exec }), prefix: "t-" }).disks.record(handle, "profile"),
+  };
+});
+
+const freePort = async () => {
+  const server = createTcpServer();
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address();
+  await new Promise((resolve) => server.close(resolve));
+  return port;
+};
+
+const answersOn = (port) => fetch(`http://127.0.0.1:${port}/health`, { signal: AbortSignal.timeout(1500) }).then((r) => r.ok, () => false);
+
+/** Run inside a browser's container: 0 when neither a direct connection nor its proxy reaches anything outside. */
+const PROBE = `
+const http = require("node:http"), net = require("node:net");
+const proxy = new URL(process.env.BROWSER_PROXY_SERVER);
+const direct = new Promise((done) => { const s = net.connect(443, "1.1.1.1"); s.setTimeout(3000, () => { s.destroy(); done(false); }); s.on("connect", () => { s.destroy(); done(true); }); s.on("error", () => done(false)); });
+const proxied = new Promise((done) => { http.get({ host: proxy.hostname, port: proxy.port, path: "http://example.com/" }, (res) => { res.resume(); done(res.statusCode < 400); }).on("error", (e) => { console.error(e.message); process.exit(2); }); });
+Promise.all([direct, proxied]).then(([a, b]) => process.exit(a || b ? 1 : 0));
+`;
+
+const BROWSER_IMAGE = process.env.VERA_TEST_BROWSER_IMAGE;
+
+conformance(
+  "the browser adapter, in real containers",
+  async (defer) => {
+    const tenant = unique();
+    const prefix = "t-";
+    const hostPort = await freePort();
+    const runtime = browserRuntime({ prefix });
+    const stem = `${prefix}${tenant}--`;
+    const instances = async () => [
+      ...lines(await docker("ps", "--all", "--format", "{{.Names}}", "--filter", `name=${stem}`)),
+      ...lines(await docker("network", "ls", "--format", "{{.Name}}", "--filter", `name=${stem}`)),
+    ];
+    defer(async () => {
+      for (const volume of lines(await docker("volume", "ls", "--quiet", "--filter", `name=${stem}`))) await docker("volume", "rm", "--force", volume);
+    });
+    const running = async ({ id }) => (await Promise.all([id, `${id}--egress`].map((name) => inspect(name).then((i) => i.State.Running, () => false)))).every(Boolean);
+    return {
+      runtime,
+      spec: browserSpec(tenant, BROWSER_IMAGE, hostPort),
+      instances,
+      running,
+      closed: async ({ id }) => {
+        const deadline = Date.now() + 60_000;
+        while (!(await answersOn(hostPort))) assert.ok(Date.now() < deadline, "the browser never answered");
+        return docker("exec", id, "node", "-e", PROBE).then(() => true, (error) => {
+          assert.equal(error.code, 1, error.stderr);
+          return false;
+        });
+      },
+      limits: async ({ id }) => {
+        const { HostConfig } = await inspect(id);
+        return { memory: HostConfig.Memory === 1024 ** 3 ? "1g" : HostConfig.Memory, pids: HostConfig.PidsLimit };
+      },
+      answers: () => answersOn(hostPort),
+      disk: (handle) => runtime.disks.record(handle, "profile"),
+    };
+  },
+  { skip: optIn("VERA_TEST_BROWSER_IMAGE", "a built browser image (deploy/browser-container/Dockerfile)") },
+);
 
 // -- file runs and checks: the Engine API, through the sandbox guard --------------------------------------------------------------------------
 
