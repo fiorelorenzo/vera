@@ -191,7 +191,7 @@ A person's skill is resolved and readable by its author alone, everywhere the he
 ### Every skill in one place
 
 The Settings area's **Skills** lists every skill Vera has, in four sections in the order of who writes them: **Product**
-(the two trees under `skills/`, each row saying "for voices and coding tools", "for voices" or "for coding tools"), **Team** (the only section
+(the trees under `skills/`, each row saying "for voices and coding tools", "for voices" or "for coding tools"), **Team** (the only section
 with Write a skill, Edit and Remove), **People's libraries** (one closed line: how many people have a library and how many skills they hold, never a name) and **Personal**, one closed line: how many
 personal skills there are and how many people wrote them, never a list, a title or a name (nobody but the author reads one).
 Each row carries the **Used by** pair, a mark for the voices and one for the machines, filled when the skill reaches that reader,
@@ -395,13 +395,14 @@ dirty and a restart keeps it.
 ## The product's own skills
 
 Everything above is one installation's skills of its own. Procedures that any installation needs ship with
-the product, in two trees under `skills/` at the root of this repo, each in the layout every reader
+the product, in three trees under `skills/` at the root of this repo, each in the layout every reader
 already understands (`<tree>/<name>/SKILL.md`, optional flat `references/*.md`):
 
 | Tree | Who reads it | Examples |
 | --- | --- | --- |
 | `skills/shared` | the head's voices and a person's own machines | `using-long-term-memory`, `publishing-artifacts`, `handing-browser-to-owner`, `deciding-when-to-ask-owner`, `filing-linear-issues`, `fixing-a-tool-not-its-output` |
-| `skills/head` | the head's voices only | `answering-from-a-long-pdf`, `planning-a-piece-of-work`, `proposing-transcript-actions`, `reading-a-scan-with-ocr`, `researching-with-an-agent`, `searching-the-company-drive`, `working-in-the-sandbox` |
+| `skills/head` | the head's voices only | `how-vera-works`, `answering-from-a-long-pdf`, `planning-a-piece-of-work`, `proposing-transcript-actions`, `reading-a-scan-with-ocr`, `researching-with-an-agent`, `searching-the-company-drive`, `working-in-the-sandbox` |
+| `skills/admin` | the head's voices, for the owner and administrators only (`DEPLOYMENT_SKILLS_OWNER_DIRS`) | `administering-vera` |
 
 A skill says which tree it belongs to in its own frontmatter, and may narrow the head's voices:
 
@@ -449,7 +450,7 @@ trigger, bounded size, no credentials, addresses, em dashes or injection payload
   head ignores without a word);
 - frontmatter of `name`, `description` and `metadata` only, `metadata` of `audience` and `voices` only;
 - `metadata.audience` equals the tree;
-- one name across the two trees (a library skill, a Claude Code plugin and omp's custom directories all
+- one name across the trees (a library skill, a Claude Code plugin and omp's custom directories all
   resolve by name);
 - a `skill://<name>` link resolves to a skill the same reader loads (a `shared` skill never links a `head` one);
 - neutrality, above.
@@ -460,12 +461,19 @@ head reads the product's directories first, so such a skill would never be read.
 ### In the head
 
 Compose bind-mounts the checkout's `skills/` read-only at `/skills-product`, and `librechat.env` lists the
-loader's directories in order: `DEPLOYMENT_SKILLS_DIR=/skills-product/shared:/skills-product/head:/skills/team`
+loader's directories in order: `DEPLOYMENT_SKILLS_DIR=/skills-product/shared:/skills-product/head:/skills-product/admin:/skills/team`
 (the team's directory last, only with `features.skills`; each person's library is read from `DEPLOYMENT_SKILLS_PEOPLE_DIR=/skills/people`, and the working copy's top level is not
 listed: nothing is written there any more). The fork's loader and its 5-second hot reload read
 the whole list (`docs/develop/skills.md`, "The deployment-skills hot reload"), so a commit to a product skill in the
 checkout `veractl up` ran from reaches the next message with no restart. A name an earlier directory has
 wins over a later one.
+
+**The guide.** `how-vera-works` and `administering-vera` answer questions about Vera herself from the pages of `docs/use` and
+`docs/administer`. Their `SKILL.md` is a table of the pages and what each is asked as; their `references/` are the pages in both
+languages, without pictures or links, written by `src/services/skills/guide.mjs` and never committed: the services image makes them at
+build time (an install and an update copy `skills/` out of it), and `veractl render` makes them for a head that mounts a checkout.
+`administering-vera` sits in `skills/admin`, listed in `DEPLOYMENT_SKILLS_OWNER_DIRS`, so a member's voices never have it: the
+table of `how-vera-works` says to send them to their administrator.
 
 **Who gets which skills.** The product skills (`shared`, `head`) name no person and are how Vera behaves, and the
 team's skills are written for everyone, so every person's voice gets them; the `skills` section only opens the skills page. A person's own

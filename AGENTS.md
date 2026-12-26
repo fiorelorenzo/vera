@@ -127,7 +127,8 @@ runner/           the machine side of delegated work, not used by an installatio
                   no network: `runner/contract/lane.sh "$(node runner/fetch-omp.mjs <dir>)"`; `node runner/contract/record.mjs <omp>` records after a bump
 sidecars/         what runs inside the images of the hosted accounts: `gws/` (the Google Workspace supervisor, the account-pinning guard, and the one tool Vera adds to that server, a file's thumbnail, which the per-user `gws` service runs too; docs/develop/servers/gws.md), `telegram/`
                   (the supervisor, `pair.py` and `unlink.py` that Connections signs an account in and out with, docs/develop/servers/telegram.md) and `openwa/` (the WhatsApp gateway's env, docs/operate/running.md)
-skills/           the product's own skills, two trees by audience: `shared` (the head's voices and a person's machines), `head` (the head only); one lint
+skills/           the product's own skills, three trees by audience: `shared` (the head's voices and a person's machines), `head` (the head only), `admin` (the
+                  head, for the owner and administrators only); one lint
                   (`src/services/skills/lint-trees.mjs`, run by `pnpm run check`); docs/develop/skills.md
 tools/            `evals/` (the deterministic eval run and its model double, docs/develop/evals-model-double.md), `proofs/` (the install, update, registry, sync, connector,
                   Google, browser-isolation and Vera Code proofs `deploy/install/*-proof.sh` start), `ci-boot.mjs`, `det-stack.mjs`, `oidc-proof.mjs` with its stack and provider double (`oidc/`), `memory-recall-compare.mjs`
@@ -145,7 +146,7 @@ deploy/
                   source tree) and `base-tag.mjs` (its tag)
   pins/           `manifest.json`, the one list of every pinned tool (where it is pinned, where its newest release is found, how its checksum or digest is computed)
                   and `bump.mjs`, which a person runs by hand when preparing a release to open one pull request per tool that is behind (`docs/develop/pins.md`, "Pins")
-  ci/, test-sandbox/ the nightly report, the documentation check (`docs-check.mjs`, part of `pnpm run check`) with its pull request warning (`docs-reminder.mjs`), and the preload every host test runs under (a home, temp dir and `VERA_*` roots of its own, loopback only)
+  ci/, test-sandbox/ the nightly report, the documentation check (`docs-check.mjs`, part of `pnpm run check`) with its pull request check that new words come with their page (`docs-reminder.mjs`), and the preload every host test runs under (a home, temp dir and `VERA_*` roots of its own, loopback only)
 apps/librechat    the LibreChat fork, plain files, no upstream history; its own npm lockfile and build
 examples/         `tenants/example/`, a complete invented tenant directory (`tenant.yaml`, `prompts/`, `legal/`, brand assets); the real tenants live outside this
                   repository (see "What this repo is")
@@ -255,13 +256,19 @@ reads the web and mail. Widening a skill's audience is the person's call alone a
 service moves what was written before the libraries (the learned top level, the head's personal skills, the tenant's two prompt files) into
 them, once (`docs/develop/skills.md`, "Each person's library"). `docs/develop/skills.md` has the whole account.
 
-**The product's own skills are a separate thing**: `skills/shared` and `skills/head`
+**The product's own skills are a separate thing**: `skills/shared`, `skills/head` and `skills/admin`
 in this repo, linted by one gate and neutral (no person, client or path of one
 installation: those live in the tenant or in a person's own library). The head
-mounts `shared` and `head` read-only at `/skills-product` and lists them in `DEPLOYMENT_SKILLS_DIR`
+mounts the three read-only at `/skills-product` and lists them in `DEPLOYMENT_SKILLS_DIR`
 before the team's `/skills/team`, so a commit to a product skill reaches the next message; a person's
 machines get `shared` through their library bundle.
-A library or team skill can never reuse a product name.
+A library or team skill can never reuse a product name. `admin` is also in `DEPLOYMENT_SKILLS_OWNER_DIRS`, so only the owner and
+administrators resolve it.
+
+**Vera answers how she works from the guide** (`docs/use`, `docs/administer`, each page also in `it/`): the skills `how-vera-works`
+(`head`) and `administering-vera` (`admin`) hold the table of pages, and `src/services/skills/guide.mjs` turns the pages into their
+references, when the services image is built and, for a head that mounts a checkout, at `render`. A new page is a row of its skill's
+table. Pictures come from the mock head, `npm run e2e:guide` in `apps/librechat` after a build, never in CI.
 
 **The team's skills and personal skills.** An administrator writes skills for everyone from the Settings
 area's Skills area: they live in `team/<name>/SKILL.md` of the skills repo the skills service owns, are written only through that

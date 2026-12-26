@@ -17,6 +17,11 @@ describe('classifySkill', () => {
       group: 'head',
     });
     expect(classifySkill(deployment({ root: 'team' }))).toEqual({ origin: 'team', group: null });
+    // The administrators' guide is owner-only too, and still the product's: never "learned".
+    expect(classifySkill(deployment({ root: 'admin', ownerOnly: true }))).toEqual({
+      origin: 'product',
+      group: 'head',
+    });
     expect(classifySkill(deployment({ root: 'skills', ownerOnly: true }))).toEqual({
       origin: 'learned',
       group: null,
