@@ -254,6 +254,8 @@ Each store answers `done`, `nothing`, `failed` or `kept`, and says done only aft
 
 **What is passed on.** A project that was ever shared with colleagues becomes the owner's, without its tracker links, even if nobody reads it now; so does one with a version by any other author, or whose history cannot be read, since an earlier release kept no record of a sharing once it was taken back. That errs toward keeping: somebody whose address changed before this release, which nothing recorded, has their own versions under the old one read as another author's, and such a private project passes to the owner with its pages. An artifact somebody else can open stays, with no author, no public link and no answers of theirs. A team skill or a shared agent or prompt they wrote stays, without their name. A Claude or ChatGPT plan others use passes to the owner; the person's own, which nobody else is given, never does. In the history of a project or of the team skills that stays, the author of their versions becomes the opaque id; no other line of any version changes.
 
+**GitHub.** The person's sign-in is taken back on GitHub and removed (where GitHub could not be asked to take it back, the record says so), and every repository link they made stays in its project, paused, naming them by the opaque id until somebody with access links it again. The code reader's copies are the repositories' content and nobody's in particular.
+
 **What stays, and why.**
 
 - **Audit records** (the head's, the Settings service's, the secrets broker's), with the person's own fields replaced by the opaque id and each chain sealed again: a record that can be erased is not one. A chain that does not verify is left exactly as it is, and the store says it failed.

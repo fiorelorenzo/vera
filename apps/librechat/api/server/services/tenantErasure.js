@@ -173,7 +173,10 @@ function answered(store, answer) {
  */
 function settle(job, at) {
   for (const store of job.stores) {
-    if (job.unmatched?.includes(store.id) && (store.state === 'done' || store.state === 'nothing')) {
+    if (
+      job.unmatched?.includes(store.id) &&
+      (store.state === 'done' || store.state === 'nothing')
+    ) {
       store.state = 'kept';
       store.detail = 'address_released';
     }
@@ -376,7 +379,9 @@ function createErasures(deps) {
         }
         await call(`${url}/done`, 'POST', person);
       } catch (error) {
-        logger.warn(`[tenant/erasure] ${job.ref}: ${name} still holds the address: ${error.message}`);
+        logger.warn(
+          `[tenant/erasure] ${job.ref}: ${name} still holds the address: ${error.message}`,
+        );
         left.push(name);
       }
     }
@@ -477,7 +482,10 @@ function createErasures(deps) {
       await save();
     }
     /** The head last: its records say what is the person's, and the services read them. An address given back stops it waiting for them. */
-    if (!job.released && job.stores.some((store) => store.by !== 'head' && !SETTLED.has(store.state))) {
+    if (
+      !job.released &&
+      job.stores.some((store) => store.by !== 'head' && !SETTLED.has(store.state))
+    ) {
       return undefined;
     }
     const head = owned('head');
