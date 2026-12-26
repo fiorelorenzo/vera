@@ -10,7 +10,8 @@
  * How a host service counts a model call it made itself: memory, the skills learner and project notes, web search and research
  * (`src/providers/job-ledger.mjs`). No session: the service presents a key the head already holds (`LEDGER_WRITERS`), which
  * says which one job it may write. The row is priced like a turn's and carries the person (absent where it is not known: the
- * installation's), the job as its `context`, the model, the provider and the account that paid.
+ * installation's), the job as its `context`, the model, the provider and the account that paid. The answer is `{ costUsd }`,
+ * that row at the same prices, for a job with a limit of money; `null` for a model neither the provider nor the table prices.
  *
  *   GET /api/tenant/usage?from=&to=&groupBy=person|voice|model|provider|project|conversation|job|day&scope=own|all
  *
@@ -89,6 +90,8 @@ const LEDGER_WRITERS = [
   ['WEBSEARCH_API_KEY', 'initiative'],
 ];
 const MAX_TOKENS = 1e9;
+/** One US dollar in the ledger's credits. */
+const CREDITS_PER_USD = 1e6;
 
 const digest = (value) => createHash('sha256').update(value).digest();
 
@@ -193,6 +196,22 @@ const readOptions = () => ({
   legacyProvider: legacyChatProvider(),
 });
 
+/** A job row's cost in US dollars at the ledger's own prices (`createStructuredTransaction`), or null where they are a default guess. */
+function costOf({ model, usage }, endpointTokenConfig) {
+  if (!endpointTokenConfig?.[model] && !db.getValueKey(model)) {
+    return null;
+  }
+  const inputTokenCount = usage.input + usage.cacheWrite + usage.cacheRead;
+  const priced = { model, endpointTokenConfig, inputTokenCount };
+  const input = db.getMultiplier({ ...priced, tokenType: 'prompt' });
+  const output = db.getMultiplier({ ...priced, tokenType: 'completion' });
+  const write = db.getCacheMultiplier({ ...priced, cacheType: 'write' }) ?? input;
+  const read = db.getCacheMultiplier({ ...priced, cacheType: 'read' }) ?? input;
+  const credits =
+    usage.input * input + usage.cacheWrite * write + usage.cacheRead * read + usage.output * output;
+  return Math.abs(credits) / CREDITS_PER_USD;
+}
+
 router.post('/jobs', async (req, res) => {
   const row = jobRow(req.body);
   if (!writes(req, row?.job ?? req.body?.job)) {
@@ -204,13 +223,14 @@ router.post('/jobs', async (req, res) => {
   const { job, userId, usage, ...tags } = row;
   try {
     const appConfig = await getAppConfig({ baseOnly: true });
+    /** A model's price override, as a turn on the same endpoint bills it (a custom endpoint carries the provider's id). */
+    const endpointTokenConfig = customEndpointBilling(tags.providerId, appConfig);
     await db.spendStructuredTokens(
       {
         user: userId,
         context: job,
         ...tags,
-        /** A model's price override, as a turn on the same endpoint bills it (a custom endpoint carries the provider's id). */
-        endpointTokenConfig: customEndpointBilling(tags.providerId, appConfig),
+        endpointTokenConfig,
         /** A row with no person has no balance to take from. */
         balance: userId == null ? undefined : getBalanceConfig(appConfig),
         transactions: getTransactionsConfig(appConfig),
@@ -220,7 +240,7 @@ router.post('/jobs', async (req, res) => {
         completionTokens: usage.output,
       },
     );
-    return res.status(204).end();
+    return res.json({ costUsd: costOf({ model: tags.model, usage }, endpointTokenConfig) });
   } catch (error) {
     logger.error('[tenant/usage] could not write a job row', error);
     return res.status(500).json({ code: 'unavailable', reason: 'the ledger could not be written' });

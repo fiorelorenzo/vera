@@ -51,7 +51,16 @@ export enum StepEvents {
   ON_SUBAGENT_UPDATE = 'on_subagent_update',
   ON_SANDBOX_STARTING = 'on_sandbox_starting',
   ON_PTC_TOOL_CALL = 'on_ptc_tool_call',
+  /** TENANT-ONLY: how far a running tool call is (the code reader's research). */
+  ON_TOOL_PROGRESS = 'on_tool_progress',
 }
+
+/** Payload for {@link StepEvents.ON_TOOL_PROGRESS}: the server's latest message, which replaces the one before. */
+export type ToolProgressEvent = {
+  tool_call_id: string;
+  message: string;
+  runId?: string;
+};
 
 /** Payload for {@link StepEvents.ON_SANDBOX_STARTING} — the stateful code
  * sandbox is cold-booting for the given code tool call. */

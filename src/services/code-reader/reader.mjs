@@ -32,8 +32,10 @@ export const READS = Object.freeze({ running: 4, perKey: 2, waiting: 32, waiting
  * @param {string} [deps.remote] the host the repositories are fetched from
  * @param {Partial<typeof READS>} [deps.reads]
  * @param {() => number} [deps.now]
+ * @param {(what: { project: string, keep?: string[], repository?: string }) => void} [deps.onForget] told of links that are gone, for what is
+ *   held about them outside the copies.
  */
-export function createReader({ copies, access, git, remote = "https://github.com", reads, now = Date.now, log = () => {} }) {
+export function createReader({ copies, access, git, remote = "https://github.com", reads, now = Date.now, log = () => {}, onForget = () => {} }) {
   const reading = createReading(git, copies.limits);
   const turn = createGate({ ...READS, ...reads });
   /** `<project>/<link>` -> when it was last checked and good. */
@@ -43,6 +45,7 @@ export function createReader({ copies, access, git, remote = "https://github.com
   async function links({ project, identity }) {
     if (!PROJECT.test(project ?? "")) throw new CodeReaderError("not_found", "no such project");
     const list = await ask(access.repositories({ project, identity }));
+    onForget({ project, keep: list.map((link) => link.id) });
     // Not awaited: it waits for a fetch in progress, and the answer does not depend on it.
     copies.forget({ project, keep: list }).catch((error) => log({ level: "warn", msg: "forgetting removed links failed", error: error.message }));
     return list;
@@ -115,6 +118,7 @@ export function createReader({ copies, access, git, remote = "https://github.com
     async forget({ project, repository }) {
       if (!PROJECT.test(project ?? "")) throw new CodeReaderError("invalid", "a project id is needed");
       if (repository !== undefined && (typeof repository !== "string" || repository === "")) throw new CodeReaderError("invalid", "a repository is the link's id");
+      onForget({ project, repository });
       return copies.forget({ project, link: repository });
     },
   };

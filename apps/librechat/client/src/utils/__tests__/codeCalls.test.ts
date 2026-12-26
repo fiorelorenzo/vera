@@ -1,6 +1,12 @@
 import { ContentTypes, Tools, CODE_NOT_SHARED } from 'librechat-data-provider';
 import type { TAttachment, TMessageContentParts } from 'librechat-data-provider';
-import { citedLineUrl, codeCallSentence, codeFiles, codeReads } from '../codeCalls';
+import {
+  citedLineUrl,
+  codeCallSentence,
+  codeFiles,
+  codeReads,
+  researchProgress,
+} from '../codeCalls';
 
 const SHA = 'a'.repeat(40);
 const OLD = 'b'.repeat(40);
@@ -97,5 +103,23 @@ describe('the sentence of a step', () => {
   it('says nothing for arguments still arriving, or another server', () => {
     expect(codeCallSentence('repo_read', 'code-reader', '{"files":["a', localize)).toBeUndefined();
     expect(codeCallSentence('repo_read', 'somebody', '{"files":["a"]}', localize)).toBeUndefined();
+  });
+});
+
+describe('a research of the code', () => {
+  it('reads who reads what from a progress message, and nothing from anything else', () => {
+    const reader = {
+      n: 1,
+      topic: 'Refunds',
+      state: 'reading',
+      points: 2,
+      step: { tool: 'repo_search', args: { query: 'refund' } },
+    };
+    expect(
+      researchProgress(JSON.stringify({ phase: 'reading', readers: [reader, { n: 'x' }, null] })),
+    ).toEqual({ phase: 'reading', readers: [reader] });
+    for (const message of ['', 'halfway', '{"phase":"other","readers":[]}', '{not json']) {
+      expect(researchProgress(message)).toBeNull();
+    }
   });
 });

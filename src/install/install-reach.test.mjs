@@ -3,6 +3,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { checkInstallReach, installPorts } from "../tenant/install-reach.mjs";
+import { SERVER_FEATURE } from "../tenant/tenant.mjs";
+import { defaultValues } from "../tenant/service-values.mjs";
 import { composeTenant } from "./fixture.mjs";
 
 const server = (name, transport, extra = {}) => ({ name, transport, auth: { kind: "none" }, chatMenu: false, timeout: 60000, identity: name, ...extra });
@@ -45,6 +47,18 @@ test("the same port is the box's until a service of the install sits on it: turn
   const off = composeTenant({ features: "standard" }, (t) => { t.features.artifacts = false; t.servers = t.servers.filter((s) => s.name !== "artifacts"); for (const v of t.voices) v.servers = v.servers.filter((n) => n !== "artifacts"); });
   assert.ok(!installPorts(off).has(8327));
   assert.deepEqual(named(reach([http("old-artifacts", "http://127.0.0.1:8327/mcp")], { features: "minimal" })), ["old-artifacts"]);
+});
+
+test("every server of the product's own is the install's while its feature is on, so a new service cannot fail the doctor of an update", () => {
+  const served = defaultValues().ports;
+  const base = composeTenant({ features: "minimal" });
+  for (const [name, feature] of Object.entries(SERVER_FEATURE)) {
+    // The browser's server is a process the head starts, not an address.
+    if (name === "browser") continue;
+    const tenant = { ...base, features: { ...base.features, [feature]: true }, servers: [http(name, "http://127.0.0.1:18999/mcp")] };
+    const ports = installPorts(tenant);
+    assert.ok(ports.has(18999) || ports.has(served[feature]), `${name} has no port in installPorts`);
+  }
 });
 
 test("Vera Code's own chat server is the install's while the feature is on, and a port of the box when it is off", () => {

@@ -84,6 +84,8 @@ export const code: React.ElementType = memo(function MarkdownCode({
         target="_blank"
         rel="noopener noreferrer"
         title={localize('com_ui_repo_open_line')}
+        /** TENANT-ONLY: the link colour on the inline code's grey is under 4.5:1; the hover step passes in both themes. */
+        className="[&>code]:text-link-hover"
       >
         {inline}
       </a>

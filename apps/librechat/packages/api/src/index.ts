@@ -33,6 +33,7 @@ export * from './mcp/oauth';
 export * from './mcp/auth';
 export * from './mcp/zod';
 export * from './mcp/errors';
+export * from './mcp/progress';
 export * from './mcp/audit';
 export * from './mcp/loading';
 export * from './mcp/openid';

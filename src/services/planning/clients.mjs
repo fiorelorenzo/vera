@@ -1,5 +1,8 @@
-// What the planning service asks of the two services it works with, both on this machine: the head, to run the turn a
-// plan goes on with, and Vera Code's service, the one holder of the trackers' tokens, to file the cards of a plan.
+// What the planning service asks of the services it works with, all on this machine: the head, to run the turn a
+// plan goes on with; Vera Code's service, the one holder of the trackers' tokens, to file the cards of a plan; and the
+// code reader, for the findings of a research of the project's code.
+import { IDENTITY_HEADER } from "../../secrets/identity.mjs";
+
 const TIMEOUT_MS = 30_000;
 
 const post = (url, key, body) =>
@@ -11,6 +14,20 @@ export function headTurns({ url, key }) {
     const answer = await post(`${url}/api/tenant/plan-turn`, key, turn);
     if (!answer.ok) throw new Error(`the head answered ${answer.status}`);
     return answer.json();
+  };
+}
+
+/**
+ * The code reader's `GET /v1/research/<id>`: the findings of a `repo_research` report, to the person and project it was made for,
+ * or null when it is not kept (any more). No key of the reader is held here: the head's signed identity of the call, forwarded as
+ * it came, is what names whose report may be read.
+ */
+export function codeReports({ url }) {
+  return async (id, identity) => {
+    const answer = await fetch(`${url}/v1/research/${encodeURIComponent(id)}`, { headers: { [IDENTITY_HEADER]: identity }, signal: AbortSignal.timeout(TIMEOUT_MS) });
+    if (answer.status === 404) return null;
+    if (!answer.ok) throw new Error(`the code reader answered ${answer.status}`);
+    return (await answer.json()).findings;
   };
 }
 

@@ -139,6 +139,8 @@ export type ToolCallChrome = {
     serverName: string,
     args: string | Record<string, unknown>,
   ) => string | undefined;
+  /** TENANT-ONLY: what a call that is still running has to show under its row (who reads what, for a research of the code). */
+  renderRunningDetail?: (call: { name: string; toolCallId?: string }) => ReactNode;
   bindMCPOAuth: (serverName: string) => Promise<unknown>;
   bindActionOAuth: (actionId: string) => Promise<unknown>;
   /** Opens a URL in a new tab. Called synchronously inside the sign-in click. */
