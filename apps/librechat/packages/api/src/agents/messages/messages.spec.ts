@@ -522,6 +522,25 @@ it('gives an invented channel everything from its one entry', async () => {
   expect(ran).toEqual(['release:first', 'release:second']);
 });
 
+it('calls what a card shows in the words of the person’s language', () => {
+  const servers = {
+    chat: {
+      messageTools: {
+        release: {
+          channel: 'chat',
+          label: 'Chat',
+          fields: { to: ['chatId'], details: ['silent'] },
+          labels: { silent: { en: 'Without notification', it: 'Senza notifica' } },
+        },
+      },
+    },
+  };
+  const labels = (language?: 'en' | 'it') =>
+    createMessageDescriber(servers, undefined, language)('release_mcp_chat')?.labels;
+  expect(labels('it')).toEqual({ silent: 'Senza notifica' });
+  expect(labels()).toEqual({ silent: 'Without notification' });
+});
+
 describe('a connector nobody described', () => {
   const schema = (properties: Record<string, unknown>, required: string[]) => ({
     type: 'object',

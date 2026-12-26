@@ -5639,6 +5639,7 @@ class AgentClient extends BaseClient {
           ),
           turnTimer: this.turnTimer, // TENANT-ONLY
           textWriter: buildTextWriter(this), // TENANT-ONLY
+          language: personLanguage(this.options.req?.headers), // TENANT-ONLY
           onAgent: agentNoter(this), // TENANT-ONLY
           agents,
           // Conversation-stable identity for the e2e run hook; a resumed run
@@ -6498,6 +6499,7 @@ class AgentClient extends BaseClient {
         approvedMessages, // TENANT-ONLY
         heldMessages, // TENANT-ONLY
         onMessageLeaving: (outputs) => this.saveLeavingMessages(outputs), // TENANT-ONLY
+        language: personLanguage(this.options.req?.headers), // TENANT-ONLY
         onAgent: agentNoter(this), // TENANT-ONLY
         agents,
         conversationId: this.conversationId,

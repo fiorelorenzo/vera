@@ -33,11 +33,18 @@ export const messageFieldsSchema = z
   })
   .strict();
 
+/** What a card calls an argument it shows, in the product's languages. */
+const detailWords = z
+  .object({ en: z.string().min(1).max(80), it: z.string().min(1).max(80) })
+  .strict();
+
 export const messageToolSchema = z
   .object({
     channel: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,31}$/),
     label: z.string().min(1).max(64),
     fields: messageFieldsSchema,
+    /** By argument; one of the `details` without words is shown by its own name. */
+    labels: z.record(argument, detailWords).optional(),
   })
   .strict();
 
@@ -45,7 +52,9 @@ export type MessageFields = z.infer<typeof messageFieldsSchema>;
 export type MessageTool = z.infer<typeof messageToolSchema>;
 
 /** A message as a client gets it, on a paused request and on the call's saved part. */
-export interface ApprovalMessage extends MessageTool {
+export interface ApprovalMessage extends Omit<MessageTool, 'labels'> {
+  /** What the card calls each argument of its `details`, in the person's language. */
+  labels?: Record<string, string>;
   /** The arguments a person may change: the text and the subject. */
   editable: string[];
   /** Recipient value to the name a read of the same connector gave it. */

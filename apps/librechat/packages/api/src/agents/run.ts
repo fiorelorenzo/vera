@@ -131,6 +131,7 @@ import {
   interruptedOutputs,
   sendInOrder,
 } from '~/agents/messages'; // TENANT-ONLY
+import type { ServerLanguage } from '~/utils/personLanguage'; // TENANT-ONLY
 import type { TurnMessages } from '~/agents/messages';
 import {
   createRunFileTools,
@@ -2472,6 +2473,7 @@ export async function createRun({
   approvedMessages,
   heldMessages,
   onMessageLeaving,
+  language,
   onAgent,
   toolApprovalAllows,
   toolInputValidationErrors,
@@ -2664,6 +2666,8 @@ export async function createRun({
   heldMessages?: readonly string[];
   /** TENANT-ONLY: told what each of these calls reads should the server stop before the message ahead of it answers. */
   onMessageLeaving?: (outputs: ReadonlyMap<string, string>) => Promise<void>;
+  /** TENANT-ONLY: the person's language, for what a message's card calls its details. */
+  language?: ServerLanguage;
   /** TENANT-ONLY: told each agent of the run, and each subagent as it is resolved, with the model it runs on. */
   onAgent?: (agent: SubagentTreeNode) => void;
   /** Plugin-hook SessionStart lifecycle source: 'startup' (default) or 'resume' on HITL-rebuild paths. */
@@ -2779,6 +2783,7 @@ export async function createRun({
     asks: (name, args) => mayAsk(name, args),
     edited,
     keep: textWriter && ((toolCallId) => textWriter.keep(toolCallId)),
+    language,
   });
   const buildAgentInput = (agent: RunAgent, opts: { isSubagent?: boolean } = {}): AgentInputs => {
     if (agent.id !== agents[0]?.id && agent.sdk_runtime != null) {

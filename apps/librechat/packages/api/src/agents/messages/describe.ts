@@ -6,6 +6,7 @@
  */
 import { Constants, normalizeServerName } from 'librechat-data-provider';
 import type { ApprovalMessage, MessageFields, MessageTool } from 'librechat-data-provider';
+import type { ServerLanguage } from '../../utils/personLanguage';
 import { splitToolName, toolWords } from '../hitl/toolWords';
 
 export interface MessageServer {
@@ -100,11 +101,19 @@ function deriveFields(tool: string, schema: unknown): MessageFields | undefined 
   return details.length > 0 ? { ...fields, details } : fields;
 }
 
-function toApprovalMessage({ channel, label, fields }: MessageTool): ApprovalMessage {
+function toApprovalMessage(
+  { channel, label, fields, labels }: MessageTool,
+  language: ServerLanguage,
+): ApprovalMessage {
   return {
     channel,
     label,
     fields,
+    ...(labels != null && {
+      labels: Object.fromEntries(
+        Object.entries(labels).map(([argument, words]) => [argument, words[language]]),
+      ),
+    }),
     editable: [fields.text, fields.subject].filter((name): name is string => name != null),
   };
 }
@@ -112,10 +121,12 @@ function toApprovalMessage({ channel, label, fields }: MessageTool): ApprovalMes
 /**
  * @param servers the run's MCP server configs, by the name the configuration gives them
  * @param schemaOf the parameter schema of a mounted tool, read for a server nobody described
+ * @param language the person's, for the words of what a card shows
  */
 export function createMessageDescriber(
   servers: Record<string, MessageServer | undefined> | undefined,
   schemaOf: (toolName: string) => unknown = () => undefined,
+  language: ServerLanguage = 'en',
 ): MessageDescriber {
   const byMount = new Map(
     Object.entries(servers ?? {}).map(([name, config]) => [normalizeServerName(name), config]),
@@ -130,13 +141,13 @@ export function createMessageDescriber(
     if (declared != null) {
       /** The head drops a server's name from the front of its tool's (`slack_send_message` of `slack`). */
       const found = declared[tool] ?? declared[`${server}_${tool}`];
-      return found == null ? undefined : toApprovalMessage(found);
+      return found == null ? undefined : toApprovalMessage(found, language);
     }
     const fields = deriveFields(tool, schemaOf(toolName));
     if (fields == null) {
       return undefined;
     }
     const channel = server.toLowerCase().replace(/[^a-z0-9_-]+/g, '-');
-    return toApprovalMessage({ channel: channel.slice(0, 32), label: server, fields });
+    return toApprovalMessage({ channel: channel.slice(0, 32), label: server, fields }, language);
   };
 }

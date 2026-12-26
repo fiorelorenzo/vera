@@ -32,6 +32,16 @@ test("every argument of a described tool is named by a field, and every field na
   }
 });
 
+test("every detail a card shows has its words in en and it", () => {
+  for (const [id, tools] of Object.entries(CATALOG_MESSAGES)) {
+    for (const [tool, { fields, labels }] of Object.entries(tools)) {
+      for (const argument of fields.details ?? []) {
+        assert.ok(labels?.[argument]?.en && labels[argument].it, `${id}: ${tool} has no words for ${argument}`);
+      }
+    }
+  }
+});
+
 test("every description names a recipient, and nothing is both a message and none", () => {
   for (const [id, tools] of Object.entries(CATALOG_MESSAGES)) {
     for (const [tool, { channel, label, fields }] of Object.entries(tools)) {
