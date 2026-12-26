@@ -90,6 +90,20 @@ export function isTemporaryTurn(req?: TurnConversationRequest): boolean {
   );
 }
 
+/** TENANT-ONLY: what a tool that would keep something answers in a temporary chat (`src/shared/temporary-chat.mjs` says the same for the services). */
+export const TEMPORARY_CHAT_REFUSAL =
+  'This is a temporary chat, so nothing from it is kept: nothing was saved or changed. Tell the person if it matters (they can ask again in a normal chat). Do not retry and do not work around it.';
+
+/**
+ * TENANT-ONLY: whether nothing of this turn may be kept (no memory, skill, project page or plan is written). The stored chat decides:
+ * a request's own `isTemporary` counts only where no stored chat says otherwise (a chat that begins, a resumed job's flag), so a chat
+ * that is temporary stays so whatever a later message carries.
+ */
+export function isTemporaryChat(req?: TurnConversationRequest): boolean {
+  const stored = req?.resolvedConversation;
+  return isTemporaryTurn(req) || (stored != null && isTemporaryRecord(stored));
+}
+
 /** Captures the effective retention policy for a paused turn without re-reading its records. */
 export function resolveResumableRetention(
   req: TurnConversationRequest,
@@ -135,26 +149,26 @@ export interface ImportRetentionDependencies {
 /**
  * The retention fields an imported, forked or duplicated record is stored with.
  *
- * Empty unless the mode expires all data. Under `ephemeral` the records are additionally
- * marked temporary, which is what keeps an imported chat out of history and out of the
- * bookmark counts; a deadline that cannot be computed falls back rather than storing a
- * record with no expiration at all.
+ * Empty unless the mode expires all data or the source is temporary. Under `ephemeral` the
+ * records are additionally marked temporary, which is what keeps an imported chat out of
+ * history and out of the bookmark counts; a deadline that cannot be computed falls back
+ * rather than storing a record with no expiration at all.
  *
  * A fork or duplicate passes `sourceIsTemporary` so a copy of a chat the user marked
- * temporary keeps that classification under `all` instead of being published into history
- * with the longer general deadline. A fresh import has no source and stays visible.
+ * temporary stays temporary in every mode: published into history, what was said in it
+ * would be read, remembered and learned from. A fresh import has no source and stays visible.
  */
 export function resolveImportRetentionFields(
   interfaceConfig: ConversationWriteContext['interfaceConfig'],
   { createChatExpirationDate, createFallbackRetentionDate, logger }: ImportRetentionDependencies,
   { sourceIsTemporary }: { sourceIsTemporary?: boolean } = {},
 ): ImportRetentionFields {
-  if (!isAllDataRetention(interfaceConfig?.retentionMode)) {
+  const isTemporary =
+    isForcedTemporaryRetention(interfaceConfig?.retentionMode) || sourceIsTemporary === true;
+  if (!isTemporary && !isAllDataRetention(interfaceConfig?.retentionMode)) {
     return {};
   }
 
-  const isTemporary =
-    isForcedTemporaryRetention(interfaceConfig?.retentionMode) || sourceIsTemporary === true;
   try {
     return { isTemporary, expiredAt: createChatExpirationDate(interfaceConfig, isTemporary) };
   } catch (error) {

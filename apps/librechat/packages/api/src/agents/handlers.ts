@@ -156,6 +156,7 @@ import { SteerToolInterrupt, interruptedToolResult } from './steering/tools';
 import { BACKGROUND_TOOL_INVOCATION_CONFIG_KEY } from './invocation';
 import { mergeCodeFilesIntoContext } from './codeFilesSession';
 import { toolValidationFeedback } from './validationFeedback';
+import { isTemporaryChat, TEMPORARY_CHAT_REFUSAL } from '~/conversations/retention';
 import { explainWorkspacePathRejection } from '~/code/paths';
 import { createSkillContentDigest } from './compatibility';
 import { isMissingSandboxPathError } from '~/files/code';
@@ -4438,6 +4439,10 @@ async function handleCreateFileCall(
   if (!isSkillAuthoringAvailable(mergedConfigurable)) {
     return errorResult(tc, 'Skill file authoring is not available for this agent.');
   }
+  /** TENANT-ONLY: a temporary chat writes no skill. */
+  if (isTemporaryChat(req)) {
+    return errorResult(tc, TEMPORARY_CHAT_REFUSAL);
+  }
 
   let skill = await resolveSkillForAuthoring(parsed.skillName, mergedConfigurable, options);
   if (!skill) {
@@ -4551,6 +4556,11 @@ async function handleEditFileCall(
   }
   if (!isSkillAuthoringAvailable(mergedConfigurable)) {
     return errorResult(tc, 'Skill file authoring is not available for this agent.');
+  }
+
+  /** TENANT-ONLY: a temporary chat changes no skill. */
+  if (isTemporaryChat(req)) {
+    return errorResult(tc, TEMPORARY_CHAT_REFUSAL);
   }
 
   let skill = await resolveSkillForAuthoring(parsed.skillName, mergedConfigurable, options);
