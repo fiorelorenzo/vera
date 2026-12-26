@@ -39,7 +39,7 @@ import { clientsDir as installClientsDir, subscriptionProxyPort } from "../tenan
 import { KIND_SPEC, credentialOf, rendersBuiltInAnthropic, modelChoices, modelProviderMap, nativeEndpoints, providerOfKind, serviceModelRef, splitModelRef, subscriptionProviders, effortParameters, supportsEffort } from "../providers/model-providers.mjs";
 import { anyVoiceMakesPictures, pictureRoutes } from "../providers/picture-routes.mjs";
 import { API_KEY_ENV, ensureProxyKeys, proxyConfig, subscriptionProxyUrl, sweepRefreshReceipts } from "../providers/subscription-proxy.mjs";
-import { PEOPLE_SKILLS_MOUNT, TEAM_SKILLS_MOUNT, containerSkillDirs } from "../tenant/skill-trees.mjs";
+import { PEOPLE_SKILLS_MOUNT, TEAM_SKILLS_MOUNT, containerAdminSkillDirs, containerSkillDirs } from "../tenant/skill-trees.mjs";
 import { credentialAad, readCredential } from "../secrets/vault.mjs";
 import { BEDROCK_CONFIG_PATH, BEDROCK_PROFILE, bedrockCredentialRef } from "../secrets/bedrock-credentials.mjs";
 import { FILES_ACCESS_KEY_ENV, FILES_CREDENTIAL_REFS, FILES_SECRET_KEY_ENV, fileStorageOf, azureStorageOf } from "../tenant/file-storage.mjs";
@@ -187,6 +187,8 @@ function blockFlags(tenant) {
     mail: tenant.mail !== undefined,
     // The head loads deployment skills when there is any directory to load (the product's trees, the learned ones, or both).
     deploymentSkills: containerSkillDirs(tenant).length > 0,
+    // The product skills the head gives to the owner and administrators alone.
+    adminSkills: containerAdminSkillDirs(tenant).length > 0,
     // Each person's library (the skills service's `people/` directory) is read by the head with the skills feature, and only then.
     skillsLibrary: Boolean(tenant.features?.skills),
     // The head asks the projects service for a project's pages, and offers them on its project pages, with the feature only.
@@ -439,6 +441,7 @@ function templateValues(tenant, { agentIds = {} } = {}) {
     browserBrokerUrl: "http://127.0.0.1:8322",
     // Only read inside the `deploymentSkills` block: the loader's directories, in order, joined by `:`.
     deploymentSkillsDir: containerSkillDirs(tenant).join(":"),
+    adminSkillsDir: containerAdminSkillDirs(tenant).join(":"),
     // Only read inside the `skillsLibrary` block: the team's directory, which may be absent, and where the head reaches the skills service's team-skills API.
     teamSkillsDir: TEAM_SKILLS_MOUNT,
     // Only read inside the `skillsLibrary` block: the people directory of the skills service's working copy, and the voice each agent is.

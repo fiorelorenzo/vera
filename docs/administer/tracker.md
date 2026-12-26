@@ -1,3 +1,5 @@
+<!-- reference: English only -->
+
 # Trackers: one server per workspace
 
 A voice that reads or writes tickets mounts a tracker server. The rule that matters is the name:

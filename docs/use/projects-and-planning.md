@@ -1,0 +1,21 @@
+# Projects and planning
+
+A project keeps the chats, files and notes of one piece of work together.
+
+## Make a project
+
+1. Open **Projects** in the side bar.
+2. Press **New project** and give it a name.
+3. Press **New chat** inside the project. Chats started there see the project's instructions and pages.
+
+On the project page you can write **Instructions**, add **Files** and, where the installation keeps pages, open **Pages**. A page Vera proposes to change waits under **Waiting for your yes** until you accept or discard it.
+
+## Plan a piece of work
+
+Ask in the chat, for example "Plan the move of our website". For bigger work Vera reads first, asks questions one decision at a time and then shows a plan. Nothing is written to your tracker before you say yes. With the plan in front of you, press the button that creates the cards, or say what should change. **Drop the plan** writes nothing.
+
+A plan can take days. You can close the chat and come back: the answers you give start the next step.
+
+## Share it
+
+See [Sharing](sharing.md).
