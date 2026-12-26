@@ -5088,6 +5088,10 @@ class AgentClient extends BaseClient {
       {
         messageId: this.responseMessageId,
         conversationId: this.conversationId,
+        /** A row this creates hangs where the answer will. */
+        parentMessageId: this.parentMessageId,
+        sender: this.sender,
+        endpoint: this.options.endpoint,
         content,
         unfinished: true,
         user: userId,

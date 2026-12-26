@@ -418,6 +418,33 @@ it('holds a send that may have left until a press that says it may arrive twice'
   expect(ran).toEqual(['MessageSendText:one', 'MessageSendText:two', 'MessageSendText:one']);
 });
 
+it('keeps the doubt of one that may have left, however long it goes on waiting', async () => {
+  let again = false;
+  const { start, decide } = chat([send('tc_1', 'one'), send('tc_2', 'two')], () => {
+    if (!again) {
+      return { text: 'It says one.' };
+    }
+    again = false;
+    return { toolCalls: [send('tc_new', 'one')] };
+  });
+  timingOut.add('one');
+  const second = await decide(await start(), yes('tc_1', 'tc_2'));
+  const doubted = async (pause: Agents.ToolApprovalInterruptPayload | undefined, id: string) => {
+    expect(asked(pause)).toEqual([id]);
+    expect(pause!.action_requests[0].message?.unknown).toContain('timed out');
+    await expect(decide(pause!, yes(id))).rejects.toThrow('arrive twice');
+  };
+
+  /** Only the other one is decided, then a question is written, then the voice writes the same message once more. */
+  const third = await decide(second!, yes('tc_2'), { partial: true });
+  await doubted(third, 'tc_1');
+  const fourth = await decide(third!, [], { typed: 'what does it say?' });
+  await doubted(fourth, 'tc_1');
+  again = true;
+  await doubted(await decide(fourth!, [], { typed: 'write it once more' }), 'tc_new');
+  expect(ran).toEqual(['MessageSendText:one', 'MessageSendText:two']);
+});
+
 it.each([
   ['another person', 'c2', ['tc_1', 'tc_new']],
   ['the same person', 'c1', ['tc_new']],
