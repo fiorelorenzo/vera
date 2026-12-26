@@ -728,10 +728,13 @@ export function createPlans({ store, records, gates, artifacts = async () => [],
     async board(caller, input, conversationId) {
       if (!readBoard) throw new PlanError("This installation reads no tracker for a plan.");
       // A search only reads: the plan is not moved here, no turn is taken back and no answer counts as told.
+      // Without a plan too: a card the person dictates is looked up on the board before it is filed.
       const found = input.plan ? await own(caller, String(input.plan)) : await here(caller, conversationId);
-      if (!found || found.project !== caller.project) throw new PlanError("There is no such plan of yours in this chat's project: start one with plan_start.", 404);
+      if (found ? found.project !== caller.project : input.plan || !caller.project || !(await reaches(caller.userId, caller.project))) {
+        throw new PlanError("There is no board of this chat's project to search.", 404);
+      }
       const { userId, email } = caller;
-      const board = await readBoard({ project: found.project, identity: { userId, email }, plan: found.id, fresh: input.fresh === true });
+      const board = await readBoard({ project: caller.project, identity: { userId, email }, plan: found?.id ?? null, fresh: input.fresh === true || !found });
       const matches = searchBoard(board.cards, input);
       return { board, ...matches };
     },

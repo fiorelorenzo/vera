@@ -1,0 +1,29 @@
+{
+  "projects": [
+    {
+      "name": "Patient side",
+      "milestones": []
+    }
+  ],
+  "labels": [],
+  "cards": [
+    {
+      "key": "CL-5",
+      "title": "Let a patient turn appointment reminders off",
+      "state": "open",
+      "project": "Patient side",
+      "summary": "**Needed.** A patient turns reminders off from the appointment mail.",
+      "createdAt": "2026-01-10T10:00:00Z",
+      "updatedAt": "2026-02-20T10:00:00Z"
+    },
+    {
+      "key": "CL-8",
+      "title": "Show the waiting room queue",
+      "state": "open",
+      "project": "Patient side",
+      "summary": "**Needed.** A screen with who is next.",
+      "createdAt": "2026-02-11T10:00:00Z",
+      "updatedAt": "2026-02-11T10:00:00Z"
+    }
+  ]
+}
