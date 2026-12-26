@@ -456,14 +456,15 @@ const wrapTool = (card: ReactNode, { toolCall, isSubmitting }: ToolRenderProps) 
         />
       )}
       {/* TENANT-ONLY: a call the person decided keeps its line, from the stored decision. */}
-      {(toolCall.output?.length ?? 0) > 0 && (
-        <DecidedCall
-          toolCallId={toolCall.id ?? ''}
-          name={toolCall.name ?? ''}
-          args={toolCall.args}
-          output={toolCall.output}
-        />
-      )}
+      {(toolCall.output?.length ?? 0) > 0 &&
+        (toolCall as { message?: unknown }).message == null && (
+          <DecidedCall
+            toolCallId={toolCall.id ?? ''}
+            name={toolCall.name ?? ''}
+            args={toolCall.args}
+            output={toolCall.output}
+          />
+        )}
     </>
   );
 };

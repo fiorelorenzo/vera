@@ -10,7 +10,7 @@
 // Every write is tagged: `retain` and `sync_retain` (MCP, also inside a JSON-RPC batch) and REST retain get the caller's tags
 // unioned into theirs. The destructive tools (`delete_bank`, `clear_memories`, `update_bank`) and the REST calls that do the
 // same (delete or patch a bank, clear its memories or observations, import, webhooks) are refused before anything is forwarded.
-// Only `/mcp/<bank>/` and `/v1/default/banks/<bank>/...` are forwarded, plus `/cleanup/<bank>`, which the gate answers itself for the head (the memory
+// Only `/mcp/<bank>/` and `/v1/default/banks/<bank>/...` are forwarded, plus `/remembered/<bank>` (`forgotten.mjs`) and `/cleanup/<bank>`, which the gate answers itself for the head (the memory
 // cleanup, `cleanup-runner.mjs`), and `/themes/<bank>` and `/themes/<bank>/members`, the archive's catalogue of themes the cleanup keeps (// `themes.mjs`), which the gate reads from the cleanup's directory and serves to the head's key with GET only: anything else (listing banks, a chunk by id) is not served. The path is
 // canonicalised first (each segment decoded once, empty ones dropped, a segment with `/`, `\`, `%` or a dot segment is 400) and the
 // request is forwarded on the rebuilt path. Any body of a write is parsed as JSON whatever its content-type says.
@@ -18,6 +18,9 @@
 // some failures that way), in a JSON body or event by event in an SSE stream; everything else streams through unchanged.
 // A recall (the MCP tool or REST) that does not say `prefer_observations` gets `true`: a raw fact an observation already covers
 // is dropped from the answer, so a model reads one memory where it read the fact and its observation; a caller that sets it keeps its value.
+//
+// A call the head marked as a temporary chat's (`vera/temporary`, `../../shared/temporary-chat.mjs`) may only read: every other tool call, the gate's own two included,
+// is answered here with a refusal the model can repeat, and nothing is forwarded.
 //
 // With the cleanup's conflict records (`conflicts`, `conflicts.mjs`) the gate also marks, in code, every recall result (MCP or REST) whose memory is in an open conflict, with the
 // question and the conflict's id (`conflict-marks.mjs`), and adds two tools to every mount's `tools/list` that it answers itself, never forwarded: `answer_memory_conflict` and
@@ -35,6 +38,7 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { bankExists, ensureMemoryDefense } from "./defense.mjs";
 import { bankClient } from "./cleanup.mjs";
 import { versionOf } from "../memory-map/payload.mjs";
+import { ACCESS_TAG, forget, pendingSaves, remembered, restore } from "./forgotten.mjs";
 import { answerConflict, listDismissedConflicts, listOpenConflicts, listSettledConflicts, undoSettled } from "./conflicts.mjs";
 import { waitingWords } from "./payer.mjs";
 import { LIBRARY_ANSWER_KINDS, kindOf, reconcileRuleRecords } from "./library-answers.mjs";
@@ -42,6 +46,7 @@ import { PAUSED_MESSAGE } from "./pause.mjs";
 import { hasOpenConflicts, markRecall, markToolResult } from "./conflict-marks.mjs";
 import { DEFAULT_RECALL_BUDGET, askedFor, describeBudget, slimToolResult } from "./recall-answer.mjs";
 import { GATE_TOOLS, GATE_TOOL_NAMES, runGateTool } from "./gate-tools.mjs";
+import { TEMPORARY_REFUSAL, takeTemporary } from "../../shared/temporary-chat.mjs";
 
 const TAG = /^[a-z][a-z0-9-]*:[a-z0-9][a-z0-9._-]*$/;
 const MAX_BODY = 10 * 1024 * 1024;
@@ -216,6 +221,28 @@ function writes(target, method, json) {
 }
 
 const hasToolCall = (json) => messagesOf(json).some((m) => m && typeof m === "object" && m.method === "tools/call");
+
+/**
+ * The answer to a body that would write from a temporary chat, or null when it holds no such write. The head's mark is taken out of every call either way. A batch
+ * that holds one is not run at all.
+ */
+function temporaryAnswer(json) {
+  const refused = new Set();
+  for (const message of messagesOf(json)) {
+    if (!message || typeof message !== "object" || message.method !== "tools/call") continue;
+    if (takeTemporary(message.params) && !READ_TOOL.test(String(message.params.name))) refused.add(message);
+  }
+  if (refused.size === 0) return null;
+  const answers = messagesOf(json)
+    .filter((message) => message && typeof message === "object" && "id" in message)
+    .map((message) =>
+      refused.has(message)
+        ? { jsonrpc: "2.0", id: message.id, result: { content: [{ type: "text", text: TEMPORARY_REFUSAL }], isError: true } }
+        : { jsonrpc: "2.0", id: message.id, error: { code: -32001, message: "memory gate: not run, the batch holds a write of a temporary chat" } },
+    );
+  if (answers.length === 0) return { status: 202, body: {} };
+  return { status: 200, body: Array.isArray(json) ? answers : answers[0] };
+}
 
 /**
  * Hindsight reports some failures (a database error inside `retain`) as an ordinary tool result whose text is JSON
@@ -427,7 +454,7 @@ function reply(res, status, body) {
  * @param {{ port?: number, hindsightUrl: string, hindsightKey: string, headKey: string, now?: () => number, voices?: (agentId: string) => string[] | null, conflicts?: ReturnType<typeof import("./conflicts.mjs").createConflictStore>, pauses?: ReturnType<typeof import("./pause.mjs").createPauseStore>, themes?: { catalogue: (bank: string) => object, members: (bank: string) => object }, cleanup?: { start: (bank: string, trigger: string) => "started"|"running"|"recent", status: (bank: string) => object }, library?: ReturnType<typeof import("./library-client.mjs").createLibraryClient>|null }} options
  * @returns {Promise<{ close: () => Promise<void>, port: number }>}
  */
-export async function startGate({ port = 8333, hindsightUrl, hindsightKey, headKey, now = Date.now, voices, themes, maps, marks, cleanup, conflicts, pauses, library = null, erase = null, gone = () => false }) {
+export async function startGate({ port = 8333, hindsightUrl, hindsightKey, headKey, now = Date.now, voices, themes, maps, marks, cleanup, conflicts, pauses, library = null, erase = null, gone = () => false, log = () => {} }) {
   if (!hindsightUrl || !hindsightKey || !headKey) throw new Error("memory gate: hindsightUrl, hindsightKey and headKey are required");
   if (headKey.length < 32) throw new Error("memory gate: the head key must be at least 32 characters");
   const upstream = new URL(hindsightUrl);
@@ -584,6 +611,81 @@ export async function startGate({ port = 8333, hindsightUrl, hindsightKey, headK
     return reply(res, 200, { id, openCount: listOpenConflicts(conflicts, bank).length });
   }
 
+  /** `<bank>/<tag>` -> the removal or the putting back under way. */
+  const forgetting = new Map();
+  /** `<bank>/<tag>` of the ones that ended in an error, until asked for again. */
+  const unfinished = new Set();
+  /** How long a request waits for it before answering that it goes on. */
+  const FORGET_ANSWER_MS = 3000;
+
+  /**
+   * `/remembered/<bank>`: the head's key only. `GET ?tag=access:<hex>` (several) answers `{ counts: { <tag>: { saved, removed,
+   * saving, working? } } }`; `POST { tag, action: "remove" | "restore" }` removes what that access saved, or puts it back, and
+   * answers its counts, 202 with `working: true` where it is still at it, a second ask included.
+   */
+  async function serveRemembered(req, res, bank, params) {
+    who(req);
+    if (pauses?.isPaused(bank)) throw new Refusal(423, `memory gate: ${PAUSED_MESSAGE}`);
+    const call = bankClient({ hindsightUrl, hindsightKey, bank });
+    const counts = async (tag, pending) => ({
+      ...(await remembered({ store: conflicts, call, bank, tag, pending })),
+      ...(forgetting.has(`${bank}/${tag}`) ? { working: true } : {}),
+      ...(unfinished.has(`${bank}/${tag}`) ? { failed: true } : {}),
+    });
+    const asked = (tag) => {
+      if (typeof tag !== "string" || !ACCESS_TAG.test(tag)) throw new Refusal(400, "memory gate: an access tag is access:<16 hex>");
+      return tag;
+    };
+    try {
+      if (req.method === "GET") {
+        req.resume();
+        const tags = params.getAll("tag").slice(0, 50).map(asked);
+        const pending = await pendingSaves(call);
+        const found = [];
+        for (const tag of tags) found.push([tag, await counts(tag, pending)]);
+        return reply(res, 200, { counts: Object.fromEntries(found) });
+      }
+      if (req.method !== "POST") throw new Refusal(405, "memory gate: what an app saved is read with GET and removed with POST");
+      let body;
+      try {
+        body = JSON.parse((await readBody(req)).toString("utf8") || "{}");
+      } catch {
+        throw new Refusal(400, "memory gate: the body is not JSON");
+      }
+      const tag = asked(body?.tag);
+      if (body.action !== "remove" && body.action !== "restore") throw new Refusal(400, "memory gate: action is remove or restore");
+      const key = `${bank}/${tag}`;
+      let job = forgetting.get(key)?.done;
+      if (job && forgetting.get(key).action !== body.action) throw new Refusal(409, "memory gate: the other of removing and putting back is under way");
+      if (!job) {
+        unfinished.delete(key);
+        marks?.touch(bank);
+        /* An archive erased or paused while this runs is not written again. */
+        const stopped = () => gone(bank) || pauses?.isPaused(bank) === true;
+        job = (body.action === "remove" ? forget : restore)({ store: conflicts, call, bank, tag, now, stopped })
+          .then(
+            () => null,
+            (err) => {
+              unfinished.add(key);
+              log({ level: "warn", msg: `what an app saved could not be ${body.action === "remove" ? "removed" : "put back"}`, bank, error: err.message });
+              return err;
+            },
+          )
+          .finally(() => forgetting.delete(key));
+        forgetting.set(key, { action: body.action, done: job });
+      }
+      let waited;
+      const still = Symbol("still");
+      const end = await Promise.race([job, new Promise((resolve) => (waited = setTimeout(resolve, FORGET_ANSWER_MS, still)))]);
+      clearTimeout(waited);
+      if (end !== still && end !== null) throw end;
+      return reply(res, end === still ? 202 : 200, await counts(tag));
+    } catch (err) {
+      if (err instanceof Refusal) throw err;
+      throw new Refusal(502, "memory gate: Hindsight could not carry it out");
+    }
+  }
+
   /** `/pause/<bank>`: the head's key only. */
   async function servePause(req, res, bank) {
     who(req);
@@ -648,7 +750,7 @@ export async function startGate({ port = 8333, hindsightUrl, hindsightKey, headK
     if (erase && (await erase(req, res))) return;
     const url = new URL(req.url, "http://gate.invalid");
     // The archive of a person who was erased is closed to everything, so nothing creates it again.
-    const named = url.pathname.match(/^\/(?:cleanup|themes|map|conflicts|pause)\/([^/]+)/)?.[1] ?? route(url.pathname)?.bank;
+    const named = url.pathname.match(/^\/(?:cleanup|themes|map|conflicts|pause|remembered)\/([^/]+)/)?.[1] ?? route(url.pathname)?.bank;
     if (named && gone(plainSegment(named))) throw new Refusal(410, "memory gate: this archive was erased with its person");
     const cleanupPath = url.pathname.match(/^\/cleanup\/([^/]+)\/?$/);
     if (cleanupPath && cleanup) return serveCleanup(req, res, plainSegment(cleanupPath[1]));
@@ -658,6 +760,8 @@ export async function startGate({ port = 8333, hindsightUrl, hindsightKey, headK
     if (mapPath && maps) return serveMap(req, res, plainSegment(mapPath[1]), mapPath[2] ?? null, mapPath[3] ?? null, url.searchParams);
     const conflictsPath = url.pathname.match(/^\/conflicts\/([^/]+)(?:\/([^/]+)\/(answer|undo))?\/?$/);
     if (conflictsPath && conflicts) return serveConflicts(req, res, plainSegment(conflictsPath[1]), conflictsPath[2] === undefined ? null : plainSegment(conflictsPath[2]), conflictsPath[3] ?? null);
+    const rememberedPath = url.pathname.match(/^\/remembered\/([^/]+)\/?$/);
+    if (rememberedPath && conflicts) return serveRemembered(req, res, plainSegment(rememberedPath[1]), url.searchParams);
     const pausePath = url.pathname.match(/^\/pause\/([^/]+)\/?$/);
     if (pausePath && pauses) return servePause(req, res, plainSegment(pausePath[1]));
     const target = route(url.pathname);
@@ -690,6 +794,8 @@ export async function startGate({ port = 8333, hindsightUrl, hindsightKey, headK
         // A paused archive answers before anything is run, the gate's own tools included: nothing is read, saved or answered while the person has it off.
         const pausedFirst = pauses?.isPaused(target.bank) ? pausedAnswer(target, method, json) : null;
         if (pausedFirst !== null) return reply(res, pausedFirst.status, pausedFirst.body);
+        const temporary = target.kind === "mcp" && method === "POST" ? temporaryAnswer(json) : null;
+        if (temporary !== null) return reply(res, temporary.status, temporary.body);
         if (target.kind === "mcp" && method === "POST" && conflicts) {
           const own = await ownTool(json, target, caller);
           if (own !== null) return reply(res, 200, own);

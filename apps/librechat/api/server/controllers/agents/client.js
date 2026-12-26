@@ -89,6 +89,9 @@ const {
   resolvePersistedCodeApprovalMode,
   getCodeApprovalPreservedFields,
   markNativeCodeToolApprovalRequests,
+  stampMessages,
+  describePausedMessages,
+  heldMessagesBeside,
   markToolApprovalAllowAlways,
   resolveRunToolApprovalAllows,
   getRunMCPToolAliases,
@@ -237,6 +240,7 @@ const {
   markCompactionOutcome,
   resolvePersistableCodeEnvironmentDecision,
   getChatProjectContextKey,
+  isTemporaryChat,
   isTemporaryTurn,
   recordEditedArguments,
   hasEntityEmbeddings,
@@ -3616,7 +3620,8 @@ class AgentClient extends BaseClient {
     const memoryAgentId = getMemoryAgentId(this.options.agent);
     this.processMemory = undefined;
 
-    if (!isMemoryAgentEnabled(memoryConfig)) {
+    /** TENANT-ONLY: a temporary chat reads the memories and extracts none. */
+    if (!isMemoryAgentEnabled(memoryConfig) || isTemporaryChat(this.options.req)) {
       try {
         const { withKeys, withoutKeys } = await getRequestMemories({
           req: this.options.req,
@@ -4933,8 +4938,14 @@ class AgentClient extends BaseClient {
       turn: () => turnSoFar(this),
     });
     const toolApprovalBindings = captureRunToolApprovalBindings(run, interruptPayload);
+    /** TENANT-ONLY: a message says so, on the pause and on its saved part (docs/develop/head/approvals.md, "Messages leave first"). */
+    stampMessages(run, this.contentParts);
     const pendingAction = buildPendingAction(
-      describeRememberedToolApprovals(interruptPayload, toolApprovalBindings, run),
+      describeRememberedToolApprovals(
+        describePausedMessages(run, interruptPayload, this.contentParts),
+        toolApprovalBindings,
+        run,
+      ),
       {
         streamId,
         conversationId: this.conversationId,
@@ -4994,6 +5005,8 @@ class AgentClient extends BaseClient {
     if (writtenTexts != null && Object.keys(writtenTexts).length > 0) {
       pendingAction.writtenTexts = writtenTexts;
     }
+    /** TENANT-ONLY: a message left waiting while this pause asks about something else still comes back. */
+    pendingAction.heldMessages = heldMessagesBeside(run, interruptPayload);
 
     // Job-replacement guard: streamId == conversationId is reused per conversation, so a
     // newer request can replace this run's job. If this (older) run hits an interrupt
@@ -5047,6 +5060,43 @@ class AgentClient extends BaseClient {
     if (await this.publishStagedApproval()) {
       await this.exposePendingApproval();
     }
+  }
+
+  /**
+   * TENANT-ONLY: written on the saved answer before an approved message leaves: should the server stop before it answers, the
+   * card reads that this one may have left and the ones behind it were not sent (docs/develop/head/approvals.md, "Messages
+   * leave first"). The answer's own save replaces it with what each call really answered.
+   */
+  async saveLeavingMessages(outputs) {
+    const userId = this.options.req?.user?.id;
+    if (!userId || !this.responseMessageId) {
+      return;
+    }
+    const content = filterMalformedContentParts(this.contentParts).map((part) => {
+      const output = outputs.get(part[ContentTypes.TOOL_CALL]?.id);
+      return output == null
+        ? part
+        : { ...part, tool_call: { ...part.tool_call, output, progress: 1 } };
+    });
+    await db.saveMessage(
+      {
+        userId,
+        isTemporary: isTemporaryTurn(this.options.req),
+        interfaceConfig: this.options.req?.config?.interfaceConfig,
+      },
+      {
+        messageId: this.responseMessageId,
+        conversationId: this.conversationId,
+        /** A row this creates hangs where the answer will. */
+        parentMessageId: this.parentMessageId,
+        sender: this.sender,
+        endpoint: this.options.endpoint,
+        content,
+        unfinished: true,
+        user: userId,
+      },
+      { context: 'api/server/controllers/agents/client.js - messages about to leave' },
+    );
   }
 
   async chatCompletion({ payload, userMCPAuthMap, abortController = null }) {
@@ -5895,6 +5945,7 @@ class AgentClient extends BaseClient {
 
       this.finalizeSubagentContent();
       this.stampMcpServerIdentities();
+      stampMessages(this.run, this.contentParts); // TENANT-ONLY
       await this.settleActivityLabels();
 
       /** Flush subagent usage emits the sink fired without awaiting, so their
@@ -5992,6 +6043,8 @@ class AgentClient extends BaseClient {
     paused,
     writing, // TENANT-ONLY
     edited, // TENANT-ONLY
+    approvedMessages, // TENANT-ONLY
+    heldMessages, // TENANT-ONLY
     authoredSkills,
     activityPhaseSnapshot,
     compactionSemanticIndex,
@@ -6442,6 +6495,9 @@ class AgentClient extends BaseClient {
         turnTimer: this.turnTimer, // TENANT-ONLY
         textWriter: buildTextWriter(this, writing), // TENANT-ONLY
         edited, // TENANT-ONLY
+        approvedMessages, // TENANT-ONLY
+        heldMessages, // TENANT-ONLY
+        onMessageLeaving: (outputs) => this.saveLeavingMessages(outputs), // TENANT-ONLY
         onAgent: agentNoter(this), // TENANT-ONLY
         agents,
         conversationId: this.conversationId,
@@ -6645,6 +6701,7 @@ class AgentClient extends BaseClient {
 
       this.finalizeSubagentContent();
       this.stampMcpServerIdentities();
+      stampMessages(this.run, this.contentParts); // TENANT-ONLY
       await this.settleActivityLabels();
 
       if (this.pendingSubagentEmits.length > 0) {

@@ -65,9 +65,8 @@ gaps below.
 `present-call-tool` and `present-unmounted-tool` drive the voice `chat`, which sets no `asks` and so has the default: the model presents a surface, the driver presses the button the scenario names (`presses`, answering with the button's id and any values the scenario filled in, and nothing else) and `expect.presented` pins what the pause carried. In the first, the button asks for a gated write: the press resumes the run, the write waits for its own approval card (`cards`) and runs once, so the press was not the approval. In the second the button names a tool the voice does not mount: nothing is shown (`presented: []`) and nothing runs. `present-shown` presents a surface with `wait: false`: the run goes on to its answer with no pause. `present-candidates` lists three candidates with pictures through the double, presents them bound to that result by reference with a choice, and the fixture answers only if the chosen one comes back in the tool's result.
 
 Six more scenarios drive the voice `ops` (servers `mailer`, `openwa` and `receipts`, all in
-`writeTools`) through the two gated-send patches of the fork (`docs/develop/head/approvals.md`, "The message preview
-in the approval panel" and "Third-party writes: a receipt per approved call"). The mail and WhatsApp
-tools carry the names the head keys its message preview by (`send_gmail_message_mcp_mailer`,
+`writeTools`) through the two gated-send patches of the fork (`docs/develop/head/approvals.md`, "The message card" and "Third-party writes: a receipt per approved call"). The mail and WhatsApp
+tools carry the names of real sending tools (`send_gmail_message_mcp_mailer`,
 `MessageSendText_mcp_openwa`), and the three `receipts` tools are plain gated writes whose retries
 the head's receipt record decides on. A scenario's `decisions` may also be
 `{ "decision": "edit", "editedArguments": {...} }`, the Edit decision of the card. They pin what a

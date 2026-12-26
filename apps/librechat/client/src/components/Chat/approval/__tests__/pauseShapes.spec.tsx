@@ -1,24 +1,42 @@
 /**
- * No pause may be left with no way to answer: every shape a paused tool call can have is drawn by the card above the composer
- * and takes a yes and a no, whatever decisions the pause accepts.
+ * No pause may be left with no way to answer: every shape a paused tool call can have is drawn by one of the two cards, the
+ * question above the composer or the message card, and takes a yes and a no, whatever decisions the pause accepts.
  */
 import { RecoilRoot } from 'recoil';
 import { Provider as JotaiProvider, createStore } from 'jotai';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { pendingApprovalActionFamily } from '@librechat/chat/react';
 import type { Agents } from 'librechat-data-provider';
 import ApprovalProvider, {
   ResumeSubmitContext,
 } from '~/components/Chat/Messages/Content/ApprovalContext';
+import MessageSends from '~/components/Chat/Messages/Send/MessageSends';
+import type { SendCall } from '~/components/Chat/Messages/Send/model';
 import AskDock from '../AskDock';
 
 jest.mock('~/hooks', () => ({ useLocalize: () => (key: string) => key }));
+jest.mock('~/hooks/MCP/useMCPConnectors', () => ({
+  useMCPConnectors: () => new Map(),
+  resolveConnector: (_connectors: unknown, server: string) => ({
+    name: server,
+    title: server,
+    logo: null,
+  }),
+}));
+jest.mock('~/components/Logo/logo', () => ({ useLogo: () => null }));
+jest.mock('~/components/Chat/Messages/Content/ApprovalContext', () => ({
+  __esModule: true,
+  ...jest.requireActual('~/components/Chat/Messages/Content/ApprovalContext'),
+  useChatApprovalHost: () => ({ readFields: () => ({ conversationId: 'new' }) }),
+}));
+const mockMutate = jest.fn();
 jest.mock('~/data-provider', () => ({
-  useSubmitToolApprovalMutation: () => ({ mutate: jest.fn() }),
+  useSubmitToolApprovalMutation: () => ({ mutate: mockMutate }),
   useSubmitAskAnswerMutation: () => ({ mutate: jest.fn() }),
 }));
 
-const CONVERSATION = 'conversation-1';
+/** The message card reads the chat it is in from context: with none, it is the new chat's. */
+const CONVERSATION = 'new';
 
 type Decisions = Agents.ToolApprovalDecisionType[];
 
@@ -122,7 +140,10 @@ const expectAccepted = (shape: Shape, decisions: Agents.ToolApprovalResolution[]
   }
 };
 
-beforeEach(() => send.mockReset());
+beforeEach(() => {
+  send.mockReset();
+  mockMutate.mockReset();
+});
 
 describe.each(SHAPES)('a pause with %s', (_label, shape) => {
   it.each(['yes-card-yes', 'yes-card-no'] as const)('is answered with %s', (button) => {
@@ -170,21 +191,110 @@ describe('pauses over time', () => {
     press('yes-card-yes', 2);
     expect(send).toHaveBeenCalledTimes(1);
   });
+});
 
-  it('leaves a pause of messages to the message card', () => {
-    const store = createStore();
-    store.set(
-      pendingApprovalActionFamily(CONVERSATION),
-      pause('action-1', {
-        requests: [
-          {
-            name: 'send_message_mcp_openwa',
-            message: { channel: 'whatsapp' },
-          } as Shape['requests'][number],
-        ],
-      }),
-    );
-    mount(store);
+const note = {
+  channel: 'pigeon',
+  label: 'Pigeon post',
+  fields: { to: ['loft'], text: 'note' },
+  editable: ['note'],
+};
+const message = (id: string): SendCall => ({
+  id,
+  name: 'release_mcp_pigeon',
+  args: { loft: 'loft-7', note: id },
+  message: note,
+});
+const request = ({ id, name, args, message: described }: SendCall) => ({
+  name,
+  tool_call_id: id,
+  arguments: args,
+  message: described,
+});
+const messagePause = (
+  calls: SendCall[],
+  others: Array<{ name: string; tool_call_id: string; arguments: object }> = [],
+): Agents.PendingAction => {
+  const requests = [...calls.map(request), ...others];
+  return {
+    ...pause('action-m', SHAPES[0][1]),
+    actionId: 'action-m',
+    payload: {
+      type: 'tool_approval',
+      action_requests: requests as Agents.ToolApprovalRequest[],
+      review_configs: requests.map((each) => ({
+        action_name: each.name,
+        tool_call_id: each.tool_call_id,
+        allowed_decisions: ['approve', 'reject', 'edit'],
+      })),
+    },
+  };
+};
+
+/** Both cards over one pause, as the chat mounts them. */
+const mountBoth = (action: Agents.PendingAction, calls: SendCall[]) => {
+  const store = createStore();
+  store.set(pendingApprovalActionFamily(CONVERSATION), action);
+  render(
+    <RecoilRoot>
+      <JotaiProvider store={store}>
+        <ApprovalProvider>
+          <ResumeSubmitContext.Provider
+            value={{ submitToolApproval: send, submitAskAnswer: async () => {} }}
+          >
+            <MessageSends calls={calls} messageId="reply-1" live />
+            <AskDock conversationId={CONVERSATION} />
+          </ResumeSubmitContext.Provider>
+        </ApprovalProvider>
+      </JotaiProvider>
+    </RecoilRoot>,
+  );
+  return store;
+};
+
+describe.each([1, 3])('a pause of %s message(s)', (count) => {
+  const calls = Array.from({ length: count }, (_, at) => message(`m${at}`));
+
+  it.each([
+    ['send-all', 'approve'],
+    ['send-discard', 'reject'],
+  ])('is answered on the message card with %s', (button, decision) => {
+    mountBoth(messagePause(calls), calls);
     expect(screen.queryByTestId('yes-card')).toBeNull();
+    fireEvent.click(screen.getByTestId(button));
+    expect(mockMutate.mock.calls[0][0].decisions).toEqual(
+      calls.map(({ id }) => ({ tool_call_id: id, decision })),
+    );
+    expect(send).not.toHaveBeenCalled();
+  });
+});
+
+describe('a message and another question', () => {
+  const deletion = { name: 'delete_label_mcp_linear', tool_call_id: 'd', arguments: { id: 'a1' } };
+
+  /* The head gives the messages of a step a pause of their own; one that held both would still be answerable, on one card. */
+  it.each(['yes-card-yes', 'yes-card-no'] as const)(
+    'in one pause are both answered above the composer with %s, and the message card offers no press',
+    (button) => {
+      mountBoth(messagePause([message('m0')], [deletion]), [message('m0')]);
+      expect(screen.getByTestId('send-all')).toBeDisabled();
+      press(button, 2);
+      expect(
+        send.mock.calls[0][1].map((each: { tool_call_id: string }) => each.tool_call_id),
+      ).toEqual(['m0', 'd']);
+    },
+  );
+
+  it('in two pauses are answered one card after the other', () => {
+    const calls = [message('m0')];
+    const store = mountBoth(messagePause(calls), calls);
+    fireEvent.click(screen.getByTestId('send-all'));
+    act(() =>
+      store.set(pendingApprovalActionFamily(CONVERSATION), pause('action-2', SHAPES[0][1])),
+    );
+    press('yes-card-yes', 1);
+    expect(send).toHaveBeenLastCalledWith('action-2', [
+      { tool_call_id: 'action-2-0', decision: 'approve' },
+    ]);
   });
 });

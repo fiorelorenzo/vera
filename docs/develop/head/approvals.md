@@ -1,6 +1,6 @@
 # Approvals in the head
 
-How the head draws and decides what needs a person's yes: the approval cards a model writes and a voice presents, the frame every question shares, the message preview, the receipt that stops a retried write from going twice, and the wording a refusal gives the model. The rules and what each card may do are in `docs/develop/write-approval-gate.md`; this page is the head's side and the lines an upstream merge must keep.
+How the head draws and decides what needs a person's yes: the approval cards a model writes and a voice presents, the frame every question shares, the message card, the receipt that stops a retried write from going twice, and the wording a refusal gives the model. The rules and what each card may do are in `docs/develop/write-approval-gate.md`; this page is the head's side and the lines an upstream merge must keep.
 ## The question above the composer
 
 All `TENANT-ONLY`. What is asked and how the sentence is written is in `docs/develop/write-approval-gate.md` ("The sentence a call is asked with"), the decisions behind it in `docs/develop/decisions.md`.
@@ -50,6 +50,19 @@ All `TENANT-ONLY`. One frame, six states and one loader draw every question the 
 - **What stays each ask's own.** A password lives in the input's DOM node and never in state, a prop, a log or the page; an artifact answer is recorded as it is given; a yes resumes the action and the call its question names. The composer's popover (`AskUserQuestionPopover`) is composer chrome that the same question moves into and out of, and keeps its own surface and its buttons' size.
 - **Edits to `packages/chat`** a merge must keep: the `card/` directory and its exports in `components.ts`; `Question.tsx` and `Questions.tsx` draw the thread card with `CardFrame` and take `promptId` (the id the active question's text carries, which names the frame).
 - **Specs.** `packages/chat/src/components/card/__tests__/Frame.spec.tsx`, `parts/ask/__tests__/Question.spec.tsx` ("on the action card"), `Chat/Asks/__tests__/Asks.spec.tsx` (the password in no log, storage or page).
+
+## Messages leave first
+
+All `TENANT-ONLY`. The decision and its reason are in `docs/develop/decisions.md`, "Messages leave first".
+
+- **Which calls are messages.** A server's `messageTools` (`BaseOptionsSchema`, types in `packages/data-provider/src/messageTools.ts`), written by the renderer from `src/services/settings/connector-catalog/messages.mjs`, which also puts each of those tools on the policy's `ask` list. A server without it is judged tool by tool from the schema (`packages/api/src/agents/messages/describe.ts`). The description is on the paused request and on the saved `tool_call` part (`message`), so a client, the writing model and the `present` tool keep no list of their own.
+- **Everything that leaves is shown.** Every argument of a described tool is named by a field: `details` is what else leaves or changes who gets it, `at` when a scheduled one leaves, `hidden` what reaches nobody. `messages.test.mjs` fails on an argument no field names, against the schemas recorded from the connectors (`message-schemas.fixture.json`): record a connector's new schema there when its version changes.
+- **Order.** `agents/messages/order.ts` wraps the SDK's model node: a step with calls of different kinds is cut into the messages, what cannot ask, and what may ask (a subagent, a question, a call the policy asks about, a browser mount), run as steps of their own with no model call between, and checkpointed each on its own. A read of a server stays behind a call of it that may ask. The model is always shown the step as it wrote it. `agents/messages/send.ts` wraps the tool executor: messages of a batch go one at a time, and each emits its own completion as it leaves.
+- **Decisions.** `POST /api/agents/chat/resume` takes `partial: true` with decisions for some of a pause's messages: the rest come back on a new pause, the model not asked in between. An approved message that did not leave comes back the same way, with `message.failed` or `message.stopped`, and with the arguments the person left it with. With `typed`, the head judges what was written (`agents/messages/held.ts`): a plain go-ahead takes the posted decisions; anything else sends nothing, enters the turn as the person's message, and the waiting messages come back beside any new one, which replaces one only when it goes to the same people on the same channel.
+- **May have left.** A timeout, a closed connection or a stop while a message is on its way does not prove it stayed: its result and the receipts' errors open with `[may have happened]`, it comes back with `message.unknown`, a written go-ahead skips it, and only a decision with `twice: true` runs it again (the receipts then claim the call instead of refusing it).
+- **A restart.** Before each approved message leaves, the saved answer says of it that it may have left and of the ones behind it that they were not sent. No card comes back: the texts stay in the answer for the person to ask again. A subagent's sends are not written ahead.
+- **Never twice.** A part that already ran is in the checkpointed state and does not run again on a resume; a retry of a send meets its receipt (below, "Third-party writes").
+- **Specs.** `agents/messages/messages.spec.ts`.
 
 ## Questions inside a subagent
 
@@ -140,6 +153,31 @@ The gap: a voice's mount list and `deny` list only decided which tools the model
 - **Each upstream merge must keep `mcpKeyServers.js` in step with `handleTools.js`**: the hold check
   and the loader must split names identically, or the check refuses what the loader would run
   (or the reverse).
+
+## The message card
+
+All `TENANT-ONLY`, in `client/src/components/Chat/Messages/Send/`. The decisions behind it are in `docs/develop/decisions.md`
+("A message Vera proposes is one card"); which calls are messages and how they leave is the head's side.
+
+- **What it draws from.** A paused call that is a message carries `message` on its request and on its saved part: the channel's
+  label, the argument names of the recipient, text, subject, files, sender, reply and format, what may be edited, the names a
+  read gave the addresses, and why it did not leave. `model.ts` reads a call through that and nothing else; no list of channels or
+  tools lives in the client. The logo is the connector's, a neutral mark where it has none.
+- **What may have left** (`message.unknown`) is in no plain send and no typed go-ahead: its own button, which says it may arrive twice, posts `twice`. `fields.at` and `fields.details` are always drawn, read only. A message that comes back answered shows its arguments as answered, never the older draft.
+- **The pause is the truth.** A pause of messages holds messages only (`pause.ts`, `isSendPause`, which every other approval
+  surface skips). `statusOf`: held by the pause and not answered for it, it waits; else its result says sent, failed, not sent
+  or dropped; else it is on its way while the run lives.
+- **What is posted.** The resume route, one decision per message sent or taken out, `partial` when some are left waiting
+  (`useSendSubmit.ts`). The person's changes and the decisions on their way are kept per conversation by call id (`memory.ts`),
+  since a message held back comes back in a new pause with its first arguments. What is typed in the composer while a card waits
+  goes with `typed` and what the card shows (`useTypedSend.ts`); the head alone judges whether it is a go-ahead.
+- **Where it is drawn.** `ContentParts` makes adjacent message calls one card in place of their steps, puts a subagent's under
+  its row, and draws at the end of the reply the ones no part holds yet (`LooseSends`); `groupToolCalls.ts` and the activity
+  folds never swallow one. The Approvals page draws it from the chat's status (`ApprovalLedger/WaitingSends.tsx`).
+- **A formatted body is drawn as it arrives, and can run or fetch nothing** (`formatted.tsx`): a `DOMParser` document is copied
+  element by element from an allow-list, what the mail itself hides is shown and marked, and it goes into an iframe with
+  `sandbox="allow-same-origin"` whose policy is `default-src 'none'`. Links are listed underneath with their addresses.
+- **Specs.** `Send/__tests__/`.
 
 ## A call too large to be asked
 

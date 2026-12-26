@@ -17,6 +17,8 @@ interface ChildCall {
   args?: unknown;
   output?: unknown;
   subagent_content?: unknown;
+  /** A message: the message card keeps its line. */
+  message?: unknown;
 }
 
 /** Every call of a subagent's run, those of its own helpers included. */
@@ -43,7 +45,8 @@ export default function DelegatedDecisions({ content }: { content: unknown }): R
   );
   useToolContentRequest(asked);
   const decided = callsOf(content).filter(
-    (call) => call.id != null && decisionOf(decisions, messageId, call.id) != null,
+    (call) =>
+      call.id != null && call.message == null && decisionOf(decisions, messageId, call.id) != null,
   );
   return decided.map((call) => (
     <DecidedCall

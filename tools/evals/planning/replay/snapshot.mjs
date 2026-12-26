@@ -184,7 +184,7 @@ const boardProjects = [...projects.values()]
   .map((project) => ({ name: project.name, milestones: project.projectMilestones.nodes.filter(unchanged).map((each) => each.name) }));
 const board = { at: new Date(at).toISOString(), projects: boardProjects, labels: [...new Set(cards.flatMap((card) => card.labels))].sort(), cards };
 const kept = join(out, "filed.json");
-const needs = new Map(existsSync(kept) ? JSON.parse(readFileSync(kept, "utf8")).map((card) => [card.key, card.needs]) : []);
+const marked = new Map(existsSync(kept) ? JSON.parse(readFileSync(kept, "utf8")).map((card) => [card.key, card]) : []);
 const answer = filed
   .sort((a, b) => a.number - b.number)
   .map((issue) => ({
@@ -193,7 +193,8 @@ const answer = filed
     body: issue.description ?? "",
     project: projects.get(issue.project?.id)?.name,
     createdAt: issue.createdAt,
-    ...(needs.get(issue.identifier) ? { needs: needs.get(issue.identifier) } : {}),
+    ...(marked.get(issue.identifier)?.needs ? { needs: marked.get(issue.identifier).needs } : {}),
+    ...(marked.get(issue.identifier)?.conditions ? { conditions: marked.get(issue.identifier).conditions } : {}),
   }));
 
 mkdirSync(out, { recursive: true, mode: 0o700 });

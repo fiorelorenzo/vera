@@ -14,18 +14,25 @@ export function createAgentMCPTool<
     agentId?: string;
     projectId?: string;
     projectTag?: string;
+    temporary?: boolean;
     requestBody?: RequestBody;
   },
   R,
 >(input: T, construct: (bound: T & { invokeTool: AgentMCPToolInvoker }) => R): R {
-  const { agentId, projectId, projectTag } = input;
+  const { agentId, projectId, projectTag, temporary } = input;
   return construct({
     ...input,
-    requestBody: withMCPAgentContext(input.requestBody, agentId, projectId, projectTag),
+    requestBody: withMCPAgentContext(input.requestBody, agentId, projectId, projectTag, temporary),
     invokeTool: (manager, invocation) =>
       manager.callTool({
         ...invocation,
-        requestBody: withMCPAgentContext(invocation.requestBody, agentId, projectId, projectTag),
+        requestBody: withMCPAgentContext(
+          invocation.requestBody,
+          agentId,
+          projectId,
+          projectTag,
+          temporary,
+        ),
       }),
   });
 }

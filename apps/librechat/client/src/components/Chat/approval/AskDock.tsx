@@ -13,6 +13,7 @@ import {
   useApprovalContext,
   useResumeSubmit,
 } from '~/components/Chat/Messages/Content/ApprovalContext';
+import { isSendPause } from '~/components/Chat/Messages/Send/pause';
 import { Reveal } from '~/components/Chat/Reveal';
 import { mainTextareaId } from '~/common';
 import { useLocalize } from '~/hooks';
@@ -215,8 +216,8 @@ function AskDock({ conversationId }: { conversationId: string }): ReactNode {
     pendingAction == null ||
     payload == null ||
     payload.action_requests.length === 0 ||
-    /* A pause of messages is all messages: the message card answers it. */
-    payload.action_requests.every((request) => 'message' in request && request.message != null)
+    /* The message card answers these. */
+    isSendPause(pendingAction)
   ) {
     return null;
   }

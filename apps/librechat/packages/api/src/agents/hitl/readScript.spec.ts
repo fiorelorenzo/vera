@@ -155,7 +155,7 @@ describe('scriptRequests', () => {
 });
 
 describe('a script condition of readCalls', () => {
-  const rules: NonNullable<TToolApprovalPolicy['readCalls']> = [
+  const rules: NonNullable<NonNullable<TToolApprovalPolicy>['readCalls']> = [
     {
       tool: 'ExecuteWixAPI_mcp_wix',
       when: [

@@ -125,11 +125,23 @@ import { ASK_USER_QUESTION_TOOL_NAME } from '~/agents/hitl/askUserQuestionTool';
 import { PRESENT_TOOL_NAME } from '~/agents/hitl/present';
 import { createAskGraphTools } from '~/agents/graphTools'; // TENANT-ONLY
 import {
+  bindRunMessages,
+  bindTurnMessages,
+  createTurnMessages,
+  interruptedOutputs,
+  sendInOrder,
+} from '~/agents/messages'; // TENANT-ONLY
+import type { TurnMessages } from '~/agents/messages';
+import {
   createRunFileTools,
   eventOnlyRunFileTools,
   isRunFileSharingSupported,
 } from './files/runtime';
-import { resolveToolApprovalPolicy, exemptAskUserQuestionFromApproval } from '~/agents/hitl/policy';
+import {
+  isCallGated,
+  resolveToolApprovalPolicy,
+  exemptAskUserQuestionFromApproval,
+} from '~/agents/hitl/policy';
 import { applyCustomHandoffPromptKeyCompatibility } from '~/agents/handoffPromptKeyCompatibility';
 import { createAgentToolApprovalSession, bindRunToolApprovalSession } from './hitl/modes';
 import { resolveConfigHeaders, resolveModelHeaders, mergeHeaders } from '~/utils/headers';
@@ -2405,6 +2417,9 @@ function resolveRunTraceContext({
   };
 }
 
+/** A browser mount's tools: its hook may ask about a call the policy allows. */
+const BROWSER_TOOL = /_mcp_browser(?:-[A-Za-z0-9_-]{1,40})?$/;
+
 export async function createRun({
   runId,
   signal,
@@ -2454,6 +2469,9 @@ export async function createRun({
   onToolCallSettled,
   textWriter,
   edited,
+  approvedMessages,
+  heldMessages,
+  onMessageLeaving,
   onAgent,
   toolApprovalAllows,
   toolInputValidationErrors,
@@ -2640,6 +2658,12 @@ export async function createRun({
   textWriter?: TextWriter;
   /** TENANT-ONLY: the calls the person changed on their card, on the resume that runs them (`editedCalls`). */
   edited?: ReadonlyMap<string, EditedCall>;
+  /** TENANT-ONLY: on a resume, the messages the person's yes covers: one that does not leave waits again. */
+  approvedMessages?: readonly string[];
+  /** TENANT-ONLY: on a resume, the messages still waiting for the person. */
+  heldMessages?: readonly string[];
+  /** TENANT-ONLY: told what each of these calls reads should the server stop before the message ahead of it answers. */
+  onMessageLeaving?: (outputs: ReadonlyMap<string, string>) => Promise<void>;
   /** TENANT-ONLY: told each agent of the run, and each subagent as it is resolved, with the model it runs on. */
   onAgent?: (agent: SubagentTreeNode) => void;
   /** Plugin-hook SessionStart lifecycle source: 'startup' (default) or 'resume' on HITL-rebuild paths. */
@@ -2745,6 +2769,17 @@ export async function createRun({
   const preparedCodeFileAgents = new WeakSet(codeFileAgents.values());
   /** TENANT-ONLY: each agent's cap for a tool result, which its tools' pictures are sized to (`toolMedia.ts`). */
   const toolResultLimits = new Map<string, number>();
+  /** TENANT-ONLY: which calls are messages, so a step sends first. What may stop to ask is known with the approval policy, below. */
+  let mayAsk: TurnMessages['asks'] = () => false;
+  const messageTurn = createTurnMessages({
+    servers: appConfig?.mcpConfig ?? undefined,
+    agents: collectReachableAgents<RunAgent>(agents),
+    approved: approvedMessages,
+    held: heldMessages,
+    asks: (name, args) => mayAsk(name, args),
+    edited,
+    keep: textWriter && ((toolCallId) => textWriter.keep(toolCallId)),
+  });
   const buildAgentInput = (agent: RunAgent, opts: { isSubagent?: boolean } = {}): AgentInputs => {
     if (agent.id !== agents[0]?.id && agent.sdk_runtime != null) {
       throw new SdkAgentRuntimeError('sdk_runtime_composition_unsupported');
@@ -2992,7 +3027,11 @@ export async function createRun({
         toolRegistry.delete(ASK_USER_QUESTION_TOOL_NAME);
       }
       if (hitlCapable && (!isSubagent || childrenMayAsk) && !askToolAdminDisabled) {
-        graphTools = createAskGraphTools(heldToolNames, toolInputValidationErrors);
+        graphTools = createAskGraphTools(
+          heldToolNames,
+          toolInputValidationErrors,
+          (name) => messageTurn.turn.describe(name) != null,
+        );
       }
     }
 
@@ -3321,6 +3360,7 @@ export async function createRun({
     textWriter?.addAgent(agent);
     onAgent?.(agent);
   };
+  textWriter?.describeMessages(messageTurn.turn.describe);
   if (textWriter != null || onAgent != null) {
     collectReachableAgents<SubagentTreeNode>(agents as SubagentTreeNode[]).forEach(tellAgent);
   }
@@ -3349,6 +3389,10 @@ export async function createRun({
     });
   }
   const hitl = hitlCapable ? approvalWiring : undefined;
+  if (hitl != null) {
+    mayAsk = (name, args) =>
+      BROWSER_TOOL.test(name) || isCallGated(effectiveToolApprovalPolicy(), [name], args);
+  }
   const scheduledPolicy = scheduledMCPExecution
     ? createScheduledMCPRunPolicy(
         scheduledMCPExecution,
@@ -3359,6 +3403,7 @@ export async function createRun({
     : undefined;
   registerResolvedMCPToolAliases = (resolvedAgent) => {
     tellAgent(resolvedAgent);
+    messageTurn.addAgent(resolvedAgent);
     approvalWiring?.addResolvedAgent(resolvedAgent);
     agentApprovalSession.addAgent(resolvedAgent);
     scheduledPolicy?.registerAgent(resolvedAgent);
@@ -3480,6 +3525,7 @@ export async function createRun({
    * untouched; `additionalContexts` accumulate independently of injected messages.
    */
   hooks = hooks ?? new HookRegistry();
+  bindTurnMessages(hooks, messageTurn.turn); // TENANT-ONLY
   hooks.register('PostToolBatch', {
     hooks: [
       createStepBudgetHook({
@@ -3537,11 +3583,44 @@ export async function createRun({
   /** TENANT-ONLY: a deferred tool a `tool_search` found stays callable when an injected message follows its batch (`discoveryRestore.ts`). */
   const discoveryRestore =
     hostToolHandler != null ? createDiscoveryRestore(agentInputs, subagentTools) : undefined;
-  /** TENANT-ONLY: a tool's pictures enter the run state as previews (`toolMedia.ts`, LOR-1609). */
+  /** TENANT-ONLY: a tool's pictures enter the run state as previews (`toolMedia.ts`, LOR-1609), and each message's card
+   *  learns it left as it leaves, not at the end of the batch. */
+  const completed = customHandlers?.[GraphEvents.ON_RUN_STEP_COMPLETED];
   const toolHandler =
-    hostToolHandler != null
-      ? discoveryRestore?.wrap(
-          keepToolMediaByPreview(hostToolHandler, (id) => toolResultLimits.get(id ?? '')),
+    hostToolHandler != null && discoveryRestore != null
+      ? sendInOrder(
+          discoveryRestore.wrap(
+            keepToolMediaByPreview(hostToolHandler, (id) => toolResultLimits.get(id ?? '')),
+          ),
+          messageTurn.turn,
+          {
+            signal,
+            onLeaving:
+              onMessageLeaving &&
+              ((call, queued) => onMessageLeaving(interruptedOutputs(call.id, queued))),
+            onSettled:
+              completed &&
+              (async (call, result) => {
+                const content =
+                  typeof result.content === 'string'
+                    ? result.content
+                    : JSON.stringify(result.content);
+                await completed.handle(GraphEvents.ON_RUN_STEP_COMPLETED, {
+                  result: {
+                    id: call.stepId as string,
+                    index: call.turn ?? 0,
+                    type: 'tool_call',
+                    tool_call: {
+                      id: call.id,
+                      name: call.name,
+                      args: JSON.stringify(call.args),
+                      output: result.status === 'error' ? `Error: ${result.errorMessage}` : content,
+                      progress: 1,
+                    },
+                  },
+                });
+              }),
+          },
         )
       : undefined;
   let runHandlers = customHandlers;
@@ -3585,6 +3664,11 @@ export async function createRun({
     eagerEventToolExecution: {
       enabled: true,
       excludeToolNames: [
+        /** TENANT-ONLY: a message started mid-stream would not wait for the one before it. */
+        ...agents
+          .flatMap((agent) => agent.toolDefinitions ?? [])
+          .map((definition) => definition.name)
+          .filter((name) => messageTurn.turn.describe(name) != null),
         CREATE_FILE_TOOL_NAME,
         EDIT_FILE_TOOL_NAME,
         Constants.EXECUTE_CODE,
@@ -3678,6 +3762,7 @@ export async function createRun({
     : await Run.create(runConfig);
   if (approvalWiring != null) bindRunToolApprovalSession(run, agentApprovalSession);
   runMCPToolAliases.set(run, mcpToolAliases);
+  bindRunMessages(run, messageTurn.turn); // TENANT-ONLY
   runSubagentDefinitions.set(run, usedDefinitions);
   if (runCheckpointer != null) {
     runCheckpointers.set(run, runCheckpointer);

@@ -182,6 +182,16 @@ function pauseAgentId(payload, runAgentId) {
 }
 
 /**
+ * TENANT-ONLY: the messages the person said to send again knowing they may arrive twice, for the receipts that would refuse the
+ * same call once more (`mcpWriteReceipts.js`). Same life as `approvedCalls`.
+ * @type {Map<string, number>}
+ */
+const resentCalls = new Map();
+
+/** Whether this call was approved as a second try of one that may have left; yes once per decision. */
+const takeResentCall = (call) => takeApprovedCall(call, resentCalls);
+
+/**
  * @param {object} params
  * @param {string} params.userId The person who decided
  * @param {string} params.conversationId
@@ -226,6 +236,12 @@ async function recordApprovalDecisions({
         );
       } else {
         rememberApprovedCall({ userId, conversationId, toolCallId: request.tool_call_id });
+        if (resolution.twice === true) {
+          rememberApprovedCall(
+            { userId, conversationId, toolCallId: request.tool_call_id },
+            resentCalls,
+          );
+        }
         rememberApprovedFiles({
           userId,
           conversationId,
@@ -532,6 +548,7 @@ module.exports = {
   listWaitingChats,
   recordAnsweredQuestion,
   takeApprovedCall,
+  takeResentCall,
   takeApprovedFiles,
   rememberApprovedFiles,
   withApprovalNote,

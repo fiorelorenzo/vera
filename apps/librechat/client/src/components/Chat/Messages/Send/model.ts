@@ -1,0 +1,453 @@
+/**
+ * TENANT-ONLY. What a message card draws, read from a call and the description the head put on it (`ApprovalMessage`: which
+ * argument is the recipient, the text, the subject, the files). Nothing here knows a channel: a server nobody has heard of draws
+ * the same card from the same description.
+ */
+import { Constants, ContentTypes, editedFields, messageState } from 'librechat-data-provider';
+import type { Agents, ApprovalMessage, TMessageContentParts } from 'librechat-data-provider';
+import { holdsInvisible, mailboxNamed, parseRecipients, visible } from './addresses';
+import type { Mailbox } from './addresses';
+
+export interface SendCall {
+  id: string;
+  /** The mounted name, `<tool>_mcp_<server>`: the server gives the card its logo. */
+  name: string;
+  args: Record<string, unknown>;
+  message: ApprovalMessage;
+  output?: string;
+  closedAt?: number;
+  files?: Agents.ToolApprovalFile[];
+}
+
+/** What the person changed on a card before it left, kept by call id: a message held back returns with its first arguments. */
+export interface Draft {
+  edits: Record<string, string>;
+  removed?: boolean;
+}
+
+export type SendStatus =
+  | 'waiting'
+  | 'sending'
+  | 'sent'
+  | 'failed'
+  | 'not_sent'
+  | 'dropped'
+  | 'unknown';
+
+export interface SendItem extends SendCall {
+  status: SendStatus;
+  /** Whether the card may still be answered for it. */
+  answerable: boolean;
+  draft?: Draft;
+}
+
+/**
+ * What became of one message. The pause is the truth while it holds the call and that pause was not answered for it; then the
+ * call's own result; a call with neither is on its way while the run lives.
+ */
+export function statusOf({
+  output,
+  pendingActionId,
+  posted,
+  asked,
+  live,
+}: {
+  output?: string;
+  /** The id of the pause that holds this call now. */
+  pendingActionId?: string;
+  /** The id of the last pause answered for this call. */
+  posted?: string;
+  /** A pause held it at some point in this session. */
+  asked: boolean;
+  live: boolean;
+}): SendStatus {
+  if (pendingActionId != null && posted !== pendingActionId) {
+    return 'waiting';
+  }
+  if (output != null && output !== '') {
+    const state = messageState(output);
+    /* A call a pause held may still carry what became of the last try while the run goes on. */
+    const older = live && (posted != null || asked) && state !== 'sent' && state !== 'dropped';
+    if (!older) {
+      return state;
+    }
+  }
+  if (posted != null) {
+    return live ? 'sending' : 'unknown';
+  }
+  if (asked) {
+    return live ? 'waiting' : 'not_sent';
+  }
+  return live ? 'sending' : 'unknown';
+}
+
+const asRecord = (value: unknown): Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+
+export function parseArgs(args: unknown): Record<string, unknown> {
+  if (typeof args !== 'string') {
+    return asRecord(args);
+  }
+  try {
+    return asRecord(JSON.parse(args));
+  } catch {
+    return {};
+  }
+}
+
+interface ToolCallShape {
+  id?: string;
+  name?: string;
+  args?: unknown;
+  output?: string;
+  message?: ApprovalMessage;
+  runStepClosedAt?: number;
+  subagent_content?: Array<TMessageContentParts | undefined>;
+}
+
+const toolCallOf = (part: TMessageContentParts | undefined): ToolCallShape | undefined =>
+  part?.type === ContentTypes.TOOL_CALL
+    ? (part[ContentTypes.TOOL_CALL] as ToolCallShape | undefined)
+    : undefined;
+
+/** The messages a part holds: the call itself, and every one a subagent's run made under it. */
+export function sendCallsIn(part: TMessageContentParts | undefined): SendCall[] {
+  const call = toolCallOf(part);
+  if (call == null) {
+    return [];
+  }
+  const own: SendCall[] =
+    call.message != null && call.id != null
+      ? [
+          {
+            id: call.id,
+            name: call.name ?? '',
+            args: parseArgs(call.args),
+            message: call.message,
+            output: call.output,
+            closedAt: call.runStepClosedAt,
+          },
+        ]
+      : [];
+  return call.subagent_content == null
+    ? own
+    : own.concat(call.subagent_content.flatMap(sendCallsIn));
+}
+
+/** Whether a part is a message of its own, drawn by the card in place of a step. */
+export const isSendPart = (part: TMessageContentParts | undefined): boolean =>
+  toolCallOf(part)?.message != null;
+
+export const serverOf = (name: string): string => name.split(Constants.mcp_delimiter)[1] ?? '';
+
+/** The argument the card shows as the text, when the call has one. */
+const textArg = (message: ApprovalMessage): string | undefined => message.fields.text;
+
+export const canEdit = (item: SendItem, arg: string | undefined): boolean =>
+  item.answerable && arg != null && item.message.editable.includes(arg);
+
+/** The arguments as the card shows them: the person's changes, and after it left the ones the head ran. */
+export function shownArgs(item: SendItem): Record<string, unknown> {
+  const ran = item.output != null ? editedFields(item.output) : undefined;
+  return { ...item.args, ...item.draft?.edits, ...ran };
+}
+
+const asText = (value: unknown): string => {
+  if (typeof value === 'number') {
+    return String(value);
+  }
+  return typeof value === 'string' ? value : '';
+};
+
+export const textOf = (item: SendItem): string => {
+  const arg = textArg(item.message);
+  return arg == null ? '' : asText(shownArgs(item)[arg]);
+};
+
+export const subjectOf = (item: SendItem): string | undefined => {
+  const arg = item.message.fields.subject;
+  return arg == null ? undefined : asText(shownArgs(item)[arg]);
+};
+
+export const isHtml = (item: SendItem): boolean => {
+  const arg = item.message.fields.format;
+  return arg != null && /^html?$/i.test(asText(item.args[arg]).trim());
+};
+
+export interface Person {
+  /** Who, as the person knows them. */
+  name?: string;
+  /** Where it really goes. */
+  address: string;
+  mailbox?: Mailbox;
+}
+
+/** A direct chat's id is its phone number with a suffix nobody reads. */
+const PHONE_ID = /^(\d{5,15})@(c\.us|s\.whatsapp\.net)$/;
+
+function personOf(raw: string, names: ApprovalMessage['names']): Person {
+  const known = names?.[raw];
+  const phone = PHONE_ID.exec(raw.trim());
+  const address = phone == null ? visible(raw) : `+${phone[1]}`;
+  return { name: known == null ? undefined : visible(known), address };
+}
+
+/** The people an argument names. A mail's address list splits and keeps each display name; any other value is one recipient. */
+export function peopleOf(value: unknown, message: ApprovalMessage): Person[] {
+  if (value == null || value === '') {
+    return [];
+  }
+  if (Array.isArray(value)) {
+    return value.flatMap((each) => peopleOf(each, message));
+  }
+  const raw = asText(value);
+  if (raw === '') {
+    return [{ address: visible(JSON.stringify(value)) }];
+  }
+  if (message.fields.subject == null) {
+    return [personOf(raw, message.names)];
+  }
+  return parseRecipients(raw).map((mailbox) => {
+    const known = message.names?.[mailbox.address] ?? message.names?.[raw];
+    const checked =
+      mailbox.name == null && known != null ? mailboxNamed(mailbox.address, known) : mailbox;
+    return {
+      name: checked.name == null ? undefined : visible(checked.name),
+      address: visible(checked.address),
+      mailbox: checked,
+    };
+  });
+}
+
+export interface Recipients {
+  to: Person[];
+  cc: Person[];
+  bcc: Person[];
+  from?: string;
+}
+
+export function recipientsOf(item: SendItem): Recipients {
+  const { message } = item;
+  const args = shownArgs(item);
+  const at = (arg: string | undefined) => (arg == null ? [] : peopleOf(args[arg], message));
+  const from = message.fields.from == null ? '' : asText(args[message.fields.from]);
+  return {
+    to: message.fields.to.flatMap(at),
+    cc: at(message.fields.cc),
+    bcc: at(message.fields.bcc),
+    from: from === '' ? undefined : visible(from),
+  };
+}
+
+export interface Attachment {
+  name: string;
+  bytes?: number;
+  /** Where the connector takes it from, when that is an address or a path of its own machine. */
+  from?: string;
+  /** The name the call gives a file of this conversation, when it is not the file's own. */
+  as?: string;
+  /** It cannot be read or named: the send may not carry what it seems to. */
+  missing?: boolean;
+}
+
+const baseName = (path: string): string => {
+  const clean = path.split(/[?#]/)[0] ?? path;
+  return clean.split(/[\\/]/).filter(Boolean).pop() ?? path;
+};
+
+/** Inline bytes: long, and nothing a person would read as a name. */
+const INLINE_BYTES = /^(data:|[A-Za-z0-9+/=\r\n]{200,}$)/;
+
+const asLocation = (value: string, name?: string): Attachment =>
+  INLINE_BYTES.test(value)
+    ? { name: name ?? '' }
+    : { name: name ?? baseName(value), from: /[\\/]/.test(value) ? value : undefined };
+
+/** The entries of one attachment argument: a path, an address, inline bytes, a file of the conversation by id, or a list. */
+function entriesOf(value: unknown, known: ReadonlyMap<string, string>): Attachment[] {
+  if (value == null || value === '' || value === false) {
+    return [];
+  }
+  if (Array.isArray(value)) {
+    return value.flatMap((each) => entriesOf(each, known));
+  }
+  if (typeof value === 'string') {
+    return [asLocation(value)];
+  }
+  const record = asRecord(value);
+  const named = asText(record.filename) || asText(record.name) || undefined;
+  /* The address wins over a path and inline bytes, as the servers that take both read them. */
+  const location = asText(record.url) || asText(record.path);
+  if (location !== '') {
+    return [asLocation(location, named)];
+  }
+  const id = asText(record.file_id);
+  if (id !== '') {
+    const stored = known.get(id);
+    return stored == null
+      ? [{ name: named ?? id, missing: true }]
+      : [{ name: stored, as: named === stored ? undefined : named }];
+  }
+  return [{ name: named ?? '' }];
+}
+
+/**
+ * The files a message carries, by name: what the head read of the workspace wins over the path the argument holds, and a file of
+ * the conversation is named by what will be sent, never only by the name the model wrote.
+ */
+export function attachmentsOf(
+  item: SendItem,
+  unnamed: string,
+  known: ReadonlyMap<string, string> = new Map(),
+): Attachment[] {
+  const files = item.files ?? [];
+  const read = new Set(files.map((file) => file.argument));
+  const fallback = asText(item.args.filename) || unnamed;
+  const written = (item.message.fields.attachments ?? [])
+    .filter((arg) => !read.has(arg))
+    .flatMap((arg) => entriesOf(item.args[arg], known));
+  return files
+    .map(
+      (file): Attachment => ({
+        name: file.name ?? baseName(file.path),
+        bytes: file.sizeBytes,
+        missing: file.error != null || file.unverified === true,
+      }),
+    )
+    .concat(written)
+    .map((file) => ({
+      ...file,
+      name: visible(file.name || fallback),
+      from: file.from == null ? undefined : visible(file.from),
+      as: file.as == null ? undefined : visible(file.as),
+    }));
+}
+
+export interface Detail {
+  name: string;
+  /** A yes or no is said in the person's words, so it stays a boolean here. */
+  value: string | boolean;
+}
+
+/** `reply_all` and `replyAll` read as words: the head names no argument in the person's language. */
+const words = (arg: string): string => {
+  const spaced = arg.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/_+/g, ' ');
+  return spaced.charAt(0).toUpperCase() + spaced.slice(1).toLowerCase();
+};
+
+/** Everything else that leaves or changes who gets it, as the call holds it: shown, never changed here. */
+export function detailsOf(item: SendItem): Detail[] {
+  return (item.message.fields.details ?? []).flatMap((arg) => {
+    const value = shownArgs(item)[arg];
+    if (value == null || value === '' || (Array.isArray(value) && value.length === 0)) {
+      return [];
+    }
+    if (typeof value === 'boolean') {
+      return [{ name: words(arg), value }];
+    }
+    const flat = Array.isArray(value) && value.every((each) => typeof each !== 'object');
+    const said = flat ? value.join(', ') : asText(value) || JSON.stringify(value);
+    return [{ name: words(arg), value: visible(said) }];
+  });
+}
+
+/** When a scheduled message leaves; the argument's own words where they are no time this can read. */
+export function scheduledAt(item: SendItem): Date | string | undefined {
+  const arg = item.message.fields.at;
+  const raw = arg == null ? '' : asText(shownArgs(item)[arg]);
+  if (raw === '') {
+    return undefined;
+  }
+  const seconds = Number(raw);
+  const date = new Date(Number.isFinite(seconds) ? seconds * 1000 : raw);
+  return Number.isNaN(date.getTime()) ? visible(raw) : date;
+}
+
+/** One recipient or conversation's messages, in the order they leave. */
+export interface SendGroup {
+  key: string;
+  recipients: Recipients;
+  items: SendItem[];
+}
+
+/** Messages next to each other that go to the same place share one header; the order is never changed. */
+export function groupSends(items: SendItem[]): SendGroup[] {
+  const groups: SendGroup[] = [];
+  for (const item of items) {
+    const recipients = recipientsOf(item);
+    const key = JSON.stringify([
+      serverOf(item.name),
+      recipients.to.map((each) => each.address),
+      recipients.cc.map((each) => each.address),
+      recipients.bcc.map((each) => each.address),
+      recipients.from,
+    ]);
+    const last = groups[groups.length - 1];
+    if (last?.key === key) {
+      last.items.push(item);
+    } else {
+      groups.push({ key, recipients, items: [item] });
+    }
+  }
+  return groups;
+}
+
+export type Warning =
+  | { kind: 'mismatch'; value: string }
+  | { kind: 'characters'; value: string }
+  | { kind: 'hidden' }
+  | { kind: 'chosen' };
+
+/** What is unusual about a group, said in a line each: the card is what protects the person. */
+export function warningsOf(group: SendGroup): Warning[] {
+  const { to, cc, bcc } = group.recipients;
+  const warnings: Warning[] = [];
+  if (to.length === 0) {
+    warnings.push({ kind: 'chosen' });
+  }
+  for (const person of [...to, ...cc, ...bcc]) {
+    const box = person.mailbox;
+    if (box == null) {
+      continue;
+    }
+    const otherAddress = box.nameHasAt && box.name?.toLowerCase() !== box.address.toLowerCase();
+    if (box.nameOtherDomain || otherAddress) {
+      warnings.push({ kind: 'mismatch', value: `${person.name} · ${person.address}` });
+    } else if (box.nonAscii || !box.valid) {
+      warnings.push({ kind: 'characters', value: person.address });
+    }
+  }
+  if (group.items.some((item) => holdsInvisible(`${textOf(item)}${subjectOf(item) ?? ''}`))) {
+    warnings.push({ kind: 'hidden' });
+  }
+  return warnings;
+}
+
+/** Whether emptying the text takes the message out: not one that still carries a file or forwards another. */
+export const emptiable = (item: SendItem): boolean => {
+  const arg = textArg(item.message);
+  return (
+    arg != null &&
+    attachmentsOf(item, '-').length === 0 &&
+    detailsOf(item).length === 0 &&
+    item.message.fields.reply !== arg
+  );
+};
+
+/** Whether a waiting message has nothing to send. */
+export const isBlank = (item: SendItem): boolean =>
+  textArg(item.message) != null && textOf(item).trim() === '' && emptiable(item);
+
+/** The answer for one call: what the card shows of it now. */
+export function decisionFor(item: SendItem): Agents.ToolApprovalResolution {
+  if (item.draft?.removed === true || isBlank(item)) {
+    return { tool_call_id: item.id, decision: 'reject' };
+  }
+  const edits = item.draft?.edits ?? {};
+  const changed = Object.keys(edits).some((arg) => edits[arg] !== item.args[arg]);
+  return changed
+    ? { tool_call_id: item.id, decision: 'edit', editedArguments: { ...item.args, ...edits } }
+    : { tool_call_id: item.id, decision: 'approve' };
+}

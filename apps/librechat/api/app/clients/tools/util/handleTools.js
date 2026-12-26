@@ -17,6 +17,7 @@ const {
   findShadowedServerNames,
   isNormalizationSensitiveName,
   buildInlineMemoryTool,
+  isTemporaryChat,
   getCodeApiAuthHeaders,
   buildImageToolContext,
   SET_MEMORY_TOOL_NAME,
@@ -672,6 +673,8 @@ const loadTools = async ({
         ...(process.env.TENANT_PROJECTS_URL && {
           projectTag: options.req?.chatProjectContext?.memoryTag,
         }),
+        /** TENANT-ONLY: a temporary chat keeps nothing; the services that keep things refuse its writes. */
+        temporary: isTemporaryChat(options.req),
         mcpPermissionContext,
         signal,
         user: safeUser,

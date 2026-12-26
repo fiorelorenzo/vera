@@ -1,7 +1,6 @@
 import {
   buildApprovalPreview,
   buildApprovalPreviews,
-  messageKindForTool,
   resolveEffectiveArguments,
 } from '../approval';
 
@@ -166,39 +165,11 @@ describe('buildApprovalPreview', () => {
   });
 });
 
-describe('messageKindForTool', () => {
-  test.each([
-    ['send_gmail_message_mcp_gws-personal', 'email'],
-    ['send_gmail_message_mcp_gws-seaview', 'email'],
-    ['send_gmail_message_mcp_any-other-server', 'email'],
-    ['MessageSendText_mcp_openwa', 'whatsapp'],
-    ['MessageReply_mcp_openwa', 'whatsapp'],
-    ['MessageSendImage_mcp_openwa', 'whatsapp'],
-    ['MessageSendDocument_mcp_openwa', 'whatsapp'],
-    ['send_message_mcp_telegram', 'message'],
-    ['reply_to_message_mcp_telegram', 'message'],
-    ['forward_message_mcp_telegram', 'message'],
-    ['slack_send_message_mcp_slack-acme', 'message'],
-    ['slack_schedule_message_mcp_slack-acme', 'message'],
-  ])('%s is a %s preview', (name, kind) => {
-    expect(messageKindForTool(name)).toBe(kind);
-    expect(buildApprovalPreview({ name, tool_call_id: 'call-1', arguments: {} }).kind).toBe(kind);
-  });
-
-  test.each([
-    'draft_gmail_message_mcp_gws-personal',
-    'send_gmail_message',
-    'MessageForward_mcp_openwa',
-    'MessageReact_mcp_openwa',
-    'send_reaction_mcp_telegram',
-    'slack_send_message_draft_mcp_slack-acme',
-    'manage_event_mcp_gws-personal',
-  ])('%s keeps the generic block', (name) => {
-    expect(messageKindForTool(name)).toBeUndefined();
-    expect(buildApprovalPreview({ name, tool_call_id: 'call-1', arguments: {} }).kind).toBe(
-      'generic',
-    );
-  });
+test('a call the head describes as a message is a message preview, whatever it is called', () => {
+  const message = { channel: 'pigeon', label: 'Pigeon', fields: { to: ['loft'] }, editable: [] };
+  const request = { name: 'release_mcp_pigeon', tool_call_id: 'call-1', arguments: {} };
+  expect(buildApprovalPreview({ ...request, message }).kind).toBe('message');
+  expect(buildApprovalPreview(request).kind).toBe('generic');
 });
 
 describe('resolveEffectiveArguments', () => {
