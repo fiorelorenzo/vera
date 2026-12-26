@@ -21,10 +21,10 @@ import { PROFILE_NAME, ProfileBusyError, ProfileExistsError, ProfileNameError, P
 import { injectCookiesVia } from "./cookie-inject.mjs";
 import { closePagesVia } from "./page-close.mjs";
 import { readSessionVia } from "./session-read.mjs";
-import { namesFor, isIdent, createdOf, isHeaded, MAX_DNS_LABEL } from "./config.mjs";
+import { isIdent, createdOf, isHeaded } from "./config.mjs";
 import { cookieProblem } from "./cookies.mjs";
-import { buildProxyRunArgs, buildRunArgs, createDocker, CREATED_LABEL, DockerError, labelsFor, OWNER_LABEL, PORT_LABEL, PROFILE_LABEL, PROXY_PORT, PURPOSE_LABEL, SPEC_LABEL, specOf, TENANT_LABEL } from "./docker.mjs";
-import { deriveToken, tokenDigest } from "./token.mjs";
+import { browserRuntime, FRONT_PORT } from "./docker.mjs";
+import { deriveToken } from "./token.mjs";
 
 const SCREEN_MS = 10_000;
 const START_TIMEOUT_MS = 45_000;
@@ -32,6 +32,8 @@ const START_TIMEOUT_MS = 45_000;
 const MADE_CACHE_MS = 3_000;
 const CDP_DOOR_MS = 30_000;
 const MAX_PURPOSE = 300;
+/** The disks a browser keeps, and where it finds them. */
+const DISKS = Object.freeze([{ disk: "profile", to: "/data/profile" }, { disk: "workspace", to: "/data/workspace" }]);
 
 const cdpUrlOf = (port) => `http://127.0.0.1:${port}`;
 
@@ -41,7 +43,7 @@ const cdpUrlOf = (port) => `http://127.0.0.1:${port}`;
  * @param {ReturnType<typeof import("./config.mjs").ContainerBrowserSchema.parse>} deps.config
  * @param {() => string} deps.masterSecret - read lazily, on `up`/`token`, so a tenant that has
  *   not provisioned the file yet can still be loaded and listed.
- * @param {ReturnType<typeof createDocker>} [deps.docker]
+ * @param {ReturnType<typeof import("./docker.mjs").createDocker>} [deps.docker] - what the Docker adapter is made with
  * @param {typeof fetch} [deps.fetchImpl]
  * @param {(ms: number) => Promise<void>} [deps.sleep]
  * @param {number} [deps.startTimeoutMs]
@@ -54,30 +56,30 @@ export function createBrowserProfiles({
   tenantId,
   config,
   masterSecret,
-  docker = createDocker(),
+  docker,
   fetchImpl = fetch,
   sleep = (ms) => new Promise((r) => setTimeout(r, ms)),
   startTimeoutMs = START_TIMEOUT_MS,
   now = Date.now,
   madeViaBroker = null,
 }) {
+  // Where the browsers run (`runner/runtime.mjs`).
+  const runtime = browserRuntime({ docker, prefix: config.prefix, ociRuntime: config.runtime });
   const profileNames = Object.keys(config.voices);
   const made = createdOf(config);
+  // A browser belongs to a voice of the tenant, not to a person.
+  const owner = Object.freeze({ tenant: tenantId, person: null, use: "browser" });
+  const refOf = (name) => ({ owner, name });
   /** @type {null | { at: number, byName: Map<string, { port: number, purpose: string }> }} */
   let madeCache = null;
 
-  /** The made profiles as the labels on the daemon's volumes say. A volume only counts when it is exactly what `create` writes: this tenant's, named for the profile its label says, with a port that is a port, and never under a name a voice of the tenant file already has. */
-  async function readVolumes() {
+  /** The made profiles as their disks say: each with a port that is a port, and never under a name a voice of the tenant file already has. */
+  async function readDisks() {
     const byName = new Map();
-    const volumes = await docker.listVolumes({ [OWNER_LABEL]: "true", [TENANT_LABEL]: tenantId, [CREATED_LABEL]: "true" });
-    // One `docker volume inspect` per volume, side by side: each is a process of the CLI (about 150 ms on a loaded machine), and a person taking control waits for the sum.
-    const labelled = await Promise.all(volumes.map(async (volume) => [volume, await docker.volumeLabels(volume)]));
-    for (const [volume, labels] of labelled) {
-      const profile = labels?.[PROFILE_LABEL];
-      const port = Number(labels?.[PORT_LABEL]);
-      if (!isIdent(profile) || config.voices[profile] || volume !== namesFor({ prefix: config.prefix, tenantId, profile }).profileVolume) continue;
-      if (!Number.isInteger(port) || port < 1024 || port > 65535) continue;
-      byName.set(profile, { port, purpose: labels[PURPOSE_LABEL] ?? "" });
+    for (const entry of await runtime.disks.made(owner)) {
+      const port = Number(entry.port);
+      if (config.voices[entry.name] || !Number.isInteger(port) || port < 1024 || port > 65535) continue;
+      byName.set(entry.name, { port, purpose: entry.purpose });
     }
     return byName;
   }
@@ -94,7 +96,7 @@ export function createBrowserProfiles({
   }
 
   /**
-   * The profiles made from Settings, read from the labels on their volumes, or, from a process the daemon is out of reach of, from the browser broker that
+   * The profiles made from Settings, read from their disks, or, from a process the daemon is out of reach of, from the browser broker that
    * reads them. When neither can be asked, the last answer stands (and with `fresh`, the failure is thrown, naming both), and before any answer there are
    * none: the voices a tenant file names must keep working with the daemon out of reach.
    */
@@ -102,7 +104,7 @@ export function createBrowserProfiles({
     if (!fresh && madeCache && now() - madeCache.at < MADE_CACHE_MS) return madeCache.byName;
     let byName;
     try {
-      byName = await readVolumes();
+      byName = await readDisks();
     } catch (err) {
       let failure = err;
       if (madeViaBroker) {
@@ -143,54 +145,6 @@ export function createBrowserProfiles({
     }
   }
 
-  async function owned(container) {
-    const existing = await docker.inspectContainer(container);
-    if (existing && existing.labels[OWNER_LABEL] !== "true") {
-      throw new Error(`a container named ${container} exists and was not made by this product; it will not be adopted. Remove or rename it.`);
-    }
-    return existing;
-  }
-
-  /** Runs `args` as container `name` unless an identical one is there; replaces one made for another spec. @returns {Promise<{ replaced: boolean }>} */
-  async function ensureContainer(name, args, spec, { token, afterRun } = {}) {
-    // Two attempts, the second only for losing a race to a concurrent `up` (the broker and the
-    // CLI can both start the same instance); a second loss means something else is removing
-    // the container and retrying forever would hide that behind a hang.
-    let replaced = false;
-    for (let attempt = 2; attempt > 0; attempt--) {
-      let existing = await owned(name);
-      if (existing && existing.labels[SPEC_LABEL] !== spec) {
-        await docker.remove(name);
-        existing = null;
-        replaced = true;
-      }
-      try {
-        if (!existing) {
-          await docker.run(args, { token });
-          await afterRun?.();
-        } else if (!existing.running) {
-          await docker.start(name);
-        }
-      } catch (err) {
-        if (attempt > 1 && err instanceof DockerError && /already in use|Conflict/i.test(err.stderr)) continue;
-        throw err;
-      }
-      break;
-    }
-    return { replaced };
-  }
-
-  async function ensureNetwork(name, labels) {
-    const existing = await docker.networkLabels(name);
-    if (existing === null) return docker.createInternalNetwork(name, labels);
-    if (existing[OWNER_LABEL] !== "true") throw new Error(`a network named ${name} exists and was not made by this product; it will not be used.`);
-  }
-
-  const withSpec = (args, spec) => {
-    args.splice(args.indexOf("--label"), 0, "--label", `${SPEC_LABEL}=${spec}`);
-    return args;
-  };
-
   /** @type {import("./profiles.mjs").BrowserProfiles["list"]} */
   async function list() {
     const probe = async ({ name, port, purpose }) => ({ name, up: await isUp(port), cdpUrl: cdpUrlOf(port), ...(purpose ? { purpose } : {}) });
@@ -203,65 +157,33 @@ export function createBrowserProfiles({
   /** @type {import("./profiles.mjs").BrowserProfiles["up"]} */
   async function up({ name }) {
     const { port, egress } = await instanceOf(name);
-    const names = namesFor({ prefix: config.prefix, tenantId, profile: name });
-    const token = tokenFor(name);
-    const labels = labelsFor({ tenantId, profile: name });
-    const imageId = await docker.imageId(config.image);
-
-    // Ownership of everything first, so a foreign object under one of our names stops `up`
-    // before any of the other two has been created or started.
-    await owned(names.container);
-    await owned(names.proxy);
-
-    // Three things per instance, in this order: the internal network (no route out), the egress
-    // sidecar (the one door out, and the published loopback port in), then the browser itself.
-    await ensureNetwork(names.network, labels);
-
-    const proxyArgs = buildProxyRunArgs({ names, labels, config, port, allow: egress });
-    const proxySpec = specOf({ args: proxyArgs, imageId, credentialDigest: "" });
-    const proxy = await ensureContainer(names.proxy, withSpec(proxyArgs, proxySpec), proxySpec, {
-      // `docker run` joins one network; the sidecar is on the bridge first and on the browser's
-      // internal network second.
-      afterRun: () => docker.connectNetwork(names.network, names.proxy).catch(async (err) => {
-        await docker.remove(names.proxy);
-        throw err;
-      }),
+    const browser = await runtime.create({
+      owner,
+      name,
+      image: config.image,
+      limits: { memory: config.memory, pids: config.pidsLimit, cpus: config.cpus },
+      env: isHeaded(config, name) ? { BROWSER_HEADED: "1" } : {},
+      secrets: { BROWSER_TOKEN: tokenFor(name) },
+      disks: DISKS,
+      port: { host: port, inside: FRONT_PORT },
+      outbound: { allow: egress },
     });
-
-    const runArgs = buildRunArgs({ names, labels, config, network: names.network, proxyServer: `http://${names.proxy}:${PROXY_PORT}`, headed: isHeaded(config, name) });
-    const spec = specOf({ args: runArgs, imageId, credentialDigest: tokenDigest(token) });
-    // A replaced sidecar may come back at another address on the internal network, and Chrome
-    // keeps the address it resolved for its proxy, so the browser is recreated with it. The
-    // volumes are not touched.
-    if (proxy.replaced) await docker.remove(names.container);
-    for (const volume of [names.profileVolume, names.workspaceVolume]) {
-      if ((await docker.volumeLabels(volume)) === null) await docker.createVolume(volume, labels);
-    }
-    await ensureContainer(names.container, withSpec(runArgs, spec), spec, { token });
+    await runtime.start(browser);
 
     const deadline = Date.now() + startTimeoutMs;
     while (Date.now() < deadline) {
       if (await isUp(port)) return { name, cdpUrl: cdpUrlOf(port) };
-      for (const container of [names.container, names.proxy]) {
-        const state = await docker.inspectContainer(container);
-        if (!state?.running) {
-          const tail = (await docker.logsTail(container, 15)).trim().split("\n").slice(-5).join(" | ");
-          throw new Error(`browser container ${container} exited while starting: ${tail || "no output"}`);
-        }
-      }
+      const gone = await runtime.exited(browser);
+      if (gone) throw new Error(`browser container ${gone.name} exited while starting: ${gone.tail || "no output"}`);
       await sleep(300);
     }
-    throw new Error(`browser container ${names.container} did not answer on 127.0.0.1:${port} within ${startTimeoutMs} ms`);
+    throw new Error(`browser container ${browser.id} did not answer on 127.0.0.1:${port} within ${startTimeoutMs} ms`);
   }
 
   /** Broker-only: the idle sweep stops exactly the instance it started. */
   async function stop({ name }) {
     await instanceOf(name);
-    const names = namesFor({ prefix: config.prefix, tenantId, profile: name });
-    for (const container of [names.container, names.proxy]) {
-      const existing = await owned(container);
-      if (existing?.running) await docker.stop(container);
-    }
+    await runtime.suspend(refOf(name));
   }
 
   const bearerOf = (name) => `Bearer ${tokenFor(name)}`;
@@ -403,23 +325,16 @@ export function createBrowserProfiles({
    */
   async function reset({ name }) {
     const { made: wasMade } = await instanceOf(name);
-    const names = namesFor({ prefix: config.prefix, tenantId, profile: name });
-    const existing = await owned(names.container);
-    const proxy = await owned(names.proxy);
-    if (existing) await docker.remove(names.container);
-    if (proxy) await docker.remove(names.proxy);
-    // Stateless, so reset takes them with the container: the next `up` rebuilds all three from the tenant file.
-    const networkLabels = await docker.networkLabels(names.network);
-    if (networkLabels?.[OWNER_LABEL] === "true") await docker.removeNetwork(names.network);
-    const volumeLabels = await docker.volumeLabels(names.profileVolume);
-    if (volumeLabels !== null && volumeLabels[OWNER_LABEL] !== "true") {
-      throw new Error(`volume ${names.profileVolume} exists and was not made by this product; it will not be deleted.`);
-    }
-    if (volumeLabels !== null) await docker.removeVolume(names.profileVolume);
+    const ref = refOf(name);
+    // Stateless, so reset takes them with the container: the next `up` rebuilds them from the tenant file.
+    const { instance } = await runtime.destroy(ref);
+    const disk = await runtime.disks.record(ref, "profile");
+    if (disk && !disk.ours) throw new Error(`volume ${disk.id} exists and was not made by this product; it will not be deleted.`);
+    if (disk) await runtime.disks.remove(ref, "profile");
     // A made profile IS its profile volume (its labels are the only record), so resetting one empties it and keeps it: a volume with the same labels takes its place.
-    if (volumeLabels !== null && wasMade) await docker.createVolume(names.profileVolume, volumeLabels);
+    if (disk && wasMade) await runtime.disks.create(ref, "profile", disk);
     madeCache = null;
-    return { name, container: Boolean(existing), profileVolume: volumeLabels !== null };
+    return { name, container: instance, profileVolume: disk !== null };
   }
 
   /** The derived bearer for one profile (a voice of the tenant file or a made one). Used by `veractl browser token` to provision the mount; never logged. */
@@ -454,19 +369,20 @@ export function createBrowserProfiles({
    */
   async function create({ name, purpose }) {
     if (typeof name !== "string" || !PROFILE_NAME.test(name)) throw new ProfileNameError();
-    // `--` is the separator of every docker name below and the sidecar's name is a DNS label: a name the product's own names cannot be built from is not a name.
+    // `--` is the separator of every docker name and the sidecar's name is a DNS label: a name the product's own names cannot be built from is not a name.
     if (!isIdent(name)) throw new ProfileNameError("a profile name has no double dash on this installation");
-    const names = namesFor({ prefix: config.prefix, tenantId, profile: name });
-    if (names.proxy.length > MAX_DNS_LABEL) throw new ProfileNameError(`a profile name this long does not fit in a container name here (at most ${MAX_DNS_LABEL - (names.proxy.length - name.length)} characters)`);
-    if (config.voices[name] || (await madeProfiles({ fresh: true })).has(name) || (await docker.volumeLabels(names.profileVolume)) !== null) throw new ProfileExistsError();
+    const ref = refOf(name);
+    const limit = runtime.nameLimit(ref);
+    if (limit !== null) throw new ProfileNameError(`a profile name this long does not fit in a container name here (at most ${limit} characters)`);
+    if (config.voices[name] || (await madeProfiles({ fresh: true })).has(name) || (await runtime.disks.record(ref, "profile")) !== null) throw new ProfileExistsError();
 
     // eslint-disable-next-line no-control-regex
     const line = String(purpose ?? "").replace(/[\u0000-\u001f\u007f]+/g, " ").trim().slice(0, MAX_PURPOSE);
     const port = await freePort();
-    await docker.createVolume(names.profileVolume, { ...labelsFor({ tenantId, profile: name }), [CREATED_LABEL]: "true", [PORT_LABEL]: String(port), [PURPOSE_LABEL]: line || "Created from Settings" });
+    await runtime.disks.create(ref, "profile", { port, purpose: line || "Created from Settings" });
     madeCache = null;
-    // `docker volume create` of a name that exists is not an error: when two makers raced for this name, the volume says whose port won.
-    if ((await docker.volumeLabels(names.profileVolume))?.[PORT_LABEL] !== String(port)) throw new ProfileExistsError();
+    // Creating a disk of a name that exists is not an error: when two makers raced for this name, the disk says whose port won.
+    if ((await runtime.disks.record(ref, "profile"))?.port !== String(port)) throw new ProfileExistsError();
     return { name, cdpUrl: cdpUrlOf(port) };
   }
 
@@ -483,20 +399,14 @@ export function createBrowserProfiles({
    */
   async function erase({ name }) {
     if (typeof name !== "string" || !isIdent(name)) throw new ProfileNameError();
-    const names = namesFor({ prefix: config.prefix, tenantId, profile: name });
-    let removed = false;
-    for (const container of [names.container, names.proxy]) {
-      if (await owned(container)) {
-        await docker.remove(container);
-        removed = true;
-      }
-    }
-    if ((await docker.networkLabels(names.network))?.[OWNER_LABEL] === "true") await docker.removeNetwork(names.network);
-    for (const volume of [names.profileVolume, names.workspaceVolume]) {
-      const labels = await docker.volumeLabels(volume);
-      if (labels === null) continue;
-      if (labels[OWNER_LABEL] !== "true") throw new Error(`volume ${volume} exists and was not made by this product; it will not be deleted.`);
-      await docker.removeVolume(volume);
+    const ref = refOf(name);
+    const { instance, door } = await runtime.destroy(ref);
+    let removed = instance || door;
+    for (const { disk } of DISKS) {
+      const record = await runtime.disks.record(ref, disk);
+      if (record === null) continue;
+      if (!record.ours) throw new Error(`volume ${record.id} exists and was not made by this product; it will not be deleted.`);
+      await runtime.disks.remove(ref, disk);
       removed = true;
     }
     madeCache = null;
@@ -506,19 +416,14 @@ export function createBrowserProfiles({
   async function remove({ name }) {
     if (typeof name !== "string" || !isIdent(name)) throw new ProfileNameError();
     if (config.voices[name]) throw new ProfileNotRemovableError();
-    const names = namesFor({ prefix: config.prefix, tenantId, profile: name });
-    const labels = await docker.volumeLabels(names.profileVolume);
+    const ref = refOf(name);
+    const disk = await runtime.disks.record(ref, "profile");
     // A volume that is not a made profile's (another product's, or a voice's reset one) is not this call's to delete.
-    if (labels === null || labels[OWNER_LABEL] !== "true" || labels[CREATED_LABEL] !== "true") return { name, removed: false };
+    if (disk === null || !disk.ours || !disk.made) return { name, removed: false };
     if ((await isPinned({ name })).pinned) throw new ProfileBusyError();
-    const container = await owned(names.container);
-    const proxy = await owned(names.proxy);
-    if (container) await docker.remove(names.container);
-    if (proxy) await docker.remove(names.proxy);
-    if ((await docker.networkLabels(names.network))?.[OWNER_LABEL] === "true") await docker.removeNetwork(names.network);
-    const workspace = await docker.volumeLabels(names.workspaceVolume);
-    if (workspace?.[OWNER_LABEL] === "true") await docker.removeVolume(names.workspaceVolume);
-    await docker.removeVolume(names.profileVolume);
+    await runtime.destroy(ref);
+    if ((await runtime.disks.record(ref, "workspace"))?.ours) await runtime.disks.remove(ref, "workspace");
+    await runtime.disks.remove(ref, "profile");
     madeCache = null;
     return { name, removed: true };
   }
@@ -592,7 +497,7 @@ export function createBrowserProfiles({
    * @returns {Promise<Array<{ name: string, port: number, purpose: string }>>}
    */
   async function listMade() {
-    return [...(await readVolumes())].map(([name, p]) => ({ name, port: p.port, purpose: p.purpose }));
+    return [...(await readDisks())].map(([name, p]) => ({ name, port: p.port, purpose: p.purpose }));
   }
 
   return {

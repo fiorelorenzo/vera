@@ -14,6 +14,8 @@ Start with [AGENTS.md](../../AGENTS.md) (what the repository is, its layout, the
 - [The overlay image: brand and config on top of the fork's code](overlay.md)
 - [Pins](pins.md)
 - [Structured result cards in the chat](result-cards.md)
+- [Where untrusted code and browsers run](runtime.md)
+- [The runtime interface on Azure sandboxes and on a plain VM](runtime-azure.md)
 - [Scheduled chats](scheduling.md)
 - [Skills](skills.md)
 - [Usage: the spend ledger, the usage API and the limit windows](usage.md)
