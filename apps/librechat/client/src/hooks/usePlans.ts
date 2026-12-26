@@ -44,7 +44,17 @@ export interface PlanNode {
   body?: string;
   estimate?: number;
   after: string[];
-  overlaps?: { id: string; title: string; url: string; choice: PlanChoice };
+  /** `relation`, `closedAt` and `canceled` come from the comparison with the board; a card the voice marked has none. */
+  overlaps?: {
+    id: string;
+    title: string;
+    url: string;
+    choice: PlanChoice;
+    why?: string;
+    relation?: 'same' | 'touches' | 'alike';
+    closedAt?: string;
+    canceled?: boolean;
+  };
   dropped?: boolean;
   added?: number;
   changed?: number;

@@ -5,14 +5,37 @@
 import { useState } from 'react';
 import type { CardDraft, CardView } from './cardView';
 import { ChevronDown } from 'lucide-react';
+import { useRecoilValue } from 'recoil';
 import { Button, Checkbox, Input, RadioGroup, RadioGroupItem, Textarea } from '@librechat/client';
 import type { PlanNode, PlanTreeData, PlanChoice, PlanEdit } from '~/hooks/usePlans';
 import type { TranslationKeys } from '~/hooks';
 import MarkdownLite from '~/components/Chat/Messages/Content/MarkdownLite';
 import ChangeForm from './ChangeForm';
 import PlanTag from './PlanTag';
+import { formatDay } from '~/utils/format';
 import { useLocalize } from '~/hooks';
 import { cn } from '~/utils';
+import store from '~/store';
+
+const RELATIONS: Record<
+  NonNullable<NonNullable<PlanNode['overlaps']>['relation']>,
+  TranslationKeys
+> = {
+  same: 'com_ui_plan_tree_overlaps',
+  touches: 'com_ui_plan_tree_touches',
+  alike: 'com_ui_plan_tree_alike',
+};
+
+/** That the card on the board is closed already, with the day where the tracker said it. */
+function ClosedOn({ closedAt, canceled }: { closedAt?: string; canceled?: boolean }) {
+  const localize = useLocalize();
+  const lang = useRecoilValue(store.lang);
+  const date = closedAt == null ? '' : formatDay(closedAt, lang);
+  if (canceled) {
+    return <>{localize('com_ui_plan_tree_closed_undone', { date })}</>;
+  }
+  return <>{localize('com_ui_plan_tree_done_on', { date })}</>;
+}
 
 const CHOICES: [PlanChoice, TranslationKeys][] = [
   ['update', 'com_ui_plan_tree_choice_update'],
@@ -122,7 +145,7 @@ export default function PlanTreeCard({
         {overlaps != null && (
           <div className="pb-1 text-xs">
             <p className="text-text-secondary wrap-anywhere">
-              {localize('com_ui_plan_tree_overlaps')}{' '}
+              {localize(RELATIONS[overlaps.relation ?? 'same'])}{' '}
               <a
                 href={overlaps.url}
                 target="_blank"
@@ -131,9 +154,18 @@ export default function PlanTreeCard({
               >
                 {overlaps.id} {overlaps.title}
               </a>
+              {(overlaps.closedAt != null || overlaps.canceled === true) && (
+                <span className="font-medium">
+                  {' · '}
+                  <ClosedOn closedAt={overlaps.closedAt} canceled={overlaps.canceled} />
+                </span>
+              )}
               {!editable &&
                 ` · ${localize(CHOICES.find(([choice]) => choice === overlaps.choice)![1])}`}
             </p>
+            {overlaps.why != null && (
+              <p className="text-text-secondary wrap-anywhere">{overlaps.why}</p>
+            )}
             {editable && (
               <RadioGroup
                 value={overlaps.choice}

@@ -1,3 +1,4 @@
+import { RecoilRoot } from 'recoil';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { TenantAsk } from '~/hooks/useTenantAsks';
 import type { Plan, PlanTreeData } from '~/hooks/usePlans';
@@ -132,6 +133,24 @@ it('says what stopped a filing and what is still missing', () => {
     'Stopped at Refund it. Sign in to Linear to create them.',
   );
   expect(screen.getByRole('alert').textContent).toContain('Still missing: Refund it, List returns');
+});
+
+it('says what a card on the board is to the new one, and the day it was done', () => {
+  const done = tree();
+  done.cards[2].overlaps = {
+    ...done.cards[2].overlaps!,
+    relation: 'touches',
+    why: 'The same list',
+    closedAt: '2026-02-03T10:00:00Z',
+  };
+  render(
+    <RecoilRoot>
+      <PlanTree plan={plan({}, done)} act={act} />
+    </RecoilRoot>,
+  );
+  expect(screen.getByText(/Touches:/)).toBeInTheDocument();
+  expect(screen.getByText(/done on Feb 3/)).toBeInTheDocument();
+  expect(screen.getByText('The same list')).toBeInTheDocument();
 });
 
 it('counts the cards a yes creates and approves the version shown', async () => {
