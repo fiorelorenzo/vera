@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/develop/servers/code.md, "In the chat".
+ * TENANT-ONLY. Never goes upstream: see docs/develop/servers/code.md.
  *
  * A signed-in person's delegated cards, asked of Vera Code's service with the head's key in their name (`/head/*`): the run a card in the chat
  * draws live and its stop, the queue's page, the cards filed without asking them, and whether they are told once a day. The person comes from

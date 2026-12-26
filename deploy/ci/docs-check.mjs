@@ -1,7 +1,9 @@
 #!/usr/bin/env node
-// The documentation held to the sources (part of `pnpm run check`). It fails on:
+// The documentation held to the sources (part of `pnpm run check`). Only what is written in backticks or a fenced block
+// is read as a name, and command flags are never read. It fails on:
 //
-//   - a relative link or `#anchor` that leads nowhere;
+//   - a relative link or `#anchor` that leads nowhere, and a section quoted after a page (`page.md`, "Section") that the
+//     page does not have;
 //   - a setting of `tenant.yaml` (inline `a.b.c`, or a key of a `yaml` block), a `VERA_*` or `TENANT_*` variable, a `veractl`,
 //     `vera` or `pnpm run` command, a compose service or `vera-*` name, an `/api/` or `/v1/` route, or a file of this
 //     repository that the sources no longer have;
@@ -9,7 +11,8 @@
 //   - a page under `docs/` that has no reader: outside the five folders, or not listed on its folder's `README.md`.
 //
 // Something gone on purpose is marked `<!-- historic -->`, another program's key or file `<!-- external -->`: at the end of a line it covers that line, alone on a line the
-// paragraph or fenced block below it, on a heading the whole section.
+// paragraph or fenced block below it, on a heading the whole section; links are checked on a marked line all the same.
+// In code, `docs-check: external` on a line says its `docs/` path is another repository's.
 //
 // The facts come from the code (`collectFacts`); the checks (`checkDocs`) take them as an argument, so a test can rename
 // one. Read-only.
@@ -93,20 +96,28 @@ export function collectFacts(root) {
   const names = new Set();
   const words = new Set();
   const pointers = [];
+  const called = new Set();
   const routes = new Set();
   const mounts = new Set([""]);
   for (const file of files) {
     if (/\.md$|(^|\/)locales\/|package-lock\.json$|pnpm-lock\.yaml$|^docs\/|^deploy\/ci\/docs-/.test(file)) continue;
     if (!/\.(mjs|cjs|js|jsx|ts|tsx|sh|py|ya?ml|json|tmpl|conf|example)$|(^|\/)(Dockerfile[^/]*|Caddyfile|vera-lease|docker-credential-vera-lease|sandbox-entry)$/.test(file)) continue;
     const text = read(file);
-    for (const match of text.matchAll(/(?<![\w-])docs\/[\w/-]+\.md\b/g)) pointers.push({ file, number: text.slice(0, match.index).split("\n").length, to: match[0] });
+    // Not a path below another directory (a URL, another tree's `docs/`), and not a line that says it is another repository's.
+    for (const match of text.matchAll(/(?<![\w-]|[\w-]\/)(docs\/[\w/-]+\.md)\b(?:`?(?:, | \()\\?"([^"\\\n]+)\\?")?/g)) {
+      const end = text.indexOf("\n", match.index);
+      if (text.slice(text.lastIndexOf("\n", match.index) + 1, end === -1 ? undefined : end).includes("docs-check: external")) continue;
+      pointers.push({ file, number: text.slice(0, match.index).split("\n").length, to: match[1], section: match[2] });
+    }
+    // A test names files and methods of its own.
+    for (const [, method] of text.matchAll(/\b([A-Za-z_]\w*\.[A-Za-z_]\w*)\(/g)) called.add(method);
     for (const [name] of text.matchAll(/\b(?:VERA|TENANT)_[A-Z0-9_]*|\bvera-[a-z0-9]+(?:-[a-z0-9]+)*/g)) names.add(name);
     // A route a test calls may be one that is gone: it must answer 404.
     if (/\.(test|spec)\.[a-z]+$|(^|\/)(__tests__|e2e)\//.test(file)) continue;
     for (const [, prefix] of text.matchAll(/\.use\(\s*['"`](\/[^'"`]*)['"`]/g)) mounts.add(prefix.replace(/\/$/, ""));
     // A literal may begin with the address of whoever serves it: `${base}/v1/…`.
     for (const [, literal] of text.matchAll(/['"`](?:\$\{[^}]*\})?(\/[^'"`\s]*)/g)) routes.add(routeShape(literal));
-    for (const [, word] of text.matchAll(/['"`]([a-z][a-z0-9_-]*)['"`]/g)) words.add(word);
+    for (const [, word] of text.matchAll(/['"`]([A-Za-z][\w-]*)['"`]/g)) words.add(word);
     // A route matched by a regular expression: `/^\/v1\/plans\/([^/]+)$/`.
     for (const [, pattern] of text.matchAll(/\/\^((?:\\\/(?:\([^()]*(?:\([^()]*\))?[^()]*\)\??|[\w.-])*)+)/g)) routes.add(routeShape(pattern.replaceAll("\\/", "/").replace(/\([^/]*(?:\/\]\+)?\)\??/g, ":")));
   }
@@ -120,6 +131,7 @@ export function collectFacts(root) {
     services,
     names,
     words,
+    called,
     pointers,
     routes,
     mounts,
@@ -131,19 +143,21 @@ export function routeShape(route) {
   return (
     route
       .split(/[?#]/)[0]
-      .replace(/\$\{[^}]*\}|<[^>]*>|\{[^}]*\}|:[A-Za-z_]+\??|\*+/g, ":")
+      .replace(/\$\{[^}]*\}|<[^>]*(?:>|$)|\{+[^}]*(?:\}+|$)|:[A-Za-z_]+\??|\*+/g, ":")
+      // A segment with a parameter in it is one.
+      .replace(/[^/]*:[^/]*/g, ":")
       .replace(/[.,;:]*(?<!\/:)$/, "")
       .replace(/\/$/, "") || "/"
   );
 }
 
-/** A parameter of a route the code says stands for a value only beside a word both name: `/:` alone would match anything. */
-const sameRoute = (known, said) => {
+/** A parameter of a route the code says stands for a value only beside a word both name, and for a word the code says. */
+const sameRoute = (known, said, words) => {
   const x = known.split("/");
   const y = said.split("/");
   if (x.length !== y.length) return false;
   const beside = x.some((segment, i) => segment && segment !== ":" && segment === y[i]);
-  return x.every((segment, i) => segment === y[i] || y[i] === ":" || (segment === ":" && beside));
+  return x.every((segment, i) => segment === y[i] || y[i] === ":" || (segment === ":" && beside && words.has(y[i])));
 };
 
 /**
@@ -153,7 +167,7 @@ const sameRoute = (known, said) => {
 function routeExists(route, { routes, mounts, words }) {
   const shape = routeShape(route);
   const all = [...routes];
-  const said = (part) => all.some((known) => sameRoute(known, part));
+  const said = (part) => all.some((known) => sameRoute(known, part, words));
   if (said(shape) || all.some((known) => known.startsWith(`${shape}/`))) return true;
   const parts = shape.split("/");
   for (let i = parts.length - 1; i > 1; i--) {
@@ -194,7 +208,18 @@ export function anchorsOf(text) {
 /** `historic`: gone on purpose. `external`: another program's key, file or command. */
 const MARK = /<!-- (historic|external) -->/;
 
-/** A page as lines with where each sits: in a fence (and its language) or not. Marked lines are left out. */
+const plain = (heading) => heading.replace(/<!--.*?-->/g, "").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/[`*]/g, "").trim().replace(/[.:]$/, "").toLowerCase();
+
+/** What a page can be quoted by: its headings and the bold leads of its paragraphs and lists. */
+export const sectionsOf = (text) => new Set([...text.matchAll(/^(?:#{1,6}[ \t]+(.+)|(?:[-*] |\d+\. )?\*\*(.+?)\*\*)/gm)].map((m) => plain(m[1] ?? m[2])));
+
+/** A section is quoted by its name or by how it begins: "Initiative" for "Initiative: Vera's own rounds". */
+const hasSection = (sections, quoted) => {
+  const name = plain(quoted);
+  return sections.has(name) || [...sections].some((section) => section.startsWith(name) && !/\w/.test(section[name.length]));
+};
+
+/** A page's lines, fences' own left out, each with its fence's language (or none) and whether a mark covers it. */
 function liveLines(text) {
   const out = [];
   let fence = null;
@@ -205,12 +230,12 @@ function liveLines(text) {
     const heading = fence === null && line.match(/^(#{1,6})\s/)?.[1].length;
     if (heading && section && heading <= section) section = 0;
     const marked = MARK.test(line);
-    let skip = marked || section > 0;
+    let skip = section > 0;
     if (marked && heading) section = heading;
     else if (marked && fence === null && line.trim().replace(MARK, "") === "") block = "next";
     else if (block === "next" && line.trim() !== "") block = opening ? "fence" : "paragraph";
     if (block === "paragraph" && line.trim() === "") block = null;
-    skip ||= block === "paragraph" || block === "fence";
+    skip ||= marked || block === "paragraph" || block === "fence";
     if (opening) {
       if (fence === null) fence = opening[1].toLowerCase();
       else {
@@ -219,7 +244,7 @@ function liveLines(text) {
       }
       return;
     }
-    if (!skip) out.push({ line, number: index + 1, fence });
+    out.push({ line, number: index + 1, fence, marked: skip });
   });
   return out;
 }
@@ -246,6 +271,11 @@ export function checkDocs({ root, facts }) {
   const anchorsFor = (page) => {
     if (!anchors.has(page)) anchors.set(page, anchorsOf(texts.get(page) ?? readFileSync(path.join(root, page), "utf8")));
     return anchors.get(page);
+  };
+  const sections = new Map();
+  const sectionsFor = (page) => {
+    if (!sections.has(page)) sections.set(page, sectionsOf(texts.get(page) ?? readFileSync(path.join(root, page), "utf8")));
+    return sections.get(page);
   };
   const ignored = new Map();
   /** A build output a page names is not in git and never was. */
@@ -296,7 +326,10 @@ export function checkDocs({ root, facts }) {
     const yaml = [];
     let services = false; // inside a table of services
 
-    for (const { line, number, fence } of liveLines(text)) {
+    // A dotted name is a setting only on a page about the tenant file: elsewhere `models.list` is code.
+    const tenantPage = /tenant\.yaml|tenant file/i.test(text);
+
+    for (const { line, number, fence, marked } of liveLines(text)) {
       if (fence === null) {
         // Links.
         const prose = line.replace(/`[^`]*`/g, "`code`");
@@ -311,8 +344,16 @@ export function checkDocs({ root, facts }) {
             if (anchor !== undefined && target.endsWith(".md") && !anchorsFor(target).has(anchor)) report(number, `dead anchor ${url}`);
           }
         }
+        // `[page.md](page.md), "Section"` and `` `docs/page.md`, "Section" ``.
+        for (const [, linkTo, named, quoted] of line.matchAll(/(?:\]\(([^)#\s]+\.md)\)|`([\w./-]+\.md)`)(?:, | \()"([^"]+)"/g)) {
+          const to = linkTo ? path.posix.normalize(path.posix.join(dir, linkTo)) : [named, path.posix.normalize(path.posix.join(dir, named))].find((one) => known.has(one));
+          if (to && known.has(to) && !hasSection(sectionsFor(to), quoted)) report(number, `${to} has no section "${quoted}"`);
+        }
       }
-      if (!full) continue;
+      if (!full || marked) {
+        if (fence !== null) yaml.push({ line: "", number });
+        continue;
+      }
 
       const spans = fence === null ? [...line.matchAll(/`([^`]+)`/g)].map((m) => m[1]) : [line.replace(/^\s*\$\s+/, "").trim()];
 
@@ -362,7 +403,7 @@ export function checkDocs({ root, facts }) {
       for (const span of spans) {
         const token = span.replace(/:$/, "");
         const first = token.split(/[.[]/)[0];
-        if (/^[a-z][\w-]*(\[[^\]]*\])?(\.([\w-]+|<[^>]+>|\*|\{[^}]*\}|…)(\[[^\]]*\])?)+$/i.test(token) && facts.settings.has(first) && !NOT_A_SETTING.test(token) && !facts.capabilities.has(token)) {
+        if (/^[a-z][\w-]*(\[[^\]]*\])?(\.([\w-]+|<[^>]+>|\*|\{[^}]*\}|…)(\[[^\]]*\])?)+$/i.test(token) && facts.settings.has(first) && tenantPage && !NOT_A_SETTING.test(token) && !facts.capabilities.has(token) && !facts.called.has(token)) {
           for (const one of braces(token)) if (!settingExists(one)) report(number, `tenant.yaml has no setting ${one}`);
         }
         const word = token.split(/\s/)[0].replace(/:\d+(-\d+)?$/, "").replace(/[),;]$/, "");
@@ -392,8 +433,11 @@ export function checkDocs({ root, facts }) {
   // A comment or a message that sends a person to a page which now sits elsewhere. Only the name of a real page is
   // held to it: the code also speaks of the `docs/` of other repositories.
   const pageNames = new Set(pages.filter((page) => page.startsWith("docs/")).map((page) => path.posix.basename(page)));
-  for (const { file, number, to } of facts.pointers) {
-    if (known.has(file) && !known.has(to) && pageNames.has(path.posix.basename(to))) findings.push(`${file}:${number}: no page ${to}; it has moved`);
+  for (const { file, number, to, section } of facts.pointers) {
+    if (!known.has(file)) continue;
+    if (known.has(to)) {
+      if (section && !hasSection(sectionsFor(to), section)) findings.push(`${file}:${number}: ${to} has no section "${section}"`);
+    } else if (pageNames.has(path.posix.basename(to))) findings.push(`${file}:${number}: no page ${to}; it has moved`);
   }
 
   // A reader for every page.
@@ -449,6 +493,6 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
   if (!statSync(root).isDirectory()) throw new Error(`docs-check: ${root} is not a directory`);
   const findings = checkDocs({ root, facts: collectFacts(root) });
   for (const finding of findings) console.error(finding);
-  console.log(findings.length ? `docs: ${findings.length} finding(s). Something gone on purpose is marked <!-- historic --> (docs/README.md).` : "docs: links, names and readers hold");
+  console.log(findings.length ? `docs: ${findings.length} finding(s). Something gone on purpose is marked <!-- historic -->, another program's key, file or command <!-- external --> (docs/README.md).` : "docs: links, names and readers hold");
   process.exitCode = findings.length ? 1 : 0;
 }

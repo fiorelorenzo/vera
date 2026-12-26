@@ -65,7 +65,7 @@ export const RETIRED_FIELDS = Object.freeze([
     path: ["auth", "kind"],
     equals: "google-sso",
     message:
-      'auth.kind "google-sso" was removed: use auth: { kind: oidc, provider: google, allowedDomains: [<your domain>] } (docs/self-host/tenants.md, "Company sign-in"); ' +
+      'auth.kind "google-sso" was removed: use auth: { kind: oidc, provider: google, allowedDomains: [<your domain>] } (docs/administer/sign-in.md); ' +
       "the single allowedDomain became the list allowedDomains, and the credentials GOOGLE_OIDC_CLIENT_ID and GOOGLE_OIDC_CLIENT_SECRET are now named OIDC_CLIENT_ID and OIDC_CLIENT_SECRET (keep the files, change the names)",
   },
   { path: ["auth", "allowedDomain"], message: 'auth.allowedDomain was removed: use auth.allowedDomains, a list (auth: { kind: oidc, provider: google, allowedDomains: ["example.com"] })' },

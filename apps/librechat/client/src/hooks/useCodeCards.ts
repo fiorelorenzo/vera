@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Vera Code's cards for the signed-in person (docs/develop/servers/code.md, "In the chat"): one run as it is now, and the cards filed
+ * TENANT-ONLY. Vera Code's cards for the signed-in person (docs/develop/servers/code.md): one run as it is now, and the cards filed
  * without asking them.
  */
 import { useContext } from 'react';

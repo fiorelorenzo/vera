@@ -83,7 +83,7 @@ storage:
       secretAccessKey: FILES_S3_SECRET_ACCESS_KEY
 ```
 
-The field list is `docs/self-host/tenants.md`, "`storage`"; the loader refuses a bucket with no name or region, any bucket field with `kind: local`, an `endpoint` that is not an origin (and an `http` one that is not on this machine: a signed `http` link on an `https` head is mixed content), a key that names an entry `credentials` does not have, and a key for a tenant with a bedrock provider (that installation keeps every static AWS key out of the head and uses the instance role, `doctor`'s `aws-static-key` row).
+The field list is `docs/self-host/tenants.md` (`storage`); the loader refuses a bucket with no name or region, any bucket field with `kind: local`, an `endpoint` that is not an origin (and an `http` one that is not on this machine: a signed `http` link on an `https` head is mixed content), a key that names an entry `credentials` does not have, and a key for a tenant with a bedrock provider (that installation keeps every static AWS key out of the head and uses the instance role, `doctor`'s `aws-static-key` row).
 
 What a render writes:
 

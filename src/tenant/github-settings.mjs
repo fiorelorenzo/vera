@@ -1,5 +1,5 @@
 // The dispatch side's way into the Settings service's GitHub App routes (`/v1/github/access`, `run-token`, `clone-token`, `pull-request`; docs/develop/servers/settings.md,
-// "The GitHub connection", docs/develop/servers/settings.md, "The GitHub App"). Settings holds the app's secrets and every person's own token; this is the only code of the dispatch
+// "The GitHub connection", docs/develop/servers/code-access.md, "The App"). Settings holds the app's secrets and every person's own token; this is the only code of the dispatch
 // side that speaks to it, and what comes back is never more than what a run is given: an installation token narrowed to one repository, a pull request's number and address, an answer
 // to "may this person use this repository".
 //

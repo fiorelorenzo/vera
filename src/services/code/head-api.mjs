@@ -1,4 +1,4 @@
-// What the head asks for a signed-in person (docs/develop/servers/code.md, "In the chat" and "The order of the queue"): the run a card draws live,
+// What the head asks for a signed-in person (docs/develop/servers/code.md, "The order of the queue"): the run a card draws live,
 // its stop, the queue's page, the cards filed without asking and how they are told. The head says who (`email`); the key it shares with
 // this service says it is the head.
 import { cardRead } from "./about.mjs";

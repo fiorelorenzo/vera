@@ -12,7 +12,7 @@ This is a project kept by a very small team. We read every report, answer it as 
 
 ## Supported versions
 
-Only the newest release, and `main`, get fixes. Update with `install.sh update` ([docs/self-host/install.md](docs/self-host/install.md), "Updating, rolling back and the version").
+Only the newest release, and `main`, get fixes. Update with `install.sh update` ([docs/operate/running.md](docs/operate/running.md), "Updating, rolling back and the version").
 
 ## What is in scope
 
@@ -27,7 +27,7 @@ Vera's security claims are written down, and a way around any of them is a vulne
 
 ## What is not in scope
 
-- **Accepted risks the documents already state.** For example, that every agent of a person reads that person's whole archive and can be fooled by text it reads into repeating it ([docs/develop/servers/hindsight.md](docs/develop/servers/hindsight.md), "Accepted risk"), and that a process running as the same user as a service can read what that user can. A way to widen one of these is in scope; the risk as written is not.
+- **Accepted risks the documents already state.** For example, that every agent of a person reads that person's whole archive and can be fooled by text it reads into repeating it ([docs/develop/servers/hindsight.md](docs/develop/servers/hindsight.md), "Every agent of a person reads all of it"), and that a process running as the same user as a service can read what that user can. A way to widen one of these is in scope; the risk as written is not.
 - **Vulnerabilities in LibreChat that the fork did not introduce.** Report those to [LibreChat](https://github.com/danny-avila/LibreChat). If a fix needs a change in `apps/librechat`, or the fork's own change caused it, report it here.
 - **Third-party software we run but do not maintain**, such as Hindsight, Chrome, Caddy, MongoDB and the model providers. Report those to their projects. We will update our pins when they fix something.
 - **Mistakes in a deployment**: a weak password, a published port you added, a key you pasted into a chat, an administrator who approves everything.

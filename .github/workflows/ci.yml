@@ -90,6 +90,7 @@ jobs:
       # A warning only: a screen or a word a person sees changed, and no page for who uses or administers did.
       - name: A change a person sees has its page
         if: github.event_name == 'pull_request'
+        continue-on-error: true
         run: node deploy/ci/docs-reminder.mjs "origin/${{ github.base_ref }}"
 
       # From here on a draft stops: pnpm/action-setup reads the version from package.json's "packageManager" field, and actions/setup-node resolves Node from .nvmrc and caches

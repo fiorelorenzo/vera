@@ -27,6 +27,7 @@ function findings(pages, changed = {}) {
 const PAGE = [
   "# Running",
   "",
+  "In `tenant.yaml`.",
   "Turn `features.browser` on, then `veractl config undo` if need be. See `src/tenant/tenant.mjs`.",
   "",
   "```yaml",
@@ -48,21 +49,21 @@ test("a renamed setting is found, inline and in a yaml block", () => {
   features.delete("browser");
   settings.set("features", features);
   assert.deepEqual(findings(layout(PAGE), { settings }), [
-    "docs/operate/running.md:3: tenant.yaml has no setting features.browser",
-    "docs/operate/running.md:7: tenant.yaml has no setting features.browser",
+    "docs/operate/running.md:4: tenant.yaml has no setting features.browser",
+    "docs/operate/running.md:8: tenant.yaml has no setting features.browser",
   ]);
 });
 
 test("a renamed command is found", () => {
   const veractl = new Map(facts.veractl).set("config", new Set(["export", "revert"]));
-  assert.deepEqual(findings(layout(PAGE), { veractl }), ['docs/operate/running.md:3: veractl config has no "undo"']);
+  assert.deepEqual(findings(layout(PAGE), { veractl }), ['docs/operate/running.md:4: veractl config has no "undo"']);
 });
 
 test("a renamed file is found", () => {
   const pages = layout(PAGE);
   delete pages["src/tenant/tenant.mjs"];
   pages["src/tenant/schema.mjs"] = "";
-  assert.deepEqual(findings(pages), ["docs/operate/running.md:3: no file src/tenant/tenant.mjs"]);
+  assert.deepEqual(findings(pages), ["docs/operate/running.md:4: no file src/tenant/tenant.mjs"]);
 });
 
 test("a service, a variable and a route that are gone are found", () => {
@@ -84,6 +85,25 @@ test("code that points at a page which moved is found", () => {
   assert.deepEqual(findings(layout(PAGE), { pointers }), ["src/tenant/tenant.mjs:4: no page docs/running.md; it has moved"]);
 });
 
+test("a quoted section the page does not have is found, in a page and in the code", () => {
+  const page = '# Running\n\n## Backing up\n\n**By hand.** See [here](running.md), "Backing up", `running.md`, "By hand" and `docs/operate/running.md`, "Restoring".\n';
+  const pointers = [{ file: "src/tenant/tenant.mjs", number: 2, to: "docs/operate/running.md", section: "Restoring" }];
+  assert.deepEqual(findings(layout(page), { pointers }), [
+    'docs/operate/running.md:5: docs/operate/running.md has no section "Restoring"',
+    'src/tenant/tenant.mjs:2: docs/operate/running.md has no section "Restoring"',
+  ]);
+});
+
+test("a dotted name is a setting only on a page about the tenant file, and never a method the code calls", () => {
+  assert.deepEqual(findings(layout("# Running\n\n`servers.nothing` and `features.nothing`.\n")), []);
+  assert.deepEqual(findings(layout("# Running `tenant.yaml`\n\n`servers.filter` and `voices.map`.\n")), []);
+});
+
+test("a parameter of a route does not stand for a word nothing says", () => {
+  const page = "# Running\n\n`GET /api/tenant/usage/no-such-part-of-it`.\n";
+  assert.deepEqual(findings(layout(page)), ["docs/operate/running.md:3: no route /api/tenant/usage/no-such-part-of-it"]);
+});
+
 test("a page outside the five doors, or off its door's page, has no reader", () => {
   const found = findings({ ...layout("# Running\n"), "docs/loose.md": "# Loose\n", "docs/operate/forgotten.md": "# Forgotten\n" });
   assert.deepEqual(found.sort(), [
@@ -94,9 +114,9 @@ test("a page outside the five doors, or off its door's page, has no reader", () 
 
 test("a mark covers its line, its block or its section, and nothing past it", () => {
   const page = [
-    "# Running",
+    "# Running of `tenant.yaml`",
     "",
-    "`features.dispatch` is gone. <!-- historic -->",
+    "`features.dispatch` is gone, see [it](gone.md). <!-- historic -->",
     "",
     "<!-- external -->",
     "```sh",
@@ -112,7 +132,7 @@ test("a mark covers its line, its block or its section, and nothing past it", ()
     "`features.dispatch`",
     "",
   ].join("\n");
-  assert.deepEqual(findings(layout(page)), ["docs/operate/running.md:16: tenant.yaml has no setting features.dispatch"]);
+  assert.deepEqual(findings(layout(page)), ["docs/operate/running.md:3: dead link gone.md", "docs/operate/running.md:16: tenant.yaml has no setting features.dispatch"]);
 });
 
 test("a pull request is reminded of a page only when what a person sees changed without one", () => {

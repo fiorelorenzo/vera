@@ -3,7 +3,7 @@
 #
 #   ./install.sh --registry ghcr.io/<owner> --head-image <ref> [installer options]
 #   ./install.sh --source <checkout of this repository> --head-image <ref> [installer options]
-#   ./install.sh [--root <dir>] backup  [--out <dir>] [--passphrase-file <f> | --key-file <f> | --new-key-file <f>]   (docs/self-host/install.md)
+#   ./install.sh [--root <dir>] backup  [--out <dir>] [--passphrase-file <f> | --key-file <f> | --new-key-file <f>]   (docs/operate/running.md)
 #   ./install.sh [--root <dir>] restore <archive> [--passphrase-file <f> | --key-file <f>] [--force]
 #   ./install.sh [--root <dir>] coding-data [list | remove [--export <file.tar.gz> | --no-export] [--yes]]   (what the coding work of earlier releases left on disk, and its removal after an export)
 #   ./install.sh --registry <prefix> --release <version> [installer options]                       (a release: images pinned by digest)

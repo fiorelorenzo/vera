@@ -1116,7 +1116,7 @@ function createToolEndCallback({ req, res, artifactPromises, streamId = null, jo
               /** Product patch: a picture an MCP tool returns is there for the model to look at
                *  (`view_image`, a screenshot). It stays folded inside that tool call's card; only
                *  a tool whose job is a picture for the person (the built-in image tools) shows it
-               *  as the answer's own attachment (docs/develop/head/tool-files.md, "A picture a tool returns for the model"). */
+               *  as the answer's own attachment (docs/develop/head/tool-files.md, "A picture an MCP tool returns for the model"). */
               ...(isMCPToolName(output.name) ? { modelView: true } : {}),
               /** A file the voice opened to look at (`view_image`) is also shown under the answer; a
                *  screenshot taken along the way is not. */

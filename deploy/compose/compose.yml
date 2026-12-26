@@ -657,7 +657,7 @@ services:
       start_period: 10s
 
   # ---------------------------------------------------------------------------------------------
-  # The product's services (docs/self-host/install.md).
+  # The product's services (docs/operate/running.md).
   #
   # Every service below is one service of the product, each behind a compose profile named after
   # it: `COMPOSE_PROFILES` in compose.env (written by `veractl render`, `src/cli/lib/render.mjs`) lists

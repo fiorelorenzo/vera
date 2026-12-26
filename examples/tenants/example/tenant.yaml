@@ -113,7 +113,7 @@ footer: "Vera · a daily-driver agent platform"
 
 # Exactly one of:
 #   { kind: email-only }
-#   { kind: oidc, provider: google | entra | generic, allowedDomains: [<the email domains allowed to sign in>] }   (docs/self-host/tenants.md, "Company sign-in")
+#   { kind: oidc, provider: google | entra | generic, allowedDomains: [<the email domains allowed to sign in>] }   (docs/administer/sign-in.md)
 auth:
   kind: email-only
 
@@ -445,7 +445,7 @@ features:
   # and the `PAGES_API_KEY` credential; no inbox user. docs/develop/servers/pages.md.
   pages: false
   # The installation checks itself every minute and pushes the owner once when a part stops working and once when it works
-  # again (`vera-self-monitor`). It asks the compose project which containers run. docs/self-host/install.md.
+  # again (`vera-self-monitor`). It asks the compose project which containers run. docs/operate/running.md.
   selfMonitor: false
   # The head's Artifacts page and the artifacts service (`artifacts` service, an HTTP API and
   # an MCP endpoint over the artifacts directory). Needs an `artifacts` server entry on http://127.0.0.1:<port>/mcp (header

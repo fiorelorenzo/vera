@@ -114,7 +114,7 @@ src/
     routine-notify/ polls the head's scheduled chats and pushes what they did to the phone; `features.routineNotify`, off by default (docs/develop/scheduling.md)
     budget-guard/   reads every subscription account's limit windows and the per-person spend, and pushes the person (`features.budgetGuard`)
     self-monitor/   the once-a-minute check of the installation that pushes the owner (`features.selfMonitor`)
-    activator/      starts the services that wait for their first request and stops them after an idle period (docs/self-host/install.md)
+    activator/      starts the services that wait for their first request and stops them after an idle period (docs/operate/running.md)
 guard/            the stdio shim in front of Chrome (`mcp-shim.mjs`), the gate rules for its tools, the chat approval hook and the workspace tools a voice's mount offers
 connect/          the client a person's machine runs to stay in step with their skills, rules, memory and connectors: `vera.mjs`, `connect.sh`; it installs three generic hooks
                   (sources in `hooks/`, embedded in `vera.mjs` by `embed-hooks.mjs`), runs the browser door for the person's Vera browsers and writes the person's Vera
@@ -126,7 +126,7 @@ runner/           the machine side of delegated work, not used by an installatio
                   `hostile-repo.test.mjs`); plain Node, no dependency and no import from `src/`; image under `deploy/runner/`. The lane needs the pinned binary and runs where there is
                   no network: `runner/contract/lane.sh "$(node runner/fetch-omp.mjs <dir>)"`; `node runner/contract/record.mjs <omp>` records after a bump
 sidecars/         what runs inside the images of the hosted accounts: `gws/` (the Google Workspace supervisor, the account-pinning guard, and the one tool Vera adds to that server, a file's thumbnail, which the per-user `gws` service runs too; docs/develop/servers/gws.md), `telegram/`
-                  (the supervisor, `pair.py` and `unlink.py` that Connections signs an account in and out with, docs/develop/servers/telegram.md) and `openwa/` (the WhatsApp gateway's env, docs/self-host/install.md)
+                  (the supervisor, `pair.py` and `unlink.py` that Connections signs an account in and out with, docs/develop/servers/telegram.md) and `openwa/` (the WhatsApp gateway's env, docs/operate/running.md)
 skills/           the product's own skills, two trees by audience: `shared` (the head's voices and a person's machines), `head` (the head only); one lint
                   (`src/services/skills/lint-trees.mjs`, run by `pnpm run check`); docs/develop/skills.md
 tools/            `evals/` (the deterministic eval run and its model double, docs/develop/evals-model-double.md), `proofs/` (the install, update, registry, sync, connector,
@@ -237,7 +237,7 @@ service's loopback `/head/screen/*` (`src/services/escalation/screen-route.mjs`,
 `browser.use`, the handoff and the profile both theirs) is the one client of it, and the head bridges it to the page over a
 same-origin WebSocket opened with a 20-second single-use ticket (`apps/librechat/api/server/routes/tenantScreen.js`) into the
 browser panel's `ScreenView`. The push a handoff raises carries only an in-app path (`?browser=<profile>&control=1`). A closed handoff
-cuts the socket within two seconds (`docs/develop/servers/browser.md`, "The screen is shown inside the head").
+cuts the socket within two seconds (`docs/develop/servers/handoff.md`, "The screen is shown inside the head").
 
 ### Vera learns from its own conversations
 
