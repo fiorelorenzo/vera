@@ -455,4 +455,15 @@ describe('the check for something new', () => {
     await built.after(0);
     expect(sorted.others).toEqual([{ voice: 'chat', items: [{ kind: 'mail', id: 'here' }] }]);
   });
+
+  it('looks at what cannot wait at every check, rounds or not', async () => {
+    const pushUrgent = jest.fn().mockRejectedValue(new Error('unreachable'));
+    const { make, world } = setup({ pushUrgent });
+    const check = make();
+    await check.tick();
+    world.t += 61 * 60 * 1000;
+    await check.tick();
+    expect(pushUrgent).toHaveBeenCalledTimes(2);
+    expect(pushUrgent).toHaveBeenLastCalledWith({ person, voices: VOICES.map(({ id }) => id) });
+  });
 });

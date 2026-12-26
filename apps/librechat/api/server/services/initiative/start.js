@@ -18,6 +18,8 @@ const { initiativeFor } = require('.');
 const { triage } = require('./triage');
 const { ofRounds } = require('./feed');
 const { createInitiativeCheck } = require('./check');
+const { askedRefs } = require('./asked');
+const { pushUrgent } = require('./urgent');
 const { createReader } = require('./sources');
 const { modelFor, runRound, runLastPass } = require('./round');
 const { localTime, zoneOf } = require('./timezone');
@@ -86,6 +88,31 @@ async function sortItems({ person, ref, voices, items }) {
   });
 }
 
+/** The voice whose matters are the person's own: the one their new chats start on. */
+async function rootVoice(person) {
+  const { getAppConfig } = require('~/server/services/Config/app');
+  const { startVoice } = require('~/server/services/tenantVoices');
+  return startVoice(person, (await getAppConfig({ baseOnly: true })).modelSpecs);
+}
+
+/** The person's switch for the push alone; on unless they turned it off. */
+async function wantsPush(person) {
+  const found = await db.getUserById(person.id, 'personalization.initiativePush');
+  return found?.personalization?.initiativePush !== false;
+}
+
+const urgentDeps = (zone) => ({
+  check: db.getInitiativeCheck,
+  remember: (userId, pushed) => db.saveInitiativeCheck(userId, { pushed }),
+  askedRefs,
+  zoneOf: zone,
+  wants: wantsPush,
+  rootVoice,
+  languageOf,
+  report: (person, matter) =>
+    require('~/server/services/TenantEscalationClient').reportUrgent(person, matter),
+});
+
 const contextOf = (user) => require('~/server/services/machineConnectors').contextOf(user);
 
 async function readerFor(person, now) {
@@ -118,6 +145,10 @@ function startInitiativeCheck() {
           { ...round, agentId: (await voiceAgents())[round.voice.id] },
           { contextOf, loadPerson, initiativeFor, zoneOf },
         ),
+      /** A head with no key to the service that pushes has none to push through. */
+      ...(process.env.BROWSER_GATE_KEY && {
+        pushUrgent: (pass) => pushUrgent(pass, urgentDeps(zoneOf)),
+      }),
       store: db,
     });
     return check.start();

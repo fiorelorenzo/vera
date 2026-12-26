@@ -29,6 +29,7 @@ export interface InitiativeCheckMethods {
       pending?: IInitiativePending[];
       day?: string;
       brief?: IInitiativeBrief;
+      pushed?: IInitiativeCheck['pushed'];
     },
   ) => Promise<void>;
   addInitiativeRound: (user: string, round: IInitiativeRound) => Promise<void>;

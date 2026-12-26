@@ -52,6 +52,8 @@ export interface IInitiativeBrief {
   order: string[];
   groups: Array<{ keys: string[]; note: string }>;
   line: { text: string; keys: string[] } | null;
+  /** What it marked as unable to wait; `private` words stay off a locked screen. */
+  urgent?: Array<{ key: string; private: boolean }>;
 }
 
 /** Where Vera's check stands for one person. */
@@ -67,6 +69,8 @@ export interface IInitiativeCheck {
   pending?: IInitiativePending[];
   /** For the person's eyes only: no round is given it. */
   brief?: IInitiativeBrief;
+  /** The matters pushed to the person's devices, by the deadline they had. */
+  pushed?: Array<{ key: string; deadline: Date; at: Date }>;
   tenantId?: string;
 }
 

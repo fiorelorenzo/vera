@@ -44,7 +44,7 @@ describe('the initiative switch of the signed-in person', () => {
   it('answers whether the installation has it on and what they chose, asked of their own record', async () => {
     mockPersonWants.mockResolvedValue(false);
     const res = await request(app).get('/api/tenant/initiative');
-    expect(res.body).toEqual({ available: true, enabled: false });
+    expect(res.body).toEqual({ available: true, enabled: false, push: true });
     expect(mockPersonWants).toHaveBeenCalledWith('me');
     mockFetchInitiative.mockResolvedValue(null);
     expect((await request(app).get('/api/tenant/initiative')).body.available).toBe(false);
@@ -56,6 +56,13 @@ describe('the initiative switch of the signed-in person', () => {
       .send({ enabled: false, userId: 'someone-else' });
     expect(res.body).toEqual({ enabled: false });
     expect(mockUpdateUser).toHaveBeenCalledWith('me', { 'personalization.initiative': false });
+  });
+
+  it('stores the switch of the push alone, one switch at a time', async () => {
+    const res = await request(app).put('/api/tenant/initiative').send({ push: false });
+    expect(res.body).toEqual({ push: false });
+    expect(mockUpdateUser).toHaveBeenCalledWith('me', { 'personalization.initiativePush': false });
+    await request(app).put('/api/tenant/initiative').send({ push: true, enabled: true }).expect(400);
   });
 
   it('refuses anything but true or false', async () => {

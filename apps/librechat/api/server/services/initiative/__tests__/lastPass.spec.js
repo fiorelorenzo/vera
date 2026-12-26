@@ -297,4 +297,13 @@ describe('the last pass', () => {
     );
     expect(await only('Il 26/12 converte tutto, preleva entro il 28/12.')).toContain('26/12');
   });
+
+  it('keeps what it marked as unable to wait, private unless it says otherwise', async () => {
+    await mongoose.connection.collection('matters').deleteMany({});
+    await note('acme', 'urgent-1', 'Sign the form', 'Today.');
+    answer({ order: [1], line: null, urgent: [{ matter: 1 }, { matter: 9, private: false }] });
+    await pass();
+    const { brief } = await mongoose.models.InitiativeCheck.findOne({ user: 'alice' }).lean();
+    expect(brief.urgent).toEqual([{ key: expect.stringMatching(/^[0-9a-f]{64}$/), private: true }]);
+  });
 });

@@ -149,6 +149,15 @@ export function notificationsIn(locale) {
 
     signIn: ({ service }) => notification(titled(s.signIn.title, service), s.signIn.text),
 
+    /** A matter that cannot wait: its title and when it is due, or (`title` null) only that there is one. */
+    urgent: ({ title, deadline, timeZone, locale: at = locale ?? "en" }) => {
+      if (title === null) return notification(s.urgent.hidden, s.urgent.something);
+      const zone = timeZone ? { timeZone } : {};
+      const day = new Intl.DateTimeFormat(at, { day: "numeric", month: "long", ...zone }).format(deadline);
+      const time = new Intl.DateTimeFormat(at, { hour: "2-digit", minute: "2-digit", hourCycle: "h23", ...zone }).format(deadline);
+      return notification(title, s.urgent.due(day, time));
+    },
+
     /** A connected service refuses because the person's sign-in to it ended. */
     signedOut: ({ name }) => notification(titled(s.signedOut.title, name), s.signedOut.text),
 

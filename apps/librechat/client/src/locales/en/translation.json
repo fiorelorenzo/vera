@@ -9179,6 +9179,8 @@
   "com_ui_tool_name_tool_search": "Tool search",
   "com_ui_initiative": "Let the assistant look around for you",
   "com_ui_initiative_description": "Off, it looks for nothing and starts no round of its own for you. On, it looks at what is new, notes what it finds, prepares drafts in your files and shows them on the new chat screen.",
+  "com_ui_urgent_push": "Tell my phone what cannot wait",
+  "com_ui_urgent_push_description": "When something is due within a day, the assistant sends one notification, never at night. Holds on every device.",
   "com_tenant_settings_code_rounds": "Rounds of fixes",
   "com_tenant_settings_code_rounds_wrong": "A whole number from 0 to 20.",
   "com_tenant_settings_code_runners": "Machines first",

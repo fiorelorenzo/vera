@@ -1,0 +1,102 @@
+/**
+ * TENANT-ONLY. Never goes upstream: see docs/develop/head/new-chat.md ("Initiative").
+ *
+ * What cannot wait is pushed to the phone, once. The last pass marks it; whether it is sent is decided here, in code, so a
+ * model that marks too much changes nothing: only a matter whose deadline is within a day, never one that rests on chats
+ * alone (a chat pushes by itself) or that already asks the person, at most two a day, once a matter unless its deadline moves,
+ * and nothing at night where the person is. What night holds back is looked at again at the next check.
+ */
+const { logger } = require('@librechat/data-schemas');
+const { openMatters } = require('./feed');
+const { MORNING_HOUR, localTime } = require('./timezone');
+
+const NIGHT_HOUR = 22;
+const DUE_MS = 24 * 60 * 60 * 1000;
+const MAX_A_DAY = 2;
+/** How many pushes are remembered: enough for every matter still open. */
+const KEPT = 100;
+
+/**
+ * @param {object} args
+ * @param {{ id: string }} args.person
+ * @param {string[]} args.voices the voices the person may use now
+ * @param {object} deps
+ * @param {(userId: string) => Promise<object | null>} deps.check the person's check record
+ * @param {(userId: string, pushed: object[]) => Promise<void>} deps.remember
+ * @param {(person: object) => Promise<object[]>} deps.askedRefs
+ * @param {(person: object) => Promise<string>} deps.zoneOf
+ * @param {(person: object) => Promise<boolean>} deps.wants the person's own switch
+ * @param {(person: object) => Promise<string>} deps.rootVoice the voice whose matters are the person's own
+ * @param {(person: object) => Promise<string>} deps.languageOf
+ * @param {(person: object, matter: object) => Promise<{ status: number, body: { ok?: boolean } | null }>} deps.report to the service that pushes
+ * @param {number} [args.now]
+ * @returns {Promise<number>} how many were pushed
+ */
+async function pushUrgent({ person, voices, now = Date.now() }, deps) {
+  const found = await deps.check(person.id);
+  const marks = new Map((found?.brief?.urgent ?? []).map((mark) => [mark.key, mark]));
+  if (marks.size === 0 || !(await deps.wants(person))) {
+    return 0;
+  }
+  const zone = await deps.zoneOf(person);
+  const local = localTime(zone, now);
+  if (local.hour < MORNING_HOUR || local.hour >= NIGHT_HOUR) {
+    return 0;
+  }
+  const pushed = [...(found.pushed ?? [])];
+  let left = MAX_A_DAY - pushed.filter((one) => localTime(zone, one.at).day === local.day).length;
+  if (left <= 0) {
+    return 0;
+  }
+  const { open } = await openMatters(person.id, voices, await deps.askedRefs(person));
+  const told = new Set(pushed.map((one) => `${one.key}|${new Date(one.deadline).getTime()}`));
+  const due = open
+    .filter((row) => {
+      const at = row.deadline ? new Date(row.deadline).getTime() : NaN;
+      return (
+        marks.has(row.key) &&
+        at > now &&
+        at - now <= DUE_MS &&
+        !told.has(`${row.key}|${at}`) &&
+        row.sources.some(({ kind }) => kind !== 'topic')
+      );
+    })
+    .sort((a, b) => new Date(a.deadline) - new Date(b.deadline));
+  if (due.length === 0) {
+    return 0;
+  }
+  const root = await deps.rootVoice(person);
+  const language = await deps.languageOf(person);
+  let sent = 0;
+  for (const row of due) {
+    if (left <= 0) {
+      break;
+    }
+    /** A voice that works for someone else, or words not for a locked screen: that there is something, never what. */
+    const hidden = row.voice !== root || marks.get(row.key).private !== false;
+    try {
+      const answer = await deps.report(person, {
+        key: row.key,
+        voice: row.voice,
+        ...(hidden ? { hidden } : { title: row.title }),
+        deadline: new Date(row.deadline).toISOString(),
+        timeZone: zone,
+        language,
+      });
+      if (answer?.body?.ok !== true) {
+        throw new Error(`refused with ${answer?.status}`);
+      }
+    } catch (error) {
+      /** Not remembered, so the next check tries again. */
+      logger.warn(`[initiative] ${person.id}: what cannot wait was not pushed (${error?.message})`);
+      continue;
+    }
+    pushed.push({ key: row.key, deadline: row.deadline, at: new Date(now) });
+    await deps.remember(person.id, pushed.slice(-KEPT));
+    left -= 1;
+    sent += 1;
+  }
+  return sent;
+}
+
+module.exports = { pushUrgent };
