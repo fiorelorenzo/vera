@@ -210,6 +210,14 @@ test("what the administrator does not allow is refused by the service, for every
   const refused = await call("mia", "/v1/connections/changes", { method: "POST", body: { ops: [{ op: "append", path: ["servers"], value: linear }], expectedRevision: view.revision } });
   assert.equal(refused.status, 403);
   assert.match(JSON.stringify(refused.json), /does not allow connecting a service from the list/);
+  await administer([{ op: "set", path: ["roles", 0, "notAllowed"], value: ["github"] }]);
+  const offered = (await call("mia", "/v1/connectors/catalog")).json.entries.map((entry) => entry.id);
+  assert.ok(offered.includes("linear") && !offered.includes("github"), "refusing GitHub refuses its connector of the list too");
+  const app = catalog.serverFor(catalog.get("github"), { name: "github", refs: { key: "CONN_GITHUB_MIA" } });
+  const again = await call("mia", "/v1/connections/changes", { method: "POST", body: { ops: [{ op: "append", path: ["servers"], value: app }], expectedRevision: (await call("mia", "/v1/connections")).json.revision } });
+  assert.equal(again.status, 403);
+  assert.match(JSON.stringify(again.json), /does not allow connecting GitHub/);
+  await administer([{ op: "set", path: ["roles", 0, "notAllowed"], value: ["google", "services"] }]);
   assert.equal((await call("mia", "/v1/linked-accounts/accounts", { method: "POST", body: { kind: "whatsapp" } })).status, 403);
   assert.equal(parseYaml(readFileSync(join(s.dir, "tenant.yaml"), "utf8")).servers.filter((server) => server.owner === MIA.email).length, 0);
 

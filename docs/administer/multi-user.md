@@ -80,12 +80,12 @@ Every person connects their own accounts, and only their chats reach them: a sha
 | Kind | What it is | Refused by |
 | --- | --- | --- |
 | `google` | a Google account: mail, calendar, files | Settings service |
-| `services` | a service of the catalog (a tracker, a notes app) | Settings service |
+| `services` | a service of the catalog (a tracker, a notes app), GitHub's included | Settings service |
 | `whatsapp`, `telegram` | the person's own messenger | Settings service |
 | `browser` | their browser, the sites signed in to it, its panel | Settings service and every service that asks `browser.use` |
 | `machine` | a computer of theirs, paired | the head's pairing routes |
 | `plan` | their Claude or ChatGPT plan (their role must also reach a model on it) | Settings service |
-| `github` | their GitHub sign-in (the installation's App must exist) | Settings service |
+| `github` | their GitHub sign-in (the installation's App must exist) and the GitHub connector of the catalog | Settings service |
 
 What is not one's own stays a grant, because it costs the installation or opens it: a connector for everybody, a connector by its address (the installation connects to whatever was typed), a database (the same, from inside the installation), and anything that runs a command (the operator's alone). The installation's own settings a kind needs (the Telegram application, the GitHub App, the features that start a container) stay an administrator's.
 

@@ -112,7 +112,8 @@ export function personalVerdict(before, after, email, catalog, replaced = new Se
     const changed = !isDeepStrictEqual(prior, server);
     if (!changed && !refsOfServer(server).some((ref) => replaced.has(ref))) continue;
     const needs = ownConnectorNeeds(before, wanted, accountKindOf(server, catalog));
-    if (needs.open !== true) ownKeys = false;
+    // A refused one is refused below, in its own words, not for a key it would have needed.
+    if (needs.open !== true && needs.refused === undefined) ownKeys = false;
     if (!changed) continue;
     if (needs.refused) problems.push({ path: "servers", message: needs.refused });
     else if (needs.capability) capabilities.add(needs.capability);

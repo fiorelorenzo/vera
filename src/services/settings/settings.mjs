@@ -40,7 +40,7 @@ import { serviceChanges } from "./feature-services.mjs";
 import { isBearerRef } from "./browser-mounts.mjs";
 import { CODE_KEYS_KIND, CODE_READER_REF, CODE_TOOLS_REF, createCodeSetup } from "./code-setup.mjs";
 import { accessEndedSubject, addressChangedSubject, describeChange, languageOf, say, subjectFor } from "./text.mjs";
-import { accessOf, accountAccess, accountRefused, mayConnectSome, normalizeEmail, ownerEmail, sourceRefusals } from "../../tenant/capabilities.mjs";
+import { accessOf, accountAccess, mayConnectSome, normalizeEmail, ownerEmail, sourceRefusals } from "../../tenant/capabilities.mjs";
 import { holdingsOf, isNamed, moveOps, slotsOf } from "../../tenant/address-slots.mjs";
 import { StoreError } from "./store.mjs";
 import { pathToString } from "./ops.mjs";
@@ -64,7 +64,7 @@ import { loginFileOf, readLogin } from "../../install/oidc-accounts.mjs";
 import { createSignIn } from "./sign-in.mjs";
 import { listProxyModels, readApiKey } from "../../providers/subscription-proxy.mjs";
 import { isOwnService } from "../../tenant/service-servers.mjs";
-import { accountKindOf, entryIsOpen, refusedMessage } from "./own-accounts.mjs";
+import { accountKindOf, entryIsOpen, refusedKind, refusedMessage } from "./own-accounts.mjs";
 import { googleClientFileFor } from "../../tenant/hosted-servers.mjs";
 import { isMessagingServer } from "./servers.mjs";
 import { notEnabled } from "../../shared/not-enabled.mjs";
@@ -632,10 +632,8 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, erased
     for (const server of after.servers ?? []) {
       if (had.has(server.name)) continue;
       const kind = accountKindOf(server, connectorCatalog);
-      if (!personal && kind !== null && normalizeEmail(server.owner) === normalizeEmail(caller.email)) {
-        const account = kind === "database" ? "services" : kind;
-        if (accountRefused(tenant, caller.email, account)) throw new ChangeError(refusedMessage(account), { code: "forbidden", status: 403 });
-      }
+      const refused = !personal && kind !== null && normalizeEmail(server.owner) === normalizeEmail(caller.email) ? refusedKind(tenant, caller.email, kind) : null;
+      if (refused !== null) throw new ChangeError(refusedMessage(refused), { code: "forbidden", status: 403 });
       if (!personal && isMessagingServer(server) && !can(tenant, caller.email, CAPABILITY.write)) throw new ChangeError("a WhatsApp or Telegram account is added by linking it, from the Connections page", { code: "forbidden", status: 403 });
       if (server.hosted?.kind === "google-workspace" && (await googleNameTaken(server.name, server.owner))) throw new ChangeError(`the name "${server.name}" was used by another account here: choose another name`, { code: "name_taken", status: 409 });
     }

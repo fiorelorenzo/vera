@@ -61,7 +61,7 @@ export function AccountsBlock({
               {t(`com_tenant_settings_accounts_${kind}` as const)}
             </legend>
             <div className="clear-left flex flex-wrap items-center gap-2">
-              <span className="text-text-secondary text-xs">
+              <span className="text-text-secondary w-full text-xs sm:w-auto">
                 {t('com_tenant_settings_accounts_not_for')}
               </span>
               <ToggleChip

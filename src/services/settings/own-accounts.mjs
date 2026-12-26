@@ -8,6 +8,7 @@ import { CAPABILITY } from "./fields.mjs";
 
 /** The kind of account a catalog entry connects: one of `ACCOUNT_KINDS`, or `"database"`. */
 export function accountKindOfEntry(entry) {
+  if (entry?.id === "github") return "github";
   if (entry?.auth?.kind === "hosted") return "google";
   if (entry?.auth?.kind === "messaging") return entry.auth.hosted === "openwa" ? "whatsapp" : "telegram";
   return entry?.auth?.kind === "database" ? "database" : "services";
@@ -19,10 +20,16 @@ export function accountKindOf(server, catalog) {
   return id ? accountKindOfEntry(catalog.get?.(id)) : null;
 }
 
+/** What a connector of `kind` is besides the App or database it names: GitHub's and a database's are services from the list too. */
+const listedAs = (kind) => (kind === "database" || kind === "github" ? "services" : kind);
+
+/** The refused kind that keeps `email` from connecting a connector of `kind`, or null: GitHub's is refused with GitHub or with the list's services. */
+export const refusedKind = (tenant, email, kind) => [...new Set([kind === "database" ? "services" : kind, listedAs(kind)])].find((each) => accountRefused(tenant, email, each)) ?? null;
+
 /** Whether connecting their own account of the catalog entry's kind is `email`'s without a capability. */
 export const entryIsOpen = (tenant, email, entry) => {
   const kind = accountKindOfEntry(entry);
-  return kind !== "database" && accountAccess(tenant, email, kind) === "open";
+  return kind !== "database" && refusedKind(tenant, email, kind) === null && accountAccess(tenant, email, listedAs(kind)) === "open";
 };
 
 const NAMES = { google: "a Google account", services: "a service from the list", whatsapp: "WhatsApp", telegram: "Telegram", browser: "a browser", machine: "a machine", plan: "a Claude or ChatGPT plan", github: "GitHub" };
@@ -36,8 +43,8 @@ export const refusedMessage = (kind) => `Your administrator does not allow conne
  */
 export function ownConnectorNeeds(tenant, email, kind) {
   if (kind === null) return { capability: CAPABILITY.addCustom };
-  const account = kind === "database" ? "services" : kind;
-  if (accountRefused(tenant, email, account)) return { refused: refusedMessage(account) };
-  if (kind !== "database" && accountAccess(tenant, email, account) === "open") return { open: true };
+  const refused = refusedKind(tenant, email, kind);
+  if (refused !== null) return { refused: refusedMessage(refused) };
+  if (kind !== "database" && accountAccess(tenant, email, listedAs(kind)) === "open") return { open: true };
   return { capability: CAPABILITY.addSupported };
 }
