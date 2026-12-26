@@ -226,8 +226,7 @@ const FileItem = React.memo(function FileItem({
         error?.message?.includes('local files') ||
         errorWithResponse?.response?.data?.error?.includes('local files') ||
         errorWithResponse?.response?.status === 403 ||
-        errorString.includes('local files') ||
-        errorString.includes('403');
+        errorString.includes('local files');
 
       return isLocalFileError
         ? localize('com_sources_download_local_unavailable')

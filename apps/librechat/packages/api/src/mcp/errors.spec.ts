@@ -12,8 +12,38 @@ import {
   createScheduledMCPTransportError,
   ScheduledMCPBearerError,
   MCPAuthenticationRejectedError,
+  isMCPAuthorizationFailure,
 } from './errors';
 import { OboTokenResolutionError } from './oauth/obo';
+
+describe('isMCPAuthorizationFailure', () => {
+  it('is told by status, type, protocol wording or a sign-in step of this server', () => {
+    const failures = [
+      new StreamableHTTPError(401, 'no'),
+      new UnauthorizedError(),
+      Object.assign(new Error('refused'), { status: 403 }),
+      new Error('Non-200 status code (401)'),
+      Object.assign(new Error('gone'), { name: 'ReauthenticationRequiredError' }),
+      new Error('OAuth handling timeout after 5ms'),
+      new Error('Pending OAuth flow reused - return early'),
+    ];
+    for (const error of failures) {
+      expect([error.message, isMCPAuthorizationFailure(error)]).toEqual([error.message, true]);
+    }
+  });
+
+  it('never takes a number or a word found inside a text, nor a tool’s own error', () => {
+    const others = [
+      new Error('the file is now 30b758401511, so nothing was sent'),
+      new Error('cannot read /home/authentication/403-unauthorized.pdf'),
+      new Error('the OAuth section of the page is 401 words long'),
+      new McpError(ErrorCode.InternalError, 'HTTP 401'),
+    ];
+    for (const error of others) {
+      expect([error.message, isMCPAuthorizationFailure(error)]).toEqual([error.message, false]);
+    }
+  });
+});
 
 describe('MCP initialization propagation', () => {
   it.each([

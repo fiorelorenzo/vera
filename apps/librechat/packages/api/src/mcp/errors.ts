@@ -102,6 +102,26 @@ export function isOAuthAuthenticationError(error: unknown): boolean {
   );
 }
 
+/** What this server says of its own sign-in steps (`OAuth flow initiated - return early`, `OAuth handling timeout`). */
+const OWN_OAUTH_MESSAGE = /^(?:(?:pending|proactive) )?oauth\b/i;
+
+/**
+ * Whether a failed call or connection failed on authentication: by its status, its type, the protocol's own wording or
+ * one of this server's sign-in steps. A number or a word anywhere in a text is no evidence: a file's digest holds `401`
+ * as easily as a path holds `authentication`. A tool's own JSON-RPC error never is one.
+ */
+export function isMCPAuthorizationFailure(error: unknown): boolean {
+  if (!(error instanceof Error) || error instanceof McpError) {
+    return false;
+  }
+  return (
+    isMCPTransportAuthenticationError(error) ||
+    isOAuthAuthenticationError(error) ||
+    error.name === 'ReauthenticationRequiredError' ||
+    OWN_OAUTH_MESSAGE.test(error.message)
+  );
+}
+
 /** The SDK's wording when the standalone `GET` SSE stream could not be opened. */
 const SDK_SSE_OPEN_FAILED = 'Failed to open SSE stream';
 
