@@ -192,7 +192,8 @@ async function end(grantId, reason) {
     )
     .lean();
   await destroyGrant(grantId);
-  if (record) {
+  /* One never announced, its app's code never made, ends without a word as it began. */
+  if (record && record.issued !== false) {
     await audit('outside_access.ended', record, { type: 'system', name: 'vera' }, { reason });
   }
 }

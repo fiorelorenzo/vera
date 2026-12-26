@@ -391,3 +391,17 @@ test("a write Hindsight refuses because the archive's work waits says why, for t
     await close(server);
   }
 });
+
+test("what an app saved is compared with no rule and no skill, so it proposes no change to one", async () => {
+  const fake = await fakeHindsight({ facts: [{ ...POSTS_MEMORY, tags: ["app:claude-code"] }] });
+  const callModel = refusingForcedTools(async (request) => ({ stopReason: "tool_use", content: [{ type: "tool_use", name: request.toolChoice, input: request.toolChoice === "record_merges" ? { merges: [] } : { verdicts: [] } }] }));
+  try {
+    await withWorld({ bank: "sam", skill: null, team: null }, async (env) => {
+      const report = await cleanBank({ hindsightUrl: fake.url, hindsightKey: KEY, bank: "sam", trigger: "manual", staleExperienceDays: 180, callModel, conflicts: env.conflicts, library: env.library, now: () => NOW });
+      assert.equal(report.outcome, "done", report.errors.join("; "));
+      assert.deepEqual([report.counts.libraryModelCalls, report.counts.libraryProposals], [0, 0]);
+    });
+  } finally {
+    await close(fake.server);
+  }
+});

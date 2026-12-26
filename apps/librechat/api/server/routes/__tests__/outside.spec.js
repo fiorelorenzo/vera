@@ -849,6 +849,23 @@ describe('the request screen', () => {
     expect((await (await details(local, program, users.ada)).json()).app.local).toBe(true);
   });
 
+  it('shows the publisher first in a push of an app Vera does not know, and its own name for one it does', async () => {
+    const { pushName } = require('~/server/services/outside/notices');
+    expect(pushName(AGENDA, 'Claude Desktop (agenda-rapida.example)')).toBe(
+      'agenda-rapida.example (Claude Desktop)',
+    );
+    expect(pushName(CLAUDE_CODE, 'Claude Code')).toBe('Claude Code');
+  });
+
+  it('records no end for an access never announced, its app’s code never made', async () => {
+    const visit = browser();
+    const request = await ask(visit);
+    expect((await decide(visit, request, users.ada, { accept: true })).status).toBe(200);
+    await outsideAccess().endForUser(String(users.ada._id), 'closed');
+    expect((await record()).endedAt).toBeInstanceOf(Date);
+    expect(await audited()).toEqual([]);
+  });
+
   it('D1: refuses a length past the administrator’s longest access', async () => {
     const visit = browser();
     const request = await ask(visit);

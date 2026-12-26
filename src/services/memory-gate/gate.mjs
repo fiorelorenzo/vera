@@ -149,6 +149,15 @@ function takeMeta(params, key) {
   return typeof value === "string" && value !== "" ? value : undefined;
 }
 
+/** Tags that say a memory is an app's: the head alone writes them, for what an app saves (`X-Memory-Tags`). */
+const APP_TAG = /^(app|access):/i;
+
+/** Whether `value` holds a `tags` list with such a tag, however deep. */
+const namesAppTag = (value) =>
+  value !== null && typeof value === "object" && Object.entries(value).some(([key, inner]) => (key === "tags" && Array.isArray(inner) ? inner.some((tag) => APP_TAG.test(String(tag))) : namesAppTag(inner)));
+
+const APP_TAG_REFUSED = "memory gate: the app: and access: tags are Vera's own, for what an outside app saves";
+
 /** The tags a call of `name` carries: the caller's and those of the voice it says is calling (`voices(agent)`); a write of an agent that is no voice is refused. */
 function tagsFor(caller, agent, name, voices, rpcId) {
   if (agent === undefined || !voices) return caller.tags;
@@ -185,6 +194,8 @@ function guardMcp(json, bank, caller, voices, recalls, sources) {
     const tags = withProject(params, own);
     if (DENIED_TOOLS.has(name)) throw new Refusal(403, `memory gate: ${name} is not available through the gate`, message.id ?? null);
     const args = params?.arguments;
+    /* A read may filter by them; a write may not claim them. */
+    if (!READ_TOOL.test(String(name)) && namesAppTag(args)) throw new Refusal(403, APP_TAG_REFUSED, message.id ?? null);
     if (args && typeof args === "object") {
       for (const key of ["bank_id", "bank"]) {
         if (key in args && args[key] !== bank) throw new Refusal(403, "memory gate: a tool call may not name another bank", message.id ?? null);
@@ -370,6 +381,8 @@ function refusedRest(method, rest) {
 function guardRest(json, method, rest, tags) {
   if (!json || typeof json !== "object") return json;
   if (method === "POST" && rest === "/memories/recall" && !Array.isArray(json) && !("prefer_observations" in json)) json.prefer_observations = true;
+  /* A voice's or a machine's write claims none of an app's tags, whatever its body says. */
+  if (method !== "GET" && !READ_REST.test(rest) && namesAppTag(json)) throw new Refusal(403, APP_TAG_REFUSED);
   if (tags.length === 0) return json;
   if (method === "POST" && rest === "/memories" && Array.isArray(json.items)) {
     for (const item of json.items) if (item && typeof item === "object") item.tags = union(Array.isArray(item.tags) ? item.tags : [], tags);
