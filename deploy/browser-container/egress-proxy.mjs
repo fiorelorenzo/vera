@@ -104,6 +104,24 @@ export function isAllowed(rules, host, port) {
 }
 
 /**
+ * Whether a request's length can be read one way only. The parser already refuses two `Content-Length`, one beside `Transfer-Encoding` and a
+ * folded header; a coding other than a plain `chunked` it accepts, and would not be sent on as it came.
+ * @param {import("node:http").IncomingMessage} req
+ */
+export const plainlyFramed = (req) => {
+  const coding = req.headers["transfer-encoding"];
+  return coding === undefined || coding.trim().toLowerCase() === "chunked";
+};
+
+/** An answer's headers without what was about the upstream's connection: it is closed after one request, the caller's is not. */
+export const answerHeaders = (headers) => {
+  const rest = { ...headers };
+  delete rest.connection;
+  delete rest["keep-alive"];
+  return rest;
+};
+
+/**
  * `mode` is `allowlist` (the default: only the hosts of `rules`) or `public` (any host, by the address it resolves to alone). `resolve` and `isPublic` are
  * seams for a test that has no public address to connect to; `isPublic` defaults to the public ranges minus this container's own networks.
  * `refuse`, when given, is asked first, for each request and each CONNECT, with the host (an address literal included) and the port: a string is the reason it is refused, `null` lets the
@@ -156,7 +174,7 @@ export function createEgressProxy({ rules = [], mode = "allowlist", resolve = as
   });
   const endRequest = (req, res) => (res.headersSent ? res.destroy() : res.writeHead(502, { "content-type": "text/plain" }).end("egress error\n"));
 
-  const server = createHttpServer(guarded(async (req, res) => {
+  const server = createHttpServer({ insecureHTTPParser: false }, guarded(async (req, res) => {
     // Proxy requests carry an absolute URI; anything else is somebody talking to the proxy as a web server.
     let url;
     try {
@@ -172,14 +190,16 @@ export function createEgressProxy({ rules = [], mode = "allowlist", resolve = as
       deny(url.hostname, port, verdict.reason);
       return void res.writeHead(403, { "content-type": "text/plain" }).end(`egress denied: ${verdict.reason}\n`);
     }
+    if (!plainlyFramed(req)) return void res.writeHead(400, { "content-type": "text/plain" }).end("egress denied: the request's length is not plainly said\n");
     const headers = { ...req.headers };
     for (const h of ["proxy-connection", "proxy-authorization", "connection", "keep-alive", "te", "trailer", "upgrade"]) delete headers[h];
     // The allowlist judged `url.host`, so that is the Host the upstream gets. Forwarding the
     // caller's own Host would let a client name one allowlisted host and ask a shared edge (a CDN)
     // for another site behind the same address.
     headers.host = url.host;
-    const out = httpRequest({ host: verdict.address, port, method: req.method, path: `${url.pathname}${url.search}`, headers, setHost: false, timeout: connectTimeoutMs }, (up) => {
-      res.writeHead(up.statusCode ?? 502, up.headers);
+    // A connection of its own for each request (`agent: false`): a pooled one carries the next caller's bytes after whatever this one left on it.
+    const out = httpRequest({ host: verdict.address, port, method: req.method, path: `${url.pathname}${url.search}`, headers, setHost: false, agent: false, timeout: connectTimeoutMs }, (up) => {
+      res.writeHead(up.statusCode ?? 502, answerHeaders(up.headers));
       up.pipe(res);
     });
     out.on("timeout", () => out.destroy(new Error("upstream timeout")));
