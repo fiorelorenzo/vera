@@ -40,6 +40,10 @@ export interface MCPLastToolListMethods {
     key: string,
     credential?: string,
   ) => Promise<string | null>;
+  /** What a person's row for a server holds, whatever its key: to say why a list was not found. */
+  findMCPKeptRow: (
+    scope: MCPLastToolListScope,
+  ) => Promise<{ key: string; credential?: string; list: boolean } | null>;
   /** Removes the row unless it is a list kept under this sign-in. */
   deleteMCPListUnlessUnder: (scope: MCPLastToolListScope, credential: string) => Promise<void>;
   /** Removes a kept list, unless it is of the sign-in given, and never a note. */
@@ -121,6 +125,15 @@ export function createMCPLastToolListMethods(
   }
 
   return {
+    async findMCPKeptRow({ userId, serverName }) {
+      const found = await collection().findOne(
+        { _id: listId(userId, serverName) },
+        { projection: { key: 1, credential: 1, expireAt: 1 } },
+      );
+      return found
+        ? { key: found.key, credential: found.credential, list: found.expireAt == null }
+        : null;
+    },
     async findMCPServerHold({ userId, serverName }, key) {
       const found = await collection().findOne({
         _id: listId(userId, serverName),
