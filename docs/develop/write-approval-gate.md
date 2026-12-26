@@ -15,26 +15,8 @@ server. Because it is the SDK and not the model that pauses, it holds when the m
 
 ## What the card shows
 
-The card is drawn by the head from the interrupt's own arguments, never from the model's prose or a server's declaration, so it cannot say anything the call will not do. The composer panel (`docs/develop/head/approvals.md`, "The message preview in the approval panel") shows an "Anteprima del messaggio" for `send_gmail_message_mcp_<server>` and the WhatsApp text and reply verbs (`MessageSendText_mcp_openwa`, `MessageReply_mcp_openwa`), and every other gated tool keeps the JSON block.
+The card is drawn by the head from the interrupt's own arguments, never from the model's prose or a server's declaration, so it cannot say anything the call will not do. A call that is a message is drawn on the message card (`docs/develop/head/approvals.md`, "The message card"): it follows the person's edits, shows each recipient's real address with a name that claims another domain said, rebuilds a formatted body from an allow-list into a frame with no scripts and no network, and fetches nothing before the yes. Every other gated tool keeps the JSON block.
 
-- **The preview follows what will run.** With Edit active it is drawn from the edited JSON, and
-  it is hidden while that JSON is invalid.
-- **Recipients are bounded, never dropped.** Real addresses, the display name as secondary text and
-  flagged when it holds an `@` or another domain, Bcc marked hidden from the others, a count. Each
-  row draws its first three addresses with "Showing 3 of 4000" and "Show all 4000"; a long subject,
-  address or value is cut with its length on the control; opened, a list or text scrolls inside a
-  box of its own. A flagged address that is not drawn is counted beside the control. Without a bound, a
-  send of 4000 recipients would put Approve far below the screen; now it is one
-  scroll away, and the whole list is one tap away.
-- **What the server adds is listed in amber, not drawn:** `reply_all` (with a `thread_id`) and
-  `forward_message_id` (recipients and content the arguments do not carry), the Gmail signature,
-  `quote_original`, the `Re: ` subject prefix, the HTML part the server generates, the quoted
-  WhatsApp message. A forward takes a separate path in `workspace-mcp`, so the reply options and
-  `attachments` it ignores are listed as ignored, not as sent.
-- **A message is shown as it will arrive, and nothing is fetched before approval.** An HTML body
-  is rebuilt from an allow-list into a frame with no scripts and no network, its links listed
-  underneath with their addresses, its images named; a chat message's markers are drawn as the chat
-  reads them. A toggle shows the escaped source of an HTML body.
 - **The card in the thread cannot decide blind.** The panel's Collapse reveals the
   thread's own card, which has no arguments. Its decisions, its Edit text and its Submit stay
   disabled, with a line and an "Open the review" button, until the panel is expanded and drawing
