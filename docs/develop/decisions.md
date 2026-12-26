@@ -646,3 +646,10 @@ Why one language: Vera had eight ways to draw a card or ask a question, each wit
 **Status icons are fixed.** Approved a circled check, Declined a circled x, Waiting a clock, Failed a warning triangle, Stopped a circle with a small square. Declined and Failed never share an icon, because a person declined one and the other broke.
 
 **A release is verified only where the project says how (LOR-1757).** `verify` sits on the delivery step it judges (`preview.verify`, `production.verify`), with an address that is required, and there is no command form: the service runs nothing of a project's on its own host. A workflow that fails counts as a failed release and follows `onFail`. A revert is merged on the owner's yes and released by nothing but the repository itself. The Code page of Settings sets it under its step (LOR-1761).
+
+## Documentation
+
+**A page belongs to one reader, and CI holds it to the code.** `docs/` has a folder for who uses, administers, self-hosts, operates and develops Vera, because
+pages written one after another for whoever built a feature left everyone else to search them. `pnpm run check` fails on a dead link, on a setting, command,
+service, route or file the sources no longer have, and on a page no door lists: a page nobody is told to read goes stale unnoticed. A change a person sees with no
+page under `use` or `administer` is only a warning on the pull request, since most such changes need none and a required check would be met with filler.
