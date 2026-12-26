@@ -33,6 +33,8 @@ export type ModelGroup = {
   kind: string;
   service?: string;
   accountId?: string;
+  /** The person's own API key pays for these models. */
+  own?: boolean;
   models: ModelChoice[];
 };
 
@@ -80,6 +82,7 @@ export const groupsOf = (groups: TModelChoiceGroup[] | undefined): ModelGroup[] 
       kind: group.kind,
       service: group.service,
       accountId: group.accountId,
+      ...(group.own === true ? { own: true } : {}),
       models: group.models.map((model) => ({
         ...model,
         groupId: group.id,

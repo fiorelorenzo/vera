@@ -6,6 +6,7 @@ import type {
 } from '~/types';
 import { loadAnthropicVertexCredentials, getVertexCredentialOptions } from './vertex';
 import { checkUserKeyExpiry, isEnabled, mergeHeaders, subscriptionFetch } from '~/utils';
+import { markOwnKey, ownKeyFor } from '~/utils/ownKey'; // TENANT-ONLY
 import { resolveEndpointRuntime } from '~/types';
 import { getLLMConfig } from './llm';
 
@@ -27,6 +28,8 @@ export async function initializeAnthropic(
 
   let credentials: Record<string, unknown> = {};
   let vertexOptions: { region?: string; projectId?: string } | undefined;
+  /** TENANT-ONLY: the person's own key, which stands in for the installation's. */
+  let ownKey: string | undefined;
 
   /** @type {undefined | import('librechat-data-provider').TVertexAIConfig} */
   const vertexConfig = appConfig?.endpoints?.[EModelEndpoint.anthropic]?.vertexConfig;
@@ -50,10 +53,13 @@ export async function initializeAnthropic(
     }
   } else {
     const isUserProvided = ANTHROPIC_API_KEY === 'user_provided';
+    ownKey = await ownKeyFor({ user, endpoint, model: model_parameters?.model as string });
 
-    const anthropicApiKey = isUserProvided
-      ? await db.getUserKey({ userId: user?.id ?? '', name: EModelEndpoint.anthropic })
-      : ANTHROPIC_API_KEY;
+    const anthropicApiKey =
+      ownKey ??
+      (isUserProvided
+        ? await db.getUserKey({ userId: user?.id ?? '', name: EModelEndpoint.anthropic })
+        : ANTHROPIC_API_KEY);
 
     if (!anthropicApiKey) {
       throw new Error('Anthropic API key not provided. Please provide it again.');
@@ -86,6 +92,9 @@ export async function initializeAnthropic(
   };
 
   const result = getLLMConfig(credentials, clientOptions);
+  if (ownKey != null) {
+    markOwnKey(result.llmConfig);
+  }
 
   /**
    * TENANT-ONLY: a subscription model (Claude through the subscription proxy) carries the person's prefix in the `model` of

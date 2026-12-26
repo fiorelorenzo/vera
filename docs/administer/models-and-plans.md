@@ -10,6 +10,10 @@ Which models Vera answers with, and who pays. Open **Settings**, then **Models a
 
 A pasted key is saved sealed and never shown again. Press **Test the provider** before you save.
 
+## People with their own key
+
+A person whose role holds **A model API key of their own** can add their key of one of your providers under **Settings**, **Account**. Their own chats then spend it instead of yours, and you see only that they have one.
+
 ## The rest of the page
 
 - **Models by job**: which model does the small jobs, such as titles.

@@ -46,7 +46,10 @@ export function useSettingsContext(): SettingsContextValue {
   const langfuseConnectionAccess = startupConfig?.langfuseConnectionAccess === true;
   const langfusePromptSyncAccess = startupConfig?.langfusePromptSyncAccess === true;
   const adminPanelURL = startupConfig?.adminPanelURL ?? '';
-  const planAccountsEnabled = offeredServices(startupConfig?.modelChoices).length > 0;
+  /* The person's own accounts: a plan to sign in to, or their own API key (a stored key must stay removable, whatever the permission says). */
+  const planAccountsEnabled =
+    offeredServices(startupConfig?.modelChoices).length > 0 ||
+    startupConfig?.ownKeysEnabled === true;
   const quickPromptsEnabled = startupConfig?.quickPromptsEnabled === true;
   const isLocalProvider = user?.provider === 'local';
   const emailEnabled = startupConfig?.emailEnabled === true;

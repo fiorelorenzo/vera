@@ -154,6 +154,7 @@ export const CAPABILITIES = [
   'accounts.machine',
   'accounts.plan',
   'accounts.github',
+  'accounts.key',
 ] as const;
 
 /**
@@ -252,6 +253,10 @@ const CAPABILITY_KEYS = {
   'accounts.github': [
     'com_tenant_settings_cap_accounts_github',
     'com_tenant_settings_cap_accounts_github_help',
+  ],
+  'accounts.key': [
+    'com_tenant_settings_cap_accounts_key',
+    'com_tenant_settings_cap_accounts_key_help',
   ],
 } as const satisfies Record<Capability, readonly [TranslationKeys, TranslationKeys]>;
 

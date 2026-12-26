@@ -248,12 +248,24 @@ export function createRelayHandler({ plan = null, key, apiKey, accounts, proxyUr
       return answerFromPlan(res, { proxyUrl: settled.subscription.url, service: provider.service, clientKey: settled.subscription.apiKey(), list: settled.accounts, path, headers: req.headers, json: call, record, row });
     }
     if (provider.kind === "bedrock") return answerFromBedrock(res, { bedrock: bedrockFor(provider, modelId), json: call, headers: req.headers, record, row });
-    const { url, auth } = keyEndpoint(provider, readKey(provider));
+    let personKey;
+    try {
+      personKey = settled.ownKey ? await settled.ownKey() : null;
+    } catch (err) {
+      if (err instanceof JobWaitingError) return sendError(res, 503, `memory model relay: ${err.message}`, "overloaded_error");
+      throw err;
+    }
+    const { url, auth } = keyEndpoint(provider, personKey ?? readKey(provider));
     let answer;
     try {
       answer = await post({ url, auth, headers: req.headers, json: call });
     } catch {
       return sendError(res, 502, `memory model relay: the provider "${provider.id}" did not answer`, "api_error");
+    }
+    // A refusal of the person's own key may repeat part of it: its words stop here.
+    if (personKey !== null && answer.statusCode >= 400) {
+      answer.resume();
+      return sendError(res, answer.statusCode, `memory model relay: the provider refused the call on the person's own API key`, "api_error");
     }
     return passOn(res, answer, record, row);
   }

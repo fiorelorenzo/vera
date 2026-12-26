@@ -120,7 +120,7 @@ test("given the permission, a member connects a calendar, schedules a chat and i
   // The administrator, from People and roles: a role as "Add role" makes it, then the person.
   await administer([{ op: "set", path: ["roles"], value: [{ name: "team", capabilities: {}, members: [], voices: ["*"], connectors: ["*"] }] }]);
   await administer([{ op: "append", path: ["roles", 0, "members"], value: MIA.email }]);
-  assert.deepEqual(cannotConnect(await tenantNow(), MIA.email), ["google", "services", "whatsapp", "telegram", "browser", "machine", "plan", "github"], "a fresh installation gives nothing of this");
+  assert.deepEqual(cannotConnect(await tenantNow(), MIA.email), ["google", "services", "whatsapp", "telegram", "browser", "machine", "plan", "github", "key"], "a fresh installation gives nothing of this");
   assert.ok(sectionsOf(await tenantNow(), MIA.email).has("schedules"));
 
   // Before the permission: refused at the service, saying who gives it, and nothing is written.

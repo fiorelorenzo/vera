@@ -205,6 +205,10 @@ panel offered add/edit/remove to the ADMIN role only (it is no longer drawn at a
   `TenantSettings/__tests__/usage.panel.test.tsx`.
 - **Ledger on**: `src/render/render-librechat.mjs` writes `transactions: { enabled: true }` for every tenant.
 
+## A person's own API key
+
+`packages/api/src/utils/ownKey.ts` (TENANT-ONLY). The initializers of the Anthropic, OpenAI, Google and custom endpoints, and the cross-endpoint summaries of `createRun`, call `ownKeyFor({ user, endpoint, model })`: for a model of a key provider in `TENANT_MODEL_PROVIDERS` it asks the Settings service (`GET /v1/accounts/own-key`, the signed identity of the session) every time a client is built, waits for a service that is restarting and refuses one that cannot say. A key of their own is the client's key; a stored one that is off throws `own_key_off`. The client carries a callback that marks a 401, 402, 403 or a spent quota as `own_key_refused` or `own_key_no_credit` and drops the provider's words, which `terminal.ts` turns into the sentence in the person's language. Vertex and Azure take no personal key. The head's routes forward `POST /api/tenant/accounts/keys` and `DELETE /api/tenant/accounts/keys/:provider`, and never `own-key`.
+
 ## The subscription prefix
 `docs/operate/subscription-proxy.md` and `docs/self-host/tenants.md` (kind `subscription`) have the host's half: each person signs in to their
 own Claude and ChatGPT (Codex) subscription from Settings, Accounts, the accounts live in the subscription proxy (CLIProxyAPI), and

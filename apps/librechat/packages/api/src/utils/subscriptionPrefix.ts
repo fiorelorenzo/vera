@@ -79,7 +79,7 @@ const REASON_CODES: Readonly<Record<string, string>> = {
 const KEPT_ROUTE_MS = 30_000;
 
 /** How long a call waits for a service that is away, and how often it looks. */
-const AWAY_MS = 90_000;
+export const AWAY_MS = 90_000;
 const AWAY_STEP_MS = 1500;
 /** No connection was made: the name does not resolve or nothing listens there, as while a container is replaced. */
 const NOT_CONNECTED = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'EHOSTUNREACH']);
@@ -217,7 +217,7 @@ function neverConnected(error: unknown): boolean {
 }
 
 /** {@link AWAY_STEP_MS}, or less when the call is stopped: the signal's reason is thrown then. */
-function pause(signal: AbortSignal | null | undefined): Promise<void> {
+export function pause(signal: AbortSignal | null | undefined): Promise<void> {
   return new Promise((resolve, reject) => {
     if (signal?.aborted === true) {
       reject(signal.reason);
@@ -290,7 +290,7 @@ function serviceOfEntry(entry: unknown): string | undefined {
 }
 
 /** The signed identity the Settings service reads (audience `settings`), by the head's one signer (`tenantPlaceholders.ts`); empty when it cannot sign. */
-function settingsIdentity(uid: string, email: string, tenantId?: string): string {
+export function settingsIdentity(uid: string, email: string, tenantId?: string): string {
   const signed = resolveTenantPlaceholders('{{VERA_IDENTITY:settings}}', {
     id: uid,
     email,

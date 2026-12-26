@@ -48,6 +48,7 @@ const CAPABILITIES = Object.freeze([
   'accounts.machine',
   'accounts.plan',
   'accounts.github',
+  'accounts.key',
 ]);
 /** What a grant holds besides itself (`IMPLIED` in `src/tenant/capabilities.mjs`). */
 const IMPLIED = Object.freeze({

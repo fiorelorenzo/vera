@@ -7,6 +7,7 @@
 //   - a sealed file under `secrets/` that no key names any more (removing a name never deleted its file): an orphan, listed so a rekey still moves it
 //   - the hosted accounts: a Google account's client file (sealed, in the credentials folder), its sign-in (the container's own file under `data/gws-accounts`), and the
 //     WhatsApp and Telegram sessions, which live in their container's volume (listed, never touched)
+//   - a person's own API keys (`own-keys.mjs`): a sealed file each under `own-keys/` of the credentials folder, named by its index
 import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { defaultStateDir } from "../../secrets/browser-gate-key.mjs";
@@ -16,6 +17,7 @@ import { credentialRootFor } from "../../render/render-env.mjs";
 import { canonical, openSecretIndex, sealedFilesIn } from "../../secrets/secret-index.mjs";
 import { typedSecrets } from "../../secrets/secret-schema.mjs";
 import { credentialAad } from "../../secrets/vault.mjs";
+import { ownKeyAad, ownKeyFile, readOwnKeyIndex } from "./own-keys.mjs";
 import { isPersonal, ownerOf } from "./personal.mjs";
 import { refsOfServer } from "./servers.mjs";
 
@@ -87,6 +89,12 @@ export function censusOf({ tenant, roots }) {
   for (const name of sealedFilesIn(roots.credentials)) {
     if (named.has(`secrets/${name}.secret`)) continue;
     records.push({ id: `orphan/${name}`, type: "token", ...held, origin: "orphan", note: "a sealed file no key of secrets: names", store: { kind: "sealed-file", root: "credentials", path: `secrets/${name}.secret`, aad: credentialAad(tenantId, `secrets/${name}`) } });
+  }
+
+  for (const [userId, person] of Object.entries(readOwnKeyIndex(roots.credentials))) {
+    for (const providerId of Object.keys(person.keys)) {
+      records.push({ id: `own-key/${userId}/${providerId}`, type: "token", class: "personal", owner: person.email, roles: [], origin: "own-key", note: "a person's own key of a model provider", store: { kind: "sealed-file", root: "credentials", path: ownKeyFile(userId, providerId), aad: ownKeyAad(tenantId, userId, providerId) } });
+    }
   }
 
   for (const server of hostedOf(tenant, "google-workspace")) {

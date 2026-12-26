@@ -39,7 +39,7 @@ export const RecordSchema = z
     class: z.enum(SECRET_CLASSES),
     owner: z.string().nullable(),
     roles: z.array(z.string()),
-    origin: z.enum(["machine-key", "credential", "orphan", "github", "hosted"]),
+    origin: z.enum(["machine-key", "credential", "orphan", "github", "hosted", "own-key"]),
     note: z.string().nullable().default(null),
     store: StoreSchema,
   })

@@ -16,4 +16,4 @@ Open **Settings**, then **Account**, and find **My usage**: what your chats and 
 
 ## Your plan accounts
 
-**Settings**, **Account** also has your Claude and ChatGPT accounts, where the installation uses plans. **Settings**, **Your models** shows what runs on them.
+**Settings**, **Account** also has your Claude and ChatGPT accounts, where the installation uses plans, and your own API key, where you have the permission ([Connecting your accounts](connected-accounts.md)). **Settings**, **Your models** shows what runs on them.

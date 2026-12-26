@@ -324,6 +324,22 @@ describe('/api/tenant/accounts', () => {
     expect(upstream.seen).toHaveLength(0);
   });
 
+  it('forwards a person’s own API key and its removal, and no way to read a key back', async () => {
+    await request(app)
+      .post('/api/tenant/accounts/keys')
+      .send({ provider: 'claude', key: 'sk-own', uid: 'u-bob' })
+      .expect(200);
+    await request(app).delete('/api/tenant/accounts/keys/claude').expect(200);
+    await request(app).post('/api/tenant/accounts/keys').send({ provider: 'claude' }).expect(400);
+    await request(app).delete('/api/tenant/accounts/keys/..%2Fx').expect(404);
+    await request(app).get('/api/tenant/accounts/own-key?provider=claude').expect(404);
+    await request(app).get('/api/tenant/accounts/keys').expect(404);
+    expect(upstream.seen.map((c) => `${c.method} ${c.url} ${c.body}`)).toEqual([
+      'POST /v1/accounts/keys {"provider":"claude","key":"sk-own"}',
+      'DELETE /v1/accounts/keys/claude ',
+    ]);
+  });
+
   it("passes the service's refusal through with its status", async () => {
     upstream.behaviour.status = 403;
     upstream.behaviour.body = { ok: false, code: 'forbidden', message: 'no' };

@@ -11,10 +11,11 @@
  *
  * Only the routes in `ROUTES` are forwarded, by method and exact shape; anything else is the app's 404. The body sent on
  * is rebuilt from the fields the service reads (`service`; `state` and `redirectUrl`; `state` and `choice`; `name` and `grants`
- * (`who`, `models`); `service`, `autoSwitch` and `account`; `job` and `ref`), never passed through, and the only query names forwarded are `state`,
+ * (`who`, `models`); `service`, `autoSwitch` and `account`; `job` and `ref`; `provider` and `key`, a person's own API key, which is never logged),
+ * never passed through, and the only query names forwarded are `state`,
  * `service` and, on `choices`, `person`. The service's `route` read (the
- * prefixes a turn tries) is the model client's own call (`packages/api/src/utils/subscriptionPrefix.ts`) and is not a
- * route here: no browser can ask for a prefix. The person's own `Authorization` and cookies are never forwarded. A session that
+ * prefixes a turn tries) is the model client's own call (`packages/api/src/utils/subscriptionPrefix.ts`) and `own-key` (a person's key) is
+ * `ownKey.ts`'s: neither is a route here, so no browser can ask for a prefix or a key. The person's own `Authorization` and cookies are never forwarded. A session that
  * cannot be signed is a 401 and nothing is forwarded. The service's status and JSON body pass through; other response
  * headers are dropped and the answer is `no-store`.
  */
@@ -48,6 +49,8 @@ const ROUTES = [
   ['GET', /^\/choices\/?$/, 'choices'],
   ['GET', /^\/jobs\/?$/, 'jobs'],
   ['PUT', /^\/jobs\/?$/, 'setJob'],
+  ['POST', /^\/keys\/?$/, 'addKey'],
+  ['DELETE', /^\/keys\/([^/]+)$/, 'removeKey'],
   ['PUT', /^\/([^/]+)\/access\/?$/, 'access'],
   ['DELETE', /^\/([^/]+)$/, 'remove'],
 ];
@@ -57,6 +60,9 @@ const MAX_MODELS = 200;
 const MAX_WHO_CHARS = 254;
 const MAX_MODEL_CHARS = 200;
 const MAX_NAME_CHARS = 200;
+const MAX_KEY_CHARS = 4096;
+/** A provider id of the tenant file. */
+const PROVIDER_ID = /^[a-z][a-z0-9-]{0,63}$/;
 
 /** Read per request: the deployment's env, and a test flips it. */
 function upstream() {
@@ -72,8 +78,9 @@ const routeOf = (method, path) => {
   for (const [m, re, kind] of ROUTES) {
     const match = m === method ? re.exec(path) : null;
     if (match) {
-      const withId = kind === 'remove' || kind === 'access';
-      if (withId && !ACCOUNT_ID.test(decodeSegment(match[1]))) {
+      const withId = kind === 'remove' || kind === 'access' || kind === 'removeKey';
+      const shape = kind === 'removeKey' ? PROVIDER_ID : ACCOUNT_ID;
+      if (withId && !shape.test(decodeSegment(match[1]))) {
         return null;
       }
       return { kind, id: withId ? decodeSegment(match[1]) : null };
@@ -151,6 +158,18 @@ function plan(req, route) {
       }
       return { path: `/v1/accounts/next?service=${service}` };
     }
+    case 'addKey': {
+      const { provider, key } = req.body ?? {};
+      if (typeof provider !== 'string' || !PROVIDER_ID.test(provider)) {
+        return [400, 'bad_provider', 'provider must name one of the providers'];
+      }
+      if (typeof key !== 'string' || key.trim() === '' || key.length > MAX_KEY_CHARS) {
+        return [400, 'bad_key', 'key must be the key, as a string'];
+      }
+      return { path: '/v1/accounts/keys', body: { provider, key } };
+    }
+    case 'removeKey':
+      return { path: `/v1/accounts/keys/${encodeURIComponent(route.id)}` };
     case 'jobs':
       return { path: '/v1/accounts/jobs' };
     case 'setJob': {

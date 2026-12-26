@@ -19,6 +19,7 @@ import {
   SUBSCRIPTION_REFUSALS,
   subscriptionRefusalCode,
 } from '../../utils/subscriptionPrefix';
+import { OWN_KEY_REFUSALS, ownKeyRefusalCode } from '../../utils/ownKey'; // TENANT-ONLY
 import { createModelErrorTracker } from './tracker';
 
 const UPSTREAM_MODEL_ERROR_CODE = 'UPSTREAM_MODEL_ERROR';
@@ -130,6 +131,12 @@ export function createTerminalRunErrorObserver({
         return `${text}\n${JSON.stringify({ type: refused })}`;
       }
 
+      /** TENANT-ONLY: the provider refused the person's own key: said as that, never with the provider's words. */
+      const ownKey = ownKeyRefusalCode(upstreamModelError);
+      if (ownKey != null) {
+        return `${OWN_KEY_REFUSALS[ownKey]}\n${JSON.stringify({ type: ownKey })}`;
+      }
+
       const { status } = getSafeErrorMetadata(upstreamModelError);
       const langChainOptions: LangChainErrorOptions = {
         includeProviderMessage: protectionEnabled === false,
@@ -181,6 +188,8 @@ export function createTerminalRunErrorObserver({
 const TYPED_ERROR_CODES: ReadonlySet<string> = new Set<string>([
   ...Object.values(ErrorTypes),
   ...Object.values(ViolationTypes),
+  /** TENANT-ONLY: a person's own key, refused before a model client is built (`utils/ownKey.ts`). */
+  ...Object.keys(OWN_KEY_REFUSALS),
 ]);
 
 type TypedErrorPayload = Record<string, unknown> & { type: string };

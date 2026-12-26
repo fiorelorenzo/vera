@@ -15,6 +15,7 @@ import {
 import { resolveModelTransportTimeouts } from '~/agents/config';
 import { getOpenAIEndpointParameters } from './parameters';
 import { resolveEndpointRuntime } from '~/types';
+import { markOwnKey, ownKeyFor } from '~/utils/ownKey'; // TENANT-ONLY
 import { validateEndpointURL } from '~/auth';
 import { getOpenAIConfig } from './config';
 
@@ -86,9 +87,11 @@ export async function initializeOpenAI(
     userValues = await db.getUserKeyValues({ userId: user?.id ?? '', name: endpoint });
   }
 
-  let apiKey = userProvidesKey
-    ? userValues?.apiKey
-    : credentials[endpoint as keyof typeof credentials];
+  /** TENANT-ONLY: the person's own key, which stands in for the installation's. */
+  const ownKey = isAzureOpenAI ? undefined : await ownKeyFor({ user, endpoint, model: modelName });
+  let apiKey =
+    ownKey ??
+    (userProvidesKey ? userValues?.apiKey : credentials[endpoint as keyof typeof credentials]);
   const baseURL = userProvidesURL ? userValues?.baseURL : configuredBaseURL;
 
   const clientOptions: OpenAIConfigOptions = {
@@ -200,6 +203,9 @@ export async function initializeOpenAI(
   };
 
   const options: InitializeResultBase = getOpenAIConfig(apiKey, finalClientOptions, endpoint);
+  if (ownKey != null) {
+    markOwnKey(options.llmConfig);
+  }
   if (clientOptions.azure) {
     options.azureOptions = { ...clientOptions.azure };
   }

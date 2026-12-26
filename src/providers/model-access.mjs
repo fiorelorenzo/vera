@@ -7,6 +7,8 @@
 //   API key        a `models.providers[]` entry of any kind but `subscription`. Its grants are `provider.grants`
 //                  PLUS what the role model lists always said (`roles[].models`, `access.member.models`: a reference `<provider id>/<model id>`
 //                  is a grant of that model on that provider to that role). An administrator may use every model of every key.
+//   own key        a person's own key of such a provider (`own-keys.mjs`, `ownKeys`: the providers it is on): every model of it is theirs, and their
+//                  key is what a call of theirs there spends.
 import { roleOf, normalizeEmail, canUseVoice } from "../tenant/capabilities.mjs";
 import { ALL_MODELS, normalizeGrants, roleNameOf, roleWho, whoKind } from "./model-grants.mjs";
 import { modelJobs } from "./model-jobs.mjs";
@@ -77,9 +79,9 @@ export function providerGrants(tenant, provider) {
   return normalizeGrants([...own, ...fromRoles]);
 }
 
-/** What `email` may use of an API key: everything for an administrator, else what its grants say. */
-export function keyModelsFor(tenant, email, provider) {
-  if (roleOf(tenant, email).kind === "admin") return spec(true, new Set());
+/** What `email` may use of an API key: everything for an administrator or on their own key, else what its grants say. */
+export function keyModelsFor(tenant, email, provider, ownKeys) {
+  if (ownKeys?.has(provider.id) || roleOf(tenant, email).kind === "admin") return spec(true, new Set());
   return modelsGranted(tenant, email, providerGrants(tenant, provider));
 }
 
@@ -95,14 +97,15 @@ const modelsOfProvider = (provider) => (Array.isArray(provider.models) ? provide
  *                address), `name` that name or `null`, `detail` the plan's address; each model's `ref` is `<provider id>/<model id>#<account id>`,
  *                which makes the turn use THAT account. `alsoOn` names the person's other accounts that hold the same model, only where
  *                `autoSwitch[service]` is not false: a limit then moves the turn to one of them.
- *   key group    `id` is the provider's id, `label` its name, `detail` null; each model's `ref` is `<provider id>/<model id>`.
+ *   key group    `id` is the provider's id, `label` its name, `detail` null; each model's `ref` is `<provider id>/<model id>`. `own: true` on the
+ *                person's own key.
  *
  * @param {object} tenant
  * @param {string} email
- * @param {{ accounts?: Array<{ id: string, service: string, name: string|null, detail: string|null, grants: Array<{ who: string, models: string[] }> }>, autoSwitch?: Record<string, boolean> }} [input]
- *   the plan accounts that work now (the proxy's, `state: ok`); their grants are read here against `email`.
+ * @param {{ accounts?: Array<{ id: string, service: string, name: string|null, detail: string|null, grants: Array<{ who: string, models: string[] }> }>, autoSwitch?: Record<string, boolean>, ownKeys?: Set<string> }} [input]
+ *   the plan accounts that work now (the proxy's, `state: ok`); their grants are read here against `email`. `ownKeys`: the providers the person's own key is on.
  */
-export function modelChoicesFor(tenant, email, { accounts = [], autoSwitch = {} } = {}) {
+export function modelChoicesFor(tenant, email, { accounts = [], autoSwitch = {}, ownKeys } = {}) {
   const groups = [];
   for (const provider of tenant?.models?.providers ?? []) {
     const endpoint = libreChatProviderName(provider);
@@ -118,11 +121,11 @@ export function modelChoicesFor(tenant, email, { accounts = [], autoSwitch = {} 
       }
       continue;
     }
-    const granted = keyModelsFor(tenant, email, provider);
+    const granted = keyModelsFor(tenant, email, provider, ownKeys);
     const models = modelsOfProvider(provider)
       .filter((model) => allowsModel(granted, model.id))
       .map((model) => ({ id: model.id, label: model.label, ref: `${provider.id}/${model.id}`, endpoint }));
-    if (models.length > 0) groups.push({ id: provider.id, ...common, label: provider.label, name: null, detail: null, models });
+    if (models.length > 0) groups.push({ id: provider.id, ...common, label: provider.label, name: null, detail: null, models, ...(ownKeys?.has(provider.id) ? { own: true } : {}) });
   }
   for (const group of groups) {
     if (group.accountId === undefined || autoSwitch[group.service] === false) continue;
@@ -145,12 +148,12 @@ export function modelChoicesFor(tenant, email, { accounts = [], autoSwitch = {} 
  * or a job the file gives no model carries the one it runs on.
  * @param {object} tenant
  * @param {string} email
- * @param {{ accounts?: object[], job?: string, own?: string }} [input]
+ * @param {{ accounts?: object[], job?: string, own?: string, ownKeys?: Set<string> }} [input]
  * @returns {Set<string>}
  */
-export function modelsHeld(tenant, email, { accounts = [], job, own } = {}) {
+export function modelsHeld(tenant, email, { accounts = [], job, own, ownKeys } = {}) {
   const held = new Set();
-  for (const group of modelChoicesFor(tenant, email, { accounts })) {
+  for (const group of modelChoicesFor(tenant, email, { accounts, ownKeys })) {
     for (const model of group.models) held.add(model.ref).add(`${group.providerId}/${model.id}`);
   }
   const voiceId = typeof job === "string" && job.startsWith("voice:") ? job.slice("voice:".length) : null;

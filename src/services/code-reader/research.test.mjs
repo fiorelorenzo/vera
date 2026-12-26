@@ -363,7 +363,7 @@ test("a research is asked through the relay, on the model and key of the person 
     const tools = createTools({ reader: r.reader, authorize: () => ({ ok: true, caller: { project: APOLLO, userId: ADA.userId, email: ADA.email } }), research });
     const answer = await tools.call("repo_research", { question: "q" }, { headers, conversationId: "c1" });
     assert.equal(answer.isError, false, answer.text);
-    assert.deepEqual([...new Set(paid.asked.map((each) => `${each.path} ${each.email} ${each.query.job}`))], [`/v1/accounts/model ${ADA.email} research`]);
+    assert.deepEqual([...new Set(paid.asked.map((each) => `${each.path} ${each.email} ${each.query.job ?? ""}`))], [`/v1/accounts/model ${ADA.email} research`, `/v1/accounts/own-key ${ADA.email} `]);
     assert.ok(paid.rows.length >= 2 && paid.rows.every((row) => row.job === "research" && row.userId === ADA.userId && row.projectId === APOLLO));
   } finally {
     server.close();

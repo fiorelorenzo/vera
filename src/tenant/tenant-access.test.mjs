@@ -144,9 +144,10 @@ test("what the head is told is the owner, the roles' grants and members, and the
     ["ops", true, ["boss@example.com"], []],
     ["sales", false, ["sam@example.com"], ["browser.use", "browsers.add", "accounts.machine", "accounts.plan", "accounts.github"]],
   ]);
-  assert.deepEqual(head.member, { grants: ["accounts.machine", "accounts.plan", "accounts.github"], cannotConnect: ["google", "services", "whatsapp", "telegram", "browser"], voices: ["*"], connectors: ["*"], models: [], voicePicker: false }, "no sections listed: none exported, every section; no models listed: the voice's own only; the voice picker is off");
+  assert.deepEqual(head.member, { grants: ["accounts.machine", "accounts.plan", "accounts.github"], cannotConnect: ["google", "services", "whatsapp", "telegram", "browser", "key"], voices: ["*"], connectors: ["*"], models: [], voicePicker: false }, "no sections listed: none exported, every section; no models listed: the voice's own only; the voice picker is off");
   assert.equal(head.agents, "central");
-  assert.doesNotMatch(JSON.stringify(head), /token|secret|key/i, "nothing secret is exported");
+  // `key` is also the name of a kind of one's own account.
+  assert.doesNotMatch(JSON.stringify(head).replaceAll('"key"', ""), /token|secret|key/i, "nothing secret is exported");
 });
 
 test("what a role may pick: references a provider lists, none on the admin role, exported to the head, and the same answer from capabilities.mjs", async () => {
@@ -286,10 +287,10 @@ test("the head is told who may join under company sign-in, and only there", () =
 
 test("an installation from before keeps machines, plan accounts and GitHub everybody's; a fresh one gives them by permission", () => {
   const tenant = (ownAccounts) => ({ access: { owner: "owner@example.com", ...(ownAccounts ? { ownAccounts } : {}), member: { grants: [] } }, roles: [{ name: "team", members: ["sam@example.com"], grants: ["connectors.add_supported", "accounts.machine"] }] });
-  assert.deepEqual(cannotConnect(tenant(), "lee@example.com"), ["google", "services", "whatsapp", "telegram", "browser"], "as before: what took a grant still does, the rest is everybody's");
-  assert.deepEqual(cannotConnect(tenant(), "sam@example.com"), ["browser"]);
+  assert.deepEqual(cannotConnect(tenant(), "lee@example.com"), ["google", "services", "whatsapp", "telegram", "browser", "key"], "as before: what took a grant still does, the rest is everybody's but a key of one's own, which nobody had");
+  assert.deepEqual(cannotConnect(tenant(), "sam@example.com"), ["browser", "key"]);
   assert.equal(accountAccess(tenant(), "sam@example.com", "google"), "grant", "the connector permission connects one's own as it did, with what it asked besides");
   assert.deepEqual(cannotConnect(tenant("by-permission"), "lee@example.com"), ACCOUNT_KINDS);
-  assert.deepEqual(cannotConnect(tenant("by-permission"), "sam@example.com"), ["browser", "plan", "github"]);
+  assert.deepEqual(cannotConnect(tenant("by-permission"), "sam@example.com"), ["browser", "plan", "github", "key"]);
   assert.deepEqual(cannotConnect(tenant("by-permission"), "owner@example.com"), []);
 });

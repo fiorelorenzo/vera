@@ -5,8 +5,9 @@
 // (`identity`, forwarded as it came), or, for work nobody is waiting for, the owner of the record the job is about (`person`, a conversation's
 // `user`), which the service signs with its own key, good for that and for nothing else (`identity.mjs`). Either way the Settings service is
 // asked with the service's own bearer, which opens the model of this service's job and the accounts of the person named, and nothing else: it
-// says which model (`/v1/accounts/model`) and, for a plan, which of their accounts (`/v1/accounts/route`). An installation with no Settings service gives nobody a plan account, so the model is
-// resolved here from the key grants of the tenant file.
+// says which model (`/v1/accounts/model`), for a plan which of their accounts (`/v1/accounts/route`), and for a key provider whether they have
+// their own key of it (`/v1/accounts/own-key`), asked again at every call. An installation with no Settings service gives nobody a plan account or
+// a key of their own, so the model is resolved here from the key grants of the tenant file.
 //
 // A job that cannot be paid for now is a `JobWaitingError` with a reason a person can act on, never a call on somebody else's account. Work
 // nobody is waiting for (`background`) is also held while the plan is above `BACKGROUND_WINDOW_LIMIT` of a window.
@@ -24,7 +25,8 @@ import { DEFAULT_SETTINGS_PORT } from "../tenant/tenant.mjs";
 import { tenantDir } from "../tenant/tenant-dir.mjs";
 import { modelsHeld, splitChoiceRef } from "./model-access.mjs";
 import { resolveModel } from "./model-jobs.mjs";
-import { isClientKind } from "./provider-client.mjs";
+import { OWN_KEY_KINDS } from "./model-providers.mjs";
+import { isClientKind, keyRefusalOf } from "./provider-client.mjs";
 import { providerClientFor } from "./provider-gateway.mjs";
 import { ServiceUnavailableError } from "./service-subscription.mjs";
 import { readApiKey, subscriptionProxyUrl } from "./subscription-proxy.mjs";
@@ -46,6 +48,9 @@ const WAITING = {
   no_person: "the person whose archive it is has no account in the installation any more",
   head_unavailable: "the head did not answer, so whose archive it is cannot be told",
   window: `the plan that would pay is above ${BACKGROUND_WINDOW_LIMIT * 100}% of its window, which is kept for chats`,
+  own_key_off: "the person's own API key of this provider is switched off: they remove it under Settings, Models and accounts, or an administrator gives the permission back",
+  own_key_auth: "the provider refused the person's own API key: they add it again or remove it under Settings, Models and accounts",
+  own_key_no_credit: "the person's own API key has no credit or quota left: they add credit with the provider, or remove the key",
 };
 
 const utcMinute = (iso) => `${new Date(iso).toISOString().slice(0, 16).replace("T", " ")} UTC`;
@@ -132,9 +137,19 @@ export function createPersonJobs({
     throw new JobWaitingError("account_unavailable", { detail: unusableSentence(service, answer?.unavailable) });
   }
 
+  /** The person's own key of `provider`, or null where they have none. One that may not be spent is a wait: nothing else is spent in its place. */
+  async function ownKeyOf(tenant, who, provider) {
+    if (!tenant.features.settings || !OWN_KEY_KINDS.includes(provider.kind)) return null;
+    const answer = await ask(tenant, who.header, "/v1/accounts/own-key", { provider: provider.id });
+    if (answer?.own === false) return null;
+    if (answer?.own === true && answer.off !== true && typeof answer.key === "string" && answer.key !== "") return answer.key;
+    throw new JobWaitingError(answer?.own === true ? "own_key_off" : "settings_unavailable");
+  }
+
   /**
    * What `job` runs on for one person: the model and, on a plan, the accounts, settled once. `subscription` is how the proxy is reached on those
-   * accounts (undefined on a key). For a caller that sends the call itself (the memory relay); `open` sends it with the provider client.
+   * accounts (undefined on a key). `ownKey` is there where the person pays with their own key, and reads it again at each call. For a caller that
+   * sends the call itself (the memory relay); `open` sends it with the provider client.
    *
    * @param {object} request
    * @param {"skills" | "research" | "memory"} request.job
@@ -168,7 +183,16 @@ export function createPersonJobs({
         prefixes: async () => accounts.map((entry) => entry.prefix),
       };
     }
-    return { tenant, userId: who.userId, provider, modelId, accounts, subscription };
+    let ownKey;
+    if ((await ownKeyOf(tenant, who, provider)) !== null) {
+      // Removed or switched off since: the job waits, it does not go on on the installation's key.
+      ownKey = async () => {
+        const key = await ownKeyOf(tenant, who, provider);
+        if (key === null) throw new JobWaitingError("own_key_off");
+        return key;
+      };
+    }
+    return { tenant, userId: who.userId, provider, modelId, accounts, subscription, ownKey };
   }
 
   /**
@@ -180,10 +204,20 @@ export function createPersonJobs({
    * @param {Parameters<typeof settle>[0] & { projectId?: string, bookAs?: string }} request - `projectId`: the project the rows are of; `bookAs`: the job they say, where the call is made for another one (a round's search).
    */
   async function open({ projectId, ...request }) {
-    const { tenant, userId, provider, modelId, accounts, subscription } = await settle(request);
-    const client = providerClientFor(provider, { readCredential: readCredentialFor(tenant), fetchImpl, subscription, aws: { dir: bedrockCredentialsDir(env.HOME ?? homedir(), tenant.id) } });
+    const { tenant, userId, provider, modelId, accounts, subscription, ownKey } = await settle(request);
+    const clientWith = (readCredential) => providerClientFor(provider, { readCredential, fetchImpl, subscription, aws: { dir: bedrockCredentialsDir(env.HOME ?? homedir(), tenant.id) } });
+    const client = ownKey ? null : clientWith(readCredentialFor(tenant));
     async function call(payload) {
-      const out = await client.call({ ...payload, model: modelId });
+      const key = ownKey ? await ownKey() : null;
+      let out;
+      try {
+        out = await (client ?? clientWith(() => key)).call({ ...payload, model: modelId });
+      } catch (error) {
+        // Their own key refused: said as that, without the provider's words, and nothing else is tried.
+        const refusal = key === null ? null : keyRefusalOf(error);
+        if (refusal !== null) throw new JobWaitingError(`own_key_${refusal}`);
+        throw error;
+      }
       const accountId = accounts.find((entry) => entry.prefix === out.accountPrefix)?.id;
       const costUsd = await ledger.record({ job: request.bookAs ?? request.job, userId, projectId, providerId: provider.id, providerKind: provider.kind, model: modelId, accountId, usage: out.usage });
       return { ...out, costUsd: costUsd ?? null };

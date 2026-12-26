@@ -16,4 +16,4 @@ Apri **Impostazioni**, poi **Account**, e trova **I miei consumi**: quanto hanno
 
 ## I tuoi account
 
-In **Impostazioni**, **Account** ci sono anche i tuoi account Claude e ChatGPT, dove l'installazione usa i piani. **Impostazioni**, **I tuoi modelli** mostra cosa ci gira sopra.
+In **Impostazioni**, **Account** ci sono anche i tuoi account Claude e ChatGPT, dove l'installazione usa i piani, e la tua chiave API, se ne hai il permesso ([Collegare i tuoi account](connected-accounts.md)). **Impostazioni**, **I tuoi modelli** mostra cosa ci gira sopra.

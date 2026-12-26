@@ -20,6 +20,7 @@ import { resolveModelTransportTimeouts } from '~/agents/config';
 import { extractDefaultParams } from '~/endpoints/openai/llm';
 import { isUserProvided, checkUserKeyExpiry } from '~/utils';
 import { subscriptionFetch } from '~/utils/subscriptionPrefix';
+import { markOwnKey, ownKeyFor } from '~/utils/ownKey'; // TENANT-ONLY
 import { streamUsageFetch } from '~/utils/streamUsage';
 import { withSupportedEffort } from '~/endpoints/reasoning';
 import { getOpenAIConfig } from '~/endpoints/openai/config';
@@ -250,7 +251,13 @@ export async function initializeCustom(
     userValues = await db.getUserKeyValues({ userId: user?.id ?? '', name: endpoint });
   }
 
-  const apiKey = userProvidesKey || userProvidesURL ? userValues?.apiKey : CUSTOM_API_KEY;
+  /** TENANT-ONLY: the person's own key, which stands in for the installation's, at the installation's address only. */
+  const ownKey =
+    userProvidesKey || userProvidesURL
+      ? undefined
+      : await ownKeyFor({ user, endpoint, model: model_parameters?.model as string });
+  const apiKey =
+    userProvidesKey || userProvidesURL ? userValues?.apiKey : (ownKey ?? CUSTOM_API_KEY);
   const baseURL = userProvidesURL ? userValues?.baseURL : CUSTOM_BASE_URL;
 
   if ((userProvidesKey || userProvidesURL) && !apiKey) {
@@ -426,6 +433,10 @@ export async function initializeCustom(
         options.configOptions = { ...options.configOptions, fetch: prefixedFetch };
       }
     }
+  }
+
+  if (ownKey != null) {
+    markOwnKey(options.llmConfig);
   }
 
   const streamRate = clientOptions.streamRate as number | undefined;
