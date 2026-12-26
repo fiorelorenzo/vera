@@ -31,7 +31,13 @@ export function readServiceSigner(tenantId, signer) {
   return held && { ...held, tenant: tenantId };
 }
 
+/**
+ * `tenantId` names the keys and the tenant where `tenant` carries no id; a loaded tenant file's own id wins, since it is what the head signs and a service's
+ * directory need not be named after it.
+ */
 export function createAuthorizer({ tenant, tenantId, aud, now }) {
-  return (headers, capability) =>
-    authorize(headers, { tenant: typeof tenant === "function" ? tenant() : tenant, key: readServiceIdentityKey(tenantId, now ? { now: now() } : {}), aud, ...(now ? { now: now() } : {}) }, capability);
+  return (headers, capability) => {
+    const current = typeof tenant === "function" ? tenant() : tenant;
+    return authorize(headers, { tenant: current, key: readServiceIdentityKey(current?.id ?? tenantId, now ? { now: now() } : {}), aud, ...(now ? { now: now() } : {}) }, capability);
+  };
 }

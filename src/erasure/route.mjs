@@ -111,7 +111,7 @@ export function createErasureRoute({ tenant, tenantId, erase, remaining, erased,
       return true;
     }
     const current = tenant();
-    const id = tenantId ?? current?.id;
+    const id = current?.id ?? tenantId;
     const checked = erasurePerson(req.headers, { tenant: current, key: key ? key() : readServiceIdentityKey(id), secret: secret ? secret() : readDerivationKey(id), now: now?.() });
     if (!checked.ok) {
       send(checked.status, { error: checked.reason });
