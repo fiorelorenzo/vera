@@ -39,6 +39,12 @@ export interface SendItem extends SendCall {
   /** Whether the card may still be answered for it. */
   answerable: boolean;
   draft?: Draft;
+  /** This device answered for it: only then are its changes what ran. */
+  mine?: boolean;
+  /** The head said the question was already closed: whether it left is for the chat to say. */
+  closed?: boolean;
+  /** The decisions the policy takes for it, while a pause holds it. */
+  allowed?: readonly Agents.ToolApprovalDecisionType[];
 }
 
 /**
@@ -78,7 +84,8 @@ export function statusOf({
   if (asked) {
     return live ? 'waiting' : 'not_sent';
   }
-  return live ? 'sending' : 'unknown';
+  /* The head writes "may have left" on a message before it leaves: one with no result never did. */
+  return live ? 'sending' : 'not_sent';
 }
 
 const asRecord = (value: unknown): Record<string, unknown> =>
@@ -146,12 +153,17 @@ export const serverOf = (name: string): string => name.split(Constants.mcp_delim
 const textArg = (message: ApprovalMessage): string | undefined => message.fields.text;
 
 export const canEdit = (item: SendItem, arg: string | undefined): boolean =>
-  item.answerable && arg != null && item.message.editable.includes(arg);
+  item.answerable &&
+  arg != null &&
+  item.message.editable.includes(arg) &&
+  (item.allowed == null || item.allowed.includes('edit'));
 
 /** The arguments as the card shows them: the person's changes, and after it left the ones the head ran. */
 export function shownArgs(item: SendItem): Record<string, unknown> {
   const ran = item.output != null ? editedFields(item.output) : undefined;
-  return { ...item.args, ...item.draft?.edits, ...ran };
+  /* What another device sent is not what was written here. */
+  const edits = item.status === 'waiting' || item.mine === true ? item.draft?.edits : undefined;
+  return { ...item.args, ...edits, ...ran };
 }
 
 const asText = (value: unknown): string => {
@@ -187,10 +199,26 @@ export interface Person {
 /** A direct chat's id is its phone number with a suffix nobody reads. */
 const PHONE_ID = /^(\d{5,15})@(c\.us|s\.whatsapp\.net)$/;
 
+/** Country codes of one and two digits; any other has three. */
+const SHORT_CODE = /^(1|7|2[07]|3[0-469]|4[013-9]|5[1-8]|6[0-6]|8[1246]|9[0-58])(\d+)$/;
+
+/** `393330000000` as a person reads it: `+39 333 000 0000`. */
+function spacedPhone(digits: string): string {
+  const short = SHORT_CODE.exec(digits);
+  const code = short?.[1] ?? digits.slice(0, 3);
+  let rest = short?.[2] ?? digits.slice(3);
+  const groups: string[] = [];
+  while (rest.length > 4) {
+    groups.push(rest.slice(0, 3));
+    rest = rest.slice(3);
+  }
+  return [`+${code}`, ...groups, rest].join(' ');
+}
+
 function personOf(raw: string, names: ApprovalMessage['names']): Person {
   const known = names?.[raw];
   const phone = PHONE_ID.exec(raw.trim());
-  const address = phone == null ? visible(raw) : `+${phone[1]}`;
+  const address = phone == null ? visible(raw) : spacedPhone(phone[1]);
   return { name: known == null ? undefined : visible(known), address };
 }
 
@@ -241,6 +269,39 @@ export function recipientsOf(item: SendItem): Recipients {
   };
 }
 
+export interface Detail {
+  name: string;
+  /** A yes or no is said in the person's words, so it stays a boolean here. */
+  value: string | boolean;
+}
+
+/** `reply_all` and `replyAll` read as words, for an argument nobody gave words to. */
+const words = (arg: string): string => {
+  const spaced = arg.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/_+/g, ' ');
+  return spaced.charAt(0).toUpperCase() + spaced.slice(1).toLowerCase();
+};
+
+function detailOf(arg: string, value: unknown, labels: ApprovalMessage['labels']): Detail[] {
+  const name = labels?.[arg] ?? words(arg);
+  if (value == null || value === '' || (Array.isArray(value) && value.length === 0)) {
+    return [];
+  }
+  if (typeof value === 'boolean') {
+    return [{ name, value }];
+  }
+  const flat = Array.isArray(value) && value.every((each) => typeof each !== 'object');
+  const said = flat ? value.join(', ') : asText(value) || JSON.stringify(value);
+  return [{ name, value: visible(said) }];
+}
+
+/** Everything else that leaves or changes who gets it, as the call holds it: shown, never changed here. */
+export function detailsOf(item: SendItem): Detail[] {
+  const args = shownArgs(item);
+  return (item.message.fields.details ?? []).flatMap((arg) =>
+    detailOf(arg, args[arg], item.message.labels),
+  );
+}
+
 export interface Attachment {
   name: string;
   bytes?: number;
@@ -250,6 +311,8 @@ export interface Attachment {
   as?: string;
   /** It cannot be read or named: the send may not carry what it seems to. */
   missing?: boolean;
+  /** What else the entry says: a caption of its own. */
+  more?: Detail[];
 }
 
 const baseName = (path: string): string => {
@@ -266,17 +329,43 @@ const asLocation = (value: string, name?: string): Attachment =>
     : { name: name ?? baseName(value), from: /[\\/]/.test(value) ? value : undefined };
 
 /** The entries of one attachment argument: a path, an address, inline bytes, a file of the conversation by id, or a list. */
-function entriesOf(value: unknown, known: ReadonlyMap<string, string>): Attachment[] {
+function entriesOf(
+  value: unknown,
+  known: ReadonlyMap<string, string>,
+  labels: ApprovalMessage['labels'],
+): Attachment[] {
   if (value == null || value === '' || value === false) {
     return [];
   }
   if (Array.isArray(value)) {
-    return value.flatMap((each) => entriesOf(each, known));
+    return value.flatMap((each) => entriesOf(each, known, labels));
   }
   if (typeof value === 'string') {
     return [asLocation(value)];
   }
   const record = asRecord(value);
+  const more = Object.keys(record)
+    .filter((key) => !ENTRY_KEYS.has(key))
+    .flatMap((key) => detailOf(key, record[key], labels));
+  return entryOf(record, known).map((entry) => (more.length > 0 ? { ...entry, more } : entry));
+}
+
+/** The keys of an attachment's entry that name the file or hold its bytes. */
+const ENTRY_KEYS = new Set([
+  'filename',
+  'name',
+  'url',
+  'path',
+  'file_id',
+  'content',
+  'base64',
+  'data',
+]);
+
+function entryOf(
+  record: Record<string, unknown>,
+  known: ReadonlyMap<string, string>,
+): Attachment[] {
   const named = asText(record.filename) || asText(record.name) || undefined;
   /* The address wins over a path and inline bytes, as the servers that take both read them. */
   const location = asText(record.url) || asText(record.path);
@@ -307,7 +396,7 @@ export function attachmentsOf(
   const fallback = asText(item.args.filename) || unnamed;
   const written = (item.message.fields.attachments ?? [])
     .filter((arg) => !read.has(arg))
-    .flatMap((arg) => entriesOf(item.args[arg], known));
+    .flatMap((arg) => entriesOf(item.args[arg], known, item.message.labels));
   return files
     .map(
       (file): Attachment => ({
@@ -323,35 +412,6 @@ export function attachmentsOf(
       from: file.from == null ? undefined : visible(file.from),
       as: file.as == null ? undefined : visible(file.as),
     }));
-}
-
-export interface Detail {
-  name: string;
-  /** A yes or no is said in the person's words, so it stays a boolean here. */
-  value: string | boolean;
-}
-
-/** `reply_all` and `replyAll` read as words, for an argument nobody gave words to. */
-const words = (arg: string): string => {
-  const spaced = arg.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/_+/g, ' ');
-  return spaced.charAt(0).toUpperCase() + spaced.slice(1).toLowerCase();
-};
-
-/** Everything else that leaves or changes who gets it, as the call holds it: shown, never changed here. */
-export function detailsOf(item: SendItem): Detail[] {
-  return (item.message.fields.details ?? []).flatMap((arg) => {
-    const value = shownArgs(item)[arg];
-    const name = item.message.labels?.[arg] ?? words(arg);
-    if (value == null || value === '' || (Array.isArray(value) && value.length === 0)) {
-      return [];
-    }
-    if (typeof value === 'boolean') {
-      return [{ name, value }];
-    }
-    const flat = Array.isArray(value) && value.every((each) => typeof each !== 'object');
-    const said = flat ? value.join(', ') : asText(value) || JSON.stringify(value);
-    return [{ name, value: visible(said) }];
-  });
 }
 
 /** When a scheduled message leaves; the argument's own words where they are no time this can read. */

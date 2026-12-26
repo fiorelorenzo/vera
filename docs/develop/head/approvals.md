@@ -164,6 +164,9 @@ All `TENANT-ONLY`, in `client/src/components/Chat/Messages/Send/`. The decisions
   read gave the addresses, and why it did not leave. `model.ts` reads a call through that and nothing else; no list of channels or
   tools lives in the client. The logo is the connector's, a neutral mark where it has none.
 - **What may have left** (`message.unknown`) is in no plain send and no typed go-ahead: its own button, which says it may arrive twice, posts `twice`. `fields.at` and `fields.details` are always drawn, read only. A message that comes back answered shows its arguments as answered, never the older draft.
+- **A question already closed** (a 409: answered or expired, maybe on another device) never reads as nothing sent: the card
+  says to check the chat (the sent mail, for a mail) and typed words are ordinary again. A message with no result and no pause
+  never left, since the head writes "may have left" before each one leaves.
 - **The pause is the truth.** A pause of messages holds messages only (`pause.ts`, `isSendPause`, which every other approval
   surface skips). `statusOf`: held by the pause and not answered for it, it waits; else its result says sent, failed, not sent
   or dropped; else it is on its way while the run lives.

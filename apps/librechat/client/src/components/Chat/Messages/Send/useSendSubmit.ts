@@ -76,8 +76,21 @@ export function useSendSubmit(
               store.set(pendingAtom, null);
             }
           },
-          onError: () => {
+          onError: (error: unknown) => {
             const current = store.get(memoryAtom);
+            /* Already answered or expired, maybe elsewhere: nothing here can say it did not leave. */
+            if ((error as { response?: { status?: number } }).response?.status === 409) {
+              const closed = { ...current.closed };
+              for (const request of sendRequests(pendingAction)) {
+                closed[request.tool_call_id] = true;
+              }
+              store.set(memoryAtom, { ...current, closed });
+              const pendingAtom = pendingApprovalActionFamily(conversationId);
+              if (store.get(pendingAtom)?.actionId === actionId) {
+                store.set(pendingAtom, null);
+              }
+              return;
+            }
             const rest = { ...current.posted };
             for (const { item } of answers) {
               delete rest[item.id];

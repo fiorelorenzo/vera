@@ -41,6 +41,15 @@ function ChannelMark({ name, label }: { name: string; label: string }) {
   );
 }
 
+/** An account's id nobody reads is told apart by its last characters. */
+const account = (from: string, names: Record<string, string> | undefined): string => {
+  const named = names?.[from];
+  if (named != null) {
+    return visible(named);
+  }
+  return /^[0-9a-f-]{20,}$/i.test(from) ? `…${from.slice(-4)}` : from;
+};
+
 /** A person as a line says them: the name with the real address beside it, or the address alone. */
 const said = ({ name, address }: Person): string =>
   name == null || name === address ? address : `${name} · ${address}`;
@@ -146,9 +155,9 @@ export default function GroupHeader({ group, locked, onEdit }: GroupHeaderProps)
           {under}
           {cc.length > 0 && <People template="com_ui_send_card_cc" people={cc} />}
           {bcc.length > 0 && <People template="com_ui_send_card_bcc" people={bcc} />}
-          {from != null && subjectArg != null && (
+          {from != null && (
             <span className="block [overflow-wrap:anywhere]">
-              {localize('com_ui_send_card_from', { 0: from })}
+              {localize('com_ui_send_card_from', { 0: account(from, message.names) })}
             </span>
           )}
         </div>

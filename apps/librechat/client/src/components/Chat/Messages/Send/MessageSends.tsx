@@ -3,7 +3,8 @@
  * person's changes and the results as they land. `LooseSends` draws the ones no part holds yet (a delegated voice's, live).
  */
 import { memo, useCallback, useContext, useLayoutEffect, useMemo, useState } from 'react';
-import { useAtom, useAtomValue } from 'jotai';
+import { useAtomValue, useSetAtom } from 'jotai';
+import { selectAtom } from 'jotai/utils';
 import { Constants } from 'librechat-data-provider';
 import { pendingApprovalActionFamily } from '@librechat/chat/react';
 import type { Agents, TMessageContentParts } from 'librechat-data-provider';
@@ -40,6 +41,8 @@ export function itemsOf(
   const requests = new Map(
     sendRequests(pendingAction).map((request) => [request.tool_call_id, request]),
   );
+  const reviews =
+    pendingAction?.payload.type === 'tool_approval' ? pendingAction.payload.review_configs : [];
   return calls.map((call) => {
     const request = requests.get(call.id);
     const asked = memory.asked[call.id];
@@ -49,21 +52,37 @@ export function itemsOf(
     } else if (asked != null) {
       merged = { ...call, files: asked.files };
     }
-    const status = statusOf({
+    let status = statusOf({
       output: merged.output,
       pendingActionId: request == null ? undefined : pendingAction?.actionId,
       posted: memory.posted[call.id],
       asked: request != null || asked != null,
       live,
     });
+    const closed = memory.closed[call.id] === true && request == null;
+    if (closed && status !== 'sent' && status !== 'dropped') {
+      status = 'unknown';
+    }
     return {
       ...merged,
       status,
       answerable: status === 'waiting' && request != null,
       draft: memory.drafts[call.id],
+      mine: memory.posted[call.id] != null,
+      closed,
+      allowed:
+        request == null
+          ? undefined
+          : reviews.find((review) => review.tool_call_id === call.id)?.allowed_decisions,
     };
   });
 }
+
+const SLICES = ['drafts', 'posted', 'asked', 'closed'] as const;
+
+/** Whether two states of the memory say the same of these calls: a card then has nothing to redraw. */
+const sameFor = (ids: readonly string[]) => (a: SendMemory, b: SendMemory) =>
+  a === b || ids.every((id) => SLICES.every((slice) => a[slice][id] === b[slice][id]));
 
 function useConversationKey(): string {
   return useContext(ChatContext)?.conversation?.conversationId ?? Constants.NEW_CONVO;
@@ -80,7 +99,19 @@ export interface MessageSendsProps {
 function MessageSends({ calls, messageId, live }: MessageSendsProps) {
   const conversationId = useConversationKey();
   const pendingAction = useAtomValue(pendingApprovalActionFamily(conversationId));
-  const [memory, setMemory] = useAtom(sendMemoryFamily(conversationId));
+  /* Only what concerns its own calls: typing in one card redraws no other. */
+  const ids = calls.map((call) => call.id).join('\n');
+  const own = useMemo(
+    () =>
+      selectAtom(
+        sendMemoryFamily(conversationId),
+        (memory: SendMemory) => memory,
+        sameFor(ids.split('\n')),
+      ),
+    [conversationId, ids],
+  );
+  const memory = useAtomValue(own);
+  const setMemory = useSetAtom(sendMemoryFamily(conversationId));
   const host = useChatApprovalHost();
   const items = itemsOf(calls, pendingAction, memory, live);
   return (
@@ -133,8 +164,10 @@ export function AnsweredCard({
       const asked = { ...memory.asked };
       const drafts = { ...memory.drafts };
       const posted = { ...memory.posted };
+      const closed = { ...memory.closed };
       for (const request of requests) {
         const id = request.tool_call_id;
+        delete closed[id];
         asked[id] = {
           ...callOf(request),
           messageId: pendingAction?.responseMessageId ?? messageId,
@@ -144,7 +177,7 @@ export function AnsweredCard({
           delete posted[id];
         }
       }
-      return { asked, drafts, posted };
+      return { asked, drafts, posted, closed };
     });
   }, [pendingAction, setMemory, messageId]);
 
@@ -225,15 +258,19 @@ export const LooseSends = memo(function LooseSends({
 }) {
   const conversationId = useConversationKey();
   const pendingAction = useAtomValue(pendingApprovalActionFamily(conversationId));
-  const [memory] = useAtom(sendMemoryFamily(conversationId));
+  const askedAtom = useMemo(
+    () => selectAtom(sendMemoryFamily(conversationId), (memory: SendMemory) => memory.asked),
+    [conversationId],
+  );
+  const asked = useAtomValue(askedAtom);
   const calls = useMemo(() => {
     const here = (id: string | undefined) => (id == null ? isLatest : id === messageId);
     const requests = sendRequests(pendingAction);
     const paused = requests.length > 0 && here(pendingAction?.responseMessageId);
     const found = new Map<string, SendCall>();
-    for (const asked of Object.values(memory.asked)) {
-      if (here(asked.messageId)) {
-        found.set(asked.id, asked);
+    for (const each of Object.values(asked)) {
+      if (here(each.messageId)) {
+        found.set(each.id, each);
       }
     }
     for (const request of paused ? requests : []) {
@@ -246,7 +283,7 @@ export const LooseSends = memo(function LooseSends({
       found.delete(call.id);
     }
     return [...found.values()];
-  }, [content, messageId, isLatest, pendingAction, memory.asked]);
+  }, [content, messageId, isLatest, pendingAction, asked]);
   return calls.length === 0 ? null : (
     <MessageSends calls={calls} messageId={messageId} live={live} />
   );

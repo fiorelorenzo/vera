@@ -3,7 +3,8 @@
  * each message as it will look, one button that sends them all in order and, once nothing waits, one line that opens to what was
  * sent. It draws what it is given and reports what was pressed; it posts nothing itself.
  */
-import { useId } from 'react';
+import { useId, useLayoutEffect, useRef } from 'react';
+import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { CardButton, CardFolded, CardFrame } from '@librechat/chat/components';
 import type { CardState } from '@librechat/chat/components';
@@ -48,6 +49,10 @@ function Groups({
   onSendAgain: (item: SendItem) => void;
 }) {
   let position = 0;
+  const waitingCount = groups.reduce(
+    (count, group) => count + group.items.filter((item) => item.status === 'waiting').length,
+    0,
+  );
   return groups.map((group, index) => (
     <div key={group.items[0].id} className={index > 0 ? 'border-border-light border-t' : undefined}>
       <GroupHeader group={group} locked={locked} onEdit={onEdit} />
@@ -60,6 +65,7 @@ function Groups({
             several={several}
             ownSubject={group.items.length > 1}
             locked={locked}
+            removable={waitingCount > 1 && item.status === 'waiting'}
             onEdit={onEdit}
             onRemove={onRemove}
             onSend={onSend}
@@ -76,14 +82,20 @@ function Fold({ items, titleId }: { items: SendItem[]; titleId: string }) {
   const localize = useLocalize();
   const { i18n } = useTranslation();
   const sent = items.filter((item) => item.status === 'sent');
-  const unknown = items.filter((item) => item.status === 'unknown').length;
-  const notSent = items.length - sent.length - unknown;
-  const mail = items[0].message.fields.subject != null;
+  const unknown = items.filter((item) => item.status === 'unknown');
+  const notSent = items.length - sent.length - unknown.length;
+  /** Mail wording only where every message the line speaks of is one: a mix reads as messages. */
+  const allMail = (some: SendItem[]) => some.every((item) => item.message.fields.subject != null);
 
-  const counted = sent.length > 0 ? sent : items;
+  let spoken = items;
+  if (unknown.length > 0) {
+    spoken = unknown;
+  } else if (sent.length > 0) {
+    spoken = sent;
+  }
   const people = [
     ...new Set(
-      counted.flatMap((item) =>
+      spoken.flatMap((item) =>
         recipientsOf(item).to.map((person) => person.name ?? person.address),
       ),
     ),
@@ -97,13 +109,17 @@ function Fold({ items, titleId }: { items: SendItem[]; titleId: string }) {
 
   let title: string;
   let outcome: string | undefined;
-  if (unknown > 0) {
+  if (unknown.length > 0) {
     /* The doubt heads the line: a narrow screen cuts its end. */
-    title = localize('com_ui_send_card_maybe_sent', { 0: who });
+    title = localize(
+      allMail(unknown) ? 'com_ui_send_card_maybe_sent_mail' : 'com_ui_send_card_maybe_sent',
+      { 0: who },
+    );
   } else if (sent.length === 0) {
-    title = localize('com_ui_send_card_none_sent');
-    outcome = localize('com_ui_send_card_kept');
-  } else if (mail) {
+    const many = items.length > 1;
+    title = localize(many ? 'com_ui_send_card_none_sent_many' : 'com_ui_send_card_none_sent');
+    outcome = localize(many ? 'com_ui_send_card_kept' : 'com_ui_send_card_kept_single');
+  } else if (allMail(sent)) {
     title =
       sent.length === 1
         ? localize('com_ui_send_card_mail_sent', { 0: who })
@@ -114,8 +130,18 @@ function Fold({ items, titleId }: { items: SendItem[]; titleId: string }) {
         ? localize('com_ui_send_card_one_sent', { 0: who })
         : localize('com_ui_send_card_all_sent', { 0: sent.length, 1: who });
   }
-  if (notSent > 0 && (sent.length > 0 || unknown > 0)) {
-    outcome = localize('com_ui_send_card_left_out', { 0: notSent });
+  if (notSent > 0 && (sent.length > 0 || unknown.length > 0)) {
+    const left =
+      notSent === 1
+        ? localize('com_ui_send_card_left_out_single')
+        : localize('com_ui_send_card_left_out', { 0: notSent });
+    /* What did not leave heads the line, like a doubt: the end is what a narrow screen cuts. */
+    if (unknown.length === 0) {
+      outcome = title;
+      title = left;
+    } else {
+      outcome = left;
+    }
   }
 
   let state: CardState = 'done';
@@ -136,6 +162,11 @@ function Fold({ items, titleId }: { items: SendItem[]; titleId: string }) {
       <span id={titleId} className="sr-only">
         {title}
       </span>
+      {items.some((item) => item.closed === true) && (
+        <p role="alert" className="text-text-primary pt-2 text-sm">
+          {localize(allMail(items) ? 'com_ui_send_card_closed_mail' : 'com_ui_send_card_closed')}
+        </p>
+      )}
       <CardFolded
         title={title}
         state={state}
@@ -158,7 +189,57 @@ function Fold({ items, titleId }: { items: SendItem[]; titleId: string }) {
   );
 }
 
-export default function SendCard({
+/**
+ * A press takes away what was pressed (an arrow turns to a clock, the card to its line): the keyboard stays with the card, and
+ * then on its folded line, instead of falling to the page.
+ */
+function KeepsFocus({ children }: { children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const held = useRef(false);
+  useLayoutEffect(() => {
+    const card = ref.current;
+    if (card == null || !held.current) {
+      return;
+    }
+    const line = card.querySelector<HTMLElement>('[data-testid="action-card-folded"]');
+    const active = document.activeElement;
+    const lost =
+      active == null ||
+      active === document.body ||
+      (card.contains(active) && (active as HTMLButtonElement).disabled === true);
+    if (lost || (line != null && active === card)) {
+      (line ?? card).focus({ preventScroll: true });
+    }
+    held.current = line == null;
+  });
+  return (
+    <div
+      ref={ref}
+      tabIndex={-1}
+      className="focus-visible:ring-ring-primary rounded-xl focus:outline-none focus-visible:ring-2"
+      onClickCapture={() => {
+        held.current = true;
+      }}
+      onBlurCapture={(event) => {
+        if (event.relatedTarget != null && !ref.current?.contains(event.relatedTarget as Node)) {
+          held.current = false;
+        }
+      }}
+    >
+      {children}
+    </div>
+  );
+}
+
+export default function SendCard(props: SendCardProps) {
+  return (
+    <KeepsFocus>
+      <CardBody {...props} />
+    </KeepsFocus>
+  );
+}
+
+function CardBody({
   items,
   problem = false,
   onEdit,
@@ -207,7 +288,8 @@ export default function SendCard({
       labelledBy={titleId}
       testId="send-card"
       flush
-      className="bg-surface-primary overflow-hidden"
+      /* The frame clips by default, which would hold the buttons at the card's end instead of the screen's. */
+      className="bg-surface-primary overflow-visible"
       motionKey={shown.length}
     >
       <h3 id={titleId} className="sr-only">
@@ -233,7 +315,8 @@ export default function SendCard({
       <div
         role="group"
         aria-labelledby={titleId}
-        className="border-border-light flex flex-wrap gap-2 border-t px-3.5 py-3"
+        /* Stays in sight while a long card is written in with the keyboard open. */
+        className="border-border-light bg-surface-primary sticky bottom-0 flex flex-wrap gap-2 rounded-b-xl border-t px-3.5 py-3"
       >
         {(sendable.length > 0 || sending) && (
           <CardButton

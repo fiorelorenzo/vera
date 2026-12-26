@@ -187,7 +187,8 @@ function TextBody({
               onEmptied?.();
             }
           }}
-          className={cn(ground, FIELD_FOCUS, 'block min-h-11 resize-none')}
+          /* Room under it for the buttons that stay in sight while it is written with the keyboard open. */
+          className={cn(ground, FIELD_FOCUS, 'block min-h-11 resize-none scroll-mt-2 scroll-mb-24')}
         />
       ) : (
         <p
@@ -229,6 +230,8 @@ export interface MessageItemProps {
   ownSubject: boolean;
   /** Nothing can be pressed: another decision is on its way, or the card only records. */
   locked: boolean;
+  /** Another message still waits beside it, so emptying this one takes it out. */
+  removable: boolean;
   onEdit: (item: SendItem, arg: string, value: string) => void;
   onRemove: (item: SendItem) => void;
   onSend: (item: SendItem) => void;
@@ -242,6 +245,7 @@ function MessageItem({
   several,
   ownSubject,
   locked,
+  removable,
   onEdit,
   onRemove,
   onSend,
@@ -290,7 +294,7 @@ function MessageItem({
         dimmed={status === 'sending' || status === 'sent'}
         page={subjectArg != null}
         onChange={(value) => onEdit(item, textArg, value)}
-        onEmptied={several && emptiable(item) ? () => onRemove(item) : undefined}
+        onEmptied={removable && emptiable(item) ? () => onRemove(item) : undefined}
       />
     );
   }
@@ -303,11 +307,16 @@ function MessageItem({
         : localize('com_ui_send_card_failed', { 0: visible(message.failed).slice(0, 300) });
   }
   let note: string | undefined;
-  if (status === 'not_sent' || (status === 'waiting' && message.stopped === true)) {
+  const mail = subjectArg != null;
+  /* With no result it was never tried: nothing before it held it back. */
+  const held = status === 'not_sent' && (item.output ?? '') !== '';
+  if (held || (status === 'waiting' && message.stopped === true)) {
     note = localize('com_ui_send_card_stopped');
+  } else if (item.closed === true && status === 'unknown') {
+    note = localize(mail ? 'com_ui_send_card_closed_mail' : 'com_ui_send_card_closed');
   } else if (status === 'unknown' || mayHaveLeft) {
-    note = localize('com_ui_send_card_unknown');
-  } else if (gone) {
+    note = localize(mail ? 'com_ui_send_card_unknown_mail' : 'com_ui_send_card_unknown');
+  } else if (gone || status === 'not_sent') {
     note = localize('com_ui_send_card_not_sent');
   }
 
@@ -410,6 +419,15 @@ function MessageItem({
                     {localize('com_ui_send_card_file_as', { 0: file.as })}
                   </span>
                 )}
+                {file.more?.map((detail, at) => (
+                  <span key={`${detail.name}-${at}`} className="text-text-secondary block">
+                    {`${detail.name}: ${
+                      typeof detail.value === 'boolean'
+                        ? localize(detail.value ? 'com_ui_yes' : 'com_ui_no')
+                        : detail.value
+                    }`}
+                  </span>
+                ))}
               </span>
               {file.bytes != null && (
                 <span className="text-text-secondary shrink-0">{sizeOf(file.bytes)}</span>
@@ -446,7 +464,14 @@ function MessageItem({
           <span className="min-w-0 [overflow-wrap:anywhere]">{failure}</span>
         </p>
       )}
-      {note != null && <p className="text-text-secondary mt-1 text-sm">{note}</p>}
+      {note != null && (
+        <p
+          role={item.closed === true ? 'alert' : undefined}
+          className="text-text-secondary mt-1 text-sm"
+        >
+          {note}
+        </p>
+      )}
       {mayHaveLeft && (
         <Button
           type="button"

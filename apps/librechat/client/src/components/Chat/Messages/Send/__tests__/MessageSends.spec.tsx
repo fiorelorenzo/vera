@@ -353,6 +353,84 @@ describe('the message card', () => {
   });
 });
 
+describe('what a review found', () => {
+  test('a question already closed never says nothing left, and typed words are ordinary again', () => {
+    mockMutate.mockImplementation((_body, callbacks) =>
+      callbacks.onError({ response: { status: 409 } }),
+    );
+    const { store } = draw(three, pause(three));
+    fireEvent.click(screen.getByTestId('send-all'));
+    expect(screen.getByRole('alert')).toHaveTextContent('already closed. Check the chat');
+    expect(screen.getByTestId('send-card')).not.toHaveTextContent('Nothing was sent');
+    expect(screen.queryByTestId('send-all')).not.toBeInTheDocument();
+    expect(store.get(pendingApprovalActionFamily('new'))).toBeNull();
+  });
+
+  test('the keyboard stays with the card while sending and lands on the folded line', () => {
+    const { update } = draw(three, pause(three));
+    const all = screen.getByTestId('send-all');
+    all.focus();
+    fireEvent.click(all);
+    expect(document.activeElement).not.toBe(document.body);
+    update(
+      three.map((each) => ({ ...each, output: 'ok' })),
+      false,
+    );
+    expect(document.activeElement).toBe(screen.getByTestId('action-card-folded'));
+  });
+
+  test('the last bubble stays when emptied, so the card is never empty', () => {
+    draw([three[0]], pause([three[0]]));
+    const box = screen.getByLabelText('Message 1');
+    fireEvent.change(box, { target: { value: '' } });
+    fireEvent.blur(box);
+    expect(screen.getByLabelText('Message 1')).toBeInTheDocument();
+    expect(screen.getByTestId('send-all')).toBeDisabled();
+    expect(screen.getByTestId('send-discard')).toBeEnabled();
+  });
+
+  test('a draft never stands for what another device sent', () => {
+    const { store, update } = draw([three[0]], pause([three[0]]));
+    fireEvent.change(screen.getByLabelText('Message 1'), { target: { value: 'never left' } });
+    act(() => {
+      store.set(pendingApprovalActionFamily('new'), null);
+    });
+    update([{ ...three[0], output: 'ok' }], false);
+    fireEvent.click(screen.getByTestId('action-card-folded'));
+    expect(screen.getByTestId('send-card')).not.toHaveTextContent('never left');
+    expect(screen.getByTestId('send-card')).toHaveTextContent('one');
+  });
+
+  test('one with no result after a reload was never tried', () => {
+    draw([three[0]], null, false);
+    expect(screen.getByTestId('action-card-folded')).toHaveTextContent('Not sent');
+    expect(screen.getByTestId('action-card-folded')).not.toHaveTextContent('Check');
+  });
+
+  test('a text the policy does not let change is not written in', () => {
+    const action = pause([three[0]]);
+    (action.payload as Agents.ToolApprovalInterruptPayload).review_configs[0].allowed_decisions = [
+      'approve',
+      'reject',
+    ];
+    draw([three[0]], action);
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+  });
+
+  test('a phone number is spaced and an attachment keeps its own caption', () => {
+    const album: ApprovalMessage = {
+      ...PIGEON,
+      fields: { to: ['loft'], attachments: ['images'] },
+      names: {},
+    };
+    const images = [{ url: 'https://x.test/a.png', caption: 'Il mare' }];
+    const calls = [call('a', '', { args: { loft: '393330000000@c.us', images }, message: album })];
+    draw(calls, pause(calls, 'action-1', album));
+    expect(screen.getByTestId('send-header')).toHaveTextContent('+39 333 000 0000');
+    expect(screen.getByTestId('send-card')).toHaveTextContent('Caption: Il mare');
+  });
+});
+
 describe("a delegated voice's messages", () => {
   const nested = (content: unknown[]) => {
     const store = createStore();

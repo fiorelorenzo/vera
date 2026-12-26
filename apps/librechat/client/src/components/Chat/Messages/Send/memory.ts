@@ -17,8 +17,10 @@ export interface SendMemory {
   /** By call id, the pause last answered for it. */
   posted: Record<string, string>;
   asked: Record<string, Asked>;
+  /** By call id: the head said its question was already closed. */
+  closed: Record<string, true>;
 }
 
 export const sendMemoryFamily = atomFamily((_conversationId: string) =>
-  atom<SendMemory>({ drafts: {}, posted: {}, asked: {} }),
+  atom<SendMemory>({ drafts: {}, posted: {}, asked: {}, closed: {} }),
 );
