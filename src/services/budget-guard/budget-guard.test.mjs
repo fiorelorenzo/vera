@@ -116,8 +116,8 @@ test("an empty answer about accounts is trusted only from a database that holds 
     db: () => ({ collection: () => ({ find: () => ({ toArray: async () => [] }), findOne: async () => somebody }) }),
   });
   const ids = ["a".repeat(24)];
-  assert.deepEqual(await readAccounts(ids, { uri: "mongodb://head", connect: head({ _id: "x" }) }), []);
-  await assert.rejects(readAccounts(ids, { uri: "mongodb://head", connect: head(null) }), /holds no account/);
+  assert.deepEqual(await readAccounts(ids, { tenantId: "alpha", uri: "mongodb://head", connect: head({ _id: "x" }) }), []);
+  await assert.rejects(readAccounts(ids, { tenantId: "alpha", uri: "mongodb://head", connect: head(null) }), /holds no account/);
 });
 
 test("a person the head no longer has is neither read about nor alerted again, though a source still names them", async () => {

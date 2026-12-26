@@ -4,9 +4,11 @@
 import { MongoClient, ObjectId } from "mongodb";
 
 import { DEFAULT_MONGO_URI, mongoUri } from "../../shared/mongo-uri.mjs";
+import { tenantDb } from "../../shared/tenant-db.mjs";
 export { DEFAULT_MONGO_URI };
 
-export function createMongo({ uri = mongoUri(), dbName = "LibreChat" } = {}) {
+/** `tenantId`: the tenant of the installation the service serves, which every read and write of `db()` carries (`../../shared/tenant-db.mjs`). */
+export function createMongo({ uri = mongoUri(), dbName = "LibreChat", tenantId } = {}) {
   let client = null;
   let connecting = null;
   async function db() {
@@ -20,7 +22,7 @@ export function createMongo({ uri = mongoUri(), dbName = "LibreChat" } = {}) {
       });
       await connecting;
     }
-    return client.db(dbName);
+    return tenantDb(client.db(dbName), tenantId);
   }
   async function close() {
     const c = client;

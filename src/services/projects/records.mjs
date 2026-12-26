@@ -4,7 +4,6 @@
 // reads it is the head's too: the ACL entries of a shared project (`methods/chatProjectSharing.ts`), read on every call, so a grant
 // taken away stops at the next one.
 import { ObjectId } from "mongodb";
-import { createMongo } from "../skills/mongo.mjs";
 
 const FIELDS = { name: 1, description: 1, instructions: 1, parentProjectId: 1, voice: 1, user: 1, memoryTags: 1, trackerLinks: 1, repositories: 1 };
 const MAX_PROJECTS = 1000;
@@ -52,7 +51,7 @@ async function sharedWith(db, userId) {
  * `list(userId)`: the projects that person can read, by name, each saying with `access` what they may do: `owner`, `editor` or
  * `viewer`. Every rule of the service follows from this one list.
  */
-export function createRecords({ mongo = createMongo() } = {}) {
+export function createRecords({ mongo }) {
   return {
     async list(userId) {
       const db = await mongo.db();

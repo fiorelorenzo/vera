@@ -53,7 +53,7 @@ if (!existsSync(tokenFile)) {
 }
 const token = readFileSync(tokenFile, "utf8").trim();
 
-const mongo = createMongo();
+const mongo = createMongo({ tenantId: tenant.id });
 const gates = createGateBroker();
 const strings = chatStrings(tenant.locale.default).planning;
 const access = serviceAccess({ aud: "planning" });

@@ -224,11 +224,15 @@ async function defaultPush(payload, opts) {
  * (the ledger), `accounts` (which of some account ids the head still has), `push` (`pushToEveryDevice`), `now`, `renewalRefused`.
  */
 export async function run(deps = {}) {
-  const d = { tenant: undefined, fetch, spend: readSpend, accounts: readAccounts, push: defaultPush, now: () => Date.now(), ...deps };
+  /* The head's database is read as the served tenant's. */
+  const spend = (period) => readSpend(period, { tenantId: d.tenant?.id });
+  const accounts = (ids) => readAccounts(ids, { tenantId: d.tenant?.id });
+  const d = { tenant: undefined, fetch, spend, accounts, push: defaultPush, now: () => Date.now(), ...deps };
   d.renewalRefused ??= createRenewalCheck({ now: d.now });
   const now = d.now();
   const stamp = new Date(now).toISOString();
   const tenant = d.tenant === undefined ? loadServedTenant() : d.tenant;
+  d.tenant = tenant;
 
   if (!tenant) return;
   const plans = await readSubscriptions(tenant, d, stamp);

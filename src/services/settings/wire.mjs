@@ -123,7 +123,7 @@ export async function wireSettings({ tenant, tenantDir, can, env = process.env, 
   const health = createHealth({ stateDir: stateRoot, audit, can, tenantNow });
   // GitHub sign-ins and the repositories projects link. The head's database is reached on the first use: `veractl config` never does.
   let database = null;
-  const mongo = { db: async () => (database ??= createMongo({ uri: mongoUri(env) })).db() };
+  const mongo = { db: async () => (database ??= createMongo({ uri: mongoUri(env), tenantId: tenant.id })).db() };
   const person = personIn(mongo);
   const credential = (current, name) => credentialReader(current, env)(name);
   const github = createGitHubAccounts({ tenantNow, credential, mongo, person, can, keepApp: settings.codeSetup.githubAppMade, audit, env });

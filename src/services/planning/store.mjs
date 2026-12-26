@@ -1,7 +1,6 @@
 // Where plans live: the `veraplans` collection of the head's database, so the backup carries them and several processes may
 // write them. A change names the revision it was made on and is made again when another landed first, so two answers, two
 // ticks or two replicas never overwrite each other.
-import { createMongo } from "../skills/mongo.mjs";
 import { settle } from "./plan.mjs";
 import { fromFlat } from "./tree.mjs";
 
@@ -13,10 +12,11 @@ const toPlan = ({ _id, ...doc }) => ({ id: _id, ...doc, ...(doc.proposal ? { pro
 
 /**
  * @param {object} [deps]
+ * @param {{ db: () => Promise<any> }} [deps.mongo] the head's database as the served tenant's (`createMongo`)
  * @param {() => Promise<object>} [deps.collection] - a MongoDB collection (or what a test stands in for one)
  * @param {() => number} [deps.now]
  */
-export function createPlanStore({ collection, mongo = collection ? null : createMongo(), now = Date.now } = {}) {
+export function createPlanStore({ collection, mongo = null, now = Date.now } = {}) {
   let indexed = null;
   const plans =
     collection ??
