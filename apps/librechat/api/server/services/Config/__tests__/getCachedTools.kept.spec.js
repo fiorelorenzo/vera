@@ -1,10 +1,18 @@
 const mongoose = require('mongoose');
+const {
+  MCP_APPS_CAPABILITY_PROFILE,
+  STANDARD_MCP_CAPABILITY_PROFILE,
+  MCPServersRegistry,
+} = require('@librechat/api');
 const { MongoMemoryServer } = require('mongodb-memory-server');
 
 /** The head's models, registered on this connection as the app registers them. */
 require('~/db/models');
 /** The kept lists as the head builds them, over its real models: a method the object lacks fails here, not at a start. */
 const { lastToolLists } = require('../getCachedTools');
+
+const { updateMCPServerTools, getLastMCPServerTools } = require('../mcp');
+const { getMCPToolsCacheGeneration } = require('../getCachedTools');
 
 const scope = { serverName: 'srv', configGeneration: 'g1' };
 const tools = {
@@ -18,6 +26,7 @@ let mongo;
 beforeAll(async () => {
   mongo = await MongoMemoryServer.create();
   await mongoose.connect(mongo.getUri());
+  MCPServersRegistry.createInstance(mongoose);
 });
 afterAll(async () => {
   await mongoose.disconnect();
@@ -55,5 +64,34 @@ describe('the kept tool lists of the head', () => {
     await expect(lastToolLists.load({ ...scope, userId, underSignIn: true })).resolves.toBeNull();
     await lastToolLists.remove(userId);
     await expect(lastToolLists.holders()).resolves.toEqual([]);
+  });
+
+  it('keeps a chat its list when the same server is then read without MCP Apps', async () => {
+    const person = new mongoose.Types.ObjectId();
+    await mongoose.connection
+      .collection('users')
+      .insertOne({ _id: person, email: 'q@example.test' });
+    const userId = String(person);
+    const serverName = 'srv';
+    const serverConfig = { type: 'streamable-http', url: 'https://srv.example.test/mcp' };
+    const read = async (capabilityProfile, name) =>
+      updateMCPServerTools({
+        userId,
+        serverName,
+        serverConfig,
+        capabilityProfile,
+        tools: [{ name, inputSchema: { type: 'object' } }],
+        publicationGeneration: await getMCPToolsCacheGeneration({ userId, serverName }),
+      });
+    const kept = async (capabilityProfile) =>
+      Object.keys(
+        (await getLastMCPServerTools(userId, serverName, serverConfig, capabilityProfile)) ?? {},
+      );
+
+    await read(MCP_APPS_CAPABILITY_PROFILE, 'chats');
+    await read(STANDARD_MCP_CAPABILITY_PROFILE, 'other');
+
+    await expect(kept(MCP_APPS_CAPABILITY_PROFILE)).resolves.toEqual(['chats_mcp_srv']);
+    await expect(kept(STANDARD_MCP_CAPABILITY_PROFILE)).resolves.toEqual(['other_mcp_srv']);
   });
 });
