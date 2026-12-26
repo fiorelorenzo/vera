@@ -173,7 +173,7 @@ export function viewOf(plan, userId) {
       .filter((question) => !question.withdrawn)
       .map(({ id, text: asked, options, recommended, optional, answer, skipped, where }) => ({ id, text: asked, options, ...(recommended ? { recommended } : {}), optional, ...(answer === undefined ? {} : { answer }), ...(skipped ? { skipped } : {}), ...(where ? { where } : {}) })),
     proposal: plan.proposal ? { title: plan.proposal.title, cards: plan.proposal.cards.map(({ title }, index) => ({ title, ...(plan.proposal.created?.[index] ? { created: plan.proposal.created[index] } : {}) })), ...(plan.proposal.decision ? { decision: plan.proposal.decision } : {}) } : null,
-    ...(mine ? { conversationId: plan.conversationId, drawings: plan.drawings } : {}),
+    ...(mine ? { conversationId: plan.conversationId, drawings: plan.drawings, ...(plan.voice ? { voice: plan.voice } : {}) } : {}),
     revision: plan.revision,
     createdAt: new Date(plan.createdAt).toISOString(),
     updatedAt: new Date(plan.updatedAt).toISOString(),

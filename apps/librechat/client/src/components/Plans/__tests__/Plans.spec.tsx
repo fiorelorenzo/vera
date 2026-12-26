@@ -142,13 +142,16 @@ it('offers to try again a plan that stopped, and says why', () => {
 });
 
 it('goes on in a new chat of the project where its own is gone, not by trying again', () => {
-  mockPlans = [plan({ stage: 'asking', waitsFor: { kind: 'stopped', reason: 'moved' } })];
+  mockPlans = [
+    plan({ stage: 'asking', voice: 'chat', waitsFor: { kind: 'stopped', reason: 'moved' } }),
+  ];
   chat('p');
   expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Go on in a new chat' }));
   expect(mockAskInProject).toHaveBeenCalledWith(
     'p',
     'Go on with the plan "Returns from the app" (plan-0123456789abcdef).',
+    'chat',
   );
 });
 

@@ -32,6 +32,7 @@ export function createPlans({ store, records, gates, artifacts = async () => [],
   const busy = new Set();
   const locks = new Map();
   const probed = new Map();
+  const elsewhere = new Map();
 
   /**
    * One at a time per plan in this process: asking its questions, so that a tool call and the tick ask once, and handing its
@@ -218,16 +219,36 @@ export function createPlans({ store, records, gates, artifacts = async () => [],
     return changed;
   }
 
+  /** Published from the plan's chat since it started, and not yet one of its drawings. */
+  const isNewDrawing = (plan, artifact) =>
+    artifact.owner === plan.by && !plan.drawings.includes(artifact.slug) && artifact.conversationId === plan.conversationId && Date.parse(artifact.createdAt) >= plan.createdAt - 1000;
+
   /**
-   * The artifacts published from the plan's chat since it started are its drawings, and stay its own wherever they are
-   * published again from; their answers are the plan's. `lapsed` when one closed with a question still open.
+   * Whether the plan's chat may still give it a new drawing: what is drawn in a chat moved to another project belongs to
+   * that project. Asked of the head when there is one to take; a chat found elsewhere is asked about again only later.
    */
-  function takeDrawings(plan, published) {
+  async function drawsHere(plan, published) {
+    if (!published.some((artifact) => isNewDrawing(plan, artifact))) return false;
+    const key = `${plan.id}/${plan.conversationId}`;
+    if (now() - elsewhere.get(key) < PROBE_MS) return false;
+    try {
+      const outcome = await turn({ userId: plan.by, conversationId: plan.conversationId, plan: plan.id, project: plan.project, probe: true });
+      if (outcome.state === "done") return true;
+      elsewhere.set(key, now());
+    } catch (error) {
+      log({ level: "warn", msg: "the head did not say whether a plan's chat is there", plan: plan.id, error: error.message });
+    }
+    return false;
+  }
+
+  /**
+   * The artifacts published from the plan's chat since it started are its drawings (`adopt`: the chat is still the
+   * project's), and stay its own wherever they are published again from; their answers are the plan's. One closed with a
+   * question still open leaves it `lapsed`.
+   */
+  function takeDrawings(plan, published, adopt) {
     let changed = false;
-    let lapsed = false;
-    const mine = published.filter(
-      (artifact) => artifact.owner === plan.by && (plan.drawings.includes(artifact.slug) || (artifact.conversationId === plan.conversationId && Date.parse(artifact.createdAt) >= plan.createdAt - 1000)),
-    );
+    const mine = published.filter((artifact) => (artifact.owner === plan.by && plan.drawings.includes(artifact.slug)) || (adopt && isNewDrawing(plan, artifact)));
     for (const artifact of mine) {
       if (!plan.drawings.includes(artifact.slug)) {
         plan.drawings.push(artifact.slug);
@@ -265,10 +286,9 @@ export function createPlans({ store, records, gates, artifacts = async () => [],
       if (question.artifact && isOpen(question) && !published.some((artifact) => artifact.slug === question.artifact)) {
         Object.assign(question, { withdrawn: true, lapsed: true });
         changed = true;
-        lapsed = true;
       }
     }
-    return { changed, lapsed };
+    return changed;
   }
 
   function stop(plan, reason) {
@@ -412,21 +432,22 @@ export function createPlans({ store, records, gates, artifacts = async () => [],
     const before = await store.get(id);
     if (!before) return;
     const byId = await lookUp(before, held.byId);
-    let lapsed = false;
+    const adopt = await drawsHere(before, published);
     let plan = await store.change(id, (next) => {
       const answered = takeAnswers(next, byId);
-      const drawn = takeDrawings(next, published);
-      lapsed = drawn.lapsed;
+      const drawn = takeDrawings(next, published, adopt);
       // A drawing published again moves on a plan its closing had stopped.
       const redrawn = next.halted === "drawing" && next.questions.some((question) => question.artifact && isOpen(question));
       if (redrawn) delete next.halted;
-      return answered || drawn.changed || redrawn;
+      return answered || drawn || redrawn;
     });
     if (!plan) return;
     if (plan.stage === "dropped") return void (await withdrawAll(plan));
     if (plan.halted) return;
-    // A drawing closed with nobody's answer, and nothing else will move the plan: it says so and waits.
-    if (lapsed && !plan.wake && !dueToGoOn(plan, now()) && !plan.questions.some(isOpen) && !(plan.proposal && !plan.proposal.decision)) return void (await halt(id, "drawing"));
+    // A drawing closed with nobody's answer, the voice not told of it and nothing else to move the plan: it says so and
+    // waits. Looked at every time, since a turn under way when it closed may end without a word of it.
+    const unsaid = plan.questions.some((question) => question.lapsed && question.told === undefined);
+    if (unsaid && !plan.wake && !plan.proposal && !plan.questions.some(isOpen) && !dueToGoOn(plan, now())) return void (await halt(id, "drawing"));
     const gone = await lost(plan);
     if (gone) return void (await abandon(plan, gone));
     if (plan.questions.some((each) => isOpen(each) && !each.artifact && !each.gate) || (plan.proposal && !plan.proposal.decision && !plan.proposal.gate)) {
@@ -460,12 +481,12 @@ export function createPlans({ store, records, gates, artifacts = async () => [],
       if (moves) await cancelTurn(plan).catch((error) => log({ level: "warn", msg: "a turn waiting in a plan's old chat was not taken back", plan: plan.id, error: error.message }));
       return store.change(plan.id, (next) => {
         if (RESUMED_BY_WORK.has(next.halted)) delete next.halted;
+        // The voice works on it here and reads, with what this call gives back, what was answered or closed: no turn is owed for that.
+        for (const question of next.questions) if (question.told === undefined && (question.lapsed || (moves && (question.answeredAt !== undefined || question.skipped)))) question.told = next.round;
         if (!moves) return true;
         next.conversationId = conversationId;
         next.voice = caller.voice ?? next.voice;
         next.wake = null;
-        // The voice reads the answers here, with what this call gives back: no turn is owed for them.
-        for (const question of next.questions) if (question.told === undefined && (question.answeredAt !== undefined || question.skipped || question.lapsed)) question.told = next.round;
         return true;
       });
     });

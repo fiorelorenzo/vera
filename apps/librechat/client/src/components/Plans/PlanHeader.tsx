@@ -147,6 +147,7 @@ export default function PlanHeader({
             askInProject(
               plan.project,
               localize('com_ui_plan_go_on_prompt', { 0: plan.title, 1: plan.id }),
+              plan.voice,
             )
           }
         >

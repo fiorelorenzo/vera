@@ -1,6 +1,6 @@
 /**
  * TENANT-ONLY. Opens a new chat of a project with a message already sent in it: a question asked from the project's page,
- * or a plan gone on with where its own chat no longer can.
+ * or a plan gone on with, by its voice, where its own chat no longer can.
  */
 import { useCallback } from 'react';
 import { useRecoilValue } from 'recoil';
@@ -18,10 +18,14 @@ export default function useAskInProject() {
   const { newConversation } = useNewConvo();
 
   return useCallback(
-    (projectId: string, text: string) => {
+    (projectId: string, text: string, voice?: string) => {
       clearMessagesCache(queryClient, conversation?.conversationId);
       queryClient.invalidateQueries([QueryKeys.messages]);
       const query = new URLSearchParams({ projectId, q: text, submit: 'true' });
+      /* A voice's preset is named after it. */
+      if (voice) {
+        query.set('spec', voice);
+      }
       navigate(`/c/${Constants.NEW_CONVO}?${query}`);
       newConversation({ template: { chatProjectId: projectId } });
     },

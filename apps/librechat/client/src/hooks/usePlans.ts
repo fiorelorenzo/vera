@@ -57,6 +57,8 @@ export interface Plan {
   } | null;
   /** Only on the person's own. */
   conversationId?: string;
+  /** The voice the plan is made with, told to the person who started it alone. */
+  voice?: string;
   drawings?: string[];
   updatedAt: string;
 }

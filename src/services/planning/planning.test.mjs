@@ -476,3 +476,36 @@ test("a project that goes while a plan waits takes its questions with it, and sa
   await it.settle();
   assert.equal((await it.pending()).length, 1, "asked again once the project is theirs");
 });
+
+test("a drawing made in a chat moved to another project never enters the plan", async (t) => {
+  const it = world(t);
+  const { id } = await it.plans.start(ADA, { title: "Returns" }, CHAT);
+  it.head.chats.get(CHAT).chatProjectId = "2".repeat(24);
+  drawing(it).send("Yes");
+  await it.settle();
+  const plan = await it.store.get(id);
+  assert.deepEqual([plan.drawings, plan.questions], [[], []]);
+  assert.equal(it.head.notes().length, 0);
+});
+
+test("a drawing closed while a turn is under way is looked at again when the turn ends", async (t) => {
+  const it = world(t);
+  const id = await asked(it);
+  it.head.jobs.set(CHAT, { status: "running", metadata: { userId: ADA.userId } });
+  await it.answer((await it.pending())[0], "The customer");
+  await it.settle();
+  const page = drawing(it);
+  await it.settle();
+  page.close();
+  await it.settle();
+  it.head.jobs.delete(CHAT);
+  await it.settle();
+  await it.settle();
+  assert.equal(it.head.notes().length, 1);
+  assert.deepEqual((await it.store.get(id)).waitsFor, { kind: "stopped", reason: "drawing" });
+  assert.deepEqual(it.notices.map((notice) => notice.text), [it.strings.stopped.drawing]);
+  // The voice working on it again has read so: the plan is not stopped a second time.
+  await it.plans.note(ADA, { stage: "reading" }, CHAT);
+  await it.settle();
+  assert.equal((await it.store.get(id)).waitsFor, null);
+});
