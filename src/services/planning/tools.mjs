@@ -22,6 +22,17 @@ function comparedSay(compared, plan) {
   return said.join("");
 }
 
+/** An estimate from which a card is more than one run's work, on the scales a team estimates with. */
+const BIG_CARD = 8;
+
+/** The cards of this call too big to be one card, said once each: they are asked to be split while the work is at hand. */
+function bigSay(given, plan) {
+  const sent = new Set((Array.isArray(given) ? given : []).filter((card) => card?.estimate !== undefined).map((card) => card.id));
+  const big = (plan.proposal?.cards ?? []).filter((card) => sent.has(card.id) && !card.dropped && card.estimate >= BIG_CARD);
+  if (!big.length) return "";
+  return ` ${big.map((card) => card.id).join(", ")}: ${BIG_CARD} points or more. Split each into the deliverables it holds, as cards of their own with their own done when (a new id each, the old one in remove), or tell the person why one run finishes it.`;
+}
+
 const PLAN = { type: "string", description: "A plan's id. Leave it out in the chat the plan was started in." };
 const SOURCE = {
   type: "object",
@@ -36,7 +47,7 @@ const CARD_PROPERTIES = {
   before: { type: "string", description: "The id of the card it goes before, to place it among others." },
   title: { type: "string" },
   body: { type: "string", description: "What is observed, what is needed and when it is done, in markdown." },
-  estimate: { type: ["integer", "null"], description: `Points, from 0 to ${TREE.estimate}.` },
+  estimate: { type: ["integer", "null"], description: `Points, from 0 to ${TREE.estimate}. A card is what a single run finishes and checks: what you would put ${BIG_CARD} or more on is two or more cards.` },
   kind: { type: "string", enum: CARD_KINDS },
   area: { type: "string", description: "The team's area label for the part of the product. Where the board has area labels (`area:*`, plan_board names them), every new card gives one: a proposal with a card that has none is refused." },
   after: { type: "array", items: { type: "string" }, description: "Ids of the cards it waits for." },
@@ -173,7 +184,7 @@ export function createTools({ plans, authorize, reports, board = false }) {
         const say = changed
           ? "The person sees the tree and approves it there. Nothing is written until they do; do not ask them again."
           : "Nothing changed.";
-        return recorded(plan, caller, `${say}${stayed}${comparedSay(compared, plan)}`);
+        return recorded(plan, caller, `${say}${stayed}${comparedSay(compared, plan)}${changed ? bigSay(args.cards, plan) : ""}`);
       },
     },
   ];
