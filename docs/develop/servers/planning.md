@@ -29,7 +29,7 @@ With `features.code` and `features.escalation` on, a voice on the `code` server 
 
 ## How a voice plans
 
-The method is the product skill `planning-a-piece-of-work` (`skills/head`, [skills.md](../skills.md)): what to read and verify before answering, what to ask, when to draw, what to check before proposing, what a card holds, and when no plan is needed (cards a person dictates are filed at once, after a look at the board, the code and the board's own fields). The head shows every voice its one-line description, the voice loads the body when a request matches it, and `plan_start` points to it; loading it brings in the deferred tools it names. It works without the planning service too.
+The method is the product skill `planning-a-piece-of-work` (`skills/head`, [skills.md](../skills.md)): what to read and verify before answering, what to ask, when to draw, what to check before proposing, what a card holds, and when no plan is needed. Cards a person dictates are not planned: the skill `filing-dictated-cards` says how they are filed at once, after a look at the board, the code and the board's own fields. It is a skill of its own so that a plan does not carry it. The head shows every voice its one-line description, the voice loads the body when a request matches it, and `plan_start` points to it; loading it brings in the deferred tools it names. It works without the planning service too.
 
 `tools/evals/planning/` checks the mechanical half: the tools the skill names exist and fit what one skill may load. Its `requests.json` holds invented requests with what a proposal must ask or state, for a run on a real model: the model double only repeats its script, so it cannot judge a plan.
 
