@@ -1,6 +1,6 @@
 # Approvals in the head
 
-How the head draws and decides what needs a person's yes: the approval cards a model writes and a voice presents, the frame every question shares, the message preview, the receipt that stops a retried write from going twice, and the wording a refusal gives the model. The rules and what each card may do are in `docs/develop/write-approval-gate.md`; this page is the head's side and the lines an upstream merge must keep.
+How the head draws and decides what needs a person's yes: the approval cards a model writes and a voice presents, the frame every question shares, the message card, the receipt that stops a retried write from going twice, and the wording a refusal gives the model. The rules and what each card may do are in `docs/develop/write-approval-gate.md`; this page is the head's side and the lines an upstream merge must keep.
 ## Approval cards a model composes
 
 All `TENANT-ONLY`; the contract, the rules and what is built are in `docs/develop/write-approval-gate.md` ("Cards a model composes"), the decisions behind them are in `docs/develop/decisions.md`.
@@ -145,70 +145,30 @@ The gap: a voice's mount list and `deny` list only decided which tools the model
   and the loader must split names identically, or the check refuses what the loader would run
   (or the reverse).
 
-## The message preview in the approval panel
+## The message card
 
-A gated send is shown as a message preview, not as a JSON block with an escaped `to` string. It is a head React component keyed by the mounted tool name (`send_gmail_message_mcp_<any server>`, WhatsApp's `MessageSendText`, `MessageReply`, `MessageSendImage` and `MessageSendDocument`, and Telegram's and Slack's `send_message`, `reply_to_message`, `forward_message` and `schedule_message`, each read by its tool's name) and built only from the approval arguments: not an MCP Apps view, no iframe, no `ui://` resource behind it, nothing fetched (the head does draw a third-party server's `ui://` resources, "What the head renders of an MCP server's `ui://` resource"). The reasons are in `docs/develop/decisions.md`.
+All `TENANT-ONLY`, in `client/src/components/Chat/Messages/Send/`. The decisions behind it are in `docs/develop/decisions.md`
+("A message Vera proposes is one card"); which calls are messages and how they leave is the head's side.
 
-- **It draws the object that will run.** The interrupt's arguments, or the parsed Edit text while
-  Edit is the active decision (the resume route sends it as `updatedInput`). Invalid edit JSON
-  hides the preview. The same rule now applies to the JSON block of every other tool: it used to
-  keep showing the original arguments after an edit.
-- **Subject and text are edited in place** where the call's `allowed_decisions` include `edit`: the field writes the Edit draft (the
-  arguments with that one value changed), so it is the same approval with edited arguments as the card's Edit. While the draft
-  differs from what the model proposed, Approve reads "Approve edited" and sends the edit. A forwarded Telegram message has no
-  text to edit.
-- **The recipient, the text and the answered message are read by the tool's name**, never from which arguments are present: a
-  server ignores the ones it does not know. An argument that is another send's recipient, text or reply, or a WhatsApp image or
-  document with both a `url` and a `base64`, keeps the JSON block. Only `send_message`, whose server the head's name does not
-  tell, is Slack's when it names a `channel_id`, and then naming `chat_id` too keeps the JSON.
-- **Recipients are a ledger.** From, To, Cc, Bcc, Subject, Attachments, a count. Header strings
-  are split into addr-specs; the address is the value, the display name is secondary and flagged
-  when it holds an `@` or names another domain, and an invalid address, an unterminated quote or
-  angle bracket, and any non-ASCII or invisible character in an address are flagged too. What it
-  draws by default is bounded (below), so the ledger no longer grows with the argument.
-- **What the server adds is listed, not guessed**, in amber, read against workspace-mcp 1.24.1
-  (`gmail_tools.py`): `reply_all` (it needs a `thread_id`), the Gmail signature
-  (`include_signature` defaults to true), `quote_original` (also needs a `thread_id`), the `Re: `
-  subject prefix (when `in_reply_to` is set, and `in_reply_to` is derived from `thread_id`), the
-  HTML part the server generates, and the quoted WhatsApp message. **A forward is a separate path
-  in the server**: it keeps only `to`, `cc`, `bcc`, `subject`, `body` and the sender, so the
-  preview lists the forwarded content as added and the reply options and `attachments` the
-  server drops as "ignored", never as sent.
-- **An attachment is drawn the way the server resolves it**: a `url` key wins and drops `path` and
-  `content`, `path` wins over `content`, and inline `content` with no filename is skipped. A path
-  on the server disk and a URL the server downloads are flagged.
-- **An HTML body is drawn as it arrives, and can run or fetch nothing**
-  (`approval/formatted.tsx`): a `DOMParser` document is copied element by element from an
-  allow-list (any other element gives up its text; only scripts, style sheets, the head and
-  templates are left out; a field's value and a form's target are written out), keeping of `style`
-  only weight, italics, decoration and alignment. What the mail itself hides (`hidden`,
-  `display:none`, zero size, the colour of its ground, by its attributes or its style sheet) is
-  shown and marked as hidden. A Telegram HTML message keeps its line breaks. It goes into an iframe with `sandbox="allow-same-origin"` (no scripts, forms or popups; same
-  origin only to read its height) whose policy is `default-src 'none'`. A link is drawn without its
-  address and listed underneath with it, an image is named, and a toggle shows the source as text.
-- **A chat message's markers are drawn** as WhatsApp, Slack or Telegram (`parse_mode`) reads them,
-  as elements built from the text; a Telegram send with no `parse_mode` is shown as written.
-- **Invisible characters are revealed** (zero-width and format characters, on top of the existing
-  bidi and control reveal); only the emoji joiner is left alone in free text.
-- **Any argument it does not draw is listed under "Other parameters"** (a long value is cut, with
-  the count left out), and arguments of an unexpected shape fall back to the JSON block.
-- **A merge of upstream must keep the seams exhaustive.** The `KIND_LABELS` record in `packages/chat/src/components/approval/Review.tsx` is typed
-  over `ApprovalPreview['kind']`, so a kind added upstream is a type error, not a silent gap.
+- **What it draws from.** A paused call that is a message carries `message` on its request and on its saved part: the channel's
+  label, the argument names of the recipient, text, subject, files, sender, reply and format, what may be edited, the names a
+  read gave the addresses, and why it did not leave. `model.ts` reads a call through that and nothing else; no list of channels or
+  tools lives in the client. The logo is the connector's, a neutral mark where it has none.
+- **The pause is the truth.** A pause of messages holds messages only (`pause.ts`, `isSendPause`, which every other approval
+  surface skips). `statusOf`: held by the pause and not answered for it, it waits; else its result says sent, failed, not sent
+  or dropped; else it is on its way while the run lives.
+- **What is posted.** The resume route, one decision per message sent or taken out, `partial` when some are left waiting
+  (`useSendSubmit.ts`). The person's changes and the decisions on their way are kept per conversation by call id (`memory.ts`),
+  since a message held back comes back in a new pause with its first arguments. What is typed in the composer while a card waits
+  goes with `typed` and what the card shows (`useTypedSend.ts`); the head alone judges whether it is a go-ahead.
+- **Where it is drawn.** `ContentParts` makes adjacent message calls one card in place of their steps, puts a subagent's under
+  its row, and draws at the end of the reply the ones no part holds yet (`LooseSends`); `groupToolCalls.ts` and the activity
+  folds never swallow one. The Approvals page draws it from the chat's status (`ApprovalLedger/WaitingSends.tsx`).
+- **A formatted body is drawn as it arrives, and can run or fetch nothing** (`formatted.tsx`): a `DOMParser` document is copied
+  element by element from an allow-list, what the mail itself hides is shown and marked, and it goes into an iframe with
+  `sandbox="allow-same-origin"` whose policy is `default-src 'none'`. Links are listed underneath with their addresses.
+- **Specs.** `Send/__tests__/`.
 
-### Bounded by default, so Approve stays reachable
-
-- **Recipient rows (To, Cc, Bcc) draw their first 3 addresses**, "Showing 3 of 4000" and "Show all
-  4000"; the count line under the ledger is unchanged. Opened, the list scrolls inside a 14rem box
-  of its own, so 4000 addresses never push the buttons away and the last one is reachable.
-- **Attachments clamp to 3 and "Other parameters" to 5** the same way. The fixed list of keys a
-  forward drops is not clamped, it cannot grow.
-- **Long text is cut and keeps its length on the control**: a subject at 200 characters, an
-  address, display name, attachment label, WhatsApp chat id and quoted id at 120, every other
-  value at 300 ("Show all 15000 characters"). The cut never ends inside a surrogate pair. Opened,
-  the text scrolls in the same 14rem box.
-- **A warning on an address that is not drawn is counted** beside the control ("2 of the entries
-  not shown are flagged"), so the clamp cannot hide an invalid address or an impersonating name.
-- **The body keeps its six-line well**, the raw arguments stay one tap away.
 **A send above 65,536 bytes of arguments never reaches the card, and that is upstream's behaviour, not this fork's.** `@librechat/agents` (3.8.6, `llm/streamLimits`) counts the streamed arguments of every tool call and aborts the generation past `maxToolCallArgBytes` (default 65,536; `create_file` is raised to 131,072 in `packages/api/src/agents/config.ts`). The head shows its generic "The model provider could not complete this request." box; the real sentence ("Streamed tool call arguments exceeded the 65536-byte safety limit (tool call: ...)") is one tap away under "Provider response". It is a circuit breaker for a runaway tool call, configurable per tenant in `librechat.yaml` (`endpoints.agents.maxToolCallArgBytes`, `maxToolCallArgBytesByTool`), and this deployment sets neither. Not changed here: the limit protects the stream, and the card never having been shown is the safe direction.
 
 ### The thread card cannot decide for a call the panel is not showing
