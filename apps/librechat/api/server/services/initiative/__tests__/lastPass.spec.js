@@ -20,6 +20,7 @@ jest.mock('~/server/services/quickPrompts/model', () => ({
 
 const matters = require('~/server/services/matters');
 const { knownMatters, runLastPass } = require('../round');
+const { daysIn } = require('../lastPass');
 const { feedFor } = require('../feed');
 
 const person = { id: 'alice' };
@@ -261,5 +262,39 @@ describe('the last pass', () => {
     const made = (await feed()).line.text;
     expect(made).not.toContain('31/12');
     expect((await feed()).rows.map((row) => row.title)).toContain(made);
+  });
+
+  it('reads the days a line names, and no hours of service as one', () => {
+    const days = (text) => daysIn(text).map(({ day }) => day);
+    expect(days('26 dic, Dec 27, 1° gennaio, 26-28 dicembre, May 3 to 5')).toEqual([
+      '26/12',
+      '1/1',
+      '26/12',
+      '28/12',
+      '27/12',
+      '3/5',
+      '5/5',
+    ]);
+    expect(days('Support 24/7, at 3:30, 5 days ago')).toEqual([]);
+  });
+
+  it('takes the title where the line says to act by a day that is not the deadline', async () => {
+    await mongoose.connection.collection('matters').deleteMany({});
+    await matters.noteMatter('alice', {
+      voice: 'acme',
+      sources: [{ kind: 'mail', ref: 'withdraw-1' }],
+      title: 'Withdraw the balance',
+      deadline: new Date('2026-12-28T12:00:00Z'),
+      prepared: [{ kind: 'brief', text: 'The conversion is on 26/12, withdrawals end on 28/12.' }],
+    });
+    const only = async (text) => {
+      answer({ order: [1], line: { text, about: [1] } });
+      await pass();
+      return (await feed()).line.text;
+    };
+    expect(await only('Preleva il saldo entro le 23:59 UTC del 26/12.')).toBe(
+      'Withdraw the balance',
+    );
+    expect(await only('Il 26/12 converte tutto, preleva entro il 28/12.')).toContain('26/12');
   });
 });

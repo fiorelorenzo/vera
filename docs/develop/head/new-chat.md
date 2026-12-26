@@ -182,7 +182,7 @@ Where several voices read one inbox or tracker through the same account, each ne
 
 The sender and subject are written by others. The call has nothing to call, and whatever it answers an item goes to exactly one of the voices that already read it, so a hostile subject can choose among those, its own item's or another's, and can neither make one disappear nor reach anything more. A voice given a wrong item sees what it could already read.
 
-A round of a voice that shares a box reads it whole, so what it cites and was never given is sorted the same way before anything is kept: what is another voice's is left out and handed to that voice's round, this check's or the next. A round is asked once to open a mail it records without having opened it. A line that names a day no matter it speaks of has is replaced by the first one's title.
+A round of a voice that shares a box reads it whole, so what it cites and was never given is sorted the same way before anything is kept: what is another voice's is left out and handed to that voice's round, this check's or the next. A round is asked once to open a mail it records without having opened it. A line that names a day no matter it speaks of has, or says to act by a day that is not their deadline, is replaced by the first one's title.
 
 An item a round at its limit never looked at (for a mail, never asked for by its id) is counted on the round's record (`unseen`) and given back once at the next check, never again (50 at most).
 

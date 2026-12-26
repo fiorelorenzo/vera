@@ -381,15 +381,18 @@ async function readRound(round, deps) {
   });
   /** Asked once to open what it has not: a mail known by its subject alone says too little to be recorded. */
   let asked = false;
+  /** What was handed over and sent back for that: kept when no second hand-over comes. */
+  let held = null;
+  const recorded = new Set(known.flatMap((matter) => matter.sources.map(({ ref }) => ref)));
   const unopened = (matters) => [
     ...new Set(
       matters
         .flatMap((matter) => matter.sources)
-        .filter(({ kind, ref }) => kind === 'mail' && !toolbox.lookedAt(ref))
+        .filter(({ kind, ref }) => kind === 'mail' && !recorded.has(ref) && !toolbox.lookedAt(ref))
         .map(({ ref }) => ref),
     ),
   ];
-  const outcome = await runLoop({
+  const reading = runLoop({
     call,
     system,
     data:
@@ -414,6 +417,7 @@ async function readRound(round, deps) {
         return { done: record.data };
       }
       asked = true;
+      held = record.data;
       return `error: you have not opened these mails: ${closed.slice(0, MAX_TO_OPEN).join(', ')}. Read them, several at once, then hand over again; where one cannot be read, say why in its matter.`;
     },
     maxSteps: MAX_STEPS,
@@ -423,6 +427,19 @@ async function readRound(round, deps) {
     closeAt,
     signal,
   });
+  let outcome;
+  try {
+    outcome = await reading;
+  } catch (error) {
+    if (!held) {
+      throw error;
+    }
+    outcome = { ended: 'failed' };
+  }
+  if (outcome.ended !== 'done' && held) {
+    const limit = LIMITS.has(outcome.ended) ? outcome.ended : outcome.limit;
+    outcome = { ended: 'done', value: held, ...(limit ? { limit } : {}) };
+  }
   /** Of its own new items, those a round at its limit never looked at: they come back at the next check. */
   const rested = new Set(
     (outcome.value?.matters ?? []).flatMap((m) => m.sources).map((s) => s.ref),
@@ -449,15 +466,17 @@ async function readRound(round, deps) {
   }
   /** What it cites of a shared box and was never given is sorted before anything is kept. */
   const mine = new Set((items ?? []).map(({ id }) => id));
-  const settled = new Set([
-    ...others.map(({ id }) => id),
-    ...known.flatMap((m) => m.sources.map((s) => s.ref)),
-  ]);
+  const settled = new Set([...others.map(({ id }) => id), ...recorded]);
+  /** What another voice of the box already has a matter on is its own: nothing to sort, and no round to queue for it. */
+  const elsewhere = await deps.matters.otherVoicesSources(person.id, voice, shared);
   const cited = [
     ...new Map(
       outcome.value.matters
         .flatMap((matter) => matter.sources)
-        .filter(({ ref }) => !mine.has(ref) && !settled.has(ref))
+        .filter(
+          ({ kind, ref }) =>
+            !mine.has(ref) && !settled.has(ref) && !elsewhere.has(`${KINDS[kind]}|${ref}`),
+        )
         .map(({ kind, ref }) => [ref, { kind: KINDS[kind], id: ref }]),
     ).values(),
   ];

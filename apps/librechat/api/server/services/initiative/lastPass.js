@@ -73,44 +73,88 @@ const soonest = (a, b) =>
   (a.deadline ? new Date(a.deadline).getTime() : Infinity) -
   (b.deadline ? new Date(b.deadline).getTime() : Infinity);
 
+/** Each month's names and short forms, in the languages a line is written in. */
 const MONTHS = [
-  'january|gennaio',
-  'february|febbraio',
-  'march|marzo',
-  'april|aprile',
-  'may|maggio',
-  'june|giugno',
-  'july|luglio',
-  'august|agosto',
-  'september|settembre',
-  'october|ottobre',
-  'november|novembre',
-  'december|dicembre',
+  'january|jan|gennaio|gen',
+  'february|feb|febbraio',
+  'march|mar|marzo',
+  'april|apr|aprile',
+  'may|maggio|mag',
+  'june|jun|giugno|giu',
+  'july|jul|luglio|lug',
+  'august|aug|agosto|ago',
+  'september|sept|sep|settembre|sett|set',
+  'october|oct|ottobre|ott',
+  'november|nov|novembre',
+  'december|dec|dicembre|dic',
 ];
-const NAMED = new RegExp(
-  `\\b(\\d{1,2})(?:st|nd|rd|th)?\\s+(${MONTHS.join('|')})\\b|\\b(${MONTHS.join('|')})\\s+(\\d{1,2})\\b`,
-  'gi',
-);
+const MONTH = `(${MONTHS.join('|')})(?![\\p{L}\\d])`;
+const DAY = `(\\d{1,2})(?:st|nd|rd|th|°|º)?`;
+const RANGE = `${DAY}(?:\\s*(?:[-–]|al|to)\\s*${DAY})?`;
+/** `26 dic`, `26-28 dicembre`, `1° gennaio`. */
+const DAY_FIRST = new RegExp(`(?<![\\p{L}\\d/:.])${RANGE}\\s+${MONTH}`, 'giu');
+/** `Dec 26`, `December 26-28`. */
+const MONTH_FIRST = new RegExp(`(?<![\\p{L}\\d])${MONTH}\\.?\\s+${RANGE}(?![\\p{L}\\d:])`, 'giu');
+const ISO = /(?<!\d)\d{4}-(\d{2})-(\d{2})/g;
+const SLASHED = /(?<![\d/-])(\d{1,2})\/(\d{1,2})(?![\d-])/g;
 const monthOf = (name) =>
-  MONTHS.findIndex((pair) => pair.split('|').includes(name.toLowerCase())) + 1;
+  MONTHS.findIndex((forms) => forms.split('|').includes(name.toLowerCase())) + 1;
 
-/** The days a text names, each as `<day>/<month>`: 26/12, 2026-12-26, 26 dicembre, December 26. */
+/** The days a text names, each as `{ day: '<day>/<month>', at }`, `at` where it starts. */
 function daysIn(text) {
-  return [
-    ...[...text.matchAll(/\b\d{4}-(\d{2})-(\d{2})/g)].map(([, month, day]) => [day, month]),
-    ...[...text.matchAll(/(?<![\d/-])(\d{1,2})\/(\d{1,2})(?![\d-])/g)].map(([, day, month]) => [
-      day,
-      month,
-    ]),
-    ...[...text.matchAll(NAMED)].map((m) => (m[1] ? [m[1], monthOf(m[2])] : [m[4], monthOf(m[3])])),
-  ].map(([day, month]) => `${Number(day)}/${Number(month)}`);
+  const found = [];
+  const add = (at, month, ...days) => {
+    for (const day of days) {
+      if (day !== undefined && Number(day) >= 1 && Number(day) <= 31 && month >= 1 && month <= 12) {
+        found.push({ day: `${Number(day)}/${Number(month)}`, at });
+      }
+    }
+  };
+  for (const m of text.matchAll(ISO)) {
+    add(m.index, Number(m[1]), m[2]);
+  }
+  for (const m of text.matchAll(SLASHED)) {
+    /** Round the clock is no date. */
+    if (m[0] !== '24/7') {
+      add(m.index, Number(m[2]), m[1]);
+    }
+  }
+  for (const m of text.matchAll(DAY_FIRST)) {
+    add(m.index, monthOf(m[3]), m[1], m[2]);
+  }
+  for (const m of text.matchAll(MONTH_FIRST)) {
+    add(m.index, monthOf(m[1]), m[2], m[3]);
+  }
+  return found;
+}
+
+/** Words that give a date as the last moment for doing something, at the end of what comes before it. */
+const DOING_BY =
+  /(?<![\p{L}])(?:entro|by|before|prima d(?:i|el|ella|ell['’]))(?![\p{L}])[^.;,!?]{0,30}$/iu;
+
+/**
+ * Whether `line` gives a date the matters it speaks of do not have, or says to do something by a date that is not the deadline
+ * of any of them.
+ */
+function misdated(line, rows, zone) {
+  const said = daysIn(line);
+  const known = new Set(rows.flatMap((row) => daysOf(row, zone)));
+  const due = new Set(
+    rows.flatMap((row) =>
+      row.deadline ? daysIn(localTime(zone, row.deadline).day).map(({ day }) => day) : [],
+    ),
+  );
+  return said.some(
+    ({ day, at }) =>
+      !known.has(day) || (due.size > 0 && !due.has(day) && DOING_BY.test(line.slice(0, at))),
+  );
 }
 
 /** The days a matter has: its deadline's where the person is, and those its title and brief name. */
 function daysOf(row, zone) {
   const brief = (row.prepared ?? []).find((entry) => entry.kind === 'brief')?.text ?? '';
   const deadline = row.deadline ? [localTime(zone, row.deadline).day] : [];
-  return daysIn([row.title, brief, ...deadline].join(' '));
+  return daysIn([row.title, brief, ...deadline].join(' ')).map(({ day }) => day);
 }
 
 /** The answer's JSON, out of any fence or words around it; null when there is none. */
@@ -149,8 +193,7 @@ function reduced(answer, rows, zone) {
   if (about.length > 0) {
     /** A date the matters it speaks of do not have is one the model made up or moved: the first one's title says it instead. */
     const named = about.map((key) => rows.find((row) => row.key === key));
-    const known = new Set(named.flatMap((row) => daysOf(row, zone)));
-    if (!daysIn(text).every((day) => known.has(day))) {
+    if (misdated(text, named, zone)) {
       text = sentence(named[0].title, MAX_LINE_CHARS);
     }
   }
@@ -199,4 +242,4 @@ async function lastPass({ person, rows, call, language, zone, now = Date.now() }
   return { at: new Date(now), ...reduced(answer, given, zone) };
 }
 
-module.exports = { lastPass };
+module.exports = { daysIn, lastPass };

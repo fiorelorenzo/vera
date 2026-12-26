@@ -980,6 +980,61 @@ describe('a round of reading', () => {
     expect(outcome.matters).toBe(1);
   });
 
+  it('keeps the hand-over it sent back when no second one comes, and asks no known mail to be opened', async () => {
+    mockConnect.mockImplementation(async ({ server }) => ({
+      state: 'connected',
+      tools: server === 'post' ? [{ name: 'get_mail_content' }] : LISTED[server],
+    }));
+    const of = (title, ref) => ({
+      ...matter('x', 'open', title),
+      sources: [{ kind: 'mail', ref }],
+    });
+    const round = (replies, known = []) =>
+      readRound(
+        { person, voice: 'acme', reason: 'new', news: [] },
+        {
+          toolboxFor: () =>
+            toolbox(voice, { fetchReads: async () => ({ post: ['get_mail_content'] }) }),
+          modelFor: async () => async () => {
+            const next = replies.shift();
+            if (next instanceof Error) {
+              throw next;
+            }
+            return { message: next ?? new AIMessage(''), used: 1 };
+          },
+          knownMatters: async () => known,
+          matters,
+          mayWrite: async () => true,
+          accountGone: async () => false,
+          zoneOf: async () => 'UTC',
+        },
+      );
+    for (const [ref, after] of [
+      ['silent-1', []],
+      ['failed-1', [new Error('window')]],
+    ]) {
+      const outcome = await round([say('hand_over', { matters: [of(ref, ref)] }), ...after]);
+      expect(outcome).toMatchObject({ ended: 'handed_over', matters: 1 });
+    }
+    const outcome = await round(
+      [say('hand_over', { matters: [of('Known one', 'known-1')] })],
+      [{ title: 'Known one', sources: [{ kind: 'mail', ref: 'known-1' }] }],
+    );
+    expect(outcome.ended).toBe('handed_over');
+  });
+
+  it('sorts and hands on nothing another voice of the box already has a matter on', async () => {
+    await matters.noteMatter(person.id, {
+      voice: 'chat',
+      sources: [{ kind: 'mail', ref: 'had-1' }],
+      title: 'Had',
+    });
+    const sortCited = jest.fn(async () => ({ others: [], cost: null }));
+    const of = { ...matter('x', 'open', 'Again'), sources: [{ kind: 'mail', ref: 'had-1' }] };
+    await sharedRound({ sortCited }, [say('hand_over', { matters: [of] })]);
+    expect(sortCited).not.toHaveBeenCalled();
+  });
+
   it('stops inside one reply at its call limit', async () => {
     const many = new AIMessage({
       content: '',
