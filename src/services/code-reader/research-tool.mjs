@@ -49,9 +49,13 @@ export function createReports({ now = Date.now } = {}) {
         if (held.project === project && gone) kept.delete(id);
       }
     },
+    /** Drops the reports of one person: how many there were. */
     erasePerson(userId) {
-      for (const [id, held] of kept) if (held.userId === userId) kept.delete(id);
+      let count = 0;
+      for (const [id, held] of kept) if (held.userId === userId && kept.delete(id)) count += 1;
+      return count;
     },
+    countPerson: (userId) => [...kept.values()].filter((held) => held.userId === userId).length,
   };
 }
 

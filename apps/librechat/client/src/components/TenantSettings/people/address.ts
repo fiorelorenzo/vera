@@ -86,6 +86,7 @@ const CODES = [
   'settings_unreachable',
   'account_not_renamed',
   'account_not_restored',
+  'erasing',
 ] as const;
 
 /** The key of the sentence for what the head refused with, or the general one. */

@@ -64,6 +64,7 @@ const CODES = [
   'beyond',
   'no_role',
   'has_account',
+  'erasing',
   'no_account',
   'passwords_off',
   'not_local',

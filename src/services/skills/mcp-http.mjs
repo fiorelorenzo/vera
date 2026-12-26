@@ -51,7 +51,8 @@ export function createRpcHandler({ serverName, tools, call }) {
   return handle;
 }
 
-export function serveMcp({ host = "127.0.0.1", port, path = "/mcp", token, serverName, tools, call, status, http, signed, caller, onListening }) {
+/** `erase` is the service's erasure route (`../../erasure/route.mjs`), which is judged by the signed identity alone, so it comes before the bearer. */
+export function serveMcp({ host = "127.0.0.1", port, path = "/mcp", token, serverName, tools, call, status, http, erase, signed, caller, onListening }) {
   const rpc = createRpcHandler({ serverName, tools, call });
   /** `<whose>\0<request id>` -> what stops it. A request id is one client's, and each person has a client of their own. */
   const running = new Map();
@@ -81,6 +82,7 @@ export function serveMcp({ host = "127.0.0.1", port, path = "/mcp", token, serve
   };
 
   const server = createServer(async (req, res) => {
+    if (erase && (await erase(req, res))) return;
     if (signed && (await signed(req, res))) return;
     const isStatus = Boolean(status) && req.method === "GET" && req.url === "/status";
     const isApi = Boolean(http) && String(req.url).startsWith("/v1/");

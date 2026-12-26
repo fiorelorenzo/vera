@@ -42,7 +42,17 @@ router.patch('/preferences', requireJwtAuth, configMiddleware, updateUserPrefere
 router.get('/terms', requireJwtAuth, getTermsStatusController);
 router.post('/terms/accept', requireJwtAuth, acceptTermsController);
 router.post('/plugins', requireJwtAuth, updateUserPluginsController);
-router.delete('/delete', requireJwtAuth, canDeleteAccount, configMiddleware, deleteUserController);
+/** TENANT-ONLY: in a tenant, deleting one's account erases the person everywhere (`routes/tenantErasure.js`). */
+const tenantErasure = require('./tenantErasure');
+router.get('/delete', requireJwtAuth, canDeleteAccount, tenantErasure.selfStatus);
+router.delete(
+  '/delete',
+  requireJwtAuth,
+  canDeleteAccount,
+  configMiddleware,
+  tenantErasure.selfErase,
+  deleteUserController,
+);
 router.post(
   '/email/change',
   requireJwtAuth,

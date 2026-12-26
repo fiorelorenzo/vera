@@ -159,6 +159,9 @@ function createGuests(deps) {
     if (isListedAddress(email)) {
       return failure(409, 'has_account');
     }
+    if (await require('./tenantErasure').isErasingAddress(email)) {
+      return failure(409, 'erasing');
+    }
     /* An address of the company's own domain joins by company sign-in; a local account for it would shut that door, and it is not someone from outside. */
     const domain = email.split('@')[1];
     if ((await allowedDomains()).some((allowed) => String(allowed).toLowerCase() === domain)) {

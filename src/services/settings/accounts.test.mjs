@@ -953,3 +953,45 @@ test("an administrator is told whose memory waits: the people with nothing of th
     await r.done();
   }
 });
+
+test("a person's own plan never passes to anybody, though somebody held their address before them", async () => {
+  const heir = { email: OWNER.email, userId: OWNER.userId };
+  const r = await rig({ tenant: { ...TENANT, access: { ...TENANT.access, ownerUserId: heir.userId } } });
+  try {
+    const own = r.proxy.add({ provider: "claude", email: "a@example.com", note: noted(ANN), prefix: prefixOf(ANN) });
+    await r.accounts.give(OWNER, own, { grants: [ANN.email] });
+    // The address is theirs now, and was another account's before: it is not among those only they held.
+    assert.deepEqual(await r.accounts.erasePerson({ userId: ANN.userId, email: ANN.email, addresses: [] }), { removed: 1, passedOn: 0, ungranted: 0 });
+    assert.equal(r.proxy.credentials.has(own), false);
+  } finally {
+    await r.done();
+  }
+});
+
+test("erasing a person removes what only they could use, passes a shared plan to the owner, and takes them out of the others", async () => {
+  const heir = { email: OWNER.email, userId: OWNER.userId };
+  const r = await rig({ tenant: { ...TENANT, access: { ...TENANT.access, ownerUserId: heir.userId } } });
+  try {
+    const mine = r.proxy.add({ provider: "claude", email: "a@example.com", note: noted(ANN), prefix: prefixOf(ANN) });
+    const team = r.proxy.add({ provider: "claude", email: "plan@example.com", note: pooled(ANN, [ANN, BOB]), prefix: prefixOf(ANN) });
+    const hers = r.proxy.add({ provider: "codex", email: "b@example.com", note: noted(BOB), prefix: prefixOf(BOB) });
+    const shared = r.proxy.add({ provider: "claude", email: "team@example.com" });
+    await r.accounts.give(OWNER, shared, { grants: [ANN.email, BOB.email] });
+    await r.accounts.setPreferences(ANN, { service: "claude", autoSwitch: false });
+    const person = { userId: ANN.userId, addresses: [ANN.email] };
+
+    assert.deepEqual(await r.accounts.erasePerson(person), { removed: 1, passedOn: 1, ungranted: 1 });
+    assert.equal(r.proxy.credentials.has(mine), false);
+    assert.equal(r.proxy.credentials.has(hers), true);
+    assert.equal(r.proxy.credentials.has(team), true, "a plan others use is not removed with the person who connected it");
+    const passed = r.proxy.credentials.get(team).note;
+    assert.equal(ownerOfNote(passed).id, heir.userId);
+    assert.deepEqual(poolOfNote(passed).grants.map((grant) => grant.who), [BOB.email]);
+    for (const id of [team, shared]) assert.doesNotMatch(r.proxy.credentials.get(id).note, /ann@example\.com/);
+    assert.match(r.proxy.credentials.get(shared).note, /bob@example\.com/);
+    assert.equal(await r.accounts.countPerson(person), 0);
+    assert.deepEqual(await r.accounts.erasePerson(person), { removed: 0, passedOn: 0, ungranted: 0 });
+  } finally {
+    await r.done();
+  }
+});

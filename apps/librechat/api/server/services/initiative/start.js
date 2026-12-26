@@ -104,6 +104,7 @@ function startInitiativeCheck() {
     check = createInitiativeCheck({
       candidates,
       loadPerson,
+      gone: require('~/server/services/tenantErasureRecords').isErased,
       fetchInitiative,
       fetchSources: fetchInitiativeSources,
       initiativeFor,

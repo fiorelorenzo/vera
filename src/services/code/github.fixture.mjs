@@ -217,6 +217,8 @@ export function fakeGitHub() {
     down: null,
     /** A status GitHub answers the App's own token with: a bad or rotated key. */
     appRefused: null,
+    /** A status GitHub answers a revocation with, taking nothing back. */
+    revokeStatus: null,
   };
   /** What was asked, for a test that looks at what a token was asked to hold. */
   const asked = [];
@@ -302,6 +304,7 @@ export function fakeGitHub() {
       return [404, { message: "Not Found" }];
     }
     if (method === "DELETE" && /^\/applications\/[^/]+\/grant$/.test(pathname)) {
+      if (world.revokeStatus) return [world.revokeStatus, { message: "no" }];
       const held = tokens.get(body.access_token);
       for (const [value, token] of tokens) if (token.userId === held?.userId && token.kind !== "installation") tokens.delete(value);
       return [204, null];

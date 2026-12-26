@@ -6,10 +6,16 @@ import type { TLoginLayoutContext } from '~/common';
 import type { TranslationKeys } from '~/hooks';
 import { getLoginError, persistRedirectToSession } from '~/utils';
 import { ErrorMessage } from '~/components/Auth/ErrorMessage';
+import { ERASED_FLAG } from '~/components/Erasure/erasure';
 import SocialButton from '~/components/Auth/SocialButton';
 import { useAuthContext } from '~/hooks/AuthContext';
 import { useLocalize } from '~/hooks';
 import LoginForm from './LoginForm';
+
+const ERASED_MESSAGE: Record<string, string> = {
+  done: 'com_erase_signed_out_done',
+  unrevoked: 'com_erase_signed_out_unrevoked',
+};
 
 interface LoginLocationState {
   redirect_to?: string;
@@ -36,6 +42,11 @@ function Login() {
   const disableAutoRedirect = searchParams.get('redirect') === 'false';
 
   const [isAutoRedirectDisabled, setIsAutoRedirectDisabled] = useState(disableAutoRedirect);
+  /* TENANT-ONLY: the person who asked to be erased lands here: say it happened, once. */
+  const [erased] = useState(() => sessionStorage.getItem(ERASED_FLAG));
+  useEffect(() => {
+    sessionStorage.removeItem(ERASED_FLAG);
+  }, []);
 
   useEffect(() => {
     const redirectTo = searchParams.get('redirect_to');
@@ -123,6 +134,14 @@ function Login() {
   return (
     <>
       {error != null && <ErrorMessage>{localize(getLoginError(error))}</ErrorMessage>}
+      {erased != null && (
+        <p
+          role="status"
+          className="border-status-success-border bg-status-success-subtle text-text-primary mb-4 rounded-lg border px-4 py-3 text-sm"
+        >
+          {localize((ERASED_MESSAGE[erased] ?? 'com_erase_signed_out_running') as TranslationKeys)}
+        </p>
+      )}
       {startupConfig?.emailLoginEnabled === true && (
         <LoginForm
           onSubmit={login}

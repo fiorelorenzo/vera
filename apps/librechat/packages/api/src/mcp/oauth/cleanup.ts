@@ -580,6 +580,22 @@ async function cleanupMCPServerOAuthWithFenceHeld({
     }
   }
 
+  /** The grants stored here: what a teardown that cannot ask the provider leaves standing there. */
+  const stored = (
+    [
+      ['access', 'mcp_oauth:'],
+      ['refresh', 'mcp_oauth_refresh:'],
+    ] as const
+  )
+    .filter(([, prefix]) => [...tokenSnapshot.keys()].some((key) => key.startsWith(prefix)))
+    .map(([kind]) => kind);
+  /** In strict mode a grant nobody could be asked to revoke is said, as a refused one is. */
+  const reportUnasked = () => {
+    if (strict && stored.length > 0) {
+      throw new MCPOAuthRevocationError(serverName, stored);
+    }
+  };
+
   if (!oauthServer || !serverConfig) {
     await clearStoredMCPOAuthState({
       userId,
@@ -589,6 +605,7 @@ async function cleanupMCPServerOAuthWithFenceHeld({
       tokenSnapshot,
       strict,
     });
+    reportUnasked();
     return;
   }
 
@@ -601,6 +618,7 @@ async function cleanupMCPServerOAuthWithFenceHeld({
       tokenSnapshot,
       strict,
     });
+    reportUnasked();
     return;
   }
 
@@ -627,6 +645,7 @@ async function cleanupMCPServerOAuthWithFenceHeld({
       tokenSnapshot,
       strict,
     });
+    reportUnasked();
     return;
   }
 
@@ -681,5 +700,8 @@ async function cleanupMCPServerOAuthWithFenceHeld({
   });
   if (strict && revocationFailures.length > 0) {
     throw new MCPOAuthRevocationError(serverName, revocationFailures);
+  }
+  if (!tokens) {
+    reportUnasked();
   }
 }

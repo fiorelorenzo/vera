@@ -26,6 +26,7 @@ import { readCodeKey } from "./key.mjs";
 import { appOf, credentialReader } from "./linear-app.mjs";
 import { codeMcp } from "./mcp.mjs";
 import { createCodeService } from "./service.mjs";
+import { createErasureRoute } from "../../erasure/route.mjs";
 import { administersFrom, createSetup } from "./setup.mjs";
 import { overview } from "./status.mjs";
 
@@ -120,10 +121,19 @@ const mcp = tenant.servers.some(isCodeService)
     })
   : undefined;
 
+const currentTenant = () => {
+  try {
+    return loadTenant(process.env.VERA_TENANT_DIR);
+  } catch {
+    return null;
+  }
+};
+const erase = createErasureRoute({ tenant: currentTenant, tenantId: tenant.id, log, erase: async (person) => service.erase(person), remaining: (person) => service.eraseRemaining(person), cancel: (person) => service.eraseOver(person), done: (person) => service.eraseOver(person) });
+
 const administers = administersFrom(() => loadTenant(process.env.VERA_TENANT_DIR), can);
 const setup = createSetup({ domain: tenant.domain, linear: linearApps, administers, app, projects: tenant.code.projects, tokenOf: ({ credential }) => credentialReader(tenant, credential)(), log });
 
-const server = serveCode({ setup, mcp,  port, status: service.status, runs: service.runs, runners: service.runners, head: service.head, webhook: service.intake, key: () => readCodeKey(join(clientsDir(), tenant.id)), onListening: (addr) => log({ level: "info", msg: "code service listening", host: addr.address, port: addr.port }) });
+const server = serveCode({ erase, setup, mcp, port, status: service.status, runs: service.runs, runners: service.runners, head: service.head, webhook: service.intake, key: () => readCodeKey(join(clientsDir(), tenant.id)), onListening: (addr) => log({ level: "info", msg: "code service listening", host: addr.address, port: addr.port }) });
 
 for (const signal of ["SIGINT", "SIGTERM"]) {
   process.on(signal, () => {

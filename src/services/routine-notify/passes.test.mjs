@@ -1,10 +1,10 @@
 // two users' notifier passes stay apart: own state file, own schedules, own sender.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, existsSync, readdirSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, existsSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { resolvePasses, sendFor } from "./passes.mjs";
+import { forgetGone, resolvePasses, sendFor } from "./passes.mjs";
 import { tick } from "./tick.mjs";
 import { deliver } from "./notify.mjs";
 
@@ -74,4 +74,13 @@ test("a notice with nowhere to go does not hold back the ones after it; any othe
   assert.equal(logged.length, 1);
   failure = new Error("inbox refused the message (500)");
   assert.equal((await deliver({ plan, state, send })).failed, "inbox refused the message (500)");
+});
+
+test("an erased account gets no pass and keeps no state, one whose sender was only removed keeps its own", async (t) => {
+  const stateDir = mkdtempSync(join(tmpdir(), "routine-gone-"));
+  t.after(() => rmSync(stateDir, { recursive: true, force: true }));
+  for (const id of ["ada", "bea", "dan"]) writeFileSync(join(stateDir, `routine-notify.${id}.json`), "{}");
+  const gone = await forgetGone({ stateDir, passes: [{ ownerUserId: "ada" }, { ownerUserId: "bea" }], exists: async () => ["bea", "dan"] });
+  assert.deepEqual([...gone], ["ada"], "her sender is still in the file the service started with");
+  assert.deepEqual(readdirSync(stateDir).sort(), ["routine-notify.bea.json", "routine-notify.dan.json"]);
 });

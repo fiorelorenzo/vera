@@ -17,7 +17,7 @@
 //     `<person>.deny.log` (1 MiB) of the refusals, which says each reason once a minute and then how many more there were, so that refused traffic cannot push what was let through out of the record.
 //     Every request counts toward a limit a minute, refused or not, and so do the connections open at once.
 import { createHash } from "node:crypto";
-import { appendFileSync, chmodSync, mkdirSync, renameSync, rmSync, statSync } from "node:fs";
+import { appendFileSync, chmodSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from "node:fs";
 import { lookup } from "node:dns/promises";
 import { createServer, isIP } from "node:net";
 import { join } from "node:path";
@@ -323,6 +323,31 @@ export function createSandboxEgress({ dir, logDir, broker = null, ownNames = [],
         log(`the socket of person ${userId} could not be made: ${error.message}`);
         return { ok: false, error: `the socket could not be made: ${error.code ?? error.message}` };
       }
+    },
+
+    /**
+     * Forgets a person who is being erased: their socket and lease socket are closed, their directory and their logs removed. Resolves the number of log
+     * files removed (0 when there was nothing).
+     */
+    async forget(userId) {
+      if (typeof userId !== "string" || !PERSON_ID.test(userId)) throw new Error("not a person id");
+      const made = people.get(userId);
+      people.delete(userId);
+      const person = await made?.catch(() => null);
+      if (person) {
+        for (const client of person.clients) client.destroy();
+        await new Promise((done) => person.server.close(() => done()));
+        await person.current.proxy.close();
+        if (person.lease) {
+          person.lease.closeAllConnections();
+          await new Promise((done) => person.lease.close(() => done()));
+        }
+      }
+      const name = sandboxEgressDirName(userId);
+      rmSync(join(dir, name), { recursive: true, force: true });
+      const theirs = readdirSync(logDir).filter((file) => file === `${name}.log` || file.startsWith(`${name}.log.`) || file === `${name}.deny.log` || file.startsWith(`${name}.deny.log.`));
+      for (const file of theirs) rmSync(join(logDir, file), { force: true });
+      return theirs.length;
     },
 
     /** The person's own proxy objects, for a test: what keys it holds and the log's path. */

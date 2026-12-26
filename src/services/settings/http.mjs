@@ -235,7 +235,7 @@ function readFileCounts(header) {
  *   log?: (line: object) => void,
  * }} options
  */
-export function createServer({ settings, accounts, linkedAccounts, googleAccounts, backups, updates, health, github, repositories, bearer, serviceKey = () => "", identify, log = () => {} }) {
+export function createServer({ settings, accounts, linkedAccounts, googleAccounts, backups, updates, health, github, repositories, bearer, serviceKey = () => "", identify, erase, log = () => {} }) {
   /**
    * What another service asks of the repositories: the list of a project, and for the code reader a token. Everything else it might ask
    * is not its to ask, and answers as a wrong key does.
@@ -263,6 +263,11 @@ export function createServer({ settings, accounts, linkedAccounts, googleAccount
     };
     try {
       if (req.method === "GET" && url.pathname === "/health") return send(200, { ok: true });
+      // A person being erased, by the signed erasure identity alone (`../../erasure/route.mjs`): no key of this service opens it.
+      if (erase && (await erase(req, res))) {
+        status = res.statusCode;
+        return;
+      }
       if (!url.pathname.startsWith("/v1/")) throw new HttpError(404, "not found", "not_found");
 
       const auth = String(req.headers.authorization ?? "");

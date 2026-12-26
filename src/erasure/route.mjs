@@ -1,0 +1,126 @@
+// The one door every service erases a person through, on the service's own loopback address. It takes no body and no bearer. Who is erased is the person
+// named by the signed identity (`x-vera-identity`, audience `erasure`), which only the head signs, with a function no MCP header placeholder, tool or
+// model can reach (`apps/librechat/api/server/services/tenantIdentity.js`).
+//
+//   POST /erase        erases them: `{ results: { <store>: { state: "done" | "nothing" | "failed" | "kept", count?, passedOn?, detail? } } }`, one entry per
+//                      store of the registry (`registry.mjs`) this service erases. A store says done only after the service asked it again what it
+//                      still holds of them and got nothing back.
+//   DELETE /erase      takes an erasure back, before anything was erased: the service's background passes work for them again.
+//   POST /erase/done   the whole erasure is over: whatever the service held against their address while it ran is dropped.
+//
+// Asking again is always safe: what is gone is "nothing".
+import { IDENTITY_HEADER, verifyIdentity } from "../secrets/identity.mjs";
+import { readServiceIdentityKey } from "../secrets/identity-service.mjs";
+import { normalizeEmail, ownerEmail } from "../tenant/capabilities.mjs";
+import { opaqueIdOf } from "./forget.mjs";
+
+export const ERASE_PATH = "/erase";
+export const ERASE_DONE_PATH = `${ERASE_PATH}/done`;
+export const ERASURE_AUDIENCE = "erasure";
+/** The head's account ids, which is all a person is ever erased by. */
+export const ACCOUNT_ID = /^[0-9a-f]{24}$/;
+
+/** What a store answers: `done` when something was erased or passed on, else `nothing`. */
+export const outcome = (count, passedOn = 0) => ({ state: count + passedOn > 0 ? "done" : "nothing", ...(count > 0 ? { count } : {}), ...(passedOn > 0 ? { passedOn } : {}) });
+/** `count` is what was erased before it failed: an erasure that erased anything can no longer be taken back. */
+export const failed = (detail, count = 0) => ({ state: "failed", detail: String(detail).slice(0, 200), ...(count > 0 ? { count } : {}) });
+export const kept = (detail, count = 0) => ({ state: "kept", detail, ...(count > 0 ? { count } : {}) });
+
+/**
+ * The person a request asks to erase, or why nobody is.
+ * @returns {{ ok: true, person: { userId: string, email: string, addresses: string[], opaque: string } } | { ok: false, status: number, reason: string }}
+ *   `addresses` are the ones the head says are theirs alone: no other account holds one or held it. A store matches an address only when it is here.
+ */
+export function erasurePerson(headers, { tenant, key, now }) {
+  const checked = verifyIdentity(headers?.[IDENTITY_HEADER], key, { aud: ERASURE_AUDIENCE, ...(now ? { now } : {}) });
+  if (!checked.ok) return { ok: false, status: 401, reason: checked.reason };
+  const { userId, email, addresses = [email] } = checked.identity;
+  if (!ACCOUNT_ID.test(userId)) return { ok: false, status: 400, reason: "not an account id" };
+  // Without the tenant file nobody knows who the owner is, and the owner is never erased.
+  if (!tenant) return { ok: false, status: 503, reason: "the configuration does not load" };
+  if (userId === tenant.access?.ownerUserId || email === normalizeEmail(ownerEmail(tenant))) return { ok: false, status: 403, reason: "the installation's owner is not erased" };
+  return { ok: true, person: { userId, email, addresses, opaque: opaqueIdOf(userId, key) } };
+}
+
+/** Each store that says done or nothing, against what the service still finds of them: anything left, or no answer, is a failure. */
+export async function verified(results, remaining, person) {
+  let left;
+  let problem = null;
+  try {
+    left = await remaining(person);
+  } catch (error) {
+    left = {};
+    problem = `not_verified: ${String(error?.message ?? error)}`;
+  }
+  return Object.fromEntries(
+    Object.entries(results).map(([id, answer]) => {
+      if (answer.state !== "done" && answer.state !== "nothing") return [id, answer];
+      if (!Number.isInteger(left[id])) return [id, failed(problem ?? "not_verified", answer.count)];
+      return [id, left[id] > 0 ? failed("remaining", answer.count) : answer];
+    }),
+  );
+}
+
+/**
+ * `(req, res) => Promise<boolean>`: true when the request was the erasure's and has been answered.
+ * @param {{
+ *   tenant: () => object | null, tenantId?: string,
+ *   erase: (person: object) => Promise<object>,
+ *   remaining: (person: object) => Promise<Record<string, number>> | Record<string, number>,
+ *   erased?: { add: (userId: string) => void, remove: (userId: string) => void },
+ *   cancel?: (person: object) => unknown, done?: (person: object) => unknown,
+ *   log?: (line: object) => void, now?: () => number, key?: () => string | null,
+ * }} options `erased` is the service's set of erased accounts (`erased.mjs`), for a service with background passes
+ */
+export function createErasureRoute({ tenant, tenantId, erase, remaining, erased, cancel, done, log = () => {}, now, key }) {
+  // One erasure at a time in a service: two runs over the same files would each work from what the other was changing.
+  let tail = Promise.resolve();
+  const queued = (fn) => {
+    const run = tail.then(fn);
+    tail = run.catch(() => {});
+    return run;
+  };
+  const steps = {
+    [`POST ${ERASE_PATH}`]: async (person) => {
+      // First, so a pass that is running now finds it before it writes.
+      erased?.add(person.userId);
+      return { results: await verified(await erase(person), remaining, person) };
+    },
+    [`DELETE ${ERASE_PATH}`]: async (person) => {
+      await cancel?.(person);
+      erased?.remove(person.userId);
+      return { ok: true };
+    },
+    [`POST ${ERASE_DONE_PATH}`]: async (person) => {
+      await done?.(person);
+      return { ok: true };
+    },
+  };
+
+  return async function erasureRoute(req, res) {
+    if (req.url !== ERASE_PATH && req.url !== ERASE_DONE_PATH) return false;
+    req.resume();
+    const send = (status, body) => {
+      res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" });
+      res.end(JSON.stringify(body));
+    };
+    const step = steps[`${req.method} ${req.url}`];
+    if (!step) {
+      send(405, { error: "not this method" });
+      return true;
+    }
+    const current = tenant();
+    const checked = erasurePerson(req.headers, { tenant: current, key: key ? key() : readServiceIdentityKey(tenantId ?? current?.id), now: now?.() });
+    if (!checked.ok) {
+      send(checked.status, { error: checked.reason });
+      return true;
+    }
+    try {
+      send(200, await queued(() => step(checked.person)));
+    } catch (error) {
+      log({ level: "error", msg: "erasure failed", person: checked.person.opaque, error: String(error?.message ?? error).slice(0, 300) });
+      send(500, { error: "erasure failed" });
+    }
+    return true;
+  };
+}

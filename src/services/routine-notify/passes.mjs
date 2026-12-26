@@ -4,6 +4,7 @@
 // that user's schedules (`store.mjs` scopes by user) and each posting through that user's own sender and devices
 // (`say({ userId })` resolves the sender and its token from the tenant). A user without a sender is refused when the passes
 // are resolved, never skipped silently and never given another user's token.
+import { readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { NO_DEVICE } from "../../shared/push-tags.mjs";
 
@@ -23,6 +24,27 @@ export function resolvePasses({ tenant, stateDir, userId = null }) {
     if (!FILE_SAFE_ID.test(id)) throw new Error(`inbox user id "${id}" cannot name a state file`);
     return { ownerUserId: id, statePath: join(stateDir, `routine-notify.${id}.json`) };
   });
+}
+
+/**
+ * Removes the state of accounts that are gone (a person erased, `../../erasure`): each `routine-notify.<id>.json` whose account the head no longer
+ * has. A person whose sender was only removed keeps theirs. `exists(ids)` answers which of those accounts the head still has.
+ * @returns {Promise<Set<string>>} the accounts that are gone: they get no pass, which would write their state again
+ */
+export async function forgetGone({ stateDir, passes, exists }) {
+  let names = [];
+  try {
+    names = readdirSync(stateDir);
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
+  }
+  const kept = names.map((name) => /^routine-notify\.([A-Za-z0-9_-]{1,64})\.json$/.exec(name)?.[1]).filter(Boolean);
+  const known = [...new Set([...passes.map((pass) => pass.ownerUserId), ...kept])];
+  if (known.length === 0) return new Set();
+  const there = new Set(await exists(known));
+  const gone = new Set(known.filter((id) => !there.has(id)));
+  for (const id of gone) rmSync(join(stateDir, `routine-notify.${id}.json`), { force: true });
+  return gone;
 }
 
 /**

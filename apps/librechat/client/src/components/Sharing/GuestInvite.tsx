@@ -19,6 +19,7 @@ const ERROR_KEYS = {
   limit: 'com_guest_invite_error_limit',
   bad_days: 'com_guest_invite_error_bad_days',
   bad_email: 'com_guest_invite_error_bad_email',
+  erasing: 'com_guest_invite_error_erasing',
   forbidden: 'com_guest_invite_error_forbidden',
 } as const;
 

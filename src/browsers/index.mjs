@@ -476,6 +476,33 @@ export function createBrowserProfiles({
    * operator's and is refused. One that is no longer here answers `removed: false`.
    * @type {import("./profiles.mjs").BrowserProfiles["remove"]}
    */
+  /**
+   * Removes everything a person's profile holds, for their erasure: the running containers (a held screen or a pin does not stop it), the network and both
+   * volumes, the logins and the downloads. Unlike `remove` it also takes a profile of the tenant file, whose next start would then be empty.
+   * @returns {Promise<{ name: string, removed: boolean }>} `removed` when there was anything
+   */
+  async function erase({ name }) {
+    if (typeof name !== "string" || !isIdent(name)) throw new ProfileNameError();
+    const names = namesFor({ prefix: config.prefix, tenantId, profile: name });
+    let removed = false;
+    for (const container of [names.container, names.proxy]) {
+      if (await owned(container)) {
+        await docker.remove(container);
+        removed = true;
+      }
+    }
+    if ((await docker.networkLabels(names.network))?.[OWNER_LABEL] === "true") await docker.removeNetwork(names.network);
+    for (const volume of [names.profileVolume, names.workspaceVolume]) {
+      const labels = await docker.volumeLabels(volume);
+      if (labels === null) continue;
+      if (labels[OWNER_LABEL] !== "true") throw new Error(`volume ${volume} exists and was not made by this product; it will not be deleted.`);
+      await docker.removeVolume(volume);
+      removed = true;
+    }
+    madeCache = null;
+    return { name, removed };
+  }
+
   async function remove({ name }) {
     if (typeof name !== "string" || !isIdent(name)) throw new ProfileNameError();
     if (config.voices[name]) throw new ProfileNotRemovableError();
@@ -569,6 +596,7 @@ export function createBrowserProfiles({
   }
 
   return {
+    erase,
     list,
     up,
     handoff,

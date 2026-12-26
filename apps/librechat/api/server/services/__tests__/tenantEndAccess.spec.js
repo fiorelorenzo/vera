@@ -310,6 +310,27 @@ describe('ending a person’s access', () => {
     expect((await models.User.findById(sue._id).lean()).accessEndedAt).toBeInstanceOf(Date);
   });
 
+  it('leaves the grants on their projects, which say what was shared when they are erased', async () => {
+    const sue = await person('sue@example.com');
+    const projectId = new mongoose.Types.ObjectId();
+    await mongoose.models.ChatProject.collection.insertOne({
+      _id: projectId,
+      user: String(sue._id),
+    });
+    await mongoose.models.AclEntry.collection.insertOne({
+      resourceType: 'project',
+      resourceId: projectId,
+      principalType: 'role',
+      principalId: 'USER',
+    });
+
+    await endAccess.end({ actor: actor('pat@example.com'), email: 'sue@example.com' });
+
+    expect(
+      await mongoose.models.AclEntry.collection.countDocuments({ resourceId: projectId }),
+    ).toBe(1);
+  });
+
   it('deletes the chats the person shared, and names the step when it fails so asking again repeats it', async () => {
     const sue = await person('sue@example.com');
     const deleteSharedLinks = jest

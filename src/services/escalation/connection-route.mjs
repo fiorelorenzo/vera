@@ -20,6 +20,7 @@ const OUTSIDE_KINDS = ["connected", "trying", "unusual", "ending"];
  * @param {(line: string) => void} [deps.log]
  */
 export function createConnectionRoute({ push, close, locale, statePath, log = () => {} }) {
+  /** `<user id>|<server>` of each person already told. */
   const read = () => {
     try {
       return new Set(JSON.parse(readFileSync(statePath, "utf8")).told);

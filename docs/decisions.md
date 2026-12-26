@@ -247,6 +247,16 @@ not the list.
 
 **Vera Code is set up from that area, with nothing typed on the server (approved 25 December 2026 by the owner from a drawing, LOR-1850).** The area is listed while Vera Code is off and says what it is, with one button that turns it on; a switch in Features, with the area appearing afterwards, was the other choice. Connecting Linear is three steps on the page itself (make the app, paste its three keys, approve it), so going to Linear and back loses no place; a step dialog was the other choice. Under them are the runs' GitHub App, each project's delivery token, the voices with the chat tools and the command for a machine, each with what it shows when it fails. Only an administrator sets these up, a key is checked before it is saved and never shown again, and what an installation set up by hand already has is shown as it is, with nothing asked twice.
 
+**Removing access and erasing are two things (LOR-1953).** "Remove access" keeps the person's data for the owner to reassign and says so; erasing removes it from the installation, except what is listed as kept, and cannot be undone. Why: an owner offboarding a colleague usually needs their work, and a person asking to be forgotten must get exactly that.
+
+**Each store is erased by the service that owns it (LOR-1953).** The head asks each one with a signed identity of audience `erasure`, which no tool or model can obtain, and `src/erasure/registry.mjs` fails a test when a store is missing. Why: only the owner of a file knows how to take one person out of it, and a single sweep over every volume would be one mistake away from erasing somebody else.
+
+**An audit record is pseudonymised, never deleted (LOR-1953).** The person becomes an opaque id and the chain is sealed again. Why: a trail with holes proves nothing, and the record of what happened does not need the name.
+
+**Erasing never searches text and never rewrites the configuration history (LOR-1953).** A person is their account id; a record loses only a field that is exactly theirs, a shared history only the author of their versions, and earlier versions of the configuration stay as they are, with an undo that would give their access back refused. Why: a search and replace rewrites what other people wrote, and a shortened history takes every administrator's undo and record of changes with it.
+
+**The owner is never erased (LOR-1953).** An installation has one owner and everything passed on passes to them, so there is nobody to pass the owner's own things to.
+
 ## Installing, updating and hosting
 
 **The product runs no tunnel of a provider (decided 2026-12-25, LOR-1558).** The Cloudflare tunnel is no longer an access kind: the head is reached through the installation's own proxy (`acme`, `internal`, `private`) or one the operator brings (`none`). A tenant file that still names the tunnel does not load and says to use `acme`; `update`, a re-run of the installer and `restore` ask before they change anything, so an installation on the tunnel learns it with its services still up.

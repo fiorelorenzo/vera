@@ -1,5 +1,5 @@
 import { Buffer } from 'node:buffer';
-import { sharedChatProjects } from './chatProjectSharing';
+import { closedChatProjects, sharedChatProjects } from './chatProjectSharing';
 import {
   RetentionMode,
   isForcedTemporaryRetention,
@@ -3774,8 +3774,14 @@ export function createConversationMethods(
     }
 
     if (projectId === 'unassigned') {
+      /** A chat filed in a project that is closed for now would be in no list: it is among their own until it opens again. */
+      const closed = [...(await closedChatProjects(mongoose, user))];
       filters.push({
-        $or: [{ chatProjectId: null }, { chatProjectId: { $exists: false } }],
+        $or: [
+          { chatProjectId: null },
+          { chatProjectId: { $exists: false } },
+          ...(closed.length > 0 ? [{ chatProjectId: { $in: closed } }] : []),
+        ],
       } as FilterQuery<IConversation>);
     } else if (projectId) {
       filters.push({ chatProjectId: projectId } as FilterQuery<IConversation>);

@@ -389,6 +389,35 @@ test("a decision stated in a chat is proposed with its sentence to that chat's p
   await assert.rejects(projects.read(ada, PROJECT, "decisions.md"));
 });
 
+test("the pass reads no chat of an erased person, and keeps nothing said by one erased while the model answered", async (t) => {
+  const records = [record(PROJECT, "uAda", { access: "owner" })];
+  const dir = tempDir(t);
+  const store = createStore({ root: join(dir, "repos") });
+  const proposals = createProposals({ root: join(dir, "proposals") });
+  const at = new Date("2026-01-05T10:00:00Z");
+  const data = {
+    conversations: [{ conversationId: "c1", chatProjectId: PROJECT, user: "uAda", updatedAt: at }],
+    messages: [{ conversationId: "c1", createdAt: at, isCreatedByUser: true, text: "We decided to ship the pilot on Friday." }],
+  };
+  const cursor = (rows) => ({ sort: () => cursor(rows), toArray: async () => rows });
+  const mongo = { db: async () => ({ collection: (name) => ({ find: () => cursor(data[name]) }) }) };
+  const erased = new Set(["uAda"]);
+  let asked = 0;
+  const complete = async () => {
+    asked += 1;
+    erased.add("uAda");
+    return { content: [{ type: "text", text: JSON.stringify([{ page: "decisions.md", entry: "The pilot ships on Friday", quote: "We decided to ship the pilot on Friday." }]) }] };
+  };
+  const pass = createPass({ mongo, records: { list: async () => records }, store, proposals, modelFor: async () => ({ call: complete }), statePath: join(dir, "pass.json"), now: () => new Date("2026-01-05T11:00:00Z"), gone: (userId) => erased.has(userId) });
+
+  assert.deepEqual(await pass.tick(), { added: 0 });
+  assert.equal(asked, 0);
+  erased.clear();
+  assert.deepEqual(await pass.tick(), { added: 0 });
+  assert.equal(asked, 1);
+  assert.deepEqual(proposals.list(PROJECT), []);
+});
+
 test("the pass reads only new messages of a chat that comes back, and gives up on one the model fails on", async (t) => {
   const records = [record(PROJECT, "uAda", { access: "owner" })];
   const dir = tempDir(t);

@@ -23,6 +23,7 @@ import { readMemoryGateKey } from "../memory-gate/gate-key.mjs";
 import { tenantDir as servedTenantDir, tenantId as servedTenantId } from "../../tenant/tenant-dir.mjs";
 import { loadAccess } from "./access.mjs";
 import { createServer } from "./http.mjs";
+import { createErasureRoute } from "../../erasure/route.mjs";
 import { wireSettings } from "./wire.mjs";
 import { reconcileIndex, settingsDirOf } from "./secret-census.mjs";
 
@@ -61,7 +62,22 @@ const { readIdentityKey, identityKeyFile } = await import("../../secrets/identit
 const identityFile = process.env.VERA_IDENTITY_KEY_FILE ?? identityKeyFile(id);
 const access = await loadAccess({ tenantFile: join(tenantDir, "tenant.yaml"), identityKey: () => readIdentityKey(identityFile) });
 
-const { settings, accounts, linkedAccounts, googleAccounts, backups, updates, health, github, repositories, where } = await wireSettings({ tenant, tenantDir, can: access.can });
+const { settings, accounts, linkedAccounts, googleAccounts, backups, updates, health, github, repositories, where, eraser } = await wireSettings({ tenant, tenantDir, can: access.can });
+const erase = createErasureRoute({
+  tenant: () => {
+    try {
+      return loadTenant(tenantDir);
+    } catch {
+      return null;
+    }
+  },
+  key: () => readIdentityKey(identityFile),
+  erase: eraser.erase,
+  remaining: eraser.remaining,
+  cancel: eraser.release,
+  done: eraser.done,
+  log,
+});
 
 const server = createServer({
   settings,
@@ -71,6 +87,7 @@ const server = createServer({
   backups,
   updates,
   health,
+  erase,
   github,
   repositories,
   bearer: () => {
