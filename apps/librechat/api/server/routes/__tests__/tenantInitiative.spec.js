@@ -62,7 +62,10 @@ describe('the initiative switch of the signed-in person', () => {
     const res = await request(app).put('/api/tenant/initiative').send({ push: false });
     expect(res.body).toEqual({ push: false });
     expect(mockUpdateUser).toHaveBeenCalledWith('me', { 'personalization.initiativePush': false });
-    await request(app).put('/api/tenant/initiative').send({ push: true, enabled: true }).expect(400);
+    await request(app)
+      .put('/api/tenant/initiative')
+      .send({ push: true, enabled: true })
+      .expect(400);
   });
 
   it('refuses anything but true or false', async () => {
