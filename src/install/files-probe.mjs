@@ -1,5 +1,5 @@
 // Whether the store `storage.files` names does what the head asks of it, proven with a small object of its own: written, read back, deleted, and refused to whoever
-// asks with no credential (docs/servers/file-storage.md, "Testing the store"). `veractl doctor` and the button of the Storage area in Settings run this one probe.
+// asks with no credential (docs/develop/servers/file-storage.md, "Testing the store"). `veractl doctor` and the button of the Storage area in Settings run this one probe.
 // Nothing here prints, logs or returns a key: a failure says which request was refused and which permission it needs.
 import { createHmac, randomBytes } from "node:crypto";
 import { s3Access, s3Bucket } from "./backup/s3.mjs";

@@ -172,7 +172,7 @@ type Open = {
 };
 
 /**
- * The Mappa view: every memory of the archive on one canvas, grouped by project and theme (docs/head/memory.md). Names appear as the view comes
+ * The Mappa view: every memory of the archive on one canvas, grouped by project and theme (docs/develop/head/memory.md). Names appear as the view comes
  * closer; a tap flies into a project or a theme, or opens a memory beside its point with its closest ones; the search flies to what it finds.
  */
 export default function MemoryMapView({

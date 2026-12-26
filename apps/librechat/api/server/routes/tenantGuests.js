@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/multi-user.md ("Guests").
+ * TENANT-ONLY. Never goes upstream: see docs/administer/multi-user.md ("Guests").
  *
  * Inviting a guest from outside the installation from a share dialog, and seeing and ending one's own. Mounted at `/api/tenant/guests`; every call answers 404
  * unless the tenant layer is on (`TENANT_ACCESS`).

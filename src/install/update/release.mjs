@@ -5,7 +5,7 @@
 //   worker    the image of the coding agents, named only by releases made while they existed (`<registry>/vera-worker@sha256:...`): a manifest that has it still parses, and a release made now has none
 //   browser   the browser's image (`<registry>/vera-browser@sha256:...`), when the install has a browser
 //   sandbox, sandbox-chrome   the image sandbox runs execute in (`<registry>/vera-sandbox@sha256:...`) and its variant with headless Chrome (`vera-sandbox-chrome`)
-//   runner, runner-chrome   the image a Vera Code run executes in on a paired machine (`vera-runner`, docs/servers/run-container.md) and its variant with Chromium
+//   runner, runner-chrome   the image a Vera Code run executes in on a paired machine (`vera-runner`, docs/develop/servers/run-container.md) and its variant with Chromium
 //
 // It is published as one more image, `<registry>/vera-release:<version>`, built from nothing (`FROM scratch`) and carrying the set as labels. A label
 // set is what a shell script can read with `docker image inspect` and what a registry client reads from the image's config, so the same manifest is read

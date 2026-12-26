@@ -8,7 +8,7 @@ import { useAuthContext } from '~/hooks/AuthContext';
 import { useLocalize } from '~/hooks';
 
 /**
- * TENANT-ONLY (`docs/multi-user.md`, "Guests"). The sign-in page of a guest from outside the installation: the email and password form, shown whatever the
+ * TENANT-ONLY (`docs/administer/multi-user.md`, "Guests"). The sign-in page of a guest from outside the installation: the email and password form, shown whatever the
  * installation signs its own people in with. Under company sign-in the login page has no password form, and a guest has no company account; the head's password door
  * stays open for accounts that have a password, which is what a guest is. The same form as the login page, so a passkey the guest made is offered in the same field.
  */

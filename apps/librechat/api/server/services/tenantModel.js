@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/fork.md.
+ * TENANT-ONLY. Never goes upstream: see docs/develop/fork.md.
  *
  * The model a project and a conversation pick for themselves. A model is a reference `<provider id>/<model id>`, as
  * the tenant names it, or `<provider id>/<model id>#<account id>` when the person picked that plan account's copy of it (an old
@@ -64,7 +64,7 @@ const speaksAnthropic = (target) =>
 /**
  * Whether the target is a Claude model on Bedrock. Its client carries `thinking` (and its budget), `effort`
  * (as `output_config.effort`), `promptCache` and `promptCacheTtl` (as `cachePoint` blocks) and `topK` (as `top_k`); the
- * search tool it does not. `bedrockInputParser` drops what a given Claude model does not take. docs/tenants.md.
+ * search tool it does not. `bedrockInputParser` drops what a given Claude model does not take. docs/self-host/tenants.md.
  * @param {{ providerKind?: string, modelId?: string }} target
  */
 const isBedrockClaude = (target) =>

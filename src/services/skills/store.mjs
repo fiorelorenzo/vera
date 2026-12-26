@@ -4,7 +4,7 @@
 //
 // The repo is a plain git working copy: the team's skills (`team/<name>/SKILL.md`) and each person's library
 // (`people/<key>/...`). There is no learned top level any more: what the reflection loop learns and what a
-// person writes in chat land in that person's own library. The head loads both directories (hot-reloaded, see docs/skills.md),
+// person writes in chat land in that person's own library. The head loads both directories (hot-reloaded, see docs/develop/skills.md),
 // so writing the files IS deploying the change. Git is the audit trail and the undo: one commit per change, the reason and
 // origin in trailers. The history stays local: the service never pushes it or fetches from a remote.
 import { execFile } from "node:child_process";

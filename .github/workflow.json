@@ -91,5 +91,5 @@
       {"title": "Screenshots", "required": true}
     ]
   },
-  "extras": "docs/agents"
+  "extras": "docs/develop/agents"
 }

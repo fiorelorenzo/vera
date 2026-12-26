@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/servers/code-access.md.
+ * TENANT-ONLY. Never goes upstream: see docs/develop/servers/code-access.md.
  *
  * The head's calls to the Settings service about GitHub: a person's sign-in to the installation's App, what a project links and the
  * work of a GitHub tracker link. The head holds no GitHub token: it sends the signed identity of the session and shows the answer.

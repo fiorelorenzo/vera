@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/servers/file-storage.md.
+ * TENANT-ONLY. Never goes upstream: see docs/develop/servers/file-storage.md.
  *
  * Moving the files an installation kept on its disk into the bucket its new file strategy names. Upstream has no migration: each record keeps its own source, so a
  * changed strategy leaves every old file where it was. Three kinds of record name a file of the disk: a file, a skill's bundled file and a shared link's own

@@ -1,5 +1,5 @@
 /**
- * Rule S8 (docs/outside-doors.md): the one fetch of the sign-in for apps, against a real HTTPS server on loopback with a
+ * Rule S8 (docs/develop/outside-doors.md): the one fetch of the sign-in for apps, against a real HTTPS server on loopback with a
  * certificate made for this run. The resolver is the spec's; the rule for an address is the real one unless a case needs the
  * request to get as far as the server.
  */

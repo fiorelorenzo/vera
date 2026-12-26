@@ -1,7 +1,7 @@
 /**
  * The note of an action card: markdown limited to emphasis, a short list, code spans and links, drawn through react-markdown's safe
  * tree (never raw HTML, never an image, never an autolinked address fetched). A link is an `open` effect in disguise
- * (docs/write-approval-gate.md, rule 6): only `https`, with its host written after it, in a new tab with `noopener noreferrer`.
+ * (docs/develop/write-approval-gate.md, rule 6): only `https`, with its host written after it, in a new tab with `noopener noreferrer`.
  * A drawn surface also asks for `addresses`: a written address is then a link named by its site (`Surface/addresses.tsx`).
  */
 import { memo } from 'react';

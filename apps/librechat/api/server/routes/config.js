@@ -215,6 +215,8 @@ function buildPostLoginPayload(appConfig) {
     memoryBrowserEnabled: isMemoryBrowserConfigured(),
     /** TENANT-ONLY: apps outside Vera may be let in (`features.outside`), so the settings offer the page of who is in. */
     outsideEnabled: outsideConfig() !== null,
+    /** TENANT-ONLY: what a new program key may end at while the feature is on. */
+    ...(outsideConfig() ? { outsideKeys: { withoutEnd: outsideConfig().keysWithoutEnd } } : {}),
     /** Product patch: the tenant also has a group memory, so the memory view offers its second tab. */
     memoryGroupEnabled: isMemoryBrowserConfigured('group'),
     /** Product patch: the box's artifacts directory is mounted, so the head offers the artifacts page. */

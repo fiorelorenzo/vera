@@ -1,4 +1,4 @@
-// The bugs and ideas a run finds beside its card (docs/servers/code.md, "What a run finds"). The run only reports them: the service decides by
+// The bugs and ideas a run finds beside its card (docs/develop/servers/code.md, "What a run finds"). The run only reports them: the service decides by
 // the project's policy (`code.projects[].findings`), looks for an open card on the same thing, and files through the tracker adapter. Every
 // finding is kept in the state with what became of it and why.
 import { cardName } from "./board.mjs";

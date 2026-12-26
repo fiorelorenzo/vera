@@ -53,7 +53,7 @@ const SELF_SPAWN_INFIX = '_sub_';
 const MAX_HINTS = 3;
 /**
  * The write and edit tools of the person's workspace server, named `workspace` in a tenant (LibreChat drops the
- * `workspace_` prefix, `docs/servers/workspace.md`): an agent that holds them keeps its files there.
+ * `workspace_` prefix, `docs/develop/servers/workspace.md`): an agent that holds them keeps its files there.
  */
 const WORKSPACE_FILE_TOOLS = /^(?:write|edit)_mcp_workspace$/;
 const MIN_PREFIX_HINT_LENGTH = 4;

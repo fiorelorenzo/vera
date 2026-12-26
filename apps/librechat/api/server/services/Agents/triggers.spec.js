@@ -85,7 +85,8 @@ describe('agent trigger service composition', () => {
     expect(dependencies.sourceDispatchers).toBe(
       require('../Responses').backgroundResponseSourceDispatchers,
     );
-    expect(dependencies.authorizeSource).toBeUndefined();
+    /* The one check before dispatch is the program keys' (LOR-1846), which judges nothing but a key's events. */
+    expect(dependencies.authorizeSource).toEqual(expect.any(Function));
   });
 
   it('advertises detached completion capability for every compatible generation store', () => {

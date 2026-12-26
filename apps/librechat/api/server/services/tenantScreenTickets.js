@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/fork.md.
+ * TENANT-ONLY. Never goes upstream: see docs/develop/fork.md.
  *
  * The single-use tickets that open the screen WebSocket (`/api/tenant/screen/:profile/ws`). A browser cannot set a
  * header on a WebSocket, and the session token must never ride in a URL, so a signed-in page first asks for a ticket

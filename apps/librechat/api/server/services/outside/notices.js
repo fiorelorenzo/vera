@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/outside-doors.md, "Notices".
+ * TENANT-ONLY. Never goes upstream: see docs/develop/outside-doors.md, "Notices".
  *
  * Tells a person, on their devices, about an app of theirs: that it can now get in, that it still tries after it was closed, or
  * that it calls far more than it does. The head says which, the escalation service words the notification (`connection-route.mjs`).

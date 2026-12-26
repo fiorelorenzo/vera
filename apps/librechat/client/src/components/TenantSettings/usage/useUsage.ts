@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/fork.md.
+ * TENANT-ONLY. Never goes upstream: see docs/develop/fork.md.
  *
  * The Usage area's reads: the ledger grouped (`GET /api/tenant/usage`) and the limit windows the host's guard last read
  * (`GET /api/tenant/usage/windows`). Both are the head's own routes; which rows a person gets is decided there, never by what is

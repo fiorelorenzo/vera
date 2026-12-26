@@ -4,7 +4,7 @@ import type { TranslationKeys } from '~/hooks';
 import type { MailState } from './MailNote';
 
 /**
- * The head's invite and reset links (`docs/multi-user.md`, "Adding a person with a link"): what is pending, which listed people have
+ * The head's invite and reset links (`docs/administer/multi-user.md`, "Adding a person with a link"): what is pending, which listed people have
  * an account, and making or stopping a link. The server decides who may make one for whom; this only asks, and words what it says.
  */
 

@@ -1,4 +1,4 @@
-// `veractl files migrate`: the files an installation kept on its disk, moved into the bucket `storage.files` names (docs/servers/file-storage.md). The work is the head's
+// `veractl files migrate`: the files an installation kept on its disk, moved into the bucket `storage.files` names (docs/develop/servers/file-storage.md). The work is the head's
 // own (`config/tenant-files-migrate.js`, in the head's container: its key layout, its records, its bucket); this command checks there is something to move to and starts it.
 import { parseArgs } from "node:util";
 import { installContext } from "./backup/context.mjs";

@@ -1,8 +1,9 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/head/settings.md ("Invite and reset links").
+ * TENANT-ONLY. Never goes upstream: see docs/develop/head/settings.md ("Invite and reset links").
  *
- * A person is added to an installation, and a lost password is reset, with a link an administrator makes (`docs/multi-user.md`, "Adding a person with a link"). The head shows the link once to whoever made it, and mails it where mail is
- * configured (`tenantAccountMail.js`, `docs/head/mail.md`).
+ * A person is added to an installation, and a lost password is reset, with a link an administrator makes (`docs/administer/multi-user.md`,
+ * "Adding a person with a link"). The head shows the link once to whoever made it, and mails it where mail is configured
+ * (`tenantAccountMail.js`, `docs/administer/mail.md`).
  *
  *   - The link is `<domain>/invite#<token>`: the token sits in the fragment, so no server, proxy or log ever sees it in a URL,
  *     and the page posts it in a body. The token is 32 random bytes; only its SHA-256 is stored (the `Token` collection, TTL

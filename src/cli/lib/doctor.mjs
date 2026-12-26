@@ -21,7 +21,7 @@
 //       never seeds a document to prove search end to end the way a human verifying this by
 //       hand does;
 //   (f2) when `features.subscriptionProxy` is on, the proxy container runs, answers the management key on loopback (no account is a pass) and answers on
-//       no other interface (docs/servers/subscription-proxy.md);
+//       no other interface (docs/operate/subscription-proxy.md);
 //   (h) bedrock only: no AWS key anywhere a rendered env or credential ref could carry one - bedrock's own
 //       credential is the instance role, or short-lived credentials made from an `aws` secret the provider names,
 //       and that one is checked too (the value's shape, and the file the head reads not ended);
@@ -34,7 +34,7 @@
 // flag that is off (`planFeatureChecks`): pure, no docker/network call, so it
 // runs even against a tenant with no live deployment at all.
 // Exits 1 if anything actually failed (not "skipped"); resolveTenant's own CliError (exit 2)
-// covers the three absent-submodule states from docs/tenants.md.
+// covers the three absent-submodule states from docs/self-host/tenants.md.
 // `--offline` replaces (c)/(d)/(e)/(f) and the openid check with "skipped (offline)",
 // for a tenant with no live deployment at all to point at yet (a fresh install not stood
 // up, a domain that does not resolve): without it, every one of those five real checks fails
@@ -411,7 +411,7 @@ export function checkGws(compose, psFn = defaultGwsPs, tenantId) {
   const health = psFn(compose, tenantId);
   if (health === null) return { name: "gws", status: "fail", reason: "container not running" };
   return health === "healthy"
-    ? { name: "gws", status: "pass", reason: "authorization server answers its own healthcheck; per-user isolation is docs/servers/gws.md's runbook" }
+    ? { name: "gws", status: "pass", reason: "authorization server answers its own healthcheck; per-user isolation is docs/develop/servers/gws.md's runbook" }
     : { name: "gws", status: "fail", reason: `container health is "${health}"` };
 }
 

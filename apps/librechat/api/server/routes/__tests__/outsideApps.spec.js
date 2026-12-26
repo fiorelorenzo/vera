@@ -1,5 +1,5 @@
 /**
- * The apps a person let in, listed and closed (docs/outside-doors.md, "Who is in"), over real HTTP: the head's routes, the real
+ * The apps a person let in, listed and closed (docs/develop/outside-doors.md, "Who is in"), over real HTTP: the head's routes, the real
  * authorization server's tokens and an in-memory database.
  */
 const http = require('node:http');

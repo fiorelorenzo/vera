@@ -362,7 +362,7 @@ const startServer = async () => {
   });
 
   /* Product patch: the deployment's own language, between the person's choice and the
-     browser's (docs/head/language.md, "The head opens in the tenant's language"). */
+     browser's (docs/develop/head/language.md, "The head opens in the tenant's language"). */
   indexHTML = injectTenantLocaleBootstrap(indexHTML, process.env.TENANT_DEFAULT_LOCALE);
   indexHTML = injectColorModeHandoff(indexHTML, appConfig.interfaceConfig?.colorModeFromUrl);
   const indexShell = createDeploymentThemeShell(
@@ -424,16 +424,16 @@ const startServer = async () => {
   app.use(noIndex);
   /**
    * TENANT-ONLY: what a person's machine calls with no session: pairing with a ticket, and the relay to the memory gate and
-   * the skills service with a machine key. Before the body parsers and the compression: it pipes raw bodies and answers that are event streams (docs/fork.md).
+   * the skills service with a machine key. Before the body parsers and the compression: it pipes raw bodies and answers that are event streams (docs/develop/fork.md).
    */
   app.use('/api/machines/remote', require('./routes/machinesRemote'));
   /**
    * TENANT-ONLY: the installer and the client a machine downloads to connect (`/connect.sh`, `/connect/vera.mjs`), no session,
-   * from the head's own image, `/app/connect` (docs/head/machines.md, "Machines: the client").
+   * from the head's own image, `/app/connect` (docs/develop/head/machines.md, "Machines: the client").
    */
   app.use(require('./routes/connectAssets'));
   /**
-   * TENANT-ONLY: the sign-in of apps outside Vera and `/mcp`, with no session of the head (`features.outside`, docs/outside-doors.md).
+   * TENANT-ONLY: the sign-in of apps outside Vera and `/mcp`, with no session of the head (`features.outside`, docs/develop/outside-doors.md).
    * Before the body parsers: the authorization server reads its own bodies.
    */
   app.use(require('./routes/outside'));

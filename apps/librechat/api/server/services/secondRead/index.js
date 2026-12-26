@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/write-approval-gate.md, "A second read of payments and deletions".
+ * TENANT-ONLY. Never goes upstream: see docs/develop/write-approval-gate.md, "A second read of payments and deletions".
  *
  * The head's half of the second read: which model reads (the `secondRead` job, on where `TENANT_SECOND_READ` names its model), another
  * one than made the call, among the person's, and the one bounded call to it before the card is published. The pure part

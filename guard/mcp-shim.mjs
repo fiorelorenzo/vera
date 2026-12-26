@@ -284,7 +284,7 @@ async function reportOutcome(decision, tool, ok) {
 // sends it with the request (the service keeps only its hash) and presents it on `status` and
 // `claim`. The model, which can reach the service's port with a fetch from a page it drives, never
 // sees it, so a request id alone releases nothing. (It does not protect against another process of
-// the same uid that can read this one's memory: docs/servers/browser.md.)
+// the same uid that can read this one's memory: docs/develop/servers/browser.md.)
 const HOLD_MS = Number(process.env.BROWSER_SECRET_HOLD_MS ?? 60 * 60 * 1000);
 const SECRET_WAIT_MS = Number(process.env.BROWSER_SECRET_WAIT_MS ?? 45_000);
 const secretGuard = createSecretGuard({
@@ -892,7 +892,7 @@ async function challengeNote(tool, msg) {
     + `Do not try to solve it, click it or look for a way around it. Tell the owner there is a bot challenge and stop.`;
 }
 
-// The picture of the page a page-changing call left, for the card in the chat (`frames.mjs`, docs/servers/browser.md
+// The picture of the page a page-changing call left, for the card in the chat (`frames.mjs`, docs/develop/servers/browser.md
 // "A picture of each page the agent changed"). One screenshot of the page that call acted on, taken through the browser
 // server the shim already drives, written to a short-lived owner-only file with a small record of the tab it shows,
 // and one line, `frame: <id> page: <n>`, added to the call's result. The image never goes to the model. **A frame is withheld,
@@ -1431,7 +1431,7 @@ onLines(process.stdin, (line) => {
       return;
     }
     // The model's own screenshot of a page that is not in front is never answered either, and holds the browser server's
-    // lock (docs/servers/browser.md): its page is brought to the front just before the call is forwarded, held there until the
+    // lock (docs/develop/servers/browser.md): its page is brought to the front just before the call is forwarded, held there until the
     // answer, unless a person drives the profile (the same fail-closed check a frame makes) or the server does not route by page.
     if (name === "take_screenshot" && INTERNAL_ON && pageRouting && Number.isInteger(msg.params?.arguments?.pageId) && (await frameHandoffClear())) {
       const page = msg.params.arguments.pageId;

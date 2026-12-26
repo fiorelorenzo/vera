@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/head/new-chat.md.
+ * TENANT-ONLY. Never goes upstream: see docs/develop/head/new-chat.md.
  *
  * The expression a face wears in one conversation: the activity store's value (`useActivity`) through the hold rules of
  * `faceModel`. It owns the one timer the rules need (a held expression may change, `done` ends, a wait grows long, a rest turns to

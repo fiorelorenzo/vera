@@ -1,4 +1,4 @@
-// What a plan reads and writes on a person's trackers and project pages, always as that person (docs/servers/planning.md,
+// What a plan reads and writes on a person's trackers and project pages, always as that person (docs/develop/servers/planning.md,
 // "Whose access"). The head is the one holder of the connectors' sign-ins; for GitHub it asks the Settings service, which holds
 // the person's sign-in to the installation's App. Nothing of a token is ever seen here: the planning service says who and what,
 // with its own bearer (`PLANNING_API_KEY`).

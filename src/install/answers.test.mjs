@@ -101,7 +101,7 @@ test("--ingress private takes the address, the port and each --trusted-proxy", (
 });
 
 test("the CLI page names every option `veractl install --help` does", () => {
-  const page = readFileSync(new URL("../../docs/cli.md", import.meta.url), "utf8");
+  const page = readFileSync(new URL("../../docs/operate/cli.md", import.meta.url), "utf8");
   const section = page.slice(page.indexOf("## `install`"), page.indexOf("## `render"));
   const named = new Set(section.match(/--[a-z][a-z-]*/g));
   assert.deepEqual([...new Set(INSTALL_USAGE.match(/--[a-z][a-z-]*/g))].filter((option) => !named.has(option)), []);

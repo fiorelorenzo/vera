@@ -6,7 +6,7 @@
 //                             person's first sign-in through the provider finds it by its email and keeps its data. Refuses until the sync account signs in.
 //   bind-owner                once the owner has signed in through the provider: makes them an administrator of the head and records their id in the tenant file. `veractl up` runs it too.
 //
-// Changing an installation to company sign-in is: edit `tenant.yaml` (docs/tenants.md, "Company sign-in"), `sync-account`, `link-accounts`, `veractl up`, the owner signs in, `bind-owner`.
+// Changing an installation to company sign-in is: edit `tenant.yaml` (docs/administer/sign-in.md), `sync-account`, `link-accounts`, `veractl up`, the owner signs in, `bind-owner`.
 import { join } from "node:path";
 import { realExec } from "../../install/cli.mjs";
 import { HEAD_CONTAINER, ensureSyncAccount, linkPasswordAccounts } from "../../install/oidc-accounts.mjs";
@@ -42,7 +42,7 @@ export async function runAuthCommand(argv, { out = console.log, env = process.en
   const flags = parse(argv);
   const { tenant, tenantDir } = resolveTenant(flags.tenant);
   if (tenant.auth.kind !== "oidc") {
-    throw new CliError(`auth ${flags.sub}: tenant ${tenant.id} has auth.kind "${tenant.auth.kind}": set auth.kind: oidc in its tenant.yaml first (docs/tenants.md, "Company sign-in")`, { exitCode: 2 });
+    throw new CliError(`auth ${flags.sub}: tenant ${tenant.id} has auth.kind "${tenant.auth.kind}": set auth.kind: oidc in its tenant.yaml first (docs/administer/sign-in.md)`, { exitCode: 2 });
   }
   const credentialDir = credentialRootFor(tenant, clientsDir(env));
   const base = env.LIBRECHAT_URL ?? "http://127.0.0.1:3080";

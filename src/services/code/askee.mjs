@@ -1,4 +1,4 @@
-// Who a run's question goes to (docs/servers/code.md, "Who is asked"): the person who delegated the card, on their own devices, while the card's
+// Who a run's question goes to (docs/develop/servers/code.md, "Who is asked"): the person who delegated the card, on their own devices, while the card's
 // installation still lists them and Vera knows which user they are; else the owner. A question that needs a right they lack is the owner's, and says so.
 
 /**

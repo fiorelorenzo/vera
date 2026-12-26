@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/outside-doors.md, "What `/mcp` serves".
+ * TENANT-ONLY. Never goes upstream: see docs/develop/outside-doors.md, "What `/mcp` serves".
  *
  * The person's own switches for what tools outside Vera may reach, behind the head's session (a guest is refused by the guest gate).
  *
@@ -18,6 +18,13 @@ const { awaitingSignIn } = require('~/server/services/outside/connectors');
 
 /** The kinds of function a tool is served for, at `read` alone. */
 const SERVED_KINDS = new Set(['memory', 'skills', 'projects', 'connector']);
+/** A voice is asked by a program key only, so far; apps cannot yet. */
+const levelsServed = (kind) => {
+  if (kind === 'voice') {
+    return ['closed', 'open'];
+  }
+  return SERVED_KINDS.has(kind) ? ['closed', 'read'] : [];
+};
 const connectorOf = (id) => id.slice('connector:'.length);
 
 /** The switches as the page draws them: the levels each is served at, and the connectors awaiting a sign-in. */
@@ -32,7 +39,7 @@ async function shown(person, functions) {
   });
   return functions.map((each) => ({
     ...each,
-    served: SERVED_KINDS.has(each.kind) ? ['closed', 'read'] : [],
+    served: levelsServed(each.kind),
     ...(each.kind === 'connector' && waiting.has(connectorOf(each.id)) ? { signIn: true } : {}),
   }));
 }

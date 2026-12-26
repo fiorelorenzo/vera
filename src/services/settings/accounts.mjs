@@ -1,4 +1,4 @@
-// The Accounts API (docs/servers/settings.md, "Accounts"): the Claude and ChatGPT plan accounts of an installation, the pool. A
+// The Accounts API (docs/develop/servers/settings.md, "Accounts"): the Claude and ChatGPT plan accounts of an installation, the pool. A
 // person signs in to their own account from the head's Settings area; an administrator connects any number and gives each to one or more
 // people (a person may hold several per service); a turn on a `subscription` provider is routed only across the accounts given to the person
 // whose turn it is. The accounts live in the subscription proxy (`src/providers/subscription-proxy.mjs`); this file is the one place that
@@ -285,7 +285,7 @@ export function createAccounts({ audit, tenantNow, docNow, can, credentialRoot, 
   }
 
   /**
-   * The people whose own memory archive waits because nothing of theirs can run the memory job (docs/servers/hindsight.md, "Who pays for memory work"): no account
+   * The people whose own memory archive waits because nothing of theirs can run the memory job (docs/develop/servers/hindsight.md, "Who pays for memory work"): no account
    * or key given, or none that can do it and works. A plan near its window is not listed, since it only waits for the reset. Null without memory.
    */
   async function memoryWaiting(tenant, proxyAccounts) {

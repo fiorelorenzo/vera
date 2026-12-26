@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/head/new-chat.md ("Quick prompts").
+ * TENANT-ONLY. Never goes upstream: see docs/develop/head/new-chat.md ("Quick prompts").
  *
  * What the tenant file says about quick prompts, read from `TENANT_QUICK_PROMPTS`, which `render-env.mjs` writes only
  * where `features.quickPrompts` is on: `{ max, model, fallback }`. `max` is the most prompts one person is shown, `model` the

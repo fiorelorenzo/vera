@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/fork.md.
+ * TENANT-ONLY. Never goes upstream: see docs/develop/fork.md.
  *
  * The ledger as a grid: a totals band over a table of one row per group, tokens and cost side by side. Visible column
  * rules and a stronger rule under the header; numbers right-aligned in tabular numerals; money in the locale's own format (the

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Renders `librechat.yaml` from a loaded tenant. The hand-written file this replaces
 // (`deploy/compose/librechat.yaml`) carries 20 to 60 lines of decision comments per MCP server;
-// those move to `docs/servers/<name>.md` (one file per server, in this repo since they explain
+// those move to `docs/develop/servers/<name>.md` (one file per server, in this repo since they explain
 // PRODUCT decisions, not a tenant's own reasons) and this renderer emits one line pointing at
 // each in their place.
 //
@@ -36,7 +36,7 @@ import { credentialOf, libreChatProviderName, providerOfRef, splitModelRef } fro
 import { API_KEY_ENV, DEFAULT_SUBSCRIPTION_PROXY_PORT, subscriptionProxyUrl } from "../providers/subscription-proxy.mjs";
 import { HEAD_WATCH_FILE, hasAskingRules, isWatchedServer } from "../shared/tool-watch.mjs";
 
-const DEFAULT_DOCS_DIR = "docs/servers";
+const DEFAULT_DOCS_DIR = "docs/develop/servers";
 
 // Everything below `interface:` that is not derived from the tenant is a fixed platform
 // decision (see the header comment in `deploy/compose/librechat.yaml`, which this reproduces):
@@ -123,7 +123,7 @@ function buildInterface(tenant) {
     // default language. A policy given in several languages is one page that opens in the reader's
     // own (`render-legal.mjs`). A translated welcome, footer or voice text reaches the head as
     // `TENANT_TEXTS` in the env (`render-env.mjs`), and the client swaps in each reader's language
-    // over this default text (`docs/tenants.md`, "`domain`, `locale`, texts, `legal`").
+    // over this default text (`docs/self-host/tenants.md`, "`domain`, `locale`, texts, `legal`").
     customWelcome: textIn(tenant, tenant.welcome),
     privacyPolicy: { externalUrl: `${base}/${legalPage(tenant, "privacy").url}`, openNewTab: true },
     termsOfService: { externalUrl: `${base}/${legalPage(tenant, "terms").url}`, openNewTab: true },
@@ -258,7 +258,7 @@ function buildServerEntry(server, tenant) {
     // for the scopes the AS advertises (`scopes_supported`, which the gws server derives from
     // its own enabled tool set), the upstream model, and the reason a tenant pins nothing. A
     // pinned scope overrides that list, so it must stay in step with the services the compose
-    // service enables; see docs/servers/gws.md.
+    // service enables; see docs/develop/servers/gws.md.
     if (server.auth.scope) entry.oauth = { scope: server.auth.scope };
   }
   // auth.kind === "none": neither `headers` nor `oauth`, and no `requiresOAuth` key.
@@ -325,7 +325,7 @@ const WRITE_TOOLS_REASON =
   "`{tool}` is a write action this tenant requires you to approve before it runs. It has not happened yet: approve to let it through, edit the arguments first if they are almost right, or reject to stop it.";
 
 // The PreToolUse hook that asks a browser mount's gated calls in the chat (see
-// `guard/chat-approval-hook.mjs`, docs/servers/browser.md "Confirming a browser
+// `guard/chat-approval-hook.mjs`, docs/develop/servers/browser.md "Confirming a browser
 // action in the chat"). The head loads it from the same read-only mount as the shim, and reaches
 // the escalation service on the host's loopback (the head's compose service runs on the host
 // network), the address the shim defaults to.
@@ -379,7 +379,7 @@ function browserPorts(servers) {
  * owns the browser guard's escalation service (`src/services/escalation/browser-gate.mjs`,
  * `guard/mcp-shim.mjs`), a different surface. LibreChat's own card IS the
  * structural gate already proved against a live chat (the four proofs in
- * `docs/write-approval-gate.md`), and conditioning it off the flag would delete the working
+ * `docs/develop/write-approval-gate.md`), and conditioning it off the flag would delete the working
  * gate from the tenant that has run it longest. What escalation changes instead is curation:
  * a server whose writes the browser guard already asks for in the chat (`browser`) MUST NOT also list them
  * in `writeTools`, or the same click is confirmed twice through two UIs, the rule the
@@ -403,11 +403,11 @@ function buildToolApproval(servers) {
     ? { enabled: true, mode: "default", deny, ask, allow: unclassifiedGate.allow }
     : { enabled: true, mode: "bypass", deny, ask };
   // The tools of a gated server whose reads are told apart by their arguments. The head allows each by name from these rules, and asks for any call of it that
-  // matches none of them; no `allow` entry is written for them, so a head that did not load the rules asks for every call (`docs/write-approval-gate.md`, "Reads told apart by their arguments").
+  // matches none of them; no `allow` entry is written for them, so a head that did not load the rules asks for every call (`docs/develop/write-approval-gate.md`, "Reads told apart by their arguments").
   const readCalls = servers.flatMap((server) => (server.gateUnclassified ? server.readCalls : []).map((rule) => ({ tool: withServerSuffix(rule.tool, server.name), when: rule.when })));
   if (readCalls.length > 0) policy.readCalls = readCalls;
   // The inverse, for a tool that runs free except for some calls. It needs no `gateUnclassified`: on an open server the tool is already allowed, and on a gated one the head allows it by name from these rules, like a `readCalls` tool.
-  // The head asks for any call that matches a rule, and for any call it cannot check (`docs/write-approval-gate.md`, "Asking only for the calls that cannot be taken back").
+  // The head asks for any call that matches a rule, and for any call it cannot check (`docs/develop/write-approval-gate.md`, "Asking only for the calls that cannot be taken back").
   const askCalls = servers.flatMap((server) => server.askCalls.map((rule) => ({ tool: withServerSuffix(rule.tool, server.name), when: rule.when })));
   if (askCalls.length > 0) policy.askCalls = askCalls;
   // `reason` is one endpoint-level template the card shows for every paused call; the SDK
@@ -613,7 +613,7 @@ function buildEndpoints(tenant, servers, { subscriptionProxyPort }) {
       case "subscription":
         // A plan is a custom endpoint named by the provider's id (`buildCustomEndpoint`): a Claude plan speaks Anthropic Messages to the
         // proxy (`provider: anthropic`), a ChatGPT plan the OpenAI API. The person's own account is chosen by the prefix the head puts in front
-        // of the model of each turn, never by anything here (docs/servers/subscription-proxy.md).
+        // of the model of each turn, never by anything here (docs/operate/subscription-proxy.md).
         custom.push(buildCustomEndpoint(tenant, provider, titleFields(provider), subscriptionProxyPort));
         break;
     }
@@ -639,7 +639,7 @@ function buildCustomEndpoint(tenant, provider, titleFields, subscriptionProxyPor
   const claudePlan = plan && provider.service === "claude";
   return {
     name: provider.id,
-    // The proxy takes its client key as `x-api-key` on `/v1/messages` and as a bearer on the OpenAI API (docs/servers/subscription-proxy.md).
+    // The proxy takes its client key as `x-api-key` on `/v1/messages` and as a bearer on the OpenAI API (docs/operate/subscription-proxy.md).
     apiKey: plan ? `\${${API_KEY_ENV}}` : `\${${envNameOf(credentialOf(provider))}}`,
     // The Anthropic client appends `/v1/messages` to its base URL itself, so a Claude plan's has no `/v1`; the OpenAI client does not.
     baseURL: claudePlan ? subscriptionProxyUrl(subscriptionProxyPort) : plan ? `${subscriptionProxyUrl(subscriptionProxyPort)}/v1` : provider.baseURL,
@@ -762,7 +762,7 @@ function buildModelSpecsBlock(tenant, agentIds = {}) {
   return [START, stringifyYaml({ modelSpecs: { enforce: false, prioritize: true, list } }).trimEnd(), END].join("\n");
 }
 
-/** Inserts `# see <docsDir>/<doc>.md` directly above each `mcpServers.<name>:` line: `<doc>` is the server's name, and `hindsight` for a memory server, whatever its name (`docs/servers/hindsight.md`). */
+/** Inserts `# see <docsDir>/<doc>.md` directly above each `mcpServers.<name>:` line: `<doc>` is the server's name, and `hindsight` for a memory server, whatever its name (`docs/develop/servers/hindsight.md`). */
 function injectServerDocComments(yamlText, servers, docsDir) {
   const docs = new Map(servers.map((s) => [s.name, s.memory ? "hindsight" : s.name]));
   const lines = yamlText.split("\n");
@@ -799,7 +799,7 @@ function loopbackAddresses(servers) {
  *
  * @param {import("../tenant/tenant.mjs").Tenant} tenant
  * @param {{ corpusDocsDir?: string, agentIds?: Record<string, string> }} [paths] - `corpusDocsDir` is
- *   where the `# see <dir>/<name>.md` comment points (defaults to this repo's own `docs/servers`);
+ *   where the `# see <dir>/<name>.md` comment points (defaults to this repo's own `docs/develop/servers`);
  *   `agentIds` is the voice id -> agent id map `sync-agents.mjs` remembered, written into `modelSpecs`;
  *   `subscriptionProxyPort` is the loopback port of the subscription proxy a `subscription` provider's endpoint points at (an
  *   install setting, `install.mjs`'s `subscriptionProxyPort`).
@@ -827,11 +827,11 @@ export function renderLibrechat(tenant, { corpusDocsDir = DEFAULT_DOCS_DIR, agen
     // `.optional()` in the fork's own schema, and an explicit YAML `null` there is not
     // "absent", it is a parse failure at container startup.
     ...(balance ? { balance } : {}),
-    // The spend ledger is always on, balance or not: `usage` (docs/usage.md) reads it.
+    // The spend ledger is always on, balance or not: `usage` (docs/develop/usage.md) reads it.
     // It is the fork's own default, written out so a change of default upstream cannot switch it off unseen.
     transactions: { enabled: true },
     registration: buildRegistration(tenant),
-    // Where the head keeps its files: written only for `storage.files.kind: s3` (`docs/servers/file-storage.md`).
+    // Where the head keeps its files: written only for `storage.files.kind: s3` (`docs/develop/servers/file-storage.md`).
     ...fileStrategyConfig(tenant),
     mcpServers: Object.fromEntries(servers.map((server) => [server.name, buildServerEntry(server, tenant)])),
     endpoints: buildEndpoints(tenant, servers, { subscriptionProxyPort }),

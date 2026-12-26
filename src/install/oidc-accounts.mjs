@@ -116,7 +116,7 @@ export async function inspectAccount({ container, docker, email }) {
 /**
  * The local (password) accounts of the head other than the sync account: with company sign-in the form is hidden but `ALLOW_EMAIL_LOGIN_OVERRIDE` leaves the password route open to
  * every account that has a password, whoever it was made for, with no provider, no domain rule and no offboarding at the provider. An installation that changed kind is half done
- * while any is left (`veractl auth link-accounts` ends them). A guest (the head's `GUEST` role, docs/multi-user.md) is the one password account that stays: it is from outside
+ * while any is left (`veractl auth link-accounts` ends them). A guest (the head's `GUEST` role, docs/administer/multi-user.md) is the one password account that stays: it is from outside
  * the installation, has no provider account, and ends on its own date. Read over the head's admin API, as the sync account.
  *
  * @returns {Promise<string[]>} their emails

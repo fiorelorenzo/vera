@@ -1,4 +1,4 @@
-// How a Jira card reaches Vera Code (docs/servers/code.md, "Cards of Jira"): Jira is asked at intervals, so the installation needs no public address.
+// How a Jira card reaches Vera Code (docs/develop/servers/code.md, "Cards of Jira"): Jira is asked at intervals, so the installation needs no public address.
 // Each poll reads the issues the service account has or had that changed since the last one, with an overlap, and what was already acted on is in the
 // board's file, so neither two polls seeing one change nor a restart does anything twice. It also writes where each card stands, from the board.
 import { MAX_RESOLUTION } from "../escalation/gate-store.mjs";

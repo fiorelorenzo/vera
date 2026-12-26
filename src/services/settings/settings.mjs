@@ -973,7 +973,7 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, erased
   }
 
   /**
-   * The file's half of ending a person's access (`docs/multi-user.md`, "Ending a person's access"), asked by the head once it has locked the person out
+   * The file's half of ending a person's access (`docs/administer/multi-user.md`, "Ending a person's access"), asked by the head once it has locked the person out
    * (`api/server/routes/tenantPeople.js`): the address leaves every role's members and the inbox senders that deliver to it, in one change made as the
    * caller, with a subject that says what it is, so History names who did it and when. Needs `users.manage`; never the owner, never the caller
    * themselves, and nobody who holds more than the caller does (`mayManagePerson` in the head, the same rule). A person the file no longer lists is
@@ -1027,7 +1027,7 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, erased
   }
 
   /**
-   * A guest invited, extended or ended (`docs/multi-user.md`, "Guests"), told to History by the head once the head has done it (`api/server/routes/tenantGuests.js`). A guest is an
+   * A guest invited, extended or ended (`docs/administer/multi-user.md`, "Guests"), told to History by the head once the head has done it (`api/server/routes/tenantGuests.js`). A guest is an
    * account of the head's, not a line of the tenant file, so there is no change to commit: the event is one audit entry, made as the caller, which History shows with the other
    * actions (who, when, which address, how long). Needs `sharing.guests` or `users.manage` to invite, `users.manage` to extend or to end a guest that is not one's own, and nothing
    * more than the head's word to end one's own (`by: "inviter"`). Records names, days and
@@ -1057,7 +1057,7 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, erased
 
   /**
    * A person's address changed (at the provider, or because they asked): every place the file keys them by address moves to the new one in one change, so they
-   * keep their role and what is theirs (`docs/multi-user.md`, "A person's address changes"). Asked by the head (`POST /api/tenant/people/change-address`), which
+   * keep their role and what is theirs (`docs/administer/multi-user.md`, "A person's address changes"). Asked by the head (`POST /api/tenant/people/change-address`), which
    * then gives the person's head account the new address. One change under the settings lock, of kind `access`, made as the caller with a subject that says what it is:
    * `access.owner`, every role's members, the voices and servers the address owns, the inbox senders that deliver to it (push routing), the model grants and the
    * secrets that name it, and the browser profiles this service made for it. Needs `users.manage` (not `settings.write`: the change touches voices and servers only to

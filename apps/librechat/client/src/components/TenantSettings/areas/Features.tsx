@@ -80,27 +80,29 @@ function InitiativeSettings(p: AreaProps) {
   const value = currentValue(p.state.config, p.staged, ['initiative', 'every']) ?? every.default;
   const dirty = JSON.stringify(['initiative', 'every']) in p.staged.edits;
   return (
-    <div className="mt-4" data-testid="initiative-settings">
-      <div className={card}>
-        <SettingRow
-          label={pick(every['x-vera']?.label, p.lang)}
-          labelId="feat-initiative-every-label"
-          dirty={dirty}
-        >
-          <Segmented
-            label="feat-initiative-every-label"
-            labelledBy="feat-initiative-every-label"
-            value={typeof value === 'string' ? value : undefined}
-            disabled={!p.canWrite}
-            onChange={(next) => p.onChange(['initiative', 'every'], next)}
-            options={(every.enum ?? []).map((option) => ({
-              value: String(option),
-              label: localize(`com_tenant_settings_feat_initiative_${option}` as TranslationKeys),
-            }))}
-          />
-        </SettingRow>
+    <div className="border-border-light mt-2 border-l pl-3" data-testid="initiative-settings">
+      <span id="feat-initiative-every-label" className="text-sm font-medium">
+        {pick(every['x-vera']?.label, p.lang)}
+        {dirty ? (
+          <span className="text-text-secondary ml-2 text-xs" aria-hidden="true">
+            *
+          </span>
+        ) : null}
+      </span>
+      <div className="my-1.5">
+        <Segmented
+          label="feat-initiative-every-label"
+          labelledBy="feat-initiative-every-label"
+          value={typeof value === 'string' ? value : undefined}
+          disabled={!p.canWrite}
+          onChange={(next) => p.onChange(['initiative', 'every'], next)}
+          options={(every.enum ?? []).map((option) => ({
+            value: String(option),
+            label: localize(`com_tenant_settings_feat_initiative_${option}` as TranslationKeys),
+          }))}
+        />
       </div>
-      <p className="text-text-secondary mt-2 text-xs">
+      <p className="text-text-secondary text-xs">
         {localize('com_tenant_settings_feat_initiative_model')}
       </p>
     </div>
@@ -226,39 +228,42 @@ export default function Features(p: AreaProps) {
                 const labelId = `feat-${id}-label`;
                 const blocked = !on && missing.length > 0;
                 return (
-                  <li key={id} className="flex items-start justify-between gap-4 py-3">
-                    <div className="min-w-0">
-                      <span id={labelId} className="text-sm font-medium">
-                        {name(id)}
-                        {dirty ? (
-                          <span className="text-text-secondary ml-2 text-xs" aria-hidden="true">
-                            *
-                          </span>
-                        ) : null}
-                      </span>
-                      <p className="text-text-secondary mt-0.5 text-xs">
-                        {localize(`com_tenant_settings_feat_${id}_help` as TranslationKeys)}
-                      </p>
-                      {blocked ? (
-                        <p className={cn('text-text-primary mt-1 text-xs', ENTER)}>
-                          {localize('com_tenant_settings_feat_needs', {
-                            names: missing.map(name).join(', '),
-                          })}
+                  <li key={id} className="py-3">
+                    <div className="flex items-start justify-between gap-4">
+                      <div className="min-w-0">
+                        <span id={labelId} className="text-sm font-medium">
+                          {name(id)}
+                          {dirty ? (
+                            <span className="text-text-secondary ml-2 text-xs" aria-hidden="true">
+                              *
+                            </span>
+                          ) : null}
+                        </span>
+                        <p className="text-text-secondary mt-0.5 text-xs">
+                          {localize(`com_tenant_settings_feat_${id}_help` as TranslationKeys)}
                         </p>
-                      ) : null}
+                        {blocked ? (
+                          <p className={cn('text-text-primary mt-1 text-xs', ENTER)}>
+                            {localize('com_tenant_settings_feat_needs', {
+                              names: missing.map(name).join(', '),
+                            })}
+                          </p>
+                        ) : null}
+                      </div>
+                      <Switch
+                        aria-labelledby={labelId}
+                        checked={on}
+                        disabled={!p.canWrite || blocked}
+                        onCheckedChange={(next) => p.onChange(['features', id], next)}
+                      />
                     </div>
-                    <Switch
-                      aria-labelledby={labelId}
-                      checked={on}
-                      disabled={!p.canWrite || blocked}
-                      onCheckedChange={(next) => p.onChange(['features', id], next)}
-                    />
+                    {/* Under its own switch, so that the next one does not read as its owner. */}
+                    {id === 'initiative' && on ? <InitiativeSettings {...p} /> : null}
                   </li>
                 );
               })}
             </ul>
             {group.id === 'memory' && isOn('memory') ? <MemoryCleanup {...p} /> : null}
-            {group.id === 'agents' && isOn('initiative') ? <InitiativeSettings {...p} /> : null}
           </Block>
         );
       })}

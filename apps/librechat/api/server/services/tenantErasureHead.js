@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/multi-user.md ("Erasing a person").
+ * TENANT-ONLY. Never goes upstream: see docs/administer/multi-user.md ("Erasing a person").
  *
  * The head's part of erasing a person, run by `tenantErasure.js` once every service has erased its own: the projects ever shared pass
  * to the owner, their search documents go, the account cascade upstream has runs (`UserController.eraseAccount`), and a sweep by
@@ -71,6 +71,7 @@ const RAW_SWEEP = {
     tenantoutsidechoices: ['userId'],
     tenantoutsidestates: ['accountId'],
     tenantoutsidecalls: ['userId'],
+    tenantprogramkeys: ['userId'],
   },
   chats: { quickprompts: ['user'], agent_paused_jobs: ['userId'], mcp_last_tool_lists: ['userId'] },
 };

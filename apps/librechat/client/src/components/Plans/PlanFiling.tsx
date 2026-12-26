@@ -1,6 +1,6 @@
 /**
  * TENANT-ONLY. Where a plan's cards go and what that tracker cannot hold, said before the yes; after it, what is being created,
- * what was read back, why it stopped and, for a while, taking it back (docs/servers/planning.md, "Filing").
+ * what was read back, why it stopped and, for a while, taking it back (docs/develop/servers/planning.md, "Filing").
  */
 import type { ReactNode } from 'react';
 import { Check, CircleAlert, Circle } from 'lucide-react';

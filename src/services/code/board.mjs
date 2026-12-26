@@ -1,4 +1,4 @@
-// The queue of delegated cards and the claims on them (docs/servers/code.md, "Claims"). A claim is a stored record with an epoch and a lease:
+// The queue of delegated cards and the claims on them (docs/develop/servers/code.md, "Claims"). A claim is a stored record with an epoch and a lease:
 // a runner heartbeats it, one that goes quiet past the lease is presumed lost and its card queued again, and the epoch refuses everything that
 // runner says afterwards. Everything a runner says is stored in the outbox in the same write that accepts it.
 import { createHash, randomBytes, randomUUID } from "node:crypto";

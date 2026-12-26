@@ -390,6 +390,9 @@ export type TAgentApiKeyListItem = {
   lastUsedAt?: string;
   expiresAt?: string;
   createdAt: string;
+  /** TENANT-ONLY: made before the rules of everything outside, and closed while they apply. */
+  old?: boolean;
+  closed?: 'rules' | 'endless';
 };
 
 export type TAgentApiKeyListResponse = {
@@ -1079,7 +1082,7 @@ export type TRegenerateBackupCodesResponse = {
   backupCodesHash: TBackupCode[];
 };
 
-/** TENANT-ONLY `confirm`: the person's address, typed, which a tenant asks before erasing them (`docs/multi-user.md`). */
+/** TENANT-ONLY `confirm`: the person's address, typed, which a tenant asks before erasing them (`docs/administer/multi-user.md`). */
 export type TDeleteUserRequest = TOTPVerificationPayload & { confirm?: string };
 
 export type TRequestPasswordReset = {

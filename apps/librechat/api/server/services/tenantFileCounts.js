@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/servers/file-storage.md.
+ * TENANT-ONLY. Never goes upstream: see docs/develop/servers/file-storage.md.
  *
  * How many files each store holds, for the Settings service to refuse a change of store that would leave them behind: a file and a skill's bundled file keep the
  * source they were written to. Avatars are on this server on every installation, so they are not counted. A record of before upstream wrote a source is local.

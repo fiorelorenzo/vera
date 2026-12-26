@@ -136,7 +136,7 @@ test("renderLibrechat: endpoints.bedrock, registration.allowedDomains, memory.ag
 
     const slack = rendered.mcpServers["slack-acme"];
     assert.equal(slack.requiresOAuth, true);
-    // The v2_user pair (the doc's whole point, docs/servers/per-user-server.md): the endpoint
+    // The v2_user pair (the doc's whole point, docs/administer/per-user-server.md): the endpoint
     // whose `scope` param IS the user-scope list.
     assert.equal(slack.oauth.authorization_url, "https://slack.com/oauth/v2_user/authorize");
     assert.equal(slack.oauth.token_url, "https://slack.com/api/oauth.v2.user.access");
@@ -165,7 +165,7 @@ test("renderLibrechat: endpoints.bedrock, registration.allowedDomains, memory.ag
     assert.ok(!("client_id" in (gws.oauth ?? {})));
     assert.ok(!("client_secret" in (gws.oauth ?? {})));
     // No `scope` either: the fixture leaves it unset, so the DCR request asks for the AS's own
-    // advertised set (docs/servers/gws.md).
+    // advertised set (docs/develop/servers/gws.md).
     assert.ok(!("oauth" in gws));
 
     // The `limit` -> `description` mapping applies to the three connectors that set it, and is

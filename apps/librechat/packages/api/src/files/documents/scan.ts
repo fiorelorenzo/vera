@@ -1,5 +1,5 @@
 /**
- * Product module (docs/head/tool-files.md, "A scan or a photo a person attaches"): what a PDF with no text layer (a
+ * Product module (docs/develop/head/tool-files.md, "A scan or a photo a person attaches"): what a PDF with no text layer (a
  * scan) becomes for a model that cannot read it as a document. One place holds it for both ways a scan
  * arrives: a file a tool fetched (`api/server/services/mcpFileLinks.js`) and one a person attached
  * (`encodeAndFormatDocuments`, the Bedrock branch, and the upload route in `api/server/services/Files/scanUploads.js`).

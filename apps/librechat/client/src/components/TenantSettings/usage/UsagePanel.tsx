@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/fork.md.
+ * TENANT-ONLY. Never goes upstream: see docs/develop/fork.md.
  *
  * The ledger with its two choices: a period as a segmented control (7 days, 30 days, this month, custom) and what to
  * group by. The administrator's Usage area (`scope: 'all'`, grouped by person among the rest) and a person's own "My usage" view

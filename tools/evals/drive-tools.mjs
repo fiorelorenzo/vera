@@ -4,7 +4,7 @@
 // image) and the download link. Each function names the function of `gdrive/drive_tools.py` at v1.28.0 it follows; when the pin moves, read those again.
 //
 // This is a double of the server's behaviour, not the server: the thing it cannot show is the real server's handling of a Google response it has not
-// met. `docs/servers/gws.md` ("Finding a document in the company Drive") says what only a live run proves.
+// met. `docs/develop/servers/gws.md` ("Finding a document in the company Drive") says what only a live run proves.
 import { randomUUID } from "node:crypto";
 import { FOLDER, textLayerOf } from "./drive-fake.mjs";
 

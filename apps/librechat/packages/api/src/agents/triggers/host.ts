@@ -681,6 +681,10 @@ async function startRun(
                 'x-lc-agent-event-source-key': envelope.target.sourceKeyId!,
               }
             : {}),
+          /* TENANT: the run of an event a key sent is held to what that key reaches. */
+          ...(envelope.event.source.type === 'remote_api_key'
+            ? { 'x-lc-agent-event-source-key': envelope.event.source.id }
+            : {}),
           [GENERATION_PROTOCOL_HEADER]: '2',
         },
         body: JSON.stringify({

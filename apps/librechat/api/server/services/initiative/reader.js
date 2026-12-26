@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/head/new-chat.md ("Initiative").
+ * TENANT-ONLY. Never goes upstream: see docs/develop/head/new-chat.md ("Initiative").
  *
  * The reader half of a round: a model with tools that only read (`toolbox.js`) looks around for one person in one voice,
  * checks what is already known, and hands over one record in a fixed shape. What it hands over is written as matters; it does

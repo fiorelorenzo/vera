@@ -6,7 +6,7 @@
 
 - The workflow kit's `linear-ticket`, `linear-content` and `pr-creation` (`.claude/skills/`, the
   copy of `.agents/skills/`) before filing or moving a tracker card, writing on the tracker, or
-  opening a PR; `docs/agents/pr-creation.md` is this repo's part of the last. A hook refuses a
+  opening a PR; `docs/develop/agents/pr-creation.md` is this repo's part of the last. A hook refuses a
   Linear write that breaks `linear-content`'s rules: rewrite it and send it again.
 - `filing-linear-issues` (the product's own skill, `skills/shared`) before creating or editing an
   issue: the plan caps, the label-group rules and the traps a first write otherwise pays for one at

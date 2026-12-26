@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. The plans of a project or of a chat, or one plan (`/api/tenant/plans`, docs/servers/planning.md). A plan's
+ * TENANT-ONLY. The plans of a project or of a chat, or one plan (`/api/tenant/plans`, docs/develop/servers/planning.md). A plan's
  * questions are answered in their rows (`useTenantAsks`); its proposal is edited, approved and asked to change here, and
  * the person's own plan can be tried again or dropped.
  */

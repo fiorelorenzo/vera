@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/head/new-chat.md.
+ * TENANT-ONLY. Never goes upstream: see docs/develop/head/new-chat.md.
  *
  * The rig, loaded apart from the first page (`../loadRig.ts`), and its one clock for every face on it:
  * - one `requestAnimationFrame` loop, running only while a face on screen moves and the tab is shown;

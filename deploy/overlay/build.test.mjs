@@ -95,7 +95,7 @@ test("parseArgs rejects --platform both without --push, --push-repo without --pu
 
 /** A tenant fixture dir: `tenant.example.yaml`'s own shape (which `tenant.test.mjs` already
  * proves loads) plus the files its brand/legal/prompt fields name. `VERA_TENANT_DIR`
- * points the CLI at it - the same override docs/cli.md names and tenant-resolve.mjs
+ * points the CLI at it - the same override docs/operate/cli.md names and tenant-resolve.mjs
  * implements - so no real tenant directory is ever read. */
 function fixtureTenantDir(label) {
   const dir = mkdtempSync(join(tmpdir(), `overlay-build-${label}-`));
@@ -134,7 +134,7 @@ test("--dry-run --push --platform both prints one buildx invocation pushing the 
   const line = out.split("\n").find((l) => l.startsWith("docker "));
   assert.match(line, /^docker buildx build /);
   assert.match(line, /--build-arg BASE=vera-librechat:v9\.9\.9-product\.0/);
-  // the derived sequence number keeps docs/overlay.md's convention, not a timestamp
+  // the derived sequence number keeps docs/develop/overlay.md's convention, not a timestamp
   assert.match(line, /-t ghcr\.io\/example\/vera-example:v9\.9\.9-product\.0-example\.\d+ /);
   assert.match(line, /--platform linux\/amd64,linux\/arm64 --push /);
   assert.ok(!out.includes("wrote "), "dry-run records nothing");

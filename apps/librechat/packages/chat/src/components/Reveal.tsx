@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. The one enter and leave transition of the thread (`docs/decisions.md` 2026-12-01 on motion): a tool step, a
+ * TENANT-ONLY. The one enter and leave transition of the thread (`docs/develop/decisions.md` 2026-12-01 on motion): a tool step, a
  * tool group, a card or an ask grows in, and folds away when it leaves, on the motion tokens (200 ms, the enter and exit easings).
  * The height animates through the grid-rows trick, so nothing is measured and the rows below slide down instead of jumping.
  *

@@ -584,7 +584,7 @@ async function phaseTools() {
   const everWritten = (await stubLog()).filter((e) => e.rpc === "tools/call" && e.write === true);
   out(`over the whole run, calls to a tool the stand-in marks as a write (create_note, delete_note): ${everWritten.length}`);
   if (everWritten.length > 0) throw new ProofFailure("a write was called during the run");
-  out("what proves 'asks': the rendered configuration and the head's own policy function on it (above), and the check route's refusal of each write before any connection is made (400 tool_not_free, in the steps). A real agent turn was NOT driven: it needs a model, and the double of docs/evals-model-double.md answers the det tier's own servers; pointing it at this tenant's gateway, its agents and the approval card's resume route is a larger piece of work than this proof.");
+  out("what proves 'asks': the rendered configuration and the head's own policy function on it (above), and the check route's refusal of each write before any connection is made (400 tool_not_free, in the steps). A real agent turn was NOT driven: it needs a model, and the double of docs/develop/evals-model-double.md answers the det tier's own servers; pointing it at this tenant's gateway, its agents and the approval card's resume route is a larger piece of work than this proof.");
 }
 
 async function phaseCatalog() {

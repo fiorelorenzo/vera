@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/servers/code.md, "What a run is given".
+ * TENANT-ONLY. Never goes upstream: see docs/develop/servers/code.md, "What a run is given".
  *
  * The one key a Vera Code run leases, to push its branch: what `vera-lease` asks of its channel (`GET /secrets`, `POST /leases`, its value and
  * its release) under `/api/machines/remote/run`. The caller is a run: its credential is the run token of its claim, on a machine whose runner

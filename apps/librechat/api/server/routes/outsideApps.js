@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/outside-doors.md, "Who is in".
+ * TENANT-ONLY. Never goes upstream: see docs/develop/outside-doors.md, "Who is in".
  *
  * The apps a person let in, behind the head's session (a guest is refused by the guest gate). Closing is for good and takes effect at
  * the app's next call: nothing issued under the access is found again. It is allowed to a person who may no longer let apps in too.

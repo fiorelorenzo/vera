@@ -34,7 +34,7 @@ export const initializeS3 = (): S3Client | null => {
 
   // Read the custom endpoint if provided.
   // TENANT-ONLY: `S3_ENDPOINT_URL` is the S3 store's own address. `AWS_ENDPOINT_URL` is the SDK's own variable, which every AWS client of the process reads, Bedrock's
-  // included, so a tenant's store is never given under it (`docs/servers/file-storage.md`). Upstream's variable still works when the tenant's is not set.
+  // included, so a tenant's store is never given under it (`docs/develop/servers/file-storage.md`). Upstream's variable still works when the tenant's is not set.
   const endpoint = process.env.S3_ENDPOINT_URL || process.env.AWS_ENDPOINT_URL;
   const accessKeyId = process.env.AWS_ACCESS_KEY_ID;
   const secretAccessKey = process.env.AWS_SECRET_ACCESS_KEY;

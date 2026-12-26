@@ -40,9 +40,9 @@ export const SERVICE_FEATURE = {
   // The secrets broker hands out the machine keys as short-lived leases. It runs wherever the Settings service does: the keys are the ones Settings makes, and a tenant with no Settings has none to lease.
   "secrets-broker": "settings",
   "memory-gate": "memory",
-  // Vera Code: always on with its flag, since the tracker wants an answer within seconds (docs/servers/code.md).
+  // Vera Code: always on with its flag, since the tracker wants an answer within seconds (docs/develop/servers/code.md).
   code: "code",
-  // The copies of the linked repositories and the reading of them (docs/servers/code-reader.md).
+  // The copies of the linked repositories and the reading of them (docs/develop/servers/code-reader.md).
   "code-reader": "codeReader",
 };
 

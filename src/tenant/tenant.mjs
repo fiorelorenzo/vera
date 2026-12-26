@@ -142,7 +142,7 @@ const PwaSchema = z
 
 // One row per hue this tenant's mark and voice avatars may reference (`hue: studio`), never
 // a raw hex anywhere else in this file or in the generator (`src/render/brand/avatar.mjs`):
-// see `docs/decisions.md`, row of 2026-09-17. `fg`/`ring` are the identity's own ink
+// see `docs/develop/decisions.md`, row of 2026-09-17. `fg`/`ring` are the identity's own ink
 // (a client's real logo colour is fixed and identical in both themes; only the drawn glyphs
 // change per theme), `bg` is the pale surface the square is filled with, chosen so `fg` on
 // `bg` measures at least 4.5:1 (`src/render/brand-contrast.test.mjs`) — ours to pick, even
@@ -166,7 +166,7 @@ const PaletteEntrySchema = z
 
 // The app-wide accent LibreChat's own build bakes into `client/dist/assets/index.*.css` as
 // two literal `--accent-primary`/`--accent-primary-hover` CSS custom properties, one pair per
-// theme (`deploy/overlay/patch-css.mjs`, spike in `docs/overlay.md`). Optional and
+// theme (`deploy/overlay/patch-css.mjs`, spike in `docs/develop/overlay.md`). Optional and
 // unrelated to `palette`: `palette` names per-voice avatar hues, this is the one hue applied
 // to buttons, links and focus rings across the whole interface. A tenant that omits it (the
 // primary stays neutral and the palette hues remain the only colour signal,
@@ -250,7 +250,7 @@ const OidcAuthSchema = z
     // The text of the sign-in button, in the tenant's default language. Unset: "Sign in with Google" (and the like) in that language.
     label: z.string().trim().min(1).max(60).regex(/^[^\r\n"#$\\`]+$/, "must not hold a line break, a double quote, #, $, a backslash or a backtick (the value goes into an env file)").optional(),
     // Who may join: `roster` (the default) lets an address sign in only when a role lists it (or it is the owner, or an administrator invited it);
-    // `domain` lets every address of `allowedDomains` in, as a member. `docs/sign-in.md`, "Who may join".
+    // `domain` lets every address of `allowedDomains` in, as a member. `docs/administer/sign-in.md`, "Who may join".
     joinPolicy: z.enum(["domain", "roster"]).default("roster"),
     // The claim the account's email is read from. Unset: the head's own order (`email`, then `preferred_username`, then `upn`).
     emailClaim: z.string().regex(/^[A-Za-z0-9_.:-]+$/, "must be a claim name").optional(),
@@ -308,7 +308,7 @@ const ModelTitlesSchema = z
 // Bedrock's own Converse API guardrail, applied on every call
 // (`GuardrailConfiguration`, the fork's `packages/api/src/types/bedrock.ts`). `trace` is the
 // tenant's own on/off switch for whether the guardrail's assessment trace is logged (see
-// `docs/tenants.md`'s runbook line: a PII-masking guardrail keeps this on so the
+// `docs/self-host/tenants.md`'s runbook line: a PII-masking guardrail keeps this on so the
 // masking stays provable); the fork also has an `enabled_full` trace level this schema never
 // exposes, since nothing here needs the extra debug detail on top of a plain audit trail.
 const BedrockGuardrailSchema = z
@@ -444,9 +444,9 @@ const ModelServicesSchema = z
     cards: ModelServiceSchema.optional(),
     // Unset, a conversation is summarised by the model it runs on.
     summaries: ModelServiceSchema.optional(),
-    // The text that leaves in a person's name (docs/head/approvals.md, "Text in your name").
+    // The text that leaves in a person's name (docs/develop/head/approvals.md, "Text in your name").
     writing: ModelServiceSchema.optional(),
-    // Re-reads a payment or a deletion before its card (docs/write-approval-gate.md).
+    // Re-reads a payment or a deletion before its card (docs/develop/write-approval-gate.md).
     secondRead: ModelServiceSchema.optional(),
     // Vera's own rounds (`features.initiative`): the model they run on, the same for everyone who may use it. Unset, the middle one each person has.
     initiative: ModelServiceSchema.optional(),
@@ -636,7 +636,7 @@ function mountedBank(server) {
   }
 }
 
-// A server the install itself runs (`hosted-servers.mjs`, docs/servers/gws.md, openwa.md, telegram.md). Names of files under the credential root, never
+// A server the install itself runs (`hosted-servers.mjs`, docs/develop/servers/gws.md, openwa.md, telegram.md). Names of files under the credential root, never
 // values, and never a path of the box: a hosted server is a container, and a container has no path of the box's.
 const credentialFile = nonEmpty().regex(CREDENTIAL_FILE_NAME, "a file name under the credential root (letters, digits, dot, dash and underscore; no directory)");
 const HostedSchema = z.discriminatedUnion("kind", [
@@ -789,7 +789,7 @@ const CallRuleSchema = z
 
 /**
  * One argument of one tool of a server that the head fills with a file of the calling voice's workspace folder
- * (`docs/servers/workspace.md`, "Handing a file to another tool"). The model writes `{ "workspace_path": "<path>" }` where the tool
+ * (`docs/develop/servers/workspace.md`, "Handing a file to another tool"). The model writes `{ "workspace_path": "<path>" }` where the tool
  * expects the bytes; right before the call leaves, the head replaces it with them in the shape the argument takes, so a file reaches
  * the tool without passing through the model.
  */
@@ -884,11 +884,11 @@ const ServerSchema = z
     readTools: z.array(nonEmpty()).default([]),
     // For a server whose one generic tool reads or writes by its arguments (an HTTP method and a URL): the calls of that tool that are reads, told apart
     // by what the call says. A call of the tool that matches none of its rules asks, and so does one whose arguments cannot be read. Needs
-    // `gateUnclassified: true`, and the tool must be named in no other list (`readTools`, `writeTools`, `approval`); `docs/write-approval-gate.md`.
+    // `gateUnclassified: true`, and the tool must be named in no other list (`readTools`, `writeTools`, `approval`); `docs/develop/write-approval-gate.md`.
     readCalls: z.array(CallRuleSchema).max(MAX_READ_CALL_RULES).default([]),
     // The inverse of `readCalls`, for a server that is open by default: the calls of one generic tool that ask (an HTTP method and a URL, or code), every other call
     // of that tool running without a card. Same rule shape and matcher. Does not need `gateUnclassified`; a tool is in `readCalls` or in `askCalls`, never both, and
-    // is named in no other list; `docs/write-approval-gate.md`, "Asking only for the calls that cannot be taken back".
+    // is named in no other list; `docs/develop/write-approval-gate.md`, "Asking only for the calls that cannot be taken back".
     askCalls: z.array(CallRuleSchema).max(MAX_READ_CALL_RULES).default([]),
     // Mirrors `mcpServers.<name>.serverInstructions` in `librechat.yaml`. `true` uses the
     // server's own advertised instructions, a string overrides them verbatim, and omitting
@@ -902,7 +902,7 @@ const ServerSchema = z
     // `client/src/components/MCP/MCPServerMenuItem.tsx:87-88` shows it to the user). Where
     // it matters, it matters exactly once: Brevo's official MCP authenticates with one
     // shared API key, so every action it takes is the same account's and no per-user
-    // isolation is possible (see `docs/servers/`).
+    // isolation is possible (see `docs/develop/servers/`).
     limit: nonEmpty().optional(),
     // The name the head shows for this server where it shows one (a browser mount's card header
     // says "Chrome Studio", not "browser-studio"): rendered as `mcpServers.<name>.title`, in the
@@ -914,7 +914,7 @@ const ServerSchema = z
     // (`["/attachments/"]` for the Google Workspace server, which saves a download and answers with a
     // link only it can open). The head fetches such a link from the server's transport origin and
     // under these prefixes only, stores it as a file of the conversation owned by whoever asked, reads
-    // it back to the model and removes the link from what model and owner see (`docs/head/tool-files.md`,
+    // it back to the model and removes the link from what model and owner see (`docs/develop/head/tool-files.md`,
     // "A file a tool hands back by link"). Unset or empty: a link in a result stays as written.
     // Each prefix starts and ends with `/` and carries no query, fragment, backslash, `%` or `..`;
     // a stdio server has no origin to lock to, so it cannot declare any (checked below).
@@ -922,13 +922,13 @@ const ServerSchema = z
     // The public origin (`https://<host>[:port]`, nothing after it) the links of this server carry when it is not the transport's: the compose `gws` service
     // writes `https://<tenant domain>/attachments/<id>` into the links it answers with (`WORKSPACE_EXTERNAL_URL`) while the head reaches it on loopback. A link on this
     // origin under a `fileLinks` prefix is taken for the server's own, and is still fetched from the transport's origin, never from this one, with the same
-    // checks as any other link (`docs/head/tool-files.md`). It only names what to recognise; no request goes to it. Needs `fileLinks`.
+    // checks as any other link (`docs/develop/head/tool-files.md`). It only names what to recognise; no request goes to it. Needs `fileLinks`.
     fileLinkOrigin: z.string().optional(),
     // The tools of this server whose results carry its file links, by the name the server advertises (`get_drive_file_download_url`). Declared, a link counts
     // only in the result of one of them: the same address inside a document, a mail or a search hit is shown as written and never fetched, so text somebody else
     // wrote cannot make the head store a file as the person who reads it. Required beside `fileLinkOrigin`; on a server with none, unset means every tool's result.
     fileLinkTools: z.array(z.string().regex(/^[A-Za-z0-9_.-]{1,128}$/)).default([]),
-    // The hosts whose pictures the head fetches by itself for a card that binds one to a result of this server (`docs/tenants.md`): exact hosts or
+    // The hosts whose pictures the head fetches by itself for a card that binds one to a result of this server (`docs/self-host/tenants.md`): exact hosts or
     // `*.suffix`. Any other picture is fetched only when the person presses for it. Never the workspace's or the web search's: what they return is
     // whatever a run or a page wrote.
     imageHosts: z
@@ -936,7 +936,7 @@ const ServerSchema = z
       .default([]),
     // Arguments of this server's tools that take a file of the calling voice's workspace folder (`FileRefSchema`): the model writes
     // `{ "workspace_path": "<path>" }` there and the head swaps in the bytes right before the call leaves, read as the person from that
-    // voice's folder only, up to 25 MiB (`docs/servers/workspace.md`). Needs `features.workspace`. A model never holds the bytes: the
+    // voice's folder only, up to 25 MiB (`docs/develop/servers/workspace.md`). Needs `features.workspace`. A model never holds the bytes: the
     // stored message, the approval card and the receipt carry the path.
     fileRefs: z.array(FileRefSchema).default([]),
     // This server is run by a container of the install, not by something of the box underneath. Absent: the entry names an address the
@@ -1103,7 +1103,7 @@ const ServerSchema = z
           issue(["transport", "url"], `server "${server.name}" is a hosted Google account on port ${port}, which is below 1024 or already the install's (${[GWS_USER_SERVER_PORT, OPENWA_PORT, TELEGRAM_PORT, 3080, 27018].join(", ")})`);
         }
       }
-      if (kind === "google-workspace" && server.auth.kind !== "none") issue(["auth"], `server "${server.name}" is a hosted Google account: it answers on loopback and is pinned to one account, so its auth is \`none\` (a per-user authorization server is \`auth.kind: oauth-user\`, docs/servers/gws.md)`);
+      if (kind === "google-workspace" && server.auth.kind !== "none") issue(["auth"], `server "${server.name}" is a hosted Google account: it answers on loopback and is pinned to one account, so its auth is \`none\` (a per-user authorization server is \`auth.kind: oauth-user\`, docs/develop/servers/gws.md)`);
       if ((kind === "openwa" || kind === "telegram") && server.auth.kind !== "header") issue(["auth"], `server "${server.name}" is hosted by ${kind}: its door is a bearer, so auth.kind is \`header\` with the credential that holds it`);
     }
   });
@@ -1176,7 +1176,7 @@ const VoiceSchema = z
   })
   .strict();
 
-// The browser panel's own settings (`features.browserPanel`, docs/servers/browser.md "The browser panel"). Every field has a
+// The browser panel's own settings (`features.browserPanel`, docs/develop/servers/browser.md "The browser panel"). Every field has a
 // default, so a tenant file names only what it changes and a settings screen can be generated from this object.
 const unique = (list) => [...new Set(list)];
 const BrowserPanelSchema = z
@@ -1232,17 +1232,17 @@ const FeaturesSchema = z
     // writes (`src/services/pages`). Default false. Needs a `pages` server entry (the loopback
     // URL the service binds) and the `PAGES_API_KEY` credential (its bearer). No inbox user.
     pages: z.boolean().default(false),
-    // `projects` service, the pages of each project as versioned files (`src/services/projects`, docs/servers/projects.md).
+    // `projects` service, the pages of each project as versioned files (`src/services/projects`, docs/develop/servers/projects.md).
     // Default false. Needs a `projects` server entry (the loopback URL the service binds), the `PROJECTS_API_KEY` credential
     // (its bearer) and the database password, since a project's record is the head's.
     projects: z.boolean().default(false),
     // `planning` service, plans that last for days and go on by themselves when answered (`src/services/planning`,
-    // docs/servers/planning.md). Default false, and on where `code` and `escalation` are and it says nothing (`impliedPlanning`,
+    // docs/develop/servers/planning.md). Default false, and on where `code` and `escalation` are and it says nothing (`impliedPlanning`,
     // which adds what it needs). Needs a `planning` server entry (the loopback URL the service binds), the
     // `PLANNING_API_KEY` credential (its bearer), the database password and `escalation`, which carries the questions.
     planning: z.boolean().default(false),
     // `workspace` service, a file area per person with a folder per voice (`src/services/workspace`,
-    // docs/servers/workspace.md). Default false. Needs a `workspace` server entry (the loopback URL the
+    // docs/develop/servers/workspace.md). Default false. Needs a `workspace` server entry (the loopback URL the
     // service binds) and the `WORKSPACE_API_KEY` credential (its bearer). Its files live under the install's data directory.
     workspace: z.boolean().default(false),
     // The head's Artifacts page (`/artifacts`): the sketches, options and diagrams an agent
@@ -1267,35 +1267,35 @@ const FeaturesSchema = z
     // The subscription proxy (`src/providers/subscription-proxy.mjs`, a container of the compose project): the Claude and ChatGPT plans
     // an administrator signs in from the Accounts area of Settings, served to the head with no API key. A `subscription` provider needs
     // it (its endpoint points at the proxy); it may also run with no provider yet, so an account can be signed in first. Default false
-    // (docs/servers/subscription-proxy.md).
+    // (docs/operate/subscription-proxy.md).
     subscriptionProxy: z.boolean().default(false),
     // quick prompts under the greeting of the new chat screen, written for each person from their own conversations, open runs,
     // schedules and memory by a background job of the head. Default false; with it off the screen shows no prompts and nothing runs.
     quickPrompts: z.boolean().default(false),
-    // Vera's own rounds (docs/head/new-chat.md, "Initiative"): she looks for what is new and prepares work for each person. An administrator
+    // Vera's own rounds (docs/develop/head/new-chat.md, "Initiative"): she looks for what is new and prepares work for each person. An administrator
     // switches it for the installation, a person only for themselves; off here is off for everyone. Read live by the head, so no restart.
     // Default false. The check for news follows these; a round records matters and prepares drafts, which the new chat screen shows.
     initiative: z.boolean().default(false),
     // The voices' animated faces (the head's `components/Face`). On by default, since every installation's root voice gets one
-    // (`docs/decisions.md`, "The voices have faces"); off, the head draws the pictures as before and no person is offered the
+    // (`docs/develop/decisions.md`, "The voices have faces"); off, the head draws the pictures as before and no person is offered the
     // face. Each person can also turn it off for themselves, in their device preferences.
     face: z.boolean().default(true),
     // The installation checks itself every minute (`doctor`'s container, ingress and connector checks) and pushes the owner once when
     // something breaks (two checks in a row) and once when it works again, with the check's own words; Settings shows the last result. Default
     // false. It runs as the `self-monitor` compose service, and it needs `access.ownerUserId`, the person whose devices it pushes to, to say anything.
     selfMonitor: z.boolean().default(false),
-    // `code` service, Vera Code (`src/services/code`, docs/servers/code.md): the one holder of the tracker's
+    // `code` service, Vera Code (`src/services/code`, docs/develop/servers/code.md): the one holder of the tracker's
     // credentials, of the claims and of the queue of delegated cards. Default false; off, the compose project has
     // no trace of it. Its settings are the `code:` block.
     code: z.boolean().default(false),
     // `code-reader` service, a read-only copy of each repository a project links, for its chats to read (`src/services/code-reader`,
-    // docs/servers/code-reader.md). Default false. Needs `settings`, which holds the GitHub access, and the `CODE_READER_API_KEY`
+    // docs/develop/servers/code-reader.md). Default false. Needs `settings`, which holds the GitHub access, and the `CODE_READER_API_KEY`
     // credential (the reader's bearer). Its limits are the `codeReader:` block.
     codeReader: z.boolean().default(false),
-    // A chat runs a command on a throwaway copy of a linked repository, in the workspace's sandbox (`repo_check`, docs/servers/code-reader.md,
+    // A chat runs a command on a throwaway copy of a linked repository, in the workspace's sandbox (`repo_check`, docs/develop/servers/code-reader.md,
     // "Running a check"). Default false. Needs `codeReader` and `workspace`. Its limits and the registries it may read are `workspace.checks`.
     codeChecks: z.boolean().default(false),
-    // Apps and programs outside Vera may be let in (docs/outside-doors.md). Default false; paired machines are not touched by it. What may be
+    // Apps and programs outside Vera may be let in (docs/develop/outside-doors.md). Default false; paired machines are not touched by it. What may be
     // opened is the `outside:` block, `servers[].outside` and `voices[].outside`.
     outside: z.boolean().default(false),
   })
@@ -1305,6 +1305,8 @@ const FeaturesSchema = z
 const OutsideSchema = z
   .object({
     maxDays: z.number().int().min(1).max(MAX_OUTSIDE_DAYS).default(MAX_OUTSIDE_DAYS),
+    // Whether a person may make a program key that never ends (`api/server/services/outside/programKeys.js`).
+    keysWithoutEnd: z.boolean().default(false),
     memory: z.enum(KEPT_LEVELS).optional(),
     skills: z.enum(KEPT_LEVELS).optional(),
     projects: z.enum(KEPT_LEVELS).optional(),
@@ -1312,7 +1314,7 @@ const OutsideSchema = z
   })
   .strict();
 
-// The code reader's own settings (`features.codeReader`, docs/servers/code-reader.md). Every field has a default.
+// The code reader's own settings (`features.codeReader`, docs/develop/servers/code-reader.md). Every field has a default.
 export const DEFAULT_CODE_READER_PORT = 8337;
 const CodeReaderSchema = z
   .object({
@@ -1320,7 +1322,7 @@ const CodeReaderSchema = z
     diskGiB: z.number().int().min(1).max(2000).default(20),
     repositoryGiB: z.number().int().min(1).max(500).default(4),
     keepDays: z.number().int().min(1).max(3650).default(30),
-    // What each reader of one `repo_research` run may spend, and how many there may be (docs/servers/code-reader.md, "Research").
+    // What each reader of one `repo_research` run may spend, and how many there may be (docs/develop/servers/code-reader.md, "Research").
     research: z
       .object({
         readers: z.number().int().min(1).max(5).default(3),
@@ -1341,9 +1343,9 @@ export function codeReaderLimits(tenant) {
   return { totalBytes: diskGiB * 1024 ** 3, repositoryBytes: repositoryGiB * 1024 ** 3, idleMs: keepDays * 24 * 3600_000 };
 }
 
-// Vera Code's own settings (`features.code`, docs/servers/code.md). Every field has a default.
+// Vera Code's own settings (`features.code`, docs/develop/servers/code.md). Every field has a default.
 export const DEFAULT_CODE_PORT = 8329;
-/** The port of the planning service (`features.planning`, docs/servers/planning.md). */
+/** The port of the planning service (`features.planning`, docs/develop/servers/planning.md). */
 export const DEFAULT_PLANNING_PORT = 8338;
 export const PLANNING_CREDENTIAL = "PLANNING_API_KEY";
 const CODE_ID = /^[a-z0-9][a-z0-9-]*$/;
@@ -1405,7 +1407,7 @@ const isPublicTarget = (url) => {
     return false;
   }
 };
-// How a release of a step is verified (docs/servers/code.md, "Verification"). Unset, the step ends when its trigger is accepted.
+// How a release of a step is verified (docs/develop/servers/code.md, "Verification"). Unset, the step ends when its trigger is accepted.
 const CodeVerifySchema = z
   .object({
     check: z.string().refine(isPublicTarget, "a public http(s) address, with no credentials in it"),
@@ -1479,13 +1481,13 @@ const CodeProjectSchema = z
     proofs: z.object({ ui: z.literal("screenshots").optional() }).strict().prefault({}),
     // False for a repository with no CI: a handoff then needs no check of GitHub to have reported.
     ci: z.boolean().default(true),
-    // How many times a failed check, a review or a reply brings a card back to its pull request before the person is asked (`docs/servers/code.md`).
+    // How many times a failed check, a review or a reply brings a card back to its pull request before the person is asked (`docs/develop/servers/code.md`).
     rounds: z.number().int().min(0).max(20).default(3),
     delivery: CodeDeliverySchema,
     findings: CodeFindingsSchema,
     // How the agent of this project's runs is configured, over `code.agent`: the runner compiles it and refuses a key it does not know.
     agent: z.record(z.string(), z.unknown()).default({}),
-    // For a repository whose tests start containers: the run's container gets the wider posture (docs/servers/run-container.md).
+    // For a repository whose tests start containers: the run's container gets the wider posture (docs/develop/servers/run-container.md).
     nestedContainers: z.boolean().default(false),
     // The run image with headless Chromium, for a project whose work shows on screen.
     chrome: z.boolean().default(false),
@@ -1520,7 +1522,7 @@ const CodeSchema = z
     // The installation's GitHub App (`github-app.mjs`): its id, and the name in `credentials` of its private key, which only the code and the
     // Settings services are given. A run is given tokens of it for one repository; a project's own `credential`, which delivers, never reaches a
     // run. It also reads the repositories a project links, with or without Vera Code, once it has the two values a person signs in to it with
-    // (`clientId`, and `clientSecret` as a name in `credentials`; docs/servers/code-access.md). `slug` is its name in github.com/apps/<slug>.
+    // (`clientId`, and `clientSecret` as a name in `credentials`; docs/develop/servers/code-access.md). `slug` is its name in github.com/apps/<slug>.
     githubApp: z
       .object({ appId: z.union([z.number().int().positive(), nonEmpty()]), privateKey: nonEmpty(), slug: nonEmpty().optional(), clientId: nonEmpty().optional(), clientSecret: nonEmpty().optional() })
       .strict()
@@ -1591,7 +1593,7 @@ export const FEATURE_KEYS = Object.keys(FeaturesSchema.shape);
 /** The credential name of the workspace service's bearer. */
 export const WORKSPACE_CREDENTIAL = "WORKSPACE_API_KEY";
 /** The tools of the workspace that change files and ask for nothing unless the tenant says so: `workspace_delete` and `workspace_run` act on the calling voice's own folder,
- * where the trash undoes what they delete, and Vera asks only before what cannot be taken back (the owner's rule of 2026-12-16, docs/decisions.md). A tenant that wants a card
+ * where the trash undoes what they delete, and Vera asks only before what cannot be taken back (the owner's rule of 2026-12-16, docs/develop/decisions.md). A tenant that wants a card
  * names the tool in the server's `writeTools` (or `approval.ask`): the head strips the server name, so `delete` renders the key `delete_mcp_workspace`. */
 export const WORKSPACE_OPTIONAL_WRITE_TOOLS = ["delete", "run"];
 
@@ -1682,7 +1684,7 @@ const SandboxSchema = z
   })
   .strict();
 
-// The caps of the sandbox runs of the workspace service (docs/servers/workspace.md, "Running code"). The default of each is what a person gets; the bound is the ceiling an administrator can raise it to, and
+// The caps of the sandbox runs of the workspace service (docs/develop/servers/workspace.md, "Running code"). The default of each is what a person gets; the bound is the ceiling an administrator can raise it to, and
 // the docker guard of the sandbox enforces the value set here, never more. `memoryMb` is for one run, `totalMemoryMb` for every run at once on the box.
 const WorkspaceJobsSchema = z
   .object({
@@ -1697,7 +1699,7 @@ const WorkspaceJobsSchema = z
   .strict()
   .refine((jobs) => jobs.memoryMb <= jobs.totalMemoryMb, { path: ["memoryMb"], message: "memoryMb is for one run and cannot be more than totalMemoryMb, the memory of all of them" });
 
-// The checks of a project's code (`features.codeChecks`, docs/servers/code-reader.md, "Running a check"): sandbox runs held to the caps of
+// The checks of a project's code (`features.codeChecks`, docs/develop/servers/code-reader.md, "Running a check"): sandbox runs held to the caps of
 // `jobs` above and to these. `registries` are the only hosts such a run reaches, over HTTPS and to read.
 const WorkspaceChecksSchema = z
   .object({
@@ -1934,7 +1936,7 @@ const AccessSchema = z
 //  - every capability name must exist in the fork's own tables (see the two constants above:
 //    an unknown permission TYPE or an unknown bit is silently dropped by the upstream write
 //    path, so it must fail here instead);
-//  - role names must not collide with the three system roles (`GUEST` is the head's built-in role for a guest, docs/multi-user.md) or the two reserved path segments
+//  - role names must not collide with the three system roles (`GUEST` is the head's built-in role for a guest, docs/administer/multi-user.md) or the two reserved path segments
 //    (`isSystemRoleName`/`RESERVED_ROLE_NAMES`, `packages/api/src/admin/roles.ts:13-34`; a
 //    collision is a 409 at create time upstream, and here the whole tenant should not load);
 //  - at most one role may carry `admin: true`, and that role must carry no grants at all: its
@@ -1969,13 +1971,13 @@ function checkRoles(tenant, ctx) {
 
     // `RUN_CODE` is LibreChat's code interpreter. With no `LIBRECHAT_CODE_BASEURL` its Code API is LibreChat's hosted one
     // (`getCodeBaseURL`, `@librechat/agents` `dist/esm/tools/CodeExecutor.mjs`: `https://api.librechat.ai/v1`), and this product renders no such
-    // setting and runs no code service: code runs in the workspace's sandbox (`docs/decisions.md`, "Vera keeps one sandbox"). Granting the bit
+    // setting and runs no code service: code runs in the workspace's sandbox (`docs/develop/decisions.md`, "Vera keeps one sandbox"). Granting the bit
     // would send a person's code and files to a third party, so a role that names it does not load.
     if ((role.capabilities.RUN_CODE ?? []).length > 0) {
       ctx.addIssue({
         code: "custom",
         path: ["roles", index, "capabilities", "RUN_CODE"],
-        message: `role "${role.name}" grants RUN_CODE, but this installation runs no code service: with none configured the head's code tool reaches LibreChat's hosted Code API, so no person's code or files may go there. Code runs in the workspace's sandbox (features.workspace, workspace_run); see docs/decisions.md, "Vera keeps one sandbox"`,
+        message: `role "${role.name}" grants RUN_CODE, but this installation runs no code service: with none configured the head's code tool reaches LibreChat's hosted Code API, so no person's code or files may go there. Code runs in the workspace's sandbox (features.workspace, workspace_run); see docs/develop/decisions.md, "Vera keeps one sandbox"`,
       });
     }
 
@@ -2215,7 +2217,7 @@ const SkillsSchema = z
   })
   .strict();
 
-// The product's own skill trees (`skills/shared`, `skills/head`, docs/skills.md). Every field has a
+// The product's own skill trees (`skills/shared`, `skills/head`, docs/develop/skills.md). Every field has a
 // default, so the block is only written to change one. `head` mounts `shared` and `head` into the head next to the learned
 // skills; `voices` narrows which voices of the tenant see the
 // head's product skills at all (unset: every voice), and a skill's own `metadata.voices` narrows it further.
@@ -2244,7 +2246,7 @@ const ArtifactsSchema = z
   .strict()
   .refine((a) => a.noticeDays < a.retentionDays, { message: "noticeDays must be less than retentionDays", path: ["noticeDays"] });
 
-// The SMTP server the head sends mail for accounts through (`docs/head/mail.md`): invitations, password links, confirmations of an address,
+// The SMTP server the head sends mail for accounts through (`docs/administer/mail.md`): invitations, password links, confirmations of an address,
 // notices of a new device, of access ended and of an erasure. Absent: no mail, and every link is passed on by hand.
 export const MAIL_PASSWORD_REF = "MAIL_PASSWORD";
 export const MailSchema = z
@@ -2259,7 +2261,7 @@ export const MailSchema = z
   .strict()
   .refine((mail) => !(mail.security === "none" && mail.user !== undefined && !["localhost", "127.0.0.1", "::1"].includes(mail.host)), { message: "a password is not sent without TLS: use starttls or tls, or a server on this machine", path: ["security"] });
 
-// Where the head keeps the files of its people (`docs/servers/file-storage.md`). Absent or `kind: local`: on the host, as ever. `kind: s3`: in the
+// Where the head keeps the files of its people (`docs/develop/servers/file-storage.md`). Absent or `kind: local`: on the host, as ever. `kind: s3`: in the
 // installation's own bucket. A voice's avatar always stays on the host (it is written into the head's static config, which a signed link would
 // outlive), so `types` names only the other kinds of file. The static key, when there is one, is two names in `credentials`; absent, the head's
 // AWS SDK finds the instance or pod role itself.
@@ -2317,7 +2319,7 @@ export const FilesStorageSchema = z
 const StorageSchema = z.object({ files: FilesStorageSchema.optional() }).strict();
 
 // Where else a person's documents may come from, besides their own device. `sharepoint`: the SharePoint and OneDrive file picker of a company on
-// Microsoft 365 (`docs/sign-in.md`, "SharePoint files"). Only `<name>.sharepoint.com`: the issuer of an `entra` sign-in is the public cloud's too.
+// Microsoft 365 (`docs/administer/sign-in.md`, "SharePoint files"). Only `<name>.sharepoint.com`: the issuer of an `entra` sign-in is the public cloud's too.
 const DocumentsSchema = z
   .object({
     sharepoint: z
@@ -2331,11 +2333,11 @@ const DocumentsSchema = z
   })
   .strict();
 
-// How a shared chat behaves on this installation (`roles[].grants: [sharing]` decides who may share, `docs/multi-user.md`). `expiryDays` is
+// How a shared chat behaves on this installation (`roles[].grants: [sharing]` decides who may share, `docs/administer/multi-user.md`). `expiryDays` is
 // how long a link to a chat stays open after it is made or updated; its owner can renew it, and remove that end where signed-in people alone open it.
 // The block is only written to change the default. `publicLinks` (off unless written) lets a role with `sharing.public` open a chat to anyone who has the link, without signing in,
-// which always ends after that long (`docs/decisions.md`, "Chats are shared inside the installation").
-// A guest (`roles[].grants: [sharing.guests]`, `docs/multi-user.md`, "Guests") is an account from outside the installation that reads what was shared with it and
+// which always ends after that long (`docs/develop/decisions.md`, "Chats are shared inside the installation").
+// A guest (`roles[].grants: [sharing.guests]`, `docs/administer/multi-user.md`, "Guests") is an account from outside the installation that reads what was shared with it and
 // stops working on its own: `guestDays` is how long one lasts unless its inviter picks another length, `guestMaxDays` the longest an inviter may pick, and
 // `guestsPerPerson` how many guests one person may have at a time (agreed 20 December 2026: 30, 90 and 10).
 const SharingSchema = z
@@ -2375,7 +2377,7 @@ import { followCatalogReads } from "./catalog-reads.mjs";
 
 // The language of the head. `default` is what a person with no choice of their own
 // (no cookie, no stored setting) is shown, before the browser's language: the render writes it
-// where the client reads it first (`TENANT_DEFAULT_LOCALE`, docs/tenants.md). `supported` is
+// where the client reads it first (`TENANT_DEFAULT_LOCALE`, docs/self-host/tenants.md). `supported` is
 // the set of languages the tenant claims the head and its text are fit for, and must hold the
 // default. Both are checked against the locales the head ships (`client-locales.mjs`), so a tag
 // the head cannot show fails `veractl render` instead of opening in English. The old string
@@ -2466,7 +2468,7 @@ export const TenantSchema = z
       .strict()
       .prefault({}),
     // required when `features.browser` is on (checked by `checkContainerBrowser`):
-    // a client voice's Chrome in a hardened container of its own, see docs/servers/browser-container.md.
+    // a client voice's Chrome in a hardened container of its own, see docs/develop/servers/browser-container.md.
     containerBrowser: ContainerBrowserSchema.optional(),
     // The image sandbox runs execute in (deploy/sandbox/Dockerfile). Unset, the release's own image, pinned by digest.
     sandbox: SandboxSchema.prefault({}),
@@ -2510,9 +2512,9 @@ export const TenantSchema = z
     outside: OutsideSchema.prefault({}),
     // How long a shared chat's link stays open (`roles[].grants: [sharing]` decides who may share).
     sharing: SharingSchema.prefault({}),
-    // Where the head keeps uploads, pictures and what tools hand back (`docs/servers/file-storage.md`). Unset: on the host.
+    // Where the head keeps uploads, pictures and what tools hand back (`docs/develop/servers/file-storage.md`). Unset: on the host.
     storage: StorageSchema.optional(),
-    // The SMTP server for account mail (`docs/head/mail.md`). Unset: no mail is sent.
+    // The SMTP server for account mail (`docs/administer/mail.md`). Unset: no mail is sent.
     mail: MailSchema.optional(),
     // Other sources of a person's documents (`documents.sharepoint`). Unset: none.
     documents: DocumentsSchema.optional(),
@@ -2727,7 +2729,7 @@ export const TenantSchema = z
       ctx.addIssue({
         code: "custom",
         path: ["features", "subscriptionProxy"],
-        message: "a subscription provider needs features.subscriptionProxy: the provider's endpoint is served by the subscription proxy (docs/servers/subscription-proxy.md)",
+        message: "a subscription provider needs features.subscriptionProxy: the provider's endpoint is served by the subscription proxy (docs/operate/subscription-proxy.md)",
       });
     }
     checkHosted(tenant, ctx);

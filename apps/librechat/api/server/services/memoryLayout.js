@@ -9,7 +9,7 @@ const {
 } = require('~/server/services/memoryBrowser');
 
 /**
- * Product patch: the whole memory map in one download (docs/head/memory.md). The memory gate serves the layout the map service keeps; this
+ * Product patch: the whole memory map in one download (docs/develop/head/memory.md). The memory gate serves the layout the map service keeps; this
  * passes the bytes on and turns a point of them into its memory and neighbours. Only of the signed-in person's own bank: the bank is never an
  * input. Reads only.
  */

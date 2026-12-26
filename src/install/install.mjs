@@ -210,7 +210,7 @@ export async function runInstall({ parsed, opts, io }) {
     if (missing.length > 0) {
       const them = missing.length === 1 ? "it" : "them";
       const without = missing.every((image) => optional.includes(image)) ? `, or turn off what needs ${them} with --features standard` : "";
-      throw new Error(`install: ${missing.join(", ")} ${missing.length === 1 ? "is" : "are"} not on this machine: docker load ${them} first (docs/install.md, "A host with no internet")${without}`);
+      throw new Error(`install: ${missing.join(", ")} ${missing.length === 1 ? "is" : "are"} not on this machine: docker load ${them} first (docs/self-host/install.md, "A host with no internet")${without}`);
     }
   }
 
@@ -298,7 +298,7 @@ export async function runInstall({ parsed, opts, io }) {
   // a new VERA_HEAD_IMAGE in install.env): a second install with a new version must update the head, not keep the old one.
   const baseChanged = Boolean(headBase) && recordedBase !== headBase;
   if (!existsSync(imageFile) || baseChanged) {
-    if (!headBase) throw new Error("install: no head image: pass --head-image <ref> or set VERA_HEAD_IMAGE (the base image the product's head is built from, docs/install.md)");
+    if (!headBase) throw new Error("install: no head image: pass --head-image <ref> or set VERA_HEAD_IMAGE (the base image the product's head is built from, docs/self-host/install.md)");
     // A reference under the registry is pulled every time (a tag may have moved); any other is used as it is when it is already here.
     const registryRef = Boolean(installEnv.VERA_REGISTRY) && headBase.startsWith(`${installEnv.VERA_REGISTRY}/`);
     if (registryRef || (await io.exec("docker", ["image", "inspect", headBase])).code !== 0) await must(io, "docker", ["pull", headBase], `pulling ${headBase}`, { inherit: true });
@@ -358,7 +358,7 @@ export async function runInstall({ parsed, opts, io }) {
     log("--skip-up: everything is written and rendered; nothing was started");
     return result;
   }
-  // `head-switch` is the door the head is reached at (127.0.0.1:3080); the head itself listens beside it (docs/install.md, "Updating, rolling back and the version").
+  // `head-switch` is the door the head is reached at (127.0.0.1:3080); the head itself listens beside it (docs/operate/running.md, "Updating, rolling back and the version").
   await must(io, "docker", [...composeArgs, "up", "-d", "api", "mongodb", "head-switch"], "starting the head");
   await waitFor(io, async () => (await io.fetch(`${base}/health`)).ok, `the head at ${base}/health`, 120_000);
 

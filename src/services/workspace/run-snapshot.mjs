@@ -1,4 +1,4 @@
-// What a sandbox run did to a voice's folder, and the undo for what it removed or rewrote (docs/servers/workspace.md, "Running code").
+// What a sandbox run did to a voice's folder, and the undo for what it removed or rewrote (docs/develop/servers/workspace.md, "Running code").
 //
 // A run writes the live files directly, so a delete or an overwrite inside the container never passes through the workspace service. Before the run the folder is
 // snapshotted into a directory of its own beside the trash: a file up to `COPY_LIMIT` is copied (a reflink where the filesystem has them), a larger one is hard-linked.

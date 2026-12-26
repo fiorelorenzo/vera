@@ -1,6 +1,6 @@
 // GitHub as a signed-in person of an installation's App sees it, and the few calls made with a token already held: signing in (user
 // authorization with PKCE), renewing and revoking a person's token, reading with any bearer, writing as the person for a plan they
-// approved (`settings/github-tracker.mjs`), and turning a manifest's code into an App (docs/servers/code-access.md).
+// approved (`settings/github-tracker.mjs`), and turning a manifest's code into an App (docs/develop/servers/code-access.md).
 import { createHash } from "node:crypto";
 import { GITHUB_URL, GitHubError } from "./github.mjs";
 

@@ -12,6 +12,7 @@ const { getEffectivePermissions } = require('~/server/services/PermissionService
 const { getAppConfig } = require('~/server/services/Config');
 const db = require('~/models');
 const { isAccessEnded } = require('~/server/services/accessEnded');
+const programKeys = require('~/server/services/outside/programKeys');
 
 /**
  * TENANT-ONLY: a person whose access an administrator ended is no active principal. The agent API (a key, or the remote-agent door) and every run
@@ -30,7 +31,7 @@ const apiKeyMiddleware = createRequireApiKeyAuth({
   isPrincipalActive: isPrincipalActive,
 });
 
-const requireRemoteAgentAuth = createRemoteAgentAuth({
+const remoteAgentAuth = createRemoteAgentAuth({
   apiKeyMiddleware,
   findUser: db.findUser,
   getRolesByNames: db.findRolesByNames,
@@ -39,6 +40,28 @@ const requireRemoteAgentAuth = createRemoteAgentAuth({
   getAppConfig,
   recordAuditEntry: db.recordAuditEntry,
 });
+
+/** TENANT-ONLY: a program key past the date it closes on answers no more (`programKeys.js`). */
+const requireRemoteAgentAuth = (req, res, next) =>
+  remoteAgentAuth(req, res, async (error) => {
+    if (error) {
+      return next(error);
+    }
+    try {
+      if (programKeys.byKey(req) && (await programKeys.isClosed(req.apiKeyId))) {
+        return res.status(401).json({
+          error: {
+            message: 'Invalid API key',
+            type: 'invalid_request_error',
+            code: 'invalid_api_key',
+          },
+        });
+      }
+      return next();
+    } catch (failure) {
+      return next(failure);
+    }
+  });
 
 const requireAgentManagementAuth = createAgentManagementAuth({
   findUser: db.findUser,
@@ -57,8 +80,15 @@ const agentAccessDependencies = {
   getEffectivePermissions,
 };
 
-const checkAgentPermission = createCheckRemoteAgentAccess(agentAccessDependencies);
-const checkAgentTriggerPermission = createCheckAgentTriggerAccess(agentAccessDependencies);
+/* TENANT: after the head's own check of the agent, a program key is held to the voices its person opened. */
+const checkAgentPermission = [
+  createCheckRemoteAgentAccess(agentAccessDependencies),
+  programKeys.voiceGate,
+];
+const checkAgentTriggerPermission = [
+  createCheckAgentTriggerAccess(agentAccessDependencies),
+  programKeys.voiceGate,
+];
 
 module.exports = {
   checkAgentPermission,

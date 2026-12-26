@@ -12,7 +12,7 @@
 
 /** The environment variable the launcher reads the connection from. */
 export const CONNECTION_ENV = "POSTGRES_CONNECTION";
-/** Where the head's image keeps the launcher and the database server it runs (`deploy/overlay/Dockerfile`, `docs/servers/database.md`). */
+/** Where the head's image keeps the launcher and the database server it runs (`deploy/overlay/Dockerfile`, `docs/administer/database.md`). */
 export const LAUNCHER = "/app/mcp/postgres-launch.mjs";
 export const DBHUB = "/app/mcp/node_modules/@bytebase/dbhub/dist/index.js";
 /** The argument that turns the read-only switch of `execute_sql` on. */

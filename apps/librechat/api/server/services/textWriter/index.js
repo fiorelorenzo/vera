@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/head/approvals.md, "Text in your name".
+ * TENANT-ONLY. Never goes upstream: see docs/develop/head/approvals.md, "Text in your name".
  *
  * The head's half of the text writer: which model writes for a person (the `writing` job, on where `TENANT_WRITER` names its model),
  * the one call to it, and the conversation it is told of.

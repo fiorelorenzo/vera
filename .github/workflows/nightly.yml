@@ -174,7 +174,7 @@ jobs:
 
   # The fork's mock e2e suite: `apps/librechat/e2e/specs/mock`, the head booted in-process with a fake model, a throwaway in-memory Mongo and the suite's own fixture
   # servers, driven by a real Chromium. The suite sets its agents up the way the head does (a voice, not the Agent Builder) and decides an approval in the composer's review
-  # (`docs/fork.md`). One stack runs one spec at a time, so the suite is split with Playwright's own `--shard`, each on a VM of its own with its own stack: the ports below are
+  # (`docs/develop/fork.md`). One stack runs one spec at a time, so the suite is split with Playwright's own `--shard`, each on a VM of its own with its own stack: the ports below are
   # the same in every shard because no two shards share a machine. `CI` is set by the runner, which gives the suite its two retries and `forbidOnly`; `E2E_ALLOW_RETRIED_PASS`
   # lets a retried pass stay green for the night (the report counts them).
   e2e:
@@ -258,7 +258,7 @@ jobs:
   # removed.
   #
   # `oidc` boots the head with company sign-in rendered as an installation renders it, a provider double standing where a company's identity provider would, and signs people in
-  # through it (`tools/oidc-proof.mjs`, `docs/sign-in.md`, "Proving it"): the owner and a listed person in, an unlisted, an outside and an ended address refused, the provider changing a
+  # through it (`tools/oidc-proof.mjs`, `docs/administer/sign-in.md`, "Proving it"): the owner and a listed person in, an unlisted, an outside and an ended address refused, the provider changing a
   # person's address, the sync account's password. It is one more throwaway project on loopback 3094 and takes about two minutes, inside the lane's budget.
   image:
     name: fork base image, boot, deterministic scenarios and company sign-in
@@ -279,7 +279,7 @@ jobs:
       # `render-avatars.mjs` imports sharp: the brand render is not dependency-free, only the in-image patch steps are.
       - run: pnpm install --frozen-lockfile
 
-      # A depth-one checkout cannot date the source, so no release tag: the `src-` tag is the name the steps below use, and the release-named one is for a deployment (`docs/fork.md`).
+      # A depth-one checkout cannot date the source, so no release tag: the `src-` tag is the name the steps below use, and the release-named one is for a deployment (`docs/develop/fork.md`).
       - name: Build the fork's base image
         run: node deploy/fork/base-image.mjs --no-release-tag
 
@@ -295,7 +295,7 @@ jobs:
       - name: Sign people in through a fake identity provider
         run: node tools/oidc-proof.mjs
 
-      # A bump of the Hindsight image that lost what Vera charges memory work with fails here (`docs/servers/hindsight.md`, "Upgrading the image").
+      # A bump of the Hindsight image that lost what Vera charges memory work with fails here (`docs/develop/servers/hindsight.md`, "Upgrading the image").
       - name: Prove who pays for memory work on a throwaway Hindsight
         run: node tools/proofs/memory-payer-proof.mjs
 
@@ -352,7 +352,7 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
-  # Erasing a person, on a throwaway installation of this commit in a Docker-in-Docker host: needs no published release (`docs/multi-user.md`, "Erasing a person").
+  # Erasing a person, on a throwaway installation of this commit in a Docker-in-Docker host: needs no published release (`docs/administer/multi-user.md`, "Erasing a person").
   erase:
     name: erasure proof
     needs: lanes

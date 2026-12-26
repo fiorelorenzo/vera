@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/fork.md.
+ * TENANT-ONLY. Never goes upstream: see docs/develop/fork.md.
  *
  * Personal skills: with the tenant layer active (`TENANT_ACCESS` set) a skill of the head's own skills feature (the database ones, written
  * with the `skills.create` capability) is resolved and readable by its AUTHOR alone. LibreChat's ACL lets a skill be shared with a

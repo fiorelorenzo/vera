@@ -4,7 +4,7 @@ import { useSecretCall } from '../../useSecretCall';
 import type { ChangeResult, Localized } from '../../types';
 
 /**
- * What the two connector wizards ask of the Settings service and of the head (`docs/servers/settings.md`). The service owns every rule
+ * What the two connector wizards ask of the Settings service and of the head (`docs/develop/servers/settings.md`). The service owns every rule
  * (what a catalog entry is, what an address is, what a tool looks like); the head draws what it answers.
  */
 export const settings = (path: string) => `${apiBaseUrl()}/api/tenant/settings${path}`;

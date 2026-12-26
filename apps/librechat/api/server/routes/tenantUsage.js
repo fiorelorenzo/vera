@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/fork.md.
+ * TENANT-ONLY. Never goes upstream: see docs/develop/fork.md.
  *
  * The Usage API: what was spent, in tokens and in US dollars, grouped by what it was for. It reads the
  * fork's own `transactions` ledger (every turn of every voice, every subagent, every coding-agent run, each row tagged
@@ -24,7 +24,7 @@
  *
  *   GET /api/tenant/usage/windows?scope=own|all
  *
- * The limit windows of every provider as the host's budget guard last read them (`docs/usage.md`): a plan's 5-hour and
+ * The limit windows of every provider as the host's budget guard last read them (`docs/develop/usage.md`): a plan's 5-hour and
  * weekly windows, a person's allowance, each as `usedFraction` and `resetsAt`, with the thresholds the guard alerts at. The guard
  * leaves them in the push directory this head mounts; nothing is read from a provider here. An administrator who sends `scope=all`
  * gets every reading; anyone else only the readings of their own plan and allowance (`userId` is theirs), never the shared omp
@@ -45,7 +45,7 @@
  *
  * A row written before the tags existed (no `providerKind`) is read at aggregation time as the provider that
  * `TENANT_MODEL_PROVIDERS` lists for its model, for the subscription flag and the `provider` grouping; a model no
- * provider lists stays unknown and billed. Nothing stored is rewritten. See `docs/usage.md`.
+ * provider lists stays unknown and billed. Nothing stored is rewritten. See `docs/develop/usage.md`.
  */
 const fs = require('fs');
 const path = require('path');

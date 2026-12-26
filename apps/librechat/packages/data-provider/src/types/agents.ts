@@ -741,10 +741,10 @@ export namespace Agents {
     timing?: TurnTiming;
     /**
      * What a second model made of the payments and deletions of this pause, by tool call id; a call it agrees with is not listed
-     * (TENANT-ONLY, docs/write-approval-gate.md, "A second read of payments and deletions").
+     * (TENANT-ONLY, docs/develop/write-approval-gate.md, "A second read of payments and deletions").
      */
     secondRead?: Record<string, ApprovalSecondRead>;
-    /** Server-only: the texts written for calls of this run, by tool call id (TENANT-ONLY, docs/head/approvals.md, "Text in your name"). */
+    /** Server-only: the texts written for calls of this run, by tool call id (TENANT-ONLY, docs/develop/head/approvals.md, "Text in your name"). */
     writtenTexts?: Record<string, { model: string | null; fields: Record<string, string> }>;
   }
 

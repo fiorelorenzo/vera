@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/head/new-chat.md ("Initiative").
+ * TENANT-ONLY. Never goes upstream: see docs/develop/head/new-chat.md ("Initiative").
  *
  * The signed-in person's switch for Vera's own rounds, and whether the installation has them on. Own cache key: nothing else
  * invalidates it.

@@ -1,4 +1,4 @@
-// The order waiting cards are taken in (docs/servers/code.md, "The order of the queue"): what a person put first, then priority, then due date,
+// The order waiting cards are taken in (docs/develop/servers/code.md, "The order of the queue"): what a person put first, then priority, then due date,
 // then the tracker's board, then age. It is computed at every choice from what the tracker last said of each card, and nothing of it is stored.
 
 /** Linear's priority, which Jira's is told as: 1 is urgent, 4 is low, 0 is none, which goes last. */

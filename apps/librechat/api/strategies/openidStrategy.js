@@ -49,7 +49,7 @@ const { isEndedAddress } = require('~/server/services/endedAddresses');
 const { ACCESS_ENDED_MESSAGE, isAccessEnded } = require('~/server/services/accessEnded');
 
 /**
- * TENANT-ONLY. Whether this address may sign in (`auth.joinPolicy`, `docs/sign-in.md`). An address an administrator invited always may (under `oidc`
+ * TENANT-ONLY. Whether this address may sign in (`auth.joinPolicy`, `docs/administer/sign-in.md`). An address an administrator invited always may (under `oidc`
  * (company sign-in) an invite lets that account in whatever the allowed domain is, while the address stays in a role). Otherwise it must be on an
  * allowed domain and, under the `roster` policy, listed in a role (or be the owner): an unlisted address of the domain is refused with
  * `JOIN_NOT_LISTED`, which the login page words for the person. False with no read where there is no tenant layer, which is `domain`.

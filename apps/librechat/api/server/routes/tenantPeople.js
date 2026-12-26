@@ -8,7 +8,7 @@ const { personOf } = require('~/server/services/tenantAvatars');
 const { countMemories, isMemoryBrowserConfigured } = require('~/server/services/memoryBrowser');
 
 /**
- * TENANT-ONLY. Never goes upstream: see docs/head/machines.md ("The People view reads").
+ * TENANT-ONLY. Never goes upstream: see docs/develop/head/machines.md ("The People view reads").
  *
  * Two reads for the Settings People view, which lists people from the host's configuration and needs what only the head knows about
  * them. Behind the session; `Cache-Control: no-store`; 403 `{ code: 'FORBIDDEN' }` without the capability.
@@ -123,14 +123,14 @@ function settingsUpstream() {
 /**
  * POST /end-access   `users.manage`, never the owner, never oneself   { email }
  *
- * Ends a person's access completely (`docs/multi-user.md`, "Ending a person's access"): the head's half first (`tenantEndAccess.js`: the
+ * Ends a person's access completely (`docs/administer/multi-user.md`, "Ending a person's access"): the head's half first (`tenantEndAccess.js`: the
  * account is marked, every session, passkey and machine key retired, their links dropped), so the person is refused from the next request
  * on; then the Settings service takes the address out of the rosters and the inbox senders as a change of its own, which is what History
  * shows (who, when, what). Answers `{ ended: true, email, settings: { unchanged, job } }`. When the second half fails the person is
  * already locked out: the answer is that status with `ended: true`, and asking again finishes the file (every step is idempotent).
  */
 /**
- * The guests a person invited go with their access (`docs/multi-user.md`, "Guests"): each is ended the way an ending is, and History is told of each. Never stops the
+ * The guests a person invited go with their access (`docs/administer/multi-user.md`, "Guests"): each is ended the way an ending is, and History is told of each. Never stops the
  * ending of the person, but says when one was left over: the answer is then `incomplete` and the page offers Finish removing, which asks again (a guest already ended is
  * not asked twice, and the sweep ends one whose steps failed). The guests are found by the account id of the person, which an address change does not move.
  * @returns {Promise<boolean>} whether every guest is ended
@@ -217,7 +217,7 @@ router.post('/end-access', express.json({ limit: '2kb' }), async (req, res) => {
 /**
  * POST /change-address   `users.manage`   { email, newEmail, confirmAccount?, dryRun? }
  *
- * Changes a person's address (`docs/multi-user.md`, "A person's address changes"): the Settings service rewrites every slot of the tenant file that holds the old address as one
+ * Changes a person's address (`docs/administer/multi-user.md`, "A person's address changes"): the Settings service rewrites every slot of the tenant file that holds the old address as one
  * audited change, then the head gives the person's account the new one (`tenantChangeAddress.js`). Answers `{ changed: true, email, from, renamed, settings: { unchanged, job } }`. A refusal
  * is its status with a `code` (`taken`, `not_listed`, `forbidden`, `owner`, `beyond`, `sync_account`, `same_address`, `bad_email`, `settings_unreachable`); `account_not_renamed` and
  * `account_not_restored` (500, 502) mean the account and the file disagree on the address, and asking again settles it.

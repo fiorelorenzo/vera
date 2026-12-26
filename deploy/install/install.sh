@@ -1,13 +1,13 @@
 #!/bin/sh
-# Installs Vera on a machine that has nothing but Docker (docs/install.md).
+# Installs Vera on a machine that has nothing but Docker (docs/self-host/install.md).
 #
 #   ./install.sh --registry ghcr.io/<owner> --head-image <ref> [installer options]
 #   ./install.sh --source <checkout of this repository> --head-image <ref> [installer options]
-#   ./install.sh [--root <dir>] backup  [--out <dir>] [--passphrase-file <f> | --key-file <f> | --new-key-file <f>]   (docs/install.md)
+#   ./install.sh [--root <dir>] backup  [--out <dir>] [--passphrase-file <f> | --key-file <f> | --new-key-file <f>]   (docs/operate/running.md)
 #   ./install.sh [--root <dir>] restore <archive> [--passphrase-file <f> | --key-file <f>] [--force]
 #   ./install.sh [--root <dir>] coding-data [list | remove [--export <file.tar.gz> | --no-export] [--yes]]   (what the coding work of earlier releases left on disk, and its removal after an export)
 #   ./install.sh --registry <prefix> --release <version> [installer options]                       (a release: images pinned by digest)
-#   ./install.sh [--root <dir>] files migrate [--dry-run]                                           (move the files on this disk into the bucket of storage.files, docs/servers/file-storage.md)
+#   ./install.sh [--root <dir>] files migrate [--dry-run]                                           (move the files on this disk into the bucket of storage.files, docs/develop/servers/file-storage.md)
 #   ./install.sh [--root <dir>] version [--check]                                                    (what runs, and the newest release)
 #   ./install.sh [--root <dir>] update [--to <version>] [--dry-run]                                  (no downtime, goes back by itself when its own check fails)
 #   ./install.sh [--root <dir>] rollback [--allow-downtime]                                          (back to the release the last update replaced)
@@ -31,7 +31,7 @@
 #                       `node deploy/install/release.mjs publish`), and the installation records it as the version it runs. Needs a registry
 #   --source <dir>      build the images from this checkout instead of pulling them
 #   --head-image <ref>  the base image the head is built from (default: $VERA_HEAD_IMAGE)
-#   --embedding-model <dir>  (an installer option) memory's embedding model from local files, for a host with no internet (docs/install.md)
+#   --embedding-model <dir>  (an installer option) memory's embedding model from local files, for a host with no internet (docs/self-host/install.md)
 #
 # A private registry (a GHCR package is private until its owner publishes it): set VERA_REGISTRY_USER and VERA_REGISTRY_TOKEN
 # (a token that may read packages); the script logs in with the token on stdin before it pulls. The head's base image is pulled

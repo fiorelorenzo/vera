@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/servers/projects.md, "Open work".
+ * TENANT-ONLY. Never goes upstream: see docs/develop/servers/projects.md, "Open work".
  *
  * The tracker projects a Vera project links, and their open work: read with the connector's own tools AS THE SIGNED-IN PERSON, on
  * every request, and never stored. What a person sees is what their own connector answers; one whose role does not reach a link's
@@ -7,7 +7,7 @@
  * changes it. Behind `requireJwtAuth`; answers 404 where the installation keeps no project pages.
  *
  * GitHub issues and Projects boards are no connector's: the Settings service reads them with the person's own sign-in to the
- * installation's GitHub App (docs/servers/code-access.md), under the server name `github`.
+ * installation's GitHub App (docs/develop/servers/code-access.md), under the server name `github`.
  */
 const express = require('express');
 const {

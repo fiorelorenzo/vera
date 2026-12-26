@@ -25,6 +25,7 @@ import { PAGE_SECTION_PARTS } from '~/components/Nav/Settings/types';
 import type { RegistryPageSection } from '~/components/Nav/Settings/types';
 import { useSettingsContext } from '~/components/Nav/Settings/context';
 import { useRecoilValue } from 'recoil';
+import OutsideConfirm from './OutsideConfirm';
 import { PAGE_FORM, PAGE_LEADING, PAGE_PHONE_QUERY, PageShell } from '~/components/PageShell';
 import { useGetStartupConfig } from '~/data-provider';
 import useTenantSections from '~/hooks/Nav/useTenantSections';
@@ -339,6 +340,8 @@ export default function SettingsView() {
   const save = useSaveChange();
   const saveBackup = useSaveBackupSettings();
   const [staged, setStaged] = useState<Staged>(EMPTY_STAGED);
+  /** Turning access from outside on stops the program keys made before it: asked first. */
+  const [askingOutside, setAskingOutside] = useState(false);
   const [reviewing, setReviewing] = useState(false);
   const [note, setNote] = useState('');
   const [jobId, setJobId] = useState<string | null>(null);
@@ -430,7 +433,13 @@ export default function SettingsView() {
       lang,
       canWrite,
       catalog: tools.data ?? { servers: {}, own: {} },
-      onChange: (path, value) => setStaged((s) => stage(s, state.data!.config, path, value)),
+      onChange: (path, value) => {
+        if (path.join('.') === 'features.outside' && value === true && !outsideOn) {
+          setAskingOutside(true);
+          return;
+        }
+        setStaged((s) => stage(s, state.data!.config, path, value));
+      },
       onFile: (update) => setStaged(update),
       onJob: setJobId,
       section,
@@ -634,6 +643,15 @@ export default function SettingsView() {
       footer={footer}
     >
       <LeaveGuard count={count} saving={save.isLoading || saveBackup.isLoading} />
+      {askingOutside && state.data ? (
+        <OutsideConfirm
+          onCancel={() => setAskingOutside(false)}
+          onConfirm={() => {
+            setAskingOutside(false);
+            setStaged((s) => stage(s, state.data!.config, ['features', 'outside'], true));
+          }}
+        />
+      ) : null}
       {jobId ? (
         <div className="mb-4">
           <JobStatus id={jobId} />

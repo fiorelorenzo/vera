@@ -1,12 +1,12 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/outside-doors.md.
+ * TENANT-ONLY. Never goes upstream: see docs/develop/outside-doors.md.
  *
  * What the head is told about letting apps in (`features.outside`): `TENANT_OUTSIDE`, one JSON object the host renders only while the
  * feature is on (`src/render/render-env.mjs`). Without it there is no sign-in for apps, no `/mcp` and no metadata: every one of those
  * paths answers 404. A value that cannot be read counts as off.
  *
  * The object: `{ maxDays, functions: { memory?, skills?, projects?, personalConnectors? }, connectors: [{ name, title, max }],
- * voices: [{ id, name }] }`. A level left out means the administrator has opened nothing to apps (it is "as today" for paired machines
+ * voices: [{ id, name, max }], never: [name], keysWithoutEnd }`. A level left out means the administrator has opened nothing to apps (it is "as today" for paired machines
  * only, which apps are not).
  */
 
@@ -40,6 +40,7 @@ function outsideConfig(env = process.env) {
         connectors: Array.isArray(value.connectors) ? value.connectors : [],
         voices: Array.isArray(value.voices) ? value.voices : [],
         never: new Set(Array.isArray(value.never) ? value.never : []),
+        keysWithoutEnd: value.keysWithoutEnd === true,
       });
     }
   } catch {
