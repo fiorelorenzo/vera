@@ -96,6 +96,7 @@ const {
   findAccessibleResources,
   getEffectivePermissions,
 } = require('~/server/services/PermissionService');
+const programKeys = require('~/server/services/outside/programKeys');
 const {
   getSkillToolDeps,
   getSkillDbMethods,
@@ -1324,10 +1325,15 @@ const ListModelsController = async (req, res) => {
       requiredPermissions: PermissionBits.VIEW,
     });
 
+    /* TENANT: a program key sees the voices it reaches. */
+    const reach = await programKeys.agentsOf(req);
     // Get the accessible agents
     let agents = [];
     if (accessibleAgentIds.length > 0) {
       agents = await db.getAgentModelSummaries(accessibleAgentIds);
+    }
+    if (reach) {
+      agents = agents.filter((agent) => reach.has(agent.id));
     }
 
     const models = agents.map((agent) => ({
@@ -1390,7 +1396,10 @@ const GetModelController = async (req, res) => {
       requiredPermissions: PermissionBits.VIEW,
     });
 
-    const hasAccess = accessibleAgentIds.some((id) => id.toString() === agent._id.toString());
+    const reach = await programKeys.agentsOf(req);
+    const hasAccess =
+      accessibleAgentIds.some((id) => id.toString() === agent._id.toString()) &&
+      (reach === null || reach.has(agent.id));
 
     if (!hasAccess) {
       return sendErrorResponse(

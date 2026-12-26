@@ -14,6 +14,12 @@ jest.mock('~/server/middleware', () => ({
     next();
   },
 }));
+/** The rules of program keys have specs of their own (`programKeys.spec.js`). */
+jest.mock('~/server/services/outside/programKeys', () => ({
+  requireEnd: (_req, _res, next) => next(),
+  creating: (create) => create,
+  listing: (list) => list,
+}));
 jest.mock('~/models', () => ({
   getAgentApiKeyById: jest.fn(),
   createAgentApiKey: jest.fn(),

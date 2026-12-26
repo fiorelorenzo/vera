@@ -92,7 +92,7 @@ const HEADERS: TranslationKeys[] = [
   'com_who_col_ends',
 ];
 
-const NAMED_KINDS = new Set(['memory', 'skills', 'projects', 'connector']);
+const NAMED_KINDS = new Set(['memory', 'skills', 'projects', 'connector', 'voice']);
 
 const COLUMNS =
   'md:grid md:grid-cols-[minmax(0,1.5fr)_minmax(0,1.5fr)_minmax(0,0.9fr)_minmax(0,0.9fr)_10rem] md:items-center md:gap-4';
@@ -165,13 +165,23 @@ export default function WhoIsInPage() {
   const offered = (functions.data ?? []).filter(
     (fn) => NAMED_KINDS.has(fn.kind) && (fn.served?.length ?? 0) > 0,
   );
-  const nameOf = (fn: OutsideFunction) =>
-    fn.kind === 'memory' || fn.kind === 'skills' || fn.kind === 'projects'
+  const nameOf = (fn: OutsideFunction) => {
+    if (fn.kind === 'voice') {
+      return localize('com_outside_function_voice', { name: fn.name ?? '' });
+    }
+    return fn.kind === 'memory' || fn.kind === 'skills' || fn.kind === 'projects'
       ? localize(FUNCTION_NAME[fn.kind])
       : (fn.name ?? '');
-  const reached = offered
-    .filter((fn) => fn.level !== 'closed' && fn.most !== 'closed')
+  };
+  const opened = offered.filter((fn) => fn.level !== 'closed' && fn.most !== 'closed');
+  /* Apps reach the functions, a program key the voices: neither is told it reaches the other's. */
+  const reached = opened
+    .filter((fn) => fn.kind !== 'voice')
     .map(nameOf)
+    .join(', ');
+  const asked = opened
+    .filter((fn) => fn.kind === 'voice')
+    .map((fn) => fn.name ?? '')
     .join(', ');
   const day = (value: string) => formatDay(value, lang, { year: 'always' });
 
@@ -228,11 +238,18 @@ export default function WhoIsInPage() {
         ? localize('com_who_reach_app', { names: reached })
         : localize('com_who_reach_nothing');
     }
+    if (each.kind === 'key') {
+      if (functions.isError) {
+        return localize('com_who_not_tracked');
+      }
+      return asked
+        ? localize('com_who_reach_key', { names: asked })
+        : localize('com_who_reach_key_nothing');
+    }
     if (each.kind === 'chat') {
       return localize(each.anyone ? 'com_who_reach_chat_anyone' : 'com_who_reach_chat');
     }
-    const words: Record<'key' | 'machine' | 'page' | 'guest', TranslationKeys> = {
-      key: 'com_who_reach_key',
+    const words: Record<'machine' | 'page' | 'guest', TranslationKeys> = {
       machine: 'com_who_reach_machine',
       page: 'com_who_reach_page',
       guest: 'com_who_reach_guest',
@@ -263,6 +280,7 @@ export default function WhoIsInPage() {
           <span className="text-text-secondary block text-xs break-words">
             {[
               each.publisher,
+              each.old ? localize('com_who_key_old') : null,
               each.since ? localize('com_who_since', { date: day(each.since) }) : null,
             ]
               .filter(Boolean)

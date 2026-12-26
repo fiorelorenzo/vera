@@ -128,6 +128,7 @@ const STRINGS = {
         connected: { title: (name) => `${name} can now get in`, text: "If it was not you, close it in Who can get in." },
         trying: { title: (name) => `${name} still tries`, text: "You closed it, and it keeps asking to get in." },
         unusual: { title: (name) => `${name}: unusual use`, text: "It asks for much more than usual. See Who can get in." },
+        ending: { title: (name) => `${name} ends soon`, text: "This key stops working within a week. Make a new one in API keys." },
       },
       health: {
         down: (name) => `${name} is not working`,
@@ -669,6 +670,7 @@ const STRINGS = {
         connected: { title: (name) => `${name} ora può entrare`, text: "Se non sei stato tu, chiudilo in Chi può entrare." },
         trying: { title: (name) => `${name} ci riprova`, text: "L'hai chiuso, e continua a chiedere di entrare." },
         unusual: { title: (name) => `${name}: uso insolito`, text: "Chiede molto più del solito. Guarda Chi può entrare." },
+        ending: { title: (name) => `${name} sta per scadere`, text: "Entro una settimana non funziona più. Creane una nuova in Chiavi API." },
       },
       health: {
         down: (name) => `${name}: non funziona`,

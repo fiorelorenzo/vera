@@ -11,6 +11,15 @@ export const EXPIRY_OPTIONS: { value: string; labelKey: TranslationKeys }[] = [
   { value: EXPIRY_NEVER, labelKey: 'com_ui_api_key_expire_never' },
 ];
 
+/** TENANT-ONLY: the ends a key is offered while programs are under the rules of everything outside. */
+export function expiryOptions(rules?: { withoutEnd: boolean }) {
+  if (!rules) {
+    return { options: EXPIRY_OPTIONS, initial: DEFAULT_EXPIRY };
+  }
+  const offered = rules.withoutEnd ? ['30', '90', '365', EXPIRY_NEVER] : ['30', '90', '365'];
+  return { options: EXPIRY_OPTIONS.filter(({ value }) => offered.includes(value)), initial: '90' };
+}
+
 const MS_PER_DAY = 86400000;
 const EXPIRING_THRESHOLD_DAYS = 14;
 

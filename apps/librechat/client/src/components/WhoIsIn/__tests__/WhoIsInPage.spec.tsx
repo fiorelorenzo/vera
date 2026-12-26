@@ -132,6 +132,26 @@ describe('who is in', () => {
     expect(within(row('Calendar') as HTMLElement).queryByRole('link')).toBeNull();
   });
 
+  it('says of a program key which voices it asks, and that it was made before the rules', async () => {
+    serve({
+      ...answers(),
+      '/tenant/outside/functions': {
+        functions: [{ ...switches[1], level: 'open', served: ['closed', 'open'] }],
+      },
+      '/api-keys': {
+        keys: [{ id: 'k1', name: 'Old script', createdAt: ago(9), old: true, closesAt: soon() }],
+      },
+    });
+    render(<WhoIsInPage />);
+    expect(await screen.findByRole('combobox', { name: 'Asking Nora' })).toHaveValue('open');
+    const row = screen.getByTestId('who-key-k1');
+    expect(row).toHaveTextContent('Asking Nora');
+    expect(row).toHaveTextContent('made before the access rules');
+    expect(row).not.toHaveTextContent('No end date');
+    /* Apps cannot ask a voice yet, so none is said to reach one. */
+    expect(screen.getByTestId('who-app-g1')).toHaveTextContent('Nothing for now');
+  });
+
   it('says which kind could not be read instead of leaving it out', async () => {
     serve({ ...answers(), '/api-keys': refused(500) });
     render(<WhoIsInPage />);

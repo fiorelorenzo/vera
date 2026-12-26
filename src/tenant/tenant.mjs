@@ -1302,6 +1302,8 @@ const FeaturesSchema = z
 const OutsideSchema = z
   .object({
     maxDays: z.number().int().min(1).max(MAX_OUTSIDE_DAYS).default(MAX_OUTSIDE_DAYS),
+    // Whether a person may make a program key that never ends (`api/server/services/outside/programKeys.js`).
+    keysWithoutEnd: z.boolean().default(false),
     memory: z.enum(KEPT_LEVELS).optional(),
     skills: z.enum(KEPT_LEVELS).optional(),
     projects: z.enum(KEPT_LEVELS).optional(),

@@ -37,6 +37,8 @@ const {
   checkRemoteAgentsFeature,
 } = require('./middleware');
 
+const programKeys = require('~/server/services/outside/programKeys');
+
 const router = express.Router();
 const background = createBackgroundResponseHandlers({
   create: createResponse,
@@ -130,6 +132,7 @@ router.get('/models', listModels);
  *   "usage": { ... }
  * }
  */
-router.get('/:id', background.retrieve);
+/* TENANT: a program key reads back only what is of the voices it reaches. */
+router.get('/:id', programKeys.voiceGate, background.retrieve);
 
 module.exports = router;

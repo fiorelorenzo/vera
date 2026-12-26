@@ -36,6 +36,9 @@ export type ApiKey = {
   createdAt: string;
   lastUsedAt?: string | null;
   expiresAt?: string | null;
+  /** Made before the rules of everything outside, and the date it closes on once they apply. */
+  old?: boolean;
+  closesAt?: string;
 };
 
 export type MachineRecord = {
@@ -89,6 +92,8 @@ export type Entry = {
   lastUsed?: string | null;
   /** Null: no date of its own ends it. */
   ends: string | null;
+  /** A key made before the rules of everything outside. */
+  old?: boolean;
   /** A chat link anyone can open, whose end cannot be removed. */
   anyone?: boolean;
   endedAt: string | null;
@@ -140,7 +145,8 @@ export function entriesOf(sources: Sources, now = Date.now()): Entry[] {
         name: key.name,
         since: key.createdAt,
         lastUsed: key.lastUsedAt ?? null,
-        ends: key.expiresAt ?? null,
+        ends: [key.expiresAt, key.closesAt].filter((date) => date != null).sort()[0] ?? null,
+        old: key.old === true,
       }),
     ),
     ...(sources.machines ?? []).map((machine) =>
