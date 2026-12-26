@@ -126,6 +126,77 @@ describe('POST /api/tenant/inbox, multi-sender token map', () => {
   });
 });
 
+describe('POST /api/tenant/inbox with a notice token (a person with no sender of their own)', () => {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const path = require('node:path');
+  const { pathToFileURL } = require('node:url');
+  const { execFileSync } = require('node:child_process');
+  const PERSON = '65f0c0ffee0123456789abcd';
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'notice-'));
+  let served;
+
+  /** Keys as `render` makes them and tokens as the sender signs them (`notice-key.mjs`), by the module itself: the two halves cannot drift. */
+  const host = (script) =>
+    execFileSync(
+      process.execPath,
+      [
+        '--input-type=module',
+        '-e',
+        `const m = await import(${JSON.stringify(
+          pathToFileURL(path.resolve(__dirname, '../../../../../src/secrets/notice-key.mjs')).href,
+        )}); process.stdout.write(String(${script}));`,
+      ],
+      { env: { ...process.env, VERA_NOTICE_SERVICE: 'watch', HOME: dir }, encoding: 'utf8' },
+    );
+  const hostToken = (userId, options = '') =>
+    host(
+      `m.noticeToken(${JSON.stringify(userId)}, 'homebase', { env: { VERA_NOTICE_SERVICE: 'watch', VERA_IDENTITY_SIGNING_KEY_FILE: m.noticeKeyFile('homebase', 'watch', ${JSON.stringify(dir)}) }${options} })`,
+    );
+
+  beforeAll(() => {
+    process.env.VERA_NOTICE_KEYS = host(
+      `m.ensureNoticeKeys('homebase', { home: ${JSON.stringify(dir)} })`,
+    );
+    jest.isolateModules(() => {
+      served = express();
+      served.use('/api/tenant', require('./tenant'));
+    });
+  });
+  beforeEach(() => jest.clearAllMocks());
+  afterAll(() => {
+    delete process.env.VERA_NOTICE_KEYS;
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  const post = (route, token, body = { text: 'Run done', conversationId: 'convo-1' }) =>
+    request(served).post(`/api/tenant/${route}`).set('x-tenant-token', token).send(body);
+
+  it('posts into that person’s own conversation and nobody else’s', async () => {
+    const res = await post('inbox', hostToken(PERSON));
+    expect(res.status).toBe(201);
+    expect(mockGetConvo).toHaveBeenCalledWith(PERSON, 'convo-1');
+    expect(mockSaveMessage.mock.calls[0][0]).toMatchObject({ userId: PERSON });
+  });
+
+  it('refuses a token made for one person and presented as another, and never starts a turn', async () => {
+    setTokens({ 'token-a': 'user-a' });
+    const [version, claims, signature] = hostToken(PERSON).split('.');
+    const other = Buffer.from(
+      Buffer.from(claims, 'base64url').toString().replace(PERSON, '65f0c0ffee0123456789abce'),
+    ).toString('base64url');
+    expect((await post('inbox', `${version}.${other}.${signature}`)).status).toBe(401);
+    // A token lives two minutes.
+    expect((await post('inbox', hostToken(PERSON, ', now: Date.now() - 3600_000'))).status).toBe(
+      401,
+    );
+    expect((await post('resume', hostToken(PERSON), { conversationId: 'convo-1' })).status).toBe(
+      401,
+    );
+    expect(mockSaveMessage).not.toHaveBeenCalled();
+  });
+});
+
 describe('postNote, the in-process post the artifacts page makes', () => {
   const { postNote } = require('./tenant');
   const note = {

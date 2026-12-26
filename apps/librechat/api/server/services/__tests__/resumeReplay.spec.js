@@ -41,6 +41,14 @@ describe('resumeReplay', () => {
     ).toBe(true);
   });
 
+  it('tells a written yes, a card press and a part decision from one another', () => {
+    recordApplied(identity, { ...body(), typed: 'send it' });
+    expect(wasApplied(identity, { ...body(), typed: 'send it' })).toBe(true);
+    expect(wasApplied(identity, { ...body(), typed: 'do not' })).toBe(false);
+    expect(wasApplied(identity, body())).toBe(false);
+    expect(wasApplied(identity, { ...body(), partial: true })).toBe(false);
+  });
+
   it('answers an ask_user_question by its answer', () => {
     recordApplied(identity, { actionId: 'a1', answer: 'yes' });
     expect(wasApplied(identity, { actionId: 'a1', answer: 'yes' })).toBe(true);

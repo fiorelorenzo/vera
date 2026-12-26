@@ -11,6 +11,7 @@
 //      the loop saw no error, and the data is as it was
 //   4  `install.sh rollback`: back to the first release, the loop sees no error
 //   5  `--from` only: the update to the second release again
+//   6  `--from` only: every identity private key and the keyring are deleted, `veractl up` is run, and every read answers with nothing else done
 //
 //   deploy/install/update-proof.sh [options]        (takes the box's DinD lock, then runs this)
 //
@@ -22,7 +23,7 @@
 //   --from-head <ref>    the head's base image of that checkout (default: the one its own `deploy/fork` names)
 //   --head-image <ref>   the head's base image on this machine (default: the one `deploy/fork/base-image.mjs` names for this source tree)
 //   --keep               leave the dind running at the end (it is named in the last line)
-//   --only <steps>       comma-separated: version,update,broken,rollback,again (default all; each needs the ones before it)
+//   --only <steps>       comma-separated: version,update,broken,rollback,again,lost (default all; each needs the ones before it)
 //   --log <file>         also write the whole log there
 import { spawn } from "node:child_process";
 import { createWriteStream, cpSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -41,7 +42,7 @@ const TENANT = "vera";
 const REGISTRY = "127.0.0.1:5000/vera";
 const DOUBLE_PORT = 4410;
 const VERSIONS = { first: "0.1.0", second: "0.1.1", broken: "0.1.2" };
-const ALL_STEPS = ["version", "update", "broken", "rollback", "again"];
+const ALL_STEPS = ["version", "update", "broken", "rollback", "again", "lost"];
 
 if (process.argv.includes("--help") || process.argv.includes("-h")) {
   const header = readFileSync(fileURLToPath(import.meta.url), "utf8").split("\n").filter((l, i) => i > 0 && l.startsWith("//")).map((l) => l.replace(/^\/\/ ?/, ""));
@@ -54,7 +55,7 @@ const FROM = opts.from ? realpathSync(opts.from) : null;
 const WATCHDOG_MIN = FROM ? 160 : 100;
 const runId = randomBytes(4).toString("hex");
 const name = `update-${runId}`;
-const steps = opts.only ? opts.only.split(",").map((s) => s.trim()) : ALL_STEPS.filter((s) => s !== "again" || opts.from);
+const steps = opts.only ? opts.only.split(",").map((s) => s.trim()) : ALL_STEPS.filter((s) => (s !== "again" && s !== "lost") || opts.from);
 for (const s of steps) if (!ALL_STEPS.includes(s)) throw new Error(`--only: unknown step ${s} (have ${ALL_STEPS.join(", ")})`);
 const started = Date.now();
 const logFile = opts.log ? createWriteStream(opts.log, { flags: "w" }) : null;
@@ -518,6 +519,15 @@ async function stepAgain() {
   await assertRuns(VERSIONS.second);
 }
 
+async function stepLost() {
+  const keys = `${ROOT}/admin/.config/vera/identity`;
+  await dxMust(["sh", "-c", `ls ${keys} && rm -r ${keys}/${TENANT}.keyring && rm ${keys}/${TENANT}.*.pem`], { echo: true });
+  const r = await dx(["docker", "exec", "vera-settings", "node", "src/cli/bin/veractl.mjs", "up", "--tenant", TENANT], { echo: true });
+  assert(r.code === 0, `veractl up after the keys were lost exited ${r.code}: ${(r.stderr || r.stdout).trim().split("\n").slice(-4).join(" | ")}`);
+  await startCalls("e");
+  await stopCalls("e");
+}
+
 // ---- main ------------------------------------------------------------------------------------------------------------------------------
 
 async function main() {
@@ -531,7 +541,8 @@ async function main() {
   await installFirst(headBase);
   const table = { version: ["version, a newer release shown by the CLI and by Settings", stepVersion], update: [`update to ${VERSIONS.second} from Settings: no failed request, a streamed answer survives`, stepUpdate],
     broken: [`update to ${VERSIONS.broken}, broken on purpose: it fails its check and the installation goes back by itself`, stepBroken], rollback: [`rollback to ${VERSIONS.first}`, stepRollback],
-    again: [`the update to ${VERSIONS.second} again, after the rollback`, stepAgain] };
+    again: [`the update to ${VERSIONS.second} again, after the rollback`, stepAgain],
+    lost: ["the identity keys lost, then `veractl up`", stepLost] };
   for (const s of steps) await check(table[s][0], table[s][1]);
 }
 

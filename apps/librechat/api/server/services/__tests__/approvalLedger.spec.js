@@ -18,6 +18,10 @@ const mockJobs = {
   getJob: jest.fn(async () => null),
 };
 
+const mockApps = jest.fn(async () => new Map());
+jest.mock('~/server/services/outside/askedChats', () => ({
+  appsOfChats: (...args) => mockApps(...args),
+}));
 jest.mock('~/models', () => mockDb);
 jest.mock('@librechat/api', () => ({
   GenerationJobManager: mockJobs,
@@ -615,10 +619,21 @@ describe('listWaitingChats', () => {
         conversationId: 'c9',
         title: 'Seaview site',
         tools: ['CallWixSiteAPI'],
+        asks: [],
         since: '2026-12-15T18:46:00.000Z',
       },
     ]);
     expect(JSON.stringify(chats)).not.toContain('secret-argument');
+  });
+
+  it('names the app whose question a waiting chat is', async () => {
+    holdJobs({ c9: pausedJob() });
+    mockApps.mockResolvedValueOnce(new Map([['c9', 'Ledger Desk']]));
+
+    const [chat] = await listWaitingChats({ viewerId: mine });
+
+    expect(mockApps).toHaveBeenCalledWith(mine, ['c9']);
+    expect(chat.app).toBe('Ledger Desk');
   });
 
   it('lists a chat that asked a question of its own, with no call to name', async () => {

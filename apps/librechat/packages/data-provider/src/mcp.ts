@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { messageToolSchema } from './messageTools';
 import { TokenExchangeMethodEnum } from './types/agents';
 import { extractEnvVariable } from './utils';
 
@@ -380,6 +381,11 @@ const BaseOptionsSchema = z.object({
    */
   inlineFiles: z.boolean().optional(),
   /**
+   * Product patch: this server's tools that send a message to a person, by the server's own tool name, and which argument is
+   * what (`messageTools.ts`). Written by the renderer from the connector catalog. A tool left out is judged by its schema.
+   */
+  messageTools: z.record(z.string(), messageToolSchema).optional(),
+  /**
    * Product patch: this is the workspace server, whose `workspace_save_attachment` and `workspace_send_to_chat` tools the head
    * carries out itself, since only it reaches the conversation's file store (`api/server/services/mcpWorkspaceChat.js`).
    * Unset: a tool of that name is called on the server as any other.
@@ -683,6 +689,7 @@ const omitServerManagedFields = <T extends z.ZodObject<z.ZodRawShape>>(schema: T
     fileRefs: true,
     sequential: true,
     inlineFiles: true,
+    messageTools: true,
     workspaceChatFiles: true,
     requiresOAuth: true,
     oauthPrompt: true,

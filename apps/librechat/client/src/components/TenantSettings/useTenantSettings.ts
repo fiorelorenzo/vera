@@ -16,6 +16,7 @@ import type {
   SchemaNode,
   SettingsState,
 } from './types';
+import { limitText } from './limits';
 
 /** Own cache keys, not `QueryKeys`: nothing else invalidates them. */
 const KEY = ['tenant-settings'] as const;
@@ -195,7 +196,13 @@ export function useRetryJob() {
 }
 
 type ProblemOf = { message?: string };
-type Refused = { message?: string; problems?: ProblemOf[] };
+type Refused = {
+  message?: string;
+  problems?: ProblemOf[];
+  code?: string;
+  reason?: string;
+  resetAt?: string;
+};
 
 /**
  * The service's answer to a refused call, as text: its message and the problems it lists, once each (a refusal with one problem says it as
@@ -203,6 +210,10 @@ type Refused = { message?: string; problems?: ProblemOf[] };
  */
 export function problemText(error: unknown): string {
   const data = (error as { response?: { data?: Refused } } | null)?.response?.data;
+  const limit = limitText(data);
+  if (limit !== null) {
+    return limit;
+  }
   const listed = (data?.problems ?? []).slice(0, 5);
   const lines = [data?.message, ...listed.map((problem) => problem.message)].filter(
     (line): line is string => Boolean(line),

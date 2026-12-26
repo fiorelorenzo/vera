@@ -63,7 +63,8 @@ export async function buildCatalog({ tenant, store, mongo = null, repoRoot = PRO
         name: skill.name,
         description: skill.description,
         origin: "product",
-        group: skill.tree,
+        // The administrators' tree reads like the head's to whoever looks at the list.
+        group: skill.tree === "admin" ? "head" : skill.tree,
         voices: seen.length > 0,
         // A voice-only skill names the voices when they are not all of them.
         voiceNames: seen.length > 0 && seen.length < everyVoice.length ? named(seen) : null,

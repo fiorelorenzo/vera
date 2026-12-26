@@ -105,7 +105,7 @@ models:
     maxOutputTokens: 32000
 
 servers:
-  # The one gated write, so a turn of `chat` asks for an approval card and the card is composed.
+  # The one gated write, so a turn of `chat` asks for a yes.
   - name: double
     transport:
       kind: streamable-http

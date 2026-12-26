@@ -36,8 +36,8 @@ describe('Experimental server configuration', () => {
   });
 
   it('starts approval expiry after installing the scheduled-run callback', () => {
-    const handlerIndex = source.indexOf(
-      'GenerationJobManager.setApprovalExpiredHandler(recordExpiredScheduleApproval);',
+    const handlerIndex = source.search(
+      /GenerationJobManager\.setApprovalExpiredHandler\([^;]*recordExpiredScheduleApproval/,
     );
     const initializeIndex = source.indexOf('GenerationJobManager.initialize();');
 

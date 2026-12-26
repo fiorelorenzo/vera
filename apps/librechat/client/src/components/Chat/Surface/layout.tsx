@@ -214,8 +214,6 @@ export function Divider({ component }: NodeProps): ReactNode {
   );
 }
 
-const DESTRUCTIVE_ACTIONS: Record<string, true> = { decline: true, dismiss: true };
-
 /**
  * A button of a surface: what it shows, the host an outside link goes to, and nothing else it can say. It is named by the words on
  * it; an `@accessibility` label names only a button that shows none, so a surface cannot show one thing and announce another.
@@ -236,10 +234,7 @@ export function ActionButton({
   const host = target?.kind === 'link' ? `(${target.host})` : undefined;
   const key = inputKey(component.id, scope);
   const pressed = pressedKey === key;
-  let intent: CardButtonRole = component.variant === 'primary' ? 'primary' : 'secondary';
-  if (component.variant !== 'primary' && action.name in DESTRUCTIVE_ACTIONS) {
-    intent = 'decline';
-  }
+  const intent: CardButtonRole = component.variant === 'primary' ? 'primary' : 'secondary';
   const label = caption === '' ? accessibleLabel(component, data, scope) : undefined;
   const shared = {
     'aria-label': label && [label, host].filter(Boolean).join(' '),

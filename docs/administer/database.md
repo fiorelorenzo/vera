@@ -1,3 +1,5 @@
+<!-- reference: English only -->
+
 # A PostgreSQL connector (dbhub)
 
 A voice can query a Postgres database through `@bytebase/dbhub`, as a connector a person adds from the Connectors area: the catalog's **PostgreSQL** entry, `id: postgres`,

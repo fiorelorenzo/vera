@@ -11,3 +11,6 @@ deploy/overlay/build/
 # Build output of the fork packages (a linked worktree may symlink it)
 apps/librechat/packages/*/dist
 __pycache__/
+# The guide's pages as the product skills read them, generated from docs/ (`src/services/skills/guide.mjs`)
+skills/head/how-vera-works/references/
+skills/admin/administering-vera/references/

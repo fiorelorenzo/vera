@@ -107,7 +107,7 @@ fork's `ToolCallGroup` specs and was driven in the browser.
 
 ## In the head
 
-The card follows the approval message preview's route (`docs/develop/head/approvals.md`): a head React component keyed by the mounted tool name of a call that happened. The reasons are in `docs/develop/decisions.md`.
+The card is a head React component keyed by the mounted tool name of a call that happened. The reasons are in `docs/develop/decisions.md`.
 
 - **Files.** `safe.ts` (text cleaning, URL allowlist, result unwrapping), `linear.ts`,
   `calendar.ts` and `stripe.ts` (three pure parsers, each returning a plain data object or `null`),

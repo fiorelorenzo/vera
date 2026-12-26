@@ -17,6 +17,7 @@ export function tenantDb(db, tenantId) {
         find: (filter, options) => c.find(scoped(filter), options),
         findOne: (filter, options) => c.findOne(scoped(filter), options),
         countDocuments: (filter, options) => c.countDocuments(scoped(filter), options),
+        distinct: (key, filter, options) => c.distinct(key, scoped(filter), options),
         aggregate: (pipeline, options) => c.aggregate([{ $match: { tenantId } }, ...pipeline], options),
         insertOne: (doc) => c.insertOne(scoped(doc)),
         updateOne: (filter, update, options) => c.updateOne(scoped(filter), update, options),

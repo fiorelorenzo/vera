@@ -12,6 +12,7 @@ import { renderAvatars } from "../../render/brand/render-avatars.mjs";
 import { resolveTenant } from "./tenant-resolve.mjs";
 import { skillsDirFor, skillsHomeFor } from "../../tenant/skills-dir.mjs";
 import { skillTreesRoot } from "../../tenant/skill-trees.mjs";
+import { writeGuide } from "../../services/skills/guide.mjs";
 import { artifactsDirFor } from "../../tenant/artifacts-dir.mjs";
 import { bedrockCredentialRef, bedrockCredentialsDir } from "../../secrets/bedrock-credentials.mjs";
 import { composeProfileLines, renderComposeProfile } from "../../install/render-compose.mjs";
@@ -208,6 +209,8 @@ export async function runRender({ repoRoot, tenant: tenantId, target = "all", ou
     // 0600: it carries the database password (the interpolation file is the administrator's, never mounted into a service).
     writeFileSync(composeEnvPath, composeEnv, { mode: 0o600 });
     chmodSync(composeEnvPath, 0o600);
+    // A head that mounts a checkout reads the guide's references from it; an install's copy already has them (the image made them).
+    if (!preflight && tenant.skillTrees?.head !== false) writeGuide(repoRoot);
     // The bind-mount source has to exist before compose starts, or docker creates it root-owned.
     mkdirSync(join(outDir, "skills-none"), { recursive: true });
     if (tenant.features.skills) mkdirSync(skillsDirFor(tenant, stack.svcHome), { recursive: true });

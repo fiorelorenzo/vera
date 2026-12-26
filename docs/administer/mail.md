@@ -1,3 +1,5 @@
+<!-- reference: English only -->
+
 # Email
 
 Vera can send mail through your own SMTP server: invitations, password links and a few notices about an account. It is off until you set a server. Without one, nothing changes: you copy each link and pass it on yourself.

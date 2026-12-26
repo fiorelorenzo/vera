@@ -30,7 +30,7 @@ const installation = (providers, { models = {}, voices } = {}) => ({
 });
 const resolved = (doc) => Object.fromEntries(modelJobs(doc).map((job) => [job.id, job.chosen ?? job.fallback]));
 const listedIn = (doc) => new Set(doc.models.providers.flatMap((p) => p.models.map((m) => `${p.id}/${m.id}`)));
-const JOBS = ["voice:chat", "voice:posts", "titles", "cards", "quickPrompts", "summaries", "writing", "secondRead", "research", "initiative", "skills", "memory", "schedules", "browser", "reading"];
+const JOBS = ["voice:chat", "voice:posts", "titles", "quickPrompts", "summaries", "writing", "secondRead", "research", "initiative", "skills", "memory", "schedules", "browser", "reading"];
 
 test("an installation with only an OpenAI key has a listed model for every job: the full one to talk to, smaller ones behind", () => {
   const doc = installation([OPENAI]);
@@ -69,11 +69,11 @@ test("a chosen model wins, and taking it out of the file puts the default back",
   const chosen = resolved(doc);
   assert.equal(chosen["voice:posts"], "claude-plan/claude-opus-5-5");
   assert.equal(chosen.titles, "claude-plan/claude-sonnet-5");
-  assert.equal(chosen.cards, "claude-plan/claude-sonnet-5", "cards follow a chosen title model");
+  assert.equal(chosen.quickPrompts, "claude-plan/claude-sonnet-5", "quick prompts follow a chosen title model");
   delete doc.voices[1].model;
   delete doc.models.services.titles.model;
   assert.equal(resolved(doc)["voice:posts"], "claude-plan/claude-sonnet-5");
-  assert.equal(resolved(doc).cards, "claude-plan/claude-haiku-4-5-20251001");
+  assert.equal(resolved(doc).quickPrompts, "claude-plan/claude-haiku-4-5-20251001");
 });
 
 test("Vera's own rounds run on the middle model each person has, which no person chooses, and are a row that does not run while the feature is off", () => {

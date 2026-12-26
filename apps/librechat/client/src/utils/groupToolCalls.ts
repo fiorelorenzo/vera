@@ -1,5 +1,5 @@
 import { Constants, ContentTypes, PRESENT_TOOL_NAME, ToolCallTypes } from 'librechat-data-provider';
-import { getActivityLabelText, getBatchActivityLabelPart } from '@librechat/chat';
+import { getActivityLabelText, getBatchActivityLabelPart, holdsMessage } from '@librechat/chat';
 import type { TMessageContentParts, Agents } from 'librechat-data-provider';
 import type { PartWithIndex } from '~/components/Chat/Messages/Content/ParallelContent';
 
@@ -42,6 +42,10 @@ function isGroupableToolCall(
   }
   const isStandardToolCall =
     'args' in toolCall && (!toolCall.type || toolCall.type === ToolCallTypes.TOOL_CALL);
+  /** TENANT-ONLY: nor does a message, or a run that made one: its card stays in sight. */
+  if (holdsMessage(part)) {
+    return false;
+  }
   /** TENANT-ONLY: nor does a call the person decided on a card: its line must stay in sight. */
   if (toolCall.id != null && keepsOwnLine?.(toolCall.id) === true) {
     return false;

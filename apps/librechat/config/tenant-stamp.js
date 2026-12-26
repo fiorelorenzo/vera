@@ -88,10 +88,12 @@ const SCOPED = [
   'tenantinviteds',
   'tenantmailsends',
   'tenantoutsideaccesses',
+  'tenantoutsideasks',
   'tenantoutsidecalls',
   'tenantoutsidechoices',
   'tenantoutsidestates',
   'tenantprogramkeys',
+  'tenantprogramruns',
   'tenantsignindevices',
   // native collections, of the head and of the services (`src/services`)
   'quickprompts',
@@ -105,6 +107,8 @@ const SCOPED = [
 
 /** Collections that carry no tenant of the installation's, each with the reason. */
 const OUTSIDE = {
+  mcp_last_tool_lists:
+    "a cache of each account's tool lists, read by an account id that is unique across tenants; its pruning is installation-wide",
   auditlogs:
     'an append-only hash chain, one per tenant and one for the platform, read by its chain key; a tenant cannot be written into an entry without breaking its hash',
   channelscopes: 'deletion fences with no content, keyed by a hash that already holds the tenant',

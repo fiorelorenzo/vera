@@ -11,6 +11,7 @@
  * was found is opened, so it may hold a code, but never an address with a host. Words rewritten by the model are not caught.
  */
 const mongoose = require('mongoose');
+const { withoutAsked } = require('~/server/services/outside/askedChats');
 const { createHash } = require('node:crypto');
 const { logger, tenantCollection } = require('@librechat/data-schemas');
 const { matcherOf } = require('./asked');
@@ -33,6 +34,23 @@ const MAX_CHAT_CHARS = 1_000;
 /** The most web searches of one round. */
 const MAX_SEARCHES = 10;
 const OPENS_MAIL = /__(?:get|read)\w*(?:mail|message|thread)\w*content/i;
+/**
+ * What a round has in hand of a source its news came from, one tool each, by name: for a mailbox a search, one mail, several and
+ * a thread; for a calendar or a tracker a list and a read. The list is the source's own where the server has it.
+ */
+const ITEM_READS = {
+  mail: [
+    /^(?:search|find)_?\w*(?:mail|message)/i,
+    /^(?:get|read)_?\w*(?:mail|message)(?:_content)?$/i,
+    /^(?:get|read)_?\w*(?:mail|message)s\w*batch$/i,
+    /^(?:get|read)_?\w*thread(?:_content)?$/i,
+  ],
+  calendar: [/^(?:get|list|search)_?\w*events$/i, /^(?:get|read)_?\w*event$/i],
+  tracker: [
+    /^(?:list|search)_?\w*(?:issues|notifications)/i,
+    /^(?:(?:get|read)_?\w*issue|searchentities)$/i,
+  ],
+};
 
 /** An address that says how to get there: any scheme, or `//host`. */
 const URL_ADDRESS =
@@ -226,11 +244,12 @@ async function recentChats(person, agentId, now) {
     .sort({ updatedAt: -1 })
     .limit(MAX_CHATS)
     .toArray();
+  const chats = await withoutAsked(conversations.map((c) => c.conversationId));
   const messages = await tenantCollection(mongoose.connection.collection('messages'))
     .find(
       {
         user: person.id,
-        conversationId: { $in: conversations.map((c) => c.conversationId) },
+        conversationId: { $in: chats },
         isCreatedByUser: true,
         createdAt: { $gte: since },
       },
@@ -257,6 +276,8 @@ async function recentChats(person, agentId, now) {
  * @param {(user: object) => Promise<object | null>} args.contextOf
  * @param {(person: object, voice: string, tools: object) => Promise<Record<string, string[]> | null>} args.fetchReads
  * @param {number} args.now
+ * @param {Array<{ kind: string, count: number }>} [args.news] what the round was started by: the reading tools of the
+ * connectors those came from are the model's own from its first call, not behind `open_tools`
  * @param {Array<{ ref: string, artifact?: true }>} [args.asked] what already asks the person (`asked.js`): an answer that
  * names one says so
  * @param {AbortSignal} [args.signal] the round's time, which connecting counts in
@@ -270,6 +291,7 @@ async function createToolbox({
   contextOf,
   fetchReads,
   now,
+  news = [],
   asked = [],
   signal,
 }) {
@@ -431,26 +453,53 @@ async function createToolbox({
             ]),
           ),
         );
-  for (const [server, list] of listed) {
+  const allowed = [...listed].flatMap(([server, list]) => {
     const may = new Set(reads?.[server] ?? []);
-    for (const tool of list.filter((entry) => may.has(entry.name))) {
-      const full = `${server}__${tool.name}`.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64);
-      if (!tools.has(full)) {
-        deferred.push(full);
-      }
-      add(
-        full,
-        String(tool.description ?? '').slice(0, 1_000),
-        tool.inputSchema ?? object({}, []),
-        async (args, signal) => {
-          const text = textOf(await session.call(server, tool.name, args, signal));
-          if (server === 'workspace') {
-            sawFiles(files, tool.name, args, text);
-          }
-          return text;
-        },
-      );
+    return list
+      .filter((entry) => may.has(entry.name))
+      .map((tool) => ({
+        server,
+        tool,
+        full: `${server}__${tool.name}`.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64),
+      }));
+  });
+  /** The source's own tools first, then what else reads such an item. */
+  const direct = new Set();
+  for (const source of voice.sources ?? []) {
+    if (!news.some((entry) => entry.kind === source.kind)) {
+      continue;
     }
+    const own = (source.tools ?? []).map(({ tool }) => tool);
+    const of = allowed.filter(({ server }) => server === source.server);
+    (ITEM_READS[source.kind] ?? []).forEach((pattern, at) => {
+      const chosen =
+        (at === 0 && of.find(({ tool }) => own.includes(tool.name))) ||
+        of.find(({ tool }) => pattern.test(tool.name));
+      if (chosen) {
+        direct.add(chosen.full);
+      }
+    });
+  }
+  /** Added first, so the most tools a round is given never leaves them out. */
+  allowed.sort((a, b) => Number(direct.has(b.full)) - Number(direct.has(a.full)));
+  for (const { server, tool, full } of allowed) {
+    if (!tools.has(full)) {
+      deferred.push(full);
+    }
+    add(
+      full,
+      String(tool.description ?? '').slice(0, direct.has(full) ? 300 : 1_000),
+      direct.has(full)
+        ? compact(tool.inputSchema ?? object({}, []))
+        : (tool.inputSchema ?? object({}, [])),
+      async (args, signal) => {
+        const text = textOf(await session.call(server, tool.name, args, signal));
+        if (server === 'workspace') {
+          sawFiles(files, tool.name, args, text);
+        }
+        return text;
+      },
+    );
   }
 
   if (cut > 0) {
@@ -473,7 +522,9 @@ async function createToolbox({
     }
   }
 
-  const connectors = deferred.filter((name) => tools.has(name));
+  /** Every connector tool, and of those the ones still behind `open_tools`. */
+  const reached = deferred.filter((name) => tools.has(name));
+  const connectors = reached.filter((name) => !direct.has(name));
   const definitions = [...tools.values()]
     .map((tool) => tool.definition)
     .filter((definition) => !connectors.includes(definition.name));
@@ -501,7 +552,7 @@ async function createToolbox({
     remember: (text) => recorded.push(text.toLowerCase()),
     hasRead: (ref) => sawSource(answers, ref),
     /** Whether the voice has a tool that opens a mail. */
-    opensMail: connectors.some((name) => OPENS_MAIL.test(name)),
+    opensMail: reached.some((name) => OPENS_MAIL.test(name)),
     /** Whether a call asked for this item by its id: a list that only names it has not looked at it. */
     lookedAt: (id) => answers.some(({ asked }) => asked.includes(String(id).toLowerCase())),
     /** A file source: a mail or a page that names a path does not make it a file of the person's. */
@@ -510,7 +561,7 @@ async function createToolbox({
     async use(name, args, signal) {
       if (name === 'open_tools') {
         const opened = (Array.isArray(args?.names) ? args.names : [])
-          .filter((one) => connectors.includes(one))
+          .filter((one) => reached.includes(one))
           .slice(0, MAX_OPENED)
           .map((one) => tools.get(one).definition)
           .map(({ name: tool, description, parameters }) => ({
@@ -523,7 +574,7 @@ async function createToolbox({
           : 'error: name tools listed under open_tools';
       }
       if (name === 'use_tool') {
-        return connectors.includes(args?.name)
+        return reached.includes(args?.name)
           ? this.use(args.name, args.arguments ?? {}, signal)
           : 'error: there is no such tool';
       }

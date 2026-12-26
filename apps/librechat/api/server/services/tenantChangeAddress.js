@@ -71,6 +71,7 @@ function pendingStore() {
  *   methods: { updateUser: Function },
  *   askSettings: (request: { actor: object, email: string, newEmail: string, dryRun?: boolean, vouched?: boolean }) => Promise<{ ok: true, data: { unchanged?: boolean, userIds?: string[], job?: object } } | { ok: false, status: number, code?: string }>,
  *   forgetInvites: (email: string) => Promise<void>,
+ *   renamePushState?: (userId: string, email: string) => void,
  *   pending?: ReturnType<typeof pendingStore>,
  *   mailsLinks?: () => boolean,
  *   verifyAddress?: (email: string) => Promise<unknown>,
@@ -246,6 +247,17 @@ function createChangeAddress(deps) {
       await pending.clear(userId).catch(() => undefined);
     }
 
+    // Their devices are recorded under the address they subscribed with.
+    if (userId) {
+      try {
+        deps.renamePushState?.(userId, to);
+      } catch (error) {
+        logger.error(
+          `[tenant/change-address] the devices of ${from} were not renamed: ${error?.message ?? error}`,
+        );
+      }
+    }
+
     // A link made for the old address would make a second account under it.
     try {
       await forgetInvites(from);
@@ -276,6 +288,8 @@ function defaultChangeAddress(askSettings) {
     methods: { updateUser: (...args) => models.updateUser(...args) },
     askSettings,
     forgetInvites: (email) => defaultInvites().forget(email),
+    renamePushState: (userId, email) =>
+      require('../routes/tenant').renameUserPushState(userId, email),
     mailsLinks: () => require('./tenantMail').mailOn(),
     verifyAddress: (email) =>
       require('./tenantAccountMail').defaultAccountMail().verifyAddress(email),

@@ -1,8 +1,10 @@
 // What `veractl doctor` proves about the access model, beyond "the unit is active": that the
 // identity keys exist and are private. Every installation has several people, so it always runs.
 import { statSync } from "node:fs";
-import { signIdentity } from "../../secrets/identity.mjs";
-import { keyringFile, readKeyring, readSigningKey, signingKeyFile } from "../../secrets/identity-key.mjs";
+import { SIGNERS, signIdentity } from "../../secrets/identity.mjs";
+import { identityKeyFile, keyringFile, readKeyring, readSigningKey, signingKeyFile } from "../../secrets/identity-key.mjs";
+import { directoryInPlaceOf } from "../../secrets/key-directory.mjs";
+import { NOTE_SENDERS, noticeKeyFile } from "../../secrets/notice-key.mjs";
 import { ownerUserIdOf } from "../../tenant/scope.mjs";
 
 /**
@@ -25,6 +27,11 @@ export function operatorIdentity(tenant, aud, { now = Date.now, voice } = {}) {
 /** @param {object} tenant a loaded tenant */
 export function checkAccess(tenant) {
   const name = "access";
+  const paths = [identityKeyFile(tenant.id), ...Object.keys(SIGNERS).map((signer) => signingKeyFile(tenant.id, signer)), ...NOTE_SENDERS.map((service) => noticeKeyFile(tenant.id, service))];
+  for (const path of paths) {
+    const words = directoryInPlaceOf(path);
+    if (words) return { name, status: "fail", reason: words };
+  }
   const ring = keyringFile(tenant.id);
   if (!readKeyring(ring)) return { name, status: "fail", reason: `no identity keyring at ${ring}: run \`veractl render\` (the services check identities with it)` };
   const file = signingKeyFile(tenant.id, "head");

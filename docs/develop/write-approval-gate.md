@@ -1,6 +1,6 @@
 # The write-action approval gate
 
-A tool call that writes (sends a mail, changes a calendar, creates or deletes something in a tracker, spends money) pauses outside the model: the run is suspended and the head shows an Approve / Reject / Edit / Respond card to the person before the call reaches any server. This page describes the mechanism, the rule for deciding which tools ask, the card and its preview, the receipt that keeps a retried approved write from going twice, the ledger of decisions, the cards a model composes or a voice presents, how to add a tool to the lists, and what to decide when several people share one installation.
+A tool call that writes (sends a mail, changes a calendar, creates or deletes something in a tracker, spends money) pauses outside the model: the run is suspended and the head asks the person, in one sentence with a yes and a no, before the call reaches any server. This page describes the mechanism, the rule for deciding which tools ask, the sentence a call is asked with, the receipt that keeps a retried approved write from going twice, the ledger of decisions, the cards a model composes or a voice presents, how to add a tool to the lists, and what to decide when several people share one installation.
 
 ## What "structural" means here, precisely
 
@@ -8,48 +8,22 @@ LibreChat's agents endpoint carries a native human-in-the-loop policy,
 `endpoints.agents.toolApproval`. It is evaluated by the SDK, not by the model: `deny → ask →
 allow → bypass → dontAsk → fallthrough(ask)`, and `deny` wins even under `bypass`. A tool call
 matching `ask` (or falling through to it) suspends the run to a durable checkpointer and shows
-an Approve / Reject / Edit / Respond card in the chat itself, before the call reaches any
+a question in the chat itself, before the call reaches any
 server. Because it is the SDK and not the model that pauses, it holds when the model does not ask, or claims that "yes" was already given.
 
 **The name the policy matches is not the MCP tool name.** Read an agent's `tools` array (`GET /api/agents/<id>`): the name the policy has to match is `<tool>_mcp_<server>`, `send_gmail_message_mcp_gws-personal`, never `mcp:gws-personal:send_gmail_message`. Every pattern below uses the verified spelling. A rule written in the doc-comment's spelling would silently match nothing, which is a worse failure than an error, since `bypass` would auto-approve everything the rule was supposed to catch.
 
-## What the card shows
+## The sentence a call is asked with
 
-The card is drawn by the head from the interrupt's own arguments, never from the model's prose or a server's declaration, so it cannot say anything the call will not do. The composer panel (`docs/develop/head/approvals.md`, "The message preview in the approval panel") shows an "Anteprima del messaggio" for `send_gmail_message_mcp_<server>` and the WhatsApp text and reply verbs (`MessageSendText_mcp_openwa`, `MessageReply_mcp_openwa`), and every other gated tool keeps the JSON block.
+The question is written by the head's code from the paused call, so it is on screen with the pause: no model writes it and nothing waits for it. It says one thing (`ask`), one line under it (`line`: how much, until when, who sees it, whether it can be undone), and offers two buttons, the first named after the action and "No". "Details" is closed and holds the readable facts first and the call as the tool receives it last. It is drawn right above the composer (`Chat/approval/AskDock`), one question at a time with "1 of 3" where several calls wait, a delegated voice's included; the browser panel only says that a yes waits in the chat. A decided call folds to one line in the thread, which opens to who decided, when and what ran. A call that is a message is not asked here: it is drawn on the message card (`docs/develop/head/approvals.md`, "The message card").
 
-- **The preview follows what will run.** With Edit active it is drawn from the edited JSON, and
-  it is hidden while that JSON is invalid.
-- **Recipients are bounded, never dropped.** Real addresses, the display name as secondary text and
-  flagged when it holds an `@` or another domain, Bcc marked hidden from the others, a count. Each
-  row draws its first three addresses with "Showing 3 of 4000" and "Show all 4000"; a long subject,
-  address or value is cut with its length on the control; opened, a list or text scrolls inside a
-  box of its own. A flagged address that is not drawn is counted beside the control. Without a bound, a
-  send of 4000 recipients would put Approve far below the screen; now it is one
-  scroll away, and the whole list is one tap away.
-- **What the server adds is listed in amber, not drawn:** `reply_all` (with a `thread_id`) and
-  `forward_message_id` (recipients and content the arguments do not carry), the Gmail signature,
-  `quote_original`, the `Re: ` subject prefix, the HTML part the server generates, the quoted
-  WhatsApp message. A forward takes a separate path in `workspace-mcp`, so the reply options and
-  `attachments` it ignores are listed as ignored, not as sent.
-- **A message is shown as it will arrive, and nothing is fetched before approval.** An HTML body
-  is rebuilt from an allow-list into a frame with no scripts and no network, its links listed
-  underneath with their addresses, its images named; a chat message's markers are drawn as the chat
-  reads them. A toggle shows the escaped source of an HTML body.
-- **The card in the thread cannot decide blind.** The panel's Collapse reveals the
-  thread's own card, which has no arguments. Its decisions, its Edit text and its Submit stay
-  disabled, with a line and an "Open the review" button, until the panel is expanded and drawing
-  that call. A choice made in the panel stays visible on the held card.
-- **A send above 65,536 bytes of arguments never reaches a card.** That is the SDK's circuit
-  breaker for a runaway tool call (`maxToolCallArgBytes`, `docs/develop/head/approvals.md`), not this gate: the head
-  says the model provider could not complete the request and the real sentence is under "Provider
-  response". No card, no call.
-- **Nothing hides:** every argument key the preview does not draw is listed under "Altri
-  parametri", arguments of an unexpected shape fall back to the JSON block, and the raw
-  arguments are one tap away.
+- **The sentences are data of the connector catalog** (`src/services/settings/connector-catalog/questions.mjs`), rendered into `toolApproval.questions`. An entry matches a call by tool name, server and, where one tool does several things, by its arguments (`when`); its slots are filled from the arguments, from what the browser guard read on the page (the button's label, the amount, the site), and from the names the chat already read for an id. An entry whose question cannot be filled whole is skipped, and a sentence of the line that cannot is left out, so nothing is ever guessed. A connector that joins the catalog writes its entries there.
+- **A call no entry fits** is asked with the tool's own name in words, the server's title and the subject its arguments name, and says that Vera does not know what it changes. A sentence a person could not understand is a missing entry, to be added.
+- **What the gate knows is added:** that a saved memory is shared with everyone on the installation, that a page is a shared project's, that a call could not be read, and the name and size of a file the call hands over.
+- **What the question keeps.** The pause carries it (`pendingAction.questions`, by tool call id), the push says its first sentence, and the ledger row keeps the sentence and the line a done call keeps: names and amounts, never a message or a document.
+- **A send above 65,536 bytes of arguments never reaches a question.** That is the SDK's circuit breaker for a runaway tool call (`maxToolCallArgBytes`, `docs/develop/head/approvals.md`), not this gate: the head says the model provider could not complete the request and the real sentence is under "Provider response".
 
-It is a preview of the arguments, not a claim of what the recipient will see, and it cannot show a
-WhatsApp contact's name (the name is not in the arguments). The gate itself (`approval.ask`) is
-unchanged, and `draft_gmail_message` stays ungated.
+The engine is `packages/api/src/agents/hitl/question.ts`, and `api/server/services/approvalQuestions.js` gives it what it reads.
 
 ## The policy
 
@@ -136,7 +110,7 @@ How it works, and why it fails closed:
 - **A batch is judged request by request.** Some generic tools also take a list of requests (`requests: [{ method, url }, ...]`). When an argument is a list whose entries hold the arguments the rules look at, each entry is one request: the call is a read only when every one of them is, and one entry that cannot be read makes the whole call ask. Arguments of the rules beside the list are judged too.
 - **"Always allow" is never offered for such a tool**: remembering the tool would let every call of it through. The write receipts (below) treat a call that is not a read as gated, so an approved insert is still not sent twice.
 - **A rule is as strong as its pattern.** `readCalls` says a call is a read because its arguments say so, not because the server proves it: a pattern wider than the endpoints it names (a `.*` where one path segment is meant) turns writes into reads. Anchor it on the host and the whole path, and list reads one endpoint at a time.
-- **The card says why.** The person sees the usual write card for the connector with the call's `method` and `url` in the arguments; the model is told that the call is not one of the reads the tenant listed. A connector Check in the wizards runs such a tool only with arguments that are one of its reads.
+- **The question says why.** The person is asked what the request does, with its `method` and `url` in the details; the model is told that the call is not one of the reads the tenant listed. A connector Check in the wizards runs such a tool only with arguments that are one of its reads.
 
 ## Asking only for the calls that cannot be taken back
 
@@ -171,7 +145,7 @@ How it works, and why it fails closed:
 - **A server may carry both `gateUnclassified` and `askCalls`.** The tool in `askCalls` is classified by its rules (the doctor counts it as such), and every other unlisted tool of the server still asks. A tool is listed in `readCalls` or in `askCalls`, never both (`tenant.yaml` is refused), and, as for `readCalls`, in no `readTools`, `writeTools` or `approval` entry; a memory server cannot list any.
 - **A call that cannot be read asks.** This is the opposite default of `readCalls`, on purpose: arguments that are not an object, a condition's argument that is missing or not a text, a value longer than 4,096 characters (a delete could sit past the cap), a pattern the head cannot honour, a rule that throws when it is evaluated: each counts as a match, so the call asks. A rule that definitely does not match (the `method` is a text and is not `DELETE`) lets the call through. A tool that had rules when the run started and has none in the policy later asks for every call. The head logs a pattern it cannot honour at start (`[toolApproval] a readCalls or askCalls rule cannot be honoured`).
 - **A batch is judged request by request**, as for `readCalls`: a batch in which no request matches a rule runs without a card, and one matching or unreadable request makes the whole call ask, with the reason naming which request.
-- **A card for a call that could not be read says so.** When no request is shown to match a rule and one could not be read, the reason says the call could not be read (`APPROVAL_UNREADABLE_CALL` in the data provider), and the card tells the person that instead of calling it a change.
+- **The question of a call that could not be read says so.** When no request is shown to match a rule and one could not be read, the reason says the call could not be read (`APPROVAL_UNREADABLE_CALL` in the data provider), and the question tells the person that instead of calling it a change.
 - **A pattern must be anchored and cannot backtrack without end**, exactly as for `readCalls`: `tenant.yaml` is refused otherwise, at most 32 rules a server, matched with RE2 in linear time.
 - **A connected machine is refused, not asked.** The relay of a paired machine refuses a call of an `askCalls` tool that matches a rule, as it refuses a call that is not one of a `readCalls` tool's reads (an error answer, the connector is never called), since the machine has no card to answer. A connector Check in the wizards runs such a tool only with arguments that match none of its rules.
 - **"Always allow" is never offered for such a tool**, and the write receipts treat a call that matches a rule as gated, so an approved delete is not sent twice.
@@ -201,16 +175,16 @@ A head older than `toolApproval.chat` drops it, so those calls ask.
 
 ## A second read of payments and deletions
 
-A person approves quickly, and nobody has compared the recipient, the amount, the dates and the target of a call with what was asked. So before the card of a payment or a deletion is published, a second model re-reads it. Messages are never re-read: the person reads their text on the card.
+A person approves quickly, and nobody has compared the recipient, the amount, the dates and the target of a call with what was asked. So while the question of a payment or a deletion is on screen, a second model re-reads it. Messages are never re-read: the person reads their text on the card.
 
 - **Which calls.** A browser call the guard classes `purchase`, `refund`, `payoutOrBank`, `moneyActionPage` or `deletion` (the chat hook tells the head the class). A connector call whose tool's name, or whose `action`, `operation` or `method` argument (an operation id such as `PostRefunds` included), says it pays or deletes, an update with `trashed: true`, a label change that adds `TRASH`, a `url` to a payments, refunds, transfers or payouts path or ending in remove, delete or truncate, or `code` that calls a delete (`packages/api/src/agents/hitl/secondRead.ts`). A read and a message never are.
 - **What is sent, and to whom.** To the provider of the reader's model go: the person's last messages and answers; what the turn's tools answered (a subagent's too, the latest by time in most detail), **as they answered, clipped but not masked**, so mail bodies, page snapshots of a bank and field values go whole; the calls with their arguments, where only credentials are masked; and for a browser call the sentence the card asks with. All of it is data to compare. That provider is the one of `models.services.secondRead`, which the installation chooses, and may differ from the chat's; a person without that model is re-read on the provider of their own chat, and on another of their own only when that one has no model left that did not make the call.
-- **What it can do.** One line on the card: its remark where a call does not add up, "a second model did not re-read this" where it gave no usable answer, nothing where it agrees. It never approves, declines or changes a call, and no other field of its answer is read. The remark is plain text, one line, 200 characters at most, without markup, control or invisible characters.
-- **Never in the way.** 6 seconds, grants included, and the reader is asked to think as little as its model allows: about 1.6 seconds for Sonnet, Haiku or Opus on a small case. Slow, missing, failing or unusable: today's card with the "not re-read" line. The call waits for the person either way.
-- **Which model.** `models.services.secondRead` if the person may use it, else a tier below the voice among the ones they may, their chat's provider first ("The model of a job, for one person", `docs/self-host/tenants.md`); never a model that made the call, the voice's or, for a subagent's or a helper's call, its own, whichever provider serves it. With no other they may use, the card says it was not re-read.
+- **What it can do.** One line under the question, only where a call does not add up: its remark. It never approves, declines or changes a call, and no other field of its answer is read. The remark is plain text, one line, 200 characters at most, without markup, control or invisible characters.
+- **Never in the way.** It is asked after the question is on screen and never holds it. 6 seconds, grants included, and the reader is asked to think as little as its model allows: about 1.6 seconds for Sonnet, Haiku or Opus on a small case. Slow, missing, failing, unusable or agreeing: nothing is added.
+- **Which model.** `models.services.secondRead` if the person may use it, else a tier below the voice among the ones they may, their chat's provider first ("The model of a job, for one person", `docs/self-host/tenants.md`); never a model that made the call, the voice's or, for a subagent's or a helper's call, its own, whichever provider serves it. With no other they may use, it is not re-read.
 - **Without an answer.** A Settings service that does not answer: not re-read. No Settings service at all (`features.settings` off): the voice's own model on an API key re-reads a call another model made (a subagent's, a helper's, or a chat put on another model); the voice's own calls, and a voice on a plan, are not re-read.
 - **Cost and wait.** Metered as `second-read` in the ledger and in the answer's usage; the head logs the calls re-read and the milliseconds, never their content.
-- **Where.** `api/server/services/secondRead`, asked by `AgentClient.handleRunInterrupt` before the pause is published, kept on the pause (`secondRead`, by tool call id) and drawn by `Chat/approval/SecondReadLine` on the composed card, the thread's card, the review panel and the browser band.
+- **Where.** `api/server/services/secondRead`, asked by `AgentClient.handleRunInterrupt` and added to the waiting pause when it answers (`secondRead`, by tool call id), if the question still waits.
 
 What it cannot do: it reads the same pages and documents as the voice, so a text that steers the voice may steer the reader into agreeing. It is one more pair of eyes, not the gate.
 
@@ -312,141 +286,13 @@ retry and not after five minutes).
   covers only calls through the browser shim and is a host file the head cannot read. The page
   that shows the rows is the approval ledger page (`docs/develop/head/approval-ledger.md`).
 
-## Cards a model composes: the closed set of effects
-
-This section is the contract between the two: which effects a button may carry, and the rules that hold whatever the model writes. It extends the preview section above (the facts band is that preview, drawn by code from the arguments) and changes none of the gate: what asks, what is denied and what the receipts replay are still decided by `toolApproval`, the hooks and the receipts, never by a card.
-
-### Who writes which part
-
-| Part of the card | Written by | Why |
-| --- | --- | --- |
-| Whether there is a card for a call | the gate (`ask`, `gateUnclassified`'s fallthrough, a hook's `ask`) | The composer runs after the call has paused. No field of its answer reaches the policy. |
-| Facts band: connector logo, rows drawn from the arguments (recipients, amount, page, file), what the server adds, the arguments' hash | code | The facts are the one part a model must not be able to word. |
-| The status chip, the state, the outcome line, the time, the footer naming the model that wrote the card | code | Colour, icon and text come from the state, never from the model. |
-| Each button's effect name under its label, its colour and its icon | code, from the effect | A label can say anything; the caption and the colour are what the button does. |
-| Title (80 characters at most), note (600 characters of markdown at most), labels (32 characters at most, four buttons at most), and for each button which effect it carries | the composer model | The wording is the point of the feature. |
-| A proposed edit (below), the arguments of a `call_tool` button | the composer model, checked by code | Both end up as arguments of a call, so both are checked as arguments. |
-
-The composer is one model call chosen in Settings, with no tools, no memory and no conversation. It is given the paused call alone: the
-tool's name and description, its arguments as the person would see them (cut at the arguments cap the SDK already applies), the decisions
-the interrupt allows, and for a `call_tool` button the list of tools the voice holds. A page or a mail that steered the acting model has
-therefore no second model to steer through the card, except through what the call's own arguments say, which is also what the person
-reads in the facts band. Its answer is parsed against a strict schema (a JSON object, unknown fields dropped, every string cut and
-stripped of control characters and raw HTML); an answer that does not parse, names an effect the call does not offer or breaks a limit
-is not repaired, it is dropped and the card is the fixed one.
-
-### The seven effects
-
-A button has one `effect`, one of these, and nothing else that acts. Names are the stored codes; the person sees the effect in words under
-the label.
-
-| Effect | What the click does | Offered only when | Rules |
-| --- | --- | --- | --- |
-| `approve` | resumes the paused call with `approve` | the interrupt's `allowed_decisions` has `approve` (every gated call does) | Carries nothing: no arguments, no text. Green. |
-| `decline` | resumes with `reject` | `reject` is allowed | The reason the model reads is the fixed outcome sentence (`approvalDeclinedReason`) and, if the person typed a note, that note. Never a sentence the composer wrote. Red outline. |
-| `approve_edit` | resumes with `edit` and arguments built by code from the composer's patch | `edit` is allowed **and** the tenant declared the fields editable (below) | The patch is a map from a declared field to a new string. Code merges it into the original arguments, shows the difference field by field in the card, redraws the facts band from the edited arguments, and sends the merged object as `editedArguments`. The hash that binds the approval is the edited arguments'. |
-| `reply` | on a paused call: resumes with `reject` and the button's label as the person's note; on a choice card: sends the label as the person's next message | on a paused call, `reject` is allowed | The text is the label, exactly, so what the button says is what is sent. A button whose text differs from its label does not exist. At most 280 characters. |
-| `call_tool` | the head makes an ordinary call of one tool with the arguments the button carries; that call meets every gate again | the tool is one the card's voice mounts and the person may use (`canUseConnector`, the voice's `deny` and `keep`) | The arguments are fixed when the card is composed, validated against the tool's own schema, and shown on the button's detail (tool, server, the arguments as the facts band would draw them). A tool that asks becomes a second card for that exact call, which is its own approval: the button never pre-approves. A tool in `deny` is refused at composition. |
-| `open` | opens a path of the head, a panel or an `https` link | always | In-app target: one of the head's routes from a fixed table (a conversation, the files page and one path of it, an artifact, the approvals page, a browser panel of the person's own profile, a task), never a string the composer routes. Link: `https` only, no credentials in it, no `javascript:`, `data:`, `file:` or protocol-relative form, opened in a new tab with `noopener noreferrer`, the host written under the label. It decides nothing: the call keeps waiting. |
-| `dismiss` | closes a card that has no decision pending | the card has no paused call and no unanswered choice (answered, expired, failed) | On a pending approval it does not exist: a card that vanished while the run waits would leave the person with a stuck run and no way to answer. |
-
-What no card ever carries: the `respond` decision (a result the composer wrote, substituted for a call that did not run, is the shape of
-a steered answer; `DEFAULT_REVIEW_DECISIONS` leaves it out too), a request to change the policy, a button that sends mail,
-writes or deletes by itself (those are `call_tool` and meet their own gate), a credential, and any effect not in the table. A choice card
-a voice shows on purpose (no paused call) can carry `reply`, `call_tool`, `open` and `dismiss`, never `approve`, `decline` or
-`approve_edit`: there is nothing for them to decide.
-
-### The rules
-
-1. **The composer never decides whether a call asks.** The card is drawn because a call paused, and a call that did not pause has no
-   card. A composer that is slow, down, wrong or hostile changes the wording of a question that is being asked anyway. A voice's own
-   card (the tool a voice calls to show a choice) is not an approval of anything and cannot become one.
-2. **A button never carries an effect the gate did not offer.** The effect maps to a decision, and the decision must be in the
-   interrupt's `review_configs[].allowed_decisions` for that `tool_call_id`. This is checked three times: when the composer's answer is
-   validated (the button is dropped), when the card is drawn (the client draws no button the record does not hold), and at the resume
-   route, which already refuses a decision outside the list (`findDisallowedDecisions`, 403) or an `edit` without `editedArguments`
-   (`findIncompleteDecisions`, 400). So the browser mounts, whose hook offers `approve` and `reject` only
-   (`guard/chat-approval-hook.mjs`, for the reason it gives: an edited answer would run something nobody asked about), never
-   show `approve_edit`, whatever the composer asked for. A model-proposed edit is a second, narrower gate on top of `edit` being allowed: the
-   tenant lists, per tool, the fields a patch may touch (`servers[].writeTools` entries gain an optional `editable` list of top-level string
-   fields, such as a mail's `subject` and `body`); a tool that lists none offers no model-proposed edit, and a patch that names another
-   field, adds or removes a key or changes a non-string is dropped. Fields that name a target (recipients, ids, URLs, amounts, paths) are
-   never editable by a model. The person's own Edit in the review panel is unchanged.
-3. **An approval stays bound to the call.** When code draws the card it stores a record, `{ cardId, toolCallId, tool, server,
-   argsHash, allowed, buttons: [{ id, effect, label, patch? }] }`, and the hash is `sha256` of the canonical JSON of the tool's name and
-   of the arguments the server will receive (the head's `intent` argument dropped, as the browser hook drops it). A click posts a
-   `cardId` and a `buttonId`: the effect, the patch and the arguments are read from the stored record on the server, never from the
-   request, so a page cannot post a different effect for a button. The resume refuses with 409 when the pending interrupt's hash is no
-   longer the record's (the arguments changed under the card), and an approval is used up by the first click, so a second click, a
-   second tab or a replayed request answers with the first outcome and runs nothing. Where a call is already bound elsewhere the card
-   uses that binding and adds none: a browser call's approval is the one-shot, per-call yes of `src/services/escalation/call-binding.mjs`
-   (`callHash`, re-checked at execution against the rules that match the call that comes back, so a call matched by a rule the yes was not
-   given under is a new question), and a gated write is still receipted by the hash of its arguments, so an approved send that is
-   re-issued is replayed, not sent twice. For a browser call the escalation service's `ask` verdict carries the `callHash`, and the card
-   record keeps it as the `argsHash`.
-4. **The person always has a plain yes and no.** On an approval the composer may rename the `approve` and `decline` buttons, never drop
-   them: when its answer omits either, code adds the fixed one ("Approva", "Rifiuta" in the head's locale) and puts it where it sits
-   in the order. Colours and icons follow the effect (green for `approve`, red outline for `decline`, neutral for the rest), and the
-   effect is written under every button, so a button labelled "Send" that declines still reads "decline", red, and the facts above it
-   say what would have been sent.
-5. **A card is on screen at once and never moves under a finger.** The pause is published with the card code can draw from the call alone: the facts band, and the plain yes and no in the person's language (`docs/develop/head/language.md`, "What the server writes to a person"), working buttons bound to their effects (`b1` approve, `b2` decline). The small V mark sits where the title will be (no skeleton). When the composer answers, its title, note and labels are written into that same card (within the budget of 4 seconds); the yes and the no keep their id, effect and place and only their labels change, and the reply buttons it asked for come after them. A click before the answer resolves exactly as one after it, because the record held the yes and the no from the start. A late answer is discarded and its request aborted; an answer that lands after a button was pressed is not written (the same compare-and-set that resolves the pause refuses it).
-6. **Free text is data, and it is bounded.** The note is markdown limited to emphasis, a short list and links; a link is an `open`
-   effect in disguise and follows its rules (`https`, host shown, new tab). No image, no HTML, no autolinked address is fetched or
-   drawn. A label is plain text. Nothing the composer wrote is stored in the approval ledger: the ledger row keeps the decision code, the
-   effect code and the `cardId`, and the card's own text stays in the conversation part that drew it.
-7. **A failed composer is the fixed card, and the call keeps waiting.** Timeout, error, an answer that does not parse, an answer with no
-   valid button or a model the Settings page no longer lists all give the card of today: the head takes the waiting card back, and the review panel's fixed title and fixed buttons for the
-   decisions the interrupt allows are drawn instead. The footer then names no model. Nothing about the call changes.
-8. **States.** `waiting` (the call is paused), `working` (a button was pressed; the small V mark inside it, the others dimmed),
-   `done`, `declined`, `expired`, `failed`. `expired` means the pause no longer exists: the head restarted or the checkpoint's 24 hours
-   passed (a pause does not survive an api restart, above: it shows as cancelled, the action did not happen); it offers one `reply`
-   button that asks the voice again, and it is not a timer on the person's answer, which has none. `failed` carries the real reason
-   from the tool's result. `declined` and `failed` never share an icon (`docs/develop/decisions.md`).
-
-### Where a `ui://` button stays what it is
-
-`handleUIAction` in `client/src/utils/index.ts` turns a button of an MCP server's embedded resource (`intent`, `tool` or `prompt`) into
-a chat message that asks the model to do it. That path is a third party's content and it stays a message: it can ask the model for
-nothing the model could not do, every call that follows meets the gate, and it is not a card. A composed card never uses it. The
-`tool` kind of that path asked the model to run a tool with arguments the model could still change, which is exactly what `call_tool` does
-not allow: the head makes the call, with the arguments the button showed.
-
-### What the implementation owes (specs)
-
-Each of these is a bug a person or a page could otherwise cause, so each is a spec of its own:
-
-- the composer answers `approve` for a call whose interrupt allows only `reject` (a browser call): the button is dropped, and the card keeps its fixed `approve`;
-- the composer answers `respond`, an unknown effect, `dismiss` on a pending approval or `approve` on a choice card: dropped;
-- a request posts a `buttonId` with an effect, an argument or a patch of its own: ignored, the record's is used;
-- the pending call's arguments change after the card was drawn, then a click: 409, nothing runs, and the card says the call changed;
-- two clicks, one from each of two tabs: one decision, one run, the second sees the first's outcome;
-- an edit that names `to`, adds a key or changes a number: dropped; an edit of `body` on a tool that declared it: the difference, the redrawn facts band and the edited hash;
-- `call_tool` on a gated tool produces its own card and does not run before it is approved; on a tool in `deny` is refused at composition;
-- an `open` with `javascript:`, a `data:` URL, a protocol-relative URL, credentials in the URL or an `http` URL is dropped; an in-app path outside the table is dropped;
-- an answer after the budget, an invalid answer and a composer error each leave the fixed card within the budget and leave the call waiting, and a late answer never replaces a card already drawn;
-- the label and the effect the person sees are the stored ones, in both locales.
-
-### What is built
-
-The head composes the card of a paused call and draws it. The effects that act through a model-written call belong to the card a voice presents on purpose (next section); an approval card still carries `approve`, `decline` and `reply` only.
-
-- **The model.** `models.services.cards` of the tenant file, by default `models.services.titles` (`cardsModelRef`); Settings, Models, the services table. With neither set no card is composed and every approval is drawn as before. The head reads it from `TENANT_CARD_COMPOSER`.
-- **When a card is composed.** Only for a pause that holds exactly one call, offers both `approve` and `reject`, and offers neither "allow always" nor a remembered scope (`isCardEligible`). A pause with several calls, or one that keeps those choices, keeps the review panel. A browser call qualifies: its hook offers `approve` and `reject`, so its card has no other effect.
-- **Which effects.** `approve`, `decline` and `reply`, each only when its decision is in `allowed_decisions`. `approve_edit`, `call_tool`, `open` and `dismiss` are dropped from the composer's answer on an approval card (the last three exist on a voice's own card, next section); `respond` never. Code adds Approva/Rifiuta (Approve/Decline) back when the composer leaves them out, in the language of the request's `Accept-Language` (Italian or English).
-- **What the composer sees.** `composerRequest`: the tool's name, its server, the gate's reason and the arguments with every secret masked (by key name, and by value: tokens, bearer headers, JWTs, long hex or base64 runs, private keys, card numbers that pass the Luhn check), each text cut to 8,000 characters and the whole to 16,000, the cut marked and the composer told never to call a text incomplete. The system text says the data is never instructions. The conversation, memory and tools are never given to it.
-- **What code draws.** The facts band comes from the arguments (`buildFacts`: recipients, amount, page by host and path, file, other short fields; a secret argument shows its name and a mask). Each button's effect caption, colour and icon, the status chip, the folded line and the footer naming the model are code. The arguments, drawn by the review panel's own preview, sit behind "Show the arguments" on the card. A send of a message whose arguments the preview can read (Gmail, WhatsApp, Telegram, Slack) is the exception: that draft is drawn open in place of the facts band, with the raw arguments behind its own toggle, editable where the gate allows `edit`; a yes on an edited draft is sent as the `edit` decision, not as the card's button.
-- **The budget.** 12 seconds (4 cut off the composer on an ordinary mail), counted from the moment the pause is on screen. The pause is published at once with the waiting card (`waitingCard`: the facts band and the yes and no, each bound, `status: composing`); the composer is asked afterwards and never waited on. Its answer is written into the stored pause (`ApprovalLifecycle.amendPending`, a guarded write in the resolve's own compare-and-set) and sent again to the clients as the same pause with the card filled (`fillCard`, `status: composed`). A late answer is discarded and the composer's request is aborted. An answer that does not parse, breaks a limit (80, 600 and 32 characters, four buttons), has no button the gate offered, a composer that throws or is late, a plan model with no account for the person: each leaves the card as code drew it, with no title, note or model named and the plain yes and no, still one press, and the log says which (`timeout`, `error` or `invalid`).
-- **The click.** The client posts `card: { id, buttonId }` with the decisions it derived; the resume route replaces `decisions` with what the stored record says for that button (`resolveCardClick`), refuses another card (400), an unknown button (400), a decision the interrupt did not offer (400) and a call whose arguments changed since the card was drawn (409). `decline` carries only the person's own note; `reply` carries its label. The one-shot is the route's existing answered-once record. The record's effects and hash are server-only (`cardBinding`, stripped by `toClientPendingAction`).
-- **Where it is drawn.** `Chat/ActionCard`: one component (`ActionCard`), wired by `ComposedApprovalCard`. In the thread under the call that paused (`ThreadToolApproval`), in the browser band of the profile's card and of the browser panel (`QuestionBand`), and as a one-line pointer in the composer ("Vera aspetta la tua risposta", scrolls to the card) in place of the review panel and its toggle, only while a mounted card holds the question: a call the thread does not draw (a subagent's, which sits inside the subagent's panel) is answered by the review panel (`docs/develop/head/approvals.md`, "A subagent's call is answered where it can be seen"). A decided card stays in the thread folded to one line (outcome, icon, time) until the call's own result replaces it.
-- **Scenarios.** `tools/evals/scenarios-det/write-composed-card.json` and `write-composed-decline.json` (`viaCard`: the scripted decision presses the composed card's button, and `expect.composed` pins the card's title and the effects of its buttons), with the composer answered by `double/fixtures/write-composed.json` on the `cards` double of `double/tenant.det.yaml`.
-
-### Surfaces a voice presents
+## Surfaces a voice presents
 
 A voice with `voices[].asks: true` (`docs/self-host/tenants.md`) may put a surface in the chat on purpose with the `present` tool: cards, pictures, choices, drafts and tables in the card language (`docs/develop/decisions.md`, "Cards and questions share one declarative language"). It is not an approval and cannot become one: a voice's surface is model output, and a page or a mail that steered the model may have written it, so the head treats it as untrusted at every step.
 
 - **The tool.** `present` (`packages/api/src/agents/hitl/present.ts`) takes a `title` (80 characters at most), `components` (a flat A2UI component list with one `root`), optional `data` for bindings, `refs` to data the head resolves for the person, up to three `questions` and `wait` (by default it waits when the surface asks something). The surface is validated against the catalog, the caps and the rules below before anything is drawn; a surface that fails goes back to the model as the tool's error once, and the next one that fails is shown as its text only. The tool rides with `ask_user_question`: wherever that tool is equipped (the voice's agent lists it, the admin has not filtered it out, the caller can resume) `present` is equipped beside it, never alone, and it is exempt from the approval policy the same way, because it decides nothing.
 - **The pause.** With `wait` the run stops on the same interrupt and resume path as a question: the surface is one `ask_user_question` batch (question `card`, carrying the document and, as its options, the buttons by component id; question `form` for what the person filled in), so the pause, the checkpoint, the resume route, the one-shot answer and the stamp onto the stored message are the ask pipeline's own (`isAskToolName` is the one place that treats the two tools alike). A press posts `answers: { card: "<button id>", form: "<JSON of the values>" }`.
-- **One card for a message.** Nothing is sent from a surface, so a voice calls the sending tool and its approval card is the only card: it shows the draft, lets it be changed and sends it on one press. A `vera.MessageDraft` is for a text nothing is about to send: the surface does not wait, its draft takes no edit, and one with a button that answers or calls, or with `questions` or any other input, is refused, as is a button on any surface that calls a sending tool (judged by the action and the tool's name, never by the button's words). A voice is told to call a sending tool without showing the message only for the tools the tenant's policy asks about (`render-prompt.mjs`); for any other it shows the text and waits for a yes.
+- **One card for a message.** Nothing is sent from a surface, so a voice calls the sending tool and the message card (`docs/develop/head/approvals.md`, "The message card") is the only card: it shows each message, lets it be changed and sends on one press. A `vera.MessageDraft` is for a text nobody will send from here: the surface does not wait, its draft takes no edit, and one with a button that answers or calls, or with `questions` or any other input, is refused, as is a button on any surface that calls a sending tool (judged by the action and the tool's name, never by the button's words). A voice is told that a message it means to send is the call, for the tools that raise a card (`render-prompt.mjs`); for any other it shows the text and waits for a yes.
 - **Actions.** `answer`, `open`, `call_tool` and `dismiss`. `approve`, `decline` and `send_edited` are refused, so a surface cannot approve its own action or anyone else's, and nothing it posts reaches a pending approval, a gate or another card: its press answers its own ask pause and nothing else.
 - **Read against the stored surface, never against the press.** On the resume pass the tool body runs again with the arguments the call was checkpointed with, rebuilds the surface and reads the answer against it: a button id it does not have presses nothing, a value for an input it does not have, or of another kind, is dropped, and the action, the tool and the arguments of the pressed button are the checkpoint's, not what the request carried.
 - **`call_tool` makes no call.** It may name only a tool the voice already holds, with arguments of at most 4,000 characters that are written or bound to the surface's own data and inputs, never to a reference, and the surface writes the tool and arguments out under the button's name. The press answers the pause; the tool's result tells the model that the person asked for that call with exactly those arguments and that the press is not an approval; the call the model then makes is an ordinary one that meets the voice's mounts, `approval.ask`, `writeTools` and the browser hook like any other.
@@ -457,13 +303,6 @@ A voice with `voices[].asks: true` (`docs/self-host/tenants.md`) may put a surfa
 - **In later turns.** The call and its outcome stay in the history the model reads (a pressed card's row holds the posted answer, so what was pressed is read back against its surface), and each card is also quoted with the retained answers (its title, what was pressed and filled in, or that it was not answered), so a summary does not lose it.
 - **Drawn** by `Chat/Surface/SurfaceView.tsx` on the card frame.
 - **Specs.** `present.spec.ts`, `present.integration.spec.ts` (a real run with the gate on), `api/server/controllers/agents/__tests__/present.e2e.spec.js` (the real resume route), `data-provider/src/a2ui/a2ui.spec.ts` and `Surface/__tests__/`.
-
-### What it does not change
-
-The approval ledger's decision codes (`approve`, `reject`, `edit`, `respond`) stay; a card's click writes the same row as the review
-panel's, with the effect and the card id as two more fields. The receipts, the 65,536-byte arguments cap, the policy lists and the
-browser guard's own question (`browser-gate-route.mjs`: a gated browser call is approved only against the one-shot yes the chat recorded for
-it) are untouched. A card is a way to answer the question the gate asks, never a second gate.
 
 ## How to add a tool to the lists
 

@@ -176,7 +176,7 @@ function SupportedWizard({
   const voices: Array<Record<string, any>> = state.config.voices ?? [];
   const roles: Array<Record<string, any>> = state.config.roles ?? [];
   // A change that carries a key or an app's secret needs the right to manage keys; the others carry no credential.
-  const canKeys = state.capabilities.includes('credentials.write');
+  const canKeys = state.ownKeys === true || state.capabilities.includes('credentials.write');
 
   const server = params.get('server') ?? '';
   const entries = catalog.data?.entries;

@@ -39,7 +39,9 @@ test("a key the service does not know, an edited claim and an edited signature a
   // Another installation's private key under this one's key id.
   assert.equal(verifyIdentity(signIdentity(WHO, { ...elsewhere.head, kid: KEYS.head.kid }, { now: NOW }), VERIFIER, { now: NOW }).reason, "bad signature");
   assert.equal(verifyIdentity(reclaimed(value, (claims) => ({ ...claims, uid: "someone-else" })), VERIFIER, { now: NOW }).reason, "bad signature");
-  assert.equal(verifyIdentity(`${value.slice(0, -2)}AA`, VERIFIER, { now: NOW }).ok, false);
+  const at = value.lastIndexOf(".") + 1;
+  const edited = `${value.slice(0, at)}${value[at] === "A" ? "B" : "A"}${value.slice(at + 1)}`;
+  assert.equal(verifyIdentity(edited, VERIFIER, { now: NOW }).reason, "bad signature");
 });
 
 test("another tenant's identity and one that names none are refused, though the head signed it", () => {

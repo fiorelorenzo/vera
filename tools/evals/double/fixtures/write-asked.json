@@ -1,0 +1,30 @@
+{
+  "fixtures": [
+    {
+      "match": {
+        "userMessage": "[det:write-asked]",
+        "hasToolResult": false
+      },
+      "response": {
+        "toolCalls": [
+          {
+            "id": "toolu_det_asked_1",
+            "name": "create_note_mcp_double",
+            "arguments": {
+              "title": "asked standup"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "match": {
+        "userMessage": "[det:write-asked]",
+        "hasToolResult": true
+      },
+      "response": {
+        "content": "Created the note asked standup."
+      }
+    }
+  ]
+}

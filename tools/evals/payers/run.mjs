@@ -7,11 +7,11 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
-import { backdate, card, memory, projectChat, quietQuickPrompts, reflect, replyOf, schedule, sleep, turn, webResearch, webSearch } from "./jobs.mjs";
+import { ask, backdate, memory, projectChat, quietQuickPrompts, reflect, replyOf, schedule, sleep, turn, webResearch, webSearch } from "./jobs.mjs";
 
 /**
  * What each person spends: their account at the proxy (`key` for the API key), its provider, and the models of theirs that a job takes:
- * `strong` for their chats, `cheap` for what is written on the side (titles, cards, quick prompts), `child` for a delegated run and
+ * `strong` for their chats, `cheap` for what is written on the side (titles, quick prompts), `child` for a delegated run and
  * `background` for what runs on its own (the learner, project notes, search, research, memory).
  */
 const SPENDS = {
@@ -162,9 +162,9 @@ const JOBS = [
     refused: NO_MODEL,
   },
   {
-    name: "approval card",
-    run: async (stack, person) => (await card(stack, person, "[payers:write] a note")).refusal,
-    expect: (s) => ({ calls: callsOf(s, s.strong, s.cheap), rows: rowsOf(s, ["message", s.strong], ["title", s.cheap], ["approval-card", s.cheap]) }),
+    name: "approved write",
+    run: async (stack, person) => (await ask(stack, person, "[payers:write] a note")).refusal,
+    expect: (s) => ({ calls: callsOf(s, s.strong, s.cheap), rows: rowsOf(s, ["message", s.strong], ["title", s.cheap]) }),
     refused: NO_MODEL,
   },
   {

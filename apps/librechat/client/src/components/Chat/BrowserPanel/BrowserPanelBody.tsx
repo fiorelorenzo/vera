@@ -2,7 +2,7 @@
  * TENANT-ONLY. Never goes upstream: see librechat/FORK.md in the Vera repo.
  *
  * What the browser panel shows inside the right panel slot (`components/RightPanel`): the agent's
- * Chrome profiles as chips, the questions a profile is waiting on, one large picture of the chosen tab that follows the
+ * Chrome profiles as chips, one large picture of the chosen tab that follows the
  * page near live and cross-fades between frames, the profile's tabs as a strip of thumbnails (each keeps its last
  * picture), the chosen tab's navigation history, and the one thing a person can do here besides look: take control. Taking
  * control swaps the picture for the profile's screen itself (`ScreenView`), inside the panel, with a banner that says so.
@@ -15,10 +15,10 @@
 import { useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { useAtomValue } from 'jotai';
+import { useSetRecoilState } from 'recoil';
 import { EyeOff, Monitor } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Constants } from 'librechat-data-provider';
-import type { Agents } from 'librechat-data-provider';
 import type { TranslationKeys } from '~/hooks';
 import { AuthContext } from '~/hooks/AuthContext';
 import { useLocalize } from '~/hooks';
@@ -26,26 +26,19 @@ import { useActivity } from '~/hooks/Activity';
 import { useBrowserPictures } from '~/hooks/useBrowserLive';
 import { Logo, useBrowserPalette } from '~/components/Logo';
 import type { LogoPaletteMap, LogoRef } from '~/components/Logo';
-import AskStack from '~/components/Chat/Asks/AskStack';
 import { Loading } from '~/components/Loading';
 import type { RightPanelIntent } from '~/components/RightPanel/rightPanelModel';
 import { pendingApprovalActionFamily } from '@librechat/chat/react';
-import { QuestionBand } from '~/components/Chat/Messages/Content/ToolResultCards/BrowserSessionCard';
-import {
-  browserServerOf,
-  hostOf,
-  isAllBrowserAction,
-  splitMountedTool,
-} from '~/components/Chat/Messages/Content/ToolResultCards/browserSessions';
-import type { BrowserAsk } from '~/components/Chat/Messages/Content/ToolResultCards/browserSessions';
-import { isRecord, parseJson } from '~/components/Chat/Messages/Content/ToolResultCards/safe';
+import { browserServerOf } from '~/components/Chat/Messages/Content/ToolResultCards/browserSessions';
+import { useOptionalRightPanel } from '~/components/RightPanel/RightPanelContext';
+import { focusQuestion } from '~/components/Chat/approval/focusQuestion';
 import { ChatContext } from '~/Providers/ChatContext';
 import { cn } from '~/utils';
+import store from '~/store';
 import { BrowserLiveContext } from './BrowserLiveContext';
 import {
   HIDDEN_TITLE,
   badgeOf,
-  frontTab,
   hostOfUrl,
   isBlankTab,
   pictureAgeSeconds,
@@ -94,37 +87,6 @@ const DECODE_PATIENCE_MS = 1500;
 
 /** How long the outgoing frame stays under the incoming one, a little longer than the fade. */
 const FADE_MS = 400;
-
-/** The confirmations the pending tool approval holds for one profile's calls, as the chat's own band reads them. */
-export function profileAsks(
-  pendingAction: Agents.PendingAction | null,
-  profile: LiveProfile,
-): BrowserAsk[] {
-  if (pendingAction?.payload.type !== 'tool_approval') {
-    return [];
-  }
-  const current = hostOfUrl(frontTab(profile)?.url ?? '') || undefined;
-  return pendingAction.payload.action_requests.flatMap((request) => {
-    const mount = splitMountedTool(request.name);
-    if (mount == null || browserServerOf(request.name) !== profile.name) {
-      return [];
-    }
-    const args =
-      typeof request.arguments === 'string' ? parseJson(request.arguments) : request.arguments;
-    const url = isRecord(args) ? args.url : undefined;
-    const navigates = mount.tool === 'navigate_page' || mount.tool === 'new_page';
-    const target = navigates ? hostOf(url) : undefined;
-    return [
-      {
-        id: request.tool_call_id,
-        tool: mount.tool,
-        host: navigates ? target : current,
-        neutral: navigates && target == null,
-        description: typeof request.description === 'string' ? request.description : undefined,
-      },
-    ];
-  });
-}
 
 /** "Live", or "12 s ago": ticks on its own once a second, and only while it is on screen. */
 function AgeChip({
@@ -578,8 +540,6 @@ export default function BrowserPanelBody({
   const [released, setReleased] = useState<string | null>(null);
   /** The profile whose control was just handed back: the footer says so until the person does something else. */
   const [handedBack, setHandedBack] = useState<string | null>(null);
-  /** The question a link pointed at; kept after the link's intent is used, until another one comes. */
-  const [askFocus, setAskFocus] = useState<string | null>(null);
   /** The shape of each profile's pictures, so the stage keeps its height between frames. */
   const [ratios, setRatios] = useState<Record<string, number>>({});
 
@@ -588,21 +548,20 @@ export default function BrowserPanelBody({
   const tab = resolved?.tab;
   const pictures = useBrowserPictures(profile?.name ?? null, profile?.tabs ?? [], true);
   const palette = useBrowserPalette();
-  const asks = useMemo(
-    () => (profile == null ? [] : profileAsks(pendingAction, profile)),
-    [pendingAction, profile],
-  );
+  /** The profiles whose browser calls wait for a yes: asked in the chat, above the composer, never here. */
   const askNames = useMemo(
     () =>
       new Set(
-        (live?.state?.profiles ?? [])
-          .filter((candidate) => profileAsks(pendingAction, candidate).length > 0)
-          .map((candidate) => candidate.name),
+        pendingAction?.payload.type === 'tool_approval'
+          ? pendingAction.payload.action_requests.flatMap(
+              (request) => browserServerOf(request.name) ?? [],
+            )
+          : [],
       ),
-    [pendingAction, live?.state],
+    [pendingAction],
   );
-  const payload = pendingAction?.payload.type === 'tool_approval' ? pendingAction.payload : null;
-  const answerable = payload != null && isAllBrowserAction(payload);
+  const panelMode = useOptionalRightPanel()?.mode;
+  const setPanel = useSetRecoilState(store.rightPanel);
 
   // A link or a push that asked for a profile (by its mount name or its host name), its screen and a question.
   const state = live?.state ?? null;
@@ -618,7 +577,6 @@ export default function BrowserPanelBody({
     const away = shownScreen.current != null && shownScreen.current !== target?.name;
     if (target != null && !(intent.auto === true && away)) {
       select({ profile: target.name });
-      setAskFocus(intent.ask);
       if (intent.control && target.handoffProfile != null) {
         setReleased(null);
         setStartedOff(target.running ? null : target.name);
@@ -744,7 +702,7 @@ export default function BrowserPanelBody({
   /** Every profile that waits for the person: a question of the assistant, or a handoff somebody asked them to take. */
   const waitingNames = new Set([...askNames, ...handoffs]);
   const elsewhere = profiles.filter(
-    (candidate) => candidate.name !== profile.name && waitingNames.has(candidate.name),
+    (candidate) => candidate.name !== profile.name && handoffs.includes(candidate.name),
   );
   let emptyKey: TranslationKeys = 'com_ui_browser_live_empty_no_picture';
   if (!profile.running) {
@@ -840,6 +798,28 @@ export default function BrowserPanelBody({
   );
 
   // Always mounted, so that what appears in it is announced.
+  /** The one line a browser question leaves here: it goes to the question, closing a sheet that covers it. */
+  const leadToQuestion = () => {
+    if (panelMode === 'sheet') {
+      setPanel(null);
+    }
+    focusQuestion(panelMode === 'sheet');
+  };
+  const question =
+    askNames.size === 0 ? null : (
+      <button
+        type="button"
+        onClick={leadToQuestion}
+        data-testid="browser-live-question"
+        className={cn(
+          'border-border-light bg-surface-secondary text-text-primary min-h-11 w-full shrink-0 border-b px-3 text-left text-sm font-medium underline underline-offset-4',
+          FOCUS_RING,
+        )}
+      >
+        {localize('com_ui_browser_live_question')}
+      </button>
+    );
+
   const banner = (
     <div
       aria-live="polite"
@@ -875,6 +855,7 @@ export default function BrowserPanelBody({
       <>
         {!typing && chips}
         {!typing && banner}
+        {!typing && question}
         <div
           role="tabpanel"
           id={panelId}
@@ -915,29 +896,10 @@ export default function BrowserPanelBody({
       >
         {chips}
         {banner}
+        {question}
 
         <div role="tabpanel" id={panelId} aria-labelledby={`${chipsId}-${profile.name}`}>
           <PanelActivity conversationId={conversationId} profile={profile.name} />
-          <AskStack
-            scope={{ profile: profile.handoffProfile ?? profile.name }}
-            focusId={askFocus}
-            className="px-3 pt-2.5"
-          />
-          {asks.length > 0 && (
-            <div className="px-3 pt-2.5" data-testid="browser-live-asks">
-              {asks.map((ask) => (
-                <div key={ask.id} className="[&>div]:mx-0">
-                  <QuestionBand
-                    ask={ask}
-                    actionId={pendingAction?.actionId ?? ''}
-                    answerable={answerable}
-                    conversationId={conversationId}
-                  />
-                </div>
-              ))}
-            </div>
-          )}
-
           <div
             className={cn(
               'bg-surface-secondary relative m-3 mb-0 w-full max-w-[calc(100%-1.5rem)] overflow-hidden rounded-md border',

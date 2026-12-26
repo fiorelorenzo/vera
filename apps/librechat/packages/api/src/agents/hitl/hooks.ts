@@ -1,6 +1,7 @@
 import type { AppConfig } from '@librechat/data-schemas';
 import type { HookCallback } from '@librechat/agents';
 import { resolveTenantPlaceholders } from '~/utils/tenantPlaceholders';
+import type { GuardAsk } from './question';
 
 /**
  * Per-run context handed to a {@link ToolApprovalHookFactory} when a run is built. It carries
@@ -28,8 +29,8 @@ export interface ToolApprovalHookContext {
   tenantId?: string;
   /** The resolved app config for the request. */
   appConfig?: AppConfig;
-  /** TENANT-ONLY: a hook that asks tells the host what class of action it asks about, by the call's id. */
-  noteAsk?: (toolCallId: string, ask: { class?: string }) => void;
+  /** TENANT-ONLY: a hook that asks tells the host what it read of the action it asks about, by the call's id. */
+  noteAsk?: (toolCallId: string, ask: GuardAsk) => void;
 }
 
 /**
