@@ -18,7 +18,7 @@ Una funzione lasciata **Come oggi** non dà niente alle app. Scelto un livello, 
 
 ## App e programmi
 
-- **Un'app** accede a nome di una persona e usa le funzioni che quella persona ha aperto, entro i tuoi limiti. Quello che è aperto per scrivere o inviare lo fa senza chiedere, e ogni chiamata di questo tipo viene registrata. Non può ancora chiedere a una voce. Pagare, e cancellare ciò che non si può recuperare, non le vengono mai offerti.
+- **Un'app** accede a nome di una persona e usa le funzioni che quella persona ha aperto, entro i tuoi limiti. Quello che è aperto per scrivere o inviare lo fa senza chiedere, e ogni chiamata di questo tipo viene registrata. Può anche chiedere alle voci che la persona ha aperto: la voce risponde con tutto quello che può leggere, e tutto ciò che non è lettura aspetta il sì della persona in Vera. Pagare, e cancellare ciò che non si può recuperare, non le vengono mai offerti.
 - **Un programma** usa una chiave per programmi, una chiave API agente creata in **Impostazioni**, **Account**, **Chiavi API agente**, dove il ruolo lo permette. Può chiedere solo alle voci aperte dalla sua persona. I livelli non limitano cosa fa quella voce: ciò per cui è impostata a chiedere lì è bloccato, e gli altri suoi strumenti si eseguono.
 
 ## Spegnerlo

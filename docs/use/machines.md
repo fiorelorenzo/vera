@@ -1,6 +1,6 @@
 # Your machines
 
-Connect the computer where your coding tools run, and they get your memory, skills and rules.
+Connect the computer where your coding tools run, and they get your memory, skills and rules. It takes a permission ([Connecting your accounts](connected-accounts.md)).
 
 ## Connect one
 

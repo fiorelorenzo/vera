@@ -30,6 +30,8 @@ Where the installation allows access from outside:
 3. The app brings you back to sign in and say for how long.
 4. Under **What is open**, set each function to **Closed**, **Read**, **Write** or **Send**, as far as the installation allows.
 
-An app gets what you open at once. What you open to write or send, it does without asking you, and every such call is recorded. Apps cannot ask a voice yet: opening a voice is for your program keys.
+An app gets what you open at once. What you open to write or send, it does without asking you, and every such call is recorded. If Vera does not know the app, she says so: accept only if you started it yourself.
+
+You can also open a voice, for apps and your program keys to ask. The voice answers with whatever it can read, whatever your other switches say. A voice an app asks still waits for your yes before it writes or sends.
 
 **Who can get in** also lists what can reach what is yours, and lets you end it.

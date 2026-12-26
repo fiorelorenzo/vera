@@ -24,3 +24,7 @@ Sulla riga della persona:
 - **Rimuovi accesso**: resta fuori lo stesso giorno e i suoi dati si conservano. Per cancellarli, [cancella la persona](erasing-a-person.md).
 
 **Ospiti esterni** elenca chi è stato invitato a leggere ciò che è stato condiviso con lui: lì si termina o si estende.
+
+## Cosa si può collegare
+
+In **Cosa si può collegare** imposta per ogni tipo di account **Chi può collegarlo**: **Solo gli amministratori** (così parte un'installazione nuova), **Tutti** o alcuni ruoli. **Dai tutto a tutti** lo fa in un colpo. Gli amministratori possono sempre, e ciò che è già collegato resta. Un'installazione fatta prima di questi permessi lascia computer, piani Claude e ChatGPT e GitHub aperti a tutti finché non ne togli uno.

@@ -30,6 +30,8 @@ Dove l'installazione permette l'accesso da fuori:
 3. L'app ti riporta ad accedere e a dire per quanto.
 4. In **Cosa è aperto** imposta ogni funzione su **Chiuso**, **Leggere**, **Scrivere** o **Inviare**, fin dove l'installazione permette.
 
-Un'app riceve subito quello che apri. Quello che apri per scrivere o inviare lo fa senza chiedertelo, e ogni chiamata di questo tipo viene registrata. Le app non possono ancora chiedere a una voce: aprire una voce serve alle tue chiavi per programmi.
+Un'app riceve subito quello che apri. Quello che apri per scrivere o inviare lo fa senza chiedertelo, e ogni chiamata di questo tipo viene registrata. Se Vera non conosce l'app, lo dice: accetta solo se l'hai avviata tu.
+
+Puoi aprire anche una voce, perché le app e le tue chiavi per programmi possano chiederle. La voce risponde con tutto quello che può leggere, qualunque cosa dicano gli altri interruttori. Una voce a cui chiede un'app aspetta comunque il tuo sì prima di scrivere o inviare.
 
 **Chi può entrare** elenca anche cosa può raggiungere ciò che è tuo e permette di chiuderlo.

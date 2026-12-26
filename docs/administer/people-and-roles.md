@@ -24,3 +24,7 @@ On the person's row:
 - **Remove access**: they are locked out the same day and their data is kept. To delete it, [erase the person](erasing-a-person.md).
 
 **Guests from outside** lists people invited to read what was shared with them: end or extend them there.
+
+## What people may connect
+
+Under **What people may connect**, set for each kind of account **Who can connect it**: **Administrators only** (how a new installation starts), **Everybody**, or some roles. **Give everything to everybody** does it in one press. Administrators always can, and what is already connected stays. An installation made before these permissions keeps computers, Claude and ChatGPT plans and GitHub open to everybody until you first take one away.

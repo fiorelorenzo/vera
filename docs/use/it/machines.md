@@ -1,6 +1,6 @@
 # Le tue macchine
 
-Collega il computer dove girano i tuoi strumenti di coding, e riceveranno la tua memoria, le skill e le regole.
+Collega il computer dove girano i tuoi strumenti di coding, e riceveranno la tua memoria, le skill e le regole. Serve un permesso ([Collegare i tuoi account](connected-accounts.md)).
 
 ## Collegarne una
 
