@@ -12,8 +12,8 @@ import { SERVICES } from "./service-spec.mjs";
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const compose = parse(readFileSync(join(ROOT, "deploy/compose/compose.yml"), "utf8"), { merge: true });
 const KEY_READERS = new Set(["src/secrets/identity-service.mjs", "src/secrets/identity-key.mjs"]);
-// Not followed: read only to render files (the CLI's render, the env render), or only when a run asks for a GitHub token (which only dispatch does).
-const NOT_AT_RUN_TIME = new Set(["src/render/render-env.mjs", "src/cli/lib/render.mjs", "src/tenant/github-settings.mjs"]);
+// Not followed: read only to render files (the CLI's render, the env render).
+const NOT_AT_RUN_TIME = new Set(["src/render/render-env.mjs", "src/cli/lib/render.mjs"]);
 // A service that runs the CLI runs one of its commands, and the CLI's entry imports every command: its closure says nothing about that one.
 const CLI = "src/cli/bin/veractl.mjs";
 
