@@ -10,6 +10,7 @@ import {
   Globe,
   History as HistoryIcon,
   KeyRound,
+  Mail as MailIcon,
   Palette,
   HardDrive,
   Plug,
@@ -60,6 +61,7 @@ import Skills from './areas/Skills';
 import Voices from './areas/Voices';
 import Backup from './areas/Backup';
 import Storage from './areas/Storage';
+import Mail from './areas/Mail';
 import Updates from './areas/Updates';
 import SignIn from './areas/SignIn';
 import type { AreaProps } from './areas/types';
@@ -158,6 +160,13 @@ const AREAS: Area[] = [
     title: 'com_tenant_settings_area_login',
     text: 'com_tenant_settings_area_login_text',
     View: SignIn,
+  },
+  {
+    id: 'mail',
+    icon: MailIcon,
+    title: 'com_tenant_settings_area_mail',
+    text: 'com_tenant_settings_area_mail_text',
+    View: Mail,
   },
   {
     id: 'features',

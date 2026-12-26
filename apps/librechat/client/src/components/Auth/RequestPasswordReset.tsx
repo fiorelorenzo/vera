@@ -77,7 +77,7 @@ function RequestPasswordReset() {
     return null;
   }
 
-  if (!startupConfig.emailEnabled) {
+  if (!startupConfig.emailEnabled && !startupConfig.mailResetEnabled) {
     return (
       <BodyTextWrapper unavailable>
         <ResetPasswordBodyText unavailable />

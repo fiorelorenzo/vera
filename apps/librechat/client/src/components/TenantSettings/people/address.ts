@@ -79,6 +79,7 @@ const CODES = [
   'not_listed',
   'forbidden',
   'owner',
+  'owner_only',
   'beyond',
   'sync_account',
   'same_address',

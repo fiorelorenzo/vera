@@ -4178,6 +4178,8 @@ export type TStartupConfig = {
   memoryBrowserEnabled?: boolean;
   /** Product patch: apps outside Vera may be let in (`features.outside`), so the settings offer the page of who is in. */
   outsideEnabled?: boolean;
+  /** Product patch: a password link can be mailed (`tenantMailReset.js`). */
+  mailResetEnabled?: boolean;
   /** The tenant has a group memory next to each person's own (the memory view's second tab). */
   memoryGroupEnabled?: boolean;
   /** Product patch: this deployment mounts the box's artifacts directory, so the head offers the artifacts page. */

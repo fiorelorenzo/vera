@@ -3,12 +3,23 @@ import { Button, Input } from '@librechat/client';
 import { Check, Copy } from 'lucide-react';
 import { Callout, CONTROL } from '../ui';
 import type { MadeLink } from './invites';
+import { MailNote } from './MailNote';
+import type { MailState } from './MailNote';
 import { useLocalize } from '~/hooks';
+import type { TranslationKeys } from '~/hooks';
 import { formatWhen } from '~/utils';
 
+/** What the reminder under the link says: whether mail is on at all, and whether it left. */
+function onceKey(mail: MailState | undefined): TranslationKeys {
+  if (mail === undefined) return 'com_tenant_settings_people_link_once';
+  return mail.state === 'sent'
+    ? 'com_tenant_settings_people_link_once_mailed'
+    : 'com_tenant_settings_people_link_once_unmailed';
+}
+
 /**
- * A link just made, shown once: the field to copy from, the day it stops working and the reminder that it is not shown again and
- * that no email was sent. The page keeps it in memory only; the head stores a hash, so there is nothing to show a second time.
+ * A link just made, shown once: the field to copy from, the day it stops working, whether it was mailed and the reminder that it is
+ * not shown again. The page keeps it in memory only; the head stores a hash, so there is nothing to show a second time.
  */
 export function LinkPanel({ made, language }: { made: MadeLink; language: string }) {
   const t = useLocalize();
@@ -53,9 +64,8 @@ export function LinkPanel({ made, language }: { made: MadeLink; language: string
           date: formatWhen(made.expiresAt, language),
         })}
       </p>
-      <Callout tone="warn">
-        {t('com_tenant_settings_people_link_once', { email: made.email })}
-      </Callout>
+      <MailNote mail={made.mail} />
+      <Callout tone="warn">{t(onceKey(made.mail), { email: made.email })}</Callout>
       <span role="status" className="sr-only">
         {copied ? t('com_ui_copied') : ''}
       </span>
