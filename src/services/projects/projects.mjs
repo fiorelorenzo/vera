@@ -68,10 +68,10 @@ export function createProjects({ store, records, frame = () => ({}), proposals, 
 
   /**
    * A repository a project has never had starts from its owner's frame, else the installation's. Someone who only reads it leaves
-   * it unstarted, and so does an app outside Vera.
+   * it unstarted, and so does an app outside Vera that only reads.
    */
-  async function seed(caller, project) {
-    if (project.access === "viewer" || caller.machine === OUTSIDE_CALLER || store.exists(project.id)) return;
+  async function seed(caller, project, { writing = false } = {}) {
+    if (project.access === "viewer" || (caller.machine === OUTSIDE_CALLER && !writing) || store.exists(project.id)) return;
     const own = `${FRAME}-${project.userId}`;
     const mine = project.id === own ? [] : await store.files(own);
     const changes = mine.length
@@ -155,7 +155,7 @@ export function createProjects({ store, records, frame = () => ({}), proposals, 
 
   async function write(caller, id, changes, actor, meta) {
     const project = await openToWrite(caller, id);
-    await seed(caller, project);
+    await seed(caller, project, { writing: true });
     return store.write(project.id, changes, actor, meta);
   }
 
@@ -194,7 +194,7 @@ export function createProjects({ store, records, frame = () => ({}), proposals, 
   /** A new note under `notes/`, never over another one. */
   async function addNote(caller, id, { title, content, date }, actor) {
     const project = await openToWrite(caller, id);
-    await seed(caller, project);
+    await seed(caller, project, { writing: true });
     const slug = title.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "").slice(0, 60) || "note";
     const taken = new Set((await store.files(project.id)).map((file) => file.path));
     let path = `notes/${date}-${slug}.md`;

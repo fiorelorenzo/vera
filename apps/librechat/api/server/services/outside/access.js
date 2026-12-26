@@ -357,7 +357,14 @@ function startOutsideSweep() {
   return run();
 }
 
+/** The name an access was let in under: the app's own claim. */
+async function nameOf(grantId) {
+  const record = await accessModel().findOne({ grantId }, 'name').lean();
+  return record?.name ?? 'an app';
+}
+
 module.exports = {
+  nameOf,
   mayConnect,
   mayLetIn,
   personFor,

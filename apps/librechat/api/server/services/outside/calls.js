@@ -2,7 +2,8 @@
  * TENANT-ONLY. Never goes upstream: see docs/outside-doors.md, rule R1.
  *
  * One row for every call of a tool by an app: who, which app and access, which tool of which function, how it ended and when.
- * Never an argument or an answer; of the answer, only how long it was, which the limits add up. Kept for ninety days, as a paired
+ * Never an argument or an answer, except the ids and names that say what a write
+ * changed; of the answer, only how long it was, which the limits add up. Kept for ninety days, as a paired
  * machine's calls are.
  */
 const mongoose = require('mongoose');
@@ -24,6 +25,10 @@ function callModel() {
       function: { type: String, default: null },
       /** `ok`, `error`, `refused` for a tool that is not there for this person now, or `limited` for a call past a limit. */
       outcome: { type: String, required: true },
+      /** `write` or `send` for a call that changes something; null for a read. */
+      level: { type: String, default: null },
+      /** What a write changed, as ids and names: never what was written. */
+      target: { type: String, default: null },
       /** Characters answered. */
       size: { type: Number, default: 0 },
       at: { type: Date, default: Date.now },

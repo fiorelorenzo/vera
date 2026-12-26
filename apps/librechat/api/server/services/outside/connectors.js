@@ -1,7 +1,7 @@
 /**
  * TENANT-ONLY. Never goes upstream: see docs/outside-doors.md, "Connectors".
  *
- * The read tools of the connectors a person opened, as tools of `/mcp`. Which connectors are theirs and which level each tool belongs
+ * The tools of the connectors a person opened, as tools of `/mcp`: each within the level the connector is open at. Which connectors are theirs and which level each tool belongs
  * to is the Settings service's answer (it has the tenant file and the catalog), asked again for every request. The work is the head's
  * own connection as the person, the one a paired machine's relay uses (`machineConnectors.js`, `tenantMcpCall.js`): the person's
  * credential, their voices' holds, the tool policy and the tool watch, so no credential of a connector leaves the head.
@@ -15,6 +15,7 @@ const { Constants } = require('librechat-data-provider');
 const { identityHeaders } = require('~/server/services/tenantIdentity');
 const { fetchAgain } = require('~/server/services/relayPipe');
 const { Problem } = require('./problem');
+const { covers } = require('./levels');
 
 /** The most connector tools listed one by one; past it they are found with a search and called by name. */
 const LISTED_MAX = 100;
@@ -131,8 +132,9 @@ async function levelsOf(person, tools) {
 }
 
 /**
- * Whether the head's own policy keeps this call from running with nobody to ask: denied, a tool nobody looked at since its connector
- * changed, or one a chat would ask about. Without `args`, a rule on a call's arguments is left to the call.
+ * How the head's own policy holds this call: `never` when it is denied or the tool was not looked at since its connector changed,
+ * `asks` when a chat would ask about it, else null. A read that asks in a chat is not made with nobody to ask; a write or a send
+ * the person opened the connector to is. Without `args`, a rule on a call's arguments is left to the call.
  */
 async function withheld(context, connector, tool, args) {
   const {
@@ -146,19 +148,19 @@ async function withheld(context, connector, tool, args) {
   const policy = context.req.config?.endpoints?.agents?.toolApproval;
   const name = `${tool}${Constants.mcp_delimiter}${normalizeServerName(connector)}`;
   if (toolWatchAsks(policy, name)) {
-    return true;
+    return 'never';
   }
   if (!isHITLEnabled(policy)) {
-    return false;
+    return null;
   }
   const decision = await approvalOf(policy, connector)(tool, args);
   if (decision !== 'ask') {
-    return decision !== 'allow';
+    return decision === 'allow' ? null : 'never';
   }
-  return (
-    args !== undefined ||
+  return args !== undefined ||
     (readCallRules(policy, name).length === 0 && askCallRules(policy, name).length === 0)
-  );
+    ? 'asks'
+    : null;
 }
 
 /** The person's connection to one connector and the tools of it an app could be offered, before their levels. */
@@ -177,8 +179,10 @@ async function held(context, entry) {
     (tool) =>
       typeof tool?.name === 'string' && !isToolHiddenFromModel(tool) && holdsTool(entry, tool.name),
   );
-  const kept = await Promise.all(tools.map((tool) => withheld(context, entry.name, tool.name)));
-  return tools.filter((_tool, index) => !kept[index]).map((tool) => ({ entry, tool }));
+  const holds = await Promise.all(tools.map((tool) => withheld(context, entry.name, tool.name)));
+  return tools
+    .map((tool, index) => ({ entry, tool, holds: holds[index] }))
+    .filter((each) => each.holds !== 'never');
 }
 
 const fromEnv = (value) => value.replace(/\$\{(\w+)\}/g, (_match, name) => process.env[name] ?? '');
@@ -285,12 +289,48 @@ function cleanAnswer(whole, secrets, prefixes) {
   };
 }
 
+/** Whether a connector open at `open` gets a tool, or a call, of `level` that the head holds as `holds`. */
+const given = (open, level, holds) =>
+  covers(open, level) && !(holds === 'never' || (holds === 'asks' && level === 'read'));
+
+const ID_KEY = /(^|_)(id|ids)$|[a-z]Ids?$/;
+const ID_VALUE = /^[\w.:/#-]{1,100}$/;
+
+/** What a call is about, as the ids among its arguments and, of something new, in its answer: never anything it wrote. */
+function targetsOf(args) {
+  return Object.entries(args ?? {})
+    .filter(([key]) => ID_KEY.test(key))
+    .flatMap(([key, value]) =>
+      (Array.isArray(value) ? value.slice(0, 10) : [value])
+        .filter((each) => ['string', 'number'].includes(typeof each) && ID_VALUE.test(String(each)))
+        .map((each) => `${key}=${each}`),
+    );
+}
+
+function idAnswered(text) {
+  try {
+    const { id } = JSON.parse(text);
+    return ['string', 'number'].includes(typeof id) && ID_VALUE.test(String(id))
+      ? [`id=${id}`]
+      : [];
+  } catch {
+    return [];
+  }
+}
+
 /** One call of a listed tool: its arguments judged again, then made as the person. */
-async function invoke(person, context, { entry, tool }, args) {
+async function invoke(person, context, { entry, tool, open }, args, call) {
   const { invokeTool, isSignInError, REASONS } = require('~/server/services/tenantMcpCall');
   const [level] = await levelsOf(person, [{ ...asJudged(entry, tool), args }]);
-  if (level !== 'read' || (await withheld(context, entry.name, tool.name, args))) {
-    throw new Problem('With these arguments the call does more than read, so it is not made.');
+  if (!given(open, level, await withheld(context, entry.name, tool.name, args))) {
+    throw new Problem(
+      'With these arguments the call does more than this person allowed, so it is not made.',
+    );
+  }
+  const targets = targetsOf(args);
+  const target = () => [`${entry.name}:${tool.name}`, ...targets].join(' ');
+  if (level !== 'read') {
+    await call.writing(level, target());
   }
   const config = context.setup.mcpConfig[entry.name];
   let raw;
@@ -318,6 +358,10 @@ async function invoke(person, context, { entry, tool }, args) {
     texts.length === 0 && raw.structuredContent != null
       ? JSON.stringify(raw.structuredContent)
       : texts.map((part) => part.text).join('\n');
+  if (level !== 'read') {
+    targets.push(...idAnswered(whole));
+    call.target = target();
+  }
   const secrets = await secretsOf(person, entry.name, config);
   return {
     connector: config.title || entry.name,
@@ -327,7 +371,7 @@ async function invoke(person, context, { entry, tool }, args) {
   };
 }
 
-function toTool(person, context, found) {
+function toTool(person, context, found, level) {
   const { entry, tool } = found;
   const title = context.setup.mcpConfig[entry.name].title || entry.name;
   return {
@@ -335,12 +379,14 @@ function toTool(person, context, found) {
     function: `connector:${entry.name}`,
     note: UNTRUSTED,
     openWorld: true,
+    level,
+    declared: tool.annotations,
     description: `From ${title}, a service outside Vera. ${String(tool.description ?? '')}`.slice(
       0,
       DESCRIPTION_MAX,
     ),
     inputSchema: servedSchema(tool),
-    run: (_person, args) => invoke(person, context, found, args),
+    run: (_person, args, call) => invoke(person, context, found, args, call),
   };
 }
 
@@ -348,11 +394,12 @@ const words = (value) => value.toLowerCase().split(/\s+/).filter(Boolean);
 
 /** The two tools that stand for the connectors' when there are more than are listed. */
 function finder(tools) {
+  const writing = tools.some((tool) => tool.level !== 'read');
   return [
     {
       name: FIND,
       function: 'connectors',
-      description: `Search the ${tools.length} read tools of the person's connectors by words. Answers each tool's name, description and input schema, to call with ${USE}.`,
+      description: `Search the ${tools.length} tools of the person's connectors by words. Answers each tool's name, description and input schema, to call with ${USE}.`,
       inputSchema: {
         type: 'object',
         properties: { query: { type: 'string', minLength: 1, maxLength: 200 } },
@@ -382,7 +429,8 @@ function finder(tools) {
     {
       name: USE,
       function: 'connectors',
-      description: `Call a read tool of a connector by the name ${FIND} gave.`,
+      description: `Call a tool of a connector by the name ${FIND} gave.`,
+      ...(writing ? { level: 'write', destructive: true } : {}),
       inputSchema: {
         type: 'object',
         properties: { name: { type: 'string' }, arguments: { type: 'object' } },
@@ -424,10 +472,12 @@ async function awaitingSignIn(person, names) {
 }
 
 /**
- * The tools of the connectors `names` (the ones the person has open now) for this request. `asked` is the name a call gives: only the
- * connectors it can belong to are then connected to. Listing (no `asked`) past `LISTED_MAX` answers the finder in their place.
+ * The tools of the connectors in `open` (the ones the person has open now, each with its level) for this request. `asked` is the name
+ * a call gives: only the connectors it can belong to are then connected to. Listing (no `asked`) past `LISTED_MAX` answers the
+ * finder in their place.
  */
-async function connectorTools(person, names, asked) {
+async function connectorTools(person, open, asked) {
+  const names = [...open.keys()];
   if (names.length === 0 || settingsTarget() === null) {
     return [];
   }
@@ -467,9 +517,14 @@ async function connectorTools(person, names, asked) {
     person,
     found.map(({ entry, tool }) => asJudged(entry, tool)),
   );
-  const tools = found
-    .filter((_each, index) => levels[index] === 'read')
-    .map((each) => toTool(person, context, each));
+  /* The level listed is the lowest any call of the tool can have: each call is judged again with its arguments. */
+  const tools = found.flatMap((each, index) => {
+    const level = levels[index];
+    const reached = open.get(each.entry.name);
+    return given(reached, level, each.holds)
+      ? [toTool(person, context, { ...each, open: reached }, level)]
+      : [];
+  });
   if (asked === undefined) {
     return tools.length > LISTED_MAX ? finder(tools) : tools;
   }
