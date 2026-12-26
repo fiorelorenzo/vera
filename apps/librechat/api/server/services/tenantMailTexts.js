@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/head/mail.md.
+ * TENANT-ONLY. Never goes upstream: see docs/administer/mail.md.
  *
  * The words of the mails the head sends for accounts, in English and Italian, as plain text and as the same text in simple HTML. The
  * installation's name and mark head each one. No colour is set (a client draws it in its own, light or dark), no picture is fetched from
@@ -214,6 +214,8 @@ function composeMail(kind, language, values) {
   const html = [
     `<!doctype html><html lang="${lang}"><head><meta charset="utf-8">`,
     '<meta name="viewport" content="width=device-width,initial-scale=1">',
+    /* A client in dark draws its own dark page and ink: nothing here sets a colour. */
+    '<meta name="color-scheme" content="light dark">',
     `<title>${escapeHtml(subject)}</title></head>`,
     '<body style="margin:0;font-family:sans-serif;font-size:16px;line-height:1.5">',
     '<div style="max-width:480px;margin:0 auto;padding:24px 16px">',

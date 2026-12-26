@@ -3,7 +3,7 @@ import { apiBaseUrl, request } from 'librechat-data-provider';
 import { useSecretCall } from './useSecretCall';
 
 /**
- * The Email area's calls to the head, which alone sends mail (`docs/head/mail.md`). The settings themselves are saved like every other,
+ * The Email area's calls to the head, which alone sends mail (`docs/administer/mail.md`). The settings themselves are saved like every other,
  * so this sits under the Settings area's own cache key and a save reads it again.
  */
 const KEY = ['tenant-settings', 'mail'] as const;

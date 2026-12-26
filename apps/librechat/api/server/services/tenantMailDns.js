@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/head/mail.md ("The sender's domain").
+ * TENANT-ONLY. Never goes upstream: see docs/administer/mail.md ("Your sender domain").
  *
  * The DNS records a sender's domain needs so mail is not taken for a forgery, and whether they are there, asked when the person asks.
  * SPF and DMARC are read by their well known names; a DKIM key sits under a selector only the mail service knows, so it is checked when
@@ -88,7 +88,7 @@ async function checkDns({ from, dkimSelector }, { resolver } = {}) {
   return {
     domain,
     records: [
-      { id: 'spf', name: domain, value: 'v=spf1 include:<mail service> ~all', ...spf },
+      { id: 'spf', name: domain, value: 'v=spf1 include:<…> ~all', ...spf },
       {
         id: 'dkim',
         name: `${selector || '<selector>'}._domainkey.${domain}`,

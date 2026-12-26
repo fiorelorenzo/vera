@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/head/mail.md.
+ * TENANT-ONLY. Never goes upstream: see docs/administer/mail.md.
  *
  * What the Settings area's Email page asks the head, which alone sends mail. Mounted at `/api/tenant/mail`; every call needs a session
  * and answers 404 unless the tenant layer is on. The settings themselves are saved like every other (`PUT` of the tenant file through

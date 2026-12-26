@@ -1,4 +1,4 @@
-// The Email page of Settings (docs/head/mail.md): the rules of a change to `mail` and its password. The installation's owner alone changes them: whoever
+// The Email page of Settings (docs/administer/mail.md): the rules of a change to `mail` and its password. The installation's owner alone changes them: whoever
 // runs the server account mail goes through reads every password link, the owner's too. The password goes to the vault like every credential, under
 // `MAIL_PASSWORD_REF`; sending, the test included, is the head's.
 import { ownerEmail, normalizeEmail } from "../../tenant/capabilities.mjs";

@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/head/mail.md.
+ * TENANT-ONLY. Never goes upstream: see docs/administer/mail.md.
  *
  * "Forgot password?" where mail is configured: the head's own link (single use, in the fragment, an hour) instead of upstream's reset, and
  * the same answer for every address, given before anything is looked up, so neither the words nor the time say whether an account exists.

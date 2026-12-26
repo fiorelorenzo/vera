@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/head/mail.md.
+ * TENANT-ONLY. Never goes upstream: see docs/administer/mail.md.
  *
  * Which mail a person's account gets, and in which language: an invitation or a link an administrator made, a password asked for from the
  * sign-in page, a new address to confirm, a sign-in from a new device, access ended and data erased. Every function is a no-op where mail

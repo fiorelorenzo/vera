@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/head/mail.md.
+ * TENANT-ONLY. Never goes upstream: see docs/administer/mail.md.
  *
  * The one place that sends mail for accounts, over the SMTP server the installation's tenant file names (`mail`, rendered into the head's
  * environment as `TENANT_MAIL`, its password as `TENANT_MAIL_PASSWORD_B64`). Without it, or without a public address to build links from
