@@ -20,7 +20,7 @@ import {
   MESSAGE_UNKNOWN_MARK,
 } from 'librechat-data-provider';
 import type { BaseMessage } from '@librechat/agents/langchain/messages';
-import type { HookRegistry, t } from '@librechat/agents';
+import type { AgentSubgraphState, HookRegistry } from '@librechat/agents';
 import type { RunnableConfig } from '@langchain/core/runnables';
 import type { MessageDescriber } from './describe';
 import type { EditedCall } from '../hitl/edited';
@@ -145,7 +145,7 @@ export function cutStep(calls: ToolCall[], turn: TurnMessages): ToolCall[][] {
       messages.push(call);
       continue;
     }
-    const server = splitToolName(call.name).at(-1)?.server;
+    const server = splitToolName(call.name).slice(-1)[0]?.server;
     const asks = ASKING_TOOLS.has(call.name) || turn.asks(call.name, call.args);
     if (asks || (server != null && askingServers.has(server))) {
       asking.push(call);
@@ -550,10 +550,10 @@ function proposing(answer: AIMessage, moved: ToolCall[], returned: Returned): AI
 }
 
 function cutAnswer(
-  result: Partial<t.AgentSubgraphState>,
+  result: Partial<AgentSubgraphState>,
   messages: BaseMessage[],
   turn: TurnMessages,
-): Partial<t.AgentSubgraphState> {
+): Partial<AgentSubgraphState> {
   const produced = result.messages;
   if (!Array.isArray(produced)) {
     return result;
@@ -613,7 +613,7 @@ const createCallModel = StandardGraph.prototype.createCallModel;
 
 StandardGraph.prototype.createCallModel = function (this: StandardGraph, agentId?: string) {
   const callModel = createCallModel.call(this, agentId);
-  return async (state: t.AgentSubgraphState, config?: RunnableConfig) => {
+  return async (state: AgentSubgraphState, config?: RunnableConfig) => {
     const turn = this.hookRegistry == null ? undefined : turns.get(this.hookRegistry);
     if (turn == null) {
       return callModel(state, config);

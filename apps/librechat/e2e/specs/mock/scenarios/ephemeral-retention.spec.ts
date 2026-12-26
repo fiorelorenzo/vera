@@ -249,6 +249,13 @@ test.describe('ephemeral retention', () => {
       expect(response.ok()).toBe(true);
       await expect(page).toHaveURL(/\/c\/(?!new)/, { timeout: 15000 });
       await expect(approvalYes(page)).toBeVisible({ timeout: 30000 });
+      const conversationId = new URL(page.url()).pathname.replace('/c/', '');
+      cleanupConversationIds.push(conversationId);
+      expect((await readConversation(conversationId))?.isTemporary).not.toBe(true);
+
+      await setRetentionMode(request, token, userId);
+      await page.reload();
+      await expect(approvalYes(page)).toBeVisible({ timeout: 30000 });
 
       await approvalYes(page).click();
       await expect(

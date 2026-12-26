@@ -52,7 +52,7 @@ function deriveFields(tool: string, schema: unknown): MessageFields | undefined 
     verb < 0 ||
     verb > 1 ||
     words.some((word) => NOT_A_MESSAGE.has(word)) ||
-    !(words.some((word) => NOUNS.has(word)) || words.at(-1) === words[verb])
+    !(words.some((word) => NOUNS.has(word)) || verb === words.length - 1)
   ) {
     return undefined;
   }

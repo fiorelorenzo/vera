@@ -14,6 +14,8 @@ export * from './send';
 
 /** An agent of the run, as far as the schemas of its tools go. */
 interface SchemaAgent {
+  /** A child not yet loaded has its id and no tools. */
+  id?: string;
   toolDefinitions?: LCTool[];
   toolRegistry?: Map<string, LCTool>;
 }

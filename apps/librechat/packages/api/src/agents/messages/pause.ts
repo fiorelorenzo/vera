@@ -100,7 +100,7 @@ function namesFor(
       .flatMap((field) => (field == null ? [] : [args[field]].flat()))
       .filter((value): value is string => typeof value === 'string' && value !== ''),
   );
-  const server = splitToolName(toolName).at(-1)?.server;
+  const server = splitToolName(toolName).slice(-1)[0]?.server;
   const names: Record<string, string> = {};
   if (wanted.size > 0 && server != null) {
     for (const call of calls) {
@@ -120,7 +120,7 @@ function namesFor(
 /** What still waits beside this pause's requests, for the resume of this pause to know. */
 export function heldMessagesBeside(
   run: object | null | undefined,
-  payload: Agents.PendingActionPayload,
+  payload: Agents.HumanInterruptPayload,
 ): string[] | undefined {
   const turn = run == null ? undefined : runTurns.get(run);
   if (turn == null || turn.held.size === 0) {
@@ -155,7 +155,7 @@ export function stampMessages(run: object | null | undefined, parts: unknown): v
 }
 
 /** The pause as the client gets it: each request that is a message says so, and why it waits again. */
-export function describePausedMessages<T extends Agents.PendingActionPayload>(
+export function describePausedMessages<T extends Agents.HumanInterruptPayload>(
   run: object | null | undefined,
   payload: T,
   parts: unknown,

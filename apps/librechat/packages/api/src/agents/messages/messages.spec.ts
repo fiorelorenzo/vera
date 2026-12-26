@@ -612,6 +612,8 @@ it('sends nothing more once the turn is stopped, and says which left', async () 
       describe: createMessageDescriber(appConfig.mcpConfig),
       asks: () => false,
       approved: new Set(),
+      held: new Set(),
+      edited: new Map(),
       returned: new Map(),
     },
     { signal: stop.signal },

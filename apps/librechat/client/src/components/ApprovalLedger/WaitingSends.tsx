@@ -5,6 +5,7 @@
 import { useCallback, useMemo } from 'react';
 import { useAtom } from 'jotai';
 import { Link } from 'react-router-dom';
+import type { TMessageContentParts } from 'librechat-data-provider';
 import type { StreamStatusResponse } from '@librechat/chat';
 import { AnsweredCard, callOf, itemsOf } from '~/components/Chat/Messages/Send/MessageSends';
 import { sendMemoryFamily } from '~/components/Chat/Messages/Send/memory';
@@ -38,7 +39,7 @@ export default function WaitingSends({
       found.set(request.tool_call_id, callOf(request));
     }
     const parts = active
-      ? (status?.aggregatedContent ?? [])
+      ? ((status?.aggregatedContent ?? []) as TMessageContentParts[])
       : (messages ?? []).flatMap((message) => message.content ?? []);
     for (const done of parts.flatMap(sendCallsIn)) {
       const call = found.get(done.id);

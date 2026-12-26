@@ -132,7 +132,7 @@ import {
   sendInOrder,
 } from '~/agents/messages'; // TENANT-ONLY
 import type { ServerLanguage } from '~/utils/personLanguage'; // TENANT-ONLY
-import type { TurnMessages } from '~/agents/messages';
+import type { TurnMessages, MessageServer } from '~/agents/messages';
 import {
   createRunFileTools,
   eventOnlyRunFileTools,
@@ -2776,8 +2776,9 @@ export async function createRun({
   /** TENANT-ONLY: which calls are messages, so a step sends first. What may stop to ask is known with the approval policy, below. */
   let mayAsk: TurnMessages['asks'] = () => false;
   const messageTurn = createTurnMessages({
-    servers: appConfig?.mcpConfig ?? undefined,
-    agents: collectReachableAgents<RunAgent>(agents),
+    /** `configSchema` parsed the file whole; `AppConfig` only types it as partial. */
+    servers: appConfig?.mcpConfig as Record<string, MessageServer> | undefined,
+    agents: collectReachableAgents<RunAgent | LazySubagentAgent | SubagentTreeNode>(agents),
     approved: approvedMessages,
     held: heldMessages,
     asks: (name, args) => mayAsk(name, args),

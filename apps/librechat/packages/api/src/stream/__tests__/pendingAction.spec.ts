@@ -935,9 +935,9 @@ describe('ApprovalLifecycle via GenerationJobManager.approvals (in-memory)', () 
   });
 
   describe('amendPending', () => {
-    const withCard = (action: Agents.PendingAction): Agents.PendingAction => ({
+    const withWarning = (action: Agents.PendingAction): Agents.PendingAction => ({
       ...action,
-      card: { id: 'card-1' } as Agents.ApprovalCard,
+      secondRead: { 'call-1': 'Check the recipient.' },
     });
 
     test('replaces the record of the paused action in place and returns it', async () => {
@@ -946,10 +946,10 @@ describe('ApprovalLifecycle via GenerationJobManager.approvals (in-memory)', () 
       const action = buildAction(streamId);
       await manager.approvals.pause(streamId, action);
 
-      const amended = await manager.approvals.amendPending(streamId, action.actionId, withCard);
+      const amended = await manager.approvals.amendPending(streamId, action.actionId, withWarning);
 
-      expect(amended?.card?.id).toBe('card-1');
-      expect((await manager.approvals.peek(streamId))?.card?.id).toBe('card-1');
+      expect(amended?.secondRead).toEqual({ 'call-1': 'Check the recipient.' });
+      expect((await manager.approvals.peek(streamId))?.secondRead).toEqual(amended?.secondRead);
       expect(await manager.getJobStatus(streamId)).toBe('requires_action');
       expect(await manager.approvals.resolve(streamId, action.actionId)).toBe(true);
     });
@@ -961,7 +961,7 @@ describe('ApprovalLifecycle via GenerationJobManager.approvals (in-memory)', () 
       await manager.approvals.pause(streamId, action);
       await manager.approvals.resolve(streamId, action.actionId);
 
-      expect(await manager.approvals.amendPending(streamId, action.actionId, withCard)).toBeNull();
+      expect(await manager.approvals.amendPending(streamId, action.actionId, withWarning)).toBeNull();
       expect(await manager.getJobStatus(streamId)).toBe('running');
     });
 
@@ -971,21 +971,21 @@ describe('ApprovalLifecycle via GenerationJobManager.approvals (in-memory)', () 
       const action = buildAction(streamId);
       await manager.approvals.pause(streamId, action);
 
-      expect(await manager.approvals.amendPending(streamId, 'other-action', withCard)).toBeNull();
+      expect(await manager.approvals.amendPending(streamId, 'other-action', withWarning)).toBeNull();
       expect(
         await manager.approvals.amendPending(
           streamId,
           action.actionId,
-          withCard,
+          withWarning,
           job.createdAt + 1,
         ),
       ).toBeNull();
-      expect((await manager.approvals.peek(streamId))?.card).toBeUndefined();
+      expect((await manager.approvals.peek(streamId))?.secondRead).toBeUndefined();
 
       await jobStore.updateJob(streamId, {
         pendingAction: { ...action, expiresAt: Date.now() - 1 },
       });
-      expect(await manager.approvals.amendPending(streamId, action.actionId, withCard)).toBeNull();
+      expect(await manager.approvals.amendPending(streamId, action.actionId, withWarning)).toBeNull();
     });
   });
 
