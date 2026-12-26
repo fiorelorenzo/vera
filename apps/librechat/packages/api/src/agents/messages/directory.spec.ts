@@ -1,0 +1,105 @@
+import type { ApprovalMessage } from 'librechat-data-provider';
+import type { Directory, DirectoryServer } from './directory';
+import { namesOf } from './directory';
+
+/** Invented people and numbers, in the shapes the WhatsApp gateway answers. */
+const ME = '393330000001@c.us';
+const ADA = '393330000002@c.us';
+const NOBODY = '393330000003@c.us';
+
+const server: DirectoryServer = {
+  messageTools: {
+    MessageSendText: { channel: 'whatsapp', label: 'WhatsApp', fields: { to: ['chatId'] } },
+  },
+  messageDirectory: {
+    people: [
+      {
+        tool: 'ContactFindOne',
+        arguments: { sessionId: '$from', contactId: '$to' },
+        name: ['name', 'pushName'],
+      },
+    ],
+    accounts: { tool: 'SessionFindAll', arguments: {}, name: ['pushName'] },
+  },
+};
+
+const message: ApprovalMessage = {
+  channel: 'whatsapp',
+  label: 'WhatsApp',
+  fields: { to: ['chatId'], text: 'text', from: 'sessionId' },
+  editable: ['text'],
+};
+
+const framed = (data: unknown) =>
+  `UNTRUSTED EXTERNAL CONTENT:\n<data nonce="1">\n${JSON.stringify(data)}\n</data nonce="1">`;
+
+const session = { id: 's-1', name: 'ann', pushName: 'Grace', phone: '393330000001' };
+
+function directory({
+  servers = { 'whatsapp-ann': server },
+  sessions = [session],
+}: { servers?: Record<string, DirectoryServer>; sessions?: unknown[] } = {}): Directory {
+  const contacts: Record<string, unknown> = {
+    [ADA]: { id: ADA, pushName: 'Ada Rossi', number: '393330000002' },
+    [NOBODY]: { id: NOBODY, number: '393330000003', isMyContact: false },
+  };
+  return {
+    servers: async () => servers,
+    call: async (_server, tool, args) =>
+      framed(tool === 'SessionFindAll' ? sessions : contacts[args.contactId]),
+  };
+}
+
+const read = (to: string, options: Parameters<typeof directory>[0] = {}, name = 'whatsapp-ann') =>
+  namesOf({
+    toolName: `MessageSendText_mcp_${name}`,
+    message,
+    args: { sessionId: 's-1', chatId: to, text: 'ciao' },
+    calls: [],
+    directory: directory(options),
+    read: new Map(),
+  });
+
+describe('who a message card is for', () => {
+  test('names the recipient the connector knows, and says nothing of a single account', async () => {
+    expect(await read(ADA)).toEqual({ names: { [ADA]: 'Ada Rossi' } });
+  });
+
+  test('says a number the connector has no name for is a stranger', async () => {
+    expect(await read(NOBODY)).toEqual({ strangers: [NOBODY] });
+  });
+
+  test("knows the person's own number", async () => {
+    expect(await read(ME)).toEqual({ self: [ME] });
+  });
+
+  test('says the sender by profile name and number once there are two accounts', async () => {
+    const named = await read(ADA, {
+      servers: { 'whatsapp-ann': server, 'whatsapp-work': server },
+    });
+    expect(named.account).toBe('Grace \u00b7 +393330000001');
+  });
+
+  test('says no sender when the account has nothing readable', async () => {
+    const named = await read(ADA, {
+      servers: { 'whatsapp-ann': server, 'whatsapp-work': server },
+      sessions: [{ id: 's-1', name: 'ann' }],
+    });
+    expect(named.account).toBeUndefined();
+  });
+
+  test('keeps the card when the connector does not answer', async () => {
+    const named = await namesOf({
+      toolName: 'MessageSendText_mcp_whatsapp-ann',
+      message,
+      args: { sessionId: 's-1', chatId: ADA },
+      calls: [],
+      directory: {
+        servers: async () => ({ 'whatsapp-ann': server }),
+        call: async () => Promise.reject(new Error('timeout')),
+      },
+      read: new Map(),
+    });
+    expect(named).toEqual({});
+  });
+});

@@ -41,15 +41,6 @@ function ChannelMark({ name, label }: { name: string; label: string }) {
   );
 }
 
-/** An account's id nobody reads is told apart by its last characters. */
-const account = (from: string, names: Record<string, string> | undefined): string => {
-  const named = names?.[from];
-  if (named != null) {
-    return visible(named);
-  }
-  return /^[0-9a-f-]{20,}$/i.test(from) ? `…${from.slice(-4)}` : from;
-};
-
 /** A person as a line says them: the name with the real address beside it, or the address alone. */
 const said = ({ name, address }: Person): string =>
   name == null || name === address ? address : `${name} · ${address}`;
@@ -86,7 +77,10 @@ export default function GroupHeader({ group, locked, onEdit }: GroupHeaderProps)
   const { items, recipients } = group;
   const [first] = items;
   const { message } = first;
-  const { to, cc, bcc, from } = recipients;
+  const { cc, bcc, from } = recipients;
+  const to = recipients.to.map((person) =>
+    person.self ? { ...person, name: localize('com_ui_you') } : person,
+  );
   const toArg = message.fields.to[0];
   const subjectArg = message.fields.subject;
   const subject = items.length === 1 ? subjectOf(first) : undefined;
@@ -134,6 +128,8 @@ export default function GroupHeader({ group, locked, onEdit }: GroupHeaderProps)
         {to.map((person) => person.address).join(', ')}
       </span>
     );
+  } else if (to.some((person) => person.stranger)) {
+    under = <span className="block">{localize('com_ui_send_card_stranger')}</span>;
   } else {
     under = <span className="block">{message.label}</span>;
   }
@@ -157,7 +153,7 @@ export default function GroupHeader({ group, locked, onEdit }: GroupHeaderProps)
           {bcc.length > 0 && <People template="com_ui_send_card_bcc" people={bcc} />}
           {from != null && (
             <span className="block [overflow-wrap:anywhere]">
-              {localize('com_ui_send_card_from', { 0: account(from, message.names) })}
+              {localize('com_ui_send_card_from', { 0: from })}
             </span>
           )}
         </div>

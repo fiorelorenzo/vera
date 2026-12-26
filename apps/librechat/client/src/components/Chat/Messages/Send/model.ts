@@ -194,6 +194,10 @@ export interface Person {
   /** Where it really goes. */
   address: string;
   mailbox?: Mailbox;
+  /** The person's own account: said as "You". */
+  self?: boolean;
+  /** The connector knows no name for this number. */
+  stranger?: boolean;
 }
 
 /** A direct chat's id is its phone number with a suffix nobody reads. */
@@ -215,11 +219,16 @@ function spacedPhone(digits: string): string {
   return [`+${code}`, ...groups, rest].join(' ');
 }
 
-function personOf(raw: string, names: ApprovalMessage['names']): Person {
-  const known = names?.[raw];
+function personOf(raw: string, message: ApprovalMessage): Person {
+  const known = message.names?.[raw];
   const phone = PHONE_ID.exec(raw.trim());
   const address = phone == null ? visible(raw) : spacedPhone(phone[1]);
-  return { name: known == null ? undefined : visible(known), address };
+  return {
+    name: known == null ? undefined : visible(known),
+    address,
+    ...(message.self?.includes(raw) && { self: true }),
+    ...(message.strangers?.includes(raw) && { stranger: true }),
+  };
 }
 
 /** The people an argument names. A mail's address list splits and keeps each display name; any other value is one recipient. */
@@ -235,7 +244,7 @@ export function peopleOf(value: unknown, message: ApprovalMessage): Person[] {
     return [{ address: visible(JSON.stringify(value)) }];
   }
   if (message.fields.subject == null) {
-    return [personOf(raw, message.names)];
+    return [personOf(raw, message)];
   }
   return parseRecipients(raw).map((mailbox) => {
     const known = message.names?.[mailbox.address] ?? message.names?.[raw];
@@ -260,12 +269,14 @@ export function recipientsOf(item: SendItem): Recipients {
   const { message } = item;
   const args = shownArgs(item);
   const at = (arg: string | undefined) => (arg == null ? [] : peopleOf(args[arg], message));
-  const from = message.fields.from == null ? '' : asText(args[message.fields.from]);
   return {
     to: message.fields.to.flatMap(at),
     cc: at(message.fields.cc),
     bcc: at(message.fields.bcc),
-    from: from === '' ? undefined : visible(from),
+    from:
+      message.account == null
+        ? undefined
+        : visible(message.account).replace(/\+(\d{5,15})\b/, (_, digits) => spacedPhone(digits)),
   };
 }
 
@@ -443,7 +454,7 @@ export function groupSends(items: SendItem[]): SendGroup[] {
       recipients.to.map((each) => each.address),
       recipients.cc.map((each) => each.address),
       recipients.bcc.map((each) => each.address),
-      recipients.from,
+      item.message.fields.from == null ? undefined : item.args[item.message.fields.from],
     ]);
     const last = groups[groups.length - 1];
     if (last?.key === key) {

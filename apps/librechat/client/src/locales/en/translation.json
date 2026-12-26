@@ -598,6 +598,7 @@
   "com_ui_send_card_again": "Send again, it may arrive twice",
   "com_ui_send_card_at": "Scheduled: {{0}}",
   "com_ui_send_card_outside": "Not from your files: {{0}}",
+  "com_ui_send_card_stranger": "Not in your contacts",
   "com_ui_send_card_to": "To {{0}}",
   "com_ui_send_card_cc": "Cc {{0}}",
   "com_ui_send_card_bcc": "Bcc {{0}}",

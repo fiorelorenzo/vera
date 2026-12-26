@@ -48,6 +48,30 @@ export const messageToolSchema = z
   })
   .strict();
 
+/** A read of the same connector that says who an address is. `$to` and `$from` in an argument are the call's own. */
+const messageLookupSchema = z
+  .object({
+    tool: z.string().min(1).max(128),
+    arguments: z.record(argument, z.string().max(64)),
+    /** Where the record says the name, most trusted first. */
+    name: z.array(argument).min(1),
+    /** Only recipients ending so: a group and a person are read by different tools. */
+    ending: z.string().min(1).max(32).optional(),
+  })
+  .strict();
+
+/** Where a channel says the names on its cards (`messageDirectory`, written by the renderer from the connector catalog). */
+export const messageDirectorySchema = z
+  .object({
+    /** A recipient's name; the first lookup whose `ending` fits is the one asked. */
+    people: z.array(messageLookupSchema).optional(),
+    /** The accounts the server holds: the sender's name and the person's own number. */
+    accounts: messageLookupSchema.optional(),
+  })
+  .strict();
+
+export type MessageLookup = z.infer<typeof messageLookupSchema>;
+export type MessageDirectory = z.infer<typeof messageDirectorySchema>;
 export type MessageFields = z.infer<typeof messageFieldsSchema>;
 export type MessageTool = z.infer<typeof messageToolSchema>;
 
@@ -59,6 +83,12 @@ export interface ApprovalMessage extends Omit<MessageTool, 'labels'> {
   editable: string[];
   /** Recipient value to the name a read of the same connector gave it. */
   names?: Record<string, string>;
+  /** Recipient values that are the person's own account. */
+  self?: string[];
+  /** Recipient values the connector was asked about and had no name for. */
+  strangers?: string[];
+  /** Who it goes from, in readable words; only when the person has more than one account of the channel. */
+  account?: string;
   /** It was approved and did not leave: why. It waits again. */
   failed?: string;
   /** It was approved and may have left: why. It waits again, and only a press that says it may arrive twice sends it. */

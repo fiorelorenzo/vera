@@ -7,6 +7,7 @@
  * the messages, then what cannot ask, then what may ask. Each is checkpointed on its own, so nothing a pause interrupts runs
  * again. The model is shown the step it wrote, not the cut.
  */
+import type { MessageNames } from './directory';
 import { randomUUID } from 'crypto';
 import { isDeepStrictEqual } from 'util';
 import { RemoveMessage } from '@langchain/core/messages';
@@ -48,6 +49,9 @@ export interface TurnMessages {
   /** The calls the person left waiting. A result of an earlier turn that says it waited is history. */
   held: Set<string>;
   returned: Map<string, ReturnedMessage>;
+  /** Who each message is for, by call id, and the lookups that said it (`directory.ts`). */
+  named: Map<string, MessageNames>;
+  read: Map<string, Promise<string | undefined>>;
   /** The calls the person changed on their card: what they wrote is what stays, a second try included. */
   edited: ReadonlyMap<string, EditedCall>;
   /** An edited call is about to wait again: nothing writes its text once more. */

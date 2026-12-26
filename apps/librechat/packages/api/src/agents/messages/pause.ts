@@ -1,11 +1,12 @@
 /**
  * TENANT-ONLY. What a client is given about a run's messages: the description on each paused request and on the call's saved
- * part, with the names a read of the same connector gave their recipients (docs/develop/head/approvals.md, "Messages leave
- * first").
+ * part, with the names `directory.ts` read for their recipients (docs/develop/head/approvals.md, "Messages leave first").
  */
 import type { Agents, ApprovalMessage } from 'librechat-data-provider';
 import type { TurnMessages } from './order';
-import { splitToolName } from '../hitl/toolWords';
+import type { Directory } from './directory';
+import { logger } from '@librechat/data-schemas';
+import { namesOf } from './directory';
 
 const runTurns = new WeakMap<object, TurnMessages>();
 
@@ -16,6 +17,7 @@ export function bindRunMessages(run: object, turn: TurnMessages): void {
 /** A part of an answer as this module reads it: a call, and the parts of the subagent it started. */
 interface Part {
   tool_call?: {
+    id?: string;
     name?: string;
     args?: unknown;
     output?: unknown;
@@ -23,12 +25,6 @@ interface Part {
     subagent_content?: unknown;
   };
 }
-
-/** A result this long is a file or a page, not a list of chats. */
-const MAX_READ = 200_000;
-const NAME_KEYS = ['name', 'pushName', 'displayName'];
-/** Only a record that is the recipient's own lends it a name: an event's organizer is not the event. */
-const ADDRESS_KEYS = new Set(['id', 'chatid', 'email', 'phone', 'jid']);
 
 function callsOf(parts: unknown): NonNullable<Part['tool_call']>[] {
   if (!Array.isArray(parts)) {
@@ -50,71 +46,61 @@ function parsedArgs(args: unknown): Record<string, unknown> {
   }
 }
 
-/** The JSON a result holds, whatever words a connector puts around it. */
-function jsonIn(output: string): unknown {
-  const start = output.search(/[[{]/);
-  const end = Math.max(output.lastIndexOf(']'), output.lastIndexOf('}'));
-  if (start < 0 || end < start) {
-    return undefined;
-  }
-  try {
-    return JSON.parse(output.slice(start, end + 1));
-  } catch {
-    return undefined;
-  }
+/** A call of this answer, or a request of its pause, by the id the client knows it by. */
+interface Asked {
+  id?: string;
+  name?: string;
+  args?: unknown;
 }
 
-function collectNames(value: unknown, wanted: Set<string>, names: Record<string, string>): void {
-  if (value == null || typeof value !== 'object') {
+/**
+ * Reads who each message of the answer is for, once: before it is stamped or described. Nothing here can fail a pause, since a
+ * card without names is still the card.
+ */
+export async function nameMessages(
+  run: object | null | undefined,
+  parts: unknown,
+  directory: Directory,
+  payload?: Agents.HumanInterruptPayload,
+): Promise<void> {
+  const turn = run == null ? undefined : runTurns.get(run);
+  if (turn == null) {
     return;
   }
-  const entries = Object.values(value);
-  if (!Array.isArray(value)) {
-    const record = value as Record<string, unknown>;
-    const address = Object.entries(record).find(
-      ([key, entry]) =>
-        ADDRESS_KEYS.has(key.toLowerCase()) && typeof entry === 'string' && wanted.has(entry),
-    )?.[1];
-    const name = NAME_KEYS.map((key) => record[key]).find(
-      (entry) => typeof entry === 'string' && entry.trim() !== '' && entry !== address,
-    );
-    if (typeof address === 'string' && typeof name === 'string') {
-      names[address] ??= name;
-    }
-  }
-  for (const entry of entries) {
-    collectNames(entry, wanted, names);
-  }
-}
-
-/** Recipient value to the name a result of the same connector gives it in this answer. */
-function namesFor(
-  toolName: string,
-  message: ApprovalMessage,
-  args: Record<string, unknown>,
-  calls: NonNullable<Part['tool_call']>[],
-): Record<string, string> | undefined {
-  const { to, cc, bcc } = message.fields;
-  const wanted = new Set(
-    [...to, cc, bcc]
-      .flatMap((field) => (field == null ? [] : [args[field]].flat()))
-      .filter((value): value is string => typeof value === 'string' && value !== ''),
-  );
-  const server = splitToolName(toolName).slice(-1)[0]?.server;
-  const names: Record<string, string> = {};
-  if (wanted.size > 0 && server != null) {
-    for (const call of calls) {
-      const { output, name } = call;
-      if (
-        typeof output === 'string' &&
-        output.length <= MAX_READ &&
-        splitToolName(name ?? '').some((split) => split.server === server)
-      ) {
-        collectNames(jsonIn(output), wanted, names);
+  const calls = callsOf(parts);
+  const asked: Asked[] = [
+    ...calls.filter((call) => call.message == null),
+    ...(payload?.type === 'tool_approval'
+      ? payload.action_requests.map((request) => ({
+          id: request.tool_call_id,
+          name: request.name,
+          args: request.arguments,
+        }))
+      : []),
+  ];
+  await Promise.all(
+    asked.map(async ({ id, name, args }) => {
+      const message = name == null ? undefined : turn.describe(name);
+      if (id == null || name == null || message == null) {
+        return;
       }
-    }
-  }
-  return Object.keys(names).length > 0 ? names : undefined;
+      try {
+        turn.named.set(
+          id,
+          await namesOf({
+            toolName: name,
+            message,
+            args: parsedArgs(args),
+            calls,
+            directory,
+            read: turn.read,
+          }),
+        );
+      } catch (error) {
+        logger.warn('[messages] names of a message were not read', error);
+      }
+    }),
+  );
 }
 
 /** What still waits beside this pause's requests, for the resume of this pause to know. */
@@ -148,8 +134,7 @@ export function stampMessages(run: object | null | undefined, parts: unknown): v
     }
     const message = turn.describe(call.name);
     if (message != null) {
-      const names = namesFor(call.name, message, parsedArgs(call.args), calls);
-      call.message = names == null ? message : { ...message, names };
+      call.message = { ...message, ...turn.named.get(call.id ?? '') };
     }
   }
 }
@@ -158,13 +143,11 @@ export function stampMessages(run: object | null | undefined, parts: unknown): v
 export function describePausedMessages<T extends Agents.HumanInterruptPayload>(
   run: object | null | undefined,
   payload: T,
-  parts: unknown,
 ): T {
   const turn = run == null ? undefined : runTurns.get(run);
   if (turn == null || payload.type !== 'tool_approval') {
     return payload;
   }
-  const calls = callsOf(parts);
   return {
     ...payload,
     action_requests: payload.action_requests.map((request) => {
@@ -172,12 +155,11 @@ export function describePausedMessages<T extends Agents.HumanInterruptPayload>(
       if (message == null) {
         return request;
       }
-      const names = namesFor(request.name, message, parsedArgs(request.arguments), calls);
       return {
         ...request,
         message: {
           ...message,
-          ...(names != null && { names }),
+          ...turn.named.get(request.tool_call_id),
           ...turn.returned.get(request.tool_call_id),
         },
       };

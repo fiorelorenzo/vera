@@ -14,7 +14,7 @@ import type { BaseMessage } from '@langchain/core/messages';
 import { buildToolApprovalExecutionConfig } from '../hitl/runtime';
 import { resolveToolApprovalResume } from '../hitl/resume';
 import { createMessageDescriber } from './describe';
-import { bindRunMessages, describePausedMessages, stampMessages } from './pause';
+import { bindRunMessages, describePausedMessages, nameMessages, stampMessages } from './pause';
 import { createTurnMessages } from './index';
 import { editedCalls } from '../hitl/edited';
 import { createRun } from '../run';
@@ -222,7 +222,6 @@ function chat(step: Call[], after: Script = () => ({ text: 'Done.' })) {
       : (describePausedMessages(
           run,
           interrupt.payload as Agents.ToolApprovalInterruptPayload,
-          [],
         ) as Agents.ToolApprovalInterruptPayload);
   };
 
@@ -465,7 +464,7 @@ it.each([
   expect(ran).toEqual(waiting.map((id) => `MessageSendText:${id === 'tc_1' ? 'one' : 'new'}`));
 });
 
-it('names a recipient only from a record that is theirs', () => {
+it('names a recipient only from a record that is theirs', async () => {
   const run = {};
   const { turn } = createTurnMessages({
     servers: appConfig.mcpConfig,
@@ -483,10 +482,12 @@ it('names a recipient only from a record that is theirs', () => {
     'c2',
     'c3',
   ].map((chatId) => ({ id: chatId, name: SEND, args: { chatId, text: 'x' } }));
-  stampMessages(run, [
+  const parts = [
     { type: 'tool_call', tool_call: { id: 'r', name: 'list_mcp_chat', output: read } },
     ...sends.map((tool_call) => ({ type: 'tool_call', tool_call })),
-  ]);
+  ];
+  await nameMessages(run, parts, { servers: async () => ({}), call: async () => undefined });
+  stampMessages(run, parts);
   expect(sends.map((made) => made.message?.names)).toEqual([undefined, { c2: 'Rossi' }, undefined]);
 });
 
