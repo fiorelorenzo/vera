@@ -896,7 +896,8 @@ test("a plan takes a research report's findings by its id, so no model copies a 
   await call("plan_start", { title: "Refunds" });
   const noted = await call("plan_note", { research: "research-1", findings: [{ claim: "The button is in web." }] });
   assert.equal(noted.isError, false, noted.text);
-  assert.deepEqual(JSON.parse(noted.text).plan.findings, [found, { claim: "The button is in web.", sources: [], verified: false }]);
+  assert.equal(JSON.parse(noted.text).plan.findings, 2);
+  assert.deepEqual(JSON.parse((await call("plan_status", {})).text).plan.findings, [found, { claim: "The button is in web.", sources: [], verified: false }]);
   assert.deepEqual(asked, [["research-1", "signed"]]);
   const gone = await call("plan_note", { research: "research-2" });
   assert.equal(gone.isError, true);

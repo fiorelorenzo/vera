@@ -1,7 +1,7 @@
 // The planning tools of a voice. Who is calling (the person, the voice and the project of the chat) comes only from the
 // head's signed identity header, the chat from the call's own metadata, never from an argument.
 import { IDENTITY_HEADER } from "../../secrets/identity.mjs";
-import { CARD_KINDS } from "../code/card-labels.mjs";
+import { CARD_KINDS, isArea } from "../code/card-labels.mjs";
 import { PlanError } from "./error.mjs";
 import { LIMITS, viewOf } from "./plan.mjs";
 import { CHOICES, TREE } from "./tree.mjs";
@@ -35,10 +35,10 @@ const CARD_PROPERTIES = {
   milestone: { type: "string", description: "The id of its milestone." },
   before: { type: "string", description: "The id of the card it goes before, to place it among others." },
   title: { type: "string" },
-  body: { type: "string", description: "What is observed, what is needed and when it is done, in markdown." },
+  body: { type: "string", description: "Markdown: what is observed and where, what is needed, and a done when of separate checks, the missing, off, refused or failing cases among them." },
   estimate: { type: ["integer", "null"], description: `Points, from 0 to ${TREE.estimate}.` },
   kind: { type: "string", enum: CARD_KINDS },
-  area: { type: "string", description: "The team's area label for the part of the product, where the board has them." },
+  area: { type: "string", description: "The team's area label for the part of the product. Where the board has area labels (`area:*`, plan_board names them), every new card gives one: a proposal with a card that has none is refused." },
   after: { type: "array", items: { type: "string" }, description: "Ids of the cards it waits for." },
   overlaps: {
     type: ["object", "null"],
@@ -57,6 +57,11 @@ const CARD_PROPERTIES = {
  */
 export function createTools({ plans, authorize, reports, board = false }) {
   const told = (plan, caller, say) => ok({ say, plan: viewOf(plan, caller.userId, { bodies: [] }) });
+  /** What a call that changed the plan answers: its findings only counted, since whoever just wrote them has them and plan_status reads them. */
+  const recorded = (plan, caller, say) => {
+    const view = viewOf(plan, caller.userId, { bodies: [] });
+    return ok({ say, plan: { ...view, findings: view.findings.length } });
+  };
 
   const tools = [
     {
@@ -77,11 +82,11 @@ export function createTools({ plans, authorize, reports, board = false }) {
         withdraw: { type: "array", items: { type: "string" }, description: "Ids of open questions, such as q1." },
       }),
       run: async (args, caller, conversationId, identity) => {
-        if (!reports || !args.research) return told(await plans.note(caller, args, conversationId), caller, "Recorded.");
+        if (!reports || !args.research) return recorded(await plans.note(caller, args, conversationId), caller, "Recorded.");
         const found = await reports(String(args.research), identity);
         if (!found) return fail("That research report is not kept any more (or is of another project): give its points as findings instead.");
         const findings = [...found, ...(Array.isArray(args.findings) ? args.findings : [])];
-        return told(await plans.note(caller, { ...args, findings }, conversationId), caller, `Recorded, ${found.length} from the research.`);
+        return recorded(await plans.note(caller, { ...args, findings }, conversationId), caller, `Recorded, ${found.length} from the research.`);
       },
     },
     {
@@ -105,7 +110,7 @@ export function createTools({ plans, authorize, reports, board = false }) {
         },
         ["questions"],
       ),
-      run: async (args, caller, conversationId) => told(await plans.ask(caller, args, conversationId), caller, "Asked. End your turn now, saying in one line what you asked and why."),
+      run: async (args, caller, conversationId) => recorded(await plans.ask(caller, args, conversationId), caller, "Asked. End your turn now, saying in one line what you asked and why."),
     },
     {
       name: "plan_status",
@@ -131,13 +136,18 @@ export function createTools({ plans, authorize, reports, board = false }) {
             run: async (args, caller, conversationId) => {
               const { board: read, total, cards } = await plans.board(caller, args, conversationId);
               const overview = args.query || args.keys ? {} : { projects: read.projects.map(({ id, name, kind }) => ({ id, name, kind })), milestones: read.milestones.map(({ name }) => name), labels: read.labels.map(({ name }) => name) };
+              const areas = read.labels.filter(isArea).map(({ name }) => name);
+              const say = [
+                read.tracker || read.unread.length ? "" : "This project links no tracker.",
+                areas.length ? `Every new card takes one of these in its \`area\`: ${areas.join(", ")}.` : "",
+              ].filter(Boolean).join(" ");
               return ok({
                 ...overview,
                 matching: total,
                 cards: cards.map(({ key, title, state, url, closedAt, summary, project, milestone }) => ({ key, title, state, url, ...(closedAt ? { closedAt } : {}), project: read.projects.find((each) => each.id === project)?.name, ...(milestone ? { milestone } : {}), summary })),
                 ...(read.more ? { more: "The board holds more cards than were read." } : {}),
                 ...(read.unread.length ? { unread: read.unread.map(({ name, state }) => ({ name, state })) } : {}),
-                ...(read.tracker || read.unread.length ? {} : { say: "This project links no tracker." }),
+                ...(say ? { say } : {}),
               });
             },
           },
@@ -163,7 +173,7 @@ export function createTools({ plans, authorize, reports, board = false }) {
         const say = changed
           ? "The person sees the tree and approves it there. Nothing is written until they do; do not ask them again."
           : "Nothing changed.";
-        return told(plan, caller, `${say}${stayed}${comparedSay(compared, plan)}`);
+        return recorded(plan, caller, `${say}${stayed}${comparedSay(compared, plan)}`);
       },
     },
   ];
