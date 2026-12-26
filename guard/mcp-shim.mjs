@@ -36,7 +36,7 @@ import { screenshotArgs, fitScreenshotForModel } from "./model-screenshot.mjs";
 import { PAGE_MUTATING_TOOLS, SECRET_TOOL } from "./gated-tools.mjs";
 import { HANDOFF_TOOL_NAMES, handoffTools, createHandoffClient, childEnv } from "./handoff-tools.mjs";
 import { WORKSPACE_TOOL_NAMES, WORKSPACE_ENV, IDENTITY_META, workspaceTools, createWorkspaceClient } from "./workspace-tools.mjs";
-import { judgeCall, parseSnapshot, splitSnapshot, hasSnapshotLines, createLabelCache, targetFor, uidsOf, enterOf, isActionPage, isMessagePage, isSubmitCall } from "./gate-rules.mjs";
+import { judgeCall, parseSnapshot, splitSnapshot, hasSnapshotLines, createLabelCache, targetFor, uidsOf, enterOf, isCodeHost, isMessagePage, isMoneyPage, isSubmitCall } from "./gate-rules.mjs";
 import { readScript, SCRIPT_REFUSAL_HINT } from "./script-reader.mjs";
 import { randomBytes } from "node:crypto";
 import {
@@ -232,10 +232,13 @@ async function scriptRefusal(name, args) {
   // A navigation's script runs on the page being opened, any other on the tab it names.
   const opening = name !== "evaluate_script" && typeof args?.url === "string";
   const page = opening ? { url: args.url, title: "" } : await targetPage(Number.isInteger(args?.pageId) ? args.pageId : undefined);
-  const off = !rules || !page || isActionPage(page.url) || isMessagePage(page.url)
-    || rules.money.some((re) => re.test(folded(`${page.url} ${page.title}`)))
-    // A message being written on any other page: its box holds words. A page that cannot say has none read.
-    || (!opening && (await inPage(draftProbeFn, undefined, pageRouting ? page.id : undefined, PROBE_TIMEOUT_MS).catch(() => true)) !== false);
+  let off = !rules || !page || isMessagePage(page.url) || isMoneyPage(page.url, folded(page.title), rules.money);
+  if (!off && !opening) {
+    // What the page itself shows, for the pages no list names. A page that cannot say has no script read. A code host
+    // shows other people's account numbers in files and cards, and is no bank.
+    const shows = await inPage(draftProbeFn, undefined, pageRouting ? page.id : undefined, PROBE_TIMEOUT_MS).catch(() => true);
+    off = shows !== false && !(shows === "money" && isCodeHost(page.url));
+  }
   if (off) return refused(SCRIPTS_OFF, SCRIPTS_OFF_HINT);
   const read = readScript(name === "evaluate_script" ? args?.function : args?.initScript);
   return read.ok ? null : refused(read.why);

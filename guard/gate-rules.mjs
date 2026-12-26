@@ -251,6 +251,10 @@ export function createLabelCache({ perPage = 4, maxSnapshots = 12, maxEntries = 
         return { page: snap.page, contexts, scopes: snap.scopes, entries, ambiguous: [] };
       });
     },
+    /** Whether the newest snapshot of the tab has a password box: a sign-in screen. */
+    signsIn(pageId) {
+      return (newest(pageId)?.uids ?? []).some((u) => byUid.get(u)?.role === "textbox" && /^(password|parola d'ordine)/i.test(byUid.get(u).name));
+    },
     /** The element the keyboard is in, from the newest snapshot of the tab, or null. */
     focused(pageId) {
       const last = newest(pageId);
@@ -346,7 +350,7 @@ export function targetFor(argObject, cache, tool = "") {
     snapshotted: cache?.snapshotted?.() === true,
     ...(isSubmitCall(tool, argObject) ? { buttons: cache?.submitButtons?.(pageId) ?? [] } : {}),
     // Read from the whole call, not from the arguments as posted, which are cut.
-    ...(enterOf(tool, argObject) ? { enter: enterOf(tool, argObject), focus: cache?.focused?.(pageId) ?? null } : {}),
+    ...(enterOf(tool, argObject) ? { enter: enterOf(tool, argObject), focus: cache?.focused?.(pageId) ?? null, login: cache?.signsIn?.(pageId) === true } : {}),
   };
 }
 
@@ -419,13 +423,17 @@ const SHORTCUT_HINT = /\s*\((?:ctrl|cmd|command|control|shift|alt|option|meta|�
 const SENDS_ON_ENTER = /(enter|invio|return|⏎|↵)/i;
 const BIDI = /[\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g;
 // Where messages are written: mail and chat apps, and the compose and message pages of the social sites (host and path).
-const CHAT_APP = /^(web\.whatsapp\.com|web\.telegram\.org|(www\.)?messenger\.com|app\.slack\.com|teams\.(microsoft|live)\.com|chat\.google\.com|(www\.)?discord\.com\/channels|(www\.)?facebook\.com\/messages|(www\.)?instagram\.com\/direct|(www\.)?linkedin\.com\/messaging|(www\.)?(x|twitter)\.com\/(messages|i\/chat))(\/|$)/i;
-const MAIL_APP = /^(mail\.google\.com|outlook\.(live|office|office365)\.com|mail\.yahoo\.com|mail\.proton\.me|(www\.)?(x|twitter)\.com\/compose)(\/|$)/i;
+const CHAT_APP = /^(web\.whatsapp\.com|web\.telegram\.org|(www\.)?messenger\.com|app\.slack\.com|teams\.(microsoft|live)\.com|teams\.cloud\.microsoft|chat\.google\.com|(www\.)?discord\.com\/channels|(www\.)?facebook\.com\/messages|(www\.)?instagram\.com\/direct|(www\.)?linkedin\.com\/messaging|(www\.)?(x|twitter)\.com\/(messages|i\/chat))(\/|$)/i;
+const MAIL_APP = /^(mail\.google\.com|outlook\.(live|office|office365)\.com|outlook\.cloud\.microsoft|mail\.yahoo\.com|mail\.proton\.me|mail\.zoho\.(com|eu)|webmail\.aruba\.it|(web)?mail\.libero\.it|(www\.)?icloud\.com\/mail|app\.fastmail\.com|(www\.)?(x|twitter)\.com\/compose)(\/|$)/i;
 // The social sites a bare "Post" or "Send" sends from, whatever the page.
-const SOCIAL = /^([a-z0-9-]+\.)?(x\.com|twitter\.com|linkedin\.com)(\/|$)/i;
+const SOCIAL = /^([a-z0-9-]+\.)?(x\.com|twitter\.com|linkedin\.com|facebook\.com|instagram\.com)(\/|$)/i;
+// A comment box of a social site, or Facebook's chat window ("Aa"): there Enter publishes.
+const COMMENT_BOX = /\b(comment|commento)\b|^aa$/i;
 // The boxes a chat names for a message, wherever the chat is drawn (LinkedIn's sits on every page of it).
-const CHAT_BOX = /^(scrivi un messaggio|write a message|type a message|type to |scrivi a |start a new message|inizia un nuovo messaggio|message #|messaggio #)/i;
+const CHAT_BOX = /^(scrivi un messaggio|digita un messaggio|write a message|type a message|type to |scrivi a |start a new message|inizia un nuovo messaggio|message #|messaggio #)/i;
 const SEARCH_NAME = /\b(search|cerca)/i;
+// A box of a sign-in screen: Enter there signs in, on a chat's own address too.
+const LOGIN_NAME = /e-?mail|phone|telefono|cellulare|password|numero di/i;
 // A button that backs out of a dialog says nothing about what the dialog was for.
 const BACK_OUT = /^(cancel|annulla|no|close|chiudi|back|indietro|dismiss|not\s+now|non\s+ora|ok|esc)$/i;
 
@@ -451,7 +459,7 @@ const SINGULAR_MONEY = /^(pagamento|payment|bonifico|ordine|order|acquisto|purch
 // A page whose address is itself a place where something irreversible is confirmed. Matched on the path only: the host
 // is no evidence (`billing-cost.console.alibabacloud.com` is where invoices are READ), and the old `\b` after a slash
 // matched the `//` of the scheme.
-const ACTION_PATH = /(^|\/)(checkout|check-out|cassa|payouts?|withdraw(als?)?|transfers?|bonific[oi]|giroconto|refunds?|rimbors[oi]|delete-account|elimina-(account|profilo)|close-account|cancel-subscription|subscriptions?\/cancel|pay|pay-now|pagamento\/conferma|payments?\/(confirm|new|create)|confirm-payment|place-order|danger-zone|settings\/danger|api-?keys?|chiavi-api|go-live)(\/|$|[?#.-])/i;
+const ACTION_PATH = /(^|\/)(checkout|check-out|cassa|payouts?|withdraw(als?)?|transfers?|bonific[oi]|giroconto|refunds?|rimbors[oi]|delete-account|elimina-(account|profilo)|close-account|cancel-subscription|subscriptions?\/cancel|pay|pay-now|pagamento\/conferma|payments?\/(confirm|new|create)|confirm-payment|place-order|ordine\/(riepilogo|conferma)|order\/(summary|review)|danger-zone|settings\/danger|api-?keys?|chiavi-api|go-live)(\/|$|[?#.-])/i;
 
 const pathOf = (url) => {
   try {
@@ -460,7 +468,17 @@ const pathOf = (url) => {
     return String(url ?? "").toLowerCase();
   }
 };
-export const isActionPage = (url) => ACTION_PATH.test(pathOf(url));
+// Where code and tickets are kept: a path there names a file, a branch or a card, so only its own settings act.
+const CODE_HOSTS = /^((gist\.)?github\.com|gitlab\.com|bitbucket\.org|linear\.app|[a-z0-9-]+\.atlassian\.net)$/i;
+export const isCodeHost = (url) => CODE_HOSTS.test(siteOf(url).split("/")[0]);
+export const isActionPage = (url) => ACTION_PATH.test(pathOf(url)) && (!isCodeHost(url) || /^\/(.*\/)?settings\//.test(pathOf(url)));
+// The title a bank's own page carries, alone or after its name; a search for those words or an article ends otherwise.
+const BANK_TITLE = /(^|[|–—:-]\s*)(home|internet|online)[\s-]*banking\s*$/i;
+/**
+ * A page that moves money: its path confirms something irreversible, its address matches the money surfaces (`money`,
+ * matched against `host/path`, never the query or the title), or it is titled as a bank's own.
+ */
+export const isMoneyPage = (url, title, money) => isActionPage(url) || money.some((re) => re.test(siteOf(url))) || BANK_TITLE.test(String(title ?? ""));
 
 const siteOf = (url) => {
   try {
@@ -509,7 +527,7 @@ export function judgeCall(facts, { classes, money = [] }) {
   // The page the call acts on, as its newest snapshot shows it.
   const onActionPage = Boolean(target.page?.url) && isActionPage(target.page.url);
   // A bank's own "Conferma" sits on a path that says nothing, so a money page counts as much as an action path.
-  const onMoneyPage = onActionPage || (Boolean(target.page) && money.some((re) => re.test(pageText)));
+  const onMoneyPage = Boolean(target.page) && isMoneyPage(target.page.url, target.page.title, money);
   const site = siteOf(target.page?.url);
 
   // What clicking, or pressing Enter on, this element would do, from its role, its name and the dialog or form it sits in.
@@ -534,8 +552,9 @@ export function judgeCall(facts, { classes, money = [] }) {
   if (target.enter && !target.enter.shift && (tool === "press_key" || tool === "type_text")) {
     const box = target.focus;
     const chat = CHAT_APP.test(site);
-    const writes = box ? box.role === "textbox" && !SEARCH_NAME.test(box.name) : chat;
-    if (writes && (chat || CHAT_BOX.test(box?.name ?? "") || (target.enter.mod && (isMessagePage(target.page?.url) || SOCIAL.test(site) || COMPOSE.test(`${pageText} ${box?.context ?? ""}`))))) {
+    const writes = box ? box.role === "textbox" && !SEARCH_NAME.test(box.name) && !LOGIN_NAME.test(box.name) : chat;
+    if (writes && !target.login && (chat || CHAT_BOX.test(box?.name ?? "") || (SOCIAL.test(site) && COMMENT_BOX.test(box?.name ?? ""))
+      || (target.enter.mod && (isMessagePage(target.page?.url) || SOCIAL.test(site) || COMPOSE.test(`${pageText} ${box?.context ?? ""}`))))) {
       hit("key:enter-in-message", "sendOnBehalf");
     }
   }

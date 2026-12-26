@@ -57,27 +57,22 @@ export function classifyAction(description) {
   return { gated: false, class: null };
 }
 
-// A money or destructive surface, matched against the address and title of the one page a call acts on. It asks
-// nothing by itself: there a commit button asks (`guard/gate-rules.mjs`) and no script runs (`guard/mcp-shim.mjs`).
+// A money or destructive surface, matched against the host and path of the one page a call acts on, never its query or
+// title (`isMoneyPage` in `guard/gate-rules.mjs`, which adds the action paths). It asks nothing by itself: there a commit
+// button asks and no script runs (`guard/mcp-shim.mjs`). A word such as `bank` counts in the host alone, so a repository,
+// a search or an article about banks is an ordinary page.
 //
-// It is a denylist, deliberately: enumerating every safe page is impossible.
+// It is a denylist, deliberately: enumerating every safe page is impossible, and a bank it does not name is caught by what
+// its page shows (`draftProbeFn`).
 const RISKY_SURFACE = [
-  /dashboard\.stripe\.com/i,
-  /\bpaypal\.com/i,
-  /\b(bank|banking|intesa|unicredit|revolut|wise\.com|n26)\b/i,
-  /\/(payouts?|refunds?|transfers?|withdrawals?)\b/i,
-  /\/(billing|payment|payments|checkout|subscriptions?)\b/i,
-  /\/settings\/(danger|billing|payment)/i,
-  /(app|api|platform)\.(anthropic|openai)\.com\/settings\/(billing|keys)/i,
-  /console\.(aws|cloud)\./i,
-  /\/api-?keys?\b|\/credentials\b/i,
-  // Italian: banks and payment apps by name, the same paths and page titles in the
-  // language the profiles' pages actually use. `\b` here is ASCII-only, so every word is bare
-  // ASCII; `pagina`, `ordinamento` and `acquisti recenti` stay out on purpose.
-  /\b(intesa\s*sanpaolo|poste\s*italiane|postepay|bancoposta|fineco|bper|mediolanum|monte\s+dei\s+paschi|satispay|nexi|home\s*banking|internet\s*banking)\b/i,
-  /\/(pagament[oi]|bonific[oi]|rimbors[oi]|prelievi?|cassa|abbonament[oi]|fatturazione|chiavi-api|elimina-(account|profilo))\b/i,
-  /\b(bonific[oi]|pagament[oi]|giroconto|rimbors[oi]|prelievo)\b|\b(conferma|elimina)\s+(il\s+|l')?(ordine|acquisto|account|profilo)\b/i,
-  /\bbanca\b(?!\s+dati)|\/(operazioni|disposizioni)\b/i,
+  /^[^/]*(bank|banca|banco)/i,
+  /^([^/]*\.)?(intesasanpaolo|unicredit|fineco|bper|bnl|credem|sella|widiba|isybank|hype|qonto|chase|revolut|n26|nexi|satispay|postepay|gruppomps|mps|paypal)\.[a-z.]+\//i,
+  /^([^/]*\.)?(ing\.(it|com|de|es)|poste\.it|wise\.com|mediolanum\.[a-z]+)\//i,
+  /^(dashboard|buy|checkout|billing)\.stripe\.com\//i,
+  /^secure\.booking\.com\//i,
+  /^(app|api|platform)\.(anthropic|openai)\.com\/settings\/(billing|keys)/i,
+  /^console\.(aws|cloud)\./i,
+  /^[^/]*\/(.*\/)?settings\/(danger|billing|payment)/i,
 ];
 
 const judgement = () => ({ classes: Object.entries(CLASSES), money: RISKY_SURFACE });

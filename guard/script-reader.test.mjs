@@ -30,6 +30,10 @@ const READS = [
   ["a regex after `for await`", "async () => { for await (const a of [1]) /'/.test('a'); return document.title }"],
   ["a method called like a keyword", "() => Symbol.for('a') / 1"],
   ["data with a method and a body and no request", "() => ({ method: 'POST', body: document.body.innerText })"],
+  ["a part of the address rewritten as text", "() => [location.href.replace(/^https?:/, ''), location.pathname.replace('/', ''), window.location.search.replace('?', '')]"],
+  ["a copy of the page tidied before it is read", "() => { const copy = document.body.cloneNode(true); copy.querySelectorAll('script, style').forEach(e => e.remove()); return copy.innerText }"],
+  ["a state copied into its own object", "() => [...document.querySelectorAll('details')].map(details => { const r = Object.create(null); r.open = details.open; return r })"],
+  ["an object named first and made later", "() => { let r; r = {}; r.open = document.querySelector('details').open; return r }"],
   // Not followed: it runs, and the docs say so.
   ["a name built while running", "() => document.querySelector('button')['cli' + 'ck']()"],
   ["a page function", "() => window.app.checkout()"],
@@ -79,6 +83,7 @@ const WRITES = [
   ["storage written", "() => localStorage.setItem('a', 'b')"],
   ["storage cleared through a name", "() => { const s = localStorage; s.clear() }"],
   ["a node removed", "() => document.querySelector('.banner').remove()"],
+  ["a node added to the page", "() => { const k = document.createElement('button'); document.body.append(k) }"],
   ["a class added", "() => document.body.classList.add('x')"],
   ["a style written", "() => { document.body.style.display = 'none' }"],
   ["a style rule", "() => document.styleSheets[0].insertRule('a{}')"],

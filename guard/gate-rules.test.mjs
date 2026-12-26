@@ -2,8 +2,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { amountOf } from "./gate-rules.mjs";
-import { matchedRules } from "../src/services/escalation/browser-gate.mjs";
-import { parseSnapshot, splitSnapshot, hasSnapshotLines, createLabelCache, targetFor, uidsOf, isSubmitCall, hasCardNumber, isActionPage, judgeCall } from "./gate-rules.mjs";
+import { browserPolicy, matchedRules } from "../src/services/escalation/browser-gate.mjs";
+import { parseSnapshot, splitSnapshot, hasSnapshotLines, createLabelCache, targetFor, uidsOf, isSubmitCall, hasCardNumber, isActionPage, isMessagePage, isMoneyPage, judgeCall } from "./gate-rules.mjs";
 
 const SNAPSHOT = [
   "## Latest page snapshot",
@@ -410,4 +410,49 @@ test("a commit button asks on a money page whose path says nothing", () => {
   assert.ok(judged("click", args, button("Conferma"), "https://www.intesasanpaolo.example/dashboard/area").includes("label:commit-on-action-page"));
   assert.ok(judged("click", args, button("Conferma"), "https://online.mybank.example/dashboard/operazioni").includes("label:commit-on-action-page"));
   assert.deepEqual(judged("click", args, button("Conferma"), "https://www.example.test/dashboard/area"), []);
+});
+
+// Which pages take no script and where a commit button asks, on addresses and titles as sites really write them.
+test("a money or message page is told from its host and a bank's own title, and code, searches and articles stay free", () => {
+  const money = browserPolicy().risky.map((source) => new RegExp(source, "i"));
+  const off = [
+    ["https://www.bancobpm.it/privati/home"], ["https://banking.bnl.it/area-clienti"], ["https://www.ing.it/conto"], ["https://www.credem.it/"],
+    ["https://www.sella.it/banca-on-line"], ["https://www.widiba.it/banca"], ["https://www.isybank.com/it"], ["https://www.hype.it/area"],
+    ["https://app.qonto.com/organizations/acme/transactions"], ["https://secure01ea.chase.com/web/auth/dashboard"],
+    ["https://online.bancaditalia-clienti.example/dashboard/operazioni"], ["https://www.intesasanpaolo.com/it/persone.html"],
+    ["https://bancoposta.poste.it/conto"], ["https://dashboard.stripe.com/payments"], ["https://buy.stripe.com/test_abc"],
+    ["https://secure.booking.com/book.html?hotel_id=1"], ["https://shop.example/ordine/riepilogo"], ["https://shop.example/checkout"],
+    ["https://github.com/settings/billing/summary"], ["https://console.aws.amazon.com/billing/home"],
+    ["https://area.clienti.example/", "Accesso | Internet Banking"], ["https://area.clienti.example/", "Home Banking"],
+    ["https://outlook.cloud.microsoft/mail/"], ["https://teams.cloud.microsoft/v2/"], ["https://mail.zoho.eu/zm/"], ["https://webmail.aruba.it/"],
+    ["https://mail.libero.it/"], ["https://www.icloud.com/mail"], ["https://app.fastmail.com/mail/Inbox"], ["https://web.whatsapp.com/"],
+  ];
+  const free = [
+    ["https://github.com/acme/widget/issues/12", "Bank transfer fails: pagamento doppio · Issue #12 · acme/widget"],
+    ["https://github.com/acme/widget/tree/main/src/payments", "widget/src/payments at main · acme/widget"],
+    ["https://github.com/acme/widget/tree/main/src/checkout", "widget/src/checkout at main · acme/widget"],
+    ["https://github.com/acme/bank/pull/3/files", "Home banking by someone · Pull Request #3 · acme/bank"],
+    ["https://www.google.com/search?q=banca+intesa", "banca intesa - Cerca con Google"], ["https://www.google.com/search?q=home+banking", "home banking - Cerca con Google"],
+    ["https://it.wikipedia.org/wiki/Banca", "Banca - Wikipedia"], ["https://www.example-giornale.it/economia/banca-d-italia", "Banca d'Italia, i nuovi tassi - Il Giornale"],
+    ["https://docs.stripe.com/payments", "Payments | Stripe Documentation"], ["https://linear.app/acme/issue/ACM-4/pagamenti-doppi", "ACM-4 Pagamenti doppi"],
+    ["https://app.example.test/dashboard", "Dashboard · Billing"], ["https://www.linkedin.com/feed/", "Feed | LinkedIn"],
+  ];
+  const takesNoScript = (url, title) => isMessagePage(url) || isMoneyPage(url, title ?? "", money);
+  for (const [url, title] of off) assert.ok(takesNoScript(url, title), `off: ${url} ${title ?? ""}`);
+  for (const [url, title] of free) assert.ok(!takesNoScript(url, title), `free: ${url} ${title ?? ""}`);
+});
+
+test("Enter publishes in a social site's comment box and chat window, and signs in on a chat's login screen", () => {
+  const sends = (name, url, extra = []) => judged("press_key", { key: "Enter" }, [...extra, ...box(name)], url).includes("key:enter-in-message");
+  for (const [url, name] of [
+    ["https://www.facebook.com/", "Scrivi un commento…"], ["https://www.facebook.com/", "Write a comment…"], ["https://www.facebook.com/", "Aa"],
+    ["https://www.instagram.com/p/abc/", "Aggiungi un commento…"], ["https://www.instagram.com/p/abc/", "Add a comment…"],
+    ["https://teams.cloud.microsoft/v2/", "Digita un messaggio"],
+  ]) assert.ok(sends(name, url), `${name} on ${url}`);
+  assert.ok(judged("click", { uid: "1_1" }, button("Invia"), "https://outlook.cloud.microsoft/mail/").includes("label:send"));
+  assert.ok(judged("click", { uid: "1_1" }, button("Invia"), "https://mail.zoho.eu/zm/").includes("label:send"));
+  for (const [url, name] of [["https://app.slack.com/signin", "Email"], ["https://web.telegram.org/", "Numero di telefono"], ["https://discord.com/channels/@me", "Email o numero di telefono"]]) {
+    assert.ok(!sends(name, url), `signing in with ${name}`);
+  }
+  assert.ok(!sends("Workspace", "https://app.slack.com/signin", ['  uid=1_3 textbox "Password"']), "a screen with a password box");
 });

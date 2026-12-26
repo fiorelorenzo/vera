@@ -64,10 +64,35 @@ export const frameProbeFn = `() => {
   return { title: clip(document.title, 200), address: clip(location.href, 300), text, extras: frames.concat(widgets, scripts).join("\\n"), passwordFilled, host: /^https?:$/.test(location.protocol) ? clip(location.host, 200) : "" };
 }`;
 
-/** In-page, no arguments: whether a message is being written on the page, that is a box for one holds words. A field
- * that only shows text (read-only) is not one. */
-export const draftProbeFn = `() => Array.from(document.querySelectorAll('textarea, [contenteditable=""], [contenteditable="true"], [contenteditable="plaintext-only"]'))
-  .some((el) => !el.readOnly && !el.disabled && el.getAttribute("aria-readonly") !== "true" && el.getClientRects().length > 0 && String(el.value ?? el.textContent).trim() !== "")`;
+/** In-page, no arguments: what the page shows that keeps scripts off it, in it and in the frames of its own site.
+ * `"message"`: a message is being written (a box for one holds words, a box is named for a message, or an editor stands
+ * beside a subject field). `"money"`: it shows an account (an IBAN, or a balance and its figure), for a bank no list
+ * names. `false` otherwise. A read-only field is not a box. */
+export const draftProbeFn = `() => {
+  const docs = [document];
+  for (let i = 0; i < docs.length && docs.length < 30; i++) {
+    for (const frame of docs[i].querySelectorAll("iframe")) if (frame.contentDocument) docs.push(frame.contentDocument);
+  }
+  const named = (el) => [el.getAttribute("aria-label"), el.getAttribute("placeholder"), el.getAttribute("title"), el.getAttribute("name"), el.id].join(" ");
+  const shown = (el) => el.getClientRects().length > 0;
+  let editor = false;
+  let subject = false;
+  for (const doc of docs) {
+    const boxes = Array.from(doc.querySelectorAll('textarea, [contenteditable=""], [contenteditable="true"], [contenteditable="plaintext-only"]'));
+    if (doc.designMode === "on" && doc.body) boxes.push(doc.body);
+    for (const el of boxes) {
+      if (el.readOnly || el.disabled || el.getAttribute("aria-readonly") === "true" || !shown(el)) continue;
+      if (String(el.value ?? el.textContent).trim() !== "") return "message";
+      if (/message body|corpo del (messaggio|testo)|\\bcompose\\b|(write|type) (a |your )?(message|e-?mail)|(scrivi|digita) (un |il tuo )?(messaggio|e-?mail)/i.test(named(el))) return "message";
+      editor = true;
+    }
+    subject = subject || Array.from(doc.querySelectorAll("input")).some((el) => shown(el) && /(^| )(subject|oggetto)\\b/i.test(named(el)));
+  }
+  if (editor && subject) return "message";
+  const shows = (text) => /\\bIT\\d{2}\\s?[A-Z]\\s?\\d{4}|\\bIBAN\\b\\W{0,4}[A-Z]{2}\\d{2}/.test(text)
+    || /\\b(saldo( (disponibile|contabile|attuale))?|(available|account|current) balance)\\b\\s*:?\\s*([€$£]|EUR)?\\s*-?\\d/i.test(text);
+  return docs.some((doc) => shows(doc.body ? doc.body.innerText : "")) ? "money" : false;
+}`;
 
 /** What the record of a frame says about the page, from the answer of the in-page read: the site (a host and a port at most, so
  * no path, query or credentials can ride along) and the page's title, one short line, left out when Chrome made it up from the

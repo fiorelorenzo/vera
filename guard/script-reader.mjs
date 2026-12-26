@@ -205,6 +205,8 @@ const DOM_MOVES = words("remove append prepend before after toggle");
 // The browser's own objects a script must not take apart to get around the names above.
 const GUARDED = words("location history localStorage sessionStorage navigation");
 const PAGE_ROOTS = words("window self top parent globalThis frames document location history navigator");
+// Where a script's own copy of the page, or new nodes, come from.
+const COPIES = words("cloneNode importNode createElement createElementNS createDocumentFragment parseFromString");
 const LITERAL_CONSTRUCTORS = words("Map Set WeakMap WeakSet Array Object URLSearchParams FormData Headers");
 const DECLARES = words("const let var");
 const ASSIGN = words("= += -= *= /= %= **= &&= ||= ??= <<= >>= >>>= &= |= ^=");
@@ -247,6 +249,9 @@ function kindAt(tokens, j) {
   if (isP(t, "{") || isP(t, "[")) return "own";
   if (t?.v === "new" && LITERAL_CONSTRUCTORS.has(tokens[j + 1]?.v)) return "own";
   if (t?.t !== "id") return "other";
+  // A fresh object from one of these is the script's own.
+  const method = tokens[j + 2]?.v;
+  if ((t.v === "Object" && ["create", "fromEntries"].includes(method)) || (t.v === "Object" && method === "assign" && isP(tokens[j + 4], "{")) || (t.v === "JSON" && method === "parse") || t.v === "structuredClone") return "own";
   let k = j;
   while (isDot(tokens[k + 1])) k += 2;
   return !isP(tokens[k + 1], "(") && GUARDED.has(tokens[k]?.v) ? tokens[k].v : "other";
@@ -254,8 +259,9 @@ function kindAt(tokens, j) {
 
 // Every name the script introduces and what it holds: `own` (only literals of its own), `location`/a store (an alias), or `other`.
 function scan(tokens) {
+  // A name declared with no value holds nothing yet (`null`): what is given to it later says what it is.
   const kinds = new Map();
-  const bind = (name, kind) => kinds.set(name, kinds.has(name) && kinds.get(name) !== kind ? "other" : kind);
+  const bind = (name, kind) => kinds.set(name, kinds.get(name) && kinds.get(name) !== kind ? "other" : kind);
   // What a later assignment gives a name: it counts only for a name the script declared.
   const given = [];
   // The names a parameter list or a pattern between `from` and `to` introduces; a guarded or acting property taken out is refused.
@@ -280,7 +286,11 @@ function scan(tokens) {
       if (tokens[i + 1]?.t === "id") bind(tokens[i + 1].v, "other");
     } else if (t.t === "id" && DECLARES.has(t.v)) {
       const next = tokens[i + 1];
-      if (next?.t === "id") bind(next.v, isP(tokens[i + 2], "=") ? kindAt(tokens, i + 3) : "other");
+      if (next?.t === "id") {
+        if (isP(tokens[i + 2], "=")) bind(next.v, kindAt(tokens, i + 3));
+        else if (tokens[i + 2]?.v === "of" || tokens[i + 2]?.v === "in") bind(next.v, "other");
+        else if (!kinds.has(next.v)) kinds.set(next.v, null);
+      }
       else if (isP(next, "{") || isP(next, "[")) for (const n of pattern(i + 1, next.match)) bind(n, "other");
     } else if (isP(t, ",") && tokens[i + 1]?.t === "id" && isP(tokens[i + 2], "=")) {
       bind(tokens[i + 1].v, kindAt(tokens, i + 3));
@@ -326,6 +336,9 @@ function analyze(tokens) {
   const rootOf = (name) => (GUARDED.has(kinds.get(name)) ? kinds.get(name) : name);
   const inits = [];
   const sends = tokens.some((t) => t.t === "id" && (t.v === "fetch" || t.v === "Request"));
+  // A script that makes a copy or nodes of its own moves and drops them, though never off `document` or `window`:
+  // which other node is which is not followed.
+  const copies = tokens.some((t) => t.t === "id" && COPIES.has(t.v));
 
   const member = (i, name) => {
     if (ACTS.has(name)) refuse(`it uses \`${name}\``);
@@ -334,14 +347,15 @@ function analyze(tokens) {
     const path = [base, ...names.slice(0, -1)];
     const called = isP(tokens[i + 1], "(") || (isP(tokens[i + 1], "?.") && isP(tokens[i + 2], "("));
     if (!called) {
-      if (ACTS_WHEN_CALLED.has(name) && PAGE_ROOTS.has(base)) refuse(`it hands on the page's \`${name}\``);
+      // `window.open` handed on, not the `open` of an element `document` found.
+      if (ACTS_WHEN_CALLED.has(name) && path.every((step) => PAGE_ROOTS.has(step) || step === "defaultView")) refuse(`it hands on the page's \`${name}\``);
       return;
     }
     if (ACTS_WHEN_CALLED.has(name)) refuse(`it calls \`${name}()\``);
-    if ((path.includes("location") && ["assign", "replace"].includes(name)) || (path.includes("history") && ["back", "forward", "go"].includes(name))) refuse(GOES);
+    if ((path.at(-1) === "location" && ["assign", "replace"].includes(name)) || (path.includes("history") && ["back", "forward", "go"].includes(name))) refuse(GOES);
     if (name === "clear" && (path.includes("localStorage") || path.includes("sessionStorage"))) refuse("it clears the page's stored data");
     if (path.includes("classList") && ["add", "remove", "toggle", "replace"].includes(name)) refuse("it changes the page's classes");
-    else if (DOM_MOVES.has(name) && !own(root)) refuse(`it calls \`${name}()\``);
+    else if (DOM_MOVES.has(name) && !own(root) && !(copies && !PAGE_ROOTS.has(base))) refuse(`it calls \`${name}()\``);
   };
 
   // What is written ends at token `e`.

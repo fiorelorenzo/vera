@@ -34,11 +34,17 @@ const PAGES = {
   "/wall": "<title>Just a moment...</title><h1>Verify you are human</h1><p>Checking your browser before you continue.</p>",
   "/checkout": '<title>Checkout</title><form action="/paid" method="post"><p>Total 12,00 EUR</p><button>Paga ora</button></form>',
   "/comment": '<title>Comment</title><textarea></textarea><script>document.querySelector("textarea").value = "half a message";</script>',
+  // What only the page shows: an account, a mail editor in a frame, and a form that is neither.
+  "/area": "<title>Area clienti</title><h1>Il tuo conto</h1><p>Saldo disponibile</p><p>€ 1.234,56</p>",
+  "/iban": "<title>Profile</title><p>IBAN: IT60 X054 2811 1010 0000 0123 456</p>",
+  "/webmail": '<title>Inbox</title><iframe src="/editor"></iframe>',
+  "/editor": '<title>Editor</title><input name="subject"><div contenteditable="true"></div>',
+  "/signup": '<title>Join</title><input name="email"><textarea name="about"></textarea><textarea readonly>Terms, a long balance of 12 clauses.</textarea>',
 };
 
 async function boot(t) {
   const site = createServer((req, res) => {
-    res.writeHead(200, { "content-type": "text/html" });
+    res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
     res.end(PAGES[req.url.split("?")[0]] ?? "<title>Other</title>");
   });
   await new Promise((r) => site.listen(0, "127.0.0.1", r));
@@ -135,13 +141,16 @@ test("a script reads an ordinary page and cannot act on it, none runs on a money
     assert.equal(refused.isError, true, source);
     assert.match(refused.text, /Not run/);
   }
-  for (const path of ["/comment", "/checkout"]) {
+  for (const path of ["/comment", "/checkout", "/area", "/iban", "/webmail"]) {
     await s.call("navigate_page", { pageId: page, type: "url", url: `${s.origin}${path}` });
     const off = await s.call("evaluate_script", { pageId: page, function: "() => document.title" });
     assert.match(off.text, /scripts are off/, path);
   }
+  await s.call("navigate_page", { pageId: page, type: "url", url: `${s.origin}/signup` });
+  assert.equal((await s.call("evaluate_script", { pageId: page, function: "() => document.title" })).isError, false, "a form with nothing in it");
   assert.equal(s.posted("/browser-gate").length, 0, "no script was put to the gate");
 
+  await s.call("navigate_page", { pageId: page, type: "url", url: `${s.origin}/checkout` });
   // The shim is restarted in its head: it holds no label, the browser server has none either until a snapshot.
   const tree = await s.call("take_snapshot", { pageId: page });
   const uid = /uid=(\S+) button "Paga ora"/.exec(tree.text)[1];

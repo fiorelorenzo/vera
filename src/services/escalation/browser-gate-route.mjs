@@ -57,6 +57,7 @@ function cleanTarget(t) {
   if (Array.isArray(t?.buttons)) clean.buttons = t.buttons.slice(0, 300).map((b) => ({ role: str(b?.role, 40), name: str(b?.name, 160), context: str(b?.context, 160) }));
   if (t?.enter && typeof t.enter === "object") {
     clean.enter = { mod: t.enter.mod === true, shift: t.enter.shift === true };
+    clean.login = t.login === true;
     clean.focus = t.focus && typeof t.focus === "object" ? { role: str(t.focus.role, 40), name: str(t.focus.name, 160), context: str(t.focus.context, 160) } : null;
   }
   return clean;
