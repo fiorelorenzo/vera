@@ -1,5 +1,6 @@
 const { AIMessage } = require('@langchain/core/messages');
 const { askWorkspace, makerTools, makeWork } = require('../maker');
+const { IDENTITY_ENV } = require('../../../../test/identity');
 
 const person = { id: 'alice', email: 'alice@example.com' };
 const matter = {
@@ -133,9 +134,9 @@ describe('the maker', () => {
     const env = {
       TENANT_WORKSPACE_URL: 'http://127.0.0.1:8330',
       WORKSPACE_API_KEY: 'bearer',
-      VERA_IDENTITY_KEY: 'k'.repeat(32),
+      ...IDENTITY_ENV,
     };
-    process.env.VERA_IDENTITY_KEY = env.VERA_IDENTITY_KEY;
+    Object.assign(process.env, IDENTITY_ENV);
     await askWorkspace({ person, voice: 'acme' }, 'workspace_list', {}, undefined, {
       env,
       fetchImpl,

@@ -7,10 +7,15 @@ import assert from "node:assert/strict";
 import { can as realCan } from "../../tenant/capabilities.mjs";
 import { MANAGEMENT_KEY_FILE, accountPrefix, poolNote, subscriptionPrefix } from "../../providers/subscription-proxy.mjs";
 import { startFakeProxy } from "../../providers/fake-subscription-proxy.fixture.mjs";
+import { testIdentity } from "../../secrets/identity.fixture.mjs";
+import { readServiceIdentityKey } from "../../secrets/identity-service.mjs";
 import { createAccounts } from "./accounts.mjs";
 import { openAudit } from "./audit.mjs";
 
 export const IDENTITY_KEY = "k".repeat(32);
+/** The installation's keys, and what a service of it checks an identity with. */
+export const KEYS = testIdentity("homebase");
+export const verifier = () => readServiceIdentityKey("homebase");
 export const OWNER = { email: "owner@example.com", userId: "u-owner" };
 export const ANN = { email: "ann@example.com", userId: "u-ann" };
 export const BOB = { email: "bob@example.com", userId: "u-bob" };

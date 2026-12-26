@@ -1,16 +1,17 @@
 import assert from "node:assert/strict";
-import { readdirSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { signIdentity, verifyIdentity } from "../../secrets/identity.mjs";
+import { testIdentity } from "../../secrets/identity.fixture.mjs";
+import { readServiceIdentityKey } from "../../secrets/identity-service.mjs";
 import { serviceAccess } from "../../tenant/service-access.mjs";
 import { serveMcp } from "../skills/mcp-http.mjs";
 import { createHttp } from "./http.mjs";
 import { createReader } from "./reader.mjs";
 import { accessDouble, APOLLO, BOREAS, startRig } from "./reader.fixture.mjs";
 
-const identityKey = `identity-key-${"k".repeat(36)}`;
+const keys = testIdentity("test");
 const bearer = `code-reader-key-${"b".repeat(36)}`;
 let rig;
 let server;
@@ -18,9 +19,6 @@ let base;
 let commit;
 
 before(async () => {
-  const keyFile = join(tmpdir(), `identity-${process.pid}.key`);
-  writeFileSync(keyFile, identityKey, { mode: 0o600 });
-  process.env.VERA_IDENTITY_KEY_FILE = keyFile;
   rig = await startRig();
   const repo = rig.server.repo("acme/app");
   commit = await repo.commit({ "a.txt": "x\n" });
@@ -28,7 +26,7 @@ before(async () => {
   rig.link(BOREAS, "l2", 11, "acme/app");
   // The real access service reads who is asking from the header it is handed; so does this one.
   const people = accessDouble({ token: rig.token, members: rig.members, links: rig.links });
-  const named = (fn) => ({ identity, ...rest }) => fn({ ...rest, identity: verifyIdentity(identity, identityKey, { aud: "code-read" }).identity.email.split("@")[0] });
+  const named = (fn) => ({ identity, ...rest }) => fn({ ...rest, identity: verifyIdentity(identity, readServiceIdentityKey("test"), { aud: "code-read" }).identity.email.split("@")[0] });
   const reader = createReader({ copies: rig.copies, access: { repositories: named(people.repositories), tokenFor: named(people.tokenFor) }, git: rig.git, remote: rig.server.url });
   const authorize = serviceAccess({ aud: "code-read", tenant: {}, tenantId: "test" }).authorize;
   await new Promise((resolve) => {
@@ -44,7 +42,7 @@ after(async () => {
 });
 
 /** The identity of a chat of the project the person is in, as the head signs it. */
-const identity = (name, claims = {}) => signIdentity({ uid: name, email: `${name}@example.com`, aud: "code-read", project: name === "bo" ? BOREAS : APOLLO, ...claims }, identityKey);
+const identity = (name, claims = {}) => signIdentity({ uid: name, email: `${name}@example.com`, aud: "code-read", project: name === "bo" ? BOREAS : APOLLO, ...claims }, keys.head);
 
 async function post(path, body, { who, key = bearer } = {}) {
   const response = await fetch(`${base}${path}`, { method: "POST", headers: { authorization: `Bearer ${key}`, ...(who ? { "x-vera-identity": who } : {}) }, body: JSON.stringify(body) });

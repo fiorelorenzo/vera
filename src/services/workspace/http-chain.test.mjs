@@ -36,16 +36,15 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { IDENTITY_HEADER, signIdentity } from "../../secrets/identity.mjs";
-import { IDENTITY_KEY_FILE_ENV } from "../../secrets/identity-key.mjs";
 import { serviceAccess } from "../../tenant/service-access.mjs";
 import { createRoutes } from "./routes.mjs";
 import { createWorkspace } from "./workspace.mjs";
+import { testIdentity } from "../../secrets/identity.fixture.mjs";
 
 test("POST /v1/save and GET /v1/file both answer on the service's one handler, and what the first saves the second reads back", async (t) => {
-  const KEY = "k".repeat(64);
+  const KEYS = testIdentity("t");
+  const KEY = KEYS.head;
   const dir = mkdtempSync(join(tmpdir(), "workspace-routes-"));
-  writeFileSync(join(dir, "identity.key"), `${KEY}\n`);
-  process.env[IDENTITY_KEY_FILE_ENV] = join(dir, "identity.key");
   const tenant = {
     access: { owner: "owner@example.com", ownerUserId: "uOwner", member: { grants: [] } },
     roles: [],
@@ -60,7 +59,6 @@ test("POST /v1/save and GET /v1/file both answer on the service's one handler, a
   t.after(() => {
     server.close();
     server.closeAllConnections();
-    delete process.env[IDENTITY_KEY_FILE_ENV];
     rmSync(dir, { recursive: true, force: true });
   });
   const base = `http://127.0.0.1:${server.address().port}`;

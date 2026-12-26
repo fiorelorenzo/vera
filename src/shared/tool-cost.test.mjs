@@ -9,6 +9,9 @@ import { fileURLToPath } from "node:url";
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import { ASK_TOOLS, LIBRECHAT_OWN_TOOLS, askToolsFor, collectSchemas, estimateSet, loadToolCosts, serversFromConfig } from "./tool-cost.mjs";
 import { verifyIdentity } from "../secrets/identity.mjs";
+import { testIdentity } from "../secrets/identity.fixture.mjs";
+import { signingKeyFile } from "../secrets/identity-key.mjs";
+import { readServiceIdentityKey } from "../secrets/identity-service.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -45,16 +48,16 @@ test("serversFromConfig signs the owner into an identity placeholder, and drops 
     const tenant = parseYaml(readFileSync(join(HERE, "..", "tenant", "tenant.example.yaml"), "utf8"));
     tenant.access = { owner: "Owner@Example.com", ownerUserId: "u-owner" };
     writeFileSync(join(dir, "tenant.yaml"), stringifyYaml(tenant), "utf8");
-    const key = "k".repeat(64);
+    const keys = testIdentity(tenant.id);
     writeFileSync(join(dir, "librechat.yaml"), `mcpServers:\n  dispatch:\n    type: streamable-http\n    url: http://127.0.0.1:8319/mcp\n    headers:\n      Authorization: Bearer \${DISPATCH_API_KEY}\n      x-vera-identity: "{{VERA_IDENTITY:dispatch}}"\nendpoints: {}\n`);
-    writeFileSync(join(dir, "secrets.env"), `DISPATCH_API_KEY=abc\nVERA_IDENTITY_KEY=${key}\n`);
-    Object.assign(process.env, { VERA_TENANT_DIR: dir, LIBRECHAT_CONFIG: join(dir, "librechat.yaml"), LIBRECHAT_ENV: join(dir, "secrets.env"), VERA_IDENTITY_KEY_FILE: join(dir, "no-such.key") });
+    writeFileSync(join(dir, "secrets.env"), "DISPATCH_API_KEY=abc\n");
+    Object.assign(process.env, { VERA_TENANT_DIR: dir, LIBRECHAT_CONFIG: join(dir, "librechat.yaml"), LIBRECHAT_ENV: join(dir, "secrets.env") });
     const [dispatch] = serversFromConfig();
     assert.equal(dispatch.headers.Authorization, "Bearer abc");
-    const seen = verifyIdentity(dispatch.headers["x-vera-identity"], key, { aud: "dispatch" });
+    const seen = verifyIdentity(dispatch.headers["x-vera-identity"], readServiceIdentityKey(tenant.id), { aud: "dispatch", signers: ["operator"] });
     assert.equal(seen.ok, true);
     assert.deepEqual([seen.identity.userId, seen.identity.email], ["u-owner", "owner@example.com"]);
-    writeFileSync(join(dir, "secrets.env"), "DISPATCH_API_KEY=abc\n");
+    rmSync(signingKeyFile(tenant.id, "operator"));
     assert.ok(!("x-vera-identity" in serversFromConfig()[0].headers), "no key: the placeholder is never sent as it is");
   } finally {
     for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k];

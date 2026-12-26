@@ -32,6 +32,7 @@ jest.mock('~/server/services/tenantFace', () => ({
 const router = require('../tenantSettings');
 const { signInTestCallback } = require('~/server/services/tenantSignInTest');
 const tenantSignInTestLimiter = require('~/server/middleware/limiters/tenantSignInTestLimiter');
+const { IDENTITY_ENV } = require('../../../test/identity');
 
 const app = express();
 app.use('/api/tenant/settings', router);
@@ -49,7 +50,6 @@ app.get(
 );
 
 const KEY = 'settings-key-0001';
-const IDENTITY_KEY = 'i'.repeat(40);
 const originalEnv = { ...process.env };
 
 /** The host's Settings service, stood in for: records what it was asked and answers as the test says. */
@@ -94,7 +94,7 @@ describe('/api/tenant/settings', () => {
     upstream = await startUpstream();
     process.env.TENANT_SETTINGS_URL = `${upstream.url}/`;
     process.env.TENANT_SETTINGS_API_KEY = KEY;
-    process.env.VERA_IDENTITY_KEY = IDENTITY_KEY;
+    Object.assign(process.env, IDENTITY_ENV);
   });
   afterEach(() => {
     upstream.server.close();
@@ -190,7 +190,7 @@ describe('/api/tenant/settings', () => {
     expect(call.headers.authorization).toBe(`Bearer ${KEY}`);
     expect(call.headers.cookie).toBeUndefined();
     const [version, claims] = call.headers['x-vera-identity'].split('.');
-    expect(version).toBe('v1');
+    expect(version).toBe('v2');
     expect(JSON.parse(Buffer.from(claims, 'base64url').toString())).toMatchObject({
       uid: 'user-1',
       email: 'ada@example.com',

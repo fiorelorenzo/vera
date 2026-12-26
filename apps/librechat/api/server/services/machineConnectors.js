@@ -97,7 +97,7 @@ async function connectorsOf(user, machine) {
   }
   const identity = identityHeaders(user, { aud: AUDIENCE });
   if (Object.keys(identity).length === 0) {
-    logger.error('[machines] the Settings identity cannot be signed (VERA_IDENTITY_KEY)');
+    logger.error('[machines] the Settings identity cannot be signed (the identity key)');
     return { status: 503, code: 'CONNECTORS_UNAVAILABLE' };
   }
   try {

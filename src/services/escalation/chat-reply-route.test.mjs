@@ -11,6 +11,7 @@ import { IDENTITY_HEADER, signIdentity } from "../../secrets/identity.mjs";
 import { startListeningServer } from "../../shared/listening-server.fixture.mjs";
 import { useInboxTenant } from "../../shared/multi-user.fixture.mjs";
 import { TEXT_MAX, TITLE_MAX } from "../notify/notifications.mjs";
+import { testIdentity } from "../../secrets/identity.fixture.mjs";
 
 const { createChatReplyRoute } = await import("./chat-reply-route.mjs");
 
@@ -203,10 +204,10 @@ test("the service takes a report from the head's key and a signed person, one wi
   mkdirSync(join(home, "tenant"));
   writeFileSync(join(home, "tenant", "tenant.yaml"), yaml.stringify(tenant));
   const key = "c".repeat(64);
-  const identityKey = "i".repeat(64);
+  const KEYS = testIdentity("example");
+  const identityKey = KEYS.head;
   writeFileSync(join(home, "browser-gate.key"), `${key}\n`, { mode: 0o600 });
-  writeFileSync(join(home, "identity.key"), `${identityKey}\n`, { mode: 0o600 });
-  const { child, base } = await startListeningServer({ script: join(here, "server.mjs"), portEnv: "ESCALATION_PORT", env: { HOME: home, VERA_TENANT_DIR: join(home, "tenant"), VERA_TENANT: "t", BROWSER_GATE_KEY_FILE: join(home, "browser-gate.key"), VERA_IDENTITY_KEY_FILE: join(home, "identity.key") } });
+  const { child, base } = await startListeningServer({ script: join(here, "server.mjs"), portEnv: "ESCALATION_PORT", env: { HOME: home, VERA_TENANT_DIR: join(home, "tenant"), VERA_TENANT: "t", BROWSER_GATE_KEY_FILE: join(home, "browser-gate.key"), ...KEYS.env } });
   t.after(() => {
     child.kill("SIGTERM");
     rmSync(home, { recursive: true, force: true });

@@ -46,8 +46,10 @@ environment and never in its argv:
 | --- | --- | --- |
 | `BROWSER_HANDOFF_URL` | the escalation service's origin plus `/handoff/<the mount's profile>` | which profile, fixed by the head |
 | `BROWSER_GATE_KEY` | `${BROWSER_GATE_KEY}` | the head's key, which the mount already carries: the bearer the escalation service takes. No credential is added, and no other server is needed |
-| `VERA_IDENTITY_KEY` | `${VERA_IDENTITY_KEY}` | signs the person's identity for the escalation service (audience `escalation`), as the approval hook does |
 | `BROWSER_USER_ID`, `BROWSER_USER_EMAIL` | `{{LIBRECHAT_USER_ID}}`, `{{LIBRECHAT_USER_EMAIL}}` | the signed-in user the head starts this process for |
+
+The shim holds no key: the head signs the person's identity for the escalation service (audience `escalation`) into each handoff call's
+`_meta` as `vera/handoff-identity`, which the shim takes out and forwards as `x-vera-identity` ([identity.md](../identity.md)).
 
 A server whose environment carries a per-user placeholder is user-scoped in the head (`docs/develop/head/users-and-roles.md`,
 "Several users: identity on MCP calls, roles and the hook context"), so a mount with the flag runs one shim per person who

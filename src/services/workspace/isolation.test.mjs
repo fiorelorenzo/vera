@@ -3,21 +3,22 @@
 // The Docker-free part of the sandbox cases (what a run is given to mount, and what happens when a folder it would mount is not a real one) closes the file; a real container is `sandbox-docker.test.mjs`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createHash, createHmac } from "node:crypto";
+import { createHash, sign } from "node:crypto";
 import { linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync, lstatSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { IDENTITY_HEADER, MAX_TTL_SEC, signIdentity } from "../../secrets/identity.mjs";
-import { IDENTITY_KEY_FILE_ENV } from "../../secrets/identity-key.mjs";
 import { serviceAccess } from "../../tenant/service-access.mjs";
 import { serveMcp } from "../skills/mcp-http.mjs";
 import { createSandbox } from "./sandbox.mjs";
 import { createWorkspace } from "./workspace.mjs";
 import { createTools } from "./tools.mjs";
 import { createRoutes } from "./routes.mjs";
+import { testIdentity } from "../../secrets/identity.fixture.mjs";
 
-const KEY = "k".repeat(64);
-const OTHER_TENANT_KEY = "o".repeat(64);
+const KEYS = testIdentity("t");
+const KEY = KEYS.head;
+const OTHER_TENANT_KEY = { ...KEY, tenant: "another" };
 const BEARER = "workspace-bearer";
 const tenant = {
   access: { owner: "owner@example.com", ownerUserId: "uOwner", member: { grants: [] } },
@@ -52,8 +53,6 @@ function snapshot(root, base = root, out = {}) {
 async function start(t) {
   const dir = mkdtempSync(join(tmpdir(), "workspace-isolation-"));
   const keyFile = join(dir, "identity.key");
-  writeFileSync(keyFile, `${KEY}\n`);
-  process.env[IDENTITY_KEY_FILE_ENV] = keyFile;
   const data = join(dir, "data");
   const workspace = createWorkspace({ dir: data });
   const access = serviceAccess({ aud: "workspace", tenant, tenantId: "t" });
@@ -63,7 +62,6 @@ async function start(t) {
   t.after(() => {
     server.close();
     server.closeAllConnections();
-    delete process.env[IDENTITY_KEY_FILE_ENV];
     rmSync(dir, { recursive: true, force: true });
   });
   const base = `http://127.0.0.1:${server.address().port}`;
@@ -172,15 +170,15 @@ test("an identity another tenant signed, one signed past its 300 s, one claiming
   const now = Date.now();
   // A claim set the head would never sign: a one-hour life, correctly signed with the right key.
   const claims = { uid: "uA", email: "a@example.com", aud: "workspace", voice: "elia", iat: Math.floor(now / 1000), exp: Math.floor(now / 1000) + 3600 };
-  const body = `v1.${Buffer.from(JSON.stringify(claims)).toString("base64url")}`;
-  const longLived = { [IDENTITY_HEADER]: `${body}.${createHmac("sha256", KEY).update(body).digest("base64url")}` };
+  const body = `v2.${Buffer.from(JSON.stringify({ kid: KEY.kid, tid: KEY.tenant, ...claims })).toString("base64url")}`;
+  const longLived = { [IDENTITY_HEADER]: `${body}.${sign(null, Buffer.from(body), KEY.key).toString("base64url")}` };
   const tooOld = id("uA", "a@example.com", "elia", { now: now - (MAX_TTL_SEC + 1) * 1000, ttlSec: MAX_TTL_SEC });
   const justExpired = id("uA", "a@example.com", "elia", { now: now - 61_000, ttlSec: 60 });
   const fromTheFuture = id("uA", "a@example.com", "elia", { now: now + 120_000 });
   const otherTenant = id("uA", "a@example.com", "elia", { key: OTHER_TENANT_KEY });
-  const forgedOnBob = { [IDENTITY_HEADER]: ALICE_ELIA[IDENTITY_HEADER].replace(/\.[^.]+$/, `.${"A".repeat(43)}`) };
+  const forgedOnBob = { [IDENTITY_HEADER]: ALICE_ELIA[IDENTITY_HEADER].replace(/\.[^.]+$/, `.${"A".repeat(86)}`) };
   const other = { [IDENTITY_HEADER]: "garbage" };
-  for (const [label, who] of [["another tenant's key", otherTenant], ["past 300 s", tooOld], ["expired", justExpired], ["from the future", fromTheFuture], ["a life over 300 s", longLived], ["a forged signature", forgedOnBob], ["garbage", other], ["none", {}]]) {
+  for (const [label, who] of [["another tenant", otherTenant], ["past 300 s", tooOld], ["expired", justExpired], ["from the future", fromTheFuture], ["a life over 300 s", longLived], ["a forged signature", forgedOnBob], ["garbage", other], ["none", {}]]) {
     for (const [name, args] of [["workspace_read", { path: "note.txt" }], ["workspace_list", {}], ["workspace_write", { path: "x.txt", content: "x" }], ["workspace_delete", { path: "note.txt" }]]) {
       const r = await s.mcp(who, name, args);
       assert.equal(r.isError, true, `${label}: ${name}`);

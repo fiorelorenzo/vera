@@ -7,7 +7,7 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { KEY, USERS, writeBrowserSecret, writeTenant, identityHeader } from "../../shared/multi-user.fixture.mjs";
+import { KEY, USERS, writeBrowserSecret, writeTenant, identityHeader, IDENTITY_ENV } from "../../shared/multi-user.fixture.mjs";
 import { startFakeFront } from "./fake-front.fixture.mjs";
 import { BROWSER_GATE_KEY_HEADER } from "../../secrets/browser-gate-key.mjs";
 import { startListeningServer } from "../../shared/listening-server.fixture.mjs";
@@ -20,7 +20,6 @@ const studio = await startFakeFront({ profile: "studio" });
 mkdirSync(join(home, ".local/state/vera/homebase/settings"), { recursive: true });
 writeTenant(join(home, "tenant"), { browserPorts: { personal: personal.port, studio: studio.port } });
 writeBrowserSecret(join(home, "clients"));
-writeFileSync(join(home, "identity.key"), `${KEY}\n`);
 writeFileSync(join(home, "browser-gate.key"), `${GATE_KEY}\n`);
 
 let child;
@@ -29,7 +28,7 @@ before(async () => {
   const started = await startListeningServer({
     script: join(HERE, "server.mjs"),
     portEnv: "ESCALATION_PORT",
-    env: { NODE_TEST_CONTEXT: "", HOME: home, VERA_TENANT_DIR: join(home, "tenant"), VERA_CLIENTS_DIR: join(home, "clients"), ESCALATION_GATES_DIR: join(home, "gates"), VERA_IDENTITY_KEY_FILE: join(home, "identity.key"), BROWSER_GATE_KEY_FILE: join(home, "browser-gate.key") },
+    env: { NODE_TEST_CONTEXT: "", HOME: home, VERA_TENANT_DIR: join(home, "tenant"), VERA_CLIENTS_DIR: join(home, "clients"), ESCALATION_GATES_DIR: join(home, "gates"), ...IDENTITY_ENV, BROWSER_GATE_KEY_FILE: join(home, "browser-gate.key") },
   });
   child = started.child;
   base = started.base;

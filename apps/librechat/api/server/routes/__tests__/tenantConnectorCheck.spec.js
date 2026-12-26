@@ -76,12 +76,12 @@ jest.mock('~/models', () => ({
 }));
 
 const router = require('../tenantConnectorCheck');
+const { IDENTITY_ENV } = require('../../../test/identity');
 
 const app = express();
 app.use('/api/tenant/connectors', router);
 
 const KEY = `settings-${'k'.repeat(24)}`;
-const IDENTITY_KEY = 'i'.repeat(40);
 const originalEnv = { ...process.env };
 
 /** The host's Settings service, stood in for: records what it was asked and answers as the test says. */
@@ -150,7 +150,7 @@ describe('POST /api/tenant/connectors/:server/check', () => {
     upstream = await startUpstream();
     process.env.TENANT_SETTINGS_URL = `${upstream.url}/`;
     process.env.TENANT_SETTINGS_API_KEY = KEY;
-    process.env.VERA_IDENTITY_KEY = IDENTITY_KEY;
+    Object.assign(process.env, IDENTITY_ENV);
   });
   afterEach(() => {
     upstream.server.close();
@@ -248,7 +248,7 @@ describe('POST /api/tenant/connectors/:server/check', () => {
     expect(recorded.url).toBe('/v1/connections/checks/linear');
     expect(recorded.headers.authorization).toBe(`Bearer ${KEY}`);
     const [version, claims] = recorded.headers['x-vera-identity'].split('.');
-    expect(version).toBe('v1');
+    expect(version).toBe('v2');
     expect(JSON.parse(Buffer.from(claims, 'base64url').toString())).toMatchObject({
       uid: 'user-1',
       email: 'ada@example.com',

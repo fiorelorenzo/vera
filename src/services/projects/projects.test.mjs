@@ -10,7 +10,6 @@ import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, wr
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { IDENTITY_HEADER, signIdentity } from "../../secrets/identity.mjs";
-import { IDENTITY_KEY_FILE_ENV } from "../../secrets/identity-key.mjs";
 import { serviceAccess } from "../../tenant/service-access.mjs";
 import { serveMcp } from "../skills/mcp-http.mjs";
 import { BLOCK_CHARS, memoryTag } from "./context.mjs";
@@ -21,6 +20,8 @@ import { createPass } from "./pass.mjs";
 import { createProposals } from "./proposals.mjs";
 import { createStore } from "./store.mjs";
 import { createTools } from "./tools.mjs";
+import { testIdentity } from "../../secrets/identity.fixture.mjs";
+import { signingKeyFile } from "../../secrets/identity-key.mjs";
 
 // The head's own signer (`apps/librechat`), so that what the head sends is what is tested here.
 const { fillIdentity } = createRequire(import.meta.url)("../../../apps/librechat/api/server/services/tenantIdentity.js");
@@ -80,7 +81,8 @@ test("a path stays inside its project, and a project inside its caps", async (t)
   assert.deepEqual((await store.files(PROJECT)).map((f) => f.path), ["a.md", "b.md", "c.md"]);
 });
 
-const KEY = "k".repeat(64);
+const KEYS = testIdentity("t");
+const KEY = KEYS.head;
 const TOKEN = "t".repeat(40);
 const TENANT = { access: { owner: "ada@example.com", ownerUserId: "uAda", member: { grants: [] } }, roles: [] };
 
@@ -89,8 +91,6 @@ const RECORDS = [record(PROJECT, "uAda", { voice: "acme" }), record("b".repeat(2
 
 async function service(t, records = RECORDS, extra = {}) {
   const dir = tempDir(t);
-  writeFileSync(join(dir, "identity.key"), `${KEY}\n`);
-  process.env[IDENTITY_KEY_FILE_ENV] = join(dir, "identity.key");
   const access = serviceAccess({ aud: "projects", tenant: TENANT, tenantId: "t" });
   const store = createStore({ root: join(dir, "repos") });
   const projects = createProjects({ store, records: { list: async (userId) => records.filter((r) => r.userId === userId) }, proposals: createProposals({ root: join(dir, "proposals") }), ...extra });
@@ -98,7 +98,6 @@ async function service(t, records = RECORDS, extra = {}) {
   const server = serveMcp({ port: 0, token: TOKEN, serverName: "projects", tools: tools.definitions, call: tools.call, http: createHttp({ projects, authorize: access.authorize, fileBytes: 1024 }) });
   await once(server, "listening");
   t.after(() => {
-    delete process.env[IDENTITY_KEY_FILE_ENV];
     server.close();
     server.closeAllConnections();
   });
@@ -144,10 +143,12 @@ test("the page's API serves only the signed-in person's projects, with versions 
 
 test("a voice's tool call is signed with its voice by the head, reaches its own projects only and is refused without one", async (t) => {
   const { tool, ADA } = await service(t);
-  process.env.VERA_IDENTITY_KEY = KEY;
+  process.env.VERA_IDENTITY_SIGNING_KEY_FILE = signingKeyFile("t", "head");
+  process.env.VERA_TENANT_ID = "t";
   process.env.TENANT_VOICE_AGENTS = JSON.stringify({ agent_acme: "acme", agent_chat: "chat" });
   t.after(() => {
-    delete process.env.VERA_IDENTITY_KEY;
+    delete process.env.VERA_IDENTITY_SIGNING_KEY_FILE;
+    delete process.env.VERA_TENANT_ID;
     delete process.env.TENANT_VOICE_AGENTS;
   });
   /** The header exactly as the head fills it for a tool of `agentId`. */

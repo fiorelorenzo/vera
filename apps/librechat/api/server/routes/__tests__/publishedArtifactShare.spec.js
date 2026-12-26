@@ -34,6 +34,7 @@ jest.mock('~/models', () => ({
 const reads = require('../publishedArtifacts');
 const answers = require('../publishedArtifactAnswers');
 const share = require('../publishedArtifactShare');
+const { IDENTITY_ENV } = require('../../../test/identity');
 
 const PNG = Buffer.concat([
   Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
@@ -63,7 +64,8 @@ describe('sharing an artifact', () => {
     'TENANT_ARTIFACTS_URL',
     'ARTIFACTS_API_KEY',
     'TENANT_ACCESS',
-    'VERA_IDENTITY_KEY',
+    'VERA_IDENTITY_SIGNING_KEY_FILE',
+    'VERA_TENANT_ID',
     'JWT_SECRET',
   ].map((name) => [name, process.env[name]]);
 
@@ -174,7 +176,7 @@ describe('sharing an artifact', () => {
       member: { grants: [], voices: ['*'], connectors: ['*'] },
       roles: [],
     });
-    process.env.VERA_IDENTITY_KEY = 'k'.repeat(64);
+    Object.assign(process.env, IDENTITY_ENV);
     serviceCalls = [];
     fetchSpy = jest
       .spyOn(global, 'fetch')

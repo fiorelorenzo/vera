@@ -7,7 +7,7 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { USERS, KEY, writeTenant, identityHeader } from "../../shared/multi-user.fixture.mjs";
+import { USERS, KEY, writeTenant, identityHeader, IDENTITY_ENV } from "../../shared/multi-user.fixture.mjs";
 import { createGateBroker } from "./gate-store.mjs";
 import { ownerIdentity } from "./handoff-state.mjs";
 import { BROWSER_GATE_KEY_HEADER } from "../../secrets/browser-gate-key.mjs";
@@ -22,10 +22,9 @@ const handoffDir = join(home, ".local/state/agent-handoff");
 const GATE_KEY = "g".repeat(48);
 writeTenant(tenantDir);
 mkdirSync(handoffDir, { recursive: true });
-writeFileSync(join(home, "identity.key"), `${KEY}\n`);
 writeFileSync(join(home, "browser-gate.key"), `${GATE_KEY}\n`);
 
-const { child, base, output } = await startListeningServer({ script: join(HERE, "server.mjs"), portEnv: "ESCALATION_PORT", env: { NODE_TEST_CONTEXT: "", HOME: home, VERA_TENANT_DIR: tenantDir, ESCALATION_GATES_DIR: gatesDir, VERA_IDENTITY_KEY_FILE: join(home, "identity.key"), BROWSER_GATE_KEY_FILE: join(home, "browser-gate.key") } });
+const { child, base, output } = await startListeningServer({ script: join(HERE, "server.mjs"), portEnv: "ESCALATION_PORT", env: { NODE_TEST_CONTEXT: "", HOME: home, VERA_TENANT_DIR: tenantDir, ESCALATION_GATES_DIR: gatesDir, ...IDENTITY_ENV, BROWSER_GATE_KEY_FILE: join(home, "browser-gate.key") } });
 after(() => {
   child.kill("SIGTERM");
   rmSync(home, { recursive: true, force: true });

@@ -14,13 +14,13 @@ import { startFakeChrome } from "./fake-cdp.fixture.mjs";
 import { createLiveReader } from "./live-reader.mjs";
 import { createLiveServer } from "./live-server.mjs";
 import { DEFAULT_NEVER_PICTURE_HOSTS, DEFAULT_NEVER_PICTURE_WORDS } from "../../tenant/browser-live.mjs";
+import { testIdentity } from "../../secrets/identity.fixture.mjs";
 
 const KEY = "k".repeat(40);
-const IDKEY = "i".repeat(40);
+const KEYS = testIdentity("t");
+const IDKEY = KEYS.head;
 const cleanups = [];
 const keyDir = mkdtempSync(join(tmpdir(), "live-logos-"));
-writeFileSync(join(keyDir, "identity.key"), IDKEY, { mode: 0o600 });
-process.env.VERA_IDENTITY_KEY_FILE = join(keyDir, "identity.key");
 after(async () => {
   for (const c of cleanups.reverse()) await c().catch(() => {});
   rmSync(keyDir, { recursive: true, force: true });

@@ -3,12 +3,13 @@
 // and one idle container the runner acts from. All of them share the api container's network namespace, so every address is loopback
 // and nothing is published for them.
 import { randomBytes } from "node:crypto";
-import { chmodSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { stringify as stringifyYaml } from "yaml";
 import { resolveCredentialPath, credentialRootFor, CREDENTIAL_ENV_ALIASES } from "../../../src/render/render-env.mjs";
 import { API_KEY_FILE, MANAGEMENT_KEY_FILE, accountPrefix, poolNote } from "../../../src/providers/subscription-proxy.mjs";
 import { MEMORY_GATE_KEY_FILE } from "../../../src/services/memory-gate/gate-key.mjs";
+import { readSigningKey, signingKeyFile } from "../../../src/secrets/identity-key.mjs";
 import { renderLibrechat } from "../../../src/render/render-librechat.mjs";
 import { REPO_ROOT, patchLibrechatYaml, sh, waitForHealth } from "../../ci-boot.mjs";
 import { startDetStack, waitForChatReady } from "../../det-stack.mjs";
@@ -127,12 +128,15 @@ export function payersOverlay({ project, runDir, tenantDir, clientsDir, uid, key
 }
 
 /** What the head and the services of the run share: the identity key, the proxy's two keys and every credential the tenant names. */
-function prepare({ runDir, clientsDir, tenant }) {
+function prepare({ runDir, clientsDir, tenant, identityDir }) {
   const dir = join(runDir, "payers");
   for (const sub of ["config", "state"]) mkdirSync(join(dir, sub), { recursive: true });
   const identity = randomBytes(32).toString("hex");
   writeFileSync(join(dir, "identity.key"), `${identity}\n`, { mode: 0o600 });
   chmodSync(join(dir, "identity.key"), 0o600);
+  // The head's key pairs, where the services of the run look for them (their VERA_CONFIG_HOME).
+  cpSync(identityDir, join(dir, "config", "identity"), { recursive: true });
+  const head = { ...readSigningKey(signingKeyFile(tenant.id, "head", join(dir, "config"))), tenant: tenant.id };
   const root = credentialRootFor(tenant, clientsDir);
   mkdirSync(root, { recursive: true });
   const management = randomBytes(32).toString("hex");
@@ -144,6 +148,7 @@ function prepare({ runDir, clientsDir, tenant }) {
   const credentials = Object.entries(tenant.credentials).map(([ref, value]) => [ref, readFileSync(resolveCredentialPath(clientsDir, tenant, value), "utf8").trim()]);
   return {
     identity,
+    head,
     gate,
     credentials: Object.fromEntries(credentials),
     keys: { management, client, keyApi: Object.fromEntries(credentials).LLM_API_KEY },
@@ -234,7 +239,7 @@ export async function startPayerStack({ base, apiPort, keep = false } = {}) {
       // What the head sends the proxy in front of the model, for a call on this account.
       account.prefix = accountPrefix(prepared.identity, name);
     }
-    return { ...stack, identity: prepared.identity, gate: prepared.gate, credentials: prepared.credentials, inside, proxy: double, mongo, people, accounts: ACCOUNTS };
+    return { ...stack, head: prepared.head, gate: prepared.gate, credentials: prepared.credentials, inside, proxy: double, mongo, people, accounts: ACCOUNTS };
   } catch (error) {
     stack.stop();
     throw error;

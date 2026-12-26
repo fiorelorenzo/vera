@@ -7,7 +7,7 @@ import { claudeUsage } from "../../providers/fake-subscription-proxy.fixture.mjs
 import { loadAccess } from "./access.mjs";
 import { createServer } from "./http.mjs";
 import { makeTenantDir } from "./test-support.mjs";
-import { ANN, BOB, DAN, CAT, IDENTITY_KEY, OWNER, callbackFor, noted, prefixOf, rig, until } from "./accounts-test-support.mjs";
+import { ANN, BOB, DAN, CAT, KEYS, OWNER, callbackFor, noted, prefixOf, rig, until, verifier } from "./accounts-test-support.mjs";
 import { join } from "node:path";
 
 const KEY = "k".repeat(40);
@@ -89,7 +89,7 @@ test("the routes: list, sign-in start, complete, status, cancel and remove with 
 test("a request with no identity is 401; the identity must be signed for this service", async (t) => {
   const tenant = makeTenantDir();
   const r = await rig({ tenant: { id: "homebase", features: { subscriptionProxy: false }, access: { owner: "owner@example.com" }, models: { providers: [] }, voices: [] } });
-  const access = await loadAccess({ tenantFile: join(tenant.dir, "tenant.yaml"), identityKey: IDENTITY_KEY });
+  const access = await loadAccess({ tenantFile: join(tenant.dir, "tenant.yaml"), identityKey: verifier });
   const server = createServer({ settings: {}, accounts: r.accounts, bearer: () => KEY, identify: access.identify });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   t.after(async () => {
@@ -101,7 +101,7 @@ test("a request with no identity is 401; the identity must be signed for this se
     const res = await fetch(`http://127.0.0.1:${server.address().port}${path}`, { headers: { authorization: `Bearer ${KEY}`, ...headers } });
     return { status: res.status, json: await res.json() };
   };
-  const sign = (aud) => signIdentity({ uid: "u1", email: "someone@example.com", aud }, IDENTITY_KEY);
+  const sign = (aud) => signIdentity({ uid: "u1", email: "someone@example.com", aud }, KEYS.head);
   assert.equal((await get("/v1/accounts")).status, 401);
   assert.equal((await get("/v1/accounts", { "x-vera-identity": sign("dispatch") })).status, 401);
   assert.equal((await get("/v1/accounts", { "x-vera-identity": "forged" })).status, 401);
@@ -174,7 +174,7 @@ test("the pool's routes: give is an administrator's, route and next answer for t
 test("a service's own bearer opens the model of its job and the accounts route, for an identity signed for that service; no other identity or route opens", async (t) => {
   const tenant = makeTenantDir();
   const r = await rig();
-  const access = await loadAccess({ tenantFile: join(tenant.dir, "tenant.yaml"), identityKey: IDENTITY_KEY });
+  const access = await loadAccess({ tenantFile: join(tenant.dir, "tenant.yaml"), identityKey: verifier });
   const WS = "w".repeat(40);
   const SK = "s".repeat(40);
   const GK = "g".repeat(40);
@@ -187,7 +187,7 @@ test("a service's own bearer opens the model of its job and the accounts route, 
   });
   const base = `http://127.0.0.1:${server.address().port}`;
   const send = async (path, { bearer, aud, as = ANN, method = "GET", body, identity } = {}) => {
-    const header = identity ?? (aud ? signIdentity({ uid: as.userId, email: as.email, aud }, IDENTITY_KEY) : undefined);
+    const header = identity ?? (aud ? signIdentity({ uid: as.userId, email: as.email, aud }, KEYS.head) : undefined);
     const res = await fetch(base + path, { method, headers: { authorization: `Bearer ${bearer}`, ...(header ? { "x-vera-identity": header } : {}), ...(body === undefined ? {} : { "content-type": "application/json" }) }, body: body === undefined ? undefined : JSON.stringify(body) });
     const text = await res.text();
     return { status: res.status, json: text ? JSON.parse(text) : null };
@@ -213,9 +213,13 @@ test("a service's own bearer opens the model of its job and the accounts route, 
   assert.equal((await send("/v1/accounts/model", { bearer: SK, aud: "websearch" })).status, 401, "one service's identity does not go with another's bearer");
   const memory = await send("/v1/accounts/model?background=1", { bearer: GK, aud: "memory" });
   assert.deepEqual([memory.status, memory.json.job, typeof memory.json.ref], [200, "memory", "string"], "the gate's key opens the memory job of the archive's person");
+  // Work nobody waits for is signed with the job's own key; the web search service forwards what the head signed for the reader or a plan.
+  const own = signIdentity({ uid: ANN.userId, email: ANN.email, aud: "skills" }, KEYS.signer("skills"));
+  assert.equal((await send("/v1/accounts/model", { bearer: SK, identity: own })).json.job, "skills");
+  for (const aud of ["code-read", "planning"]) assert.equal((await send(route, { bearer: WS, aud })).status, 200, aud);
 
   // An identity the service could not have been given: signed for the Settings service, another audience, forged, absent, or signed with another key.
-  for (const [what, options] of [["a Settings identity", { aud: "settings" }], ["a dispatch identity", { aud: "dispatch" }], ["a forged one", { identity: "forged" }], ["none", {}], ["another key", { identity: signIdentity({ uid: ANN.userId, email: ANN.email, aud: "websearch" }, "z".repeat(32)) }]]) {
+  for (const [what, options] of [["a Settings identity", { aud: "settings" }], ["a dispatch identity", { aud: "dispatch" }], ["a forged one", { identity: "forged" }], ["none", {}], ["another key", { identity: signIdentity({ uid: ANN.userId, email: ANN.email, aud: "websearch" }, { ...KEYS.head, kid: KEYS.signer("skills").kid }) }], ["another tenant", { identity: signIdentity({ uid: ANN.userId, email: ANN.email, aud: "websearch" }, { ...KEYS.head, tenant: "elsewhere" }) }], ["a job's own key", { identity: signIdentity({ uid: ANN.userId, email: ANN.email, aud: "skills" }, KEYS.signer("skills")) }]]) {
     assert.equal((await send(route, { bearer: WS, ...options })).status, 401, what);
   }
   assert.equal((await send(route, { bearer: KEY, aud: "websearch" })).status, 401, "the Settings key does not take a websearch identity");
@@ -228,6 +232,6 @@ test("a service's own bearer opens the model of its job and the accounts route, 
   const none = createServer({ settings: {}, accounts: r.accounts, bearer: () => KEY, identify: access.identify });
   await new Promise((resolve) => none.listen(0, "127.0.0.1", resolve));
   t.after(() => none.close());
-  const res = await fetch(`http://127.0.0.1:${none.address().port}${route}`, { headers: { authorization: "Bearer ", "x-vera-identity": signIdentity({ uid: ANN.userId, email: ANN.email, aud: "websearch" }, IDENTITY_KEY) } });
+  const res = await fetch(`http://127.0.0.1:${none.address().port}${route}`, { headers: { authorization: "Bearer ", "x-vera-identity": signIdentity({ uid: ANN.userId, email: ANN.email, aud: "websearch" }, KEYS.head) } });
   assert.equal(res.status, 401, "with no service key held, nothing opens it");
 });

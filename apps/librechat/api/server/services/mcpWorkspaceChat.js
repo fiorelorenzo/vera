@@ -95,7 +95,7 @@ async function putToWorkspace({ buffer, target, overwrite, user, voice, env, fet
   if (!base || !key) {
     throw new WorkspaceFileError('this installation has no workspace to save a file into.');
   }
-  const identity = identityHeaders(user, { aud: 'workspace', voice, key: env.VERA_IDENTITY_KEY });
+  const identity = identityHeaders(user, { aud: 'workspace', voice, env });
   if (Object.keys(identity).length === 0) {
     throw new WorkspaceFileError(
       'the person of this call could not be identified, so no file was saved.',

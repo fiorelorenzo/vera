@@ -1,46 +1,78 @@
 // A signed-in person's identity, as the head hands it to the host services.
 //
-// Why a signed value. The dispatch server, the escalation service, the live browser service and the
-// watcher are on loopback and sit behind one shared bearer each; none of them can tell two signed-in users
-// apart, and a user id taken from a request body, a query string or an MCP argument would be a value the
-// model or a page can set. So the head, which authenticated the person, says who they are in one header,
-// `x-vera-identity`, signed with a key only the head and the host services hold (`identity-key.mjs`):
+// Why a signed value. The services are on loopback behind one shared bearer each; none of them can tell two signed-in users apart, and a user id taken from a
+// request body, a query string or an MCP argument would be a value the model or a page can set. So the head, which authenticated the person, says who they are and
+// which tenant they are in, in one header, `x-vera-identity`, signed with a private key that only the head has; a service checks it with the public one
+// (`identity-key.mjs`, the keyring) and so can never make one:
 //
-//   v1.<base64url JSON claims>.<base64url HMAC-SHA256(key, "v1." + the claims part)>
+//   v2.<base64url JSON claims>.<base64url Ed25519(private key, "v2." + the claims part)>
 //
-// Claims: `uid` (the head's user id, the one `inbox.senders[].userId` names), `email`, `iat` and `exp`
-// (seconds, at most `MAX_TTL_SEC` apart), and optionally `aud` (the service it is minted for) and `voice` (the voice the call goes through). The role and
-// the capabilities are NOT claims: they are resolved from the tenant file by email (`capabilities.mjs`), so a
-// role changed in the file takes effect on the next call and nothing the head signs can widen what the file
-// grants.
+// Claims: `kid` (which public key checks it), `tid` (the tenant), `uid` (the head's user id), `email`, `iat` and `exp` (seconds, at most `maxTtlSec(aud)` apart),
+// `aud` (the service it is minted for) and, optionally, `voice` (the voice the call goes through), `project` and `machine`. The role and the capabilities are NOT
+// claims: they are resolved from the tenant file by email (`capabilities.mjs`), so a role changed in the file takes effect on the next call and nothing the head
+// signs can widen what the file grants.
 //
-// Verification never throws and never says why in a way that helps a guesser: it returns `{ ok: false,
-// reason }` with a short, fixed reason for the log. A missing header, a malformed one, a wrong signature, an
-// expired one and a wrong audience are all refusals; the caller decides what a refusal costs (a 401).
-import { createHmac, timingSafeEqual } from "node:crypto";
+// Who signs what (`SIGNERS`). The head signs for every audience. The few actions with no person at hand have a key of their own, which signs one audience and is
+// accepted only by the door that names it (`signers`); every other service refuses it, so a service can never pass for a person at another.
+//
+// Before these keys, one shared secret signed and checked (`v1.<claims>.<HMAC-SHA256>`). For one release after an update it is still accepted by the services that
+// hold it (`verifier.shared`, `docs/develop/identity.md`); the head then wraps the new value inside the old one, so a rollback in between keeps working.
+//
+// Verification never throws and never says why in a way that helps a guesser: it returns `{ ok: false, reason }` with a short, fixed reason for the log. A missing
+// header, a malformed one, a wrong signature, an expired one, another audience and another tenant are all refusals; the caller decides what a refusal costs (a 401).
+import { createHash, createHmac, sign, timingSafeEqual, verify } from "node:crypto";
 
 export const IDENTITY_HEADER = "x-vera-identity";
-export const IDENTITY_VERSION = "v1";
+export const IDENTITY_VERSION = "v2";
+/** What a service that is never given the old secret says of a value of before while an update's window is open: the head has not moved yet. */
+export const UPDATE_RUNNING = "an update is running, try again in a few minutes";
 /** The head signs a fresh value per request; five minutes is the ceiling a verifier accepts for one. */
 export const MAX_TTL_SEC = 300;
+/** The code reader's research runs inside one tool call of at most ten minutes and uses the call's identity to its end: it cannot sign a new one. */
+export const CODE_READ_TTL_SEC = 600;
+export const maxTtlSec = (aud) => (aud === "code-read" ? CODE_READ_TTL_SEC : MAX_TTL_SEC);
 /** Clock skew a verifier tolerates on `iat`, in seconds. The services and the head share one box. */
 export const CLOCK_SKEW_SEC = 30;
 export const DEFAULT_TTL_SEC = 60;
-const MAX_HEADER_BYTES = 2048;
+/** A header with the old value around the new one (the release of the update) is the longest there is. */
+const MAX_HEADER_BYTES = 4096;
 const UID = /^[A-Za-z0-9._:-]{1,64}$/;
+const TENANT = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const VOICE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,190}$/;
 /** A chat project's id, the head's own. */
 const PROJECT = /^[0-9a-f]{24}$/;
 
+/** The services with MCP tools, which `doctor` probes as the owner with the operator's key. */
+const MCP_AUDIENCES = Object.freeze(["artifacts", "code", "code-read", "dispatch", "escalation", "pages", "planning", "projects", "skills", "watch", "websearch", "workspace"]);
+
+/**
+ * Every key that signs identities, and the audiences it signs for (`null`: any). `head` is the person at hand. `operator` is `doctor`'s own check of an
+ * installation: the owner only, and only the read a check makes (`PROBE`). The rest are one service each, for work nobody is waiting for: the model and the
+ * accounts of the person that work is about, asked of Settings.
+ */
+export const SIGNERS = Object.freeze({
+  head: Object.freeze({ audiences: null }),
+  operator: Object.freeze({ audiences: MCP_AUDIENCES }),
+  skills: Object.freeze({ audiences: Object.freeze(["skills"]) }),
+  projects: Object.freeze({ audiences: Object.freeze(["projects"]) }),
+  memory: Object.freeze({ audiences: Object.freeze(["memory"]) }),
+});
+
+/** Marks the headers of a call that is a check's read (`skills/mcp-http.mjs`): the only call the operator's key is accepted on. A request cannot set a symbol. */
+export const PROBE = Symbol.for("vera.identity.probe");
+
+/** The id a public key is known by in the keyring. */
+export const keyIdOf = (publicKey) => createHash("sha256").update(publicKey.export({ type: "spki", format: "der" })).digest("hex").slice(0, 16);
+
 const b64 = (value) => Buffer.from(value).toString("base64url");
-const mac = (key, text) => createHmac("sha256", key).update(text).digest();
+const refuse = (reason) => ({ ok: false, reason });
 
 /** The identity claims of a signed-in person, validated and normalised; throws on anything the verifier would refuse. */
 function claimsOf({ uid, email, aud, voice, project, machine }, now, ttlSec) {
   if (typeof uid !== "string" || !UID.test(uid)) throw new Error("an identity needs a uid of 1 to 64 letters, digits and . _ : -");
   if (typeof email !== "string" || !EMAIL.test(email.trim())) throw new Error("an identity needs an email address");
-  if (!Number.isInteger(ttlSec) || ttlSec < 1 || ttlSec > MAX_TTL_SEC) throw new Error(`an identity lives 1 to ${MAX_TTL_SEC} seconds`);
+  if (!Number.isInteger(ttlSec) || ttlSec < 1 || ttlSec > maxTtlSec(aud)) throw new Error(`an identity lives 1 to ${maxTtlSec(aud)} seconds`);
   if (voice !== undefined && (typeof voice !== "string" || !VOICE.test(voice))) throw new Error("an identity's voice is 1 to 64 letters, digits and . _ -, starting with a letter or digit");
   if (project !== undefined && (typeof project !== "string" || !PROJECT.test(project))) throw new Error("an identity's project is a project id");
   if (machine !== undefined && (typeof machine !== "string" || !VOICE.test(machine))) throw new Error("an identity's machine is a paired machine's id");
@@ -49,51 +81,96 @@ function claimsOf({ uid, email, aud, voice, project, machine }, now, ttlSec) {
 }
 
 /**
- * The header value for one signed-in person. `key` is the shared secret (`identity-key.mjs`).
+ * The header value for one person, signed with one key. `signer` is a private key with its id and the tenant it signs for (`identity-service.mjs`).
  * @param {{ uid: string, email: string, aud?: string, voice?: string, project?: string, machine?: string }} who `voice`: the voice the call is made through, when there is one (the workspace service scopes a call to that voice's folder); `project`: the project of the chat that makes it; `machine`: the paired machine of the person whose agent makes it
- * @param {string} key
+ * @param {{ kid: string, key: import("node:crypto").KeyObject, tenant: string }} signer
  * @param {{ now?: number, ttlSec?: number }} [opts] `now` in milliseconds
  */
-export function signIdentity(who, key, { now = Date.now(), ttlSec = DEFAULT_TTL_SEC } = {}) {
-  if (typeof key !== "string" || key.length < 32) throw new Error("the identity key is missing or shorter than 32 characters");
-  const body = `${IDENTITY_VERSION}.${b64(JSON.stringify(claimsOf(who, now, ttlSec)))}`;
-  return `${body}.${b64(mac(key, body))}`;
+export function signIdentity(who, signer, { now = Date.now(), ttlSec = DEFAULT_TTL_SEC } = {}) {
+  if (!signer?.key || typeof signer.kid !== "string") throw new Error("there is no key to sign an identity with");
+  if (typeof signer.tenant !== "string" || !TENANT.test(signer.tenant)) throw new Error("an identity needs the tenant it is for");
+  const body = `${IDENTITY_VERSION}.${b64(JSON.stringify({ kid: signer.kid, tid: signer.tenant, ...claimsOf(who, now, ttlSec) }))}`;
+  return `${body}.${sign(null, Buffer.from(body), signer.key).toString("base64url")}`;
+}
+
+function parsed(part) {
+  try {
+    const claims = JSON.parse(Buffer.from(part, "base64url").toString("utf8"));
+    return claims !== null && typeof claims === "object" ? claims : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The claims of a value whose signature holds, checked: what the caller gets, or why not. */
+function checked(claims, { signer, tenant, now, aud }) {
+  const { uid, email, iat, exp } = claims;
+  if (typeof uid !== "string" || !UID.test(uid) || typeof email !== "string" || !EMAIL.test(email)) return refuse("malformed identity");
+  if (!Number.isInteger(iat) || !Number.isInteger(exp) || exp - iat < 1 || exp - iat > maxTtlSec(claims.aud)) return refuse("malformed identity");
+  const seconds = Math.floor(now / 1000);
+  if (seconds + CLOCK_SKEW_SEC < iat) return refuse("identity from the future");
+  if (seconds > exp) return refuse("identity expired");
+  if (claims.voice !== undefined && (typeof claims.voice !== "string" || !VOICE.test(claims.voice))) return refuse("malformed identity");
+  if (claims.project !== undefined && (typeof claims.project !== "string" || !PROJECT.test(claims.project))) return refuse("malformed identity");
+  if (claims.machine !== undefined && (typeof claims.machine !== "string" || !VOICE.test(claims.machine))) return refuse("malformed identity");
+  if (aud !== undefined && !(Array.isArray(aud) ? aud.includes(claims.aud) : claims.aud === aud)) return refuse("identity for another service");
+  // Only an erasure's claims carry it (`../erasure/route.mjs`): the addresses that are this account's alone.
+  const { addresses } = claims;
+  if (addresses !== undefined && (!Array.isArray(addresses) || addresses.length > 8 || !addresses.every((address) => typeof address === "string" && EMAIL.test(address)))) return refuse("malformed identity");
+  return {
+    ok: true,
+    identity: {
+      userId: uid,
+      email: email.toLowerCase(),
+      exp,
+      tenant,
+      signer,
+      ...(claims.aud ? { aud: claims.aud } : {}),
+      ...(addresses ? { addresses: addresses.map((address) => address.toLowerCase()) } : {}),
+      ...(claims.voice ? { voice: claims.voice } : {}),
+      ...(claims.project ? { project: claims.project } : {}),
+      ...(claims.machine ? { machine: claims.machine } : {}),
+    },
+  };
 }
 
 /**
- * Checks a header value. Returns `{ ok: true, identity: { userId, email, aud?, exp } }` or `{ ok: false, reason }`.
+ * Checks a header value. Returns `{ ok: true, identity: { userId, email, tenant, signer, aud?, exp, ... } }` or `{ ok: false, reason }`.
  * @param {unknown} value the header as received (a repeated header arrives as an array and is refused)
- * @param {string|null} key
- * @param {{ now?: number, aud?: string }} [opts] `aud`: when given, a value that names another audience is refused
+ * @param {{ tenant: string, keys: Map<string, { signer: string, publicKey: import("node:crypto").KeyObject }>, shared: string | null, updating?: boolean } | null} verifier
+ *   what this service checks with (`identity-service.mjs`): the one tenant it serves, the public keys, the old shared secret while it is still accepted and
+ *   this service holds it, and whether that window is open (`updating`)
+ * @param {{ now?: number, aud?: string | string[], signers?: string[] }} [opts] `aud`: a value that names another audience is refused; `signers`: whose
+ *   signature this door takes (`SIGNERS`), the head's alone unless said
  */
-export function verifyIdentity(value, key, { now = Date.now(), aud } = {}) {
-  if (typeof key !== "string" || key.length < 32) return { ok: false, reason: "no identity key" };
-  if (typeof value !== "string" || value.length === 0) return { ok: false, reason: "no identity" };
-  if (Buffer.byteLength(value) > MAX_HEADER_BYTES) return { ok: false, reason: "identity too long" };
+export function verifyIdentity(value, verifier, { now = Date.now(), aud, signers = ["head"] } = {}) {
+  if (typeof verifier?.tenant !== "string" || !verifier.tenant || !verifier.keys) return refuse("no identity key");
+  if (typeof value !== "string" || value.length === 0) return refuse("no identity");
+  if (Buffer.byteLength(value) > MAX_HEADER_BYTES) return refuse("identity too long");
   const parts = value.split(".");
-  if (parts.length !== 3 || parts[0] !== IDENTITY_VERSION) return { ok: false, reason: "malformed identity" };
+  if (parts.length !== 3 || (parts[0] !== IDENTITY_VERSION && parts[0] !== "v1")) return refuse("malformed identity");
+  const claims = parsed(parts[1]);
+  if (!claims) return refuse("malformed identity");
   const body = `${parts[0]}.${parts[1]}`;
-  const given = Buffer.from(parts[2], "base64url");
-  const expected = mac(key, body);
-  if (given.length !== expected.length || !timingSafeEqual(given, expected)) return { ok: false, reason: "bad signature" };
-  let claims;
-  try {
-    claims = JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8"));
-  } catch {
-    return { ok: false, reason: "malformed identity" };
+
+  if (parts[0] === "v1") {
+    // The head of the release of an update carries the new value inside the old one: the new one is what counts.
+    if (typeof claims.v2 === "string" && claims.v2.startsWith("v2.")) return verifyIdentity(claims.v2, verifier, { now, aud, signers });
+    if (!verifier.shared) return refuse(verifier.updating ? UPDATE_RUNNING : "bad signature");
+    const given = Buffer.from(parts[2], "base64url");
+    const expected = createHmac("sha256", verifier.shared).update(body).digest();
+    if (given.length !== expected.length || !timingSafeEqual(given, expected)) return refuse("bad signature");
+    if (!signers.includes("head")) return refuse("this key does not sign for this service");
+    // The shared secret is older than tenants: there was one, and it is this one.
+    return checked(claims, { signer: "shared", tenant: verifier.tenant, now, aud });
   }
-  const { uid, email, iat, exp } = claims ?? {};
-  if (typeof uid !== "string" || !UID.test(uid) || typeof email !== "string" || !EMAIL.test(email)) return { ok: false, reason: "malformed identity" };
-  if (!Number.isInteger(iat) || !Number.isInteger(exp) || exp - iat < 1 || exp - iat > MAX_TTL_SEC) return { ok: false, reason: "malformed identity" };
-  const seconds = Math.floor(now / 1000);
-  if (seconds + CLOCK_SKEW_SEC < iat) return { ok: false, reason: "identity from the future" };
-  if (seconds > exp) return { ok: false, reason: "identity expired" };
-  if (claims.voice !== undefined && (typeof claims.voice !== "string" || !VOICE.test(claims.voice))) return { ok: false, reason: "malformed identity" };
-  if (claims.project !== undefined && (typeof claims.project !== "string" || !PROJECT.test(claims.project))) return { ok: false, reason: "malformed identity" };
-  if (claims.machine !== undefined && (typeof claims.machine !== "string" || !VOICE.test(claims.machine))) return { ok: false, reason: "malformed identity" };
-  if (aud !== undefined && claims.aud !== aud) return { ok: false, reason: "identity for another service" };
-  // Only an erasure's claims carry it (`../erasure/route.mjs`): the addresses that are this account's alone.
-  const { addresses } = claims;
-  if (addresses !== undefined && (!Array.isArray(addresses) || addresses.length > 8 || !addresses.every((address) => typeof address === "string" && EMAIL.test(address)))) return { ok: false, reason: "malformed identity" };
-  return { ok: true, identity: { userId: uid, email: email.toLowerCase(), exp, ...(claims.aud ? { aud: claims.aud } : {}), ...(addresses ? { addresses: addresses.map((address) => address.toLowerCase()) } : {}), ...(claims.voice ? { voice: claims.voice } : {}), ...(claims.project ? { project: claims.project } : {}), ...(claims.machine ? { machine: claims.machine } : {}) } };
+
+  const held = verifier.keys.get(claims.kid);
+  if (!held) return refuse("unknown signing key");
+  if (!verify(null, Buffer.from(body), held.publicKey, Buffer.from(parts[2], "base64url"))) return refuse("bad signature");
+  const audiences = SIGNERS[held.signer]?.audiences;
+  if (!signers.includes(held.signer) || audiences === undefined) return refuse("this key does not sign for this service");
+  if (audiences !== null && !audiences.includes(claims.aud)) return refuse("identity for another service");
+  if (claims.tid !== verifier.tenant) return refuse(claims.tid ? "identity for another tenant" : "identity without a tenant");
+  return checked(claims, { signer: held.signer, tenant: verifier.tenant, now, aud });
 }

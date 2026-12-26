@@ -11,9 +11,9 @@ jest.mock('@librechat/api', () => ({
 
 const { resolveTenantPlaceholders, registerTenantPlaceholders } = require('../tenantMcp');
 const { bankOf } = require('../tenantAccess');
+const { IDENTITY_ENV, coreVerify } = require('../../../test/identity');
 
 const SRC = path.resolve(__dirname, '../../../../../../src');
-const KEY = 'k'.repeat(64);
 const ADA = { id: '65f0c0ffee0123456789abcd', email: 'ada@example.com' };
 const BOB = { id: '65f0c0ffee0123456789abce', email: 'Bob@Example.com' };
 const OWNER = { id: '65f0c0ffee0123456789aaaa', email: 'owner@example.com' };
@@ -39,12 +39,7 @@ const env = (set) => {
   }
 };
 
-const verifyWithCore = (value, aud, now = Date.now()) => {
-  const script = `import(${JSON.stringify(path.join(SRC, 'secrets/identity.mjs'))}).then((m) => process.stdout.write(JSON.stringify(m.verifyIdentity(process.argv[1], process.argv[2], { now: ${now}, aud: process.argv[3] }))));`;
-  return JSON.parse(
-    execFileSync(process.execPath, ['-e', script, value, KEY, aud], { encoding: 'utf8' }),
-  );
-};
+const verifyWithCore = (value, aud, now = Date.now()) => coreVerify(value, { aud, now });
 
 /** What `src/tenant/memory-bank.mjs` names the bank of each person (`null` for a refusal). */
 const coreBanks = (people) => {
@@ -75,12 +70,12 @@ const exportOf = () => {
 
 beforeEach(() => {
   mockSetResolver.mockClear();
-  env({ VERA_IDENTITY_KEY: KEY, TENANT_ACCESS: exportOf() });
+  env({ ...IDENTITY_ENV, TENANT_ACCESS: exportOf() });
 });
 
 afterEach(() =>
   env({
-    VERA_IDENTITY_KEY: undefined,
+    VERA_IDENTITY_SIGNING_KEY_FILE: undefined,
     TENANT_ACCESS: undefined,
   }),
 );
@@ -118,9 +113,9 @@ describe('per-person MCP placeholders (the api half)', () => {
     expect(resolveTenantPlaceholders('{{VERA_IDENTITY:dispatch}}', undefined)).toBe('');
     expect(resolveTenantPlaceholders('{{VERA_IDENTITY:dispatch}}', { id: ADA.id })).toBe('');
     expect(resolveTenantPlaceholders('{{VERA_IDENTITY:dispatch}}', { email: ADA.email })).toBe('');
-    env({ VERA_IDENTITY_KEY: undefined });
+    env({ VERA_IDENTITY_SIGNING_KEY_FILE: undefined });
     expect(resolveTenantPlaceholders('{{VERA_IDENTITY:dispatch}}', ADA)).toBe('');
-    env({ VERA_IDENTITY_KEY: 'short' });
+    env({ ...IDENTITY_ENV, VERA_IDENTITY_SIGNING_KEY_FILE: '/nonexistent/head.pem' });
     expect(resolveTenantPlaceholders('{{VERA_IDENTITY:dispatch}}', ADA)).toBe('');
   });
 
@@ -169,7 +164,7 @@ describe('per-person MCP placeholders (the api half)', () => {
   });
 
   it('signs the voice of the agent that makes the call into the workspace identity only', () => {
-    env({ VERA_IDENTITY_KEY: KEY, TENANT_VOICE_AGENTS: JSON.stringify({ agent_a: 'chat' }) });
+    env({ ...IDENTITY_ENV, TENANT_VOICE_AGENTS: JSON.stringify({ agent_a: 'chat' }) });
     try {
       const claims = (value) =>
         JSON.parse(Buffer.from(value.split('.')[1], 'base64url').toString());
@@ -185,12 +180,12 @@ describe('per-person MCP placeholders (the api half)', () => {
         claims(resolveTenantPlaceholders('{{VERA_IDENTITY:pages}}', ADA, { agentId: 'agent_a' })),
       ).not.toHaveProperty('voice');
     } finally {
-      env({ VERA_IDENTITY_KEY: undefined, TENANT_VOICE_AGENTS: undefined });
+      env({ VERA_IDENTITY_SIGNING_KEY_FILE: undefined, TENANT_VOICE_AGENTS: undefined });
     }
   });
 
   it('signs for a minute unless the call asks for longer, and never past the longest an identity may live', () => {
-    env({ VERA_IDENTITY_KEY: KEY, TENANT_VOICE_AGENTS: JSON.stringify({ agent_a: 'chat' }) });
+    env({ ...IDENTITY_ENV, TENANT_VOICE_AGENTS: JSON.stringify({ agent_a: 'chat' }) });
     try {
       const life = (value) => {
         const c = JSON.parse(Buffer.from(value.split('.')[1], 'base64url').toString());
@@ -208,7 +203,7 @@ describe('per-person MCP placeholders (the api half)', () => {
         resolveTenantPlaceholders(header, ADA, { agentId: 'agent_a', identityTtlSec: 301 }),
       ).toBe('');
     } finally {
-      env({ VERA_IDENTITY_KEY: undefined, TENANT_VOICE_AGENTS: undefined });
+      env({ VERA_IDENTITY_SIGNING_KEY_FILE: undefined, TENANT_VOICE_AGENTS: undefined });
     }
   });
 

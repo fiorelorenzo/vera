@@ -6,14 +6,15 @@ import { tmpdir } from "node:os";
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { IDENTITY_HEADER, signIdentity } from "../../secrets/identity.mjs";
-import { IDENTITY_KEY_FILE_ENV } from "../../secrets/identity-key.mjs";
 import { serviceAccess } from "../../tenant/service-access.mjs";
 import { createWorkspace } from "./workspace.mjs";
 import { MAX_OUT_BYTES } from "./image.mjs";
 import sharp from "sharp";
 import { createTools } from "./tools.mjs";
+import { testIdentity } from "../../secrets/identity.fixture.mjs";
 
-const KEY = "k".repeat(64);
+const KEYS = testIdentity("t");
+const KEY = KEYS.head;
 const tenant = { access: { owner: "owner@example.com", ownerUserId: "uOwner", member: { grants: [] } }, roles: [], inbox: { senders: [] } };
 // An identity lives 60 s (`DEFAULT_TTL_SEC`), and the picture tests below are most of this file's 14 s on an idle machine and several times that on a loaded one. The value is signed when a call reads it,
 // as the head does for each request, not once when the file loads: a constant signed at load is refused as expired by every call after the first minute.
@@ -31,13 +32,10 @@ const BOB_ELIA = id("uB", "b@example.com", "elia");
 function start(t, opts = {}, sandbox) {
   const dir = mkdtempSync(join(tmpdir(), "workspace-"));
   const keyFile = join(dir, "identity.key");
-  writeFileSync(keyFile, `${KEY}\n`);
-  process.env[IDENTITY_KEY_FILE_ENV] = keyFile;
   const data = join(dir, "data");
   const workspace = createWorkspace({ dir: data, ...opts });
   const tools = createTools({ workspace, sandbox, authorize: serviceAccess({ aud: "workspace", tenant, tenantId: "t" }).authorize, authorizeFiles: serviceAccess({ aud: "workspace-files", tenant, tenantId: "t" }).authorize });
   t.after(() => {
-    delete process.env[IDENTITY_KEY_FILE_ENV];
     rmSync(dir, { recursive: true, force: true });
   });
   const call = async (who, name, args = {}) => {
@@ -168,7 +166,7 @@ test("a call carrying another person's identity reaches only that person's files
 
 test("an unsigned call, a wrong key and another service's identity are refused", async (t) => {
   const s = start(t);
-  for (const who of [{}, id("uA", "a@example.com", "elia", "workspace", "z".repeat(64)), id("uA", "a@example.com", "elia", "pages")]) {
+  for (const who of [{}, id("uA", "a@example.com", "elia", "workspace", { ...KEY, kid: "0".repeat(16) }), id("uA", "a@example.com", "elia", "pages")]) {
     const r = await s.call(who, "workspace_list");
     assert.equal(r.isError, true);
     assert.equal(existsSync(join(s.data, "people")), false);

@@ -13,6 +13,7 @@
 // 404, which is what makes a client initialize again).
 import { randomUUID } from "node:crypto";
 import { BROWSER_GATE_KEY_HEADER, browserGateKeyMatches, readBrowserGateKey } from "../../secrets/browser-gate-key.mjs";
+import { PROBE } from "../../secrets/identity.mjs";
 import { BROWSER_USE, HANDOFF_TOOLS, handoffScopeTools, machineRequester } from "./handoff-tools.mjs";
 
 const PROTOCOL_VERSION = "2025-06-18";
@@ -80,7 +81,8 @@ export function createHandoffMcp({ tools, authorize, keyFile, log }) {
     if (!browserGateKeyMatches(presented, expected)) return refuse(401, rpcError(null, -32000, "unauthorized"));
     let checked;
     try {
-      checked = authorize(req.headers, BROWSER_USE);
+      // `doctor`'s key may open a session, list the tools and ask which browser profiles there are (below): nothing else.
+      checked = authorize({ ...req.headers, [PROBE]: true }, BROWSER_USE);
     } catch (e) {
       log(`handoff surface: identity could not be checked: ${e.message}`);
       return refuse(503, rpcError(null, -32000, "this service cannot tell who is asking, so it answers nobody"));
@@ -110,6 +112,7 @@ export function createHandoffMcp({ tools, authorize, keyFile, log }) {
       res.end(JSON.stringify(rpcError(null, -32700, "parse error")));
       return true;
     }
+    if (checked.caller.via === "operator" && msg?.method === "tools/call" && msg.params?.name !== "list_browser_profiles") return refuse(403, rpcError(msg.id ?? null, -32000, "forbidden"));
     const sessionId = req.headers["mcp-session-id"];
     if (msg?.method !== "initialize") {
       if (!sessionId) {

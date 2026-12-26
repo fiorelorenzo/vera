@@ -7,17 +7,18 @@ import { spawn } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { IDENTITY_HEADER, signIdentity } from "../../secrets/identity.mjs";
-import { IDENTITY_KEY_FILE_ENV } from "../../secrets/identity-key.mjs";
 import { serviceAccess } from "../../tenant/service-access.mjs";
 import { createArtifactStore } from "./store.mjs";
 import { createArtifactsServer } from "./http.mjs";
 import { writeTenant } from "../../shared/multi-user.fixture.mjs";
 import { createArtifactsWatch } from "../escalation/artifacts-watch.mjs";
 import { notificationsIn } from "../notify/notifications.mjs";
+import { testIdentity } from "../../secrets/identity.fixture.mjs";
 
 const BEARER = "b".repeat(40);
 const OPERATOR = "o".repeat(40);
-const KEY = "k".repeat(64);
+const KEYS = testIdentity("t");
+const KEY = KEYS.head;
 const HTML = "<!doctype html><title>x</title><p>hello</p>";
 const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from("a picture")]);
 const tenant = {
@@ -33,9 +34,6 @@ const body = (slug, extra = {}) => ({ slug, title: `Title ${slug}`, project: "ve
 
 async function start(t, { t: tn = tenant, now } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "artifacts-multi-"));
-  const keyFile = join(dir, "identity.key");
-  writeFileSync(keyFile, `${KEY}\n`);
-  process.env[IDENTITY_KEY_FILE_ENV] = keyFile;
   const root = join(dir, "store");
   const access = serviceAccess({ aud: "artifacts", tenant: tn, tenantId: "t" });
   const store = createArtifactStore({ dir: root, access, ...(now ? { now } : {}) });
@@ -43,7 +41,6 @@ async function start(t, { t: tn = tenant, now } = {}) {
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   const base = `http://127.0.0.1:${server.address().port}`;
   t.after(() => {
-    delete process.env[IDENTITY_KEY_FILE_ENV];
     server.close();
     server.closeAllConnections();
     rmSync(dir, { recursive: true, force: true });
@@ -160,7 +157,7 @@ test("an artifact with no stamp is the owner's and nobody else's", async (t) => 
 test("a call with no identity, a forged one, or one minted for another service is refused", async (t) => {
   const s = await start(t);
   await s.rest(A, "POST", "/artifacts", body("a-sketch"));
-  const forged = idHeader("uA", "a@example.com", "artifacts", "z".repeat(64));
+  const forged = idHeader("uA", "a@example.com", "artifacts", { ...KEY, kid: "0".repeat(16) });
   const other = idHeader("uA", "a@example.com", "dispatch");
   for (const who of [null, forged, other, { [IDENTITY_HEADER]: "" }]) {
     for (const [method, path] of [["GET", "/artifacts"], ["GET", "/artifacts/a-sketch"], ["POST", "/artifacts/a-sketch/close"], ["POST", "/artifacts/sweep"]]) {
@@ -481,7 +478,7 @@ test("publishing over a shared id starts a private artifact, and a reader cannot
 test("a forged identity cannot share, a body cannot name the owner, and a bad share is refused whole", async (t) => {
   const s = await start(t);
   await s.rest(A, "POST", "/artifacts", shareBody());
-  const forged = idHeader("uA", "a@example.com", "artifacts", "x".repeat(64));
+  const forged = idHeader("uA", "a@example.com", "artifacts", { ...KEY, kid: "0".repeat(16) });
   const otherAudience = idHeader("uA", "a@example.com", "pages");
   for (const who of [forged, otherAudience, null]) {
     const res = await s.rest(who, "POST", "/artifacts/a-share/share", { everyone: true });
@@ -599,7 +596,7 @@ test("a request in a guest's name that the head did not sign is a 401, an artifa
   const s = await start(t);
   assert.equal((await s.rest(A, "POST", "/artifacts", shareBody())).status, 201);
   assert.equal((await s.rest(A, "POST", "/artifacts/a-share/share", { users: ["uGuest"], everyone: true })).status, 200);
-  const forged = idHeader("uGuest", "guest@example.test", "artifacts", "z".repeat(64));
+  const forged = idHeader("uGuest", "guest@example.test", "artifacts", { ...KEY, kid: "0".repeat(16) });
   const replayed = idHeader("uGuest", "guest@example.test", "dispatch");
   for (const who of [null, forged, replayed]) {
     for (const [method, path] of [["GET", "/artifacts"], ["GET", "/artifacts/a-share?html=1"], ["GET", "/artifacts/a-share/thumb"], ["POST", "/artifacts/a-share/seen"]]) {

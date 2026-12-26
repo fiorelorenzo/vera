@@ -28,9 +28,9 @@
  * with an error that says so ({@link SUBSCRIPTION_AWAY_CODE}). Only a connection that was never made is tried again on the proxy: a
  * request it may have read is not.
  */
-import { createHmac } from 'node:crypto';
 import { SystemRoles } from 'librechat-data-provider';
 import type { IUser } from '@librechat/data-schemas';
+import { resolveTenantPlaceholders } from './tenantPlaceholders';
 
 /** The provider kind `TENANT_MODEL_PROVIDERS` carries for a model served by the subscription proxy. */
 export const SUBSCRIPTION_PROVIDER_KIND = 'subscription';
@@ -84,14 +84,12 @@ const AWAY_STEP_MS = 1500;
 /** No connection was made: the name does not resolve or nothing listens there, as while a container is replaced. */
 const NOT_CONNECTED = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'EHOSTUNREACH']);
 
-const KEY_CHARS = 32;
 const UID = /^[A-Za-z0-9._:-]{1,64}$/;
 const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,190}$/;
 /** An account's (or, for an earlier one, a person's) prefix as the proxy's credential carries it. */
 const PREFIX = /^[ua][0-9a-f]{24}$/;
 /** An account id as the proxy's credential carries it; the only shape a picked account is read in. */
 const ACCOUNT_ID = /^[A-Za-z0-9._@+-]{1,200}$/;
-const IDENTITY_TTL_SEC = 60;
 const ROUTE_TIMEOUT_MS = 5000;
 /** How many of a person's accounts one request tries before the last answer is the person's. */
 const MAX_ATTEMPTS = 8;
@@ -107,6 +105,8 @@ export type SubscriptionRoutes = (who: {
   service: string;
   uid: string;
   email: string;
+  /** The person's membership, where their account names one. */
+  tenantId?: string;
   /** The model of the request, unprefixed: only accounts that grant it are returned. */
   model: string;
   /** The account the person picked (`#<account id>` of the model reference): tried first, alone when their switch is off. */
@@ -289,18 +289,14 @@ function serviceOfEntry(entry: unknown): string | undefined {
   return service === 'claude' || service === 'codex' ? service : undefined;
 }
 
-/** The signed identity the Settings service reads (`x-vera-identity`, audience `settings`): byte for byte `tenantIdentity.js`. */
-function signedIdentity(uid: string, email: string, key: string): string {
-  const iat = Math.floor(Date.now() / 1000);
-  const claims = {
-    uid,
-    email: email.toLowerCase(),
-    iat,
-    exp: iat + IDENTITY_TTL_SEC,
-    aud: 'settings',
-  };
-  const body = `v1.${Buffer.from(JSON.stringify(claims)).toString('base64url')}`;
-  return `${body}.${createHmac('sha256', key).update(body).digest('base64url')}`;
+/** The signed identity the Settings service reads (audience `settings`), by the head's one signer (`tenantPlaceholders.ts`); empty when it cannot sign. */
+function settingsIdentity(uid: string, email: string, tenantId?: string): string {
+  const signed = resolveTenantPlaceholders('{{VERA_IDENTITY:settings}}', {
+    id: uid,
+    email,
+    tenantId,
+  });
+  return signed.includes('{{') ? '' : signed;
 }
 
 /**
@@ -313,14 +309,18 @@ export const accountPrefixes: SubscriptionRoutes = async ({
   service,
   uid,
   email,
+  tenantId,
   model,
   account,
   only,
 }) => {
   const base = (process.env.TENANT_SETTINGS_URL ?? '').trim().replace(/\/+$/, '');
   const bearer = (process.env.TENANT_SETTINGS_API_KEY ?? '').trim();
-  const key = process.env.VERA_IDENTITY_KEY ?? '';
-  if (base === '' || bearer === '' || key.length < KEY_CHARS) {
+  if (base === '' || bearer === '') {
+    return null;
+  }
+  const identity = settingsIdentity(uid, email, tenantId);
+  if (identity === '') {
     return null;
   }
   const response = await globalThis.fetch(
@@ -331,7 +331,7 @@ export const accountPrefixes: SubscriptionRoutes = async ({
       headers: {
         accept: 'application/json',
         authorization: `Bearer ${bearer}`,
-        'x-vera-identity': signedIdentity(uid, email, key),
+        'x-vera-identity': identity,
       },
       redirect: 'error',
       signal: AbortSignal.timeout(ROUTE_TIMEOUT_MS),
@@ -431,7 +431,10 @@ export function subscriptionFetch({
   const account = typeof picked === 'string' && ACCOUNT_ID.test(picked) ? picked : undefined;
   /** A guest has no signed identity (`tenantIdentity.js`): it has no account to spend either. */
   const guest = user?.role === SystemRoles.GUEST;
-  const person = !guest && uid != null && EMAIL.test(email) ? { uid, email } : undefined;
+  const person =
+    !guest && uid != null && EMAIL.test(email)
+      ? { uid, email, tenantId: user?.tenantId }
+      : undefined;
   return async (input, init) => {
     const send = baseFetch ?? globalThis.fetch;
     const text = bodyText(init?.body);

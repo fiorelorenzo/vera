@@ -12,8 +12,8 @@ import { keptTenant } from "./tenant-read.mjs";
 export const AUDIENCE = "settings";
 
 /**
- * @param {{ tenantFile: string, identityKey: string|(() => string|null) }} options
- * @returns {Promise<{ identify: (headers: Record<string, unknown>, aud?: string) => object, can: (tenant: object|null, email: string|null, capability: string) => boolean }>}
+ * @param {{ tenantFile: string, identityKey: () => object|null }} options `identityKey`: what identities are checked with (`identity-service.mjs`)
+ * @returns {Promise<{ identify: (headers: Record<string, unknown>, aud?: string|string[], signers?: string[]) => object, can: (tenant: object|null, email: string|null, capability: string) => boolean }>}
  */
 export async function loadAccess({ tenantFile, identityKey }) {
   const scope = await import("../../tenant/scope.mjs");
@@ -30,18 +30,21 @@ export async function loadAccess({ tenantFile, identityKey }) {
 
   return {
     can: (tenant, email, capability) => tenant !== null && capabilities.can(tenant, email, capability),
-    /** The caller of a request, from its signed identity; `aud` is the audience the identity must name (the head's own is `settings`; the websearch service forwards one signed for `websearch`). */
-    identify(headers, aud = AUDIENCE) {
+    /**
+     * The caller of a request, from its signed identity; `aud` is the audience the identity must name (the head's own is `settings`; a host service
+     * forwards what the head signed for it) and `signers` whose signature this route takes (the head's, plus a job's own key on its two reads).
+     */
+    identify(headers, aud = AUDIENCE, signers) {
       if (headers[IDENTITY_HEADER] === undefined) return { ok: false, status: 401, reason: "the request names nobody" };
       const tenant = tenantNow();
-      const key = typeof identityKey === "function" ? identityKey() : identityKey;
+      const key = identityKey();
       if (!key) return { ok: false, status: 401, reason: "this service has no identity key to verify with" };
-      const checked = scope.callerFromHeaders(headers, { tenant: tenant ?? {}, key, aud });
+      const checked = scope.callerFromHeaders(headers, { tenant: tenant ?? {}, key, aud, signers });
       if (!checked.ok) return checked;
       if (!checked.caller.email) return { ok: false, status: 401, reason: "the identity has no email" };
       // The voice, the project of the chat and a paired machine, when the identity names them: the repositories are reached by them (`repositories.mjs`).
-      const { voice, project, machine } = checked.caller;
-      return { ok: true, caller: { email: checked.caller.email, userId: checked.caller.userId ?? undefined, ...(voice ? { voice } : {}), ...(project ? { project } : {}), ...(machine ? { machine } : {}) } };
+      const { voice, project, machine, via } = checked.caller;
+      return { ok: true, caller: { email: checked.caller.email, userId: checked.caller.userId ?? undefined, ...(voice ? { voice } : {}), ...(project ? { project } : {}), ...(machine ? { machine } : {}), ...(via !== "identity" ? { via } : {}) } };
     },
   };
 }

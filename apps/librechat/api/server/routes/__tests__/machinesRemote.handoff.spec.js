@@ -43,9 +43,9 @@ jest.mock('~/server/services/TenantEscalationClient', () => ({
 
 const tenantEscalation = require('~/server/services/TenantEscalationClient');
 const machinesRemote = require('../machinesRemote');
+const { IDENTITY_ENV } = require('../../../test/identity');
 
 const GATE_KEY = 'gate-key-0001';
-const IDENTITY_KEY = 'identity-key-0123456789-0123456789-abcdef';
 const ENV = { ...process.env };
 
 const claimsOf = (value) =>
@@ -82,7 +82,7 @@ beforeAll(async () => {
   process.env.TENANT_BROWSER_LIVE_URL = `http://127.0.0.1:${livePort}`;
   process.env.TENANT_BROWSER_BROKER_URL = 'http://127.0.0.1:1';
   process.env.BROWSER_GATE_KEY = GATE_KEY;
-  process.env.VERA_IDENTITY_KEY = IDENTITY_KEY;
+  Object.assign(process.env, IDENTITY_ENV);
   const app = express();
   app.use('/api/machines/remote', machinesRemote);
   head = http.createServer(app);

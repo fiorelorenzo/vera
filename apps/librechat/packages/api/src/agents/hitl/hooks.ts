@@ -1,5 +1,6 @@
 import type { AppConfig } from '@librechat/data-schemas';
 import type { HookCallback } from '@librechat/agents';
+import { resolveTenantPlaceholders } from '~/utils/tenantPlaceholders';
 import type { GuardAsk } from './question';
 
 /**
@@ -13,11 +14,13 @@ import type { GuardAsk } from './question';
 export interface ToolApprovalHookContext {
   /** The requesting user's id, when authenticated. */
   userId?: string;
-  /**
-   * TENANT-ONLY: the requesting user's email, from the verified session, so a hook can ask a host
-   * service for the person's own identity (`guard/chat-approval-hook.mjs`).
-   */
+  /** TENANT-ONLY: the requesting user's email, from the verified session. */
   userEmail?: string;
+  /**
+   * TENANT-ONLY: the head's signature of the requesting user for the host service `audience`, made now (it lives a minute, a run lasts longer);
+   * empty when the head cannot sign. A hook asks a host service as the person with it (`guard/chat-approval-hook.mjs`) and holds no key.
+   */
+  identityFor?: (audience: string) => string;
   /** The conversation (== LangGraph `thread_id`) the run belongs to. */
   conversationId?: string;
   /** TENANT-ONLY: the project of the run's chat, which a new chat's stored record may not name yet. */
@@ -127,8 +130,17 @@ export function buildToolApprovalHooks(
   context: ToolApprovalHookContext,
 ): ResolvedToolApprovalHook[] {
   const built: ResolvedToolApprovalHook[] = [];
+  /** TENANT-ONLY */
+  const identityFor = (audience: string): string => {
+    const signed = resolveTenantPlaceholders(`{{VERA_IDENTITY:${audience}}}`, {
+      id: context.userId,
+      email: context.userEmail,
+      tenantId: context.tenantId,
+    });
+    return signed.includes('{{') ? '' : signed;
+  };
   for (const { factory, matcher } of registeredHooks) {
-    const hook = factory(context);
+    const hook = factory({ ...context, identityFor });
     if (hook) {
       built.push({ hook, matcher });
     }

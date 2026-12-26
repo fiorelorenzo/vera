@@ -49,6 +49,7 @@ const express = require('express');
 const { SystemCapabilities, configCapability } = require('@librechat/data-schemas');
 const configRoute = require('../config');
 const { forgetLiveFace } = require('~/server/services/tenantFace');
+const { IDENTITY_ENV } = require('../../../test/identity');
 
 function createApp(user) {
   const app = express();
@@ -551,7 +552,7 @@ describe('GET /api/config', () => {
           style: 'flat',
           looks: { chat: { character: 'bob' } },
         });
-        process.env.VERA_IDENTITY_KEY = 'i'.repeat(40);
+        Object.assign(process.env, IDENTITY_ENV);
         mockSettingsConfigured.mockReturnValue(true);
         mockFetchFace.mockResolvedValue({ style: 'ink', looks: { chat: { character: 'nora' } } });
         try {
@@ -559,7 +560,7 @@ describe('GET /api/config', () => {
           expect(sent).toEqual({ ...face, style: 'ink', looks: { chat: { character: 'nora' } } });
         } finally {
           mockSettingsConfigured.mockReturnValue(false);
-          delete process.env.VERA_IDENTITY_KEY;
+          delete process.env.VERA_IDENTITY_SIGNING_KEY_FILE;
         }
       });
 
@@ -594,7 +595,7 @@ describe('GET /api/config', () => {
 
         /* The rendered faces, then the ones the Settings service answers. */
         await expectCut();
-        process.env.VERA_IDENTITY_KEY = 'i'.repeat(40);
+        Object.assign(process.env, IDENTITY_ENV);
         mockSettingsConfigured.mockReturnValue(true);
         mockFetchFace.mockResolvedValue({ style: 'ink', looks });
         forgetLiveFace();
@@ -603,7 +604,7 @@ describe('GET /api/config', () => {
           expect(mockFetchFace).toHaveBeenCalled();
         } finally {
           mockSettingsConfigured.mockReturnValue(false);
-          delete process.env.VERA_IDENTITY_KEY;
+          delete process.env.VERA_IDENTITY_SIGNING_KEY_FILE;
           forgetLiveFace();
         }
       });

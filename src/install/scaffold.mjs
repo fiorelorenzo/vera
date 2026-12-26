@@ -204,14 +204,14 @@ const PROVIDER_LABELS = { anthropic: "Claude", bedrock: "Amazon Bedrock", "opena
  * The tenant as the object `tenant.yaml` is written from.
  * @param {Answers} answers
  */
-export function buildTenant(answers) {
+export function buildTenant(answers, overrides = {}) {
   const problems = checkAnswers(answers);
   // `requireComplete` reports a missing admin email with the other answers; this is the guard for a caller that skips it.
   if (typeof answers.adminEmail !== "string" || !EMAIL.test(answers.adminEmail)) problems.push(`the admin email "${answers.adminEmail ?? ""}" is not an email address: the first admin is the installation's owner`);
   if (problems.length) throw new Error(`install: ${problems.join("; ")}`);
   const id = answers.id ?? "vera";
   const persona = answers.persona ?? "Vera";
-  const features = { ...presetFeatures(answers.features ?? "standard"), ...(answers.memory === false ? { memory: false } : {}) };
+  const features = { ...presetFeatures(answers.features ?? "standard"), ...(answers.memory === false ? { memory: false } : {}), ...overrides };
   const ingress = answers.ingress ?? { kind: "acme" };
   const baseUrl = answers.anthropicBaseUrl?.replace(/\/+$/, "");
   const userId = answers.adminUserId ?? PLACEHOLDER_USER_ID;

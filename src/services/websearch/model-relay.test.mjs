@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { BACKUP_LEFT_OUT } from "../../install/coding-data.mjs";
 import { serviceSpec } from "../../install/service-spec.mjs";
-import { ADA, GRACE, IDENTITY_KEY, identityHeaders, personJobsDouble } from "../../providers/person-jobs.fixture.mjs";
+import { ADA, GRACE, identityHeaders, personJobsDouble, verifier } from "../../providers/person-jobs.fixture.mjs";
 import { ANTHROPIC, serviceTenant } from "../../tenant/tenant-service-models.fixture.mjs";
 import { RELAY_LIMITS, RELAY_PATH, RELAY_SPEND_FILE, createModelRelay } from "./model-relay.mjs";
 
@@ -30,7 +30,7 @@ async function relayed(t, { answer, research, spendFile, now, people = [] } = {}
       return { ok: true, status: 200, json: async () => ({ content: [{ type: "text", text: "It refunds." }], stop_reason: "end_turn", usage: { input_tokens: 900, output_tokens: 100 } }), text: async () => "" };
     },
   });
-  const relay = createModelRelay({ tenant: () => tenant, jobs: paid.jobs, key: () => KEY, identityKey: () => IDENTITY_KEY, spendFile, now });
+  const relay = createModelRelay({ tenant: () => tenant, jobs: paid.jobs, key: () => KEY, verifier, spendFile, now });
   const server = createServer((req, res) => relay(req, res));
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   t.after(() => {

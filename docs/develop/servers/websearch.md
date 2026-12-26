@@ -101,7 +101,7 @@ The answer is `{ content, stopReason, usage, costUsd, plan }`.
 
 Two bounds, past either the answer is `429`. Everybody together has at most fifteen calls in flight and may spend, in an hour, twelve
 research runs' worth (`codeReader.research`: readers times the money of a reader, times twelve); one person five in flight and four runs'
-worth. The first is the one that holds against a caller that is not what it should be: it has the identity key and can name anybody. A
+worth. The first is the one that holds against a caller that is not what it should be: it can sign nothing, and could still spend the signed identities of the calls in flight over and over. A
 person's is kept by the address their model access follows, not by the id signed. Before a call the price of its dearest outcome is set
 aside (the text sent at four characters a token and the longest answer, at the dearest list price) and replaced by what it cost; a call
 that reached the provider and did not come back, closed connection and time limit included, keeps it. The installation's hour is written

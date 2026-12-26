@@ -62,17 +62,22 @@ const kinds = {
     await mongo.close();
     done.plans = both;
   },
+  // What the head would sign for each one's research, signed where the installation's keys are (the Settings container): no other service can.
+  async identities() {
+    const { signIdentity } = await load("secrets/identity.mjs");
+    const { readServiceSigner } = await load("secrets/identity-service.mjs");
+    const head = readServiceSigner(tenantId, "head");
+    done.identities = people.map((p) => signIdentity({ uid: p.id, email: p.email, voice: "chat", project: p.projects.alone, aud: "code-read" }, head, { ttlSec: 300 }));
+  },
   // A call of the code reader's relay for each one, with no provider to answer it: what the web search service counts of their hour, in memory.
   async allowance() {
     Object.assign(process.env, envOf("websearch"));
-    const { signIdentity, IDENTITY_HEADER } = await load("secrets/identity.mjs");
-    const { readServiceIdentityKey } = await load("secrets/identity-service.mjs");
+    const { IDENTITY_HEADER } = await load("secrets/identity.mjs");
     const { readServiceKey } = await load("secrets/service-key.mjs");
     const { clientsDir } = await load("tenant/install.mjs");
     const { MODEL_RELAY_KEY_FILE, RELAY_URL, RELAY_PATH } = await load("services/websearch/model-relay.mjs");
     for (const p of people) {
-      const identity = signIdentity({ uid: p.id, email: p.email, voice: "chat", project: p.projects.alone, aud: "code-read" }, readServiceIdentityKey(tenantId));
-      const headers = { authorization: "Bearer " + readServiceKey(join(clientsDir(), tenantId), MODEL_RELAY_KEY_FILE), [IDENTITY_HEADER]: identity, "content-type": "application/json" };
+      const headers = { authorization: "Bearer " + readServiceKey(join(clientsDir(), tenantId), MODEL_RELAY_KEY_FILE), [IDENTITY_HEADER]: p.identity, "content-type": "application/json" };
       const res = await fetch(RELAY_URL + RELAY_PATH, { method: "POST", headers, body: JSON.stringify({ system: "proof", messages: [{ role: "user", content: "proof" }] }) });
       if ([400, 401, 404, 405].includes(res.status)) throw new Error("the relay did not take the call: " + res.status);
     }

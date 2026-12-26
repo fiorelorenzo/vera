@@ -7,16 +7,17 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { IDENTITY_HEADER, signIdentity } from "../../secrets/identity.mjs";
-import { IDENTITY_KEY_FILE_ENV } from "../../secrets/identity-key.mjs";
 import { serviceAccess } from "../../tenant/service-access.mjs";
 import { createArtifactStore } from "./store.mjs";
 import { createArtifactsServer } from "./http.mjs";
 import { createQuestionRecords } from "./records.mjs";
 import { createGateBroker } from "../escalation/gate-store.mjs";
 import { answerOf } from "../../shared/question.mjs";
+import { testIdentity } from "../../secrets/identity.fixture.mjs";
 
 const BEARER = "b".repeat(40);
-const KEY = "k".repeat(64);
+const KEYS = testIdentity("t");
+const KEY = KEYS.head;
 const HTML = "<!doctype html><title>x</title><p>hello</p>";
 const CONVERSATION = "11111111-2222-4333-8444-555555555555";
 const OTHER_CONVERSATION = "99999999-2222-4333-8444-555555555555";
@@ -38,9 +39,6 @@ const body = (slug, extra = {}) => ({ slug, title: `Title ${slug}`, project: "ve
 
 async function start(t) {
   const dir = mkdtempSync(join(tmpdir(), "artifacts-questions-"));
-  const keyFile = join(dir, "identity.key");
-  writeFileSync(keyFile, `${KEY}\n`);
-  process.env[IDENTITY_KEY_FILE_ENV] = keyFile;
   const root = join(dir, "store");
   const access = serviceAccess({ aud: "artifacts", tenant, tenantId: "t" });
   const store = createArtifactStore({ dir: root, access });
@@ -48,7 +46,6 @@ async function start(t) {
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   const base = `http://127.0.0.1:${server.address().port}`;
   t.after(() => {
-    delete process.env[IDENTITY_KEY_FILE_ENV];
     server.close();
     server.closeAllConnections();
     rmSync(dir, { recursive: true, force: true });

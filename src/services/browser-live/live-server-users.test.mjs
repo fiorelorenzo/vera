@@ -9,9 +9,11 @@ import { createLiveReader } from "./live-reader.mjs";
 import { createLiveServer } from "./live-server.mjs";
 import { createAuthorizer } from "../../secrets/identity-service.mjs";
 import { IDENTITY_HEADER, signIdentity } from "../../secrets/identity.mjs";
+import { testIdentity } from "../../secrets/identity.fixture.mjs";
 
 const KEY = "k".repeat(40);
-const IDKEY = "i".repeat(40);
+const KEYS = testIdentity("t");
+const IDKEY = KEYS.head;
 const cleanups = [];
 after(async () => {
   for (const c of cleanups.reverse()) await c().catch(() => {});
@@ -95,8 +97,6 @@ const firstState = (port, headers) =>
 const withIdentityKey = async (fn) => {
   const { writeFileSync, rmSync } = await import("node:fs");
   const file = `${process.cwd()}/.live-users-idkey`;
-  writeFileSync(file, IDKEY, { mode: 0o600 });
-  process.env.VERA_IDENTITY_KEY_FILE = file;
   try {
     return await fn();
   } finally {

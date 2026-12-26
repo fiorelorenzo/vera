@@ -9,17 +9,17 @@ import { fileURLToPath } from "node:url";
 import { IDENTITY_HEADER, signIdentity } from "../../secrets/identity.mjs";
 import { writeTenant } from "../../shared/multi-user.fixture.mjs";
 import { startListeningServer } from "../../shared/listening-server.fixture.mjs";
+import { testIdentity } from "../../secrets/identity.fixture.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
 test("preflight and chat-decision refuse a request with no key, a wrong key, and every request while the key file is missing", async (t) => {
   const home = mkdtempSync(join(tmpdir(), "gate-key-srv-"));
   const keyFile = join(home, "browser-gate.key");
-  const idKeyFile = join(home, "identity.key");
-  const ID_KEY = "i".repeat(64);
-  writeFileSync(idKeyFile, `${ID_KEY}\n`, { mode: 0o600 });
+  const KEYS = testIdentity("homebase");
+  const ID_KEY = KEYS.head;
   writeTenant(join(home, "tenant"));
-  const { child, base } = await startListeningServer({ script: join(HERE, "server.mjs"), portEnv: "ESCALATION_PORT", env: { HOME: home, VERA_TENANT_DIR: join(home, "tenant"), VERA_IDENTITY_KEY_FILE: idKeyFile, BROWSER_GATE_KEY_FILE: keyFile, BROWSER_DECISION_LOG: join(home, "d.jsonl") } });
+  const { child, base } = await startListeningServer({ script: join(HERE, "server.mjs"), portEnv: "ESCALATION_PORT", env: { HOME: home, VERA_TENANT_DIR: join(home, "tenant"), ...KEYS.env, BROWSER_GATE_KEY_FILE: keyFile, BROWSER_DECISION_LOG: join(home, "d.jsonl") } });
   t.after(() => { child.kill("SIGTERM"); rmSync(home, { recursive: true, force: true }); });
   const post = async (path, key) => {
     const identity = signIdentity({ uid: "u-owner", email: "owner@example.com", aud: "escalation" }, ID_KEY);

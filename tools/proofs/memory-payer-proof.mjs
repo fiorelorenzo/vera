@@ -25,7 +25,7 @@ import { startModelRelay } from "../../src/services/memory-gate/model-relay.mjs"
 import { EMBEDDING_KEYS, HINDSIGHT_IMAGE, MEMORY_PAYER_FILE, MEMORY_PAYER_SOURCE, hindsightEnv } from "../../src/services/memory-gate/hindsight-compose.mjs";
 import { createServer as createSettings } from "../../src/services/settings/http.mjs";
 import { loadAccess } from "../../src/services/settings/access.mjs";
-import { ANN, DAN, IDENTITY_KEY, OWNER, TENANT, accountPrefixOf, rig } from "../../src/services/settings/accounts-test-support.mjs";
+import { ANN, DAN, IDENTITY_KEY, KEYS, OWNER, TENANT, accountPrefixOf, rig, verifier } from "../../src/services/settings/accounts-test-support.mjs";
 import { makeTenantDir } from "../../src/services/settings/test-support.mjs";
 import { claudeUsage } from "../../src/providers/fake-subscription-proxy.fixture.mjs";
 
@@ -163,7 +163,7 @@ async function main() {
   cleanups.push(() => models.server.close(), () => head.server.close());
 
   const files = makeTenantDir();
-  const access = await loadAccess({ tenantFile: join(files.dir, "tenant.yaml"), identityKey: IDENTITY_KEY });
+  const access = await loadAccess({ tenantFile: join(files.dir, "tenant.yaml"), identityKey: verifier });
   const settings = createSettings({ settings: {}, accounts: r.accounts, bearer: () => `settings-${"k".repeat(32)}`, serviceKey: (credential) => (credential === "MEMORY_GATE_KEY" ? GATE_KEY : ""), identify: access.identify });
   await new Promise((resolve) => settings.listen(settingsPort, "127.0.0.1", resolve));
   cleanups.push(() => settings.close(), () => files.cleanup());
@@ -175,7 +175,7 @@ async function main() {
   writeFileSync(join(credentialRootFor(tenant, clients), MANAGEMENT_KEY_FILE), "m".repeat(40));
   const env = { HOME: clients, VERA_CLIENTS_DIR: clients, VERA_SUBSCRIPTION_PROXY_PORT: String(models.port) };
   const ledger = createJobLedger({ token: () => GATE_KEY, url: `http://127.0.0.1:${head.port}` });
-  const jobs = createPersonJobs({ tenant: () => tenant, aud: "memory", bearer: () => GATE_KEY, ledger, identityKey: () => IDENTITY_KEY, env });
+  const jobs = createPersonJobs({ tenant: () => tenant, aud: "memory", bearer: () => GATE_KEY, ledger, verifier, signer: () => KEYS.signer("memory"), env });
   const payer = createMemoryPayer({ tenant: () => tenant, jobs, people: createHeadPeople({ token: () => GATE_KEY, url: `http://127.0.0.1:${head.port}` }) });
   const subscription = createServiceSubscription({ tenant, serviceId: "memory", clientsDir: () => clients, port: r.proxy.port, identityKey: () => IDENTITY_KEY });
   const sockets = join(work, "sockets");

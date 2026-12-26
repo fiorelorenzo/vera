@@ -2,8 +2,11 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { IDENTITY_HEADER, signIdentity } from "../secrets/identity.mjs";
 import { authorize, callerFromHeaders, callerOf, canReachServer, ownsRecord, serverOwner, stampOf } from "./scope.mjs";
+import { testIdentity } from "../secrets/identity.fixture.mjs";
+import { readServiceIdentityKey } from "../secrets/identity-service.mjs";
 
-const KEY = "k".repeat(64);
+const KEYS = testIdentity("t");
+const KEY = KEYS.head;
 const NOW = Date.UTC(2026, 9, 19, 12, 0, 0);
 const OWNER = { uid: "u-owner", email: "owner@example.com" };
 const SAM = { uid: "u-sam", email: "sam@example.com" };
@@ -19,7 +22,7 @@ const multi = {
     { name: "tracker" },
   ],
 };
-const ctx = (tenant) => ({ tenant, key: KEY, now: NOW });
+const ctx = (tenant) => ({ tenant, key: readServiceIdentityKey("t"), now: NOW });
 
 test("a bad identity is refused, never silently ignored", () => {
   const tampered = { [IDENTITY_HEADER]: `${head(SAM)[IDENTITY_HEADER]}x` };
@@ -35,7 +38,7 @@ test("no identity is a 401, a valid one names the user, only the owner's email i
   assert.deepEqual({ userId: owner.caller.userId, isOwner: owner.caller.isOwner }, { userId: "u-owner", isOwner: true });
   const sam = callerFromHeaders(head(SAM), ctx(multi));
   assert.deepEqual({ userId: sam.caller.userId, isOwner: sam.caller.isOwner }, { userId: "u-sam", isOwner: false });
-  assert.equal(callerFromHeaders(head(SAM), { ...ctx(multi), key: "z".repeat(64) }).status, 401, "another key signs nothing");
+  assert.equal(callerFromHeaders(head(SAM), { ...ctx(multi), key: { ...ctx(multi).key, keys: new Map() } }).status, 401, "another key signs nothing");
 });
 
 test("authorize adds the capability check: a member is a 403 on dispatch, a sales user is not", () => {

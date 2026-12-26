@@ -54,6 +54,7 @@ const server = serveMcp({
   port: PORT,
   token,
   serverName: "pages",
+  probes: ["page_list"],
   tools: tools.definitions,
   call: tools.call,
   erase: createErasureRoute({ tenant: currentTenant, log, erase: async ({ userId }) => ({ pages: outcome(await pages.erase(userId)) }), remaining: ({ userId }) => ({ pages: pages.countOf(userId) }) }),

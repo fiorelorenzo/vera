@@ -6,11 +6,16 @@ import { spawn } from "node:child_process";
 import { createServer } from "node:http";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { verifyIdentity } from "../src/secrets/identity.mjs";
+import { signIdentity, verifyIdentity } from "../src/secrets/identity.mjs";
+import { testIdentity } from "../src/secrets/identity.fixture.mjs";
+import { readServiceIdentityKey } from "../src/secrets/identity-service.mjs";
 import { onLines } from "./lines.mjs";
 
 const SHIM = join(dirname(fileURLToPath(import.meta.url)), "mcp-shim.mjs");
-const KEY = `identity-${"k".repeat(40)}`;
+const KEYS = testIdentity("t");
+/** What the head puts in a call's `_meta` for the handoff tools. */
+const SIGNED = signIdentity({ uid: "u-1", email: "sam@example.com", aud: "escalation" }, KEYS.head, { ttlSec: 300 });
+const signedMeta = (extra = {}) => ({ "vera/handoff-identity": SIGNED, ...extra });
 const BEARER = `gate-${"d".repeat(40)}`;
 const CONVERSATION = "0c8a6a3e-2f1d-4b7a-9d55-3f6f2c1a7e10";
 
@@ -62,9 +67,7 @@ async function withShim(t, { flags = [], env = {} }, fn) {
       BROWSER_INITIATOR: "person",
       BROWSER_HANDOFF_URL: `http://127.0.0.1:${dispatch.port}/handoff/studio`,
       BROWSER_GATE_KEY: BEARER,
-      VERA_IDENTITY_KEY: KEY,
       BROWSER_USER_ID: "u-1",
-      BROWSER_USER_EMAIL: "sam@example.com",
       ...env,
     },
     stdio: ["pipe", "pipe", "ignore"],
@@ -116,11 +119,11 @@ test("request_handoff and end_handoff ask the escalation service for the mount's
       name: "request_handoff",
       // A profile, a person and an address the model made up: none of them is read.
       arguments: { reason: "the portal wants a code", page: "https://portal.example.com/login", profile: "main", userId: "someone-else", url: "http://127.0.0.1:8319/mcp" },
-      _meta: { "librechat/conversationId": CONVERSATION, "librechat/toolCallId": "call-1" },
+      _meta: signedMeta({ "librechat/conversationId": CONVERSATION, "librechat/toolCallId": "call-1" }),
     });
     assert.equal(granted.isError, false);
     assert.deepEqual(JSON.parse(textOf(granted)), { granted: true, deadline: "2026-11-09T10:00:00Z" }, "the service's own answer reaches the model as it is");
-    const closed = await ask(3, "tools/call", { name: "end_handoff", arguments: { profile: "main" } });
+    const closed = await ask(3, "tools/call", { name: "end_handoff", arguments: { profile: "main" }, _meta: signedMeta() });
     assert.deepEqual(JSON.parse(textOf(closed)), { closed: true });
 
     assert.deepEqual([...new Set(dispatch.requests.map((r) => r.url))], ["/handoff/studio"], "every request goes to the one profile's surface");
@@ -133,8 +136,8 @@ test("request_handoff and end_handoff ask the escalation service for the mount's
     assert.equal(calls[0].msg.params._meta["librechat/toolCallId"], undefined);
     for (const { headers } of dispatch.requests) {
       assert.equal(headers.authorization, `Bearer ${BEARER}`);
-      const who = verifyIdentity(headers["x-vera-identity"], KEY, { aud: "escalation" });
-      assert.deepEqual([who.ok, who.identity?.userId, who.identity?.email], [true, "u-1", "sam@example.com"], "the person the head started this process for, signed for the escalation service");
+      const who = verifyIdentity(headers["x-vera-identity"], readServiceIdentityKey("t"), { aud: "escalation" });
+      assert.deepEqual([who.ok, who.identity?.userId, who.identity?.email], [true, "u-1", "sam@example.com"], "the person of the call, as the head signed it");
     }
     assert.deepEqual(dispatch.requests.map((r) => r.msg.method), ["initialize", "notifications/initialized", "tools/call", "tools/call"], "one session, reused");
   });
@@ -142,9 +145,9 @@ test("request_handoff and end_handoff ask the escalation service for the mount's
 
 test("a handoff call after the service forgot the session opens a new one and goes through", async (t) => {
   await withShim(t, { flags: ["--handoff-tools"] }, async ({ ask, dispatch }) => {
-    assert.deepEqual(JSON.parse(textOf(await ask(2, "tools/call", { name: "end_handoff", arguments: { profile: "main" } }))), { closed: true });
+    assert.deepEqual(JSON.parse(textOf(await ask(2, "tools/call", { name: "end_handoff", arguments: { profile: "main" }, _meta: signedMeta() }))), { closed: true });
     dispatch.forgetSessions();
-    const again = await ask(3, "tools/call", { name: "end_handoff", arguments: { profile: "main" } });
+    const again = await ask(3, "tools/call", { name: "end_handoff", arguments: { profile: "main" }, _meta: signedMeta() });
     assert.equal(again.isError, false);
     assert.deepEqual(JSON.parse(textOf(again)), { closed: true });
     assert.equal(dispatch.requests.filter((r) => r.msg.method === "initialize").length, 2, "one new session after the 404");
@@ -152,25 +155,24 @@ test("a handoff call after the service forgot the session opens a new one and go
 });
 
 test("a mount that cannot tell whose chat it is, or where to ask, asks nobody", async (t) => {
-  const refused = async (env) =>
+  const refused = async (env, meta = signedMeta()) =>
     withShim(t, { flags: ["--handoff-tools"], env }, async ({ ask, dispatch }) => {
-      const result = await ask(2, "tools/call", { name: "request_handoff", arguments: { reason: "log in" } });
+      const result = await ask(2, "tools/call", { name: "request_handoff", arguments: { reason: "log in" }, _meta: meta });
       assert.equal(result.isError, true);
       assert.match(textOf(result), /Tell the person and stop/);
       assert.equal(dispatch.requests.length, 0);
     });
-  await refused({ VERA_IDENTITY_KEY: "" });
-  await refused({ BROWSER_USER_ID: "{{LIBRECHAT_USER_ID}}" });
+  await refused({}, {});
   await refused({ BROWSER_HANDOFF_URL: "" });
 });
 
-test("the browser server the shim spawns never receives the handoff address, identity key or person", async (t) => {
+test("the browser server the shim spawns never receives the handoff address, the person or their signed identity", async (t) => {
   // With the tools on, and with them off (the variables are the shim's own either way); the rest of the environment is the child's as before.
   for (const flags of [["--handoff-tools"], []]) {
     await withShim(t, { flags, env: { BROWSER_TOKEN: "browser-bearer", BROWSER_GATE_KEY: "gate-key" } }, async ({ ask }) => {
       const seen = JSON.parse(textOf(await ask(2, "tools/call", { name: "dump_env", arguments: {} })));
-      for (const name of ["BROWSER_HANDOFF_URL", "VERA_IDENTITY_KEY", "BROWSER_USER_ID", "BROWSER_USER_EMAIL"]) assert.equal(name in seen, false, `${name} reached the child (flags: ${flags.join(" ") || "none"})`);
-      assert.equal(JSON.stringify(seen).includes(KEY) || JSON.stringify(seen).includes(BEARER), false, "no value either, under any name");
+      for (const name of ["BROWSER_HANDOFF_URL", "BROWSER_USER_ID"]) assert.equal(name in seen, false, `${name} reached the child (flags: ${flags.join(" ") || "none"})`);
+      assert.equal(JSON.stringify(seen).includes(BEARER), false, "no value either, under any name");
       assert.deepEqual([seen.BROWSER_TOKEN, seen.BROWSER_GATE_KEY, seen.BROWSER_INITIATOR], ["browser-bearer", "gate-key", "person"], "what the child does need is still there");
     });
   }

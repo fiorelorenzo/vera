@@ -47,7 +47,7 @@ import { createLibraryClient } from "./library-client.mjs";
 import { personKeyOfBank } from "../../tenant/memory-bank.mjs";
 import { createErasureRoute } from "../../erasure/route.mjs";
 import { erasedSet } from "../../erasure/erased.mjs";
-import { readServiceIdentityKey } from "../../secrets/identity-service.mjs";
+import { readDerivationKey } from "../../secrets/identity-service.mjs";
 import { createMemoryEraser, memoryRemaining } from "./erase.mjs";
 
 const argv = process.argv.slice(2);
@@ -91,7 +91,7 @@ const recordRelayed = ({ model, usage, accountId, userId, provider = providerOfR
 // What the map service looks at: the banks written to or cleaned.
 const marks = createMarks(join(cleanupDir, "marks"));
 // The archives of erased people, which nothing opens, cleans or writes about again (`../../erasure/erased.mjs`).
-const erased = erasedSet({ file: join(cleanupDir, "erased-accounts.json"), key: () => readServiceIdentityKey(tenant.id) });
+const erased = erasedSet({ file: join(cleanupDir, "erased-accounts.json"), key: () => readDerivationKey(tenant.id) });
 const gone = (bank) => {
   const person = personKeyOfBank(tenantNow(), bank);
   return person !== null && erased.has(person);

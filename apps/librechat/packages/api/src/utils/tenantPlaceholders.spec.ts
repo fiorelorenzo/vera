@@ -165,7 +165,7 @@ describe('tenant placeholders in MCP configs', () => {
     expect(requiresEphemeralUserConnection(dispatchConfig)).toBe(false);
   });
 
-  it('recomputes the headers on every call, keeping only the id and the email of the user', () => {
+  it('recomputes the headers on every call, keeping only the id, email and tenant of the user', () => {
     const seen: Array<Partial<IUser>> = [];
     setTenantPlaceholderResolver((value, user) => {
       seen.push(user ?? {});
@@ -178,7 +178,7 @@ describe('tenant placeholders in MCP configs', () => {
     );
     expect(provider?.()).toEqual({ 'x-vera-identity': 'signed(dispatch,user-ada,1)' });
     expect(provider?.()).toEqual({ 'x-vera-identity': 'signed(dispatch,user-ada,2)' });
-    expect(Object.keys(seen[0] ?? {}).sort()).toEqual(['_id', 'email', 'id']);
+    expect(Object.keys(seen[0] ?? {}).sort()).toEqual(['_id', 'email', 'id', 'tenantId']);
     expect(JSON.stringify(seen)).not.toContain('secret');
   });
 });

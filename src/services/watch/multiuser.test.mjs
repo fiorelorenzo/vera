@@ -5,14 +5,15 @@ import { mkdtempSync, writeFileSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { IDENTITY_HEADER, signIdentity } from "../../secrets/identity.mjs";
-import { IDENTITY_KEY_FILE_ENV } from "../../secrets/identity-key.mjs";
 import { createAuthorizer } from "../../secrets/identity-service.mjs";
 import { ownsRecord, stampOf } from "../../tenant/scope.mjs";
 import { createEngine } from "./engine.mjs";
 import { createWatchStore } from "./store.mjs";
 import { createTools } from "./tools.mjs";
+import { testIdentity } from "../../secrets/identity.fixture.mjs";
 
-const KEY = "w".repeat(64);
+const KEYS = testIdentity("t");
+const KEY = KEYS.head;
 const tenant = {
   access: { owner: "a@example.com", ownerUserId: "uA", member: { grants: [] } },
   roles: [],
@@ -25,9 +26,7 @@ const B = as("uB", "b@example.com");
 function setup(t, { t: tn = tenant, seed } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "watch-multi-"));
   const keyFile = join(dir, "identity.key");
-  writeFileSync(keyFile, `${KEY}\n`);
-  process.env[IDENTITY_KEY_FILE_ENV] = keyFile;
-  t.after(() => { delete process.env[IDENTITY_KEY_FILE_ENV]; rmSync(dir, { recursive: true, force: true }); });
+  t.after(() => { rmSync(dir, { recursive: true, force: true }); });
   const path = join(dir, "watch.json");
   if (seed) writeFileSync(path, JSON.stringify({ watches: seed }));
   const alerts = [];
@@ -91,7 +90,7 @@ test("a legacy watch with no user is the owner's and nobody else's", async (t) =
 test("no identity, a forged one and another audience are refused", async (t) => {
   const { tools } = setup(t);
   assert.equal((await tools.call("watch_list", {}, { headers: {} })).isError, true);
-  const forged = { headers: { [IDENTITY_HEADER]: signIdentity({ uid: "uA", email: "a@example.com", aud: "watch" }, "z".repeat(64)) } };
+  const forged = { headers: { [IDENTITY_HEADER]: signIdentity({ uid: "uA", email: "a@example.com", aud: "watch" }, { ...KEY, kid: "0".repeat(16) }) } };
   assert.equal((await tools.call("watch_list", {}, forged)).isError, true);
   const other = { headers: { [IDENTITY_HEADER]: signIdentity({ uid: "uA", email: "a@example.com", aud: "dispatch" }, KEY) } };
   assert.equal((await tools.call("watch_list", {}, other)).isError, true);

@@ -15,7 +15,7 @@ Watch reads a web page on a schedule and sends one phone notification when it ch
 
 ## What it is given, and what it never sees
 
-It gets the tenant (to resolve each person's inbox sender and the tenant's `locale`), the identity key, and the push keys, and posts each alert as the person who owns the watch. It reads only the pages a person's watches name, through the web reader's address policy (below). It never sees a conversation, a credential of the person or any other service's state, and an alert never quotes the page.
+It gets the tenant (to resolve each person's inbox sender and the tenant's `locale`), the identity keyring ([identity.md](../identity.md)), and the push keys, and posts each alert as the person who owns the watch. It reads only the pages a person's watches name, through the web reader's address policy (below). It never sees a conversation, a credential of the person or any other service's state, and an alert never quotes the page.
 
 ## Configuration in `tenant.yaml`
 

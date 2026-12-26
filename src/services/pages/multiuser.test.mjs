@@ -8,14 +8,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { serveMcp } from "../skills/mcp-http.mjs";
 import { IDENTITY_HEADER, signIdentity } from "../../secrets/identity.mjs";
-import { IDENTITY_KEY_FILE_ENV } from "../../secrets/identity-key.mjs";
 import { serviceAccess } from "../../tenant/service-access.mjs";
 import { createPages, LIMITS } from "./pages.mjs";
 import { createPageStore } from "./store.mjs";
 import { createTools } from "./tools.mjs";
+import { testIdentity } from "../../secrets/identity.fixture.mjs";
 
 const TOKEN = "test-token";
-const KEY = "k".repeat(64);
+const KEYS = testIdentity("t");
+const KEY = KEYS.head;
 const tenant = {
   access: { owner: "owner@example.com", ownerUserId: "uOwner", member: { grants: [] } },
   roles: [],
@@ -27,9 +28,6 @@ const B = idHeader("uB", "b@example.com");
 
 async function start(t, { t: tn = tenant, seed } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "pages-multi-"));
-  const keyFile = join(dir, "identity.key");
-  writeFileSync(keyFile, `${KEY}\n`);
-  process.env[IDENTITY_KEY_FILE_ENV] = keyFile;
   const file = join(dir, "pages.json");
   if (seed) writeFileSync(file, JSON.stringify({ version: 1, pages: seed }));
   const access = serviceAccess({ aud: "pages", tenant: tn, tenantId: "t" });
@@ -38,7 +36,6 @@ async function start(t, { t: tn = tenant, seed } = {}) {
   const server = serveMcp({ port: 0, token: TOKEN, serverName: "pages", tools: tools.definitions, call: tools.call });
   await new Promise((resolve) => (server.listening ? resolve() : server.once("listening", resolve)));
   t.after(() => {
-    delete process.env[IDENTITY_KEY_FILE_ENV];
     server.close();
     rmSync(dir, { recursive: true, force: true });
   });
@@ -144,7 +141,7 @@ test("a page with no stamp is the owner's and nobody else's", async (t) => {
 
 test("a call with no identity, a forged one, or one minted for another service is refused", async (t) => {
   const s = await start(t);
-  const forged = idHeader("uA", "a@example.com", "pages", "z".repeat(64));
+  const forged = idHeader("uA", "a@example.com", "pages", { ...KEY, kid: "0".repeat(16) });
   const other = idHeader("uA", "a@example.com", "artifacts");
   for (const who of [null, forged, other]) {
     assert.equal((await s.call(who, "page_list")).isError, true);

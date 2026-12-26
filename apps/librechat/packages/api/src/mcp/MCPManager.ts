@@ -91,8 +91,8 @@ import { isOwnedAbortError } from '~/utils/errors';
 import {
   markBrowserConversation,
   startsTurnTabs,
+  shimIdentityMeta,
   withTenantCall,
-  workspaceIdentityMeta,
 } from '~/utils/tenantPlaceholders';
 import { markMCPToolResultError } from './status';
 import { withMCPRequestSignal } from './signal';
@@ -2054,10 +2054,10 @@ Please follow these instructions when using tools from the respective MCP server
         const requestTool = () =>
           withTenantCall({ agentId, projectId: requestBody?.projectId }, async () => {
             /**
-             * TENANT-ONLY: a browser mount started with `--workspace-tools` (a stdio server, so not in `tenantMeta`) is handed the workspace identity the head signs for this call
-             * (the person, and the voice of `agentId`), so its file tools save into that voice's folder as that person. Only that server gets it (`workspaceIdentityMeta`).
+             * TENANT-ONLY: a browser mount started with `--workspace-tools` or `--handoff-tools` (a stdio server, so not in `tenantMeta`) is handed the identities the head signs
+             * for this call, so its file tools save into the voice's folder as that person and its handoff is theirs. Only that server gets them (`shimIdentityMeta`).
              */
-            const identityMeta = workspaceIdentityMeta(rawConfig, user);
+            const identityMeta = shimIdentityMeta(rawConfig, user);
             /** TENANT-ONLY: a browser mount that closes a turn's tabs (`--turn-tabs`, a stdio server too) is told which conversation the call is of. */
             const tabsMeta =
               startsTurnTabs(rawConfig) && typeof requestBody?.conversationId === 'string'

@@ -15,7 +15,7 @@ The Settings service is the one writer of the installation's configuration after
 
 ## What it is given, and what it never sees
 
-It is given the tenant directory (read-write, with `git`), the credentials directory and the vault key (it seals values; opening one to hand it on is the broker's job), the identity key, and the guard's socket for the Docker work an apply needs. It never returns a credential value, a token or a pairing secret in an answer, the audit trail or a log.
+It is given the tenant directory (read-write, with `git`), the credentials directory and the vault key (it seals values; opening one to hand it on is the broker's job), the identity keyring ([identity.md](../identity.md)), and the guard's socket for the Docker work an apply needs. It never returns a credential value, a token or a pairing secret in an answer, the audit trail or a log.
 
 An administrator changes features, voices (name, prompt, avatar, tools), connectors, credentials, roles and the look from the
 head. The head never writes a host file: it sends each change to this service, on loopback, with a key and the signed identity

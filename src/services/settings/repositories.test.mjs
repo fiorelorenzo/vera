@@ -8,6 +8,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ObjectId } from "mongodb";
 import { IDENTITY_HEADER, signIdentity } from "../../secrets/identity.mjs";
+import { testIdentity } from "../../secrets/identity.fixture.mjs";
+import { readServiceIdentityKey } from "../../secrets/identity-service.mjs";
 import { createCopies } from "../code-reader/copies.mjs";
 import { createGit } from "../code-reader/git.mjs";
 import { startGitServer } from "../code-reader/git-server.fixture.mjs";
@@ -26,7 +28,7 @@ import { createRepositories, personIn } from "./repositories.mjs";
 import { FIXTURE } from "./test-support.mjs";
 
 const PEM = generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey.export({ type: "pkcs1", format: "pem" });
-const IDENTITY_KEY = "i".repeat(64);
+const IDENTITY = testIdentity("homebase");
 const KEYS = { head: "h".repeat(40), reader: "r".repeat(40), projects: "p".repeat(40) };
 /** ada owns the project; bo edits it and has no GitHub access; vi only reads it; cy is not in it; gus is a guest it is shared with. */
 const PEOPLE = Object.fromEntries(["ada", "bo", "vi", "cy", "gus"].map((name, at) => [name, { id: String(at + 1).repeat(24), email: `${name}@example.com`, role: name === "gus" ? "GUEST" : "USER" }]));
@@ -57,7 +59,7 @@ async function world(t, { features = {} } = {}) {
   const person = personIn(mongo);
   const accounts = createGitHubAccounts({ tenantNow, credential, mongo, person, can: (_t, email) => email === PEOPLE.ada.email, keepApp: async () => {}, audit, env, fetch: github.fetch, now: () => clock.at });
   const repositories = createRepositories({ tenantNow, credential, mongo, accounts, person, reader: { forget: async (link) => void forgotten.push(link) }, audit, fetch: github.fetch, now: () => clock.at });
-  const access = await loadAccess({ tenantFile: FIXTURE, identityKey: IDENTITY_KEY });
+  const access = await loadAccess({ tenantFile: FIXTURE, identityKey: () => readServiceIdentityKey("homebase") });
   const server = createServer({ settings: {}, github: accounts, repositories, bearer: () => KEYS.head, serviceKey: (name) => ({ CODE_READER_API_KEY: KEYS.reader, PROJECTS_API_KEY: KEYS.projects })[name] ?? "", identify: access.identify, log: () => {} });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   t.after(() => {
@@ -67,7 +69,7 @@ async function world(t, { features = {} } = {}) {
   });
   const url = `http://127.0.0.1:${server.address().port}`;
 
-  const identity = (name, claims) => signIdentity({ uid: PEOPLE[name].id, email: PEOPLE[name].email, ...claims }, IDENTITY_KEY);
+  const identity = (name, claims) => signIdentity({ uid: PEOPLE[name].id, email: PEOPLE[name].email, ...claims }, IDENTITY.head);
   const send = async (bearer, header, method, path, body) => {
     const res = await fetch(url + path, { method, headers: { authorization: `Bearer ${bearer}`, ...(header ? { [IDENTITY_HEADER]: header } : {}), ...(body ? { "content-type": "application/json" } : {}) }, body: body && JSON.stringify(body) });
     return { status: res.status, body: await res.json() };
@@ -184,6 +186,10 @@ test("a chat reaches only the project it is in, and a token goes to the code rea
   assert.equal((await w.send(KEYS.projects, w.identity("ada", { aud: "projects", voice: "chat", project: PROJECT }), "POST", path, body)).status, 401, "not to the projects service");
   assert.equal((await w.send(KEYS.projects, w.identity("ada", { aud: "projects", voice: "chat", project: PROJECT }), "GET", `/v1/repositories?project=${PROJECT}`)).status, 200);
   assert.equal((await w.send(KEYS.reader, w.identity("ada", { aud: "projects", voice: "chat", project: PROJECT }), "POST", path, body)).status, 401, "an identity signed for another service");
+  // The reader forwards what the head signed for the planning service: it lists the links for that question, and gets no token on it.
+  const planning = w.identity("ada", { aud: "planning", voice: "chat", project: PROJECT });
+  assert.equal((await w.send(KEYS.reader, planning, "GET", `/v1/repositories?project=${PROJECT}`)).status, 200);
+  assert.equal((await w.send(KEYS.reader, planning, "POST", path, body)).status, 401, "no token on a planning identity");
   assert.equal((await w.send(KEYS.reader, w.chat("ada"), "POST", "/v1/repositories", { ...body, repositoryId: API })).status, 401, "the reader links nothing");
   assert.equal((await w.send(KEYS.head, w.identity("ada", { aud: "settings", voice: "chat", project: PROJECT }), "POST", "/v1/repositories", { ...body, repositoryId: API })).status, 403, "nor does a chat");
 });

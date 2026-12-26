@@ -7,14 +7,15 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { IDENTITY_HEADER, signIdentity } from "../../secrets/identity.mjs";
-import { IDENTITY_KEY_FILE_ENV } from "../../secrets/identity-key.mjs";
 import { serviceAccess } from "../../tenant/service-access.mjs";
 import { serveMcp } from "../skills/mcp-http.mjs";
 import { createWorkspace } from "./workspace.mjs";
 import { createTools } from "./tools.mjs";
 import { createSaveHandler, sanitizePath, sanitizeSegment, typeOf } from "./save.mjs";
+import { testIdentity } from "../../secrets/identity.fixture.mjs";
 
-const KEY = "k".repeat(64);
+const KEYS = testIdentity("t");
+const KEY = KEYS.head;
 const BEARER = "workspace-bearer";
 const tenant = {
   access: { owner: "owner@example.com", ownerUserId: "uOwner", member: { grants: [] } },
@@ -35,8 +36,6 @@ const PDF = Buffer.concat([Buffer.from("%PDF-1.4\n"), Buffer.alloc(300_000, 9)])
 async function start(t, { maxBytes } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "workspace-save-"));
   const keyFile = join(dir, "identity.key");
-  writeFileSync(keyFile, `${KEY}\n`);
-  process.env[IDENTITY_KEY_FILE_ENV] = keyFile;
   const data = join(dir, "data");
   const workspace = createWorkspace({ dir: data });
   const access = serviceAccess({ aud: "workspace", tenant, tenantId: "t" });
@@ -46,7 +45,6 @@ async function start(t, { maxBytes } = {}) {
   t.after(() => {
     server.close();
     server.closeAllConnections();
-    delete process.env[IDENTITY_KEY_FILE_ENV];
     rmSync(dir, { recursive: true, force: true });
   });
   const base = `http://127.0.0.1:${server.address().port}`;
@@ -111,7 +109,7 @@ test("the identity decides whose folder: no identity, no voice, another audience
   assert.equal((await s.save({ identity: id("uA", "a@example.com", undefined) })).status, 403, "a call with no voice");
   assert.equal((await s.save({ identity: id("uA", "a@example.com", "elia", "workspace-files") })).status, 401, "the Files page's audience is not a voice's");
   assert.equal((await s.save({ identity: id("uA", "a@example.com", "elia", "dispatch") })).status, 401);
-  const forged = signIdentity({ uid: "uA", email: "a@example.com", aud: "workspace", voice: "elia" }, "x".repeat(64));
+  const forged = signIdentity({ uid: "uA", email: "a@example.com", aud: "workspace", voice: "elia" }, { ...KEY, kid: "0".repeat(16) });
   assert.equal((await s.save({ identity: forged })).status, 401);
   assert.equal((await s.save({ bearer: null })).status, 401, "the service's own bearer is still the door");
   assert.equal((await s.save({ bearer: "wrong" })).status, 401);

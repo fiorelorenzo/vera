@@ -1057,12 +1057,14 @@ describe('MCPManager', () => {
 
     async function paramsSentTo(config: t.StdioOptions, extra: object) {
       setTenantPlaceholderResolver((value, user, context) =>
-        value.replace(
-          '{{VERA_IDENTITY:workspace}}',
-          context?.agentId
-            ? `signed(${user?.id},${context.agentId},${context.identityTtlSec})`
-            : '',
-        ),
+        value
+          .replace(
+            '{{VERA_IDENTITY:workspace}}',
+            context?.agentId
+              ? `signed(${user?.id},${context.agentId},${context.identityTtlSec})`
+              : '',
+          )
+          .replace('{{VERA_IDENTITY:escalation}}', `handoff(${user?.id})`),
       );
       try {
         const manager = new MCPManager();
@@ -1103,6 +1105,11 @@ describe('MCPManager', () => {
       expect(params.arguments._meta).toEqual({ 'vera/identity': 'forged' });
     });
 
+    it('hands a shim with the handoff tools the identity signed for the escalation service', async () => {
+      const params = await paramsSentTo(stdio([shim, '--handoff-tools', '--', 'chrome']), {});
+      expect(params._meta).toEqual({ 'vera/handoff-identity': 'handoff(meta-user)' });
+    });
+
     it('tells a shim that closes a turn’s tabs which conversation the call is of', async () => {
       const params = await paramsSentTo(stdio([shim, '--turn-tabs', '--', 'chrome']), {
         requestBody: { conversationId: 'convo-1' },
@@ -1118,8 +1125,8 @@ describe('MCPManager', () => {
 
     it('hands nothing to a shim without the flag, to the flag after the `--`, or to another stdio server', async () => {
       for (const args of [
-        [shim, '--handoff-tools', '--', 'chrome'],
-        [shim, '--', 'chrome', '--workspace-tools'],
+        [shim, '--page-frames', '--', 'chrome'],
+        [shim, '--', 'chrome', '--workspace-tools', '--handoff-tools'],
         ['/opt/other-server.mjs', '--workspace-tools'],
       ]) {
         expect((await paramsSentTo(stdio(args), { agentId: 'agent_acme' }))._meta).toBeUndefined();

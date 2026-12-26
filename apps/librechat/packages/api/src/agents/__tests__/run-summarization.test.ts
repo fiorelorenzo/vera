@@ -27,6 +27,7 @@ import { clearToolApprovalHooks, registerToolApprovalHook } from '~/agents/hitl/
 import { executionFixture } from '~/schedules/authorization/execution.helper';
 import { createRun, isAskUserQuestionAdminDisabled } from '~/agents/run';
 import { initializeOpenAI } from '~/endpoints/openai/initialize';
+import { setTenantPlaceholderResolver } from '~/utils/tenantPlaceholders';
 import { createSecretRebindingGuard } from '~/app/rebinding';
 import { getOpenAIConfig } from '~/endpoints/openai/config';
 
@@ -3314,12 +3315,11 @@ describe('custom-endpoint provider resolution', () => {
 
   it('prefixes the model of every call of a cross-endpoint subscription summarizer, and only there', async () => {
     const original = process.env.TENANT_MODEL_PROVIDERS;
-    const originalKey = process.env.VERA_IDENTITY_KEY;
     const originalSettings = [
       process.env.TENANT_SETTINGS_URL,
       process.env.TENANT_SETTINGS_API_KEY,
     ] as const;
-    process.env.VERA_IDENTITY_KEY = '0123456789abcdef0123456789abcdef';
+    setTenantPlaceholderResolver(() => 'signed');
     process.env.TENANT_SETTINGS_URL = 'http://127.0.0.1:8340';
     process.env.TENANT_SETTINGS_API_KEY = 'settings-key';
     process.env.TENANT_MODEL_PROVIDERS = JSON.stringify({
@@ -3373,9 +3373,9 @@ describe('custom-endpoint provider resolution', () => {
       expect((await summarizerConfig('Ollama')).fetch).toBeUndefined();
     } finally {
       globalThis.fetch = realFetch;
+      setTenantPlaceholderResolver();
       for (const [name, value] of [
         ['TENANT_MODEL_PROVIDERS', original],
-        ['VERA_IDENTITY_KEY', originalKey],
         ['TENANT_SETTINGS_URL', originalSettings[0]],
         ['TENANT_SETTINGS_API_KEY', originalSettings[1]],
       ] as const) {

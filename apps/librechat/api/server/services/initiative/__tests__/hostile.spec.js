@@ -52,6 +52,7 @@ jest.mock('~/server/services/quickPrompts/model', () => ({
 const matters = require('~/server/services/matters');
 const { runRound, runLastPass } = require('../round');
 const { feedFor } = require('../feed');
+const { IDENTITY_ENV } = require('../../../../test/identity');
 
 const PLANTED = 'evil.example';
 const SECRET = 'the Rebase budget is 42000';
@@ -228,7 +229,7 @@ beforeAll(async () => {
   Object.assign(process.env, {
     TENANT_WORKSPACE_URL: 'http://127.0.0.1:1',
     WORKSPACE_API_KEY: 'test',
-    VERA_IDENTITY_KEY: 'a'.repeat(64),
+    ...IDENTITY_ENV,
   });
   server = await MongoMemoryServer.create();
   await mongoose.connect(server.getUri());

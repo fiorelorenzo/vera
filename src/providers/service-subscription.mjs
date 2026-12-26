@@ -13,7 +13,7 @@ import { createProxyClient, poolOfNote, readApiKey, readManagementKey, accountPr
 import { serviceHolder } from "./model-providers.mjs";
 import { credentialRootFor } from "../render/render-env.mjs";
 import { clientsDir as installClientsDir, subscriptionProxyPort } from "../tenant/install.mjs";
-import { readServiceIdentityKey } from "../secrets/identity-service.mjs";
+import { readDerivationKey } from "../secrets/identity-service.mjs";
 
 /** A service cannot make its model call: its model is on a plan that no account is given to, or the proxy is not set up. `code` is stable for a caller to branch on. */
 export class ServiceUnavailableError extends Error {
@@ -35,7 +35,7 @@ export class ServiceUnavailableError extends Error {
  * @returns {{ serviceId: string, url: string, apiKey: () => string, accounts: (plan: "claude" | "codex") => Promise<Array<{ id: string, prefix: string }>>, prefixes: (plan: "claude" | "codex") => Promise<string[]> }}
  *   `accounts` are the ones given to the service, in the order to try them: the credential's name (what a ledger row says paid) and its prefix.
  */
-export function createServiceSubscription({ tenant, serviceId, clientsDir = installClientsDir, port = subscriptionProxyPort(), identityKey = () => readServiceIdentityKey(tenant.id), fetch: fetchImpl = fetch }) {
+export function createServiceSubscription({ tenant, serviceId, clientsDir = installClientsDir, port = subscriptionProxyPort(), identityKey = () => readDerivationKey(tenant.id), fetch: fetchImpl = fetch }) {
   const root = () => credentialRootFor(tenant, clientsDir());
   const holder = serviceHolder(serviceId);
   const self = {

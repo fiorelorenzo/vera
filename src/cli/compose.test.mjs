@@ -389,13 +389,19 @@ test("no service joins another's process namespace", () => {
   for (const name of Object.keys(SERVICES)) assert.equal(compose.services[name].pid, undefined, `${name} keeps its own process namespace`);
 });
 
-test("the identity key is mounted read-only into exactly the services that verify a signed identity, and the vault key into none but the secrets broker (settings has the administrator's home)", () => {
+test("each identity key goes to its one signer, the public keys to every verifier, the old secret not to the code reader or the browsers' broker, and the vault key to no one but the secrets broker (settings has the administrator's home)", () => {
   const compose = loadCompose();
   const has = (name, needle) => compose.services[name].volumes.map(String).some((v) => v.includes(needle));
-  assert.deepEqual(Object.keys(SERVICES).filter((n) => has(n, "/run/vera/identity.key")).sort(), ["artifacts", "browser-broker", "browser-live", "code", "code-reader", "escalation", "memory-gate", "pages", "planning", "projects", "skills", "watch", "websearch", "workspace"]);
+  const holders = (needle) => Object.keys(compose.services).filter((name) => (compose.services[name].volumes ?? []).map(String).some((v) => v.includes(needle))).sort();
+  const verifiers = ["artifacts", "browser-broker", "browser-live", "code", "code-reader", "escalation", "memory-gate", "pages", "planning", "projects", "skills", "watch", "websearch", "workspace"];
+  assert.deepEqual(Object.keys(SERVICES).filter((n) => has(n, "/run/vera/identity.d:ro")).sort(), verifiers);
+  assert.deepEqual(holders(".head.pem:"), ["api", "api-next"], "the head's private key is the head's alone");
+  for (const [signer, service] of [["skills", "skills"], ["projects", "projects"], ["memory", "memory-gate"]]) assert.deepEqual(holders(`.${signer}.pem:`), [service]);
+  assert.deepEqual(holders(".operator.pem:"), [], "doctor's key is mounted into no service");
+  assert.deepEqual(holders("/run/vera/identity.key"), verifiers.filter((name) => name !== "code-reader" && name !== "browser-broker"));
   for (const name of Object.keys(SERVICES).filter((n) => n !== "secrets-broker")) for (const v of compose.services[name].volumes.map(String)) {
     assert.ok(!v.includes("vault.key") && !v.includes("VERA_VAULT"), `${name} mounts ${v}`);
-    if (v.includes("identity.key")) assert.ok(v.endsWith(":ro"), `${name}: the identity key is read-only`);
+    if (v.includes("identity")) assert.ok(v.endsWith(":ro"), `${name}: the identity keys are read-only`);
   }
   assert.equal(compose.services.escalation.environment.VERA_IDENTITY_KEY_FILE, "/run/vera/identity.key");
 });

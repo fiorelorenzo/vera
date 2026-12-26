@@ -5,6 +5,7 @@ const { isAccessEnded } = require('../accessEnded');
 const { MongoMemoryServer } = require('mongodb-memory-server');
 const { createModels } = require('@librechat/data-schemas');
 const { createInvites, LIFETIME_SECONDS } = require('../tenantInvites');
+const { IDENTITY_ENV } = require('../../../test/identity');
 
 /** Built at run time: a literal that looks like a password is what the secrets scan exists to refuse. */
 const word = (label) => `${label}-${'q'.repeat(10)}`;
@@ -118,7 +119,7 @@ describe('invite and reset links', () => {
     });
 
     it('never gives back an account that is being erased, by a new link or by one made before', async () => {
-      process.env.VERA_IDENTITY_KEY = 'k'.repeat(48);
+      Object.assign(process.env, IDENTITY_ENV);
       await Role.create({ name: 'Support', permissions: {} });
       const made = await invite('boss@example.com', 'sam@example.com');
       const account = await User.create({

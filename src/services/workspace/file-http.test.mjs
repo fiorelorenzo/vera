@@ -6,13 +6,14 @@ import { mkdtempSync, mkdirSync, rmSync, symlinkSync, truncateSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { IDENTITY_HEADER, signIdentity } from "../../secrets/identity.mjs";
-import { IDENTITY_KEY_FILE_ENV } from "../../secrets/identity-key.mjs";
 import { serviceAccess } from "../../tenant/service-access.mjs";
 import { serveMcp } from "../skills/mcp-http.mjs";
 import { createWorkspace } from "./workspace.mjs";
 import { createFileRoutes, MAX_FILE_REF_BYTES } from "./file-http.mjs";
+import { testIdentity } from "../../secrets/identity.fixture.mjs";
 
-const KEY = "k".repeat(64);
+const KEYS = testIdentity("t");
+const KEY = KEYS.head;
 const TOKEN = "t".repeat(40);
 const tenant = { access: { owner: "owner@example.com", ownerUserId: "uOwner", member: { grants: [] } }, roles: [], inbox: { senders: [] } };
 const id = (uid, email, voice, aud = "workspace") => ({ [IDENTITY_HEADER]: signIdentity({ uid, email, aud, ...(voice ? { voice } : {}) }, KEY) });
@@ -25,8 +26,6 @@ const FILES_PAGE = id("uA", "a@example.com", undefined, "workspace-files");
 async function start(t) {
   const dir = mkdtempSync(join(tmpdir(), "workspace-file-"));
   const keyFile = join(dir, "identity.key");
-  writeFileSync(keyFile, `${KEY}\n`);
-  process.env[IDENTITY_KEY_FILE_ENV] = keyFile;
   const data = join(dir, "data");
   const workspace = createWorkspace({ dir: data });
   const server = serveMcp({
@@ -41,7 +40,6 @@ async function start(t) {
   const base = `http://127.0.0.1:${server.address().port}`;
   t.after(() => {
     server.close();
-    delete process.env[IDENTITY_KEY_FILE_ENV];
     rmSync(dir, { recursive: true, force: true });
   });
   const get = (route, who, path, bearer = TOKEN) =>
