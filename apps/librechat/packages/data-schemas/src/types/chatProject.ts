@@ -19,9 +19,26 @@ export interface IChatProject {
   /** TENANT-ONLY: the tracker projects whose open work the project shows. */
   /** TENANT-ONLY: set on a read of a project shared with the reader, never stored. */
   access?: 'editor' | 'viewer';
+  /** TENANT-ONLY: the linked GitHub repositories, written by the Settings service alone (`schema/chatProject.ts`). */
+  repositories?: Array<{
+    id: string;
+    host: 'github';
+    repositoryId: number;
+    fullName: string;
+    private?: boolean;
+    branch: string;
+    folder?: string;
+    linkedBy: string;
+    linkedByGithubId?: number;
+    linkedByLogin?: string;
+    linkedAt: Date;
+    checkedAt?: Date;
+    state: 'ok' | 'paused';
+    reason?: 'lost-access' | 'gone' | 'archived' | 'not-installed';
+  }>;
   trackerLinks?: Array<{
     server: string;
-    kind: 'linear' | 'jira';
+    kind: 'linear' | 'jira' | 'github';
     id: string;
     name: string;
     url?: string;

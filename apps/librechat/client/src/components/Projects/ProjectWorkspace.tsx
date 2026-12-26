@@ -20,6 +20,7 @@ import {
   ArrowUpDown,
   Check,
   Folder,
+  GitBranch,
   Info,
   MoreHorizontal,
   NotebookPen,
@@ -38,8 +39,12 @@ import {
   TooltipAnchor,
 } from '@librechat/client';
 import type { ConversationListResponse } from 'librechat-data-provider';
+import type { ComponentPropsWithRef } from 'react';
+import type { ProjectRepository } from '~/data-provider';
 import {
+  useProjectRepositoriesQuery,
   useConversationsInfiniteQuery,
+  useGithubStatusQuery,
   useGetStartupConfig,
   useProjectQuery,
 } from '~/data-provider';
@@ -59,7 +64,9 @@ import ProjectEditor from './ProjectEditor';
 /** TENANT-ONLY: the project's pages, where the installation keeps them (`features.projects`). */
 import PagesPanel from './Pages/PagesPanel';
 import Proposals from './Pages/Proposals';
+import LinkRepositoryDialog from './Pages/LinkRepositoryDialog';
 import Work from './Pages/Work';
+import Code from './Pages/Code';
 import PhoneTabs from './Pages/PhoneTabs';
 import Composer from './Pages/Composer';
 import Meta from './Pages/Meta';
@@ -97,6 +104,9 @@ export default function ProjectWorkspace() {
   const [initialEditField, setInitialEditField] = useState<'name' | 'description'>('name');
   const isEditOpen = editingProjectId === projectId || searchParams.get('edit') === '1';
   const [isInstructionsOpen, setIsInstructionsOpen] = useState(false);
+  /** TENANT-ONLY: the repository dialog, on a new link or one to make again; `?code=link` is GitHub's sign-in coming back to it. */
+  const [linking, setLinking] = useState<{ again?: ProjectRepository } | null>(null);
+  const isLinking = linking != null || searchParams.get('code') === 'link';
   const [isDeleteOpen, setIsDeleteOpen] = useState(false);
   const projectMenuId = useId();
   const sortMenuId = useId();
@@ -117,6 +127,19 @@ export default function ProjectWorkspace() {
   const activeProjectId = project?._id;
   /** TENANT-ONLY: a project shared with the person, whose record is its owner's alone. */
   const shared = project?.access;
+  /** TENANT-ONLY: whether this person may link a repository here: who edits the project, on an installation with a GitHub App. */
+  const github = useGithubStatusQuery(pagesOn);
+  const repositories = useProjectRepositoriesQuery(projectId, pagesOn);
+  const mayLinkCode = github.data?.app?.signIn === true && repositories.data?.canLink === true;
+  const closeLinking = () => {
+    setLinking(null);
+    if (searchParams.has('code')) {
+      const nextParams = new URLSearchParams(searchParams);
+      nextParams.delete('code');
+      setSearchParams(nextParams, { replace: true });
+    }
+  };
+  const startLinking = (again?: ProjectRepository) => setLinking({ again });
   const maySharePermission = useHasAccess({
     permissionType: PermissionTypes.SHARED_LINKS,
     permission: Permissions.CREATE,
@@ -524,7 +547,8 @@ export default function ProjectWorkspace() {
       <div className="flex h-full min-h-0 min-w-0 flex-col gap-3 py-6 ps-3 pe-4 md:pe-6">
         {pagesOn ? <Proposals projectId={project._id} /> : null}
         {pagesOn ? (
-          <div className="max-h-[55%] shrink-0 overflow-y-auto">
+          <div className="flex max-h-[55%] shrink-0 flex-col gap-3 overflow-y-auto">
+            <Code projectId={project._id} onLink={startLinking} />
             <Work projectId={project._id} readOnly={shared != null} />
           </div>
         ) : null}
@@ -577,14 +601,26 @@ export default function ProjectWorkspace() {
             trigger={
               <Ariakit.MenuButton
                 aria-label={localize('com_ui_project_options')}
-                className={cn('aria-expanded:bg-surface-hover shrink-0', shared && 'hidden')}
+                className={cn(
+                  'aria-expanded:bg-surface-hover shrink-0',
+                  shared && !mayLinkCode && 'hidden',
+                )}
                 render={<Button type="button" variant="outline" size="icon" />}
               >
                 <MoreHorizontal className="size-5" aria-hidden="true" />
               </Ariakit.MenuButton>
             }
             items={[
-              ...(!maySharePermission && (grants?.principals.length ?? 0) > 0
+              ...(mayLinkCode
+                ? [
+                    {
+                      label: localize('com_ui_project_code_link'),
+                      icon: <GitBranch className="text-text-secondary size-4" aria-hidden="true" />,
+                      onClick: () => startLinking(),
+                    },
+                  ]
+                : []),
+              ...(!shared && !maySharePermission && (grants?.principals.length ?? 0) > 0
                 ? [
                     {
                       label: localize('com_ui_project_stop_sharing'),
@@ -593,19 +629,31 @@ export default function ProjectWorkspace() {
                     },
                   ]
                 : []),
-              {
-                label: localize('com_ui_delete_project_action'),
-                icon: <Trash2 className="text-text-secondary size-4" aria-hidden="true" />,
-                onClick: () => setIsDeleteOpen(true),
-                hideOnClick: false,
-                ref: deleteMenuRef,
-                render: (props) => <button {...props} />,
-              },
+              ...(shared
+                ? []
+                : [
+                    {
+                      label: localize('com_ui_delete_project_action'),
+                      icon: <Trash2 className="text-text-secondary size-4" aria-hidden="true" />,
+                      onClick: () => setIsDeleteOpen(true),
+                      hideOnClick: false,
+                      ref: deleteMenuRef,
+                      render: (props: ComponentPropsWithRef<'button'>) => <button {...props} />,
+                    },
+                  ]),
             ]}
           />
         </div>
       </header>
 
+      {isLinking && mayLinkCode ? (
+        <LinkRepositoryDialog
+          projectId={project._id}
+          again={linking?.again}
+          open
+          onOpenChange={closeLinking}
+        />
+      ) : null}
       <ProjectDeleteDialog
         open={isDeleteOpen}
         onOpenChange={setIsDeleteOpen}
@@ -643,15 +691,18 @@ export default function ProjectWorkspace() {
                   />
                 }
                 work={
-                  <Work
-                    projectId={project._id}
-                    readOnly={shared != null}
-                    empty={
-                      <p className="text-text-secondary text-sm">
-                        {localize('com_ui_project_work_no_tracker')}
-                      </p>
-                    }
-                  />
+                  <div className="flex flex-col gap-4">
+                    <Code projectId={project._id} onLink={startLinking} />
+                    <Work
+                      projectId={project._id}
+                      readOnly={shared != null}
+                      empty={
+                        <p className="text-text-secondary text-sm">
+                          {localize('com_ui_project_work_no_tracker')}
+                        </p>
+                      }
+                    />
+                  </div>
                 }
                 chats={<div className="flex h-[26.25rem] flex-col">{chatsSection}</div>}
               />

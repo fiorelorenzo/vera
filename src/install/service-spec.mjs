@@ -113,7 +113,8 @@ export const SERVICES = {
     image: "services",
     script: "src/services/settings/service.mjs",
     args: (v) => ["--port", String(v.ports.settings)],
-    env: (v, home) => ({ VERA_STATE_DIR: `${home}/.local/state/vera/${v.tenant}`, ...TMP(v, home) }),
+    // Mongo too: the repositories projects link and people's GitHub sign-ins are kept in the head's database (`repositories.mjs`).
+    env: (v, home) => ({ VERA_STATE_DIR: `${home}/.local/state/vera/${v.tenant}`, ...mongoEnv(v), ...TMP(v, home) }),
   },
   // The secrets broker: the one process that opens the value of a machine key and hands it out as a short-lived lease. Its own state (the ledger of leases, its audit chain) is under the services' home;
   // the vault key, the credentials and the tenant are mounted read-only (compose.yml). It listens on the host's loopback for the Settings service and dispatch, which hold its key.
