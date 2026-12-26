@@ -205,3 +205,24 @@ it('counts a Jira issue of an answer that says only when it was made', async () 
   const items = await reader()('acme', { ...mail, kind: 'tracker', pattern: undefined });
   expect(items.map(({ id }) => id)).toEqual(['P-1']);
 });
+
+it('names a notification’s card beside its id, where its entry holds the card’s address', async () => {
+  const entry = (id, url) =>
+    ` -\n  id: ${id}\n  createdAt: 2026-12-26T09:00:00Z\n  inboxUrl: ${url}`;
+  mockInvoke.mockResolvedValue(
+    answer(
+      [
+        entry('n1', 'https://tracker.example/w/issue/PROJ-12/notification/n1'),
+        entry('n2', 'https://tracker.example/w/inbox/notification/n2'),
+      ].join('\n'),
+    ),
+  );
+  const items = await reader()('chat', {
+    ...mail,
+    pattern: '^ *-\\n +id: (\\S+)\\n +createdAt: (\\S+)',
+  });
+  expect(items.map(({ id, key }) => [id, key])).toEqual([
+    ['n1', 'PROJ-12'],
+    ['n2', undefined],
+  ]);
+});

@@ -131,10 +131,11 @@ const HAND_OVER_TOOL = {
 /** The new items that are the round's own, by kind, as ids its tools take. */
 function ownItems(items = []) {
   const kinds = new Map();
-  for (const { kind, id } of items) {
-    kinds.set(kind, [...(kinds.get(kind) ?? []), id]);
+  /** A card's key is what the tracker's tools take, not the id of the notification about it. */
+  for (const { kind, id, key } of items) {
+    kinds.set(kind, (kinds.get(kind) ?? new Set()).add(key ?? id));
   }
-  return [...kinds].map(([kind, ids]) => `${kind}: ${ids.join(', ')}`).join('; ');
+  return [...kinds].map(([kind, ids]) => `${kind}: ${[...ids].join(', ')}`).join('; ');
 }
 
 function instructions({ voice, reason, news, items, now, zone, catalog }) {
@@ -143,6 +144,12 @@ function instructions({ voice, reason, news, items, now, zone, catalog }) {
     `You are the person's assistant "${voice}", looking around on your own. Nobody is waiting for an answer and nobody reads what you write outside ${HAND_OVER}.`,
     `It is ${new Date(now).toISOString()}; the person is in the time zone ${zone}.`,
     reason === 'day' ? "The person's day is starting." : `Something arrived: ${found}.`,
+    /** What the last round never looked at is named, or this one reads the same ones again. */
+    ...(items?.some((item) => item.quiet && item.again)
+      ? [
+          `The round before this one did not look at these new items (${ownItems(items.filter((item) => item.quiet && item.again))}): look at them.`,
+        ]
+      : []),
     ...(items?.some((item) => !item.quiet)
       ? [
           `The new items that are yours, by id (${ownItems(items.filter((item) => !item.quiet))}). Another new item of the same inbox or tracker is another assistant's: report nothing that rests only on it.`,
@@ -449,8 +456,12 @@ async function readRound(round, deps) {
     (outcome.value?.matters ?? []).flatMap((m) => m.sources).map((s) => s.ref),
   );
   const unseen = (items ?? []).filter(
-    ({ kind, id }) =>
-      !rested.has(id) && !toolbox.lookedAt(id) && (kind === 'mail' || !toolbox.hasRead(id)),
+    ({ kind, id, key }) =>
+      ![id, key].some(
+        (ref) =>
+          ref != null &&
+          (rested.has(ref) || toolbox.lookedAt(ref) || (kind !== 'mail' && toolbox.hasRead(ref))),
+      ),
   );
   if (outcome.ended !== 'done') {
     logger.debug(`[initiative] ${person.id}: a round of ${voice} ended (${outcome.ended})`);

@@ -86,15 +86,22 @@ function createInitiativeCheck({
     return [...counts].map(([kind, count]) => ({ kind, count }));
   };
 
-  /** The items of both lists, each once. */
-  const merged = (before = [], now = []) => [
-    ...new Map(
-      [...before, ...now].map(({ kind, id, again, quiet }) => [
-        `${kind}|${id}`,
-        { kind, id, ...(again && { again }), ...(quiet && { quiet }) },
-      ]),
-    ).values(),
-  ];
+  /** The items of both lists, each once; one that was given back stays so when it is new again. */
+  const merged = (before = [], now = []) => {
+    const items = new Map();
+    for (const { kind, id, key, again, quiet } of [...before, ...now]) {
+      const at = `${kind}|${id}`;
+      const given = again || items.get(at)?.again;
+      items.set(at, {
+        kind,
+        id,
+        ...(key && { key }),
+        ...(given && { again: given }),
+        ...(quiet && { quiet }),
+      });
+    }
+    return [...items.values()];
+  };
 
   /** What two calls of a sorting cost together. */
   const added = (cost, more) => ({
@@ -251,7 +258,13 @@ function createInitiativeCheck({
         }
         const known = new Set(seen);
         for (const item of seen ? items.filter(({ hash }) => !known.has(hash)) : []) {
-          fresh.push({ kind: source.kind, id: item.id, subject: item.subject, box });
+          fresh.push({
+            kind: source.kind,
+            id: item.id,
+            ...(item.key && { key: item.key }),
+            subject: item.subject,
+            box,
+          });
         }
         const hashes = items.map(({ hash }) => hash);
         cursors.push({ key, seen: [...new Set([...hashes, ...(seen ?? [])])].slice(0, MAX_SEEN) });

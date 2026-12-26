@@ -909,6 +909,39 @@ describe('a round of reading', () => {
     expect((await round([], [say('hand_over', { matters: [] })])).unseen).toEqual([]);
   });
 
+  it('names what comes back unread, by the card’s key where a notification has one', async () => {
+    let seen;
+    mockInvoke.mockImplementation(async () => text('PROJ-77 Fix the export'));
+    const replies = [say('post__search_mail', {}), say('hand_over', { matters: [] })];
+    const outcome = await readRound(
+      {
+        person,
+        voice: 'acme',
+        reason: 'new',
+        news: [{ kind: 'tracker', count: 2 }],
+        items: [
+          { kind: 'tracker', id: 'note-1111', key: 'PROJ-77', quiet: true, again: true },
+          { kind: 'mail', id: 'mail-back', quiet: true, again: true },
+        ],
+      },
+      {
+        toolboxFor: () => toolbox(),
+        modelFor: async () => async (messages) => {
+          seen = messages[0].content;
+          return { message: replies.shift() ?? new AIMessage(''), used: 1 };
+        },
+        knownMatters: async () => [],
+        matters,
+        mayWrite: async () => true,
+        accountGone: async () => false,
+        zoneOf: async () => 'UTC',
+      },
+    );
+    expect(seen).toContain('tracker: PROJ-77; mail: mail-back');
+    expect(seen).not.toContain("another assistant's");
+    expect(outcome.unseen.map(({ id }) => id)).toEqual(['mail-back']);
+  });
+
   it('says which of its new items a round at its limit never looked at', async () => {
     let seen;
     const outcome = await readRound(

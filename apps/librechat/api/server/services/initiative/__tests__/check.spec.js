@@ -393,6 +393,29 @@ describe('the check for something new', () => {
     expect(await after(HOUR)).toEqual([]);
   });
 
+  it('keeps the flag of an item waiting to be given back when it is new again', async () => {
+    let held = [];
+    const { after, runRound } = setup({
+      fetchSources: async () => [{ id: 'chat', sources: [{ server: 'board', kind: 'tracker' }] }],
+      readerFor: async () => async (_voice, source) => (source.kind === 'chats' ? [] : held),
+      hasMatters: async () => false,
+    });
+    await after(0);
+    runRound.mockImplementation(async (round) => ({
+      ended: 'handed_over',
+      limit: 'tokens',
+      unseen: round.items,
+    }));
+    held = [{ hash: 'h1', id: 'c1' }];
+    await after(HOUR);
+    held = [{ hash: 'h2', id: 'c1' }, ...held];
+    await after(HOUR);
+    expect(runRound.mock.calls[0][0].items).toEqual([
+      { kind: 'tracker', id: 'c1', quiet: true, again: true },
+    ]);
+    expect(await after(HOUR)).toEqual([]);
+  });
+
   it('compares a voice with no other once it also reads a second source of the kind', async () => {
     const built = setup({
       fetchSources: async () => [

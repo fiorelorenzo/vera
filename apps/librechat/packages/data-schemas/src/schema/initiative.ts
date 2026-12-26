@@ -21,7 +21,7 @@ export const initiativeCheckSchema: Schema<IInitiativeCheckDocument> =
             retried: { type: Boolean },
             items: [
               new Schema(
-                { kind: String, id: String, again: Boolean, quiet: Boolean },
+                { kind: String, id: String, key: String, again: Boolean, quiet: Boolean },
                 { _id: false },
               ),
             ],
