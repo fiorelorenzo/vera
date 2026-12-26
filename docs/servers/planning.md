@@ -43,7 +43,8 @@ The method is the product skill `planning-a-piece-of-work` (`skills/head`, [skil
 | `findings` | claims, each with its sources (`{ repository, commit, path, line }`, `{ url }` or `{ page }`) and whether it was verified; a claim with no source is not verified |
 | `questions` | each with its options, the recommended one, whether it may be skipped, the answer, who gave it and where (`chat` for a question row, `artifact`) |
 | `drawings` | the artifacts published from the plan's chat since it started |
-| `proposal` | the cards proposed beside a delegated card, what was answered and the card each became |
+| `proposal` | the tree of the cards proposed (see "A proposal"), what was answered and the card each became |
+| `requests` | the changes the person asked of the proposal |
 | `waitsFor` | `answers`, `drawing`, `approval`, `filing`, `turn` or `stopped` with why (`allowance`, `gone`, `moved`, `drawing`, `error`, `access`, `filing`); empty when the next move is in the chat |
 
 ## Tools
@@ -53,8 +54,8 @@ The method is the product skill `planning-a-piece-of-work` (`skills/head`, [skil
 | `plan_start` | starts the plan of this chat, or answers the one it has. Loaded with the voice; the others are found by `tool_search` |
 | `plan_note` | records findings (or, with `research`, those of a `repo_research` report, by its id), says the voice is drawing, takes back questions no longer needed |
 | `plan_ask` | asks up to six questions at once; the voice ends its turn |
-| `plan_status` | the plan, or the plans of the project |
-| `plan_propose` | proposes up to 20 cards beside one of the person's delegated cards, with `features.code`: one question, create or drop |
+| `plan_status` | the plan, or the plans of the project; a card's text only when the voice names it |
+| `plan_propose` | proposes the tree, or redoes a part of it by id, beside one of the person's delegated cards, with `features.code` |
 
 A plan never leaves its project: a voice reads and writes it only from a chat of that project, and acts only on the person's own. Naming a plan from another chat of the project moves it there; the voice reads what was answered in the meantime with that call.
 
@@ -64,7 +65,7 @@ A question is a question of the head like any other: a file in the gate store, s
 
 A drawing that asks is an artifact with questions published from the plan's chat ([artifacts.md](artifacts.md)). Its answers count when the page has sent them into the chat, which is when they can no longer change. Published again, it asks again. Closed or expired with a question unanswered, and nothing else to move the plan, it stops the plan, which says so; Try again tells the voice.
 
-The plan goes on when something new was answered and every question that must be answered is. Questions that may be skipped are waited for five minutes after the last answer, then taken back and left to the voice. A plan whose questions nobody answers does nothing and costs nothing.
+The plan goes on when something new was answered, or a change was asked of the proposal, and every question that must be answered is. Questions that may be skipped are waited for five minutes after the last answer, then taken back and left to the voice. A plan whose questions nobody answers does nothing and costs nothing.
 
 ## Going on
 
@@ -78,20 +79,34 @@ A person who can no longer read the project gets no turn, and a chat moved to an
 
 ## A proposal
 
-`plan_propose` asks one question with the cards' titles. On a yes the service asks Vera Code's service, the one holder of the trackers' tokens, to create them one at a time (`plan-card` on its head API), each under an id made of the plan and its place, so a lost answer or a restart makes no second card. Each card gets the labels a finding's card gets ([code.md](code.md), "What a run finds"), from the `kind` and `area` the voice names; a plan with a card that would get no area, on a team that has area labels, is refused with their names before anyone is asked. A tracker that does not answer is asked again with a growing delay; one that refuses stops the plan until Try again.
+A tree: the project (new or existing), at most 20 milestones and 100 cards with title, text, points, order and the cards each waits for, what is left out, and on a card the existing one it repeats or touches, with the choice to update it, link it or create anyway. Every card and milestone has an id the voice chose.
+
+The voice writes it with `plan_propose` and redoes a part with the same tool: what it names by id changes in the fields given, a new id adds, `remove` takes away, the rest stays. What is wrong (an unknown id, a circle among what cards wait for, a text too long, too many cards) is answered with what to correct, and nothing is taken.
+
+A list of plans carries no card's text; a page reads the plan it shows.
+
+It is drawn the same in the plan's chat, on the project's page and in Approvals. Its person drops and keeps cards, opens one, edits its title, text and points, moves it, picks what to do with an overlap, and asks in words for a change to a card or to the whole. What they changed is theirs: a redo leaves it and the voice is told. What a redo added, changed or removed since they last looked is marked. A change asked in words starts one turn in the plan's chat, as an answer does. Other members of the project read the tree and change nothing.
+
+One button says how many cards it creates and beside which card. It approves the version of the tree the person has looked at: a tree that changed meanwhile (the card to file beside included) is pointed at first, and the service refuses a yes to any version but the newest, or while a change that was asked is not made yet; where its turn failed, the tree says so and offers to try again or to leave the plan as it is, which takes the request back. A yes also sets going a plan that had stopped, since filing needs no chat. The head also gets a question (a row, a push) that says a proposal waits, opens the plan and can only drop it.
+
+On a yes the service asks Vera Code's service, the one holder of the trackers' tokens, to create the cards one at a time (`plan-card` on its head API), in the order shown, each under an id made of the plan and the card's id, so a lost answer or a restart makes no second card. Each card gets the labels a finding's card gets ([code.md](code.md), "What a run finds"), from the `kind` and `area` the voice names, and its points where the tracker has them; a plan with a card that would get no area, on a team that has area labels, is refused with their names before anyone is asked. A tracker that does not answer is asked again with a growing delay. One that refuses a card stops the plan, which names the card and says the tracker's words: its person corrects it or leaves it out on the tree, where what is not in the tracker yet can be edited again, and goes on with the rest. Where what is refused is the card to file beside (delegated no more), it says that instead and blames no card.
+
+Not created yet: milestones, dependencies, a new project (the cards go in the team, project and milestone of the card beside), and the update or link of an existing card, which is left as it is. The tree says so beside the button.
+
+A flat proposal that 1.0.0-rc.90 wrote is read as a tree with no milestones; its cards are filed under the names that release used, so none is filed twice, and a yes to its question still counts.
 
 The proposals `code_plan` had put to a person before `plan_propose` replaced it are finished by Vera Code's service: asked, answered while it was down or being created, a yes creates each card once.
 
 ## Who sees what
 
-Everyone who reads the project sees its plans on the project's page, with what they rest on and what was answered. Only the person who started a plan is asked, told, given its chat and drawings, and can try it again or drop it.
+Everyone who reads the project sees its plans on the project's page, with what they rest on and what was answered. Only the person who started a plan is asked, told, given its chat and drawings, and can edit or approve its proposal, try it again or drop it.
 
 ## What it keeps, and erasing a person
 
 | Store | Holds | Erased |
 | --- | --- | --- |
 | the head's database, `veraplans` | each plan, with its person's user id and email | `erasePerson(userId)` of the service removes their plans and takes back the questions still out |
-| the gate store | the questions, stamped with the person | answered ones are removed after `gates.resolvedTtlDays` |
+| the gate store | the questions, stamped with the person, and the one that says a proposal waits | answered ones are removed after `gates.resolvedTtlDays` |
 | the head's trigger deliveries | the turn's input | with the account, as every delivery |
 
 The backup carries the plans with the head's database.

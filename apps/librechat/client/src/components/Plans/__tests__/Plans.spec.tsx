@@ -25,7 +25,14 @@ jest.mock('~/hooks/useTenantAsks', () => ({
 }));
 let mockPlans: Plan[] = [];
 const mockAct = jest.fn(async () => undefined);
+jest.mock('~/components/Chat/Messages/Content/MarkdownLite', () => ({
+  __esModule: true,
+  default: ({ content }: { content: string }) => <p>{content}</p>,
+}));
 jest.mock('~/hooks/usePlans', () => ({
+  PlanActionError: class extends Error {},
+  isProposalAwaited: () => false,
+  isChangeNotMade: () => false,
   isPlanDone: (plan: Plan) => plan.stage === 'filed' || plan.stage === 'dropped',
   usePlans: () => ({ plans: mockPlans, act: mockAct, refetch: jest.fn(), enabled: true }),
 }));
