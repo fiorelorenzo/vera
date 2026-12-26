@@ -30,6 +30,7 @@
 
 import { spawn } from "node:child_process";
 import { onLines } from "./lines.mjs";
+import { createCallTimes } from "./call-times.mjs";
 import { detectChallenge } from "./challenge-detect.mjs";
 import { FRAME_TOOLS, draftProbeFn, frameLine, frameProbeFn, probeText, probeHoldsPassword, probeSite, discardSavedShot, selectedPageId, createFrameStore } from "./frames.mjs";
 import { screenshotArgs, fitScreenshotForModel } from "./model-screenshot.mjs";
@@ -338,6 +339,21 @@ async function postLabels(body) {
 }
 postLabels({ reset: true });
 
+// How long each phase of a call took (`call-times.mjs`), sent to the service once its answer is written: nothing waits
+// for it, and a service that cannot take it costs the figure and nothing else.
+const times = createCallTimes(async (record) => {
+  try {
+    await fetch(`${GATE_URL}/times`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(record),
+      signal: AbortSignal.timeout(5000),
+    });
+  } catch (err) {
+    console.error(`[browser-guard] could not report the time of ${record.tool}: ${err.message}`);
+  }
+});
+
 // How a call the gate let through ended. Best effort by nature: the action has already
 // happened, so a failure to report it is logged here and nothing can be undone.
 async function reportOutcome(decision, tool, ok) {
@@ -388,7 +404,15 @@ const ownNonces = () => [...requesting, ...[...secretRequests.values()].map((r) 
 
 // The shim's own words are written directly: they never carry the value, and a typed word that also
 // appears in them (a short common one) must not withhold them.
-const toolText = (id, text, isError = false) => process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", id, result: { isError, content: [{ type: "text", text }] } })}\n`);
+const toolText = (id, text, isError = false) => {
+  process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", id, result: { isError, content: [{ type: "text", text }] } })}\n`);
+  times.done(id, isError);
+};
+// A refusal of the guard's own, told apart from a failure in the record of times.
+const refuseText = (id, text) => {
+  times.refused(id);
+  toolText(id, text, true);
+};
 
 // The key the service demands on `/secret/*` and `/challenge`, from the env the head hands the shim
 // (`BROWSER_GATE_KEY`, `render-librechat.mjs`). The head's container mounts only this directory, so nothing from
@@ -570,7 +594,10 @@ async function secretRequestOpen(id, args, provisional, nonce) {
     secretGuard.unpend(provisional);
     return toolText(id, text, true);
   };
-  const refuse = (why) => fail(`Not asked: ${why}. Do not ask for the password in the chat.`);
+  const refuse = (why) => {
+    times.refused(id);
+    return fail(`Not asked: ${why}. Do not ask for the password in the chat.`);
+  };
   if (secretGuard.isTainted()) return refuse(secretGuard.taintedText);
   if (secretGuard.traceActive()) return refuse(secretGuard.traceText);
 
@@ -906,11 +933,15 @@ function emit(msg, raw, tool) {
           ? { jsonrpc: "2.0", id: msg.id, result: { isError: true, content: [{ type: "text", text }] } }
           : { jsonrpc: "2.0", id: msg.id, error: { code: -32000, message: text } };
         process.stdout.write(`${JSON.stringify(reply)}\n`);
+        times.refused(msg.id);
+        times.done(msg.id, true);
       }
       return;
     }
   }
   process.stdout.write(`${wire}\n`);
+  // An answer, never a request the browser server makes of the client (those carry a method and ids of their own).
+  if (msg?.id !== undefined && msg.method === undefined) times.done(msg.id, Boolean(msg.error) || msg.result?.isError === true);
 }
 function emitRaw(line) {
   if (secretGuard.holding() && secretGuard.scan([line])) {
@@ -924,7 +955,7 @@ function emitRaw(line) {
 // confirmation, and not to retry or reword. One place for every gated tool, the synthetic one included.
 function refuseGate(id, name, verdict) {
   console.error(`[browser-guard] refused ${name} (${verdict.class ?? "unknown"}): ${verdict.reason ?? "no approval"}`);
-  toolText(
+  refuseText(
     id,
     verdict.labelsStale
       // The chat could not ask because the service's picture of the page was out of date; the shim has sent it again.
@@ -943,7 +974,6 @@ function refuseGate(id, name, verdict) {
         + `the owner's logged-in profile, so it needs their confirmation and did not get one `
         + `(${verdict.reason || "no approval"}). Tell them what you were about to do and why, and let them `
         + `answer. Do not retry it and do not look for another route to the same effect.`,
-    true,
   );
 }
 
@@ -1347,12 +1377,16 @@ const onChildLine = (line) => {
   const own = msg?.id !== undefined ? internal.get(msg.id) : undefined;
   if (own) {
     internal.delete(msg.id);
+    times.browserAnswered();
     own(msg);
     return;
   }
   // A late answer to a call the shim made for itself (it timed out and was given up on) is not the
   // client's to see: its id is one the client never issued.
-  if (typeof msg?.id === "string" && msg.id.startsWith(INTERNAL_PREFIX)) return;
+  if (typeof msg?.id === "string" && msg.id.startsWith(INTERNAL_PREFIX)) {
+    times.browserAnswered();
+    return;
+  }
   if (msg?.id !== undefined && listIds.delete(msg.id)) {
     const added = [];
     if (Array.isArray(msg.result?.tools) && !msg.result.nextCursor) {
@@ -1390,7 +1424,7 @@ const onChildLine = (line) => {
       if (late) {
         pending.unlock?.();
         inflight.delete(msg.id);
-        toolText(msg.id, `Refused by the browser guard: ${late}`, true);
+        refuseText(msg.id, `Refused by the browser guard: ${late}`);
         return;
       }
       if (SECRET_ON) secretGuard.noteForwarded(pending.tool, pending.args);
@@ -1398,6 +1432,7 @@ const onChildLine = (line) => {
     }, RETRY_DELAY_MS);
     return;
   }
+  times.browserAnswered(msg.id);
   // The model's own screenshot of a page the shim brought to the front: the browser server's selected page is put back
   // before the model sees the answer, so its next page list is not a step behind, and then the front is let go.
   if (pending.restore) {
@@ -1449,22 +1484,33 @@ const onChildLine = (line) => {
   }
   const withhold = () => {
     console.error(`[browser-guard] ${pending.tool}: result withheld, a password typed from outside the chat could be shown`);
-    toolText(msg.id, secretGuard.exposedText(pending.tool), true);
+    refuseText(msg.id, secretGuard.exposedText(pending.tool));
   };
   // Held until the checks answer (a couple of seconds); other ids keep flowing.
   (async () => {
-    if (labelsSent) await labelsSent;
+    if (labelsSent) {
+      times.enter(msg.id, "labels");
+      await labelsSent;
+      times.enter(msg.id, "after");
+    }
     // Before the answer leaves: the turn may end as soon as the model reads it.
     if (reportsTab) await noteOpened(pending, msg);
     if (using) await noteUsed(pending);
     if (refreshAfter || markNew) await guardAfter().finally(() => pending.unlock?.());
     else pending.unlock?.();
     if (watched && (await secretExposed())) return withhold();
-    const note = challenging ? await challengeNote(pending, msg) : null;
+    let note = null;
+    if (challenging) {
+      times.enter(msg.id, "challenge");
+      note = await challengeNote(pending, msg);
+      times.enter(msg.id, "after");
+    }
     if (note) msg.result.content.push({ type: "text", text: note });
     // A call that raised a handoff has no frame: the page is a wall.
     if (framing && !note) {
+      times.enter(msg.id, "picture");
       const framed = await frameFor(pending, msg);
+      times.enter(msg.id, "after");
       if (framed) msg.result.content.push({ type: "text", text: framed });
     }
     send(msg, pending.tool);
@@ -1485,10 +1531,13 @@ onLines(process.stdin, (line) => {
     return;
   }
   if (msg?.method === "tools/list" && msg?.id !== undefined) listIds.add(msg.id);
+  // A call the client gave up on (its own timeout) has its time written now, whatever the browser server does next.
+  if (msg?.method === "notifications/cancelled") times.done(msg.params?.requestId, true);
   if (msg?.method !== "tools/call" || msg?.id === undefined) {
     forward(line);
     return;
   }
+  times.start(msg.id, msg.params?.name);
 
   // The identities the head signed for this call are this shim's own tools' alone (the workspace's and the handoff's): they are taken out of the call here, so the
   // browser server never sees them.
@@ -1511,6 +1560,7 @@ onLines(process.stdin, (line) => {
   // The two handoff tools are the dispatch service's, asked for this mount's own profile; the browser server never sees them, and they
   // wait for no profile, no snapshot and no gate (a handoff is how a person comes to hold the profile, and the service decides the rest).
   if (HANDOFF_ON && HANDOFF_TOOL_NAMES.includes(name)) {
+    times.enter(msg.id, "own");
     handoffClient.call(name, msg.params?.arguments, msg.params?._meta, signed[HANDOFF_IDENTITY_META]).then(
       ({ isError, text }) => toolText(msg.id, text, isError),
       (err) => {
@@ -1585,18 +1635,20 @@ onLines(process.stdin, (line) => {
     }
     if (TABS_ON && name === "keep_page") {
       inflight.delete(msg.id);
+      times.enter(msg.id, "own");
       await keepPage(msg.id, msg.params.arguments, conversation);
       return;
     }
     // The workspace tools are answered here too: the browser server has no such tool, and the bytes never reach the model or the pipe back to it.
     if (WORKSPACE_ON && WORKSPACE_TOOL_NAMES.includes(name)) {
       inflight.delete(msg.id);
+      times.enter(msg.id, "own");
       try {
         const url = msg.params.arguments?.url;
         if (typeof url === "string" && isServiceAddress(url)) {
-          toolText(msg.id, "Refused by the browser guard: that address is one of the browser guard's own services, not a file to fetch.", true);
+          refuseText(msg.id, "Refused by the browser guard: that address is one of the browser guard's own services, not a file to fetch.");
         } else if (framePasswordOpen()) {
-          toolText(msg.id, "Refused by the browser guard: a password request or a typed password is held; nothing is saved until it is done.", true);
+          refuseText(msg.id, "Refused by the browser guard: a password request or a typed password is held; nothing is saved until it is done.");
         } else {
           // Only a page's picture (the copy of a page a headful Chrome cannot print) needs the screen to be nobody's: the front held, and the checks a frame makes, failing closed, asked again before the file is kept.
           const picture = {
@@ -1615,6 +1667,7 @@ onLines(process.stdin, (line) => {
     // The two synthetic tools are answered here, never forwarded to the browser server.
     if (SECRET_ON && (name === "request_secret" || name === "fill_secret")) {
       inflight.delete(msg.id);
+      times.enter(msg.id, "own");
       try {
         await (name === "request_secret" ? secretRequest : secretFill)(msg.id, msg.params.arguments);
       } catch (err) {
@@ -1628,7 +1681,7 @@ onLines(process.stdin, (line) => {
       unlockNewPage();
       inflight.delete(msg.id);
       console.error(`[browser-guard] refused ${name}: a password request or a typed password is held`);
-      toolText(msg.id, `Refused by the browser guard: ${blocked}`, true);
+      refuseText(msg.id, `Refused by the browser guard: ${blocked}`);
       return;
     }
     // The service's own ports are not pages the model may drive the browser to. (A redirect or a
@@ -1637,7 +1690,7 @@ onLines(process.stdin, (line) => {
       unlockNewPage();
       inflight.delete(msg.id);
       console.error(`[browser-guard] refused ${name}: the address is the browser guard's own service`);
-      toolText(msg.id, "Refused by the browser guard: that address is one of the browser guard's own services, not a page to visit.", true);
+      refuseText(msg.id, "Refused by the browser guard: that address is one of the browser guard's own services, not a page to visit.");
       return;
     }
     // The model's own screenshot of a page that is not in front is never answered either, and holds the browser server's
@@ -1665,6 +1718,7 @@ onLines(process.stdin, (line) => {
       // Where the keyboard is now, for an Enter that follows (`submitButtons`).
       if (TOUCH_TOOLS.has(name)) labels.touch(uidsOf(msg.params?.arguments));
       if (!SECRET_ON) {
+        times.enter(msg.id, "browser");
         forward(line);
         return;
       }
@@ -1674,10 +1728,11 @@ onLines(process.stdin, (line) => {
         inflight.get(msg.id)?.releaseFront?.();
         inflight.delete(msg.id);
         console.error(`[browser-guard] refused ${name} at the moment it would run: a password request or a typed password is held`);
-        toolText(msg.id, `Refused by the browser guard: ${late}`, true);
+        refuseText(msg.id, `Refused by the browser guard: ${late}`);
         return;
       }
       secretGuard.noteForwarded(name, msg.params?.arguments);
+      times.enter(msg.id, "browser");
       forward(line);
     };
     const record = inflight.get(msg.id);
@@ -1685,12 +1740,14 @@ onLines(process.stdin, (line) => {
       record.before = before;
       record.unlock = unlockNewPage;
     }
-    const refused = runsModelScript(name, msg.params?.arguments) ? await scriptRefusal(name, msg.params.arguments) : null;
+    const scripted = runsModelScript(name, msg.params?.arguments);
+    if (scripted || MUTATING.has(name)) times.enter(msg.id, "gate");
+    const refused = scripted ? await scriptRefusal(name, msg.params.arguments) : null;
     if (refused) {
       unlockNewPage();
       inflight.delete(msg.id);
       console.error(`[browser-guard] ${refused}`);
-      toolText(msg.id, refused, true);
+      refuseText(msg.id, refused);
       return;
     }
     if (!MUTATING.has(name)) {
@@ -1701,7 +1758,7 @@ onLines(process.stdin, (line) => {
     if (gone) {
       unlockNewPage();
       inflight.delete(msg.id);
-      toolText(msg.id, gone, true);
+      refuseText(msg.id, gone);
       return;
     }
     let verdict;
@@ -1793,5 +1850,6 @@ async function handoffControl(tool) {
 function refuseHeld(id, name, held) {
   inflight.delete(id);
   console.error(`[browser-guard] refused ${name} (${held.code}): ${held.reason}`);
+  times.refused(id);
   send({ jsonrpc: "2.0", id, result: { isError: true, content: [{ type: "text", text: `${held.code}: ${held.reason}` }] } });
 }

@@ -38,6 +38,7 @@ import { createStuckGates } from "./stuck-gates.mjs";
 // below is only a transport for them.
 import { classifyBrowserAction, browserPolicy, matchedRules } from "./browser-gate.mjs";
 import { createBrowserGateRoute, readBoundedJson } from "./browser-gate-route.mjs";
+import { createTimesLog } from "./browser-times.mjs";
 import { createChatPauseRoute } from "./chat-pause-route.mjs";
 import { createChatReplyRoute } from "./chat-reply-route.mjs";
 import { createConnectionRoute } from "./connection-route.mjs";
@@ -80,6 +81,7 @@ import { BROWSER_GATE_KEY_HEADER, browserGateKeyFile, defaultStateDir, readBrows
 // chat, a decline, the questions asked in the chat) lives in `browser-gate-route.mjs` and `call-binding.mjs`.
 // One decision log for the gate and for the password requests: both append to it.
 const decisionLog = createDecisionLog();
+const timesLog = createTimesLog({ log: (line) => log(line) });
 // The tenant the identity checks read: loaded afresh (an access change shows without a restart), the last good one when the
 // file cannot be read (a half-written render must not leave the service without its access rules), null with none.
 let lastTenant = null;
@@ -795,6 +797,21 @@ const server = createServer(async (req, res) => {
     if (!browserGateKeyMatches(req.headers[BROWSER_GATE_KEY_HEADER], expected)) return [403, "missing or wrong key"];
     return null;
   };
+
+  // How long the phases of a call the shim answered took (`browser-times.mjs`). Best effort on both sides: nothing waits for it.
+  if (req.url === "/browser-gate/times" && req.method === "POST") {
+    let payload = null;
+    try {
+      payload = await readBoundedJson(req);
+    } catch (e) {
+      res.writeHead(e.status ?? 400, { "content-type": "application/json" });
+      res.end(JSON.stringify({ ok: false }));
+      return;
+    }
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(JSON.stringify({ ok: timesLog.record(payload) }));
+    return;
+  }
 
   // The shim saw a bot challenge in a tool result and asks for the screen handoff.
   if (req.url === "/browser-gate/challenge" && req.method === "POST") {

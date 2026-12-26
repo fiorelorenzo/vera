@@ -301,6 +301,34 @@ Only calls that reach `/browser-gate` (or `/browser-gate/preflight`, when it ask
 (`judgeCall` on the patterns `/browser-gate/policy` serves, the function the service classifies with) passes without asking, and a call refused because the service was unreachable, leave none.
 Shipping the log anywhere else is out of scope.
 
+### How long each phase of a browser action takes
+
+A click's duration as the head measures it starts when the call is dispatched, so it counts the wait behind the other calls sent with it and says nothing of where the time went. The shim therefore times every `tools/call` itself (`guard/call-times.mjs`) and, once the answer is written, posts one record to `POST /browser-gate/times`. Nothing waits for that post, and a service that cannot take it costs the figure and nothing else. A call the client gives up on is recorded at that moment, as failed.
+
+A call is in exactly one phase at a time, so the phases add up to its total:
+
+| Phase | What the time is |
+| --- | --- |
+| `wait` | before the guard acts on the call: the profile being started, the handoff check, the tab checks |
+| `gate` | the look at the element, the pre-filter and the service's answer (a script's refusal included) |
+| `queue` | behind other calls in the browser server, which runs one at a time |
+| `browser` | chrome-devtools-mcp's own time: the element lookup, the input, the wait for the page to settle after an action, the snapshot when one is asked. The settle wait (up to 100 ms for a navigation to start, 3 s for it to finish, then 100 ms without a DOM change, capped at 3 s) is inside its one call and leaves no trace outside it, so it is not told apart, and the server is not patched for it |
+| `labels` | the snapshot's element labels sent to the service |
+| `after` | what else is done on the answer before it leaves: the tabs told to the broker, password checks |
+| `challenge` | the bot challenge check |
+| `picture` | the picture for the panel |
+| `own` | a tool the shim answers itself (`request_secret`, `fill_secret`, `keep_page`, the handoff and workspace tools), not split further |
+
+`src/services/escalation/browser-times.mjs` keeps the records in `~/.local/state/agent-escalation/browser-times.jsonl` (0600, beside the decision log, so in the installation's own state), renamed to `.1` at 5 MiB, so two segments are the most there is. A record is a time, the tool's name (a name that is not shaped like one is `other`), `ok`, `failed` or `refused`, the total and the phases in milliseconds: **no address, text, uid, person, conversation or argument**, and the service writes only those fields whatever was posted.
+
+```sh
+node src/services/escalation/browser-times.mjs [--days 30]
+# on a compose installation
+docker exec vera-escalation node /opt/vera/src/services/escalation/browser-times.mjs
+```
+
+It prints, by tool, the number of calls, the middle case and the 90th percentile of the total and of each phase, and names the longest phase. Refused calls are counted and left out of the figures: they never ran. Spec: `guard/mcp-shim-times.test.mjs`, `browser-times.test.mjs`.
+
 ### How a gate reaches the person's phone, and where it is answered
 
 A browser confirmation is not one of these any more: it is asked in the chat (the next section). The text below covers handoffs and password requests.
