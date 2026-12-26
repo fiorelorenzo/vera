@@ -17,7 +17,7 @@ import { matchesAsking, toolPatternToRegex } from "../../../shared/tool-pattern.
 import { entryOf } from "../tool-levels.mjs";
 import { CATALOG_LEVELS } from "./levels.mjs";
 
-const names = (text) => text.trim().split(/\s+/);
+const names = (text) => text.split(/\s+/).filter(Boolean);
 const is = (argument, ...oneOf) => ({ argument, oneOf });
 const matches = (argument, pattern) => ({ argument, pattern });
 const any = (...given) => given.map((argument) => ({ argument, any: true }));

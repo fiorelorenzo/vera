@@ -1,0 +1,5456 @@
+{
+ "toolApproval": {
+  "enabled": true,
+  "mode": "default",
+  "deny": [
+   "executeDestructive_mcp_jira-acme"
+  ],
+  "ask": [
+   "send_gmail_message_mcp_gws-personal",
+   "manage_event_mcp_gws-personal",
+   "send_gmail_message_mcp_gws-acme",
+   "manage_event_mcp_gws-acme",
+   "create_mcp_watch",
+   "delete_mcp_watch",
+   "save_*_mcp_linear-homebase",
+   "create_*_mcp_linear-homebase",
+   "delete_*_mcp_linear-homebase",
+   "share_issue_mcp_linear-homebase",
+   "unshare_issue_mcp_linear-homebase",
+   "merge_diff_mcp_linear-homebase",
+   "submit_diff_review_mcp_linear-homebase",
+   "update_diff_mcp_linear-homebase",
+   "save_*_mcp_linear-studio",
+   "create_*_mcp_linear-studio",
+   "delete_*_mcp_linear-studio",
+   "share_issue_mcp_linear-studio",
+   "unshare_issue_mcp_linear-studio",
+   "merge_diff_mcp_linear-studio",
+   "submit_diff_review_mcp_linear-studio",
+   "update_diff_mcp_linear-studio",
+   "save_*_mcp_linear-acme",
+   "create_*_mcp_linear-acme",
+   "delete_*_mcp_linear-acme",
+   "share_issue_mcp_linear-acme",
+   "unshare_issue_mcp_linear-acme",
+   "merge_diff_mcp_linear-acme",
+   "submit_diff_review_mcp_linear-acme",
+   "update_diff_mcp_linear-acme",
+   "slack_send_message_mcp_slack-acme",
+   "slack_schedule_message_mcp_slack-acme",
+   "createJiraIssue_mcp_jira-acme",
+   "editJiraIssue_mcp_jira-acme",
+   "transitionJiraIssue_mcp_jira-acme",
+   "addOrEditJiraIssueComment_mcp_jira-acme",
+   "executeWrite_mcp_jira-acme",
+   "slack_send_message_mcp_every-slack",
+   "slack_schedule_message_mcp_every-slack",
+   "send_gmail_message_mcp_every-google-workspace",
+   "MessageSendText_mcp_every-whatsapp",
+   "MessageReply_mcp_every-whatsapp",
+   "MessageForward_mcp_every-whatsapp",
+   "MessageSendImage_mcp_every-whatsapp",
+   "MessageSendDocument_mcp_every-whatsapp",
+   "MessageSendVideo_mcp_every-whatsapp",
+   "MessageSendAudio_mcp_every-whatsapp",
+   "MessageSendSticker_mcp_every-whatsapp",
+   "MessageSendAlbum_mcp_every-whatsapp",
+   "MessageSendLocation_mcp_every-whatsapp",
+   "MessageSendContact_mcp_every-whatsapp",
+   "MessageSendTemplate_mcp_every-whatsapp",
+   "send_message_mcp_every-telegram",
+   "send_scheduled_message_mcp_every-telegram",
+   "reply_to_message_mcp_every-telegram",
+   "forward_message_mcp_every-telegram"
+  ],
+  "allow": [
+   "tool_search",
+   "subagent",
+   "check_background_task",
+   "lc_transfer_to_*",
+   "execute_code",
+   "run_tools_with_code",
+   "run_tools_with_bash",
+   "bash_tool",
+   "read_file",
+   "skill",
+   "web_search",
+   "file_search",
+   "memory",
+   "ask_user_question",
+   "present",
+   "generate_picture",
+   "*_mcp_memory",
+   "recall_mcp_team-memory",
+   "reflect_mcp_team-memory",
+   "list_memories_mcp_team-memory",
+   "get_memory_mcp_team-memory",
+   "list_tags_mcp_team-memory",
+   "*_mcp_gws-personal",
+   "*_mcp_gws-acme",
+   "*_mcp_meetings",
+   "*_mcp_watch",
+   "*_mcp_linear-homebase",
+   "*_mcp_linear-studio",
+   "*_mcp_linear-acme",
+   "*_mcp_slack-acme",
+   "*_mcp_jira-acme",
+   "*_mcp_staffhub-acme",
+   "*_mcp_browser",
+   "*_mcp_browser-studio",
+   "get_*_mcp_every-linear",
+   "list_*_mcp_every-linear",
+   "search_documentation_mcp_every-linear",
+   "extract_images_mcp_every-linear",
+   "Get*_mcp_every-linear",
+   "List*_mcp_every-linear",
+   "Search*_mcp_every-linear",
+   "Retrieve*_mcp_every-linear",
+   "Aggregate*_mcp_every-linear",
+   "Query*Activity_mcp_every-linear",
+   "ReadFile_mcp_every-linear",
+   "ReadSkillGuide_mcp_every-linear",
+   "DescribeEntityTypes_mcp_every-linear",
+   "ExtractImages_mcp_every-linear",
+   "CheckTriageResponsibility_mcp_every-linear",
+   "notion-search_mcp_every-notion",
+   "notion-ai-search_mcp_every-notion",
+   "notion-connector-search_mcp_every-notion",
+   "notion-memory-search_mcp_every-notion",
+   "notion-fetch_mcp_every-notion",
+   "notion-get-*_mcp_every-notion",
+   "notion-list-*_mcp_every-notion",
+   "notion-query-*_mcp_every-notion",
+   "notion-view-version_mcp_every-notion",
+   "slack_search_*_mcp_every-slack",
+   "slack_read_*_mcp_every-slack",
+   "slack_list_channel_members_mcp_every-slack",
+   "slack_get_reactions_mcp_every-slack",
+   "atlassianUserInfo_mcp_every-atlassian",
+   "getAccessibleAtlassianResources_mcp_every-atlassian",
+   "discover_mcp_every-atlassian",
+   "executeRead_mcp_every-atlassian",
+   "get*_mcp_every-atlassian",
+   "list*_mcp_every-atlassian",
+   "search*_mcp_every-atlassian",
+   "query*_mcp_every-atlassian",
+   "lookup*_mcp_every-atlassian",
+   "scan*_mcp_every-atlassian",
+   "download*_mcp_every-atlassian",
+   "diff*_mcp_every-atlassian",
+   "get_*_mcp_every-github",
+   "list_*_mcp_every-github",
+   "search_*_mcp_every-github",
+   "actions_get_mcp_every-github",
+   "actions_list_mcp_every-github",
+   "issue_read_mcp_every-github",
+   "pull_request_read_mcp_every-github",
+   "projects_get_mcp_every-github",
+   "projects_list_mcp_every-github",
+   "custom_properties_read_mcp_every-github",
+   "repository_ruleset_read_mcp_every-github",
+   "stripe_api_search_mcp_every-stripe",
+   "stripe_api_details_mcp_every-stripe",
+   "stripe_api_read_mcp_every-stripe",
+   "get_stripe_account_info_mcp_every-stripe",
+   "get_balance_summary_mcp_every-stripe",
+   "search_stripe_documentation_mcp_every-stripe",
+   "find_*_mcp_every-sentry",
+   "get_*_mcp_every-sentry",
+   "search_*_mcp_every-sentry",
+   "whoami_mcp_every-sentry",
+   "get_*_mcp_every-asana",
+   "search_objects_mcp_every-asana",
+   "search_tasks_mcp_every-asana",
+   "list_*_mcp_every-supabase",
+   "get_*_mcp_every-supabase",
+   "search_docs_mcp_every-supabase",
+   "query_logs_mcp_every-supabase",
+   "generate_typescript_types_mcp_every-supabase",
+   "list_projects_mcp_every-neon",
+   "describe_project_mcp_every-neon",
+   "list_organizations_mcp_every-neon",
+   "list_branches_mcp_every-neon",
+   "describe_branch_mcp_every-neon",
+   "get_database_tables_mcp_every-neon",
+   "describe_table_schema_mcp_every-neon",
+   "compare_database_schema_mcp_every-neon",
+   "list_slow_queries_mcp_every-neon",
+   "inspect_database_mcp_every-neon",
+   "list_log_fields_mcp_every-neon",
+   "list_log_field_values_mcp_every-neon",
+   "query_logs_mcp_every-neon",
+   "search_mcp_every-neon",
+   "fetch_mcp_every-neon",
+   "search_docs_mcp_every-neon",
+   "get_doc_mcp_every-neon",
+   "clickup_get_*_mcp_every-clickup",
+   "clickup_filter_tasks_mcp_every-clickup",
+   "clickup_search_mcp_every-clickup",
+   "clickup_search_reminders_mcp_every-clickup",
+   "clickup_find_member_by_name_mcp_every-clickup",
+   "clickup_resolve_assignees_mcp_every-clickup",
+   "clickup_list_document_pages_mcp_every-clickup",
+   "clickup_list_document_page_attachments_mcp_every-clickup",
+   "clickup_download_task_attachment_mcp_every-clickup",
+   "clickup_download_document_page_attachment_mcp_every-clickup",
+   "get_board_info_mcp_every-monday",
+   "get_board_items_page_mcp_every-monday",
+   "get_board_activity_mcp_every-monday",
+   "board_insights_mcp_every-monday",
+   "get_column_type_info_mcp_every-monday",
+   "list_workspaces_mcp_every-monday",
+   "workspace_info_mcp_every-monday",
+   "read_docs_mcp_every-monday",
+   "all_widgets_schema_mcp_every-monday",
+   "get_form_mcp_every-monday",
+   "get_user_context_mcp_every-monday",
+   "list_users_and_teams_mcp_every-monday",
+   "get_updates_mcp_every-monday",
+   "search_mcp_every-monday",
+   "get_assets_mcp_every-monday",
+   "list_automations_mcp_every-monday",
+   "resolve-library-id_mcp_every-context7",
+   "query-docs_mcp_every-context7",
+   "search_gmail_messages_mcp_every-google-workspace",
+   "get_gmail_message_content_mcp_every-google-workspace",
+   "get_gmail_messages_content_batch_mcp_every-google-workspace",
+   "get_gmail_thread_content_mcp_every-google-workspace",
+   "get_gmail_threads_content_batch_mcp_every-google-workspace",
+   "get_gmail_attachment_content_mcp_every-google-workspace",
+   "list_gmail_labels_mcp_every-google-workspace",
+   "list_gmail_filters_mcp_every-google-workspace",
+   "list_calendars_mcp_every-google-workspace",
+   "get_events_mcp_every-google-workspace",
+   "query_freebusy_mcp_every-google-workspace",
+   "search_drive_files_mcp_every-google-workspace",
+   "list_drive_items_mcp_every-google-workspace",
+   "get_drive_file_content_mcp_every-google-workspace",
+   "get_drive_file_download_url_mcp_every-google-workspace",
+   "get_drive_file_permissions_mcp_every-google-workspace",
+   "get_drive_shareable_link_mcp_every-google-workspace",
+   "check_drive_file_public_access_mcp_every-google-workspace",
+   "search_docs_mcp_every-google-workspace",
+   "get_doc_content_mcp_every-google-workspace",
+   "get_doc_as_markdown_mcp_every-google-workspace",
+   "list_docs_in_folder_mcp_every-google-workspace",
+   "inspect_doc_structure_mcp_every-google-workspace",
+   "list_document_comments_mcp_every-google-workspace",
+   "list_spreadsheets_mcp_every-google-workspace",
+   "get_spreadsheet_info_mcp_every-google-workspace",
+   "read_sheet_values_mcp_every-google-workspace",
+   "list_sheet_tables_mcp_every-google-workspace",
+   "list_spreadsheet_comments_mcp_every-google-workspace",
+   "get_presentation_mcp_every-google-workspace",
+   "get_page_mcp_every-google-workspace",
+   "get_page_thumbnail_mcp_every-google-workspace",
+   "list_presentation_comments_mcp_every-google-workspace",
+   "get_form_mcp_every-google-workspace",
+   "list_form_responses_mcp_every-google-workspace",
+   "get_form_response_mcp_every-google-workspace",
+   "SessionFindAll_mcp_every-whatsapp",
+   "SessionFindOne_mcp_every-whatsapp",
+   "SessionGetChats_mcp_every-whatsapp",
+   "MessageList_mcp_every-whatsapp",
+   "MessageHistory_mcp_every-whatsapp",
+   "MessageGetReactions_mcp_every-whatsapp",
+   "ContactFindAll_mcp_every-whatsapp",
+   "ContactFindOne_mcp_every-whatsapp",
+   "ContactCheckNumber_mcp_every-whatsapp",
+   "ContactResolvePhone_mcp_every-whatsapp",
+   "GroupFindAll_mcp_every-whatsapp",
+   "GroupFindOne_mcp_every-whatsapp",
+   "get_me_mcp_every-telegram",
+   "list_chats_mcp_every-telegram",
+   "get_chat_mcp_every-telegram",
+   "get_history_mcp_every-telegram",
+   "list_messages_mcp_every-telegram",
+   "get_message_context_mcp_every-telegram",
+   "search_messages_mcp_every-telegram",
+   "search_global_mcp_every-telegram",
+   "get_pinned_messages_mcp_every-telegram",
+   "get_message_reactions_mcp_every-telegram",
+   "search_contacts_mcp_every-telegram",
+   "get_direct_chat_by_contact_mcp_every-telegram",
+   "resolve_username_mcp_every-telegram",
+   "get_participants_mcp_every-telegram",
+   "search_objects_mcp_every-postgres"
+  ],
+  "chat": {
+   "reads": [
+    "ReadCodingSessionTrace_mcp_every-linear",
+    "ViewImage_mcp_every-linear",
+    "SuggestCustomerProperties_mcp_every-linear",
+    "SuggestCustomerRequestProperties_mcp_every-linear",
+    "SuggestDocumentProperties_mcp_every-linear",
+    "SuggestIconProperties_mcp_every-linear",
+    "SuggestInitiativeProperties_mcp_every-linear",
+    "SuggestIssueProperties_mcp_every-linear",
+    "SuggestProjectProperties_mcp_every-linear",
+    "slack_list_user_channels_mcp_every-slack",
+    "getJiraIssue_mcp_every-atlassian",
+    "listJiraIssueComments_mcp_every-atlassian",
+    "searchJiraIssuesUsingJql_mcp_every-atlassian",
+    "stripe_analytics_mcp_every-stripe",
+    "stripe_implementation_planner_mcp_every-stripe",
+    "stripe_search_mcp_every-stripe",
+    "list_branches_mcp_every-supabase",
+    "debug_docs_runtime_info_mcp_every-google-workspace",
+    "debug_table_structure_mcp_every-google-workspace",
+    "AutomationRuleFindAll_mcp_every-whatsapp",
+    "AutomationRuleFindOne_mcp_every-whatsapp",
+    "ContactGetProfilePicture_mcp_every-whatsapp",
+    "GroupGetInviteCode_mcp_every-whatsapp",
+    "LabelFindAll_mcp_every-whatsapp",
+    "LabelFindOne_mcp_every-whatsapp",
+    "LabelListChats_mcp_every-whatsapp",
+    "LabelListForChat_mcp_every-whatsapp",
+    "MessageSearch_mcp_every-whatsapp",
+    "SessionGetPresence_mcp_every-whatsapp",
+    "SessionGetStats_mcp_every-whatsapp",
+    "WebhookFindBySession_mcp_every-whatsapp",
+    "WebhookFindOne_mcp_every-whatsapp",
+    "WebhooksList_mcp_every-whatsapp",
+    "export_contacts_mcp_every-telegram",
+    "get_admins_mcp_every-telegram",
+    "get_banned_users_mcp_every-telegram",
+    "get_blocked_users_mcp_every-telegram",
+    "get_bot_info_mcp_every-telegram",
+    "get_chatlist_invite_mcp_every-telegram",
+    "get_chats_mcp_every-telegram",
+    "get_common_chats_mcp_every-telegram",
+    "get_contact_chats_mcp_every-telegram",
+    "get_contact_ids_mcp_every-telegram",
+    "get_custom_emoji_pack_mcp_every-telegram",
+    "get_custom_emoji_packs_mcp_every-telegram",
+    "get_drafts_mcp_every-telegram",
+    "get_folder_mcp_every-telegram",
+    "get_folder_limits_mcp_every-telegram",
+    "get_folder_snapshot_mcp_every-telegram",
+    "get_full_chat_mcp_every-telegram",
+    "get_full_user_mcp_every-telegram",
+    "get_gif_search_mcp_every-telegram",
+    "get_last_interaction_mcp_every-telegram",
+    "get_media_info_mcp_every-telegram",
+    "get_member_admin_status_mcp_every-telegram",
+    "get_message_link_mcp_every-telegram",
+    "get_message_read_by_mcp_every-telegram",
+    "get_messages_mcp_every-telegram",
+    "get_messages_after_mcp_every-telegram",
+    "get_photo_sheet_mcp_every-telegram",
+    "get_privacy_settings_mcp_every-telegram",
+    "get_recent_actions_mcp_every-telegram",
+    "get_scheduled_messages_mcp_every-telegram",
+    "get_send_as_mcp_every-telegram",
+    "get_sticker_sets_mcp_every-telegram",
+    "get_user_photos_mcp_every-telegram",
+    "get_user_status_mcp_every-telegram",
+    "incoming_feed_status_mcp_every-telegram",
+    "inspect_document_mcp_every-telegram",
+    "list_accounts_mcp_every-telegram",
+    "list_contact_aliases_mcp_every-telegram",
+    "list_contacts_mcp_every-telegram",
+    "list_folders_mcp_every-telegram",
+    "list_forum_topic_icons_mcp_every-telegram",
+    "list_inline_buttons_mcp_every-telegram",
+    "list_photos_mcp_every-telegram",
+    "list_topics_mcp_every-telegram",
+    "open_photo_mcp_every-telegram",
+    "preview_custom_emoji_mcp_every-telegram",
+    "search_public_chats_mcp_every-telegram",
+    "transcribe_voice_mcp_every-telegram",
+    "wait_for_events_mcp_every-telegram",
+    "wait_for_new_message_mcp_every-telegram",
+    "wait_for_settled_message_mcp_every-telegram"
+   ],
+   "readCalls": [
+    {
+     "tools": [
+      "manage_focus_time_mcp_every-google-workspace",
+      "manage_out_of_office_mcp_every-google-workspace"
+     ],
+     "when": [
+      {
+       "argument": "action",
+       "oneOf": [
+        "list"
+       ]
+      }
+     ],
+     "optional": [
+      {
+       "argument": "calendar_id",
+       "oneOf": [
+        "primary"
+       ]
+      },
+      {
+       "argument": "user_google_email",
+       "any": true
+      }
+     ],
+     "plain": [
+      "time_min",
+      "time_max",
+      "max_results"
+     ]
+    }
+   ],
+   "writeCalls": [
+    {
+     "tools": [
+      "CreateAttachmentFromUpload_mcp_every-linear",
+      "CreateCustomer_mcp_every-linear",
+      "CreateCustomerRequest_mcp_every-linear",
+      "CreateDocument_mcp_every-linear",
+      "CreateDocumentTemplate_mcp_every-linear",
+      "CreateFile_mcp_every-linear",
+      "CreateInitiative_mcp_every-linear",
+      "CreateInitiativeLabel_mcp_every-linear",
+      "CreateInitiativeView_mcp_every-linear",
+      "CreateIssueLabel_mcp_every-linear",
+      "CreateIssueTemplate_mcp_every-linear",
+      "CreateIssueView_mcp_every-linear",
+      "CreateProjectLabel_mcp_every-linear",
+      "CreateProjectMilestone_mcp_every-linear",
+      "CreateProjectTemplate_mcp_every-linear",
+      "CreateProjectView_mcp_every-linear",
+      "CreateTeamResource_mcp_every-linear",
+      "CreateWorkspaceResource_mcp_every-linear",
+      "UpdateAttachment_mcp_every-linear",
+      "UpdateCustomer_mcp_every-linear",
+      "UpdateCustomerRequest_mcp_every-linear",
+      "UpdateCycle_mcp_every-linear",
+      "UpdateDocument_mcp_every-linear",
+      "UpdateDocumentTemplate_mcp_every-linear",
+      "UpdateInboxNotification_mcp_every-linear",
+      "UpdateInitiative_mcp_every-linear",
+      "UpdateInitiativeLabel_mcp_every-linear",
+      "UpdateInitiativeView_mcp_every-linear",
+      "UpdateIssueLabel_mcp_every-linear",
+      "UpdateIssueTemplate_mcp_every-linear",
+      "UpdateIssueView_mcp_every-linear",
+      "UpdateProject_mcp_every-linear",
+      "UpdateProjectLabel_mcp_every-linear",
+      "UpdateProjectMilestone_mcp_every-linear",
+      "UpdateProjectTemplate_mcp_every-linear",
+      "UpdateProjectView_mcp_every-linear",
+      "UpdatePullRequestReviewFinding_mcp_every-linear",
+      "UpdateTeamResource_mcp_every-linear",
+      "UpdateWorkspaceResource_mcp_every-linear",
+      "UpsertInitiativeUpdateDraft_mcp_every-linear",
+      "UpsertProjectUpdateDraft_mcp_every-linear"
+     ],
+     "plain": [
+      "attachedTo",
+      "attachment",
+      "blockedByLocalIds",
+      "body",
+      "children",
+      "color",
+      "content",
+      "createdAt",
+      "customer",
+      "customerRequest",
+      "cycle",
+      "date",
+      "dateTime",
+      "defaultValue",
+      "description",
+      "displayOptions",
+      "document",
+      "domains",
+      "dueDate",
+      "duration",
+      "emoji",
+      "encoding",
+      "endsWith",
+      "estimate",
+      "externalIds",
+      "facet",
+      "field",
+      "filter",
+      "findingId",
+      "folder",
+      "groupType",
+      "grouping",
+      "health",
+      "icon",
+      "id",
+      "ids",
+      "important",
+      "index",
+      "indexes",
+      "initialIssues",
+      "initiative",
+      "initiativeId",
+      "initiatives",
+      "isArchived",
+      "isBlockedBy",
+      "isBlocking",
+      "isDuplicateOf",
+      "isDuplicatedBy",
+      "isGroup",
+      "isRead",
+      "isRelatedTo",
+      "issue",
+      "issueRelations",
+      "issues",
+      "key",
+      "keyDocument",
+      "label",
+      "labelGroup",
+      "labels",
+      "layout",
+      "localId",
+      "milestone",
+      "milestoneIndex",
+      "milestones",
+      "mimeType",
+      "name",
+      "next",
+      "nextTo",
+      "notification",
+      "options",
+      "ordering",
+      "orderingDirection",
+      "parent",
+      "parentDocument",
+      "parentInitiative",
+      "path",
+      "paths",
+      "personal",
+      "pinId",
+      "placeholder",
+      "placement",
+      "points",
+      "position",
+      "priority",
+      "project",
+      "projectId",
+      "projectMilestone",
+      "projectRelations",
+      "rejected",
+      "relationships",
+      "required",
+      "resolution",
+      "revenue",
+      "section",
+      "showCompletedIssues",
+      "showSubIssues",
+      "showTriageIssues",
+      "size",
+      "slaBreachDate",
+      "slaType",
+      "snoozedUntil",
+      "snoozedUntilAt",
+      "startDate",
+      "startsWith",
+      "state",
+      "status",
+      "subGrouping",
+      "subtitle",
+      "summary",
+      "targetDate",
+      "team",
+      "teamId",
+      "teams",
+      "templateDescription",
+      "tier",
+      "title",
+      "type",
+      "unrelatedTo",
+      "updatedAt",
+      "value",
+      "values",
+      "user_google_email"
+     ]
+    },
+    {
+     "tools": [
+      "CreateIssue_mcp_every-linear",
+      "UpdateIssue_mcp_every-linear",
+      "BulkUpdateIssue_mcp_every-linear"
+     ],
+     "optional": [
+      {
+       "argument": "assignee",
+       "oneOf": [
+        "me"
+       ]
+      }
+     ],
+     "plain": [
+      "attachedTo",
+      "attachment",
+      "blockedByLocalIds",
+      "body",
+      "children",
+      "color",
+      "content",
+      "createdAt",
+      "customer",
+      "customerRequest",
+      "cycle",
+      "date",
+      "dateTime",
+      "defaultValue",
+      "description",
+      "displayOptions",
+      "document",
+      "domains",
+      "dueDate",
+      "duration",
+      "emoji",
+      "encoding",
+      "endsWith",
+      "estimate",
+      "externalIds",
+      "facet",
+      "field",
+      "filter",
+      "findingId",
+      "folder",
+      "groupType",
+      "grouping",
+      "health",
+      "icon",
+      "id",
+      "ids",
+      "important",
+      "index",
+      "indexes",
+      "initialIssues",
+      "initiative",
+      "initiativeId",
+      "initiatives",
+      "isArchived",
+      "isBlockedBy",
+      "isBlocking",
+      "isDuplicateOf",
+      "isDuplicatedBy",
+      "isGroup",
+      "isRead",
+      "isRelatedTo",
+      "issue",
+      "issueRelations",
+      "issues",
+      "key",
+      "keyDocument",
+      "label",
+      "labelGroup",
+      "labels",
+      "layout",
+      "localId",
+      "milestone",
+      "milestoneIndex",
+      "milestones",
+      "mimeType",
+      "name",
+      "next",
+      "nextTo",
+      "notification",
+      "options",
+      "ordering",
+      "orderingDirection",
+      "parent",
+      "parentDocument",
+      "parentInitiative",
+      "path",
+      "paths",
+      "personal",
+      "pinId",
+      "placeholder",
+      "placement",
+      "points",
+      "position",
+      "priority",
+      "project",
+      "projectId",
+      "projectMilestone",
+      "projectRelations",
+      "rejected",
+      "relationships",
+      "required",
+      "resolution",
+      "revenue",
+      "section",
+      "showCompletedIssues",
+      "showSubIssues",
+      "showTriageIssues",
+      "size",
+      "slaBreachDate",
+      "slaType",
+      "snoozedUntil",
+      "snoozedUntilAt",
+      "startDate",
+      "startsWith",
+      "state",
+      "status",
+      "subGrouping",
+      "subtitle",
+      "summary",
+      "targetDate",
+      "team",
+      "teamId",
+      "teams",
+      "templateDescription",
+      "tier",
+      "title",
+      "type",
+      "unrelatedTo",
+      "updatedAt",
+      "value",
+      "values",
+      "user_google_email"
+     ]
+    },
+    {
+     "tools": [
+      "DeleteDocument_mcp_every-linear",
+      "DeleteInitiative_mcp_every-linear",
+      "DeleteIssue_mcp_every-linear",
+      "DeleteProject_mcp_every-linear",
+      "PinDocument_mcp_every-linear",
+      "RestoreDocument_mcp_every-linear",
+      "RestoreInitiative_mcp_every-linear",
+      "RestoreInitiativeLabel_mcp_every-linear",
+      "RestoreIssue_mcp_every-linear",
+      "RestoreIssueLabel_mcp_every-linear",
+      "RestoreProject_mcp_every-linear",
+      "RestoreProjectLabel_mcp_every-linear",
+      "RetireInitiativeLabel_mcp_every-linear",
+      "RetireIssueLabel_mcp_every-linear",
+      "RetireProjectLabel_mcp_every-linear"
+     ],
+     "plain": [
+      "id",
+      "ids"
+     ]
+    },
+    {
+     "tools": [
+      "SetReminder_mcp_every-linear"
+     ],
+     "plain": [
+      "id",
+      "date",
+      "dateTime",
+      "duration"
+     ]
+    },
+    {
+     "tools": [
+      "slack_send_message_draft_mcp_every-slack"
+     ],
+     "optional": [
+      {
+       "argument": "channel_id",
+       "any": true
+      },
+      {
+       "argument": "thread_ts",
+       "any": true
+      }
+     ],
+     "plain": [
+      "message"
+     ]
+    },
+    {
+     "tools": [
+      "createJiraIssue_mcp_every-atlassian",
+      "editJiraIssue_mcp_every-atlassian",
+      "transitionJiraIssue_mcp_every-atlassian"
+     ],
+     "optional": [
+      {
+       "argument": "cloudId",
+       "any": true
+      }
+     ],
+     "plain": [
+      "projectKey",
+      "projectIdOrKey",
+      "issueIdOrKey",
+      "issueType",
+      "issueTypeName",
+      "summary",
+      "description",
+      "parent",
+      "labels",
+      "priority",
+      "duedate",
+      "name",
+      "id",
+      "key",
+      "contentFormat",
+      "responseContentFormat",
+      "actionSource",
+      "targetStatus",
+      "transition",
+      "fields",
+      "issuetype",
+      "project"
+     ]
+    },
+    {
+     "tools": [
+      "modify_gmail_message_labels_mcp_every-google-workspace"
+     ],
+     "optional": [
+      {
+       "argument": "user_google_email",
+       "any": true
+      }
+     ],
+     "plain": [
+      "message_id",
+      "add_label_ids",
+      "remove_label_ids"
+     ]
+    },
+    {
+     "tools": [
+      "batch_modify_gmail_message_labels_mcp_every-google-workspace"
+     ],
+     "optional": [
+      {
+       "argument": "user_google_email",
+       "any": true
+      }
+     ],
+     "plain": [
+      "message_ids",
+      "add_label_ids",
+      "remove_label_ids"
+     ]
+    },
+    {
+     "tools": [
+      "draft_gmail_message_mcp_every-google-workspace"
+     ],
+     "optional": [
+      {
+       "argument": "body_format",
+       "oneOf": [
+        "plain"
+       ]
+      },
+      {
+       "argument": "to",
+       "any": true
+      },
+      {
+       "argument": "cc",
+       "any": true
+      },
+      {
+       "argument": "bcc",
+       "any": true
+      },
+      {
+       "argument": "from_email",
+       "any": true
+      },
+      {
+       "argument": "in_reply_to",
+       "any": true
+      },
+      {
+       "argument": "references",
+       "any": true
+      },
+      {
+       "argument": "user_google_email",
+       "any": true
+      }
+     ],
+     "plain": [
+      "subject",
+      "body",
+      "from_name",
+      "thread_id",
+      "include_signature"
+     ]
+    },
+    {
+     "tools": [
+      "create_doc_mcp_every-google-workspace"
+     ],
+     "optional": [
+      {
+       "argument": "user_google_email",
+       "any": true
+      }
+     ],
+     "plain": [
+      "title",
+      "content"
+     ]
+    },
+    {
+     "tools": [
+      "modify_doc_text_mcp_every-google-workspace"
+     ],
+     "optional": [
+      {
+       "argument": "user_google_email",
+       "any": true
+      }
+     ],
+     "plain": [
+      "document_id",
+      "start_index",
+      "end_index",
+      "text",
+      "bold",
+      "italic",
+      "underline",
+      "font_size",
+      "font_family"
+     ]
+    },
+    {
+     "tools": [
+      "find_and_replace_doc_mcp_every-google-workspace"
+     ],
+     "optional": [
+      {
+       "argument": "user_google_email",
+       "any": true
+      }
+     ],
+     "plain": [
+      "document_id",
+      "find_text",
+      "replace_text",
+      "match_case"
+     ]
+    },
+    {
+     "tools": [
+      "create_spreadsheet_mcp_every-google-workspace"
+     ],
+     "optional": [
+      {
+       "argument": "user_google_email",
+       "any": true
+      }
+     ],
+     "plain": [
+      "title",
+      "sheet_names"
+     ]
+    },
+    {
+     "tools": [
+      "create_sheet_mcp_every-google-workspace"
+     ],
+     "optional": [
+      {
+       "argument": "user_google_email",
+       "any": true
+      }
+     ],
+     "plain": [
+      "spreadsheet_id",
+      "sheet_name"
+     ]
+    },
+    {
+     "tools": [
+      "create_presentation_mcp_every-google-workspace"
+     ],
+     "optional": [
+      {
+       "argument": "user_google_email",
+       "any": true
+      }
+     ],
+     "plain": [
+      "title"
+     ]
+    },
+    {
+     "tools": [
+      "create_calendar_mcp_every-google-workspace"
+     ],
+     "optional": [
+      {
+       "argument": "user_google_email",
+       "any": true
+      }
+     ],
+     "plain": [
+      "summary",
+      "description",
+      "timezone"
+     ]
+    },
+    {
+     "tools": [
+      "create_drive_file_mcp_every-google-workspace"
+     ],
+     "optional": [
+      {
+       "argument": "mime_type",
+       "pattern": "^(text/plain|text/markdown|application/pdf|image/(png|jpeg)|application/vnd\\.google-apps\\.(document|presentation))$"
+      },
+      {
+       "argument": "folder_id",
+       "oneOf": [
+        "root"
+       ]
+      },
+      {
+       "argument": "user_google_email",
+       "any": true
+      }
+     ],
+     "plain": [
+      "file_name",
+      "content"
+     ]
+    },
+    {
+     "tools": [
+      "create_drive_folder_mcp_every-google-workspace"
+     ],
+     "optional": [
+      {
+       "argument": "parent_folder_id",
+       "oneOf": [
+        "root"
+       ]
+      },
+      {
+       "argument": "user_google_email",
+       "any": true
+      }
+     ],
+     "plain": [
+      "folder_name"
+     ]
+    },
+    {
+     "tools": [
+      "copy_drive_file_mcp_every-google-workspace"
+     ],
+     "optional": [
+      {
+       "argument": "parent_folder_id",
+       "oneOf": [
+        "root"
+       ]
+      },
+      {
+       "argument": "user_google_email",
+       "any": true
+      }
+     ],
+     "plain": [
+      "file_id",
+      "new_name"
+     ]
+    },
+    {
+     "tools": [
+      "export_doc_to_pdf_mcp_every-google-workspace"
+     ],
+     "optional": [
+      {
+       "argument": "folder_id",
+       "oneOf": [
+        "root"
+       ]
+      },
+      {
+       "argument": "user_google_email",
+       "any": true
+      }
+     ],
+     "plain": [
+      "document_id",
+      "pdf_filename"
+     ]
+    },
+    {
+     "tools": [
+      "import_to_google_doc_mcp_every-google-workspace"
+     ],
+     "when": [
+      {
+       "argument": "source_format",
+       "oneOf": [
+        "md",
+        "markdown",
+        "txt",
+        "text",
+        "plain"
+       ]
+      }
+     ],
+     "optional": [
+      {
+       "argument": "folder_id",
+       "oneOf": [
+        "root"
+       ]
+      },
+      {
+       "argument": "user_google_email",
+       "any": true
+      }
+     ],
+     "plain": [
+      "file_name",
+      "content"
+     ]
+    },
+    {
+     "tools": [
+      "insert_doc_image_mcp_every-google-workspace"
+     ],
+     "when": [
+      {
+       "argument": "image_source",
+       "pattern": "^[A-Za-z0-9_-]+$"
+      }
+     ],
+     "optional": [
+      {
+       "argument": "user_google_email",
+       "any": true
+      }
+     ],
+     "plain": [
+      "document_id",
+      "index",
+      "width",
+      "height"
+     ]
+    },
+    {
+     "tools": [
+      "update_drive_file_mcp_every-google-workspace"
+     ],
+     "optional": [
+      {
+       "argument": "user_google_email",
+       "any": true
+      }
+     ],
+     "plain": [
+      "file_id",
+      "name",
+      "description",
+      "starred",
+      "trashed"
+     ]
+    },
+    {
+     "tools": [
+      "manage_event_mcp_every-google-workspace"
+     ],
+     "when": [
+      {
+       "argument": "action",
+       "oneOf": [
+        "create"
+       ]
+      }
+     ],
+     "optional": [
+      {
+       "argument": "send_updates",
+       "oneOf": [
+        "none"
+       ]
+      },
+      {
+       "argument": "visibility",
+       "oneOf": [
+        "default",
+        "private"
+       ]
+      },
+      {
+       "argument": "calendar_id",
+       "oneOf": [
+        "primary"
+       ]
+      },
+      {
+       "argument": "user_google_email",
+       "any": true
+      }
+     ],
+     "plain": [
+      "start_time",
+      "end_time",
+      "summary",
+      "description",
+      "timezone",
+      "recurrence",
+      "location",
+      "start_timezone",
+      "end_timezone",
+      "add_google_meet",
+      "reminders",
+      "method",
+      "minutes",
+      "use_default_reminders",
+      "transparency",
+      "color_id"
+     ]
+    },
+    {
+     "tools": [
+      "manage_focus_time_mcp_every-google-workspace",
+      "manage_out_of_office_mcp_every-google-workspace"
+     ],
+     "when": [
+      {
+       "argument": "action",
+       "oneOf": [
+        "create"
+       ]
+      },
+      {
+       "argument": "auto_decline_mode",
+       "oneOf": [
+        "declineNone"
+       ]
+      }
+     ],
+     "optional": [
+      {
+       "argument": "calendar_id",
+       "oneOf": [
+        "primary"
+       ]
+      },
+      {
+       "argument": "user_google_email",
+       "any": true
+      }
+     ],
+     "plain": [
+      "start_time",
+      "end_time",
+      "summary",
+      "description",
+      "timezone",
+      "recurrence",
+      "chat_status"
+     ]
+    },
+    {
+     "tools": [
+      "manage_gmail_label_mcp_every-google-workspace"
+     ],
+     "when": [
+      {
+       "argument": "action",
+       "oneOf": [
+        "create",
+        "update"
+       ]
+      }
+     ],
+     "optional": [
+      {
+       "argument": "user_google_email",
+       "any": true
+      }
+     ],
+     "plain": [
+      "name",
+      "label_id",
+      "label_list_visibility",
+      "message_list_visibility",
+      "background_color",
+      "text_color",
+      "clear_color"
+     ]
+    },
+    {
+     "tools": [
+      "manage_doc_tab_mcp_every-google-workspace"
+     ],
+     "when": [
+      {
+       "argument": "action",
+       "oneOf": [
+        "create",
+        "update",
+        "rename",
+        "move",
+        "populate"
+       ]
+      }
+     ],
+     "optional": [
+      {
+       "argument": "user_google_email",
+       "any": true
+      }
+     ],
+     "plain": [
+      "document_id",
+      "title",
+      "index",
+      "tab_id",
+      "parent_tab_id",
+      "markdown_text",
+      "replace_existing"
+     ]
+    },
+    {
+     "tools": [
+      "manage_sheet_tab_mcp_every-google-workspace"
+     ],
+     "when": [
+      {
+       "argument": "action",
+       "oneOf": [
+        "create",
+        "update",
+        "rename",
+        "move",
+        "add"
+       ]
+      }
+     ],
+     "optional": [
+      {
+       "argument": "user_google_email",
+       "any": true
+      }
+     ],
+     "plain": [
+      "spreadsheet_id",
+      "sheet_name",
+      "new_name",
+      "new_index"
+     ]
+    },
+    {
+     "tools": [
+      "manage_named_range_mcp_every-google-workspace"
+     ],
+     "when": [
+      {
+       "argument": "action",
+       "oneOf": [
+        "create",
+        "update",
+        "rename",
+        "add"
+       ]
+      }
+     ],
+     "optional": [
+      {
+       "argument": "user_google_email",
+       "any": true
+      }
+     ],
+     "plain": [
+      "spreadsheet_id",
+      "name",
+      "range_name",
+      "named_range_id",
+      "new_name",
+      "new_range"
+     ]
+    },
+    {
+     "tools": [
+      "manage_conditional_formatting_mcp_every-google-workspace"
+     ],
+     "when": [
+      {
+       "argument": "action",
+       "oneOf": [
+        "create",
+        "update",
+        "add"
+       ]
+      }
+     ],
+     "optional": [
+      {
+       "argument": "user_google_email",
+       "any": true
+      }
+     ],
+     "plain": [
+      "spreadsheet_id",
+      "range_name",
+      "condition_type",
+      "condition_values",
+      "background_color",
+      "text_color",
+      "rule_index",
+      "sheet_name"
+     ]
+    },
+    {
+     "tools": [
+      "SessionMarkChatUnread_mcp_every-whatsapp",
+      "SessionSubscribePresence_mcp_every-whatsapp",
+      "LabelAddToChat_mcp_every-whatsapp",
+      "LabelRemoveFromChat_mcp_every-whatsapp"
+     ],
+     "optional": [
+      {
+       "argument": "sessionId",
+       "any": true
+      },
+      {
+       "argument": "chatId",
+       "any": true
+      },
+      {
+       "argument": "labelId",
+       "any": true
+      }
+     ]
+    }
+   ],
+   "hints": {
+    "watch": "/app/tool-watch/tool-watch.json",
+    "servers": {
+     "every-linear": "https://mcp.linear.app/mcp",
+     "every-notion": "https://mcp.notion.com/mcp",
+     "every-slack": "https://mcp.slack.com/mcp",
+     "every-atlassian": "https://mcp.atlassian.com/v2/mcp",
+     "every-github": "https://api.githubcopilot.com/mcp/",
+     "every-stripe": "https://mcp.stripe.com",
+     "every-sentry": "https://mcp.sentry.dev/mcp",
+     "every-asana": "https://mcp.asana.com/v2/mcp",
+     "every-supabase": "https://mcp.supabase.com/mcp",
+     "every-neon": "https://mcp.neon.tech/mcp",
+     "every-clickup": "https://mcp.clickup.com/mcp",
+     "every-monday": "https://mcp.monday.com/mcp",
+     "every-context7": "https://mcp.context7.com/mcp/oauth",
+     "every-google-workspace": "http://127.0.0.1:8799/mcp",
+     "every-whatsapp": "http://127.0.0.1:2785/mcp",
+     "every-telegram": "http://127.0.0.1:2786/mcp"
+    },
+    "except": [
+     "CreateInitiativeUpdate_mcp_every-linear",
+     "CreateProject_mcp_every-linear",
+     "CreateProjectSlackChannel_mcp_every-linear",
+     "CreateProjectUpdate_mcp_every-linear",
+     "EditComment_mcp_every-linear",
+     "EditPullRequestComment_mcp_every-linear",
+     "PostComment_mcp_every-linear",
+     "ResolveComment_mcp_every-linear",
+     "ShareDocument_mcp_every-linear",
+     "SubmitPullRequestReview_mcp_every-linear",
+     "SubmitToolFeedback_mcp_every-linear",
+     "UpdateInitiativeUpdate_mcp_every-linear",
+     "UpdateProjectUpdate_mcp_every-linear",
+     "UpdatePullRequest_mcp_every-linear",
+     "CreateUserSkill_mcp_every-linear",
+     "SaveReviewCriterion_mcp_every-linear",
+     "UpdateRiskAssessment_mcp_every-linear",
+     "UpdateUserSkill_mcp_every-linear",
+     "AddTeamMember_mcp_every-linear",
+     "BulkAddTeamMember_mcp_every-linear",
+     "CreateAutomation_mcp_every-linear",
+     "CreateTeam_mcp_every-linear",
+     "DeleteAttachment_mcp_every-linear",
+     "DeleteAutomation_mcp_every-linear",
+     "DeleteComment_mcp_every-linear",
+     "DeleteCustomer_mcp_every-linear",
+     "DeleteCustomerRequest_mcp_every-linear",
+     "DeleteDocumentTemplate_mcp_every-linear",
+     "DeleteInitiativeLabel_mcp_every-linear",
+     "DeleteIssueLabel_mcp_every-linear",
+     "DeleteProjectLabel_mcp_every-linear",
+     "DeleteInitiativeUpdate_mcp_every-linear",
+     "DeleteInitiativeUpdateDraft_mcp_every-linear",
+     "DeleteInitiativeView_mcp_every-linear",
+     "DeleteIssueView_mcp_every-linear",
+     "DeleteProjectMilestone_mcp_every-linear",
+     "DeleteProjectUpdate_mcp_every-linear",
+     "DeleteProjectUpdateDraft_mcp_every-linear",
+     "DeleteProjectView_mcp_every-linear",
+     "DeletePullRequestComment_mcp_every-linear",
+     "DeleteReviewCriterion_mcp_every-linear",
+     "DeleteTeamResource_mcp_every-linear",
+     "DeleteUserSkill_mcp_every-linear",
+     "DeleteWorkspaceResource_mcp_every-linear",
+     "EditAutomation_mcp_every-linear",
+     "EnablePullRequestAutoMerge_mcp_every-linear",
+     "MergeInitiativeLabels_mcp_every-linear",
+     "MergeIssueLabels_mcp_every-linear",
+     "MergeProjectLabels_mcp_every-linear",
+     "MergePullRequest_mcp_every-linear",
+     "PromptCodingSession_mcp_every-linear",
+     "RemoveTeamMember_mcp_every-linear",
+     "RerunPullRequestReview_mcp_every-linear",
+     "RetryPullRequestCheck_mcp_every-linear",
+     "RunAutomation_mcp_every-linear",
+     "StopCodingSession_mcp_every-linear",
+     "UpdateAutomation_mcp_every-linear",
+     "UpdateTeam_mcp_every-linear",
+     "UpdateTeamMemberRole_mcp_every-linear",
+     "CreateAttachmentFromUpload_mcp_every-linear",
+     "CreateCustomer_mcp_every-linear",
+     "CreateCustomerRequest_mcp_every-linear",
+     "CreateDocument_mcp_every-linear",
+     "CreateDocumentTemplate_mcp_every-linear",
+     "CreateFile_mcp_every-linear",
+     "CreateInitiative_mcp_every-linear",
+     "CreateInitiativeLabel_mcp_every-linear",
+     "CreateInitiativeView_mcp_every-linear",
+     "CreateIssueLabel_mcp_every-linear",
+     "CreateIssueTemplate_mcp_every-linear",
+     "CreateIssueView_mcp_every-linear",
+     "CreateProjectLabel_mcp_every-linear",
+     "CreateProjectMilestone_mcp_every-linear",
+     "CreateProjectTemplate_mcp_every-linear",
+     "CreateProjectView_mcp_every-linear",
+     "CreateTeamResource_mcp_every-linear",
+     "CreateWorkspaceResource_mcp_every-linear",
+     "DeleteDocument_mcp_every-linear",
+     "DeleteInitiative_mcp_every-linear",
+     "DeleteIssue_mcp_every-linear",
+     "DeleteProject_mcp_every-linear",
+     "PinDocument_mcp_every-linear",
+     "PrepareFileUpload_mcp_every-linear",
+     "RestoreDocument_mcp_every-linear",
+     "RestoreInitiative_mcp_every-linear",
+     "RestoreInitiativeLabel_mcp_every-linear",
+     "RestoreIssue_mcp_every-linear",
+     "RestoreIssueLabel_mcp_every-linear",
+     "RestoreProject_mcp_every-linear",
+     "RestoreProjectLabel_mcp_every-linear",
+     "RetireInitiativeLabel_mcp_every-linear",
+     "RetireIssueLabel_mcp_every-linear",
+     "RetireProjectLabel_mcp_every-linear",
+     "SetReminder_mcp_every-linear",
+     "UpdateAttachment_mcp_every-linear",
+     "UpdateCustomer_mcp_every-linear",
+     "UpdateCustomerRequest_mcp_every-linear",
+     "UpdateCycle_mcp_every-linear",
+     "UpdateDocument_mcp_every-linear",
+     "UpdateDocumentTemplate_mcp_every-linear",
+     "UpdateInboxNotification_mcp_every-linear",
+     "UpdateInitiative_mcp_every-linear",
+     "UpdateInitiativeLabel_mcp_every-linear",
+     "UpdateInitiativeView_mcp_every-linear",
+     "UpdateIssueLabel_mcp_every-linear",
+     "UpdateIssueTemplate_mcp_every-linear",
+     "UpdateIssueView_mcp_every-linear",
+     "UpdateProject_mcp_every-linear",
+     "UpdateProjectLabel_mcp_every-linear",
+     "UpdateProjectMilestone_mcp_every-linear",
+     "UpdateProjectTemplate_mcp_every-linear",
+     "UpdateProjectView_mcp_every-linear",
+     "UpdatePullRequestReviewFinding_mcp_every-linear",
+     "UpdateTeamResource_mcp_every-linear",
+     "UpdateWorkspaceResource_mcp_every-linear",
+     "UpsertInitiativeUpdateDraft_mcp_every-linear",
+     "UpsertProjectUpdateDraft_mcp_every-linear",
+     "CreateIssue_mcp_every-linear",
+     "UpdateIssue_mcp_every-linear",
+     "BulkUpdateIssue_mcp_every-linear",
+     "get_gmail_attachment_content_mcp_every-linear",
+     "get_drive_file_download_url_mcp_every-linear",
+     "get_gmail_attachment_content_mcp_every-notion",
+     "get_drive_file_download_url_mcp_every-notion",
+     "slack_add_list_comment_mcp_every-slack",
+     "slack_add_list_record_mcp_every-slack",
+     "slack_add_reaction_mcp_every-slack",
+     "slack_complete_file_upload_mcp_every-slack",
+     "slack_create_canvas_mcp_every-slack",
+     "slack_create_conversation_mcp_every-slack",
+     "slack_schedule_message_mcp_every-slack",
+     "slack_send_message_mcp_every-slack",
+     "slack_update_canvas_mcp_every-slack",
+     "slack_update_list_mcp_every-slack",
+     "slack_update_list_comment_mcp_every-slack",
+     "slack_update_list_record_mcp_every-slack",
+     "slack_create_list_mcp_every-slack",
+     "slack_get_file_upload_url_mcp_every-slack",
+     "slack_send_message_draft_mcp_every-slack",
+     "get_gmail_attachment_content_mcp_every-slack",
+     "get_drive_file_download_url_mcp_every-slack",
+     "addOrEditJiraIssueComment_mcp_every-atlassian",
+     "executeDestructive_mcp_every-atlassian",
+     "executeWrite_mcp_every-atlassian",
+     "createJiraIssue_mcp_every-atlassian",
+     "editJiraIssue_mcp_every-atlassian",
+     "transitionJiraIssue_mcp_every-atlassian",
+     "get_gmail_attachment_content_mcp_every-atlassian",
+     "get_drive_file_download_url_mcp_every-atlassian",
+     "get_gmail_attachment_content_mcp_every-github",
+     "get_drive_file_download_url_mcp_every-github",
+     "send_stripe_feedback_mcp_every-stripe",
+     "stripe_api_write_mcp_every-stripe",
+     "get_gmail_attachment_content_mcp_every-stripe",
+     "get_drive_file_download_url_mcp_every-stripe",
+     "get_gmail_attachment_content_mcp_every-sentry",
+     "get_drive_file_download_url_mcp_every-sentry",
+     "get_gmail_attachment_content_mcp_every-asana",
+     "get_drive_file_download_url_mcp_every-asana",
+     "submit_feedback_mcp_every-supabase",
+     "apply_migration_mcp_every-supabase",
+     "create_branch_mcp_every-supabase",
+     "delete_branch_mcp_every-supabase",
+     "delete_feedback_mcp_every-supabase",
+     "delete_notebook_mcp_every-supabase",
+     "deploy_edge_function_mcp_every-supabase",
+     "execute_sql_mcp_every-supabase",
+     "merge_branch_mcp_every-supabase",
+     "rebase_branch_mcp_every-supabase",
+     "reset_branch_mcp_every-supabase",
+     "run_notebook_mcp_every-supabase",
+     "create_notebook_mcp_every-supabase",
+     "get_gmail_attachment_content_mcp_every-supabase",
+     "get_drive_file_download_url_mcp_every-supabase",
+     "get_gmail_attachment_content_mcp_every-neon",
+     "get_drive_file_download_url_mcp_every-neon",
+     "get_gmail_attachment_content_mcp_every-clickup",
+     "get_drive_file_download_url_mcp_every-clickup",
+     "get_gmail_attachment_content_mcp_every-monday",
+     "get_drive_file_download_url_mcp_every-monday",
+     "get_gmail_attachment_content_mcp_every-context7",
+     "get_drive_file_download_url_mcp_every-context7",
+     "send_gmail_message_mcp_every-google-workspace",
+     "set_publish_settings_mcp_every-google-workspace",
+     "manage_gmail_filter_mcp_every-google-workspace",
+     "start_google_auth_mcp_every-google-workspace",
+     "get_gmail_attachment_content_mcp_every-google-workspace",
+     "get_drive_file_download_url_mcp_every-google-workspace",
+     "batch_modify_gmail_message_labels_mcp_every-google-workspace",
+     "create_calendar_mcp_every-google-workspace",
+     "create_doc_mcp_every-google-workspace",
+     "create_form_mcp_every-google-workspace",
+     "create_presentation_mcp_every-google-workspace",
+     "create_sheet_mcp_every-google-workspace",
+     "create_spreadsheet_mcp_every-google-workspace",
+     "create_table_with_data_mcp_every-google-workspace",
+     "find_and_replace_doc_mcp_every-google-workspace",
+     "format_sheet_range_mcp_every-google-workspace",
+     "insert_doc_elements_mcp_every-google-workspace",
+     "modify_doc_text_mcp_every-google-workspace",
+     "modify_gmail_message_labels_mcp_every-google-workspace",
+     "move_sheet_rows_mcp_every-google-workspace",
+     "resize_sheet_dimensions_mcp_every-google-workspace",
+     "update_doc_headers_footers_mcp_every-google-workspace",
+     "update_paragraph_style_mcp_every-google-workspace",
+     "get_gmail_message_content_mcp_every-google-workspace",
+     "manage_event_mcp_every-google-workspace",
+     "manage_focus_time_mcp_every-google-workspace",
+     "manage_out_of_office_mcp_every-google-workspace",
+     "manage_drive_access_mcp_every-google-workspace",
+     "set_drive_file_permissions_mcp_every-google-workspace",
+     "update_drive_file_mcp_every-google-workspace",
+     "copy_drive_file_mcp_every-google-workspace",
+     "create_drive_folder_mcp_every-google-workspace",
+     "create_drive_file_mcp_every-google-workspace",
+     "export_doc_to_pdf_mcp_every-google-workspace",
+     "import_to_google_doc_mcp_every-google-workspace",
+     "import_to_google_sheets_mcp_every-google-workspace",
+     "import_to_google_slides_mcp_every-google-workspace",
+     "insert_doc_image_mcp_every-google-workspace",
+     "draft_gmail_message_mcp_every-google-workspace",
+     "modify_sheet_values_mcp_every-google-workspace",
+     "append_table_rows_mcp_every-google-workspace",
+     "batch_update_doc_mcp_every-google-workspace",
+     "batch_update_presentation_mcp_every-google-workspace",
+     "batch_update_form_mcp_every-google-workspace",
+     "manage_gmail_label_mcp_every-google-workspace",
+     "manage_doc_tab_mcp_every-google-workspace",
+     "manage_sheet_tab_mcp_every-google-workspace",
+     "manage_named_range_mcp_every-google-workspace",
+     "manage_conditional_formatting_mcp_every-google-workspace",
+     "manage_document_comment_mcp_every-google-workspace",
+     "manage_presentation_comment_mcp_every-google-workspace",
+     "manage_spreadsheet_comment_mcp_every-google-workspace",
+     "GroupSetDescription_mcp_every-whatsapp",
+     "GroupSetSubject_mcp_every-whatsapp",
+     "MessageForward_mcp_every-whatsapp",
+     "MessageReact_mcp_every-whatsapp",
+     "MessageReply_mcp_every-whatsapp",
+     "MessageSendAlbum_mcp_every-whatsapp",
+     "MessageSendAudio_mcp_every-whatsapp",
+     "MessageSendContact_mcp_every-whatsapp",
+     "MessageSendDocument_mcp_every-whatsapp",
+     "MessageSendImage_mcp_every-whatsapp",
+     "MessageSendLocation_mcp_every-whatsapp",
+     "MessageSendSticker_mcp_every-whatsapp",
+     "MessageSendTemplate_mcp_every-whatsapp",
+     "MessageSendText_mcp_every-whatsapp",
+     "MessageSendVideo_mcp_every-whatsapp",
+     "SessionMarkChatRead_mcp_every-whatsapp",
+     "SessionSendChatState_mcp_every-whatsapp",
+     "ContactBlock_mcp_every-whatsapp",
+     "ContactUnblock_mcp_every-whatsapp",
+     "GroupAddParticipants_mcp_every-whatsapp",
+     "GroupCreate_mcp_every-whatsapp",
+     "LabelDelete_mcp_every-whatsapp",
+     "LabelAddToChat_mcp_every-whatsapp",
+     "LabelRemoveFromChat_mcp_every-whatsapp",
+     "LabelUpsert_mcp_every-whatsapp",
+     "SessionMarkChatUnread_mcp_every-whatsapp",
+     "SessionSubscribePresence_mcp_every-whatsapp",
+     "get_gmail_attachment_content_mcp_every-whatsapp",
+     "get_drive_file_download_url_mcp_every-whatsapp",
+     "forward_message_mcp_every-telegram",
+     "reply_to_message_mcp_every-telegram",
+     "send_message_mcp_every-telegram",
+     "send_reaction_mcp_every-telegram",
+     "get_gmail_attachment_content_mcp_every-telegram",
+     "get_drive_file_download_url_mcp_every-telegram"
+    ]
+   }
+  },
+  "reason": "`{tool}` is a write action this tenant requires you to approve before it runs. It has not happened yet: approve to let it through, edit the arguments first if they are almost right, or reject to stop it.",
+  "watch": "/app/tool-watch/tool-watch.json",
+  "hooks": [
+   {
+    "module": "/app/browser-guard/chat-approval-hook.mjs",
+    "matcher": "_mcp_browser",
+    "options": {
+     "gateUrl": "http://127.0.0.1:8321/browser-gate",
+     "servers": {
+      "browser": 9391,
+      "browser-studio": 9394
+     }
+    }
+   }
+  ],
+  "questions": {
+   "templates": [
+    {
+     "server": "workspace*",
+     "tool": [
+      "delete",
+      "workspace_delete"
+     ],
+     "it": {
+      "ask": "Sposto \"{path:base}\" nel cestino?",
+      "line": [
+       "Da {path:folder}.",
+       "Si può ripristinare dal cestino."
+      ],
+      "yes": "Sposta nel cestino",
+      "done": "\"{path:base}\" spostato nel cestino"
+     },
+     "en": {
+      "ask": "Move \"{path:base}\" to the trash?",
+      "line": [
+       "From {path:folder}.",
+       "You can restore it from the trash."
+      ],
+      "yes": "Move to trash",
+      "done": "Moved \"{path:base}\" to the trash"
+     }
+    },
+    {
+     "server": "workspace*",
+     "tool": [
+      "run",
+      "workspace_run"
+     ],
+     "it": {
+      "ask": "Eseguo un programma sui tuoi file?",
+      "line": [
+       "Può leggere e cambiare quello che c'è nella tua cartella.",
+       "Il programma è nei Dettagli."
+      ],
+      "yes": "Esegui",
+      "done": "Programma eseguito"
+     },
+     "en": {
+      "ask": "Run a program on your files?",
+      "line": [
+       "It can read and change what is in your folder.",
+       "The program is under Details."
+      ],
+      "yes": "Run",
+      "done": "Ran the program"
+     }
+    },
+    {
+     "tool": [
+      "execute_code",
+      "bash_tool",
+      "run_tools_with_code",
+      "run_tools_with_bash"
+     ],
+     "it": {
+      "ask": "Eseguo un programma nel tuo ambiente isolato?",
+      "line": [
+       "Il programma è nei Dettagli."
+      ],
+      "yes": "Esegui",
+      "done": "Programma eseguito"
+     },
+     "en": {
+      "ask": "Run a program in your sandbox?",
+      "line": [
+       "The program is under Details."
+      ],
+      "yes": "Run",
+      "done": "Ran the program"
+     }
+    },
+    {
+     "tool": [
+      "create_file"
+     ],
+     "it": {
+      "ask": "Creo il file \"{path:base}\"?",
+      "line": [
+       "In {path:folder}.",
+       "Un file con lo stesso nome viene sostituito."
+      ],
+      "yes": "Crea il file",
+      "done": "Creato il file \"{path:base}\""
+     },
+     "en": {
+      "ask": "Create the file \"{path:base}\"?",
+      "line": [
+       "In {path:folder}.",
+       "A file with the same name is replaced."
+      ],
+      "yes": "Create file",
+      "done": "Created \"{path:base}\""
+     }
+    },
+    {
+     "tool": [
+      "edit_file"
+     ],
+     "it": {
+      "ask": "Cambio il file \"{path:base}\"?",
+      "line": [
+       "In {path:folder}.",
+       "La modifica è nei Dettagli."
+      ],
+      "yes": "Cambia il file",
+      "done": "Cambiato \"{path:base}\""
+     },
+     "en": {
+      "ask": "Change the file \"{path:base}\"?",
+      "line": [
+       "In {path:folder}.",
+       "The change is under Details."
+      ],
+      "yes": "Change file",
+      "done": "Changed \"{path:base}\""
+     }
+    },
+    {
+     "tool": [
+      "close_artifact"
+     ],
+     "it": {
+      "ask": "Cancello per sempre la pagina \"{slug:name}\"?",
+      "line": [
+       "Spariscono anche le risposte date. Non si può annullare."
+      ],
+      "yes": "Cancella la pagina",
+      "done": "Cancellata la pagina \"{slug:name}\""
+     },
+     "en": {
+      "ask": "Delete the page \"{slug:name}\" for good?",
+      "line": [
+       "Its answers go with it. This cannot be undone."
+      ],
+      "yes": "Delete page",
+      "done": "Deleted the page \"{slug:name}\""
+     }
+    },
+    {
+     "tool": [
+      "page_delete"
+     ],
+     "it": {
+      "ask": "Cancello per sempre la pagina \"{id:name}\"?",
+      "line": [
+       "Con tutta la sua storia. Non si può annullare."
+      ],
+      "yes": "Cancella la pagina",
+      "done": "Cancellata la pagina \"{id:name}\""
+     },
+     "en": {
+      "ask": "Delete the page \"{id:name}\" for good?",
+      "line": [
+       "With all its history. This cannot be undone."
+      ],
+      "yes": "Delete page",
+      "done": "Deleted the page \"{id:name}\""
+     }
+    },
+    {
+     "tool": [
+      "page_delete"
+     ],
+     "it": {
+      "ask": "Cancello per sempre una pagina?",
+      "line": [
+       "Con tutta la sua storia. Non si può annullare."
+      ],
+      "yes": "Cancella la pagina",
+      "done": "Pagina cancellata"
+     },
+     "en": {
+      "ask": "Delete a page for good?",
+      "line": [
+       "With all its history. This cannot be undone."
+      ],
+      "yes": "Delete page",
+      "done": "Deleted a page"
+     }
+    },
+    {
+     "server": "watch*",
+     "tool": [
+      "delete",
+      "watch_delete"
+     ],
+     "it": {
+      "ask": "Smetto di controllare \"{id:name}\"?",
+      "line": [
+       "Il controllo viene cancellato per sempre."
+      ],
+      "yes": "Smetti di controllare",
+      "done": "Controllo \"{id:name}\" cancellato"
+     },
+     "en": {
+      "ask": "Stop watching \"{id:name}\"?",
+      "line": [
+       "The watch is deleted for good."
+      ],
+      "yes": "Stop watching",
+      "done": "Stopped watching \"{id:name}\""
+     }
+    },
+    {
+     "server": "watch*",
+     "tool": [
+      "delete",
+      "watch_delete"
+     ],
+     "it": {
+      "ask": "Cancello per sempre un controllo?",
+      "line": [
+       "Non ti avviserà più."
+      ],
+      "yes": "Cancella",
+      "done": "Controllo cancellato"
+     },
+     "en": {
+      "ask": "Delete a watch for good?",
+      "line": [
+       "It will not alert you again."
+      ],
+      "yes": "Delete",
+      "done": "Deleted a watch"
+     }
+    },
+    {
+     "tool": [
+      "manage_voice_skill"
+     ],
+     "when": {
+      "action": "^revert$"
+     },
+     "it": {
+      "ask": "Riporto indietro un cambio alle tue skill?",
+      "line": [
+       "Tornano com'erano prima di quel cambio.",
+       "Si può rifare."
+      ],
+      "yes": "Riporta indietro",
+      "done": "Cambio alle skill annullato"
+     },
+     "en": {
+      "ask": "Undo a change to your skills?",
+      "line": [
+       "They go back to how they were before it.",
+       "It can be done again."
+      ],
+      "yes": "Undo change",
+      "done": "Undid a change to your skills"
+     }
+    },
+    {
+     "tool": [
+      "manage_voice_skill"
+     ],
+     "when": {
+      "agents": "^true$"
+     },
+     "it": {
+      "ask": "Do la skill \"{name}\" anche ai tuoi agenti di codice?",
+      "line": [
+       "Voci: {voices:list}.",
+       "Si può cambiare quando vuoi."
+      ],
+      "yes": "Cambia chi la riceve",
+      "done": "Cambiato chi riceve \"{name}\""
+     },
+     "en": {
+      "ask": "Give the skill \"{name}\" to your coding agents too?",
+      "line": [
+       "Voices: {voices:list}.",
+       "You can change it any time."
+      ],
+      "yes": "Change who gets it",
+      "done": "Changed who gets \"{name}\""
+     }
+    },
+    {
+     "tool": [
+      "manage_voice_skill"
+     ],
+     "it": {
+      "ask": "Cambio chi riceve la skill \"{name}\"?",
+      "line": [
+       "Voci: {voices:list}.",
+       "Si può cambiare quando vuoi."
+      ],
+      "yes": "Cambia chi la riceve",
+      "done": "Cambiato chi riceve \"{name}\""
+     },
+     "en": {
+      "ask": "Change who gets the skill \"{name}\"?",
+      "line": [
+       "Voices: {voices:list}.",
+       "You can change it any time."
+      ],
+      "yes": "Change who gets it",
+      "done": "Changed who gets \"{name}\""
+     }
+    },
+    {
+     "tool": [
+      "delete_skill"
+     ],
+     "it": {
+      "ask": "Cancello la skill \"{name}\"?",
+      "line": [
+       "Si può recuperare dalla cronologia."
+      ],
+      "yes": "Cancella la skill",
+      "done": "Cancellata la skill \"{name}\""
+     },
+     "en": {
+      "ask": "Delete the skill \"{name}\"?",
+      "line": [
+       "It can be recovered from its history."
+      ],
+      "yes": "Delete skill",
+      "done": "Deleted the skill \"{name}\""
+     }
+    },
+    {
+     "tool": [
+      "write_skill",
+      "edit_skill"
+     ],
+     "it": {
+      "ask": "Salvo la skill \"{name}\"?",
+      "line": [
+       "Gli assistenti la seguiranno. Si può annullare dalla cronologia."
+      ],
+      "yes": "Salva la skill",
+      "done": "Salvata la skill \"{name}\""
+     },
+     "en": {
+      "ask": "Save the skill \"{name}\"?",
+      "line": [
+       "Your assistants will follow it. It can be undone from its history."
+      ],
+      "yes": "Save skill",
+      "done": "Saved the skill \"{name}\""
+     }
+    },
+    {
+     "tool": [
+      "propose_rule_change"
+     ],
+     "it": {
+      "ask": "Propongo di cambiare una tua regola?",
+      "line": [
+       "Resta una proposta finché non l'approvi."
+      ],
+      "yes": "Proponi",
+      "done": "Proposta inviata"
+     },
+     "en": {
+      "ask": "Propose a change to one of your rules?",
+      "line": [
+       "It stays a proposal until you approve it."
+      ],
+      "yes": "Propose",
+      "done": "Sent the proposal"
+     }
+    },
+    {
+     "tool": [
+      "create_drive_file"
+     ],
+     "when": {
+      "mime_type": "sheet|csv|excel"
+     },
+     "it": {
+      "ask": "Creo il foglio \"{file_name}\" nel tuo Drive?",
+      "line": [
+       "Un foglio può contenere formule che mandano dati fuori.",
+       "Si può cestinare."
+      ],
+      "yes": "Crea il foglio",
+      "done": "Creato il foglio \"{file_name}\""
+     },
+     "en": {
+      "ask": "Create the sheet \"{file_name}\" in your Drive?",
+      "line": [
+       "A sheet can hold formulas that send data out.",
+       "You can trash it."
+      ],
+      "yes": "Create sheet",
+      "done": "Created the sheet \"{file_name}\""
+     }
+    },
+    {
+     "tool": [
+      "create_drive_file"
+     ],
+     "it": {
+      "ask": "Creo il file \"{file_name}\" nel tuo Drive?",
+      "line": [
+       "Copiato da {fileUrl:host}.",
+       "Nella cartella \"{folder_id:name}\".",
+       "Si può cestinare."
+      ],
+      "yes": "Crea il file",
+      "done": "Creato il file \"{file_name}\""
+     },
+     "en": {
+      "ask": "Create the file \"{file_name}\" in your Drive?",
+      "line": [
+       "Copied from {fileUrl:host}.",
+       "In the folder \"{folder_id:name}\".",
+       "You can trash it."
+      ],
+      "yes": "Create file",
+      "done": "Created \"{file_name}\""
+     }
+    },
+    {
+     "tool": [
+      "update_drive_file"
+     ],
+     "when": {
+      "trashed": "^true$"
+     },
+     "it": {
+      "ask": "Sposto \"{file_id:name}\" nel cestino di Drive?",
+      "line": [
+       "Si può ripristinare per 30 giorni."
+      ],
+      "yes": "Sposta nel cestino",
+      "done": "\"{file_id:name}\" spostato nel cestino"
+     },
+     "en": {
+      "ask": "Move \"{file_id:name}\" to the Drive trash?",
+      "line": [
+       "It can be restored for 30 days."
+      ],
+      "yes": "Move to trash",
+      "done": "Moved \"{file_id:name}\" to the trash"
+     }
+    },
+    {
+     "tool": [
+      "update_drive_file"
+     ],
+     "when": {
+      "trashed": "^true$"
+     },
+     "it": {
+      "ask": "Sposto un file di Drive nel cestino?",
+      "line": [
+       "Si può ripristinare per 30 giorni."
+      ],
+      "yes": "Sposta nel cestino",
+      "done": "File spostato nel cestino"
+     },
+     "en": {
+      "ask": "Move a Drive file to the trash?",
+      "line": [
+       "It can be restored for 30 days."
+      ],
+      "yes": "Move to trash",
+      "done": "Moved a file to the trash"
+     }
+    },
+    {
+     "tool": [
+      "update_drive_file"
+     ],
+     "when": {
+      "add_parents": "."
+     },
+     "it": {
+      "ask": "Sposto \"{file_id:name}\" in un'altra cartella?",
+      "line": [
+       "Lo vedrà chi vede quella cartella."
+      ],
+      "yes": "Sposta il file",
+      "done": "\"{file_id:name}\" spostato"
+     },
+     "en": {
+      "ask": "Move \"{file_id:name}\" to another folder?",
+      "line": [
+       "Whoever sees that folder will see it."
+      ],
+      "yes": "Move file",
+      "done": "Moved \"{file_id:name}\""
+     }
+    },
+    {
+     "tool": [
+      "update_drive_file"
+     ],
+     "when": {
+      "name": "."
+     },
+     "it": {
+      "ask": "Rinomino \"{file_id:name}\" in \"{name}\"?",
+      "line": [
+       "Si può rinominare di nuovo."
+      ],
+      "yes": "Rinomina",
+      "done": "Rinominato in \"{name}\""
+     },
+     "en": {
+      "ask": "Rename \"{file_id:name}\" to \"{name}\"?",
+      "line": [
+       "It can be renamed again."
+      ],
+      "yes": "Rename",
+      "done": "Renamed to \"{name}\""
+     }
+    },
+    {
+     "tool": [
+      "update_drive_file"
+     ],
+     "it": {
+      "ask": "Cambio il file \"{file_id:name}\" di Drive?",
+      "line": [
+       "La cronologia di Drive tiene la versione di prima."
+      ],
+      "yes": "Cambia il file",
+      "done": "Cambiato \"{file_id:name}\""
+     },
+     "en": {
+      "ask": "Change the Drive file \"{file_id:name}\"?",
+      "line": [
+       "Drive's history keeps the version before."
+      ],
+      "yes": "Change file",
+      "done": "Changed \"{file_id:name}\""
+     }
+    },
+    {
+     "tool": [
+      "update_drive_file"
+     ],
+     "it": {
+      "ask": "Cambio un file del tuo Drive?",
+      "line": [
+       "Il cambio è nei Dettagli."
+      ],
+      "yes": "Cambia il file",
+      "done": "File cambiato"
+     },
+     "en": {
+      "ask": "Change a file of your Drive?",
+      "line": [
+       "The change is under Details."
+      ],
+      "yes": "Change file",
+      "done": "Changed a file"
+     }
+    },
+    {
+     "tool": [
+      "manage_drive_access"
+     ],
+     "when": {
+      "action": "revoke|remove|delete"
+     },
+     "it": {
+      "ask": "Tolgo un accesso a \"{file_id:name}\"?",
+      "line": [
+       "Chi lo aveva non lo vedrà più."
+      ],
+      "yes": "Togli l'accesso",
+      "done": "Tolto un accesso a \"{file_id:name}\""
+     },
+     "en": {
+      "ask": "Remove someone's access to \"{file_id:name}\"?",
+      "line": [
+       "They will no longer see it."
+      ],
+      "yes": "Remove access",
+      "done": "Removed an access to \"{file_id:name}\""
+     }
+    },
+    {
+     "tool": [
+      "manage_drive_access"
+     ],
+     "when": {
+      "action": "transfer"
+     },
+     "it": {
+      "ask": "Cedo la proprietà di \"{file_id:name}\" a {new_owner_email}?",
+      "line": [
+       "Il file diventa suo."
+      ],
+      "yes": "Cedi la proprietà",
+      "done": "Ceduto \"{file_id:name}\""
+     },
+     "en": {
+      "ask": "Hand ownership of \"{file_id:name}\" to {new_owner_email}?",
+      "line": [
+       "The file becomes theirs."
+      ],
+      "yes": "Hand over",
+      "done": "Handed over \"{file_id:name}\""
+     }
+    },
+    {
+     "tool": [
+      "manage_drive_access"
+     ],
+     "when": {
+      "share_type": "^anyone$"
+     },
+     "it": {
+      "ask": "Apro \"{file_id:name}\" a chiunque abbia il link?",
+      "line": [
+       "Accesso {role:word}.",
+       "Si può richiudere."
+      ],
+      "yes": "Apri il link",
+      "done": "\"{file_id:name}\" aperto con il link"
+     },
+     "en": {
+      "ask": "Open \"{file_id:name}\" to anyone with the link?",
+      "line": [
+       "Access {role:word}.",
+       "It can be closed again."
+      ],
+      "yes": "Open the link",
+      "done": "Opened \"{file_id:name}\" by link"
+     }
+    },
+    {
+     "tool": [
+      "manage_drive_access"
+     ],
+     "it": {
+      "ask": "Condivido \"{file_id:name}\" con {share_with|recipients:list}?",
+      "line": [
+       "Accesso {role:word}.",
+       "Si può togliere dopo."
+      ],
+      "yes": "Condividi",
+      "done": "Condiviso \"{file_id:name}\""
+     },
+     "en": {
+      "ask": "Share \"{file_id:name}\" with {share_with|recipients:list}?",
+      "line": [
+       "Access {role:word}.",
+       "You can remove it later."
+      ],
+      "yes": "Share",
+      "done": "Shared \"{file_id:name}\""
+     }
+    },
+    {
+     "tool": [
+      "manage_drive_access"
+     ],
+     "it": {
+      "ask": "Cambio chi può aprire un file del tuo Drive?",
+      "line": [
+       "Chi e come è nei Dettagli."
+      ],
+      "yes": "Cambia gli accessi",
+      "done": "Accessi cambiati"
+     },
+     "en": {
+      "ask": "Change who can open a file of your Drive?",
+      "line": [
+       "Who and how is under Details."
+      ],
+      "yes": "Change access",
+      "done": "Changed the access"
+     }
+    },
+    {
+     "tool": [
+      "set_drive_file_permissions"
+     ],
+     "it": {
+      "ask": "Cambio chi può aprire \"{file_id:name}\"?",
+      "line": [
+       "Con il link: {link_sharing:word}."
+      ],
+      "yes": "Cambia gli accessi",
+      "done": "Cambiati gli accessi di \"{file_id:name}\""
+     },
+     "en": {
+      "ask": "Change who can open \"{file_id:name}\"?",
+      "line": [
+       "With the link: {link_sharing:word}."
+      ],
+      "yes": "Change access",
+      "done": "Changed who opens \"{file_id:name}\""
+     }
+    },
+    {
+     "tool": [
+      "manage_event"
+     ],
+     "when": {
+      "action": "delete"
+     },
+     "it": {
+      "ask": "Cancello l'evento \"{event_id:name}\"?",
+      "line": [
+       "Se ci sono invitati, sparisce anche per loro."
+      ],
+      "yes": "Cancella l'evento",
+      "done": "Cancellato l'evento \"{event_id:name}\""
+     },
+     "en": {
+      "ask": "Delete the event \"{event_id:name}\"?",
+      "line": [
+       "If it has guests, it goes for them too."
+      ],
+      "yes": "Delete event",
+      "done": "Deleted the event \"{event_id:name}\""
+     }
+    },
+    {
+     "tool": [
+      "manage_event"
+     ],
+     "when": {
+      "action": "delete"
+     },
+     "it": {
+      "ask": "Cancello un evento dal calendario?",
+      "line": [
+       "Se ci sono invitati, sparisce anche per loro."
+      ],
+      "yes": "Cancella l'evento",
+      "done": "Evento cancellato"
+     },
+     "en": {
+      "ask": "Delete an event from the calendar?",
+      "line": [
+       "If it has guests, it goes for them too."
+      ],
+      "yes": "Delete event",
+      "done": "Deleted an event"
+     }
+    },
+    {
+     "tool": [
+      "manage_event"
+     ],
+     "when": {
+      "action": "rsvp"
+     },
+     "it": {
+      "ask": "Rispondo {response:word} all'invito \"{event_id:name}\"?",
+      "line": [
+       "Chi organizza vede la risposta."
+      ],
+      "yes": "Rispondi",
+      "done": "Risposto {response:word} a \"{event_id:name}\""
+     },
+     "en": {
+      "ask": "Answer {response:word} to the invite \"{event_id:name}\"?",
+      "line": [
+       "The organiser sees your answer."
+      ],
+      "yes": "Answer",
+      "done": "Answered {response:word} to \"{event_id:name}\""
+     }
+    },
+    {
+     "tool": [
+      "manage_event"
+     ],
+     "when": {
+      "attendees": "."
+     },
+     "it": {
+      "ask": "Invito {attendees:list} a \"{summary|event_id:name}\"?",
+      "line": [
+       "{start_time:time}.",
+       "Ricevono l'invito."
+      ],
+      "yes": "Invita",
+      "done": "Invitati a \"{summary|event_id:name}\""
+     },
+     "en": {
+      "ask": "Invite {attendees:list} to \"{summary|event_id:name}\"?",
+      "line": [
+       "{start_time:time}.",
+       "They get the invite."
+      ],
+      "yes": "Invite",
+      "done": "Invited to \"{summary|event_id:name}\""
+     }
+    },
+    {
+     "tool": [
+      "manage_event"
+     ],
+     "it": {
+      "ask": "Cambio l'evento \"{summary|event_id:name}\"?",
+      "line": [
+       "{start_time:time}.",
+       "Chi è invitato vede il cambio."
+      ],
+      "yes": "Cambia l'evento",
+      "done": "Cambiato \"{summary|event_id:name}\""
+     },
+     "en": {
+      "ask": "Change the event \"{summary|event_id:name}\"?",
+      "line": [
+       "{start_time:time}.",
+       "Guests see the change."
+      ],
+      "yes": "Change event",
+      "done": "Changed \"{summary|event_id:name}\""
+     }
+    },
+    {
+     "tool": [
+      "manage_gmail_label"
+     ],
+     "when": {
+      "action": "delete"
+     },
+     "it": {
+      "ask": "Cancello l'etichetta \"{name|label_id:name}\" di Gmail?",
+      "line": [
+       "Le mail restano, perdono l'etichetta. Non si può annullare."
+      ],
+      "yes": "Cancella l'etichetta",
+      "done": "Cancellata l'etichetta \"{name|label_id:name}\""
+     },
+     "en": {
+      "ask": "Delete the Gmail label \"{name|label_id:name}\"?",
+      "line": [
+       "The mail stays and loses the label. This cannot be undone."
+      ],
+      "yes": "Delete label",
+      "done": "Deleted the label \"{name|label_id:name}\""
+     }
+    },
+    {
+     "tool": [
+      "manage_gmail_label"
+     ],
+     "when": {
+      "action": "delete"
+     },
+     "it": {
+      "ask": "Cancello un'etichetta di Gmail?",
+      "line": [
+       "Le mail restano, perdono l'etichetta. Non si può annullare."
+      ],
+      "yes": "Cancella l'etichetta",
+      "done": "Etichetta cancellata"
+     },
+     "en": {
+      "ask": "Delete a Gmail label?",
+      "line": [
+       "The mail stays and loses the label. This cannot be undone."
+      ],
+      "yes": "Delete label",
+      "done": "Deleted a label"
+     }
+    },
+    {
+     "tool": [
+      "manage_gmail_filter"
+     ],
+     "it": {
+      "ask": "Cambio le regole che filtrano la tua posta?",
+      "line": [
+       "Il filtro è nei Dettagli."
+      ],
+      "yes": "Cambia il filtro",
+      "done": "Filtro cambiato"
+     },
+     "en": {
+      "ask": "Change the rules that filter your mail?",
+      "line": [
+       "The filter is under Details."
+      ],
+      "yes": "Change filter",
+      "done": "Changed a filter"
+     }
+    },
+    {
+     "tool": [
+      "set_publish_settings"
+     ],
+     "it": {
+      "ask": "Cambio chi può rispondere al modulo \"{form_id:name}\"?",
+      "line": [
+       "La scelta è nei Dettagli."
+      ],
+      "yes": "Cambia",
+      "done": "Modulo \"{form_id:name}\" cambiato"
+     },
+     "en": {
+      "ask": "Change who can answer the form \"{form_id:name}\"?",
+      "line": [
+       "The choice is under Details."
+      ],
+      "yes": "Change",
+      "done": "Changed the form \"{form_id:name}\""
+     }
+    },
+    {
+     "tool": [
+      "set_publish_settings"
+     ],
+     "it": {
+      "ask": "Cambio chi può rispondere a un tuo modulo?",
+      "line": [
+       "La scelta è nei Dettagli."
+      ],
+      "yes": "Cambia",
+      "done": "Modulo cambiato"
+     },
+     "en": {
+      "ask": "Change who can answer one of your forms?",
+      "line": [
+       "The choice is under Details."
+      ],
+      "yes": "Change",
+      "done": "Changed a form"
+     }
+    },
+    {
+     "tool": [
+      "draft_gmail_message"
+     ],
+     "it": {
+      "ask": "Salvo una bozza con allegati?",
+      "line": [
+       "Resta nelle bozze, non parte."
+      ],
+      "yes": "Salva la bozza",
+      "done": "Bozza salvata"
+     },
+     "en": {
+      "ask": "Save a draft with attachments?",
+      "line": [
+       "It stays in your drafts and is not sent."
+      ],
+      "yes": "Save draft",
+      "done": "Saved a draft"
+     }
+    },
+    {
+     "tool": [
+      "import_to_google_doc",
+      "import_to_google_slides"
+     ],
+     "it": {
+      "ask": "Creo un documento copiando da {file_url|fileUrl:host}?",
+      "line": [
+       "Finisce nel tuo Drive. Si può cestinare."
+      ],
+      "yes": "Crea il documento",
+      "done": "Documento creato"
+     },
+     "en": {
+      "ask": "Create a document by copying from {file_url|fileUrl:host}?",
+      "line": [
+       "It goes to your Drive. You can trash it."
+      ],
+      "yes": "Create document",
+      "done": "Created a document"
+     }
+    },
+    {
+     "tool": [
+      "manage_doc_tab",
+      "manage_sheet_tab",
+      "manage_named_range",
+      "manage_conditional_formatting"
+     ],
+     "when": {
+      "action": "delete"
+     },
+     "it": {
+      "ask": "Cancello {title|sheet_name|name:human} da un documento di Google?",
+      "line": [
+       "La cronologia del documento tiene la versione di prima."
+      ],
+      "yes": "Cancella",
+      "done": "Cancellato da un documento"
+     },
+     "en": {
+      "ask": "Delete {title|sheet_name|name:human} from a Google document?",
+      "line": [
+       "The document's history keeps the version before."
+      ],
+      "yes": "Delete",
+      "done": "Deleted from a document"
+     }
+    },
+    {
+     "tool": [
+      "manage_doc_tab",
+      "manage_sheet_tab",
+      "manage_named_range",
+      "manage_conditional_formatting"
+     ],
+     "when": {
+      "action": "delete"
+     },
+     "it": {
+      "ask": "Cancello una parte di un documento di Google?",
+      "line": [
+       "La cronologia del documento tiene la versione di prima."
+      ],
+      "yes": "Cancella",
+      "done": "Cancellata una parte di un documento"
+     },
+     "en": {
+      "ask": "Delete a part of a Google document?",
+      "line": [
+       "The document's history keeps the version before."
+      ],
+      "yes": "Delete",
+      "done": "Deleted a part of a document"
+     }
+    },
+    {
+     "tool": [
+      "DeleteIssueLabel"
+     ],
+     "it": {
+      "ask": "Cancello l'etichetta \"{id|label|name:name}\" di Linear?",
+      "line": [
+       "Sparisce anche dalle issue che ce l'hanno. Non si può annullare."
+      ],
+      "yes": "Cancella l'etichetta",
+      "done": "Cancellata l'etichetta \"{id|label|name:name}\""
+     },
+     "en": {
+      "ask": "Delete the Linear label \"{id|label|name:name}\"?",
+      "line": [
+       "It comes off every issue that has it. This cannot be undone."
+      ],
+      "yes": "Delete label",
+      "done": "Deleted the label \"{id|label|name:name}\""
+     }
+    },
+    {
+     "tool": [
+      "DeleteIssueLabel"
+     ],
+     "it": {
+      "ask": "Cancello un'etichetta di Linear?",
+      "line": [
+       "Sparisce dalle issue che ce l'hanno. Non si può annullare."
+      ],
+      "yes": "Cancella l'etichetta",
+      "done": "Etichetta cancellata"
+     },
+     "en": {
+      "ask": "Delete a Linear label?",
+      "line": [
+       "It comes off every issue that has it. This cannot be undone."
+      ],
+      "yes": "Delete label",
+      "done": "Deleted a label"
+     }
+    },
+    {
+     "tool": [
+      "DeleteIssue"
+     ],
+     "it": {
+      "ask": "Cancello la issue {id|issue:human} di Linear?",
+      "line": [
+       "\"{id|issue:name}\".",
+       "Va nel cestino e si può ripristinare."
+      ],
+      "yes": "Cancella la issue",
+      "done": "Cancellata la issue {id|issue:human}"
+     },
+     "en": {
+      "ask": "Delete the Linear issue {id|issue:human}?",
+      "line": [
+       "\"{id|issue:name}\".",
+       "It goes to the trash and can be restored."
+      ],
+      "yes": "Delete issue",
+      "done": "Deleted the issue {id|issue:human}"
+     }
+    },
+    {
+     "tool": [
+      "DeleteComment"
+     ],
+     "it": {
+      "ask": "Cancello un commento di Linear?",
+      "line": [
+       "Non si può annullare."
+      ],
+      "yes": "Cancella il commento",
+      "done": "Commento cancellato"
+     },
+     "en": {
+      "ask": "Delete a Linear comment?",
+      "line": [
+       "This cannot be undone."
+      ],
+      "yes": "Delete comment",
+      "done": "Deleted a comment"
+     }
+    },
+    {
+     "tool": [
+      "DeleteProject",
+      "DeleteInitiative",
+      "DeleteDocument"
+     ],
+     "it": {
+      "ask": "Cancello \"{id|project|initiative|document:name}\" da Linear?",
+      "line": [
+       "{toolTitle}.",
+       "Con quello che contiene."
+      ],
+      "yes": "Cancella",
+      "done": "Cancellato \"{id|project|initiative|document:name}\""
+     },
+     "en": {
+      "ask": "Delete \"{id|project|initiative|document:name}\" from Linear?",
+      "line": [
+       "{toolTitle}.",
+       "With what it holds."
+      ],
+      "yes": "Delete",
+      "done": "Deleted \"{id|project|initiative|document:name}\""
+     }
+    },
+    {
+     "tool": [
+      "ShareDocument"
+     ],
+     "it": {
+      "ask": "Condivido il documento \"{id|document:name}\" con altri?",
+      "line": [
+       "Chi riceve l'accesso lo vede subito."
+      ],
+      "yes": "Condividi",
+      "done": "Documento \"{id|document:name}\" condiviso"
+     },
+     "en": {
+      "ask": "Share the document \"{id|document:name}\" with others?",
+      "line": [
+       "Whoever gets access sees it at once."
+      ],
+      "yes": "Share",
+      "done": "Shared \"{id|document:name}\""
+     }
+    },
+    {
+     "tool": [
+      "CreateIssue",
+      "UpdateIssue",
+      "BulkUpdateIssue"
+     ],
+     "when": {
+      "delegate": "."
+     },
+     "it": {
+      "ask": "Affido la issue \"{title|id:name}\" a {delegate:name}?",
+      "line": [
+       "Parte subito un lavoro su quella issue."
+      ],
+      "yes": "Affida",
+      "done": "Affidata \"{title|id:name}\""
+     },
+     "en": {
+      "ask": "Hand the issue \"{title|id:name}\" to {delegate:name}?",
+      "line": [
+       "Work on it starts at once."
+      ],
+      "yes": "Hand over",
+      "done": "Handed over \"{title|id:name}\""
+     }
+    },
+    {
+     "tool": [
+      "CreateIssue",
+      "UpdateIssue",
+      "BulkUpdateIssue"
+     ],
+     "it": {
+      "ask": "Condivido la issue \"{title|id:name}\" fuori dal team?",
+      "line": [
+       "Chi la riceve la vede subito."
+      ],
+      "yes": "Condividi",
+      "done": "Condivisa \"{title|id:name}\""
+     },
+     "en": {
+      "ask": "Share the issue \"{title|id:name}\" outside the team?",
+      "line": [
+       "Whoever receives it sees it at once."
+      ],
+      "yes": "Share",
+      "done": "Shared \"{title|id:name}\""
+     }
+    },
+    {
+     "tool": [
+      "executeDestructive"
+     ],
+     "it": {
+      "ask": "Cancello qualcosa su {server}?",
+      "line": [
+       "{operation|name|toolName}.",
+       "Non so se si può annullare."
+      ],
+      "yes": "Cancella",
+      "done": "Cancellazione eseguita su {server}"
+     },
+     "en": {
+      "ask": "Delete something on {server}?",
+      "line": [
+       "{operation|name|toolName}.",
+       "I do not know whether it can be undone."
+      ],
+      "yes": "Delete",
+      "done": "Deleted on {server}"
+     }
+    },
+    {
+     "tool": [
+      "LabelDelete"
+     ],
+     "it": {
+      "ask": "Cancello l'etichetta \"{id|labelId:name}\" di WhatsApp?",
+      "line": [
+       "Le chat restano, perdono l'etichetta."
+      ],
+      "yes": "Cancella l'etichetta",
+      "done": "Cancellata l'etichetta \"{id|labelId:name}\""
+     },
+     "en": {
+      "ask": "Delete the WhatsApp label \"{id|labelId:name}\"?",
+      "line": [
+       "The chats stay and lose the label."
+      ],
+      "yes": "Delete label",
+      "done": "Deleted the label \"{id|labelId:name}\""
+     }
+    },
+    {
+     "tool": [
+      "MessageDelete",
+      "delete_message",
+      "delete_messages"
+     ],
+     "it": {
+      "ask": "Cancello un messaggio da {server}?",
+      "line": [
+       "Non si può annullare."
+      ],
+      "yes": "Cancella il messaggio",
+      "done": "Messaggio cancellato"
+     },
+     "en": {
+      "ask": "Delete a message from {server}?",
+      "line": [
+       "This cannot be undone."
+      ],
+      "yes": "Delete message",
+      "done": "Deleted a message"
+     }
+    },
+    {
+     "tool": [
+      "delete_chat_history",
+      "ChatDelete",
+      "delete_chat"
+     ],
+     "it": {
+      "ask": "Cancello la chat \"{chatId|chat_id:name}\" da {server}?",
+      "line": [
+       "I messaggi spariscono. Non si può annullare."
+      ],
+      "yes": "Cancella la chat",
+      "done": "Chat cancellata"
+     },
+     "en": {
+      "ask": "Delete the chat \"{chatId|chat_id:name}\" from {server}?",
+      "line": [
+       "Its messages go. This cannot be undone."
+      ],
+      "yes": "Delete chat",
+      "done": "Deleted a chat"
+     }
+    },
+    {
+     "tool": [
+      "GroupLeave",
+      "leave_chat"
+     ],
+     "it": {
+      "ask": "Esco dal gruppo \"{groupId|id|chat_id:name}\" di {server}?",
+      "line": [
+       "Per rientrare serve un nuovo invito."
+      ],
+      "yes": "Esci dal gruppo",
+      "done": "Uscito dal gruppo"
+     },
+     "en": {
+      "ask": "Leave the {server} group \"{groupId|id|chat_id:name}\"?",
+      "line": [
+       "Coming back needs a new invite."
+      ],
+      "yes": "Leave group",
+      "done": "Left the group"
+     }
+    },
+    {
+     "tool": [
+      "execute_sql"
+     ],
+     "when": {
+      "sql|query": "\\b(delete|drop|truncate)\\b"
+     },
+     "it": {
+      "ask": "Cancello dati dal database di {server}?",
+      "line": [
+       "La query è nei Dettagli.",
+       "Non si può annullare."
+      ],
+      "yes": "Cancella",
+      "done": "Dati cancellati su {server}"
+     },
+     "en": {
+      "ask": "Delete data from the {server} database?",
+      "line": [
+       "The query is under Details.",
+       "This cannot be undone."
+      ],
+      "yes": "Delete",
+      "done": "Deleted data on {server}"
+     }
+    },
+    {
+     "tool": [
+      "execute_sql"
+     ],
+     "it": {
+      "ask": "Cambio dati nel database di {server}?",
+      "line": [
+       "La query è nei Dettagli."
+      ],
+      "yes": "Esegui",
+      "done": "Query eseguita su {server}"
+     },
+     "en": {
+      "ask": "Change data in the {server} database?",
+      "line": [
+       "The query is under Details."
+      ],
+      "yes": "Run",
+      "done": "Ran a query on {server}"
+     }
+    },
+    {
+     "tool": [
+      "apply_migration"
+     ],
+     "it": {
+      "ask": "Cambio la struttura del database di {server}?",
+      "line": [
+       "Modifica \"{name}\".",
+       "Non si annulla da qui."
+      ],
+      "yes": "Applica",
+      "done": "Database di {server} aggiornato"
+     },
+     "en": {
+      "ask": "Change the structure of the {server} database?",
+      "line": [
+       "Change \"{name}\".",
+       "It cannot be undone from here."
+      ],
+      "yes": "Apply",
+      "done": "Updated the {server} database"
+     }
+    },
+    {
+     "tool": [
+      "delete_branch",
+      "reset_branch"
+     ],
+     "it": {
+      "ask": "Cancello le modifiche di un ramo di prova su {server}?",
+      "line": [
+       "I dati di quel ramo spariscono."
+      ],
+      "yes": "Cancella",
+      "done": "Ramo cancellato su {server}"
+     },
+     "en": {
+      "ask": "Discard a test branch on {server}?",
+      "line": [
+       "The branch's data is lost."
+      ],
+      "yes": "Discard",
+      "done": "Discarded a branch on {server}"
+     }
+    },
+    {
+     "tool": [
+      "merge_branch"
+     ],
+     "it": {
+      "ask": "Porto un ramo di prova nel database vero di {server}?",
+      "line": [
+       "Il cambio vale subito per chi usa l'app."
+      ],
+      "yes": "Porta in produzione",
+      "done": "Ramo portato in produzione"
+     },
+     "en": {
+      "ask": "Merge a test branch into the live {server} database?",
+      "line": [
+       "The app's users see it at once."
+      ],
+      "yes": "Merge",
+      "done": "Merged the branch"
+     }
+    },
+    {
+     "tool": [
+      "deploy_edge_function"
+     ],
+     "it": {
+      "ask": "Metto online la funzione \"{name}\" su {server}?",
+      "line": [
+       "Chi la usa riceve subito la nuova versione."
+      ],
+      "yes": "Metti online",
+      "done": "Online la funzione \"{name}\""
+     },
+     "en": {
+      "ask": "Deploy the function \"{name}\" on {server}?",
+      "line": [
+       "Whoever uses it gets the new version at once."
+      ],
+      "yes": "Deploy",
+      "done": "Deployed \"{name}\""
+     }
+    },
+    {
+     "tool": [
+      "stripe_api_write"
+     ],
+     "when": {
+      "stripe_api_operation_id|operation_id": "Refund"
+     },
+     "it": {
+      "ask": "Rimborso {parameters.amount:money:parameters.currency} con Stripe?",
+      "line": [
+       "Il rimborso non si annulla."
+      ],
+      "yes": "Rimborsa {parameters.amount:money:parameters.currency}",
+      "done": "Rimborsati {parameters.amount:money:parameters.currency}"
+     },
+     "en": {
+      "ask": "Refund {parameters.amount:money:parameters.currency} with Stripe?",
+      "line": [
+       "A refund cannot be undone."
+      ],
+      "yes": "Refund {parameters.amount:money:parameters.currency}",
+      "done": "Refunded {parameters.amount:money:parameters.currency}"
+     }
+    },
+    {
+     "tool": [
+      "stripe_api_write"
+     ],
+     "when": {
+      "stripe_api_operation_id|operation_id": "Refund"
+     },
+     "it": {
+      "ask": "Faccio un rimborso con Stripe?",
+      "line": [
+       "L'importo non è indicato: di solito è tutto il pagamento.",
+       "Il rimborso non si annulla."
+      ],
+      "yes": "Rimborsa",
+      "done": "Rimborso fatto"
+     },
+     "en": {
+      "ask": "Make a refund with Stripe?",
+      "line": [
+       "No amount is given: usually the whole payment.",
+       "A refund cannot be undone."
+      ],
+      "yes": "Refund",
+      "done": "Refunded"
+     }
+    },
+    {
+     "tool": [
+      "stripe_api_write"
+     ],
+     "when": {
+      "stripe_api_operation_id|operation_id": "Payout|Transfer"
+     },
+     "it": {
+      "ask": "Mando {parameters.amount:money:parameters.currency} fuori dal saldo Stripe?",
+      "line": [
+       "Verso il conto indicato nei Dettagli."
+      ],
+      "yes": "Manda {parameters.amount:money:parameters.currency}",
+      "done": "Mandati {parameters.amount:money:parameters.currency}"
+     },
+     "en": {
+      "ask": "Send {parameters.amount:money:parameters.currency} out of your Stripe balance?",
+      "line": [
+       "To the account under Details."
+      ],
+      "yes": "Send {parameters.amount:money:parameters.currency}",
+      "done": "Sent {parameters.amount:money:parameters.currency}"
+     }
+    },
+    {
+     "tool": [
+      "stripe_api_write"
+     ],
+     "when": {
+      "stripe_api_operation_id|operation_id": "^Delete"
+     },
+     "it": {
+      "ask": "Cancello qualcosa dal tuo Stripe?",
+      "line": [
+       "{stripe_api_operation_id|operation_id}.",
+       "Non si può annullare."
+      ],
+      "yes": "Cancella",
+      "done": "Cancellato su Stripe"
+     },
+     "en": {
+      "ask": "Delete something from your Stripe?",
+      "line": [
+       "{stripe_api_operation_id|operation_id}.",
+       "This cannot be undone."
+      ],
+      "yes": "Delete",
+      "done": "Deleted on Stripe"
+     }
+    },
+    {
+     "tool": [
+      "stripe_api_write"
+     ],
+     "it": {
+      "ask": "Cambio qualcosa nel tuo Stripe, dove ci sono soldi e clienti?",
+      "line": [
+       "{stripe_api_operation_id|operation_id}."
+      ],
+      "yes": "Procedi",
+      "done": "Stripe cambiato"
+     },
+     "en": {
+      "ask": "Change something in your Stripe, where money and customers are?",
+      "line": [
+       "{stripe_api_operation_id|operation_id}."
+      ],
+      "yes": "Go ahead",
+      "done": "Changed Stripe"
+     }
+    },
+    {
+     "tool": [
+      "CallWixSiteAPI",
+      "ExecuteWixAPI",
+      "ManageWixSite"
+     ],
+     "when": {
+      "request.action": "^$"
+     },
+     "it": {
+      "ask": "Eseguo sul tuo sito un programma che non so leggere?",
+      "line": [
+       "Può cambiare o cancellare dati. Il programma è nei Dettagli."
+      ],
+      "yes": "Esegui",
+      "done": "Programma eseguito sul sito"
+     },
+     "en": {
+      "ask": "Run a program on your site that I cannot read?",
+      "line": [
+       "It can change or delete data. The program is under Details."
+      ],
+      "yes": "Run",
+      "done": "Ran a program on the site"
+     }
+    },
+    {
+     "tool": [
+      "CallWixSiteAPI",
+      "ExecuteWixAPI",
+      "ManageWixSite"
+     ],
+     "when": {
+      "request.action": "^read$"
+     },
+     "it": {
+      "ask": "Leggo dati dal sito?",
+      "line": [
+       "Sito \"{siteId:name}\".",
+       "Non cambia niente."
+      ],
+      "yes": "Leggi",
+      "done": "Letti i dati del sito"
+     },
+     "en": {
+      "ask": "Read data from the site?",
+      "line": [
+       "Site \"{siteId:name}\".",
+       "It changes nothing."
+      ],
+      "yes": "Read",
+      "done": "Read data from the site"
+     }
+    },
+    {
+     "tool": [
+      "CallWixSiteAPI",
+      "ExecuteWixAPI",
+      "ManageWixSite"
+     ],
+     "when": {
+      "request.action": "^publish$",
+      "request.segment": "site-publisher|site"
+     },
+     "it": {
+      "ask": "Pubblico il sito \"{siteId:name}\"?",
+      "line": [
+       "Le modifiche diventano visibili a tutti."
+      ],
+      "yes": "Pubblica il sito",
+      "done": "Sito pubblicato"
+     },
+     "en": {
+      "ask": "Publish the site \"{siteId:name}\"?",
+      "line": [
+       "The changes become visible to everyone."
+      ],
+      "yes": "Publish site",
+      "done": "Published the site"
+     }
+    },
+    {
+     "tool": [
+      "CallWixSiteAPI",
+      "ExecuteWixAPI",
+      "ManageWixSite"
+     ],
+     "when": {
+      "request.action": "^publish$",
+      "request.segment": "site-publisher|site"
+     },
+     "it": {
+      "ask": "Pubblico il sito?",
+      "line": [
+       "Le modifiche diventano visibili a tutti."
+      ],
+      "yes": "Pubblica il sito",
+      "done": "Sito pubblicato"
+     },
+     "en": {
+      "ask": "Publish the site?",
+      "line": [
+       "The changes become visible to everyone."
+      ],
+      "yes": "Publish site",
+      "done": "Published the site"
+     }
+    },
+    {
+     "tool": [
+      "CallWixSiteAPI",
+      "ExecuteWixAPI",
+      "ManageWixSite"
+     ],
+     "when": {
+      "request.action": "^publish$"
+     },
+     "it": {
+      "ask": "Pubblico {request.resource} sul sito?",
+      "line": [
+       "Lo vede chi apre il sito.",
+       "Sito \"{siteId:name}\"."
+      ],
+      "yes": "Pubblica",
+      "done": "Pubblicato sul sito"
+     },
+     "en": {
+      "ask": "Publish {request.resource} on the site?",
+      "line": [
+       "Visitors of the site see it.",
+       "Site \"{siteId:name}\"."
+      ],
+      "yes": "Publish",
+      "done": "Published on the site"
+     }
+    },
+    {
+     "tool": [
+      "CallWixSiteAPI",
+      "ExecuteWixAPI",
+      "ManageWixSite"
+     ],
+     "when": {
+      "request.action": "^send$"
+     },
+     "it": {
+      "ask": "Spedisco {request.resource} dal sito?",
+      "line": [
+       "Arriva ai destinatari e non si ritira.",
+       "Sito \"{siteId:name}\"."
+      ],
+      "yes": "Spedisci",
+      "done": "Spedito dal sito"
+     },
+     "en": {
+      "ask": "Send {request.resource} from the site?",
+      "line": [
+       "It reaches the recipients and cannot be taken back.",
+       "Site \"{siteId:name}\"."
+      ],
+      "yes": "Send",
+      "done": "Sent from the site"
+     }
+    },
+    {
+     "tool": [
+      "CallWixSiteAPI",
+      "ExecuteWixAPI",
+      "ManageWixSite"
+     ],
+     "when": {
+      "request.action": "^delete$"
+     },
+     "it": {
+      "ask": "Cancello {request.resource} dal sito?",
+      "line": [
+       "\"{request.id:name}\".",
+       "Sito \"{siteId:name}\".",
+       "Non so se si può recuperare."
+      ],
+      "yes": "Cancella",
+      "done": "Cancellato dal sito"
+     },
+     "en": {
+      "ask": "Delete {request.resource} from the site?",
+      "line": [
+       "\"{request.id:name}\".",
+       "Site \"{siteId:name}\".",
+       "I do not know whether it can be recovered."
+      ],
+      "yes": "Delete",
+      "done": "Deleted from the site"
+     }
+    },
+    {
+     "tool": [
+      "CallWixSiteAPI",
+      "ExecuteWixAPI",
+      "ManageWixSite"
+     ],
+     "when": {
+      "request.action": "^create$"
+     },
+     "it": {
+      "ask": "Aggiungo {request.resource} al sito?",
+      "line": [
+       "Sito \"{siteId:name}\".",
+       "Se è pubblicato, si vede subito."
+      ],
+      "yes": "Aggiungi",
+      "done": "Aggiunto al sito"
+     },
+     "en": {
+      "ask": "Add {request.resource} to the site?",
+      "line": [
+       "Site \"{siteId:name}\".",
+       "If it is published, it shows at once."
+      ],
+      "yes": "Add",
+      "done": "Added to the site"
+     }
+    },
+    {
+     "tool": [
+      "CallWixSiteAPI",
+      "ExecuteWixAPI",
+      "ManageWixSite"
+     ],
+     "when": {
+      "request.action": "^change$"
+     },
+     "it": {
+      "ask": "Modifico {request.resource} sul sito?",
+      "line": [
+       "\"{request.id:name}\".",
+       "Sito \"{siteId:name}\".",
+       "Se è pubblicato, si vede subito."
+      ],
+      "yes": "Modifica",
+      "done": "Modificato sul sito"
+     },
+     "en": {
+      "ask": "Change {request.resource} on the site?",
+      "line": [
+       "\"{request.id:name}\".",
+       "Site \"{siteId:name}\".",
+       "If it is published, it shows at once."
+      ],
+      "yes": "Change",
+      "done": "Changed on the site"
+     }
+    },
+    {
+     "tool": [
+      "CallWixSiteAPI",
+      "ExecuteWixAPI",
+      "ManageWixSite"
+     ],
+     "when": {
+      "request.action": "^delete$"
+     },
+     "it": {
+      "ask": "Cancello qualcosa dal sito?",
+      "line": [
+       "Parte: {request.segment}.",
+       "Non so se si può recuperare."
+      ],
+      "yes": "Cancella",
+      "done": "Cancellato dal sito"
+     },
+     "en": {
+      "ask": "Delete something from the site?",
+      "line": [
+       "Part: {request.segment}.",
+       "I do not know whether it can be recovered."
+      ],
+      "yes": "Delete",
+      "done": "Deleted from the site"
+     }
+    },
+    {
+     "tool": [
+      "CallWixSiteAPI",
+      "ExecuteWixAPI",
+      "ManageWixSite"
+     ],
+     "when": {
+      "request.action": "^publish$|^send$"
+     },
+     "it": {
+      "ask": "Rendo pubblico qualcosa del sito?",
+      "line": [
+       "Parte: {request.segment}.",
+       "Lo vede chi apre il sito o lo riceve."
+      ],
+      "yes": "Pubblica",
+      "done": "Pubblicato dal sito"
+     },
+     "en": {
+      "ask": "Make something of the site public?",
+      "line": [
+       "Part: {request.segment}.",
+       "Visitors or recipients see it."
+      ],
+      "yes": "Publish",
+      "done": "Published from the site"
+     }
+    },
+    {
+     "tool": [
+      "CallWixSiteAPI",
+      "ExecuteWixAPI",
+      "ManageWixSite"
+     ],
+     "when": {},
+     "it": {
+      "ask": "Cambio qualcosa sul sito?",
+      "line": [
+       "Parte: {request.segment}.",
+       "Se è pubblicato, si vede subito."
+      ],
+      "yes": "Cambia",
+      "done": "Cambiato sul sito"
+     },
+     "en": {
+      "ask": "Change something on the site?",
+      "line": [
+       "Part: {request.segment}.",
+       "If it is published, it shows at once."
+      ],
+      "yes": "Change",
+      "done": "Changed on the site"
+     }
+    },
+    {
+     "server": "browser*",
+     "tool": [
+      "*"
+     ],
+     "when": {
+      "class": "^purchase$"
+     },
+     "it": {
+      "ask": "Pago {amount} su {host}?",
+      "line": [
+       "Premo \"{label}\" nella pagina.",
+       "Un pagamento fatto non si annulla da qui."
+      ],
+      "yes": "Paga {amount}",
+      "done": "Pagati {amount} su {host}"
+     },
+     "en": {
+      "ask": "Pay {amount} on {host}?",
+      "line": [
+       "I press \"{label}\" on the page.",
+       "A payment cannot be undone from here."
+      ],
+      "yes": "Pay {amount}",
+      "done": "Paid {amount} on {host}"
+     }
+    },
+    {
+     "server": "browser*",
+     "tool": [
+      "*"
+     ],
+     "when": {
+      "class": "^purchase$"
+     },
+     "it": {
+      "ask": "Confermo un pagamento su {host}?",
+      "line": [
+       "Premo \"{label}\".",
+       "Non ho letto l'importo: è nella pagina."
+      ],
+      "yes": "Paga",
+      "done": "Pagamento confermato su {host}"
+     },
+     "en": {
+      "ask": "Confirm a payment on {host}?",
+      "line": [
+       "I press \"{label}\".",
+       "I did not read the amount: it is on the page."
+      ],
+      "yes": "Pay",
+      "done": "Confirmed a payment on {host}"
+     }
+    },
+    {
+     "server": "browser*",
+     "tool": [
+      "*"
+     ],
+     "when": {
+      "class": "^refund$"
+     },
+     "it": {
+      "ask": "Rimborso {amount} su {host}?",
+      "line": [
+       "Premo \"{label}\".",
+       "Un rimborso non si annulla."
+      ],
+      "yes": "Rimborsa {amount}",
+      "done": "Rimborsati {amount} su {host}"
+     },
+     "en": {
+      "ask": "Refund {amount} on {host}?",
+      "line": [
+       "I press \"{label}\".",
+       "A refund cannot be undone."
+      ],
+      "yes": "Refund {amount}",
+      "done": "Refunded {amount} on {host}"
+     }
+    },
+    {
+     "server": "browser*",
+     "tool": [
+      "*"
+     ],
+     "when": {
+      "class": "^refund$"
+     },
+     "it": {
+      "ask": "Faccio un rimborso su {host}?",
+      "line": [
+       "Premo \"{label}\".",
+       "Un rimborso non si annulla."
+      ],
+      "yes": "Rimborsa",
+      "done": "Rimborso fatto su {host}"
+     },
+     "en": {
+      "ask": "Make a refund on {host}?",
+      "line": [
+       "I press \"{label}\".",
+       "A refund cannot be undone."
+      ],
+      "yes": "Refund",
+      "done": "Refunded on {host}"
+     }
+    },
+    {
+     "server": "browser*",
+     "tool": [
+      "*"
+     ],
+     "when": {
+      "class": "^payoutOrBank$"
+     },
+     "it": {
+      "ask": "Muovo {amount} su {host}?",
+      "line": [
+       "Premo \"{label}\".",
+       "Un bonifico inviato non si richiama da qui."
+      ],
+      "yes": "Conferma {amount}",
+      "done": "Confermati {amount} su {host}"
+     },
+     "en": {
+      "ask": "Move {amount} on {host}?",
+      "line": [
+       "I press \"{label}\".",
+       "A transfer cannot be recalled from here."
+      ],
+      "yes": "Confirm {amount}",
+      "done": "Confirmed {amount} on {host}"
+     }
+    },
+    {
+     "server": "browser*",
+     "tool": [
+      "*"
+     ],
+     "when": {
+      "class": "^payoutOrBank$"
+     },
+     "it": {
+      "ask": "Cambio soldi o coordinate bancarie su {host}?",
+      "line": [
+       "Premo \"{label}\"."
+      ],
+      "yes": "Conferma",
+      "done": "Confermato su {host}"
+     },
+     "en": {
+      "ask": "Change money or bank details on {host}?",
+      "line": [
+       "I press \"{label}\"."
+      ],
+      "yes": "Confirm",
+      "done": "Confirmed on {host}"
+     }
+    },
+    {
+     "server": "browser*",
+     "tool": [
+      "*"
+     ],
+     "when": {
+      "class": "^moneyActionPage$"
+     },
+     "it": {
+      "ask": "Premo \"{label}\" su {host}?",
+      "line": [
+       "È una pagina di pagamenti o conti.",
+       "{amount}."
+      ],
+      "yes": "{label:short}",
+      "done": "Premuto \"{label}\" su {host}"
+     },
+     "en": {
+      "ask": "Press \"{label}\" on {host}?",
+      "line": [
+       "It is a page of payments or accounts.",
+       "{amount}."
+      ],
+      "yes": "{label:short}",
+      "done": "Pressed \"{label}\" on {host}"
+     }
+    },
+    {
+     "server": "browser*",
+     "tool": [
+      "*"
+     ],
+     "when": {
+      "class": "^deletion$",
+      "context": "(svuot|empty)[^?!]{0,30}(cestino|trash|bin)"
+     },
+     "it": {
+      "ask": "Svuoto il cestino di {host}?",
+      "line": [
+       "{context}.",
+       "Di solito non si può annullare."
+      ],
+      "yes": "Svuota",
+      "done": "Svuotato il cestino di {host}"
+     },
+     "en": {
+      "ask": "Empty the trash of {host}?",
+      "line": [
+       "{context}.",
+       "This usually cannot be undone."
+      ],
+      "yes": "Empty trash",
+      "done": "Emptied the trash of {host}"
+     }
+    },
+    {
+     "server": "browser*",
+     "tool": [
+      "*"
+     ],
+     "when": {
+      "class": "^deletion$",
+      "context": "\\d\\s+(messaggi|messages)"
+     },
+     "it": {
+      "ask": "Cancello {context:number:messaggi|messages} messaggi da {host}?",
+      "line": [
+       "{context}.",
+       "Di solito non si può annullare."
+      ],
+      "yes": "Cancella",
+      "done": "Cancellati {context:number:messaggi|messages} messaggi da {host}"
+     },
+     "en": {
+      "ask": "Delete {context:number:messaggi|messages} messages from {host}?",
+      "line": [
+       "{context}.",
+       "This usually cannot be undone."
+      ],
+      "yes": "Delete",
+      "done": "Deleted {context:number:messaggi|messages} messages from {host}"
+     }
+    },
+    {
+     "server": "browser*",
+     "tool": [
+      "*"
+     ],
+     "when": {
+      "class": "^deletion$",
+      "context": "\\d\\s+(mail|emails?)"
+     },
+     "it": {
+      "ask": "Cancello {context:number:mail|emails?} email da {host}?",
+      "line": [
+       "{context}.",
+       "Di solito non si può annullare."
+      ],
+      "yes": "Cancella",
+      "done": "Cancellati {context:number:mail|emails?} email da {host}"
+     },
+     "en": {
+      "ask": "Delete {context:number:mail|emails?} emails from {host}?",
+      "line": [
+       "{context}.",
+       "This usually cannot be undone."
+      ],
+      "yes": "Delete",
+      "done": "Deleted {context:number:mail|emails?} emails from {host}"
+     }
+    },
+    {
+     "server": "browser*",
+     "tool": [
+      "*"
+     ],
+     "when": {
+      "class": "^deletion$",
+      "context": "\\d\\s+(conversazioni|conversations)"
+     },
+     "it": {
+      "ask": "Cancello {context:number:conversazioni|conversations} conversazioni da {host}?",
+      "line": [
+       "{context}.",
+       "Di solito non si può annullare."
+      ],
+      "yes": "Cancella",
+      "done": "Cancellati {context:number:conversazioni|conversations} conversazioni da {host}"
+     },
+     "en": {
+      "ask": "Delete {context:number:conversazioni|conversations} conversations from {host}?",
+      "line": [
+       "{context}.",
+       "This usually cannot be undone."
+      ],
+      "yes": "Delete",
+      "done": "Deleted {context:number:conversazioni|conversations} conversations from {host}"
+     }
+    },
+    {
+     "server": "browser*",
+     "tool": [
+      "*"
+     ],
+     "when": {
+      "class": "^deletion$",
+      "context": "\\d\\s+(file|files)"
+     },
+     "it": {
+      "ask": "Cancello {context:number:file|files} file da {host}?",
+      "line": [
+       "{context}.",
+       "Di solito non si può annullare."
+      ],
+      "yes": "Cancella",
+      "done": "Cancellati {context:number:file|files} file da {host}"
+     },
+     "en": {
+      "ask": "Delete {context:number:file|files} files from {host}?",
+      "line": [
+       "{context}.",
+       "This usually cannot be undone."
+      ],
+      "yes": "Delete",
+      "done": "Deleted {context:number:file|files} files from {host}"
+     }
+    },
+    {
+     "server": "browser*",
+     "tool": [
+      "*"
+     ],
+     "when": {
+      "class": "^deletion$",
+      "context": "\\d\\s+(foto|photos)"
+     },
+     "it": {
+      "ask": "Cancello {context:number:foto|photos} foto da {host}?",
+      "line": [
+       "{context}.",
+       "Di solito non si può annullare."
+      ],
+      "yes": "Cancella",
+      "done": "Cancellati {context:number:foto|photos} foto da {host}"
+     },
+     "en": {
+      "ask": "Delete {context:number:foto|photos} photos from {host}?",
+      "line": [
+       "{context}.",
+       "This usually cannot be undone."
+      ],
+      "yes": "Delete",
+      "done": "Deleted {context:number:foto|photos} photos from {host}"
+     }
+    },
+    {
+     "server": "browser*",
+     "tool": [
+      "*"
+     ],
+     "when": {
+      "class": "^deletion$",
+      "context": "\\d\\s+(contatti|contacts)"
+     },
+     "it": {
+      "ask": "Cancello {context:number:contatti|contacts} contatti da {host}?",
+      "line": [
+       "{context}.",
+       "Di solito non si può annullare."
+      ],
+      "yes": "Cancella",
+      "done": "Cancellati {context:number:contatti|contacts} contatti da {host}"
+     },
+     "en": {
+      "ask": "Delete {context:number:contatti|contacts} contacts from {host}?",
+      "line": [
+       "{context}.",
+       "This usually cannot be undone."
+      ],
+      "yes": "Delete",
+      "done": "Deleted {context:number:contatti|contacts} contacts from {host}"
+     }
+    },
+    {
+     "server": "browser*",
+     "tool": [
+      "*"
+     ],
+     "when": {
+      "class": "^deletion$",
+      "context": "\\d\\s+(elementi|items)"
+     },
+     "it": {
+      "ask": "Cancello {context:number:elementi|items} elementi da {host}?",
+      "line": [
+       "{context}.",
+       "Di solito non si può annullare."
+      ],
+      "yes": "Cancella",
+      "done": "Cancellati {context:number:elementi|items} elementi da {host}"
+     },
+     "en": {
+      "ask": "Delete {context:number:elementi|items} items from {host}?",
+      "line": [
+       "{context}.",
+       "This usually cannot be undone."
+      ],
+      "yes": "Delete",
+      "done": "Deleted {context:number:elementi|items} items from {host}"
+     }
+    },
+    {
+     "server": "browser*",
+     "tool": [
+      "*"
+     ],
+     "when": {
+      "class": "^deletion$"
+     },
+     "it": {
+      "ask": "Cancello qualcosa su {host} premendo \"{label}\"?",
+      "line": [
+       "{context}.",
+       "Di solito non si può annullare."
+      ],
+      "yes": "Cancella",
+      "done": "Cancellato su {host}"
+     },
+     "en": {
+      "ask": "Delete something on {host} by pressing \"{label}\"?",
+      "line": [
+       "{context}.",
+       "This usually cannot be undone."
+      ],
+      "yes": "Delete",
+      "done": "Deleted on {host}"
+     }
+    },
+    {
+     "server": "browser*",
+     "tool": [
+      "*"
+     ],
+     "when": {
+      "class": "^deletion$"
+     },
+     "it": {
+      "ask": "Cancello qualcosa su {host}?",
+      "line": [
+       "Di solito non si può annullare."
+      ],
+      "yes": "Cancella",
+      "done": "Cancellato su {host}"
+     },
+     "en": {
+      "ask": "Delete something on {host}?",
+      "line": [
+       "This usually cannot be undone."
+      ],
+      "yes": "Delete",
+      "done": "Deleted on {host}"
+     }
+    },
+    {
+     "server": "browser*",
+     "tool": [
+      "*"
+     ],
+     "when": {
+      "class": "^keyRotation$"
+     },
+     "it": {
+      "ask": "Cambio una chiave di accesso su {host}?",
+      "line": [
+       "Chi usa quella di prima smette di funzionare."
+      ],
+      "yes": "Cambia la chiave",
+      "done": "Chiave cambiata su {host}"
+     },
+     "en": {
+      "ask": "Replace an access key on {host}?",
+      "line": [
+       "Whatever uses the old one stops working."
+      ],
+      "yes": "Replace key",
+      "done": "Replaced a key on {host}"
+     }
+    },
+    {
+     "server": "browser*",
+     "tool": [
+      "*"
+     ],
+     "when": {
+      "class": "^liveMode$"
+     },
+     "it": {
+      "ask": "Metto in funzione dal vero {host}?",
+      "line": [
+       "Premo \"{label}\".",
+       "Da lì soldi e clienti sono reali."
+      ],
+      "yes": "Vai dal vero",
+      "done": "{host} in funzione dal vero"
+     },
+     "en": {
+      "ask": "Switch {host} to live?",
+      "line": [
+       "I press \"{label}\".",
+       "From there money and customers are real."
+      ],
+      "yes": "Go live",
+      "done": "Switched {host} to live"
+     }
+    },
+    {
+     "server": "browser*",
+     "tool": [
+      "*"
+     ],
+     "when": {
+      "class": "^sendOnBehalf$",
+      "label": "pubblica|publish|\\bpost\\b|tweet"
+     },
+     "it": {
+      "ask": "Pubblico a tuo nome su {host}?",
+      "line": [
+       "Premo \"{label}\".",
+       "Lo vede subito chi può leggerlo."
+      ],
+      "yes": "Pubblica",
+      "done": "Pubblicato su {host}"
+     },
+     "en": {
+      "ask": "Publish in your name on {host}?",
+      "line": [
+       "I press \"{label}\".",
+       "Whoever can read it sees it at once."
+      ],
+      "yes": "Publish",
+      "done": "Published on {host}"
+     }
+    },
+    {
+     "server": "browser*",
+     "tool": [
+      "*"
+     ],
+     "when": {
+      "class": "^sendOnBehalf$"
+     },
+     "it": {
+      "ask": "Invio a tuo nome su {host}?",
+      "line": [
+       "Premo \"{label}\".",
+       "Chi lo riceve lo vede subito."
+      ],
+      "yes": "Invia",
+      "done": "Inviato su {host}"
+     },
+     "en": {
+      "ask": "Send in your name on {host}?",
+      "line": [
+       "I press \"{label}\".",
+       "Whoever receives it sees it at once."
+      ],
+      "yes": "Send",
+      "done": "Sent on {host}"
+     }
+    },
+    {
+     "server": "browser*",
+     "tool": [
+      "fill_secret"
+     ],
+     "when": {},
+     "it": {
+      "ask": "Scrivo la tua password nella pagina di {host}?",
+      "line": [
+       "La password non passa dalla chat."
+      ],
+      "yes": "Scrivi la password",
+      "done": "Password scritta su {host}"
+     },
+     "en": {
+      "ask": "Type your password into the page of {host}?",
+      "line": [
+       "The password does not go through the chat."
+      ],
+      "yes": "Type password",
+      "done": "Typed the password on {host}"
+     }
+    },
+    {
+     "server": "browser*",
+     "tool": [
+      "upload_file"
+     ],
+     "when": {},
+     "it": {
+      "ask": "Carico \"{filePath|paths:base}\" su {host}?",
+      "line": [
+       "Il sito riceve il file."
+      ],
+      "yes": "Carica",
+      "done": "Caricato \"{filePath|paths:base}\" su {host}"
+     },
+     "en": {
+      "ask": "Upload \"{filePath|paths:base}\" to {host}?",
+      "line": [
+       "The site receives the file."
+      ],
+      "yes": "Upload",
+      "done": "Uploaded \"{filePath|paths:base}\" to {host}"
+     }
+    },
+    {
+     "server": "browser*",
+     "tool": [
+      "click",
+      "drag",
+      "press_key",
+      "type_text",
+      "handle_dialog",
+      "fill",
+      "fill_form"
+     ],
+     "when": {},
+     "it": {
+      "ask": "Premo \"{label}\" su {host|label:human}?",
+      "line": [
+       "{context}.",
+       "Guarda la pagina se non sei sicuro."
+      ],
+      "yes": "Premi",
+      "done": "Premuto \"{label}\""
+     },
+     "en": {
+      "ask": "Press \"{label}\" on {host|label:human}?",
+      "line": [
+       "{context}.",
+       "Look at the page if unsure."
+      ],
+      "yes": "Press",
+      "done": "Pressed \"{label}\""
+     }
+    },
+    {
+     "server": "browser*",
+     "tool": [
+      "click",
+      "drag",
+      "press_key",
+      "type_text",
+      "handle_dialog",
+      "fill",
+      "fill_form"
+     ],
+     "when": {},
+     "it": {
+      "ask": "Premo un pulsante che non riesco a leggere su {host}?",
+      "line": [
+       "Guarda la pagina prima di dire sì."
+      ],
+      "yes": "Premi",
+      "done": "Pulsante premuto su {host}"
+     },
+     "en": {
+      "ask": "Press a button I cannot read on {host}?",
+      "line": [
+       "Look at the page before you say yes."
+      ],
+      "yes": "Press",
+      "done": "Pressed a button on {host}"
+     }
+    },
+    {
+     "server": "browser*",
+     "tool": [
+      "*"
+     ],
+     "when": {},
+     "it": {
+      "ask": "Faccio un'azione delicata su una pagina del browser?",
+      "line": [
+       "Guarda la pagina prima di dire sì."
+      ],
+      "yes": "Procedi",
+      "done": "Azione fatta nel browser"
+     },
+     "en": {
+      "ask": "Do something sensitive on a browser page?",
+      "line": [
+       "Look at the page before you say yes."
+      ],
+      "yes": "Go ahead",
+      "done": "Done in the browser"
+     }
+    }
+   ],
+   "resources": {
+    "products": {
+     "it": "un prodotto",
+     "en": "a product"
+    },
+    "inventory": {
+     "it": "le giacenze",
+     "en": "the stock"
+    },
+    "collections": {
+     "it": "una collezione",
+     "en": "a collection"
+    },
+    "categories": {
+     "it": "una categoria",
+     "en": "a category"
+    },
+    "posts": {
+     "it": "un articolo del blog",
+     "en": "a blog post"
+    },
+    "draft-posts": {
+     "it": "un articolo del blog",
+     "en": "a blog post"
+    },
+    "tags": {
+     "it": "un tag",
+     "en": "a tag"
+    },
+    "contacts": {
+     "it": "un contatto",
+     "en": "a contact"
+    },
+    "bookings": {
+     "it": "una prenotazione",
+     "en": "a booking"
+    },
+    "services": {
+     "it": "un servizio",
+     "en": "a service"
+    },
+    "orders": {
+     "it": "un ordine",
+     "en": "an order"
+    },
+    "payments": {
+     "it": "un pagamento",
+     "en": "a payment"
+    },
+    "refunds": {
+     "it": "un rimborso",
+     "en": "a refund"
+    },
+    "coupons": {
+     "it": "un coupon",
+     "en": "a coupon"
+    },
+    "members": {
+     "it": "un iscritto",
+     "en": "a member"
+    },
+    "events": {
+     "it": "un evento",
+     "en": "an event"
+    },
+    "forms": {
+     "it": "un modulo",
+     "en": "a form"
+    },
+    "submissions": {
+     "it": "una risposta a un modulo",
+     "en": "a form submission"
+    },
+    "domains": {
+     "it": "un dominio",
+     "en": "a domain"
+    },
+    "campaigns": {
+     "it": "una campagna email",
+     "en": "an email campaign"
+    },
+    "files": {
+     "it": "un file",
+     "en": "a file"
+    },
+    "media": {
+     "it": "un file",
+     "en": "a file"
+    },
+    "pages": {
+     "it": "una pagina",
+     "en": "a page"
+    },
+    "redirects": {
+     "it": "un reindirizzamento",
+     "en": "a redirect"
+    },
+    "items": {
+     "it": "un elemento",
+     "en": "an item"
+    },
+    "plans": {
+     "it": "un piano",
+     "en": "a plan"
+    },
+    "invoices": {
+     "it": "una fattura",
+     "en": "an invoice"
+    },
+    "discounts": {
+     "it": "uno sconto",
+     "en": "a discount"
+    }
+   },
+   "words": {
+    "reader": {
+     "it": "in sola lettura",
+     "en": "to read only"
+    },
+    "commenter": {
+     "it": "per commentare",
+     "en": "to comment"
+    },
+    "writer": {
+     "it": "per modificare",
+     "en": "to edit"
+    },
+    "owner": {
+     "it": "da proprietario",
+     "en": "as owner"
+    },
+    "accepted": {
+     "it": "sì",
+     "en": "yes"
+    },
+    "declined": {
+     "it": "no",
+     "en": "no"
+    },
+    "tentative": {
+     "it": "forse",
+     "en": "maybe"
+    },
+    "off": {
+     "it": "spento",
+     "en": "off"
+    }
+   },
+   "labels": {
+    "path": {
+     "it": "Percorso",
+     "en": "Path"
+    },
+    "voices": {
+     "it": "Voci",
+     "en": "Voices"
+    },
+    "agents": {
+     "it": "Agenti di codice",
+     "en": "Coding agents"
+    },
+    "commit": {
+     "it": "Cambio",
+     "en": "Change"
+    },
+    "user_google_email": {
+     "it": "Account",
+     "en": "Account"
+    },
+    "trashed": {
+     "it": "Nel cestino",
+     "en": "In the trash"
+    },
+    "share_with": {
+     "it": "Con",
+     "en": "With"
+    },
+    "share_type": {
+     "it": "Tipo di accesso",
+     "en": "Kind of access"
+    },
+    "account": {
+     "it": "Conto",
+     "en": "Account"
+    },
+    "period": {
+     "it": "Periodo",
+     "en": "Period"
+    },
+    "overwrite": {
+     "it": "Sovrascrive",
+     "en": "Overwrites"
+    },
+    "command": {
+     "it": "Comando",
+     "en": "Command"
+    },
+    "code": {
+     "it": "Programma",
+     "en": "Program"
+    },
+    "file_name": {
+     "it": "Nome del file",
+     "en": "File name"
+    },
+    "name": {
+     "it": "Nome",
+     "en": "Name"
+    },
+    "title": {
+     "it": "Titolo",
+     "en": "Title"
+    },
+    "summary": {
+     "it": "Titolo",
+     "en": "Title"
+    },
+    "to": {
+     "it": "A",
+     "en": "To"
+    },
+    "recipients": {
+     "it": "Destinatari",
+     "en": "Recipients"
+    },
+    "attendees": {
+     "it": "Invitati",
+     "en": "Guests"
+    },
+    "amount": {
+     "it": "Importo",
+     "en": "Amount"
+    },
+    "currency": {
+     "it": "Valuta",
+     "en": "Currency"
+    },
+    "url": {
+     "it": "Indirizzo",
+     "en": "Address"
+    },
+    "method": {
+     "it": "Metodo",
+     "en": "Method"
+    },
+    "content": {
+     "it": "Contenuto",
+     "en": "Content"
+    },
+    "body": {
+     "it": "Testo",
+     "en": "Text"
+    },
+    "query": {
+     "it": "Query",
+     "en": "Query"
+    },
+    "sql": {
+     "it": "Query",
+     "en": "Query"
+    },
+    "action": {
+     "it": "Operazione",
+     "en": "Operation"
+    },
+    "id": {
+     "it": "Identificativo",
+     "en": "Identifier"
+    },
+    "role": {
+     "it": "Ruolo",
+     "en": "Role"
+    },
+    "siteId": {
+     "it": "Sito",
+     "en": "Site"
+    },
+    "file_id": {
+     "it": "File",
+     "en": "File"
+    },
+    "folder_id": {
+     "it": "Cartella",
+     "en": "Folder"
+    },
+    "event_id": {
+     "it": "Evento",
+     "en": "Event"
+    },
+    "start_time": {
+     "it": "Inizio",
+     "en": "Start"
+    },
+    "end_time": {
+     "it": "Fine",
+     "en": "End"
+    }
+   }
+  }
+ },
+ "messageTools": {
+  "gws-personal": {
+   "send_gmail_message": {
+    "channel": "gmail",
+    "label": "Gmail",
+    "fields": {
+     "to": [
+      "to"
+     ],
+     "cc": "cc",
+     "bcc": "bcc",
+     "subject": "subject",
+     "text": "body",
+     "attachments": [
+      "attachments"
+     ],
+     "from": "user_google_email",
+     "reply": "thread_id",
+     "format": "body_format",
+     "details": [
+      "from_email",
+      "from_name",
+      "reply_all",
+      "forward_message_id",
+      "include_forwarded_attachments",
+      "in_reply_to",
+      "references",
+      "quote_original",
+      "include_signature"
+     ]
+    },
+    "labels": {
+     "from_email": {
+      "en": "Send from address",
+      "it": "Indirizzo del mittente"
+     },
+     "from_name": {
+      "en": "Sender name",
+      "it": "Nome del mittente"
+     },
+     "reply_all": {
+      "en": "Reply to all",
+      "it": "Rispondi a tutti"
+     },
+     "forward_message_id": {
+      "en": "Forwarded email",
+      "it": "Email inoltrata"
+     },
+     "include_forwarded_attachments": {
+      "en": "Forward its attachments",
+      "it": "Inoltra i suoi allegati"
+     },
+     "in_reply_to": {
+      "en": "In reply to",
+      "it": "In risposta a"
+     },
+     "references": {
+      "en": "Earlier messages in the thread",
+      "it": "Messaggi precedenti della conversazione"
+     },
+     "quote_original": {
+      "en": "Quote the original",
+      "it": "Cita l'originale"
+     },
+     "include_signature": {
+      "en": "Add signature",
+      "it": "Aggiungi la firma"
+     }
+    }
+   }
+  },
+  "gws-acme": {
+   "send_gmail_message": {
+    "channel": "gmail",
+    "label": "Gmail",
+    "fields": {
+     "to": [
+      "to"
+     ],
+     "cc": "cc",
+     "bcc": "bcc",
+     "subject": "subject",
+     "text": "body",
+     "attachments": [
+      "attachments"
+     ],
+     "from": "user_google_email",
+     "reply": "thread_id",
+     "format": "body_format",
+     "details": [
+      "from_email",
+      "from_name",
+      "reply_all",
+      "forward_message_id",
+      "include_forwarded_attachments",
+      "in_reply_to",
+      "references",
+      "quote_original",
+      "include_signature"
+     ]
+    },
+    "labels": {
+     "from_email": {
+      "en": "Send from address",
+      "it": "Indirizzo del mittente"
+     },
+     "from_name": {
+      "en": "Sender name",
+      "it": "Nome del mittente"
+     },
+     "reply_all": {
+      "en": "Reply to all",
+      "it": "Rispondi a tutti"
+     },
+     "forward_message_id": {
+      "en": "Forwarded email",
+      "it": "Email inoltrata"
+     },
+     "include_forwarded_attachments": {
+      "en": "Forward its attachments",
+      "it": "Inoltra i suoi allegati"
+     },
+     "in_reply_to": {
+      "en": "In reply to",
+      "it": "In risposta a"
+     },
+     "references": {
+      "en": "Earlier messages in the thread",
+      "it": "Messaggi precedenti della conversazione"
+     },
+     "quote_original": {
+      "en": "Quote the original",
+      "it": "Cita l'originale"
+     },
+     "include_signature": {
+      "en": "Add signature",
+      "it": "Aggiungi la firma"
+     }
+    }
+   }
+  },
+  "slack-acme": {
+   "slack_send_message": {
+    "channel": "slack",
+    "label": "Slack",
+    "fields": {
+     "to": [
+      "channel_id"
+     ],
+     "text": "message",
+     "reply": "thread_ts",
+     "details": [
+      "reply_broadcast"
+     ],
+     "hidden": [
+      "draft_id"
+     ]
+    },
+    "labels": {
+     "reply_broadcast": {
+      "en": "Also post to the channel",
+      "it": "Pubblica anche nel canale"
+     }
+    }
+   },
+   "slack_schedule_message": {
+    "channel": "slack",
+    "label": "Slack",
+    "fields": {
+     "to": [
+      "channel_id"
+     ],
+     "text": "message",
+     "at": "post_at",
+     "reply": "thread_ts",
+     "details": [
+      "reply_broadcast"
+     ]
+    },
+    "labels": {
+     "reply_broadcast": {
+      "en": "Also post to the channel",
+      "it": "Pubblica anche nel canale"
+     }
+    }
+   }
+  },
+  "every-slack": {
+   "slack_send_message": {
+    "channel": "slack",
+    "label": "Slack",
+    "fields": {
+     "to": [
+      "channel_id"
+     ],
+     "text": "message",
+     "reply": "thread_ts",
+     "details": [
+      "reply_broadcast"
+     ],
+     "hidden": [
+      "draft_id"
+     ]
+    },
+    "labels": {
+     "reply_broadcast": {
+      "en": "Also post to the channel",
+      "it": "Pubblica anche nel canale"
+     }
+    }
+   },
+   "slack_schedule_message": {
+    "channel": "slack",
+    "label": "Slack",
+    "fields": {
+     "to": [
+      "channel_id"
+     ],
+     "text": "message",
+     "at": "post_at",
+     "reply": "thread_ts",
+     "details": [
+      "reply_broadcast"
+     ]
+    },
+    "labels": {
+     "reply_broadcast": {
+      "en": "Also post to the channel",
+      "it": "Pubblica anche nel canale"
+     }
+    }
+   }
+  },
+  "every-google-workspace": {
+   "send_gmail_message": {
+    "channel": "gmail",
+    "label": "Gmail",
+    "fields": {
+     "to": [
+      "to"
+     ],
+     "cc": "cc",
+     "bcc": "bcc",
+     "subject": "subject",
+     "text": "body",
+     "attachments": [
+      "attachments"
+     ],
+     "from": "user_google_email",
+     "reply": "thread_id",
+     "format": "body_format",
+     "details": [
+      "from_email",
+      "from_name",
+      "reply_all",
+      "forward_message_id",
+      "include_forwarded_attachments",
+      "in_reply_to",
+      "references",
+      "quote_original",
+      "include_signature"
+     ]
+    },
+    "labels": {
+     "from_email": {
+      "en": "Send from address",
+      "it": "Indirizzo del mittente"
+     },
+     "from_name": {
+      "en": "Sender name",
+      "it": "Nome del mittente"
+     },
+     "reply_all": {
+      "en": "Reply to all",
+      "it": "Rispondi a tutti"
+     },
+     "forward_message_id": {
+      "en": "Forwarded email",
+      "it": "Email inoltrata"
+     },
+     "include_forwarded_attachments": {
+      "en": "Forward its attachments",
+      "it": "Inoltra i suoi allegati"
+     },
+     "in_reply_to": {
+      "en": "In reply to",
+      "it": "In risposta a"
+     },
+     "references": {
+      "en": "Earlier messages in the thread",
+      "it": "Messaggi precedenti della conversazione"
+     },
+     "quote_original": {
+      "en": "Quote the original",
+      "it": "Cita l'originale"
+     },
+     "include_signature": {
+      "en": "Add signature",
+      "it": "Aggiungi la firma"
+     }
+    }
+   }
+  },
+  "every-whatsapp": {
+   "MessageSendText": {
+    "channel": "whatsapp",
+    "label": "WhatsApp",
+    "fields": {
+     "to": [
+      "chatId"
+     ],
+     "from": "sessionId",
+     "hidden": [
+      "idempotencyKey"
+     ],
+     "text": "text",
+     "reply": "quotedMessageId",
+     "details": [
+      "linkPreview",
+      "mentions",
+      "customLinkPreview"
+     ]
+    },
+    "labels": {
+     "linkPreview": {
+      "en": "Link preview",
+      "it": "Anteprima del link"
+     },
+     "mentions": {
+      "en": "Mentions",
+      "it": "Menzioni"
+     },
+     "customLinkPreview": {
+      "en": "Link preview",
+      "it": "Anteprima del link"
+     }
+    }
+   },
+   "MessageReply": {
+    "channel": "whatsapp",
+    "label": "WhatsApp",
+    "fields": {
+     "to": [
+      "chatId"
+     ],
+     "from": "sessionId",
+     "hidden": [
+      "idempotencyKey"
+     ],
+     "text": "text",
+     "reply": "quotedMessageId",
+     "details": [
+      "mentions"
+     ]
+    },
+    "labels": {
+     "mentions": {
+      "en": "Mentions",
+      "it": "Menzioni"
+     }
+    }
+   },
+   "MessageForward": {
+    "channel": "whatsapp",
+    "label": "WhatsApp",
+    "fields": {
+     "to": [
+      "toChatId"
+     ],
+     "from": "sessionId",
+     "reply": "messageId",
+     "details": [
+      "fromChatId"
+     ],
+     "hidden": [
+      "idempotencyKey"
+     ]
+    },
+    "labels": {
+     "fromChatId": {
+      "en": "Forwarded from",
+      "it": "Inoltrato da"
+     }
+    }
+   },
+   "MessageSendImage": {
+    "channel": "whatsapp",
+    "label": "WhatsApp",
+    "fields": {
+     "to": [
+      "chatId"
+     ],
+     "from": "sessionId",
+     "hidden": [
+      "idempotencyKey"
+     ],
+     "text": "caption",
+     "attachments": [
+      "url",
+      "base64"
+     ],
+     "reply": "quotedMessageId",
+     "details": [
+      "mimetype",
+      "filename",
+      "mentions"
+     ]
+    },
+    "labels": {
+     "mimetype": {
+      "en": "File type",
+      "it": "Tipo di file"
+     },
+     "filename": {
+      "en": "File name",
+      "it": "Nome del file"
+     },
+     "mentions": {
+      "en": "Mentions",
+      "it": "Menzioni"
+     }
+    }
+   },
+   "MessageSendDocument": {
+    "channel": "whatsapp",
+    "label": "WhatsApp",
+    "fields": {
+     "to": [
+      "chatId"
+     ],
+     "from": "sessionId",
+     "hidden": [
+      "idempotencyKey"
+     ],
+     "text": "caption",
+     "attachments": [
+      "url",
+      "base64"
+     ],
+     "reply": "quotedMessageId",
+     "details": [
+      "mimetype",
+      "filename",
+      "mentions"
+     ]
+    },
+    "labels": {
+     "mimetype": {
+      "en": "File type",
+      "it": "Tipo di file"
+     },
+     "filename": {
+      "en": "File name",
+      "it": "Nome del file"
+     },
+     "mentions": {
+      "en": "Mentions",
+      "it": "Menzioni"
+     }
+    }
+   },
+   "MessageSendVideo": {
+    "channel": "whatsapp",
+    "label": "WhatsApp",
+    "fields": {
+     "to": [
+      "chatId"
+     ],
+     "from": "sessionId",
+     "hidden": [
+      "idempotencyKey"
+     ],
+     "text": "caption",
+     "attachments": [
+      "url",
+      "base64"
+     ],
+     "reply": "quotedMessageId",
+     "details": [
+      "mimetype",
+      "filename",
+      "mentions"
+     ]
+    },
+    "labels": {
+     "mimetype": {
+      "en": "File type",
+      "it": "Tipo di file"
+     },
+     "filename": {
+      "en": "File name",
+      "it": "Nome del file"
+     },
+     "mentions": {
+      "en": "Mentions",
+      "it": "Menzioni"
+     }
+    }
+   },
+   "MessageSendAudio": {
+    "channel": "whatsapp",
+    "label": "WhatsApp",
+    "fields": {
+     "to": [
+      "chatId"
+     ],
+     "from": "sessionId",
+     "hidden": [
+      "idempotencyKey"
+     ],
+     "text": "caption",
+     "attachments": [
+      "url",
+      "base64"
+     ],
+     "reply": "quotedMessageId",
+     "details": [
+      "mimetype",
+      "filename",
+      "mentions",
+      "ptt"
+     ]
+    },
+    "labels": {
+     "mimetype": {
+      "en": "File type",
+      "it": "Tipo di file"
+     },
+     "filename": {
+      "en": "File name",
+      "it": "Nome del file"
+     },
+     "mentions": {
+      "en": "Mentions",
+      "it": "Menzioni"
+     },
+     "ptt": {
+      "en": "Voice note",
+      "it": "Messaggio vocale"
+     }
+    }
+   },
+   "MessageSendSticker": {
+    "channel": "whatsapp",
+    "label": "WhatsApp",
+    "fields": {
+     "to": [
+      "chatId"
+     ],
+     "from": "sessionId",
+     "hidden": [
+      "idempotencyKey"
+     ],
+     "text": "caption",
+     "attachments": [
+      "url",
+      "base64"
+     ],
+     "reply": "quotedMessageId",
+     "details": [
+      "mimetype",
+      "filename",
+      "mentions"
+     ]
+    },
+    "labels": {
+     "mimetype": {
+      "en": "File type",
+      "it": "Tipo di file"
+     },
+     "filename": {
+      "en": "File name",
+      "it": "Nome del file"
+     },
+     "mentions": {
+      "en": "Mentions",
+      "it": "Menzioni"
+     }
+    }
+   },
+   "MessageSendAlbum": {
+    "channel": "whatsapp",
+    "label": "WhatsApp",
+    "fields": {
+     "to": [
+      "chatId"
+     ],
+     "from": "sessionId",
+     "hidden": [
+      "idempotencyKey"
+     ],
+     "attachments": [
+      "items"
+     ]
+    }
+   },
+   "MessageSendLocation": {
+    "channel": "whatsapp",
+    "label": "WhatsApp",
+    "fields": {
+     "to": [
+      "chatId"
+     ],
+     "from": "sessionId",
+     "hidden": [
+      "idempotencyKey"
+     ],
+     "text": "description",
+     "reply": "quotedMessageId",
+     "details": [
+      "latitude",
+      "longitude",
+      "address"
+     ]
+    },
+    "labels": {
+     "latitude": {
+      "en": "Latitude",
+      "it": "Latitudine"
+     },
+     "longitude": {
+      "en": "Longitude",
+      "it": "Longitudine"
+     },
+     "address": {
+      "en": "Address",
+      "it": "Indirizzo"
+     }
+    }
+   },
+   "MessageSendContact": {
+    "channel": "whatsapp",
+    "label": "WhatsApp",
+    "fields": {
+     "to": [
+      "chatId"
+     ],
+     "from": "sessionId",
+     "hidden": [
+      "idempotencyKey"
+     ],
+     "reply": "quotedMessageId",
+     "details": [
+      "contactName",
+      "contactNumber"
+     ]
+    },
+    "labels": {
+     "contactName": {
+      "en": "Contact name",
+      "it": "Nome del contatto"
+     },
+     "contactNumber": {
+      "en": "Contact number",
+      "it": "Numero del contatto"
+     }
+    }
+   },
+   "MessageSendTemplate": {
+    "channel": "whatsapp",
+    "label": "WhatsApp",
+    "fields": {
+     "to": [
+      "chatId"
+     ],
+     "from": "sessionId",
+     "hidden": [
+      "idempotencyKey"
+     ],
+     "details": [
+      "templateName",
+      "templateId",
+      "vars",
+      "mentions",
+      "linkPreview"
+     ]
+    },
+    "labels": {
+     "templateName": {
+      "en": "Template",
+      "it": "Modello"
+     },
+     "templateId": {
+      "en": "Template ID",
+      "it": "ID del modello"
+     },
+     "vars": {
+      "en": "Template values",
+      "it": "Valori del modello"
+     },
+     "mentions": {
+      "en": "Mentions",
+      "it": "Menzioni"
+     },
+     "linkPreview": {
+      "en": "Link preview",
+      "it": "Anteprima del link"
+     }
+    }
+   }
+  },
+  "every-telegram": {
+   "send_message": {
+    "channel": "telegram",
+    "label": "Telegram",
+    "fields": {
+     "to": [
+      "chat_id"
+     ],
+     "text": "message",
+     "reply": "reply_to",
+     "format": "parse_mode",
+     "from": "account",
+     "details": [
+      "format_date",
+      "custom_emojis"
+     ]
+    },
+    "labels": {
+     "format_date": {
+      "en": "Date to add to calendar",
+      "it": "Data da mettere in calendario"
+     },
+     "custom_emojis": {
+      "en": "Custom emoji",
+      "it": "Emoji personalizzate"
+     }
+    }
+   },
+   "send_scheduled_message": {
+    "channel": "telegram",
+    "label": "Telegram",
+    "fields": {
+     "to": [
+      "chat_id"
+     ],
+     "text": "message",
+     "at": "schedule_date",
+     "format": "parse_mode",
+     "from": "account"
+    }
+   },
+   "reply_to_message": {
+    "channel": "telegram",
+    "label": "Telegram",
+    "fields": {
+     "to": [
+      "chat_id"
+     ],
+     "text": "text",
+     "reply": "message_id",
+     "format": "parse_mode",
+     "from": "account",
+     "details": [
+      "format_date",
+      "custom_emojis"
+     ]
+    },
+    "labels": {
+     "format_date": {
+      "en": "Date to add to calendar",
+      "it": "Data da mettere in calendario"
+     },
+     "custom_emojis": {
+      "en": "Custom emoji",
+      "it": "Emoji personalizzate"
+     }
+    }
+   },
+   "forward_message": {
+    "channel": "telegram",
+    "label": "Telegram",
+    "fields": {
+     "to": [
+      "to_chat_id"
+     ],
+     "reply": "message_id",
+     "from": "account",
+     "details": [
+      "from_chat_id",
+      "expand_album",
+      "topic_id",
+      "send_as",
+      "drop_author",
+      "silent"
+     ]
+    },
+    "labels": {
+     "from_chat_id": {
+      "en": "Forwarded from",
+      "it": "Inoltrato da"
+     },
+     "expand_album": {
+      "en": "Whole album",
+      "it": "Album intero"
+     },
+     "topic_id": {
+      "en": "Topic",
+      "it": "Argomento"
+     },
+     "send_as": {
+      "en": "Send as",
+      "it": "Invia come"
+     },
+     "drop_author": {
+      "en": "Hide original author",
+      "it": "Nascondi l'autore originale"
+     },
+     "silent": {
+      "en": "Without notification",
+      "it": "Senza notifica"
+     }
+    }
+   }
+  }
+ }
+}
