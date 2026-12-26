@@ -85,6 +85,13 @@ export function deferMCPLastToolListMethods(
   };
 }
 
+/**
+ * How a list is shaped by this program (`formatMCPServerTools`: what it hides, how it names, how it rewrites a schema), part of the
+ * key of a list that outlives a build: after a change here such a list is not read. It is the digest of a fixed sample as formatted,
+ * which `lastTools.spec.ts` compares, so a change of the formatting cannot pass without a new value here.
+ */
+export const LIST_FORM: string = 'd42e6a2cfaff0e9fbdec559046ddecc5f4d62ed2fc0e6c90a1691d5864f122a8';
+
 export function createMCPLastToolLists(
   methods: MCPLastToolListMethods,
   release: () => string = runningRelease,
@@ -98,7 +105,7 @@ export function createMCPLastToolLists(
   /** Nor does the list of another's service, which an update of this program does not change. */
   const lastingKeyOf = (configGeneration: string): string =>
     createHash('sha256')
-      .update(JSON.stringify(['list', configGeneration]))
+      .update(JSON.stringify(['list', LIST_FORM, configGeneration]))
       .digest('hex');
   const listKeyOf = ({ configGeneration, anyRelease }: MCPLastToolListScope): string =>
     anyRelease ? lastingKeyOf(configGeneration) : keyOf(configGeneration);
