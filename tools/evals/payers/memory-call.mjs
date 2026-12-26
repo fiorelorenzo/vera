@@ -3,7 +3,6 @@
 // is and what to call, then the call. Prints one JSON line. `node memory-call.mjs <userId>`, with the relay's bearer to the head in
 // `PAYERS_GATE_KEY`.
 import { request } from "node:http";
-import { readFileSync } from "node:fs";
 import { loadTenant } from "../../../src/tenant/tenant.mjs";
 import { createJobLedger } from "../../../src/providers/job-ledger.mjs";
 import { createPersonJobs } from "../../../src/providers/person-jobs.mjs";
@@ -18,7 +17,6 @@ const userId = process.argv[2];
 const gate = process.env.PAYERS_GATE_KEY;
 process.env.VERA_CLIENTS_DIR = `${IN}/clients`;
 process.env.VERA_SUBSCRIPTION_PROXY_PORT = "4411";
-const identityKey = () => readFileSync(`${IN}/identity.key`, "utf8").trim();
 // The run's tenant has no memory server, since no chat of it remembers: the archive these calls name is one of the person's.
 const tenant = () => {
   const loaded = loadTenant(`${IN}/tenant`);
@@ -28,10 +26,10 @@ const tenant = () => {
 const ledger = createJobLedger({ token: () => gate });
 const payer = createMemoryPayer({
   tenant,
-  jobs: createPersonJobs({ tenant, aud: "memory", bearer: () => gate, ledger, identityKey }),
+  jobs: createPersonJobs({ tenant, aud: "memory", bearer: () => gate, ledger }),
   people: createHeadPeople({ token: () => gate }),
 });
-const subscription = createServiceSubscription({ tenant: tenant(), serviceId: "memory", clientsDir: () => `${IN}/clients`, identityKey });
+const subscription = createServiceSubscription({ tenant: tenant(), serviceId: "memory", clientsDir: () => `${IN}/clients` });
 const key = "payers-hindsight-key";
 const socket = `/tmp/relay-${process.pid}.sock`;
 const relay = await startModelRelay({

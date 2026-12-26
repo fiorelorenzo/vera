@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parse as parseYaml } from "yaml";
 import { signIdentity } from "../../src/secrets/identity.mjs";
-import { identityKeyFile } from "../../src/secrets/identity-key.mjs";
+import { readServiceSigner } from "../../src/secrets/identity-service.mjs";
 
 export const HEAD = "http://127.0.0.1:3080";
 
@@ -50,11 +50,11 @@ export const tenantOf = (L) => parseYaml(readFileSync(join(L.tenantDir, "tenant.
 export function settingsClient(L, tenantId, session) {
   const tenant = tenantOf(L);
   const key = readFileSync(join(L.credentialDir, tenant.credentials.SETTINGS_API_KEY), "utf8").trim();
-  const identityKey = readFileSync(identityKeyFile(tenantId), "utf8").trim();
+  const head = readServiceSigner(tenantId, "head");
   const base = `http://127.0.0.1:${tenant.settings?.port ?? 8328}`;
   const who = { uid: session.user?.id ?? session.user?._id ?? "proof", email: session.email, aud: "settings" };
   return async (method, path, body) => {
-    const res = await fetch(`${base}${path}`, { method, headers: { authorization: `Bearer ${key}`, "x-vera-identity": signIdentity(who, identityKey), "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(180_000) });
+    const res = await fetch(`${base}${path}`, { method, headers: { authorization: `Bearer ${key}`, "x-vera-identity": signIdentity(who, head), "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(180_000) });
     const text = await res.text();
     let json = null;
     try {
