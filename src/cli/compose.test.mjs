@@ -275,7 +275,9 @@ test("no service is given a home that holds the administrator's files: the servi
   const admin = "${VERA_HOME:-/nonexistent}";
   for (const name of Object.keys(SERVICES).filter((n) => n !== "settings")) {
     const volumes = compose.services[name].volumes.map(String);
-    assert.ok(volumes.includes("${VERA_SVC_HOME:-/nonexistent}:${VERA_SVC_HOME:-/nonexistent}"), `${name}: the services' home`);
+    // The code reader parses other people's repositories, so it is given no home at all: not the services' state either.
+    const noHome = name === "code-reader";
+    assert.equal(volumes.includes("${VERA_SVC_HOME:-/nonexistent}:${VERA_SVC_HOME:-/nonexistent}"), !noHome, `${name}: the services' home`);
     // The secrets broker is the one other holder of the vault: it reads the whole credentials folder and the vault key, read-only (asserted below).
     if (name === "secrets-broker") continue;
     assert.ok(volumes.includes(`${"${VERA_STATE:-/nonexistent}"}/svc/${name}/credentials:/run/vera/credentials:ro`), `${name}: its own credentials, read-only`);
@@ -283,7 +285,7 @@ test("no service is given a home that holds the administrator's files: the servi
     for (const v of volumes) {
       assert.ok(!v.startsWith(admin) && !v.includes("VERA_CLIENTS_DIR") && !/VERA_CONFIG_HOME:-\/nonexistent\}:/.test(v) && !/VERA_STATE:-\/nonexistent\}:/.test(v), `${name} mounts ${v}`);
     }
-    assert.equal(compose.services[name].environment.HOME, "${VERA_SVC_HOME:-/nonexistent}", name);
+    assert.equal(compose.services[name].environment.HOME, noHome ? "/tmp" : "${VERA_SVC_HOME:-/nonexistent}", name);
     assert.equal(compose.services[name].environment.VERA_CLIENTS_DIR, "/run/vera/credentials", name);
   }
   // The state directory (secrets.env, image, compose.env) and the config home (vault, identity key, every credential) are in no service's mounts but settings'.
@@ -390,7 +392,7 @@ test("no service joins another's process namespace", () => {
 test("the identity key is mounted read-only into exactly the services that verify a signed identity, and the vault key into none but the secrets broker (settings has the administrator's home)", () => {
   const compose = loadCompose();
   const has = (name, needle) => compose.services[name].volumes.map(String).some((v) => v.includes(needle));
-  assert.deepEqual(Object.keys(SERVICES).filter((n) => has(n, "/run/vera/identity.key")).sort(), ["artifacts", "browser-broker", "browser-live", "code", "escalation", "memory-gate", "pages", "planning", "projects", "skills", "watch", "websearch", "workspace"]);
+  assert.deepEqual(Object.keys(SERVICES).filter((n) => has(n, "/run/vera/identity.key")).sort(), ["artifacts", "browser-broker", "browser-live", "code", "code-reader", "escalation", "memory-gate", "pages", "planning", "projects", "skills", "watch", "websearch", "workspace"]);
   for (const name of Object.keys(SERVICES).filter((n) => n !== "secrets-broker")) for (const v of compose.services[name].volumes.map(String)) {
     assert.ok(!v.includes("vault.key") && !v.includes("VERA_VAULT"), `${name} mounts ${v}`);
     if (v.includes("identity.key")) assert.ok(v.endsWith(":ro"), `${name}: the identity key is read-only`);

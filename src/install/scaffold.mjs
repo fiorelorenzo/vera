@@ -175,6 +175,7 @@ const CREDENTIAL_FILES = {
   PAGES_API_KEY: { file: "pages.token", recipe: "hex32" },
   PROJECTS_API_KEY: { file: "projects.token", recipe: "hex32" },
   PLANNING_API_KEY: { file: "planning.token", recipe: "hex32" },
+  CODE_READER_API_KEY: { file: "code-reader.token", recipe: "hex32" },
   [WORKSPACE_CREDENTIAL]: { file: "workspace.token", recipe: "hex32" },
   [ARTIFACTS_CREDENTIAL]: { file: "artifacts.token", recipe: "hex32" },
   SETTINGS_API_KEY: { file: "settings.token", recipe: "hex32" },
@@ -247,6 +248,7 @@ export function buildTenant(answers) {
   // A host with no internet (`answers.offline`) has no page to read: the check would fail every `doctor`, so it is left out.
   mount(header("websearch", PORTS.websearch, { timeout: 600000, ...(answers.offline ? {} : { healthcheck: { tool: "web_fetch", args: { url: "https://example.com/" } } }) }));
   if (features.settings) need("SETTINGS_API_KEY");
+  if (features.codeReader) need("CODE_READER_API_KEY");
   // The handoff tools (`request_handoff`, `end_handoff`, `list_browser_profiles`): the escalation service's own server, reached with the head's key, so no credential is named.
   if (features.escalation) mount(header("escalation", PORTS.escalation, { auth: { kind: "none" } }));
   if (features.watch) { need("WATCH_API_KEY"); mount(header("watch", PORTS.watch, { healthcheck: { tool: "watch_list", args: {} } })); }

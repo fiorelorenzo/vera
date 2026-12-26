@@ -76,7 +76,8 @@ src/
   secrets/        the vault (`vault.mjs`, `secret-rekey.mjs`), the typed secret schema and index, the signed identity (`identity*.mjs`), the broker's client and the browser gate's key
   browsers/       a client voice's Chrome: profiles, the broker's docker calls, `for-tenant.mjs` (every call answers `NotEnabled` when `features.browser` is off),
                   cookie injection, page close, the session reader; image under `deploy/browser-container/` (docs/servers/browser-container.md)
-  shared/         what several parts use and none owns: tool costing, durations, push helpers, socket forwarding, the egress proxy, CA and leases
+  shared/         what several parts use and none owns: tool costing, durations, push helpers, socket forwarding, the egress proxy, CA and leases,
+                  and the runtime interface a service runs a program over somebody else's files through (`runtime/`)
   services/       one directory per service of an installation, each a compose service:
     escalation/     pushes an agent's question (or a handoff, or a password request) to the phone through Vera and takes the answer inside the app (question
                     cards, the browser panel's screen); holds the gate store (`gate-store.mjs`, a file-backed store this service owns) and the browser gate's
@@ -103,6 +104,7 @@ src/
                     `features.artifacts`, off by default (docs/servers/artifacts.md)
     watch/          watches a URL or price and alerts once per change; `features.watch`, off by default (docs/servers/watch.md)
     code/           Vera Code's service: the one holder of the trackers' tokens, the claims and the queue of delegated cards; `features.code`, off by default (docs/servers/code.md)
+    code-reader/    a read-only copy of each repository a project links, brought to the branch's head and read from git's objects; `features.codeReader`, off by default (docs/servers/code-reader.md)
     pages/          saves drafts and documents with version-checked writes: a stale `baseRevision` is refused, never merged over; `features.pages`, off by default (docs/servers/pages.md)
     projects/       the pages of each project, one local git repository each, with version-checked writes and undo, answered to the signed-in person alone; `features.projects`, off by default (docs/servers/projects.md)
     planning/       plans of a project that last for days: findings, questions and their answers, drawings and a proposal, in the head's database; an answer starts the plan's next turn in its chat once; `features.planning`, off by default (docs/servers/planning.md)
