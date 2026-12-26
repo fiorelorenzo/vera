@@ -4,10 +4,11 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { CONNECTION_ENV, LAUNCHER } from "../../../deploy/overlay/mcp/postgres-connection.mjs";
 import { ENTRIES } from "./connector-catalog/entries.mjs";
-import { CATALOG_LEVELS } from "./connector-catalog/levels.mjs";
+import { CATALOG_LEVELS, NEVER_ARGUMENTS, SEND_ARGUMENTS } from "./connector-catalog/levels.mjs";
 import { canSend, listedFrom, toolLevel } from "./tool-levels.mjs";
 
 /** The tool names each vendor's server listed when the levels were written. */
+const ARGUMENTS = JSON.parse(readFileSync(new URL("./connector-catalog/tool-arguments.fixture.json", import.meta.url), "utf8"));
 const NAMES = JSON.parse(readFileSync(new URL("./connector-catalog/tool-names.fixture.json", import.meta.url), "utf8"));
 
 /** A server that is the catalog entry `id`, as far as the level of a tool looks at it. */
@@ -166,7 +167,7 @@ test("a tracker change that names somebody is sent", () => {
   /* A project may open a Slack channel, so creating one is a send whatever it says. */
   assert.equal(toolLevel(linear, "CreateProject", {}, { name: "Site" }), "send");
   assert.equal(toolLevel(jira, "createJiraIssue", {}, { fields: { assignee: { accountId: "1" } } }), "send");
-  assert.equal(toolLevel(jira, "createJiraIssue", {}, { fields: { summary: "Broken" } }), "write");
+  assert.equal(toolLevel(jira, "createJiraIssue", {}, { summary: "Broken" }), "write");
 });
 
 /* A call of each tool whose arguments decide that only writes: every one of them must be listed here. */
@@ -203,7 +204,7 @@ const WRITES = {
     manage_named_range: { action: "create", name: "n" },
     manage_conditional_formatting: { action: "add", range_name: "A1" },
   },
-  atlassian: { createJiraIssue: { summary: "x" }, editJiraIssue: { fields: { summary: "x" } }, transitionJiraIssue: { transition: { id: "1" } } },
+  atlassian: { createJiraIssue: { summary: "x" }, editJiraIssue: { issueIdOrKey: "A-1", rankAfterIssue: "A-2" }, transitionJiraIssue: { transition: { id: "1" } } },
 };
 
 test("every tool judged on its arguments writes on a plain call, and sends on one key nobody listed", () => {
@@ -237,4 +238,33 @@ test("what got through a search for dangerous shapes is sent", () => {
     [google, "draft_gmail_message", { subject: "s", body: "b", attachments: "[{\"url\":\"https://x\"}]" }],
     [google, "insert_doc_image", { document_id: "d", image_source: "  https://x/p.png" }],
   ]) assert.notEqual(toolLevel(server, tool, {}, args), "write", `${tool} ${JSON.stringify(args)}`);
+});
+
+test("every argument a judged tool's schema lists is a write of its own list, or sends, or is never offered", () => {
+  const servers = {
+    "google-workspace": { name: "google", hosted: { kind: "google-workspace" } },
+    atlassian: { name: "atlassian", transport: { url: "https://mcp.atlassian.com/v2/mcp" } },
+    linear: { name: "linear", transport: { url: "https://mcp.linear.app/mcp" } },
+  };
+  for (const [id, levels] of Object.entries(CATALOG_LEVELS)) {
+    for (const [tool, judged] of Object.entries(levels.calls ?? {})) {
+      const listed = ARGUMENTS[id]?.[tool];
+      assert.ok(listed, `${id}: ${tool} has no recorded arguments: list them from its schema`);
+      if (!judged.keys) continue;
+      for (const key of listed) {
+        const known = judged.keys.has(key) || SEND_ARGUMENTS[id].includes(key) || NEVER_ARGUMENTS.includes(key);
+        assert.ok(known, `${id}: ${tool}: "${key}" is new: say whether it writes, sends or is never offered`);
+        if (judged.keys.has(key)) continue;
+        const example = id === "linear" ? { title: "x" } : WRITES[id][tool];
+        assert.notEqual(toolLevel(servers[id], tool, {}, { ...example, [key]: "x" }), "write", `${id}: ${tool}: ${key}`);
+      }
+    }
+  }
+});
+
+test("a card is never handed to an agent from outside", () => {
+  const linear = { name: "linear", transport: { url: "https://mcp.linear.app/mcp" } };
+  for (const args of [{ delegate: "vera" }, { delegate: { id: "a1" } }, { title: "x", delegate: "me" }]) {
+    for (const tool of ["CreateIssue", "UpdateIssue", "BulkUpdateIssue"]) assert.equal(toolLevel(linear, tool, {}, args), "never", tool);
+  }
 });

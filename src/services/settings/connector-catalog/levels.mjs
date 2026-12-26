@@ -70,7 +70,7 @@ const readsFile = (value, inAttachment = false) => {
   if (typeof value === "string") return /^\s*file:/i.test(value);
   if (value === null || typeof value !== "object") return false;
   return Object.entries(value).some(([key, inner]) => {
-    if (given(inner) && (/^(file_?path|local_?path|file_?paths)$/i.test(key) || (inAttachment && key === "path"))) return true;
+    if (given(inner) && (/^(file_?path|local_?path|file_?paths|workspace_?path)$/i.test(key) || (inAttachment && key === "path"))) return true;
     return readsFile(inner, inAttachment || /^attachments?$/i.test(key));
   });
 };
@@ -112,8 +112,18 @@ const plain = (value, keys, unread) => {
 const closed = (tool, keys, addresses = []) => {
   const unread = new Set(["user_google_email", ...addresses]);
   const known = new Set([...names(keys), ...unread]);
-  return { from: tool.from, to: tool.to, of: (args) => (args !== null && typeof args === "object" && tool.of(args) === "write" && !plain(args, known, unread) ? "send" : tool.of(args)) };
+  const of = (args) => {
+    if (args === null || typeof args !== "object") return tool.of(args);
+    /* Handing a card to an agent starts a run on the person's own machines. */
+    if (holdsKey(args, "delegate")) return "never";
+    const level = tool.of(args);
+    return level === "write" && !plain(args, known, unread) ? "send" : level;
+  };
+  return { from: tool.from, to: tool.to, keys: known, of };
 };
+
+/** Whether `key` is given a value anywhere in `value`. */
+const holdsKey = (value, key) => value !== null && typeof value === "object" && Object.entries(value).some(([name, inner]) => (name === key && given(inner)) || holdsKey(inner, key));
 
 /** A change that is a write as long as it is plain. */
 const written = call("write", "send", () => "write");
@@ -164,8 +174,8 @@ const google = {
     // With `full` the message is written to such a file; a client's "true" or 1 is taken as true.
     get_gmail_message_content: call("read", "never", (args) => (args.full === undefined || args.full === null || args.full === false ? "read" : "never")),
     manage_event: closed(calendarEvent, "action summary start_time end_time event_id calendar_id description location timezone add_google_meet reminders method minutes use_default_reminders transparency visibility color_id recurrence start_timezone end_timezone send_updates attendees"),
-    manage_focus_time: closed(timeBlock, "action start_time end_time calendar_id summary auto_decline_mode decline_message chat_status recurrence timezone event_id"),
-    manage_out_of_office: closed(timeBlock, "action start_time end_time calendar_id summary auto_decline_mode decline_message chat_status recurrence timezone event_id"),
+    manage_focus_time: closed(timeBlock, "action start_time end_time calendar_id summary auto_decline_mode chat_status recurrence timezone event_id description time_min time_max max_results"),
+    manage_out_of_office: closed(timeBlock, "action start_time end_time calendar_id summary auto_decline_mode chat_status recurrence timezone event_id time_min time_max max_results"),
     manage_drive_access: driveAccess,
     set_drive_file_permissions: call("send", "never", (args) => (SHARE_ROLES.includes(args.link_sharing) && !("writers_can_share" in args) && !("copy_requires_writer_permission" in args) ? "send" : "never")),
     // Moving a file into a folder gives it that folder's people and moving it out takes theirs away; the trash gives a file back.
@@ -194,13 +204,13 @@ const google = {
     draft_gmail_message: closed(call("write", "send", (args) => (holds(args.attachments ?? null, (value) => /^https?:/i.test(value)) ? "send" : "write")), "subject body body_format to cc bcc from_name from_email thread_id in_reply_to references attachments content filename mime_type content_id include_signature quote_original", ["to", "cc", "bcc", "from_email", "in_reply_to", "references"]),
     modify_sheet_values: closed(cells, "spreadsheet_id range_name values value_input_option clear_values"),
     append_table_rows: closed(cells, "spreadsheet_id table_id values"),
-    batch_update_doc: closed(batch("operations"), "document_id operations type index start_index end_index text bold italic underline strikethrough font_size font_family font_weight rows columns list_type nesting_level tab_id segment_id end_of_segment find_text replace_text match_case alignment heading_level named_style_type line_spacing space_above space_below indent_first_line indent_start indent_end table_data table_index row_index column_index text_color background_color section_type header_footer_type title"),
+    batch_update_doc: closed(batch("operations"), "after_heading alignment anchor_position anchor_text avoid_widow_and_orphan background_color baseline_offset before_heading bold border_color border_dash border_edges border_padding border_width bullet_preset clear_link column_count column_index column_indices column_separator_style column_spacing column_span columns content_alignment content_direction direction document_id document_mode end_index end_of_segment find_text flip_page_orientation font_family font_size font_weight header_footer_type heading_level height indent_end indent_first_line indent_start index insert_below insert_right italic keep_lines_together keep_with_next line_spacing list_type margin_bottom margin_footer margin_header margin_left margin_right margin_top match_case min_row_height name named_range_id named_range_name named_style_type nesting_level operations padding_bottom padding_left padding_right padding_top page_break_before page_height page_number_start page_width paragraph_start_indices parent_tab_id pinned_header_rows_count replace_text row_index row_indices row_span rows section_break_index section_type segment_id shading_color small_caps space_above space_below spacing_mode start_index strikethrough tab_id table_start_index text text_color title type underline use_even_page_header_footer use_first_page_header_footer width width_type"),
     batch_update_presentation: closed(batch("requests"), "presentation_id requests createSlide createShape insertText deleteText replaceAllText updateTextStyle updateParagraphStyle updatePageElementTransform objectId slideLayoutReference predefinedLayout insertionIndex text containsText matchCase replaceText shapeType elementProperties pageObjectId pageObjectIds size width height magnitude unit transform scaleX scaleY shearX shearY translateX translateY applyMode textRange type startIndex endIndex style bold italic underline fontSize fontFamily fields alignment cellLocation rowIndex columnIndex"),
     batch_update_form: closed(batch("requests"), "form_id requests createItem updateItem moveItem updateFormInfo updateSettings item title description info questionItem question required choiceQuestion options value type textQuestion paragraph scaleQuestion low high lowLabel highLabel dateQuestion timeQuestion location index newIndex originalLocation updateMask settings quizSettings isQuiz pageBreakItem textItem questionGroupItem questions rowQuestion grid columns shuffle"),
-    manage_gmail_label: closed(byAction("write", "never", { create: "write", update: "write" }, "never"), "action name label_id label_list_visibility message_list_visibility background_color text_color"),
-    manage_doc_tab: closed(editOrDelete, "document_id action title index tab_id parent_tab_id"),
-    manage_sheet_tab: closed(editOrDelete, "spreadsheet_id action sheet_name sheet_id new_sheet_name new_title index source_sheet_name insert_sheet_index"),
-    manage_named_range: closed(editOrDelete, "spreadsheet_id action name range_name named_range_id new_name"),
+    manage_gmail_label: closed(byAction("write", "never", { create: "write", update: "write" }, "never"), "action name label_id label_list_visibility message_list_visibility background_color text_color clear_color"),
+    manage_doc_tab: closed(editOrDelete, "document_id action title index tab_id parent_tab_id markdown_text replace_existing"),
+    manage_sheet_tab: closed(editOrDelete, "spreadsheet_id action sheet_name sheet_id new_sheet_name new_title index source_sheet_name insert_sheet_index new_name new_index"),
+    manage_named_range: closed(editOrDelete, "spreadsheet_id action name range_name named_range_id new_name new_range"),
     manage_conditional_formatting: closed(editOrDelete, "spreadsheet_id action range_name condition_type condition_values background_color text_color rule_index gradient_points sheet_name type value color"),
     manage_document_comment: comment,
     manage_presentation_comment: comment,
@@ -213,14 +223,14 @@ const linear = {
   write: names(`
     CreateAttachmentFromUpload CreateCustomer CreateCustomerRequest CreateDocument CreateDocumentTemplate CreateFile CreateInitiative CreateInitiativeLabel
     CreateInitiativeView CreateIssueLabel CreateIssueTemplate CreateIssueView CreateProjectLabel CreateProjectMilestone CreateProjectTemplate CreateProjectView
-    CreateTeamResource CreateUserSkill CreateWorkspaceResource DeleteDocument DeleteInitiative DeleteIssue DeleteProject 
+    CreateTeamResource CreateWorkspaceResource DeleteDocument DeleteInitiative DeleteIssue DeleteProject 
     PinDocument PrepareFileUpload RestoreDocument RestoreInitiative RestoreInitiativeLabel RestoreIssue RestoreIssueLabel RestoreProject RestoreProjectLabel RetireInitiativeLabel
     RetireIssueLabel RetireProjectLabel SaveReviewCriterion SetReminder UpdateAttachment UpdateCustomer UpdateCustomerRequest UpdateCycle UpdateDocument UpdateDocumentTemplate
     UpdateInboxNotification UpdateInitiative UpdateInitiativeLabel UpdateInitiativeView UpdateIssueLabel UpdateIssueTemplate UpdateIssueView UpdateProject
-    UpdateProjectLabel UpdateProjectMilestone UpdateProjectTemplate UpdateProjectView UpdatePullRequestReviewFinding UpdateRiskAssessment UpdateTeamResource UpdateUserSkill
+    UpdateProjectLabel UpdateProjectMilestone UpdateProjectTemplate UpdateProjectView UpdatePullRequestReviewFinding UpdateRiskAssessment UpdateTeamResource 
     UpdateWorkspaceResource UpsertInitiativeUpdateDraft UpsertProjectUpdateDraft`),
   send: names(`
-    CreateInitiativeUpdate CreateProject CreateProjectSlackChannel CreateProjectUpdate EditComment EditPullRequestComment PostComment ResolveComment ShareDocument SubmitPullRequestReview
+    CreateUserSkill UpdateUserSkill CreateInitiativeUpdate CreateProject CreateProjectSlackChannel CreateProjectUpdate EditComment EditPullRequestComment PostComment ResolveComment ShareDocument SubmitPullRequestReview
     SubmitToolFeedback UpdateInitiativeUpdate UpdateProjectUpdate UpdatePullRequest`),
   never: names(`
     AddTeamMember BulkAddTeamMember CreateAutomation CreateTeam DeleteAttachment DeleteAutomation DeleteComment DeleteCustomer DeleteCustomerRequest DeleteDocumentTemplate DeleteInitiativeLabel DeleteIssueLabel DeleteProjectLabel
@@ -231,9 +241,9 @@ const linear = {
   calls: {},
 };
 /* The keys of an issue, a project, a document and their like. Whom it names, and where else it is posted, are not among them. */
-const LINEAR_KEYS = "id title name description content summary team teamId project projectId issueId initiativeId documentId milestone milestoneId projectMilestoneId parent parentId priority estimate state stateId status labels labelIds cycle cycleId dueDate startDate targetDate color icon type sortOrder";
+const LINEAR_KEYS = "attachedTo attachment blockedByLocalIds body children color content createdAt customer customerRequest cycle date dateTime defaultValue description displayOptions document domains dueDate duration emoji encoding endsWith estimate externalIds facet field filter findingId folder groupType grouping health icon id ids important index indexes initialIssues initiative initiativeId initiatives isArchived isBlockedBy isBlocking isDuplicateOf isDuplicatedBy isGroup isRead isRelatedTo issue issueRelations issues key keyDocument label labelGroup labels layout localId milestone milestoneIndex milestones mimeType name next nextTo notification options ordering orderingDirection parent parentDocument parentInitiative path paths personal pinId placeholder placement points position priority project projectId projectMilestone projectRelations rejected relationships required resolution revenue section showCompletedIssues showSubIssues showTriageIssues size slaBreachDate slaType snoozedUntil snoozedUntilAt startDate startsWith state status subGrouping subtitle summary targetDate team teamId teams templateDescription tier title type unrelatedTo updatedAt value values";
 for (const tool of linear.write) if (/^(Create|Update|Upsert)/.test(tool)) linear.calls[tool] = closed(written, LINEAR_KEYS);
-for (const tool of ["CreateIssue", "UpdateIssue", "BulkUpdateIssue"]) linear.calls[tool] = closed(issue, `${LINEAR_KEYS} issues ids delegate`);
+for (const tool of ["CreateIssue", "UpdateIssue", "BulkUpdateIssue"]) linear.calls[tool] = closed(issue, `${LINEAR_KEYS} issues ids`);
 
 const slack = {
   read: names("slack_list_user_channels"),
@@ -244,7 +254,7 @@ const slack = {
 };
 
 /* The keys of a ticket. A comment, whom it names and whom it is assigned to are not among them. */
-const JIRA_KEYS = "cloudId projectKey issueTypeName issueIdOrKey issueKey summary description fields priority name labels duedate issuetype key id transition parent contentFormat";
+const JIRA_KEYS = "actionSource assignToBacklog board cloudId contentFormat description historyMetadata id issueIdOrKey issueType key labels name parent priority projectKey rankAfterIssue rankBeforeIssue rankCustomFieldId responseContentFormat summary targetStatus transition";
 
 const atlassian = {
   read: names("getJiraIssue listJiraIssueComments searchJiraIssuesUsingJql"),
@@ -292,6 +302,23 @@ const telegram = {
     list_photos list_topics open_photo preview_custom_emoji search_public_chats transcribe_voice wait_for_events wait_for_new_message wait_for_settled_message`),
   send: names("forward_message reply_to_message send_message send_reaction"),
 };
+
+/**
+ * The arguments of the tools judged on their arguments that a write is never made with, by connector, as their schemas list them
+ * today: a call naming one is sent. The other names of those schemas are on each tool's list; `tool-arguments.fixture.json` keeps
+ * them all, and a test fails on a name that is on neither.
+ */
+export const SEND_ARGUMENTS = Object.freeze({
+  "google-workspace": names("attachments base64_content base64_sha256 conference_data conference_id conference_passcode conference_provider conference_uri copy_requires_writer_permission decline_message fileUrl file_url guests_can_invite_others guests_can_modify guests_can_see_other_guests image_uri link_url properties response rsvp_comment writers_can_share"),
+  linear: names("assetUrl assignee attachmentUrl enabled fields formFieldValues formFields instructions lead leadTeam links members owner releases resource sharedWith shouldSyncSlackThread shouldUnsyncSlackThread subscribers synced template threadCommentId url workspace"),
+  atlassian: names("assignToSprint assignee fields inlineFileCollection inlineFileId inlineFileName query sprint update"),
+});
+
+/** Offered to nobody whatever the tool: an agent to hand a card to, a file of the server's machine. */
+export const NEVER_ARGUMENTS = names("delegate file_path workspace_path");
+
+/** The tools that write or move a tracker's card, which where Vera takes ready cards by herself can start a run. */
+export const CARD_WRITES = new Set(names("CreateIssue UpdateIssue BulkUpdateIssue createJiraIssue editJiraIssue transitionJiraIssue"));
 
 /** Whether a call reads a file of the machine its server runs on. */
 export const readsServerFile = (args) => args !== null && typeof args === "object" && readsFile(args);
