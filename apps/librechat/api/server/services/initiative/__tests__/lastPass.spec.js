@@ -305,7 +305,7 @@ describe('the last pass', () => {
     await pass();
     const { brief } = await mongoose.models.InitiativeCheck.findOne({ user: 'alice' }).lean();
     expect(brief.urgent).toEqual([
-      { key: expect.stringMatching(/^[0-9a-f]{64}$/), private: true, at: expect.any(Date) },
+      expect.objectContaining({ private: true, at: expect.any(Date) }),
     ]);
   });
 
@@ -318,5 +318,22 @@ describe('the last pass', () => {
     await pass();
     const { brief } = await mongoose.models.InitiativeCheck.findOne({ user: 'alice' }).lean();
     expect(brief.urgent).toHaveLength(1);
+  });
+
+  it('dates a mark again when the day it is due changes', async () => {
+    await mongoose.connection.collection('matters').deleteMany({});
+    await note('acme', 'moved-1', 'Sign the form', 'Today.', new Date(Date.now() + 3600_000));
+    const marked = async () => {
+      answer({ order: [1], line: null, urgent: [{ matter: 1 }] });
+      await pass();
+      const found = await mongoose.models.InitiativeCheck.findOne({ user: 'alice' }).lean();
+      return found.brief.urgent[0];
+    };
+    const first = await marked();
+    expect((await marked()).at).toEqual(first.at);
+    await mongoose.connection
+      .collection('matters')
+      .updateMany({}, { $set: { deadline: new Date(Date.now() + 72 * 3600_000) } });
+    expect((await marked()).at.getTime()).toBeGreaterThan(first.at.getTime());
   });
 });

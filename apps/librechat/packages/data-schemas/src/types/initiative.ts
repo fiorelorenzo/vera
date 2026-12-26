@@ -53,7 +53,7 @@ export interface IInitiativeBrief {
   groups: Array<{ keys: string[]; note: string }>;
   line: { text: string; keys: string[] } | null;
   /** What it marked as unable to wait; `private` words stay off a locked screen. */
-  urgent?: Array<{ key: string; private: boolean; at?: Date }>;
+  urgent?: Array<{ key: string; private: boolean; at?: Date; day?: string }>;
 }
 
 /** Where Vera's check stands for one person. */

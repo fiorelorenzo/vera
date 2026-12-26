@@ -163,4 +163,10 @@ describe('what cannot wait', () => {
       expect(sent[0]).not.toHaveProperty('title');
     }
   });
+
+  it('counts no list read more than a day before the deadline as seen', async () => {
+    const { at, record } = setup([row('a', CONVERSION, { mark: { at: new Date(0) } })]);
+    record.listedAt = new Date(CONVERSION.getTime() - 25 * 3600_000);
+    expect(await at(EVENING)).toBe(1);
+  });
 });

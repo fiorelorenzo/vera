@@ -19,6 +19,7 @@ const { makerTools, makeWork } = require('./maker');
 const { createToolbox } = require('./toolbox');
 const { askedRefs } = require('./asked');
 const { lastPass } = require('./lastPass');
+const { localTime } = require('./timezone');
 const { ofRounds, openMatters } = require('./feed');
 
 const MAX_OUTPUT_TOKENS = 8192;
@@ -320,12 +321,19 @@ async function runLastPass({ person, ref, voices }, { zoneOf, languageOf, loadPe
     const held = (record?.brief?.urgent ?? []).filter(
       ({ key }) => waiting.has(key) && !marked.has(key) && !done.has(key),
     );
-    /** Each mark keeps when it was first given: a list read since then has shown it. */
-    const since = new Map((record?.brief?.urgent ?? []).map(({ key, at }) => [key, at]));
+    /** Each mark keeps when it was first given for the day it is due: a list read since then has shown it. */
+    const zone = await zoneOf(person);
+    const due = new Map(
+      open.map((row) => [row.key, row.deadline ? localTime(zone, row.deadline).day : undefined]),
+    );
+    const before = new Map((record?.brief?.urgent ?? []).map((mark) => [mark.key, mark]));
+    const since = (key) =>
+      before.get(key)?.day === due.get(key) ? before.get(key)?.at : undefined;
     brief.urgent = [...(brief.urgent ?? []), ...held].map(({ key, private: hidden }) => ({
       key,
       private: hidden,
-      at: since.get(key) ?? brief.at,
+      at: since(key) ?? brief.at,
+      day: due.get(key),
     }));
     await db.saveInitiativeCheck(person.id, { brief });
   }

@@ -18,6 +18,8 @@ const DUE_MS = 24 * 60 * 60 * 1000;
 const MAX_A_DAY = 2;
 /** How many pushes are remembered: enough for every matter still open. */
 const KEPT = 100;
+/** The day each person was last warned of a push that did not leave: with no device it would be said at every check. */
+const warned = new Map();
 
 /**
  * @param {object} args
@@ -82,16 +84,20 @@ async function pushUrgent({ person, voices, now = Date.now() }, deps) {
     });
     await deps.remember(person.id, pushed.slice(-KEPT));
   };
-  /** Whether they read the new chat's list, which holds it, after it was marked or last told. */
-  const listed = (key) => {
+  /**
+   * Whether they read the new chat's list, which holds it, after it was marked or last told, and in the day before it is due: a
+   * glance days earlier reminds of nothing.
+   */
+  const listed = ({ key, deadline }) => {
     const since = Math.max(
       new Date(marks.get(key).at ?? now).getTime(),
       ...pushed.filter((one) => one.key === key).map((one) => new Date(one.at).getTime()),
     );
-    return found.listedAt != null && new Date(found.listedAt).getTime() > since;
+    const read = found.listedAt == null ? NaN : new Date(found.listedAt).getTime();
+    return read > since && read >= new Date(deadline).getTime() - DUE_MS;
   };
   for (const row of due) {
-    if (listed(row.key)) {
+    if (listed(row)) {
       await remember(row, true);
       continue;
     }
@@ -124,7 +130,12 @@ async function pushUrgent({ person, voices, now = Date.now() }, deps) {
       }
     } catch (error) {
       /** Not remembered, so the next check tries again. */
-      logger.warn(`[initiative] ${person.id}: what cannot wait was not pushed (${error?.message})`);
+      if (warned.get(person.id) !== local.day) {
+        warned.set(person.id, local.day);
+        logger.warn(
+          `[initiative] ${person.id}: what cannot wait was not pushed (${error?.message})`,
+        );
+      }
       continue;
     }
     await remember(row);
