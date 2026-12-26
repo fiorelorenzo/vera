@@ -155,4 +155,21 @@ describe('describeQuestions', () => {
     const questions = describeQuestions(pause, { questions: QUESTIONS, language: 'it' });
     expect(Object.keys(questions ?? {})).toEqual(['call_2']);
   });
+
+  it('tells a program that only reads from one it cannot read, and keeps an address readable', () => {
+    const questions: TToolApprovalQuestions = {
+      templates: ['^read$', '^$', '^delete$'].map((action) => {
+        const words = { ask: action, line: [], yes: 'x', done: 'x' };
+        return { tool: ['run'], when: { 'request.action': action }, it: words, en: words };
+      }),
+    };
+    const run = (scriptRequests: QuestionSources['scriptRequests']) =>
+      ask(action('run_mcp_site', { code: 'x' }), { questions, scriptRequests })?.ask;
+    expect(run(() => [{ method: 'GET', url: 'https://api.example/posts' }])).toBe('^read$');
+    expect(run(() => null)).toBe('^$');
+
+    const url = 'https://api.example/email-marketing/v1/campaigns/abc/send';
+    const facts = ask(action('call_mcp_site', { method: 'POST', url }))?.facts;
+    expect(facts?.map((fact) => fact.value)).toContain(url);
+  });
 });

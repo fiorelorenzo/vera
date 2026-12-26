@@ -77,8 +77,12 @@ function scalar(value: unknown): string {
   if (typeof value !== 'string') {
     return '';
   }
-  return isSecretValue(value) ? '' : oneLine(value);
+  return secret(value) ? '' : oneLine(value);
 }
+
+/** An address is a long run of letters and slashes by nature: each of its parts is what can be a secret. */
+const secret = (value: string): boolean =>
+  /^https?:\/\//i.test(value) ? value.split(/[/?&#=]/).some(isSecretValue) : isSecretValue(value);
 
 /** The items of a list argument (a mail's recipients), by their address or name. */
 function items(value: unknown): string[] {
@@ -196,7 +200,7 @@ interface Site {
   others: number;
 }
 
-/** What a call that makes REST requests does: its first request that is no read. */
+/** What a call that makes REST requests does: its first request that is no read, else that it only reads. */
 function siteOf(
   requests: readonly SiteRequest[] | null,
   resources: Record<string, unknown>,
@@ -210,7 +214,7 @@ function siteOf(
   });
   const [first] = writes;
   if (first == null) {
-    return undefined;
+    return { action: 'read', segment: '', id: '', others: 0 };
   }
   const path = first.url.split(/[?#]/)[0].replace(/^[a-z]+:\/\/[^/]+/i, '');
   const segments = path.split('/').filter((segment) => segment !== '' && !/^v\d+$/i.test(segment));
@@ -315,6 +319,10 @@ class Call {
       value = value[key];
     }
     return value;
+  }
+
+  labelOf(key: string): string {
+    return this.sources.questions?.labels?.[key]?.[this.lang] ?? toolTitle(key);
   }
 
   /** The raw value of a source. */
@@ -548,6 +556,8 @@ const PLAIN = {
     written: 'Scritto nel progetto condiviso',
     groupAsk: 'Salvo nella memoria comune?',
     groupLine: 'Lo vedono tutti quelli che usano questa installazione.',
+    truthy: 'sì',
+    falsy: 'no',
     yesSave: 'Salva',
     saved: 'Salvato nella memoria comune',
     withFile: (names: string) => `Con il file ${names}.`,
@@ -588,6 +598,8 @@ const PLAIN = {
     written: 'Written in the shared project',
     groupAsk: 'Save to the group memory?',
     groupLine: 'Everyone who uses this installation sees it.',
+    truthy: 'yes',
+    falsy: 'no',
     yesSave: 'Save',
     saved: 'Saved to the group memory',
     withFile: (names: string) => `With the file ${names}.`,
@@ -620,7 +632,9 @@ function plainWords(call: Call, description: string | undefined): Words {
     return { ask: say.sharedAsk(subject), line: '', yes: say.yesWrite, done: say.written };
   }
   if (description?.includes(GROUP_MEMORY_REASON) === true) {
-    return { ask: say.groupAsk, line: '', yes: say.yesSave, done: say.saved };
+    const content = cut(scalar(call.args.content ?? call.args.text), ASK_MAX);
+    const line = content === '' ? '' : quoted(call.lang, content);
+    return { ask: say.groupAsk, line, yes: say.yesSave, done: say.saved };
   }
   const verb = toolTitle(call.tool).split(' ')[0];
   const what = subject === '' ? say.something : quoted(call.lang, subject);
@@ -641,16 +655,32 @@ function plainWords(call: Call, description: string | undefined): Words {
       done: `${say.published}: ${what}`,
     };
   }
+  /* With no name to say what it acts on, the first readable arguments say it. */
+  const given = subject === '' ? readableArguments(call) : '';
   return {
     ask: `${say.use(title, server)}${subject === '' ? '' : say.about(subject)}?`,
-    line: say.unknown,
+    line: given === '' ? say.unknown : `${given}. ${say.unknown}`,
     yes: say.yes,
     done: `${say.done}: ${title}${say.on(server)}`,
   };
 }
 
+/** Up to three arguments a person can read, as "Name: value": no id, no secret, no flag. */
+function readableArguments(call: Call): string {
+  return Object.entries(call.args)
+    .map(([key, raw]) => {
+      const value = isSecretKey(key) || typeof raw !== 'string' ? '' : scalar(raw);
+      return value === '' || readsAsId(value)
+        ? ''
+        : `${call.labelOf(key)}: ${cut(value, SHORT_MAX * 2)}`;
+    })
+    .filter(Boolean)
+    .slice(0, 3)
+    .join(', ');
+}
+
 /** The facts of a call, for its details: what the guard read, then each argument, secrets masked. */
-function factsOf(call: Call, sources: QuestionSources): Agents.ApprovalQuestion['facts'] {
+function factsOf(call: Call): Agents.ApprovalQuestion['facts'] {
   const say = PLAIN[call.lang];
   const facts: Agents.ApprovalQuestion['facts'] = [];
   for (const [name, label] of [
@@ -664,12 +694,18 @@ function factsOf(call: Call, sources: QuestionSources): Agents.ApprovalQuestion[
     }
   }
   for (const [key, raw] of Object.entries(call.args)) {
+    /* `uid` is the browser driver's number for an element of the page: it says nothing to anyone. */
+    if (key === 'uid' && call.server.startsWith('browser')) {
+      continue;
+    }
     if (facts.length >= FACTS_MAX) {
       break;
     }
     let value: string;
-    if (isSecretKey(key) || (typeof raw === 'string' && isSecretValue(raw))) {
+    if (isSecretKey(key) || (typeof raw === 'string' && secret(raw))) {
       value = MASK;
+    } else if (typeof raw === 'boolean') {
+      value = raw ? say.truthy : say.falsy;
     } else if (Array.isArray(raw)) {
       value = items(raw).join(', ');
     } else {
@@ -685,7 +721,7 @@ function factsOf(call: Call, sources: QuestionSources): Agents.ApprovalQuestion[
       }
     }
     facts.push({
-      label: sources.questions?.labels?.[key]?.[call.lang] ?? toolTitle(key),
+      label: call.labelOf(key),
       value: cut(value, FACT_MAX),
     });
   }
@@ -754,7 +790,7 @@ export function describeQuestions(
           line: noted.line,
           yes: noted.yes,
           done: cut(noted.done, ASK_MAX),
-          facts: factsOf(call, sources),
+          facts: factsOf(call),
         },
       ];
     }),
