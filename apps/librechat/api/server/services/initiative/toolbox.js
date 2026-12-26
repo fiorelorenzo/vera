@@ -34,13 +34,23 @@ const MAX_CHAT_CHARS = 1_000;
 /** The most web searches of one round. */
 const MAX_SEARCHES = 10;
 const OPENS_MAIL = /__(?:get|read)\w*(?:mail|message|thread)\w*content/i;
-/** What reads an item of each kind of source, by a tool's name, and the most of them a round has in hand. */
+/**
+ * What a round has in hand of a source its news came from, one tool each, by name: for a mailbox a search, one mail, several and
+ * a thread; for a calendar or a tracker a list and a read. The list is the source's own where the server has it.
+ */
 const ITEM_READS = {
-  mail: /^(?:search|get|read|list)_?\w*(?:mail|message|thread)/i,
-  calendar: /^(?:get|list|search|read)_?\w*event/i,
-  tracker: /^(?:get|list|search|read)_?\w*(?:issue|comment)/i,
+  mail: [
+    /^(?:search|find)_?\w*(?:mail|message)/i,
+    /^(?:get|read)_?\w*(?:mail|message)(?:_content)?$/i,
+    /^(?:get|read)_?\w*(?:mail|message)s\w*batch$/i,
+    /^(?:get|read)_?\w*thread(?:_content)?$/i,
+  ],
+  calendar: [/^(?:get|list|search)_?\w*events$/i, /^(?:get|read)_?\w*event$/i],
+  tracker: [
+    /^(?:list|search)_?\w*(?:issues|notifications)/i,
+    /^(?:(?:get|read)_?\w*issue|searchentities)$/i,
+  ],
 };
-const MAX_DIRECT = 8;
 
 /** An address that says how to get there: any scheme, or `//host`. */
 const URL_ADDRESS =
@@ -461,15 +471,16 @@ async function createToolbox({
     if (!news.some((entry) => entry.kind === source.kind)) {
       continue;
     }
-    const own = [...(source.tools ?? []), source.head, source.prepare].map((one) => one?.tool);
+    const own = (source.tools ?? []).map(({ tool }) => tool);
     const of = allowed.filter(({ server }) => server === source.server);
-    [
-      ...of.filter(({ tool }) => own.includes(tool.name)),
-      ...of.filter(({ tool }) => ITEM_READS[source.kind]?.test(tool.name)),
-    ]
-      .filter(({ full }, at, all) => all.findIndex((one) => one.full === full) === at)
-      .slice(0, MAX_DIRECT)
-      .forEach(({ full }) => direct.add(full));
+    (ITEM_READS[source.kind] ?? []).forEach((pattern, at) => {
+      const chosen =
+        (at === 0 && of.find(({ tool }) => own.includes(tool.name))) ||
+        of.find(({ tool }) => pattern.test(tool.name));
+      if (chosen) {
+        direct.add(chosen.full);
+      }
+    });
   }
   /** Added first, so the most tools a round is given never leaves them out. */
   allowed.sort((a, b) => Number(direct.has(b.full)) - Number(direct.has(a.full)));

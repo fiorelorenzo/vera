@@ -421,9 +421,15 @@ async function readRound(round, deps) {
         return problem ?? { done: record.data };
       }
       const closed = toolbox.opensMail ? unopened(record.data.matters) : [];
-      /** A round started by one item that hands over without having looked at it has not done what it was for. */
+      /**
+       * A round started by one item that hands over without having looked at it has not done what it was for. A mail is looked
+       * at once opened: a listing gives its subject alone.
+       */
+      const [only] = items ?? [];
       const missed =
-        items?.length === 1 && !toolbox.lookedAt(items[0].id) && !toolbox.hasRead(items[0].id)
+        items?.length === 1 &&
+        !toolbox.lookedAt(only.id) &&
+        (only.kind === 'mail' || !toolbox.hasRead(only.id))
           ? items
           : [];
       if (closed.length === 0 && missed.length === 0) {

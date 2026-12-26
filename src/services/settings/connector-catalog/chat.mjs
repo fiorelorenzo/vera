@@ -131,7 +131,7 @@ const CHAT = {
 };
 
 /** These answer a link to a file on the installation that anyone holding it can open: never added by the product. */
-const LINKS = ["get_gmail_attachment_content", "get_drive_file_download_url"];
+export const LINKS = ["get_gmail_attachment_content", "get_drive_file_download_url"];
 
 /** Whether the tenant file says something of the tool itself: then the file is what counts. */
 const spokenFor = (server, tool) =>

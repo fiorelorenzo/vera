@@ -944,10 +944,19 @@ describe('a round of reading', () => {
 
   it('has the reading tools of the box its news came from as its own, among 1,500 behind the search', async () => {
     const many = Array.from({ length: 1500 }, (_, i) => ({ name: `get_thing_${i}` }));
-    const mail = ['search_gmail_messages', 'get_gmail_message_content', 'get_gmail_thread_content'];
+    const mail = [
+      'search_gmail_messages',
+      'get_gmail_message_content',
+      'get_gmail_messages_content_batch',
+      'get_gmail_thread_content',
+    ];
+    const others = ['get_gmail_attachment_content', 'list_gmail_labels', 'list_gmail_filters'];
     mockConnect.mockImplementation(async ({ server }) => ({
       state: 'connected',
-      tools: server === 'post' ? [...many, ...mail.map((name) => ({ name }))] : LISTED[server],
+      tools:
+        server === 'post'
+          ? [...many, ...[...others, ...mail].map((name) => ({ name }))]
+          : LISTED[server],
     }));
     const mounted = {
       ...voice,
@@ -962,7 +971,9 @@ describe('a round of reading', () => {
       (await toolbox(mounted, { ...extra, news })).definitions.map(({ name }) => name);
     const withNews = await names([{ kind: 'mail', count: 1 }]);
     expect(withNews).toEqual(expect.arrayContaining(mail.map((name) => `post__${name}`)));
-    expect(withNews.length).toBeLessThan(15);
+    expect(withNews.filter((name) => name.startsWith('post__'))).toEqual(
+      mail.map((name) => `post__${name}`),
+    );
     expect(await names([])).not.toContain('post__search_gmail_messages');
     const box = await toolbox(mounted, { ...extra, news: [{ kind: 'mail', count: 1 }] });
     expect(box.opensMail).toBe(true);
@@ -999,6 +1010,38 @@ describe('a round of reading', () => {
     );
     expect(calls[1]).toContain('only-one');
     expect(outcome).toMatchObject({ ended: 'handed_over', unseen: [] });
+  });
+
+  it('sends back a hand-over whose only new mail was listed and never opened', async () => {
+    const calls = [];
+    mockInvoke.mockImplementation(async () => text('mail listed-one: a subject'));
+    const replies = [
+      say('post__search_mail', {}),
+      say('hand_over', { matters: [] }),
+      say('hand_over', { matters: [] }),
+    ];
+    await readRound(
+      {
+        person,
+        voice: 'acme',
+        reason: 'new',
+        news: [{ kind: 'mail', count: 1 }],
+        items: [{ kind: 'mail', id: 'listed-one', quiet: true }],
+      },
+      {
+        toolboxFor: () => toolbox(),
+        modelFor: async () => async (messages) => {
+          calls.push(String(messages.at(-1).content));
+          return { message: replies.shift(), used: 1 };
+        },
+        knownMatters: async () => [],
+        matters,
+        mayWrite: async () => true,
+        accountGone: async () => false,
+        zoneOf: async () => 'UTC',
+      },
+    );
+    expect(calls[2]).toContain('you have not looked at the one new item');
   });
 
   it('says which of its new items a round at its limit never looked at', async () => {

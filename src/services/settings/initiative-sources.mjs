@@ -17,6 +17,7 @@
 import { createHash } from "node:crypto";
 import { canUseVoice, normalizeEmail } from "../../tenant/capabilities.mjs";
 import { isBrowserMount } from "../../../guard/gated-tools.mjs";
+import { LINKS } from "./connector-catalog/chat.mjs";
 import { catalogEntry, isListedUnsafe, isRead, toolNames } from "../../tenant/helpers.mjs";
 import { voiceTags } from "../../tenant/memory-bank.mjs";
 import { isLocalService, isOwnService } from "../../tenant/service-servers.mjs";
@@ -184,6 +185,9 @@ export function toolUse(tenant, servers, watch = emptyWatch()) {
   );
 }
 
+/** A tool that answers a link to a file anyone holding it can open: a round, which nobody watches, is given none. */
+const linksFiles = (server, tool) => LINKS.includes(tool) || toolNames(server, tool).some((name) => (server.fileLinkTools ?? []).includes(name));
+
 /**
  * Of the tools a voice's servers list, those a round may call: the catalog or the tenant file classifies them as reads, or the server
  * declared `readOnlyHint` when the connector was accepted (`shared/tool-watch.mjs`); never one the file lists as a write, that asks or is refused, or that the voice does not hold. A name alone
@@ -199,7 +203,7 @@ export function initiativeReads(tenant, caller, body, watch = emptyWatch()) {
     const listed = body.tools?.[server.name];
     if (!Array.isArray(listed)) continue;
     reads[server.name] = listed
-      .filter(({ name, readOnly } = {}) => typeof name === "string" && held(found.voice, server, name) && !isListedUnsafe(server, name) && (isRead(server, name, tenant) || (readOnly === true && acceptedHint(watch, server, name))))
+      .filter(({ name, readOnly } = {}) => typeof name === "string" && held(found.voice, server, name) && !isListedUnsafe(server, name) && !linksFiles(server, name) && (isRead(server, name, tenant) || (readOnly === true && acceptedHint(watch, server, name))))
       .map(({ name }) => name);
   }
   return { reads };
