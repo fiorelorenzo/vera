@@ -26,7 +26,7 @@ export function briefOf({ card, repo, branch, checks, replaced, takeover = false
       ...(checks.length ? [`- These commands must pass on your last commit: ${checks.map((command) => `\`${command}\``).join(", ")}.`] : []),
       "- Then call `handoff_ready`. If you cannot go on without the owner's decision, call `ask_owner` and end your turn.",
       ...(write ? [`- Write what stays on the card and the repository in ${write}: commit messages, the pull request, comments, the \`summary\`, \`validation\`, \`risks\` and \`followups\` of \`handoff_ready\`, and findings.`] : []),
-      ...(write && language && write !== language ? [`- \`ask_owner\`: write \`question\` and \`options\` in ${language}, and in \`cardQuestion\` and \`cardOptions\` the same in ${write}, which the card's own session shows.`] : []),
+      ...(write && language && write !== language ? [`- \`ask_owner\`: write \`question\` and \`options\` in ${language}, and in \`cardQuestion\`, \`cardOptions\` and \`cardContext\` the same in ${write}, which the card's own session shows.`] : []),
       ...(language ? [`- The person is asked about your change with your \`askTitle\` and \`askSummary\` of \`handoff_ready\`: write both in ${language}, in plain words.`] : []),
     ].join("\n"),
   ].join("\n\n");
