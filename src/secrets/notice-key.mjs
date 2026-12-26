@@ -9,6 +9,7 @@ import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync, sig
 import { chmodSync, existsSync, linkSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { configHome } from "../tenant/install.mjs";
+import { directoryInPlaceOf } from "./key-directory.mjs";
 
 /** The services that post notes to the head's inbox. */
 export const NOTE_SENDERS = Object.freeze(["watch", "routine-notify"]);
@@ -39,6 +40,8 @@ function writeOnce(file, text) {
 export function ensureNoticeKeys(tenantId, { home = configHome() } = {}) {
   const keys = NOTE_SENDERS.map((service) => {
     const file = noticeKeyFile(tenantId, service, home);
+    const words = directoryInPlaceOf(file);
+    if (words) throw new Error(words);
     if (!existsSync(file)) writeOnce(file, generateKeyPairSync("ed25519").privateKey.export({ type: "pkcs8", format: "pem" }));
     chmodSync(file, 0o600);
     return `${service}=${createPublicKey(readFileSync(file)).export({ type: "spki", format: "der" }).toString("base64")}`;

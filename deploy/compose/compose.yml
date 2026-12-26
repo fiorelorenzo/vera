@@ -116,6 +116,9 @@ services:
     # The overlay image for this tenant (deploy/overlay), tagged <fork-sha>-<tenant>.<n>.
     image: ${LIBRECHAT_IMAGE:-vera-librechat:tenant}
     container_name: vera-librechat
+    # A key made again is a new file, which a running head does not have: its public half is in this label, so `up` rolls the head then.
+    labels:
+      com.vera.inputs: ${VERA_INPUTS_API:-none}
     # Docker's own restart policy brings a crashed container back: `unless-stopped`, unless the interpolation file says otherwise with
     # `COMPOSE_RESTART_POLICY` (the CI boot sets `no` for nothing: its project is torn down, never restarted).
     restart: ${COMPOSE_RESTART_POLICY:-unless-stopped}
