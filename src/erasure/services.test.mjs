@@ -11,6 +11,7 @@ import { parse as parseYaml } from "yaml";
 import { signIdentity, IDENTITY_HEADER } from "../secrets/identity.mjs";
 import { createArtifactStore } from "../services/artifacts/store.mjs";
 import { eraseCodePerson, holdPerson, isBeingErased } from "../services/code/erase.mjs";
+import { createReports } from "../services/code-reader/research-tool.mjs";
 import { createStore as createCodeStore } from "../services/code/store.mjs";
 import { eraseEscalationPerson, escalationRemaining } from "../services/escalation/erase.mjs";
 import { createGateBroker } from "../services/escalation/gate-store.mjs";
@@ -451,7 +452,7 @@ function settingsRig(t, { config, tenant = { servers: [], features: {}, credenti
     linkedAccounts: { remove: async () => calls.push("linked") },
     store: { init: async () => ({ root: tenants, prefix: "" }), head: async () => git("rev-parse", "HEAD").trim() },
     audit: { redact: () => 0, record: () => {} },
-    erasedEntries: { add: (person, commit) => erasedEntries.push([person.opaque, commit]), hold: () => {} },
+    erasedEntries: { add: (person, commit) => erasedEntries.push([person.opaque, commit]), hold: () => {}, release: () => {} },
     broker: { forget: async () => (calls.push("broker"), { records: 0, entries: 0 }) },
     tenantNow: async () => tenant,
     configNow: async () => config,
@@ -576,6 +577,37 @@ test("settings: a team Google token file is found by the address its name encode
 
   await r.erase.erase({ ...ada, addresses: [...ada.addresses, "ada+work@example.com"] });
   assert.equal(existsSync(file), false);
+});
+
+test("settings: a run cut off after a shared account's file went still says its access stays", async (t) => {
+  let cut = true;
+  const tenant = { features: {}, credentials: {}, servers: [{ name: "mail-ada", owner: ada.email, hosted: { kind: "google-workspace" } }] };
+  const fetchFn = async () => {
+    if (cut) throw new Error("cut off");
+    return { ok: true, status: 200 };
+  };
+  const r = settingsRig(t, { config: STAFF, tenant, fetchFn });
+  const file = (...path) => join(r.dataDir, ...path);
+  for (const [dir, account] of [[["gws", "credentials"], ada.email], [["gws-accounts", "mail-team", "tokens"], ada.email], [["gws-accounts", "mail-ada", "tokens"], "own@example.com"]]) {
+    mkdirSync(file(...dir), { recursive: true });
+    writeFileSync(file(...dir, `${account}.json`), JSON.stringify({ refresh_token: "t" }));
+  }
+  assert.equal((await r.erase.erase(ada))["linked-accounts"].state, "failed");
+  assert.equal(existsSync(file("gws", "credentials", `${ada.email}.json`)), false);
+
+  cut = false;
+  assert.deepEqual((await r.erase.erase(ada))["linked-accounts"], { state: "kept", detail: "shared_provider", count: 1 });
+  await r.erase.done(ada);
+  assert.equal((await r.erase.erase(ada))["linked-accounts"].state, "nothing");
+});
+
+test("the reader drops a person's research reports and leaves the other person's", () => {
+  const reports = createReports();
+  reports.put({ userId: "u-ada", project: "p", repositories: [], findings: [] });
+  const theirs = reports.put({ userId: "u-bea", project: "p", repositories: [], findings: [] });
+  assert.equal(reports.erasePerson("u-ada"), 1);
+  assert.equal(reports.countPerson("u-ada"), 0);
+  assert.ok(reports.get(theirs, { userId: "u-bea", project: "p" }));
 });
 
 test("settings: their sign-in to the team Google server is revoked and its file removed, another person's stays", async (t) => {

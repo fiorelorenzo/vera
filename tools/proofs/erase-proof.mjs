@@ -29,6 +29,8 @@ import { ACCOUNTS_SCRIPT, BUDGET_SCRIPT, HEAD_SCRIPT, MEMORY_DUMP, SEED_SCRIPT, 
 
 /** What this proof cannot show, and why: a whole store, or a `part` of one. A store not listed here that cannot be filled fails the proof. */
 export const UNPROVEN = [
+  { store: "code-reports", why: "a research report takes a linked repository and a model to answer, and no GitHub App can stand in here; the reader's door is asked and answers nothing, and a unit test shows the report dropped" },
+  { store: "research-allowance", part: "that Bea's stays", why: "it is held in memory and no door reads it; a unit test shows hers kept" },
   { store: "linked-accounts", part: "GitHub's own revocation", why: "no GitHub App can be pointed at a double in a running installation, so the sign-in is removed here and reads not revoked; the call to GitHub is shown by unit tests" },
   { store: "linked-accounts", part: "Telegram", why: "signing a Telegram account in, which its sign-out needs, takes a code Telegram sends to a real phone" },
   { store: "linked-accounts", part: "the sign-out at WhatsApp", why: "linking takes a phone that scans a code: the session is made at the gateway and never started, so only its removal there is shown" },
@@ -291,8 +293,8 @@ async function proof() {
     Object.assign(seeded, inHead.stores);
     for (const person of people) person.projects = inHead.projects[person.name];
   });
-  const kinds = { pages: "vera-pages", watch: "vera-watch", code: "vera-code", gates: "vera-escalation", projects: "vera-projects", skills: "vera-skills", workspace: "vera-workspace", artifacts: "vera-artifacts", memory: "vera-memory-gate" };
-  const stored = { pages: ["pages"], watch: ["watches"], code: ["delegated-work"], gates: ["questions"], projects: ["projects"], skills: ["skills"], workspace: ["files", "sandbox-logs", "scheduled-notices"], artifacts: ["artifacts"], memory: ["memory"] };
+  const kinds = { pages: "vera-pages", watch: "vera-watch", code: "vera-code", gates: "vera-escalation", projects: "vera-projects", skills: "vera-skills", workspace: "vera-workspace", artifacts: "vera-artifacts", memory: "vera-memory-gate", plans: "vera-planning" };
+  const stored = { pages: ["pages"], watch: ["watches"], code: ["delegated-work"], gates: ["questions"], projects: ["projects"], skills: ["skills"], workspace: ["files", "sandbox-logs", "scheduled-notices"], artifacts: ["artifacts"], memory: ["memory"], plans: ["plans"] };
   for (const [kind, container] of Object.entries(kinds)) {
     try {
       Object.assign(seeded, after((await inService(container, SEED_SCRIPT, { SEED: JSON.stringify({ kind, people }) })).stdout, "SEEDED:", container));
@@ -339,6 +341,10 @@ async function proof() {
   const volumesBefore = { ada: await browserVolumes("ada-browsing"), bea: await browserVolumes("bea-browsing") };
 
   heading("erasing Ada: the projects service stopped, the head and Settings restarted in the middle");
+  // Held in memory: put in last, so no restart drops it before the erasure asks.
+  await attempt("the research allowance", async () => {
+    Object.assign(seeded, after((await inService("vera-websearch", SEED_SCRIPT, { SEED: JSON.stringify({ kind: "allowance", people }) })).stdout, "SEEDED:", "vera-websearch"));
+  });
   await dx(["docker", "stop", "vera-activator"], { must: false });
   await dx(["docker", "stop", "vera-projects"]);
   await dx(["touch", "/root/proof/stub/hold"]);

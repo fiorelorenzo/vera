@@ -43,6 +43,7 @@ import { credentialReader } from "../../secrets/credential-reader.mjs";
 import { readServiceKey } from "../../secrets/service-key.mjs";
 import { createJobLedger } from "../../providers/job-ledger.mjs";
 import { createPersonJobs } from "../../providers/person-jobs.mjs";
+import { createErasureRoute, outcome } from "../../erasure/route.mjs";
 import { MODEL_RELAY_KEY_FILE, RELAY_PATH, createModelRelay } from "./model-relay.mjs";
 import { createWebSearch } from "./provider-search.mjs";
 import { createWebResearch } from "./research-tool.mjs";
@@ -188,7 +189,24 @@ const relay = createModelRelay({
   log: (line) => process.stderr.write(`[websearch] ${line}\n`),
 });
 
+/** Every address the head names a person by; the relay counts by the one their call was signed with. */
+const addressesOf = ({ email, addresses }) => [...new Set([email, ...addresses])];
+// Erasing a person takes their own hour of research spending, which is kept in memory alone.
+const erasure = createErasureRoute({
+  tenant: () => {
+    try {
+      return tenantNow();
+    } catch {
+      return null;
+    }
+  },
+  log: (line) => process.stderr.write(`[websearch] ${JSON.stringify(line)}\n`),
+  erase: async (person) => ({ "research-allowance": outcome(addressesOf(person).filter((each) => relay.erasePerson(each)).length) }),
+  remaining: async (person) => ({ "research-allowance": addressesOf(person).filter((each) => relay.holds(each)).length }),
+});
+
 const server = createServer(async (req, res) => {
+  if (await erasure(req, res)) return;
   // The code reader's model calls have their own key and check it themselves.
   if (req.url === RELAY_PATH) {
     relay(req, res).catch((error) => {

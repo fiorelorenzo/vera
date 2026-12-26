@@ -42,6 +42,42 @@ const kinds = {
     put(file, JSON.stringify(doc));
     done.watches = both;
   },
+  async plans() {
+    // A plan of each one's with an open question, a tree of cards and a change asked of it, written by the planning service's own store. It is
+    // halted, so the service moves nothing of it, and still asks the question and the tree.
+    Object.assign(process.env, envOf("planning"));
+    const { createMongo } = await load("services/skills/mongo.mjs");
+    const { createPlanStore } = await load("services/planning/store.mjs");
+    const { newPlanId, questionsOf } = await load("services/planning/plan.mjs");
+    const { revise } = await load("services/planning/tree.mjs");
+    const mongo = createMongo();
+    const store = createPlanStore({ mongo });
+    for (const p of people) {
+      const text = mark(p, "plans");
+      const card = (id, more) => ({ id, milestone: "m1", title: text, body: text, kind: "feature", ...more });
+      const { proposal } = revise(undefined, { beside: "APP-1", title: text, project: { title: text, new: true }, milestones: [{ id: "m1", title: text }], cards: [card("c1"), card("c2", { after: ["c1"] })] });
+      const [question] = questionsOf([{ text }]);
+      await store.create({ id: newPlanId(), project: p.projects.alone, by: p.id, email: p.email, voice: null, conversationId: "conv-proof-" + p.name, title: text, goal: text, base: "reading", findings: [], questions: [{ id: "q1", ...question }], drawings: [], proposal, requests: [{ id: "r1", text, at: Date.now() }], round: 0, wake: null, halted: "error" });
+    }
+    await mongo.close();
+    done.plans = both;
+  },
+  // A call of the code reader's relay for each one, with no provider to answer it: what the web search service counts of their hour, in memory.
+  async allowance() {
+    Object.assign(process.env, envOf("websearch"));
+    const { signIdentity, IDENTITY_HEADER } = await load("secrets/identity.mjs");
+    const { readServiceIdentityKey } = await load("secrets/identity-service.mjs");
+    const { readServiceKey } = await load("secrets/service-key.mjs");
+    const { clientsDir } = await load("tenant/install.mjs");
+    const { MODEL_RELAY_KEY_FILE, RELAY_URL, RELAY_PATH } = await load("services/websearch/model-relay.mjs");
+    for (const p of people) {
+      const identity = signIdentity({ uid: p.id, email: p.email, voice: "chat", project: p.projects.alone, aud: "code-read" }, readServiceIdentityKey(tenantId));
+      const headers = { authorization: "Bearer " + readServiceKey(join(clientsDir(), tenantId), MODEL_RELAY_KEY_FILE), [IDENTITY_HEADER]: identity, "content-type": "application/json" };
+      const res = await fetch(RELAY_URL + RELAY_PATH, { method: "POST", headers, body: JSON.stringify({ system: "proof", messages: [{ role: "user", content: "proof" }] }) });
+      if ([400, 401, 404, 405].includes(res.status)) throw new Error("the relay did not take the call: " + res.status);
+    }
+    done["research-allowance"] = { beaChecked: true };
+  },
   async code() {
     const { createStore } = await load("services/code/store.mjs");
     const store = createStore(join(given("code", "VERA_STATE_DIR"), "board.json"));
@@ -321,8 +357,6 @@ const { connectDb } = require('~/db');
       await add('aclentries', { principalType: 'user', principalModel: 'User', principalId: id(p.id), resourceType: 'agent', resourceId: agent, permBits: 15, grantedBy: id(p.id) });
       const alone = await add('chatprojects', { user: p.id, name: mark('shared-projects') });
       projects[p.name] = { alone: String(alone) };
-      // A plan they started, ended, so the planning service moves nothing of it.
-      await add('veraplans', { _id: 'plan-' + p.name.padEnd(16, '0').slice(0, 16), by: p.id, email: p.email, project: String(alone), title: mark('plans'), stage: 'dropped', done: true, questions: [], revision: 1 });
       await models.recordAuditEntry({ action: 'audit.purged', actor: { type: 'user', id: p.id, name: p.email }, target: { type: 'audit_log' }, metadata: { note: p === ada ? 'proof-a' : 'zzbea-head-audit-item' } });
     }
     // Ada's project, shared with Bea to write; a project of Bea's that Ada can read, and a role grant of Ada's own.
@@ -362,7 +396,7 @@ const { connectDb } = require('~/db');
     const both = { gone: true, bea: true };
     console.log('SEEDED:' + JSON.stringify({ projects, stores: {
       account: both, chats: both, usage: both, machines: both, channels: both, devices: both,
-      creations: both, 'shared-projects': { gone: true, stays: true, bea: true }, grants: both, plans: both,
+      creations: both, 'shared-projects': { gone: true, stays: true, bea: true }, grants: both,
     } }));
   }
   process.exit(0);
@@ -388,7 +422,7 @@ const people = JSON.parse(process.env.SEED);
 const [ada, bea] = people;
 const node = (value) => doc.createNode(value);
 
-for (const flag of ["projects", "skills", "code", "meilisearch", "subscriptionProxy"]) doc.setIn(["features", flag], true);
+for (const flag of ["projects", "skills", "code", "planning", "codeReader", "meilisearch", "subscriptionProxy"]) doc.setIn(["features", flag], true);
 doc.set("skills", node({}));
 mkdirSync(L.credentialDir, { recursive: true, mode: 0o700 });
 const secret = (ref, name, value = randomBytes(32).toString("hex")) => {
@@ -397,6 +431,10 @@ const secret = (ref, name, value = randomBytes(32).toString("hex")) => {
 };
 secret("SKILLS_API_KEY", "skills.token");
 secret("MEILI_MASTER_KEY", "meili-master-key.secret");
+secret("CODE_READER_API_KEY", "code-reader.token");
+// Planning is on, so that its own door erases a plan.
+secret("PLANNING_API_KEY", "planning.token");
+doc.addIn(["servers"], node({ name: "planning", transport: { kind: "streamable-http", url: "http://127.0.0.1:8338/mcp" }, auth: { kind: "header", header: "Authorization", ref: "PLANNING_API_KEY", scheme: "Bearer" }, chatMenu: false, timeout: 60000, identity: "vera", healthcheck: { tool: "plan_status", args: {} }, writeTools: [] }));
 doc.setIn(["credentials", "PROJECTS_API_KEY"], "projects.token");
 doc.addIn(["servers"], node({ name: "projects", transport: { kind: "streamable-http", url: "http://127.0.0.1:8335/mcp" }, auth: { kind: "header", header: "Authorization", ref: "PROJECTS_API_KEY", scheme: "Bearer" }, healthcheck: { tool: "list_projects", args: {} }, chatMenu: false, timeout: 60000, identity: "vera" }));
 doc.addIn(["models", "providers"], node({ id: "plans", kind: "subscription", service: "claude", label: "Claude plan", models: [{ id: "claude-sonnet-5", label: "claude-sonnet-5" }] }));
@@ -421,7 +459,7 @@ secret("PROOF_OAUTH_ID", "proof-oauth-id.secret", "proof");
 secret("PROOF_OAUTH_SECRET", "proof-oauth-secret.secret");
 doc.addIn(["servers"], node({ name: "proof-oauth", owner: ada.email, title: "zzada-connectors-oauth", transport: { kind: "streamable-http", url: "http://127.0.0.1:9699/mcp" }, auth: { kind: "oauth", authorizationUrl: "http://127.0.0.1:9699/authorize", tokenUrl: "http://127.0.0.1:9699/token", clientIdRef: "PROOF_OAUTH_ID", clientSecretRef: "PROOF_OAUTH_SECRET" }, chatMenu: false, timeout: 60000, identity: "vera", gateUnclassified: true }));
 // Every connector is mounted on a voice, or no later change is accepted.
-for (const name of ["projects", "proof-oauth", ...people.flatMap((p) => ["proof-" + p.name, "google-" + p.name])]) doc.addIn(["voices", 0, "servers"], name);
+for (const name of ["projects", "planning", "proof-oauth", ...people.flatMap((p) => ["proof-" + p.name, "google-" + p.name])]) doc.addIn(["voices", 0, "servers"], name);
 writeFileSync(file, String(doc));
 const git = (...args) => execFileSync("git", ["-c", "user.email=proof@example.test", "-c", "user.name=proof", "-c", "safe.directory=*", "-C", L.tenantsRoot, ...args], { encoding: "utf8" });
 git("add", "-A");

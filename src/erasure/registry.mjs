@@ -17,7 +17,7 @@
 //   services  compose services whose state this store is
 //   volumes   compose volumes
 import { featuresFromTenant } from "../tenant/service-values.mjs";
-import { loopbackServerPort, DEFAULT_CODE_PORT } from "../tenant/tenant.mjs";
+import { loopbackServerPort, DEFAULT_CODE_PORT, DEFAULT_CODE_READER_PORT } from "../tenant/tenant.mjs";
 import { DEFAULT_ARTIFACTS_PORT, artifactsPortFor } from "../tenant/artifacts-config.mjs";
 import { MEMORY_GATE_PORT } from "../services/memory-gate/gate-key.mjs";
 import { settingsUrlFor } from "../render/render-env.mjs";
@@ -82,6 +82,8 @@ export const STORES = [
   { id: "watches", by: "watch", how: "erase", holds: "their watched addresses and alerts", services: ["watch"], backup: ["svc-state"], state: ["watch.json"] },
   { id: "plans", by: "planning", how: "erase", holds: "the plans they started, and the questions still out for them", collections: ["veraplans"], services: ["planning"] },
   { id: "questions", by: "escalation", how: "erase", holds: "questions, password requests and handoffs waiting for them, their notices, which signed-out connectors they were told of", services: ["escalation"], backup: ["svc-state"], state: ["sign-ins.json", "by-profile", "current.json", "handoff.lock", "screen-fit", "state.json", "artifacts-pushed.json"] },
+  { id: "code-reports", by: "code-reader", how: "erase", holds: "the findings of their recent research on the code, in memory", services: ["code-reader"] },
+  { id: "research-allowance", by: "websearch", how: "erase", byAddress: true, holds: "how much of the hour's research allowance they used, in memory", services: ["websearch"] },
   { id: "delegated-work", by: "code", how: "erase", byAddress: true, holds: "cards they delegated to Vera Code, their runners, their linked sessions and preferences", services: ["code"], backup: ["svc-state"], state: ["board.json"] },
 
   // ---- the Settings service: the tenant file, the accounts and browsers it manages -------------------------------
@@ -117,7 +119,7 @@ export const STORES = [
     models: ["Role", "AccessRole", "AgentCategory", "Banner", "AgentChannel", "ChannelScope", "ResponseScope", "MCPName", "ResourceLock", "OpenIDRefreshFlight", "SkillSyncCredential", "SkillSyncStatus", "SlackInstallGeneration", "SlackRoute", "SlackWorkspace", "TenantErasure", "TenantOutsideKeys"],
     collections: ["tenanterasedaccounts", "tenanterasurelocks", "keyv", "librechatCredentialMetadata", "__transaction_test__"],
     services: ["docker-guard-sandbox", "docker-guard-settings", "docker-guard-monitor", "self-monitor"],
-    state: ["state.json", "artifacts-operator.token", "erased-accounts.json", "erased-entries.json", "held-addresses.json", "agents.json", "audit.key", "broker.key", "browser-gate.key", "sandbox-egress.key", "sandbox-jobs.key", "credentials.json", "compose.env", "config.json", "maintenance", "model-catalog.json", "model-tests.json", "outside-digests.json", "preflight-", "rekey.json", "self-monitor", "status.json", "tool-costs.json", "tool-watch", "tool-watch.json", "tool-words.cases.json", "tokenizer.json", "tokenizer_config.json", "special_tokens_map.json"],
+    state: ["state.json", "artifacts-operator.token", "erased-accounts.json", "erased-entries.json", "held-addresses.json", "erasure-kept.json", "research-relay-spend.json", "agents.json", "audit.key", "broker.key", "browser-gate.key", "sandbox-egress.key", "sandbox-jobs.key", "credentials.json", "compose.env", "config.json", "maintenance", "model-catalog.json", "model-tests.json", "outside-digests.json", "preflight-", "rekey.json", "self-monitor", "status.json", "tool-costs.json", "tool-watch", "tool-watch.json", "tool-words.cases.json", "tokenizer.json", "tokenizer_config.json", "special_tokens_map.json"],
   },
 ];
 
@@ -130,7 +132,7 @@ export const storesOf = (by) => STORES.filter((store) => store.by === by).map((s
  * The services the head asks, in the order it asks them: planning before escalation, which removes the questions planning closes; the Settings
  * service last, since what it changes restarts the head and services.
  */
-export const ERASURE_SERVICES = ["planning", "escalation", "code", "workspace", "artifacts", "pages", "watch", "projects", "skills", "memory-gate", "settings"];
+export const ERASURE_SERVICES = ["planning", "escalation", "code", "workspace", "artifacts", "pages", "watch", "projects", "skills", "code-reader", "websearch", "memory-gate", "settings"];
 
 export const covered = (field) => unique(STORES.flatMap((store) => store[field] ?? []));
 
@@ -157,6 +159,9 @@ export function erasureTargets(tenant) {
     watch: features.watch ? server("watch") : null,
     projects: features.projects ? server("projects") : null,
     skills: features.skills && tenant.skills ? loopback(tenant.skills.port) : null,
+    "code-reader": features.codeReader ? loopback(tenant.codeReader?.port ?? DEFAULT_CODE_READER_PORT) : null,
+    // The web search service holds people only where it relays the code reader's research.
+    websearch: features.codeReader ? loopback(8320) : null,
     "memory-gate": features.memory ? loopback(MEMORY_GATE_PORT) : null,
     settings: features.settings ? `${settingsUrlFor(tenant)}${ERASE_PATH}` : null,
   };

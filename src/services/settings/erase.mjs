@@ -17,6 +17,7 @@ import { countTree, fieldReplacer, opaqueAddress, redactText, redactTree } from 
 import { ERASURE_SERVICES, erasureTargets, storesOf } from "../../erasure/registry.mjs";
 import { failed, kept, outcome } from "../../erasure/route.mjs";
 import { secretFilePath } from "../../secrets/secret-files.mjs";
+import { writeFileAtomic } from "../../secrets/vault.mjs";
 import { slotsOf } from "../../tenant/address-slots.mjs";
 import { normalizeEmail } from "../../tenant/capabilities.mjs";
 import { sandboxEgressDirName } from "../workspace/sandbox-shape.mjs";
@@ -88,6 +89,9 @@ const LEFT_BEHIND = {
   // Which repositories are theirs is the database's to say, so any repository there counts.
   projects: ({ svcState, tenantId }) => filesIn(join(svcState, "vera", tenantId, "projects", "repos")).length > 0,
   skills: ({ skillsDir, svcSkillsDir }, { userId }) => [skillsDir, svcSkillsDir].some((dir) => Boolean(dir) && existsSync(join(dir, "people", userId))),
+  // What these two hold of a person is in memory: a service that is off holds nothing.
+  "code-reader": () => false,
+  websearch: () => false,
   // The archive itself is in Hindsight's volume; the gate's state says the memory was ever on.
   "memory-gate": ({ svcState, tenantId }) => existsSync(join(svcState, "vera", tenantId, "memory-cleanup")),
 };
@@ -150,6 +154,25 @@ export function createSettingsEraser({ settings, accounts, linkedAccounts, store
     if (!answer.ok && answer.status !== 400) throw new Error(`Google answered ${answer.status} to the revocation`);
   }
 
+  /**
+   * Who had access that stays at Google because another connection uses the account, by opaque id: written before their file goes, so a run cut
+   * off and taken up again still says so. Gone once the erasure is over (`done`).
+   */
+  const sharedFile = join(stateDir, "erasure-kept.json");
+  function sharedGrants() {
+    try {
+      return JSON.parse(readFileSync(sharedFile, "utf8"));
+    } catch (error) {
+      if (error.code !== "ENOENT") throw error;
+      return [];
+    }
+  }
+  const keepShared = (opaque, keep = true) => {
+    const others = sharedGrants().filter((each) => each !== opaque);
+    if (keep || others.length) writeFileAtomic(sharedFile, JSON.stringify(keep ? [...others, opaque] : others));
+    else rmSync(sharedFile, { force: true });
+  };
+
   /** Signs out and removes every account of theirs: `{ count, sharedGrant, unrevoked }`. */
   async function eraseAccounts(tenant, person) {
     const theirs = (kind) => hostedOf(tenant, kind).filter((server) => person.addresses.includes(normalizeEmail(server.owner)));
@@ -176,8 +199,10 @@ export function createSettingsEraser({ settings, accounts, linkedAccounts, store
       ...team.others,
     ].map((file) => file.account));
     for (const { account, token, path } of team.theirs) {
-      if (others.has(account)) sharedGrant = true;
-      else await revokeAtGoogle(token);
+      if (others.has(account)) {
+        sharedGrant = true;
+        keepShared(person.opaque);
+      } else await revokeAtGoogle(token);
       rmSync(path, { force: true });
       count += 1;
     }
@@ -188,6 +213,7 @@ export function createSettingsEraser({ settings, accounts, linkedAccounts, store
       for (const { account, token } of tokenFiles(home)) {
         if (others.has(account)) {
           sharedGrant = true;
+          keepShared(person.opaque);
           continue;
         }
         await revokeAtGoogle(token);
@@ -196,7 +222,7 @@ export function createSettingsEraser({ settings, accounts, linkedAccounts, store
       rmSync(home, { recursive: true, force: true });
     }
     const plans = await accounts.erasePerson(person);
-    return { count: count + plans.removed + plans.passedOn + plans.ungranted, sharedGrant, unrevoked };
+    return { count: count + plans.removed + plans.passedOn + plans.ungranted, sharedGrant: sharedGrant || sharedGrants().includes(person.opaque), unrevoked };
   }
 
   /** Their entries leave the tenant file, as one change; then the files nothing names any more. */
@@ -346,6 +372,7 @@ export function createSettingsEraser({ settings, accounts, linkedAccounts, store
   /** It is over: what was kept to say so across a cut-off run goes. */
   async function done(person) {
     await repositories?.settle(person.userId);
+    if (sharedGrants().includes(person.opaque)) keepShared(person.opaque, false);
     release(person);
   }
 
