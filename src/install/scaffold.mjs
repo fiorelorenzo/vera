@@ -332,11 +332,12 @@ export function buildTenant(answers) {
       },
     ],
     // The first admin owns the installation. `ownerUserId` is theirs in the head: known once they exist, so `veractl install` adds it then.
-    access: { owner: answers.adminEmail.trim().toLowerCase(), ...(answers.adminUserId ? { ownerUserId: answers.adminUserId } : {}) },
+    // A fresh installation: nobody but an administrator connects an account of their own until given the permission (`capabilities.mjs`, `UNGATED_BEFORE`).
+    access: { owner: answers.adminEmail.trim().toLowerCase(), ...(answers.adminUserId ? { ownerUserId: answers.adminUserId } : {}), ownAccounts: "by-permission" },
     features,
     credentials,
     deploy: { ingress: ingressBlock(ingress, credentials, need) },
-    ...(features.inboxPush ? { inbox: { senders: [{ name: "inbox", tokenRef: "INBOX_TOKEN", userId }] } } : {}),
+    ...(features.inboxPush ? { inbox: { senders: [{ name: "inbox", tokenRef: "INBOX_TOKEN", userId, email: answers.adminEmail.trim().toLowerCase() }] } } : {}),
   };
   if (features.inboxPush) need("INBOX_TOKEN");
   if (baseUrl) need("ANTHROPIC_ENDPOINT_URL");

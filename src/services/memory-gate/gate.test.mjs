@@ -43,6 +43,16 @@ function startFake() {
           res.end(JSON.stringify({ bank_id: bank, config: configs[bank] ?? {} }));
           return;
         }
+        /* The gate's own look for an app's memories before a synthesised answer: the bank `apps` holds one. */
+        if (req.url.includes("/tags?")) {
+          res.writeHead(200, { "content-type": "application/json" });
+          /* As Hindsight reads `q`: a case-insensitive match of the whole tag, `*` standing for anything. */
+          const q = new URL(req.url, "http://x").searchParams.get("q") ?? "*";
+          const matches = new RegExp(`^${q.split("*").map((part) => part.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*")}$`, "i");
+          const held = req.url.includes("/banks/apps/") ? ["project:site", "app:claude-code"] : ["project:site", "client:app", "person:ada"];
+          res.end(JSON.stringify({ items: held.filter((tag) => matches.test(tag)).map((tag) => ({ tag, count: 1 })) }));
+          return;
+        }
         seen.push({ method: req.method, url: req.url, headers: req.headers, body: text === "" ? null : JSON.parse(text) });
         // Hindsight's answers when the archive's work waits for its payer: the two MCP tools and the REST write of a correction.
         if (req.url.includes("waiting=")) {
@@ -465,3 +475,17 @@ for (const tool of ["sync_retain", "reflect"]) {
     assert.equal(res.json.result.structuredContent, undefined);
   });
 }
+
+test("an answer written from memories says it may draw on an app's claims when the archive holds any", async () => {
+  const said = async (bank) => JSON.stringify(await call(`/mcp/${bank}/?result=success-json`, { body: rpc("reflect", { query: "q" }, 1) }));
+  assert.match(await said("apps"), /app outside Vera/);
+  assert.doesNotMatch(await said("sam"), /app outside Vera/);
+});
+
+test("a voice or a machine cannot tag what it writes as an app's", async () => {
+  const mcp = await call("/mcp/sam/", { body: rpc("retain", { content: "x", tags: ["app:claude-code"] }, 1) });
+  assert.match(JSON.stringify(mcp), /Vera's own/);
+  const rest = await call("/v1/default/banks/sam/memories", { headers: { "x-memory-tags": "machine:laptop" }, body: { async: true, items: [{ content: "a", tags: ["access:abc"] }] } });
+  assert.match(JSON.stringify(rest), /Vera's own/);
+  assert.equal(seen.length, 0);
+});

@@ -149,8 +149,8 @@ const byKey = (req) =>
  * person's own session asks.
  */
 function keyOf(req) {
-  if (req._outsideAsk) {
-    return req._outsideAsk;
+  if (req._outsideAsk || req._outsideKey) {
+    return req._outsideAsk ?? req._outsideKey;
   }
   if (byKey(req)) {
     return req.apiKeyId;
@@ -161,6 +161,85 @@ function keyOf(req) {
     return background.sourceKeyId;
   }
   return req._isAgentTrigger === true ? (req.get?.(SOURCE_KEY_HEADER) ?? null) : null;
+}
+
+/** Which key a paused run was made with: an approval resumes it from the person's own session, which carries no key. */
+function runModel() {
+  if (mongoose.models.TenantProgramRun) {
+    return mongoose.models.TenantProgramRun;
+  }
+  const schema = new mongoose.Schema(
+    {
+      userId: { type: String, required: true },
+      conversationId: { type: String, required: true },
+      /** The generation job's `createdAt`: a later turn of the person's in that chat is not the key's. */
+      generation: { type: Number, required: true },
+      keyId: { type: String, required: true },
+      createdAt: { type: Date, default: Date.now },
+    },
+    { versionKey: false },
+  );
+  schema.index({ conversationId: 1, generation: 1 });
+  schema.index({ createdAt: 1 }, { expireAfterSeconds: 90 * 24 * 60 * 60 });
+  return mongoose.model('TenantProgramRun', schema);
+}
+
+/** Keeps, for a run a program key is behind, which key, once its job is made. */
+async function noteRun(req, conversationId, generation) {
+  const keyId = req._outsideAsk ? null : keyOf(req);
+  if (keyId != null && outsideConfig()) {
+    await runModel().create({
+      userId: req.user.id,
+      conversationId,
+      generation,
+      keyId: String(keyId),
+    });
+  }
+}
+
+/** Express middleware of the chat routes: a resume of a key's run is held to the key again. Fails closed. */
+async function holdKey(req, _res, next) {
+  const conversationId = req.body?.conversationId;
+  if (req.method !== 'POST' || req.path !== '/resume' || typeof conversationId !== 'string') {
+    return next();
+  }
+  try {
+    const record = await runModel()
+      .findOne({ userId: req.user.id, conversationId })
+      .sort({ generation: -1 })
+      .lean();
+    if (record) {
+      const { GenerationJobManager } = require('@librechat/api');
+      const job = await GenerationJobManager.getJob(conversationId);
+      if (!job || job.createdAt === record.generation) {
+        req._outsideKey = record.keyId;
+      }
+    }
+    return next();
+  } catch (error) {
+    return next(error);
+  }
+}
+
+/** Whether a key may still read the delivery it made: the voice it went to must still be open to it. */
+async function eventGate(req, res, next) {
+  try {
+    const agents = await agentsOf(req);
+    if (agents === null) {
+      return next();
+    }
+    const { getAgentTriggerDelivery } = require('~/server/services/Agents/triggers');
+    const delivery = await getAgentTriggerDelivery(req.params.id);
+    const agentId = delivery?.envelope?.target?.agentId;
+    const asked = { agents: [agentId], earlier: [] };
+    if (!agentId || (await within(req.user, agents, req.config ?? {}, asked))) {
+      return next();
+    }
+    return res.status(403).json(REFUSED);
+  } catch (error) {
+    logger.error(`[outside] a program key's reach could not be checked: ${error?.name}`);
+    return res.status(503).json(REFUSED);
+  }
 }
 
 /** The agents of the voices `user` has open now, within what the administrator allows. None for one who may not let anything in. */
@@ -416,7 +495,10 @@ async function sweep() {
   }
 }
 
-const erase = (userId) => keyModel().deleteMany({ userId: String(userId) });
+const erase = async (userId) => {
+  await runModel().deleteMany({ userId: String(userId) });
+  await keyModel().deleteMany({ userId: String(userId) });
+};
 
 module.exports = {
   keyModel,
@@ -432,6 +514,10 @@ module.exports = {
   stillReaches,
   authorizeDelivery,
   voiceGate,
+  eventGate,
+  holdKey,
+  noteRun,
+  runModel,
   sweep,
   erase,
 };

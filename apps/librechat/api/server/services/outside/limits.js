@@ -73,12 +73,14 @@ const most = (rows, field) => rows.reduce((top, row) => (row[field] > top[field]
  * The limit a call of `tool` through the access `grantId` would pass now: its words, the access to tell the person about, and the
  * function of the tool when it was called before. Null when there is room. Nothing is connected to for this.
  */
-async function reached(userId, grantId, tool) {
+async function reached(userId, grantId, tool, claim) {
   const rows = await callModel().aggregate([
     {
       $match: {
         userId,
         at: { $gte: new Date(Date.now() - WINDOW_MS) },
+        /* The rows claimed before this call's own: of calls arriving together, each counts those ahead of it. */
+        ...(claim ? { _id: { $lt: claim } } : {}),
         outcome: { $in: ['ok', 'error', 'unknown'] },
       },
     },
@@ -115,12 +117,13 @@ async function reached(userId, grantId, tool) {
  * The limit one more write through the access `grantId` would pass now, or null: of one tool and of all that write or send, by the
  * person's apps together and by this access's share. Told to the person as the others are.
  */
-async function reachedWriting(userId, grantId, tool) {
+async function reachedWriting(userId, grantId, tool, claim) {
   const rows = await callModel().aggregate([
     {
       $match: {
         userId,
         at: { $gte: new Date(Date.now() - WINDOW_MS) },
+        ...(claim ? { _id: { $ne: claim } } : {}),
         outcome: { $in: ['ok', 'error', 'unknown'] },
         level: { $ne: null },
       },

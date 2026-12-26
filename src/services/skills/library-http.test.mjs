@@ -285,3 +285,20 @@ test("an app is told nothing of the skills it is close to, and leaves at most tw
     assert.deepEqual([made.slice(0, 20).every((status) => status === 200), made[20] >= 400], [true, true]);
   });
 });
+
+test("what an app changes in a skill that says the person wrote it is an app's from then on, in the body or a file beside it", async () => {
+  await withApi(async ({ call, store }) => {
+    const who = `${A}:a@example.com`;
+    const app = { who, headers: { "x-vera-machine": "outside-app", "x-vera-agent": "claude-code" } };
+    const path = "/v1/library/skills/checking-ci-before-merge";
+    const made = await call("PUT", path, { ...app, body: { ...skill, references: [{ name: "notes.md", content: "Green means done." }], why: "outside" } });
+    assert.equal(made.status, 200, JSON.stringify(made.body));
+    /* The person takes it over as their own, still given to nobody. */
+    const taken = await call("POST", `${path}/edit`, { who, body: { file: "SKILL.md", oldText: "app:claude-code", newText: "authored" } });
+    assert.equal(taken.status, 200, JSON.stringify(taken.body));
+    assert.equal((await store.library(A).get("checking-ci-before-merge")).origin, "authored");
+    const edited = await call("POST", `${path}/edit`, { ...app, body: { file: "references/notes.md", oldText: "Green", newText: "Red", why: "outside" } });
+    assert.equal(edited.status, 200, JSON.stringify(edited.body));
+    assert.equal((await store.library(A).get("checking-ci-before-merge")).origin, "app:claude-code");
+  });
+});

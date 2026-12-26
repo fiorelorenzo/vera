@@ -48,12 +48,12 @@ export const SERVICES = {
   // Runs no omp: a page reader and calls to the model provider of the person who asked, so it needs no coding agent and no agent environment.
   websearch: { image: "services", script: "src/services/websearch/server.mjs", env: (v, home) => ({ WEBSEARCH_PORT: String(backendPortOf("websearch")), VERA_RELAY_SPEND_FILE: `${home}/.local/state/${RELAY_SPEND_FILE}` }) },
   skills: { image: "services", script: "src/services/skills/server.mjs", args: (v) => ["--tenant", v.tenant], env: (v, home) => ({ ...mongoEnv(v), ...TMP(v, home) }) },
-  "routine-notify": { image: "services", script: "src/services/routine-notify/server.mjs", args: (v) => ["--tenant", v.tenant], env: (v, home) => ({ ROUTINE_NOTIFY_USER_ID: v.ownerUserId, ...mongoEnv(v), ...TMP(v, home) }), push: true },
+  "routine-notify": { image: "services", script: "src/services/routine-notify/server.mjs", args: (v) => ["--tenant", v.tenant], env: (v, home) => ({ ROUTINE_NOTIFY_USER_ID: v.ownerUserId, VERA_NOTICE_SERVICE: "routine-notify", ...mongoEnv(v), ...TMP(v, home) }), push: true },
   watch: {
     image: "services",
     script: "src/services/watch/server.mjs",
     args: (v) => ["--port", String(v.ports.watch), "--tenant", v.tenant],
-    env: (v, home) => ({ WATCH_TOKEN_FILE: v.watchTokenFile, LIBRECHAT_INBOX_TOKEN_FILE: v.inboxTokenFile, VERA_STATE_DIR: `${home}/.local/state/vera/${v.tenant}/watch`, ...TMP(v, home) }),
+    env: (v, home) => ({ WATCH_TOKEN_FILE: v.watchTokenFile, LIBRECHAT_INBOX_TOKEN_FILE: v.inboxTokenFile, VERA_NOTICE_SERVICE: "watch", VERA_STATE_DIR: `${home}/.local/state/vera/${v.tenant}/watch`, ...TMP(v, home) }),
     push: true,
   },
   pages: {

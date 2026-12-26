@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import { loadTenant } from "./tenant.mjs";
 import { accessForHead } from "./access-export.mjs";
+import { ACCOUNT_KINDS, accountAccess, cannotConnect } from "./capabilities.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -35,7 +36,7 @@ test("access is required, and needs an owner, which is lowercased and an email",
   assert.equal(load(team).tenant.access.owner, "owner@example.com");
   const head = accessForHead(load(team).tenant);
   assert.equal(head.owner, "owner@example.com");
-  assert.deepEqual(head.member.grants, []);
+  assert.deepEqual(head.member.grants, ["accounts.machine", "accounts.plan", "accounts.github"], "a file from before keeps the three nothing was asked for");
   assert.ok(!("multiUser" in head), "the head is no longer told a flag");
 });
 
@@ -141,9 +142,9 @@ test("what the head is told is the owner, the roles' grants and members, and the
   assert.equal(head.owner, "owner@example.com");
   assert.deepEqual(head.roles.map((r) => [r.name, r.admin, r.members, r.grants]), [
     ["ops", true, ["boss@example.com"], []],
-    ["sales", false, ["sam@example.com"], ["browser.use"]],
+    ["sales", false, ["sam@example.com"], ["browser.use", "browsers.add", "accounts.machine", "accounts.plan", "accounts.github"]],
   ]);
-  assert.deepEqual(head.member, { grants: [], voices: ["*"], connectors: ["*"], models: [], voicePicker: false }, "no sections listed: none exported, every section; no models listed: the voice's own only; the voice picker is off");
+  assert.deepEqual(head.member, { grants: ["accounts.machine", "accounts.plan", "accounts.github"], cannotConnect: ["google", "services", "whatsapp", "telegram", "browser"], voices: ["*"], connectors: ["*"], models: [], voicePicker: false }, "no sections listed: none exported, every section; no models listed: the voice's own only; the voice picker is off");
   assert.equal(head.agents, "central");
   assert.doesNotMatch(JSON.stringify(head), /token|secret|key/i, "nothing secret is exported");
 });
@@ -281,4 +282,14 @@ test("the head is told who may join under company sign-in, and only there", () =
   assert.equal(accessForHead(load(sso()).tenant).joinPolicy, "roster");
   assert.equal(accessForHead(load(sso("domain")).tenant).joinPolicy, "domain");
   assert.equal("joinPolicy" in accessForHead(load(() => {}).tenant), false);
+});
+
+test("an installation from before keeps machines, plan accounts and GitHub everybody's; a fresh one gives them by permission", () => {
+  const tenant = (ownAccounts) => ({ access: { owner: "owner@example.com", ...(ownAccounts ? { ownAccounts } : {}), member: { grants: [] } }, roles: [{ name: "team", members: ["sam@example.com"], grants: ["connectors.add_supported", "accounts.machine"] }] });
+  assert.deepEqual(cannotConnect(tenant(), "lee@example.com"), ["google", "services", "whatsapp", "telegram", "browser"], "as before: what took a grant still does, the rest is everybody's");
+  assert.deepEqual(cannotConnect(tenant(), "sam@example.com"), ["browser"]);
+  assert.equal(accountAccess(tenant(), "sam@example.com", "google"), "grant", "the connector permission connects one's own as it did, with what it asked besides");
+  assert.deepEqual(cannotConnect(tenant("by-permission"), "lee@example.com"), ACCOUNT_KINDS);
+  assert.deepEqual(cannotConnect(tenant("by-permission"), "sam@example.com"), ["browser", "plan", "github"]);
+  assert.deepEqual(cannotConnect(tenant("by-permission"), "owner@example.com"), []);
 });

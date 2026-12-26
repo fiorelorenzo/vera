@@ -25,7 +25,7 @@ import { canReachServer } from "../../tenant/scope.mjs";
 import { toolWords } from "../../shared/tool-pattern.mjs";
 import { isDatabaseServer } from "./connector-catalog/database.mjs";
 import { CARD_WRITES } from "./connector-catalog/levels.mjs";
-import { entryOf, listedFrom, toolLevel } from "./tool-levels.mjs";
+import { entryOf, listedFrom, toolLevel, googleFiles } from "./tool-levels.mjs";
 import { changedOutside } from "../../shared/tool-watch.mjs";
 
 const array = (value) => (Array.isArray(value) ? value : []);
@@ -141,14 +141,25 @@ export function createMachineConnectors({ current, stateDir }) {
       const mine = new Set(tenant === null ? [] : outsideConnectors(tenant, caller).connectors.map((connector) => connector.name));
       const servers = new Map(array(tenant?.servers).map((server) => [server.name, server]));
       const asked = array(tools);
-      /* Where Vera takes ready cards by herself, a card written from outside can start a run on a person's machine: that is sent. */
-      const takesReady = tenant?.features?.code === true && array(tenant.code?.projects).some((project) => project.takeReady === true);
-      const levels = asked.map(({ connector, name, annotations, args } = {}) => {
+      /* A delegated card's words steer a run on a person's machine, so where Vera Code is on a card written from outside is sent. */
+      const runsCards = tenant?.features?.code === true;
+      /* What a call changes of Google's: an edit of an existing file is sent, since its readers get it, unless the head knows the access made that file. */
+      const edits = [];
+      const makes = [];
+      const levels = asked.map(({ connector, name, annotations, args } = {}, at) => {
+        edits[at] = null;
+        makes[at] = false;
         if (!mine.has(connector) || typeof name !== "string") return "never";
         const server = servers.get(connector);
         if (args === undefined) return listedFrom(server, name, annotations ?? {});
         const level = toolLevel(server, name, annotations ?? {}, args);
-        return takesReady && level === "write" && CARD_WRITES.has(name) ? "send" : level;
+        const files = googleFiles(server, name, args);
+        makes[at] = files.makes;
+        if (level !== "write") return level;
+        if (runsCards && CARD_WRITES.has(name)) return "send";
+        if (files.changes.length === 0) return level;
+        edits[at] = files.changes;
+        return "send";
       });
       /* Only a tool that would be served is compared: what nobody is offered has nothing to accept. */
       const compared = asked.flatMap((tool, index) => (["never", "unknown"].includes(levels[index]) || typeof tool.digest !== "string" ? [] : [index]));
@@ -157,7 +168,7 @@ export function createMachineConnectors({ current, stateDir }) {
           if (changed) levels[compared[at]] = "unknown";
         });
       }
-      return { levels };
+      return { levels, edits, makes };
     },
     /** The connectors of the signed-in person; none while the configuration does not load (nobody can be checked against it). */
     async list(caller, machineId = null) {

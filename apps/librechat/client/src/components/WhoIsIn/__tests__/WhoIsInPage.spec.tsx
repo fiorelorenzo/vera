@@ -266,7 +266,7 @@ describe('who is in', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Open' }));
     await waitFor(() =>
       expect(put).toHaveBeenCalledWith(expect.stringContaining('/tenant/outside/functions'), {
-        levels: { memory: 'write' },
+        levels: [{ id: 'memory', level: 'write' }],
       }),
     );
   });
@@ -349,7 +349,7 @@ describe('who is in', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Open to 1 app' }));
     await waitFor(() =>
       expect(put).toHaveBeenCalledWith(expect.stringContaining('/tenant/outside/functions'), {
-        levels: { memory: 'read' },
+        levels: [{ id: 'memory', level: 'read' }],
       }),
     );
   });
