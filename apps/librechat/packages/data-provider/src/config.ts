@@ -1515,7 +1515,7 @@ export type TToolApprovalReadCall = z.infer<typeof toolApprovalReadCallSchema>;
 /**
  * A call the product knows to be harmless. Its arguments are closed: every one that is given (not null, empty, `false` or an empty
  * list) is named by a condition of `when` or `optional`, which it satisfies, or by `plain`, and then holds text with no mention,
- * link, image or formula in it (an object only with keys of `plain`). Every condition of `when` must hold.
+ * image, embed or formula in it (an object only with keys of `plain`). Every condition of `when` must hold.
  */
 export const toolApprovalChatCallSchema = z.object({
   tools: z.array(z.string().min(1).max(256)).min(1),

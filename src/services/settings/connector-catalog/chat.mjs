@@ -60,7 +60,7 @@ const GOOGLE_READ_CALLS = [google(["manage_focus_time", "manage_out_of_office"],
 const GOOGLE_WRITE_CALLS = [
   google("modify_gmail_message_labels", "message_id add_label_ids remove_label_ids"),
   google("batch_modify_gmail_message_labels", "message_ids add_label_ids remove_label_ids"),
-  /* A draft is sent to nobody, so its recipients are only written down; an image or a link in it would be fetched when it is looked at. */
+  /* A draft is sent to nobody, so its recipients are only written down; an image in it would be fetched when it is looked at. */
   google("draft_gmail_message", "subject body from_name thread_id include_signature", {
     optional: [is("body_format", "plain"), ...any("to", "cc", "bcc", "from_email", "in_reply_to", "references"), ...account],
   }),

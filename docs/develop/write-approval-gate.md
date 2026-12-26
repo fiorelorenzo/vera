@@ -185,7 +185,7 @@ Where a tenant file sets `gateUnclassified` on a connector the product knows (a 
 hook and the write receipts read it: MCP App views, connected machines and connector checks are answered by the rest of the policy, as before.
 
 - **`readCalls` and `writeCalls`**: calls that read, or change what can be undone. A rule is closed: every argument given is named by its `when` or
-  `optional` conditions, which it satisfies, or by `plain`, and then holds text with no mention, link, image or formula (an object only with keys of
+  `optional` conditions, which it satisfies, or by `plain`, and then holds text with no mention, image, embed or formula (an object only with keys of
   `plain`). A change run this way is receipted.
 - **`script`**: the argument is one async function (`ExecuteWixAPI`'s `code`) that reaches the service only through `wix.request({ method, url })`, and every
   such request is a read. `packages/api/src/agents/hitl/readScript.ts` parses it: allowed syntax, methods and globals only, every name resolved in its

@@ -11,8 +11,14 @@ import { isHintedRead } from './hints';
  * `services/settings/connector-catalog/chat.mjs`). Only the chat's own hook and the write receipts read it.
  */
 
-/** A mention, a tag, an image, a link, an address, a style that fetches or a formula: what reaches somebody or somewhere once saved. */
-const MARKUP = /<[a-z!/?@#]|@|\[~|!\[|\]\(|\]\[|:\/\/|^\s*\/\/|www\.|url\s*\(|\/profiles\/|^\s*=/i;
+/**
+ * A mention, an image or an embed (any tag but a link's), a style that fetches or a formula: what reaches somebody, or is fetched
+ * by itself, once saved. A link is followed only by who clicks it.
+ */
+const MARKUP = /<(?!a\s+href\s*=|\/a>)[a-z!/?@#]|@|\[~|!\[|url\s*\(|\/profiles\/|^\s*=/i;
+/** A web address as written: an `@` inside one mentions nobody. A mention by a profile's address is looked for first. */
+const ADDRESS = /https?:\/\/[^\s<>()[\]"']+/gi;
+const PROFILE = /\/profiles\//i;
 /** Text that is a structure written out: judged as that structure. */
 const WRITTEN_OUT = /^\s*(\[\s*[[{"]|\{\s*")/;
 const MAX_TEXT = 65536;
@@ -26,7 +32,7 @@ function isPlain(value: unknown, keys: ReadonlySet<string>): boolean {
       return false;
     }
     if (!WRITTEN_OUT.test(value)) {
-      return !MARKUP.test(value);
+      return !PROFILE.test(value) && !MARKUP.test(value.replace(ADDRESS, ' '));
     }
     try {
       return isPlain(JSON.parse(value), keys);

@@ -55,6 +55,23 @@ describe('what a chat runs without a card', () => {
     ],
     ['a card', 'CreateIssue_mcp_linear', issue],
     [
+      'a card with links',
+      'CreateIssue_mcp_linear',
+      {
+        ...issue,
+        description:
+          'See https://example.com/@ada/post and [the log](https://example.com/log), <https://example.com>.',
+      },
+    ],
+    [
+      'a document with a link',
+      'create_doc_mcp_google',
+      google({
+        title: 'Notes',
+        content: '<a href="https://example.com">the page</a> www.example.com',
+      }),
+    ],
+    [
       'a card taken by oneself',
       'UpdateIssue_mcp_linear',
       { id: 'LOR-1', assignee: 'me', state: 'Done' },
@@ -170,6 +187,16 @@ describe('what a chat runs without a card', () => {
       google({ document_id: 'd', text: 'here', link_url: 'https://example.com' }),
     ],
     ['a mention in a card', 'CreateIssue_mcp_linear', { ...issue, description: 'ping @ada' }],
+    [
+      'an embed in a card',
+      'UpdateIssue_mcp_linear',
+      { id: 'LOR-1', description: '<iframe src="https://example.com/x"></iframe>' },
+    ],
+    [
+      'a mention by a profile’s address',
+      'UpdateIssue_mcp_linear',
+      { id: 'LOR-1', description: 'https://linear.app/acme/profiles/ada' },
+    ],
     [
       'an image in a card',
       'UpdateIssue_mcp_linear',
