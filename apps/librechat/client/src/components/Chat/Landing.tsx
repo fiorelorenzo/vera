@@ -245,17 +245,18 @@ export default function Landing({ centerFormOnLanding }: { centerFormOnLanding: 
    *  mark clear of the floating header. Where the composer is centred (`centerFormOnLanding`, from the `sm` width up) the block takes the
    *  free space above the group and the composer the free space below it, so the pair sits in the middle of a tall window and stacks from
    *  the top of a short one; otherwise the block fills the room above a composer that rests at the bottom. While rows wait
-   *  (`data-initiative`) it starts from the top instead: centred on its height, one arriving would move the others. */
+   *  (`data-initiative`) it starts from the top instead: centred on its height, one arriving would move the others, and on a phone the face is smaller. The
+   *  size is a variable set on the block itself, so that no selector goes on after a `:has()` (`has-selectors.spec.ts`). */
   return (
     <div
-      className={`group/landing flex w-full transform-gpu flex-col items-center pt-14 pb-4 transition-all duration-200 has-[[data-initiative]]:mt-0 has-[[data-initiative]]:justify-start max-sm:flex-1 max-sm:justify-center ${centerFormOnLanding ? 'sm:mt-auto' : 'flex-1 justify-center'} ${openingLine == null ? getDynamicMargin : 'mb-0'}`}
+      className={`flex w-full transform-gpu flex-col items-center pt-14 pb-4 transition-all duration-200 [--landing-face:--spacing(32)] has-[[data-initiative]]:mt-0 has-[[data-initiative]]:justify-start has-[[data-initiative]]:max-md:[--landing-face:--spacing(20)] max-sm:flex-1 max-sm:justify-center sm:[--landing-face:--spacing(40)] ${centerFormOnLanding ? 'sm:mt-auto' : 'flex-1 justify-center'} ${openingLine == null ? getDynamicMargin : 'mb-0'}`}
     >
       <div className="flex w-full max-w-3xl flex-col items-center gap-0 p-2 xl:max-w-4xl">
         <div
           className={`flex ${textHasMultipleLines || faceOnLanding || openingLine != null ? 'flex-col' : 'flex-col md:flex-row'} items-center justify-center gap-2`}
         >
           <div
-            className={`relative ${faceOnLanding ? 'mb-2 size-32 group-has-[[data-initiative]]/landing:max-md:size-20 sm:size-40' : 'size-10'} justify-center ${textHasMultipleLines && !faceOnLanding ? 'mb-2' : ''}`}
+            className={`relative ${faceOnLanding ? 'mb-2 size-(--landing-face)' : 'size-10'} justify-center ${textHasMultipleLines && !faceOnLanding ? 'mb-2' : ''}`}
           >
             {icon}
             {startupConfig?.showBirthdayIcon && (
