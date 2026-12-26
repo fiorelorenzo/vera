@@ -115,3 +115,27 @@ test("Jira pages by its cursor and names each card by its key", async () => {
   assert.deepEqual(board.cards.map((card) => [card.id, card.state, card.url]), [["SHOP-1", "open", "https://acme.example/browse/SHOP-1"], ["SHOP-2", "canceled", "https://acme.example/browse/SHOP-2"]]);
   assert.equal(board.cards[1].summary, "not worth it");
 });
+
+test("on Linear a closed card is read archived or not, an open one only unarchived, inside the same ninety days", async () => {
+  const transport = linear({ open: [issue(1)], closed: [issue(2, { completedAt: daysAgo(3) })] });
+  await createBoardReader({ transport, now: () => NOW })({ project: "x", identity: PERSON });
+  const asked = transport.calls.filter((call) => call.tool === "ListIssues").map(({ args }) => [args.filter.statusType.$in.includes("started"), args.archiveMode]);
+  assert.deepEqual(asked, [[true, undefined], [false, "all"]]);
+
+  const older = [];
+  const former = {
+    links: async () => [{ server: "linear", kind: "linear", id: "p1", name: "Shop", state: "ok", tools: ["list_issues"] }],
+    call: async ({ args }) => (older.push([args.state, args.includeArchived]), { issues: [] }),
+  };
+  await createBoardReader({ transport: former, now: () => NOW })({ project: "x", identity: PERSON });
+  assert.deepEqual(older.filter(([, archived]) => archived).map(([state]) => state), ["completed", "canceled"]);
+});
+
+test("a board says the limit left cards out, also when several trackers only pass it together", async () => {
+  const transport = linear({ open: Array.from({ length: 600 }, (_, i) => issue(i)) });
+  const [link] = await transport.links();
+  transport.links = async () => [link, { ...link, id: "p2", name: "Site" }];
+  const board = await createBoardReader({ transport, now: () => NOW })({ project: "x", identity: PERSON });
+  assert.equal(board.cards.length, BOARD.cards);
+  assert.equal(board.more, true);
+});
