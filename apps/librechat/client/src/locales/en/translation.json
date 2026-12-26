@@ -9199,6 +9199,7 @@
   "com_ledger_nav_aria_one": "Approvals, {{count}} waiting for you",
   "com_ledger_nav_aria_other": "Approvals, {{count}} waiting for you",
   "com_ui_waiting_title": "Waiting for you",
+  "com_ui_waiting_from_app": "From the app {{0}}",
   "com_ui_waiting_none": "Nothing is waiting for you.",
   "com_ui_waiting_count_one": "{{count}} thing is waiting.",
   "com_ui_waiting_count_other": "{{count}} things are waiting.",

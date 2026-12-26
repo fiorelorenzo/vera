@@ -66,7 +66,9 @@ jest.mock('~/hooks/useBrowserLive', () => ({ useBrowserPanelEnabled: () => true 
 
 it('draws the card of a chat paused on messages and posts its answer with the chat fields', async () => {
   jest.spyOn(request, 'get').mockResolvedValue({
-    chats: [{ conversationId: 'convo-9', title: 'Price page', tools: ['release'] }],
+    chats: [
+      { conversationId: 'convo-9', title: 'Price page', tools: ['release'], app: 'Ledger Desk' },
+    ],
   });
   render(
     <QueryClientProvider client={new QueryClient()}>
@@ -78,6 +80,7 @@ it('draws the card of a chat paused on messages and posts its answer with the ch
   expect(await screen.findByTestId('send-card')).toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'Price page' })).toHaveAttribute('href', '/c/convo-9');
   expect(screen.queryByTestId('row')).not.toBeInTheDocument();
+  expect(screen.getByTestId('from-app')).toHaveTextContent('From the app Ledger Desk');
   fireEvent.click(screen.getByTestId('send-all'));
   expect(mockMutate.mock.calls[0][0]).toMatchObject({
     conversationId: 'convo-9',
