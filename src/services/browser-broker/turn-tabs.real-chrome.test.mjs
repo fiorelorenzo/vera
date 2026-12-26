@@ -28,6 +28,13 @@ const PAGES = {
   "/search": '<title>Results</title><input type="search" value="shoes"><p>Results.</p>',
   // A framework that mirrors the typed value into the default: only the voice having typed tells.
   "/mirrored": '<title>Mirrored</title><input type="text" value="typed by the voice"><p>Form.</p>',
+  // Chosen, ticked or picked, not typed: each is somebody's work too.
+  "/file": '<title>File</title><input type="file" id="f"><script>const d = new DataTransfer(); d.items.add(new File(["x"], "cv.pdf")); document.getElementById("f").files = d.files;</script>',
+  "/ticked": '<title>Ticked</title><input type="checkbox" id="c"><script>document.getElementById("c").checked = true;</script>',
+  "/picked": '<title>Picked</title><select id="s"><option>one</option><option>two</option></select><script>document.getElementById("s").selectedIndex = 1;</script>',
+  "/untouched": '<title>Untouched</title><select><option>one</option><option selected>two</option></select><input type="checkbox" checked><input type="file">',
+  // A frame of another site, with a field filled in it.
+  "/framed": '<title>Framed</title><iframe></iframe><script>document.querySelector("iframe").src = "http://localhost:" + location.port + "/draft";</script>',
   "/opener": '<title>Opener</title><a id="a" href="/popup" target="_blank">open</a>',
   "/popup": "<title>Popup</title><p>A popup of the turn.</p>",
   "/wall": "<title>Just a moment...</title><h1>Verify you are human</h1><p>Checking your browser before you continue.</p>",
@@ -100,4 +107,16 @@ test("without walls only the turn's own tabs go, and the browser keeps a window 
   assert.deepEqual(await s.left(), ["/wall", "about:blank"]);
   await closeTurnTabs(s.cdp, { turn: tabs(...all), spared: new Set(), walls: false });
   assert.deepEqual(await s.left(), ["about:blank"], "a blank window is opened before the last tabs close");
+});
+
+test("a chosen file, a ticked box, a picked option and a draft in another site's frame keep a tab; a new turn stops the closing", { skip: SKIP, timeout: 90_000 }, async (t) => {
+  const s = await boot(t);
+  const ids = [await s.open("/file"), await s.open("/ticked"), await s.open("/picked"), await s.open("/framed"), await s.open("/untouched")];
+  for (const until = Date.now() + 10_000; !(await s.cdp.send("Target.getTargets", {})).targetInfos.some((x) => x.type === "iframe" && x.url.endsWith("/draft")); await sleep(50)) assert.ok(Date.now() < until, "the frame of another site is its own target");
+  await sleep(300);
+  const stopped = await closeTurnTabs(s.cdp, { turn: tabs(...ids), spared: new Set(), walls: false, current: () => false });
+  assert.deepEqual(stopped.closed, [], "the next turn has begun");
+  const done = await closeTurnTabs(s.cdp, { turn: tabs(...ids), spared: new Set(), walls: false });
+  assert.equal(done.closed.length, 1, "the untouched one alone");
+  assert.deepEqual(await s.left(), ["/file", "/framed", "/picked", "/ticked", "about:blank"]);
 });

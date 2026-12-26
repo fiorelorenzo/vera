@@ -466,21 +466,55 @@ test("a turn end closes that conversation's tabs only, keeps the kept ones, and 
   broker.noteTabs({ profile: "scratch", conversation: "b", opened: ["theirs", "mine"] });
 
   pinned = true;
-  assert.deepEqual(await broker.endTurn("a"), { closed: 0 });
+  assert.deepEqual(await broker.endTurn("a"), { closed: 0, pending: true });
   pinned = false;
-  assert.deepEqual(await broker.endTurn("a"), { closed: 1 }, "looked at again at the next turn end");
+  assert.deepEqual(await broker.endTurn("a"), { closed: 1, pending: false }, "looked at again at the next turn end");
   assert.deepEqual([...browser.open.keys()], ["kept", "theirs", "older"]);
-  assert.deepEqual(await broker.endTurn("a"), { closed: 0 });
-  assert.deepEqual(await broker.endTurn("nobody"), { closed: 0 });
+  assert.deepEqual(await broker.endTurn("a"), { closed: 0, pending: false });
+  assert.deepEqual(await broker.endTurn("nobody"), { closed: 0, pending: false });
 
   const server = createServer(createBrokerHandler(broker, () => {}));
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   t.after(() => server.close());
   const post = (path, body) => fetch(`http://127.0.0.1:${server.address().port}${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).then(async (r) => [r.status, await r.json()]);
   assert.deepEqual(await post("/tabs", { profile: "scratch", conversation: "c", opened: ["older", "not/an id"] }), [200, { ok: true }]);
-  assert.deepEqual(await post("/turn-ended", { conversation: "c" }), [200, { ok: true, closed: 1 }]);
-  assert.deepEqual(await post("/turn-ended", { conversation: "b" }), [200, { ok: true, closed: 1 }]);
+  assert.deepEqual(await post("/turn-ended", { conversation: "c" }), [200, { ok: true, closed: 1, pending: false }]);
+  assert.deepEqual(await post("/turn-ended", { conversation: "b" }), [200, { ok: true, closed: 1, pending: false }]);
   assert.deepEqual([...browser.open.keys()], ["kept"]);
   assert.equal((await post("/turn-ended", { conversation: "../x" }))[0], 400);
   assert.equal((await post("/tabs", { profile: "scratch" }))[0], 400);
+});
+
+test("a tab is the last conversation's that acted on it, and a new call of a conversation stops the closing of its last turn", async (t) => {
+  const browser = fakeBrowser(["shared", "own", "older"]);
+  const harness = fakeHarness();
+  let calledMeanwhile = false;
+  const broker = createBroker({
+    browserProfiles: harness.browserProfiles,
+    stop: harness.stop,
+    isPinned: () => ({ pinned: false }),
+    listPagesFn: async () => [],
+    closePageFn: async () => {},
+    readAvailableMemoryGBFn: () => 4,
+    async openBrowser() {
+      // The next turn's first call arrives while the tabs are being closed.
+      if (calledMeanwhile) broker.called("a");
+      return browser.openBrowser();
+    },
+  });
+  const server = createServer(createBrokerHandler(broker, () => {}));
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => server.close());
+  const post = (path, body) => fetch(`http://127.0.0.1:${server.address().port}${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).then((r) => r.json());
+  await post("/ensure", { profile: "scratch", conversation: "a" });
+  await post("/tabs", { profile: "scratch", conversation: "a", opened: ["shared", "own"] });
+  // `b` acts on a tab `a` opened: its profile request says so, with no report of its own. A tab no turn opened stays nobody's.
+  await post("/ensure", { profile: "scratch", conversation: "b", used: ["shared", "older"] });
+  calledMeanwhile = true;
+  assert.deepEqual(await broker.endTurn("a"), { closed: 0, pending: true }, "the next turn has begun");
+  calledMeanwhile = false;
+  assert.deepEqual(await broker.endTurn("a"), { closed: 1, pending: false });
+  assert.deepEqual([...browser.open.keys()], ["shared", "older"]);
+  assert.deepEqual(await broker.endTurn("b"), { closed: 1, pending: false });
+  assert.deepEqual([...browser.open.keys()], ["older"]);
 });

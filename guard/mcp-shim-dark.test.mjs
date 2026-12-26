@@ -123,7 +123,6 @@ const ordinary = async ({ call, post, notify }) => {
   await tool("take_snapshot");
   await tool("fill", { uid: "1_1", value: "someone@example.com" });
   await tool("click", { uid: "1_3" });
-  await tool("evaluate_script", { function: "() => document.title" });
   await tool("navigate_page", { type: "url", url: "https://portal.client.example/home" });
   await tool("list_console_messages");
   await tool("close_page", { pageId: 999 });

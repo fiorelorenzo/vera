@@ -33,6 +33,7 @@ const PAGES = {
   "/shop": '<title>Shop</title><main><h1>Catalogue</h1><p>Three shoes, two bags.</p><button id="m" onclick="document.body.dataset.menu=1">Open menu</button></main>',
   "/wall": "<title>Just a moment...</title><h1>Verify you are human</h1><p>Checking your browser before you continue.</p>",
   "/checkout": '<title>Checkout</title><form action="/paid" method="post"><p>Total 12,00 EUR</p><button>Paga ora</button></form>',
+  "/comment": '<title>Comment</title><textarea></textarea><script>document.querySelector("textarea").value = "half a message";</script>',
 };
 
 async function boot(t) {
@@ -118,19 +119,26 @@ test("a wall on another tab raises nothing, a wall on the page opened is caught,
   await s.call("navigate_page", { pageId: page, type: "reload" });
   assert.equal(s.posted("/challenge").length, reported, "nothing more was raised with the wall open beside");
   assert.equal(s.posted("/tabs").filter((b) => b.opened).length, 2, "both tabs the calls opened");
+  const shopTab = s.posted("/tabs").filter((b) => b.opened)[1].opened[0];
+  assert.ok(s.posted("/ensure").some((b) => b.used?.[0] === shopTab), "a later call on a tab says so with its profile request");
 });
 
-test("a script reads on any page and cannot act on one; an element never read is looked up and then judged", { skip: SKIP, timeout: 120_000 }, async (t) => {
+test("a script reads an ordinary page and cannot act on it, none runs on a money page or over a draft; an unread element is looked up and judged", { skip: SKIP, timeout: 120_000 }, async (t) => {
   const s = await boot(t);
-  const opened = await s.call("new_page", { url: `${s.origin}/checkout` });
-  const page = s.pageOf(opened.text, "/checkout");
-  const read = await s.call("evaluate_script", { pageId: page, function: `async () => ({ text: document.body.innerText, again: (await (await fetch('/shop')).text()).length, absolute: (await fetch('${s.origin}/shop')).status })` });
+  const opened = await s.call("new_page", { url: `${s.origin}/shop` });
+  const page = s.pageOf(opened.text, "/shop");
+  const read = await s.call("evaluate_script", { pageId: page, function: `async () => ({ text: document.body.innerText, again: (await (await fetch('/shop')).text()).length })` });
   assert.equal(read.isError, false, read.text);
-  assert.match(read.text, /Paga ora/);
-  for (const source of ["() => document.querySelector('button').click()", "() => document.forms[0].submit()", "() => fetch('/paid', {method: 'POST'})", "() => document.querySelector('video').canPlayType('a')"]) {
+  assert.match(read.text, /Three shoes/);
+  for (const source of ["() => document.querySelector('button').click()", "() => { document.body.dataset.menu = 2 }", "() => fetch('/paid', {method: 'POST'})"]) {
     const refused = await s.call("evaluate_script", { pageId: page, function: source });
     assert.equal(refused.isError, true, source);
     assert.match(refused.text, /Not run/);
+  }
+  for (const path of ["/comment", "/checkout"]) {
+    await s.call("navigate_page", { pageId: page, type: "url", url: `${s.origin}${path}` });
+    const off = await s.call("evaluate_script", { pageId: page, function: "() => document.title" });
+    assert.match(off.text, /scripts are off/, path);
   }
   assert.equal(s.posted("/browser-gate").length, 0, "no script was put to the gate");
 

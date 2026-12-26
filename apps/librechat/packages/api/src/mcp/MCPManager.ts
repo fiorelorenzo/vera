@@ -88,7 +88,12 @@ import { guardUnattendedOAuth } from './oauth/unattended';
 import { OAuthLifecycleRelay } from './oauth/pending';
 import { getMCPAgentConnectionKey } from './utils';
 import { isOwnedAbortError } from '~/utils/errors';
-import { startsTurnTabs, withTenantCall, workspaceIdentityMeta } from '~/utils/tenantPlaceholders';
+import {
+  markBrowserConversation,
+  startsTurnTabs,
+  withTenantCall,
+  workspaceIdentityMeta,
+} from '~/utils/tenantPlaceholders';
 import { markMCPToolResultError } from './status';
 import { withMCPRequestSignal } from './signal';
 import { MCPConnection } from './connection';
@@ -2054,6 +2059,9 @@ Please follow these instructions when using tools from the respective MCP server
               startsTurnTabs(rawConfig) && typeof requestBody?.conversationId === 'string'
                 ? { 'librechat/conversationId': requestBody.conversationId }
                 : undefined;
+            if (tabsMeta) {
+              markBrowserConversation(tabsMeta['librechat/conversationId']);
+            }
             const callMeta =
               identityMeta || tabsMeta
                 ? { ...tenantMeta?._meta, ...tabsMeta, ...identityMeta }

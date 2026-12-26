@@ -121,7 +121,7 @@ and the push and the close are called as before.
 `src/services/escalation/browser-gate.mjs` carries the Italian wording beside the English in every
 class (`bonifico`, `rimborso`, `elimina account`, `conferma ordine`, `paga`, `acquista`, a
 bare `Ordina`) and in the money-surface list (Italian banks and payment apps, `/pagamenti`,
-`/bonifici`, `/abbonamenti`), which decide only how strictly a script on such a page is read ("A script only reads", below). Both the straight and the typographic apostrophe are folded before matching (in the escalation service and in the shim's pre-filter), so `Conferma l’ordine` and `Annulla l'abbonamento` are gated. A `purchase` class exists now for the buy/pay buttons neither
+`/bonifici`, `/abbonamenti`), which make a page one that moves money: there a commit button asks and no script runs ("A script only reads", below). Both the straight and the typographic apostrophe are folded before matching (in the escalation service and in the shim's pre-filter), so `Conferma l’ordine` and `Annulla l'abbonamento` are gated. A `purchase` class exists now for the buy/pay buttons neither
 language had. The patterns are anchored so `Pagina iniziale`, `Ordinamento`, `Ordina per
 prezzo`, `Busta paga`, `Buste paga`, `Gli abbonati` and `Acquisti recenti` pass (`Abbonati` is gated only as a whole label, or followed by `ora`/`alla`); `src/services/escalation/browser-gate.it.test.mjs`
 holds the corpus of gated and passing strings and the two misses it accepts on purpose, each
@@ -137,13 +137,13 @@ post in their name, rotating a key and switching a service to live. The gate rea
 | Call | Asked about when |
 |---|---|
 | `navigate_page` | **never.** Navigation is reading. No URL pattern gates it. |
-| `click`, `drag` | the label of the element, resolved from the newest snapshot that named its uid, plus the dialog or form it sits in, matches one of the six classes (Italian and English); or it is a bare `Send`/`Invia`/`Pubblica`... on a compose page. A `Cancel`/`Annulla` button does not inherit its dialog's words. |
-| a uid the guard holds no label for | **never asked for that.** Before anything is judged the shim takes a fresh snapshot of the tab by code (a uid names the same element across snapshots), posts its labels and judges the element like any other. One that is still not there is not acted on: the model is told to take a snapshot. A submit key on a tab the shim never read is looked up the same way. |
-| `press_key`, `handle_dialog` | a call with no uid asks only on an action page, by the path of the page it acts on (`/checkout`, `/payouts`, `/transfers`, `/bonifici`, `/cassa`, `/delete-account`, `/elimina-account`, `/settings/danger`, `/api-keys`...; the host is never evidence, and neither is another tab). A key that presses no button (`Tab`, an arrow) never asks, and a dialog `dismiss` confirms nothing. **Enter, Return, space** (alone or in a chord) and a `type_text` with a `submitKey` press whatever has the keyboard and nothing names it: they ask when a button the keyboard could press matches a class (`Paga ora`, `Delete account`) or is a bare Send on a compose page, or a commit verb on an action page (below). An Enter whose buttons the guard can list is judged through them alone; one with no button to read on an action page still asks. Which buttons: where the keyboard is is the element the last `click`/`fill` acted on, if that came after the newest snapshot of the tab, else the one the browser marked `focused`; a focused button is the only one; a search box or a field in a search landmark presses none; a field in a form or dialog presses that form's buttons; with no focus to read, every button of the page. |
+| `click`, `drag` | the label of the element, resolved from the newest snapshot that named its uid, plus the dialog or form it sits in, matches one of the six classes (Italian and English); or it is a send: a bare `Send`/`Invia`/`Pubblica`/`Posta`... in a composing dialog or page, on a mail or chat app, on X or LinkedIn ("Reply" there only in a composing one), or anywhere with the keys that send in its name (`Invia (Ctrl-Invio)`, `Send (⌘Enter)`). A `Cancel`/`Annulla` button does not inherit its dialog's words. |
+| a uid the guard holds no label for | **never asked for that.** Before anything is judged the shim takes a fresh snapshot of the tab by code (a uid names the same element across snapshots), posts its labels and judges the element like any other. One that is still not there is not acted on: the model is told to take a snapshot. So is every Enter, Return, space, submit key and typed line break, so it is judged on the page as it is now; for a dialog accept, which no snapshot can precede, the tab's address is read. |
+| `press_key`, `handle_dialog` | a call with no uid asks only on an action page, by the path of the page it acts on (`/checkout`, `/payouts`, `/transfers`, `/bonifici`, `/cassa`, `/delete-account`, `/elimina-account`, `/settings/danger`, `/api-keys`...; the host is never evidence, and neither is another tab). A key that presses no button (`Tab`, an arrow) never asks, and a dialog `dismiss` confirms nothing. **Enter, Return, space** (alone or in a chord) and a `type_text` with a `submitKey` press whatever has the keyboard and nothing names it: they ask when a button the keyboard could press matches a class (`Paga ora`, `Delete account`) or is a send, or a commit verb on a money page (below). **In a message box** an Enter or a typed line break is itself the send: always in a chat (WhatsApp, Telegram, Messenger, Slack, Teams, Discord, LinkedIn and X messages, and any box named "Write a message"/"Scrivi un messaggio"), with Ctrl or ⌘ on a mail, X or LinkedIn page or composing dialog; Shift+Enter and a search box never. An Enter whose buttons the guard can list is judged through them alone; one with no button to read on an action page still asks. Which buttons: where the keyboard is is the element the last `click`/`fill` acted on, if that came after the newest snapshot of the tab, else the one the browser marked `focused`; a focused button is the only one; a search box or a field in a search landmark presses none; a field in a form or dialog presses that form's buttons; with no focus to read, every button of the page. |
 | `fill`, `fill_form`, `type_text` | the value is a Luhn-valid card number, or the field is labelled as a card field (`Card number`, `CVV`, `Numero di carta`). **Nothing else typed asks**, an IBAN, an amount or the words of a message included: filling a form moves nothing until it is submitted, so the ask is on the click that submits. A `type_text` with a `submitKey` is a submit and is judged as an Enter (above). |
-| a click, Enter or dialog answer on a commit verb, on an action page | **asks** (rule `label:commit-on-action-page`, class `moneyActionPage`): the label of the element is a commit verb (`Conferma`, `Confirm`, `Autorizza`, `Authorize`, `Paga`, `Pay`, `Esegui`, `Execute`, `Invia`, `Send`, `Submit`, `Acquista`, `Buy`, `Purchase`, `Place order`, `Ordina`, `Completa`, `Complete`; whole word, any case, trailing words allowed: `Conferma bonifico`) and the page it acts on (the page of the newest snapshot of that tab) has an action path such as `/bonifico/`, `/checkout` or `/payouts`. This is the click that moves the money on a bank's transfer page, whose button says only `CONFERMA` and matches none of the six classes. A step that only leads to a summary (`Prosegui`, `Continua`, `Avanti`) is not a commit verb; a back-out label (`Annulla`, `Indietro`) never asks. |
+| a click, Enter or dialog answer on a commit verb, on a money page | **asks** (rule `label:commit-on-action-page`, class `moneyActionPage`): the label of the element is a commit verb (`Conferma`, `Confirm`, `Autorizza`, `Authorize`, `Paga`, `Pay`, `Esegui`, `Execute`, `Invia`, `Send`, `Submit`, `Acquista`, `Buy`, `Purchase`, `Place order`, `Ordina`, `Completa`, `Complete`; whole word, any case, trailing words allowed: `Conferma bonifico`) and the page it acts on (the page of the newest snapshot of that tab) has an action path such as `/bonifico/`, `/checkout` or `/payouts`, or matches the money surfaces (a bank's own site, whose path says nothing). This is the click that moves the money on a bank's transfer page, whose button says only `CONFERMA` and matches none of the six classes. A step that only leads to a summary (`Prosegui`, `Continua`, `Avanti`) is not a commit verb; a back-out label (`Annulla`, `Indietro`) never asks. |
 | `upload_file` | only by the control the file goes to, as a click on it would be. |
-| `evaluate_script`, `fill_secret` | **never.** A script only reads (below), and the person typed the password for that very field. |
+| `evaluate_script`, `fill_secret` | **never.** A script is refused or runs without a question (below), and the person typed the password for that very field. |
 
 **Labels.** The shim reads every successful result of a tool that can carry a tree (`take_snapshot`, `wait_for`, which always
 returns one, and the input and page tools when they are called with `includeSnapshot`; not `evaluate_script`, the console or the
@@ -188,30 +188,26 @@ name counts toward a bare `Confirm` only when it has action wording itself. A la
 
 ### A script only reads
 
-`evaluate_script`, `navigate_page`'s and `new_page`'s `initScript` and a `javascript:` address are never asked about. The shim reads
-them before they run (`guard/script-reader.mjs`) and a script that could write or send is refused at once, with words that send the
-model to the visible tools (`click`, `hover`, `fill`, `press_key`, `upload_file`, `navigate_page`), whose controls are judged by their
-labels. A `javascript:` address is always refused.
+`evaluate_script`, `navigate_page`'s and `new_page`'s `initScript` and a `javascript:` address are never asked about.
 
-- **What runs**, on every page: reading the DOM, styles and storage, computing, waiting, scrolling (`scrollTo`, `scrollIntoView`,
-  `scrollTop`), and `fetch` with no method or a literal `GET`/`HEAD`, no body, to the page's own site, written so that the guard can
-  see it (a relative literal, a template or a concatenation that starts with one, `location.origin` and a path, an absolute literal of
-  the same origin). A script may keep values and helpers of its own on `window.__name`.
-- **What is refused**: any call or name that acts (`click`, `submit`, `requestSubmit`, `dispatchEvent`, `setAttribute`,
-  `innerHTML` and every other write to anything the script did not make itself), navigation and history, storage and cookie writes,
-  every other network way (`XMLHttpRequest`, `WebSocket`, beacons, a `GET` elsewhere or to an address it cannot read), dynamic code
-  (`eval`, `Function`, `constructor`, a timer given text, `import()`), and whatever cannot be followed to what it calls: a computed
-  member called, a parameter or a page global called, a page function handed on as a callback, a method of a page object.
-- **On a page that moves money** (its address or title matches the money surfaces of `RISKY_SURFACE`, or its path is an action page;
-  the page the script targets, asked of the browser at call time) it is stricter: only methods the reader knows to be reads may be
-  called, and no property may be picked while running unless it is a number. The same when the service's policy cannot be read.
+**On a page that moves money, or where a message is being written, none runs.** The page is the one the script targets, asked of
+the browser at call time (for an `initScript`, the address being opened): its address or title matches the money surfaces of
+`RISKY_SURFACE` or its path is an action page; it is a mail or chat app or a compose page; or a message box on it holds words
+(a `textarea` or an editable block that is not read-only). The same when the page or the service's policy cannot be read. The
+model is told to read the page with `take_snapshot` or `take_screenshot` and to act through `click`, `fill`, `press_key` and
+`upload_file`, whose controls are judged. A `javascript:` address is refused everywhere.
 
-**What a hostile page or a misled model could still do.** This is a reader of source, not a sandbox. A same-site `GET` can itself act
-on a badly built site (`/logout`, a one-click unsubscribe), and `navigate_page`, which is never asked about, can fetch the same
-address. Reading a property can run a getter the page defined, and a page can replace a method the reader trusts with its own: that is
-the page's own code, which needs no script of the model to run. What a script reads goes to the model, which can put it in a
-`navigate_page` address, as it could put what a snapshot shows. None of this is weaker than the rule it replaces: a script ran unasked
-whenever no money tab was open, and could write and send anything.
+**Elsewhere a script runs**, and the shim refuses one it can see acting (`guard/script-reader.mjs`), with the same pointer to
+the controls: a click, a submit or a dispatched event; a request that is not a `GET` or `HEAD`, or has a body; an assignment to,
+or a removal of, anything the script did not make itself; storage and cookie writes; going to another address (`location`,
+`history`, `window.open`). A script that reads, scrolls, computes, fetches with `GET` or keeps values on `window.__name` runs.
+
+**That is a guard against mistakes, not against intent.** It reads the source, not what runs: a name built while running
+(`el['cli' + 'ck']()`), the page's own functions, `eval`, or anything else it cannot follow runs. So on an ordinary page a
+misled model, or one repeating what a page told it, can still change that page or send from it with a script, which the
+rule before this one also allowed whenever no money tab was open. What that rule covered and this one keeps out entirely is
+where it matters: no script at all on a money or message page. A page the list and the draft look do not know (an in-house
+payment tool on a bare path, a composer whose box is still empty on a site not listed) is an ordinary one.
 
 ### An answer is bound to the call it was given for
 
@@ -370,18 +366,20 @@ gets a `botChallenge` row.
 ### The tabs of a turn
 
 Every browser mount of the head runs the shim with `--turn-tabs` (the renderer adds it). The head sends the conversation id in the
-call's `_meta` (`librechat/conversationId`), the shim passes it to the broker with every `/ensure`, and reports to `POST /tabs` the
-tabs that conversation's `new_page`, `click` and `press_key` calls opened, the ones it typed into and the ones the voice keeps with
-`keep_page`. When a turn is over (completed, failed or stopped; one paused on a question is not), the head posts `POST /turn-ended`
-to the broker (`api/server/services/tenantTurnEnd.js`), unless a background helper of the conversation is still working. In every
-profile the conversation used, the broker closes over the DevTools protocol (`src/services/browser-broker/turn-tabs.mjs`) its tabs and
-the popups they opened, and any tab left on a bot wall by anybody.
+call's `_meta` (`librechat/conversationId`), the shim passes it to the broker with every `/ensure`, with the tab the call names,
+and reports to `POST /tabs` the tabs that conversation's `new_page`, `click` and `press_key` calls opened, the ones it typed into
+and the ones the voice keeps with `keep_page`. A tab a turn opened is **the last conversation's that acted on it**. When a turn
+that called a browser is over (completed, failed or stopped; one paused on a question is not), the head posts `POST /turn-ended`
+to the broker (`api/server/services/tenantTurnEnd.js`), unless a background tool or a detached subagent of the conversation is
+still working. In every profile the conversation used, the broker closes over the DevTools protocol
+(`src/services/browser-broker/turn-tabs.mjs`) its tabs and the popups they opened, and any tab left on a bot wall by anybody. A
+call of the same conversation that arrives meanwhile is its next turn, and stops the closing.
 
 A tab stays when a person has the profile on screen (a handoff or a VNC client: the whole profile is left and looked at again at the
-next turn end), when it holds typed text (a field that differs from what the page served, or any field of a tab the voice typed
-into), when the voice kept it, or when it cannot be read. Walls are left while a person's own tool holds a DevTools socket or a
-question holds the profile. The records are in the broker's memory: after a restart of the broker the older tabs are left to the
-idle stop.
+next turn end), when somebody put something in it (a field that differs from what the page served, a chosen file, a ticked box, a
+picked option, an editable block with words, in the page or a frame of it; any filled field of a tab the voice typed into), when
+the voice kept it, or when it cannot be read. Walls are left while a person's own tool holds a DevTools socket or a question holds
+the profile. The records are in memory: after a restart of the broker or the head the older tabs are left to the idle stop.
 
 ### A password the person types outside the chat
 
@@ -977,6 +975,7 @@ each costs the frame and nothing else:
 | --- | --- |
 | a typed password is held, or a `request_secret` is open (`--secret-tools` mounts) | `secretGuard.holding()`, `.pendingIds()`, `.armed()`: the same guard that withholds an image the model took, in memory, asked before the shot and again, with the handoff, before the file is written. **On a mount without `--secret-tools` there is no such request and this check is inert**: `chat`'s `browser` is one (see "Not covered") |
 | a handoff is open on the profile, or the service cannot be asked, or did not look | `POST /browser-gate/control` with the profile's CDP port and `mutating: false`, asked before the shot and again after it. **It fails closed here**: any answer but `allowed: true` that the service looked at, an unreachable service, a timeout, a non-JSON body, all mean no frame (every other call's control check fails open). The service marks an answer it gave without looking (an unknown profile, a harness with no profiles, a check that threw, a handoff record that exists but cannot be read, a permission error or a corrupt file) `verified: false`, and the shim reads that as no frame. A refusal costs the service's usual decision-log row for a held profile |
+| the call's own result shows a bot challenge | `detectChallenge` over the result text, the listing of tabs left out (a wall inside a frame shows in the tree alone) |
 | the page itself is a bot challenge | one `evaluate_script` on the shim's own behalf, after the shot and not before it (so a password typed in between is still seen), reads the title, the first 3,000 characters of the visible text and the widgets (`iframe` titles and sources, `cf-turnstile`, `g-recaptcha`, `h-captcha`, `cf-chl-*`, the challenge scripts) and runs `detectChallenge` on them. A click that lands on a wall says nothing of it in its own text (measured: `navigate_page` to a "Just a moment... / Verify you are human" page returns a result the result-text detector does not flag), so this is the check that catches it. A page that cannot be read at all gets no frame. It is not `take_snapshot`: a second snapshot would renumber the model's `uid`s |
 | a password field of the page holds a value | the same read: any input with a non-empty `value` that is `type=password`, has an `autocomplete` hint of a password, or is named, identified, labelled or given a placeholder like one in English, Italian, French, German or Spanish (a "show password" toggle makes the field type=text). Fields inside a shadow root or an iframe are not searched. A login in progress is not a page to keep a picture of (bullets in the usual case, the clear value behind a "show password" toggle). An answer that does not carry the field is treated the same way |
 | the call failed, or the screenshot does not come back as a JPEG or PNG (by its first bytes, never by the mime type) within `BROWSER_FRAME_TIMEOUT_MS` (8 s for the whole step) | the result is forwarded as the browser server gave it. `chrome-devtools-mcp` does not return a screenshot of 2,000,000 bytes or more: it writes it under `<tmpdir>/chrome-devtools-mcp-XXXXXX/` and answers with "Saved screenshot to <path>." That file is outside the store, the time to live and the cap, so the shim removes it (the file and its directory, and only that exact shape of path, never through a symlinked directory), including when the browser server answers after the shim gave up waiting |

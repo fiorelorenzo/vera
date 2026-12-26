@@ -170,7 +170,8 @@ export function createBroker({
   //   opened       page id -> first time we saw it, so the oldest can be closed under the cap
   //   lastUse      last `ensure`, which is what the idle sweep reads
   //   turns        the conversations whose calls used it since their last turn ended
-  //   tabs         page id -> { conversation, kept, typed }: the tabs their calls opened (`turn-tabs.mjs`)
+  //   tabs         page id -> { conversation, kept, typed }: the tabs their calls opened, and the last conversation that acted
+  //                on each (`turn-tabs.mjs`)
   const state = new Map();
 
   // An open WebSocket on a profile's raw door is activity. `sockets` counts them; the idle sweep never stops a profile while one is open, and the idle clock restarts (`lastUse`) when the
@@ -383,14 +384,21 @@ export function createBroker({
     }
   }
 
+  // The calls of each conversation seen so far: a turn's tabs stop closing when one more arrives, the next turn having begun.
+  const calls = new Map();
+
   /**
-   * What the shim tells of a conversation's calls on `profile`: that it used it, the tabs it `opened`, the ones it `kept`
-   * and the ones it `typed` into. A tab is its first claimant's.
+   * What the shim tells of a conversation's calls on `profile`: that it used it, the tabs it `opened`, the ones it `used`,
+   * `kept` and `typed` into. A tab a turn opened is the last conversation's that acted on it, and closes with its turn.
    */
-  function noteTabs({ profile, conversation, opened = [], kept = [], typed = [] }) {
+  function noteTabs({ profile, conversation, opened = [], used = [], kept = [], typed = [] }) {
     const e = entry(profile);
     e.turns.add(conversation);
     for (const id of opened) if (!e.tabs.has(id)) e.tabs.set(id, { conversation, kept: false, typed: false });
+    for (const id of used) {
+      const tab = e.tabs.get(id);
+      if (tab) tab.conversation = conversation;
+    }
     for (const id of kept) e.tabs.set(id, { typed: false, ...e.tabs.get(id), conversation, kept: true });
     for (const id of typed) {
       const tab = e.tabs.get(id);
@@ -401,12 +409,16 @@ export function createBroker({
   /**
    * The turn of `conversation` is over: in every profile it used, its tabs close, and so do walls left behind
    * (`turn-tabs.mjs`). A profile a person has on screen (a handoff, a VNC client) keeps everything, to be looked at
-   * again at the conversation's next turn end.
+   * again at the conversation's next turn end. A call of the conversation that arrives meanwhile is its next turn, and
+   * stops the closing. `pending` says whether any profile is still to be looked at.
    */
   async function endTurn(conversation) {
     let closed = 0;
+    const seen = calls.get(conversation) ?? 0;
+    const current = () => (calls.get(conversation) ?? 0) === seen;
     for (const [name, e] of state) {
       if (!e.turns.has(conversation)) continue;
+      if (!current()) break;
       try {
         const target = await resolveTarget({ profile: name });
         if (!target.up) {
@@ -424,7 +436,7 @@ export function createBroker({
         let done;
         try {
           // A person's own tool may be driving the profile, and a held call is waiting on a page: neither loses one to a wall check.
-          done = await closeTurnTabs(cdp, { turn, spared, walls: e.sockets === 0 && !heldKind(name) });
+          done = await closeTurnTabs(cdp, { turn, spared, walls: e.sockets === 0 && !heldKind(name), current });
         } finally {
           cdp.close();
         }
@@ -437,7 +449,12 @@ export function createBroker({
         log(`turn-end profile=${name} failed: ${err.message}`);
       }
     }
-    return { closed };
+    return { closed, pending: [...state.values()].some((e) => e.turns.has(conversation)) };
+  }
+
+  /** One more call of `conversation` is here: whatever of its last turn is still closing stops. */
+  function called(conversation) {
+    calls.set(conversation, (calls.get(conversation) ?? 0) + 1);
   }
 
   function snapshot() {
@@ -476,7 +493,7 @@ export function createBroker({
     return authorizationForPort(Number(new URL(target.cdpUrl).port));
   }
 
-  return { ensure, sweep, snapshot, resolveTarget, made, holdSocket, authorization, hold, release, noteTabs, endTurn };
+  return { ensure, sweep, snapshot, resolveTarget, made, holdSocket, authorization, hold, release, noteTabs, endTurn, called };
 }
 
 // The broker's raw door, `/raw/<profile>/(json|devtools)/...`. A coding agent on a connected machine drives a person's profile with plain DevTools HTTP + WebSocket through it; the
@@ -771,12 +788,13 @@ export function createBrokerHandler(broker, logLine = log, { readKey = null, ide
       }
       if (req.url === "/tabs") {
         if (!plain(body.conversation)) return reply(400, { error: "conversation must be a plain id" });
-        broker.noteTabs({ profile: target.name, conversation: body.conversation, opened: tabIds(body.opened), kept: tabIds(body.kept), typed: tabIds(body.typed) });
+        broker.noteTabs({ profile: target.name, conversation: body.conversation, opened: tabIds(body.opened), used: tabIds(body.used), kept: tabIds(body.kept), typed: tabIds(body.typed) });
         return reply(200, { ok: true });
       }
       try {
+        if (plain(body.conversation)) broker.called(body.conversation);
         const result = await broker.ensure(target);
-        if (result.ok && plain(body.conversation)) broker.noteTabs({ profile: target.name, conversation: body.conversation });
+        if (result.ok && plain(body.conversation)) broker.noteTabs({ profile: target.name, conversation: body.conversation, used: tabIds(body.used) });
         return reply(result.ok ? 200 : 503, result);
       } catch (err) {
         logLine(`ensure profile=${target.name} failed: ${err.message}`);

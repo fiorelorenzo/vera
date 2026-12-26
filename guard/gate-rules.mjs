@@ -23,13 +23,17 @@
 //     page it acts on is an action page, even when no class names the label ("CONFERMA" on a
 //     bank's transfer page). A step that only leads to a summary ("Prosegui", "Continua",
 //     "Avanti") is not a commit verb, and a back-out label never asks.
+//   - A send is asked about however it is made: a send or publish button (with the keys that press it in its name,
+//     or on a mail, chat or social site, or in a composing dialog), and Enter or a typed line break in a message box.
+//     A commit verb asks on a money page too, not only on an action path.
 //   - Typing is asked about only when the value is a card number or the field is labelled as a
 //     card field. An IBAN, a routing number, an amount, a name or the words of a message are not
 //     asked about: filling a form moves nothing until it is submitted, and the submit is judged
 //     above. A search box or a login form never asks. A `type_text` with a submit key IS a submit,
 //     so it is judged through the buttons the key could press.
-//   - `evaluate_script` and `fill_secret` are never asked about. A script only reads
-//     (`script-reader.mjs`), and a password was typed by the person for that very field.
+//   - `evaluate_script` and `fill_secret` are never asked about. A script does not run on a money or message page
+//     at all, and elsewhere one seen to act is refused (`script-reader.mjs`); a password was typed by the person for
+//     that very field.
 
 const typoApostrophe = (text) => String(text ?? "").replace(/[\u2018\u2019\u02bc]/g, "'");
 
@@ -149,7 +153,7 @@ export function splitSnapshot(snap, maxBytes = 100_000) {
  * counter the browser server keeps for its life, so it never names an element of another snapshot and a navigation does not
  * retire it (the server keeps the old tree until the next snapshot of that tab); nothing is cleared on one. What is bounded is
  * the size: the last `perPage` snapshots of one page (its url), `maxSnapshots` in all, `maxEntries` labels and `maxAgeMs` of
- * age. An element that fell out is an element the guard cannot read, and one it cannot read asks (`judgeCall`).
+ * age. An element that fell out is read again before a call on it is judged (`mcp-shim.mjs`).
  * `snapshotted()` is whether this cache ever held one since it started or was reset: a profile that was never snapshotted has
  * handed out no uids.
  */
@@ -161,6 +165,11 @@ export function createLabelCache({ perPage = 4, maxSnapshots = 12, maxEntries = 
   const drop = (snap) => {
     for (const u of snap.uids) if (byUid.get(u)?.snap === snap) byUid.delete(u);
     snaps.splice(snaps.indexOf(snap), 1);
+  };
+  // The element the call acted on last, if that was after the snapshot, else the one the browser marked `focused`.
+  const focusOf = (snap) => {
+    const mine = (uid) => (byUid.get(uid)?.snap === snap ? byUid.get(uid) : null);
+    return (touched && Number(touched.split("_")[0]) >= snap.id ? mine(touched) : null) ?? (snap.focused ? mine(snap.focused) : null);
   };
   const newest = (pageId) => snaps.findLast((s) => pageId === undefined || s.page?.pageId === undefined || s.page.pageId === pageId);
   const trim = () => {
@@ -242,6 +251,12 @@ export function createLabelCache({ perPage = 4, maxSnapshots = 12, maxEntries = 
         return { page: snap.page, contexts, scopes: snap.scopes, entries, ambiguous: [] };
       });
     },
+    /** The element the keyboard is in, from the newest snapshot of the tab, or null. */
+    focused(pageId) {
+      const last = newest(pageId);
+      const hit = last && focusOf(last);
+      return hit ? { role: hit.role, name: hit.name, context: hit.context } : null;
+    },
     /**
      * What an Enter, a space or a submit key could press, from the newest snapshot: where the keyboard is (the element the last
      * call acted on, if that call was after the snapshot, else the one the browser marked `focused`) decides which buttons count.
@@ -255,8 +270,7 @@ export function createLabelCache({ perPage = 4, maxSnapshots = 12, maxEntries = 
       if (!last) return [];
       const plain = (e) => ({ role: e.role, name: e.name, context: e.context });
       const mine = (uid) => (byUid.get(uid)?.snap === last ? byUid.get(uid) : null);
-      const touchedNow = touched && Number(touched.split("_")[0]) >= last.id ? mine(touched) : null;
-      const focus = touchedNow ?? (last.focused ? mine(last.focused) : null);
+      const focus = focusOf(last);
       if (focus) {
         if (focus.role === "button") return [plain(focus)];
         if (focus.role === "searchbox" || (focus.role === "combobox" && /\b(search|cerca)/i.test(focus.name))) return [];
@@ -308,6 +322,14 @@ export function isSubmitCall(tool, argObject) {
   return false;
 }
 
+/** The Enter a call presses, as `{mod, shift}` (Ctrl or ⌘ held, Shift held), or null. A line break typed is one. */
+export function enterOf(tool, argObject) {
+  const o = argObject && typeof argObject === "object" ? argObject : {};
+  const keys = tool === "press_key" ? String(o.key ?? "") : tool === "type_text" ? String(o.submitKey ?? "") : "";
+  if (/(^|\+)(enter|return|numpadenter)$/i.test(keys)) return { mod: /\b(control|ctrl|meta|cmd|command)\+/i.test(keys), shift: /\bshift\+/i.test(keys) };
+  return tool === "type_text" && /[\r\n]/.test(String(o.text ?? "")) ? { mod: false, shift: false } : null;
+}
+
 /**
  * What the guard knows of the element(s) a call acts on, from a label cache: `{elements, page, snapshotted, buttons}`, where an
  * element the cache does not hold is `{uid, found: false}` and `buttons` (the newest snapshot's buttons) is only given to a call
@@ -323,6 +345,8 @@ export function targetFor(argObject, cache, tool = "") {
     page: cache?.page?.(pageId) ?? null,
     snapshotted: cache?.snapshotted?.() === true,
     ...(isSubmitCall(tool, argObject) ? { buttons: cache?.submitButtons?.(pageId) ?? [] } : {}),
+    // Read from the whole call, not from the arguments as posted, which are cut.
+    ...(enterOf(tool, argObject) ? { enter: enterOf(tool, argObject), focus: cache?.focused?.(pageId) ?? null } : {}),
   };
 }
 
@@ -388,6 +412,20 @@ const PAYMENT_FIELD = /\b(card\s*(number|no\.?)|(credit|debit)\s*card|cvv2?|cvc2
 // A page or form that is for writing something to someone: where a bare "Send" is a send in his name.
 const COMPOSE = /\b(compose|new\s+message|nuovo\s+messaggio|new\s+e-?mail|nuova\s+(e-?)?mail|create\s+a\s+post|crea\s+(un\s+)?post|new\s+post|nuovo\s+post|write\s+a\s+(message|reply)|scrivi\s+un\s+messaggio|reply|rispondi)\b/i;
 const SEND_LABEL = /^(send|send\s+now|invia|invia\s+ora|invio|manda|pubblica|publish|post|tweet|reply|rispondi)$/i;
+// "Reply" opens a box as often as it sends from it, so a site alone does not make it a send; a composing page or dialog does.
+const REPLY = /^(reply|rispondi)$/i;
+// A button's name with the keys that press it: "Invia ‪(Ctrl-Invio)‬", "Send (⌘Enter)". A hint naming Enter is a composer's own.
+const SHORTCUT_HINT = /\s*\((?:ctrl|cmd|command|control|shift|alt|option|meta|⌘|⌃|⇧|⌥)[^()]*\)\s*$/i;
+const SENDS_ON_ENTER = /(enter|invio|return|⏎|↵)/i;
+const BIDI = /[\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g;
+// Where messages are written: mail and chat apps, and the compose and message pages of the social sites (host and path).
+const CHAT_APP = /^(web\.whatsapp\.com|web\.telegram\.org|(www\.)?messenger\.com|app\.slack\.com|teams\.(microsoft|live)\.com|chat\.google\.com|(www\.)?discord\.com\/channels|(www\.)?facebook\.com\/messages|(www\.)?instagram\.com\/direct|(www\.)?linkedin\.com\/messaging|(www\.)?(x|twitter)\.com\/(messages|i\/chat))(\/|$)/i;
+const MAIL_APP = /^(mail\.google\.com|outlook\.(live|office|office365)\.com|mail\.yahoo\.com|mail\.proton\.me|(www\.)?(x|twitter)\.com\/compose)(\/|$)/i;
+// The social sites a bare "Post" or "Send" sends from, whatever the page.
+const SOCIAL = /^([a-z0-9-]+\.)?(x\.com|twitter\.com|linkedin\.com)(\/|$)/i;
+// The boxes a chat names for a message, wherever the chat is drawn (LinkedIn's sits on every page of it).
+const CHAT_BOX = /^(scrivi un messaggio|write a message|type a message|type to |scrivi a |start a new message|inizia un nuovo messaggio|message #|messaggio #)/i;
+const SEARCH_NAME = /\b(search|cerca)/i;
 // A button that backs out of a dialog says nothing about what the dialog was for.
 const BACK_OUT = /^(cancel|annulla|no|close|chiudi|back|indietro|dismiss|not\s+now|non\s+ora|ok|esc)$/i;
 
@@ -424,6 +462,17 @@ const pathOf = (url) => {
 };
 export const isActionPage = (url) => ACTION_PATH.test(pathOf(url));
 
+const siteOf = (url) => {
+  try {
+    const u = new URL(String(url));
+    return /^https?:$/.test(u.protocol) ? `${u.hostname}${u.pathname}` : "";
+  } catch {
+    return "";
+  }
+};
+/** A mail or chat app, or a page for composing: somewhere a message is written. */
+export const isMessagePage = (url) => CHAT_APP.test(siteOf(url)) || MAIL_APP.test(siteOf(url));
+
 /** The patterns this file adds to the six classes, for the docs and the tests. */
 export const RULES = { PAYMENT_FIELD, COMPOSE, SEND_LABEL, ACTION_PATH, COMMIT_VERB };
 
@@ -444,7 +493,7 @@ const TYPING_TOOLS = new Set(["fill", "fill_form", "type_text"]);
  * Every rule that matches a call, first hit first: `[{rule, class}]`. `facts` is
  * `{tool, args (JSON text), target}`; `classes` is `[[name, RegExp], ...]`.
  */
-export function judgeCall(facts, { classes }) {
+export function judgeCall(facts, { classes, money = [] }) {
   const tool = String(facts?.tool ?? "");
   const argsText = typoApostrophe(facts?.args);
   const hits = [];
@@ -459,6 +508,9 @@ export function judgeCall(facts, { classes }) {
 
   // The page the call acts on, as its newest snapshot shows it.
   const onActionPage = Boolean(target.page?.url) && isActionPage(target.page.url);
+  // A bank's own "Conferma" sits on a path that says nothing, so a money page counts as much as an action path.
+  const onMoneyPage = onActionPage || (Boolean(target.page) && money.some((re) => re.test(pageText)));
+  const site = siteOf(target.page?.url);
 
   // What clicking, or pressing Enter on, this element would do, from its role, its name and the dialog or form it sits in.
   const judgeElement = (e) => {
@@ -471,9 +523,23 @@ export function judgeCall(facts, { classes }) {
     if (!section || ACTION_WORDING.test(name)) classHits(name);
     // The dialog or form an element sits in says what it is for, by its verbs: a dialog called "Pagamenti" says nothing.
     if (!BACK_OUT.test(name.trim()) && ACTION_WORDING.test(context)) classHits(context);
-    if (SEND_LABEL.test(name.trim().replace(/[.!]+$/, "")) && COMPOSE.test(`${pageText} ${context}`)) hit("label:send", "sendOnBehalf");
-    if (onActionPage && COMMIT_ROLES.has(String(e.role).toLowerCase()) && !BACK_OUT.test(name.trim()) && COMMIT_VERB.test(name)) hit("label:commit-on-action-page", "moneyActionPage");
+    const plain = name.replace(BIDI, "").trim();
+    const hint = SHORTCUT_HINT.exec(plain)?.[0] ?? "";
+    const verb = plain.slice(0, plain.length - hint.length).replace(/[.!]+$/, "");
+    if ((SEND_LABEL.test(verb) || (button && /^posta$/i.test(verb)))
+      && (SENDS_ON_ENTER.test(hint) || COMPOSE.test(`${pageText} ${context}`) || (!REPLY.test(verb) && (isMessagePage(target.page?.url) || SOCIAL.test(site))))) hit("label:send", "sendOnBehalf");
+    if (onMoneyPage && COMMIT_ROLES.has(String(e.role).toLowerCase()) && !BACK_OUT.test(name.trim()) && COMMIT_VERB.test(name)) hit("label:commit-on-action-page", "moneyActionPage");
   };
+  // Enter, or a line break typed, in a message box sends: in a chat it does, in a mail it takes Ctrl or ⌘.
+  if (target.enter && !target.enter.shift && (tool === "press_key" || tool === "type_text")) {
+    const box = target.focus;
+    const chat = CHAT_APP.test(site);
+    const writes = box ? box.role === "textbox" && !SEARCH_NAME.test(box.name) : chat;
+    if (writes && (chat || CHAT_BOX.test(box?.name ?? "") || (target.enter.mod && (isMessagePage(target.page?.url) || SOCIAL.test(site) || COMPOSE.test(`${pageText} ${box?.context ?? ""}`))))) {
+      hit("key:enter-in-message", "sendOnBehalf");
+    }
+  }
+
   if (ELEMENT_TOOLS.has(tool)) {
     const parsed = safeJson(argsText);
     for (const e of elements) if (e.found) judgeElement(e);

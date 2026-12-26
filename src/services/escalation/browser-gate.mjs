@@ -57,8 +57,8 @@ export function classifyAction(description) {
   return { gated: false, class: null };
 }
 
-// A money or destructive surface, matched against the address and title of the one page a script targets. It asks
-// nothing: on such a page the shim reads the script more strictly (`guard/script-reader.mjs`).
+// A money or destructive surface, matched against the address and title of the one page a call acts on. It asks
+// nothing by itself: there a commit button asks (`guard/gate-rules.mjs`) and no script runs (`guard/mcp-shim.mjs`).
 //
 // It is a denylist, deliberately: enumerating every safe page is impossible.
 const RISKY_SURFACE = [
@@ -77,9 +77,10 @@ const RISKY_SURFACE = [
   /\b(intesa\s*sanpaolo|poste\s*italiane|postepay|bancoposta|fineco|bper|mediolanum|monte\s+dei\s+paschi|satispay|nexi|home\s*banking|internet\s*banking)\b/i,
   /\/(pagament[oi]|bonific[oi]|rimbors[oi]|prelievi?|cassa|abbonament[oi]|fatturazione|chiavi-api|elimina-(account|profilo))\b/i,
   /\b(bonific[oi]|pagament[oi]|giroconto|rimbors[oi]|prelievo)\b|\b(conferma|elimina)\s+(il\s+|l')?(ordine|acquisto|account|profilo)\b/i,
+  /\bbanca\b(?!\s+dati)|\/(operazioni|disposizioni)\b/i,
 ];
 
-const judgement = () => ({ classes: Object.entries(CLASSES) });
+const judgement = () => ({ classes: Object.entries(CLASSES), money: RISKY_SURFACE });
 
 // What the shim in front of `chrome-devtools-mcp` asks for: one verdict from the tool's name, its arguments and the
 // element it acts on (the label the shim read from the last snapshot). Deterministic, no model call, one copy: the shim

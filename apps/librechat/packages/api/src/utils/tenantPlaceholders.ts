@@ -95,6 +95,15 @@ const TURN_TABS_FLAG = '--turn-tabs';
 /** Whether `config` is the browser guard's shim started with `--turn-tabs`: it is told which conversation each call is of. */
 export const startsTurnTabs = (config?: unknown): boolean => hasShimFlag(config, TURN_TABS_FLAG);
 
+/** The conversations that have called such a shim and whose tabs are still to be closed, so a turn with no browser asks nothing. */
+const browserConversations = new Set<string>();
+export const markBrowserConversation = (conversationId: string): void => {
+  browserConversations.add(conversationId);
+};
+/** Whether `conversationId` had such a call, forgetting it: the caller marks it again when its tabs could not all be closed. */
+export const takeBrowserConversation = (conversationId: string): boolean =>
+  browserConversations.delete(conversationId);
+
 /** Whether `config` is the browser guard's shim started with `--workspace-tools`. */
 export const startsWorkspaceTools = (config?: unknown): boolean =>
   hasShimFlag(config, WORKSPACE_TOOLS_FLAG);

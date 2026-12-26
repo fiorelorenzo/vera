@@ -26,6 +26,9 @@ createInterface({ input: process.stdin }).on("line", (l) => {
   if (a.seesHex) sees = Buffer.from(a.seesHex, "hex").toString();
   let text = a.echo === true ? JSON.stringify(a) : a.pageHex ? Buffer.from(a.pageHex, "hex").toString() : "ok";
   if (own && m.params.name === "take_snapshot") text = sees;
+  // The pages the debugging port lists, and whether a message is being written on one: its text says so.
+  if (own && m.params.name === "list_pages") text = "## Pages\\n" + JSON.parse(process.env.FAKE_PAGES).map((p, i) => (i + 1) + ": " + p.url + (i === 0 ? " [selected]" : "")).join("\\n");
+  if (own && String(a.function).includes("aria-readonly")) text = "\`\`\`json\\n" + sees.includes("half a message") + "\\n\`\`\`";
   if (own && String(a.function).includes("cf-turnstile")) text = "\`\`\`json\\n" + JSON.stringify({ title: "", text: sees, extras: "" }) + "\\n\`\`\`";
   console.log(JSON.stringify({ jsonrpc: "2.0", id: m.id, result: { isError: a.fail === true, content: [{ type: "text", text }] } }));
 });
@@ -73,7 +76,7 @@ async function withShim(t, env, fn, { pages = [] } = {}) {
   await new Promise((r) => service.listen(0, "127.0.0.1", r));
   const port = service.address().port;
   const shim = spawn(process.execPath, [SHIM, "--", process.execPath, child, "--browserUrl", `http://127.0.0.1:${cdp.address().port}`], {
-    env: { ...process.env, BROWSER_GATE_URL: `http://127.0.0.1:${port}/browser-gate`, BROWSER_BROKER_URL: "http://127.0.0.1:1/ensure", BROWSER_BROKER_TIMEOUT_MS: "300", ...env },
+    env: { ...process.env, BROWSER_GATE_URL: `http://127.0.0.1:${port}/browser-gate`, BROWSER_BROKER_URL: "http://127.0.0.1:1/ensure", BROWSER_BROKER_TIMEOUT_MS: "300", FAKE_PAGES: JSON.stringify(pages), ...env },
     stdio: ["pipe", "pipe", "ignore"],
   });
   const replies = new Map();
@@ -284,32 +287,47 @@ test("a click on a uid the shim holds no label for takes a fresh snapshot and is
   }, { pages: [{ url: "https://example.test/home", title: "Home" }] });
 });
 
-test("a script never reaches the gate: one that reads runs whatever tabs are open, one that writes is refused with the way to do it", async (t) => {
+test("a script never reaches the gate: none runs on a money or message page, and elsewhere one seen to act is refused", async (t) => {
   const { browserPolicy } = await import("../src/services/escalation/browser-gate.mjs");
+  const pages = [
+    { url: "https://example.test/", title: "Example" },
+    { url: "https://dashboard.stripe.com/payments", title: "Payments" },
+    { url: "https://mail.google.com/mail/u/0/#inbox", title: "Posta in arrivo" },
+    { url: "https://shop.test/checkout", title: "Cassa" },
+  ];
   await withShim(t, { BROWSER_INITIATOR: "person" }, async ({ call, seen, answers }) => {
     answers.policy = browserPolicy();
-    const read = await call(1, "evaluate_script", { function: "() => document.querySelector('main')?.innerText" });
-    assert.equal(read.isError, false);
-    for (const [i, source] of ["() => document.forms[0].submit()", "() => fetch('/pay', {method: 'POST'})", "() => window.app.pay()"].entries()) {
-      const result = await call(2 + i, "evaluate_script", { function: source });
+    let id = 0;
+    const run = async (pageId, source = "() => document.title") => call(++id, "evaluate_script", { pageId, function: source });
+    assert.equal((await run(1)).isError, false);
+    for (const source of ["() => document.forms[0].submit()", "() => fetch('/pay', {method: 'POST'})", "() => { document.title = 'x' }"]) {
+      const result = await run(1, source);
       assert.equal(result.isError, true, source);
-      assert.match(textOf(result), /Not run: `evaluate_script` was refused because/);
-      assert.match(textOf(result), /use the page's own controls/);
+      assert.match(textOf(result), /Not run: `evaluate_script` was refused because it .*use the page's own controls/);
     }
-    const script = await call(5, "navigate_page", { url: "https://example.test/", initScript: "localStorage.setItem('a', 'b')" });
-    assert.equal(script.isError, true);
-    const address = await call(6, "navigate_page", { url: "javascript:document.forms[0].submit()" });
-    assert.equal(address.isError, true);
+    // The page it targets decides, whatever else is open and however harmless the script.
+    for (const pageId of [2, 3, 4]) {
+      const result = await run(pageId);
+      assert.equal(result.isError, true, pages[pageId - 1].url);
+      assert.match(textOf(result), /scripts are off .*take_snapshot or take_screenshot/);
+    }
+    await call(++id, "take_snapshot", { sees: "half a message" });
+    assert.match(textOf(await run(1)), /scripts are off/, "a box holds words");
+    await call(++id, "take_snapshot", { sees: "nothing" });
+    assert.equal((await run(1)).isError, false);
+    // A navigation's script runs on the page it opens.
+    assert.match(textOf(await call(++id, "navigate_page", { pageId: 1, url: "https://web.whatsapp.com/", initScript: "1" })), /scripts are off/);
+    assert.equal((await call(++id, "navigate_page", { pageId: 1, url: "https://example.test/", initScript: "localStorage.setItem('a', 'b')" })).isError, true);
+    assert.equal((await call(++id, "navigate_page", { pageId: 1, url: "javascript:document.forms[0].submit()" })).isError, true);
     assert.equal(seen.filter((s) => s.url.endsWith("/browser-gate") && s.body.tool === "evaluate_script").length, 0);
-  }, { pages: [{ url: "https://dashboard.stripe.com/payments", title: "Payments" }, { url: "https://example.test/", title: "Example" }] });
+  }, { pages });
 });
 
-test("with the policy unreachable a script is read as on a money page, and still not asked about", async (t) => {
+test("with the policy unreachable no script runs, since a money page cannot be told, and nothing is asked", async (t) => {
   await withShim(t, {}, async ({ call, seen }) => {
-    assert.equal((await call(1, "evaluate_script", { function: "() => document.title" })).isError, false);
-    assert.equal((await call(2, "evaluate_script", { function: "() => document.querySelector('video').canPlayType('a')" })).isError, true);
+    assert.equal((await call(1, "evaluate_script", { function: "() => document.title" })).isError, true);
     assert.equal(seen.filter((s) => s.url.endsWith("/browser-gate")).length, 0);
-  });
+  }, { pages: [{ url: "https://example.test/", title: "Example" }] });
 });
 
 test("Enter is a candidate when the newest tree has a button that would pay, and carries those buttons to the service", async (t) => {

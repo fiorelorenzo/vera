@@ -1,7 +1,7 @@
 // Closing the tabs a turn opened, in one browser, over the DevTools Protocol. The broker holds which tab belongs to which
 // conversation (the shim tells it, `guard/mcp-shim.mjs`); this is what is done with them when the head says the turn ended.
 //
-// A tab of the turn closes, and so does a popup it opened, unless somebody typed in it. A tab left on a bot wall closes
+// A tab of the turn closes, and so does a popup it opened, unless it holds something a person or the voice put there. A tab left on a bot wall closes
 // too, whoever opened it: a wall nobody is solving is what raises false alarms days later. A tab that cannot be read stays.
 
 import { frameProbeFn, probeText } from "../../../guard/frames.mjs";
@@ -10,17 +10,36 @@ import { openCdp } from "../browser-live/cdp-session.mjs";
 
 const READ_TIMEOUT_MS = 3000;
 
-// In-page: whether a field holds words somebody typed. `changed`: an input or textarea that differs from what the page
-// served, or an editable block with text. `filled`: any non-empty one, which counts when the voice itself typed into the
-// tab, since a framework that mirrors the value into the default hides the difference. Search boxes are not drafts.
+// In-page: whether the page, or a frame of its own site in it, holds something somebody put there. `changed`: a field
+// that differs from what the page served (words, a chosen file, a ticked box, a picked option) or an editable block with
+// text. `filled`: any non-empty text field too, which counts when the voice itself typed into the tab, since a framework
+// that mirrors the value into the default hides the difference. Search boxes are not drafts.
 const typedFn = `() => {
-  const fields = Array.from(document.querySelectorAll("input, textarea")).filter((el) => {
-    const type = (el.getAttribute("type") || "text").toLowerCase();
-    if (el.tagName === "INPUT" && !["text", "email", "tel", "url", "number", "password", "date"].includes(type)) return false;
-    return el.value !== "" && el.getAttribute("role") !== "searchbox" && !el.closest('[role="search"]');
-  });
-  const blocks = Array.from(document.querySelectorAll('[contenteditable=""], [contenteditable="true"], [contenteditable="plaintext-only"]')).some((el) => el.textContent.trim() !== "");
-  return { filled: blocks || fields.length > 0, changed: blocks || fields.some((el) => el.value !== el.defaultValue) };
+  const docs = [document];
+  for (let i = 0; i < docs.length && docs.length < 30; i++) {
+    for (const frame of docs[i].querySelectorAll("iframe")) if (frame.contentDocument) docs.push(frame.contentDocument);
+  }
+  let filled = false;
+  let changed = false;
+  for (const doc of docs) {
+    for (const el of doc.querySelectorAll("input, textarea")) {
+      const type = (el.getAttribute("type") || "text").toLowerCase();
+      if (type === "file") changed ||= el.files.length > 0;
+      else if (type === "checkbox" || type === "radio") changed ||= el.checked !== el.defaultChecked;
+      else if (el.tagName === "INPUT" && !["text", "email", "tel", "url", "number", "password", "date"].includes(type)) continue;
+      else if (el.value !== "" && el.getAttribute("role") !== "searchbox" && !el.closest('[role="search"]')) {
+        filled = true;
+        changed ||= el.value !== el.defaultValue;
+      }
+    }
+    for (const el of doc.querySelectorAll("select")) {
+      const served = [...el.options].findIndex((o) => o.defaultSelected);
+      changed ||= el.multiple ? [...el.options].some((o) => o.selected !== o.defaultSelected) : el.selectedIndex !== Math.max(served, 0);
+    }
+    const editable = doc.querySelectorAll('[contenteditable=""], [contenteditable="true"], [contenteditable="plaintext-only"]');
+    changed ||= [...editable].some((el) => el.textContent.trim() !== "");
+  }
+  return { filled: filled || changed, changed };
 }`;
 
 // Only signals a wall alone has: a captcha widget also sits on ordinary login pages, which must not be closed for it.
@@ -31,20 +50,32 @@ async function evaluate(cdp, sessionId, fn) {
   return answer?.exceptionDetails ? null : (answer?.result?.value ?? null);
 }
 
-// `{ filled, changed, wall }` of a tab, or null when it cannot be read.
-async function look(cdp, targetId) {
-  let sessionId;
+async function read(cdp, targetId, fn) {
+  const { sessionId } = await cdp.send("Target.attachToTarget", { targetId, flatten: true });
   try {
-    ({ sessionId } = await cdp.send("Target.attachToTarget", { targetId, flatten: true }));
-    const typed = await evaluate(cdp, sessionId, typedFn);
-    const probe = probeText(await evaluate(cdp, sessionId, frameProbeFn));
-    if (!typed || probe === null) return null;
+    const answer = await evaluate(cdp, sessionId, fn);
+    if (answer === null) throw new Error("the page could not be read");
+    return answer;
+  } finally {
+    await cdp.send("Target.detachFromTarget", { sessionId }).catch(() => {});
+  }
+}
+
+// `{ filled, changed, wall }` of a tab, the frames of other sites inside it (`frames`) included, or null when it cannot be read.
+async function look(cdp, targetId, frames) {
+  try {
+    const typed = await read(cdp, targetId, typedFn);
+    for (const frame of frames) {
+      const inner = await read(cdp, frame, typedFn);
+      typed.filled ||= inner.filled;
+      typed.changed ||= inner.changed;
+    }
+    const probe = probeText(await read(cdp, targetId, frameProbeFn));
+    if (probe === null) return null;
     const found = detectChallenge(probe);
     return { ...typed, wall: found.challenged && isWall(found.signal) };
   } catch {
     return null;
-  } finally {
-    if (sessionId) await cdp.send("Target.detachFromTarget", { sessionId }).catch(() => {});
   }
 }
 
@@ -54,9 +85,10 @@ async function look(cdp, targetId) {
  * @param {Map<string, { typed?: boolean }>} tabs.turn the ending turn's tabs, by target id
  * @param {Set<string>} tabs.spared kept tabs and other conversations' tabs
  * @param {boolean} tabs.walls whether leftover walls are closed too
+ * @param {() => boolean} [tabs.current] false once a new turn of the conversation has started: nothing more is closed
  * @returns {Promise<{ closed: string[], open: string[] }>} `open`: every page target there was, closed ones included
  */
-export async function closeTurnTabs(cdp, { turn, spared, walls }) {
+export async function closeTurnTabs(cdp, { turn, spared, walls, current = () => true }) {
   const { targetInfos = [] } = await cdp.send("Target.getTargets", {});
   const pages = targetInfos.filter((t) => t.type === "page");
   const mine = new Set(pages.filter((t) => turn.has(t.targetId) && !spared.has(t.targetId)).map((t) => t.targetId));
@@ -69,20 +101,23 @@ export async function closeTurnTabs(cdp, { turn, spared, walls }) {
       }
     }
   }
+  // A frame of another site is a target of its own, under its page or under a frame of it.
+  const framesOf = (id) => targetInfos.filter((t) => t.type === "iframe" && t.parentId === id).flatMap((t) => [t.targetId, ...framesOf(t.targetId)]);
   const doomed = [];
   for (const t of pages) {
     const own = mine.has(t.targetId);
     if (!own && !(walls && !spared.has(t.targetId) && /^https?:\/\//i.test(t.url))) continue;
-    const state = await look(cdp, t.targetId);
+    const state = await look(cdp, t.targetId, framesOf(t.targetId));
     if (!state) continue;
     const drafted = state.changed || (turn.get(t.targetId)?.typed === true && state.filled);
     if (drafted) continue;
     if (own || state.wall) doomed.push(t.targetId);
   }
-  // The browser goes with its last window.
-  if (doomed.length > 0 && doomed.length === pages.length) await cdp.send("Target.createTarget", { url: "about:blank" });
   const closed = [];
+  // The browser goes with its last window.
+  if (doomed.length > 0 && doomed.length === pages.length && current()) await cdp.send("Target.createTarget", { url: "about:blank" });
   for (const targetId of doomed) {
+    if (!current()) break;
     const answer = await cdp.send("Target.closeTarget", { targetId }).catch(() => null);
     if (answer && answer.success !== false) closed.push(targetId);
   }

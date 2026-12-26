@@ -20,8 +20,8 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 
 /** Page-changing calls only. Reads (`take_snapshot`, `take_screenshot`, `list_pages`, the console and network tools,
- * `wait_for`) get none, and neither does `evaluate_script`: it is gated as a mutation, but nearly every call of it is a
- * read, and a picture after each one would be a copy of a page nothing changed. */
+ * `wait_for`) get none, and neither does `evaluate_script`: a script only reads, and a picture after each one would be
+ * a copy of a page nothing changed. */
 export const FRAME_TOOLS = new Set([
   "navigate_page", "new_page", "select_page", "click", "drag", "fill", "fill_form", "type_text", "press_key", "upload_file", "handle_dialog",
 ]);
@@ -63,6 +63,11 @@ export const frameProbeFn = `() => {
     || /password/i.test(i.autocomplete || "") || /pass(word|wd|code|phrase)?|passwort|contrase|mot de passe|parola/i.test([i.name, i.id, i.placeholder, i.getAttribute("aria-label")].join(" "))));
   return { title: clip(document.title, 200), address: clip(location.href, 300), text, extras: frames.concat(widgets, scripts).join("\\n"), passwordFilled, host: /^https?:$/.test(location.protocol) ? clip(location.host, 200) : "" };
 }`;
+
+/** In-page, no arguments: whether a message is being written on the page, that is a box for one holds words. A field
+ * that only shows text (read-only) is not one. */
+export const draftProbeFn = `() => Array.from(document.querySelectorAll('textarea, [contenteditable=""], [contenteditable="true"], [contenteditable="plaintext-only"]'))
+  .some((el) => !el.readOnly && !el.disabled && el.getAttribute("aria-readonly") !== "true" && el.getClientRects().length > 0 && String(el.value ?? el.textContent).trim() !== "")`;
 
 /** What the record of a frame says about the page, from the answer of the in-page read: the site (a host and a port at most, so
  * no path, query or credentials can ride along) and the page's title, one short line, left out when Chrome made it up from the

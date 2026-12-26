@@ -2,13 +2,13 @@
 
 The browser guard sits in front of the browser server and judges every call that acts on a page (`click`, `drag`, `fill`, `fill_form`, `type_text`, `press_key`, `handle_dialog`, `upload_file`) by what the call acts on, never by which tabs happen to be open. Reads pass untouched, and so does `navigate_page`: navigation is reading.
 
-**A script only reads.** `evaluate_script` is never asked about: one that only reads runs (scrolling and `GET` to the same site included), and one that could write, click, submit or send is refused. To act, use the page's own controls (`click`, `hover`, `fill`, `press_key`, `upload_file`), which are judged by their label.
+**A script only reads.** `evaluate_script` is never asked about. On a page that moves money or where a message is being written it is refused: read with `take_snapshot` or `take_screenshot`. Elsewhere one that reads runs (scrolling and `GET` included) and one that clicks, submits, writes, sends or navigates is refused. To act, use the page's own controls (`click`, `hover`, `fill`, `press_key`, `upload_file`), which are judged by their label.
 
 ## What makes a call a question
 
-- **A click or drag**: the label of the clicked element (resolved from the newest snapshot that named its uid) plus the dialog or form it sits in matches a class: payment, purchase, transfer, deleting an account or data, sending in the owner's name, rotating a key, going live. English and Italian wording are both read. A bare `Send` or `Publish` on a compose page counts. A `Cancel` button does not inherit its dialog's words, and a section name (a menu link called "Payments") is not an action.
+- **A click or drag**: the label of the clicked element (resolved from the newest snapshot that named its uid) plus the dialog or form it sits in matches a class: payment, purchase, transfer, deleting an account or data, sending in the owner's name, rotating a key, going live. English and Italian wording are both read. A bare `Send`, `Publish` or `Posta` in a composing page or on a mail, chat or social site counts. A `Cancel` button does not inherit its dialog's words, and a section name (a menu link called "Payments") is not an action.
 - **An element the guard has not read** is looked up with a fresh snapshot before it is judged, not asked about. If it is not on the page any more, the call is not run: take a snapshot.
-- **A key press** (`Enter`, `Space`) asks only when the focused button would match a class or is a bare Send on a compose page, or on a checkout or payout page where no button can be read. A focused search box never asks.
+- **A key press** (`Enter`, `Space`) asks when the focused button would match a class or is a send, on a checkout or payout page where no button can be read, and in a message box, where Enter (in a mail Ctrl or ⌘ Enter) or a typed line break is the send. A focused search box never asks.
 - **Typed values**: a card number that passes the Luhn check, or a field labelled as a card field. Nothing else typed asks.
 - **An upload** asks only by the control the file goes to. **`fill_secret`** never asks: the owner typed the password for that field.
 

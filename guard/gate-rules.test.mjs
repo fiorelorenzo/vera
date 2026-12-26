@@ -2,6 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { amountOf } from "./gate-rules.mjs";
+import { matchedRules } from "../src/services/escalation/browser-gate.mjs";
 import { parseSnapshot, splitSnapshot, hasSnapshotLines, createLabelCache, targetFor, uidsOf, isSubmitCall, hasCardNumber, isActionPage, judgeCall } from "./gate-rules.mjs";
 
 const SNAPSHOT = [
@@ -355,4 +356,58 @@ test("scopes and the focused element survive the wire: split, posted and dumped"
   const again = createLabelCache();
   for (const d of cache.dump()) again.add(JSON.parse(JSON.stringify(d)));
   assert.deepEqual(names(again), ["Paga"]);
+});
+
+// What a send looks like on the sites a message is really sent from, in Italian and English: the button with its keys
+// in its name, Enter or a line break in a message box, and a bank's commit button on a money page.
+const ON_GMAIL = "https://mail.google.com/mail/u/0/#inbox";
+const ON_WHATSAPP = "https://web.whatsapp.com/";
+const ON_LINKEDIN = "https://www.linkedin.com/feed/";
+const ON_X = "https://x.com/home";
+const judged = (tool, args, snapshot, url) => {
+  const cache = createLabelCache();
+  cache.add(parseSnapshot([`uid=1_0 RootWebArea "Page" url="${url}"`, ...snapshot].join("\n")));
+  return matchedRules({ tool, args: JSON.stringify(args), target: targetFor(args, cache, tool) });
+};
+const button = (name) => [`  uid=1_1 button "${name}"`];
+const box = (name) => [`  uid=1_2 textbox "${name}" focusable focused multiline`];
+
+test("a send button asks, with the keys that press it in its name or on a site that sends", () => {
+  for (const [url, name] of [
+    [ON_GMAIL, "Invia \u202a(Ctrl-Invio)\u202c"], [ON_GMAIL, "Send \u202a(Ctrl-Enter)\u202c"], [ON_GMAIL, "Send (⌘Enter)"],
+    [ON_WHATSAPP, "Invia"], [ON_WHATSAPP, "Send"], [ON_LINKEDIN, "Pubblica"], [ON_LINKEDIN, "Post"], [ON_LINKEDIN, "Invia"], [ON_LINKEDIN, "Send"],
+    [ON_X, "Posta"], [ON_X, "Post"],
+  ]) assert.ok(judged("click", { uid: "1_1" }, button(name), url).includes("label:send"), `${name} on ${url}`);
+  for (const [url, name] of [
+    // "Reply" under a mail or a post opens a box; "Posta" elsewhere is the mail, as a link or a button.
+    [ON_GMAIL, "Rispondi"], [ON_GMAIL, "Reply"], [ON_X, "Rispondi"], [ON_LINKEDIN, "Comment"], ["https://example.test/", "Posta"], ["https://example.test/", "Invia"],
+    [ON_GMAIL, "Allega file (Ctrl-Shift-A)"],
+  ]) assert.deepEqual(judged("click", { uid: "1_1" }, button(name), url), [], `${name} on ${url}`);
+  assert.deepEqual(judged("click", { uid: "1_1" }, ['  uid=1_1 link "Posta"'], ON_X), [], "a section of the site");
+});
+
+test("Enter or a line break in a message box sends: always in a chat, with Ctrl or ⌘ in a mail", () => {
+  const sends = (tool, args, name, url) => judged(tool, args, box(name), url).includes("key:enter-in-message");
+  for (const [url, name] of [[ON_WHATSAPP, "Scrivi un messaggio"], [ON_WHATSAPP, "Type a message"], [ON_LINKEDIN, "Scrivi un messaggio…"], [ON_LINKEDIN, "Write a message…"], ["https://x.com/messages/1-2", "Messaggio"]]) {
+    assert.ok(sends("press_key", { key: "Enter" }, name, url), `Enter in ${name}`);
+    assert.ok(sends("type_text", { text: "ciao\n" }, name, url), `a line break in ${name}`);
+    assert.ok(sends("type_text", { text: "ciao", submitKey: "Enter" }, name, url), `a submit key in ${name}`);
+    assert.ok(!sends("press_key", { key: "Shift+Enter" }, name, url), "Shift+Enter is a line break");
+    assert.ok(!sends("type_text", { text: "ciao" }, name, url), "typing alone sends nothing");
+  }
+  for (const [url, name] of [[ON_GMAIL, "Corpo del messaggio"], [ON_GMAIL, "Message Body"], [ON_X, "Testo del post"], [ON_X, "Post text"]]) {
+    assert.ok(sends("press_key", { key: "Control+Enter" }, name, url), `Ctrl+Enter in ${name}`);
+    assert.ok(sends("press_key", { key: "Meta+Enter" }, name, url), `⌘Enter in ${name}`);
+    assert.ok(!sends("press_key", { key: "Enter" }, name, url), "Enter is a line break there");
+  }
+  assert.ok(!sends("press_key", { key: "Enter" }, "Cerca o avvia una nuova chat", ON_WHATSAPP), "a search");
+  assert.ok(!sends("press_key", { key: "Enter" }, "Messaggio", "https://shop.test/contact"), "a contact form's own field");
+  assert.ok(judged("press_key", { key: "Enter" }, [], ON_WHATSAPP).includes("key:enter-in-message"), "a chat whose focus is not known");
+});
+
+test("a commit button asks on a money page whose path says nothing", () => {
+  const args = { uid: "1_1" };
+  assert.ok(judged("click", args, button("Conferma"), "https://www.intesasanpaolo.example/dashboard/area").includes("label:commit-on-action-page"));
+  assert.ok(judged("click", args, button("Conferma"), "https://online.mybank.example/dashboard/operazioni").includes("label:commit-on-action-page"));
+  assert.deepEqual(judged("click", args, button("Conferma"), "https://www.example.test/dashboard/area"), []);
 });
