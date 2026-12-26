@@ -52,6 +52,8 @@ function accessModel() {
       createdAt: { type: Date, default: Date.now },
       expiresAt: { type: Date, required: true },
       endedAt: { type: Date, default: null },
+      /** False between the person's yes and the app's code: an access nobody got is not listed and not told. */
+      issued: { type: Boolean, default: true },
       /** The Google files this access made: the only existing ones it may change at write (`connectors.js`). */
       made: { type: [String], default: undefined },
       /** `closed` (by the person), `expired`, `app`, `reuse`, `person_ended`, `not_allowed`, `credentials` or `feature_off`. */
@@ -133,7 +135,11 @@ function audit(action, record, actor, metadata) {
 }
 
 /** Writes the record of an access the person just accepted, for `days` days. */
-async function give({ user, grantId, clientId, name, days }) {
+/**
+ * Makes the record of an access. With `pending` the person said yes and the app has no code yet: it is not listed, recorded or
+ * told until `issued`.
+ */
+async function give({ user, grantId, clientId, name, days, pending = false }) {
   const expiresAt = new Date(Date.now() + days * DAY_MS);
   const record = await accessModel().create({
     grantId,
@@ -141,15 +147,35 @@ async function give({ user, grantId, clientId, name, days }) {
     clientId,
     name,
     expiresAt,
+    issued: !pending,
   });
+  if (!pending) {
+    await granted(record, user.email);
+  }
+  return record;
+}
+
+async function granted(record, email) {
   await audit(
     'outside_access.granted',
     record,
-    { type: 'user', id: String(user.id), name: user.email },
-    { days, expiresAt: expiresAt.toISOString() },
+    { type: 'user', id: record.userId, name: email },
+    {
+      days: Math.round((record.expiresAt - record.createdAt) / DAY_MS),
+      expiresAt: record.expiresAt.toISOString(),
+    },
   );
   void tell('connected', record);
-  return record;
+}
+
+/** The app's code is made: a pending access is given, once. */
+async function issued(grantId) {
+  const record = await accessModel()
+    .findOneAndUpdate({ grantId, issued: false }, { $set: { issued: true } }, { new: true })
+    .lean();
+  if (record) {
+    await granted(record, (await getUserById(record.userId, 'email'))?.email);
+  }
 }
 
 /**
@@ -239,7 +265,11 @@ async function endForUser(userId, reason) {
  */
 async function recordsOf(userId, since) {
   const records = await accessModel()
-    .find({ userId: String(userId), $or: [{ endedAt: null }, { endedAt: { $gte: since } }] })
+    .find({
+      userId: String(userId),
+      issued: { $ne: false },
+      $or: [{ endedAt: null }, { endedAt: { $gte: since } }],
+    })
     .sort({ createdAt: -1 })
     .lean();
   const calls = await callModel().aggregate([
@@ -293,7 +323,7 @@ async function activeAccess(grantId, person, clientId) {
 /** When this person's last access for this app ended, if they gave one before and none holds now; else null. */
 async function lastEnded(userId, clientId) {
   const records = await accessModel()
-    .find({ userId: String(userId), clientId }, 'endedAt expiresAt')
+    .find({ userId: String(userId), clientId, issued: { $ne: false } }, 'endedAt expiresAt')
     .lean();
   const ends = records.map((record) => (record.endedAt ?? record.expiresAt).getTime());
   if (ends.length === 0 || ends.some((at) => at > Date.now())) {
@@ -313,6 +343,15 @@ async function sweep() {
   }
   /* First: nothing below may keep a switch past a lowered limit waiting. */
   await lowerChoices(config);
+  /* A yes whose code was never made: the request is over after ten minutes, and nothing of it stays. */
+  const abandoned = await accessModel()
+    .find({ issued: false, createdAt: { $lt: new Date(Date.now() - 15 * 60 * 1000) } }, 'grantId')
+    .limit(SWEEP_BATCH)
+    .lean();
+  for (const { grantId } of abandoned) {
+    await destroyGrant(grantId);
+    await accessModel().deleteOne({ grantId });
+  }
   const due = await accessModel()
     .find(
       {
@@ -383,6 +422,7 @@ async function nameOf(grantId) {
 }
 
 module.exports = {
+  issued,
   addMade,
   madeBy,
   nameOf,

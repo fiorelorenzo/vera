@@ -59,6 +59,7 @@ async function recordCall(row) {
 async function openCall(row) {
   const { _id } = await callModel().create({ ...row, outcome: 'unknown' });
   return {
+    id: _id,
     changing: async (change) => {
       await callModel().updateOne({ _id }, change);
     },

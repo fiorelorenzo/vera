@@ -797,6 +797,26 @@ describe('the protocol', () => {
 });
 
 describe('limits and the record', () => {
+  it('lets no calls arriving together past a count, and leaves a row for one refused for its places', async () => {
+    const { LIMITS } = require('~/server/services/outside/limits');
+    const who = await connect();
+    await open(everything);
+    await mongoose.models.TenantOutsideCall.insertMany(
+      Array.from({ length: LIMITS.tool * LIMITS.share - 1 }, () => ({
+        userId: String(users.ada._id),
+        grantId: who.grantId,
+        clientId: CLIENT,
+        tool: 'list_skills',
+        outcome: 'ok',
+      })),
+    );
+    const results = await Promise.all(Array.from({ length: 8 }, () => call(who, 'list_skills')));
+    expect(results.filter((each) => !each.result.isError)).toHaveLength(1);
+    expect(await mongoose.models.TenantOutsideCall.countDocuments({ grantId: who.grantId })).toBe(
+      LIMITS.tool * LIMITS.share - 1 + 8,
+    );
+  });
+
   it('R1: reads nothing whose row cannot be written', async () => {
     const who = await connect();
     await open(everything);

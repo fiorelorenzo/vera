@@ -150,7 +150,13 @@ function serverFor({ person, grantId, clientId }, config) {
     const record = async (tool, outcome, { size = 0, function: known } = {}) => {
       const end = { outcome, size, target: context.target?.slice(0, 300) ?? null };
       if (context.row) {
-        await context.row.close(end);
+        /* A name that turned out to be no tool is the app's own words, and is not kept. */
+        const is = tool || known || BY_NAME.has(name);
+        await context.row.close({
+          ...end,
+          tool: is ? name : 'unknown',
+          function: (tool ?? BY_NAME.get(name))?.function ?? known ?? null,
+        });
       } else {
         await recordCall({
           userId: person.id,
@@ -164,8 +170,22 @@ function serverFor({ person, grantId, clientId }, config) {
       }
       void watchUse(person.id, grantId);
     };
+    /* Claimed before the limits are read, so calls arriving together cannot all pass the same count. A call that cannot be
+     * recorded is not made, a read no more than a write. */
+    try {
+      context.row = await openCall({
+        userId: person.id,
+        grantId,
+        clientId,
+        tool: String(name).slice(0, 64),
+        function: BY_NAME.get(name)?.function ?? null,
+      });
+    } catch (error) {
+      logger.error(`[outside] a call could not be recorded: ${error?.name}`);
+      return refusal('Vera could not record this call, so it is not made. Try again later.');
+    }
     /* Judged on the record alone, before anything is read or connected to. */
-    const past = await reached(person.id, grantId, name);
+    const past = await reached(person.id, grantId, name, context.row.id);
     if (past !== null) {
       await record(null, 'limited', { function: past.function });
       void tellUnusual(past.by);
@@ -186,27 +206,15 @@ function serverFor({ person, grantId, clientId }, config) {
     }
     /* Called by a tool before anything is changed: what the limits refuse here has changed nothing. */
     context.writing = async (level, target) => {
-      const over = await reachedWriting(person.id, grantId, name);
+      await context.row.changing({ level, target: target.slice(0, 300) });
+      const over = await reachedWriting(person.id, grantId, name, context.row.id);
       if (over !== null) {
+        await context.row.changing({ level: null, target: null });
         void tellUnusual(over.by);
         throw Object.assign(new Problem(over.words), { limited: true });
       }
-      await context.row.changing({ level, target: target.slice(0, 300) });
       Object.assign(context, { level, target });
     };
-    /* A call that cannot be recorded is not made, a read no more than a write. */
-    try {
-      context.row = await openCall({
-        userId: person.id,
-        grantId,
-        clientId,
-        tool: name,
-        function: tool.function,
-      });
-    } catch (error) {
-      logger.error(`[outside] a call could not be recorded: ${error?.name}`);
-      return refusal('Vera could not record this call, so it is not made. Try again later.');
-    }
     try {
       context.app = await access.nameOf(grantId);
       const result = answer(
@@ -241,11 +249,26 @@ function serverFor({ person, grantId, clientId }, config) {
     }
   };
 
+  /* A call refused for the places leaves its row too, and counts in what tells the person of an unusual use. */
+  const busy = async ({ params }) => {
+    const known = BY_NAME.get(params.name);
+    await recordCall({
+      userId: person.id,
+      grantId,
+      clientId,
+      tool: known ? params.name : 'unknown',
+      function: known?.function ?? null,
+      outcome: 'limited',
+    });
+    void watchUse(person.id, grantId);
+    return refusal('Too many calls at once. Try again when one has answered.');
+  };
+
   const call = (request) =>
     inTurn(
       'call',
       () => callNow(request),
-      () => refusal('Too many calls at once. Try again when one has answered.'),
+      () => busy(request),
     );
 
   server.setRequestHandler('tools/list', plainly(list));

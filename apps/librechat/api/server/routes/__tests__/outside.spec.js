@@ -1202,3 +1202,73 @@ describe('one app against another, and a token against another door', () => {
     }
   });
 });
+
+describe('a request with no scope, or a strange one', () => {
+  const listedFor = async () =>
+    (await outsideAccess().recordsOf(String(users.ada._id), new Date(0))).length;
+
+  it('takes a request that names none for /mcp, and refuses an unknown one before the screen', async () => {
+    for (const scope of ['', 'offline_access']) {
+      const { tokens } = await signIn(users.ada, { params: { scope } });
+      expect([scope, (await mcp(tokens.access_token)).status]).toEqual([scope, 200]);
+    }
+    const strange = await ask(browser(), { params: { scope: 'mcp admin' } });
+    expect([strange.response.status, strange.location]).toEqual([400, null]);
+    const published = await (
+      await fetch(`${origin}/.well-known/oauth-authorization-server/oauth`)
+    ).json();
+    expect(published.scopes_supported).toContain('mcp');
+  });
+
+  it('gives no access, and lists none, until the app’s code is made', async () => {
+    const visit = browser();
+    const request = await ask(visit);
+    const before = await listedFor();
+    const decision = await decide(visit, request, users.ada, { accept: true });
+    expect(decision.status).toBe(200);
+    expect(await listedFor()).toBe(before);
+    await visit((await decision.json()).redirect);
+    expect(await listedFor()).toBe(before + 1);
+  });
+
+  it('refuses a token that is not for /mcp’s scope', async () => {
+    const { tokens } = await signIn();
+    const provider = await require('~/server/services/outside/provider').providerFor(
+      require('~/server/services/outside/config').outsideConfig(),
+    );
+    const token = await provider.AccessToken.find(tokens.access_token);
+    await mongoose.connection
+      .collection('tenantoutsidestates')
+      .updateMany({ _id: /^AccessToken:/ }, [
+        {
+          $set: {
+            payload: {
+              $replaceOne: {
+                input: '$payload',
+                find: `"scope":"${token.scope}"`,
+                replacement: '"scope":"openid"',
+              },
+            },
+          },
+        },
+      ]);
+    expect((await mcp(tokens.access_token)).status).toBe(401);
+  });
+
+  it('answers any other spelling of the request screen’s address with nothing', async () => {
+    const { noOtherScreen } = require('~/server/routes/outsideConsent');
+    const status = (path) => {
+      let code = 'next';
+      noOtherScreen({ path }, { status: (value) => ({ end: () => (code = value) }) }, () => {});
+      return code;
+    };
+    for (const path of [
+      '/oauth/interaction//abc',
+      '/oauth/%69nteraction/abc',
+      '/oauth/interaction/abc/x/y',
+    ]) {
+      expect([path, status(path)]).toEqual([path, 404]);
+    }
+    expect(status('/oauth/success')).toBe('next');
+  });
+});
