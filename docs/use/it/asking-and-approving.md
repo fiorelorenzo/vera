@@ -1,17 +1,17 @@
 # Chiedere di fare qualcosa e approvarlo
 
-Di' cosa vuoi. Vera legge, scrive bozze e compila moduli senza chiedere. Aspetta il tuo sì prima di pagare, cancellare per sempre, pubblicare o mandare qualcosa a un'altra persona a tuo nome. L'amministratore può far chiedere anche altre azioni, e chiede pure un'azione che Vera non conosce.
+Di' cosa vuoi. Vera legge, scrive bozze e compila moduli senza chiedere. Aspetta il tuo sì prima di pagare, cancellare per sempre, pubblicare o mandare qualcosa a un'altra persona a tuo nome. L'amministratore può far chiedere anche altre azioni, e su un collegamento aggiunto dalle Impostazioni chiede pure un'azione che Vera non conosce.
 
 ## Messaggi da mandare
 
-Un messaggio che Vera vuole mandare compare come scheda, **Messaggi da mandare**, e non è ancora partito nulla.
+Un messaggio che Vera vuole mandare da un account collegato compare come scheda, **Messaggi da mandare**, e non è ancora partito nulla.
 
 ![Due mail in attesa di partire](../img/messages.it.png)
 
 - Sopra ogni messaggio c'è chi lo riceve; una mail mostra anche l'oggetto. Controlla dove va.
 - Cambia il testo o l'oggetto sul posto. Svuota un messaggio per toglierlo.
 - Premi **Invia**, **Invia entrambi** o **Invia tutti e 3** (il pulsante li conta). La freccia accanto a un messaggio manda solo quello. **Lascia perdere** non manda nulla.
-- Oppure scrivi solo "manda" in chat. Qualsiasi altra cosa è un messaggio normale: Vera risponde e i messaggi restano in attesa.
+- Oppure scrivi solo "manda" in chat. Qualsiasi altra cosa è un messaggio normale: Vera risponde e i messaggi restano in attesa. Se le chiedi una modifica, un nuovo messaggio alle stesse persone prende il posto di quello vecchio.
 
 Ogni messaggio mostra quando sta partendo e quando è partito. Se uno fallisce, quelli dopo restano fermi: la scheda dice quale non è partito e perché, e offre **Riprova**. Se dice **Potrebbe essere partito. Controlla la chat** (o la posta inviata), controlla prima di premere **Invia di nuovo, può arrivare due volte**.
 

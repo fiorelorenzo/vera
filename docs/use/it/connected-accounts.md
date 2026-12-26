@@ -4,9 +4,9 @@ Una connessione permette a Vera di usare un account o un servizio a tuo nome.
 
 ## Cosa puoi collegare
 
-Per collegare un account tuo serve un permesso, uno per ogni tipo: Google, WhatsApp, Telegram, un browser, i tuoi computer, un piano Claude o ChatGPT, GitHub, gli altri servizi dell'elenco. Gli amministratori possono sempre. Senza, Vera dice a chi chiedere. Un servizio aggiunto con il suo indirizzo, o un database, richiede un permesso sui connettori del tuo ruolo.
+Per collegare un account tuo serve un permesso, uno per ogni tipo: Google, WhatsApp, Telegram, un browser, i tuoi computer, un piano Claude o ChatGPT, GitHub, gli altri servizi dell'elenco. Gli amministratori possono sempre, e alcuni altri permessi di un ruolo ne comprendono un tipo. Senza, Vera dice a chi chiedere. Un servizio aggiunto con il suo indirizzo, o un database, richiede un permesso sui connettori del tuo ruolo.
 
-Ognuno ha al massimo due account Google e tre browser, e l'installazione ha un numero limitato di numeri WhatsApp.
+Chi non è amministratore ha al massimo due account Google e tre browser, e l'installazione ha un numero limitato di numeri WhatsApp.
 
 ## Accedere a un connettore dell'installazione
 

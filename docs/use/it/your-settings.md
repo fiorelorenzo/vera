@@ -32,6 +32,6 @@ Dove l'installazione permette l'accesso da fuori:
 
 Un'app riceve subito quello che apri. Quello che apri per scrivere o inviare lo fa senza chiedertelo, e ogni chiamata di questo tipo viene registrata. Se Vera non conosce l'app, lo dice: accetta solo se l'hai avviata tu.
 
-Puoi aprire anche una voce, perché le app e le tue chiavi per programmi possano chiederle. La voce risponde con tutto quello che può leggere, qualunque cosa dicano gli altri interruttori. Una voce a cui chiede un'app aspetta comunque il tuo sì prima di scrivere o inviare.
+Puoi aprire anche una voce, perché le app e le tue chiavi per programmi possano chiederle. La voce risponde con tutto quello che può leggere, qualunque cosa dicano gli altri interruttori. Una voce a cui chiede un'app aspetta comunque il tuo sì prima di scrivere o inviare. Con una chiave per programmi quella domanda non c'è: ciò che è impostato per chiedere è bloccato, e gli altri strumenti della voce si eseguono.
 
 **Chi può entrare** elenca anche cosa può raggiungere ciò che è tuo e permette di chiuderlo.

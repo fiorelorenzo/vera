@@ -27,4 +27,4 @@ Sulla riga della persona:
 
 ## Cosa si può collegare
 
-In **Cosa si può collegare** imposta per ogni tipo di account **Chi può collegarlo**: **Solo gli amministratori** (così parte un'installazione nuova), **Tutti** o alcuni ruoli. **Dai tutto a tutti** lo fa in un colpo. Gli amministratori possono sempre, e ciò che è già collegato resta. Un'installazione fatta prima di questi permessi lascia computer, piani Claude e ChatGPT e GitHub aperti a tutti finché non ne togli uno.
+In **Cosa si può collegare** imposta per ogni tipo di account **Chi può collegarlo**: **Solo gli amministratori** (così parte un'installazione nuova), **Tutti** o alcuni ruoli. **Dai tutto a tutti** lo fa in un colpo. Gli amministratori possono sempre, e ciò che è già collegato resta. Alcuni altri permessi ne comprendono un tipo: aggiungere connettori comprende Google, WhatsApp, Telegram e gli altri servizi, usare il browser comprende un browser, e cambiare le impostazioni li comprende tutti. Un'installazione fatta prima di questi permessi lascia computer, piani Claude e ChatGPT e GitHub aperti a tutti finché non ne togli uno.

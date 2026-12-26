@@ -32,6 +32,6 @@ Where the installation allows access from outside:
 
 An app gets what you open at once. What you open to write or send, it does without asking you, and every such call is recorded. If Vera does not know the app, she says so: accept only if you started it yourself.
 
-You can also open a voice, for apps and your program keys to ask. The voice answers with whatever it can read, whatever your other switches say. A voice an app asks still waits for your yes before it writes or sends.
+You can also open a voice, for apps and your program keys to ask. The voice answers with whatever it can read, whatever your other switches say. A voice an app asks still waits for your yes before it writes or sends. A program key gets no such question: what is set to ask is blocked, and the voice's other tools run.
 
 **Who can get in** also lists what can reach what is yours, and lets you end it.

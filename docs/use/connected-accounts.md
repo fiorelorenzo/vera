@@ -4,9 +4,9 @@ A connection lets Vera use an account or a service as you.
 
 ## What you may connect
 
-Connecting an account of your own takes a permission, one for each kind: Google, WhatsApp, Telegram, a browser, your computers, a Claude or ChatGPT plan, GitHub, other services of the list. Administrators always can. Without it, Vera says whom to ask. A service added by its address, or a database, takes a connector permission of your role.
+Connecting an account of your own takes a permission, one for each kind: Google, WhatsApp, Telegram, a browser, your computers, a Claude or ChatGPT plan, GitHub, other services of the list. Administrators always can, and some other permissions of a role include a kind. Without it, Vera says whom to ask. A service added by its address, or a database, takes a connector permission of your role.
 
-Each person has at most two Google accounts and three browsers, and the installation has a limited number of WhatsApp numbers.
+Anyone who is not an administrator has at most two Google accounts and three browsers, and the installation has a limited number of WhatsApp numbers.
 
 ## Sign in to a connector of the installation
 

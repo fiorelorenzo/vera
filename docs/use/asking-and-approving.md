@@ -1,17 +1,17 @@
 # Asking for something to be done and approving it
 
-Say what you want. Vera reads, drafts and fills in forms without asking. She waits for your yes before she pays, deletes for good, publishes, or sends something to another person in your name. Your administrator can make more actions ask, and an action Vera does not know asks too.
+Say what you want. Vera reads, drafts and fills in forms without asking. She waits for your yes before she pays, deletes for good, publishes, or sends something to another person in your name. Your administrator can make more actions ask, and on a connection added from Settings an action Vera does not know asks too.
 
 ## Messages to send
 
-A message Vera means to send appears as a card, **Messages to send**, and nothing has left yet.
+A message Vera means to send from a connected account appears as a card, **Messages to send**, and nothing has left yet.
 
 ![Two mails waiting to be sent](img/messages.en.png)
 
 - Above each one is who gets it; a mail shows its subject too. Check where it goes.
 - Change the text or the subject in place. Empty a message to take it out.
 - Press **Send**, **Send both** or **Send all 3** (the button counts them). The arrow beside a message sends that one only. **Never mind** sends nothing.
-- Or type just "send" in the chat. Anything else you type is an ordinary message: Vera answers it and the messages go on waiting.
+- Or type just "send" in the chat. Anything else you type is an ordinary message: Vera answers it and the messages go on waiting. If you ask her for a change, a new message to the same people takes the old one's place.
 
 Each message shows when it is leaving and when it left. If one fails, the ones after it are held back: the card says which did not leave and why, and offers **Retry**. If it says **It may have left. Check the chat** (or your sent mail), check before you press **Send again, it may arrive twice**.
 
