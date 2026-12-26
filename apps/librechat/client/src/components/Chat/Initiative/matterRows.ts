@@ -31,7 +31,7 @@ const filesOf = (matters: Matter[]) =>
   );
 
 /** What the composer of a matter's chat starts with: what it rests on and what was prepared. */
-export function promptOf(matter: Matter, localize: Localize): string {
+export function promptOf(matter: Matter & Pick<MatterRow, 'also'>, localize: Localize): string {
   const all = [matter, ...(matter.also ?? [])];
   const files = filesOf(all);
   return [
@@ -226,7 +226,7 @@ export function useOpenMatter(): void {
     const matter = typed
       ? undefined
       : answer.rows
-          .flatMap((row): Matter[] => [row, ...(row.also ?? [])])
+          .flatMap((row): Array<Matter & Pick<MatterRow, 'also'>> => [row, ...(row.also ?? [])])
           .find((row) => row.id === asked.id);
     /** A press on a notification comes before the kept list has the matter: the list is read once more. */
     if (!matter && !typed && !asked.reread) {
