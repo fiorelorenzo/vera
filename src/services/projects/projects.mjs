@@ -169,7 +169,7 @@ export function createProjects({ store, records, frame = () => ({}), proposals, 
 
   /**
    * Every line of the reachable pages that holds all of the words, or of one project's with `id`. A plain scan of the text pages:
-   * there is no index (docs/decisions.md, "Projects").
+   * there is no index (docs/develop/decisions.md, "Projects").
    */
   async function search(caller, query, id) {
     const words = String(query).toLowerCase().split(/\s+/).filter(Boolean);

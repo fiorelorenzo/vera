@@ -1,10 +1,10 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/fork.md.
+ * TENANT-ONLY. Never goes upstream: see docs/develop/fork.md.
  *
  * Whose subscription a turn spends. A model of a `subscription` provider is served by the subscription proxy
  * (CLIProxyAPI), which holds the Claude and ChatGPT accounts an administrator connected and, with `force-model-prefix` on,
  * serves a request only from the account stamped with the prefix its model carries. Each account has a prefix of its own and
- * is given to people by the Settings service (docs/servers/subscription-proxy.md, "Whose account serves a turn"). The head asks
+ * is given to people by the Settings service (docs/operate/subscription-proxy.md, "Whose account serves a turn"). The head asks
  * that service, at every request, which accounts the session's person may spend (a signed identity of the verified session user,
  * `x-vera-identity`; nothing else names the person), and puts the first one's prefix in front of the model
  * (`<prefix>/<model>`) in the body of the request it makes to the proxy, at the very last step (the client's `fetch`). When an

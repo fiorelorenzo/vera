@@ -584,7 +584,7 @@ function SettledRow({ item, archive }: { item: SettledQuestion; archive: MemoryA
 }
 
 /**
- * The Maintenance tab (docs/decisions.md, 2026-12-19): the questions about memories that cannot both hold, what the cleanup did this week with an undo
+ * The Maintenance tab (docs/develop/decisions.md, 2026-12-19): the questions about memories that cannot both hold, what the cleanup did this week with an undo
  * per item, and the cleanup itself (last and next run, the schedule read only, Clean now). The group archive's tab is the administrators', and the
  * group archive is cleaned by its schedule only, so it has no Clean now.
  */

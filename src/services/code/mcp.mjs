@@ -1,4 +1,4 @@
-// The MCP endpoint of Vera Code's service (`POST /mcp`, docs/servers/code.md): one read-only tool for the chat. The bearer is the server's (`CODE_API_KEY`), and who is
+// The MCP endpoint of Vera Code's service (`POST /mcp`, docs/develop/servers/code.md): one read-only tool for the chat. The bearer is the server's (`CODE_API_KEY`), and who is
 // asking is the head's signed identity of the request (audience `code`), never an argument.
 import { createHash, timingSafeEqual } from "node:crypto";
 import { createRpcHandler } from "../skills/mcp-http.mjs";

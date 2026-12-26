@@ -1,8 +1,8 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/fork.md.
+ * TENANT-ONLY. Never goes upstream: see docs/develop/fork.md.
  *
  * Proves a PostgreSQL connection through the real database server before a connector is saved. The catalog's `postgres` connector
- * runs `node /app/mcp/postgres-launch.mjs` over stdio (`deploy/overlay/mcp`, docs/servers/database.md): the launcher reads the connection from
+ * runs `node /app/mcp/postgres-launch.mjs` over stdio (`deploy/overlay/mcp`, docs/administer/database.md): the launcher reads the connection from
  * its environment, writes the configuration `@bytebase/dbhub` needs into a private directory and runs it. This starts that same launcher with
  * the connection the person typed, speaks MCP to it over stdio (initialize, tools/list and one `search_objects` call, a read) and stops it.
  *

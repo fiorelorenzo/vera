@@ -1,5 +1,5 @@
 /**
- * The sign-in of apps outside Vera (docs/outside-doors.md), end to end over real HTTP: the head's routes as `index.js` mounts them,
+ * The sign-in of apps outside Vera (docs/develop/outside-doors.md), end to end over real HTTP: the head's routes as `index.js` mounts them,
  * the real authorization server, an in-memory database, the head's own JWT session and roles. Only the fetch of an app's published
  * description is replaced (`outside.fetch.spec.js` covers the real one), and each case names the rule it proves.
  */

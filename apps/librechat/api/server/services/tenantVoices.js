@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/fork.md.
+ * TENANT-ONLY. Never goes upstream: see docs/develop/fork.md.
  *
  * Which voices a person may talk to. A voice is an agent the assistant syncs (`src/render/sync-agents.mjs`)
  * and is listed in the rendered `modelSpecs`: the spec's `name` is the voice id and `preset.agent_id` is its agent. The role of

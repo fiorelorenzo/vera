@@ -1,4 +1,4 @@
-// The queue while the backlog changes (docs/servers/code.md, "The order of the queue", "How many at once" and "Ready cards"): the real service on a
+// The queue while the backlog changes (docs/develop/servers/code.md, "The order of the queue", "How many at once" and "Ready cards"): the real service on a
 // tracker double, several machines, and long random sequences of cards delegated or left ready, reprioritised, blocked, answered, cancelled and
 // given up, ready ones moved and assigned, machines lost, limits and switches changed and trackers failing, with machines that ask one at a time or
 // two at once. After every step the card a machine is given is checked against an order

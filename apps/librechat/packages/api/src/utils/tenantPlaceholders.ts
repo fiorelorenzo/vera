@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/fork.md.
+ * TENANT-ONLY. Never goes upstream: see docs/develop/fork.md.
  *
  * The two placeholders a rendered `librechat.yaml` carries for an installation with several people,
  * which the head fills per person and per request:

@@ -1,7 +1,7 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/fork.md.
+ * TENANT-ONLY. Never goes upstream: see docs/develop/fork.md.
  *
- * What the model is told about an argument a server declares in `fileRefs` (the tenant file's `servers[].fileRefs`, docs/servers/workspace.md,
+ * What the model is told about an argument a server declares in `fileRefs` (the tenant file's `servers[].fileRefs`, docs/develop/servers/workspace.md,
  * "Handing a file to another tool"): that, besides the value the tool's own schema takes, it takes `{ "workspace_path": "<path>" }`, a file of the
  * voice's workspace folder, whose bytes the head puts in right before the call leaves (`api/server/services/mcpWorkspaceFiles.js`). Without
  * this the catalog says the argument is a string and the tool's input check refuses the object before the head ever sees the call.

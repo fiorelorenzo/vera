@@ -1,6 +1,6 @@
-// How a delegated card reaches Vera Code (docs/servers/code.md, "Delegation"): a tracker's webhook, Linear's here and GitHub's in `github-intake.mjs`. A delivery is checked, written down and
+// How a delegated card reaches Vera Code (docs/develop/servers/code.md, "Delegation"): a tracker's webhook, Linear's here and GitHub's in `github-intake.mjs`. A delivery is checked, written down and
 // answered before anything is done with it; what it asks is then done from that record, so a restart loses none. What Linear sends, and when,
-// is measured in docs/servers/linear-agent-sessions.md.
+// is measured in docs/develop/servers/linear-agent-sessions.md.
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { GITHUB_WEBHOOK_PATH, githubEventOf, signsGitHub } from "./github-intake.mjs";
 import { chatStrings } from "../../render/chat-strings.mjs";

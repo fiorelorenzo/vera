@@ -1,5 +1,5 @@
 /**
- * A person whose access an administrator ended (`docs/multi-user.md`, "Ending a person's access", LOR-1465): the request a live session makes next is
+ * A person whose access an administrator ended (`docs/administer/multi-user.md`, "Ending a person's access", LOR-1465): the request a live session makes next is
  * refused, a password does not sign them in, and an invite link brings them back as the same account. Real strategies, a real account in an in-memory
  * database, the real end-of-access service: nothing here is a stub of the behaviour being claimed.
  */

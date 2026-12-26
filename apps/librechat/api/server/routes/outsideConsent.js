@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/outside-doors.md, rules S4, S5, S11 and S12.
+ * TENANT-ONLY. Never goes upstream: see docs/develop/outside-doors.md, rules S4, S5, S11 and S12.
  *
  * The request screen's half of the sign-in for apps, under `/oauth/interaction/:uid`: what is asked and the person's answer, behind
  * the head's own session (`requireJwtAuth`: password, passkey or company sign-in, a guest refused by the guest gate). The request is

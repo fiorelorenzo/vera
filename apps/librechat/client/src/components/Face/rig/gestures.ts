@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/head/new-chat.md.
+ * TENANT-ONLY. Never goes upstream: see docs/develop/head/new-chat.md.
  *
  * Every pose is a set of numbers, each on a spring of its own (`[stiffness, damping ratio]`). A state writes the targets from the
  * time spent in it, so any state flows into any other.

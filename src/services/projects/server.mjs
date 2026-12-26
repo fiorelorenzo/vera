@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Projects: the pages of each project, one local git repository per project, with version-checked writes and undo (docs/servers/projects.md).
+// Projects: the pages of each project, one local git repository per project, with version-checked writes and undo (docs/develop/servers/projects.md).
 // A streamable-HTTP MCP server on 127.0.0.1 and, under `/v1/`, the HTTP API the head's project page speaks.
 // Usage: node server.mjs [--port 8335]
 //

@@ -3,7 +3,7 @@ const { readFrame } = require('~/server/services/browserFrames');
 const { requireJwtAuth } = require('~/server/middleware');
 
 /**
- * Product patch: serves the picture a browser tool call left (docs/head/browser.md, "The browser card").
+ * Product patch: serves the picture a browser tool call left (docs/develop/head/browser.md, "The browser card").
  *
  * One route, `GET /:id`, for a signed-in session. Nothing but `GET` is registered, so a write verb falls through
  * to the app's 404. The id is the only input and it is checked against a fixed shape before it touches the file

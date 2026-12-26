@@ -24,7 +24,7 @@ const hookStateDefinition = {
   state: { type: String, enum: machineHookStates, required: true },
 };
 
-/** TENANT-ONLY (docs/head/machines.md, "Machines"). */
+/** TENANT-ONLY (docs/develop/head/machines.md, "Machines"). */
 export const machineSchema: Schema<IMachineDocument> = new Schema<IMachineDocument>(
   {
     user: { type: String, required: true, immutable: true },
@@ -103,7 +103,7 @@ const pairingStates = [
   'burned',
 ];
 
-/** TENANT-ONLY (docs/head/machines.md, "Machines"): a pairing ticket and the request a machine made with it. */
+/** TENANT-ONLY (docs/develop/head/machines.md, "Machines"): a pairing ticket and the request a machine made with it. */
 export const machinePairingSchema: Schema<IMachinePairingDocument> =
   new Schema<IMachinePairingDocument>(
     {

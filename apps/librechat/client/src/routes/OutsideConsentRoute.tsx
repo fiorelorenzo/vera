@@ -10,7 +10,7 @@ import { useGetStartupConfig } from '~/data-provider';
 import { useAuthContext, useLocalize } from '~/hooks';
 import { DEFAULT_APP_TITLE } from '~/utils';
 
-/** TENANT-ONLY. `/oauth/interaction/:uid`: where an app that asks to come in sends the person (docs/outside-doors.md). */
+/** TENANT-ONLY. `/oauth/interaction/:uid`: where an app that asks to come in sends the person (docs/develop/outside-doors.md). */
 
 const statusOf = (error: unknown): number | undefined =>
   (error as { response?: { status?: number } } | null)?.response?.status;

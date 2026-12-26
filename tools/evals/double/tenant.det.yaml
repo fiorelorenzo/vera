@@ -6,7 +6,7 @@
 # the same way `tools/ci-boot.mjs` materialises the real fixtures.
 #
 # The model and both MCP servers are `@copilotkit/aimock` (launched by `serve.mjs` beside this
-# file), run as a sidecar inside the head's own network namespace (`docs/evals-model-double.md`):
+# file), run as a sidecar inside the head's own network namespace (`docs/develop/evals-model-double.md`):
 # `ANTHROPIC_REVERSE_PROXY` and both servers' URLs point at 127.0.0.1:4410, which nothing
 # outside the container can reach.
 id: evaldouble
@@ -256,7 +256,7 @@ servers:
     timeout: 15000
     identity: memories
 
-  # Stands in for a person's Google Drive reads (`docs/servers/gws.md`, "Finding a document in the company Drive"): the two tools carry the real names, and their answers are
+  # Stands in for a person's Google Drive reads (`docs/develop/servers/gws.md`, "Finding a document in the company Drive"): the two tools carry the real names, and their answers are
   # what the pinned server answers over the invented archive of `tools/evals/drive-archive.fixture.mjs` (a test keeps them equal), so the scenario's calls are the ones the
   # skill `searching-the-company-drive` teaches.
   - name: drive
@@ -478,7 +478,7 @@ voices:
       - create_note_mcp_double
     ceiling: 20000
 
-  # A voice a company uses to find its documents: Drive's search and read are eager, as `docs/decisions.md` has it.
+  # A voice a company uses to find its documents: Drive's search and read are eager, as `docs/develop/decisions.md` has it.
   - id: archive
     label: Archive
     description: "Scripted voice that finds a document in the company Drive and reads it."
@@ -492,7 +492,7 @@ voices:
     deny:
       drive: []
     keep: {}
-    # In production the download is deferred behind `tool_search` (`docs/servers/gws.md`, "Whether the Drive tools load eagerly"); the scenario scripts the model's
+    # In production the download is deferred behind `tool_search` (`docs/develop/servers/gws.md`, "Whether the Drive tools load eagerly"); the scenario scripts the model's
     # calls, so it is mounted eager here to keep it off the discovery round trip the double does not script.
     eager:
       - search_drive_files_mcp_drive

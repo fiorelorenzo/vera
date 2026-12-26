@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // The workspace service: a file area per person, a folder per voice, behind a streamable-HTTP MCP server on 127.0.0.1
-// (the `workspace_*` tools, `GET /v1/file`, which hands a voice's file to the head for another tool's call, and `/v1/person/*`, which the head's Files page asks: docs/servers/workspace.md). No loop, no outbound traffic.
+// (the `workspace_*` tools, `GET /v1/file`, which hands a voice's file to the head for another tool's call, and `/v1/person/*`, which the head's Files page asks: docs/develop/servers/workspace.md). No loop, no outbound traffic.
 // Usage: node server.mjs [--port 8330]
 //
 // Environment:

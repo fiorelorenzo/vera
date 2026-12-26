@@ -1,4 +1,4 @@
-// A recall result that belongs to an open conflict is marked in code, by the gate, not by a prompt (decided 2026-12-19, docs/decisions.md, "Memory and skills"): the
+// A recall result that belongs to an open conflict is marked in code, by the gate, not by a prompt (decided 2026-12-19, docs/develop/decisions.md, "Memory and skills"): the
 // voice that reads it asks the person the question the Memory page shows before it acts on the memory, and the answer closes the conflict for every voice and every
 // machine of that person (`answer_memory_conflict`, `gate-tools.mjs`). On 18 December a voice recalled two memories that contradict each other, picked one and published.
 //

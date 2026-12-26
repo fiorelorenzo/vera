@@ -118,6 +118,12 @@ async function openConversationDeleteDialog(page: Page, title: string) {
 
 /** The account confirmation, opened from the Settings page (Data and privacy), where nothing else holds a scrim. */
 async function openDeleteAccountDialog(page: Page) {
+  /** The suite signs in as the tenant's owner, who cannot delete their own account: the server's answer is a listed person's. */
+  await page.route('**/api/user/delete', (route) =>
+    route.request().method() === 'GET'
+      ? route.fulfill({ json: { erases: false, allowed: true } })
+      : route.abort(),
+  );
   await page.getByTestId('nav-user').click();
   await page.getByRole('menuitem', { name: 'Settings' }).click();
   await page.getByRole('button', { name: 'Data and privacy' }).click();

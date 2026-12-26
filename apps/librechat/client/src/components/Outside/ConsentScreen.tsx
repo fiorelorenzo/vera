@@ -15,7 +15,7 @@ import { formatDay } from '~/utils/format';
 import useLang from '~/hooks/useLang';
 import { useLocalize } from '~/hooks';
 
-/** TENANT-ONLY. The screen an app that asks to come in lands a person on (docs/outside-doors.md, rules S5, S11 and S12). */
+/** TENANT-ONLY. The screen an app that asks to come in lands a person on (docs/develop/outside-doors.md, rules S5, S11 and S12). */
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 

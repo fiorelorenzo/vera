@@ -3,7 +3,7 @@
 // it does not subscribe to events and it opens nothing but its own socket.
 //
 // `send` rejects after `timeoutMs` and forgets the command. That is the point: `Page.captureScreenshot` of a tab that
-// is not the one in front is never answered (docs/servers/browser.md), so a caller must be able to give up on
+// is not the one in front is never answered (docs/develop/servers/browser.md), so a caller must be able to give up on
 // one without leaving its connection waiting forever.
 
 const OPEN = 1;

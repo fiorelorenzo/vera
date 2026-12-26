@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/head/new-chat.md ("Initiative").
+ * TENANT-ONLY. Never goes upstream: see docs/develop/head/new-chat.md ("Initiative").
  *
  * The maker half of a round: it takes one matter's record, as the reader handed it over, and prepares the work in a folder of
  * the voice's own workspace. It has no connector, no browser and no web, and the code it runs is offline: no network and no

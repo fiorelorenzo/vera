@@ -1,6 +1,6 @@
 import type { Document, Types } from 'mongoose';
 
-/** TENANT-ONLY (docs/head/machines.md, "Machines"). A person's hook settings: one per person, served to each of their machines. */
+/** TENANT-ONLY (docs/develop/head/machines.md, "Machines"). A person's hook settings: one per person, served to each of their machines. */
 export interface IHookSettings {
   _id?: Types.ObjectId;
   /** The head user id of the person. */

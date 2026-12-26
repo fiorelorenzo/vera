@@ -3,7 +3,7 @@
 //   - the head's database and Hindsight's are dumped by their own server (`mongodump`, `pg_dump`), each a snapshot taken by the database itself;
 //   - the credentials, the tenant and the services' state are written whole by their writers (a temporary file and a rename, an exclusive create);
 //   - the files of the head, the workspace, the artifacts and the volumes of OpenWA, Telegram, the proxy and the browser profiles are copied as they are while their service runs: a file
-//     that is being written as it is read can be torn (`docs/install.md`, "Backup and restore", says which and what that costs).
+//     that is being written as it is read can be torn (`docs/operate/running.md`, "Backup and restore", says which and what that costs).
 //
 // A step is `{ meta, open }`: `meta` is what the manifest lists, `open()` starts producing the entry's bytes (a child process, so nothing is read
 // until it is the entry's turn). Steps are built here from what is on the machine now, and only for what exists: a feature that is off has no

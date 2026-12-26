@@ -9,7 +9,7 @@
 // the entries the installation makes for itself and adopts into the index (`github-app`, `github-token`, `hosted-account`).
 //
 // Class. `personal`: the entry belongs to its `owner` and to nobody else. Not an administrator, whatever they hold: they are not shown its name, and cannot
-// read, change or grant it, exactly as a personal connector is (docs/servers/settings.md, "The Connections page"). `shared`: the entry belongs to the
+// read, change or grant it, exactly as a personal connector is (docs/develop/head/settings.md, "The Connections page"). `shared`: the entry belongs to the
 // roles it names (`roles`); the people of those roles and the administrators see it, and only the people of those roles may read it.
 //
 // Grant. One object whose present fields must ALL match the request: `person` (an email), `role` (a role name), `surface` (where the read is made from:

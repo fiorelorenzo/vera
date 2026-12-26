@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/fork.md. Product patch (docs/head/tool-files.md, "Files between the chat and the workspace").
+ * TENANT-ONLY. Never goes upstream: see docs/develop/fork.md. Product patch (docs/develop/head/tool-files.md, "Files between the chat and the workspace").
  *
  * The two ways a file crosses between the conversation and a voice's workspace folder without passing through the model. A server that declares
  * `workspaceChatFiles` (the workspace server, `BaseOptionsSchema`) has two tools the head carries out itself, because only the head reaches LibreChat's file

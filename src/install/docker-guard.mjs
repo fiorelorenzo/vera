@@ -239,7 +239,7 @@ export function checkCreateBody(policy, name, body) {
 }
 
 // -- the sandbox policy --------------------------------------------------------------------------------
-// What the workspace service asks the daemon for to run code on a person's files (`src/services/workspace/sandbox.mjs`, docs/servers/workspace.md): one container per call, of the
+// What the workspace service asks the daemon for to run code on a person's files (`src/services/workspace/sandbox.mjs`, docs/develop/servers/workspace.md): one container per call, of the
 // sandbox image, with the calling voice's folder and that voice's home as its mounts, no network interface and, where the installation runs the sandbox egress service, one more mount: the directory
 // of the calling person's own egress socket, read-only. Its own mode and its own guard container, so the service that can start
 // a run cannot start a browser, and no other service can start a run. The shape is `sandboxCreateBody` (`src/services/workspace/sandbox-shape.mjs`), which the service builds and this checks.

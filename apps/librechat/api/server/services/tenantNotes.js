@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/head/new-chat.md ("Quick prompts").
+ * TENANT-ONLY. Never goes upstream: see docs/develop/head/new-chat.md ("Quick prompts").
  *
  * A note is a message the system posted into a conversation as the assistant (`POST /api/tenant/inbox` and the artifact
  * answers, both through `routes/tenant.js`): a closed handoff, a schedule's notice, a watch alert. It is not a reply about the

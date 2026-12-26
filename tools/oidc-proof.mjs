@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // `node tools/oidc-proof.mjs [--base <image>] [--api-port <n>] [--break session-secret|password-override] [--keep]`: company sign-in proved against a fake identity
-// provider, end to end, on the head the product ships (docs/sign-in.md, "Proving it"). The nightly's `image` lane runs it after `boot` and `det`.
+// provider, end to end, on the head the product ships (docs/administer/sign-in.md, "Proving it"). The nightly's `image` lane runs it after `boot` and `det`.
 //
 // The boot job turns email login on precisely to avoid the OpenID path, and `render-env.test.mjs` only reads rendered text, so until this job nobody had signed anyone in
 // through a provider. It boots the head with the honest company sign-in render (`tools/oidc-stack.mjs`), the provider double standing where a company's provider

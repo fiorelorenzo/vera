@@ -962,7 +962,7 @@ describe('MCPManager', () => {
     });
   });
 
-  /** TENANT-ONLY (docs/head/mcp-calls.md, "Which voice is calling a memory server"): the agent a tool belongs to rides in the call's `_meta`, to a loopback server only. */
+  /** TENANT-ONLY (docs/develop/head/mcp-calls.md, "Which voice is calling a memory server"): the agent a tool belongs to rides in the call's `_meta`, to a loopback server only. */
   describe('callTool - the agent in _meta', () => {
     const mockUser = { id: 'meta-user' } as IUser;
     const mockFlowManager = {} as Parameters<MCPManager['callTool']>[0]['flowManager'];
@@ -1031,7 +1031,7 @@ describe('MCPManager', () => {
     });
   });
 
-  /** TENANT-ONLY (docs/head/mcp-calls.md, "A browser mount saves into the voice's workspace"): the head-signed workspace identity rides in `_meta` to the browser guard's shim started with `--workspace-tools`, and to no other stdio server. */
+  /** TENANT-ONLY (docs/develop/head/mcp-calls.md, "A browser mount saves into the voice's workspace"): the head-signed workspace identity rides in `_meta` to the browser guard's shim started with `--workspace-tools`, and to no other stdio server. */
   describe('callTool - the workspace identity in _meta', () => {
     const mockUser = { id: 'meta-user', email: 'a@example.com' } as IUser;
     const mockFlowManager = {} as Parameters<MCPManager['callTool']>[0]['flowManager'];

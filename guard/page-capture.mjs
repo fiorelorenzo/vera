@@ -197,7 +197,7 @@ const A4_RATIO = 297 / 210;
 
 /**
  * The page as pictures cut to A4 proportions and put in a PDF: `Page.printToPDF` answers "not implemented" in a headful Chrome, and this is the copy that can still be made there. The tab is
- * brought to the front first (a tab that is not in front never answers a screenshot, docs/servers/browser.md). The caller has already checked that nobody holds the screen.
+ * brought to the front first (a tab that is not in front never answers a screenshot, docs/develop/servers/browser.md). The caller has already checked that nobody holds the screen.
  */
 export async function pictureToPdf(conn, max = MAX_FILE_BYTES) {
   const metrics = await conn.send("Page.getLayoutMetrics");

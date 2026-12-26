@@ -16,7 +16,7 @@ const {
 } = require('~/server/middleware/limiters/machinePairLimiters');
 
 /**
- * TENANT-ONLY. Never goes upstream: see docs/head/machines.md ("Machines: pairing and the relay").
+ * TENANT-ONLY. Never goes upstream: see docs/develop/head/machines.md ("Machines: pairing and the relay").
  *
  * Everything a person's machine calls on the head's own origin, with no session, under `/api/machines/remote`:
  *

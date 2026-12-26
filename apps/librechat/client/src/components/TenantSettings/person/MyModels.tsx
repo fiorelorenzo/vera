@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/fork.md.
+ * TENANT-ONLY. Never goes upstream: see docs/develop/fork.md.
  *
  * "Your models" of a person's own Impostazioni: every kind of work, the model it runs on now and who pays, Automatic unless they
  * changed it. A row opens to change one job's model among those they may use; a job that stopped or is paused says why under its row.

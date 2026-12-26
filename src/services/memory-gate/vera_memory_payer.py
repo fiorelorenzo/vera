@@ -1,4 +1,4 @@
-"""Hindsight's request extension of a Vera installation (docs/servers/hindsight.md, "Who pays for memory work").
+"""Hindsight's request extension of a Vera installation (docs/develop/servers/hindsight.md, "Who pays for memory work").
 
 The install mounts this file into Hindsight's container and names it in HINDSIGHT_API_LLM_REQUEST_EXTENSION. Hindsight asks it once
 per model call which LLM and credentials the call uses; it asks the memory gate's relay (`model-relay.mjs`), which knows whose the
@@ -56,7 +56,7 @@ def check():
     if missing:
         raise RuntimeError(
             "Vera cannot charge memory work to whose archive it is: this Hindsight lacks " + ", ".join(missing)
-            + ". Rerun tools/proofs/memory-payer-proof.mjs against the image (docs/servers/hindsight.md, \"Upgrading the image\")."
+            + ". Rerun tools/proofs/memory-payer-proof.mjs against the image (docs/develop/servers/hindsight.md, \"Upgrading the image\")."
         )
 
 

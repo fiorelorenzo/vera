@@ -34,7 +34,7 @@ export function startsOf(names, container) {
   return names.split("\n").filter((line) => line.trim() === container).length;
 }
 
-/** The hosted account the proof adds, as the tenant file holds one (`docs/servers/gws.md`, "Several accounts"). */
+/** The hosted account the proof adds, as the tenant file holds one (`docs/develop/servers/gws.md`, "Several accounts"). */
 export function hostedServer() {
   return {
     name: SERVER,

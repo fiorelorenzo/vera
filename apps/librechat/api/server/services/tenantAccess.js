@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/fork.md.
+ * TENANT-ONLY. Never goes upstream: see docs/develop/fork.md.
  *
  * Who may do what on an installation, as the head answers it. The host renders
  * `TENANT_ACCESS` (`src/tenant/access-export.mjs`, `accessForHead`) and this file reads it ONCE per value and
@@ -429,7 +429,7 @@ function isOwner(user) {
 /**
  * Whether `user` resolves the learned skills (the deployment skills of `DEPLOYMENT_SKILLS_OWNER_DIRS`: procedures written from
  * the owner's conversations): the owner and anyone in an administrator role. Anyone
- * else, a member with the `skills` section included, gets the product's neutral skills only (`docs/skills.md`). Fails closed
+ * else, a member with the `skills` section included, gets the product's neutral skills only (`docs/develop/skills.md`). Fails closed
  * when `TENANT_ACCESS` is set but unreadable; everyone with it unset.
  */
 function canUseLearnedSkills(user) {

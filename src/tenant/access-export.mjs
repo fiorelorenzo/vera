@@ -3,7 +3,7 @@
 // Nothing secret: emails, role names, capability names, voice ids and server names, all of which the tenant file already
 // holds in the clear. The head resolves a person's role from this object by the same rule `capabilities.mjs` applies (the
 // owner and the members of the admin role are administrators, a member of a declared role holds its grants, everyone else
-// holds `member`), so the two cannot disagree on a fixture: `docs/multi-user.md` carries the rule and the tests carry vectors.
+// holds `member`), so the two cannot disagree on a fixture: `docs/administer/multi-user.md` carries the rule and the tests carry vectors.
 import { normalizeEmail } from "./capabilities.mjs";
 import { ownerUserIdOf } from "./scope.mjs";
 import { personalServer } from "./memory-bank.mjs";

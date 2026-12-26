@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/fork.md. Product patch (docs/head/tool-files.md, "A workspace file handed to a tool").
+ * TENANT-ONLY. Never goes upstream: see docs/develop/fork.md. Product patch (docs/develop/head/tool-files.md, "A workspace file handed to a tool").
  *
  * A server that declares `fileRefs` (the tenant file's `servers[].fileRefs`, rendered into `mcpServers.<name>.fileRefs`) names arguments of
  * its tools that take the bytes of a file. The model writes `{ "workspace_path": "<path>" }` there, a file of the calling voice's folder in

@@ -1571,7 +1571,7 @@ Please follow these instructions when using tools from the respective MCP server
     toolArguments?: Record<string, unknown>;
     options?: RequestOptions;
     requestBody?: RequestBody;
-    /** TENANT-ONLY: the agent whose tool this is (docs/head/mcp-calls.md, "Which voice is calling a memory server"). */
+    /** TENANT-ONLY: the agent whose tool this is (docs/develop/head/mcp-calls.md, "Which voice is calling a memory server"). */
     agentId?: string;
     requestScopedConnections?: t.RequestScopedMCPConnectionStore;
     tokenMethods?: TokenMethods;

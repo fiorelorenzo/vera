@@ -210,7 +210,7 @@ function languageNav(page, current, from) {
  * head shows it, this page has no text for it, so it stays on the default). With neither, or in the
  * default language, the page already on screen is the right one, which is also what a reader
  * without script gets. The head's own tenant default is this page's default language, so the
- * browser's language is not consulted, for the same reason the head does not (`docs/head/language.md`,
+ * browser's language is not consulted, for the same reason the head does not (`docs/develop/head/language.md`,
  * "The head opens in the tenant's language").
  */
 function selectorScript(page, tenant) {

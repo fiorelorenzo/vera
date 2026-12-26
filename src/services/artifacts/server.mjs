@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // The artifacts service: the one writer of the box's artifacts directory, with an HTTP API and
-// an MCP endpoint over it (docs/servers/artifacts.md). Loopback only.
+// an MCP endpoint over it (docs/develop/servers/artifacts.md). Loopback only.
 // Usage: node server.mjs [--port 8327]
 //
 // Environment (the unit sets all of them from the tenant file):
@@ -12,7 +12,7 @@
 //   ARTIFACTS_OPERATOR_TOKEN_FILE  the operator key (`ARTIFACTS_OPERATOR_KEY`), 0600, created on first start when missing,
 //                             never printed (default: `artifacts-operator.token` beside the bearer key's file). It is not a
 //                             declared tenant credential, so `render` never copies it into the head's environment. A bearer-only
-//                             call that presents it acts as the installation's owner (docs/servers/artifacts.md). A read-only
+//                             call that presents it acts as the installation's owner (docs/develop/servers/artifacts.md). A read-only
 //                             credentials mount (compose) that lacks the file leaves the operator key off.
 //   ARTIFACTS_RETENTION_DAYS  default 14: the age the hourly sweep deletes at
 //   ARTIFACTS_MAX_BYTES       the most one request or one artifact may carry, default 33554432

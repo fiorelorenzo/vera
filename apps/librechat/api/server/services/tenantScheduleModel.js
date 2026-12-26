@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/fork.md.
+ * TENANT-ONLY. Never goes upstream: see docs/develop/fork.md.
  *
  * What a scheduled chat runs on. Its schedule may name a model and an effort; otherwise the model the Settings service answers for the
  * person's scheduled chats applies (their choice, else the installation's, `TENANT_SCHEDULE_JOB`, rendered by the host), and with neither

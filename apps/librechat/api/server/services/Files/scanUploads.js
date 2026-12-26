@@ -1,5 +1,5 @@
 /**
- * Product module (docs/head/tool-files.md, "A scan or a photo a person attaches"): where an upload goes that has no text
+ * Product module (docs/develop/head/tool-files.md, "A scan or a photo a person attaches"): where an upload goes that has no text
  * to extract. A scanned PDF and a photo of a page are read by the model, not by an extractor: Vera runs no OCR service
  * (`ocr:` is absent from its config), and the document parser reads a text layer only, so "Upload as Text" used to
  * refuse both with a message about an OCR service the installation does not have.

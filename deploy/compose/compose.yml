@@ -27,7 +27,7 @@
 # frontend build peaked well inside it (33s outside the container on 96 cores). The previous
 # note here said the box had no memory to spare for it, which the build disproved.
 #
-#   see docs/fork.md "Building the image" for the build command (deploy/fork/base-image.mjs) and tag scheme
+#   see docs/develop/fork.md "Building the image" for the build command (deploy/fork/base-image.mjs) and tag scheme
 #
 # `network_mode: host` is still the load-bearing choice, for a reason that survived the swap of
 # the brain. The subscription proxy listens on the host's loopback and a bridged container
@@ -164,7 +164,7 @@ services:
       - VERA_IDENTITY_KEYRING_FILE=/run/vera/identity.d/keyring.json
     volumes:
       - ${VERA_STATE}/librechat.yaml:/app/librechat.yaml:ro
-      # The connector tools nobody has looked at, which ask: written by the sync and the self check, read per call (docs/write-approval-gate.md).
+      # The connector tools nobody has looked at, which ask: written by the sync and the self check, read per call (docs/develop/write-approval-gate.md).
       - ${VERA_STATE}/tool-watch:/app/tool-watch:ro
       - ${VERA_DATA:?set by veractl render}/images:/app/client/public/images
       - ${VERA_DATA:?set by veractl render}/uploads:/app/uploads
@@ -201,7 +201,7 @@ services:
     # reaching the swap that the whole box shares.
     mem_limit: 2g
 
-  # The head an update starts beside the running one (`veractl update`, docs/install.md, "Updating, rolling back and the version"). The same container as `api` (this anchor), on the next
+  # The head an update starts beside the running one (`veractl update`, docs/operate/running.md, "Updating, rolling back and the version"). The same container as `api` (this anchor), on the next
   # port and from the next release's image, behind a profile no render turns on: only the update starts it, checks it, moves the switch to it and, once the running head's
   # own container has been replaced, stops it again. Its scheduler is off: two heads must never fire the same scheduled chat, and the one that answers while the other
   # is replaced would lose a run it had started when it stops.
@@ -322,7 +322,7 @@ services:
     # Upstream image, digest-pinned (AGPL-3.0, mirror level: never forked,
     # never patched). 1.28.0 is the release whose session-to-email binding
     # (`auth/oauth21_session_store.py`) this file's whole isolation story rests on; the tag and
-    # the digest must move together, docs/servers/gws.md owns the upgrade procedure.
+    # the digest must move together, docs/develop/servers/gws.md owns the upgrade procedure.
     image: ghcr.io/taylorwilsdon/google_workspace_mcp:1.28.0@sha256:56f120ec6d04bcf70176ebd2515572cffd00f3359955d2b0a5ef7437fc0c8856
     container_name: vera-gws
     # The digest of the mounted `sidecars/gws`, so an update that changes that code makes this container again (`render-compose.mjs`, `sidecarDigest`).
@@ -373,7 +373,7 @@ services:
       - WORKSPACE_EXTERNAL_URL=https://${TENANT_DOMAIN:?set by compose.env in the state dir}
       # Session and credential state on DISK, under the tenant's data volume. The default
       # in-memory store is what makes multi-user mode useless across a restart; the disk backend
-      # is the one this deployment's isolation runbook (docs/servers/gws.md) tests. Both paths
+      # is the one this deployment's isolation runbook (docs/develop/servers/gws.md) tests. Both paths
       # live under the single bind mount below so one `install -d` step provisions them.
       - WORKSPACE_MCP_OAUTH_PROXY_STORAGE_BACKEND=disk
       - WORKSPACE_MCP_OAUTH_PROXY_DISK_DIRECTORY=/app/store_creds/oauth-proxy
@@ -385,7 +385,7 @@ services:
       - ${VERA_REPO:?set by veractl render}/sidecars/gws:/opt/gws:ro
       # The tenant's data volume, mirroring the meilisearch/mongo subdirectory shape. Docker
       # creates a missing bind source as root:root 755, and this container runs as uid 1000, so
-      # the ec2 provisioning step (docs/servers/gws.md) creates it first:
+      # the ec2 provisioning step (docs/develop/servers/gws.md) creates it first:
       # `install -d -o 1000 -g 1000 ${VERA_DATA}/gws`. Measured the failure the other way:
       # a root-owned dir makes the container exit on `Permission denied` writing its
       # credentials dir.
@@ -396,7 +396,7 @@ services:
     mem_limit: 512m
 
   subscription-proxy:
-    # Each person's own Claude and ChatGPT plan, served to the head with no API key (docs/servers/subscription-proxy.md). CLIProxyAPI
+    # Each person's own Claude and ChatGPT plan, served to the head with no API key (docs/operate/subscription-proxy.md). CLIProxyAPI
     # (router-for-me, MIT), a mirror: never forked, never patched. The tag and the digest move together and are the same string as
     # `SUBSCRIPTION_PROXY_IMAGE` in src/providers/subscription-proxy.mjs (a test keeps them equal); the upgrade procedure is in the doc.
     # Behind the `subscription-proxy` profile, which `features.subscriptionProxy` puts into `compose.env` at render time
@@ -439,7 +439,7 @@ services:
   # They publish loopback and nothing else, and the files each reads are rendered under the state directory (`src/install/render-hosted.mjs`, 0600).
   # ---------------------------------------------------------------------------------------------
   gws-accounts:
-    # The Google accounts of the tenant, each its own process pinned to one Google account (docs/servers/gws.md, "Several accounts"), started on the account's first call and stopped when it is idle
+    # The Google accounts of the tenant, each its own process pinned to one Google account (docs/develop/servers/gws.md, "Several accounts"), started on the account's first call and stopped when it is idle
     # (`GWS_ACCOUNT_IDLE_SECONDS`): the supervisor itself listens on each account's loopback port. The same image as `gws`
     # (a test keeps both pins equal); what differs is how it runs: `gws` is a per-user OAuth 2.1 authorization server, this is the single-account mode behind a guard that refuses a
     # call for any other address. The supervisor and the guard are `sidecars/gws/`, mounted from the product's copy; the accounts are the rendered `gws-accounts.json`.
@@ -492,7 +492,7 @@ services:
     mem_limit: 1g
 
   openwa:
-    # OpenWA (MIT), the WhatsApp gateway behind the `openwa` server (docs/servers/openwa.md). Engine whatsapp-web.js: a real headless Chromium, about 300 to 500 MB for the one session,
+    # OpenWA (MIT), the WhatsApp gateway behind the `openwa` server (docs/develop/servers/openwa.md). Engine whatsapp-web.js: a real headless Chromium, about 300 to 500 MB for the one session,
     # hence the 2g ceiling. Pinned by tag and digest: this container holds a WhatsApp login and speaks a reverse-engineered protocol, so a version change is made on purpose.
     # Left out of upstream's own compose on purpose: the `docker-proxy` sidecar and the `docker.sock` mount (a socket handed to the app is host-root-equivalent), and the
     # postgres, redis and minio profiles. SQLite and local storage.
@@ -540,7 +540,7 @@ services:
       start_period: 60s
 
   telegram-mcp:
-    # telegram-mcp (Apache-2.0) v3.3.1, Telethon over MTProto: each person's own Telegram account, a user session and not a bot (docs/servers/telegram.md). Upstream publishes no image, so
+    # telegram-mcp (Apache-2.0) v3.3.1, Telethon over MTProto: each person's own Telegram account, a user session and not a bot (docs/develop/servers/telegram.md). Upstream publishes no image, so
     # compose builds it from the exact commit of that tag the first time it is needed (never a branch: this container holds Telegram logins) and tags it; `VERA_TELEGRAM_IMAGE`
     # names one built elsewhere. `TELEGRAM_EXPOSED_TOOLS` in the rendered env keeps every tool upstream marks destructive unregistered. One process per person: the supervisor
     # (`sidecars/telegram/accounts.py`, mounted from the product's copy) listens on a port of its own for each account of the rendered `telegram/accounts.json` and starts upstream's `main.py` for
@@ -671,7 +671,7 @@ services:
       start_period: 10s
 
   # ---------------------------------------------------------------------------------------------
-  # The product's services (docs/install.md).
+  # The product's services (docs/operate/running.md).
   #
   # Every service below is one service of the product, each behind a compose profile named after
   # it: `COMPOSE_PROFILES` in compose.env (written by `veractl render`, `src/cli/lib/render.mjs`) lists
@@ -691,7 +691,7 @@ services:
   # none with the daemon's own: `browser-broker` through `docker-guard` (the calls and container shapes the
   # browser harness makes), `settings` through `docker-guard-settings`
   # (the browser harness's calls and the administration of this project). The guards are the only containers
-  # that mount the daemon's socket (docs/architecture.md, "What holds the Docker socket").
+  # that mount the daemon's socket (docs/develop/architecture.md, "What holds the Docker socket").
   # ---------------------------------------------------------------------------------------------
   escalation:
     <<: *service
@@ -896,9 +896,9 @@ services:
       retries: 3
       start_period: 60s
 
-  # Hindsight, the memory the gate above forwards to, a service of the install itself (docs/servers/hindsight.md). The full image, which carries its
+  # Hindsight, the memory the gate above forwards to, a service of the install itself (docs/develop/servers/hindsight.md). The full image, which carries its
   # own Postgres; it embeds with a small ONNX model it downloads once into its volume (`EMBEDDINGS` in hindsight-compose.mjs) and ranks with no cross-encoder, so the only calls it makes outside are the tenant's memory model and that download; pinned by tag and digest, and a test keeps the string
-  # equal to `HINDSIGHT_IMAGE` in src/services/memory-gate/hindsight-compose.mjs (the paths the gate and the head's memory page call are checked against 1.2.1: docs/servers/hindsight.md, "Upgrading").
+  # equal to `HINDSIGHT_IMAGE` in src/services/memory-gate/hindsight-compose.mjs (the paths the gate and the head's memory page call are checked against 1.2.1: docs/develop/servers/hindsight.md, "Upgrading").
   # Behind the `hindsight` profile, which `veractl render` turns on with `features.memory` on this profile, next to `memory-gate`.
   # Not on the host's network like the services above, and publishing nothing: it sits on the `memory` bridge at 172.30.6.10, the address the gate and the head's
   # memory page (both on the host's namespace, which routes to a bridge) name; no other machine reaches it. It reaches nothing of the host: who pays for a person's archive, and its model where that
@@ -943,7 +943,7 @@ services:
     pids_limit: 1024
     mem_limit: 3g
 
-  # The map of each memory archive (`src/services/memory-map/`, docs/servers/hindsight.md, "The map layout"). Hindsight's vectors are only in its bundled Postgres, on the loopback of its own
+  # The map of each memory archive (`src/services/memory-map/`, docs/develop/servers/hindsight.md, "The map layout"). Hindsight's vectors are only in its bundled Postgres, on the loopback of its own
   # container, so this one shares Hindsight's network namespace; it reads the database read-only, is given no credential and no memory text, and writes only its layout files. It groups by the
   # memory cleanup's catalogue of themes, mounted read-only. Runs wherever Hindsight does.
   memory-map:
@@ -970,7 +970,7 @@ services:
       - ${VERA_SVC_HOME:-/nonexistent}/.local/state/vera/${VERA_TENANT_ID:-vera}/memory-cleanup/themes:/run/vera/memory-themes:ro
       - ${VERA_SVC_HOME:-/nonexistent}/.local/state/vera/${VERA_TENANT_ID:-vera}/memory-cleanup/map:/run/vera/memory-map
     pids_limit: 64
-    # A whole run of 75,000 memories peaks at 350 MB (docs/decisions.md).
+    # A whole run of 75,000 memories peaks at 350 MB (docs/develop/decisions.md).
     mem_limit: 1g
 
   # Where Hindsight reaches the gate. The memory gate's process (the host's network, so the subscription proxy's loopback is its own) serves the model relay on a
@@ -1007,7 +1007,7 @@ services:
     pids_limit: 64
     mem_limit: 64m
 
-  # Opt-in (`memory.loopbackPorts` in the tenant file, `docs/servers/hindsight.md`): Hindsight's API and UI on the host's loopback, for the tools of the same machine that already speak
+  # Opt-in (`memory.loopbackPorts` in the tenant file, `docs/develop/servers/hindsight.md`): Hindsight's API and UI on the host's loopback, for the tools of the same machine that already speak
   # to Hindsight directly. A forwarder on the memory bridge (the services image, `src/install/tcp-forward.mjs`): docker publishes its two ports on 127.0.0.1 and nothing else, never
   # 0.0.0.0, and the service pipes them to Hindsight's address. The default ports are a devbox's (8888 and 9999); the render writes the tenant's into compose.env.
   hindsight-loopback:
@@ -1094,7 +1094,7 @@ services:
       - *identity-mount
       - *keyring-mount
 
-  # The pages of each project, one git repository each (docs/servers/projects.md): loopback only, under the services' home, so the backup carries them.
+  # The pages of each project, one git repository each (docs/develop/servers/projects.md): loopback only, under the services' home, so the backup carries them.
   projects:
     <<: *service
     container_name: vera-projects
@@ -1117,7 +1117,7 @@ services:
       - ${VERA_CONFIG_HOME:-/nonexistent}/identity/${VERA_TENANT_ID:-vera}.projects.pem:/run/vera/identity-signing.pem:ro
       - ${VERA_STATE:-/nonexistent}/agents.json:/run/vera/agents.json:ro
 
-  # Plans that last for days (docs/servers/planning.md): loopback only, kept in the head's database. It reads the questions from the gate store under
+  # Plans that last for days (docs/develop/servers/planning.md): loopback only, kept in the head's database. It reads the questions from the gate store under
   # the services' home and, read-only, the drawings from the artifacts directory.
   planning:
     <<: *service
@@ -1134,7 +1134,7 @@ services:
       - *keyring-mount
       - ${VERA_ARTIFACTS:-/nonexistent}:/run/vera/artifacts:ro
 
-  # A read-only copy of each repository a project links (docs/servers/code-reader.md): loopback only. Its copies are on a volume nothing else
+  # A read-only copy of each repository a project links (docs/develop/servers/code-reader.md): loopback only. Its copies are on a volume nothing else
   # mounts and no backup carries (they are made again); it is given no home. More memory than the others: git unpacks what it fetches.
   code-reader:
     <<: *service
@@ -1154,7 +1154,7 @@ services:
       - *keyring-mount
       - code-reader-copies:/var/lib/vera/code-reader
 
-  # Every person's files, one folder per voice (docs/servers/workspace.md): loopback only, no port is published (the service shares the
+  # Every person's files, one folder per voice (docs/develop/servers/workspace.md): loopback only, no port is published (the service shares the
   # host's network and binds 127.0.0.1), and its data is the data directory's `workspace` folder, which the backup carries as its own tree.
   workspace:
     <<: *service
@@ -1215,7 +1215,7 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock
       - docker-guard-sandbox-socket:/run/docker-guard
 
-  # The way out of a workspace run (src/services/sandbox-egress, docs/servers/workspace.md, "Network"): a proxy on a Unix socket for each person whose runs may reach the public internet. It listens on
+  # The way out of a workspace run (src/services/sandbox-egress, docs/develop/servers/workspace.md, "Network"): a proxy on a Unix socket for each person whose runs may reach the public internet. It listens on
   # no port. It resolves names itself and refuses private, loopback, link-local and CGNAT answers, the host's own networks and the installation's own names; it asks the secrets broker (the service key
   # a key of its own, narrower than the service key) for the keys a person's sandbox holds with `inject` and adds them to the requests to their hosts. It keeps a log and a request limit for each person under the services' home.
   sandbox-egress:
@@ -1372,7 +1372,7 @@ services:
       # The data directory at its own path, for one outside the administrator's home: a removed ChatGPT account's renewal tokens are deleted from it.
       - ${VERA_DATA:-/nonexistent}:${VERA_DATA:-/nonexistent}
 
-  # Vera Code's service (src/services/code, docs/servers/code.md): the one holder of the trackers' tokens, the claims and the queue of delegated cards. Loopback only (it shares the
+  # Vera Code's service (src/services/code, docs/develop/servers/code.md): the one holder of the trackers' tokens, the claims and the queue of delegated cards. Loopback only (it shares the
   # host's network and binds 127.0.0.1). Its state is under the services' home, which the backup carries.
   code:
     <<: *service
@@ -1510,9 +1510,9 @@ volumes:
   proxy-data:
   proxy-config:
   # The logins of the hosted servers. Each volume IS an account (the WhatsApp linked device, the Telegram session): whoever reads it is that person on that service.
-  # Named volumes, so a login made by hand elsewhere is carried over with one copy (docs/servers/openwa.md, docs/servers/telegram.md): into the volume compose made (`docker compose
+  # Named volumes, so a login made by hand elsewhere is carried over with one copy (docs/develop/servers/openwa.md, docs/develop/servers/telegram.md): into the volume compose made (`docker compose
   # up --no-start <service>` creates it), never into one made with `docker volume create`. The Settings service's Docker guard refuses a volume without compose's labels, and an
-  # update makes such a volume again with them (docs/install.md, "How an update keeps the head answering").
+  # update makes such a volume again with them (docs/operate/running.md, "How an update keeps the head answering").
   openwa-data:
   telegram-data:
   # The code reader's copies of the linked repositories: a cache, in no backup.

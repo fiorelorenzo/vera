@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/head/new-chat.md ("Initiative").
+ * TENANT-ONLY. Never goes upstream: see docs/develop/head/new-chat.md ("Initiative").
  *
  * The last pass, after a person's rounds: a model with no tools reads what every voice prepared for them, orders it by deadline
  * and consequence, says which belong together or clash, and writes the opening line in their language. It can do nothing else:

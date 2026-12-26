@@ -1,4 +1,4 @@
-// The run tool of the workspace service: code in a container of its own, on the calling voice's folder (docs/servers/workspace.md, "Running code").
+// The run tool of the workspace service: code in a container of its own, on the calling voice's folder (docs/develop/servers/workspace.md, "Running code").
 //
 // One container per call, from the sandbox image, started through the sandbox guard (`docker-guard.mjs`, `DOCKER_GUARD_MODE=sandbox`) and never the daemon's own socket. The voice's folder is
 // mounted read-write, the person's home for that voice beside it, and, where the installation runs the sandbox egress service, the directory of the person's own egress socket, read-only. No

@@ -1,5 +1,5 @@
 // Where a voice's pictures can be made: the installation's own providers, in the order the picture providers spike recommends
-// (`docs/decisions.md`, "Pictures"): the person's ChatGPT plan first, then an OpenAI key, then an OpenAI-compatible endpoint (an Azure
+// (`docs/develop/decisions.md`, "Pictures"): the person's ChatGPT plan first, then an OpenAI key, then an OpenAI-compatible endpoint (an Azure
 // deployment), Vertex, a Gemini key. Under EU residency only the last kinds can exist at all (`residency.mjs`), and Vertex goes
 // first. Pure: no I/O, no credential: a route names the environment variable that holds its key, never the key.
 

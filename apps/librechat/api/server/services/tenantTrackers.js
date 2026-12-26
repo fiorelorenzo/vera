@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/servers/projects.md.
+ * TENANT-ONLY. Never goes upstream: see docs/develop/servers/projects.md.
  *
  * A person's own connection to the tracker connectors (Linear, Jira), shared by the two routes that use one: a project's open
  * work (`routes/tenantProjectWork.js`, the person's session) and a plan read or filed as its person

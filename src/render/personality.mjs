@@ -1,4 +1,4 @@
-// The root voice's personality (`docs/decisions.md`, 2026-12-01, "Which face, where, and its character":
+// The root voice's personality (`docs/develop/decisions.md`, 2026-12-01, "Which face, where, and its character":
 // "The personality is calm and precise"). Three plain strings and a few words the face says, from `persona.personality` in
 // the tenant file, read by the prompt (`render-prompt.mjs`) and by the head's status lines (`render-env.mjs`, `TENANT_FACE`).
 //

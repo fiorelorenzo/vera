@@ -1,4 +1,4 @@
-# The overlay layer. Takes the fork's own image (code, no brand: `docs/fork.md`) and
+# The overlay layer. Takes the fork's own image (code, no brand: `docs/develop/fork.md`) and
 # stamps one tenant's brand on top of it - icons, the PWA manifest, the static <title>/
 # description/theme-color in index.html, and the built CSS's accent colour - so the
 # fork never carries a commit for any of that.
@@ -6,7 +6,7 @@
 # gitignored) from the tenant file before invoking this build, so every COPY source below
 # always exists by the time `docker build` runs.
 #
-# The fork's own Dockerfile ends on `USER node` (uid/gid 1000, `docs/servers/*.md`'s deploy
+# The fork's own Dockerfile ends on `USER node` (uid/gid 1000, `docs/develop/servers/*.md`'s deploy
 # user) and never switches back to root, so every COPY here carries `--chown=node:node` to
 # match the ownership `client/dist` already has. `/overlay` itself is created root-owned by the
 # two bare COPY instructions below (Docker's own default when `--chown` is omitted, regardless
@@ -30,7 +30,7 @@ COPY --chown=node:node build/legal/ /app/client/dist/legal/
 #   /app/browser-guard  the shim that fronts a browser server (every mutating call is cleared with the escalation service first) and the head's approval hook,
 #                       copied from `guard` by `build.mjs` (it imports relative paths only, `standalone-mount.test.mjs`)
 #   /app/mcp            the MCP packages a tenant mounts over stdio, pinned by the lockfile beside this file (`mcp/`). The database connector (`@bytebase/dbhub`) is
-#                       one, and the catalog's PostgreSQL connector starts it through `node /app/mcp/postgres-launch.mjs`, which is copied beside the packages (docs/servers/database.md).
+#                       one, and the catalog's PostgreSQL connector starts it through `node /app/mcp/postgres-launch.mjs`, which is copied beside the packages (docs/administer/database.md).
 #                       No install script runs.
 COPY --chown=node:node build/browser-guard/ /app/browser-guard/
 # The client a person's machine downloads to connect, `vera.mjs` and `connect.sh` of `connect`, which the head serves at `/connect/vera.mjs` and `/connect.sh`.
@@ -64,7 +64,7 @@ RUN node /overlay/patch-index.mjs /app/client/dist/index.html /overlay/patch-ind
     && rm -f /overlay/patch-index.mjs /overlay/patch-index.json
 
 # The built CSS's `--accent-primary`/`--accent-primary-hover`, from
-# `tenant.brand.theme` - a no-op when the tenant has none (`docs/overlay.md`'s spike), so this
+# `tenant.brand.theme` - a no-op when the tenant has none (`docs/develop/overlay.md`'s spike), so this
 # step always runs rather than being conditional on the tenant file.
 COPY --chown=node:node patch-css.mjs /overlay/patch-css.mjs
 COPY --chown=node:node build/patch-css.json /overlay/patch-css.json

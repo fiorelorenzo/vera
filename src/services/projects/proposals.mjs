@@ -1,5 +1,5 @@
 // Changes a voice proposes and a person accepts: to the brief, which every turn of every chat reads, so it never changes by itself
-// (docs/decisions.md, "A voice reaches only the projects bound to it"). One small JSON file per project, beside its repository.
+// (docs/develop/decisions.md, "A voice reaches only the projects bound to it"). One small JSON file per project, beside its repository.
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";

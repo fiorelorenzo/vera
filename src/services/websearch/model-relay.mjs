@@ -1,5 +1,5 @@
 // A model call for the code reader's research, made here because this service holds the providers' keys and the code reader, which
-// runs git over repositories nobody has to trust, holds none (docs/servers/websearch.md, "The research relay").
+// runs git over repositories nobody has to trust, holds none (docs/develop/servers/websearch.md, "The research relay").
 //
 // The planning service asks here too, to judge which cards of a board a plan's proposal repeats (`planning/overlap.mjs`): it
 // reads trackers nobody has to trust, and holds no key either.

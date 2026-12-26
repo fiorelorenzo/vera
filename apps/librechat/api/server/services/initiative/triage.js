@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/head/new-chat.md ("Initiative").
+ * TENANT-ONLY. Never goes upstream: see docs/develop/head/new-chat.md ("Initiative").
  *
  * Where several voices read one mailbox or tracker through the same account, each new item goes to one of them, before any round:
  * one call with no tools on the sender and subject of each and on what every voice is for. The general voice takes what is unsure.

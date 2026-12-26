@@ -1,6 +1,6 @@
 // Memories that cannot both hold. The merge step only looks inside one set of tags and used to keep both states of a changed fact, so two
 // memories of one subject saved under different tags never met and a voice that read both picked one alone. This step (decided 2026-12-19,
-// docs/decisions.md, "Memory and skills") works on one archive's valid facts, across every tag:
+// docs/develop/decisions.md, "Memory and skills") works on one archive's valid facts, across every tag:
 //
 //   - find: each new memory is paired with its nearest older neighbours by the entities and the wording they share, whatever their tags
 //     (`planConflictPairs`, mechanical, in a worker thread). Pairs nobody judged yet are worked through newest first, at most `callsPerRun`

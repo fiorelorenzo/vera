@@ -58,7 +58,7 @@ function SkillFiles({ skill }: { skill: TSkill }) {
 /**
  * One skill in the side panel of the Skill page: its name and where it comes from, Modifica as the one neutral action with the rest in a
  * three-dot menu (Elimina in red, confirmed in a dialog), where it arrives with the person's own pause, how much it is used, and its text.
- * Share is only where sharing is allowed: a skill of the library is never shared (docs/skills.md).
+ * Share is only where sharing is allowed: a skill of the library is never shared (docs/develop/skills.md).
  */
 export default function SkillDetail({ skill, onEdit, onDelete }: SkillDetailProps) {
   const localize = useLocalize();

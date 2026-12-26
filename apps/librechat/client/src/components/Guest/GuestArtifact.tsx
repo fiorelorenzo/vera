@@ -8,7 +8,7 @@ import { usePublishedArtifactTicket } from '~/components/PublishedArtifacts/useP
 import { useLocalize } from '~/hooks';
 
 /**
- * TENANT-ONLY (`docs/multi-user.md`, "Guests"). One artifact shared with a guest, read only, in the same frame as the app's own viewer (the route that serves it is the
+ * TENANT-ONLY (`docs/administer/multi-user.md`, "Guests"). One artifact shared with a guest, read only, in the same frame as the app's own viewer (the route that serves it is the
  * ticketed one, which sandboxes the page). No questions, no sharing, no delete: those are the owner's, and the head refuses a guest all of them.
  */
 export default function GuestArtifact() {

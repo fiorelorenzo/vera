@@ -1,4 +1,4 @@
-// What the model of the code proof says, as a function of the request: the model double of the deterministic evals (aimock, docs/evals-model-double.md) answers every
+// What the model of the code proof says, as a function of the request: the model double of the deterministic evals (aimock, docs/develop/evals-model-double.md) answers every
 // call with it. Which card's script applies is the marker in the card's description, which the run's brief carries; where the script stands is read off
 // the conversation itself (the results of the tool calls it made, and what the runner told a session it resumed), so a session started again goes on.
 import { randomBytes } from "node:crypto";

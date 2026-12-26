@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/fork.md. Product patch (docs/head/files.md, "The Files page").
+ * TENANT-ONLY. Never goes upstream: see docs/develop/fork.md. Product patch (docs/develop/head/files.md, "The Files page").
  *
  * What the Files page asks of the workspace service: the person's own view of every voice's folder. The service is at `TENANT_WORKSPACE_URL`
  * (rendered with `features.workspace`) behind `WORKSPACE_API_KEY`, and every call carries the signed identity of the signed-in person (audience

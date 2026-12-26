@@ -1,4 +1,4 @@
-// The subscription proxy (docs/servers/subscription-proxy.md): CLIProxyAPI (router-for-me, MIT) running as a container of the compose
+// The subscription proxy (docs/operate/subscription-proxy.md): CLIProxyAPI (router-for-me, MIT) running as a container of the compose
 // project, signed in to each person's own Claude and ChatGPT plan, serving the head's `subscription` providers with no API key.
 //
 // This file is everything the product knows about it, and it is shared by the head's renderers, the Settings service (the Accounts

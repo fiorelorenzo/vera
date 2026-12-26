@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/servers/projects.md, "Open work".
+ * TENANT-ONLY. Never goes upstream: see docs/develop/servers/projects.md, "Open work".
  *
  * The tracker projects a project links and their open work, read live through the head: nothing of it is kept, so a reload shows
  * what the tracker holds then.

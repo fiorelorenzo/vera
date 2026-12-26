@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/fork.md.
+ * TENANT-ONLY. Never goes upstream: see docs/develop/fork.md.
  *
  * The one question a turn asks of the Settings service for the models it needs (its voice's, the summaries', the title's): asked
  * early by `tenantModel.resolveTurnModel`, awaited where each is used.

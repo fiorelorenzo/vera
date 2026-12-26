@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/servers/code-access.md.
+ * TENANT-ONLY. Never goes upstream: see docs/develop/servers/code-access.md.
  *
  * GitHub on the head: a person signs in to the installation's App, an administrator creates it from a manifest, and a project's page
  * lists, links and unlinks its repositories. A proxy to the Settings service, which checks who may do what. The two callbacks are

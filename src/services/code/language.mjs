@@ -1,4 +1,4 @@
-// The language of a place (docs/servers/code.md, "Two languages"): what is written on a card, a pull request or a commit is in the language of
+// The language of a place (docs/develop/servers/code.md, "Two languages"): what is written on a card, a pull request or a commit is in the language of
 // the card, what a person is asked or told is in theirs. A card's is its project's `language` where one is set, else what its own words are
 // written in, else what the project's other cards are, else English, and it is kept on the card so that a card never changes half way.
 import { unmarked } from "./queue.mjs";

@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/head/new-chat.md ("Quick prompts").
+ * TENANT-ONLY. Never goes upstream: see docs/develop/head/new-chat.md ("Quick prompts").
  *
  * The signed-in person's quick prompts: one read the new chat screen makes (an indexed document, never a model call) and
  * the one write, "Clear suggestions". Own cache key, not `QueryKeys`: nothing else invalidates them.

@@ -1,5 +1,5 @@
 /**
- * TENANT-ONLY. Never goes upstream: see docs/fork.md.
+ * TENANT-ONLY. Never goes upstream: see docs/develop/fork.md.
  *
  * What the runs beside a chat run on: a voice another one hands work to, its browser and reading helpers, and the title. A voice is one
  * stored agent with one model, the strong one it answers a person with; a voice that names no model of its own in the tenant file runs a

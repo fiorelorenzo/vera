@@ -8,7 +8,7 @@ import type { Account, AccountState, AccountsAnswer } from './types';
  * judges everything again and its refusal is shown in its own words.
  */
 
-/** The two thresholds the host's guard alerts at by default (`docs/usage.md`); the list is not given the tenant's own. */
+/** The two thresholds the host's guard alerts at by default (`docs/develop/usage.md`); the list is not given the tenant's own. */
 export const ACCOUNT_ALERTS: readonly number[] = [0.8, 0.95];
 
 const STATE_ORDER: Record<AccountState, number> = { ok: 0, expired: 1, error: 2, disabled: 3 };

@@ -1,4 +1,4 @@
-// What a run may ask of the service while it works (docs/servers/code.md, "What a run can do"): ask the owner, hand off, read its own card
+// What a run may ask of the service while it works (docs/develop/servers/code.md, "What a run can do"): ask the owner, hand off, read its own card
 // and put a link on it. The runner calls these for its run's host tools, under the run's claim; the run itself holds no tracker token. Each
 // answers with the sentence the agent is given back.
 import { cutMarked, plainText } from "../../shared/question.mjs";
