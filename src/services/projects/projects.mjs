@@ -274,5 +274,18 @@ export function createProjects({ store, records, frame = () => ({}), proposals, 
     return { accepted: accept, commit: written?.commit ?? null };
   }
 
-  return { list: reachable, open, pages, read, brief, context, write, history, undo, search, addNote, propose, pending, decide };
+  /**
+   * Removes the pages, history and proposals of the projects the head no longer has (`records.gone`), of all there are here or of `ids`.
+   * A deleted project has no undo. How many folders went.
+   */
+  async function removeGone(ids = [...new Set([...store.ids(), ...(proposals?.ids() ?? [])])]) {
+    let removed = 0;
+    for (const id of await records.gone(ids)) {
+      if (await store.destroy(id)) removed += 1;
+      proposals?.destroy(id);
+    }
+    return removed;
+  }
+
+  return { list: reachable, open, pages, read, brief, context, write, history, undo, search, addNote, propose, pending, decide, removeGone };
 }

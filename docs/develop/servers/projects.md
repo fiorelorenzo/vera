@@ -76,7 +76,7 @@ Every change is one commit, with its author: the person, a voice acting for the 
 - the current version: applied;
 - anything else, or none for a page that exists: refused with a conflict that names the current version, and nothing is written.
 
-An undo is a new commit that reverts one change. It is refused, leaving the pages as they are, when a later change stands on the same text. Deleting a project in the head leaves its repository in the service's state, unreachable, until removed by hand.
+An undo is a new commit that reverts one change. It is refused, leaving the pages as they are, when a later change stands on the same text. Deleting a project has no undo: the head tells the service (`POST /v1/projects/<id>/gone`), which removes the project's repository and proposals. At its start the service does the same for every folder whose project is gone, one deleted while it was off among them. Either way the head's database decides, never the call: one that does not answer, or has no account in it, removes nothing.
 
 A server called `projects` in a tenant file is this service only when it authenticates with `PROJECTS_API_KEY`; another one of that name is left alone. When the service starts it drops what a stopped process left half written.
 

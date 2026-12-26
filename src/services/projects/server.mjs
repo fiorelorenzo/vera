@@ -64,6 +64,12 @@ const proposals = createProposals({ root: join(stateDir, "proposals") });
 const projects = createProjects({ store, records, frame, proposals, memory: () => tenant()?.features.memory !== false });
 // A write a restart cut off leaves a lock, or changes staged for the next commit: put every repository back before serving.
 await store.recover();
+// A project deleted while this service was off, or before it removed anything, still has its folder. Not waited for: a database that
+// does not answer keeps every folder and must not keep the service from serving.
+projects
+  .removeGone()
+  .then((removed) => removed && log({ level: "info", msg: "removed the pages of deleted projects", removed }))
+  .catch((error) => log({ level: "warn", msg: "deleted projects were not looked for", error: String(error.message).slice(0, 200) }));
 
 // Quiet project chats are read by the learner's job (`skills`), on the model and account of the person whose chat it is
 // (`providers/person-jobs.mjs`): the same kind of job, and nothing more to set up. The chat's voice is the one `agents.json` gives its agent.

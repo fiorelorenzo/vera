@@ -99,3 +99,32 @@ test("a shared page is edited by a member under their own name, hidden from othe
   assert.equal((await grace("GET", `/${PROJECT}/pages`)).status, 404);
   assert.equal((await rest(ADA, "ada@example.com", "GET", `/${PROJECT}/pages`)).status, 200);
 });
+
+test("the folder of a project the head no longer has is removed, and nothing while the head cannot say", async (t) => {
+  const [KEPT, GONE] = ["2".repeat(24), "3".repeat(24)];
+  const data = { chatprojects: [{ _id: new ObjectId(KEPT), name: "Rollout", user: ADA }], users: [{ _id: new ObjectId(ADA) }], aclentries: [], tenantsharedprojects: [] };
+  const dir = mkdtempSync(join(tmpdir(), "projects-gone-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const store = createStore({ root: join(dir, "repos") });
+  const proposals = createProposals({ root: join(dir, "proposals") });
+  const mongo = database(data);
+  let down = false;
+  const records = createRecords({ mongo: { ...mongo, db: async () => (down ? Promise.reject(new Error("unreachable")) : mongo.db()) } });
+  const projects = createProjects({ store, records, proposals });
+  const person = { kind: "person", email: "ada@example.com" };
+  for (const id of [KEPT, GONE, `frame-${ADA}`]) await store.write(id, [{ path: "status.md", content: "x" }], person);
+  proposals.add(GONE, { path: "brief.md", content: "x", actor: {} });
+
+  down = true;
+  await assert.rejects(projects.removeGone(), /unreachable/);
+  down = false;
+  data.users = [];
+  assert.equal(await projects.removeGone(), 0, "a database with nobody in it confirms nothing");
+  assert.equal(store.ids().length, 3);
+
+  data.users = [{ _id: new ObjectId(ADA) }];
+  assert.equal(await projects.removeGone([KEPT]), 0, "a project still there is not removed, whoever says so");
+  assert.equal(await projects.removeGone(), 1);
+  assert.deepEqual(store.ids().sort(), [KEPT, `frame-${ADA}`].sort());
+  assert.deepEqual(proposals.ids(), []);
+});

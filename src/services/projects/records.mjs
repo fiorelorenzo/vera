@@ -75,6 +75,18 @@ export function createRecords({ mongo = createMongo() } = {}) {
       const db = await mongo.db();
       for (const id of ids) await db.collection("tenantsharedprojects").updateOne({ _id: String(id) }, { $setOnInsert: { _id: String(id) } }, { upsert: true });
     },
+    /**
+     * Which of these ids are projects the head no longer has. A database that does not answer throws, and one with no account in it (not
+     * the head's, or not filled yet) confirms nothing: what is removed on this answer cannot be brought back.
+     */
+    async gone(ids) {
+      const asked = ids.filter((id) => OBJECT_ID.test(id));
+      if (asked.length === 0) return [];
+      const db = await mongo.db();
+      if (!(await db.collection("users").findOne({}, { projection: { _id: 1 } }))) return [];
+      const there = new Set((await db.collection("chatprojects").find({ _id: { $in: asked.map((id) => new ObjectId(id)) } }, { projection: { _id: 1 } }).toArray()).map((doc) => String(doc._id)));
+      return asked.filter((id) => !there.has(id));
+    },
     close: () => mongo.close(),
   };
 }

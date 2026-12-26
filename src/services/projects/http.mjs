@@ -19,7 +19,7 @@ import { textOf } from "./projects.mjs";
 import { ProjectError } from "./store.mjs";
 
 const STATUS = { not_found: 404, forbidden: 403, conflict: 409, invalid: 400, too_large: 413 };
-const PROJECT = /^\/v1\/projects\/([A-Za-z0-9_-]{1,80})\/(pages|page|file|history|undo|brief|context|proposals|proposals\/[0-9a-f]{16})$/;
+const PROJECT = /^\/v1\/projects\/([A-Za-z0-9_-]{1,80})\/(pages|page|file|history|undo|brief|context|gone|proposals|proposals\/[0-9a-f]{16})$/;
 /** A JSON body carries one page of at most 1 MiB, escaped. */
 const MAX_JSON_BYTES = 4 * 1024 * 1024;
 
@@ -93,6 +93,10 @@ export function createHttp({ projects, authorize, fileBytes, log = () => {} }) {
         return send(res, 200, { block: await projects.context(caller, id, { tools: url.searchParams.get("tools") === "1" }) });
       case "GET proposals":
         return send(res, 200, { proposals: await projects.pending(caller, id) });
+      // The head says a project was deleted; what goes is decided by its database, never by the call.
+      case "POST gone":
+        if (caller.voice || caller.machine) return send(res, 403, { error: "only the head says a project was deleted" });
+        return send(res, 200, { removed: await projects.removeGone([id]) });
       case "GET brief":
         return send(res, 200, await projects.brief(caller, id));
       case "GET page": {
